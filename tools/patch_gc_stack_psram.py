@@ -8,7 +8,7 @@ MicroPython keeps the mark stack as two arrays inside the MP state
 internal SRAM at 8 bytes an entry. The mark pushes every unmarked child of an
 object at once, and a push past the stack is dropped and paid for with a
 rescan of the whole heap. The depth the consoles' heaps need (deepest mark
-~1070, #96) cost the S3 consoles 8 KB of the internal SRAM their radio and
+~1070, #363) cost the S3 consoles 8 KB of the internal SRAM their radio and
 audio starts draw on, and at 1536 the CoreS3 could no longer restart
 Bluetooth.
 

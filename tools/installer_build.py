@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The installer's build inputs, from a board's own files (#111;
+"""The installer's build inputs, from a board's own files (#385;
 native/moy_installer/README.md).
 
     installer_build.py config BOARD_DIR MPY_PORT_DIR OUT_DIR
@@ -89,7 +89,7 @@ def cmake_board(path):
     return defaults, defs
 
 
-def config(board_dir, port_dir, out_dir):
+def config(board_dir, port_dir, out_dir, channel="stable"):
     board_dir, port_dir, out_dir = (Path(board_dir).resolve(), Path(port_dir).resolve(),
                                     Path(out_dir).resolve())
     inst = installer(board_dir)
@@ -120,7 +120,11 @@ def config(board_dir, port_dir, out_dir):
     table.write_text("CONFIG_PARTITION_TABLE_CUSTOM=y\n"
                      'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="%s"\n' % (mpb / m.group(1)))
     frags += [str(table), str(APP / "sdkconfig.installer")]
-    defines = [("MOY_INSTALLER_BOARD", '"%s"' % board)]
+    # The channel whose release the installer fetches where the slot waits
+    # (moy_install.h, THE CHANNEL'S IMAGE): the build's, as its OS image
+    # stamps it (MOYBYTE_OTA_CHANNEL).
+    defines = [("MOY_INSTALLER_BOARD", '"%s"' % board),
+               ("MOY_INSTALLER_CHANNEL", '"%s"' % channel)]
     defines += [(k, str(v)) for k, v in board_config.hw_defines(board_dir)]
     if screen is not None:
         geom = header_defines(mpb / "mpconfigboard.h",
@@ -272,13 +276,14 @@ def main(argv=None):
     c.add_argument("board_dir")
     c.add_argument("mpy_port_dir")
     c.add_argument("out_dir")
+    c.add_argument("--channel", default="stable", help="the build's OTA channel")
     p = sub.add_parser("place", help="write the installer into the cable image's factory")
     p.add_argument("board_dir")
     p.add_argument("merged")
     p.add_argument("installer")
     a = ap.parse_args(argv)
     if a.cmd == "config":
-        config(a.board_dir, a.mpy_port_dir, a.out_dir)
+        config(a.board_dir, a.mpy_port_dir, a.out_dir, a.channel)
     else:
         place(a.board_dir, a.merged, a.installer)
     return 0

@@ -27,7 +27,7 @@ from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
          "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "switching", "memory",
-         "perf", "pair")
+         "soak", "perf", "pair")
 FIRST = ("test_perf_boot_animation", "test_perf_start_probe")
 LAST = "test_perf_drift_"
 
@@ -49,7 +49,7 @@ def pytest_configure(config):
 
 def pytest_ignore_collect(collection_path, config):
     """A board's own module only for that board; the pair module only in the
-    pair stage (a peer named)."""
+    pair stage (a peer named); the soak only where its rounds are named."""
     p = collection_path
     if p.suffix != ".py" or not p.name.startswith("test_"):
         return None
@@ -57,6 +57,8 @@ def pytest_ignore_collect(collection_path, config):
         return p.stem != "test_" + str(glass.BOARD)
     if p.name == "test_pair.py" and p.parent.name == "glass":
         return not glass.PEER
+    if p.name == "test_soak.py" and p.parent.name == "glass":
+        return not glass.SOAK
     return None
 
 
@@ -163,6 +165,26 @@ def board():
             b.drain(1.0)
         elif p4:
             b.cmd("diag 0")
+
+
+CARD_OFF = "the card is turned off in Settings"
+# Use SD card as the board keeps it (moy_kernel.card): read once a session,
+# where a check that needs the card first asks.
+CARD_KEPT = ("getattr(__import__('moy_kernel'), 'card', lambda: True)()")
+
+
+@pytest.fixture(autouse=True)
+def card_turned_on(request):
+    """A check that needs `sd` skips where the board's Settings turned the
+    card off: that start never brought it up."""
+    if not any("sd" in m.args for m in request.node.iter_markers("needs")):
+        return
+    b = request.getfixturevalue("board")
+    on = getattr(b, "card_kept", None)
+    if on is None:
+        on = b.card_kept = b.pyval(CARD_KEPT, timeout=10, strict=True) is not False
+    if not on:
+        pytest.skip(CARD_OFF)
 
 
 STORE_ROOM = glass.floor("STORE_ROOM_BLOCKS")

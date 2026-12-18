@@ -690,7 +690,7 @@ def _hear(drv, packet, freq=EU, sf=11, rssi=-90, snr=24):
 
 
 def _prefs(pl, key):
-    return pl.ns["prefs"].get(key)
+    return pl.app_ctx.prefs.get(key)
 
 
 def _me(pl):
@@ -779,8 +779,8 @@ def test_its_names_are_the_console_s_or_the_prefs(tmp_path):
         user = _pb(_open(_sent(drv)[0][0])[1][2][0])
         assert (user[2], user[3]) == (["Kuhinja š".encode()], [b"Kuhi"])
         key = _my_public(ws)
-        pl.ns["prefs"].set("long_name", "x" * 50)
-        pl.ns["prefs"].set("short_name", "ššš")
+        pl.app_ctx.prefs.set("long_name", "x" * 50)
+        pl.app_ctx.prefs.set("short_name", "ššš")
         moybyte.send("moymesh", "retune")
         user = _pb(_open(_sent(drv)[0][0])[1][2][0])
         assert (user[2], user[3]) == ([b"x" * 24], ["šš".encode()])
@@ -990,7 +990,7 @@ def test_a_direct_message_to_this_node_is_kept_and_acknowledged(mesh):
 def test_a_setup_retunes_and_a_secondary_channel_is_heard(mesh):
     ws, pl, drv, svc = mesh
     _sent(drv)
-    prefs = pl.ns["prefs"]
+    prefs = pl.app_ctx.prefs
     secret = bytes(range(16))
     prefs.set("preset", "MEDIUM_FAST")
     prefs.set("slot", 1)
@@ -1073,7 +1073,7 @@ def test_a_new_region_retunes_the_radio(mesh):
     ws, pl, drv, svc = mesh
     win = _Window(pl)
     _sent(drv)
-    pl.ns["prefs"].set("region", "US")
+    pl.app_ctx.prefs.set("region", "US")
     moybyte.send("moymesh", "retune")
     _frames(drv)
     assert not lora_sim.air(_node_packet(b"eu", 1234, 1), EU, 11)
@@ -1183,7 +1183,7 @@ def test_on_the_desk_mesh_is_a_window_laid_out_for_its_room(tmp_path):
         win = _Window(pl)
         w, h = ws.app_window_size()
         assert (w, h) != (ws.glass_canvas.w, ws.glass_canvas.h)
-        pl.ns["prefs"].set("log", [{"from": "!5e6f7a8b", "text": "hi", "rssi": -98, "snr": 6.5}])
+        pl.app_ctx.prefs.set("log", [{"from": "!5e6f7a8b", "text": "hi", "rssi": -98, "snr": 6.5}])
         win.run('ui._fire("tick")')
         assert win.last() == "7A8B 4: hi"
     finally:
@@ -1208,7 +1208,7 @@ local push, pop = ui.push, ui.pop
 ui.push = function(n, r) push(n, r); PAGES[#PAGES + 1] = n end
 ui.pop = function() pop(); PAGES[#PAGES] = nil end
 function go_home()
-  while #PAGES > 1 do ui.pop() end
+  while #PAGES > 1 do ui._fire("back") end
 end
 local draw = _draw
 _draw = function()
@@ -1271,7 +1271,7 @@ class _Mesh(_Window):
         self.run(RECORD)
 
     def state(self, log=None, nodes=None, setup=None, **prefs):
-        p = self.pl.ns["prefs"]
+        p = self.pl.app_ctx.prefs
         for k in ("region", "preset", "slot", "hops", "channels", "seen"):
             p.set(k, None)
         for k, v in dict(setup or {}, **prefs).items():
@@ -1388,7 +1388,7 @@ def test_a_heard_message_counts_unread_until_its_thread_opens(window):
     window.drv.escape()
     window.frames()
     assert window.where()[0] == "home"
-    window.pl.ns["prefs"].set("seen", {"ch0": now - 100})
+    window.pl.app_ctx.prefs.set("seen", {"ch0": now - 100})
     _hear(window.drv, _node_packet(b"on the home", int(ANA[1:], 16), 301))
     window.frames()
     window.run("__R = threads.ch0.unread")
@@ -1406,7 +1406,7 @@ def test_a_thread_read_keeps_read_marks_only_for_the_threads_there_are(window):
     window.key("run")                           # ch0 read
     window.run("__R = threads.ch0.unread")
     assert window.get("__R") == 0
-    seen = window.pl.ns["prefs"].get("seen")
+    seen = window.pl.app_ctx.prefs.get("seen")
     assert "ch0" in seen and not set(seen) & set(stale)
 
 

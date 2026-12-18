@@ -137,7 +137,7 @@ def offer(ws):
         try:
             format(card)
         except Exception as exc:  # noqa: BLE001 -- said, and the card is the store's no more than before
-            ws.notices.notice("The card was not formatted", str(exc), "warn")
+            ws.notices.notice("Can't format the card", str(exc), "warn")
             return
         ws.notices.notice("The card is formatted", "Restarting to use it", "ok")
         hook = getattr(ws, "reboot_hook", None)

@@ -34,8 +34,12 @@ from device_util import _diag_note
 
 # How long a join waits for an address before it reads as failed, and the
 # disconnect reasons that end it sooner: the network refused the password
-# (4-way handshake timeout, auth fail, handshake timeout).
-JOIN_MS = 15000
+# (4-way handshake timeout, auth fail, handshake timeout). The wait is
+# moy_ota.DIAL_MS's, for its reason: a P4's association through its C6 can
+# fail four or five attempts before the driver's retry lands it. A join that
+# read as failed can still associate later; Settings watches for that
+# (`wifi_late`).
+JOIN_MS = 30000
 REFUSED = (15, 202, 204)
 
 

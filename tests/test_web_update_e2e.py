@@ -372,7 +372,7 @@ def test_a_busy_board_is_neither_a_goodbye_nor_lost(tmp_path):
     on its one heap for a request) is a board that answered. The page asks
     again and says nothing; it read every 503 as "the console took its
     screen back", which on a Zero, with no screen, read as the board dying
-    (GitHub issue 269 item 1b)."""
+    (#269 item 1b)."""
     web_e2e.require("update")
     with _twin(tmp_path, "headless", busy_after=12.0) as (base, _server):
         p, out = _probes("link_busy.json", base, tmp_path / "shots")

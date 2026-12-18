@@ -60,7 +60,7 @@ def test_the_entry_passes_and_one_past_the_margin_fails():
     assert pd.judge("guition_s3", d) == ([], [])
     d["heap sram free"] = -63.0                 # the 2026-12-03 step
     over, _ = pd.judge("guition_s3", d)
-    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", -20.15, "#91")]
+    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", -20.15, "#360")]
 
 
 def test_held_more_is_worse_for_a_part_and_the_gc_heap():
@@ -74,7 +74,7 @@ def test_held_more_is_worse_for_a_part_and_the_gc_heap():
 def test_a_board_that_gets_better_is_told_to_tighten():
     d = at_entry("p4")
     d["heap sram free"] = -60.0
-    d[pd.PSRAM] = -965.4 + 10.0                 # inside the margin: no word
+    d[pd.PSRAM] = pd.ALLOWANCE["p4"][pd.PSRAM] + 10.0     # inside the margin: no word
     over, tighten = pd.judge("p4", d)
     assert over == []
     assert tighten == [("heap sram free", -60.0, -70.28)]
@@ -82,9 +82,9 @@ def test_a_board_that_gets_better_is_told_to_tighten():
 
 
 def test_a_board_with_no_entry_fails_on_what_it_measured():
-    over, tighten = pd.judge("elecrow_p4", {"heap sram free": -1.0, "sram usb": None})
-    assert over == [("heap sram free", -1.0, None, "#91")] and tighten == []
-    assert "no allowance for elecrow_p4" in pd.over_text("elecrow_p4", over)
+    over, tighten = pd.judge("no_such_board", {"heap sram free": -1.0, "sram usb": None})
+    assert over == [("heap sram free", -1.0, None, "#360")] and tighten == []
+    assert "no allowance for no_such_board" in pd.over_text("no_such_board", over)
 
 
 def test_a_part_the_board_lacks_is_absent_from_its_entry_and_its_metrics():
@@ -184,26 +184,83 @@ QUIET = dict(heap_sram_free=100.0, heap_sram_largest=60.0, heap_psram_free=4000.
 
 
 def test_a_cycle_that_leaves_nothing_is_not_over_and_its_metrics_are_zero():
-    m = pd.cycle_metrics("lua", memory(**QUIET), memory(**QUIET))
-    assert set(m) == {"cycle lua " + n for n in pd.CYCLE}
-    assert all(v["value"] == 0.0 for v in m.values())
-    assert pd.cycle_over(memory(**QUIET), memory(**QUIET)) == []
+    reads = [memory(**QUIET)] * 6
+    m = pd.cycle_metrics("lua", reads)
+    assert set(m) == {"leak lua " + n for n in pd.CYCLE}
+    assert all(v["value"] in (0.0, None) for v in m.values())
+    assert m["leak lua heap sram free"]["value"] == 0.0
+    assert pd.cycle_over(reads) == []
 
 
 def test_a_code_sector_or_lua_bytes_left_behind_are_over():
     after = dict(QUIET, code_used=404.0, code_free=996.0, lua_heap_sram=6.0,
                  heap_sram_free=98.0)
-    over = {n: v for n, v, _f in pd.cycle_over(memory(**QUIET), memory(**after))}
+    over = {n: v for n, v, _f in pd.cycle_over([memory(**QUIET), memory(**after)])}
     assert over == {"code used": 4.0, "code free": -4.0, "lua heap sram": 6.0}
+
+
+def test_a_leak_is_the_last_read_less_the_best_so_a_pool_let_go_is_none():
+    """What the session pooled before the cycle and the cycle let go reads
+    no leak (the 63 KiB buffer a full pass reached the cycle with, which a
+    subset run never had); what grows read by read is a leak from its
+    least."""
+    pooled = memory(**dict(QUIET, psram_buffers=113.6, heap_psram_free=3936.4))
+    reads = [pooled] + [memory(**QUIET)] * 5
+    assert pd.cycle_moves(reads)["psram buffers"] == 0.0
+    assert pd.cycle_moves(reads)[pd.PSRAM] == 0.0
+    assert pd.cycle_over(reads) == []
+    growing = [pooled] + [memory(**dict(QUIET, psram_buffers=50.0 + 2 * i))
+                          for i in range(5)]
+    assert pd.cycle_moves(growing)["psram buffers"] == 8.0
+    assert [n for n, _v, _f in pd.cycle_over(growing)] == ["psram buffers"]
+    trace = pd.cycle_trace(growing, ["psram buffers"])
+    assert trace == {"psram buffers": [113.6, 50.0, 52.0, 54.0, 56.0, 58.0]}
+
+
+def test_a_low_water_is_information_never_a_leak():
+    reads = [memory(**dict(QUIET, heap_sram_low=80.0)),
+             memory(**dict(QUIET, heap_sram_low=40.0))]
+    m = pd.cycle_metrics("python", reads)["leak python heap sram low"]
+    assert m["value"] == -40.0 and not pp.gated(m)
+    assert pd.cycle_over(reads) == []
+
+
+def test_every_memory_is_a_figure_of_the_cycle():
+    """#320's last box: the code area by kind, PSRAM and internal SRAM by
+    owner with their free, largest and low, the Python and Lua heaps."""
+    for name in ("code used", "code free", "code held", "code python", "code lua",
+                 "code aot", "code elf", "heap psram largest", "heap psram low",
+                 "heap sram largest", "heap sram low", "heap gc live", "lua heap sram",
+                 "lua heap psram", "lua heap services", pd.PSRAM):
+        assert name in pd.CYCLE, name
+    for kind in pp.PSRAM_KINDS:
+        assert "psram " + kind in pd.CYCLE
+    for part in pp.SRAM_PARTS:
+        assert "sram " + part in pd.CYCLE
 
 
 def test_psram_moves_net_of_a_gc_area_and_a_gc_area_is_no_leak():
     after = dict(QUIET, heap_psram_free=3488.0, heap_gc_held=1536.0)
-    assert pd.cycle_moves(memory(**QUIET), memory(**after))[pd.PSRAM] == 0.0
-    assert pd.cycle_over(memory(**QUIET), memory(**after)) == []
+    assert pd.cycle_moves([memory(**QUIET), memory(**after)])[pd.PSRAM] == 0.0
+    assert pd.cycle_over([memory(**QUIET), memory(**after)]) == []
 
 
 def test_a_runtime_the_board_lacks_reads_none_never_zero():
-    m = pd.cycle_metrics("elf", {}, {})
+    m = pd.cycle_metrics("elf", [])
     assert m and all(v["value"] is None for v in m.values())
-    assert pd.cycle_over({}, {}) == []
+    assert pd.cycle_over([]) == []
+
+
+def test_the_soak_fails_a_figure_past_its_allowance_of_the_boot():
+    """THE SOAK (#389): room lost the worse way past its allowance fails, a
+    Lua heap left holding fails, a figure either reading lacks holds
+    nothing, and every figure is one the soak's lines read."""
+    boot = {"heap psram room": 4800.0, "lua heap psram": 0.0, "heap gc largest": None}
+    end = {"heap psram room": 2900.0, "lua heap psram": 20.0, "heap gc largest": 10.0}
+    over = pd.soak_over(boot, end)
+    assert [o[0] for o in over] == ["heap psram room", "lua heap psram"]
+    assert "4800 -> 2900" in pd.soak_text(over)
+    assert pd.soak_over(boot, {"heap psram room": 4400.0, "lua heap psram": 4.0}) == []
+    read = set(pp.room_metrics(None)) | set(pp.heap_metrics("HEAPCAPS")) \
+        | set(pp.code_metrics(None)) | set(pp.owners_metrics(None))
+    assert set(pd.SOAK) <= read

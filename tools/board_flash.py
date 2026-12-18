@@ -641,7 +641,6 @@ def install_addon(board_dir, port, reset=True):
 
 SEED_DIR = ROOT / "system_carts"
 CART_SKIP = ("thumbs", "__pycache__")
-KEPT = ("pmem.bin", "config.json")        # moy_seed._RESEED_PRESERVE
 
 
 def offered_carts(seeds=SEED_DIR):
@@ -699,30 +698,30 @@ def install_carts(board_dir, port, reset=True, seeds=SEED_DIR):
     folder, over the board's REPL (carts_plan: the `[roster] install` the
     store lacks and did not remove, and every one it holds at an older
     version), each copied
-    beside the carts folder and moved in by one rename with its saves and
-    config kept, the store's reserve kept free; then with `reset` a reset. 0,
-    or 1 with what went wrong."""
+    beside the carts folder and moved in by one rename with what the store's
+    own re-seed keeps (its `seed_version` and `seed_room`, moy_seed.h), the
+    store's reserve kept free; then with `reset` a reset. 0, or 1 with what
+    went wrong: an image without those rows (one older than this tree's)
+    takes this tree's image first."""
     import json
     import shutil
     root = board_config.load(board_dir)["flash"]["addon"]
     stage = root.rsplit("/", 1)[0] + "/install"
     if not _await_repl(board_dir, port, "the official carts"):
         return 1
-    look = ("import os, json\n"
+    look = ("import os, json, moy_store\n"
+            "room = hasattr(moy_store, 'seed_room')\n"
             "h = {}\n"
-            "for n in os.listdir(%r):\n"
+            "for n in (os.listdir(%r) if room else ()):\n"
             "    if n.endswith('.moy'):\n"
-            "        try:\n"
-            "            h[n] = int(json.load(open(%r + '/' + n + '/manifest.json')).get('version', 0))\n"
-            "        except Exception:\n"
-            "            h[n] = 0\n"
+            "        h[n] = moy_store.seed_version(%r + '/' + n) or 0\n"
             "try:\n"
-            "    import moy_store\n"
             "    r = moy_store.removed_load(%r).split()\n"
             "except Exception:\n"
             "    r = []\n"
             "s = os.statvfs(%r)\n"
-            "print('MOYCARTS', json.dumps({'have': h, 'removed': r, 'block': s[0], 'free': s[0] * s[3]}))\n"
+            "print('MOYCARTS', json.dumps({'have': h, 'removed': r, 'block': s[0], 'free': s[0] * s[3],"
+            " 'room': room}))\n"
             % (root, root, root, root))
     r = _mpremote(port, "exec", look)
     line = [ln for ln in r.stdout.splitlines() if ln.startswith("MOYCARTS ")]
@@ -730,6 +729,10 @@ def install_carts(board_dir, port, reset=True, seeds=SEED_DIR):
         print("!! the official carts: the store did not answer:\n%s%s" % (r.stdout, r.stderr))
         return 1
     got = json.loads(line[-1].split(" ", 1)[1])
+    if not got.get("room"):
+        print("!! the official carts: the board's image has no moy_store.seed_room; "
+              "flash this tree's image first")
+        return 1
     offered = offered_carts(seeds)
     image = board_config.roster_only(board_dir) or tuple(f[:-4] for f in offered)
     plan = carts_plan(got["have"], offered, board_config.roster_install(board_dir), image,
@@ -745,17 +748,24 @@ def install_carts(board_dir, port, reset=True, seeds=SEED_DIR):
           "            os.remove(p)\n"
           "        except OSError:\n"
           "            pass\n")
-    swap = (rm + "st, d = %r, %r\n"
-            "for k in %r:\n"
+    # What the store's re-seed leaves in the folder (moy_seed_room: the
+    # kid's saves and config, and the manifest the new one replaces) moves
+    # into the staged copy, which then takes the folder's place.
+    swap = (rm + "import moy_store\n"
+            "st, d = %r, %r\n"
+            "if moy_store.seed_room(d, %d):\n"
             "    try:\n"
-            "        os.stat(d + '/' + k)\n"
-            "        rm(st + '/' + k)\n"
-            "        os.rename(d + '/' + k, st + '/' + k)\n"
+            "        for k in os.listdir(d):\n"
+            "            if k != 'manifest.json':\n"
+            "                rm(st + '/' + k)\n"
+            "                os.rename(d + '/' + k, st + '/' + k)\n"
             "    except OSError:\n"
             "        pass\n"
-            "rm(d)\n"
-            "os.rename(st, d)\n"
-            "assert os.stat(d + '/manifest.json')[6] == %d\n"
+            "    rm(d)\n"
+            "    os.rename(st, d)\n"
+            "    assert os.stat(d + '/manifest.json')[6] == %d\n"
+            "else:\n"
+            "    rm(st)\n"
             "print('MOY' + 'OK')\n")
     left = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -771,7 +781,8 @@ def install_carts(board_dir, port, reset=True, seeds=SEED_DIR):
             steps = (("exec", rm + "try:\n    os.mkdir(%r)\nexcept OSError:\n    pass\nrm(%r)\n"
                       % (stage, stage + "/" + folder)),
                      ("cp", "-r", clean, ":%s/" % stage),
-                     ("exec", swap % (stage + "/" + folder, root + "/" + folder, KEPT,
+                     ("exec", swap % (stage + "/" + folder, root + "/" + folder,
+                                      offered[folder],
                                       os.path.getsize(os.path.join(clean, "manifest.json")))))
             for step in steps:
                 r = _mpremote(port, *step,

@@ -19,10 +19,10 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
   Junior's Play put full screen, straight back to Junior instead), the
   toolkit's step, the surface's own page step, then leaving the surface.
-- TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
-  a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
-  else the Editor's, wherever no text is typed; Ctrl+PgUp/PgDn, which type
-  none, where text is typed too (a gamepad's L and R press them there).
+- TABS (`tab_step`): Q and E and a desk keyboard's Ctrl+Tab and
+  Ctrl+PgUp/PgDn step the holder's tabs, else the Editor's, wherever no
+  text is typed; a gamepad's L and R (the `l` and `r` buttons, which type
+  nothing) and Ctrl+PgUp/PgDn, which type none, where text is typed too.
 - CONTEXT (`context`): a secondary press (a mouse's right button) or a
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`); on a text editor
@@ -101,7 +101,7 @@ class InputPolicy:
     def __init__(self, ws):
         self.ws = ws
         self._bksp_own = None       # what the hints were last told (`hints`)
-        self._sound = None          # (heard, the run's session) as last applied
+        self._sound = None          # (heard, the run's session, held) as last applied
 
     # -- who holds the keys ------------------------------------------------------
 
@@ -198,8 +198,11 @@ class InputPolicy:
 
     def sound(self, again=False):
         """The front run's session given the mix or taken from it as `heard`
-        says, on a change (a new run's session is one) or `again`; a paused
-        run is left to its pause, which holds the mix itself. A run that has
+        says, on a change (a new run's session is one, and so is a held run
+        given back) or `again`; a paused run is left to its pause, which
+        holds the mix itself, and given the mix once the pause lets it go
+        where it is heard and the pause had none to give back (it was held
+        while unheard: Junior's game hidden with its Editor). A run that has
         ended is not heard: its session stays open for the Music editor's
         bank while the Editor holds its project, out of the mix, where the
         speaker's feeder would render it on the VM's core at every frame
@@ -209,15 +212,16 @@ class InputPolicy:
         au = run.audio
         pl = run.player
         on = self.heard() and (pl.update is not None or pl.draw is not None)
-        if not again and self._sound is not None and self._sound[0] == on \
-                and self._sound[1] is au:
+        held = bool(getattr(pl, "paused_at", 0))
+        m = self._sound
+        if not again and m is not None and m[0] == on and m[1] is au and m[2] == held:
             return
-        self._sound = (on, au)
+        self._sound = (on, au, held)
         na = _audio_session.native()
         if na is None or au is None or not au.h:
             return
         if on:
-            if not getattr(pl, "paused_at", 0):
+            if not held and na.focused() != au.h:
                 au.focus()
         elif na.focused() == au.h:
             na.focus(0)
@@ -420,7 +424,7 @@ class InputPolicy:
         """Cut, Copy and Paste hung at the pointer in the console's menu, as
         a phone's text offers them under a held finger: what a long press or
         a right click on a text editor opens once its document took the word
-        there (`DocBuf.take_word`). Each row the surface's `act(name)`, the
+        there (the document's `take_word`). Each row the surface's `act(name)`, the
         page's action of that name, where `has(name)` says the page declares
         one. True where a row was offered."""
         rows = []

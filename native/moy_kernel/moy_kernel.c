@@ -270,7 +270,7 @@ static void moy_kernel_intake(void) {
     s_last_read = true;
     s_fresh = true;
     nvs_handle_t h;
-    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_blob(h, "crash", r, sizeof(*r)) == ESP_OK) {
             nvs_commit(h);
         }
@@ -286,7 +286,7 @@ const moy_crash_rec_t *moy_kernel_last_crash(void) {
         nvs_handle_t h;
         size_t n = sizeof(*r);
         bool ok = false;
-        if (r != NULL && nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+        if (r != NULL && nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             ok = nvs_get_blob(h, "crash", r, &n) == ESP_OK && n == sizeof(*r)
                  && moy_crash_valid(r);
             nvs_close(h);
@@ -313,20 +313,34 @@ uint32_t moy_kernel_build(void) {
 // The core dump a panic wrote to the coredump partition (sdkconfig.board's
 // CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH; tools/coredump.py reads it): its size
 // once its checksum holds, else 0. A board on a table without the partition,
-// or an image built without the dump, reads 0.
-uint32_t moy_kernel_dump(void) {
+// or an image built without the dump, reads 0. It is read once, at the start
+// before first light (moy_kernel_dump_read): the IDF's check reads the whole dump 32
+// bytes at a time, each read a flash operation that halts the other core
+// through its IPC task, so the check costs a boot with a dump ~25 ms of both
+// cores, and the boot animation plays on core 0 from first light while the
+// console, on core 1, asks for the size (the dev channel's `state`).
+static uint32_t s_dump;
+
+static void moy_kernel_dump_read(void) {
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
     size_t addr = 0, size = 0;
     if (esp_core_dump_image_check() == ESP_OK && esp_core_dump_image_get(&addr, &size) == ESP_OK) {
-        return (uint32_t)size;
+        s_dump = (uint32_t)size;
     }
 #endif
-    return 0;
+}
+
+uint32_t moy_kernel_dump(void) {
+    return s_dump;
 }
 
 bool moy_kernel_dump_clear(void) {
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
-    return esp_core_dump_image_erase() == ESP_OK;
+    if (esp_core_dump_image_erase() != ESP_OK) {
+        return false;
+    }
+    s_dump = 0;
+    return true;
 #else
     return false;
 #endif
@@ -475,7 +489,7 @@ const uint16_t *moy_k_splash_pal(void) {
         s_splash_read = true;
         nvs_handle_t h;
         size_t n = sizeof(s_splash_pal);
-        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             s_splash_kept = nvs_get_blob(h, "splash", s_splash_pal, &n) == ESP_OK
                             && n == sizeof(s_splash_pal);
             nvs_close(h);
@@ -504,7 +518,7 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_blob(h, "splash", pal, sizeof(s_splash_pal)) == ESP_OK
              && nvs_commit(h) == ESP_OK;
         nvs_close(h);
@@ -525,13 +539,14 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
 // change. -2: not read yet; -1: none kept.
 static int8_t s_vol = -2;           // the chime's level
 static int8_t s_anim = -2;          // the boot animation, 0 off
+static int8_t s_card = -2;          // the card slot, 0 turned off
 
 static int kept_u8(const char *key, int8_t *v, int most) {
     if (*v == -2) {
         *v = -1;
         nvs_handle_t h;
         uint8_t b;
-        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
                 *v = (int8_t)b;
             }
@@ -548,7 +563,7 @@ static bool keep_u8(const char *key, int8_t *v, int most, int b) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_u8(h, key, (uint8_t)b) == ESP_OK && nvs_commit(h) == ESP_OK;
         nvs_close(h);
     }
@@ -572,6 +587,14 @@ bool moy_kernel_boot_anim_kept(void) {
 
 bool moy_kernel_boot_anim_keep(bool on) {
     return keep_u8("anim", &s_anim, 1, on ? 1 : 0);
+}
+
+bool moy_kernel_card_kept(void) {
+    return kept_u8(MOY_KERNEL_NVS_CARD, &s_card, 1) != 0;
+}
+
+bool moy_kernel_card_keep(bool on) {
+    return keep_u8(MOY_KERNEL_NVS_CARD, &s_card, 1, on ? 1 : 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -808,6 +831,7 @@ static void *kernel_psram(size_t n) {
 
 // The small-block pool (moy_kernel.h).
 static uint8_t *s_kpool;
+static size_t s_kpool_bytes;
 static multi_heap_handle_t s_kpool_heap;
 #ifdef MOY_HAS_PSRAM
 static portMUX_TYPE s_kpool_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -828,11 +852,19 @@ void *moy_kpool_alloc(size_t n) {
 }
 
 bool moy_kpool_free(void *p) {
-    if (s_kpool == NULL || (uint8_t *)p < s_kpool || (uint8_t *)p >= s_kpool + MOY_KPOOL_BYTES) {
+    if (s_kpool == NULL || (uint8_t *)p < s_kpool || (uint8_t *)p >= s_kpool + s_kpool_bytes) {
         return false;
     }
     multi_heap_free(s_kpool_heap, p);
     return true;
+}
+
+size_t moy_kpool_size(const void *p) {
+    if (s_kpool == NULL || (const uint8_t *)p < s_kpool
+        || (const uint8_t *)p >= s_kpool + s_kpool_bytes) {
+        return 0u;
+    }
+    return multi_heap_get_allocated_size(s_kpool_heap, (void *)p);
 }
 
 bool moy_kpool_stats(size_t *high, uint32_t *misses) {
@@ -843,11 +875,16 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
     }
     multi_heap_info_t i;
     multi_heap_get_info(s_kpool_heap, &i);
-    *high = MOY_KPOOL_BYTES - i.minimum_free_bytes;
+    *high = s_kpool_bytes - i.minimum_free_bytes;
     return true;
 }
 
 #include <time.h>
+
+// The services' pool (native/moycore/moycore_svc.h, THE POOL); an image
+// without the Lua tier's services has none.
+void moycore_svc_reserve(void);
+#pragma weak moycore_svc_reserve
 
 static void moy_kernel_reserve(void) {
     // newlib's struct tm for this task, which its gmtime makes at the first
@@ -861,14 +898,19 @@ static void moy_kernel_reserve(void) {
     }
     #ifdef MOY_HAS_PSRAM
     if (s_kpool == NULL) {
-        s_kpool = moy_kalloc(MOY_KPOOL_BYTES, MOY_KMEM_PSRAM);
-        s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, MOY_KPOOL_BYTES) : NULL;
+        size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
+        s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
+        s_kpool = moy_kalloc(s_kpool_bytes, MOY_KMEM_PSRAM);
+        s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;
         if (s_kpool_heap != NULL) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);
         }
     }
     #endif
     moy_play_reserve(kernel_psram);
+    if (moycore_svc_reserve != NULL) {
+        moycore_svc_reserve();
+    }
     moy_aud_reserve();
     #ifdef MOY_KERNEL_PANEL
     moy_k_scr_reserve();
@@ -1056,6 +1098,25 @@ static bool trace_start(void) {
     return heap_trace_start(HEAP_TRACE_LEAKS) == ESP_OK;
 }
 
+// The record of the block at [at, at + size), as trace_print's lines.
+static void trace_one(const char *tag, uintptr_t at, uint32_t size) {
+    heap_trace_record_t r;
+    size_t n = heap_trace_get_count();
+    for (size_t i = 0; i < n; i++) {
+        if (heap_trace_get(i, &r) != ESP_OK || r.address == NULL
+            || (uintptr_t)r.address < at || (uintptr_t)r.address >= at + size) {
+            continue;
+        }
+        printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)(uintptr_t)r.address,
+               (unsigned)r.size);
+        for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
+            printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
+        }
+        printf("\n");
+        return;
+    }
+}
+
 // Each record of a block the walk holds, after the walk's lines.
 static void trace_print(const char *tag, const walk_t *w) {
     heap_trace_record_t r;
@@ -1129,6 +1190,105 @@ bool moy_kernel_heapwalk_run(const char *tag) {
     printf("HEAPWALK %s window 0x%08x 0x%08x\n", tag, (unsigned)lo, (unsigned)hi);
     heapwalk_in(tag, false, 1u, lo - WALK_PAD, hi + WALK_PAD);
     return true;
+}
+
+// THE GAPS (#389): what parts PSRAM's free space. Each free block of
+// GAPS_FREE or more (one that can hold a page), and between two of them the
+// used blocks that part them: their count, their bytes and the GAPS_TOP
+// largest, each with its first word, the site that booked it (0: a block
+// the ledger did not book) and its owner: `cache`, the kind of the ledger's
+// row that holds it, `row` (a run's or a service's own) or `-` (none).
+// `HEAPWALK tag gap free ADDR SIZE`, then `HEAPWALK tag gap used N BYTES` and
+// `HEAPWALK tag gap by ADDR SIZE W0 SITE OWNER` lines.
+#define GAPS_MAX 96
+#define GAPS_TOP 6
+#define GAPS_FREE (64u * 1024u)
+typedef struct {
+    uintptr_t at;
+    uint32_t size, n, bytes;
+    struct { uintptr_t at; uint32_t size, w0; } top[GAPS_TOP];
+} gap_t;
+typedef struct {
+    uint32_t n;
+    gap_t g[GAPS_MAX];          // even: a run of used blocks; odd: a free block
+} gaps_t;
+
+static bool gap_block(walker_heap_into_t heap, walker_block_info_t blk, void *user) {
+    (void)heap;
+    gaps_t *w = user;
+    if (w->n >= GAPS_MAX - 1u) {
+        return true;
+    }
+    if (!blk.used && blk.size >= GAPS_FREE) {
+        w->n++;                                 // the used run before it ends
+        w->g[w->n].at = (uintptr_t)blk.ptr;
+        w->g[w->n].size = (uint32_t)blk.size;
+        w->n++;                                 // a new used run after it
+        memset(&w->g[w->n], 0, sizeof(gap_t));
+        return true;
+    }
+    if (!blk.used) {
+        return true;
+    }
+    gap_t *r = &w->g[w->n];
+    r->n++;
+    r->bytes += (uint32_t)blk.size;
+    int k = GAPS_TOP - 1;
+    if (blk.size <= r->top[k].size) {
+        return true;
+    }
+    while (k > 0 && blk.size > r->top[k - 1].size) {
+        r->top[k] = r->top[k - 1];
+        k--;
+    }
+    r->top[k].at = (uintptr_t)blk.ptr;
+    r->top[k].size = (uint32_t)blk.size;
+    r->top[k].w0 = blk.size >= 4u ? *(const uint32_t *)blk.ptr : 0u;
+    return true;
+}
+
+static const char *gap_owner(const void *p) {
+    if (moy_mem_cached(p)) {
+        return "cache";
+    }
+    uint32_t row = moy_mem_row_of(p);
+    if (row == 0u) {
+        return "-";
+    }
+    for (uint8_t k = 0; k < MOY_MEM_KINDS; k++) {
+        if (moy_mem_kind_row(k) == row) {
+            return moy_mem_kind_name(k);
+        }
+    }
+    return "row";
+}
+
+void moy_kernel_heapwalk_gaps(const char *tag) {
+    gaps_t *w = moy_kalloc(sizeof(gaps_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (w == NULL) {
+        printf("HEAPWALK %s: no memory\n", tag);
+        return;
+    }
+    heap_caps_walk(MALLOC_CAP_SPIRAM, gap_block, w);
+    for (uint32_t i = 0; i <= w->n && i < GAPS_MAX; i++) {
+        const gap_t *g = &w->g[i];
+        if (i & 1u) {
+            printf("HEAPWALK %s gap free 0x%08x %u\n", tag, (unsigned)g->at, (unsigned)g->size);
+            continue;
+        }
+        printf("HEAPWALK %s gap used %u %u\n", tag, (unsigned)g->n, (unsigned)g->bytes);
+        for (int k = 0; k < GAPS_TOP && g->top[k].size != 0u; k++) {
+            const void *at = (const void *)g->top[k].at;
+            printf("HEAPWALK %s gap by 0x%08x %u 0x%08x 0x%08x %s\n", tag,
+                   (unsigned)g->top[k].at, (unsigned)g->top[k].size, (unsigned)g->top[k].w0,
+                   (unsigned)moy_kmem_site_of(at), gap_owner(at));
+            #if CONFIG_HEAP_TRACING_STANDALONE
+            trace_one(tag, g->top[k].at, g->top[k].size);
+            #endif
+        }
+    }
+    fflush(stdout);
+    moy_kfree(w);
 }
 
 int moy_kernel_heapwalk_trace(void) {
@@ -1315,6 +1475,9 @@ static void moy_vm_task(void *pvParameter) {
     if (err != ESP_OK) {
         ESP_LOGE("esp_init", "can't create event loop: 0x%x\n", err);
     }
+
+    // MOY: the core dump's size, before the boot animation takes core 0.
+    moy_kernel_dump_read();
 
     // MOY: the boot decision; the floor in place of a start.
     moy_boot_decision_t d = moy_kernel_decide();

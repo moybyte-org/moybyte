@@ -378,8 +378,9 @@ def test_a_native_game_s_frame_allocates_nothing(tmp_path):
     call, the blit of what it presented -- allocates nothing on a board's
     model of MicroPython (.claude/rules/shell.md, a play frame allocates
     NOTHING)."""
-    from unix_mp import find_unix_mp, require_unix_mp, runtime_tree
-    exe = find_unix_mp(board_model=True) or require_unix_mp(why="the native game's frame")
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(board_model=True, why="the native game's frame: a board's floats "
+                          "are not boxed, the 64-bit build's are")
     script = tmp_path / "alloc.py"
     script.write_text(ALLOC_SCRIPT.replace("@TREE@", repr(runtime_tree())))
     done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)

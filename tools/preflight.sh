@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run what CI runs, here, before pushing.
+# The gate before every push: the host suite in CI's OS, and what CI does not
+# run (the browser suites and the board images), here.
 #
 #   tools/preflight.sh          # the host job, in CI's own order
 #   tools/preflight.sh --web    # ...plus the browser suites in real Chrome
@@ -7,7 +8,7 @@
 #   tools/preflight.sh --full   # the host job even when only docs changed
 #   tools/preflight.sh --firmware     # ...plus every board's image, built here
 #   tools/preflight.sh --no-firmware  # ...without them even where the change reaches them
-#   tools/preflight.sh --native # the host suite on this machine's OS, not CI's
+#   tools/preflight.sh --native # the host suite and the board images on this machine's OS
 #
 # The host suite -- the desktop MicroPython it drives, the main suite and the
 # serial tests -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
@@ -18,16 +19,19 @@
 # this OS, chosen. Everything else -- the browser builds and suites, the docs
 # check, the toolchain fetches, the tour, the board images -- runs here.
 #
-# The browser suites run on their own when the change touches what CI's
-# web-e2e.yml path filter covers (`web_touched`, below, mirrors that list);
-# `--web` forces them, `--no-web` skips them. Every board's image is built
-# (`tools/board.py pass --all --build-only`) when the change touches what
-# firmware-build.yml's filter covers (`firmware_touched`); `--firmware` forces
-# it, `--no-firmware` skips it. That lane is CI's firmware job: an image under
-# its board's headroom floor, or a board whose staged modules no longer
-# compile, fails here instead of after the push. A local image is CI's within
-# a few KB (same pinned IDF and MicroPython), so the floor reads the same; a
-# warm build is a minute or two a board, and it needs a worktree.
+# The browser suites (tools/preflight_web_suites.txt) run on their own when the
+# change touches what they drive (`web_touched`, below); `--web` forces them,
+# `--no-web` skips them. Every board's image is built (`tools/board.py pass
+# --all --build-only`) when the change touches what an image is built from
+# (`firmware_touched`); `--firmware` forces it, `--no-firmware` skips it: an
+# image under its board's headroom floor, or a board whose staged modules no
+# longer compile, fails here instead of after the push. A warm build is a
+# minute or two a board. It runs in a worktree or in a clone with none, never
+# in the main checkout worktrees hang off (tools/board_pass.py says why). The
+# images build in the board image (tools/ci_image/board.sh, which each build.sh
+# enters itself), with no fallback either: `--native` builds them on this
+# machine's toolchain (MOYBYTE_BUILD_NATIVE=1). Neither lane runs anywhere else: GitHub Actions
+# runs the host suite alone (.github/workflows/ci.yml).
 #
 # The change base is dev as tools/worktree.py reads it: the furthest of the
 # local dev and every remote's (`tools/worktree.py furthest dev`, which fetches
@@ -183,8 +187,7 @@ docs_only() {
   done <<< "${files}"
 }
 
-# Whether the change touches what web-e2e.yml's `paths:` covers: keep this
-# list and that one the same (the workflow is the authority).
+# Whether the change touches what the browser suites drive.
 web_touched() {
   local f
   while IFS= read -r f; do
@@ -195,33 +198,39 @@ web_touched() {
       tools/jet_cart.py|tools/zopfli_gz.py|tools/gen_web_blob.py|tools/wasm_cart.py|tools/gen_chime.py) return 0 ;;
       tools/p8_import.py|tools/p8_lua_port.py|tools/p8_writer.py) return 0 ;;
       tools/os_site.py|tools/pack_store.py|site/os/*|site/build.py) return 0 ;;
-      .github/workflows/web-e2e.yml) return 0 ;;
+      tools/preflight_web_suites.txt) return 0 ;;
     esac
   done <<< "$(changed)"
   return 1
 }
 
-# The browser suites CI drives: the test files web-e2e.yml's drive step names,
-# read from it, so this lane cannot run fewer than CI does
-# (tests/test_preflight_web_filter.py).
+# The browser suites: tools/preflight_web_suites.txt's files, which name every
+# suite gated on MOYBYTE_WEB_E2E (tests/test_preflight_web_filter.py).
 web_suites() {
-  sed -n '/- name: Drive the hosted console in real Chrome/,/- name:/p' \
-    .github/workflows/web-e2e.yml | grep -o 'tests/[A-Za-z0-9_]*\.py'
+  grep -v '^#' tools/preflight_web_suites.txt | grep -o 'tests/[A-Za-z0-9_]*\.py'
 }
 
-# Those suites as CI runs them: a missing prerequisite fails rather than skips
-# (MOYBYTE_REQUIRE_WEB_E2E), and a run that skipped anything fails as CI's
-# "A skipped browser suite proves nothing" step does.
+# Those suites with teeth: a missing prerequisite fails rather than skips
+# (MOYBYTE_REQUIRE_WEB_E2E), and a run that skipped anything proves nothing,
+# so it fails. Like the host suite, the tests marked `serial` (a chime heard on
+# the beat needs an audio thread the other Chromes do not starve) run alone
+# after the rest.
 browser_suites() {
-  local xml="${TOUR_DIR}/web-e2e.xml" suites
+  local xml="${TOUR_DIR}/web-e2e.xml" xml1="${TOUR_DIR}/web-e2e-serial.xml" suites rc
   mapfile -t suites < <(web_suites)
-  [ "${#suites[@]}" -gt 0 ] || { echo "no suites in web-e2e.yml's drive step"; return 1; }
+  [ "${#suites[@]}" -gt 0 ] || { echo "no suites in tools/preflight_web_suites.txt"; return 1; }
   env MOYBYTE_WEB_E2E=1 MOYBYTE_REQUIRE_WEB_E2E=1 "${PY}" -m pytest -p xdist -n 4 -rs -q \
-    --junitxml="${xml}" "${suites[@]}" || return 1
-  "${PY}" - "${xml}" <<'PY'
+    -m "not serial" --junitxml="${xml}" "${suites[@]}" || return 1
+  rc=0
+  env MOYBYTE_WEB_E2E=1 MOYBYTE_REQUIRE_WEB_E2E=1 "${PY}" -m pytest -rs -q \
+    -m serial --junitxml="${xml1}" "${suites[@]}" || rc=$?
+  [ "${rc}" = 0 ] || [ "${rc}" = 5 ] || return 1     # 5: no serial test among them
+  "${PY}" - "${xml}" "${xml1}" <<'PY'
+import os
 import sys
 import xml.etree.ElementTree as ET
-suites = list(ET.parse(sys.argv[1]).getroot().iter("testsuite"))
+suites = [s for x in sys.argv[1:] if os.path.exists(x)
+          for s in ET.parse(x).getroot().iter("testsuite")]
 tests = sum(int(s.get("tests", 0)) for s in suites)
 skipped = sum(int(s.get("skipped", 0)) for s in suites)
 if skipped or not tests:
@@ -229,8 +238,7 @@ if skipped or not tests:
 PY
 }
 
-# Whether the change touches what firmware-build.yml's `paths:` covers: keep
-# this list and that one the same (tests/test_preflight_web_filter.py).
+# Whether the change touches what a board's image is built from.
 firmware_touched() {
   local f
   while IFS= read -r f; do
@@ -239,14 +247,13 @@ firmware_touched() {
       tools/esp32_build_lib.sh|tools/board_config.py|tools/gen_web_blob.py) return 0 ;;
       tools/zopfli_gz.py|tools/gen_device_carts.py|tools/p8_import.py) return 0 ;;
       tools/p8_lua_port.py|tools/p8_writer.py) return 0 ;;
-      .github/workflows/firmware-build.yml) return 0 ;;
     esac
   done <<< "$(changed)"
   return 1
 }
 
 say_failed() {
-  printf '\npreflight: %d step(s) failed in %s -- CI would too:\n' "${fails}" "${TOTAL_DUR}"
+  printf '\npreflight: %d step(s) failed in %s:\n' "${fails}" "${TOTAL_DUR}"
   printf '   %s\n' "${failed[@]}"
 }
 
@@ -276,7 +283,7 @@ if [ "${FULL}" = "0" ] && [ "${WEB}" = "0" ] && [ "${FIRMWARE}" = "0" ] && docs_
 fi
 
 if [ "${WEB}" = "0" ] && [ "${NOWEB}" = "0" ] && web_touched; then
-  printf 'preflight: the change reaches the browser suites (CI runs them) -- the web lane is on (--no-web skips it)\n'
+  printf 'preflight: the change reaches the browser suites -- the web lane is on (--no-web skips it)\n'
   WEB=1
 fi
 
@@ -285,15 +292,15 @@ fi
 # job has none and skips it), and a dist/ from before a rebase fails it for
 # code this branch never touched. Then the binary, which bakes that bundle.
 # Not cached-and-skipped: a stale binary is the failure this is here to catch,
-# and a warm build is under a minute. CI builds the browser console and the
-# board images where no desktop MicroPython tree is, so its host library has no
-# inflater's part (runtime/host/host_native.py): NO_INFLATER builds them so here.
+# and a warm build is under a minute. The browser console and the board images
+# build with a host library that has no inflater's part
+# (runtime/host/host_native.py), as on a tree with no desktop MicroPython.
 NO_INFLATER=(env MOYHOST_NO_INFLATER=1)
 step "browser console builds"                       "${NO_INFLATER[@]}" firmware/web_runner/build.sh
-# Its add-on lives in every board's store, and CI's firmware job writes each
-# board's install (tools/store_image.py) only after the images build: the
-# check reads each store from the board's partition table, so a bundle that
-# outgrows one fails here, image or not.
+# Its add-on lives in every board's store, and a board's install
+# (tools/store_image.py) is written only after its image builds: the check
+# reads each store from the board's partition table, so a bundle that outgrows
+# one fails here, image or not.
 step "the browser console add-on fits every board's store" "${PY}" tools/store_image.py --check
 [ "${NATIVE}" = "1" ] || step "the CI image and its venv" "${IN[@]}" true
 step "desktop MicroPython with the native usermods" "${IN[@]}" make unix-micropython
@@ -312,14 +319,14 @@ step "headless tour (fresh save dir)" \
     --gif "${TOUR_DIR}/demo.gif" --save-dir "${TOUR_DIR}/projects"
 
 if [ "${WEB}" = "1" ]; then
-  # Path-filtered in CI (`web_touched` above). The suites drive the `dist/`
-  # built at the top and the site's `dist_site/`, built here as CI builds it.
+  # On by `web_touched` above or --web. The suites drive the `dist/` built at
+  # the top and the site's `dist_site/`, built here.
   step "the site's browser console builds"       "${NO_INFLATER[@]}" firmware/web_runner/build.sh --site
   step "browser suites in real Chrome, none skipped" browser_suites
 fi
 
 if [ "${FIRMWARE}" = "0" ] && [ "${NOFIRMWARE}" = "0" ] && firmware_touched; then
-  printf 'preflight: the change reaches the board images (CI builds them) -- the firmware lane is on (--no-firmware skips it)\n'
+  printf 'preflight: the change reaches the board images -- the firmware lane is on (--no-firmware skips it)\n'
   FIRMWARE=1
 fi
 # The image builds hold the machine's build lock, the one a single board's
@@ -332,6 +339,11 @@ if command -v flock >/dev/null 2>&1; then
   BUILD_LOCK+=(flock "${HOME}/.cache/moybyte-build.lock")
 fi
 if [ "${FIRMWARE}" = "1" ]; then
+  if [ "${NATIVE}" = "1" ]; then
+    export MOYBYTE_BUILD_NATIVE=1
+  else
+    tools/ci_image/board.sh --check || exit 2
+  fi
   step "every board's image builds, above its headroom floor" \
     "${BUILD_LOCK[@]}" "${PY}" tools/board.py pass --all --build-only
 fi
@@ -345,6 +357,6 @@ lane_times ok
 stamp_green full
 printf '\npreflight: green in %s. A push should be too.\n' "${TOTAL_DUR}"
 printf 'ON-GLASS IS NOT IN HERE: the board suites need a board CONNECTED to\n'
-printf 'this machine, which CI has none of. Whoever is at this checkout --\n'
+printf 'this machine. Whoever is at this checkout --\n'
 printf 'person or agent -- runs them when one is plugged in, no permission\n'
 printf 'needed. `tools/board.py ports` says which board is on which port.\n'

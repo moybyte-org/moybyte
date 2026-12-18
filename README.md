@@ -89,10 +89,16 @@ make test                                        # pytest
 .venv/bin/python tools/simulate_desktop.py       # boots the launcher
 ```
 
-You need Python 3.10+ and a C compiler (`cc` or `gcc` on PATH, or `$CC`): the
-simulator draws, plays audio and runs Lua through the same C library as the
-boards. Debian/Ubuntu `sudo apt install build-essential`, Fedora
-`sudo dnf install gcc`, macOS `xcode-select --install`.
+You need Python 3.10+ with its `venv` module, git, a C compiler (`cc` or `gcc`
+on PATH, or `$CC`) and CMake: the simulator draws, plays audio and runs Lua
+through the same C library as the boards, and builds the boards' WebAssembly
+engine for compiled carts with CMake (without it, compiled carts do not run on
+the host and the tests that play them fail). Debian/Ubuntu
+`sudo apt install build-essential cmake git python3-venv`, Fedora
+`sudo dnf install gcc cmake git`, macOS `xcode-select --install` and
+`brew install cmake`. `make test` builds a desktop MicroPython and runs the
+whole host suite, which takes many minutes; `.venv/bin/python -m pytest
+tests/<file>.py` runs one file.
 
 Arrows or WASD move, Z or Space is A, X is B, Enter runs, Super (Cmd, the
 Windows key) opens the menu, Esc quits the simulator. The mouse is the
@@ -108,8 +114,8 @@ touchscreen. Pick **Make** on the launcher to open the editor on any cart.
 # a headless tour, recorded to a GIF (how the GIFs above are made)
 .venv/bin/python tools/simulate_desktop.py --demo --gif demo.gif
 
-# the browser build (downloads emsdk on its first run)
-cd firmware/web_runner && ./build.sh && python serve.py
+# the browser build (downloads emsdk on its first run), served at http://localhost:8321/
+cd firmware/web_runner && ./build.sh && ../../.venv/bin/python serve.py
 ```
 
 `--cart` copies a cart from outside the cart store (`~/.moybyte/projects/`) the
@@ -128,27 +134,41 @@ py -3 -m venv .venv
 ## Write a cart
 
 A cart is a folder (`manifest.json` + `main.py` + `config.json`, plus optional
-sprites, tilemap and sounds). There are no imports; the verbs are globals:
+sprites, tilemap and sounds). There are no imports; the verbs are globals. The
+things in a game are actors the cart makes with `add_actor(tag, tile, x, y)`,
+and an actor keeps any field you give it, so a cart needs no `global`:
 
 ```python
 # a tiny cart: move a ball with the D-pad
-x = y = 0
-
 def _init():
-    global x, y
-    x, y = W // 2, H // 2
+    ball = add_actor("ball", 0, W // 2, H // 2)
+    ball.speed = 120             # pixels a second, kept on the actor
 
 def _update(dt):                 # dt in seconds
-    global x, y
-    speed = 120 * dt
-    if btn("left"):  x -= speed
-    if btn("right"): x += speed
+    ball = actors("ball")[0]
+    step = ball.speed * dt
+    if btn("left"):  move_actor(ball, -step, 0)
+    if btn("right"): move_actor(ball, step, 0)
+    if btn("up"):    move_actor(ball, 0, -step)
+    if btn("down"):  move_actor(ball, 0, step)
 
 def _draw():
     cls(col("dark_blue"))
-    circ(int(x), int(y), 6, col("yellow"))
+    ball = actors("ball")[0]
+    circ(int(ball.x), int(ball.y), 6, col("yellow"))
     print("MOVE ME", 8, 8, col("white"))
 ```
+
+To play it, save it as `main.py` in a folder beside a `config.json` of `{}`
+and this `manifest.json`, then run
+`.venv/bin/python tools/simulate_desktop.py --cart <folder>`; the console asks
+once whether to open a Python cart, which can reach the whole console.
+
+```json
+{"format": "moy-1", "id": "me.ball", "title": "Ball", "runtime": "python", "main": "main.py"}
+```
+
+`docs/handbook/first_game.md` builds a whole game this way, step by step.
 
 For Lua, set `"runtime": "lua"` in the manifest and write `main.lua`.
 `system_carts/moybyte.sakura_lua.moy` is a Lua copy of `system_carts/moybyte.sakura.moy`, and a
@@ -160,9 +180,10 @@ interpreter rather than refusing it, and ESP 88 is a compiled cart besides
 Doom and Jet Teapot.
 
 - [`docs/moy_cart_api.md`](docs/moy_cart_api.md) — the verb table.
-- `system_carts/` — the 22 built-in carts, from a blocks game to Brick Siege,
-  and four test fixtures. Every console is seeded with 21 of them; Bullet
-  Storm is official but waits in Get Carts.
+- `system_carts/` — the built-in carts, from a blocks game to Brick Siege,
+  and the test fixtures (`"fixture": true` in a manifest). Every console is
+  seeded with them but the fixtures and those marked `"seed": false`, which
+  wait in Get Carts.
 - [`docs/blocks_tap_only_red.md`](docs/blocks_tap_only_red.md) — building
   `system_carts/moybyte.tap_only_red.moy` in the block editor, step by step.
 
@@ -181,14 +202,46 @@ Without a toolchain, the [project site](https://os.moybyte.com/)
 flashes a board from Chrome or Edge over Web Serial, using the images from the
 `firmware-latest` release (served at `https://os.moybyte.com/releases/firmware-latest/`).
 
-From source, each board's `build.sh` downloads the MicroPython and ESP-IDF it
-needs into `.build/`, so the first build is slow:
+From source, a board's image builds in Docker, so you need Docker and a user
+that can reach its daemon (`sudo usermod -aG docker "$USER"`, then log in
+again); `tools/ci_image/board.sh --check` says whether you have both. The image
+builds inside the board stage of `tools/ci_image/Dockerfile`, which holds
+ESP-IDF and its toolchains at the release `tools/upstream_pins.env` pins. The
+first build is a large download and takes many minutes, with long quiet
+stretches: it builds that Docker image, fetches MicroPython into `.build/`, and
+compiles every object. Later builds reuse the image and a shared compiler
+cache.
+
+`tools/board.py` builds, flashes and tests a board by its id, the `[board] ota`
+name in its `firmware/<board>/board.toml` (`tools/board.py -h` lists them):
+
+```bash
+.venv/bin/python -m pip install -e '.[device]'    # esptool and pyserial, for the cable
+tools/board.py pass cores3 --build-only           # build the image; no board needed
+tools/board.py cores3 flash --port /dev/ttyACM0   # the first flash names the port
+tools/board.py cores3 state                       # from then on it finds the board itself
+tools/board.py pass cores3                        # build, flash, on-glass suite: one table
+```
+
+`pass` builds this tree's browser console first, because every image names
+the console it carries into the store (its first run fetches the WebAssembly
+toolchain too). A board is found by its USB serial number, which
+`tools/board.py` learns the first time the board answers on a port you named;
+`tools/board.py ports` lists what is plugged in and who holds each port. On
+Linux, opening a serial port needs your user in the `dialout` group. The
+`on-glass` skill (`.claude/skills/on-glass/SKILL.md`) has every verb.
+
+The same builds and flashes as make targets. They build the image alone: with
+no browser console built first (`firmware/web_runner/build.sh`), the image
+says so and carries none.
 
 ```bash
 make firmware-build-tdeck-mainline && make firmware-flash-tdeck-mainline PORT=/dev/ttyACM0
 make firmware-build-p4             && make firmware-flash-p4             PORT=/dev/ttyACM0
 make firmware-build-guition-s3     && make firmware-flash-guition-s3     PORT=/dev/ttyACM0
 make firmware-build-guition-p4     && make firmware-flash-guition-p4     PORT=/dev/ttyACM0
+make firmware-build-elecrow-p4     && make firmware-flash-elecrow-p4     PORT=/dev/ttyACM0
+make firmware-build-cores3         && make firmware-flash-cores3         PORT=/dev/ttyACM0
 make firmware-build-zero           && make firmware-flash-zero           PORT=/dev/ttyACM0
 make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/dev/ttyACM0
 ```
@@ -198,7 +251,9 @@ update channel. Work happens on `dev`, whose builds go to `firmware-beta` with e
 and to boards that pick the beta channel in Settings → CHANNEL.
 
 Each `firmware/<board>/` directory has a README with that board's hardware
-constraints. Read it before changing the board.
+constraints. Read it before changing the board. To port Moybyte to a board
+of your own, `docs/board_port_guide.md` walks it from an empty folder to a
+passing board.
 
 ## Where things live
 
@@ -207,7 +262,7 @@ constraints. Read it before changing the board.
 | `runtime/` | the system: kernel, window managers, Player, Editor. [Its README](runtime/README.md) maps every file. |
 | `system_carts/` | the built-in carts |
 | `firmware/<board>/` | one directory per board, plus `firmware/web_runner/` for the browser build |
-| `native/` | the C modules the boards build in; `native/p4/` is shared by both ESP32-P4 boards |
+| `native/` | the C modules the boards build in; `native/p4/` is shared by every ESP32-P4 board |
 | `tools/` | simulator, GIF recorder, PICO-8 import, on-device test drivers |
 | `docs/` | cart API, shell UX, architecture and design docs |
 | `CLAUDE.md` | the most complete map of the repo. It is written for AI tools, but it is a good first read for people too. |

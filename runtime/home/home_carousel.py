@@ -19,12 +19,11 @@ from array import array
 import home_band as _band
 import ui_draw as _ui_draw
 import layout_base as _lb
-from home_grid import (_COVER_BASE, _COVER_SIDE, DESK_BUTTON_SETS,
+from home_grid import (_BADGE, _COVER_BASE, _specs_of, _COVER_SIDE, DESK_BUTTON_SETS,
                        _draw_broken_badge, _draw_star_badge, _hint_strip, Launcher, _NO_KEYS,
                        PSEUDO_TILE_TYPES, _TAB_NAME)
 
 _G_PASS = [None, None]   # the row a band pass runs on and its geometry (`_geom`)
-_PK = [None, None]       # the row whose paint key was answered last, and the key (`paint_key`)
 # The words of the handheld band's carousel as its last frame left it (moy_uitree.h's
 # uit_carousel): its scroll, its motion (drag, fling, glide bits), the card nearest the
 # centre, the card it rests on, whether it held the keys
@@ -88,6 +87,8 @@ class Carousel(Launcher):
         self._dg = array("i", [0] * 25)     # the desk's geometry words (`_geom_desk`)
         self.keyed = False            # input that may move the selection waits on a pass
         self._down = False            # ...the pointer was down at its last sample
+        self._pk = _band._Keyed(6)    # the paint key (`paint_key`), and what it is made of
+        self._pk_row = [None] * 6
         Launcher.__init__(self, items, layout, names)
 
     # -- geometry ------------------------------------------------------------
@@ -342,17 +343,24 @@ class Carousel(Launcher):
         out.sort(key=lambda e: e[0] == c)
         return out
 
-    def tile_rect(self, i):
+    def tile_rect(self, i, out=None):
         """Card `i`'s box as the band's last frame laid it out (the
         handheld's tile, the desk shelf's card), or None where it lies
-        outside the band."""
+        outside the band; written into the list `out` where one is
+        handed."""
         pg = self._bpage
         if not (0 <= i < len(self.items)) or pg is None:
             return None
         t = self._ct
         if not (pg.carousel_tile(i, t) if self.handheld() else pg.cells_tile(i, t)):
             return None
-        return (t[0], t[1], t[2], t[3])
+        if out is None:
+            return (t[0], t[1], t[2], t[3])
+        out[0] = t[0]
+        out[1] = t[1]
+        out[2] = t[2]
+        out[3] = t[3]
+        return out
 
     def tile_at(self, px, py):
         pg = self._bpage
@@ -381,21 +389,22 @@ class Carousel(Launcher):
         """What the band's pixels depend on besides the offset and the
         statics: the selection, the motion (a card at rest wears its mark),
         whether the tabs or the bar hold the focus (the mark goes), the
-        centre card's title and star. The same tuple while they stand."""
+        centre card's title and star. An int, the same while they stand
+        (`home_band._Keyed`)."""
         it = self.items[self.nearest()] if self.items else None
         f = self.favorite_for
-        title = it and it.get("title")
-        star = it is not None and f is not None and bool(f(it))
-        broken = self.broken_key()
-        k = _PK[1] if _PK[0] is self else None
-        if (k is None or k[0] != self._sel or k[1] != self.moving or k[2] != self.tab_focus
-                or k[3] != title or k[4] != star or k[5] != broken):
-            k = _PK[1] = (self._sel, self.moving, self.tab_focus, title, star, broken)
-            _PK[0] = self
-        return k
+        r = self._pk_row
+        r[0] = self._sel
+        r[1] = self.moving
+        r[2] = self.tab_focus
+        r[3] = it and it.get("title")
+        r[4] = it is not None and f is not None and bool(f(it))
+        r[5] = self.broken_key()
+        return self._pk.of_row(r)
 
     def favorite_rect(self, i):
-        """The centre card's favorite-star badge, at rest."""
+        """The centre card's favorite-star badge, at rest: a list the row
+        keeps, written again on the next ask (a press makes no tuple)."""
         if (self.favorite_for is None or not self.items or i is None
                 or self.moving or i != self.nearest()):
             return None
@@ -407,16 +416,12 @@ class Carousel(Launcher):
         hero = self.hero_rect()
         if hero is not None and hero[2] * _lb.render_scale() < _COVER_SIDE:
             return None                  # a small hero wears no badge (F, the menu)
-        r = hero or self.tile_rect(i)
-        return None if r is None else self._favorite_badge_geom(r)
+        out = self._fav_r
+        r = hero or self.tile_rect(i, out)
+        return None if r is None else self._favorite_badge_geom(r, False, out)
 
     def cover_specs(self):
-        out = []
-        for it in self.items:
-            if it.get("type") in PSEUDO_TILE_TYPES or not it.get("path"):
-                continue
-            out.append((it, _COVER_BASE))
-        return out
+        return _specs_of(self, _COVER_BASE)
 
     def draw(self, cv, key=_NO_KEYS, over=None, beside=None):
         return self.band_pass(cv, None, key, True, over, beside)
@@ -546,7 +551,7 @@ class Carousel(Launcher):
 
     def _set_more(self, q):
         """Whether the desk shelf's card side or its caption moved."""
-        return len(q) < 5 or q[3] != self._geom()[2] or q[4] != self.tab
+        return q[2] != self._geom()[2] or q[3] != self.tab
 
     def band_set(self, s):
         """The band's current card and its words' ink (`Launcher.band_set`),
@@ -556,7 +561,9 @@ class Carousel(Launcher):
         desk = g[9] is not None
         s.side = g[2] if desk else 64
         s.caption = _TAB_NAME.get(self.tab, "") if desk else ""
-        self._set = (self._sel, self.wall_ink, self.on_menu, g[2], self.tab)
+        q = self._set
+        q[2] = g[2]
+        q[3] = self.tab
 
     def _put_more(self, p):
         """Whether what the rows were put from moved beside the items: the
@@ -589,10 +596,10 @@ class Carousel(Launcher):
             # (`r` serves as the card's rect: each reads its first words by index)
             names = self._NAMES
             if star:
-                _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(r),
+                _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(r, False, _BADGE),
                                  bool(self.favorite_for(it)))
             if broken:
-                _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(r))
+                _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(r, _BADGE))
             if not cr:
                 self._card_frame(cv, r)
         cv.clip()
@@ -637,10 +644,10 @@ class Carousel(Launcher):
         if (self.favorite_for is not None and it.get("path")
                 and hero[2] * _lb.render_scale() >= _COVER_SIDE
                 and it.get("type") not in PSEUDO_TILE_TYPES):
-            _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(hero),
+            _draw_star_badge(cv, names, self.theme or {}, self._favorite_badge_geom(hero, False, _BADGE),
                              bool(self.favorite_for(it)))
         if self.is_broken(it):
-            _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(hero))
+            _draw_broken_badge(cv, names, self.theme or {}, self._broken_badge_geom(hero, _BADGE))
         if not cr:
             self._card_frame(cv, hero)
         cv.clip()

@@ -13,9 +13,16 @@
 // partition, as MicroPython's port registers it). Its networks are tried in
 // order, the last joined first, as the OS's autoconnect does.
 //
+// THE CHANNEL'S MANIFEST (moy_install.h, THE CHANNEL'S IMAGE) is fetched
+// from the url the OS's own override names (update/ota.json in the store's
+// update directory, on the card where the store is the card's) for the
+// installer's channel, else the release's.
+//
 // THE STREAM is moy_httpc with MOY_HTTPC_SIGNED: TLS without a certificate
 // check, the signed manifest and the image's SHA-256 doing the work. A read
 // that fails reconnects and asks for the rest with a range request.
+
+#include "moy_platform.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -33,7 +40,9 @@
 
 #include "installer.h"
 #include "lfs2.h"
+#include "moy_install.h"
 #include "moy_json.h"
+#include "moy_net.h"
 #include "moy_ota.h"
 
 #define NVS_NS "moy_inst"
@@ -43,6 +52,9 @@
 #define JOIN_TRIES 2
 #define RESUMES 5
 #define AGENT "moybyte-installer/" MOY_INSTALLER_BOARD
+#ifndef MOY_INSTALLER_CHANNEL
+#define MOY_INSTALLER_CHANNEL "stable"
+#endif
 
 // ---- the request ---------------------------------------------------------------------
 
@@ -353,7 +365,7 @@ int net_read(uint32_t off, uint8_t *buf, size_t n) {
             inst_log("download stopped at %lu", (unsigned long)(s_at + got));
             return -1;
         }
-        vTaskDelay(pdMS_TO_TICKS(1000 * resumes));
+        vTaskDelay(moy_ticks(1000u * (uint32_t)resumes));
         const char *why = "";
         if (net_up(&why) != 0 || open_at(s_at + (uint32_t)got, NULL, &why) != 0) {
             inst_log("resume at %lu: %s", (unsigned long)(s_at + got), why);
@@ -362,5 +374,45 @@ int net_read(uint32_t off, uint8_t *buf, size_t n) {
         inst_log("resumed at %lu", (unsigned long)(s_at + got));
     }
     s_at += (uint32_t)n;
+    return 0;
+}
+
+// ---- the channel's manifest ----------------------------------------------------------
+
+int net_offer(char *manifest, size_t cap, size_t *n, const char **why) {
+    static char url[512], cfg[1024];
+    size_t got = 0;
+    if ((card_file("update/ota.json", cfg, sizeof(cfg), &got) == 0
+         || flash_file("moy/update/ota.json", cfg, sizeof(cfg), &got) == 0)
+        && moy_install_channel_url(cfg, got, MOY_INSTALLER_CHANNEL, url, sizeof(url)) == 0) {
+        inst_log("channel %s: %s (update/ota.json)", MOY_INSTALLER_CHANNEL, url);
+    } else {
+        moy_ota_release_url(url, sizeof(url), MOY_INSTALLER_CHANNEL, MOY_INSTALLER_BOARD);
+        inst_log("channel %s: %s", MOY_INSTALLER_CHANNEL, url);
+    }
+    if (moy_httpc_init() != 0) {
+        *why = "no memory for the client";
+        return -1;
+    }
+    int status = 0;
+    char *body = NULL;
+    size_t len = 0;
+    if (moy_httpc_get_ex(url, AGENT, MOY_HTTPC_SIGNED, cap, &status, &body, &len) != 0) {
+        *why = "the update server did not answer";
+        return -1;
+    }
+    if (status != 200) {
+        moy_net_free(body);
+        inst_log("http %d for the channel's manifest", status);
+        if (status == 404 || status == 410) {
+            *why = "the channel offers no update";
+        } else {
+            *why = "the update server refused the manifest";
+        }
+        return -1;
+    }
+    memcpy(manifest, body, len);
+    moy_net_free(body);
+    *n = len;
     return 0;
 }

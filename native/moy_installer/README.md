@@ -1,11 +1,11 @@
 # native/moy_installer: the installer in the factory partition
 
-The one-slot consoles (#111) run the OS from `ota_0` and keep this app in
+The one-slot consoles (#385) run the OS from `ota_0` and keep this app in
 `factory`: it copies a new OS into the slot, from a card the OS staged or
 from the network, and boots it. This file is the design (the sources, the
 order of operations, the boot ladder, the tables, the OS's side, what the
 other consoles need; dated 2026-12) and the code's map. The owner's
-decisions are #111's, and so are the measurements (sizes, times, the failure
+decisions are #385's, and so are the measurements (sizes, times, the failure
 runs). The Guition S3 and the Guition P4 run it (2026-12-08), the T-Deck,
 the CoreS3 and the Waveshare P4 too (2026-12-09).
 
@@ -113,12 +113,16 @@ Its sources, in order:
    bus (`native/moy_sd`), FAT or exFAT as the OS reads cards. An installed
    pair becomes `update/cur.bin` and `cur.json`, and the pair installed
    before it `update/old.bin` and `old.json`: the previous image, which the
-   installer writes back when the slot fails (below).
+   installer writes back when the slot fails (below). A console that keeps
+   Settings' Use SD card off (the kernel's NVS key, `moy_boot.h`) has its
+   card left alone here too: no update, saved networks or previous image is
+   read from it.
 2. **The network**, when no card holds an update and the board's
    `[installer] net` names one (the S3 consoles' own radio, a P4's C6):
    the OS asked
    for an install (section 2) and the installer joins the saved network and
-   fetches the image itself.
+   fetches the image itself; or the slot cannot boot and the channel offers
+   another image (below).
 
 **The order of operations is the invariant** (`native/moy_installer/moy_install.h`,
 held by `tests/test_moy_installer.py` with the run cut after every operation):
@@ -157,13 +161,21 @@ source was once written again every poll.
 With nothing to install, the installer looks at `ota_0`: an image that
 verifies and was not `ABORTED` or `INVALID` gets the boot back, an `ABORTED`
 one that verifies gets more boots (section 3), anything else has the card's
-previous image written back once (**owner, 2026-12-09**, closing #111's open
+previous image written back once (**owner, 2026-12-09**, closing #385's open
 point: `update/old.bin`, judged by `old.json` and hashed before the erase as
 any card install, after the network's request had its tries; the tag of the
 one written back is kept in NVS, `moy_inst`/`restored`, so an image that
 fails after its restore waits, never a loop between two bad images, and a
 staged install clears it; the screen says "Putting the previous version
-back"), and otherwise waits,
+back"). Where none is written back and the installer speaks the network,
+it fetches its channel's manifest itself (`moy_install.h`, THE CHANNEL'S
+IMAGE; 2026-12-18): the url the store's `update/ota.json` names for the
+channel the installer was built for, as the OS reads it, else the release's
+(`moy_ota_release_url`, the kernel's recovery floor's too). An image that
+judges, fits this partition table and is not the slot's own is installed as
+a requested one is; the slot's own is not written again ("This version does
+not start"), since it would only fail again. Three tries a boot that do not
+reach it, then it waits too. Otherwise it waits,
 saying what it needs (a card or a cable) and polling the card.
 
 ## 2. The network install
@@ -215,7 +227,7 @@ the network does not answer is made twice.
 
 The first card-less design handed a verified image from the OS to the
 installer in PSRAM across a software restart. The spike built and measured it
-(`283697815`, `9f87aed5c`; the retention runs are #111's): every reset short
+(`283697815`, `9f87aed5c`; the retention runs are #385's): every reset short
 of the RTC domain keeps PSRAM but for the MSPI timing tuning's few bytes at
 its bottom, an RTC-domain reset or deep sleep loses it, the OS must write its
 data cache back itself, and a magic alone is not a record (the scan meets it
@@ -240,10 +252,15 @@ console's today) and one OTA slot beside `factory`:
   reset counts, a person's reset button or a power cut during the new OS's
   first boot included, so a good image can arrive at the installer
   `ABORTED`. The installer therefore gives an `ABORTED` image that verifies
-  `MOY_INST_RETRIES` more boots (a count of its own in NVS, `moy_inst`/`given`,
-  started again by any boot of a slot that was not `ABORTED`) before it waits
-  for a card or a cable: a count of boots rather than of failures the OS
-  proved, for the reasons in `moy_install.h`'s THE BOOT LADDER. The cable
+  more boots (a count of its own in NVS, `moy_inst`/`given`, started again by
+  any boot of a slot that was not `ABORTED`) before it waits for a source,
+  and the reset that brought it up says what each boot costs: one the image
+  made (a panic, a watchdog, a brownout, its own restart) a third of the
+  budget, `MOY_INST_RETRIES` such boots; one from outside (power-on, the
+  reset pin a cable's line or a tool pulses, USB, JTAG) a ninth, so a good
+  image survives a bench's resets and one that hangs unseen by any watchdog
+  still reaches the wait through power cycles (`moy_install.h`'s THE BOOT
+  LADDER). The cable
   flash (`tools/board.py BOARD flash`) never resets a board that is still
   printing its boot; it resets only one that is silent or sits in its ROM
   loader.
@@ -325,7 +342,7 @@ leaves free above the floor (`native/moy_store/code_area.md`, section 1).
   in `ota_0` (`tools/patch_makeimg_slot.py`) and the installer in `factory`
   (`tools/installer_build.py place`); `tools/ota_layout.py`'s id follows the
   table, so a console on another table is offered a cable install.
-- The installer's own update (#111 decision 3; `moy_ota.h`, THE
+- The installer's own update (#385 decision 3; `moy_ota.h`, THE
   INSTALLER'S UPDATE): a release's manifest carries the board's installer as
   an `installer` block under its own signature (`installer_sig`,
   `tools/ota_sign.py`'s `canonical_installer`; the publisher reads its
@@ -348,15 +365,13 @@ leaves free above the floor (`native/moy_store/code_area.md`, section 1).
 Each takes the tables above and an `[installer]` in its board.toml, and:
 
 - **The Elecrow P4** (converted 2026-12-11, when its two 6.5 MiB slots
-  could no longer hold the image; built, not yet run on glass): the Guition
-  P4's installer and its rules (the 16 MB P4 table, the installer's own
-  update of section 5) on its own panel reset pin and its 1-bit SDMMC card
-  (a `sdmmc0` row with no `d1`), with no `net`. Its C6 runs Elecrow's
-  factory slave, whose ESP-Hosted version is unread: the guard needs the
-  manifest's `c6.hosted` and that slave's major to agree with the
-  installer's host (section 2) before its installer may speak the network,
-  so it installs from a card until that major is read and `net = "hosted"`
-  is declared.
+  could no longer hold the image): the Guition P4's installer and its rules
+  (the 16 MB P4 table, the installer's own update of section 5) on its own
+  panel reset pin and its 1-bit SDMMC card (a `sdmmc0` row with no `d1`),
+  with `net = "hosted"` since 2026-12-17: its C6 speaks ESP-Hosted major 2
+  (Elecrow's factory slave is 2.12.3, and the Waveshare's `c6_slave/` image
+  runs there), the installer's host's, so a console with Use SD card off
+  updates over the air.
 
 What every board takes from the ones that run it:
 

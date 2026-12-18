@@ -1,4 +1,4 @@
-"""The Map tab's selection flipped across, flipped over and rotated (GitLab #12).
+"""The Map tab's selection flipped across, flipped over and rotated (#91).
 
 The Art tab's three transforms (`PaintEditor.flip_h/flip_v/rotate`) over map
 cells: the same bodies, one undo step each, and the Art tab's rule that a

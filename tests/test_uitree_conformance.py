@@ -10,7 +10,9 @@ What each fixture holds the two layers to:
 - the same pixels in the page's content, the bar and the hints band left out
   (`test_the_same_content`), and on the whole glass (`test_the_same_glass`);
 - the reference's trace and dump verbatim (`test_lua_trace_is_the_references`,
-  `test_lua_dump_is_the_references`): the reference is the Python layer, its output kept in NAME/trace.txt and NAME/dump.txt.
+  `test_lua_dump_is_the_references`): the reference is the Python layer's
+  trace and the engine's dump of the Python build (each prop's source and
+  its value now), kept in NAME/trace.txt and NAME/dump.txt.
 
 A check that does not hold today is in KNOWN with why; it runs
 as a strict xfail, so it fails the day it holds and its line must go.
@@ -67,15 +69,9 @@ def trace_open(lines):
         if line is not None:
             out.append(line)
     return out
-LUA_DUMP = ("the dump's grammar is open (F-30); Lua keys nodes by kind (`info`), Python by kind and "
-            "number (`info#0`); Lua prints the head and the props' sources, Python each bound "
-            "prop's value now")
-KNOWN = {
-    ("dump", "counter", None): LUA_DUMP, ("dump", "list", None): LUA_DUMP,
-    ("dump", "pages", None): LUA_DUMP, ("dump", "gates", None): LUA_DUMP, ("dump", "kinds", None): LUA_DUMP,
-    ("dump", "lists", None): LUA_DUMP, ("dump", "pictures", None): LUA_DUMP, ("dump", "rowtabs", None): LUA_DUMP,
-    ("dump", "spacing", None): LUA_DUMP,
-}
+
+
+KNOWN = {}
 for _n in NAMES:
     KNOWN[("content", _n, DESK)] = LUA_SCALE
     KNOWN[("glass", _n, DESK)] = LUA_SCALE
@@ -197,7 +193,8 @@ def _expected(name, what):
 
 @pytest.mark.parametrize("name,config", _params("reference"))
 def test_the_reference_matches_its_records(name, config):
-    """The Python layer's trace and dump are the records the Lua half is held to."""
+    """The Python layer's trace and the engine's dump of its build are the
+    records the Lua half is held to."""
     py, _ = _run("python", name, SMALL)
     assert py == _expected(name, "trace.txt")
     assert C.dump_python(name)[1].splitlines() == _expected(name, "dump.txt")
@@ -225,8 +222,8 @@ WASM = tuple(n for n in NAMES if C.wasm_fixture(n))
 
 
 def _wasm_or_skip():
-    from runtime import wasm_binding, wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if not moy_wasm.available():
         why = wasm_binding.why_unavailable() or "unknown"
         if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
             pytest.fail("the host wasm binding did not build: %s" % why)

@@ -435,7 +435,7 @@ def _caret_mid_view(ws, drv, row):
 
 @pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
 def test_an_undo_leaves_the_caret_and_the_lines_in_view_where_they_were(tmp_path, desk):
-    """GitLab #1: Ctrl+Z undid, but the code moved under the caret. The
+    """#379: Ctrl+Z undid, but the code moved under the caret. The
     in-RAM undo rewrote the buffer from its first line and scrolled back
     only as far as the caret, which then sat at the view's edge; a journal
     walk's rebuilt tab drew its view from the first line on a handheld, and

@@ -9,7 +9,7 @@ and the ones still open. Decisions only. The numbers are elsewhere:
   (`tools/perf_ledger.py`).
 - Issue comments — the story behind a number: a bisect, an A/B, a deep dive.
   #66 for the carts (its moved body sections are indexed in its body), #58 for
-  the P4 desk, #158 for the compiled tier, #67 for the Lua tier, #84 for the
+  the P4 desk, #158 for the compiled tier, #67 for the Lua tier, #352 for the
   window manager (its frame split per part, `tools/wm_split.py`, and every
   control's tap timed on glass, `tools/tap_monkey.py`).
 - `docs/perf_native_gap_v1.md` (#77) — why the boards trail native emulators,
@@ -74,7 +74,7 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | Scroll layers | a pre-rendered background and a window copy (`make_layer`/`draw_layer`) | `e11d4bb87` 2026-06-28 (#54) | `device/device_canvas.py` |
 | S3 cache geometry | 32 KB icache, 64 KB dcache, 32-byte dcache lines; the icache's lines are 32 bytes, the longest ESP-IDF offers on the S3 | `163de4946` 2026-07-03; 32-byte lines `1e06abb93` (#63) | each S3 board's `sdkconfig.board` |
 | SRAM-bounce flush | the panel DMA reads only internal-SRAM bounce slots, never PSRAM: banding gone, and the GDMA layer copy safe again | `2b07f0ea3` 2026-07-03 (#66) | the T-Deck's `native/moy_lcd/modmoy_lcd.c`, the Guition S3's `native/moy_axs/modmoy_axs.c` |
-| Async flush overlap | the flush refills a bounce slot while the next frame renders | 2026-07 (#40/#43); on the mainline T-Deck `e3bbd710a` 2026-08-16 | `native/moy_flush/moy_flush.c`; `ASYNC_FLUSH` in the T-Deck's `modules/moy_runtime.py` is the one-flag revert |
+| Async flush overlap | the flush refills a bounce slot while the next frame renders | 2026-07 (#40/#43); on the mainline T-Deck `e3bbd710a` 2026-08-16 | `native/moy_flush/moy_flush.c`; `async_flush=False` on the T-Deck's `BandedCompositor` (`modules/moy_runtime.py`) is the one-flag revert |
 | Pump pokes | `pump_if_pending()` after a big native draw, so a heavy frame does not starve the SPI feed | `134008df7` 2026-07-04 (#66) | the S3 panel drivers |
 | Kid mode diag gate | Settings → PERF DIAG off by default: no periodic line, sampler or SD write during play; DIAG SD LOG is its own gate | `134008df7` 2026-07-04, `19d65e4e9` 2026-07-08 (#68) | `runtime/shell/console_settings.py` |
 | REPR_C unboxed floats | a float is not a heap object, which ended the float-boxing micro-stutter | `3cdfc3056` 2026-07-04 (#66) | every console board's `mpconfigboard.h` / build patch |
@@ -90,18 +90,19 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | Map-lookup cache | the index re-aimed for REPR_C, 512 slots on every console board; neither half moves a frame alone, and 1024 buys nothing over 512 | `9462e52d3` 2026-09-21 (#77) | each board's `mpconfigboard.h`; `docs/perf_native_gap_v1.md` §6 |
 | `gc_alloc` run hints | a free-run hint per size class (2–32 blocks), so a multi-block allocation stops re-walking every hole; allocations over 32 blocks still walk, by design | `f4180be09` 2026-09-23 (#66, #77) | `tools/patch_gc_run_hints.py` |
 | Map growth at three quarters full | a hash map above twelve slots grows while a quarter of it is empty, so a lookup that misses (a method on an instance, a builtin in a module) stops within a few probes; every console board and the browser console, the Zeros decline it for its heap | 2026-11-18 (#77) | `tools/patch_map_load.py`; `docs/perf_native_gap_v1.md` §6 |
-| Split-heap growth step cap | one growth of the Python heap adds at most `MOYBYTE_GC_GROW_MAX`, so a small request no longer adds an area the size of the heap; the value is each board's, because every area lengthens every collection (a candidate pointer walks the area list): 512 KB on the S3s, 2 MB on the 1024x600 P4s, 1 MB on the Guition P4 | S3s 2026-11-04; P4s 2026-12-04 (#96) | `tools/patch_gc_grow_step.py`; each board's `mpconfigboard.h` |
-| The mark's heap bounds | a collection takes the lowest and highest address of the split heap's areas once, and the mark rejects a word outside that span with one compare before it walks the area list, so a NULL or a buffer's bytes no longer walk every area; the mark-stack overflow rescan runs the same check; every ESP32 board | 2026-12-04 (#96) | `tools/patch_gc_ptr_bounds.py` |
-| The gc mark stack in PSRAM | the mark pushes every child of an object at once, so a collection's depth is the sum of the widths along a path from a root, and a push past the stack ends the collection in a whole-heap rescan, which on MicroPython's 64 entries was most of every collection; on every board with PSRAM the stack is one PSRAM block made at the first `gc_init`, 4096 entries deep (four times the deepest mark measured, Notes on a grown S3 heap), so its depth costs no internal SRAM, which had capped it per board (a deeper internal stack split the Guition P4's largest internal block and cost the CoreS3 its Bluetooth restart); the mark touches only the stack's top and walks a heap that is PSRAM itself, so a collection costs at most a few percent more than one with the stack in internal SRAM, the quad-PSRAM CoreS3 the most (an A/B on one heap per console, on #96), and the depth ends the rescan Notes paid on a grown heap; the C3 Zero, without PSRAM, keeps it in the MP state at 256, which holds its serving heap | 2026-12-04 (#96) | `tools/patch_gc_stack_psram.py`; the C3 Zero's `mpconfigboard.h`; `tests/test_board_routing.py` |
+| Split-heap growth step cap | one growth of the Python heap adds at most `MOYBYTE_GC_GROW_MAX`, so a small request no longer adds an area the size of the heap; the value is each board's, because every area lengthens every collection (a candidate pointer walks the area list): 512 KB on the S3s, 2 MB on the 1024x600 P4s, 1 MB on the Guition P4 | S3s 2026-11-04; P4s 2026-12-04 (#363) | `tools/patch_gc_grow_step.py`; each board's `mpconfigboard.h` |
+| The mark's heap bounds | a collection takes the lowest and highest address of the split heap's areas once, and the mark rejects a word outside that span with one compare before it walks the area list, so a NULL or a buffer's bytes no longer walk every area; the mark-stack overflow rescan runs the same check; every ESP32 board | 2026-12-04 (#363) | `tools/patch_gc_ptr_bounds.py` |
+| The gc mark stack in PSRAM | the mark pushes every child of an object at once, so a collection's depth is the sum of the widths along a path from a root, and a push past the stack ends the collection in a whole-heap rescan, which on MicroPython's 64 entries was most of every collection; on every board with PSRAM the stack is one PSRAM block made at the first `gc_init`, 4096 entries deep (four times the deepest mark measured, Notes on a grown S3 heap), so its depth costs no internal SRAM, which had capped it per board (a deeper internal stack split the Guition P4's largest internal block and cost the CoreS3 its Bluetooth restart); the mark touches only the stack's top and walks a heap that is PSRAM itself, so a collection costs at most a few percent more than one with the stack in internal SRAM, the quad-PSRAM CoreS3 the most (an A/B on one heap per console, on #363), and the depth ends the rescan Notes paid on a grown heap; the C3 Zero, without PSRAM, keeps it in the MP state at 256, which holds its serving heap | 2026-12-04 (#363) | `tools/patch_gc_stack_psram.py`; the C3 Zero's `mpconfigboard.h`; `tests/test_board_routing.py` |
 | Cart-VM collector on the generational schedule | Lua's incremental collector paced itself into one frame; the generational one does not | `4be6cd4de` 2026-09-20 (#107) | `native/moycore/moycore_lua.c` |
-| The pointer as the compositor's plane | on the DSI compositors (the three P4s) the kernel stamps the pointer into the buffer it shows and the loop moves it between shows, so a mouse move repaints nothing and a visible cursor no longer holds the windowed WM off its still path; measured per screen and event with `tools/wm_split.py` | 2026-12-02 (#84) | `native/moy_glass/moy_cursor.h`; `docs/surface_model_v1.md` §14.1 |
-| The quiet game's copy off the engine | on the Guition P4 the game canvas's copy, which the cart's next tick waits for, is the AXI GDMA's on the bounce worker instead of the SRM engine's (which reads PSRAM at a third of its rate), and the scale is submitted from it in the same job; a cart whose tick filled most of its slot had spent the rest at that fence instead of asleep | 2026-12-04 (#86) | `copy_scale` in `native/p4/moy_ppa/modmoy_ppa.c`, `native/moy_glass/moy_present_rot.c` |
-| The game window on the 320x240 panels | a folded flush whose bezels the glass already holds ships the game's rect alone on the T-Deck and the CoreS3 too (`moy_fold_window` over a straight panel, `moy_fold_band_game`), as the Guition S3's has since 2026-08: a PICO-8 import's 256x240 of the 320x240 panel, which a flush-bound frame waits out for less (the A/B is on #7) | 2026-12-13 | THE GAME WINDOW in `native/moy_lcd/modmoy_lcd.c` |
-| A small canvas in the kernel's front on the 320x240 S3s | a run whose canvas is its own (every PICO-8 import's 128x128) takes the kernel loop's foreground on the T-Deck and the CoreS3, folded into console mode's rect as the Guition S3 folds its game, and a declared view the console shows as a band of rows (the importer's 128x120 trim) goes with it (moy_play.h's `view` op): the console's Python frame, which had driven every such run, is gone from it (the A/B is on #7) | 2026-12-13 | `_front_binder` in `device/desktop_spine.py`; the banded fold's front in `native/moy_glass/modmoy_glass.c` |
-| The audio feeder off the VM's core | the synth renders on core 0, beside the panel's feeder, so a cart's own sound no longer comes out of its frames; on the P4s first (their stereo stage), then on the T-Deck and the CoreS3, where a PICO-8 cart's music had rendered inside every frame of the cart (the A/B is on #7); the Guition S3 keeps core 1 until it is measured there | P4s `e49ad3c62` 2026-11-05; T-Deck and CoreS3 2026-12-13 | `MOY_AUDIO_CORE` in each board's `mpconfigboard.h`; `native/moy_kernel/moy_tasks.h` |
-| A stream's decoder in internal SRAM | REVERTED (owner, 2026-12-10, #81): the media task's stack and decoder state are PSRAM on every board, since a station's start with them internal took a T-Deck's internal SRAM to 8 KB free; a board whose decode does not keep up is measured and decided on its own (the lever was the owner's over QIO flash and an IRAM decoder copy, 2026-11-10) | `28c6bea20` 2026-11-10 (#66) | `native/moy_media/moy_media.h` |
-| A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #91) | `1ad07d5a1` 2026-12-05 (#91) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
-| QIO flash | the S3 boards read their flash over four data lines where DIO had two, so every instruction-cache miss (the firmware, frozen bytecode, a saved copy's native code, a compiled cart in place) refills at twice the rate; the second-stage bootloader switches the chip, so a board that took the image by OTA reads in DIO until a cable flash (the A/B is on #81) | 2026-12-09 (#81) | each S3 board's `sdkconfig.board` |
+| The pointer as the compositor's plane | on the DSI compositors (the three P4s) the kernel stamps the pointer into the buffer it shows and the loop moves it between shows, so a mouse move repaints nothing and a visible cursor no longer holds the windowed WM off its still path; measured per screen and event with `tools/wm_split.py` | 2026-12-02 (#352) | `native/moy_glass/moy_cursor.h`; `docs/surface_model_v1.md` §14.1 |
+| The quiet game's copy off the engine | on the Guition P4 the game canvas's copy, which the cart's next tick waits for, is the AXI GDMA's on the bounce worker instead of the SRM engine's (which reads PSRAM at a third of its rate), and the scale is submitted from it in the same job; a cart whose tick filled most of its slot had spent the rest at that fence instead of asleep | 2026-12-04 (#354) | `copy_scale` in `native/p4/moy_ppa/modmoy_ppa.c`, `native/moy_glass/moy_present_rot.c` |
+| The game window on the 320x240 panels | a folded flush whose bezels the glass already holds ships the game's rect alone on the T-Deck and the CoreS3 too (`moy_fold_window` over a straight panel, `moy_fold_band_game`), as the Guition S3's has since 2026-08: a PICO-8 import's 256x240 of the 320x240 panel, which a flush-bound frame waits out for less (the A/B is on #66) | 2026-12-13 | THE GAME WINDOW in `native/moy_lcd/modmoy_lcd.c` |
+| A small canvas in the kernel's front on the 320x240 S3s | a run whose canvas is its own (every PICO-8 import's 128x128) takes the kernel loop's foreground on the T-Deck and the CoreS3, folded into console mode's rect as the Guition S3 folds its game, and a declared view the console shows as a band of rows (the importer's 128x120 trim) goes with it (moy_play.h's `view` op): the console's Python frame, which had driven every such run, is gone from it (the A/B is on #66) | 2026-12-13 | `_front_binder` in `device/desktop_spine.py`; the banded fold's front in `native/moy_glass/modmoy_glass.c` |
+| The audio feeder off the VM's core | the synth renders on core 0, beside the panel's feeder, so a cart's own sound no longer comes out of its frames; on the P4s first (their stereo stage), then on the T-Deck and the CoreS3, where a PICO-8 cart's music had rendered inside every frame of the cart (the A/B is on #66); the Guition S3 keeps core 1 until it is measured there | P4s `e49ad3c62` 2026-11-05; T-Deck and CoreS3 2026-12-13 | `MOY_AUDIO_CORE` in each board's `mpconfigboard.h`; `native/moy_kernel/moy_tasks.h` |
+| A stream's decoder in internal SRAM | REVERTED (owner, 2026-12-10, #320): the media task's stack and decoder state are PSRAM on every board, since a station's start with them internal took a T-Deck's internal SRAM to 8 KB free; a board whose decode does not keep up is measured and decided on its own (the lever was the owner's over QIO flash and an IRAM decoder copy, 2026-11-10) | `28c6bea20` 2026-11-10 (#66) | `native/moy_media/moy_media.h` |
+| A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #360) | `1ad07d5a1` 2026-12-05 (#360) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
+| QIO flash | the S3 boards read their flash over four data lines where DIO had two, so every instruction-cache miss (the firmware, frozen bytecode, a saved copy's native code, a compiled cart in place) refills at twice the rate; the second-stage bootloader switches the chip, so a board that took the image by OTA reads in DIO until a cable flash (the A/B is on #320) | 2026-12-09 (#320) | each S3 board's `sdkconfig.board` |
+| A lean XIP module | a compiled cart's module runs in place on the chip's own f32, i32 and i64 instructions, its fixed-size memory checked against a constant and its own functions called directly, so in place costs a few percent against a relocated module (the A/B is on #320) | `a543368b2` 2026-12-11, `8d0fcfa92` 2026-12-11 (#320) | `tools/wasm_module.py`'s `XIP_RUNTIME_OPS`, the fork's wamrc (`native/moy_wasm/README.md`) |
 
 What is left in `mp_map_lookup` after the map-lookup levers is the kid
 idiom's miss-before-hit, a VM question: do not re-price it as a cache size
@@ -116,7 +117,7 @@ miss; a method cache keyed by (type, name) is what would remove it.
 - **The GDMA async layer copy against a flush that reads PSRAM** (disabled
   `1e06abb93`, re-enabled under the SRAM-bounce flush `2b07f0ea3`, both
   2026-07-03): it starves the panel's own PSRAM read. It is safe only while the
-  panel reads internal SRAM; `LAYER_COPY_ASYNC` in `device/device_canvas.py`.
+  panel reads internal SRAM; `layer_copy_async`, a `DeviceCanvas` argument (`device/device_canvas.py`) the T-Deck's `moy_runtime.py` passes.
 - **Fold-2, the automatic `map()` cache** (`2fdf2a32b`, turned off on the first
   flash `45d5ce65c`, 2026-07-07): caching `map()` into a keyed layer LOST on the
   device, because the keyed full-region composite reads every pixel where the
@@ -137,13 +138,13 @@ miss; a method cache keyed by (type, name) is what would remove it.
   second scratch cannot shorten. The fence read nothing on the p8 bench's
   carts through the console's frame; in the kernel's front (`e028ae7aa`) a
   flush-bound one waits there, and the game window on the 320x240 panels
-  (`3201f7c94`) shortened the wire it waits for instead. The A/B is on #7.
+  (`3201f7c94`) shortened the wire it waits for instead. The A/B is on #66.
 - **Overlapping the next logic tick with the frame's send** (declined unbuilt
   2026-12-13): the S3 flush is already asynchronous, so the next frame's tick
   runs while the panel takes the last one, and the p8 bench's split showed the
   VM busy for the whole frame with no flush wait. The idle a panel-bound cart
   has is the panel's (the fold fence's wait, above), not the tick's. The
-  split is on #7.
+  split is on #66.
 - **The double game canvas on the P4** (`26e1f9f`, 2026-07-27): copy-on-swap
   to make the deferred composite fence-free; the fence was nearly free and the
   swap's retention copy was not (`docs/perf_native_gap_v1.md` §6).
@@ -154,6 +155,21 @@ miss; a method cache keyed by (type, name) is what would remove it.
   even in pure runs. A batch pays only when the append is C (`make_spr_gate`)
   or the pack is built once and handed whole to one call (`map()`); the C draw
   gates on the root canvas (`7c5c8cfe0`) took the dispatch slice instead.
+- **Code and rodata from PSRAM on the Guition P4** (`CONFIG_SPIRAM_XIP_FROM_PSRAM`,
+  A/B'd and taken back out 2026-12-17, #77): the startup copies the app's
+  text and rodata into PSRAM, and a Python cart's frame is shorter for it,
+  with no DSI underrun, but the copy takes the image's size of PSRAM and
+  the internal SRAM of the boot code ESP-IDF then keeps in IRAM. The
+  compiled carts no longer fit beside the desk: Jet Teapot at full width
+  and a blit565 run in front were refused for memory where the flash
+  image runs both. It needs that PSRAM found elsewhere first; the
+  light-sleep code is the only part of the IRAM cost that is not boot
+  code, and a Python cart reaches it through `machine.lightsleep()`.
+- **A native module's text in flash on the S3s, for speed** (prototyped
+  2026-12-12, measured again 2026-12-15, #320): no faster than its text in
+  PSRAM, which the same instruction cache fetches. A big module runs in
+  place for its PSRAM instead (`native/moy_elf/README.md`, In place on the
+  S3s).
 - **`-O3` for the Lua VM** (2026-08-11): null on both boards; the VM stays at
   `-O2`.
 - **The GIL round-robin divisor and the frame-spill threshold** (declined

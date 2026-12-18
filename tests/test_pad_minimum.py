@@ -1,4 +1,4 @@
-"""The minimum controller (#77): the d-pad, A, B and Start drive every
+"""The minimum controller (#275): the d-pad, A, B and Start drive every
 surface. X, Y and the shoulders are shortcuts a pad may lack (a custom-built
 board's), so what they do is reached with the four as well: the tabs by
 going up to the tab row and choosing there, a page's X (its menu) and Y (its

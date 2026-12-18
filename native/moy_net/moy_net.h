@@ -522,7 +522,7 @@ int moy_tls_low(void);
 // elsewhere the caller names the address (`ip`, network order). PARKED is the
 // glass given to the connection screen; changing it is a kernel epoch.
 
-#define MOY_WC_JOIN_MS 20000
+#define MOY_WC_JOIN_MS MOY_NET_DIAL_MS
 
 enum {
     MOY_WC_OFF = 0,
@@ -556,9 +556,12 @@ int moy_net_link(uint32_t *ip);
 // Whether the kernel's station is asked for a network and has no address yet:
 // a request on the http worker's task waits for it up to MOY_NET_DIAL_MS before
 // it resolves its host, so the console asks for the link and never waits on
-// it (the media service's task waits on the gate itself, moy_net_await).
+// it (the media service's task waits on the gate itself, moy_net_await). The
+// budget is the console's for every wait on a join (device_wifi.JOIN_MS,
+// moy_ota.DIAL_MS): an association through a P4's C6 can fail four or five
+// attempts before moy_wifi.c's backoff lands it, past 20 s (#58).
 int moy_net_dialing(void);
-#define MOY_NET_DIAL_MS 16000u
+#define MOY_NET_DIAL_MS 30000u
 
 // THE NETWORK'S GATE: whether a request may reach the network now. On a board
 // its station's link holds an address (moy_wifi.c): lwIP's tcpip task exists
@@ -734,7 +737,7 @@ static inline int moy_wifi_remember(int ok, const char *password,
 // walk is at, where its board names less than full (MOY_WIFI_TXP_CAP in its
 // mpconfigboard.cmake). The ESP32-C3 SuperMini's falls off a cliff just above
 // 11 dBm: from 12 its page's root (17 KB) slowed, by 13 several times over,
-// and from 17 the board lost its network (2026-12-11, #81 has the numbers);
+// and from 17 the board lost its network (2026-12-11, #320 has the numbers);
 // so it asks 8.5 dBm, which serves the root as 11 does, a step clear of the
 // edge.
 #ifndef MOY_WIFI_TXP_CAP

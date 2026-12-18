@@ -1,4 +1,4 @@
-"""A gamepad alone through every surface a first-time user meets (#60, its
+"""A gamepad alone through every surface a first-time user meets (#242, its
 gamepad row): the home and the desk, the system menu, Settings, Get Carts,
 Files, Notes, Paint, Music, the Editor's tabs and the play sheet, each
 entered, used and left with the pad's buttons and nothing else, and each

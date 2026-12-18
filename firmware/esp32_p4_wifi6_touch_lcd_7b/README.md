@@ -192,10 +192,12 @@ make firmware-monitor-p4 PORT=/dev/ttyACM0         # miniterm @115200
 esp32p4 --port /dev/ttyACM0 --baud 3000000 write_flash 0x2000
 dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
 
-- `build.sh` clones MicroPython v1.28.0 into `.build/` and ESP-IDF v5.5.6
-  (`MOYBYTE_IDF_VER` in `tools/upstream_pins.env`) into `.build/esp-idf`,
-  the checkout every other board reuses, patches `esp_lcd` into the port's
+- `build.sh` runs in the board image (`tools/ci_image/board.sh`, whose
+  ESP-IDF is the release `tools/upstream_pins.env` names, patched), clones
+  MicroPython v1.28.0 into `.build/`, patches `esp_lcd` into the port's
   `IDF_COMPONENTS` (see below), and builds with `BOARD_DIR=boards/MOYBYTE_P4`.
+  Built natively (`MOYBYTE_BUILD_NATIVE=1`) it clones ESP-IDF into
+  `.build/esp-idf`, the checkout every other board's native build reuses.
 - Serial is the CH343 USB-UART bridge (`/dev/ttyACM0`); `mpremote` works, and
   unlike the T-Deck there is no native-takeover USB starvation — the REPL stays
   available.
@@ -206,7 +208,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   sdkconfig fragments + `sdkconfig.board` (PSRAM @ 200MHz, 32MB flash, the
   custom partition table) + `partitions-moybyte-p4.csv`: the table at
   0x10000 and otadata at 0x1D000, one 8.5 MiB app slot (`ota_0`) beside the
-  installer in `factory` (#111, `native/moy_installer`), the 128 KiB coredump
+  installer in `factory` (#385, `native/moy_installer`), the 128 KiB coredump
   partition a panic writes its ESP-IDF core dump to (`tools/coredump.py`
   reads it), `pmem` (128 KiB, `native/moy_store/moy_plog.h`), with the tail
   from 0xA20000 to 32 MB left unlisted (its code area at the end, mapped
@@ -273,7 +275,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
     320×240 off-screen game canvas and hands **`WindowedWM`** (#73's tier, on
     its intended hardware) to the shared boot spine `device/desktop_spine.py`.
     Carts live on the TF card when one mounts (the SD bullet below) and
-    otherwise on the internal-flash VFS at **`/moy/carts`** (`CARTS_ROOT`) — NOT
+    otherwise on the internal-flash VFS at **`/moy/carts`** (`desktop_spine.CARTS_ROOT`) — NOT
     `/moybyte/...`, which shadowed the then-frozen `moybyte` package and killed a
     boot; see the constraint below. A card is optional here.
   - Staged at build (canonical sources elsewhere), and **declared in
@@ -333,10 +335,11 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   (`py __import__("card_store").STATUS`), since a boot line printed before a
   serial host attaches can be dropped. With a card in the slot the desk says it
   too, once a boot, in a dialog with OK (`Notices.card_trouble`): a card that
-  mounted and whose store then failed ("Your card has errors": its carts stay on
+  mounted and whose store then failed ("Can't use this card": its carts stay on
   it, copy them on a computer, then reformat it or try another card), and a
   filesystem the build cannot read ("This card can't be read": reformat it as
-  FAT32 or exFAT). An empty slot says nothing. ONE store per boot, chosen before anything
+  FAT32 or exFAT), each with the cause exact as its last line. An empty slot
+  says nothing. ONE store per boot, chosen before anything
   is written: a card put in later is picked up at the next boot, and the internal
   store stays as it was. The OTA directory (`/moy/update`) and the BLE bond store
   stay on the internal VFS — they are the device's, not the card's.

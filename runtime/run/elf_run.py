@@ -176,8 +176,8 @@ def game_data(ws, cart, ns):
     """What a compiled cart's native module reads at its start (moy_game_data,
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
     scenes and paint images of the extensions its manifest declares, as the
-    console hands a wasm run of the same cart (runtime/host/wasm_host.py,
-    device/moycore_glue.py's WasmRun), and the canvas's words for the
+    console hands a wasm run of the same cart (device/moycore_glue.py's
+    WasmRun, on every tier), and the canvas's words for the
     palette, which a direct-colour frame's drawn pixels become."""
     import struct
     project = getattr(getattr(ws, "run", None), "project", None)
@@ -204,8 +204,7 @@ def game_data(ws, cart, ns):
         put(D_CFG, "", cfg)
     pm = getattr(getattr(project, "pmem", None), "cells", None)
     if pm is not None:
-        vals = [int(c) for c in list(pm)[:256]]
-        put(D_PMEM, "", struct.pack("<%di" % len(vals), *vals))
+        put(D_PMEM, "", bytes(pm))         # 256 int32, as the record keeps them
     exts = wasm_exts(cart)
     if exts & 1:
         put_scenes(ns, lambda name, text: put(D_SCENE, name, scene_rows(text)))
@@ -500,11 +499,19 @@ class ElfRuntime:
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
         return size + 2 * px + stack, max(size, px, stack)
 
-    def memory(self, cart=None):
+    def fit(self, cart):
+        """(need, need_block, free, largest): `footprint` against `memory`,
+        or None with no module -- the Player's fit check (player_fit's
+        `_cart_fit`)."""
+        need = self.footprint(cart)
+        if need is None:
+            return None
+        have = self.memory()
+        return need[0], need[1], have[0], have[1]
+
+    def memory(self):
         """(free, largest block) of the memory a module and its frame take:
-        a board's PSRAM (moy_elf.mem), the host's limit, the same for every
-        `cart`."""
-        del cart
+        a board's PSRAM (moy_elf.mem), the host's limit."""
         mem = getattr(self.engine, "mem", None)
         if mem is None:
             return 32 * 1024 * 1024, 32 * 1024 * 1024
@@ -752,37 +759,34 @@ class ElfGame(RunInput):
                         ((q[3 * i], q[3 * i + 1], q[3 * i + 2]) for i in range(n)))
 
     def _snd_open(self, cart):
-        """The speaker's render-ahead stream for the game's snd, as deep as
-        the manifest's "audio_ring" asks, where nothing else holds it
-        (runtime/system/moybyte.py's snd_open): the audio module when it is
-        the game's, else False."""
+        """The game's own render-ahead stream into the speaker for its snd,
+        as deep as the manifest's "audio_ring" asks, mixed beside every other
+        open run's: (the audio module, the stream's id), else False."""
         try:
             import moy_audio
         except ImportError:  # an image without audio, a host without a compiler
             return False
         try:
-            c = moy_audio.snd_counts()
-            if c is not None and c[4]:
-                return False            # a compiled cart or a process holds it
-            if moy_audio.snd_open(int(cart.get("audio_ring") or 0)) <= 0:
-                return False
+            s = moy_audio.snd_open(int(cart.get("audio_ring") or 0))
         except (AttributeError, OSError, TypeError, ValueError):
             return False
-        if self._e.game_snd(self.pid, True) != 0:
-            moy_audio.snd_close()
+        if s <= 0:
             return False
-        return moy_audio
+        if self._e.game_snd(self.pid, s) != 0:
+            moy_audio.snd_close(s)
+            return False
+        return moy_audio, s
 
     def _snd_close(self):
-        audio = self._snd
-        if audio:
+        snd = self._snd
+        if snd:
             self._snd = False
-            self._e.game_snd(self.pid, False)
-            audio.snd_close()
+            self._e.game_snd(self.pid, 0)
+            snd[0].snd_close(snd[1])
 
     def flush_pmem(self, whole=False):
         """The game's pmem image into the console's Pmem, if it moved, as a
-        wasm run's (runtime/host/wasm_host.py's flush_pmem); `whole`, as it
+        wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it
         is, moved or not: the run's end, after the kernel's front may have
         saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
         img = self._pmem

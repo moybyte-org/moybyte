@@ -41,6 +41,10 @@ typedef struct {
 void moy_buf_free(moy_buf_t *b);
 
 uint32_t moy_fs_crc32(uint32_t crc, const void *p, size_t n);
+// The crc32 of the file at `path`'s bytes continuing `*crc` (moy_fs_crc32's
+// chaining), read a piece at a time, into `*crc`, and its length into `*n`;
+// 0, or the error, with both left as they were.
+int moy_fs_crc32_file(const char *path, uint32_t *crc, uint32_t *n);
 void moy_fs_stamp(const char *data, size_t n, uint32_t *chars, uint32_t *crc);
 
 // The publish marker's roots: set_publish_root, and its cache dropped.

@@ -492,6 +492,7 @@ static void host_stood(moy_ui_ctx_t *c) {
     c->n_cur = c->n_prev;
     memcpy(c->cap_cur, c->cap_prev, c->n_cap_prev * sizeof(moy_ui_cap_t));
     c->n_cap_cur = c->n_cap_prev;
+    memcpy(c->bey_ids, c->bey_was, sizeof(c->bey_ids));
     c->twin_cur = c->twin_prev;
     for (int i = 0; i < MOY_UI_API_KEEP; i++) {
         if (c->keep[i].id) {
@@ -637,38 +638,6 @@ int moy_ui_api_card_clip(const moy_ui_ctx_t *c, int32_t r[4]) {
     r[1] = q.y0;
     r[2] = q.x1 - q.x0;
     r[3] = q.y1 - q.y0;
-    return 1;
-}
-
-int moy_ui_api_band(const moy_ui_ctx_t *c, int32_t out[4]) {
-    moy_ui_box_t pg = c->page;
-    if (c->page_stop == NO_PAGE) {
-        return 0;
-    }
-    rc_t b = mua_rc_of(pg);
-    const moy_ui_keep_t *k = c->page_keep >= 0 ? &c->keep[c->page_keep] : NULL;
-    if (mua_armed(c) && c->fl.stage == 1 && k != NULL && k->id == c->sh.id && !c->fl.unlike) {
-        rc_t u = {0, 0, 0, 0};
-        for (int i = 0; i < c->fl.n; i++) {
-            rc_t f = mua_rc_of(c->fl.box[i]);
-            if (u.x1 <= u.x0) {
-                u = f;
-            } else {
-                u.x0 = f.x0 < u.x0 ? f.x0 : u.x0;
-                u.y0 = f.y0 < u.y0 ? f.y0 : u.y0;
-                u.x1 = f.x1 > u.x1 ? f.x1 : u.x1;
-                u.y1 = f.y1 > u.y1 ? f.y1 : u.y1;
-            }
-        }
-        b = u;
-        if (b.x1 <= b.x0) {
-            b = (rc_t){pg.x, pg.y, pg.x, pg.y};
-        }
-    }
-    out[0] = b.x0 - pg.x;
-    out[1] = b.y0 - pg.y + c->scroll;
-    out[2] = b.x1 - b.x0;
-    out[3] = b.y1 - b.y0;
     return 1;
 }
 

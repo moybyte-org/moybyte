@@ -170,6 +170,35 @@ int moy_fs_read_file(const char *path, size_t cap, moy_buf_t *out) {
     return rc ? rc : moy_fs_read_vol(&v, rest, cap, out);
 }
 
+int moy_fs_crc32_file(const char *path, uint32_t *crc, uint32_t *n) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    int rc = resolve(path, &v, &rest);
+    if (rc == 0) {
+        rc = moy_vol_open(&v, rest, MOY_VOL_READ, &f);
+    }
+    if (rc != 0) {
+        return rc;
+    }
+    uint8_t buf[256];
+    uint32_t c = *crc, total = 0;
+    size_t got = 0;
+    while ((rc = moy_vol_read(f, buf, sizeof buf, &got)) == 0 && got > 0) {
+        c = moy_fs_crc32(c, buf, got);
+        total += (uint32_t)got;
+    }
+    int rc2 = moy_vol_close(f);
+    if (rc == 0) {
+        rc = rc2;
+    }
+    if (rc == 0) {
+        *crc = c;
+        *n = total;
+    }
+    return rc;
+}
+
 int moy_fs_read_vol(const moy_vol_t *v, const char *rest, size_t cap,
                     moy_buf_t *out) {
     moy_vol_file_t *f;

@@ -13,6 +13,7 @@
 #   -- across a reboot                a cart, a setting, the page reconnecting
 #   -- Get Carts                      installs and reinstalls, the devices
 #   -- works offline                  the add-on the page installs
+#   -- the memory cycle               each runtime started and stopped, every memory read
 #   -- the suite's heap trace         the heaps after every test
 #   -- the consoles' web console      the add-on, the served page, sync
 """The browser console, the live socket and SSH: the Zeros' suite (the XIAO,
@@ -56,6 +57,16 @@ pages, which headless Chrome boots (firmware/web_runner/browsershot.mjs).
 
   A MATCH against a console and MOY MESH OVER LORA with a T-Deck are the
   pair stage's (test_pair.py).
+
+THE MEMORY CYCLE. The consoles' cycle (tests/glass/test_perf.py,
+tools/perf_drift.py's CYCLE) on what a Zero runs: an app's Lua service (the
+Echo fixture) started and stopped, and on a board with the in-place loader
+(`moy_xip`, the C3) a signed C module started, run and stopped, each
+perf_pass.CYCLES times after one that warms it, every memory read after each
+(internal RAM, PSRAM where there is any, the Python heap, the services' Lua
+heap, the code area by kind). A leak past its floor fails; the leaks are the
+record's `leak ` metrics, and Python and the compiled tier, which a Zero
+runs no cart of, read None.
 
 THE CLAIM. The password removed, the board serves no SSH; the cable's
 fresh claim opens the console on its URL, the page sets the password and
@@ -192,6 +203,7 @@ class Zero:
         self.out = None
         self._browser, self._browsers = None, 0
         self.resets, self.trace = 0, []
+        self.leaks, self.conditions = {}, {}
         self.given_back = False
         self.deaf = []
 
@@ -497,7 +509,8 @@ def _record(z):
         return
     stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
     image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
-    rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0)
+    rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0,
+                        leaks=z.leaks, conditions=z.conditions)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         json.dump(rec, f, indent=1)
@@ -731,8 +744,8 @@ def sign_in(z):
 
 
 def card_up(pattern, timeout=60000):
-    """The steps that wait for the console's card whose lines match the JS
-    regex `pattern` to be on the glass: open in the console's state, then a
+    """The steps that wait for the console's card whose title or lines match
+    the JS regex `pattern` to be on the glass: open in the console's state, then a
     frame drawn after that (`frames`). A key the console takes before the
     card's first frame leaves the card with no focus, and the next Enter
     answers No: the page's open runs between frames, so a key sent the
@@ -740,7 +753,8 @@ def card_up(pattern, timeout=60000):
     return [
         {"js": "window.__cardAt = null, 1"},
         {"waitFor": "window.__moyState().then(function (s) { "
-                    "if (!(s.card && %s.test(s.card.lines.join(' ')))) return false; "
+                    "if (!(s.card && %s.test([s.card.title].concat(s.card.lines).join(' ')))) "
+                    "return false; "
                     "if (window.__cardAt == null) window.__cardAt = s.frames; "
                     "return s.frames > window.__cardAt; })" % pattern, "timeout": timeout},
     ]
@@ -1640,6 +1654,36 @@ LOOK = ("import gc, sys, micropython, esp32\ngc.collect()\nmicropython.mem_info(
         "print('PYALL', gc.mem_free() + gc.mem_alloc())\n" % Z.INTERNAL_HEAP) + Z.OWNED
 WRONG_PASSWORD = "not-the-bench-password"
 BENCH_WIFI_PASSWORD = "bench-only-never-joined"    # saved beside a network no test joins
+# The weakest the board's network and another saved one may be heard at for
+# the Wi-Fi panel's check to move the board between them: at -85 dBm the bench's second network is missing from one
+# scan in four and a join there can end "no answer" or with a handshake
+# timeout, which the panel reports truthfully as "Still on ...".
+MOVE_RSSI = -75
+
+# What `_heard` runs at the REPL: its scans, each network's strongest reading.
+_HEARD = """
+import time, moy_net
+best = {}
+for _ in range(%d):
+    t0 = time.ticks_ms()
+    got = None
+    while got is None and time.ticks_diff(time.ticks_ms(), t0) < 12000:
+        got = moy_net.wifi_scan(False)
+        time.sleep_ms(100)
+    for s, rssi, _auth in got or ():
+        s = s.decode() if isinstance(s, bytes) else s
+        if s and rssi > best.get(s, -999):
+            best[s] = rssi
+print(repr(best))
+"""
+
+
+def _heard(z, scans=3):
+    """{ssid: the strongest RSSI of `scans` scans} the board's radio hears,
+    scanned with the host's loop stopped (`quiet`)."""
+    with z.quiet() as r:
+        out = r.run(_HEARD % scans, timeout=60)
+    return ast.literal_eval(out.strip().splitlines()[-1])
 
 
 def _wifi_browse(z, base, steps, out, secrets):
@@ -1725,15 +1769,39 @@ def _save_only(ssid, password):
                _when(card, _press(13), "SAVE"), {"wait": 400}])
 
 
+def _wifi_put_back(zero, on, secs=90):
+    """`zero` back as the Wi-Fi check found it, whatever a move left: its
+    wifi.json as it was before the module (the saved networks and their
+    order, the first the one it prefers) and its station on `on`, joined
+    through the board's own backend (zero_wifi.ZeroWifi's `join`, stepped
+    here with the host's loop stopped). A check after this one then starts
+    on the network the bench serves it on, not a repeater a failed move left
+    it on. Prints no password."""
+    doc = zero.before_files.get(STORE + "/wifi.json")
+    with zero.quiet() as r:
+        if doc is not None and r.read(STORE + "/wifi.json") != doc:
+            r.write(STORE + "/wifi.json", doc)
+        said = r.run(
+            "import zero_host, time\n"
+            "w = zero_host.make_wifi('t')\n"
+            "ok, msg = w.request({'action': 'join', 'ssid': %r})\n"
+            "end = time.ticks_add(time.ticks_ms(), %d)\n"
+            "while w._sw is not None and time.ticks_diff(end, time.ticks_ms()) > 0:\n"
+            "    w.step() or time.sleep_ms(50)\n"
+            "print('PUTBACK', msg, w.link()[1])" % (on, secs * 1000), timeout=secs + 30)
+    return said.split("PUTBACK", 1)[-1].strip()
+
+
 @needs("headless")
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
     forgotten and saved (nothing dropped), never the one the board is on;
-    with a second saved network in range, a move to it with a wrong password
-    (the board comes back and the page says so), a move to it that works, and
-    a move back. The passwords are the board's own saved ones, read over the
-    cable and never printed."""
-    from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
+    and, where another saved network and the board's own are both heard at
+    MOVE_RSSI or better (the radio's own scan, `_heard`), a move to it with
+    a wrong password (the board comes back and the page says so), a move to
+    it that works, and a move back. The passwords are the board's own saved
+    ones, read over the cable and never printed."""
+    from test_web_zero_wifi_e2e import _say
     _needs_password(zero)
     doc = json.loads((zero.before_files.get(STORE + "/wifi.json") or b"{}").decode())
     saved = {n["ssid"]: n.get("password") or "" for n in doc.get("networks", []) if n.get("ssid")}
@@ -1743,60 +1811,87 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
                    "LOOK")
     on = look["w"][1]
     assert look["w"][0] and on in saved, "the page's station says %s" % (look["w"],)
-    others = [s for s in saved if s != on and s in look["p"]["nets"]]
+    heard = _heard(zero)
+    print("%s on %s; saved networks heard: %s" % (
+        zero.name, on, {s: heard.get(s) for s in saved}))
+    try:
+        _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard)
+    finally:
+        print("%s put back: %s" % (zero.name, _wifi_put_back(zero, on)))
+
+
+def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
+    """The Wi-Fi check's forget, save and moves (test_the_page_manages_the_boards_wifi)."""
+    from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
     gone, known = ("p.known.indexOf(%s) " + c + " && !p.card" for c in ("< 0", ">= 0"))
-    if others:
-        x = others[0]
-        steps = _forget_only(x) + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")]
-        rest = (_move(x, WRONG_PASSWORD, 2)
-                 + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
-                 + _keys(ENTER) + [_panel("!p.card", 5000)]
-                 + _move(x, saved[x], 1)
-                 + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
-                 + _move(x, None, 1, card="switch")
-                 + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
-                                "window.__moyLinkCard.go) || (s.wifi_panel && "
-                                "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
-                                % json.dumps(x), "timeout": 90000},
-                    {"wait": 1000}, _say("MOVED")])
+
+    # Forget and Save by keys, on the last network heard (the row the keys
+    # reach Forget from, _forget_only), never the one the board is on: a
+    # saved one forgotten and saved again under its own password, any other
+    # saved under a bench password and forgotten.
+    z = look["p"]["nets"][-1]
+    if z == on:
+        pytest.skip("%s hears its own network last: no other row the keys can forget"
+                    % zero.name)
+    if z in saved:
+        steps = (_forget_only(z) + [_panel(gone % json.dumps(z)), {"wait": 1500}, _say("FORGOT")]
+                 + _save_only(z, saved[z])
+                 + [_panel(known % json.dumps(z)), {"wait": 1500}, _say("SAVED")])
     else:
-        # The one saved network in range is the one the board is on, and a
-        # board is never asked to forget that: the last network heard (the
-        # row the keys reach Forget from, _forget_only) is saved under a
-        # bench password, without a join, and that one forgotten.
-        x = look["p"]["nets"][-1]
-        if x in saved:
-            pytest.skip("%s hears its own network last: no other row the keys can forget"
-                        % zero.name)
         secrets.append(BENCH_WIFI_PASSWORD)
-        rest = []
-        steps = (_save_only(x, BENCH_WIFI_PASSWORD)
-                 + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
-                 + _forget_only(x)
-                 + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")])
+        steps = (_save_only(z, BENCH_WIFI_PASSWORD)
+                 + [_panel(known % json.dumps(z)), {"wait": 1500}, _say("SAVED")]
+                 + _forget_only(z)
+                 + [_panel(gone % json.dumps(z)), {"wait": 1500}, _say("FORGOT")])
     out = _wifi_browse(zero, zero.url, steps, tmp_path / "manage", secrets)
-    if rest and "FORGET withheld" not in out:
-        out += _wifi_browse(zero, None, rest, tmp_path / "manage", secrets)
-    forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
+    withheld = None
     if "SAVE withheld" in out:
-        assert x not in saved_again["p"]["known"], saved_again["p"]["known"]
-        assert forgot["w"][:2] == [True, on], forgot["w"]
-        pytest.skip("%s: the scan lost %s before the keys saved it: nothing more pressed"
-                    % (zero.name, x))
-    if "FORGET withheld" in out:
-        if not others:
-            assert x in saved_again["p"]["known"], saved_again["p"]["known"]
-        assert forgot["w"][:2] == [True, on], forgot["w"]
-        pytest.skip("%s: the scan moved under the panel and Forget no longer named the "
-                    "network to forget: nothing pressed" % zero.name)
-    assert x not in forgot["p"]["known"], forgot["p"]["known"]
-    assert forgot["w"][:2] == [True, on], "forgetting dropped the network: %s" % (forgot["w"],)
-    assert x in saved_again["p"]["known"], saved_again["p"]["known"]
-    assert saved_again["w"][:2] == [True, on], saved_again["w"]
-    if not others:
-        print("%s: one saved network in range: another saved and forgotten, no move to make"
-              % zero.name)
+        withheld = "the scan lost %s before the keys saved it" % z
+        if z in saved:
+            with zero.quiet() as r:
+                r.run("import zero_host\nzero_host.make_wifi('t').request({'action': 'add', "
+                      "'ssid': %r, 'password': %r})" % (z, saved[z]))
+    elif "FORGET withheld" in out:
+        withheld = "the scan moved under the panel and Forget no longer named %s" % z
+    else:
+        forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
+        assert z not in forgot["p"]["known"], forgot["p"]["known"]
+        assert forgot["w"][:2] == [True, on], "forgetting dropped the network: %s" % (
+            forgot["w"],)
+        assert z in saved_again["p"]["known"], saved_again["p"]["known"]
+        assert saved_again["w"][:2] == [True, on], saved_again["w"]
+
+    # The moves: to the strongest other saved network, where it and the one
+    # the board is on are both heard at MOVE_RSSI or better. It is unsaved
+    # first through the same backend (ZeroWifi's forget), so the panel asks
+    # its password.
+    others = sorted((s for s in saved if s != on and s in look["p"]["nets"]
+                     and heard.get(s, -999) >= MOVE_RSSI), key=lambda s: -heard[s])
+    if not others or heard.get(on, -999) < MOVE_RSSI:
+        if withheld:
+            pytest.skip("%s: %s: nothing pressed, and no network to move to" % (zero.name,
+                                                                              withheld))
+        print("%s: no saved network to move between at %d dBm or better: saved and "
+              "forgotten only" % (zero.name, MOVE_RSSI))
         return
+    x = others[0]
+    with zero.quiet() as r:
+        assert "forgotten" in r.run("import zero_host\nprint(zero_host.make_wifi('t')"
+                                    ".request({'action': 'forget', 'ssid': %r}))" % x)
+    rest = (_move(x, WRONG_PASSWORD, 2)
+            + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
+            + _keys(ENTER) + [_panel("!p.card", 5000)]
+            + _move(x, saved[x], 1)
+            + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("RESAVED")]
+            + _move(x, None, 1, card="switch")
+            + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
+                           "window.__moyLinkCard.go) || (s.wifi_panel && "
+                           "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
+                           % json.dumps(x), "timeout": 90000},
+               {"wait": 1000}, _say("MOVED")])
+    out = _wifi_browse(zero, zero.url, rest, tmp_path / "move", secrets)
+    resaved = _tagged(out, "RESAVED")
+    assert x in resaved["p"]["known"] and resaved["w"][:2] == [True, on], resaved
     failed = _tagged(out, "FAILED")
     assert failed["p"]["card"] == ["tell", "Still on %s" % on], failed
     assert failed["w"][:2] == [True, on], failed["w"]
@@ -1831,6 +1926,8 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
             time.sleep(2)
     else:
         pytest.fail("%s does not answer at %s after the move back" % (zero.name, zero.served_at))
+    if withheld:
+        pytest.skip("%s: %s: nothing pressed there (the moves passed)" % (zero.name, withheld))
 
 
 # -- the terminal over SSH ------------------------------------------------------------------
@@ -1917,7 +2014,7 @@ def _editor(t, line, keys, timeout=20.0):
     up = t.expect(rb"\x1b\[\?1049h|\$ $", at, timeout)
     if up is None or up.group(0) != b"\x1b[?1049h":
         return re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", t.since(at)).decode(errors="replace")
-    time.sleep(0.5)
+    t.expect(rb"\x1b\[\?25h", at, timeout)    # its first screen drawn: the cursor shown
     for k in keys:
         t.send(k, 0.3)
     back = t.expect(rb"\x1b\[\?1049l[^\r\n]*\$ $", at, timeout)
@@ -2323,7 +2420,10 @@ def _pmem(ssh, folder, tmp):
     d.mkdir(parents=True)
     (d / "pmem.bin").write_bytes(data)
     from runtime.carts import moy_carts
-    return moy_carts.load_pmem(str(d))
+    from runtime.toolkit import widgets
+    pm = widgets.Pmem()
+    moy_carts.load_pmem(str(d), pm.cells)
+    return [pm.cell(i) for i in range(pm.CELLS)]
 
 
 @needs("headless")
@@ -3265,7 +3365,7 @@ def _keys(*keys, wait=700):
     return out
 
 
-# What `_carts_heap` runs at the REPL (GitHub issue 319): a collect, the
+# What `_carts_heap` runs at the REPL (#319): a collect, the
 # Python heap's own account, whose largest free run (`max free sz`, in
 # blocks) the C counts from the allocation table, and the C side's heap by
 # region. A probe that finds the run by allocating it can pin it: its word
@@ -3697,6 +3797,217 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
     assert _local_is(zero, 0, 60000), "the add-on stayed on the board"
 
 
+# -- the memory cycle -------------------------------------------------------------------------
+
+
+ECHO_CART = ROOT / "tests" / "fixtures" / "apps" / "echo_lua.moy"
+ECHO = "echo_lua.moy"
+XIP_CART = ROOT / "tests" / "fixtures" / "elf" / "elf_xip.moy"
+XIP_FILE = STORE + "/leak_cycle.elf"
+XIP_KEY = "leak.cycle/main.elf"
+# Seconds a service runs between its start and its stop.
+SERVICE_SECS = 3.0
+# One memory read: the store host's loop stopped (Zero.quiet), its heap
+# collected; internal RAM and PSRAM as (free, largest, low-water), each heap
+# region's own summed, None where there is none.
+LEAK_READ = (
+    "def _leak_read():\n"
+    " import gc, esp32\n"
+    " gc.collect()\n"
+    " def k(caps):\n"
+    "  r = [x for x in esp32.idf_heap_info(caps) if x]\n"
+    "  return (sum(x[1] for x in r), max(x[2] for x in r), sum(x[3] for x in r)) if r else None\n"
+    " try:\n"
+    "  import moy_code\n"
+    "  c = moy_code.stats()\n"
+    " except (ImportError, AttributeError):\n"
+    "  c = None\n"
+    " try:\n"
+    "  import moycore\n"
+    "  v = moycore.svc_budget()[1]\n"
+    " except (ImportError, AttributeError):\n"
+    "  v = None\n"
+    " return (gc.mem_free(), gc.mem_alloc(), k(%d), k(0x400), c, v)\n"
+    "print('LEAKREAD', repr(_leak_read()))\n"
+    "del _leak_read\n" % Z.INTERNAL_HEAP)
+
+
+def _leak_look(zero):
+    """{name: metric} of perf_drift.CYCLE's figures a Zero has, KiB."""
+    import perf_pass
+    with zero.quiet() as r:
+        said = r.run(LEAK_READ)
+    py_free, py_live, internal, psram, code, lua = ast.literal_eval(
+        re.search(r"^LEAKREAD (.*)$", said, re.M).group(1))
+
+    def kib(v, better=perf_pass.HIGHER):
+        return perf_pass.metric(None if v is None else v / 1024.0, "KiB", better, n=1)
+    out = {"heap gc held": kib(py_free + py_live, perf_pass.LOWER),
+           "heap gc live": kib(py_live, perf_pass.LOWER),
+           "lua heap services": kib(lua, perf_pass.LOWER)}
+    for heap, got in (("sram", internal), ("psram", psram)):
+        for i, what in enumerate(("free", "largest", "low")):
+            out["heap %s %s" % (heap, what)] = kib(None if got is None else got[i])
+    for key in ("used", "held", "free", "python", "lua", "aot", "elf"):
+        out["code " + key] = kib(None if code is None else code[key],
+                                 perf_pass.HIGHER if key == "free" else perf_pass.LOWER)
+    return out
+
+
+def _zero_cycle(zero, runtime, open_close):
+    """`open_close` once to warm it, then perf_pass.CYCLES times, the
+    memory read after the first and after each: the runtime's `leak `
+    metrics into the record, and what it left past a floor."""
+    import perf_drift
+    import perf_pass
+    open_close()
+    reads = [_leak_look(zero)]
+    for _ in range(perf_pass.CYCLES):
+        open_close()
+        reads.append(_leak_look(zero))
+    zero.leaks.update(perf_drift.cycle_metrics(runtime, reads))
+    zero.conditions.setdefault("cycles", {})[runtime] = {"n": perf_pass.CYCLES}
+    over = perf_drift.cycle_over(reads)
+    if over:
+        zero.conditions.setdefault("cycle_over", {})[runtime] = over
+        zero.conditions.setdefault("cycle_trace", {})[runtime] = perf_drift.cycle_trace(
+            reads, [o[0] for o in over])
+    print("%s %s cycle: %s" % (zero.name, runtime, ", ".join(
+        "%s %+.1f" % (n, v) for n, v in perf_drift.cycle_moves(reads).items()
+        if v is not None)))
+    return over
+
+
+def _absent(zero, runtime, why):
+    import perf_drift
+    zero.leaks.update(perf_drift.cycle_metrics(runtime, []))
+    zero.conditions.setdefault("cycle_absent", {})[runtime] = why
+
+
+SERVICES = "__import__('zero_host').SERVICES[0]"
+
+
+def _tagged_eval(zero, expr):
+    """`expr` evaluated with the host's loop stopped, read back from its own
+    tagged line: a start or a stop logs on the same serial."""
+    with zero.quiet() as r:
+        said = r.run("print('VAL', repr(%s))" % expr)
+    return ast.literal_eval(re.search(r"^VAL (.*)$", said, re.M).group(1))
+
+
+def _echo_room(zero, app_id):
+    """Why the services host would refuse the Echo service at the idle board
+    (zero_svc.Services.room: its budget, and on the C3 the page's floor
+    beside it), or None."""
+    return _tagged_eval(
+        zero, "(lambda s: [s.room(__import__('zero_svc').need(m, s.svc.svc_budget()[0])) "
+              "for a, _f, m in s.installed() if a == %r][0])(%s)" % (app_id, SERVICES))
+
+
+def _echo_open_close(zero, app_id):
+    """The Echo service started by hand, run SERVICE_SECS and stopped, its
+    end reaped by the store host's turns."""
+    pid = _tagged_eval(zero, "%s.start_by_hand(%r)" % (SERVICES, app_id))
+    assert pid, "the Echo service did not start: %r" % (
+        _tagged_eval(zero, "%s.refused" % SERVICES),)
+    time.sleep(SERVICE_SECS)
+    _tagged_eval(zero, "%s.stop(%r)" % (SERVICES, app_id))
+    end = time.monotonic() + 20
+    while _tagged_eval(zero, "[i[0] for i in %s.info()]" % SERVICES):
+        assert time.monotonic() < end, "the Echo service did not end after its stop"
+        time.sleep(1)
+
+
+def _xip_open_close(zero, at):
+    """The module started where it lies, its main run once, stopped."""
+    status, out = _tagged_eval(zero, "(lambda x: (lambda h: (x.main(h, ['xip']), x.stop(h))[0])"
+                            "(x.start(%d)))(__import__('moy_xip'))" % at)
+    assert status is not None and b"made 42" in out, (status, out)
+
+
+@needs("headless")
+def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_path):
+    """The consoles' memory cycle (test_perf_memory_cycle) on a Zero: the
+    runtimes the board runs (an app's Lua service; a C module in place
+    where the image has `moy_xip`), each started and stopped
+    perf_pass.CYCLES times after one that warms it, every memory read after
+    each, and each figure's leak (its last read less the best) within its
+    floor (tools/perf_drift.py's CYCLE); the leaks join the record, gated by
+    the board's history. Python and compiled carts play in the page, never
+    on a Zero: both read None."""
+    _absent(zero, "python", "a Zero runs no Python cart: its page plays them")
+    _absent(zero, "wasm", "a Zero runs no compiled cart: its page plays them")
+    over = {}
+    if not glass.has("lua"):
+        _absent(zero, "lua", "the image runs no Lua services")
+    else:
+        dst = CARTS + "/" + ECHO
+        # SSH switched off for the cycle where it is on, and back after: SSH
+        # or a service is a C3's choice, and a server switched off keeps its
+        # memory until the next boot (device/zero_shell.py, switched), so the
+        # switch is set before the reset that makes the services host
+        with zero.repl(clean=False) as r:
+            ssh_was = r.eval("__import__('moy_docs').load_system(%r).get('ssh')" % CARTS)
+            if ssh_was is not False:
+                r.run(SSH_ROW % (CARTS, False, CARTS))
+            r.mkdirs(dst)
+            for f in sorted(os.listdir(ECHO_CART)):
+                data = (ECHO_CART / f).read_bytes()
+                if f == "manifest.json":
+                    # the service entry a Zero's services host starts
+                    # (zero_svc.entry_of): its main
+                    m = json.loads(data)
+                    m["moybyte"]["entries"] = {"service": m["main"]}
+                    data = json.dumps(m).encode()
+                r.write(dst + "/" + f, data)
+        try:
+            # the board reset (the REPL's end): its services host made at the
+            # start for the app that declares one
+            ids = _tagged_eval(zero, "[a for a, f, _m in %s.installed() if f.endswith(%r)]"
+                               % (SERVICES, ECHO))
+            assert ids, "the services host does not list the Echo app"
+            refused = _echo_room(zero, ids[0])
+            if refused:
+                _absent(zero, "lua", "the board refuses a service at its idle: %s" % refused)
+                print("%s: %s" % (zero.name, refused))
+            else:
+                got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
+                if got:
+                    over["lua"] = got
+        finally:
+            with zero.repl(clean=False) as r:
+                if ssh_was is not False:
+                    r.run(SSH_ROW % (CARTS, ssh_was, CARTS))
+                r.remove(dst)
+    with zero.quiet() as r:
+        has_xip = "XIP 1" in r.run("try:\n import moy_xip\n print('XIP 1')\n"
+                                   "except ImportError:\n print('XIP 0')\n")
+    from tools import elf_cart, wasm_module
+    chip = board_config.load(str(zero.dir))["board"]["chip"]
+    if not has_xip:
+        _absent(zero, "elf", "no in-place loader (moy_xip) in this image")
+    elif wasm_module.signing_key() is None:
+        _absent(zero, "elf", "no OTA signing key on this machine")
+    elif not elf_cart.available(chip):
+        _absent(zero, "elf", "no %s toolchain for native modules" % chip)
+    else:
+        built = elf_cart.build(str(XIP_CART), str(tmp_path / "elf_xip.moy"), [chip])[chip]
+        with zero.quiet() as r:
+            r.write(XIP_FILE, open(built, "rb").read())
+            at = r.eval("__import__('moy_code').put_file(__import__('moy_code').ELF, %r, 1, %r)"
+                        % (XIP_KEY, XIP_FILE))
+        try:
+            got = _zero_cycle(zero, "elf", lambda: _xip_open_close(zero, at))
+            if got:
+                over["elf"] = got
+        finally:
+            with zero.quiet() as r:
+                r.eval("__import__('moy_code').drop(%d)" % at)
+                r.remove(XIP_FILE)
+    import perf_drift
+    assert not over, "left behind by a runtime's start and stop: " + perf_drift.cycle_text(over)
+
+
 # -- the suite's heap trace -------------------------------------------------------------------
 
 
@@ -3733,7 +4044,7 @@ STUCK_TURN = ("import zero_host\n"
 @needs("headless")
 def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
     """The serving loop feeds the kernel's task watchdog once a turn
-    (zero_host.pump, #105): the loop the suite ran this far was watched,
+    (zero_host.pump, #371): the loop the suite ran this far was watched,
     its longest gap under the timeout, and a turn that never ends panics the
     board into a crash record naming the watchdog and a restart that serves
     again."""
@@ -3746,9 +4057,19 @@ def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
     r.enter(clean=False)
     r.ser.write(STUCK_TURN.encode() + b"\x04")
     r.ser.flush()
-    time.sleep(timeout_ms / 1000 + 10)
-    # the panic restarted the board under the open port: a reset through
-    # esptool attaches again and waits for the serving line
+    # the watchdog's panic, its record and the restart: the ROM's reset line
+    # after the panic's "Rebooting", or the port gone with the reset
+    said, end = bytearray(), time.monotonic() + timeout_ms / 1000 + 10
+    r.ser.timeout = 0.2
+    while time.monotonic() < end:
+        at = said.find(b"Rebooting")
+        if at >= 0 and b"rst:" in said[at:]:
+            break
+        try:
+            said += r.ser.read(4096)
+        except OSError:                 # pyserial's SerialException is one
+            break
+    # a reset through esptool attaches again and waits for the serving line
     zero.restart()
     rec = zero.peek("__import__('moy_crash').last()")
     print("%s: the crash record %r" % (zero.name, rec))

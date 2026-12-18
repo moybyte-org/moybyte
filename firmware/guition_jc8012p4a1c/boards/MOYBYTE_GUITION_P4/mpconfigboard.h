@@ -174,7 +174,7 @@
 // (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
 // The stock step is the whole heap, bounded only by PSRAM's largest block, so
 // a request of a few KB added an area of up to 2 MB, and a desk of maximised
-// 1280x800 windows fills this board's PSRAM. On its soak (#96) this cap left
+// 1280x800 windows fills this board's PSRAM. On its soak (#363) this cap left
 // the heap holding the least of the caps that cost no area and no pause over
 // stock; 512 KB held little less for more areas.
 #define MOYBYTE_GC_GROW_MAX                 (1024 * 1024)
@@ -183,7 +183,7 @@
 // block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has
 // left beside the heap's (MOY_PAGES_MAX). Half of it was filled by eight
 // maximised windows of this panel, and every block it refused came out of the
-// contiguous heap instead (#96).
+// contiguous heap instead (#363).
 #define MOY_PAGES_WINDOW_KIB                (32 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
@@ -206,7 +206,7 @@
 // (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
 #define MICROPY_VFS_ROM                     (1)
 
-// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; the
+// The console saves a source cart's compiled code (#320, MOY_CODE_SAVE; the
 // T-Deck's mpconfigboard.h says what it takes).
 #ifndef MOY_CODE_SAVE
 #define MOY_CODE_SAVE                       (1)

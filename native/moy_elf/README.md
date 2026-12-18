@@ -177,7 +177,7 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 The C3 Zero takes the in-place part alone (board.toml's take `part = "xip"`,
 `micropython.cmake`'s THE XIP PART): `moy_xip.h`'s loader, the native tier's
 admission into the code area and the verdict, without Espressif's loader or
-the process model, which its slot has no room for (#81 has the cost). A C3
+the process model, which its slot has no room for (#320 has the cost). A C3
 module is built to run in place (`tools/elf_xip.py`, `-ffixed-s11`): its
 text and rodata stay in its code-area extent, run through the instruction
 bus's alias of the store's mapping, and its data, bss and GOT are one block
@@ -192,6 +192,41 @@ resets the board. A module that uses floats does not link for the C3: the
 toolchain's soft-float `libgcc` for rv32imc is not position-independent; one
 that calls the toolchain's `qsort` is refused in place (it calls the
 comparator with s11 its own).
+
+## In place on the S3s
+
+**Decision (owner, 2026-12-15): an S3 module big enough runs in place from
+flash; big modules are the reason for it.** Its text in flash runs at the
+speed of its text in PSRAM (the prototype `s3native-xip-proto`, 3f1c6480e,
+measured on the T-Deck and the CoreS3 on 2026-12-12 and again after
+b538bc7dd and e17761bb7, #320): both go through one instruction cache, so in
+place is a PSRAM lever, and a big game needs its PSRAM. It replaced
+fba7f028b's every module relocated; built in 8b64791d5.
+
+- **The literal pool is what moves.** Xtensa code reaches every address
+  through `l32r`, a load at most 256 KB behind it. `tools/elf_cart.py` links
+  an in-place module with all its literals in one run below its text and
+  its text 256 bytes short of a 4 KB boundary (`XIP_LD`;
+  `tools/elf_xip.py`, AN S3 MODULE), and the code area places its extent so
+  that text starts a flash page (`moy_code_place`'s `page_at`). The start
+  maps THE WINDOW (`modmoy_elf.c`): one 64 KB page of PSRAM holding the
+  pool, its addresses moved for this run (`moy_xip.h`, THE POOL), then the
+  text's and rodata's flash pages, which are never written. Data and bss
+  are a PSRAM block.
+- **The threshold is the PSRAM.** In place holds one 64 KB page per
+  running module, where relocating copies the module's text, rodata and
+  `.got.loc`; so a module whose three pass 64 KB is built to run in place
+  (`elf_cart.CHIPS`' `xip_min`), and a smaller one stays relocated. The
+  flash it costs is the extent's alignment: up to a page less a sector of
+  the area below it stays free.
+- **Where it cannot**: a text whose last `l32r` cannot reach back to its
+  pool (256 KB, less the pool), or one the pass refuses, links as an
+  ordinary module;
+  code and rodata past the window's 960 KB, a second module while one holds
+  the window, an extent placed off a page, no area, area(False) or an
+  unsigned module run from the file's copy in PSRAM, the pool written over
+  its own place there. An S3 image from before 8b64791d5 relocates by section
+  and finds no `.lit`: it refuses such a module ("would not relocate").
 
 ## In place on the P4s
 

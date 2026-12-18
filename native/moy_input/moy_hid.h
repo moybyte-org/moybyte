@@ -291,7 +291,8 @@ void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *whe
 // source's pointer sample (down, and the press edge) for the merge; its
 // buttons 1, 2 and 3 the source's pointer buttons PRIMARY, SECONDARY and
 // MIDDLE; its notches the source's wheel (a notch away from the user, one up).
-// Without a mouse (`has` false; `p` unread) the buttons it held are let go.
+// Without a mouse (`has` false; `p` unread) the buttons it held are let go,
+// its press where the source's pointer stands.
 void moy_hidin_pointer(moy_hidin_t *s, bool has, moy_input_t *table, uint32_t src,
                        moy_input_ptr_t *p, uint32_t now);
 

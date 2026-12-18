@@ -103,6 +103,8 @@ extern uint32_t moybyte_gc_pause[3] __attribute__((weak));
 #include "moy_net.h"
 #endif
 
+// The kernel's clock: esp_timer's ms, which moy_chrome_ms reads too
+// (moy_chrome.h, THE CLOCK); the port's divide, out of the hot code.
 static uint32_t b_ms(void) {
     return (uint32_t)mp_hal_ticks_ms();
 }
@@ -125,8 +127,7 @@ static void b_sleep(uint32_t ms) {
     // from inside the sleep, where the front's next frame takes it instead.
     if (moy_play_front_live != NULL && moy_play_front_live()) {
         if (ms > 0) {
-            TickType_t t = pdMS_TO_TICKS(ms);
-            vTaskDelay(t > 0 ? t : 1);
+            vTaskDelay(moy_ticks_by((uint32_t)ms));
         }
         return;
     }
@@ -420,6 +421,49 @@ static bool w_heapcaps(int argc, char **argv, const char *line) {
     return true;
 }
 
+// The pages a block of pages could be made of now (moy_pages.h); a build
+// without a page window does not link it.
+size_t moy_pages_room(void);
+#pragma weak moy_pages_room
+
+// ROOM psram=F/L/R sram=F/L gc=F/L: each heap's free bytes and its largest
+// free block, and PSRAM's room, the most one block of it can hold now: its
+// largest block, or where big blocks are pages (moy_pages.h) the whole pages
+// its free blocks hold, if more. A heap's free bytes in pieces too small for
+// what a session asks of it read here as room lost, which free alone does
+// not show (#389). The gc heap's after a collect, its largest the longest
+// run of free blocks in any one area. A heap this board lacks is `-`; with
+// no VM the gc is `-/-`. Every other heap is one piece's: its room is its
+// largest block. The code area's is the CODE line's.
+static bool w_room(int argc, char **argv, const char *line) {
+    (void)argc; (void)argv; (void)line;
+    char out[160];
+    int n = snprintf(out, sizeof(out), "ROOM");
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0) {
+        n += snprintf(out + n, sizeof(out) - n, " psram=-");
+    } else {
+        size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+        size_t pages = moy_pages_room != NULL ? moy_pages_room() : 0u;
+        n += snprintf(out + n, sizeof(out) - n, " psram=%u/%u/%u",
+                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)big,
+                      (unsigned)(pages > big ? pages : big));
+    }
+    n += snprintf(out + n, sizeof(out) - n, " sram=%u/%u",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    if (moy_loop_vm()) {
+        gc_collect();
+        gc_info_t info;
+        gc_info(&info);
+        snprintf(out + n, sizeof(out) - n, " gc=%u/%u", (unsigned)info.free,
+                 (unsigned)(info.max_free * MICROPY_BYTES_PER_GC_BLOCK));
+    } else {
+        snprintf(out + n, sizeof(out) - n, " gc=-/-");
+    }
+    moy_loop_say("%s", out);
+    return true;
+}
+
 // mem: the GC heap after a collect.
 static bool w_mem(int argc, char **argv, const char *line) {
     (void)argc; (void)argv; (void)line;
@@ -482,8 +526,9 @@ static bool w_vmstop(int argc, char **argv, const char *line) {
     return true;
 }
 
-// heapwalk [int|run|trace|stop [all]|off]: DEV. PSRAM's large used and free
-// blocks by address, now; `int` internal SRAM's; `run` the last compiled
+// heapwalk [int|gaps|run|trace|stop [all]|off]: DEV. PSRAM's large used and
+// free blocks by address, now; `int` internal SRAM's; `gaps` the used blocks
+// that part PSRAM's free space (moy_kernel_heapwalk_gaps); `run` the last compiled
 // run's window, every used block; `trace` starts naming each new block's
 // maker (a debug image's); `stop` walks PSRAM again at each stop's down point
 // and its run's end, `all` with every used block (moy_kernel_heapwalk).
@@ -498,6 +543,11 @@ static bool w_heapwalk(int argc, char **argv, const char *line) {
         int t = moy_kernel_heapwalk_trace();
         moy_loop_say("REMOTE heapwalk trace %s",
                      t > 0 ? "on" : t == 0 ? "refused" : "not in this image");
+        return true;
+    }
+    if (argc > 1 && strcmp(argv[1], "gaps") == 0) {
+        moy_kernel_heapwalk_gaps("gaps");
+        moy_loop_say("REMOTE heapwalk gaps");
         return true;
     }
     if (argc > 1 && strcmp(argv[1], "int") == 0) {
@@ -531,6 +581,7 @@ static bool w_hush(int argc, char **argv, const char *line) {
 
 static const moy_devch_word_t BOARD_WORDS[] = {
     {"heapcaps", w_heapcaps},
+    {"room", w_room},
     {"mem", w_mem},
     {"kstop", w_kstop},
     {"vmstop", w_vmstop},
@@ -735,8 +786,7 @@ bool moy_loop_board_serial(void) {
 
 static void d_sleep(uint32_t ms) {
     if (ms > 0) {
-        TickType_t t = pdMS_TO_TICKS(ms);
-        vTaskDelay(t > 0 ? t : 1);
+        vTaskDelay(moy_ticks_by(ms));
     }
 }
 
@@ -750,7 +800,7 @@ void moy_loop_board_down(void) {
     s_serial = false;
     // No VM: a shell's run is its caller's (moy_sh_board_run), never parked
     // on a loop job. The loop starts out with one, and the floor, which no
-    // VM ever ran before, would otherwise park a run no frame resumes (#86).
+    // VM ever ran before, would otherwise park a run no frame resumes (#354).
     moy_loop_set_vm(false);
     memset(&s_down, 0, sizeof(s_down));
     s_down.ticks_ms = b_ms;

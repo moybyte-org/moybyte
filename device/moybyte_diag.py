@@ -258,14 +258,6 @@ def ring_only(tag, msg):
         pass
 
 
-def logp(tag, msg):
-    """Back-compat alias for log(): both persist to the ring AND echo live now, so
-    logp is just log. Kept as a name because the call sites that route the existing
-    print("Moybyte ...") diagnostics through diag use it to mean "printed AND
-    persisted" -- which log() now always is."""
-    log(tag, msg)
-
-
 def lines():
     """Current ring contents (host tests + flush_to_sd)."""
     return _ring.lines()

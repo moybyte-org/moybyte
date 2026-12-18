@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from web_host import import_web_boot
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -18,7 +20,7 @@ def page(monkeypatch):
         if str(ROOT / p) not in sys.path:
             sys.path.insert(0, str(ROOT / p))
     try:
-        import web_boot
+        web_boot = import_web_boot()
     except Exception as exc:  # noqa: BLE001 -- a wasm-only dep would skip, not fail
         pytest.skip("web_boot not importable on the host: %s" % exc)
     radio = {"held": True}

@@ -50,7 +50,9 @@ nor those docs will warn you about:
   names before the reboot (owner, 2026-12-12: `runtime/carts/web_addon.py`'s
   `fetch`, from the update screen's download), unless its owner removed
   it; where the pack does not fit the store's free space beside the image
-  (the Elecrow with no card in its TF slot) the update records that
+  and the room a console keeps for its owner's carts (`web_addon`'s
+  `CONSOLE_RESERVE`: an internal store of a few MB, a board with no card or
+  with Use SD card off) the update records that
   (`system/addon_room`) and installs the image alone, and Get Carts
   installs it once the room is there. A cable flash leaves the store
   alone. Any removal of it (Get Carts, the
@@ -91,7 +93,8 @@ nor those docs will warn you about:
   glass, as the T-Deck declares none, and so does any page glass below the
   desk's room (a phone, a small window: `web_boot.glass_in`); the desk declares
   the P4's at the P4's pixel density at any page size
-  (`layout_base.desk_diagonal_in`), so it lays
+  (`layout_base.desk_diagonal_in` over `board_values.DESK_GLASS`, which
+  board.toml's `[panel] desk_glass` names), so it lays
   out on the desk's metrics and tap floor as that board does. `build.sh` generates `fonts_data` (`tools/make_font.py module`)
   for board.toml's `font_tier` -- both tiers -- and freezes it into the wasm,
   faces and icon masks together, so they ride the compressed
@@ -218,7 +221,7 @@ nor those docs will warn you about:
   (`moy_seed.seed_folders`, the worker's `seedLocal` only moving the bytes):
   one the store has never had (a new app, a new seed game) is seeded whole,
   and one whose bundled manifest `version` is newer replaces the store's copy,
-  its `pmem.bin` and `config.json` kept, by the board's own `_make_room`. Without the first, nobody who had visited
+  its `pmem.bin` and `config.json` kept, by the board's own rule (the store's `seed_room`, `native/moy_store/moy_seed.h`). Without the first, nobody who had visited
   before a system cart shipped would ever see it; without the second, an app
   kept from an older console runs its old manifest on the new one (Notes'
   `files:docs` after the folders took their names: no `files`, a NameError).
@@ -237,7 +240,7 @@ nor those docs will warn you about:
 - **What an embedding page can ask of the console, all read at boot and absent
   from a plain visit** (the project site's hero passes them):
   `?scheme=dark|light` (else the browser's `prefers-color-scheme`) is the
-  theme VARIANT of a first run, handed to `console.wire_workstation_core(
+  theme VARIANT of a first run, handed to `console.build_console(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
   Settings choice always wins and booting on the scheme saves nothing; `?demo=1` keeps a storage-less page's "This tab keeps
   nothing" off the screen on arrival (`pzMode` in `page_tail.js`), leaving it to
@@ -311,7 +314,7 @@ nor those docs will warn you about:
   parent and proves nothing, so the page watches it only when the pull
   answered (the worker's `seeded` list); firmware without it 404s the pull and
   400s the batch, and that page keeps them in the tab. Cart paths in
-  `favorites`/`plays`/`desk_mru` cross as folder names and land under each
+  `favorites`/`plays` cross as folder names and land under each
   side's own carts root.
 - **The apps' private folders are a FOURTH root** (`moy_sync.APPS_ROOT`), all
   bytes, with one writer per mode (`docs/os_2026-11/between_apps.md` §2): what

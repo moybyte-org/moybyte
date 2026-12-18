@@ -40,7 +40,7 @@ lives (Doom's is moybyte-org/carts, never this tree, by licence).
 
 WHAT COUNTS AS STALE: a module whose KEY (native/moy_wasm/moy_wasm_key.h)
 is not the one this checkout builds for the cart. `main.<chip>.f<format>.aot`
--- the name `device/moycore_glue.aot_path` looks for -- must sit beside the
+-- the name `moy_play.module` looks for (native/moy_play/moy_play_cart.c) -- must sit beside the
 cart's `main.wasm` on the board, and its key must name the sha256 of that
 `main.wasm` and carry this tree's format and this chip's flags line for line,
 `xip` included: a name alone reads another build's module (an `xip 0` one

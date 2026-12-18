@@ -13,13 +13,11 @@ found and why that scope was wrong. The revision was put through parallel
 adversarial architecture and performance reviews on 2026-10-27; §18 is the
 ledger of what each finding changed.
 
-**The measurements.** Every number this doc reasons from lives in an issue:
-the per-board shift costs in
-[#113's 2026-10-23 comment](https://github.com/moybyte-org/moybyte/issues/113#issuecomment-6359246826),
-the Waveshare P4's baseline of every scrolling and text surface in
-[#66's P4 comment of 2026-10-27](https://github.com/moybyte-org/moybyte/issues/66#issuecomment-6441340435)
-and the T-Deck's in
-[#66's T-Deck comment of 2026-10-27](https://github.com/moybyte-org/moybyte/issues/66#issuecomment-6441869611)
+**The measurements.** Every number this doc reasons from lives in a GitHub
+issue, kept in [the frozen archive](github_issues_2026-11-28.md): the
+per-board shift costs in GitHub issue 113's 2026-10-23 comment, the Waveshare
+P4's baseline of every scrolling and text surface in GitHub issue 66's P4
+comment of 2026-10-27, and the T-Deck's in its T-Deck comment of 2026-10-27
 (both at dev `06fad00a`). Where a row is named below with a number, the
 number is that baseline's p90 at that commit, and the number after the arrow
 is ESTIMATED by §14's arithmetic from the row's own frames; the build's

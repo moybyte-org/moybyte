@@ -257,12 +257,12 @@ def step_safe(name, dirs):
 
 def _joined(name, dirs):
     """Whether the console joins its saved network: the update's lease held
-    while the updater's polled dial runs out (DIAL_MS, 20 s), let go after."""
+    while the updater's polled dial runs out (DIAL_MS, 30 s), let go after."""
     b = _open(name, dirs)
     try:
         b.pyval("ws.spine.wifi_hold('update')", timeout=15.0)
         up = None
-        deadline = time.time() + 25.0
+        deadline = time.time() + 35.0
         while up is None and time.time() < deadline:
             up = b.pyval("ws.updater.poll_online()", timeout=15.0)
             if b.last_error:

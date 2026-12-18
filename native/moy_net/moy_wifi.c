@@ -434,7 +434,7 @@ static int driver(void) {
 // connection it still holds (a request closed mid-flight, one kept in the
 // pool) frees its receive buffers into the driver when it closes, and a
 // driver ended under it panics the board (LoadProhibited in wifi_free, the
-// CoreS3 on Get Carts' Cancel, #84). The end is then owed, and the first
+// CoreS3 on Get Carts' Cancel, #352). The end is then owed, and the first
 // moy_wifi_state after the worker ended pays it while the station is off.
 static uint8_t s_end_owed;
 

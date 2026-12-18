@@ -347,6 +347,8 @@ int32_t moy_input_source_typing(const moy_input_t *t, uint32_t h);
 // This source's pointer sample, which stands until it writes another.
 int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down, bool edge,
                     bool fresh);
+// This source's pointer up where its sample stands (a producer gone mid-press).
+int moy_input_point_up(moy_input_t *t, uint32_t h);
 // The source's pointer, up, let go by a cancel (a touch driver's rejected
 // contact, moy_touch.h): the frame's lift taps nothing (the pointer's
 // `cancel`), until the next merge or press.

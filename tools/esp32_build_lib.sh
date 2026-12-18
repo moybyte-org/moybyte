@@ -334,8 +334,44 @@ moybyte_setup_idf() {
     command -v "${cc}" >/dev/null 2>&1 || { echo "!! ${cc} still missing after install.sh" >&2; exit 1; }
   fi
   set -u
+  moybyte_toolchain_guard "${cc}"
   moybyte_ccache
   moybyte_phase patches
+}
+
+# The namespace the board image's compiler cache keeps its entries in
+# (moybyte_ccache); a change in how the image compiles names a new one.
+MOYBYTE_IMAGE_CCACHE_NAMESPACE=moybyte-tree-relative
+
+# What a board's build trees were configured with: the ESP-IDF tree, the
+# chip's compiler and the machine's own C compiler (mpy-cross's), by path, and
+# in the image the base ccache rewrites paths against,
+# stamped in ${BUILD_DIR}/.toolchain. A build in the board image and one on
+# this machine's toolchain (MOYBYTE_BUILD_NATIVE=1) differ in all three, and a
+# CMake cache, or an mpy-cross linked against the other's C library, does not
+# survive the move: on a change every configured tree under BUILD_DIR goes
+# (each CMakeCache.txt's directory, and mpy-cross's build), the sources stay.
+# Reads BUILD_DIR MPY_DIR IDF_DIR.
+moybyte_toolchain_guard() {
+  local key stamp="${BUILD_DIR}/.toolchain" d
+  # The IDF's Python environment too: a configured tree names the one it was
+  # configured with, and idf.py refuses another ("run fullclean"), which is
+  # what a board image whose Python moved (3.10 to 3.11) gives a tree it did
+  # not configure.
+  key="$(readlink -f "${IDF_DIR}") $(command -v "$1") $(command -v cc || true)"
+  key="${key} python=${IDF_PYTHON_ENV_PATH:-$(command -v python3 || true)}"
+  # In the image, also how ccache names a source and the namespace its
+  # entries are kept in (moybyte_ccache): objects compiled under another base
+  # keep that naming, which ninja cannot see.
+  [ -z "${MOYBYTE_IN_IMAGE:-}" ] || key="${key} ccache-base=tree ccache-namespace=${MOYBYTE_IMAGE_CCACHE_NAMESPACE}"
+  if [ -f "${stamp}" ] && [ "$(cat "${stamp}")" != "${key}" ]; then
+    echo "== the toolchain moved (${key}): its configured build trees start again"
+    while IFS= read -r d; do
+      rm -rf "$(dirname "${d}")"
+    done < <(find "${BUILD_DIR}" -name CMakeCache.txt -not -path '*/esp-idf/*' 2>/dev/null)
+    rm -rf "${MPY_DIR}/mpy-cross/build"
+  fi
+  printf '%s\n' "${key}" > "${stamp}"
 }
 
 # One compiler cache for every checkout of this repository on this machine: the
@@ -349,7 +385,25 @@ moybyte_setup_idf() {
 # relative place from every tree's build. Local only: CI sets its own
 # IDF_CCACHE_ENABLE and keeps its cache per board. Each setting the caller
 # made wins.
+#
+# In the board image every compile goes through ccache, CI or not, with the
+# tree itself as its base: ccache compiles with the paths it rewrites
+# relative, so a build that went through it and one that did not would name
+# their sources differently, and the image (which carries its ELF's digest)
+# with them. Every tree has the same layout, so a worktree's first build
+# still reuses what another compiled. The directory is not hashed, so an
+# object compiled under another base would come back naming its sources as
+# that compile did: the image's entries are a namespace of their own, never
+# hit by a compile of another shape. MOYBYTE_CCACHE_DIR names a cache of its
+# own (tools/repro_check.py's, empty, so each build compiles everything).
 moybyte_ccache() {
+  if [ -n "${MOYBYTE_IN_IMAGE:-}" ]; then
+    export IDF_CCACHE_ENABLE=1 CCACHE_BASEDIR="${REPO_ROOT}" CCACHE_NOHASHDIR=1 \
+      CCACHE_NAMESPACE="${MOYBYTE_IMAGE_CCACHE_NAMESPACE}"
+    [ -z "${MOYBYTE_CCACHE_DIR:-}" ] || export CCACHE_DIR="${MOYBYTE_CCACHE_DIR}"
+    export IDF_PATH="${IDF_DIR}"
+    return 0
+  fi
   [ -z "${CI:-}" ] || return 0
   command -v ccache >/dev/null 2>&1 || return 0
   local common
@@ -397,7 +451,7 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
-# A board built with MOY_CODE_SAVE (#81) saves its compiles with the
+# A board built with MOY_CODE_SAVE (#320) saves its compiles with the
 # save fields on RAM-compiled code alone, its frozen code's records as they
 # were. tools/patch_code_save.py is the patch and why; all-or-nothing,
 # idempotent, inert where MOY_CODE_SAVE is not defined. After
@@ -699,7 +753,7 @@ moybyte_patch_gc_grow_step() {
 
 # A grown area gives its free tail back. Stock MicroPython frees a grown
 # area only when a sweep finds it wholly empty, so one survivor keeps all of
-# it (#112). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
+# it (#386). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
 # while the board's reserve was lent (a compiled cart's run) whose blocks past
 # its last used one add up to MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h) or more,
 # its block kept in place by the PSRAM ledger (moy_mem_resize), so a board
@@ -713,7 +767,7 @@ moybyte_patch_gc_shrink_tail() {
 # The mark's bounds check. A split heap finds the area of every word the mark
 # scans by walking the area list, and a word that points into none (a NULL, a
 # buffer's bytes) walks all of them, so each area a grown heap adds lengthens
-# every collection (#96). tools/patch_gc_ptr_bounds.py rejects a word outside
+# every collection (#363). tools/patch_gc_ptr_bounds.py rejects a word outside
 # the lowest-to-highest area range before the walk. Every board takes it: it
 # costs one compare per block-aligned word, in a collection only.
 moybyte_patch_gc_ptr_bounds() {
@@ -723,7 +777,7 @@ moybyte_patch_gc_ptr_bounds() {
 
 # The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
 # state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
-# of the whole heap (#96). tools/patch_gc_stack_psram.py makes it one PSRAM
+# of the whole heap (#363). tools/patch_gc_stack_psram.py makes it one PSRAM
 # block on a build with PSRAM, 4096 entries deep; a board without PSRAM
 # declines it and keeps the stock arrays at its own depth.
 moybyte_patch_gc_stack_psram() {
@@ -782,216 +836,9 @@ moybyte_patch_lwip_pcb_pool() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_lwip_pcb_pool.py" "${MPY_DIR}" || exit 1
 }
 
-# The ESP32-P4 SILICON patch, one-shot marker-guarded like the rest -- shared
-# by every P4 board since 2026-09-06 (it was the Waveshare's own `patches/`
-# until the Guition P4 became its second consumer):
-#
-#   dsi_underrun      #106: raise ESP-IDF's DSI bridge-underrun ISR to level
-#                     3, keep the frame-restart DW-GDMA interrupt at level 3,
-#                     both above ESP-Hosted's level-1 SDIO interrupt (a BLE
-#                     burst there otherwise delays the restart past the
-#                     panel's blanking window), and call the board's weak
-#                     moy_dsi_note_underrun hook from the ISR so native/p4
-#                     counts each underrun. Patches the (possibly shared)
-#                     ESP-IDF checkout, so the marker is what makes two P4
-#                     builds over one IDF safe.
-moybyte_patch_p4_dsi_underrun() {
-  local f="${IDF_DIR}/components/esp_lcd/dsi/esp_lcd_panel_dpi.c"
-  if [ -f "${f}" ] && \
-     ! grep -q "Moybyte P4: dedicated DSI bridge underrun IRQ" "${f}"; then
-    echo "== applying P4 DSI bridge IRQ/priority fix (#106)"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_esp_lcd_dsi_underrun_hook.patch"
-  fi
-}
-
-# The ESP32-P4 SRM macro-block-order patch (both P4 boards, marker-guarded
-# like the DSI one because the IDF checkout is shared): ESP-IDF's DIG-734
-# workaround, which measures an operation's last transfer unit on the input
-# block only, extended to measure a 90/270 rotation's turned block as well.
-# The SRM's macro-block reorder deadlocks against the 2D-DMA
-# RX FIFO when an operation's last transfer unit is smaller than the FIFO:
-# the TX channel delivers the whole input, the RX FIFO fills and never drains,
-# no EOF comes, and every later PPA transaction queues behind it -- the
-# Guition P4's 500ms present-fence timeouts and the watchdog reset after them
-# (a 1280x258 block turned 270 into the portrait scan buffer, caught on glass
-# 2026-11-01). The patch bypasses the reorder for exactly those operations.
-moybyte_patch_p4_ppa_srm_mb_order() {
-  local f="${IDF_DIR}/components/esp_driver_ppa/src/ppa_srm.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the SRM engine's macro-block reorder" "${f}"; then
-    echo "== applying P4 PPA SRM macro-block-order bypass (DIG-734)"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_ppa_srm_mb_order_bypass.patch"
-  fi
-}
-
-# The ESP32-P4 core-dump DRAM patch (both P4 boards, marker-guarded like the
-# two above): ESP-IDF's linker template for a rev < v3 P4 maps dram0_data a
-# second time into the high SRAM's .dram1.data. That mapping places nothing
-# (the first one already took every section it names) but defines the
-# SURROUND symbols again, so _coredump_dram_start/_end end up equal and a core
-# dump carries none of the COREDUMP_DRAM_ATTR data: neither ESP-IDF's nor the
-# kernel's module table (native/moy_elf/moy_elf_maps.c), which
-# `tools/coredump.py check-elf` refuses at the end of every build. The patch
-# drops the second mapping.
-moybyte_patch_p4_coredump_dram() {
-  local f="${IDF_DIR}/components/esp_system/ld/ld.dram.sections"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: dram0_data is mapped once" "${f}"; then
-    echo "== applying P4 core-dump DRAM linker patch (one dram0_data mapping)"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_coredump_dram_mapped_once.patch"
-  fi
-}
-
-# The ESP32-P4 restart patch (every P4 board, marker-guarded like the ones
-# above): ESP-IDF restarts a P4 with a CPU reset and resets a few peripherals
-# by hand, bringing each AXI DMA master to idle before its reset but the
-# SDMMC host's, which it resets in the middle of whatever transfer it is in.
-# ESP-Hosted's SDIO reads keep that DMA busy, and a write burst cut there
-# leaves the AXI interconnect's CPU port deadlocked (ICM_DLOCK_STATUS 0x840,
-# its AHB-to-AXI bridge busy) through every CPU reset after: both of the
-# host's slots, the TF card's and the C6's, then time out their data
-# transfers and the boot loops to the recovery floor (1 restart in 2 to 8 on
-# the Waveshare P4, 2026-12-12). The patch lets the transfer finish
-# (bounded), stops the DMA, resets its FIFO and lets the bridge drain first.
-# native/moy_sd's boot check is the floor under it: a boot that finds the
-# deadlock recorded resets the chip through the LP watchdog. A whole-system
-# reset as the restart (esp_rom_software_reset_system) hung the Waveshare P4
-# silent until EN (2026-12-12).
-moybyte_patch_p4_restart_system() {
-  local f="${IDF_DIR}/components/esp_system/port/soc/esp32p4/system_internal.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the SDMMC host's internal DMA is an AXI master" "${f}"; then
-    echo "== applying P4 restart patch (the SDMMC DMA idled before its reset)"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_restart_idles_the_sdmmc_dma.patch"
-  fi
-}
-
-# The ESP32-P4 heap-priority patch (both P4 boards, marker-guarded like the
-# ones above). ESP-IDF registers a rev < v3 P4's low SRAM as RETENT_RAM, which
-# serves a plain internal allocation only at medium priority, after every
-# L2MEM heap: each internal allocation then fills the high SRAM first, the one
-# region with room for the crisp PPA path's two 64 KB DMA blocks, which the
-# idle desk then no longer had. The patch puts the low SRAM at the high
-# priority of the rest of L2MEM; at one priority the heaps are tried smallest
-# first. The retention cap stays the low SRAM's alone.
-moybyte_patch_p4_heap_low_sram() {
-  local f="${IDF_DIR}/components/heap/port/esp32p4/memory_layout.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: on a rev < v3 P4 the low SRAM" "${f}"; then
-    echo "== applying P4 low-SRAM heap priority patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_heap_low_sram_priority.patch"
-  fi
-}
-
-# The ESP32-P4 PPA transaction patch (both P4 boards, marker-guarded like the
-# ones above). ESP-IDF allocates each of a PPA client's transaction elements
-# whole from internal RAM because one part of it, the 2D-DMA transaction
-# context, holds an atomic; a client holds max_pending_trans_num of them for as
-# long as it is registered, and moy_ppa's SRM client queues 24. The patch
-# allocates the 16-byte context from internal RAM and the rest of the element
-# with the driver's PPA_MEM_ALLOC_CAPS, which puts it in PSRAM.
-moybyte_patch_p4_ppa_trans_context() {
-  local f="${IDF_DIR}/components/esp_driver_ppa/src/ppa_core.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: only the 2D-DMA transaction context" "${f}"; then
-    echo "== applying P4 PPA transaction context patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_ppa_trans_context_internal_only.patch"
-  fi
-}
-
-# The ESP32-P4 CPU clock switch patch (both P4 boards, marker-guarded like the
-# ones above). ESP-IDF switches the CPU clock at startup with the external
-# memory cache suspended, in an IRAM_ATTR helper, but the helper is static
-# with one caller, esp_clk_init, which is in flash, so the compiler inlines it
-# there and the code between the suspend and the resume runs from flash. An
-# instruction fetch that misses the L1 cache in that window is a cache error
-# at the first boot step: no console is up, the panic cannot finish with the
-# cache off, and the bootloader's RTC watchdog resets the board 9 s later,
-# forever. Whether a fetch misses is the image's layout: the Guition P4's
-# image without the browser console put a cache line boundary inside the
-# window (2026-11-17). The patch keeps the helper out of line, in IRAM.
-moybyte_patch_p4_clk_switch() {
-  local f="${IDF_DIR}/components/esp_system/port/soc/esp32p4/clk.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the isolated switch stays out of line" "${f}"; then
-    echo "== applying P4 CPU clock switch patch (the isolated switch out of line)"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_clk_switch_out_of_line.patch"
-  fi
-}
-
-# The ESP32-P4 USB host speed patch (the P4 boards with a USB host,
-# marker-guarded like the ones above). The P4's high-speed OTG controller has
-# no split transactions (ESP-IDF's DWC_OTG notes: OTG_SINGLE_POINT), so a
-# full- or low-speed keyboard or mouse receiver behind a high-speed hub is
-# never reached. The patch has the controller enumerate at full speed at most
-# (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
-# soft reset in a port's recovery, and again as each port reset starts:
-# p4_usb_host_fsls_reset.patch, as the power-on's write did not hold through
-# a replug): a hub then comes up at full speed, where no split transaction is
-# needed. No device the console drives (HID, CDC-ACM, USB-MIDI) needs more;
-# what a hub's devices do on glass is native/moy_usb/moy_usb.h's THE BUS.
-moybyte_patch_p4_usb_fsls_only() {
-  local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then
-    echo "== applying P4 USB host full-speed-at-most patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_only.patch"
-  fi
-  if [ -f "${f}" ] && ! grep -q "Moybyte P4: full speed at most, set again as each reset starts" "${f}"; then
-    echo "== applying P4 USB host full-speed-at-every-reset patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_reset.patch"
-  fi
-}
-
-# The ESP32-P4 USB host's buffer fill and exec out of IRAM (the P4 boards
-# with a USB host, marker-guarded like the ones above). ESP-IDF marks the
-# host controller driver's _buffer_fill and _buffer_exec IRAM_ATTR, but their
-# callers (the controller's interrupt handler and the URB calls) are flash
-# code, so the placement served nothing and held 1264 bytes of internal SRAM
-# on the idle desk. Neither function changes.
-moybyte_patch_p4_usb_hcd_buffer_flash() {
-  local f="${IDF_DIR}/components/usb/hcd_dwc.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte: the buffer fill and exec run from flash" "${f}"; then
-    echo "== applying P4 USB host buffer-fill-from-flash patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_hcd_buffer_flash.patch"
-  fi
-}
-
-# PSRAM temperature retune, un-gated by flash vendor (#169). REQUIRED by the
-# 120MHz octal MSPI profile, not optional beside it: IDF only starts the retune
-# for verified flash vendor IDs (0xC8/0x20) and otherwise returns
-# ESP_ERR_NOT_SUPPORTED from a SECONDARY ESP_SYSTEM_INIT_FN -- which aborts the
-# boot. The board then flashes cleanly, says NOTHING on serial and never reaches
-# the console, which reads exactly like a PSRAM timing failure and is not one
-# (measured 2026-08-16). The patch relaxes the vendor gate to warn-and-run and
-# turns the task's other brick path -- an abort() when the scanned points share
-# no temperature range -- into "stop adjusting", degrading to the un-mitigated
-# build rather than a dead one. Inert, not wrong, at 80MHz. The retune task's
-# stack, internal SRAM for the power-on, is cut from upstream's 5 KB to 3 KB
-# (patches/esp_psram_retune_stack.patch has what it uses).
-#
-# ESP32-S3 only: the file it patches is the S3 port of the MSPI timing tuner.
-# Reads IDF_DIR, REPO_ROOT.
-moybyte_patch_psram_retune() {
-  local f="${IDF_DIR}/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_by_mspi_delay.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte #169" "${f}"; then
-    echo "== applying PSRAM temperature-retune vendor-gate patch (#169)"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_temp_retune_any_vendor.patch"
-  fi
-  if [ -f "${f}" ] && ! grep -q "Moybyte: the retune task's stack" "${f}"; then
-    echo "== applying PSRAM retune task stack patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_psram_retune_stack.patch" || exit 1
-  fi
-}
-
-# sdspi's command, token and CRC bytes through the slot's own DMA bounce when
-# its caller's stack is PSRAM (patches/sdspi_stack_bounce.patch): a card
-# transfer asked on a PSRAM stack (the saver's, a shell's) then takes no
-# internal DMA block per transaction, with no task of its own to run on.
-# native/moy_sd refuses to build an SPI card on a PSRAM board without it
-# (SDSPI_HOST_STACK_BOUNCE). The IDF tree is shared, so every board's build
-# sees it once one has applied it; only an SPI card's board takes it.
-# Reads IDF_DIR, REPO_ROOT.
-moybyte_patch_sdspi_stack_bounce() {
-  local f="${IDF_DIR}/components/esp_driver_sdspi/src/sdspi_host.c"
-  if [ -f "${f}" ] && ! grep -q "Moybyte: a transaction's own small buffers" "${f}"; then
-    echo "== applying sdspi stack-bounce patch"
-    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/sdspi_stack_bounce.patch" || exit 1
-  fi
-}
+# Every patcher of the ESP-IDF tree, and moybyte_idf_patches.
+# shellcheck source=esp32_idf_patches.sh
+source "$(dirname "${BASH_SOURCE[0]}")/esp32_idf_patches.sh"
 
 # The native twins this board takes (board.toml [native.impl]), exported as the
 # MOY_*_IMPL hooks the module fragments and `board_config.py stage` read -- the
@@ -1031,6 +878,13 @@ moybyte_stage_native() {
     if [ "$(cat "${staged}/moy_usb/moy_usb_debug.gen.cmake" 2>/dev/null)" != "${usb_dbg}" ]; then
       printf '%s\n' "${usb_dbg}" > "${staged}/moy_usb/moy_usb_debug.gen.cmake"
     fi
+  fi
+  # The tag the board's saved compiled copies carry (moy_code.build): the
+  # patched MicroPython sources their machine code depends on, never the
+  # image's layout (tools/code_abi.py).
+  if [ -d "${staged}/moy_store" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/code_abi.py" "${MPY_DIR}" "${SCRIPT_DIR}" \
+      "${staged}/moy_store/moy_code_abi.gen.h"
   fi
   if [ -d "${staged}/moy_web" ]; then
     local args=(--out "${staged}/moy_web/moy_web_blob.gen.c")
@@ -1104,13 +958,31 @@ moybyte_stage_uitree_lua() {
 # (tools/handbook_build.py), each page deflated on its own. An image that
 # stages the Handbook's reader (handbook_book.py) carries them; any other
 # carries none. Called after `board_config.py stage`.
-# Reads BUILD_PYTHON REPO_ROOT MODULES_DIR.
+# Reads BUILD_PYTHON REPO_ROOT SCRIPT_DIR MODULES_DIR.
 moybyte_stage_handbook() {
   if [ -f "${MODULES_DIR}/handbook_book.py" ]; then
-    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py"
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py" --board "${SCRIPT_DIR}"
   else
     rm -f "${MODULES_DIR}/handbook_data.py"
   fi
+}
+
+# The build's epoch, exported as SOURCE_DATE_EPOCH for every tool that stamps
+# a time (gcc's __DATE__ and __TIME__ among them): the caller's
+# SOURCE_DATE_EPOCH, else the commit's time when the tree has no tracked change
+# from it, so two builds of one commit stamp the same; else now, because a
+# changed tree is not its commit and a beta built from it must still be newer
+# than the last. A beta's version is this epoch (moybyte_ota_identity), so it
+# grows with each commit dev moves to. Reads REPO_ROOT.
+moybyte_build_epoch() {
+  if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    if [ -n "${REPO_ROOT:-}" ] && git -C "${REPO_ROOT}" diff --quiet HEAD -- 2>/dev/null; then
+      SOURCE_DATE_EPOCH="$(git -C "${REPO_ROOT}" log -1 --format=%ct HEAD)"
+    else
+      SOURCE_DATE_EPOCH="$(date +%s)"
+    fi
+  fi
+  export SOURCE_DATE_EPOCH
 }
 
 # The OTA build identity (#53): $1 is the board id inside the signed manifest
@@ -1126,18 +998,19 @@ moybyte_stage_handbook() {
 # publisher refuses a dev stamp), and its own index is the dev channel's.
 moybyte_ota_identity() {
   local board_id="$1" ota_py="$2"
+  moybyte_build_epoch
   OTA_CHANNEL="${MOYBYTE_OTA_CHANNEL:-stable}"
   if [ -n "${MOYBYTE_OTA_CHANNEL:-}" ]; then OTA_DEV=False; else OTA_DEV=True; fi
   if [ -n "${MOYBYTE_OTA_VERSION:-}" ]; then
     OTA_VERSION="${MOYBYTE_OTA_VERSION}"
   elif [ "${OTA_CHANNEL}" = "unstable" ]; then
-    OTA_VERSION="$(date +%s)"                 # monotonic per-build beta version
+    OTA_VERSION="${SOURCE_DATE_EPOCH}"        # the build epoch: a beta's version
   else
     OTA_VERSION="$(grep -oE 'FIRMWARE_VERSION = [0-9]+' "${ota_py}" | head -1 | grep -oE '[0-9]+')"
     OTA_VERSION="${OTA_VERSION:-1}"
   fi
   if [ "${OTA_CHANNEL}" = "unstable" ]; then
-    OTA_LABEL="beta $(date '+%Y-%m-%d %H:%M')"
+    OTA_LABEL="beta $(date -u -d "@${OTA_VERSION}" '+%Y-%m-%d %H:%M')"
   else
     # The human release name (FIRMWARE_NAME, set by `make release NAME=`), NOT
     # the ordering counter -- "0.6" is what the update screen and the manifest
@@ -1172,18 +1045,30 @@ EOF
   echo "OTA build identity: board=${board_id} channel=${OTA_CHANNEL} version=${OTA_VERSION} label='${OTA_LABEL}' dev=${OTA_DEV}"
 }
 
+# The .py and .mpy files under $1 as a manifest's file list, one quoted path
+# a line, in byte order.
+moybyte_frozen_files() {
+  (cd "$1" && find . -type f \( -name '*.py' -o -name '*.mpy' \)) \
+    | LC_ALL=C sort | sed 's|^\./\(.*\)$|    "\1",|'
+}
+
 # Write the frozen manifest ($1) for MODULES_DIR: MicroPython's own frozen
 # modules ($2, a manifest; tools/esp32_manifest.py, the console's set, when
 # absent) + this board's modules. The md5 fingerprint makes the manifest CONTENT change whenever any
 # frozen source changes -- ninja rests custom commands on identical manifest
-# text, so without it a changed .py silently ships as stale .mpy.
+# text, so without it a changed .py silently ships as stale .mpy. The modules
+# are named in byte order: a bare freeze(dir) walks the directory in the
+# filesystem's order, which differs between machines and moves every frozen
+# module in the image.
 moybyte_frozen_manifest() {
   local manifest="$1" port_manifest="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/esp32_manifest.py}"
   rm -rf "${MODULES_DIR}/__pycache__" "${MODULES_DIR}/moybyte/__pycache__"
   {
     cat <<EOF
 include("${port_manifest}")
-freeze("${MODULES_DIR}", opt=3)
+freeze("${MODULES_DIR}", (
+$(moybyte_frozen_files "${MODULES_DIR}")
+), opt=3)
 EOF
     echo "# frozen-source fingerprint: $(find "${MODULES_DIR}" -type f -name '*.py' -exec md5sum {} + 2>/dev/null | sort | md5sum | cut -d' ' -f1)"
   } | moybyte_write_if_changed "${manifest}"
@@ -1555,6 +1440,10 @@ moybyte_build_and_collect() {
     || echo "!! image ledger: no record for this build" >&2
   moybyte_app_size_guard "${csv}" "${DIST_DIR}/${stem}_app.bin" \
     "${floor}" "${board_id}"
+  # The static DRAM against the board's pin, where it pins one
+  # (tools/image_ledger.py, THE STATIC DRAM).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/image_ledger.py" dram "${SCRIPT_DIR}" "${bout}" \
+    || exit 1
   # A core dump must carry the loaded modules' table (tools/coredump.py).
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/coredump.py" check-elf "${bout}/micropython.elf" \
     || exit 1
@@ -1582,7 +1471,8 @@ moybyte_build_installer() {
   local gen="${top}/gen" out="${top}/build" comp="${top}/components"
   local frags
   frags="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" config \
-           "${SCRIPT_DIR}" "${MPY_DIR}/ports/esp32" "${gen}")" || exit 1
+           "${SCRIPT_DIR}" "${MPY_DIR}/ports/esp32" "${gen}" \
+           --channel "${MOYBYTE_OTA_CHANNEL:-stable}")" || exit 1
   if ! grep -qP '^#define FF_FS_EXFAT\t\t1' "${comp}/fatfs/src/ffconf.h" 2>/dev/null; then
     rm -rf "${comp}/fatfs"
     mkdir -p "${comp}"
@@ -1641,9 +1531,27 @@ moybyte_patch_esp_hosted_bump() {
   fi
 }
 
-# A board's build.sh is timed from here (see moybyte_phase above); a script or
-# test that sources this lib for one function is not.
+# A board's build runs in the board image (tools/ci_image/board.sh, the
+# `board` stage of tools/ci_image/Dockerfile): $1, the build.sh that sourced
+# this lib, runs again inside it with the rest as its arguments, and this
+# process becomes that run. Inside the image (MOYBYTE_IN_IMAGE) and under
+# MOYBYTE_BUILD_NATIVE=1 it returns, and the build runs here. With no Docker
+# the build fails and names the opt-out; it never falls back on its own.
+moybyte_enter_image() {
+  [ -z "${MOYBYTE_IN_IMAGE:-}" ] || return 0
+  [ "${MOYBYTE_BUILD_NATIVE:-0}" != "1" ] || return 0
+  local script
+  script="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  shift
+  exec bash "$(dirname "${BASH_SOURCE[0]}")/ci_image/board.sh" bash "${script}" "$@"
+}
+
+# A board's build.sh enters the board image here, and is timed from here (see
+# moybyte_phase above); a script or test that sources this lib for one
+# function does neither.
 if [ "$(basename "${BASH_SOURCE[1]:-}")" = "build.sh" ]; then
+  moybyte_enter_image "${BASH_SOURCE[1]}" "$@"
+  moybyte_build_epoch
   MOYBYTE_T0="${EPOCHREALTIME//[.,]/}"
   MOYBYTE_BUILD_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)}"
   MOYBYTE_CCACHE0="$(moybyte_ccache_counts)"

@@ -62,8 +62,7 @@ product), with the owner's later calls dated where they land.
   snapshot-in, queue-out contract; the Player's runtime hook is a map of
   runtime factories, so a missing runtime is an absent key.
 - **WAMR is a fork pinned by hash**, moybyte-org/wasm-micro-runtime over the
-  upstream 2.4.5 tag (cloned from its GitLab mirror,
-  gitlab.com/moybyte-group/wasm-micro-runtime, while GitHub is closed to us), holding the ESP32-S3 and ESP32-P4 platform work, vendored
+  upstream 2.4.5 tag, holding the ESP32-S3 and ESP32-P4 platform work, vendored
   as sources (no network fetch inside a build) with its compiler prebuilt. The
   pin moves only for a security fix, an ESP-IDF bump or a feature the tier
   needs, and a move rebuilds the compilers and every module and re-runs hello
@@ -89,7 +88,7 @@ product), with the owner's later calls dated where they land.
   a per-cart exception; the larger reserve was measured and declined
   (2026-09-26, #158).
 - **An installed module's text runs in place from flash (owner, 2026-12-04,
-  #81; it replaced 2026-09-26's "module text in a flash partition, declined").**
+  #320; it replaced 2026-09-26's "module text in a flash partition, declined").**
   The partition was declined because it was a second writer and a fixed
   split; the code area is neither: one writer for every tier, the store's own
   partition and mapping, and an extent held while a session runs from it
@@ -101,10 +100,19 @@ product), with the owner's later calls dated where they land.
   own functions directly, as a relocated module does (the fork's wamrc puts
   every call through the function table only for a module whose text is
   beyond Xtensa's CALL8 reach, 512 KB), and is slower than a relocated
-  module's where the operations the chip's code would reach through a
+  module's only where the operations the chip's code would reach through a
   library call or a constant in data (`tools/wasm_module.py`'s
   `XIP_RUNTIME_OPS`: f64, i64 division, a few more) call the runtime; the
-  cost and the PSRAM it gives back are #81's measurements.
+  cost and the PSRAM it gives back are #320's measurements.
+- **One build, `xip 1`, on every board (2026-12-15, #320).** A relocated
+  build kept beside it, for the consoles with PSRAM to spare, was measured
+  and declined: once the XIP build ran the chip's own instructions
+  (a543368b2) and fixed-size memories' constant bounds and direct calls
+  (8d0fcfa92), Jet Teapot and Doom ran within a few percent of their
+  relocated modules on the S3s and the P4, and the module's text runs from
+  the same instruction cache whether it lies in flash or in PSRAM, while in
+  place gives a run its module's size of PSRAM back. The key still admits
+  `xip 0` (a module built before XIP, or a measurement's).
 - **Cart storage is the board's**: the store's card, or its internal volume
   without one. Assets are read through the cart's own folder and nothing else.
 - **A compiled cart keeps files (owner, 2026-10-03):** SPEC.md §16.12's
@@ -285,16 +293,18 @@ runs long. `moy_wasm_session.h` is the contract, `moy_wasm_tlane.c` the code,
 Where a board finds a cart's compiled module is host policy: `<main>.<chip>.f<format>.aot`
 beside `main.wasm` in the cart's folder, `CHIP`/`FORMAT` naming this engine's
 chip and compiled-code format version (`tools/wasm_cart.py`'s `aot_name`
-builds the name; `moycore_glue.aot_path` finds it). A cart may carry any
+builds the name; `moy_play_cart_module` in `native/moy_play/moy_play_cart.c` finds it,
+in C on every tier). A cart may carry any
 number of these -- one per chip and format it has been built for -- so it
 stays portable off a console (SPEC.md 16: "a host may keep a compiled form of
 the module beside it ... a cart is complete without it"); nothing is ever
 evicted, a module simply counts toward the cart's size. **A cart with no
 module by this console's own name is not refused** (2026-09-30, "A cart
-survives its firmware", ESP 88): `device/moycore_glue.WasmRun` opens
+survives its firmware", ESP 88): the run's open (`moycore_wasm_cart`) opens
 `main.wasm` itself on the interpreter instead, with no key and no signature,
 and the Player's notice says it has no fast copy for this console yet (below).
-A module that loaded and ran its `_init` (`moycore.wasm_ran`) is past every
+Which refusals of a module it retries there is one C policy,
+`moy_play_retry`. A module that loaded and ran its `_init` is past every
 reason to retry: an error from it is a trap in the cart's own code, shown on
 the stop card as the cart's error, on the VM-stopped path
 (`native/moy_play/moy_play_stop.c`) as on the VM's. The Deep Init fixture
@@ -407,7 +417,7 @@ using under a third of its 16 KB. The number that pins this is `WASM_RUN_SRAM_MA
 has them and mapped side by side, so a heap cut into pieces still gives a cart
 its memory while the pieces add up, and a cart's end gives every page back.
 The heap's own block comes first, because a cart's frame measured slower with
-its memory in pages (Doom on the Waveshare P4, #96). The runtime asks its
+its memory in pages (Doom on the Waveshare P4, #363). The runtime asks its
 platform for a linear memory through `os_mmap` with no access
 (`MMAP_PROT_NONE`, the one such call this build makes), grows it through
 `os_mremap` and frees it through `os_munmap`; the link wraps the three
@@ -461,12 +471,12 @@ every section these flags emit to it.
 
 A cart above the tier's floor is allowed, and a board that cannot fit it says
 so before anything loads (2026-09-26, "Decisions" above). The Player asks the
-runtime what the cart's load takes -- `moycore_glue.WasmRuntime.footprint`:
-the manifest's `memory`, this chip's module file as it sits in the store,
-through `footprint()` above -- and compares it with what that load can
-count on, `memory(cart)`: the engine's `usable()`, the free total the
-kernel's VM-stop verdict counts (`moy_wasm_usable_free`, below) and the
-largest free block. A cart that does not fit opens the fit NOTICE: the Player's
+runtime what the cart's load takes against what that load can count on --
+`moycore_glue.WasmRuntime.fit`, one call into the engine's C (`fit()`): the
+manifest's `memory` and this chip's module file as it sits in the store, in
+the shape its session takes, through `footprint()` above, beside `usable()`,
+the free total the kernel's VM-stop verdict counts (`moy_wasm_usable_free`,
+below), and the largest free block. A cart that does not fit opens the fit NOTICE: the Player's
 panel under the title "Too big for this console." naming the cart, what it
 needs and what the board has free, with the same way out as every panel and
 no EDIT (`runtime/run/player_fit.py`'s `fit_notice`). The footprint is the file's
@@ -493,21 +503,22 @@ A load that runs out of memory anyway -- the heap in more pieces than the
 free total suggests -- gets the same notice: every allocation failure on the
 start path, the engine's and moycore's and WAMR's "allocate ... failed", reads
 `out of memory: ...`, and a MemoryError reads the same. The host twin refuses
-by the same header against `wasm_host.MEMORY_LIMIT`, the biggest board's
+by the same header against `moy_wasm.MEMORY_LIMIT` (runtime/host/moy_wasm.py), the biggest board's
 PSRAM, so a cart the host refuses is one no board could run; it has no page
-window, and `wasm_host.PAGES_FROM` and `PAGES_ROOM` give it a board's.
+window, and `moy_wasm.PAGES_FROM` and `PAGES_ROOM` give it a board's.
 
 ## A cart built for a newer console
 
 A module that imports a name this console's import table lacks was built
 against a newer one, and the Player refuses it before anything loads, as it
-refuses a cart too big: `moycore_glue.WasmRuntime.missing` reads the module's
-imports from its head (`wasm_head`) and holds them to `moycore.wasm_table()`,
-the table the engine registers, and a name it lacks opens the NOTICE under
-"Needs a newer console." naming the cart and every import missing
-(`runtime/run/player_fit.py`'s `newer_notice`). The comparison is
-`moycore_glue.missing_imports`, the one every tier's runtime uses: the host
-twin holds the module to the same table compiled into its binding. A cart is
+refuses a cart too big: `moycore_glue.WasmRuntime.missing` asks
+`moycore.wasm_missing`, which reads the module's imports from its head
+(`moy_play_head`) and holds them to the table the engine registers, in C, and
+a name it lacks opens the NOTICE under "Needs a newer console." naming the
+cart and every import missing (`runtime/run/player_fit.py`'s `newer_notice`).
+The comparison is `native/moycore/moycore_imports.h`, the one every tier
+uses: the host's moycore holds the module to the same table compiled into
+its library (`runtime/host/moyhost_wasm.c`'s `hw_wasm_missing`). A cart is
 never linked short of an import and left to trap when it first calls it;
 `moy_wasm_check` still refuses at load whatever else is wrong with a module's
 imports -- another module, another kind -- on the error panel.
@@ -672,7 +683,7 @@ that says what native code can do; there is no console-wide switch
 someone who rebuilds a cart from its source -- Doom from moybyte-org/carts,
 their own game -- adds `full_access` to its manifest and runs it on their own
 console; a cart pushed by hand has no consent record and is asked for its
-permissions, `full_access` among them, on its first run. The consent is the cart's (`app_perms.run_admits_unsigned`); the
+permissions, `full_access` among them, on its first run. The consent is the cart's, as the Player's launch check granted it (`app_perms.admits_unsigned` over `Player.granted`); the
 engine is told it per load: `moycore_glue.WasmRun` hands it to
 `moycore.wasm_open`, which hands it to `moy_wasm_session_open` as
 `allow_unsigned`, and `moy_ota_admit_module` reads it on the MicroPython task
@@ -806,12 +817,13 @@ approximation that cost two things -- a session's own PSRAM pool could be the
 wrong size for what classic actually needs, and the fit check's "needs N MB"
 could name a number with no relation to why a load actually failed. The
 engine picks the rule by `moy_wasm_session`'s own `interp` flag, so the real
-load and `device/moycore_glue.WasmRuntime.footprint`'s pre-check (via
-`moy_wasm.interp_footprint`, `footprint`'s twin) agree; the interpreted
+load and the Player's pre-check (`fit()`, which takes the interpreted rule
+for a module whose `interp` the same lookup sets, as `interp_footprint`,
+`footprint`'s twin, does) agree; the interpreted
 footprint also counts the module file as RESIDENT rather than reused -- the
 "module file is gone before its memory is allocated" guarantee above is
 AOT's alone, so an interpreted cart's file and its linear memory are two live
-allocations, not one reused as the other. The host (`runtime/host/wasm_host.py`)
+allocations, not one reused as the other. The host (`runtime/host/moy_wasm.py`)
 always sizes by this rule too, because it always interprets. Measured peaks,
 the margin and the classic-vs-fast decision are #158's.
 

@@ -24,13 +24,15 @@ underneath.
 """
 
 from mem_census import mark as _census
-from desktop_spine import build_desktop
+from desktop_spine import build_desktop, CARTS_ROOT, OTA_UPDATE_DIR
 # The seed roster, generated from system_carts/ at build time and PACKED
 # (2026-08-30): one raw-deflate blob per cart, inflated ONE AT A TIME by
 # `moy_carts.seed_any`, which reads the roster's form rather than being told.
 # Named CARTS because that is what it is to everything downstream -- the
 # compression is a storage detail of this one import.
 from carts_data import CARTS_Z as CARTS
+# This board's board.toml constants: its id and its gauge.
+from board_values import BOARD, BATTERY_ADC, BATTERY_RATIO
 from device_util import _ticks_ms, _ticks_diff, _diag_log
 from tdeck_input import TDeckInput
 from bus_store import BusStore
@@ -39,23 +41,6 @@ from device_diag import (_diag_flush, _diag_drawbrk, _diag_draw2, _diag_i2cstat,
                          _diag_webhost, _diag_pump)
 
 _census("imports")
-
-# --- the panel's two revert flags -----------------------------------------------
-#
-# THE FLUSH OVERLAP: True ships each frame from the core-0 feeder while the
-# next one renders (kick, then the drain at the next present). False is the
-# serialized fallback -- every present ships and waits -- the one-flag test
-# for a torn, glitched or hung panel, in one reflash.
-ASYNC_FLUSH = True
-
-# THE ASYNC LAYER COPY (#54 Stage 2 / #63), applied to device_canvas by
-# run_desktop. The copy is a GDMA PSRAM->PSRAM blit, which starved the SPI
-# FIFO into garbage bands while the panel DMA read PSRAM (2026-07-03); since
-# the SRAM-bounce flush (#66) moy_lcd's DMA reads only the internal bounce
-# slots, so the copy is safe here. It arms only for a screen-wide layer
-# restored at (0, 0) -- letter_blitz and sakura_lua on the shipped roster. TO REVERT: False, one reflash; independent of ASYNC_FLUSH, so a
-# torn or stale frame can be pinned on one by flipping it alone.
-LAYER_COPY_ASYNC = True
 
 # --- the serial dev channel ---------------------------------------------------
 #
@@ -71,36 +56,12 @@ LAYER_COPY_ASYNC = True
 # the mechanism to suspect. (The full history of why RX was thought impossible
 # here -- and why the fork's never worked -- is in this board's README and
 # git history at 4faf07a/24ccb0b.)
-#
-# Set False to remove the channel entirely (the loop is then byte-identical to
-# one without it).
-SERIAL_CMDS = True
 
-# The idle ladder's blank rung (the kernel's, native/moy_kernel/moy_idle.c).
-# Overridable before boot (`import moy_runtime; moy_runtime.POWER_SAVE_MS =
-# ...`) and at runtime over the dev channel (`power <secs>`, `power off`). The
-# same 5 minutes every console ships unless a board has a reason not to.
-POWER_SAVE_MS = 300000          # 5 minutes; 0 disables
 # The inputs as the hints know them (Workstation.use_inputs): the C3 keyboard
 # writes "kbd", in use from boot, and the trackball's presses where a surface
 # takes the keys "ball" (InputRouter.ball); a paired BLE keyboard is a desk
 # keyboard; the GT911 is touch, under which the hints keep the keys used last.
 INPUT_KINDS = (("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"), ("touch", "touch"))
-
-# The battery's gauge, board.toml's `battery` row (tests/test_board_toml.py
-# pins the two together): the cell on GPIO4 behind the board's 100k/100k
-# divider. No hold: the T-Deck's node never reads its charger apart.
-BATTERY_ADC = 4
-BATTERY_RATIO = 2
-
-# #183: print a phase bracket around every SD session. This board has no REPL to
-# interrogate once the desktop owns the loop, so the trace IS the diagnostic.
-# It fires per store session -- a commit, a cover load, and every `read` a
-# running compiled cart makes, which for a cart streaming its data file is
-# several a second -- so it is PERF DIAG's like every other line that repeats
-# (owner call 2026-09-30): kid mode prints none of it. Chasing a wedge, turn
-# the diag on (`diag 1`) before the op.
-SD_TRACE = True
 
 # WHERE THE STORE LIVES WHEN THERE IS NO CARD. This board's carts normally live
 # on the TF card (moy_carts.CARTS_DIR, /sd/moybyte/carts) -- but a T-Deck with
@@ -111,9 +72,7 @@ SD_TRACE = True
 # the P4 has always used for the same reason, and a card put in later is picked
 # up on the next boot -- ONE store per boot, decided before anything is written,
 # because two live stores is the arrangement where a kid's save goes to the one
-# they are not looking at.
-FLASH_CARTS_ROOT = "/moy/carts"
-FLASH_UPDATE_DIR = "/moy/update"
+# they are not looking at. The paths are the spine's (CARTS_ROOT, OTA_UPDATE_DIR).
 
 
 def run_desktop(fps_cap=60):
@@ -128,17 +87,13 @@ def run_desktop(fps_cap=60):
     import moy_lcd
     import moy_input
 
-    # #54 St.2: arm the async layer copy BEFORE the first canvas exists.
-    # The canvas latches `_async_ok` in __init__, so this has to precede the
-    # construction below or it reaches nothing. It is an assignment rather than
-    # an edit because `device_canvas.py` is staged from the shared `device/`
-    # tree and is not this board's to change; LAYER_COPY_ASYNC above says why
-    # this panel can take it.
-    import device_canvas
-    device_canvas.LAYER_COPY_ASYNC = LAYER_COPY_ASYNC
-
-    # The kernel's banded compositor over moy_lcd's transport.
-    comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2, async_flush=ASYNC_FLUSH)
+    # The kernel's banded compositor over moy_lcd's transport. THE FLUSH
+    # OVERLAP is its default: each frame ships from the core-0 feeder while the
+    # next one renders (kick, then the drain at the next present).
+    # `async_flush=False` is the serialized fallback -- every present ships and
+    # waits -- the one-flag test for a torn, glitched or hung panel, in one
+    # reflash.
+    comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2)
     set_backlight = comp.set_backlight
     # One surface is the game raster AND the glass here, and the shell draws
     # on it: it is a SystemCanvas, the class every other tier's shell surface
@@ -147,7 +102,17 @@ def run_desktop(fps_cap=60):
     # it adds is the system-surface verbs (`print_scaled`, `blit_cover`,
     # `set_font_scale`), and a shell change that calls one is green on the
     # host and on this glass alike.
-    canvas = SystemCanvas(comp)
+    #
+    # THE ASYNC LAYER COPY (#54 Stage 2 / #63): a layer restore rides the GDMA
+    # engine. The copy is a PSRAM->PSRAM blit, which starved the SPI FIFO into
+    # garbage bands while the panel DMA read PSRAM (2026-07-03); since the
+    # SRAM-bounce flush (#66) moy_lcd's DMA reads only the internal bounce
+    # slots, so the copy is safe here. It arms only for a screen-wide layer
+    # restored at (0, 0) -- letter_blitz and sakura_lua on the shipped roster.
+    # TO REVERT: `layer_copy_async=False`, one reflash; independent of the
+    # flush overlap, so a torn or stale frame can be pinned on one by flipping
+    # it alone. The spine's game canvases take this canvas's choice.
+    canvas = SystemCanvas(comp, layer_copy_async=True)
     # Its shift_last is a CPU row copy out of the buffer the feeder ships,
     # about half what drawing the rows it moves costs (#66, scroll-and-text
     # P1d's A/B on one image): a shift frame pays where its floor leaves at
@@ -163,7 +128,7 @@ def run_desktop(fps_cap=60):
     tdin = TDeckInput(inp)
     keyboard = tdin.keyboard
 
-    store = BusStore(comp, CARTS, FLASH_CARTS_ROOT, FLASH_UPDATE_DIR, SD_TRACE)
+    store = BusStore(comp, CARTS, CARTS_ROOT, OTA_UPDATE_DIR)
 
     def _before_slim(_ws):
         # Set BEFORE slim_carts so the store can reload what the diet drops.
@@ -177,30 +142,14 @@ def run_desktop(fps_cap=60):
                      1 if tdin.touch is not None and tdin.touch.available else 0,
                      1 if moy_input.task_stack_free() else 0),
                   diag)
-        # #66/#67 SRAM diet: everything needing boot-time internal RAM has taken
-        # it by here, so the Lua allocator's headroom floor drops 48->24KB. BOTH
-        # runtimes -- moycore has its own allocator with its own floor, and a
-        # cart left on the 48KB floor sits at ~97% PSRAM, the measured-2x-slower
-        # regime, with nothing saying so. A Lua run that may start the radio
-        # keeps more for its start (moycore_glue.RADIO_FLOOR_KB).
-        for _mod in ("moy_lua", "moycore"):
-            try:
-                _m = __import__(_mod)
-                _fl = getattr(_m, "set_sram_floor", None)
-                if _fl is not None:
-                    _diag_log("boot", "%s sram floor=%dKB" % (_mod, _fl(24)), diag)
-            except Exception:  # noqa: BLE001
-                pass
 
-    d = build_desktop("Moybyte", "tdeck", comp, canvas, set_backlight, inp,
+    d = build_desktop("Moybyte", BOARD, comp, canvas, set_backlight, inp,
                       inputs=lambda: tdin.build(canvas.w, canvas.h),
-                      keyboard=keyboard, seed_carts=CARTS,
-                      power_save_ms=POWER_SAVE_MS,
+                      keyboard=keyboard,
                       load_carts=store.load, with_sd=store.session,
                       before_slim=_before_slim, after_services=_after_services,
                       ble_keyboard=tdin.ble_keyboard,
                       input_kinds=INPUT_KINDS,
-                      serial=SERIAL_CMDS,
                       log=lambda tag, msg: _diag_log(tag, msg, diag),
                       fps_cap=fps_cap)
     ws = d.ws

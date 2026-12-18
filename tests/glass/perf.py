@@ -11,7 +11,8 @@ THE PROBE (`probe`) is the drift test's set, taken twice: first thing after
 the session's boot (test_perf.py's start probe, whose numbers are the
 record's) and last (the drift tests, which hold the end to the start). It is
 the idle desk (drawn fps, the collector's stops, loop ms), the heaps after a
-collect, internal SRAM by part (the SRAM line), the code area (the CODE
+collect and each heap's room (the ROOM line, perf_pass.ROOM_SPEC), internal
+SRAM by part (the SRAM line), the code area (the CODE
 line), the Lua heap and the buffer registry (the OWNERS line), the PSRAM
 ledger's counts and the gc's growth stall (the LEDGER line) and one capped
 cart, Star Catcher, the roster's quietest within a run on every board. The
@@ -137,6 +138,7 @@ def probe(st, taken, past=None):
     cart runs, in the state of its first reading (THE GATE)."""
     taken.phase("desk idle", st.desk_idle)
     taken.phase("heap", st.heap)
+    taken.phase("room", st.room)
     taken.phase("sram", st.sram)
     taken.phase("code", st.code)
     taken.phase("owners", st.owners)
@@ -263,6 +265,16 @@ def gate_keys(keys):
             worse.append((key, m["value"], v["baseline"], v["band"]))
     RUN.worse.extend(n for n, _v, _b, _bd in worse)
     return worse
+
+
+def radio_text():
+    """perf_pass.radio_text of the session's record against the board's run
+    before: a station up at the session's start (an SSH password keeps one up
+    from the boot) holds the network stack whose first start a session
+    without one pays for, ~7 KiB internal on the Waveshare P4 (lwIP's task,
+    the SSH server's two parked tasks, lwIP's blocks)."""
+    rec = record()
+    return perf_pass.radio_text(rec, perf_pass.previous(perf_pass.history(glass.BOARD), rec))
 
 
 def worse_text(worse):

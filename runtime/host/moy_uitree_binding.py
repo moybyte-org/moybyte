@@ -1,6 +1,8 @@
 # Map (grep -n a name to jump there):
 #   lib                          the library, its functions bound (_SIGS)
 #   check_prop                   a node prop's value checked by the C's own table
+#   check_decl                   a declaration or a build's rule, the C's
+#   check_run                    a run rule asked with no store (what runs: none)
 #   layout                       the C's layout constants
 #   mem                          the engine's bytes, as the board module's mem()
 #   Engine                       one uit_t: the MicroPython face's Engine, name for name
@@ -10,6 +12,7 @@
 #   Engine.carousel_desk         the desk's carousel laid out by the C
 #   Engine.next                  the next event the engine answers
 #   Engine.save                  a page's record, saved and loaded
+#   Doc                          a text document (moy_uitree_doc.h): the MicroPython module's Doc
 """The UI engine (native/moy_uitree/moy_uitree.h) on the host: its share of
 the host's one library (runtime/host/host_native.py), compiled beside the
 toolkit whose verbs its walk calls, and its functions bound by ctypes.
@@ -20,7 +23,7 @@ import os
 
 import face_ctypes
 import native_build
-from moy_uitree_face import uit_pic_src_t as _PicSrc
+from moy_uitree_face import uit_doc_op_t as _Op, uit_pic_src_t as _PicSrc
 
 _DIR = os.path.join(native_build.ROOT, "native", "moy_uitree")
 
@@ -28,7 +31,8 @@ PART = native_build.Part("uitree", ("moy_uitree.h", "moy_uitree_int.h", "moy_uit
                                     "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_aot.c", "moy_uitree_run.c",
                                     "moy_uitree_check.c", "moy_uitree_check.h", "moy_uitree_schema.h",
                                     "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c",
-                                    "moy_uitree_pics.c", "moy_png.h", "moy_png.c", "moy_img.h"),
+                                    "moy_uitree_pics.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
+                                    "moy_png.c", "moy_img.h"),
                           (_DIR, os.path.join(native_build.ROOT, "native", "moy_png"),
                            os.path.join(native_build.ROOT, "native", "moy_store")))
 
@@ -47,6 +51,8 @@ _SIGS = (
     ("uit_free", [_P], None),
     ("uit_error", [_P], _S),
     ("uit_error_code", [_P], _S),
+    ("uit_error_fix", [_P], _S),
+    ("uit_error_node", [_P], _I),
     ("uit_state", [_P, _S, _I, _S, _Z], _I),
     ("uit_model", [_P, _I, _S, _Z, _S, _I, _I], _I),
     ("uit_field_enum", [_P, _I, _I, _S, _Z], _I),
@@ -57,10 +63,22 @@ _SIGS = (
     ("uit_letter", [_P, _I], _I),
     ("uit_role_keys", [_P, _I, _I], _I),
     ("uit_labels", [_P, _S, _S, _Z, _S, _Z], _I),
+    ("uit_derive", [_P, _I, _S, _I], _I),
+    ("uit_derive_settle", [_P], _I),
+    ("uit_derive_reads", [_P, _I, c.POINTER(c.c_int16), _I], _I),
+    ("uit_expr", [_P, _S, _I], _I),
+    ("uit_expr_holds", [_P, _I], _I),
+    ("uit_action_holds", [_P, _I], _I),
+    ("uit_expr_text", [_P, _I, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_focused", [_P, c.c_char_p, _Z], _I),
     ("uit_draft", [_P, _S, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_stop", [_P, _I, c.c_char_p, _Z], _I),
     ("uit_leave", [_P], _I),
+    ("uit_run", [_P, _I, _I], _I),
+    ("uit_running", [_P], _I),
+    ("uit_write", [_P, _I], _I),
+    ("uit_read", [_P, _I], _I),
+    ("uit_command", [_P, _I, _S], _I),
     ("uit_set_int", [_P, _I, c.c_int32], _I),
     ("uit_set_num", [_P, _I, c.c_double], _I),
     ("uit_set_absent", [_P, _I], _I),
@@ -101,6 +119,7 @@ _SIGS = (
     ("uit_open", [_P], None),
     ("uit_close", [_P], None),
     ("uit_want_focus", [_P, _S], _I),
+    ("uit_focus_missed", [_P], _I),
     ("uit_set_placed", [_P, _I], None),
     ("uit_set_ground", [_P, _I, _I, _I, _I], None),
     ("uit_set_band_extra", [_P, _S, _Z], None),
@@ -108,6 +127,11 @@ _SIGS = (
     ("uit_rect", [_P, _S, _I32], _I),
     ("uit_cond_of", [_P, _I, _S], _I),
     ("uit_anchor", [_P, _S, _I, _I, _I, _I], None),
+    ("uit_set_doc", [_P, _I, _P], _I),
+    ("uit_doc_keys", [_P, _I, _I, _I, _I, _I], _I),
+    ("uit_te_keys", [_P, _I, c.c_char_p, _Z], _I),
+    ("uit_te_view", [_P, _S, _I32], _I),
+    ("uit_te_drawn", [_P, _S], _I),
     ("uit_take_focused", [_P], _I),
     ("uit_back_closer", [_P, c.c_char_p, _Z], _I),
     ("uit_lent", [_P, _S, _I32, _I, c.c_char_p, _Z], _I),
@@ -146,6 +170,8 @@ _SIGS = (
     ("uit_layout_hash", [], c.c_uint32),
     ("uit_check_prop", [_S, _S, _I, _S, c.c_char_p, _Z], _S),
     ("uit_prop_words", [_S, _S], _S),
+    ("uit_check_decl", [_S, c.c_char_p, _Z, c.c_char_p, _Z], _S),
+    ("uit_check_run", [_I, _I, _I, _S, c.c_char_p, _Z], _S),
     ("uit_save", [_P, c.c_char_p, _Z, _S, c.c_uint32, c.c_char_p, _Z], _I),
     ("uit_load", [_P, c.c_char_p, _Z, _S, _S], _I),
     ("uit_mem", [c.POINTER(c.c_uint32)], None),
@@ -181,6 +207,27 @@ def check_prop(kind, prop, vc, word):
         return None
     parts = out.value.decode("utf-8").split("\x1f")
     return (code.decode("ascii"), parts[0], parts[1], parts[2])
+
+
+def check_run(running, op, flags, name):
+    """None, or (code, what, expected, found, fix): uit_check_run, the run
+    rules a front with no store asks, as the MicroPython module's `check_run`."""
+    out = c.create_string_buffer(1024)
+    code = lib().uit_check_run(running, op, flags, b(name), out, 1024)
+    if code is None:
+        return None
+    return (code.decode("ascii"),) + tuple(out.value.decode("utf-8").split("\x1f")[:4])
+
+
+def check_decl(rule, args):
+    """None, or (code, what, expected, found, fix): uit_check_decl over the
+    front's packed values, as the MicroPython module's `check_decl`."""
+    a = b(args)
+    out = c.create_string_buffer(1024)
+    code = lib().uit_check_decl(b(rule), a, len(a), out, 1024)
+    if code is None:
+        return None
+    return (code.decode("ascii"),) + tuple(out.value.decode("utf-8").split("\x1f")[:4])
 
 
 def prop_words(kind, prop):
@@ -245,6 +292,7 @@ class Engine:
         self._pn = None
         self._draw = self._cb = self._raised = None
         self._pic = self._pcb = None
+        self._docs = {}             # the documents the states hold (set_doc), kept alive
 
     def __del__(self):
         e, self._e = getattr(self, "_e", None), None
@@ -261,6 +309,12 @@ class Engine:
 
     def error_code(self):
         return self._L.uit_error_code(self._e).decode("ascii")
+
+    def error_fix(self):
+        return self._L.uit_error_fix(self._e).decode("utf-8")
+
+    def error_node(self):
+        return self._L.uit_error_node(self._e)
 
     def state(self, name, ty, values):
         return self._L.uit_state(self._e, b(name), ty, values, len(values) if values else 0)
@@ -293,6 +347,31 @@ class Engine:
     def labels(self, name, keys, words):
         return self._L.uit_labels(self._e, b(name), keys, len(keys), words, len(words))
 
+    def derive(self, slot, src, text):
+        return self._L.uit_derive(self._e, slot, b(src), text)
+
+    def derive_settle(self):
+        return self._L.uit_derive_settle(self._e)
+
+    def derive_reads(self, slot):
+        out = (c.c_int16 * 32)()
+        n = self._L.uit_derive_reads(self._e, slot, out, 32)
+        return tuple(out[:min(n, 32)]) if n > 0 else ()
+
+    def expr(self, src, cond):
+        return self._L.uit_expr(self._e, b(src), cond)
+
+    def expr_holds(self, x):
+        return self._L.uit_expr_holds(self._e, x)
+
+    def action_holds(self, a):
+        return self._L.uit_action_holds(self._e, a)
+
+    def expr_text(self, x):
+        n = c.c_size_t()
+        p = self._L.uit_expr_text(self._e, x, c.byref(n))
+        return c.string_at(p, n.value).decode("utf-8")
+
     def focused(self):
         n = self._L.uit_focused(self._e, self._buf, 512)
         return self._buf.value.decode("utf-8") if n else ""
@@ -309,6 +388,21 @@ class Engine:
         """The last frame's stop `i`: (kind, id), None past the last."""
         k = self._L.uit_stop(self._e, i, self._buf, 512)
         return None if k < 0 else (k, self._buf.value.decode("utf-8"))
+
+    def run(self, what, node):
+        return self._L.uit_run(self._e, what, node)
+
+    def running(self):
+        return self._L.uit_running(self._e)
+
+    def write(self, slot):
+        return self._L.uit_write(self._e, slot)
+
+    def read(self, slot):
+        return self._L.uit_read(self._e, slot)
+
+    def command(self, op, name):
+        return self._L.uit_command(self._e, op, b(name))
 
     def set_int(self, slot, v):
         return self._L.uit_set_int(self._e, slot, v)
@@ -358,6 +452,9 @@ class Engine:
 
     def want_focus(self, key):
         return self._L.uit_want_focus(self._e, b(key) if key is not None else None)
+
+    def focus_missed(self):
+        return self._L.uit_focus_missed(self._e)
 
     def live(self, units):
         """The units shown (uit_live): `units` the int16 nodes bound to
@@ -694,6 +791,29 @@ class Engine:
     def anchor(self, name, x, y, w, h):
         self._L.uit_anchor(self._e, b(name), x, y, w, h)
 
+    def set_doc(self, slot, doc):
+        """Document state `slot` holds `doc` (a Doc), None none: kept alive while held."""
+        r = self._L.uit_set_doc(self._e, slot, doc._p if doc is not None else None)
+        if r == 0:
+            self._docs[slot] = doc
+        return r
+
+    def doc_keys(self, typed, mods, arrows, ev, flags):
+        return self._L.uit_doc_keys(self._e, typed, mods, arrows, ev, flags)
+
+    def te_keys(self, flags):
+        """The key of the text editor the keys reach, None none."""
+        if self._L.uit_te_keys(self._e, flags, self._buf, 512) < 0:
+            return None
+        return self._buf.value.decode("utf-8")
+
+    def te_view(self, key, out):
+        """Whether text editor `key` drew: its UIT_TE_* words into array('i') `out`."""
+        return bool(self._L.uit_te_view(self._e, b(key), c.cast(_addr(out, 10), _I32)))
+
+    def te_drawn(self, key):
+        return bool(self._L.uit_te_drawn(self._e, b(key)))
+
     def cond_of(self, node, name):
         """Node `node`'s condition `name` now: 1, 0, or -1 where it has none."""
         return self._L.uit_cond_of(self._e, node, b(name))
@@ -790,3 +910,606 @@ class Engine:
 
     def load(self, blob, page_id, variant):
         return self._L.uit_load(self._e, blob, len(blob), b(page_id), b(variant))
+
+
+# -- a document (native/moy_uitree/moy_uitree_doc.h): the MicroPython module's Doc, name for name
+
+_DOC_SIGS = (
+    ("uit_doc_new", [_S, _Z], _P),
+    ("uit_doc_free", [_P], None),
+    ("uit_doc_get", [_P, _I], c.c_int32),
+    ("uit_doc_set", [_P, _I, c.c_int32], None),
+    ("uit_doc_set_text", [_P, _S, _Z], _I),
+    ("uit_doc_text_len", [_P], _Z),
+    ("uit_doc_text_copy", [_P, c.c_char_p], None),
+    ("uit_doc_line", [_P, c.c_int32, c.POINTER(_Z)], c.POINTER(c.c_char)),
+    ("uit_doc_set_line", [_P, c.c_int32, _S, _Z], _I),
+    ("uit_doc_view", [_P, c.c_int32, c.c_int32], None),
+    ("uit_doc_reveal", [_P], None),
+    ("uit_doc_pan", [_P, c.c_int32, c.c_int32], None),
+    ("uit_doc_move", [_P, c.c_int32, c.c_int32, _I], None),
+    ("uit_doc_key", [_P, _I], _I),
+    ("uit_doc_newline", [_P], _I),
+    ("uit_doc_backspace", [_P], _I),
+    ("uit_doc_delete", [_P], _I),
+    ("uit_doc_place", [_P, c.c_int32, c.c_int32, _I], None),
+    ("uit_doc_goto", [_P, c.c_int32, c.c_int32], None),
+    ("uit_doc_begin_select", [_P], None),
+    ("uit_doc_select_word", [_P, c.c_int32, c.c_int32], None),
+    ("uit_doc_select_line", [_P, c.c_int32], None),
+    ("uit_doc_select_all", [_P], None),
+    ("uit_doc_has_sel", [_P], _I),
+    ("uit_doc_sel_bounds", [_P, _I32], _I),
+    ("uit_doc_sel_len", [_P], _Z),
+    ("uit_doc_sel_copy", [_P, c.c_char_p], None),
+    ("uit_doc_sel_chars", [_P], c.c_int32),
+    ("uit_doc_delete_sel", [_P], _I),
+    ("uit_doc_copy", [_P], _I),
+    ("uit_doc_cut", [_P], _I),
+    ("uit_doc_cut_line", [_P], _I),
+    ("uit_doc_duplicate", [_P], _I),
+    ("uit_doc_word_end", [_P, _I], c.c_int32),
+    ("uit_doc_delete_word", [_P, _I], _I),
+    ("uit_doc_move_word", [_P, _I, _I], None),
+    ("uit_doc_jump", [_P, _I, _I, _I], _I),
+    ("uit_doc_paste", [_P, _S, _Z], _I),
+    ("uit_doc_insert", [_P, _S, _Z], _I),
+    ("uit_doc_indent", [_P], _I),
+    ("uit_doc_outdent", [_P], _I),
+    ("uit_doc_find", [_P, _S, _Z, _I, _I, _I], _I),
+    ("uit_doc_word_prefix", [_P, c.POINTER(_Z)], c.POINTER(c.c_char)),
+    ("uit_doc_caret_word", [_P, c.POINTER(_Z), c.POINTER(c.c_void_p)], c.POINTER(c.c_char)),
+    ("uit_doc_complete", [_P, _S, _Z], _I),
+    ("uit_doc_words", [_P, _S, _Z, _P, _P], None),
+    ("uit_doc_defs", [_P, _P, _P], None),
+    ("uit_doc_type", [_P, _I], _I),
+    ("uit_doc_word_delete", [_P, _I], _I),
+    ("uit_doc_step", [_P, _I, _S, _Z], _I),
+    ("uit_doc_close", [_P], _I),
+    ("uit_doc_burst_open", [_P], _I),
+    ("uit_doc_pending", [_P], _I),
+    ("uit_doc_undo", [_P], _I),
+    ("uit_doc_redo", [_P], _I),
+    ("uit_doc_can_undo", [_P], _I),
+    ("uit_doc_can_redo", [_P], _I),
+    ("uit_doc_clear_undo", [_P], None),
+    ("uit_doc_take", [_P, _P], _I),
+    ("uit_doc_op_free", [_P], None),
+    ("uit_doc_set_find", [_P, _S, _Z], _I),
+    ("uit_doc_count", [_P, _I32, _I32], None),
+    ("uit_doc_field", [_P, _S, c.c_char_p, _Z], _I),
+    ("uit_doc_summary", [_P, c.c_char_p, _Z], _I),
+    ("uit_doc_place_at", [_P, _I, _I, _I], None),
+    ("uit_doc_select_span", [_P, _I, _I, _I, _I], None),
+    ("uit_doc_seek", [_P, _S, _Z, _I, _I, _I], _I),
+    ("uit_doc_journal", [_P, _I, _I], None),
+    ("uit_doc_clip", [_P, c.POINTER(_Z)], c.POINTER(c.c_char)),
+    ("uit_doc_set_clip", [_P, _S, _Z], _I),
+    ("uit_doc_find_q", [_P, c.POINTER(_Z)], c.POINTER(c.c_char)),
+)
+(_W_ROW, _W_COL, _W_TOP, _W_LEFT, _W_COLS, _W_ROWS, _W_SEL_R, _W_SEL_C, _W_EDITS, _W_GEN, _W_DIRTY,
+ _W_STICKY, _W_READ_ONLY, _W_WRAP, _W_FIND_CI, _W_LANG, _W_JOURNAL, _W_LINES, _W_RUN) = range(19)
+_EV_OP, _EV_EDITED = 1, 2
+_STEPS = ("insert", "complete", "indent", "outdent", "cut", "paste", "duplicate", "set_text")
+_LANGS = ("plain", "python", "lua", "json", "sgr", "markdown")
+_EACH = c.CFUNCTYPE(_I, c.c_void_p, c.POINTER(c.c_char), _Z, c.c_int32)
+
+
+def _dlib():
+    return face_ctypes.lib(_DOC_SIGS)
+
+
+def _s(p, n):
+    return c.string_at(p, n).decode("utf-8") if n else ""
+
+
+def _enc(t):
+    b_ = t.encode("utf-8")
+    return b_, len(b_)
+
+
+class _Lines:
+    """A document's lines: a sequence over its buffer, read in place."""
+
+    def __init__(self, doc):
+        self._d = doc
+
+    def __len__(self):
+        return _dlib().uit_doc_get(self._d._p, _W_LINES)
+
+    def __eq__(self, other):
+        if other is self:
+            return True
+        return isinstance(other, (list, tuple, _Lines)) and len(other) == len(self) and \
+            all(self[i] == other[i] for i in range(len(other)))
+
+    __hash__ = None
+
+    def __getitem__(self, i):
+        n = len(self)
+        if isinstance(i, slice):
+            return [self[k] for k in range(*i.indices(n))]
+        if i < 0:
+            i += n
+        if not 0 <= i < n:
+            raise IndexError("line out of range")
+        k = _Z()
+        p = _dlib().uit_doc_line(self._d._p, i, c.byref(k))
+        return _s(p, k.value)
+
+    def __setitem__(self, i, text):
+        if i < 0:
+            i += len(self)
+        _dlib().uit_doc_set_line(self._d._p, i, *_enc(text))
+
+    def __iter__(self):
+        return iter([self[i] for i in range(len(self))])
+
+
+class _View:
+    """A view size: the document's, or on the class its baseline."""
+
+    def __init__(self, w, base):
+        self.w, self.base = w, base
+
+    def __get__(self, obj, cls=None):
+        return self.base if obj is None else _dlib().uit_doc_get(obj._p, self.w)
+
+
+def _word(name, w, flag=False):
+    def get(self):
+        v = _dlib().uit_doc_get(self._p, w)
+        return bool(v) if flag else v
+
+    def put(self, v):
+        _dlib().uit_doc_set(self._p, w, int(bool(v)) if flag else int(v))
+    return property(get, put)
+
+
+class Doc:
+    """A text document: the buffer's verbs (from 0, no runs), which the
+    console's hosts drive, and the document's (a handler's: runs, undo,
+    from 1). What the C cannot see crosses here: the system clipboard
+    (`clip`) and a host's journal (`journal`)."""
+
+    COLS = _View(_W_COLS, 38)      # the view's columns and rows (the class's: the 320x240 baseline)
+    ROWS = _View(_W_ROWS, 20)
+    INDENT = "  "
+    MARGIN = 1                     # UIT_DOC_MARGIN: the caret kept this many cells in from the view's edge
+
+    def __init__(self, src="", cols=None, rows=None, clip=None, lang=None):
+        L = _dlib()
+        t, n = _enc(str(src))
+        self._p = L.uit_doc_new(t, n)
+        if not self._p:
+            raise MemoryError("moy_uitree: no memory for a document")
+        self._free = L.uit_doc_free
+        L.uit_doc_set(self._p, _W_COLS, 38 if cols is None else int(cols))
+        L.uit_doc_set(self._p, _W_ROWS, 20 if rows is None else int(rows))
+        self.lines = _Lines(self)
+        self.clip = clip
+        self._clip_lost = None
+        self.journal = None
+        self.lang = "plain" if lang is None else lang
+        L.uit_doc_set(self._p, _W_LANG, _LANGS.index(self.lang) if self.lang in _LANGS else 4)
+
+    def __del__(self):
+        p, self._p = getattr(self, "_p", None), None
+        if p:
+            self._free(p)
+
+    row = _word("row", _W_ROW)
+    col = _word("col", _W_COL)
+    top = _word("top", _W_TOP)
+    left = _word("left", _W_LEFT)
+    gen = _word("gen", _W_GEN)
+    select_sticky = _word("select_sticky", _W_STICKY, True)
+    read_only = _word("read_only", _W_READ_ONLY, True)
+    wrap = _word("wrap", _W_WRAP, True)
+    find_ci = _word("find_ci", _W_FIND_CI, True)
+    dirty = _word("dirty", _W_DIRTY, True)
+
+    @property
+    def edits(self):
+        return _dlib().uit_doc_get(self._p, _W_EDITS)
+
+    @property
+    def sel(self):
+        L = _dlib()
+        r = L.uit_doc_get(self._p, _W_SEL_R)
+        return None if r < 0 else (r, L.uit_doc_get(self._p, _W_SEL_C))
+
+    @sel.setter
+    def sel(self, v):
+        L = _dlib()
+        L.uit_doc_set(self._p, _W_SEL_R, -1 if v is None else int(v[0]))
+        if v is not None:
+            L.uit_doc_set(self._p, _W_SEL_C, int(v[1]))
+
+    @property
+    def clipboard(self):
+        k = _Z()
+        return _s(_dlib().uit_doc_clip(self._p, c.byref(k)), k.value)
+
+    @clipboard.setter
+    def clipboard(self, t):
+        _dlib().uit_doc_set_clip(self._p, *_enc(t))
+
+    @property
+    def find_q(self):
+        k = _Z()
+        return _s(_dlib().uit_doc_find_q(self._p, c.byref(k)), k.value)
+
+    @find_q.setter
+    def find_q(self, q):
+        _dlib().uit_doc_set_find(self._p, *_enc(q))
+
+    @property
+    def can_undo(self):
+        return self._can("can_undo", _dlib().uit_doc_can_undo(self._p))
+
+    @property
+    def can_redo(self):
+        return self._can("can_redo", _dlib().uit_doc_can_redo(self._p))
+
+    def _can(self, q, own):
+        if self.journal is not None:
+            return bool(getattr(self.journal, q)()) or (q == "can_undo" and bool(_dlib().uit_doc_pending(self._p)))
+        return bool(own)
+
+    def _ok(self, r):
+        if r < 0:
+            raise MemoryError("moy_uitree: no memory for the document")
+        return r
+
+    # -- what the host keeps ----------------------------------------------------------
+
+    def _write_through(self):
+        if self.clip is not None:
+            self._clip_lost = None if self.clip.put_text(self.clipboard) else self.clip.seq()
+
+    def paste_text(self):
+        clip = self.clip
+        if clip is not None and (self._clip_lost is None or clip.seq() != self._clip_lost):
+            t = clip.text()
+            if t:
+                return t
+        return self.clipboard
+
+    def drain(self):
+        """What the runs owe the host's journal, handed on; the journal's undo and redo then as
+        it answers them, which the engine's row of the document shows."""
+        L = _dlib()
+        op = _Op()
+        told = False
+        while True:
+            ev = L.uit_doc_take(self._p, c.byref(op))
+            if not ev:
+                break
+            told = told or self.journal is not None
+            if ev == _EV_OP:
+                t = ("edit", op.pos, _s(op.cut, op.cut_n), _s(op.put, op.put_n))
+                L.uit_doc_op_free(c.byref(op))
+                if self.journal is not None:
+                    self.journal.record(t)
+            elif self.journal is not None:
+                self.journal.edited()
+        if told:
+            L.uit_doc_journal(self._p, int(bool(self.journal.can_undo())), int(bool(self.journal.can_redo())))
+
+    # -- the buffer's verbs -----------------------------------------------------------
+
+    def text(self):
+        L = _dlib()
+        n = L.uit_doc_text_len(self._p)
+        buf = c.create_string_buffer(n + 1)
+        L.uit_doc_text_copy(self._p, buf)
+        return buf.raw[:n].decode("utf-8")
+
+    def set_text(self, src):
+        self._ok(_dlib().uit_doc_set_text(self._p, *_enc(str(src))))
+
+    def set_line(self, i, text):
+        return bool(self._ok(_dlib().uit_doc_set_line(self._p, i, *_enc(text))))
+
+    def set_view_size(self, cols, rows):
+        _dlib().uit_doc_view(self._p, int(cols), int(rows))
+
+    def scroll(self, dr, dc):
+        _dlib().uit_doc_pan(self._p, dr, dc)
+
+    def reveal(self):
+        _dlib().uit_doc_reveal(self._p)
+
+    _scroll = reveal
+
+    def move(self, dr, dc, select=None):
+        _dlib().uit_doc_move(self._p, dr, dc, -1 if select is None else int(bool(select)))
+
+    def insert(self, ch):
+        self._ok(_dlib().uit_doc_insert(self._p, *_enc(ch)))
+
+    def newline(self):
+        self._ok(_dlib().uit_doc_newline(self._p))
+
+    def backspace(self):
+        self._ok(_dlib().uit_doc_backspace(self._p))
+
+    def delete(self):
+        self._ok(_dlib().uit_doc_delete(self._p))
+
+    def key(self, code):
+        return bool(self._ok(_dlib().uit_doc_key(self._p, code)))
+
+    def place(self, col, row, select=False):
+        _dlib().uit_doc_place(self._p, col, row, int(bool(select)))
+
+    def begin_select(self):
+        _dlib().uit_doc_begin_select(self._p)
+
+    def clear_select(self):
+        self.sel = None
+
+    def select_word(self, row, col):
+        _dlib().uit_doc_select_word(self._p, int(row), int(col))
+
+    def caret_word(self):
+        k, made = _Z(), c.c_void_p()
+        return _s(_dlib().uit_doc_caret_word(self._p, c.byref(k), c.byref(made)), k.value)
+
+    def select_line(self, row):
+        _dlib().uit_doc_select_line(self._p, int(row))
+
+    def select_all(self):
+        _dlib().uit_doc_select_all(self._p)
+
+    def has_selection(self):
+        return bool(_dlib().uit_doc_has_sel(self._p))
+
+    def selection_bounds(self):
+        b_ = (c.c_int32 * 4)()
+        return tuple(b_) if _dlib().uit_doc_sel_bounds(self._p, b_) else None
+
+    def selected_text(self):
+        L = _dlib()
+        n = L.uit_doc_sel_len(self._p)
+        buf = c.create_string_buffer(n + 1)
+        L.uit_doc_sel_copy(self._p, buf)
+        return buf.raw[:n].decode("utf-8")
+
+    def delete_selection(self):
+        return bool(self._ok(_dlib().uit_doc_delete_sel(self._p)))
+
+    def copy(self):
+        got = self._ok(_dlib().uit_doc_copy(self._p))
+        if got:
+            self._write_through()
+        return bool(got)
+
+    def cut(self):
+        if self.read_only or not self.has_selection():
+            return False
+        self._ok(_dlib().uit_doc_copy(self._p))
+        self._write_through()
+        return self.delete_selection()
+
+    def cut_line(self):
+        got = self._ok(_dlib().uit_doc_cut_line(self._p))
+        if got:
+            self._write_through()
+        return bool(got)
+
+    def duplicate_lines(self):
+        return bool(self._ok(_dlib().uit_doc_duplicate(self._p)))
+
+    def word_end(self, dc):
+        v = _dlib().uit_doc_word_end(self._p, dc)
+        return None if v < 0 else v
+
+    def delete_word(self, dc):
+        return bool(self._ok(_dlib().uit_doc_delete_word(self._p, dc)))
+
+    def move_word(self, dc, select=None):
+        _dlib().uit_doc_move_word(self._p, dc, -1 if select is None else int(bool(select)))
+
+    def jump(self, code, whole=False, select=None):
+        return bool(_dlib().uit_doc_jump(self._p, code, int(bool(whole)), -1 if select is None else int(bool(select))))
+
+    def paste(self):
+        return bool(self._ok(_dlib().uit_doc_paste(self._p, *_enc(self.paste_text()))))
+
+    def insert_text(self, s):
+        if s:
+            self._ok(_dlib().uit_doc_insert(self._p, *_enc(str(s))))
+
+    def indent_selection(self):
+        return bool(self._ok(_dlib().uit_doc_indent(self._p)))
+
+    def outdent_selection(self):
+        return bool(self._ok(_dlib().uit_doc_outdent(self._p)))
+
+    def find(self, query, forward=True, ci=True, include_current=False):
+        return bool(_dlib().uit_doc_find(self._p, *_enc(query), int(bool(forward)), int(bool(ci)),
+                                         int(bool(include_current))))
+
+    def word_prefix(self):
+        k = _Z()
+        return _s(_dlib().uit_doc_word_prefix(self._p, c.byref(k)), k.value)
+
+    def buffer_words(self, prefix):
+        out = []
+
+        def each(ud, p, n, line):
+            out.append(_s(p, n))
+            return 0
+        _dlib().uit_doc_words(self._p, *_enc(prefix), c.cast(_EACH(each), c.c_void_p), None)
+        return out
+
+    def completions(self, names, limit=12):
+        p = self.word_prefix()
+        if not p:
+            return []
+        out = []
+        for nm in names:
+            if nm != p and nm[:len(p)] == p and nm not in out:
+                out.append(nm)
+        for w in self.buffer_words(p):
+            if w not in out:
+                out.append(w)
+        return out[:limit] if limit else out
+
+    def complete(self, word):
+        return bool(self._ok(_dlib().uit_doc_complete(self._p, *_enc(word))))
+
+    def def_symbols(self):
+        out = []
+
+        def each(ud, p, n, line):
+            out.append((_s(p, n), line))
+            return 0
+        _dlib().uit_doc_defs(self._p, c.cast(_EACH(each), c.c_void_p), None)
+        return out
+
+    def goto_row(self, row, col=0):
+        _dlib().uit_doc_goto(self._p, int(row), int(col))
+
+    # -- bursts: a host's own grain ---------------------------------------------------
+
+    def burst_open(self):
+        """A burst opened on the text as it stands: True where this opened it."""
+        return bool(self._ok(_dlib().uit_doc_burst_open(self._p)))
+
+    def pending(self):
+        return bool(_dlib().uit_doc_pending(self._p))
+
+    def take_burst(self):
+        """The open burst closed into its op, handed to the caller and
+        never recorded: None where it held no change."""
+        self.drain()
+        L = _dlib()
+        j = L.uit_doc_get(self._p, _W_JOURNAL)
+        L.uit_doc_set(self._p, _W_JOURNAL, 1)
+        r = L.uit_doc_close(self._p)
+        L.uit_doc_set(self._p, _W_JOURNAL, j)
+        if not self._ok(r):
+            return None
+        op = _Op()
+        L.uit_doc_take(self._p, c.byref(op))
+        got = ("edit", op.pos, _s(op.cut, op.cut_n), _s(op.put, op.put_n))
+        L.uit_doc_op_free(c.byref(op))
+        return got
+
+    # -- the document's verbs (from 1, runs, undo) ------------------------------------
+
+    def type(self, code):
+        r = self._ok(_dlib().uit_doc_type(self._p, code))
+        self.drain()
+        return bool(r)
+
+    def word_delete(self, dc):
+        r = self._ok(_dlib().uit_doc_word_delete(self._p, dc))
+        self.drain()
+        return bool(r)
+
+    def step(self, verb, text=None):
+        v = _STEPS.index(verb) + 1
+        if verb == "paste":
+            text = self.paste_text()
+        t, n = _enc(text) if text is not None else (None, 0)
+        r = self._ok(_dlib().uit_doc_step(self._p, v, t, n))
+        if verb == "cut" and r:
+            self._write_through()
+        self.drain()
+        return bool(r)
+
+    def close_burst(self):
+        self._ok(_dlib().uit_doc_close(self._p))
+        self.drain()
+
+    def undo(self):
+        L = _dlib()
+        L.uit_doc_set(self._p, _W_RUN, 0)
+        if self.journal is not None:
+            self.close_burst()
+            got = self.journal.undo()
+            self.gen += 1
+            return bool(got)
+        return bool(self._ok(L.uit_doc_undo(self._p)))
+
+    def redo(self):
+        L = _dlib()
+        L.uit_doc_set(self._p, _W_RUN, 0)
+        if self.journal is not None:
+            got = self.journal.redo()
+            self.gen += 1
+            return bool(got)
+        return bool(self._ok(L.uit_doc_redo(self._p)))
+
+    def place_at(self, line, col, select=False):
+        _dlib().uit_doc_place_at(self._p, line, col, int(bool(select)))
+
+    def take_word(self, line, col):
+        b_ = self.selection_bounds()
+        r, c_ = line - 1, col - 1
+        if b_ is not None and (b_[0], b_[1]) <= (r, c_) < (b_[2], b_[3]):
+            return
+        self.select_word(r, c_)
+        self.reveal()
+
+    def select(self, line, col, line2, col2):
+        _dlib().uit_doc_select_span(self._p, line, col, line2, col2)
+
+    def seek(self, query, forward=True, here=False, case=None):
+        got = self._ok(_dlib().uit_doc_seek(self._p, *_enc(query), int(bool(forward)), int(bool(here)),
+                                            -1 if case is None else int(bool(case))))
+        self.drain()
+        return bool(got)
+
+    def count(self):
+        a, n = c.c_int32(), c.c_int32()
+        _dlib().uit_doc_count(self._p, c.byref(a), c.byref(n))
+        got = getattr(self, "_count", None)
+        if got is None or got != (a.value, n.value):        # nothing moved: the same answer
+            got = self._count = (a.value, n.value)
+        return got
+
+    def field(self, name):
+        buf = c.create_string_buffer(96)
+        n = _dlib().uit_doc_field(self._p, b(name), buf, 96)
+        if n == -2:
+            return self._can(name, 0)
+        if n < 0:
+            raise AttributeError(name)
+        v = buf.value.decode("utf-8")
+        if name == "word":
+            return v
+        if name in ("can_undo", "can_redo"):
+            return v == "1"
+        return int(v)
+
+    def summary(self):
+        buf = c.create_string_buffer(64)
+        n = _dlib().uit_doc_summary(self._p, buf, 64)
+        return buf.raw[:n].decode("utf-8")
+
+    def adopt(self, journal, lang=None, wrap=None):
+        """Its bursts' ops, undo and edits the host's `journal`, its rows
+        coloured as `lang` and wrapped where `wrap`. Again with the same:
+        nothing moves."""
+        L = _dlib()
+        moved = False
+        if journal is not self.journal:
+            self.close_burst()
+            self.journal = journal
+            L.uit_doc_set(self._p, _W_JOURNAL, int(journal is not None))
+            L.uit_doc_clear_undo(self._p)
+            moved = True
+        if lang is not None and lang != self.lang:
+            self.lang = lang
+            L.uit_doc_set(self._p, _W_LANG, _LANGS.index(lang) if lang in _LANGS else 4)
+            moved = True
+        if wrap is not None and bool(wrap) != self.wrap:
+            self.wrap = wrap
+            moved = True
+        if moved:
+            self.gen += 1

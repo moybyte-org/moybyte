@@ -2,8 +2,8 @@
 
 Four boards boot the same console, and the ORDER they boot it in is the
 payload -- the boot splash before the store, the store before the Workstation,
-the service wiring in `wire_workstation_core`'s one order, the windowed WM
-after the boot loads, the OTA verdict before anything can overwrite it, the
+the console in `console.build_console`'s one order (the windowed WM
+after the boot loads), the OTA verdict before anything can overwrite it, the
 kernel's frame loop last. `build_desktop` is that order written once;
 `Desktop.run` hands the console to the kernel's loop
 (native/moy_kernel/moy_loop.c) and returns. What a board supplies is its HARDWARE, as
@@ -26,12 +26,12 @@ arguments and hooks:
   input_kinds          the board's inputs as the hints know them: pairs of an
                        input source's name and its kind, the first in use at
                        boot (Workstation.use_inputs); None declares none
-  seed_carts           the packed seed roster
+  power_save_ms        the idle blank, None for POWER_SAVE_MS (below)
   game_wh              the GAME canvas size, or None when the system canvas
                        IS the game canvas (the 320x240 tier)
-  store_root / ota_dir the internal-flash arrangement. A board whose store can
-                       live on a card supplies `load_carts(boot, store) ->
-                       (carts, carts_root, update_dir)` instead
+  load_carts           `load_carts(boot, store) -> (carts, carts_root,
+                       update_dir)`: the board's store, on its card or its
+                       internal flash (device/card_store.py's carts_loader)
   with_sd              the store gate the web console's writes go through,
                        where the store shares a bus with the panel
   before_slim          board glue between the store hookup and the cart diet
@@ -49,7 +49,7 @@ which input hardware its stage reads (the T-Deck's trackball, its input task
 kicked at the frame's tail) and a per-frame Python hook of its own.
 """
 
-from console import Workstation, wire_workstation_core
+from console import build_console
 from device_boot import DeviceBoot, report_update
 from chrome import _cursor_delta
 from idle_ladder import IdleLadder
@@ -62,6 +62,34 @@ import moybyte
 import scheduler
 from mem_census import mark as _census
 from wm import bezel as _wm_bezel
+
+
+# Where every console board keeps its store, and when its panel goes dark,
+# unless its hardware gives a reason not to. The internal-flash store root a
+# card-less boot uses. NOT "/moybyte/..." -- a root-level dir named like an
+# importable module SHADOWS the frozen module of that name ('' precedes
+# '.frozen' on sys.path), and a first boot's seeded /moybyte dir broke the
+# next boot's `from moybyte.input import ...` (hardware-learned 2026-07-08).
+CARTS_ROOT = "/moy/carts"
+# The OTA directory (#53) -- a copied image, the pending marker, the C6's
+# image -- on the internal VFS whether or not a card holds the carts: it is
+# the device's own, and a card can be pulled out. NOT under CARTS_ROOT: the
+# store scans that directory. A WiFi firmware update streams into the
+# inactive slot and stages nothing here.
+OTA_UPDATE_DIR = "/moy/update"
+# A card's store, `moy_carts.CARTS_DIR`: the system documents beside the
+# carts (system/settings, wifi.json, shared.moygfx) land in /sd/moybyte, not
+# at the card's root.
+SD_CARTS_ROOT = "/sd/moybyte/carts"
+# The idle ladder's blank rung (native/moy_kernel/moy_idle.c): milliseconds
+# of NO INPUT before the panel goes dark, so a board can sit plugged in for
+# days without a lit screen; 0 disables it. A dark screen, not a suspend:
+# the loop, a cart mid-run and the serial dev channel keep running, because
+# the on-glass harness (#156) has to reach a board idle for hours.
+# Overridable before boot (`import desktop_spine; desktop_spine.POWER_SAVE_MS
+# = ...`), at runtime over the dev channel (`power <secs>`, `power off`), and
+# by a board's `build_desktop(power_save_ms=...)`.
+POWER_SAVE_MS = 300000          # 5 minutes
 
 
 class Desktop:
@@ -394,10 +422,23 @@ def wire_usb_drive(ws, carts_root, with_sd, log):
     log("boot", "usb drive %s" % ("ready" if on_card else "needs a card"))
 
 
+def _desk_floor(log):
+    """The Lua heap's desk floor (board.toml's [lua] desk_floor_kib, moycore's
+    DESK_SRAM_FLOOR): set once everything needing boot-time internal SRAM has
+    taken it, which is here. A board stating none keeps the boot floor."""
+    try:
+        import moycore
+    except ImportError:
+        return
+    kb = getattr(moycore, "DESK_SRAM_FLOOR", None)
+    if kb is not None:
+        log("boot", "moycore sram floor=%dKB" % moycore.set_sram_floor(kb))
+
+
 def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
-                  keyboard, seed_carts, power_save_ms,
+                  keyboard, load_carts, power_save_ms=None,
                   game_wh=None, font_scale=1, panel_diagonal_in=None,
-                  store_root=None, ota_dir=None, load_carts=None, with_sd=None,
+                  with_sd=None,
                   before_slim=None, after_services=None,
                   ble_keyboard=None, wm=None, c6_updater=None, extras=None,
                   serial=True, log=None, fps_cap=60, input_kinds=None):
@@ -434,7 +475,8 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     else:
         # The fixed GAME canvas (#39): off-screen RGB565 over the same native
         # kernel; the WM composites it onto the system canvas.
-        game = DeviceCanvas(_LayerComp(game_wh[0], game_wh[1], gfx))
+        game = DeviceCanvas(_LayerComp(game_wh[0], game_wh[1], gfx),
+                            sys_canvas.layer_copy_async)
         game.shift_costs(sys_canvas.LAYER_SHIFT_COST,        # it shifts in place, as a layer
                          sys_canvas.LAYER_SHIFT_COST)
     _census("splash")
@@ -443,28 +485,21 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     _census("inputs")
 
     boot.note("loading cartridges")
-    if load_carts is None:
-        carts, carts_root = boot.load_carts(moy_catalogue, seed_carts,
-                                            root=store_root, media="flash")
-        update_dir = ota_dir
-    else:
-        carts, carts_root, update_dir = load_carts(boot, moy_catalogue)
+    carts, carts_root, update_dir = load_carts(boot, moy_catalogue)
 
     _census("store")
     boot.note("building the desktop")
-    ws = Workstation(comp, game, inp, carts,
-                     sys_canvas=sys_canvas, font_scale=font_scale,
-                     panel_diagonal_in=panel_diagonal_in)
-    ws.use_inputs(input_kinds)
-    # The panel whose touches at once (its driver's `max`, read when asked:
-    # the probe that sets it may come later) a cart's `needs` is held to
-    # (player_fit.touches).
-    ws.touch_panel = touch
-    _census("workstation")
-    _stamp(kernel, 3)               # MOY_STAMP_WS
-    # The bar strips a rotated compositor presents as rects of their own,
-    # republished on every relayout.
-    ws.bar_layer.publish_strips(sys_canvas)
+
+    def _built(ws):
+        # The panel whose touches at once (its driver's `max`, read when asked:
+        # the probe that sets it may come later) a cart's `needs` is held to
+        # (player_fit.touches).
+        ws.touch_panel = touch
+        _census("workstation")
+        _stamp(kernel, 3)               # MOY_STAMP_WS
+        # The bar strips a rotated compositor presents as rects of their own,
+        # republished on every relayout.
+        ws.bar_layer.publish_strips(sys_canvas)
 
     def _mk_game_canvas(w, h, owner=None):
         # Per-run cart canvas (SPEC.md 1/3.1): a cart declaring a smaller
@@ -475,42 +510,44 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
         if gfx is None:
             return None
         own = 0 if owner is None else _owner_h(owner)
-        cv = DeviceCanvas(_LayerComp(int(w), int(h), gfx, own))
+        cv = DeviceCanvas(_LayerComp(int(w), int(h), gfx, own),
+                          sys_canvas.layer_copy_async)
         cv.shift_costs(sys_canvas.LAYER_SHIFT_COST,          # it shifts in place, as a layer
                        sys_canvas.LAYER_SHIFT_COST)
         return cv
 
-    ws.make_game_canvas = _mk_game_canvas
-    # The runtime probe's lines go to the boot's own sink unless the board has
-    # a ring to route them through.
-    rt_log = None if board_log is None else (lambda m: log("carts", m))
-    runtimes = boot.runtimes(ws, log=rt_log)
-    _census("runtimes")
-    # The shared service wiring: api/audio/runtimes + store/root/can_manage + WiFi
-    # + the #66 slim_carts diet + pointer/keyboard + the boot loads, in the
-    # ONE canonical order the host uses too.
-    wire_workstation_core(ws, moy_carts, carts_root, make_api,
-                          wire_links.make_wifi(moy_carts, carts_root),
-                          runtimes=runtimes,
-                          before_slim=before_slim,
-                          pointer=pointer, inp=inp, keyboard=keyboard)
-    _census("wired")
+    def _runtimes(ws):
+        # The runtime probe's lines go to the boot's own sink unless the board
+        # has a ring to route them through.
+        rts = boot.runtimes(ws, log=None if board_log is None
+                            else (lambda m: log("carts", m)))
+        _census("runtimes")
+        return rts
 
-    # The links: the radio, the updaters, Get Carts' network, the reboot
-    # hook and the web console, in that order (device/wire_links.py).
-    wire_links.wire_links(ws, link_id, update_dir, carts_root, with_sd,
-                          c6_updater, log, _census)
-    wire_usb_drive(ws, carts_root, with_sd, log)
-    if after_services is not None:
-        after_services(ws)
-    _census("services")
-    if wm is not None:
-        # The windowed tier (#73): installed AFTER the boot loads (the same
-        # order as host build_workstation) so the persisted font scale is
-        # applied before the root layout context is captured.
-        ws.windowed_wm = wm
-        ws.place_tier()
-        _census("wm")
+    def _services(ws):
+        _census("wired")
+        # The links: the radio, the updaters, Get Carts' network, the reboot
+        # hook and the web console, in that order (device/wire_links.py).
+        wire_links.wire_links(ws, link_id, update_dir, carts_root, with_sd,
+                              c6_updater, log, _census)
+        wire_usb_drive(ws, carts_root, with_sd, log)
+        _desk_floor(log)
+        if after_services is not None:
+            after_services(ws)
+        _census("services")
+
+    # The console in its one order (console.build_console); the windowed tier
+    # (#73) is placed after the boot loads, so the persisted font scale is
+    # applied before the root layout context is captured.
+    ws = build_console(comp, game, inp, carts, moy_carts, carts_root, make_api,
+                       wire_links.make_wifi(moy_carts, carts_root),
+                       sys_canvas=sys_canvas, font_scale=font_scale,
+                       panel_diagonal_in=panel_diagonal_in, input_kinds=input_kinds,
+                       game_canvas=_mk_game_canvas, built=_built,
+                       runtimes=_runtimes, before_slim=before_slim,
+                       pointer=pointer, keyboard=keyboard,
+                       services=_services, windowed_wm=wm)
+    _census("wm")
     wire_input.start_keyboards(ws, keyboard, ble_keyboard, _census)
     # A soft reset under a serving web console leaves the kernel's webhost up
     # (native/moy_net/moy_webhost.c): this VM takes its radio lease and parks
@@ -556,7 +593,8 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
         log("boot", "return start")
     else:
         report_update(ws, lambda m: log("OTA", m))
-        ws.notices.card_trouble(boot.card_trouble)
+        ws.notices.card_trouble(boot.card_trouble, boot.card_why)
+        ws.notices.seed_full(boot.seed_full)
     print("%s desktop running (Ctrl-C for REPL)" % name)
     _census("ota check")
     boot.start_frames(ws)
@@ -578,7 +616,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     d.ws = ws
     d.carts_root = carts_root
     d.serial = serial_ch
-    d.power_save_ms = power_save_ms
+    d.power_save_ms = POWER_SAVE_MS if power_save_ms is None else power_save_ms
     d.fps_cap = fps_cap
     _census("spine done")
     _stamp(kernel, 4)               # MOY_STAMP_WIRED

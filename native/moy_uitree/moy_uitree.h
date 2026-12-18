@@ -34,6 +34,8 @@ enum {
 
 // State types.
 enum { UIT_BOOL = 1, UIT_INT, UIT_NUM, UIT_TEXT, UIT_ENUM, UIT_ROWOF, UIT_MODEL };
+// Or'ed into uit_state's type: an optional state (ui.opt), which a site that takes one asks for.
+#define UIT_OPTIONAL 0x80
 
 // Node kinds (level 1).
 enum {
@@ -63,6 +65,7 @@ enum {
                             // the node's arg= where it has one: 0x03 and a text, or 0x04 and an int
     UIT_EV_WRITE = 2,       // a = the slot the engine wrote
     UIT_EV_CELL = 3,        // a = the model slot, b = the row, c = the field the engine wrote (`uit_get_cell`)
+    UIT_EV_DOC = 4,         // a = the document's slot whose text a run's keys moved (uit_run_frame's)
 };
 
 // Frame flags (`uit_frame`).
@@ -105,11 +108,17 @@ void uit_close(uit_t *e);
 const char *uit_error(const uit_t *e);
 // The contract's code of the last error when it was UIT_E_CHECK ("T02"), else "".
 const char *uit_error_code(const uit_t *e);
+// The node uit_build_end's refusal names (a front reports it at that node's line), -1 none.
+int uit_error_node(const uit_t *e);
+// The fix for that code where the engine's own checks raised it (its compiler,
+// uit_derive, uit_live, uit_want_focus): one line, the same on every front; "" else.
+const char *uit_error_fix(const uit_t *e);
 
 // -- the API's prop check: moy_uitree_check.h ----------------------------------
 
 // -- declarations (once, at open) ------------------------------------------
-// A state slot: its index. `values` an enum's values, NUL-separated.
+// A state slot: its index. `values` an enum's values, NUL-separated; `type` a UIT_* type, with
+// UIT_OPTIONAL for an optional one.
 int uit_state(uit_t *e, const char *name, int type, const char *values, size_t vlen);
 // A model's fields (names and types NUL-separated / one byte a field) and its
 // key field's index, into slot `slot` (declared UIT_MODEL).
@@ -135,6 +144,47 @@ int uit_action_row(uit_t *e, int a, int slot);
 // Action `a` is handed each typed character of `chars` (chars=, takes="char"),
 // as it types (`uit_letter`).
 int uit_action_chars(uit_t *e, int a, const char *chars);
+
+// A derive (ui.derive): slot `slot`, declared UIT_BOOL for a condition
+// (`text` 0) or UIT_TEXT for a template (`text` 1), holds what `src`
+// computes over the store's slots; nothing writes it. A derive's condition
+// takes brackets and `!`, and both && and || at separate bracket levels. A
+// derive may read another declared after it; one that reaches itself through
+// the derives it reads is UIT_E_CHECK (G01). Declared after the states and
+// labels it reads, before the actions whose when= reads it.
+int uit_derive(uit_t *e, int slot, const char *src, int text);
+// The derives computed again over the values that moved since they last
+// were (the engine settles them before a frame and before it reads one): how
+// many changed, each one's slot written (its version moved).
+int uit_derive_settle(uit_t *e);
+// The slots derive `slot` reads itself (the trace's "from"): their count, at
+// most `max` into `out`.
+int uit_derive_reads(uit_t *e, int slot, int16_t *out, int max);
+// A front's own expression, compiled where it declares, over the slots and no
+// row: a template (`cond` 0: an app's title) or an inline condition (`cond`
+// 1: a work's due=). Its index, refused as a prop's source is.
+int uit_expr(uit_t *e, const char *src, int cond);
+// Expression `x` now, its derives settled: a condition's 1 or 0; a template's
+// text (its length into *n), good until the next call.
+int uit_expr_holds(uit_t *e, int x);
+// Action `a`'s when= holds now (1 where it has none).
+int uit_action_holds(uit_t *e, int a);
+const char *uit_expr_text(uit_t *e, int x, size_t *n);
+
+// -- what runs: the run rules (moy_uitree_check.h's uit_check_run) --------------
+// The front enters `what` (UIT_RUN_*: a handler, a build, canvas `node`'s draw; UIT_RUN_NONE
+// outside them): it answers what ran before, which the front enters again as it leaves.
+int uit_run(uit_t *e, int what, int node);
+int uit_running(const uit_t *e);
+// A write to slot `slot` now (the app's, before the front stores it): 0, or UIT_E_CHECK (S09 a
+// derive, B02 in a build, S06 in a draw or outside a handler), the refusal's fix uit_error_fix's.
+int uit_write(uit_t *e, int slot);
+// A read of slot `slot` now: 0, or UIT_E_CHECK (B01 in a build, R01 in the draw of a canvas
+// whose reads= does not list it).
+int uit_read(uit_t *e, int slot);
+// Command, question or post `name` (UIT_OP_COMMAND, UIT_OP_ASK, UIT_OP_POST) now: 0, or
+// UIT_E_CHECK (B01 a question in a build, B02 a command or a post in one, A10 outside a handler).
+int uit_command(uit_t *e, int op, const char *name);
 
 // -- state, written by the front end (a handler's commit) ------------------
 int uit_set_int(uit_t *e, int slot, int32_t v);
@@ -173,8 +223,13 @@ int uit_build_end(uit_t *e);
 void uit_open(uit_t *e);
 // Focus goes to node `key` (or ROWKEY/KEY) in the next frame (a push's
 // return, ui.focus); NULL clears it. UIT_E_CHECK (N08), nothing kept, where
-// two nodes the last frame drew are keyed `key`.
+// two nodes the last frame drew are keyed `key`. A key no node has as it is
+// asked (a menu's row by its words, a node the next build places) is the
+// next frame's to judge: uit_focus_missed answers UIT_E_CHECK (N08) once,
+// after that frame, where nothing it drew or built had the key.
 int uit_want_focus(uit_t *e, const char *key);
+int uit_focus_missed(uit_t *e);
+int uit_has_key(uit_t *e, const char *key);         // a node of the page is keyed `key`
 
 // -- the placed layout ----------------------------------------------------------
 // The page is placed (1) or flows (0, the default). A placed page's children
@@ -211,6 +266,41 @@ void uit_anchor(uit_t *e, const char *name, int x, int y, int w, int h);
 // Node `node`'s condition prop `name` now (a text editor's gutter=, which its
 // front end draws by): 1 or 0, -1 where it has none.
 int uit_cond_of(uit_t *e, int node, const char *name);
+
+// -- the text editor (`ui.text_editor` over a `ui.doc`) -----------------------------
+// A document's state (its row_of over its "#doc" model) holds document `d` (moy_uitree_doc.h),
+// the front's, which keeps it alive while it is held; NULL lets it go. The engine writes the
+// fields its templates read (DOC_FIELDS) into the row where the document moved, draws a text
+// editor's rows from it and takes its keys into it. UIT_E_ARG for a slot that holds none.
+struct uit_doc;
+int uit_set_doc(uit_t *e, int slot, struct uit_doc *d);
+// A frame's keys into the document of the page's text editor (its first; none where Esc
+// rested it, UIT_DK_REST, a popover or a dialog shows, a field or a link holds focus or the
+// document is read only): `typed` the byte typed (Shift+Tab outdents), `mods` the modifiers
+// held (UIT_MOD_*), `arrows` the arrows pressed (UIT_DK_LEFT...) and `ev`
+// a key pressed this frame (its code, its modifiers << 16; 0 none): Ctrl+Left and Ctrl+Right
+// a word along, Ctrl+Backspace and Ctrl+Delete a word deleted, and Home, End, PgUp and PgDn.
+// The arrows and those four are the host's where UIT_DK_HOST_ARROWS (the console's nav). A
+// popover with no field of its own, over the text, is left by a typed byte (its back= queued),
+// which types as though it was never open. Answers -1 where it took none of them, else
+// UIT_DK_TOOK, with UIT_DK_EV where it took `ev` and UIT_DK_EDITED where the text moved, the
+// document's slot shifted up by UIT_DK_SLOT_SHIFT.
+enum { UIT_DK_LEFT = 1, UIT_DK_RIGHT = 2, UIT_DK_UP = 4, UIT_DK_DOWN = 8 };
+enum { UIT_DK_HOST_ARROWS = 1, UIT_DK_REST = 2,
+       UIT_DK_EVENT = 4 };      // the edit queued as an event too (UIT_EV_DOC): a run's keys
+enum { UIT_DK_TOOK = 1, UIT_DK_EV = 2, UIT_DK_EDITED = 4 };
+#define UIT_DK_SLOT_SHIFT 4
+int uit_doc_keys(uit_t *e, int typed, int mods, int arrows, int ev, int flags);
+// The text editor the keys reach (uit_doc_keys' rule): its node, or -1, its key into buf.
+int uit_te_keys(uit_t *e, int flags, char *buf, size_t cap);
+// Text editor `key`'s view as a frame drew it last: its rect, the first line shown, its cell's
+// width and its line pitch, where its text starts across, the rows shown and the columns cut
+// off at its left (UIT_TE_* words). 0 where it never drew.
+enum { UIT_TE_X = 0, UIT_TE_Y, UIT_TE_W, UIT_TE_H, UIT_TE_TOP, UIT_TE_CELL, UIT_TE_LH, UIT_TE_X0, UIT_TE_ROWS,
+       UIT_TE_LEFT, UIT_TE_N };
+int uit_te_view(uit_t *e, const char *key, int32_t out[UIT_TE_N]);
+// Whether text editor `key` drew in the frame drawn last.
+int uit_te_drawn(const uit_t *e, const char *key);
 
 // -- a row lent to a site ---------------------------------------------------------
 // The shown `tools lend=SITE` row's cells before layout, its host's to draw
@@ -477,7 +567,10 @@ int uit_letter(uit_t *e, int ch);
 // page, and only while it is on. The band names them by the same flags
 // (UIT_A_ROLE_*). How many it owed.
 enum { UIT_PAD_X = 1, UIT_PAD_Y = 2 };
-enum { UIT_KEY_F1 = 0x101, UIT_KEY_MENU = 0x118, UIT_KEY_SHIFT = 2 << 16 };
+enum { UIT_KEY_F1 = 0x101, UIT_KEY_LEFT = 0x110, UIT_KEY_RIGHT = 0x111, UIT_KEY_MENU = 0x118,
+       UIT_KEY_SHIFT = 2 << 16 };
+// The modifiers' bits (moy_input.h's MOY_INPUT_MOD_*).
+enum { UIT_MOD_CTRL = 1, UIT_MOD_SHIFT = 2, UIT_MOD_ALT = 4 };
 int uit_role_keys(uit_t *e, int pad, int key);
 // The shown dialog's node, -1 none.
 int uit_dialog(uit_t *e);

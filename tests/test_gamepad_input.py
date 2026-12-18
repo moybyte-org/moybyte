@@ -1,4 +1,4 @@
-"""Gamepads on both transports (#5, #10), EXECUTED: published and recorded
+"""Gamepads on both transports (#26, #83), EXECUTED: published and recorded
 report maps (tests/fixtures/gamepads/, its README names each one's source)
 through the one report-map parser (native/moy_input/moy_hidrep.c), their
 reports decoded, the decoded pad made the console's buttons by THE PAD

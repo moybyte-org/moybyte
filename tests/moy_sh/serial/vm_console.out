@@ -44,4 +44,18 @@ SH end 0
 SH Folder                           Size         Used         Free
 SH /                             1048576       524288       524288
 SH end 0
+> sh stuck
+SH console stuck: stopped
+SH stuck: stopped: its step failed
+SH end 137
+> sh echo $?
+SH 137
+SH end 0
+> sh stuck
+SH console stuck: stopped
+SH stuck: stopped: its step failed
+SH end 137
+> sh echo $?
+SH 137
+SH end 0
 [exit 0]

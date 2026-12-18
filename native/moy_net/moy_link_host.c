@@ -82,6 +82,23 @@ int moy_link_rate(int rate) {
     return 0;
 }
 
+void moy_link_peek(int (*peek)(const uint8_t *p, size_t n, struct moy_radio_rt *out)) {
+    (void)peek;
+}
+
+void moy_link_realtime(bool on) {
+    (void)on;
+}
+
+void moy_link_lanes(moy_link_lanes_t *out) {
+    memset(out, 0, sizeof(*out));
+}
+
+int moy_link_txpower(int set) {
+    (void)set;
+    return -1;
+}
+
 int moy_link_channel(int set) {
     (void)set;
     const char *c = getenv("MOY_AIR_CH");

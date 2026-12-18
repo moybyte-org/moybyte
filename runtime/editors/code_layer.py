@@ -15,10 +15,10 @@ content rect (`ws.code_layout`, which the desk's pane sets) under the
 shell's zoned bar, and is the engine's side of what the page cannot own
 yet:
 
-- the document adopts the console's buffer, `ws.editor` (built by
-  `ws.text.set_menu_view`), and its journal, the Editor's per-tab history
-  (`ws.history`'s code bursts): an edit opens a burst, Enter closes it,
-  and it re-checks the marked error (`_recheck_err`);
+- the document is the console's buffer, `ws.editor` (built by
+  `ws.text.set_menu_view`), adopted with its journal, the Editor's per-tab
+  history (`ws.history`): each run of typing the document closes is an op
+  of it, and an edit re-checks the marked error (`_recheck_err`);
 - the console's values the page shows (the error mark, See why's text,
   read-only, the input kind) are written into its state before each frame
   (`_sync_page`);
@@ -29,13 +29,14 @@ yet:
   and middle button select and autoscroll (`TextMouse`), select mode's drag
   extends, a drag scrolls the view.
 
-There is no SAVE: every exit path commits (#111). The syntax highlighter's
+There is no SAVE: every exit path commits (#385). The syntax highlighter's
 words live here; the code tab's geometry is chrome.py's, so the console
 reflows it with no import of this module."""
 from editors_code import CodeEditor
 from array import array as _array
 
 import ui_draw as _ui_draw
+from uitree_c import VIEW_X, VIEW_Y, VIEW_W, VIEW_H, VIEW_TOP, VIEW_CELL, VIEW_LH, VIEW_X0, VIEW_LEFT
 from layers import Layer
 import layout_base as _lb
 from widgets import rect_in as _in   # one hit-test
@@ -104,17 +105,15 @@ _POP_PAD = 32
 
 
 class _Journal:
-    """The document's bursts, undo and edits: the Editor's per-tab history
-    (`ws.history`), and the error mark the host re-checks on an edit."""
+    """The document's bursts' ops, undo and edits: the Editor's per-tab
+    history (`ws.history`), and the error mark the host re-checks on an
+    edit."""
 
     def __init__(self, layer):
         self.layer = layer
 
-    def open(self):
-        self.layer.ws.history.code_burst_open()
-
-    def close(self):
-        self.layer.ws.history.close_code_burst()
+    def record(self, op):
+        self.layer.ws.history.record_code_op(op)
 
     def undo(self):
         return bool(self.layer.ws.history.undo())
@@ -178,12 +177,11 @@ class CodeLayer(Layer):
         has no line above, nothing over it (InputRouter._bar_keys): the
         d-pad's way to the Editor's tabs."""
         s = self.s
-        return (self.ws.editor is not None and self._docb.line == 1 and s.over == "none"
+        return (self.ws.editor is not None and self.ws.editor.row == 0 and s.over == "none"
                 and not s.finding and self.ws.crash_popup is None)
 
     def __init__(self, ws, names):
         import code_ui
-        import uitree_doc
         import uitree_editor
         self.ws = ws
         self._NAMES = names
@@ -195,7 +193,6 @@ class CodeLayer(Layer):
         self.page.host_arrows = True
         self.page.pointer_down = lambda: bool(ws.pointer.down)
         self._journal = _Journal(self)
-        self._docb = uitree_doc.DocBuf("", "python")    # this tab's side of `s.code`
         self._opened = False
         self._pop = _array("i", [0, 0, 0, 0])   # a popover's card, as the page's pass drew it
         self._left = 0                # the first column the view drew
@@ -222,11 +219,7 @@ class CodeLayer(Layer):
         mod._host[0] = self
         mod._ws[0] = self.ws
         self.page._bind()
-        st = mod.s
-        st._v["code"] = self._docb
-        ed = self.ws.editor
-        if ed is not None:
-            self._docb.adopt(ed, self._journal, self._lang())
+        self._buf()
 
     @property
     def s(self):
@@ -378,8 +371,6 @@ class CodeLayer(Layer):
         """(the current match from 1, the matches) of the find's query, the
         current one the match at the caret or the last before it."""
         b = self._buf()
-        if self.ws.editor is not None:
-            b.adopt(self.ws.editor, self._journal, self._lang())
         b.find_q = self.s.find_q
         b.find_ci = self.s.find_ci
         return b.count()
@@ -398,8 +389,10 @@ class CodeLayer(Layer):
     def view(self):
         """The code's rows as the page drew them last: (their rect, the first
         line shown, the cell's width, the line pitch, the text's x)."""
-        v = self.page.views.get("code")
-        return tuple(v[:5]) if v is not None else None
+        v = self.page.view("code")
+        if v is None:
+            return None
+        return (v[VIEW_X], v[VIEW_Y], v[VIEW_W], v[VIEW_H]), v[VIEW_TOP], v[VIEW_CELL], v[VIEW_LH], v[VIEW_X0]
 
     def overlay_step(self, d):
         """Up or down (the arrows, the T-Deck's trackball) in an open
@@ -454,7 +447,9 @@ class CodeLayer(Layer):
         if mod._host[0] is self:
             mod._host[0] = None
         st = mod.s
-        if st._v.get("code") is self._docb:
+        ed = st._v.get("code")
+        if ed is not st._init["code"]:
+            ed.adopt(None)
             st._v["code"] = st._init["code"]
 
     def reset(self):
@@ -513,8 +508,18 @@ class CodeLayer(Layer):
     # -- the frame ----------------------------------------------------------------
 
     def _buf(self):
-        """The page's document (the engine's side of `s.code`)."""
-        return self.s._v["code"]
+        """The page's document, `s.code`: the console's buffer, adopted (its
+        bursts' ops, undo and edits the Editor's per-tab history), else the
+        declaration's own."""
+        st = self._ui_mod.s
+        ed = self.ws.editor
+        if ed is not None:
+            ed.adopt(self._journal, self._lang())
+            st._v["code"] = ed
+        elif st._v["code"] is not st._init["code"]:
+            st._v["code"].adopt(None)
+            st._v["code"] = st._init["code"]
+        return st._v["code"]
 
     def _sync_page(self):
         """The console's values the page shows, handed to its `console` hook
@@ -556,13 +561,13 @@ class CodeLayer(Layer):
         if ws.code_layout.symbols != self.wants_symbols():
             ws.relayout_code()           # the last input moved between touch and keys
         ed = ws.editor
-        v = self.page.views.get("code")
+        v = self.page.view("code")
         if self._mouse.armed and ed is not None and v is not None:
-            self._mouse.autoscroll(ed, self._px, self._py, dt, v[3])
+            self._mouse.autoscroll(ed, self._px, self._py, dt, v[VIEW_LH])
         self._sync_page()
         host = self._host
         if ed is not None and v is not None:
-            if ed.top != v[1]:
+            if ed.top != v[VIEW_TOP]:
                 # the editor moved its top (a key, a typed line, Go to): the
                 # view lands there as this frame's shift
                 _ui_draw.text_aim(host, "code", ed.top, len(ed.lines))
@@ -585,8 +590,9 @@ class CodeLayer(Layer):
         finally:
             self._damage.painting = False
         host.end()
+        v = self.page.view("code")
         if v is not None:
-            self._left = v[6]            # the columns the view drew (the wheel pans them there)
+            self._left = v[VIEW_LEFT]    # the columns the view drew (the wheel pans them there)
         b = self._pop
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
@@ -685,10 +691,9 @@ class CodeLayer(Layer):
             return
         if getattr(i, "mods", 0) & _SHIFT:
             wx, wy = wx + wy, 0
-        v = self.page.views.get("code")
+        v = self.page.view("code")
         if v is not None:
-            r = v[0]
-            self._host.point(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
+            self._host.point(v[VIEW_X] + v[VIEW_W] // 2, v[VIEW_Y] + v[VIEW_H] // 2, False)
             self._host.wheel(wx, wy)
         self.ws.mark_dirty()
 
@@ -700,8 +705,8 @@ class CodeLayer(Layer):
         return self._mouse.armed
 
     def _code_rect(self):
-        v = self.page.views.get("code")
-        return v[0] if v is not None else (0, 0, 0, 0)
+        v = self.page.view("code")
+        return (v[VIEW_X], v[VIEW_Y], v[VIEW_W], v[VIEW_H]) if v is not None else (0, 0, 0, 0)
 
     def _cell(self, px, py, ed):
         """The document cell (row, col) under (px, py): the text view's,
@@ -709,9 +714,9 @@ class CodeLayer(Layer):
         got = _ui_draw.text_at(self._host, "code", px, py)
         if got is not None:
             return got
-        rect, _top, cell, lh, x0 = self.page.views["code"][:5]
-        col = (px - x0) // max(1, cell)
-        return ed.top + (py - rect[1]) // max(1, lh), ed.left + max(0, col)
+        v = self.page.view("code")
+        col = (px - v[VIEW_X0]) // max(1, v[VIEW_CELL])
+        return ed.top + (py - v[VIEW_Y]) // max(1, v[VIEW_LH]), ed.left + max(0, col)
 
     def _place(self, px, py, ed, select=False):
         """The caret to the cell under (px, py) (`CodeEditor.place`)."""
@@ -720,7 +725,7 @@ class CodeLayer(Layer):
 
     def context(self, x, y):
         """A long press or a right click on the code: the word there taken
-        (`DocBuf.take_word`) and Cut, Copy and Paste offered at the pointer
+        (the document's `take_word`) and Cut, Copy and Paste offered at the pointer
         (`InputPolicy.text_menu`), the press held there ending untapped;
         elsewhere the page's stop there (`Layer.context`)."""
         ws = self.ws
@@ -733,7 +738,6 @@ class CodeLayer(Layer):
         if row >= len(ed.lines):
             return Layer.context(self, x, y)
         b = self._buf()
-        b.adopt(ed, self._journal, self._lang())
         b.take_word(row + 1, col + 1)
         if ws.pointer is not None and ws.pointer.down:
             self._host.press_end()

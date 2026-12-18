@@ -11,12 +11,16 @@
  *   e:row_of(slot, model)       e:labels(name, keys, words)
  *   e:action(name, label, hint, when, off, flags, letters, icon)
  *   e:action_row(a, slot) e:action_chars(a, chars)
+ *   e:derive(slot, src, text)   uit_derive: a derive's condition (text false) or template
+ *   e:derive_settle()           e:derive_reads(slot) -> the slots it reads, a list
+ *   e:expr(src, cond)           uit_expr: a front's own template (cond false) or condition
+ *   e:expr_holds(x) e:expr_text(x) e:action_holds(a) -> a condition's bool, a template's text
  *   e:set_int(slot, v) e:set_num(slot, v) e:set_text(slot, s)
  *   e:set_absent(slot) e:set_model(slot, n, cells)
  *   e:get_int(slot) e:get_text(slot) e:get_cell(slot, row, f) e:absent(slot)
  *   e:build_begin(page_id) e:node(kind, key, parent) e:prop(node, name, src, repr)
  *   e:node_action(node, a) e:build_end()
- *   e:open() e:close() e:want_focus(key)
+ *   e:open() e:close() e:want_focus(key) e:focus_missed()
  *   e:frame(flags)              -> uit_run_frame over the run's canvas
  *   e:backed()                  -> whether the host took the way back the frame
  *                               drawn last offered (uit_run_backed), once
@@ -42,7 +46,18 @@
  *   e:pics(budget, fn)          the picture body as the store's pictures (uit_pics_on), fn(pic,
  *                               w, h, lend) its source (moycore_uit_src says what it answers)
  *   e:pics_step() e:pics_owed() e:pics_changed(pic) e:pics_held(pic, w, h) e:pics_stats()
- *   e:error() e:error_code() e:free()
+ *   e:error() e:error_code() e:error_fix() e:error_node() e:free()
+ *   e:set_doc(slot, doc)        the document state `slot` holds `doc` (uit_set_doc): the engine
+ *                               draws it, takes its keys and fills its fields; the store keeps
+ *                               `doc` alive while it holds it
+ *
+ * Beside it the global `__moy_uitree_doc(text, lang)`, which the layer takes for ui.doc: a
+ * document (moy_uitree_doc.h), its own undo and clipboard, whose methods are its verbs as
+ * modmoy_uitree_doc.c names them on MicroPython: d:step(verb, text) d:go(row, col)
+ * d:place_at(line, col, keep) d:select(l0, c0, l1, c1) d:seek(q, forward, here, case)
+ * d:undo() d:redo() d:copy() d:select_all() d:completions(names, limit) d:defs()
+ * d:count() d:field(name) d:text() d:summary(), lines and columns of the place_at, select
+ * and defs from 1, of go from 0.
  *
  * Beside it the global `__moy_key()`, which the layer takes for ui.key and
  * ui.mods: the run's frame key event, the same where it is a press (else 0)
@@ -51,22 +66,32 @@
  *
  * Included by native/moycore/moycore_lua.c and opened when the build has
  * native/moy_uitree (MOYCORE_UITREE), with the prop check's global beside it
- * (moycore_uitree_check.h). */
+ * (moycore_uitree_check.h). The host checker's bare Lua
+ * (tools/uitree_lua_check.py) includes it with MOYCORE_UITREE_STORE: a store
+ * with no run, so no `frame` and no `__moy_key`, its pages lowered and never
+ * drawn. */
 #ifndef MOYCORE_UITREE_H
 #define MOYCORE_UITREE_H
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lua.h"
 #include "lauxlib.h"
 
 #include "moy_uitree.h"
+#include "moy_uitree_doc.h"
+#ifndef MOYCORE_UITREE_STORE
 #include "moycore_lua.h"
 #include "moycore_run.h"
+#else
+#include "moy.h"
+#endif
 #include "moycore_uitree_check.h"
 
 #define MOYCORE_UIT_MT "moy.uitree"
+#define MOYCORE_UIT_DOC_MT "moy.uitree.doc"
 
 typedef struct {
     uit_t *e;
@@ -109,7 +134,7 @@ static const char *moycore_uit_opt(lua_State *L, int i)
 
 static int l_uit_new(lua_State *L)
 {
-    moycore_uit_t *u = (moycore_uit_t *)lua_newuserdatauv(L, sizeof *u, 0);
+    moycore_uit_t *u = (moycore_uit_t *)lua_newuserdatauv(L, sizeof *u, 1);    // its documents
     u->e = uit_new();
     u->L = NULL;
     u->draw = u->raised = u->src = LUA_NOREF;
@@ -189,6 +214,63 @@ static int l_uit_action(lua_State *L)
     return 1;
 }
 
+static int l_uit_derive(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    lua_pushinteger(L, uit_derive(e, moycore_uit_int(L, 2), moycore_uit_str(L, 3, NULL), lua_toboolean(L, 4)));
+    return 1;
+}
+
+static int l_uit_derive_settle(lua_State *L)
+{
+    lua_pushinteger(L, uit_derive_settle(moycore_uit(L)));
+    return 1;
+}
+
+static int l_uit_derive_reads(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    int16_t r[32];
+    int n = uit_derive_reads(e, moycore_uit_int(L, 2), r, 32);
+    n = n < 0 ? 0 : n > 32 ? 32 : n;
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_pushinteger(L, r[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+static int l_uit_expr(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    lua_pushinteger(L, uit_expr(e, moycore_uit_str(L, 2, NULL), lua_toboolean(L, 3)));
+    return 1;
+}
+
+static int l_uit_expr_holds(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    lua_pushboolean(L, uit_expr_holds(e, moycore_uit_int(L, 2)) == 1);
+    return 1;
+}
+
+static int l_uit_expr_text(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    size_t n = 0;
+    const char *s = uit_expr_text(e, moycore_uit_int(L, 2), &n);
+    lua_pushlstring(L, s ? s : "", s ? n : 0);
+    return 1;
+}
+
+static int l_uit_action_holds(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    lua_pushboolean(L, uit_action_holds(e, moycore_uit_int(L, 2)) == 1);
+    return 1;
+}
+
 static int l_uit_action_row(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
@@ -200,6 +282,30 @@ static int l_uit_action_chars(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
     lua_pushinteger(L, uit_action_chars(e, moycore_uit_int(L, 2), moycore_uit_str(L, 3, NULL)));
+    return 1;
+}
+
+static int l_uit_run(lua_State *L)
+{
+    lua_pushinteger(L, uit_run(moycore_uit(L), (int)luaL_checkinteger(L, 2), (int)luaL_optinteger(L, 3, -1)));
+    return 1;
+}
+
+static int l_uit_write(lua_State *L)
+{
+    lua_pushinteger(L, uit_write(moycore_uit(L), moycore_uit_int(L, 2)));
+    return 1;
+}
+
+static int l_uit_read(lua_State *L)
+{
+    lua_pushinteger(L, uit_read(moycore_uit(L), moycore_uit_int(L, 2)));
+    return 1;
+}
+
+static int l_uit_command(lua_State *L)
+{
+    lua_pushinteger(L, uit_command(moycore_uit(L), moycore_uit_int(L, 2), luaL_checkstring(L, 3)));
     return 1;
 }
 
@@ -240,6 +346,280 @@ static int l_uit_set_model(lua_State *L)
     const char *cells = moycore_uit_str(L, 4, &n);
     lua_pushinteger(L, uit_set_model(e, moycore_uit_int(L, 2), moycore_uit_int(L, 3), cells, n));
     return 1;
+}
+
+// -- documents ------------------------------------------------------------------------------
+
+static uit_doc_t *moycore_doc(lua_State *L, int i)
+{
+    uit_doc_t **d = (uit_doc_t **)luaL_checkudata(L, i, MOYCORE_UIT_DOC_MT);
+    if (*d == NULL) luaL_error(L, "the document is freed");
+    return *d;
+}
+
+static int moycore_doc_ok(lua_State *L, int r)
+{
+    if (r < 0) return luaL_error(L, "no memory for the document");
+    return r;
+}
+
+static int l_doc_new(lua_State *L)
+{
+    static const char *const langs[] = {"plain", "python", "lua", "json", "sgr", "markdown", NULL};
+    size_t n = 0;
+    const char *text = luaL_optlstring(L, 1, "", &n);
+    int lang = luaL_checkoption(L, 2, "plain", langs);
+    uit_doc_t **d = (uit_doc_t **)lua_newuserdatauv(L, sizeof *d, 0);
+    *d = uit_doc_new(text, n);
+    if (*d == NULL) return luaL_error(L, "no memory for the document");
+    (*d)->lang = (uint8_t)lang;
+    (*d)->cols = 80, (*d)->rows = 40;
+    luaL_setmetatable(L, MOYCORE_UIT_DOC_MT);
+    return 1;
+}
+
+static int l_doc_free(lua_State *L)
+{
+    uit_doc_t **d = (uit_doc_t **)luaL_checkudata(L, 1, MOYCORE_UIT_DOC_MT);
+    if (*d != NULL) {
+        uit_doc_free(*d);
+        *d = NULL;
+    }
+    return 0;
+}
+
+static int l_doc_step(lua_State *L)
+{
+    static const char *const verbs[] = {"insert", "complete", "indent", "outdent", "cut", "paste",
+                                        "duplicate", "set_text", NULL};
+    uit_doc_t *d = moycore_doc(L, 1);
+    int verb = luaL_checkoption(L, 2, NULL, verbs) + 1;
+    size_t n = 0;
+    const char *t = verb == UIT_DOC_V_PASTE ? uit_doc_clip(d, &n) : luaL_optlstring(L, 3, NULL, &n);
+    lua_pushboolean(L, moycore_doc_ok(L, uit_doc_step(d, verb, t, n)));
+    return 1;
+}
+
+static int l_doc_go(lua_State *L)
+{
+    uit_doc_goto(moycore_doc(L, 1), (int32_t)luaL_checkinteger(L, 2), (int32_t)luaL_optinteger(L, 3, 0));
+    return 0;
+}
+
+static int l_doc_place_at(lua_State *L)
+{
+    uit_doc_place_at(moycore_doc(L, 1), (int32_t)luaL_checkinteger(L, 2), (int32_t)luaL_checkinteger(L, 3),
+                     lua_toboolean(L, 4));
+    return 0;
+}
+
+static int l_doc_select(lua_State *L)
+{
+    uit_doc_select_span(moycore_doc(L, 1), (int32_t)luaL_checkinteger(L, 2), (int32_t)luaL_checkinteger(L, 3),
+                        (int32_t)luaL_checkinteger(L, 4), (int32_t)luaL_checkinteger(L, 5));
+    return 0;
+}
+
+static int l_doc_seek(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    size_t n = 0;
+    const char *q = luaL_checklstring(L, 2, &n);
+    int cs = lua_isnoneornil(L, 5) ? -1 : lua_toboolean(L, 5);
+    lua_pushboolean(L, moycore_doc_ok(L, uit_doc_seek(d, q, n, lua_isnoneornil(L, 3) || lua_toboolean(L, 3),
+                                                      lua_toboolean(L, 4), cs)));
+    return 1;
+}
+
+static int l_doc_undo(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    d->run = 0;
+    lua_pushboolean(L, moycore_doc_ok(L, uit_doc_undo(d)));
+    return 1;
+}
+
+static int l_doc_redo(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    d->run = 0;
+    lua_pushboolean(L, moycore_doc_ok(L, uit_doc_redo(d)));
+    return 1;
+}
+
+static int l_doc_copy(lua_State *L)
+{
+    lua_pushboolean(L, moycore_doc_ok(L, uit_doc_copy(moycore_doc(L, 1))));
+    return 1;
+}
+
+static int l_doc_select_all(lua_State *L)
+{
+    uit_doc_select_all(moycore_doc(L, 1));
+    return 0;
+}
+
+typedef struct {
+    lua_State *L;
+    int out, n, limit;
+    const char *pre;
+    size_t pn;
+} moycore_doc_each_t;
+
+// `s` appended to the list at out unless it is there already, or the list is full
+static int moycore_doc_add(moycore_doc_each_t *a, const char *s, size_t n)
+{
+    if (a->limit > 0 && a->n >= a->limit) return 1;
+    for (int i = 1; i <= a->n; i++) {
+        size_t k;
+        lua_rawgeti(a->L, a->out, i);
+        const char *t = lua_tolstring(a->L, -1, &k);
+        int same = k == n && !memcmp(t, s, n);
+        lua_pop(a->L, 1);
+        if (same) return 0;
+    }
+    lua_pushlstring(a->L, s, n);
+    lua_rawseti(a->L, a->out, ++a->n);
+    return 0;
+}
+
+static int moycore_doc_word(void *ud, const char *s, size_t n, int32_t line)
+{
+    (void)line;
+    return moycore_doc_add((moycore_doc_each_t *)ud, s, n);
+}
+
+// Autocomplete's candidates for the word left of the caret: `names` that start with it, then
+// the buffer's own words that do, once each, `limit` at most (12 where none is given).
+static int l_doc_completions(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    moycore_doc_each_t a = {L, 0, 0, (int)luaL_optinteger(L, 3, 12), NULL, 0};
+    lua_newtable(L);
+    a.out = lua_gettop(L);
+    size_t pn;
+    const char *p = uit_doc_word_prefix(d, &pn);
+    if (!pn) return 1;
+    lua_pushlstring(L, p, pn);      // the prefix kept: a word's text is the document's own
+    a.pre = lua_tolstring(L, -1, &a.pn);
+    if (lua_istable(L, 2)) {
+        for (lua_Integer i = 1;; i++) {
+            size_t k;
+            lua_rawgeti(L, 2, i);
+            const char *s = lua_tolstring(L, -1, &k);
+            if (s == NULL) { lua_pop(L, 1); break; }
+            if (k > a.pn && !memcmp(s, a.pre, a.pn)) moycore_doc_add(&a, s, k);
+            lua_pop(L, 1);
+        }
+    }
+    uit_doc_words(d, a.pre, a.pn, moycore_doc_word, &a);
+    lua_settop(L, a.out);
+    return 1;
+}
+
+static int moycore_doc_def(void *ud, const char *s, size_t n, int32_t line)
+{
+    moycore_doc_each_t *a = (moycore_doc_each_t *)ud;
+    lua_createtable(a->L, 2, 0);
+    lua_pushlstring(a->L, s, n);
+    lua_rawseti(a->L, -2, 1);
+    lua_pushinteger(a->L, line + 1);
+    lua_rawseti(a->L, -2, 2);
+    lua_rawseti(a->L, a->out, ++a->n);
+    return 0;
+}
+
+// The definitions the document names, each {name, line} from 1
+static int l_doc_defs(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    moycore_doc_each_t a = {L, 0, 0, 0, NULL, 0};
+    lua_newtable(L);
+    a.out = lua_gettop(L);
+    uit_doc_defs(d, moycore_doc_def, &a);
+    return 1;
+}
+
+static int l_doc_count(lua_State *L)
+{
+    int32_t cur, n;
+    uit_doc_count(moycore_doc(L, 1), &cur, &n);
+    lua_pushinteger(L, cur);
+    lua_pushinteger(L, n);
+    return 2;
+}
+
+// A template's field as a handler reads it: an int, a bool (can_undo, can_redo) or a text (word)
+static int l_doc_field(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    const char *f = luaL_checkstring(L, 2);
+    char buf[96];
+    int n = uit_doc_field(d, f, buf, sizeof buf);
+    if (n < 0) return luaL_error(L, "a document has no field '%s'", f);
+    if (!strcmp(f, "word")) lua_pushlstring(L, buf, (size_t)n);
+    else if (!strcmp(f, "can_undo") || !strcmp(f, "can_redo")) lua_pushboolean(L, buf[0] == '1');
+    else lua_pushinteger(L, (lua_Integer)strtol(buf, NULL, 10));
+    return 1;
+}
+
+static int l_doc_text(lua_State *L)
+{
+    uit_doc_t *d = moycore_doc(L, 1);
+    luaL_Buffer b;
+    size_t n = uit_doc_text_len(d);
+    uit_doc_text_copy(d, luaL_buffinitsize(L, &b, n + 1));
+    luaL_pushresultsize(&b, n);
+    return 1;
+}
+
+static int l_doc_summary(lua_State *L)
+{
+    char buf[64];
+    int n = uit_doc_summary(moycore_doc(L, 1), buf, sizeof buf);
+    lua_pushlstring(L, buf, n > 0 ? (size_t)n : 0);
+    return 1;
+}
+
+static int l_uit_set_doc(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    int slot = moycore_uit_int(L, 2);
+    uit_doc_t *d = moycore_doc(L, 3);
+    int r = uit_set_doc(e, slot, d);
+    if (r >= 0) {               // the store's documents, by slot: what it draws stays alive
+        if (lua_getiuservalue(L, 1, 1) != LUA_TTABLE) {
+            lua_pop(L, 1);
+            lua_newtable(L);
+            lua_pushvalue(L, -1);
+            lua_setiuservalue(L, 1, 1);
+        }
+        lua_pushvalue(L, 3);
+        lua_rawseti(L, -2, slot);
+        lua_pop(L, 1);
+    }
+    lua_pushinteger(L, r);
+    return 1;
+}
+
+static void moycore_uitree_doc_open(lua_State *L)
+{
+    static const luaL_Reg methods[] = {
+        {"step", l_doc_step}, {"go", l_doc_go}, {"place_at", l_doc_place_at}, {"select", l_doc_select},
+        {"seek", l_doc_seek}, {"undo", l_doc_undo}, {"redo", l_doc_redo}, {"copy", l_doc_copy},
+        {"select_all", l_doc_select_all}, {"completions", l_doc_completions}, {"defs", l_doc_defs},
+        {"count", l_doc_count}, {"field", l_doc_field}, {"text", l_doc_text}, {"summary", l_doc_summary},
+        {NULL, NULL},
+    };
+    if (luaL_newmetatable(L, MOYCORE_UIT_DOC_MT)) {
+        luaL_newlib(L, methods);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, l_doc_free);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_pop(L, 1);
+    lua_pushcfunction(L, l_doc_new);
+    lua_setglobal(L, "__moy_uitree_doc");
 }
 
 static int l_uit_get_int(lua_State *L)
@@ -327,6 +707,12 @@ static int l_uit_want_focus(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
     lua_pushinteger(L, uit_want_focus(e, moycore_uit_opt(L, 2)));
+    return 1;
+}
+
+static int l_uit_focus_missed(lua_State *L)
+{
+    lua_pushinteger(L, uit_focus_missed(moycore_uit(L)));
     return 1;
 }
 
@@ -488,6 +874,7 @@ static int l_uit_pics_stats(lua_State *L)
     return UIT_PICS_N;
 }
 
+#ifndef MOYCORE_UITREE_STORE
 static int l_uit_frame(lua_State *L)
 {
     moycore_uit_t *u = moycore_uit_of(L);
@@ -504,6 +891,7 @@ static int l_uit_frame(lua_State *L)
     lua_pushinteger(L, r);
     return 1;
 }
+#endif
 
 static int l_uit_backed(lua_State *L)
 {
@@ -675,6 +1063,7 @@ static int l_uit_stop(lua_State *L)
     return 1;
 }
 
+#ifndef MOYCORE_UITREE_STORE
 static int l_moy_key(lua_State *L)
 {
     const int32_t *s = moycore_run_cur != NULL ? moycore_run_cur->snap : NULL;
@@ -683,6 +1072,7 @@ static int l_moy_key(lua_State *L)
     lua_pushinteger(L, s ? s[SNAP_MODS] : 0);
     return 3;
 }
+#endif
 
 /* Where node KEY (ROWKEY/KEY: a list row's cell of it) was drawn by the last
  * frame: x, y, w, h, else nothing. */
@@ -744,29 +1134,49 @@ static int l_uit_error_code(lua_State *L)
     return 1;
 }
 
+static int l_uit_error_fix(lua_State *L)
+{
+    lua_pushstring(L, uit_error_fix(moycore_uit(L)));
+    return 1;
+}
+
+static int l_uit_error_node(lua_State *L)
+{
+    lua_pushinteger(L, uit_error_node(moycore_uit(L)));
+    return 1;
+}
+
 static void moycore_uitree_open(lua_State *L)
 {
     static const luaL_Reg methods[] = {
         {"state", l_uit_state}, {"model", l_uit_model}, {"field_enum", l_uit_field_enum},
         {"row_of", l_uit_row_of},
         {"labels", l_uit_labels}, {"action", l_uit_action}, {"action_row", l_uit_action_row},
+        {"derive", l_uit_derive}, {"derive_settle", l_uit_derive_settle}, {"derive_reads", l_uit_derive_reads},
+        {"expr", l_uit_expr}, {"expr_holds", l_uit_expr_holds}, {"expr_text", l_uit_expr_text},
+        {"action_holds", l_uit_action_holds},
         {"action_chars", l_uit_action_chars},
+        {"run", l_uit_run}, {"write", l_uit_write}, {"read", l_uit_read}, {"command", l_uit_command},
         {"set_int", l_uit_set_int}, {"set_num", l_uit_set_num}, {"set_text", l_uit_set_text},
         {"set_absent", l_uit_set_absent}, {"set_model", l_uit_set_model},
         {"get_int", l_uit_get_int}, {"get_text", l_uit_get_text}, {"get_cell", l_uit_get_cell},
         {"absent", l_uit_absent},
         {"build_begin", l_uit_build_begin}, {"node", l_uit_node}, {"prop", l_uit_prop},
         {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end},
-        {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus},
+        {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus}, {"focus_missed", l_uit_focus_missed},
         {"pics", l_uit_pics}, {"pics_step", l_uit_pics_step}, {"pics_owed", l_uit_pics_owed},
         {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
-        {"frame", l_uit_frame}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
+#ifndef MOYCORE_UITREE_STORE
+        {"frame", l_uit_frame},
+#endif
+        {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},
         {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused}, {"stop", l_uit_stop},
         {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hints", l_uit_hints}, {"leave", l_uit_leave},
-        {"dump", l_uit_dump}, {"error", l_uit_error}, {"error_code", l_uit_error_code},
+        {"dump", l_uit_dump}, {"error", l_uit_error}, {"error_code", l_uit_error_code}, {"error_fix", l_uit_error_fix}, {"error_node", l_uit_error_node},
+        {"set_doc", l_uit_set_doc},
         {"free", l_uit_free},
         {NULL, NULL},
     };
@@ -779,9 +1189,12 @@ static void moycore_uitree_open(lua_State *L)
     lua_pop(L, 1);
     lua_pushcfunction(L, l_uit_new);
     lua_setglobal(L, "__moy_uitree");
+#ifndef MOYCORE_UITREE_STORE
     lua_pushcfunction(L, l_moy_key);
     lua_setglobal(L, "__moy_key");
+#endif
     moycore_uitree_check_open(L);
+    moycore_uitree_doc_open(L);
 }
 
 #endif /* MOYCORE_UITREE_H */

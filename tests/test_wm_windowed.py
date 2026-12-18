@@ -270,6 +270,14 @@ def _windowed_install_sites():
                         named = isinstance(node, ast.Call) and any(
                             isinstance(f, ast.Name) and f.id == "WindowedWM"
                             for f in [node.func] + [k.value for k in node.keywords])
+                        # ...or handed to the one console build by name,
+                        # however the keyword's value picks it
+                        # (`windowed_wm=WindowedWM if windowed else None`).
+                        named = named or (isinstance(node, ast.Call) and any(
+                            k.arg == "windowed_wm" and any(
+                                isinstance(n, ast.Name) and n.id == "WindowedWM"
+                                for n in ast.walk(k.value))
+                            for k in node.keywords))
                         named = named or (
                             isinstance(node, ast.Assign)
                             and isinstance(node.value, ast.Name)
@@ -1199,10 +1207,11 @@ def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     ws, drv, files, handbook = _two_apps(tmp_path)
     from runtime import handbook_app, uitree
     eng = ws.app("handbook").engine
-    eng.run(handbook_app.next_step, action="press")
+    eng.run(handbook_app.open_quick, "move", action="press")
     uitree.commit(eng)
-    entry = eng.s._v["step_i"]
-    assert entry == 1
+    drv.frame(1 / 30)
+    entry = eng.s._v["pid"]
+    assert entry == "move" and not eng.s._v["show_home"]
     ws.wm.chip_tap("files")
     drv.frame(1 / 30)
     kinds = ws.wm.stack.kinds()
@@ -1210,7 +1219,7 @@ def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     drv.frame(1 / 30)
     assert ws.wm.stack.kinds() == kinds
     assert ws.wm.z_order == ["files", "handbook"] and ws.wm.focus_key == "handbook"
-    assert eng.s._v["step_i"] == entry
+    assert eng.s._v["pid"] == entry and not eng.s._v["show_home"]
     handbook.minimized = True                              # a minimized one is shown
     ws.wm.move_focus("files")
     ws.spine.open_app(ws.app("handbook"))
@@ -2643,8 +2652,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "ef6fd174030a00e4d076bfaa571cb8e92de7d63b26a34efeedaaae66cfc0708b",
-    "b2a8117e5180ca6a700c4b48ea1d18e41a36e2abead1b042ae57de1fa813ab31",
+    "643d2b21d2e6c56c2fef2a8f4d590297b769186082c7f4464edb5da3bbf35c2d",
+    "99d4e813963d8f1eb23c1ea07736b16b724bdcf7d8d533d3d8f481d42f7b13f1",
 )
 
 
@@ -3168,16 +3177,25 @@ def test_home_on_the_desk_minimises_every_window_and_home_again_restores(tmp_pat
 
 
 def test_home_never_minimises_a_running_game(tmp_path):
+    """HOME shows the desk beside a game in a window of its own, never
+    holding it (test_editor_desk's game moved to a window); the Editor's
+    playtest, here a window beside an Editor under the desk's metrics, is
+    part of the Editor and waits with it, held, while the desk shows
+    (#354)."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     _open_editor(ws)
     drv.frame(1 / 30)
-    ws.text.leave_menu()                             # a playtest window
+    ws.text.leave_menu()                             # the Editor's playtest
     drv.frame(1 / 30)
+    game = ws.wm.windows["desktop"]
     ws.home.home_key()
-    assert ws.wm.windows["menu"].minimized
-    assert not ws.wm.windows["desktop"].minimized
-    assert ws.wm.focus_key == "desktop" and ws.wm.stack.has("desktop")
+    drv.frame(1 / 30)
+    assert ws.wm.windows["menu"].minimized and game.minimized
+    assert ws.wm.focus_key is None and ws.run.player.pace.paused
+    ws.home.home_key()                               # every window back
+    drv.frame(1 / 30)
+    assert not game.minimized and not ws.run.player.pace.paused
 
 
 def test_home_in_console_mode_backs_out_one_level(tmp_path):
@@ -5296,7 +5314,7 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
     desk; a glass with no desk room holds console mode with the windows
     parked; room again gives the desk back with them; the Text size row
     gives way to UI size there."""
-    from runtime.host_app import ConsoleDriver
+    from runtime.host_app import ConsoleDriver, desk_glass
     from runtime import layout_base as lb
     ws = _moy_desk(tmp_path)
     ws.look.zoom_glass(0, (0, 100, 200))
@@ -5306,31 +5324,31 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
         drv.frame(1 / 30)
     wm = ws.wm
     assert ws.look.font_scales() == (1,)
-    assert ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
+    assert ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080, desk_glass()))
     drv.frame(1 / 30)
     assert (ws.sys_canvas.w, ws.sys_canvas.h) == (1920, 1080)
     assert wm.mode == "desktop" and set(wm.z_order) >= {"files", "terminal"}
     assert wm.focus_key == "files"
     win = wm.windows["files"]
     win.x = 1900                                   # hangs off the right edge
-    ws.resize_glass(1100, 640, lb.desk_diagonal_in(1100, 640))
+    ws.resize_glass(1100, 640, lb.desk_diagonal_in(1100, 640, desk_glass()))
     drv.frame(1 / 30)
     dx, dy, dw, dh = wm.desk_rect()
     assert win.x + win.w <= dx + dw and win.buf is not None
-    ws.resize_glass(569, 240, lb.desk_diagonal_in(569, 240))
+    ws.resize_glass(569, 240, lb.desk_diagonal_in(569, 240, desk_glass()))
     drv.frame(1 / 30)
     assert ws.wm is wm and wm.mode == "console" and ws.metric_class == lb.HANDHELD
     assert {"files", "terminal"} <= set(wm.parked.wins)
     wm.leave_console()
     assert wm.mode == "console", "no desk without its room"
-    ws.resize_glass(1280, 720, lb.desk_diagonal_in(1280, 720))
+    ws.resize_glass(1280, 720, lb.desk_diagonal_in(1280, 720, desk_glass()))
     drv.frame(1 / 30)
     assert wm.mode == "desktop" and {"files", "terminal"} <= set(wm.z_order)
     assert ws.metric_class == lb.DESK
 
 
 def test_the_user_s_console_mode_stays_across_a_resize(tmp_path):
-    from runtime.host_app import ConsoleDriver
+    from runtime.host_app import ConsoleDriver, desk_glass
     from runtime import layout_base as lb
     ws = _moy_desk(tmp_path)
     ws.look.zoom_glass(0, (0, 100))
@@ -5354,7 +5372,7 @@ def test_the_user_s_console_mode_stays_across_a_resize(tmp_path):
     assert not ws.wm.play_in_window() and ws.wm.mode == "console"
     ws.home.go_home()
     drv.frame(1 / 30)
-    ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
+    ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080, desk_glass()))
     drv.frame(1 / 30)
     assert ws.wm.mode == "console"
     assert ws.bar_layer.draws_back("home")
@@ -5395,7 +5413,7 @@ def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
     door (`close_popover`), so the WM is told: a closed popover the WM still
     held open took every later frame's popover-only stack, and a tap on a
     window's row under the compositor's cursor plane (no drawn cursor holds
-    a frame off still) never reached its page (#84: the tap monkey's dead
+    a frame off still) never reached its page (#352: the tap monkey's dead
     Settings rows, 2026-12-02)."""
     ws, drv = _popover_desk(tmp_path)
     ws.cursor_drawn = lambda: False

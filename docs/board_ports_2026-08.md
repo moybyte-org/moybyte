@@ -6,44 +6,52 @@ and the two-board build system collapsed into one strategy (#161 closed
 Guition S3, 2026-08-18, its on-glass suite passing 10/10 that night with both cart
 runtimes. The bill is the table below.
 
-Status lives in the tracker issue (see below), not here. What IS here: the
-lineup, the measured per-board bill, the phases, and the declines.
+Status lives in the port kit's issue (#202), not here. What IS here: the
+per-board bill, the phases, and the declines. How to port a board, step by
+step, is `docs/board_port_guide.md`.
 
-## Candidates, and why
+## Candidates
 
-The shipped boards are the roster in `README.md`. This table is what is NOT
-ported and the argument for porting it; what a shipped board taught is in its
-own board-dir README and in the sections below.
+The shipped boards are the roster in `README.md`, and no candidate is open:
+the two this section argued for were ported, the Guition JC8012P4A1C on
+2026-09-06 and the M5Stack CoreS3 SE on 2026-11-26 (`2b5eba574`), each
+board's README the authority on what it taught. The Guition P4's entry
+carried one architectural call that stands for the next desktop board:
+the P4's DSI scans its framebuffer continuously, so there is no per-frame
+flush to fold a rotation into, and landscape on portrait-native glass costs
+a whole-frame PPA rotate per painted frame (the kernel's
+`moy_glass.RotatedCompositor`, which that board pays for). **A
+landscape-native panel is a hard requirement for any shipping desktop
+board**; almost the whole cheap 8"/10.1" MIPI catalogue is portrait tablet
+glass.
 
-| board | class | why |
-|---|---|---|
-| **M5Stack CoreS3** | handheld tier, 320×240 | the 320×240 player-tier candidate (#213). The M5Stack Core2 port (#222) was shelved on 2026-11-01 as too slow; its branch `core2` is parked as the base for the CoreS3 port. |
-| **Guition JC8012P4A1C (P4 + C6)** | desktop tier, 10.1" | **PORTED 2026-09-06** (`firmware/guition_jc8012p4a1c/`, its README is the authority; it runs the one on-glass suite, `tests/glass`). The entry below was written before the port and its architectural call held: the glass IS portrait-native (JD9365 + GSL3680, as predicted), the P4's DSI scans continuously, and the console first ran PORTRAIT at 800×1280; the owner then chose LANDSCAPE the same morning, and the bill this row priced was paid as designed: the kernel's C `moy_glass.RotatedCompositor` paints a persistent landscape buffer and the PPA rotates it onto the glass — the whole frame per chrome paint, one rect per quiet game frame, with per-buffer stale-rect bookkeeping (the README carries the measured costs). What the port CHANGED in the tree is the point: the P4-silicon modules became the shared `native/p4/` tier (a second `[native.<name>]` source in board.toml), the DSI compositors went to the kernel (`native/moy_glass/`) and the PPA system canvas to `device/p4_canvas.py`, and the board authors no C. Two risks named below resolved at bring-up: the C6 IS ESP-Hosted over SDIO on the Waveshare's exact pins (BLE scanning on the first boot, WiFi see the README), and the schematic exists (Guition's demo zip, `5-Schematic/`). Original entry: the format test for a larger desktop tier. Same architecture class as the shipped P4 port — P4 + C6-over-SDIO + MIPI-DSI touch — so the software is a **variant port**. **The panel is the problem, and it is architectural.** This glass is 800×1280, **portrait-native** (JD9365 + GSL3680 Silead touch; the model number encodes the portrait resolution), and the P4's DSI **scans the framebuffer continuously** — there is no per-frame flush to fold a rotation into, which is the trick that saved the Guition S3 at 320×480. Landscape on portrait glass therefore costs either rotate-at-draw (scattered-stride writes, kills blit perf) or a full-frame PPA rotate per painted frame (~2MB, PSRAM-bandwidth-bound, 30-40ms class) — which kills the drag path and the quiet-frame model outright. **A landscape-native panel is a hard requirement for any shipping desktop board**; almost the entire cheap 8"/10.1" MIPI catalogue is portrait tablet glass, Waveshare's own P4 HMI family included. So port this board as a **size/legibility testbed**, not as a tier. |
-
-## What a port costs today (re-stated 2026-08-29)
+## What a port costs today (re-stated 2026-12-16)
 
 | piece | cost | state |
 |---|---|---|
 | `boards/<B>/` (sdkconfig, cmake, partitions) | per-chip facts + learned prose | irreducible, and good — this is where constraints live |
-| `board.toml` (modules + native, denials with whys) | copy + edit | solved (#161) |
-| `build.sh` | ~40 lib calls + the board's patch ladder | solved (`tools/esp32_build_lib.sh`) |
-| panel backend (native C) | 800+ lines | **the one big irreducible** — unless the panel repeats, and it does more often than expected: a 240×320 ST7789-over-SPI board is `moy_lcd` on pin numbers, and the band engine is `native/moy_flush` on every pushing panel |
-| input drivers | one copy each | `native/moy_input` (the touch controllers, the T-Deck keyboard and trackball, selected by a board's `MOY_INPUT_*` defines), `native/moy_flush`, `native/moy_glass`'s banded compositor |
-| **`modules/moy_runtime.py`** | **board hardware + hooks: its panel, its input and the compositor it constructs** | the invariant order is the kernel's (`native/moy_kernel/moy_loop.c`, #224), and every console board hands its console to it |
-| `boot.py` / `main.py` / `moybyte_shell.py` | near-twins (boot.py differs by one string) | main.py returns; the kernel runs the loop |
-| Makefile targets | two lines, pattern rules over the board list | `[flash]`/`[monitor]` in board.toml |
-| CI legs + cache keys | one include-row per board | derived from the board list |
-| test tables (NATIVE/HOST_ONLY/WIRING…) | one row per board | deliberate tripwires — keep |
-| on-glass suite | none: one suite, `tests/glass` | the board's capabilities, read from its board.toml, choose its checks |
+| `board.toml` (modules + native, denials with whys, flash and serial facts, the profile, the hardware rows) | copy + edit | solved (#161) |
+| `build.sh` | ~40 lib calls + the board's patch ladder | solved (`tools/esp32_build_lib.sh`), built in the board image (`tools/ci_image/board.sh`) |
+| panel backend (native C) | 800+ lines | **the one big irreducible** — unless the panel repeats, and it does more often than expected: a 320×240 SPI panel is `moy_lcd` with a panel define (the ST7789 and the ILI9342C), and the band engine is `native/moy_flush` on every pushing panel |
+| input drivers | one copy each | `native/moy_input` (the touch controllers, the T-Deck keyboard, the Gamepad3 and the trackball, selected by a board's `MOY_INPUT_*` defines) |
+| a board's own chips | a board module | the CoreS3's power chip and IO expander are `native/moy_cores3` in its own tree, behind `moy_lcd`'s board hooks |
+| `modules/moy_runtime.py` | board hardware + hooks: its panel, its input and the compositor it constructs | the invariant order is the kernel's (`native/moy_kernel/moy_loop.c`, #224), and every console board hands its console to it |
+| `boot.py` / `main.py` / `moybyte_shell.py` | near-twins | main.py returns; the kernel runs the loop |
+| Makefile targets | three a board: build, flash, monitor | `[flash]`/`[monitor]` in board.toml |
+| host tables (the publisher's lists, the one-slot boards, the gc mark stack…) | one row per board | deliberate tripwires — keep; the guide's step 18 lists them |
+| on-glass suite | none: one suite, `tests/glass` | the board's capabilities, read from its board.toml, choose its checks; its own hardware is one module |
 
 ## The phases
 
 **Phase A — plumbing as data.** `[flash]`/`[monitor]` sections in `board.toml`
-(chip, image offset, baud, otadata offset/size, flash mode), Makefile pattern
-rules over the board list, CI matrix legs + cache keys derived from the same
-list. Both Guitions flash like their siblings (S3 at 0x0 DIO, P4 at 0x2000),
-so this pays twice on arrival. Safe, mechanical, testable
-(`tests/test_board_toml.py` grows the same both-halves checks the staging got).
+(chip, image offset, baud, otadata offset/size, the reset strategy) and
+`[serial]` (the line state at open), read by every tool that flashes or
+drives a board; each board's Makefile targets are three lines over them.
+Every board's image builds here, in the board image, as preflight's
+firmware lane (`tools/board.py pass --all --build-only`); GitHub Actions
+builds none. Both Guitions flash like their siblings (S3 at 0x0, P4 at
+0x2000), so this paid twice on arrival. `tests/test_board_toml.py` holds
+the data.
 
 **Phase B — the frame-loop spine.** Extract the loop's INVARIANT ORDER into
 shared code (a `FrameLoop` beside `frame_loop`'s `FramePump`): begin → input
@@ -140,163 +148,35 @@ The rule: a driver moves from a board tree to the shared `device/` (Python) or
     machine in C (`native/moy_glass/moy_present.h`). It owns the backend
     contract, the drain-swap-kick overlap, the ping-pong and the meters; each
     board passes its native module in and keeps only what is its own --
-    geometry, the `ASYNC_FLUSH` revert flag, the T-Deck's `LAYER_COPY_ASYNC`,
+    geometry, the `async_flush` revert flag, the T-Deck's `layer_copy_async`,
     each panel's game window over its own geometry -- and the fold and SD-guard verbs are the panel
     module's, which the compositor forwards only where the module has them: a
     board without the lever carries no such attribute at all, which is how a
     board says it lacks one. The fold went shared with no frame-rate cost on
     either board (#66 holds the measurement).
 
-**Phase D — the port checklist** (below). A checklist, not a generator —
-three data points before any codegen. Drafted from the T-Deck mainline port
-(the most recent board to walk all six stages, 2026-08-16) after Phases A–C
-landed; the first Guition port validated it, and the Guition P4 (2026-09-06,
-the third walk) corrected it in two places, both recorded at stage 0.
+**Phase D — the port guide, then its tool.** A walk came first: three data
+points before any generator. Drafted from the
+T-Deck mainline port (the most recent board to walk every stage,
+2026-08-16), validated by the first Guition port and corrected by the
+Guition P4 (2026-09-06), it is now `docs/board_port_guide.md`, a numbered
+walk from an empty folder to a green board pass with the CoreS3 as its
+worked example, and the list of shared bodies a port takes is its last
+section. Two lessons from the walks it carries forward: a variant of an
+existing board starts by MOVING what the two share into a shared tree, not
+by copying it (the Guition P4 spent its first stage promoting the
+Waveshare's silicon modules, Phase C above, and then wrote about 250 lines
+of its own); and a headless board is a tier whose module set is an
+allowlist, with the browser as its glass (the Zero, whose checks are
+`tests/glass/test_web.py`).
 
-## The port checklist (Phase D)
-
-Every stage is a **flashable bisect point**: consecutive images differ by the
-thing under test. Every bring-up program before stage 6 is **self-terminating**
-(paints, prints a number, returns to the REPL — never spends a REPL the owner
-might still have had).
-
-**Stage 0 — the skeleton.** `firmware/<board>/` with: `board.toml` (start from
-the sibling of your tier; write `[board]` chip/ota/tier + tier_why, `[flash]`
-`[monitor]`, the `[modules]`/`[native]` denials WITH reasons — the whole
-console stages from here on, deliberately: images must differ by the subsystem
-under test, not by a megabyte of frozen bytecode), `boards/<BOARD>/`
-(mpconfigboard.cmake/.h, `sdkconfig.board` with the prose beside every value,
-the OTA-shaped partitions CSV), `build.sh` (source
-`tools/esp32_build_lib.sh`; write only the board's patch ladder + sdkconfig
-guard list), a `native/micropython.cmake` including the board modules +
-`.staged/micropython.cmake`, and `modules/` with `boot.py`/`main.py`/
-`moybyte_shell.py` (MODE string, self-terminating smokes) + `moy_runtime.py`
-(run_desktop). The board's hardware VALUES are its profile, never a define:
-every pin in a `[hardware]` row, and what a driver reads beside its pins (the
-kernel's bus clock, the SPI panel's write clock, a card's LDO, the speaker's
-controller, rate and codec, the touch controller) in a `[profile]` table,
-generated into the image and read at boot through one reader
-(`native/moy_kernel/moy_board.h`; `tests/test_board_profile.py` holds each
-board's profile complete for what it takes). `mpconfigboard.h` carries what
-decides which C is compiled in. Add the Makefile build target and the CI
-matrix row. Run
-`make test`: the staging-closure/board-toml suites must pass before any
-hardware exists. **`git add` the board-authored modules BEFORE the first
-build** (Guition P4, 2026-09-06): the stager prunes every untracked `.py` in
-`modules/` it did not stage, so an unadded `moy_runtime.py` is deleted by the
-build and the image freezes without it — a board that boots to a bare REPL
-and looks like a dead port. The same git-tracking is what every
-"every board …" host test reads, so an unadded tree also fails those with
-`FileNotFoundError` rather than with a message about the board. **A variant
-of an existing board starts by moving, not copying**: the Guition P4 spent
-its stage 0 promoting the Waveshare's silicon-level modules to shared trees
-(Phase C above) and then wrote ~250 lines of its own.
-
-**Stages 1-6 are SKIPPABLE, all of them, and one board skips all of them.**
-The Zero (`firmware/seeed_xiao_esp32s3_zero/`, promoted to a build target
-2026-08-29) has no panel, no touch, no input device, no card slot, no audio and
-no frame loop: the browser runs the console and the board is its cart store. So
-the port was stage 0 and stopped. Two things that walk out of it and apply to
-the next one:
-
-* **A tier decides the module set, and "headless" is a tier.** That board's
-  `[modules.shared]` is an ALLOWLIST — the first — because `runtime/` is the
-  console and the default answer on a board with no console is no, not yes. The
-  shape is declared in `board.toml` and pinned in both directions; the reasoning
-  is in that file and in `tools/board_config.shared_strategy`.
-* **Stage 6's exit criteria assume glass and do not generalise.** "The desktop
-  on glass" and "the board's on-glass suite passes" have no headless meaning;
-  what replaced them there is the board answering its own endpoints over the
-  network. A future headless port should say what its equivalent is rather than
-  quietly dropping the criterion.
-
-**Stage 1 — panel.** The board's compositor (implementing
-`docs/surface_model_v1.md` §4 — size/framebuffer/gfx/flush/sync) over its
-native panel module. A board that PUSHES frames writes neither half from
-scratch: **build the kernel's `moy_glass.BandedCompositor`** over a native
-module exporting the `init`/`fb`/`nfbs`/`kick`/`drain`/`show`/`stats`/
-`pump_stats`/`backlight` verb set and the kernel entries `kwait`/`kkick`/
-`kship`/`kbacklight` (named by `MOY_KERNEL_PANEL`, with `MOY_GLASS_BANDED` in
-`mpconfigboard.h`), which is `native/moy_flush` plus three transport hooks. If
-the board grows a second copy of the ping-pong or the meters, something is
-being re-discovered. Smoke: colour bars + checker, printed flush µs. The
-MADCTL / byte-order / rotation table in the T-Deck README's stage-1 section is
-the debug map. Decide the panel driver's share-or-stand-alone question ON THIS
-GLASS (moy_lcd's band/bounce machinery vs. a new io layer) — and note the
-question is now narrower than it was: a board that PUSHES frames should TAKE
-`native/moy_flush` (the feeder, the bounce slots, the handoff, the meters) and
-write only its three transport hooks, so "stands alone" means the transport,
-not the concurrency. A board whose panel scans continuously (DPI) denies
-moy_flush in `board.toml` and has no stage-1 flush at all.
-
-**Stage 2 — touch.** Name the controller in board.toml's `[profile.touch]`
-(its kind, address and mapping; its pins on the `i2c0` row;
-`native/moy_input/moy_input_task.c` reads them at boot) if the kernel drives
-the part (the byte-order caveat: read the dump, never
-assume); calibrate with a corner-target smoke; bake the swap/flip knobs with
-the calibration date. A new part's protocol joins `moy_touchdev.c`, shared.
-
-**Stage 3 — input beyond touch** (keyboard/trackball/BLE), if any. This is
-where the poller-thread question lives on a bus-contended board.
-
-**Stage 4 — storage.** SD or internal VFS; the store root must not shadow a
-frozen module name (`/moy/carts`, never `/moybyte/...`). The card's row
-(`sdmmc0`, an `sd_cs` on `spi2`, or `spi3`) picks its driver in
-`native/moy_sd/moy_sd.c`, and an SDMMC slot powered by an LDO names the
-register in `[profile.card]`.
-
-**Stage 5 — audio**, if wired: the moy_audio usermod taken in board.toml and
-the board's I2S pins in its `speaker` row and the controller, rate and codec
-in its `[profile.speaker]` (`native/moy_audio/moy_aud_out.c` lists what it
-reads; the mix's layout, `MOY_AUDIO_STEREO`, stays in `mpconfigboard.h`).
-
-**Stage 6 — the console.** run_desktop = construct compositor/canvas/inputs,
-`DeviceBoot` → `wire_workstation_core` → services (`ws.updater`/`ws.webhost`)
-→ `DevChannel` (+ board extras via its `extra`/`env` hooks) → `Desktop.run`,
-which binds the board's input hardware into the kernel's input stage and
-hands the console to the kernel's loop (`native/moy_kernel/moy_loop.c`). Exit criteria, all three: the desktop on glass;
-`make test` green; **the board's on-glass suite exists and passes**. To
-publish, the board's `[board] ota` id goes in three lists beside its CI
-matrix row: `tools/publish_firmware_release.py`'s `OTA_IMAGES` (its app
-image; `NO_OTA` where its partition table has one app slot, whose manifest
-the board reads and judges a cable install),
-`tools/fetch_ci_firmware.py`'s `BOARDS` and `site/build.py`'s `BOARDS` (the
-flasher card). `tests/test_firmware_release.py` and `tests/test_site_flash.py`
-fail on a matrix row missing from any of them.
-
-**TAKE THESE, DO NOT COPY THEM** (2026-08-28, #206 — the third port paid for
-each of these by copying, and a fourth would pay again):
-
-- **The panel compositor** is the kernel's C `moy_glass.BandedCompositor`
-  (`native/moy_glass/`); a board constructs it over its own native panel module
-  and passes its levers. A lever the
-  board lacks is expressed by the ATTRIBUTE'S ABSENCE (`fold_supported`), never
-  by a zero.
-- **The PERF line** is the kernel's (`native/moy_kernel/moy_perf.c` writes
-  it from the loop's account stage; `runtime/system/perf_line.py` is its field table
-  and parser). A board emits the SAME field set as every other
-  board and prints `-` for what it cannot measure. Do not add a board-shaped
-  variant: three of them existed under one name, and the odd one out was
-  silently unreadable by `tools/p4_perf.py` for as long as it existed.
-- **The on-glass suite** is ONE, `tests/glass`, and a board writes no suite
-  file: its board.toml's capabilities (`tools/board_caps.py BOARD`) choose
-  which checks run there, each hardware row names the check that covers it
-  (`check`, with the facts that check reads: a panel's canvas, an LED
-  count), and a check only this board can make goes in
-  `tests/glass/boards/test_<id>.py` under `check = "own"`. Its numbers (a
-  cart's fps floor, the idle baseline) are `tests/glass/floors/<id>.py`, and
-  `tests/glass_map.json` maps every check to where it runs.
-  `tests/test_board_caps.py` fails a driven row with no check. Reset vs
-  attach comes from `board.toml`'s `[serial]`, never from a choice written into
-  the suite — opening a SoC-USB board with both lines low chip-resets it, and
-  every read afterwards returns nothing forever, which reads exactly like a
-  dead board.
-- **A chip's platform mechanics** are the chip's rows of `docs/chip_divergences_2026-12.md`: a port on a chip already in the
-  fleet takes them, and a new branch on the chip in `native/` is named there
-  (`tests/test_chip_divergences.py`).
-- **The flush engine** is `native/moy_flush`; its header is the authority, and
-  `tests/moy_flush_harness/` compiles it on a host with no board attached, so a
-  change to it is testable before it reaches glass.
+The scaffold generator was declined until three ports had walked the
+checklist, since before then it would be a guess about what varies. Eight
+boards have walked it, and the owner reversed that decline on 2026-12-16:
+`tools/new_board.py` asks about the hardware, copies the nearest shipped
+board, and edits only what the answers decide (the guide's steps 1 to 5).
+It writes no sdkconfig. The fragment is the twin's, prose and all, so the
+codegen decline below stands.
 
 ## What the Guition S3 specifically stresses (and the P4 doesn't)
 
@@ -345,8 +225,6 @@ each of these by copying, and a fourth would pay again):
   instead of taking it as a second argument, and reports any decided setting
   Kconfig REFUSED. One store, no copies, nothing to assert in a test — which
   is why this is a build mechanism and not a ratchet suite.
-* **A board scaffold generator** — before three ports have walked the
-  checklist, a generator is a guess about what varies.
 * Everything here assumes ESP-IDF. `esp32_build_lib.sh` is IDF-specific by
   name and on purpose; a non-Espressif board would be a second lib, and none
   is planned.

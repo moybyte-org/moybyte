@@ -24,7 +24,7 @@ _ELF = os.path.join(_NATIVE, "moy_elf")
 PART = native_build.Part("elf", (
     "moy_os.h", "moy_os_int.h", "moy_os.c", "moy_os_files.c", "moy_os_net.c", "moy_os_proc.c",
     "moy_os_table.h", "moy_os_rows.h", "moy_os_table.c",
-    "moy_elf.h", "moy_elf_check.c", "moyhost_elf.c", "moy_ota.h",
+    "moy_elf.h", "moy_elf_check.c", "moyhost_elf.c", "moy_ota.h", "moy_sha256.h",
     "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc.h", "moy_proc_exit.h", "moy_evq.h",
     "moy_super.h", "moy_vmq.h", "moy_app.h", "moy_app_rows.h", "moy_app_run.h"),
     (_ELF, _HERE, os.path.join(_NATIVE, "moy_sh"), os.path.join(_NATIVE, "moy_kernel"),
@@ -95,7 +95,7 @@ def _lib():
         d.moy_os_game_stop.restype = _I
         d.moy_os_game_sound.argtypes = [_U32, _P, _I]
         d.moy_os_game_sound.restype = _I
-        d.moy_os_game_snd.argtypes = [_U32, _P]
+        d.moy_os_game_snd.argtypes = [_U32, _P, _I]
         d.moy_os_game_snd.restype = _I
         d.moy_os_game_pmem.argtypes = [_U32, _P]
         d.moy_os_game_pmem.restype = _I
@@ -264,7 +264,7 @@ def game_sound(pid, out):
 
 
 def _snd_sink():
-    """The host speaker's render-ahead stream, the audio library's
+    """The host speaker's render-ahead streams, the audio library's
     moy_audio_snd (runtime/host/audio_binding.py), or None."""
     try:
         from . import audio_binding
@@ -274,10 +274,12 @@ def _snd_sink():
     return ctypes.cast(d.moy_audio_snd, ctypes.c_void_p).value if d is not None else None
 
 
-def game_snd(pid, on):
-    """Game `pid`'s snd into the host speaker's stream (which the caller
-    opened) while `on`, else nowhere (moy_os_game_snd): 0, or -1."""
-    return _lib().moy_os_game_snd(int(pid), _snd_sink() if on else None)
+def game_snd(pid, s):
+    """Game `pid`'s snd into the host speaker's stream `s` (audio_binding's
+    snd_open id, which the caller opened), or with `s` 0 nowhere
+    (moy_os_game_snd): 0, or -1."""
+    sink = _snd_sink() if s else None
+    return _lib().moy_os_game_snd(int(pid), sink, int(s) if sink else 0)
 
 
 def game_pmem(pid, out):

@@ -7,11 +7,11 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "stats", "epoch", "room", "chaos", "held", "why", "kind_name", "PROCS", "MEDIA", "RINGS",
-    "ELF", "LANES", "HEAP", "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN", "GC_BIG",
-    "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD", "POOL", "STAMP", "SNAPSHOT",
-    "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER", "ORDERS", "CHAOS_OFF",
-    "CHAOS_DROP", "CHAOS_REFUSE",
+    "stats", "epoch", "room", "drop", "chaos", "held", "why", "kind_name", "PROCS", "MEDIA",
+    "RINGS", "ELF", "LANES", "HEAP", "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN",
+    "GC_BIG", "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD", "POOL", "STAMP",
+    "SNAPSHOT", "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER", "ORDERS",
+    "CHAOS_OFF", "CHAOS_DROP", "CHAOS_REFUSE",
 )
 
 PROCS = 0
@@ -79,6 +79,7 @@ _SIGS = (
     ("moy_mem_stats", [_c.POINTER(moy_mem_stats_t)], None),
     ("moy_mem_epoch", [], _c.c_uint32),
     ("moy_mem_room", [_c.c_size_t, _c.c_size_t], _c.c_bool),
+    ("moy_mem_drop", [_c.c_size_t, _c.c_bool], _c.c_bool),
     ("moy_mem_chaos", [_c.c_int], None),
     ("moy_mem_held", [_c.c_uint8], _c.c_uint32),
     ("moy_mem_why", [], _c.c_char_p),
@@ -105,6 +106,10 @@ def epoch():
 
 def room(total, block):
     return bool(_lib().moy_mem_room(int(total), int(block)))
+
+
+def drop(total, pages=False):
+    return bool(_lib().moy_mem_drop(int(total), bool(pages)))
 
 
 def chaos(mode):

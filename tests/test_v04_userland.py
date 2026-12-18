@@ -615,7 +615,7 @@ def test_brick_siege_runs_with_tilemap_and_autoplay_progresses(tmp_path):
     _open_cart(ws, "Brick Siege")
     assert ws.cart["type"] == "game"
     assert ws.cart_error is None
-    assert ws.cart.get("map") and not ws.run.project.tilemap.is_blank()     # the field is a tilemap
+    assert not ws.run.project.tilemap.is_blank()     # the field is the folder's tilemap
     # brick + steel are both present in the field (the two wall kinds)
     field = [ws.run.project.tilemap.mget(x, y) for y in range(ws.run.project.tilemap.h) for x in range(ws.run.project.tilemap.w)]
     assert 8 in field and 9 in field                            # brick (8) + steel (9)
@@ -915,11 +915,11 @@ def test_pmem_round_trips_and_persists_to_pmem_json(tmp_path):
     moy_carts.ensure_dirs(root)
     cart = moy_carts.create("Saver", root, src="def _draw():\n    pass\n")
     # Fresh cart: pmem reads all zero.
-    cells = moy_carts.load_pmem(cart["path"])
-    assert cells == [0] * 256
+    cells = moy_carts.load_pmem(cart["path"], C.Pmem().cells)
+    assert C.Pmem(cells).values() == [0] * 256
 
     writes = []
-    pm = C.Pmem(cells, on_write=lambda values: writes.append(list(values)))
+    pm = C.Pmem(cells, on_write=lambda values: writes.append(C.Pmem(bytearray(values)).values()))
     assert pm.cell(0) == 0
     assert pm.cell(0, 1234) == 1234 and pm.cell(0) == 1234   # write then read back
     assert pm.cell(255, 7) == 7                              # last cell works
@@ -935,10 +935,9 @@ def test_pmem_round_trips_and_persists_to_pmem_json(tmp_path):
 
     # Persist for real + reload sees it (no pmem.bin existed before).
     moy_carts.save_pmem(cart, pm.cells)
-    reloaded = moy_carts.load_pmem(cart["path"])
-    assert reloaded[0] == 1234 and reloaded[255] == 7
+    pm2 = C.Pmem(moy_carts.load_pmem(cart["path"], C.Pmem().cells))
+    assert pm2.cell(0) == 1234 and pm2.cell(255) == 7
     # 32-bit unsigned mask: values are stored & re-read masked.
-    pm2 = C.Pmem(reloaded)
     assert pm2.cell(1, 0x1_0000_0001) == 1                   # wraps to 32 bits
 
 

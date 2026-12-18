@@ -3,6 +3,8 @@
 // constant; tests/test_moy_chrome.py holds the replay and the raster to each
 // other and the shell's goldens hold the replay to its pixels.
 
+#include "moy_platform.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -378,31 +380,35 @@ static struct {
     bool note_pressed;              // a press on it gave the console the frame
 } K;
 
-void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t until_ms) {
+uint32_t moy_chrome_ms(void) {
+    return (uint32_t)moy_now_ms();
+}
+
+void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t ms) {
     snprintf(K.title, sizeof(K.title), "%s", title ? title : "");
     snprintf(K.sub, sizeof(K.sub), "%s", sub ? sub : "");
     snprintf(K.notice_icon, sizeof(K.notice_icon), "%s", icon ? icon : "");
-    K.until = until_ms;
-    K.up = true;
+    K.until = moy_chrome_ms() + ms;
+    K.up = ms != 0;
 }
 
 void moy_chrome_toast_arm(const char *head, const char *name, const char *icon, bool secret,
-                          uint32_t until_ms) {
+                          uint32_t ms) {
     snprintf(K.head, sizeof(K.head), "%s", head ? head : "");
     snprintf(K.name, sizeof(K.name), "%s", name ? name : "");
     snprintf(K.icon, sizeof(K.icon), "%s", icon ? icon : "");
     K.secret = secret;
-    K.toast_until = until_ms;
-    K.toast_at = until_ms - MOY_CHROME_TOAST_MS;
-    K.toast_up = true;
+    K.toast_until = moy_chrome_ms() + ms;
+    K.toast_at = K.toast_until - MOY_CHROME_TOAST_MS;
+    K.toast_up = ms != 0;
 }
 
-void moy_chrome_note(const char *head, const char *name, const char *icon, uint32_t until_ms) {
+void moy_chrome_note(const char *head, const char *name, const char *icon, uint32_t ms) {
     snprintf(K.note_head, sizeof(K.note_head), "%s", head ? head : "");
     snprintf(K.note_name, sizeof(K.note_name), "%s", name ? name : "");
     snprintf(K.note_icon, sizeof(K.note_icon), "%s", icon ? icon : "");
-    K.note_until = until_ms;
-    K.note_up = until_ms != 0;
+    K.note_until = moy_chrome_ms() + ms;
+    K.note_up = ms != 0;
     memset(&K.note_box, 0, sizeof(K.note_box));
     K.note_pressed = false;
 }

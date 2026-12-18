@@ -23,7 +23,7 @@
   {"waitFor": "(async () => { const a = await window.__moyState(); await new Promise(r => setTimeout(r, 300)); const s = await window.__moyState(); return a.frames === s.frames && (true); })()", "timeout": 15000},
   {"shot": "name_open"},
   {"note": "a phone's keyboard: the typed text arrives as #kbin's input event, ENTER as its keydown"},
-  {"js": "(function(){var k=document.getElementById('kbin');k.focus();k.value=' nikola';k.dispatchEvent(new Event('input'));return k.value;})()"},
+  {"js": "(function(){var k=document.getElementById('kbin');k.focus();k.value=' sam';k.dispatchEvent(new Event('input'));return k.value;})()"},
   {"waitFor": "(async () => { const a = await window.__moyState(); await new Promise(r => setTimeout(r, 300)); const s = await window.__moyState(); return a.frames === s.frames && (true); })()", "timeout": 15000},
   {"note": "the batches the store's far end has taken so far (the page's OPFS, or the board): the name's documents reach it after this", "js": "window.__moyState().then(s => { window.__n0 = s.sync.acked; return window.__n0; })"},
   {"js": "(function(){var k=document.getElementById('kbin');k.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return 'enter';})()"},

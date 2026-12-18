@@ -20,6 +20,14 @@
 #include "moycore_files.h"
 #include "moycore_layers.h"
 #include "moycore_lua.h"
+// The kernel's Player, where the image has it: a headless board's image runs
+// no cart, and has no scripts to load.
+#if __has_include("moy_play.h")
+#include "moy_play.h"
+#define LUA_PLAY 1
+#else
+#define LUA_PLAY 0
+#endif
 _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM is lrom.h's LUAI_MAXROM");
 #include "moycore_run.h"
 #include "moycore_superset.h"
@@ -54,18 +62,13 @@ _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM 
 #endif
 
 // Internal-SRAM headroom the VM must leave for the WiFi/DMA pools. 48KB at
-// boot, for the same reason moy_lua sizes it that way -- room for a WiFi stack
-// that might start at any moment -- and a RUNTIME KNOB for the same reason
-// moy_lua made it one: the #66 census showed that on the S3's 269KB internal
-// heap a 48KB floor leaves celeste's Lua about 9KB, i.e. 97% PSRAM, which is
+// boot -- room for a WiFi stack that might start at any moment -- and a
+// RUNTIME KNOB: the #66 census showed that on the S3's 269KB internal heap a
+// 48KB floor leaves celeste's Lua about 9KB, i.e. 97% PSRAM, which is
 // precisely the measured-2x regime the SRAM-first allocator exists to avoid.
-// run_desktop drops it to 24KB once everything with a boot-time internal claim
-// has taken it.
-//
-// This was missing when moycore shipped, and silently: run_desktop lowered
-// moy_lua's floor and moycore's stayed at 48KB, so moving a cart to the new
-// runtime handed most of the SRAM-first win back. Nothing would have said so
-// except the cart being slower.
+// The desk's spine sets a board's own floor (board.toml's [lua]
+// desk_floor_kib, moycore's DESK_SRAM_FLOOR) once everything with a boot-time
+// internal claim has taken it.
 #ifndef MOYCORE_SRAM_FLOOR
 #define MOYCORE_SRAM_FLOOR (48 * 1024)
 #endif
@@ -74,7 +77,7 @@ static size_t g_sram_floor = MOYCORE_SRAM_FLOOR;
 // THE BOUND. The floor says how much internal SRAM the VM leaves; the bound
 // says how much one run's VM may take, so the speed lever above never
 // becomes the board's whole free heap. Measured on the T-Deck (2026-12-11,
-// #81), the Lua games' VMs held 6 to 23 KB internal, and Moy Mesh's window,
+// #320), the Lua games' VMs held 6 to 23 KB internal, and Moy Mesh's window,
 // an app whose frames are the UI tree's C, 46 KB of the 60 KB free. A game's
 // run is held to MOYCORE_SRAM_CAP; an app's, a tool's or a script's to what
 // the glue asks (moycore_lua_sram_cap_next: none, device/moycore_glue.py),
@@ -993,6 +996,9 @@ static void *row_alloc(void)
     return media_alloc(sizeof(moycore_run));
 }
 
+// The code area's (moy_code_uses.h), where the image has one.
+#pragma weak moy_code_uses_end
+
 static moycore_run *row_make(int slot)
 {
     moycore_run *r = g_rows[slot];
@@ -1000,6 +1006,8 @@ static moycore_run *row_make(int slot)
         r = (moycore_run *)row_alloc();
         if (r == NULL) return NULL;
         g_rows[slot] = r;
+    } else if (r->code.n != 0u && moy_code_uses_end != NULL) {
+        moy_code_uses_end(&r->code);    // a run that ended before its VM opened
     }
     memset(r, 0, sizeof(*r));
     r->slot = (uint8_t)slot;
@@ -1104,6 +1112,14 @@ static int any_vm(void)
 void moycore_lua_owner(uint32_t owner)
 {
     g_owner_next = owner;
+}
+
+void moycore_lua_owner_ends(uint32_t owner)
+{
+    if (owner == 0u) return;
+    for (int i = 0; i < MOYCORE_RUNS; i++)
+        if (g_rows[i] != NULL && g_rows[i]->owner == owner)
+            moycore_layers_forget(&g_rows[i]->layers);
 }
 
 // `n` zeroed pixel bytes for the run: a BUF row on loan to its owner, or a
@@ -1675,6 +1691,14 @@ int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, si
     return moycore_mb_global(RUN.L, fn, json, len, err, n);
 }
 
+// The code area's extents the run's VM pointed into given back, once it has
+// closed (moy_code_uses.h): an install's eviction may take them now.
+static void code_let_go(void)
+{
+    if (moy_code_uses_end != NULL) moy_code_uses_end(&RUN.code);
+    RUN.code.n = 0;
+}
+
 int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int nrom,
                      char *err, size_t n)
 {
@@ -1687,6 +1711,7 @@ int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int 
     if (moy_lua_open(RUN.L, &RUN.c.con) != 0) {
         lua_close(RUN.L);
         RUN.L = NULL;
+        code_let_go();
 #if MOYCORE_POOL
         if (!any_vm()) pool_release();   // a run that never opened still owns chunks
 #endif
@@ -1796,6 +1821,49 @@ int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const
     }
     return 0;
 }
+
+#if LUA_PLAY
+// The code area's Lua extents (native/moy_store/moy_code.h), where the image
+// has an area.
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
+#pragma weak moy_code_chunk
+#pragma weak moy_code_image
+
+int moycore_lua_scripts(const moy_play_scripts_t *s, char *err, size_t n)
+{
+    char name[MOY_PLAY_SCRIPT_MAX + 1];
+    for (int i = 0; i < s->n; i++) {
+        if (i == s->main) snprintf(name, sizeof name, "@cart");
+        else snprintf(name, sizeof name, "@%s", s->name[i]);
+        int rc;
+        if (s->at[i] != 0u) {
+            const uint8_t *chunk;
+            size_t len;
+            const void *img = NULL;
+            if (moy_code_chunk == NULL || !moy_code_chunk(s->at[i], &chunk, &len, &RUN.code)) {
+                put_err(err, n, "moycore: no installed chunk there");
+                return -1;
+            }
+            if (moy_code_image != NULL && moy_code_image(s->at[i], NULL, 0, &img, &RUN.code) != 0)
+                img = NULL;
+            rc = moycore_lua_exec_fixed((const char *)chunk, len, img, name, err, n);
+        } else {
+            rc = moycore_lua_exec_file(s->folder, s->name[i], name, err, n);
+        }
+        if (rc != 0) return -1;
+    }
+    return 0;
+}
+#else
+int moycore_lua_scripts(const struct moy_play_scripts *s, char *err, size_t n)
+{
+    (void)s;
+    snprintf(err, n, "this image runs no cart");
+    return 1;
+}
+#endif
 
 void moycore_lua_load_begin(void)
 {
@@ -2021,8 +2089,16 @@ void moycore_lua_close(void)
         moycore_mb_end(RUN.L, &RUN.mb);
     }
     RUN.mb_open = 0;
-    if (RUN.L) lua_close(RUN.L);
+    if (RUN.L) {
+        // Its process row names its state no longer: a process that outlives
+        // its run (ended, not yet reaped) must not answer for the next engine
+        // allocated where this state was (moy_proc_of_engine).
+        uint32_t ph = moy_proc_of_engine(RUN.L);
+        if (ph) moy_proc_bind(ph, NULL, NULL);
+        lua_close(RUN.L);
+    }
     RUN.L = NULL;
+    code_let_go();
     moycore_files_bind(&RUN.c.con, &RUN.files, NULL, NULL, 0);
     media_release();                 // after the VM: its canvases point at the layers
 #if MOYCORE_POOL

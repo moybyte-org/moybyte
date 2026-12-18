@@ -36,7 +36,7 @@ CONFIG_CACHE_L2_CACHE_256KB=y
 
 # The board has 32MB flash (the generic P4 board assumes 16MB).
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
-# The cache reads the whole 32 MB (#81): the bootloader sets its reads to
+# The cache reads the whole 32 MB (#320): the bootloader sets its reads to
 # 32-bit addresses, so the store, and the code area at its tail, map past the
 # 16 MB line (native/moy_store/moy_kvfs.c, THE WINDOW). ESP-IDF calls it
 # experimental for quad flash; this board's GD25Q256 is on its list of
@@ -45,7 +45,7 @@ CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH=y
 
 # Custom partition table: one 8.5 MiB app slot, the installer in factory, the
 # coredump and pmem partitions, the auto-vfs tail (the code area its own tail)
-# (#111); the CSV lives in boards/MOYBYTE_P4/ and build.sh copies it into
+# (#385); the CSV lives in boards/MOYBYTE_P4/ and build.sh copies it into
 # ports/esp32/ (the filename resolves project-relative). The table sits at
 # 0x10000, past the bootloader's room (the CSV says why the layout is as it is).
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-moybyte-p4.csv"

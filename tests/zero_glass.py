@@ -529,7 +529,7 @@ def drift(samples, band):
 
 
 # Each metric's unit and direction, the ledger's Zeros rows in this order.
-# The memory the board pass measures on every board (#81), as the Zero reads
+# The memory the board pass measures on every board (#320), as the Zero reads
 # it through the raw REPL: the code area (moy_code.stats, the consoles' CODE
 # line) and the app services' Lua heap (moycore.svc_budget's held bytes, the
 # OWNERS line's lua_svc), each None where the image lacks it.
@@ -595,11 +595,13 @@ METRICS = (
 UNGATED = ("zero page root",)
 
 
-def zero_record(board, taken, errors, image, secs=None):
+def zero_record(board, taken, errors, image, secs=None, leaks=None, conditions=None):
     """The suite's numbers as one perf record. `taken`: {name: (value,
-    samples)}; a metric the run did not take is None, and `errors` says why."""
+    samples)}; a metric the run did not take is None, and `errors` says why.
+    `leaks`: the memory cycle's `leak ` metrics (tools/perf_drift.py), as
+    they are."""
     import perf_pass
-    metrics = {}
+    metrics = dict(leaks or {})
     for name, unit, better in METRICS:
         value, samples = taken.get(name, (None, ()))
         metrics[name] = perf_pass.metric(value, unit, better, samples,
@@ -610,5 +612,5 @@ def zero_record(board, taken, errors, image, secs=None):
             errors[name] = "not taken (its test did not run)"
     stamp = (image or {}).get("stamp") or "?"
     return perf_pass.record(board, metrics, stamp, image=image, secs=secs,
-                            errors=errors,
+                            errors=errors, conditions=conditions,
                             protocol=perf_pass.protocol(perf_pass.PASS))

@@ -91,15 +91,20 @@ def _cursor_stamp(ws):
     return ws.pointer_box()
 
 
-def _statics_base(ws, cv, grid):
+def _statics_base(ws, cv, grid, out):
     """What BOTH grid layers' static chrome is a pure function of: the canvas,
     the font scale, the look (`look_gen`), the grid rect (#113:
     set_layout no longer invalidates the ring eagerly, since the windowed tier
     re-applies layouts several times per frame, so this key is what makes a
-    paint recorded under a different layout unmatchable) and the item count.
-    The home shelf folds its own extras on top."""
-    return (cv.w, cv.h, ws.layout.fs, ws.look.look_gen,
-            grid.band_rect(), len(grid.items))
+    paint recorded under a different layout unmatchable) and the item count,
+    written into the first six words of the list `out`. The home shelf
+    folds its own extras on top."""
+    out[0] = cv.w
+    out[1] = cv.h
+    out[2] = ws.layout.fs
+    out[3] = ws.look.look_gen
+    out[4] = grid.band_rect()
+    out[5] = len(grid.items)
 
 
 def _band_alone(ws, dt, kind, calm=False):
@@ -112,8 +117,7 @@ def _band_alone(ws, dt, kind, calm=False):
     if not calm:
         if ws.animating(dt, False):
             return False
-        top = getattr(wm, "top_kind", None)
-        if top is not None and top() != kind:
+        if hasattr(wm, "top_kind") and wm.top_kind() != kind:     # (no bound method a frame)
             return False
     if getattr(wm, "cache_sig", 0) != 0 or getattr(wm, "mode", "console") != "console":
         return False
@@ -123,11 +127,16 @@ def _band_alone(ws, dt, kind, calm=False):
 class _Keyed:
     """An int that names a value a frame keys what it draws on (a kept
     table's `o.keep`, a part `held` names): the same while the value
-    compares equal to the one before, another once it does not."""
+    compares equal to the one before, another once it does not. `of_row`
+    also keeps the value before that, and a row that comes back to it (a
+    menu opened over the home and closed) is named by its int again, so a
+    record kept under it (the retained frame's `_lib_key`) stands."""
 
-    def __init__(self):
-        self.v = None
+    def __init__(self, n=0):
+        self.v = [None] * n if n else None   # (`of_row`'s and `of3`'s list, made here)
         self.n = 0
+        self._pv = [None] * n if n else None  # `of_row`'s value before, and its int
+        self._pn = -1
 
     def of(self, v):
         if v != self.v:
@@ -136,12 +145,54 @@ class _Keyed:
         return self.n
 
     def of3(self, a, b, c):
-        """`of((a, b, c))`, the tuple made only where one of them moved."""
+        """`of((a, b, c))` with no tuple: the three held in a list of
+        its own, written in place where one of them moved."""
         v = self.v
-        if v is None or v[0] != a or v[1] != b or v[2] != c:
-            self.v = (a, b, c)
+        if v is None:
+            v = self.v = [None, None, None]
+        if v[0] != a or v[1] != b or v[2] != c:
+            v[0] = a
+            v[1] = b
+            v[2] = c
             self.n = (self.n + 1) & 0x3fffffff
         return self.n
+
+    def of_row(self, row):
+        """`of(tuple(row))` with no tuple: the list `row`'s values held in
+        a list of its own, written in place where one of them moved; a row
+        equal to the value before the current one swaps back to it and its
+        int. Its two lists are made once."""
+        n = len(row)
+        v = self.v
+        held = self.n
+        if v is None or len(v) != n:
+            v = self.v = [None] * n
+            held = -1                        # (a list just made names no value)
+        elif _same(v, row, n):
+            return self.n
+        p = self._pv
+        if p is None or len(p) != n:
+            p = self._pv = [None] * n
+            self._pn = -1
+        pn = self._pn
+        self._pv, self.v, self._pn = v, p, held
+        if pn >= 0 and _same(p, row, n):
+            self.n = pn
+            return pn
+        i = 0
+        while i < n:
+            p[i] = row[i]
+            i += 1
+        # a fresh int: past the ones the two lists hold
+        self.n = (max(self.n, pn) + 1) & 0x3fffffff
+        return self.n
+
+
+def _same(v, row, n):
+    i = 0
+    while i < n and v[i] == row[i]:
+        i += 1
+    return i == n
 
 
 def _band_key(layer, cv, dt, grid, vouch, calm=False):
@@ -159,7 +210,7 @@ def _band_key(layer, cv, dt, grid, vouch, calm=False):
     if vouch and not _band_alone(ws, dt, layer.id, calm):
         k[0] = k[1] = -1
         return k
-    k[0] = layer._sk.of(layer._statics_key(cv))
+    k[0] = layer._statics_key(cv)
     k[1] = layer._bk.of3(k[0], gen, grid.band_key())
     return k
 

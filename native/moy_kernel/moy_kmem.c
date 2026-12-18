@@ -233,8 +233,19 @@ static void *kalloc(size_t n, unsigned flags) {
 }
 
 // A block keeps its row through a move; one the ledger never booked is
-// booked as moy_kalloc books a new one.
+// booked as moy_kalloc books a new one. A block of the small-block pool
+// moves: to the pool again where MOY_KMEM_SMALL asks and it fits there, else
+// to the heaps the flags name.
 void *moy_krealloc(void *p, size_t n, unsigned flags) {
+    size_t pooled = p != NULL ? moy_kpool_size(p) : 0u;
+    if (pooled != 0u) {
+        void *q = moy_kalloc(n, flags & ~MOY_KMEM_ZERO);
+        if (q != NULL) {
+            memcpy(q, p, pooled < n ? pooled : n);
+            (void)moy_kpool_free(p);
+        }
+        return q;
+    }
     uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
     size_t was = p != NULL ? heap_caps_get_allocated_size(p) : 0u;
     uint32_t ra = moy_mem_ra_of(p);
@@ -269,7 +280,7 @@ void moy_kfree(void *p) {
     heap_caps_free(p);
 }
 
-// THE HIGH END (#112). TLSF cuts a block from the low end of the free block
+// THE HIGH END (#386). TLSF cuts a block from the low end of the free block
 // it picks, and serves a small request from the smallest free block that
 // fits. A run's big blocks made the plain way sit at the low end of PSRAM's
 // largest free block, and a small block another task makes while the run

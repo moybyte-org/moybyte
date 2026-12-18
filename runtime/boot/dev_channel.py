@@ -3,6 +3,7 @@
 #   perfcnt_line       the PERFCNT line: instructions per cycle
 #   luaprof_line       the LUAPROF line: the interpreter's split
 #   heapcaps_line      the HEAPCAPS line: what each heap holds
+#   room_line          the ROOM line: each heap's free, largest and room
 #   sram_parts         the SRAM line: which part holds internal SRAM
 #   code_line          the CODE line: the code area, used, free and held
 #   owners_line        the OWNERS line: the Lua heaps and the buffer registry
@@ -345,7 +346,8 @@ PERF_EVENTS = {
     # on every cart measured, and that zero is probably structural rather than
     # a finding. Do not conclude "the working set fits the cache" from it; the
     # evidence that actually carries that conclusion is behavioural -- the
-    # SRAM-floor A/B and the cross-board control in #66.
+    # SRAM-floor A/B and the cross-board control in #66. The cache's own
+    # counters are `cachecnt` (cachecnt_line).
     "dmiss":   (3, 0x0008),   # D_STALL_CACHE_MISS -- see the note above
     "istall":  (4, 0x01FF),   # I_STALL_ALL -- or if it is instruction fetch
     "imiss":   (4, 0x0001),   # I_STALL_CACHE_MISS -- same caveat
@@ -408,6 +410,42 @@ def perfcnt_line(st, name=None):
                       (cyc / float(hz)) * 1000.0 / frames if hz else 0.0))
     if not selectable:
         out.append("(riscv: retired only)")
+    return " | ".join(out)
+
+
+def cachecnt_line(counts, frames, ms):
+    """The `CACHECNT` line: the cache controller's own hits and misses
+    (`moy_prof.cache`), per drawn frame, over the window since `cachecnt on`.
+
+    The question it answers is whether a frame waits on CODE or on DATA: the
+    `i` groups are the instruction bus, `d` the data bus, and on an S3 a data
+    miss is split into the flash (rodata, the frozen console's bytecode) and
+    PSRAM (the heaps) it went to. PERFCNT cannot say this: the cache is
+    outside the core it counts. Each name is `group.field`; a group's total
+    is its `acs`, or `hit` + `miss`, and every other field is printed per
+    frame with its share of that total.
+    """
+    if not frames:
+        return "CACHECNT no frames (a cart in front after `cachecnt on`)"
+    groups = []
+    for name, n in counts:
+        g, f = name.split(".", 1)
+        if not groups or groups[-1][0] != g:
+            groups.append((g, []))
+        groups[-1][1].append((f, n))
+    out = ["CACHECNT frames=%d ms=%d" % (frames, ms)]
+    for g, fields in groups:
+        got = dict(fields)
+        total = got.get("acs")
+        if total is None:
+            total = got.get("hit", 0) + got.get("miss", 0)
+        parts = ["%s acs=%d" % (g, total // frames)]
+        for f, n in fields:
+            if f in ("acs", "hit"):
+                continue
+            parts.append("%s=%d %.2f%%" % (f, n // frames,
+                                           100.0 * n / total if total else 0.0))
+        out.append(" ".join(parts))
     return " | ".join(out)
 
 
@@ -660,38 +698,56 @@ def heapcaps_line(esp32=None, gc=None):
     return "".join(out)
 
 
-CODE_KEYS = ("area", "used", "free", "held", "held_n", "n",
+def room_line(gc=None):
+    """The `ROOM` line, as a host answers it: the board's is the kernel's
+    (native/moy_kernel/moy_loop_board.c, w_room), which reads each heap's free
+    bytes, its largest free block and PSRAM's room.
+
+        ROOM psram=F/L/R sram=F/L gc=F/L
+
+    A host has no heap_caps sets and its gc tells no largest run: those are
+    `-`, never 0; the gc's free is `gc.mem_free()` after a collect."""
+    free = None
+    if gc is not None and hasattr(gc, "mem_free"):
+        gc.collect()
+        free = gc.mem_free()
+    return "ROOM psram=- sram=- gc=%s/-" % _num(free)
+
+
+CODE_KEYS = ("area", "used", "free", "largest", "held", "held_n", "n",
              "python", "lua", "aot", "elf")
 
 
 def code_line(code=None):
     """The `CODE` line: the code area (native/moy_store/moy_code.h) in bytes.
 
-        CODE area=A used=U free=F held=H held_n=N n=N python=P lua=L aot=W elf=E
+        CODE area=A used=U free=F largest=G held=H held_n=N n=N python=P lua=L aot=W elf=E
 
     `moy_code.stats()`: the area's size, the live extents' sectors and their
-    count, the extents run since the reset (live or dropped) and their count,
-    the sectors neither holds, and the live sectors by kind. `CODE -` where
+    count, the sectors neither holds and their longest run (the most one
+    put places), the extents run since the reset (live or dropped) and their
+    count, and the live sectors by kind. `CODE -` where
     there is no area (no `moy_code`, a store formatted without one)."""
     stats = getattr(code, "stats", None)
     got = stats() if stats is not None else None
     if got is None:
         return "CODE -"
-    return "CODE " + " ".join("%s=%d" % (k, got[k]) for k in CODE_KEYS)
+    return "CODE " + " ".join("%s=%s" % (k, _num(got.get(k))) for k in CODE_KEYS)
 
 
 def owners_line(moycore=None, moy_mem=None, covers=None):
     """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
 
-        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C
+        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C psram_procs=R ...
 
     The cart's Lua heap, its internal and PSRAM bytes (`moycore.alloc_stats`:
     its PSRAM is the live bytes outside the pool plus the pool's chunks,
     which is what the VM holds), the bytes every app service's Lua state
     holds (`moycore.svc_budget`), and the buffers the PSRAM ledger's BUFS
     rows hold (`moy_mem.buf`), and of those the bytes the shelf's cover cache holds (`covers`,
-    `CoverCache.held`: a regenerable cache). A figure this build cannot read
-    is `-`."""
+    `CoverCache.held`: a regenerable cache); then the bytes each other kind
+    of the ledger's rows holds (`psram_<kind>`, moy_mem.kind_name), none
+    where there is no ledger. A figure this build cannot read is `-`."""
     lua_s = lua_p = svc = buffers = cov = None
     stats = getattr(moycore, "alloc_stats", None)
     if stats is not None:
@@ -706,8 +762,10 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
         held = getattr(covers, "held", None)
         if held is not None:
             cov = held()
-    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s" % (
-        _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov))
+    kinds = "".join(" psram_%s=%d" % (moy_mem.kind_name(k), moy_mem.held(k))
+                    for k in range(getattr(moy_mem, "KINDS", 0)) if k != moy_mem.BUFS)
+    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s%s" % (
+        _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov), kinds)
 
 
 # The PSRAM ledger's stats() fields the LEDGER line carries (moy_mem.h's
@@ -1336,7 +1394,7 @@ def boot_play_parts(t):
 class DevChannel:
     """Line commands over USB-CDC stdin, read one byte at a time.
 
-    See SERIAL_CMDS above for why this exists at all and why the byte-at-a-time
+    See the module docstring for why this exists at all and why the byte-at-a-time
     reader is not fussiness. In one sentence: `poll()` is trustworthy (the esp32
     port sets MP_STREAM_POLL_RD only when the stdin ring buffer is non-empty),
     `readline()` is not (it blocks per character until a newline that noise will
@@ -1576,6 +1634,36 @@ class DevChannel:
             print("REMOTE perfcnt: this board has no counters")
             return
         print(perfcnt_line(st, getattr(self, "_perf_ev", None)))
+
+    def _cachecnt(self, ws, parts):
+        """`cachecnt on|off` and a bare `cachecnt` -- the cache controller's
+        hit and miss counters (`moy_prof.cache`) over the drawn frames since
+        `on`. Its own switch, like `perfcnt`: disarmed, nothing counts and no
+        timer runs."""
+        try:
+            import moy_prof
+        except ImportError:
+            moy_prof = None
+        arg = parts[1] if len(parts) > 1 else ""
+        if moy_prof is None or (arg in ("1", "on") and not moy_prof.cache(1)):
+            print("REMOTE cachecnt: this board has no cache counters")
+            return
+        if arg in ("1", "on"):
+            self._cc_from = (ws.frame_state.frames_drawn, _ticks_ms())
+            print("REMOTE cachecnt on")
+            return
+        if arg in ("0", "off"):
+            moy_prof.cache(0)
+            self._cc_from = None
+            print("REMOTE cachecnt off")
+            return
+        start = getattr(self, "_cc_from", None)
+        counts = moy_prof.cache() if start else None
+        if counts is None:
+            print("REMOTE cachecnt: not armed (`cachecnt on` first)")
+            return
+        print(cachecnt_line(counts, ws.frame_state.frames_drawn - start[0],
+                            _ticks_diff(_ticks_ms(), start[1])))
 
     def _luaprof(self, ws, parts):
         """`luaprof on|off|reset [interval]` and a bare `luaprof` -- the Lua
@@ -2230,6 +2318,9 @@ class DevChannel:
         if cmd == "perfcnt":
             self._perfcnt(parts)
             return
+        if cmd == "cachecnt":
+            self._cachecnt(ws, parts)
+            return
         if cmd == "luagc":
             self._luagc(parts)
             return
@@ -2339,6 +2430,10 @@ class DevChannel:
         if cmd == "code":
             print(code_line(_import("moy_code")))
             return
+        if cmd == "room":
+            import gc
+            print(room_line(gc))
+            return
         if cmd == "owners":
             print(owners_line(_import("moycore"), _import("moy_mem"),
                               getattr(ws, "covers", None)))
@@ -2389,7 +2484,17 @@ class DevChannel:
             env.update(self.env)
             try:
                 try:
-                    print("PY %r" % (eval(code, env),))
+                    value = eval(code, env)
+                    if isinstance(value, (tuple, list, dict)):
+                        # A container prints its items as their reprs, piece
+                        # by piece: a big reply is never built whole on the
+                        # heap, where a desk's free runs may hold no block
+                        # its size and the heap would grow for it.
+                        print("PY", end=" ")
+                        print(value)
+                    else:
+                        print("PY %r" % (value,))
+                    value = None
                 except SyntaxError:
                     exec(code, env)       # noqa: S102 -- dev-board serial only
                     print("PY ok")

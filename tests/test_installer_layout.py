@@ -1,5 +1,5 @@
 """The one-slot layout and its installer, held where a build cannot see it
-(#111, native/moy_installer).
+(#385, native/moy_installer).
 
 A board whose table keeps one app slot beside `factory` has nothing but the
 installer to boot when its slot does not, so every such board must build one

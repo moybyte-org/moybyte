@@ -135,8 +135,9 @@
 //
 //   A gap between bands leaves CS low with the clock idle; the bridge latches
 //   per byte and does not time out (ESPHome idles mid-frame the same way when
-//   its chunk loop is preempted). If the glass ever disagrees, ASYNC_FLUSH in
-//   guition_panel.py serializes the flush in one reflash.
+//   its chunk loop is preempted). If the glass ever disagrees,
+//   `async_flush=False` on moy_runtime.py's BandedCompositor serializes the
+//   flush in one reflash.
 //
 // BACKLIGHT -- GPIO1, active high, parked LOW at init (#45: power-on GRAM
 //   noise is never lit), then an LEDC PWM channel (moy_light_ledc.h) at the

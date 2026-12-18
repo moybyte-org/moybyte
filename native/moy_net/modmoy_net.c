@@ -371,6 +371,14 @@ static mp_obj_t link_config(size_t n_args, const mp_obj_t *args,
     if (e != NULL) {
         check(moy_link_rate((int)mp_obj_get_int(e->value)));
     }
+    e = mp_map_lookup(kw, MP_OBJ_NEW_QSTR(MP_QSTR_realtime), MP_MAP_LOOKUP);
+    if (e != NULL) {
+        moy_link_realtime(mp_obj_is_true(e->value));
+    }
+    e = mp_map_lookup(kw, MP_OBJ_NEW_QSTR(MP_QSTR_txpower), MP_MAP_LOOKUP);
+    if (e != NULL) {
+        return mp_obj_new_int(moy_link_txpower((int)mp_obj_get_int(e->value)));
+    }
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(link_config_obj, 1, link_config);
@@ -449,6 +457,21 @@ static mp_obj_t link_stats(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(link_stats_obj, link_stats);
 
+// The service's lanes (moy_link_lanes): (rt puts, sent, replaced, replies,
+// resent, failed, reliable sent, full, failed).
+static mp_obj_t link_lanes(mp_obj_t self_in) {
+    moy_link_lanes_t l;
+    moy_link_lanes(&l);
+    uint32_t v[9] = {l.rt_puts, l.rt_sent, l.rt_replaced, l.rt_replies, l.rt_resent,
+                     l.rt_failed, l.rel_sent, l.rel_full, l.rel_failed};
+    mp_obj_t t[9];
+    for (size_t i = 0; i < 9; i++) {
+        t[i] = mp_obj_new_int_from_uint(v[i]);
+    }
+    return mp_obj_new_tuple(9, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(link_lanes_obj, link_lanes);
+
 // The radio's channel (moy_link_channel): optional `set` > 0 moves an
 // unassociated station there. Returns the channel (negated while associated;
 // 0 when unknown).
@@ -465,6 +488,7 @@ static const mp_rom_map_elem_t link_locals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&link_send_obj)},
     {MP_ROM_QSTR(MP_QSTR_irecv), MP_ROM_PTR(&link_irecv_obj)},
     {MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&link_stats_obj)},
+    {MP_ROM_QSTR(MP_QSTR_lanes), MP_ROM_PTR(&link_lanes_obj)},
     {MP_ROM_QSTR(MP_QSTR_channel), MP_ROM_PTR(&link_channel_obj)},
 };
 static MP_DEFINE_CONST_DICT(link_locals, link_locals_table);
@@ -531,6 +555,15 @@ static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
+
+// live_prefs() -> bool: the served apps' prefs table made where it is not
+// yet (moy_svc_prefs_make), False where it could not be. The services host
+// makes it before a service's state, so the table, which lives for good,
+// lies below what the service's stop gives back (moy_svc_prefs.c, THE TABLE).
+static mp_obj_t mod_live_prefs(void) {
+    return mp_obj_new_bool(moy_svc_prefs_make());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_prefs_obj, mod_live_prefs);
 
 // live_report(text=None) -> str: the board's word on its RAM, said to the
 // page in 'H' when it changes (moy_live_svc_report; device/zero_svc.py's THE
@@ -1515,6 +1548,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_live_mine), MP_ROM_PTR(&mod_live_mine_obj)},
     #ifdef LIVE_SERVE
     {MP_ROM_QSTR(MP_QSTR_live_serve), MP_ROM_PTR(&mod_live_serve_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_prefs), MP_ROM_PTR(&mod_live_prefs_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_report), MP_ROM_PTR(&mod_live_report_obj)},
     #endif
     #endif

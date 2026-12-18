@@ -82,6 +82,7 @@ class PerfMeters:
         ws._ptr_last_x = -1     # handle_pointer's idle fast-path: last routed
         ws._ptr_last_y = -1     # pointer position (ints -- no per-frame tuple)
         ws._ptr_was_down = False  # ...and whether it was held (release edge)
+        ws._gp_row = [0, 0, False, False]   # the game_pointer the router publishes
         ws._gp_idle = None      # the idle game_pointer we last published, and
         ws._gp_key = [None] * 8  # the geometry it was mapped through: the
                                    # declared view, both canvases, their dims

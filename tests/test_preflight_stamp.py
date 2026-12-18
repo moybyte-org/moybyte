@@ -1,6 +1,6 @@
 """The green preflight stamp and the push guard that reads it
 (tools/preflight_stamp.py, tools/githooks/pre-push), against throwaway
-repositories: a push of dev or master to gitlab or origin goes only
+repositories: a push of dev or master to origin or gitlab goes only
 with a stamp for the commit pushed, or with the logged override."""
 
 import json
@@ -36,7 +36,8 @@ def repo(tmp_path, monkeypatch):
     git(main, "init", "-q")
     (main / "tools").mkdir()
     shutil.copytree(os.path.join(ROOT, "tools", "githooks"), main / "tools" / "githooks")
-    shutil.copy(os.path.join(ROOT, "tools", "preflight_stamp.py"), main / "tools")
+    for tool in ("preflight_stamp.py", "ship.py", "prune_branches.py", "worktree.py"):
+        shutil.copy(os.path.join(ROOT, "tools", tool), main / "tools")
     git(main, "add", "tools")
     git(main, "commit", "-q", "-m", "tools")
     git(main, "config", "core.hooksPath", "tools/githooks")
@@ -175,3 +176,75 @@ def test_check_reads_a_short_sha(repo, capsys, monkeypatch):
     preflight_stamp.write(repo["sha"], {"lane": "docs"})
     assert preflight_stamp.main(["check", repo["sha"][:9]]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["sha"] == repo["sha"]
+
+
+# -- the GitHub status --------------------------------------------------------
+
+class _Ran:
+    def __init__(self, *results):
+        self.results, self.cmds = list(results), []
+
+    def __call__(self, cmd, **kw):
+        self.cmds.append(cmd)
+        got = self.results.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        code, err = got
+        return subprocess.CompletedProcess(cmd, code, "", err)
+
+
+@pytest.mark.parametrize("url, repo", [
+    ("git@github.com:moybyte-org/moybyte.git", "moybyte-org/moybyte"),
+    ("https://github.com/moybyte-org/moybyte", "moybyte-org/moybyte"),
+    ("https://gitlab.com/moybyte-group/moybyte.git", None),
+    ("/tmp/x.git", None),
+])
+def test_only_a_github_remote_names_a_repository(url, repo):
+    assert preflight_stamp.github_repo(url) == repo
+
+
+def test_a_stamp_is_posted_to_origins_github_repository(repo):
+    git(repo["main"], "remote", "add", "origin", "git@github.com:o/r.git")
+    ran = _Ran((0, ""))
+    assert preflight_stamp.post_status(repo["sha"], repo["wt"], run=ran) is True
+    assert ran.cmds[0][:4] == ["gh", "api", "-X", "POST"]
+    assert ran.cmds[0][4] == "repos/o/r/statuses/" + repo["sha"]
+    assert "context=preflight" in ran.cmds[0] and "state=success" in ran.cmds[0]
+
+
+def test_no_github_origin_posts_nothing(repo):
+    ran = _Ran()
+    assert preflight_stamp.post_status(repo["sha"], repo["wt"], run=ran) is None
+    assert ran.cmds == []
+
+
+@pytest.mark.parametrize("result", [FileNotFoundError("gh"), (1, "HTTP 401: Bad credentials")])
+def test_a_failed_post_is_a_warning(repo, capsys, result):
+    git(repo["main"], "remote", "add", "origin", "git@github.com:o/r.git")
+    assert preflight_stamp.post_status(repo["sha"], repo["wt"], run=_Ran(result)) is False
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_a_commit_github_lacks_is_posted_once_the_push_lands(repo):
+    git(repo["main"], "remote", "add", "origin", "git@github.com:o/r.git")
+    ran = _Ran((1, "HTTP 422: No commit found for SHA"), (0, ""))
+    slept = []
+    assert preflight_stamp.post_status_when_pushed(
+        repo["sha"], repo["wt"], run=ran, sleep=slept.append) is True
+    assert len(ran.cmds) == 2 and len(slept) == 1
+
+
+def test_a_push_to_github_leaves_a_poster_for_each_stamped_commit(repo):
+    url = "git@github.com:o/r.git"
+    git(repo["main"], "remote", "add", "origin", url)
+    preflight_stamp.write(repo["sha"], {"lane": "full"}, cwd=repo["wt"])
+    lines = ["refs/heads/dev %s refs/heads/dev %s" % (repo["sha"], "0" * 40),
+             "refs/heads/work %s refs/heads/work %s" % ("1" * 40, "0" * 40)]
+    spawned = []
+    assert preflight_stamp.pre_push("origin", url, lines, {}, cwd=repo["wt"],
+                                    spawn=lambda sha, cwd: spawned.append(sha)) == 0
+    assert spawned == [repo["sha"]]
+    spawned.clear()
+    assert preflight_stamp.pre_push("gitlab", str(repo["remote"]), lines, {}, cwd=repo["wt"],
+                                    spawn=lambda sha, cwd: spawned.append(sha)) == 0
+    assert spawned == []

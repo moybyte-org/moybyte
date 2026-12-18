@@ -705,6 +705,15 @@ int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down,
     return MOY_INPUT_OK;
 }
 
+int moy_input_point_up(moy_input_t *t, uint32_t h) {
+    int s = slot_of(t, h);
+    if (s < 0) {
+        return MOY_INPUT_STALE;
+    }
+    const moy_input_latch_t *l = &t->front->src[s];
+    return moy_input_point(t, h, l->px, l->py, false, false, true);
+}
+
 int moy_input_point_cancel(moy_input_t *t, uint32_t h) {
     int s = slot_of(t, h);
     if (s < 0) {

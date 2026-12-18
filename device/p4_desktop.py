@@ -27,7 +27,8 @@ touch driver, its constants -- and takes the rest.
 """
 
 from card_store import carts_loader
-from desktop_spine import build_desktop, bt_command
+from desktop_spine import (build_desktop, bt_command, CARTS_ROOT, OTA_UPDATE_DIR,
+                           SD_CARTS_ROOT)
 from device_util import _ticks_ms, _ticks_diff
 from moy_input import kick
 from p4_canvas import P4SystemCanvas
@@ -37,10 +38,15 @@ import wire_links
 
 # The TF slot, wired the same on both boards: SDMMC slot 0 on GPIO39-44 (each
 # board.toml's `sdmmc0` row), powered by LDO4; slot 1 is the C6's transport.
-# A card's store is `moy_carts.CARTS_DIR`, the T-Deck's, so the system
-# documents beside the carts (system/settings, wifi.json, shared.moygfx) land
-# in /sd/moybyte and not at the card's root.
-SD_CARTS_ROOT = "/sd/moybyte/carts"
+# Its store, the internal-flash root without a card, the OTA directory and
+# the idle blank are every console board's (desktop_spine's SD_CARTS_ROOT,
+# CARTS_ROOT, OTA_UPDATE_DIR and POWER_SAVE_MS).
+#
+# The system font scale: 1x on every P4 glass (owner call, 2026-07-12): a
+# 1024x600 or 800x1280 desk fits CONTENT, not magnification -- geometry is
+# resolution-driven; persisted system/settings still overrides (Settings FONT
+# SIZE).
+FONT_SCALE = 1
 
 
 def p4_card():
@@ -55,13 +61,13 @@ def p4_card():
 
 
 def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
-                font_scale, panel_diagonal_in, seed_carts, store_root, ota_dir,
-                power_save_ms, game_wh=(320, 240), fps_cap=60, layer_shift_cost=None,
-                battery=None, slide_ms=None):
+                panel_diagonal_in, seed_carts, game_wh=(320, 240), fps_cap=60,
+                layer_shift_cost=None, battery=None, slide_ms=None):
     """Boot the shared console on a P4 board: launcher-as-desktop under
     WindowedWM, this board's glass, its touch as the pointer, a BLE HID
     keyboard over the companion C6, and carts on the TF card when one mounts
-    (`store_root`, on the board's internal flash, when not). Ctrl-C over the
+    (CARTS_ROOT, on the board's internal flash, when not), at FONT_SCALE,
+    its panel dark after the spine's POWER_SAVE_MS of no input. Ctrl-C over the
     board's REPL interrupts the loop. `layer_shift_cost`: what this board's
     in-place shift of a layer costs (DeviceCanvas.LAYER_SHIFT_COST);
     `battery`: the board's gauge (device/battery.py), None where it has
@@ -74,7 +80,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
     gfx = comp.gfx()
     print("%s display up (%dx%d, gfx=%s)"
           % (name, comp.size()[0], comp.size()[1], "native" if gfx else "NONE"))
-    sys_canvas = P4SystemCanvas(comp, font_scale=font_scale)
+    sys_canvas = P4SystemCanvas(comp, font_scale=FONT_SCALE)
     sys_canvas.shift_costs(None, layer_shift_cost)
     sys_canvas.SLIDE_MS = slide_ms
     # Hardware compositing (#58): the PPA offloads the game->window scale blit
@@ -96,13 +102,13 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
 
     d = build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp,
                       inputs=lambda: touch_cls(sys_canvas.w, sys_canvas.h),
-                      keyboard=keyboard, seed_carts=seed_carts,
-                      power_save_ms=power_save_ms, game_wh=game_wh,
+                      keyboard=keyboard,
+                      game_wh=game_wh,
                       input_kinds=wire_input.TOUCH_BLE_INPUTS,
-                      font_scale=font_scale,
+                      font_scale=FONT_SCALE,
                       panel_diagonal_in=panel_diagonal_in,
                       load_carts=carts_loader(p4_card, seed_carts, SD_CARTS_ROOT,
-                                              store_root, ota_dir),
+                                              CARTS_ROOT, OTA_UPDATE_DIR),
                       wm=WindowedWM,
                       c6_updater=wire_links.c6_updater_class(),
                       extras={"bt": bt_command(keyboard, comp),

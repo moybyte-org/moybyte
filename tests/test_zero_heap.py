@@ -142,7 +142,7 @@ NOT_ON_A_ZERO = {
                 "start, where an installed app declares a service",
     "zero_offline": "Works offline, staged where the image has an updater (the XIAO)",
     "card_store": "a console's card: moy_ota asks it only where the board has an installer "
-                  "(OtaUpdater.installer(), #111), which no Zero has",
+                  "(OtaUpdater.installer(), #385), which no Zero has",
 }
 
 

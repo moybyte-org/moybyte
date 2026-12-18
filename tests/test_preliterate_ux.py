@@ -342,6 +342,10 @@ def test_a_thrown_card_is_caught_and_its_reason_shown():
     assert ws.cart_error is not None
     assert "boom" in ws.cart_error
     assert ws.cards_layer.s.broken_title == "This page didn't draw"
+    from runtime import editor_settings
+    assert ws.cards_layer.s.broken_do == editor_settings.BROKEN_ELSEWHERE, \
+        "a dead end says what is left to do, over the cause exact"
+    assert ws.cards_layer.s.broken == ws.cart_error
 
 
 # -- #94: a bad `edit` field def costs one card, never the tab --------------

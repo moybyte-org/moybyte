@@ -1,4 +1,4 @@
-"""The console's own USB keyboards and mice (#10), EXECUTED: real report
+"""The console's own USB keyboards and mice (#83), EXECUTED: real report
 descriptors through the one report-map parser (native/moy_input/moy_hidrep.c)
 -- a boot keyboard, a mouse with a wheel and AC Pan, a composite receiver's
 three interfaces, a bitmap (NKRO) keyboard -- and their reports through the
@@ -194,6 +194,7 @@ def con():
     usb_sim.install()
     table = mi.kernel()
     assert N.console(True) == 0
+    table.begin_frame()             # the process's one table: what another test left, merged
     yield table
     N.console(False)
     usb_sim.remove()
@@ -283,6 +284,31 @@ def test_a_mouse_gone_with_its_button_down_lets_the_press_go(con):
     table.begin_frame()
     table.apply_pointer(p)
     assert not p.down and table.pointer_buttons == 0
+
+
+def test_the_console_given_up_with_a_button_down_lets_the_press_go(con):
+    """The console's input goes off (the port given to the USB drive) between
+    a report that pressed and the frame that would read its release: no frame
+    steps its mice after, so the press lets go there, and the first press
+    after the console comes back is a press."""
+    table = con
+    _plug(2, (0, MOUSE_KIND, MOUSE))
+    p = mi.Pointer(320, 240)
+    p.place(50, 50)
+    N.sim_hid_in(2, 0, bytes((0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert p.down and table.pointer_buttons == mi.PB_PRIMARY | mi.PB_SECONDARY
+    assert N.console(False) == 0
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert not p.down and table.pointer_buttons == 0
+    assert N.console(True) == 0
+    N.sim_hid_in(2, 0, bytes((0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    assert table.pointer_buttons == mi.PB_PRIMARY == table.pointer_pressed
 
 
 def test_a_composite_receivers_keyboard_and_mouse_are_two_streams(con):

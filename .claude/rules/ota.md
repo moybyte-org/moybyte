@@ -23,7 +23,7 @@ paths:
   #53**, not here.
   - **The Guition S3, the Guition P4, the T-Deck and the CoreS3 are ONE SLOT
     and the installer**
-    (#111, `native/moy_installer/README.md`): the OS runs
+    (#385, `native/moy_installer/README.md`): the OS runs
     from `ota_0` and the installer from `factory`. The OS stages an update
     on the card (`moy_ota.h`, THE INSTALLER: `update/new.bin` and its
     manifest, written last) or, with no card and an installer that speaks
@@ -56,7 +56,7 @@ paths:
     restarts, or on one slot hands the installer the manifest) over the
     network the WiFi driver keeps in NVS from its last address.
   - **An image OTA cannot carry is a CABLE INSTALL, said, never attempted**
-    (owner, 2026-12-04, #86 step 6). An OTA writes an app slot and nothing
+    (owner, 2026-12-04, #354 step 6). An OTA writes an app slot and nothing
     else, so a changed partition table (a slot resized, the store moved), a
     code area on a store made without one (owner, 2026-12-08,
     `native/moy_store/code_area.md`) or a board with no slot has no
@@ -223,7 +223,7 @@ paths:
     `moy_ota.c`'s `KEYS_HEX`; `tests/test_ota_signing.py` holds the two equal.
   - **No path waits on the radio in the frame.** Autoconnect only asks the
     station for the last-joined network and returns, and a P4's association
-    can take 20 s, so a caller POLLS the link (`moy_ota.poll_online`, a
+    can take more than 20 s, so a caller POLLS the link (`moy_ota.poll_online`, a
     `DIAL_MS` budget): the update screen's CHECKING asks `check_online` again
     each frame while `joining`, Get Carts and pkg poll `CartNet.ready()`,
     Settings polls its scan and join, the web console's switch binds from its
@@ -232,7 +232,7 @@ paths:
     blocking wait: it has no frame. The updater's own requests do not wait
     on a worker, so a check or a download's start that the network's gate
     refuses after the link polled up (`moy_ota.NET_REFUSED`: the link went in
-    between, #86) dials and polls the link again, once, before it fails.
+    between, #354) dials and polls the link again, once, before it fails.
   - **Bump `moy_ota.FIRMWARE_VERSION` only via `make release`** — a hand bump
     desynchronises the stamp CI reads back out of the artifact, and a manifest
     advertising a version the image does not carry offers the same install

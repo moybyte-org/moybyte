@@ -129,6 +129,11 @@ int mg_map_hex(uint8_t *cells, size_t cap, int w, int h, const char *s, size_t n
     return moy_map_hex(cells, cap, w, h, s, n);
 }
 
+int mg_flags_hex(uint8_t *out, size_t cap, const char *s, size_t n)
+{
+    return moy_flags_hex(out, cap, s, n);
+}
+
 /* The sheet verbs: a full table and the transparency mask. */
 
 void mg_sspr(uint16_t *dst, size_t cap, int dw,

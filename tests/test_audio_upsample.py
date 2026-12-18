@@ -40,11 +40,13 @@ def aud():
         pytest.skip("no C compiler: the host has no audio")
     was = a.rate()
     a.set_rate(IN_RATE)                 # the sessions' rate, as a board's feeder sets it
-    a.snd_close()
+    for s in range(1, a.SND_STREAMS + 1):
+        a.snd_close(s)
     a.bg(None)
     a.focus(0)
     yield a
-    a.snd_close()
+    for s in range(1, a.SND_STREAMS + 1):
+        a.snd_close(s)
     a.bg(None)
     a.focus(0)
     a.set_rate(was)
@@ -136,9 +138,10 @@ def test_the_stereo_render_is_the_mono_mix_upsampled_with_the_streams_after_it(a
     finally:
         aud.focus(0)
         aud.close(h)
-    assert aud.snd_open(2048) == 1
+    s = aud.snd_open(2048)
+    assert s > 0
     ramp = array("h", (i * 100 for i in range(64)))
-    assert aud.snd(ramp) == 64
+    assert aud.snd(s, ramp) == 64
     buf = (ctypes.c_int16 * 256)()
     aud._d.moy_aud_render_st(buf, 128)
     played = list(buf[0::2])
@@ -237,8 +240,9 @@ def test_the_stereo_block_is_silent_at_volume_0_and_on_an_empty_mix(aud, p4_line
     try:
         aud.focus(h)
         aud.beep(h, 440.0, 5.0)
-        assert aud.snd_open(4096) == 1
-        aud.snd(array("h", [12000] * 2048))
+        s = aud.snd_open(4096)
+        assert s > 0
+        aud.snd(s, array("h", [12000] * 2048))
         _media_playing(N)
         aud.bg(ctypes.cast(N._lib().moy_media_mix, ctypes.c_void_p).value)
         aud.volume(0)

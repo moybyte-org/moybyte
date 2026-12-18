@@ -205,11 +205,20 @@ def test_a_port_whose_serial_names_this_board_needs_no_probe():
     assert got == "/dev/ttyACM2"
 
 
-def test_the_zeros_declared_serial_is_an_owner():
-    owners = p4_autotest.serial_owners(known={})
-    zero = p4_autotest.declared_serial(
-        p4_autotest.board_dirs()["xiao_zero"])["serial_number"]
-    assert owners[zero] == "xiao_zero"
+def test_the_owners_are_this_machines_learned_map(tmp_path, monkeypatch):
+    """No board file names a unit: which serial is which board is read from
+    the learned map alone."""
+    path = tmp_path / "boards.json"
+    path.write_text('{"02:00:00:00:00:0A": "xiao_zero"}')
+    monkeypatch.setenv("MOYBYTE_BOARDS_FILE", str(path))
+    zero = p4_autotest.board_dirs()["xiao_zero"]
+    got = p4_autotest.find_port(
+        zero, ports=["/dev/ttyACM0", "/dev/ttyACM1"],
+        usb_of=_usb_map({"/dev/ttyACM0": "303a:1001", "/dev/ttyACM1": "303a:1001"}),
+        serial_of={"/dev/ttyACM0": "02:00:00:00:00:0B",
+                   "/dev/ttyACM1": "02:00:00:00:00:0A"}.get,
+        prober=lambda p: pytest.fail("probed a port its serial settles"))
+    assert got == "/dev/ttyACM1"
 
 
 # -- reading replies off a noisy wire ----------------------------------------

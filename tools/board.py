@@ -36,6 +36,10 @@
     tools/board.py tdeck mem                    python heap, internal SRAM, PSRAM
     tools/board.py tdeck tap X Y | swipe X0 Y0 X1 Y1 [FRAMES] | open settings
     tools/board.py tdeck tail 10 [--send CMD]   print what the board says for 10 s
+    tools/board.py tdeck soak [--rounds 12]     the soak (tests/glass/test_soak.py, #389):
+                                                booted, then rounds of every runtime,
+                                                the Editor, a beam and Wi-Fi, each
+                                                heap's room a row a round
     tools/board.py tdeck flash [--build]        cable-flash its image, wait for the desk
     tools/board.py tdeck reboot [--soft]        reset it the way it allows, wait for the desk
     tools/board.py tdeck wait                   until the desk answers
@@ -60,13 +64,15 @@ line state its board.toml `[serial]` block declares.
 WHICH PORT, WITHOUT OPENING ONE. The ttyACM numbers shuffle across resets and
 four boards share usb id 303a:1001, so a port is resolved from facts that do
 not need the port opened: an explicit --port; the USB serial number (the
-chip's MAC on the SoC-USB boards, read from sysfs) matched against the Zero's
-board.toml or against this machine's learned identities; or a usb id only one
-board declares (the Waveshare P4's CH343). The learned identities are a file
-outside the repo (`~/.config/moybyte/boards.json`, or MOYBYTE_BOARDS_FILE),
-because which MAC is which board is a fact about this desk. A board that
+chip's MAC on the SoC-USB boards, read from sysfs) matched against this
+machine's learned identities; or a usb id only one board declares (the
+Waveshare P4's CH343). The learned identities are a file outside the repo
+(`~/.config/moybyte/boards.json`, or MOYBYTE_BOARDS_FILE), because which MAC
+is which board is a fact about this desk, never the tree's. A board that
 answers its identity on a port is recorded there, so one `--port` teaches it
-for good; `ports --probe` asks every unclaimed, unheld port once.
+for good; `ports --probe` asks every unclaimed, unheld port once. A board
+with no dev channel to answer (the headless Zeros) is recorded with
+`ports --remember SERIAL=BOARD`.
 
 A PORT ANOTHER PROCESS HOLDS IS REFUSED, naming the holder. Two readers on one
 tty split its bytes, and a second open steals replies from whatever suite or
@@ -216,10 +222,7 @@ def claim(table, dirs, known):
     declared = {name: pa.declared_serial(d) for name, d in dirs.items()}
     out = {}
     for port, usb, serial in table:
-        for name, ser in declared.items():
-            if serial and ser.get("serial_number") == serial:
-                out[port] = (name, "board.toml serial")
-        if port not in out and serial in known:
+        if serial and serial in known:
             out[port] = (known[serial], "learned serial")
     for name, ser in declared.items():
         usb = ser.get("usb")
@@ -252,8 +255,10 @@ def resolve(name, dirs, table=None, known=None):
     raise BoardError(
         "%s is one of %s (usb %s), and no serial number on this machine is "
         "known to be it. Name the port once -- `tools/board.py %s --port "
-        "<port> state` -- and it is remembered; or `tools/board.py ports "
-        "--probe` asks each unclaimed port." % (name, ", ".join(loose), usb, name))
+        "<port> state`, or `tools/board.py %s flash --build --port <port>` "
+        "for a board with no Moybyte on it yet -- and it is remembered; or "
+        "`tools/board.py ports --probe` asks each unclaimed port."
+        % (name, ", ".join(loose), usb, name, name))
 
 
 # -- opening a board ----------------------------------------------------------
@@ -267,6 +272,52 @@ def refuse_if_held(port):
             "replies:\n%s\n(--force opens it anyway)"
             % (port, "\n".join("  pid %d: %s" % (pid, cmd[:160])
                                for pid, cmd in held)))
+
+
+def addon_room(name, dirs, port, local):
+    """Ready `name`'s store for the add-on folder `local`: every other
+    add-on taken off, and None where the store keeps web_addon.CONSOLE_RESERVE
+    free beside `local`, else why it does not (the bytes it needs and the
+    bytes free), and the push is skipped, as the console's own step skips it
+    (runtime/carts/web_addon.py, A STORE TOO SMALL FOR THE ADD-ON).
+
+    The others go first: the console's confirm takes an add-on that no longer
+    fits off once a boot (`tidy`), after the one that fits is there, and a
+    cable push beside the old one held both, about 5.6 MB; a card-less
+    store's LittleFS grew into the code area to take them, a boundary that
+    never moves back (a CoreS3's area went 4224 -> 512 KiB;
+    native/moy_store/code_area.md). With Use SD card off a CoreS3's internal
+    store holds the add-on and then no room for a suite's carts."""
+    import push_cart
+    from runtime.carts import moy_seed, web_addon
+    keep = os.path.basename(local)
+    b = attach(name, dirs, port)
+    try:
+        stale = [f for f, _m in (push_cart.store_folders(b) or ())
+                 if f.startswith(moy_seed.ADDON_PREFIX) and f != keep]
+        if stale:
+            print("removing %s" % ", ".join(stale))
+            push_cart.drop_folders(b, stale)
+        root = str(b.pyval("str(ws.carts_root)", timeout=20, strict=True))
+        st = b.pyval("__import__('os').statvfs(%r)" % root, timeout=20)
+        have = b.pyval("(lambda o, d: sum(o.stat(d + '/' + n)[6] for n in o.listdir(d)))"
+                       "(__import__('os'), %r) if %r in __import__('os').listdir(%r) else 0"
+                       % (root.rstrip("/") + "/" + keep, keep, root), timeout=20) or 0
+    finally:
+        b.close()
+    if not isinstance(st, (list, tuple)):
+        return None
+    block = st[0]
+    size = sum(-(-os.path.getsize(os.path.join(local, f)) // block) * block
+               for f in os.listdir(local))
+    free = st[0] * st[3] + have
+    need = size + web_addon.CONSOLE_RESERVE
+    if need <= free:
+        return None
+    return ("the store at %s has %.1f MB free and the add-on needs %.1f MB with the "
+            "%.0f MB kept for the console's carts (web_addon.CONSOLE_RESERVE)"
+            % (root, free / 1048576.0, need / 1048576.0,
+               web_addon.CONSOLE_RESERVE / 1048576.0))
 
 
 def attach(name, dirs, port=None, force=False, log=None):
@@ -568,12 +619,14 @@ def cmd_perf(b, a):
     # `state`'s uncap is the RUNNING cart's; the switch the next run takes is
     # `ws.uncap`, which is what `uncap` sets.
     uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
+    chip_was = bool(b.pyval("bool(ws.show_fps)", timeout=10, strict=True))
     held = st.get("wifi_held") or []
     status = 0
     try:
         # Off for the shipping fps, which p4_perf reads off the drawn-frame
         # counter; on for --diag, whose phases only the PERF line carries.
-        b.cmd("diag %d" % (1 if a.diag else 0), wait_for="REMOTE diag")
+        # The FPS chip is off either way.
+        p4_perf.set_diag(b, a.diag)
         if a.uncap:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
         for title in a.titles:
@@ -600,15 +653,20 @@ def cmd_perf(b, a):
             b.cmd("uncap 0", wait_for="REMOTE uncap")
         if bool(a.diag) != diag_was:
             b.cmd("diag %d" % diag_was, wait_for="REMOTE diag")
-    print("  (diag %s, uncap %s, wifi %s)"
+        b.pyexec("ws.show_fps = %r" % chip_was)
+    print("  (diag %s, uncap %s, FPS chip off, wifi %s)"
           % ("on" if a.diag else "off", "on" if a.uncap else "off",
              "held by %s" % ",".join(held) if held else "off"))
     return status
 
 
-PMEM = ("(lambda p: (getattr(getattr(p, 'lua', None), 'flush_pmem', "
-        "lambda: 0)(), list(ws.run.project.pmem.cells) if getattr(ws.run.project, 'pmem', None) "
-        "is not None else None)[1])(getattr(ws.run, 'player', None))")
+# The running cart's cells: a Lua or compiled run's from its C
+# (`pmem_cells`), else the Pmem the console holds (a Python or native run's,
+# a native one's image read into it first), else None.
+PMEM = ("(lambda l, pr: l.pmem_cells() if hasattr(l, 'pmem_cells') else "
+        "(lambda f, pm: pm.values() if pm is not None else None)("
+        "getattr(l, 'flush_pmem', lambda: 0)(), pr.pmem_held()))"
+        "(getattr(getattr(ws.run, 'player', None), 'lua', None), ws.run.project)")
 
 
 def pmem_text(cells):
@@ -1128,6 +1186,24 @@ def cmd_reboot(name, dirs, a):
     return 0
 
 
+SOAK_ROUNDS = 12
+
+
+def cmd_soak(name, dirs, a):
+    """tests/glass/test_soak.py on `name`, its rounds `a.rounds`, inside this
+    verb's session; the suite's exit status."""
+    if not is_console(dirs[name]):
+        raise BoardError("%s has no console to soak" % name)
+    port = stable(a.port or resolve(name, dirs)[0])
+    if not a.force:
+        refuse_if_held(port)
+    env = dict(os.environ, MOYBYTE_GLASS_BOARD=name, MOYBYTE_GLASS_PORT=port,
+               MOYBYTE_GLASS_SOAK=str(a.rounds))
+    return subprocess.call([sys.executable, "-m", "pytest", "-s", "-q", "-p", "no:cacheprovider",
+                            os.path.join(ROOT, "tests", "glass", "test_soak.py")],
+                           cwd=ROOT, env=env)
+
+
 def cmd_flash(name, dirs, a):
     d = dirs[name]
     if a.build:
@@ -1161,6 +1237,10 @@ def cmd_flash(name, dirs, a):
             esptool_reset(name, dirs, port)
             wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
+    if a.port:
+        # A board's first flash names its port, and it is learned here, from
+        # what the new desk says it is, so no later command needs --port.
+        attach(name, dirs, port=port, force=True).close()
     return 0
 
 
@@ -1346,8 +1426,8 @@ def parser(dirs):
     p.add_argument("--dest")
     p.add_argument("--no-rescan", action="store_true")
     p.add_argument("--internal", action="store_true",
-                   help="push to the internal store on a board whose card did "
-                        "not mount (refused without it)")
+                   help="push to the internal store on a card board whose "
+                        "console booted there (refused without it)")
     p = verb("remove", help="take folders of the carts folder off the store "
                             "the way the console removes a cart (pkg.removed: "
                             "the record, the folder, the files it wrote, its "
@@ -1391,6 +1471,10 @@ def parser(dirs):
     p.add_argument("secs", type=float)
     p.add_argument("--send", help="a command line to send first")
     p.add_argument("--grep", help="only lines containing this")
+    p = verb("soak", help="the soak: booted, then ROUNDS of every runtime, the "
+                          "Editor, a beam and Wi-Fi, every heap's room held to "
+                          "its after-boot reading (tests/glass/test_soak.py)")
+    p.add_argument("--rounds", type=int, default=SOAK_ROUNDS)
     p = verb("flash", help="cable-flash the built image, then wait")
     p.add_argument("--build", action="store_true", help="build it first")
     p.add_argument("--wipe-nvs", action="store_true",
@@ -1473,6 +1557,11 @@ def run_verb(a, dirs):
         with tempfile.TemporaryDirectory() as tmp:
             import board_flash
             folder = board_flash.addon_folder(dirs[a.board], tmp)
+            why = addon_room(a.board, dirs, port, folder)
+            if why:
+                print("ADD-ON NOT PUSHED: %s; the console runs without it, as a "
+                      "user's would" % why)
+                return 0
             print("pushing %s" % os.path.basename(folder))
             return push_cart.main([folder, "--board", a.board, "--port", port])
     if a.verb == "refresh-wasm":
@@ -1484,6 +1573,8 @@ def run_verb(a, dirs):
         done, total = refresh_wasm.refresh(a.board, port, paths,
                                            verbose=a.verbose)
         return 0 if done == total else 1
+    if a.verb == "soak":
+        return cmd_soak(a.board, dirs, a)
     if a.verb == "flash":
         return cmd_flash(a.board, dirs, a)
     if a.verb == "reboot":

@@ -17,6 +17,20 @@ static int run_hints(void *e, char *buf, size_t cap)
     return uit_hints((uit_t *)e, buf, cap);
 }
 
+// A tick's keys into the page's text editor's document, ahead of the page: the byte typed, the
+// arrows pressed (the input's first four buttons, UIT_DK_LEFT...), the key pressed; the edit an
+// event (UIT_EV_DOC) the front takes with the frame's.
+static int run_keys(void *e, const int32_t *in, int32_t press)
+{
+    int typed = in[MOY_UI_IN_KEY] < 0x100 ? in[MOY_UI_IN_KEY] : 0;
+    return uit_doc_keys((uit_t *)e, typed, in[MOY_UI_IN_MODS], in[MOY_UI_IN_BTNP] & 15, press, UIT_DK_EVENT) >= 0;
+}
+
+void uit_run_forget(uit_t *e)
+{
+    moy_ui_run_forget(e);
+}
+
 static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t surf, int32_t face)
 {
     const run_frame_t *a = (const run_frame_t *)ud;
@@ -39,6 +53,7 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
             e->arr->mouse = (uint8_t)((flags & UIT_F_DESK) && input != UIT_IN_TOUCH);
     }
     moy_ui_run_hinter(run_hints, a->e);         // its band, for the console's system menu
+    moy_ui_run_keyer(run_keys, a->e);           // its text editor's keys, at the next tick's begin
     return uit_frame(a->e, c, s, surf.x, surf.y, surf.w, surf.h, flags, fs, input);
 }
 

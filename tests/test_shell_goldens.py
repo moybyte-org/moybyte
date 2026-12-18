@@ -197,6 +197,11 @@ dt is INJECTED, never read from a clock -- `ScrollRegion` is the precedent):
     TIME budget, and the launcher home hashes differently at a 1ms slice than
     at 5ms. Left alone, these goldens would be a function of how fast the
     machine is.
+  * the tick clock stands still while a config is captured (`stopped_clock`):
+    a cart's ticks and `time()`, a flash or a banner that expires, and every
+    per-frame time slice would otherwise follow how busy the machine is --
+    under a loaded preflight the paused game under the status bar and the
+    junior map's undo flash drew other pixels than on a quiet one.
   * each surface is rendered until two consecutive frames are byte-identical
     (cap `_MAX_FRAMES`); a surface that never settles FAILS by name rather
     than silently baking in whichever frame it was caught on.
@@ -260,7 +265,7 @@ import pytest
 
 import pixel_goldens
 from cart_store_fixtures import INDEX_URL, MemNet, snapshot
-from ws_helpers import open_cart, select_on_home, settle_badges, ship_shelf
+from ws_helpers import open_cart, select_on_home, settle_badges, ship_shelf, stopped_clock
 from runtime import crash_guard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -282,6 +287,7 @@ _DT = 1.0 / 30.0          # the injected frame delta; never a clock
 _MAX_FRAMES = 6           # settle cap -- every surface settles at 2 today
 _CLOCK = "00:00"          # the pinned OS-bar clock text
 _NOW = 1791936000         # the pinned wall clock: _DATE's midnight, UTC
+_TICKS = 100000           # the tick clock, stopped there (`stopped_clock`)
 _COVER_SLICE_UNBOUNDED = 10 ** 9   # ms: build every cover in its own frame
 
 # The cart whose Editor tabs are rendered: a seeded GAME with a sprite sheet
@@ -577,7 +583,7 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
-    # A gamepad the input in use (#60): the surfaces a first-time user
+    # A gamepad the input in use (#242): the surfaces a first-time user
     # meets, their bands in the pad's keys, on the T-Deck's canvas and the
     # P4's desk
     "tdeck_320x240_fs1_pad": dict(
@@ -594,7 +600,7 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_setup": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="setup"),
-    # The kids desk (#86 step 3): its home's tabs, the desk's column and
+    # The kids desk (#354 step 3): its home's tabs, the desk's column and
     # Projects (the P4's), and its Settings
     "tdeck_320x240_fs1_kids": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
@@ -1036,9 +1042,13 @@ def _surface_plan(ws, cfg):
     return plan
 
 
-# The card's two verdicts the desk is told at boot (`Notices.card_trouble`),
-# rendered last on the rows marked `card`: the T-Deck's and the P4's as shipped.
-CARD_TROUBLE = ("errors", "format")
+# The store's verdicts the desk is told at boot (`Notices.card_trouble`),
+# rendered last on the rows marked `card`: the T-Deck's and the P4's as shipped,
+# each with a cause exact of the kind its boot keeps (`BootCarts.card_why`).
+CARD_TROUBLE = ("errors", "format", "builtins")
+CARD_WHY = {"errors": "SD carts: OSError: [Errno 5] EIO",
+            "format": "no card interface: OSError(19,)",
+            "builtins": "flash carts: OSError: [Errno 5] EIO"}
 
 
 def _card_trouble(ws, kind, desktop):
@@ -1050,7 +1060,7 @@ def _card_trouble(ws, kind, desktop):
             ws.home.open_desk()
         else:
             ws.home.go_home()
-        assert ws.notices.card_trouble(kind) and ws.confirm.open
+        assert ws.notices.card_trouble(kind, CARD_WHY[kind]) and ws.confirm.open
     return enter
 
 
@@ -1355,7 +1365,7 @@ MESH_NODES = {
 MESH_PAGES = (
     ("app_moymesh_thread", 'ui._fire("open", {k = "ch0"})'),
     ("app_moymesh_details", 'ui._fire("details", {n = 3, i = "m3"})'),
-    ("app_moymesh_radio", 'ui._fire("close_details"); ui.pop(); ui._fire("radio")'),
+    ("app_moymesh_radio", 'ui._fire("close_details"); ui._fire("back"); ui._fire("radio")'),
 )
 
 
@@ -1373,9 +1383,9 @@ def _mesh_installed(ws, desktop):
         open_cart(ws, "Moy Mesh")
         pl = ws.run.player
         assert pl.ns is not None, pl.cart_error
-        pl.ns["prefs"].set("node", MESH_NODE)
-        pl.ns["prefs"].set("log", MESH_LOG)
-        pl.ns["prefs"].set("nodes", MESH_NODES)
+        pl.app_ctx.prefs.set("node", MESH_NODE)
+        pl.app_ctx.prefs.set("log", MESH_LOG)
+        pl.app_ctx.prefs.set("nodes", MESH_NODES)
         wall = "wall = function() return %d, 0, true end; ui._fire(\"tick\")" % MESH_NOW
         assert pl.lua.exec(wall, "golden") is None
     return run
@@ -1587,7 +1597,7 @@ def _panel_item(ws):
     return it
 
 
-# The on-screen keyboard (#58, runtime/shell/console_osk.py): on a handheld
+# The on-screen keyboard (#239, runtime/shell/console_osk.py): on a handheld
 # with a pad and touch (the CoreS3's inputs), the letters under Settings'
 # Name with the pad's key ringed, the 123 page, the Wi-Fi password as dots
 # and shown, and Notes' New note; on the desk under touch, the Settings
@@ -1670,7 +1680,7 @@ def _osk_plan(ws, cfg):
             ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
 
 
-# A gamepad joined beside touch (#60): each surface a first-time user meets
+# A gamepad joined beside touch (#242): each surface a first-time user meets
 # with the pad the input in use, so its band names the pad's keys (A, B, X
 # Menu, Y More, L R) and no keyboard's letter.
 PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_files",
@@ -2419,11 +2429,9 @@ def _pages_plan(ws, cfg):
 
     def crash():
         cg._native = _GoldenCrash()
-        del cg._dump[:]
 
     def usb():
         cg._native = _CRASH_NATIVE
-        del cg._dump[:]
         d = ws.usb_drive = usb_drive.UsbDrive(_GoldenLever(), lambda: None, lambda: None,
                                               lambda: True, dev_channel=True)
         d.on = d._had = True
@@ -2606,7 +2614,6 @@ def _junior_plan(ws):
         held()
 
     def map_undo():
-        from runtime.ticks import _ticks_ms
         jr = j()
         m = jr.mapview()
         m.stamp = "coin"
@@ -2614,8 +2621,6 @@ def _junior_plan(ws):
         jr.tab = "rules"
         jr.undo()
         held()
-        f = m.flash
-        m.flash = (f[0], f[1], f[2], _ticks_ms() + 3600 * 1000)   # lit while it is drawn
 
     def map_keys():
         jr = j()
@@ -3052,7 +3057,8 @@ def capture(config_name, carts_dir, golden=None, moved=None):
     now = wallclock._now
     wallclock._now = lambda: _NOW
     try:
-        return _capture(cfg, config_name, carts_dir, golden, moved)
+        with stopped_clock(_TICKS):
+            return _capture(cfg, config_name, carts_dir, golden, moved)
     finally:
         wallclock._now = now
 
@@ -3083,7 +3089,6 @@ def _leave(ws, kind):
     ui_draw.keys_docked(False)
     ws.app("terminal").close_session()   # ...and the shell's session
     crash_guard._native = _CRASH_NATIVE  # ...and the kernel's crash record
-    del crash_guard._dump[:]
 
 
 def _capture(cfg, config_name, carts_dir, golden, moved):
@@ -3305,6 +3310,31 @@ def test_goldens_do_not_read_the_wall_clock(tmp_path, request, monkeypatch):
     golden = _load_goldens()[name]
     moved = sorted(s for s in set(got) | set(golden) if got.get(s) != golden.get(s))
     assert not moved, "%r moved under a slow clock" % moved
+
+
+@pytest.mark.parametrize("name", ["tdeck_320x240_fs1_status",
+                                  "p4_1024x600_cs2_fs1_junior_window"])
+def test_goldens_stand_on_a_stopped_clock(name, tmp_path, request, monkeypatch):
+    """A busy machine renders the same goldens: with the tick clock racing
+    a second ahead at every read, the paused game under the bar (its ticks
+    and its time) and the map's undo flash still hash to their goldens,
+    because `capture` stops the clock (`stopped_clock`)."""
+    if _updating(request):
+        pytest.skip("re-baselining")
+    import time
+    now = [0]
+
+    def racing():
+        now[0] += 1000
+        return now[0]
+    monkeypatch.setattr(time, "ticks_ms", racing, raising=False)
+    monkeypatch.setattr(time, "ticks_us", lambda: racing() * 1000, raising=False)
+    monkeypatch.setattr(time, "ticks_diff", lambda a, b: a - b, raising=False)
+    monkeypatch.setattr(time, "ticks_add", lambda t, d: t + d, raising=False)
+    got = capture(name, tmp_path / "carts")
+    golden = _load_goldens()[name]
+    moved = sorted(s for s in set(got) | set(golden) if got.get(s) != golden.get(s))
+    assert not moved, "%r moved under a racing tick clock" % moved
 
 
 def test_goldens_file_covers_exactly_the_matrix(request):

@@ -1,5 +1,5 @@
 # Moybyte T-Deck partition table -- 16MB flash, one app slot and the
-# installer (#111, native/moy_installer/README.md, section 4).
+# installer (#385, native/moy_installer/README.md, section 4).
 #
 # The head is the fork build's: nvs is 0x14000 (not the mainline default's
 # 0x6000), which is why otadata lands at 0x1D000 ([flash] otadata_offset in

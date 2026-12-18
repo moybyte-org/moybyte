@@ -15,7 +15,7 @@
 #   -- per-run cart canvas           the run's own game canvas
 #   -- redraw-on-change              the redraw gate
 #   -- content-layer draw bodies     what frame() routes each layer to
-#   wire_workstation_core            the board-agnostic service wiring
+#   build_console                    the console every tier boots, in one order
 """The shared Moybyte v0.4 console UI -- launcher + desktop + cards/code/paint
 editors + the trackball/touch Pointer. Backend-agnostic: it draws through an
 injected `canvas` (host Canvas or device DeviceCanvas -- identical TIC-80 API +
@@ -394,8 +394,8 @@ from wm import FullscreenStackWM, bezel as _wm_bezel
 # The unified multiplayer input router (#65): PlayerRouter maps input SOURCES to
 # player SLOTS behind btn(name, player)/players(). Slot 0 is the local console
 # (untouched); extra slots stay empty until a transport (USB pad / phone / ESP-NOW
-# peer) registers one. Attached to the InputState in wire_workstation_core so host +
-# both boards share it. Same bare-or-package fallback as the extracted modules above.
+# peer) registers one. Attached to the InputState in build_console, so every tier
+# shares it. Same bare-or-package fallback as the extracted modules above.
 from players import PlayerRouter
 
 
@@ -911,8 +911,8 @@ class Workstation:
         # The cart-runtime seam (#67, native/moy_wasm/README.md): a
         # manifest's "runtime" name -> factory(ns, src) returning a running cart
         # handle (.init/.update/.draw callables + .close()). build_workstation
-        # maps "lua" to moycore_glue's run (over runtime/host/moycore.py) and "wasm"
-        # to runtime/wasm_host's; the device maps moycore_glue's. A runtime this build lacks is an
+        # maps "lua" and "wasm" to moycore_glue's runs (over runtime/host/moycore.py
+        # and runtime/host/moy_wasm.py), as a device does. A runtime this build lacks is an
         # ABSENT KEY, and a cart naming it opens the error panel.
         self.runtimes = {}
         # OTA firmware updater (#53): injected by the device (moy_ota.OtaUpdater); None
@@ -1140,7 +1140,7 @@ class Workstation:
         # (The code editor's keyboard-edge tracker + drag-scroll origin
         # (_drag) + its text view (_tv) live on self.code_layer now.)
         # (The paint drag-stroke origin -- _paint_drag -- lives on self.paint_layer.)
-        # (The launcher's cursor-hover state (_lhover) lives on self.launcher_layer.)
+        # (The launcher's cursor-hover state (_lhx, _lhy) lives on self.launcher_layer.)
         self.pointer = None           # set by run_desktop
         self.touch_panel = None       # the board's touch driver, its `max` read (player_fit.touches); set at boot
         # The trackball's steps where a surface takes the keys (`ball`): its
@@ -1167,8 +1167,8 @@ class Workstation:
         # stay the same object across a load. One ledger per role -- see
         # runtime/shell/crash_guard.py, "Two roles, two ledgers".
         self.app_guard = CrashGuard(self.system)
-        self.consent = _app_perms.Consent(self.system,
-                                          lambda: _app_perms.services(self),
+        have = _app_perms.Services(self)
+        self.consent = _app_perms.Consent(self.system, lambda: have,
                                           saving=self.prefs.save_steps,
                                           changed=lambda aid: _app_perms.regrant(self, aid))
         self.wallpaper_guard = CrashGuard(self.system, key=WALLPAPER_KEY)
@@ -1306,7 +1306,8 @@ class Workstation:
         # behaviour for them. `frame_state.frames_drawn` counts the frames that
         # actually painted (idle frames are skipped) -- a host-testable witness
         # of the win.
-        self.last_ptr = None         # (x, y, visible, down, click) last drawn, or None
+        self.last_ptr = None         # [x, y, visible, down, click] last drawn, or None
+        self._ptr_row = [0, 0, False, False, False]   # what last_ptr holds (`_ptr_snap`)
         self.ui_moving = False        # a verbs page the last painted frame drew moves on its own
         # what the last painted frame's change was, as its shift frames said:
         # "shift", "rows", None (whole, or nothing spoke); tools/input_bench.py
@@ -2821,9 +2822,10 @@ class Workstation:
         # the fresh Project replaces it -- a re-open otherwise reloads pmem.bin
         # over progress that only ever reached RAM.
         _old = self.run.project
-        if _old is not None and _old.pmem is not None:
+        _pm = _old.pmem_held() if _old is not None else None
+        if _pm is not None:
             try:
-                _old.pmem.flush()
+                _pm.flush()
             except Exception:  # noqa: BLE001
                 pass
         # (#111) autosave-only: a workspace swap is an exit path too -- hard-commit
@@ -2840,7 +2842,12 @@ class Workstation:
         if _editor_app is not None and _old is not None and _editor_app.project is _old:
             _editor_app.save_current()
             _editor_app.tab = None
-        self.run.project = Project(self)   # a fresh workspace for the cart being opened
+        # A fresh workspace for the cart being opened: the one going home left
+        # (`go_home`'s), where no cart has been opened in it since and the
+        # Editor does not hold it, else a new one.
+        if _old is None or _old.cart is not None or (
+                _editor_app is not None and _editor_app.project is _old):
+            self.run.project = Project(self)
         if cart is None:
             cart = self.launcher.selected()
         # INVARIANT: a workspace only ever opens a REAL cart. The "+ New" pseudo card
@@ -2888,15 +2895,13 @@ class Workstation:
             if _ui is not None:
                 _ui.reset()
         self.cart_error = None
+        # The sheet, the map, the flags, the scenes and the pmem are built at
+        # their first read: a run in C reads its own from the cart's folder
+        # (ProjectStore.defer_world), and a Python run's namespace or the
+        # Editor's tabs build them through self.run.project.
         self.run.project.defer_sheet()
-        self.run.project.tilemap = self.build_tilemap()
-        # No ws.flags projection: the legacy property-forward set can only
-        # shrink (tests/test_console_facade.py), so the one reader -- the
-        # Player, building the cart namespace -- goes through self.run.project.
-        self.run.project.flags = self.build_flags()
+        self.run.project.defer_world()
         self.run.project.images = self.cart.get("images") or {}   # paint-image assets (#63)
-        self.run.project.pmem = self._build_pmem()
-        self.run.project.scenes = self.build_scenes()             # placed-actor scenes (#85)
         self.run.textmode = False     # a fresh cart is a game until textmode(True)
         self.input.cart_quit = False  # clear any prior cart's quit() flag so it can't
                                       # immediately pop the freshly opened cart (make_api)
@@ -3026,7 +3031,7 @@ class Workstation:
             return
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
-        self.carts.note_recent(selected)   # #105 desk_mru: every launcher-tap run counts
+        self.carts.note_recent(selected)   # every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. Deliberately NOT the Player: the Player is
@@ -3048,8 +3053,11 @@ class Workstation:
             self.open_in_editor(selected)
             return
         # A cart that arrived as files is asked for its permissions first
-        # (app_perms.asks_first): Open records them and opens it again.
-        if self.notices.ask_first(selected, lambda: self.open(selected, plan=plan, chooser=chooser)):
+        # (app_perms.asks_first): Open records them and opens it again. The
+        # question's callback and its arguments are made only when it asks,
+        # so a launch boxes none of open's locals.
+        if self.notices.asks(selected) and self.notices.ask_first(
+                selected, self.open, selected, plan, chooser):
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the
@@ -3297,9 +3305,6 @@ class Workstation:
     def build_sheet(self, cart=None):
         return self.run.project._build_sheet(cart)
 
-    def _build_pmem(self):
-        return self.run.project._build_pmem()
-
     def build_tilemap(self, cart=None):
         return self.run.project._build_tilemap(cart)
 
@@ -3426,8 +3431,8 @@ class Workstation:
             return None
         return ((gc.w - w) // 2, (gc.h - h) // 2, w, h)
 
-    def game_xy(self, px, py):
-        return self.wm.game_xy(px, py)
+    def game_xy(self, px, py, out=None):
+        return self.wm.game_xy(px, py, out)
 
     def _composite_game(self):
         # A compiled cart's frame still in its own memory is shown from there
@@ -3657,6 +3662,28 @@ class Workstation:
         if self.ptr_changed():
             return True
         return False
+
+    def _ptr_snap(self):
+        """`ptr_state()` written into the list `last_ptr` keeps, in place:
+        the frame's snapshot makes no tuple. None where there is no
+        pointer."""
+        p = self.pointer
+        if p is None:
+            return None
+        s = self._ptr_row
+        if self._plane is not None:
+            down = bool(p.down)
+            s[0] = p.x if down else 0
+            s[1] = p.y if down else 0
+            s[2] = False
+            s[3] = down
+        else:
+            s[0] = p.x
+            s[1] = p.y
+            s[2] = bool(p.visible)
+            s[3] = bool(p.down)
+        s[4] = bool(p.click)
+        return s
 
     def ptr_changed(self):
         """`_ptr_state() != _last_ptr`, field by field -- the same answer with
@@ -4200,8 +4227,8 @@ class Workstation:
             # #113) -- same pattern as the covers re-arm above.
             self.frame_requested = False
             self.frame_state.dirty = True
-        if self.ptr_changed():          # rebuilt only when it moved: no tuple
-            self.last_ptr = self.ptr_state()   # on a static-pointer frame
+        if self.ptr_changed():          # written only when it moved, in place
+            self.last_ptr = self._ptr_snap()
         fs.frames_drawn += 1
         if self.deferred:
             # #184: the flush above PRESENTED this frame's LOADING
@@ -4501,28 +4528,52 @@ class Workstation:
                           self.theme_colors.get("chrome_ink_dim", 6), fs)
 
 
-def wire_workstation_core(ws, store, carts_root, make_api, wifi,
-                          audio_out=None, runtimes=None, can_manage=None,
-                          before_slim=None, pointer=None, inp=None,
-                          keyboard=None, first_variant=None):
-    """The board-agnostic Workstation service wiring, in the ONE canonical order
-    every backend used to hand-copy (host build_workstation + both boards'
-    run_desktop -- the P4 literally carried a "same order as host" comment).
-    The caller builds its board-specific backends (api/audio/wifi/lua/SD/OTA)
-    and hands them in; board glue that must land between the store hookup and
-    the #66 cart diet (the T-Deck's _with_sd + OTA updater) goes through
-    `before_slim(ws)`. can_manage defaults to "the store root is known"; the
-    host passes True. `first_variant` ("dark" or "light") is the theme variant
-    a console with no saved `theme_variant` row boots in -- a page's colour
-    scheme; None keeps `DEFAULT_VARIANT`, and a saved row always wins. Ends with the three boot loads (system/settings settings /
-    icon theme / achievements) -- install a WindowedWM AFTER this returns, so
+def build_console(comp, game, inp, carts, store, carts_root, make_api, wifi,
+                  sys_canvas=None, font_scale=1, panel_diagonal_in=None,
+                  input_kinds=None, game_canvas=None, built=None, runtimes=None,
+                  audio_out=None, can_manage=None, before_slim=None,
+                  pointer=None, keyboard=None, first_variant=None,
+                  services=None, windowed_wm=None):
+    """The console every tier boots (a board's `desktop_spine.build_desktop`,
+    the host's `host_app.build_workstation`, the browser's `web_boot.boot`),
+    in ONE order; each tier hands in only what differs -- its canvases, its
+    input table and the inputs it declares (`inputs`, `use_inputs`), its
+    backends (api/audio/wifi), the run canvas factory (`game_canvas`) and its
+    hooks:
+
+      built(ws)      the Workstation exists, nothing is wired: what must land
+                     before the stored settings apply (a page's zoom, the
+                     touch panel a cart's `needs` is held to);
+      runtimes(ws)   the cart runtimes by manifest name (an absent key is a
+                     runtime this tier lacks);
+      before_slim(ws) between the store hookup and the #66 cart diet (the
+                     T-Deck's `_with_sd` + OTA updater);
+      services(ws)   the tier's links, after the boot loads and before the
+                     tier is placed (a board's radio, updaters and web
+                     console; the host's loopback net; the browser's cart
+                     seams and pin backend).
+
+    `can_manage` defaults to "the store root is known". `first_variant`
+    ("dark" or "light") is the theme variant a console with no saved
+    `theme_variant` row boots in -- a page's colour scheme; None keeps
+    `DEFAULT_VARIANT`, and a saved row always wins. The three boot loads
+    (system settings, icon theme, achievements) come before the windowed tier
+    (`windowed_wm`, placed where the desk fits: `Workstation.place_tier`), so
     the persisted font scale is applied before the root layout context is
-    captured (#73/#58)."""
+    captured (#73/#58). The home's shelf is read last, over everything the
+    tier wired. Returns the Workstation."""
+    ws = Workstation(comp, game, inp, carts, sys_canvas=sys_canvas,
+                     font_scale=font_scale, panel_diagonal_in=panel_diagonal_in)
+    ws.use_inputs(input_kinds)
+    if game_canvas is not None:
+        ws.make_game_canvas = game_canvas
+    if built is not None:
+        built(ws)
     ws.make_api = make_api
     if audio_out is not None:
         ws.audio_out = audio_out
-    if runtimes:
-        ws.runtimes = dict(runtimes)
+    if runtimes is not None:
+        ws.runtimes = dict(runtimes(ws) or ())
     import app_perms
     app_perms.wire_tiers(getattr(ws, "runtimes", None))
     ws.carts_store = store
@@ -4535,13 +4586,12 @@ def wire_workstation_core(ws, store, carts_root, make_api, wifi,
     ws.carts.slim()   # #66 live-set diet: heavy payloads reload from the store
     if pointer is not None:
         ws.set_pointer(pointer)
-        if inp is not None:
-            inp.pointer = pointer   # touch-driven carts read it via the api touch()
+        inp.pointer = pointer       # touch-driven carts read it via the api touch()
     # Multiplayer (#65): attach the PlayerRouter to the InputState so btn(name,
     # player)/players() resolve extra controller slots. Slot 0 stays the console's
     # own InputState (zero regression); extra slots stay empty until a transport
-    # registers one. Idempotent -- never re-wrap on a re-wire.
-    if inp is not None and getattr(inp, "players", None) is None:
+    # registers one.
+    if getattr(inp, "players", None) is None:
         inp.players = PlayerRouter(inp)
     if keyboard is not None:
         ws.keyboard = keyboard      # the input policy switches it to text (ASCII) mode
@@ -4555,3 +4605,10 @@ def wire_workstation_core(ws, store, carts_root, make_api, wifi,
         pass
     ws.look.load_icon_sheet()       # Stage 1: the 16x16 bar IconSheet (theme or baked)
     ws.notices.load_achievements()          # #21: unlocked badges survive reboots
+    if services is not None:
+        services(ws)
+    if windowed_wm is not None:
+        ws.windowed_wm = windowed_wm
+        ws.place_tier()
+    ws.launcher.set_items(ws.home.launcher_view_items())
+    return ws

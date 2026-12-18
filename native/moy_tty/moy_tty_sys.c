@@ -34,7 +34,7 @@ uintptr_t moy_tty_self(void) {
 }
 
 void moy_tty_nap(int ms) {
-    ulTaskNotifyTake(pdTRUE, ms < 0 ? portMAX_DELAY : pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
+    ulTaskNotifyTake(pdTRUE, ms < 0 ? portMAX_DELAY : ms > 0 ? moy_ticks_by((uint32_t)ms) : 1);
 }
 
 void moy_tty_poke(uintptr_t t) {
@@ -46,7 +46,7 @@ void moy_tty_poke(uintptr_t t) {
 // The console's task waits with vTaskDelay: its notifications are
 // MicroPython's (mp_hal_wake_main_task), never the face's.
 void moy_tty_console_nap(int ms) {
-    vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
+    vTaskDelay(ms > 0 ? moy_ticks_by((uint32_t)ms) : 1);
 }
 
 // Priority 1 on core 0, the stack and the record PSRAM.

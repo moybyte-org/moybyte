@@ -121,9 +121,9 @@ def test_the_stills_show_the_console(tmp_path):
         assert (tmp_path / "media" / ("console-%s.png" % name)).stat().st_size > 0
     # The same capture with what the page drew before the shot read back.
     shown = ("'SHOWN ' + JSON.stringify(window.__moyShown)")
-    steps = [{"js": site_build.STILL_CLEAN},
+    steps = [{"js": site_build.STILL_TAKE},
              {"waitFor": site_build.STILL_WAIT, "timeout": 20000},
-             {"shot": "still"}, {"js": shown}]
+             site_build.STILL_SHOT, {"js": shown}]
     p, base = web_e2e.serve(DIST, web_e2e.free_port())
     try:
         _out, js = web_e2e.run(tmp_path, "still", site_build.STILL_QUERY, steps, base,

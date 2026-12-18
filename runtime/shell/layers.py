@@ -217,7 +217,7 @@ class Layer:
         shoulders reach on it now: ((words, run), ...), `run` doing what
         the button does. The system menu offers each as a row, so the
         minimum controller (the d-pad, A, B and Start) reaches them too
-        (#77)."""
+        (#275)."""
         return ()
 
     def moved(self):

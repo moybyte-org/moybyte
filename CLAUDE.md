@@ -8,7 +8,7 @@ for the rules.
 | drive, flash, test or screenshot a board | the `on-glass` skill (`tools/board.py`) | the boards' line-state rules are OPPOSITE (`[serial]` in board.toml is the authority); a port another process holds is somebody's session |
 | chase a performance number | the `perf` skill, then `docs/perf/levers.md`, `docs/perf/ledger.md` and `docs/perf_native_gap_v1.md` (#77) | the ledger is GENERATED from board-pass records, never hand-edited; per-board verdicts do not transfer |
 | change a draw verb / the raster | `docs/surface_model_v1.md` §4, then `device/device_canvas.py` | ONE canvas class runs on every tier. `tools/p4_conformance.py` is the only check that reaches the real C on real glass |
-| add or port a board | `docs/board_ports_2026-08.md` — its stage-6 "TAKE THESE" list | shared bodies are taken, not copied; a lever a board lacks is ABSENCE, never 0; `git add` the board's modules BEFORE its first build or the stager prunes them |
+| add or port a board | `docs/board_port_guide.md` (`tools/new_board.py` makes the board from your answers; the walk, and its "What to take" list), then `docs/board_ports_2026-08.md` for the direction | shared bodies are taken, not copied; a lever a board lacks is ABSENCE, never 0; `git add` the board's modules BEFORE its first build or the stager prunes them |
 | touch an ESP32-P4 board | that board's README, then `native/p4/` | the panel is a board DEFINE (`MOY_DSI_PANEL_*`); compositors `native/moy_glass/moy_present_*.c`, PPA canvas `device/p4_canvas.py`, P4 tier `device/p4_desktop.py` over `device/desktop_spine.py` — a fix lands once |
 | touch a panel flush | `native/moy_flush/moy_flush.c`'s header | "every clause was a race once"; `tests/moy_flush_harness/` compiles it with no board |
 | touch SD or the panel bus | that board dir's README | the two drivers share one SPI host; a per-op teardown hangs the board with no panic |
@@ -23,7 +23,7 @@ for the rules.
 | edit any document | `.claude/rules/docs.md` (loads with any `.md`) | `tools/check_docs.py` resolves paths and pins duplication, but cannot see a sentence go FALSE |
 | open, close or comment on an issue | the `issues` skill | `make sync-issues` after every issue mutation |
 | cut a release / publish a channel / push to master | the `release` skill | `make release` IS the release: it merges, tags, builds every image and publishes them to R2 (os.moybyte.com/releases/), the moment devices are offered them; never push to master anything a board can run |
-| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). GitHub Actions has run nothing since GitHub flagged the organisation (2026-11-28): for now preflight is the only gate, for dev and master alike, and its browser lane (`--web`) is the only run of the browser suites. A green preflight stamps the commit it checked, and the `pre-push` hook (`make hooks`) refuses a push of dev, next or master without that stamp (the `release` skill) |
+| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). Preflight is the gate before every push, for dev and master alike, and its browser lane (`--web`) the only run of the browser suites; board images and board passes run here too. GitHub Actions is a second opinion on the host suite alone, nightly on dev and on each release tag (`.github/workflows/ci.yml`). GitHub is the home again, GitLab a private backup every push also goes to (owner, 2026-12-15; GitHub flagged the organisation on 2026-11-28 and restored it). A green preflight stamps the commit it checked, and the `pre-push` hook (`make hooks`) refuses a push of dev, next or master without that stamp (the `release` skill), and an agent's push of any other branch to origin but through `tools/ship.py` |
 
 **Four rules that outrank anything below.** Host and device are ONE codebase, not
 a port — a drawing change lands in the one canvas class or the "one cart, every
@@ -38,7 +38,7 @@ made false, in place. The rest is `.claude/rules/docs.md`.
 
 | numbers about… | live in |
 |---|---|
-| per-cart fps and frame ms, the desk idle, heap and window drag, per board | `docs/perf/ledger.md`, GENERATED by `tools/perf_ledger.py` from the records of ONE protocol, never mixed (owner, 2026-11-15): `pass`, taken inside each board's on-glass suite (#83 P4) and gated against the board's own history (P5, `tools/perf_accept.py` for an intended move) |
+| per-cart fps and frame ms, the desk idle, heap and window drag, per board | `docs/perf/ledger.md`, GENERATED by `tools/perf_ledger.py` from the records of ONE protocol, never mixed (owner, 2026-11-15): `pass`, taken inside each board's on-glass suite (#351 P4) and gated against the board's own history (P5, `tools/perf_accept.py` for an intended move) |
 | the frame budget model, shipped / reverted / open levers | `docs/perf/levers.md` |
 | the story behind a cart number: a bisect, an A/B, a deep dive | comments on **#66** |
 | the P4 port, its transitions and image cost | **#58** (its desk numbers are the ledger's) |
@@ -129,10 +129,16 @@ tools/preflight.sh         # what CI runs, in CI's order -- before pushing; buil
 python tools/simulate_desktop.py [--cart system_carts/moybyte.star_catcher.moy]
 tools/board.py ports       # which board is on which port, and who holds it
 tools/board.py pass tdeck p4  # from a worktree: build, flash, boot, suite, perf -- one table
+tools/repro_check.py tdeck    # a board built twice from clean, its images compared byte for byte
 tools/worktree.py new NAME    # .claude/worktrees/NAME, builds and tests as is; `rm NAME` removes it
 tools/worktree.py prune       # removes every worktree whose work is on dev and nobody works in
+tools/prune_branches.py --dry-run  # the branches on origin, gitlab and here whose tip is on dev or master
+tools/ship.py --body REPORT   # a work branch to origin, then gitlab, and its pull request to dev
 ```
 
+- **A board's image builds in Docker** (the board stage of
+  `tools/ci_image/Dockerfile`, which every `build.sh` enters itself), never
+  silently on the machine's toolchain: `MOYBYTE_BUILD_NATIVE=1` chooses that.
 - **Attached boards are test resources, not a permission gate**: drive, flash
   and measure without asking (the `on-glass` skill). Never open a port another
   process holds — `tools/board.py` refuses and names the holder.
@@ -146,7 +152,10 @@ tools/worktree.py prune       # removes every worktree whose work is on dev and 
   `tools/worktree.py prune` (`.claude/settings.json`'s hook); it keeps a tree
   with changes, unlanded commits, a process working in it or running its
   tools, or one made in the last two hours (a worker between commands holds
-  no process).
+  no process). A push of dev or master then runs `tools/prune_branches.py`,
+  which deletes on origin, gitlab and here every branch whose tip is on
+  origin/dev or origin/master, but master, dev, next and a branch a worktree
+  has checked out.
 - **Every turn re-reads the whole conversation**, so a session's cost is turns ×
   context. Find code with `grep -n`, then read the range you need; never read a
   file over ~20 KB whole, and never read session transcripts under `~/.claude`.

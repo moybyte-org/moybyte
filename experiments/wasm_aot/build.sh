@@ -15,7 +15,7 @@ WAMR_VERSION="${WAMR_VERSION:-2.4.5}"
 # The runtime comes from Moybyte's fork, pinned by hash: the ESP32-S3 / ESP32-P4
 # platform work over the upstream 2.4.5 tag (#158). The console vendors the same
 # commit (native/moy_wasm/wamr_vendor.json; tests/test_wamr_vendor.py pins both).
-WAMR_REPO="${WAMR_REPO:-https://gitlab.com/moybyte-group/wasm-micro-runtime.git}"
+WAMR_REPO="${WAMR_REPO:-https://github.com/moybyte-org/wasm-micro-runtime.git}"
 WAMR_BRANCH="${WAMR_BRANCH:-moybyte-2.4.5}"
 WAMR_PIN="${WAMR_PIN:-cdc8d6829f5f4eadeb5f914b38e6cb2e601c7014}"
 # TARGET=p4 (riscv32, the prebuilt wamrc) or TARGET=s3 (xtensa: needs the

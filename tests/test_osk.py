@@ -1,4 +1,4 @@
-"""The on-screen keyboard (#58, runtime/shell/console_osk.py): a console
+"""The on-screen keyboard (#239, runtime/shell/console_osk.py): a console
 that takes touch or a pad and has no keyboard of its own docks it under the
 field being typed into, the field stays in view above it, its keys type
 through the console's input as any keyboard's, and a physical keyboard used

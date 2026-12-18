@@ -2117,7 +2117,7 @@ int moy_theme_parse(const uint8_t *src, size_t n, moy_theme_pkg_t *out) {
 
 // -- the seeds and the one installed package ------------------------------------
 
-static moy_theme_pkg_t *s_slot;     // allocated at the first install
+static moy_theme_pkg_t *s_slot;     // an install's, freed at its uninstall
 static moy_theme_pkg_t *s_scratch[3];   // a chain's walk, an install's parse, its undo
 
 static moy_theme_pkg_t *scratch(int i) {
@@ -2143,8 +2143,11 @@ const char *moy_theme_installed(void) {
     return s_have ? s_slot->name : NULL;
 }
 
+// The slot goes with its theme: a console on a seed holds none.
 void moy_theme_uninstall(void) {
     s_have = 0;
+    moy_kfree(s_slot);
+    s_slot = NULL;
 }
 
 static int seed_of(const char *name, size_t n) {
@@ -2584,8 +2587,11 @@ int moy_theme_sheet_load(const uint8_t *src, size_t n) {
     return rc;
 }
 
+// The sheet goes with its theme: a console on a seed's plain parts holds none.
 static void moy_theme_sheet_clear_w(void) {
     s_sheet_on = 0;
+    moy_kfree(s_sheet);
+    s_sheet = NULL;
 }
 
 void moy_theme_sheet_clear(void) {
@@ -4442,8 +4448,9 @@ static void put_custom(moy_sb_t *w, const moy_theme_pkg_t *f, const int32_t rows
     moy_sb_put(w, "}", 1);
 }
 
-int moy_theme_custom(const uint8_t *src, size_t n, int accent, int tint,
-                     moy_theme_pkg_t scratch[2], uint8_t *out, size_t cap, size_t *len) {
+static int custom_(const uint8_t *src, size_t n, int accent, int tint,
+                   moy_theme_pkg_t scratch[2], moy_theme_look_t looks[2],
+                   uint8_t *out, size_t cap, size_t *len) {
     moy_theme_pkg_t *pkg = &scratch[0], *flat = &scratch[1];
     const moy_theme_pkg_t *was = s_probe;
     *len = 0;
@@ -4482,14 +4489,6 @@ int moy_theme_custom(const uint8_t *src, size_t n, int accent, int tint,
     }
     if (c.over) {
         return MOY_THEME_BIG;
-    }
-    static moy_theme_look_t *looks;
-    if (looks == NULL) {
-        looks = THEME_ALLOC(2 * sizeof(moy_theme_look_t));
-        if (looks == NULL) {
-            s_probe = was;
-            return MOY_THEME_NOMEM;
-        }
     }
     if (seed < 0) {
         s_probe = pkg;
@@ -4564,6 +4563,20 @@ int moy_theme_custom(const uint8_t *src, size_t n, int accent, int tint,
     }
     *len = w.n;
     return w.n > MOY_THEME_BYTES || w.n > cap ? MOY_THEME_BIG : MOY_THEME_OK;
+}
+
+// The two looks the custom package resolves are its call's, given back at
+// its end.
+int moy_theme_custom(const uint8_t *src, size_t n, int accent, int tint,
+                     moy_theme_pkg_t scratch[2], uint8_t *out, size_t cap, size_t *len) {
+    moy_theme_look_t *looks = THEME_ALLOC(2 * sizeof(moy_theme_look_t));
+    if (looks == NULL) {
+        *len = 0;
+        return MOY_THEME_NOMEM;
+    }
+    int rc = custom_(src, n, accent, tint, scratch, looks, out, cap, len);
+    moy_kfree(looks);
+    return rc;
 }
 
 const int moy_theme_custom_dims[5] = {

@@ -9,13 +9,13 @@
 #   current         whether a copy a console saved is this firmware's
 #   foreign         whether a load refused a copy as another VM's
 #   drop_copy       a copy this console cannot run, set aside
-#   signature       a compiled cart's code files' sizes and times, as one number
+#   signature       a compiled cart's code files' names and bytes, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
 #   forget          a cart's extents dropped (its removal)
 #   run             a compiled Python cart's main run, in place where it can
 #   run_at          an extent's main run in place, its modules on the path
-"""The code area's Python side (native/moy_store/code_area.md, #81): a compiled
+"""The code area's Python side (native/moy_store/code_area.md, #320): a compiled
 Python cart's code installed into the flash the store's partition keeps past
 its LittleFS (native/moy_store/moy_code.h) and run from there in place.
 
@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover -- every target ships binascii
 import os
 import sys
 
-from moy_fs import _read_bytes
+import moy_store
 
 MAIN = "main.mpy"
 LAYOUT = 1                          # the trailer's flags: main defines a top-level _layout
@@ -66,7 +66,6 @@ SAVED = 2                           # ...a console compiled and saved it: the 4 
 TAG_BYTES = 4                       # before the trailer are its firmware's tag (moy_code.build)
 TRAILER = 16                        # the trailer's bytes, the file's last
 LIB = "lib"                         # a cart's modules: lib/*.mpy
-MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
 
 def _uint(v, width=1):
@@ -164,7 +163,7 @@ def beside(cart):
 def saves():
     """Whether this console compiles a source cart's code itself and saves
     it as the cart's compiled copy (`moy_code.compile`: a board built with
-    MOY_CODE_SAVE, #81)."""
+    MOY_CODE_SAVE, #320)."""
     return _code is not None and hasattr(_code, "compile") and hasattr(_code, "build")
 
 
@@ -188,7 +187,7 @@ def save_copy(cart, src, text=None):
     try:
         # The board's saver writes the module into the file as it makes it,
         # and the trailer follows: no step holds the copy's bytes whole in
-        # the heap, which a big cart's would make grow (#81).
+        # the heap, which a big cart's would make grow (#320).
         with open(path, "wb") as f:
             _code.compile(text if text is not None else src, f)
             f.write(struct.pack("<IIII", _tag(), len(raw), _crc32(raw) & 0xFFFFFFFF, flags)
@@ -207,9 +206,10 @@ def save_copy(cart, src, text=None):
 
 
 def _tag():
-    """This firmware's 32-bit tag for the copies it saves: its mp_fun_table's
-    crc (`moy_code.build`), which a saved copy's machine code calls by index.
-    None where this console cannot name it."""
+    """This firmware's 32-bit tag for the copies it saves (`moy_code.build`):
+    a crc over the MicroPython sources a saved copy's machine code depends
+    on (tools/code_abi.py), which a build that only moves the image's code
+    keeps. None where this console cannot name it."""
     build = getattr(_code, "build", None)
     return None if build is None else build() & 0xFFFFFFFF
 
@@ -233,7 +233,7 @@ def current(cart):
     """Whether `cart`'s compiled copy may run here. A copy a console saved
     (SAVED in its trailer) holds machine code that calls its firmware's
     mp_fun_table by index, so it runs only on the firmware whose tag it
-    carries: another image's (an update moved the table, a store restored
+    carries: another's (an update changed the VM's sources, a store restored
     from another board) is dropped here (`drop_copy`) and the run takes the
     source, which saves it again. The release's copies are bytecode, which
     calls no table: every firmware runs them."""
@@ -310,20 +310,23 @@ def _code_files(cart):
 
 
 def signature(cart):
-    """One number for the cart's code files as they lie in its folder: their
-    names, sizes and times. An install over the same files keeps it; a new
-    version changes it. None when a file is missing."""
+    """One number for the cart's code as it reads: its version and each
+    code file's name and bytes, one crc32 chained over them, each file's
+    taken in C a piece at a time (moy_fs.h's moy_fs_crc32_file), so it
+    allocates nothing per byte. An install over the same files keeps it;
+    any other bytes change it, an edit that keeps a file's size and time
+    (FAT's two seconds, a restore that keeps times) among them. None when
+    a file is missing."""
     base = cart.get("path")
-    if not base:
+    if not base or _crc32 is None:
         return None
-    text = "%s;" % (cart.get("version"),)
+    crc = _crc32(("%s;" % (cart.get("version"),)).encode())
     for name in _code_files(cart):
-        try:
-            st = os.stat(base + "/" + name)
-        except OSError:
+        got = moy_store.crc_file(base + "/" + name, _crc32(name.encode(), crc))
+        if got is None:
             return None
-        text += "%s:%d:%d;" % (name, st[6], st[8])
-    return _crc32(text.encode()) & 0x7FFFFFFF
+        crc = got[1]
+    return crc & 0x7FFFFFFF
 
 
 def installed(cart, sig=None):
@@ -385,15 +388,17 @@ def install_module(cart):
     aot_place): its load's shape (moy_wasm.SHAPE_*), SHAPE_IN_PLACE once it
     is there; None where this console runs no module from the area."""
     try:
+        import moy_play
         import moy_wasm as _w
-        import moycore_glue as _g
     except ImportError:
         return None
     if getattr(_w, "shape", None) is None or not cart.get("path"):
         return None
-    module = _g.aot_path(cart["path"], cart.get("main") or "main.wasm", _w.CHIP, _w.FORMAT)
+    found = moy_play.module(cart["path"], cart.get("main") or "main.wasm", _w.CHIP, _w.FORMAT)
+    if found is None or found[1]:
+        return None
     try:
-        return _w.shape(module, True)
+        return _w.shape(found[0], True)
     except OSError:
         return None
 
@@ -460,16 +465,14 @@ def run(cart, ns):
     got = run_at(at, ns, _source_lib(cart)) if at is not None else None
     if got is not None:
         return got
-    main = _code_files(cart)[0]
-    data = _read_bytes(cart["path"] + "/" + main, MPY_MAX)
-    if data is None:
-        raise OSError(27, "%s is too big" % main)
+    # No room in the area: main.mpy loaded from its file, a buffer at a time.
+    files = _code_files(cart)
     run = Running(None, "ram")
-    if len(_code_files(cart)) > 1 or _source_lib(cart):
+    if len(files) > 1 or _source_lib(cart):
         run.lib = cart["path"] + "/" + LIB
         sys.path.insert(0, run.lib)
     try:
-        _code.run(data, ns)
+        _code.run(cart["path"] + "/" + files[0], ns)
     except BaseException:
         run.release()
         raise

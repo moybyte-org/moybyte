@@ -561,7 +561,7 @@ class Spine:
 
         and the input protocol `layers.Layer` defaults (its text mode is what
         its `typing` answers); `min_size=(w, h)` is the windowed-WM resize minimum in fs-scaled
-        units (the ui.py convention). When omitted, a ui tree app's `MIN`
+        units. When omitted, a ui tree app's `MIN`
         (its `ui.app(min=)`), else MIN_W/MIN_H on the app's layout, are
         adopted. TITLE supplies window/taskbar text. A
         launcher tap on the claimed cart opens the app instead of the Player;

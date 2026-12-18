@@ -6,7 +6,7 @@ description: Drive an attached Moybyte board -- find its port, check who holds i
 # On glass
 
 One command per step: `tools/board.py BOARD VERB`. BOARD is the board.toml
-`[board] ota` id: `tdeck`, `guition_s3` (both ESP32-S3), `p4` (Waveshare, the
+`[board] ota` id: `tdeck`, `guition_s3`, `cores3` (the ESP32-S3 consoles), `p4` (Waveshare, the
 only CH343), `guition_p4`, `elecrow_p4` (a CH340K UART like the Waveshare's, resettable), and the headless `xiao_zero` and `c3_zero` — read from the tree,
 so a new board is drivable the day its board.toml lands. Do not write a pyserial
 script: each board opens with its own, opposite line state, and `P4Board`
@@ -21,11 +21,12 @@ tools/board.py tdeck port            # its /dev/serial/by-id path; exit 1 if hel
 
 Nothing is opened. A port is settled by its USB serial (the chip's MAC, read
 from sysfs) against this machine's learned identities
-(`~/.config/moybyte/boards.json`), the Zero's board.toml `serial_number`, or a
-usb id only one board declares. A board that answers its identity on a port is
+(`~/.config/moybyte/boards.json`) or a usb id only one board declares; no
+board file names a unit. A board that answers its identity on a port is
 learned, so the first time name the port once — `tools/board.py tdeck --port
 /dev/ttyACM2 state` — or record what you already know without opening anything:
-`tools/board.py ports --remember E0:72:A1:CC:E7:08=tdeck`. `ports --probe` asks
+`tools/board.py ports --remember <serial>=tdeck` (a headless Zero, which
+cannot answer, is always recorded so). `ports --probe` asks
 each unclaimed, unheld port once.
 
 **A port another process holds is somebody's session** — an on-glass suite,
@@ -53,7 +54,7 @@ of this machine's network manager or printing one.
 
 ```bash
 tools/board.py tdeck state                    # stack, cart, error, diag, wifi (--json: all)
-tools/board.py tdeck push path/to/cart.moy    # copy to the store, rescan the shelf (refused on a card board running on its internal store: the card did not mount; --internal pushes anyway)
+tools/board.py tdeck push path/to/cart.moy    # copy to the store, rescan the shelf (refused on a card board whose console is on its internal store: the card did not mount, or its store failed; --internal pushes anyway)
 tools/board.py tdeck remove cart.moy          # take a folder back off, as the console removes a cart
 tools/board.py tdeck run "Brick Siege"        # by title; checks it came up without an error
 tools/board.py tdeck shot /tmp/tdeck.png      # then Read the PNG to see it
@@ -66,6 +67,9 @@ tools/board.py tdeck psram                    # the kernel allocator's PSRAM blo
 tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's serial session
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
 tools/board.py tdeck tail 4 --send "heapwalk run"         # every block left in the last compiled run's window (THE TRACE in moy_kernel.c: who made each)
+tools/board.py tdeck tail 3 --send room --grep ROOM      # each heap's free, largest and room (PSRAM's: the whole pages its free blocks hold)
+tools/board.py tdeck tail 4 --send "heapwalk gaps"        # PSRAM's free blocks that can hold a page and the used blocks parting them (THE GAPS)
+tools/board.py tdeck soak --rounds 12                     # the soak (tests/glass/test_soak.py, #389): booted, then rounds of every runtime, the Editor, a beam and Wi-Fi, a row a round
 tools/board.py tdeck tap 160 120              # swipe X0 Y0 X1 Y1 [FRAMES] / open settings
 tools/board.py p4 touches 30                  # each contact's sizes while a person presses (palm bounds)
 tools/board.py tdeck tail 10 --send "diag 1" --grep PERF
@@ -166,7 +170,7 @@ pass that builds builds the browser console first, because every image names
 the tree's own (a board built without one fails its suite's add-on check), and
 a pass that flashes installs the add-on that fits (`tools/board.py BOARD
 addon`). Run it
-from a worktree (`tools/worktree.py new NAME`): in the main checkout a build is
+from a worktree (`tools/worktree.py new NAME`): in a main checkout worktrees hang off a build is
 refused without `--main`, because its `dist/` is what every other session
 flashes. It skips a board whose port is held, naming the holder, and leaves
 each board at its launcher, every console at volume 0 (set before its flash, so no reset in the pass plays the boot chime). `--all` is the console
@@ -174,11 +178,13 @@ boards; the two Zeros are passed by name (`pass xiao_zero c3_zero`: build,
 flash, a reset to the boot line, and the suite), whose numbers (internal RAM
 idle and with the live socket open, the echo's round trip, the Improv join,
 the page load) are the board's perf record, appended (under `--record`) and
-printed as a console's stage's. Every board's suite runs at once. With `tdeck` in the
-same pass the PAIR STAGE follows every suite: `tests/glass/test_pair.py` on
-each Zero with the T-Deck its peer, one Zero at a time, a row each
-(`xiao_zero+tdeck`): a match against it from the page, and Moy Mesh's
-direct messages over LoRa (the XIAO); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
+printed as a console's stage's. Every board's suite runs at once. With a
+console in the same pass the PAIR STAGE follows every suite:
+`tests/glass/test_pair.py` on each Zero with that console its peer (the
+first of `board_pass.PAIR_CONSOLES` in the pass, the T-Deck where it is
+there), one Zero at a time, a row each (`xiao_zero+tdeck`): a match against
+it from the page, a file beamed each way and a cart from the page, and Moy
+Mesh's direct messages over LoRa (the XIAO, with a T-Deck); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
 the Improv join, which the suite otherwise skips. The
 `board-pass` agent (`.claude/agents/board-pass.md`) runs it and reports the
 table and the perf blocks.
@@ -254,7 +260,7 @@ does not declare.
 ```bash
 MOYBYTE_GLASS_BOARD=tdeck MOYBYTE_GLASS_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass
 MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) .venv/bin/python -m pytest tests/glass
-# the pair stage: a Zero against a T-Deck
+# the pair stage: a Zero against a console (the T-Deck here)
 MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
   MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```

@@ -448,7 +448,7 @@ def test_a_copy_the_store_has_no_room_for_says_so_and_leaves_nothing(
     assert sorted(os.listdir(root)) == before
     assert len(ws.carts.all) == n0
     assert not any(c["title"] == target["title"] + " copy" for c in ws.carts.all)
-    assert ws.notice_up == ("Can't copy", "No room left on this console", "warn")
+    assert ws.notice_up == ("Can't copy", "No room left: delete a cart first", "warn")
     assert ws.notices.notice_active()
 
 
@@ -460,7 +460,17 @@ def test_a_new_cart_the_store_has_no_room_for_says_so(tmp_path, monkeypatch):
     _full_after(monkeypatch, 0)
     assert ws.carts.new() is None
     assert sorted(os.listdir(root)) == before
-    assert ws.notice_up == ("Can't make", "No room left on this console", "warn")
+    assert ws.notice_up == ("Can't make", "No room left: delete a cart first", "warn")
+
+
+def test_the_full_store_line_says_what_to_do_and_fits_the_t_decks_notice():
+    """A dead end's notice (docs/os_voice_v1.md §5): what happened and what
+    to do, in one line the T-Deck's banner draws whole (test_link_beam's
+    limit), never cut."""
+    from runtime import ui_draw
+    line = ui_draw.s("notice.store_full")
+    assert "No room" in line and "delete a cart" in line
+    assert len(line) <= 33, line
 
 
 def test_a_copy_that_fails_for_another_reason_stays_quiet(tmp_path, monkeypatch):
@@ -561,6 +571,17 @@ def test_slim_strips_the_heavy_keys_and_rehydrate_refills_the_same_dict(tmp_path
     assert cart["lazy"] is False and cart.get("src")
 
 
+def test_a_rehydrated_entry_is_the_lean_load_of_its_folder(tmp_path):
+    """#320: the rehydrate fills the entry the shelf holds in C (moy_carts.load's
+    `into`) instead of building a second dict to merge: the entry and what it
+    adds are, key for key, a lean load of the folder."""
+    ws = build_ws(tmp_path)
+    for cart in [c for c in ws.carts.all if c.get("path") and c.get("lazy")]:
+        ws.carts.rehydrate(cart)
+        whole = moy_carts.load(cart["path"], True)
+        assert {k: cart.get(k) for k in whole} == whole, cart["path"]
+
+
 def test_a_run_only_field_leaves_the_shelf_and_comes_back_with_the_run(tmp_path):
     """A cart's palette is read by a run alone (Player.start), so the shelf's
     entry holds none: a PICO-8 import's is 64 strings, ~2.3KB of live heap a
@@ -657,36 +678,7 @@ def test_a_pseudo_tile_is_never_starred_or_recorded(tmp_path):
     ws.carts.note_recent(make)
     ws.carts.note_recent(None)
     assert ws.system.get("favorites", []) == []
-    assert ws.system.get("desk_mru", []) == []
-
-
-def test_recents_move_to_the_front_without_duplicating_and_cap(tmp_path):
-    ws = build_ws(tmp_path)
-    root = str(ws.carts_root)
-    for i in range(ws.carts._MRU_CAP + 3):
-        _mk(root, "Filler %d" % i)
-    ws.carts.apply(shelf(root))
-    made = [c for c in ws.carts.all if c["title"].startswith("Filler ")]
-
-    first = made[0]
-    for c in made:
-        ws.carts.note_recent(c)
-    ws.carts.note_recent(first)
-    mru = ws.system.get("desk_mru")
-    assert mru[0] == first["path"]
-    assert len(mru) == ws.carts._MRU_CAP
-    assert len(set(mru)) == len(mru)
-
-
-def test_recent_resolves_paths_back_to_live_carts_and_drops_the_missing(tmp_path):
-    ws = build_ws(tmp_path)
-    a, b = [c for c in ws.carts.all if c.get("path")][:2]
-    ws.carts.note_recent(a)
-    ws.carts.note_recent(b)
-    assert [c["path"] for c in ws.carts.recent()] == [b["path"], a["path"]]
-
-    ws.system.set("desk_mru", ["gone/forever"] + ws.system.get("desk_mru"))
-    assert [c["path"] for c in ws.carts.recent()] == [b["path"], a["path"]]
+    assert ws.system.get("plays", {}) == {}
 
 
 def test_a_launcher_run_records_the_cart_as_recent(tmp_path):
@@ -697,7 +689,7 @@ def test_a_launcher_run_records_the_cart_as_recent(tmp_path):
                            if it.get("path"))
     cart = ws.launcher.selected()
     ws.home.launch_selected()
-    assert ws.system.get("desk_mru")[0] == cart["path"]
+    assert ws.carts.plays(cart)[0] == 1
 
 
 # -- the frame loop -----------------------------------------------------------

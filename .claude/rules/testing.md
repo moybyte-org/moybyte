@@ -33,11 +33,12 @@ paths:
 - **The hosted console's browser suites have one net, and their skips have TEETH.**
   The `tests/test_web_*_e2e.py` suites (sync, persist, p8, update, store, wasm) are
   the only checks that drive the wasm head in real headless Chrome; all are
-  gated on `MOYBYTE_WEB_E2E`. No GitHub workflow runs anything (GitHub flagged
-  the organisation on 2026-11-28), so `tools/preflight.sh`'s browser lane is
-  their only run: `--web` forces it, and a change under the paths
-  `web_touched` lists runs it without asking. It reads the suites from
-  `.github/workflows/web-e2e.yml`'s drive step, which stays the list of record.
+  gated on `MOYBYTE_WEB_E2E`. GitHub Actions runs the host suite alone
+  (owner, 2026-12-15), so `tools/preflight.sh`'s browser lane is their only
+  run: `--web` forces it, and a change under the paths `web_touched` lists
+  runs it without asking. It runs the suites `tools/preflight_web_suites.txt`
+  lists, the list of record, which names every suite gated on
+  `MOYBYTE_WEB_E2E` (`tests/test_preflight_web_filter.py`).
   Prerequisites resolve through `tests/web_e2e.py`, which warns and skips on a
   bench but FAILS under `CI`/`MOYBYTE_REQUIRE_WEB_E2E` (which the lane sets) —
   same doctrine as `MOYBYTE_REQUIRE_UNIX_MP`. A skip is the right answer to a
@@ -103,7 +104,8 @@ paths:
   `tests/glass/test_web.py`: Improv over the cable, the browser console, the
   live socket, Get Carts' installs and the heap after each, the numbers as a
   perf record), then the pair stage (`tests/glass/test_pair.py`: a Zero's
-  page plays a match against a T-Deck, and Moy Mesh over LoRa with it).
+  page plays a match against a console of the pass, the T-Deck where it is
+  there, beams with it each way, and Moy Mesh over LoRa with a T-Deck).
   - **A check new to a board that fails there lands as a strict xfail**
     (`@glass.xfail_on("cores3", reason="#N: ...")`), naming its issue: never a
     skip, which would hide the day it starts to pass.
@@ -138,7 +140,7 @@ paths:
   - **The dev channel is ONE class** (`runtime/boot/dev_channel.py`) with one
     vocabulary, and `DevChannel.run` is the list of record: every word the
     boards answer to is a branch in it, from `state`/`tap`/`swipe` through the
-    measurement switches (`diag`, `verbs`, `luaprof`, `perfcnt`, `luagc`,
+    measurement switches (`diag`, `verbs`, `luaprof`, `perfcnt`, `cachecnt`, `luagc`,
     `uncap`) and the settings toggles the registry derives. A command a board
     cannot serve DECLINES. `recv` — the only one that stops reading lines and
     takes raw bytes — is the ONLY cart-push transport, so an image that predates

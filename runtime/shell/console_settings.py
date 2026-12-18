@@ -25,6 +25,7 @@ class SettingsToggles:
 
     def __init__(self, ws):
         self.ws = ws
+        self._card = False          # card_keep's answer, once asked
 
     def _set_toggle(self, key, on, persist):
         """The tail every SETTINGS_TOGGLES verb shares: the flat mirror, the
@@ -73,6 +74,35 @@ class SettingsToggles:
         keep = self.boot_anim_keep()
         if keep is not None:
             keep(on)
+
+    def card_keep(self):
+        """Where the next start reads Use SD card before any store opens, as
+        a verb (no argument: the kept switch; one: keep it): the kernel's
+        NVS on a board with a card slot (moy_kernel.card,
+        native/moy_kernel/moy_boot.h); None elsewhere, where Settings shows
+        no row. Asked once: Settings' gate reads it every frame."""
+        keep = self._card
+        if keep is False:
+            try:
+                import moy_sd  # noqa: F401 -- the slot: board.toml's `sd`
+                keep = getattr(_kernel, "card", None)
+            except ImportError:
+                keep = None
+            self._card = keep
+        return keep
+
+    def set_use_card(self, on, persist=True):
+        """Settings -> Use SD card: kept where the next start reads it, never
+        in system/settings (the store it would live on is the one the switch
+        chooses). The boot apply (`persist` False) reads the kept switch
+        whatever the store says; a flip keeps it and takes effect at the next
+        start."""
+        keep = self.card_keep()
+        if keep is not None:
+            if persist:
+                keep(bool(on))
+            on = keep()
+        self._set_toggle("use_card", bool(on), False)
 
     def set_usb_pad(self, on, persist=True):
         """Settings -> USB gamepad (runtime/system/usb_gamepad.py): the mode
@@ -131,7 +161,7 @@ class SettingsToggles:
         self._set_toggle("show_fps", on, persist)
 
     def set_kids_desk(self, on):
-        """The kids desk (#86, owner 2026-11-30: "a preset, not a policy"),
+        """The kids desk (#354, owner 2026-11-30: "a preset, not a policy"),
         offered at the end of the setup and turned off by Settings' plain
         Grown-up desk row, with no lock: fewer apps on the home and the desk
         (`Home.shown_apps`, Make where Editor Junior is: `Home.makes`), a new

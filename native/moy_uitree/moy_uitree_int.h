@@ -26,7 +26,7 @@ void uit_mfree(void *p);
 #endif
 
 #define UIT_NONE 0xFFFFu
-#define UIT_ERR 160             // bytes of a failure's words
+#define UIT_ERR 256             // bytes of a failure's words
 #define UIT_ID_MAX 31           // bytes of a node id the toolkit keeps
 #define UIT_FIELDS 16
 
@@ -51,16 +51,23 @@ typedef struct {
     uint8_t fnvals[UIT_FIELDS];
 } uit_fields_t;
 
+struct uit_doc;                 // moy_uitree_doc.h
+
 // A state slot.
 typedef struct {
     uint16_t name;              // pool
     uint8_t type;
     uint8_t nf, key;            // a model: its fields, its key field
+    uint8_t absent;             // an optional state (ui.opt) with no value
     int16_t model;              // a row_of: its model's slot
     uint16_t ver;
     uint16_t vals, nvals;       // an enum: its values, NUL-separated in the pool
-    int32_t i;
-    double f;
+    uint8_t opt;                // declared optional (ui.opt): a site that takes one asks (in padding)
+    int32_t i;                  // an int's, a bool's; a document's row_of: the doc gen its row was filled at
+    union {
+        double f;               // a number's
+        struct uit_doc *doc;    // a document's row_of: the document it holds (uit_set_doc), the front's
+    };
     char *s;                    // a text, an enum's value, a row_of's key
     uint32_t sn, scap;
     // a model: its fields' names and types (made by uit_model, a model's alone)
@@ -73,13 +80,19 @@ typedef struct {
     char *sync;
     uint8_t sync_set;
     uint8_t in_gen;             // the page's gen counts it (all but a cur= nothing else reads)
-    uint8_t absent;             // an optional state (ui.opt) with no value
+    // a derive (uit_derive): its expression, whose value the engine computes into the slot
+    // (`uit_derive_settle`), a condition of a bool's and a template of a text's; -1 for a state
+    // (the fields are ordered into the 32-bit layout's padding: a slot is as long as before derives)
+    int16_t dexpr;
 } uit_slot_t;
+
+#define UIT_DERIVE(S) ((S)->dexpr >= 0)
 
 // Template ops.
 enum { OP_LIT = 1, OP_VAL, OP_COUNT, OP_PLURAL, OP_BYTES, OP_FMT, OP_CHOICE, OP_MAP };
 // What a value op reads.
-enum { RK_SLOT = 1, RK_FIELD, RK_ROWOF, RK_SYS, RK_FOCUS, RK_INPUT, RK_CURRENT };
+// RK_COND: a term that is a bracketed condition of a derive's (its `ref` the condition).
+enum { RK_SLOT = 1, RK_FIELD, RK_ROWOF, RK_SYS, RK_FOCUS, RK_INPUT, RK_CURRENT, RK_COND };
 // System bools (@desk ...).
 enum { SYS_DESK = 1, SYS_HANDHELD, SYS_WIDE, SYS_TALL, SYS_TOUCH };
 
@@ -150,7 +163,7 @@ enum { TS_FLAT = 1, TS_BADGE = 2, TS_SECRET = 4 };
 // A label's text options (`nbtn`): wrap= in bits 0-1 (LT_WORD, LT_CHAR), its face's
 // role + 1 in bits 2-4, the toolkit's `centre` for align= in bits 5-7, lines= given.
 // A split's pad= and gap= (`btn`, `nbtn`): an index of GAP_NAMES; its align= (`lit`) of ALIGNS.
-// A text view's options (`lit`); its syntax's index in `btn` (ui.py's _SYNTAXES).
+// A text view's options (`lit`); its syntax's index in `btn` (UIT_DOC_PLAIN...).
 enum { TV_FOLLOW = 1, TV_WRAP = 2, TV_PROSE = 4, TV_WELL = 8, TV_GUTTER = 16 };
 // a scroll node's lit: follow=
 enum { SC_FOLLOW = 1 };
@@ -164,7 +177,8 @@ enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the 
 enum { CV_GROW = 1, CV_KEYS = 2, CV_NOMARK = 4, CV_READS = 8 };  // a canvas's lit: a fill along a row, its w= a
                                                   // basis; a stop whose keys are its keys='s; such a stop with no
                                                   // ring (mark=False); one that names the states it draws (reads=)
-enum { SP_ALIGN = 3, SP_RULE = 16 };   // a split's lit: its align= index; rule=True
+enum { SP_ALIGN = 3, SP_RULE = 16 };
+enum { TE_RING = 1 };       // a text editor's lit: look="ring"   // a split's lit: its align= index; rule=True
 enum { LT_WORD = 1, LT_CHAR = 2, LT_WRAP = 3, LT_FACE_SHIFT = 2, LT_ALIGN_SHIFT = 5, LT_LINES = 256,
        LT_FIT = 512,       // size="fit": its face only where its text fits the page's width
        LT_TEXT = 1024 };   // size="text": in a placed row, as wide as its text
@@ -352,15 +366,19 @@ struct uit {
     int taps;                   // how the frame's activation came (moy_ui_api_taps)
     int16_t cx, cy, cw, ch;
     int16_t pw;                 // the page's width, as its page call placed it
+    int16_t nderives;           // the derives (`uit_derive`), in what was padding
     uit_buf_t scratch;
     uit_id_t *ids, *prev;
     int nids, nprev, cids, cprev;
     uit_id_t focused;
+    int16_t err_node;           // the node uit_build_end's refusal names, -1 none (`uit_error_node`)
     int has_focused;
     uint8_t editing;            // the focused stop is a field whose edit is open (moy_ui_api_typing)
     char focus_key[UIT_ID_MAX + 1];
     char lost[UIT_ID_MAX + 1];      // the focus key a frame drew no stop for and owed the next for
     uint8_t passing;            // the last frame's stop lost focus to one it drew none of (`lost`)
+    uint8_t dmoved;             // a value a derive may read moved since the derives were settled
+    uint8_t settling;           // ...in padding, as nderives
     uit_buf_t band_last;        // the hints a placed page's band named the last frame
     // events and trace
     uit_ev_t *evs;
@@ -397,6 +415,8 @@ struct uit {
     void *draw_ud;
     int32_t draw_clip[4];       // a table part's clip while its canvas draws (`uit_draw_clip`)
     uint8_t draw_clip_on;
+    uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
+    uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
     struct uit_pics *pics;      // the picture body's pictures (moy_uitree_pics.c), made at the first asked
@@ -408,18 +428,20 @@ struct uit {
     // drawn since the page was built).
     int32_t *car;               // UIT_CAROUSEL_WORDS, made at the first carousel drawn
     int16_t car_node;
+    int16_t te_node;            // the text editor the frame drawn last drew (its last), else not one
     int32_t *cel;               // the page's shelf or icons as the last frame drew them: UIT_CELLS_WORDS,
                                 // made at the first drawn
     int16_t cel_node;
+    int16_t te_now;             // ...and the frame drawing now, -1 none yet (both in padding)
     int32_t rect[4];            // the page's room for its placed rows (`self.rect`)
     int32_t band_h;             // a flowing page's hints band, docked at its foot: its pictures end over it
-    uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
     int16_t band[4];            // the hints band the toolkit drew last frame (`uit_band`), h 0 none
-    uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uint8_t tv_stop, tv_stop_now;   // a text view that runs on drew last frame / this frame (the band's PgUp PgDn)
     int16_t page_tabs, page_tabs_now;   // the tabs node the band names (hint=) drawn last frame / this frame, else -1
     uint16_t page_tabs_gen;
     uint8_t in_pop;             // drawing a popover's body: a split there lays out as its cells (`_pop_split`)
+    uint8_t in_scroll;          // depth inside ui.scroll: prose text_views flow inline, canvases/editors
+                                // clip to c->page (in the padding before pop_hints)
     const uint8_t *pop_hints;   // a bare page's band, drawn in its shown popover's body (`draw_popover`)...
     size_t pop_hints_n;         // ...its bytes, 0 none
     uint8_t in_foot;            // drawing a stacked foot: its fields bare, on the hints' lead (`draw_foot`)
@@ -430,25 +452,30 @@ struct uit {
     uit_buf_t cells;            // a table's columns and cells, made again where its key moved
     uint32_t cells_key;         // what they were made from: the build, the model's and the cols' states' versions
     int16_t cells_node;         // the table they are, + 1 (0 none)
+    uint8_t app;                // an app's store: the shell's own names are refused (`uit_set_app`)
+    uint8_t has_panes;          // `arr` answers a page's panes (in the padding after cells_node)
     uit_vrows_t *vr;            // the rows lists laid out in view only
     int nvr, cvr;
     // the placed layout: each node's rect as the last pass placed it (w -1: not placed)
     uint8_t placed, placing;
-    uint8_t app;                // an app's store: the shell's own names are refused (`uit_set_app`)
     int16_t ground[4];
     char band_extra[48];        // the items its host adds to the band before Back, NUL-separated
     uint8_t nband_extra;
+    uint8_t nmcells;            // the rows in `mcells` (this and the bytes below fill what was padding)
+    uint8_t err_fix;            // the last refusal's fix follows its words in `err` (a run rule's)
+    uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
+    uint8_t want_chk;           // an app's ui.focus no node had as it asked: the next frame judges it
+    uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
     int16_t *rects;
     int crects;
     uit_mc_t *mcells;           // a pass's model row cells (`put_cell`): UIT_MCELLS, made at the first
-    uint8_t nmcells;
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
-    uint8_t has_panes;
     int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own
     int16_t unit;               // a placed row's unit the host hands (0: 1 on a desk, else fs)
     int16_t sc;                 // the scale a 1x spacing is multiplied by (`uit_set_scale`; 0: 2 on a desk, else fs)
     int16_t pane_cur;           // the pane the keys reach, -1 none
     int16_t late[8];            // the popovers and dialogs a stack draws last, over it
+    int16_t run_node;           // the canvas whose draw runs, -1 none
     int nlate;
     // a part's rect a front end placed this frame, that a popover hangs from ("code.caret")
     uit_anc_t *anc;             // UIT_ANCS, made at the first
@@ -500,6 +527,10 @@ int uit_cond_compile(uit_t *e, const char *src, int model);   // a condition's i
 // Rendered at the scratch's end: its offset; the text's length into *n.
 uint32_t uit_tmpl_render(uit_t *e, int t, int model, int row, uint32_t *n);
 int uit_cond_eval(uit_t *e, int c, int model, int row);
+// A derive's condition: an inline condition's terms, `!`, and brackets, each
+// bracket level joined by one of && and || (the brackets are conditions of
+// their own, read by an RK_COND term).
+int uit_cond_full(uit_t *e, const char *src, int model);
 int uit_slot_find(const uit_t *e, const char *name, size_t n);
 const char *uit_cell(const uit_t *e, int model, int row, int f);
 int uit_cell_put(uit_t *e, int slot, int row, int f, const char *v);   // a row's cell written, its text grown or shrunk
@@ -515,6 +546,13 @@ void uit_pics_frame(uit_t *e);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);
 int uit_set_text_q(uit_t *e, int slot, const char *s, size_t n);   // no version moved
+// Each document a state holds whose gen moved since its row was written: the row written again
+// (the fields templates read). Every read of the store's values a frame or a front makes runs it.
+void uit_docs_sync(uit_t *e);
+// The engine is going: the run's hooks that name it let go (moy_ui_run_forget).
+void uit_run_forget(uit_t *e);
+// Whether slot `s` is a document's state: a row_of over its "#doc" model.
+int uit_doc_slot(const uit_t *e, int s);
 void uit_after_removal(uit_t *e, int node);
 const char *uit_label_word(const uit_t *e, int table, const char *key, size_t n);
 

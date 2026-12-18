@@ -259,7 +259,7 @@ UPDATE FAILED          →  Update didn't finish. Nothing changed.
 (`Nothing changed.` is load-bearing: the rollback design means a failed update
 truly is harmless, and saying so is the machine being trustworthy.)
 
-**Every dead end says the same three things (#41, 2026-12-05).** A screen
+**Every dead end says the same three things (#143, 2026-12-05).** A screen
 that ends a kid's way forward answers, in this order: what happened, what
 they can do, and the cause exact. It is built from the toolkit's existing
 kinds, never a new widget:
@@ -275,11 +275,15 @@ kinds, never a new widget:
 - **A card** (the stop card, `runtime/shell/pause_ui.py`) is the same three
   under the cart's title and Moy: the sentence, what to do, and the error
   exact, under the sentence on the desk and under Details on the handheld.
-- **A dialog** (`confirm.tell`, the SD card's trouble) carries the title and
-  the lines; it has no picture.
+- **A dialog** (`confirm.tell`, the store's trouble at boot:
+  `Notices.card_trouble`) carries the title and the lines, the cause exact
+  last and dim; it has no picture.
 - **A notice** (the banner) is a title and one line that fits the T-Deck's
   banner whole: a notice cannot scroll, so a line that would be cut is
   rewritten shorter, never truncated.
+- **A line** on a page that stays (Settings' Wi-Fi and Bluetooth lines,
+  Files' status, a cart's state on Get Carts' page) is the refusal and its
+  cause in one Spoken line, wrapped where it runs long, never cut.
 
 None of them is drawn in the danger tone: danger marks a button that loses
 something (Delete), not news. A failure the kid caused nothing of says so by
@@ -289,9 +293,10 @@ failure the system recovered from says that it did ("Nothing lost.",
 
 **Failure we design away (Scratch doctrine).** Before wordsmithing any frequent
 error, ask whether the interaction should exist: the console already prefers
-failsoft (degrade to built-in carts on SD failure, two-tap instead of confirm
-dialogs, no save button at all). A recurring error message is a design bug filed
-against the surface, not a copywriting task.
+failsoft (degrade to the internal store, or to the built-in carts, on SD
+failure, and say so once; two-tap instead of confirm dialogs; no save button
+at all). A recurring error message is a design bug filed against the surface,
+not a copywriting task.
 
 ## 6. Celebration doctrine
 
@@ -330,7 +335,7 @@ invite renaming; a cute auto-name colonizes the kid's naming moment.
 
 The comparator pool all have a first-boot moment (Mac's handwritten "hello",
 Playdate's waking eye, Wii's channel bloom). Ours is **text-light and
-Moy-led**: a new console opens on Set up (`runtime/system/setup_ui.py`, #28;
+Moy-led**: a new console opens on Set up (`runtime/system/setup_ui.py`, #129;
 the owner chose the sequence on 2026-12-02): Moy and "Hello!", a look, Wi-Fi,
 the console's name, a password, the kids desk, then Moy's Jump to change. Each step is one line of why
 and one button, Skip until it holds something new, and Skip setup ends it on
@@ -349,7 +354,7 @@ The audit's strings (2026-07-23) and what each is under the laws, in the
 | Calc ÷0 | `OOPS` | kept — this one is perfect |
 | Save failure | `SAVE FAILED` (+ variants) | `Can't save` (retry is automatic — the debounce autosave fires again, so no false `Try again` promise) |
 | Sprite share / send | `GET FAILED` / `PUT FAILED` / `FILE FAILED` | `Can't get` / `Can't put` / `Can't send` |
-| WiFi bad password | `COULD NOT CONNECT` | `That password didn't work.` when a password was typed; `Couldn't connect.` for open/saved networks (an open network's failure isn't a password's fault) |
+| WiFi bad password | `COULD NOT CONNECT` | `That password didn't work.` when a password was typed (the page asks for it again); `Couldn't connect. Pick it to try again.` for open/saved networks (an open network's failure isn't a password's fault) |
 | OTA failure | `UPDATE FAILED` | `Update didn't finish.` / `Nothing changed.` + `B = Back` (back *is* the retry path — the Update row re-arms the check; no separate retry action exists to promise) |
 | Block editor mixed casing | `MOVED` vs `can't move there` | one register: the whole status set ENGRAVED (`Can't move there`, `Copy a block first`, `Tap a + spot`, `Block deleted`, …); `CODE LOCKED -- can't blockify` → `Code locked` |
 | Undo split | `NOTHING TO UNDO` vs `nothing to undo` | `Nothing to undo` everywhere |

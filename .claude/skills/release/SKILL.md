@@ -10,22 +10,23 @@ master only after a human has tested it on the boards it touches, and nothing a
 board can run is ever pushed straight to master.
 
 **The two branches ARE the two OTA channels, and a release is a folder of
-the R2 bucket `moybyte-releases`** (owner, 2026-11-28: GitHub flagged the
-org, so releases moved off GitHub), served at
+the R2 bucket `moybyte-releases`** (owner, 2026-11-28, when GitHub flagged
+the org; they stayed on R2 when GitHub became the project's home again,
+owner, 2026-12-15), served at
 `https://os.moybyte.com/releases/<folder>/<file>` by the site's Pages
 Function (`functions/releases/[[path]].js`, the bucket bound in
 `wrangler.toml`; `tools/release_store.py` reads and writes it). `dev` is
 published as the beta (channel `unstable` → `firmware-beta/`) with each
 deploy of the dev site, by `tools/deploy_dev.py` (below); `master` as the stable
 (→ `firmware-latest/`, which the site's flasher writes and the stable OTA
-offers) by `make release`. Both build every board's image on this machine
+offers) by `make release`. Both build every board's image on this machine,
+in the board image (`tools/ci_image/board.sh`, which every `build.sh` enters)
 (`tools/release_publish.py`: preflight's firmware lane, the P4's C6, each
 install image, the native modules, the publish). **Nothing on GitHub
-publishes or tests**: GitHub flagged the organisation on 2026-11-28 and has
-run no workflow since (the files stay in `.github/workflows/`, and
-`tools/preflight.sh` reads the browser suites' list from `web-e2e.yml`).
-`tools/preflight.sh` is the only gate, for `dev` and `master` alike, and its
-`--web` lane the only run of the browser suites. The project site is two pages in one
+publishes.** The remotes: `origin` is GitHub (`moybyte-org/moybyte`), the
+source, issues and CI; `gitlab` (`moybyte-group/moybyte`) is the private
+backup (CLAUDE.md's "push anything" row says what gates a push and what
+Actions runs). The project site is two pages in one
 deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which lists
 the bucket with `cf` and reads the images and packs from
 os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
@@ -45,15 +46,15 @@ tools/deploy_dev.py --carts ~/Documents/Work/carts/_site   # --dry-run: no uploa
 ```
 
 It runs under the `.venv` python (another python runs it again under it;
-`tools/venv_guard.py`), asks GitLab for dev's and master's tips (`git
+`tools/venv_guard.py`), asks origin for dev's and master's tips (`git
 ls-remote`), and refuses, before building anything, a master checkout that
-is off master, has a tracked change or has diverged from GitLab's master,
+is off master, has a tracked change or has diverged from origin's master,
 an unset signing key (naming the export line above), and a tree that is the
 main checkout, is not at dev's tip, or has a tracked change. Without
 `--from` it builds in its own worktree, `deploy-<sha9>` made by
 `tools/worktree.py` at that tip (a later run for the same commit takes the
 same tree, so `--skip-build` publishes the dry run's images), and leaves it
-for `prune`. It fast-forwards the master checkout to GitLab's master, then
+for `prune`. It fast-forwards the master checkout to origin's master, then
 runs `make publish-beta COMMIT=<sha>` in the tree
 (`tools/release_publish.py --commit`: the tree must be that commit, clean,
 every board built, and the publisher refuses any image whose
@@ -73,7 +74,7 @@ bucket is an HTTPS GET of its public address (`tools/release_store.py`).
 
 **Each rolling release carries, per board, the flashable image (on a
 one-slot board it carries the installer in `factory` too, which no OTA
-payload replaces: #111), the OTA payload and `latest-<board>.json`, and the
+payload replaces: #385), the OTA payload and `latest-<board>.json`, and the
 browser console add-on its image names**: the cart `moybyte_web-<digest>.moy.zip`, its licence and the index
 `carts-<board>.json`, which lists the add-ons published for the board, one
 entry per digest, newest first (`tools/web_pack.py`), or none where the
@@ -99,29 +100,36 @@ payload.
 
 ```bash
 make release NAME=0.7                 # merge dev -> master, name it, bump, commit, tag, publish
-make release NAME=0.7 NOTES="..."     # ...with why, beside the constant
-make release NAME=0.7 PUSH=1          # ...and push master + the tag (GitLab, then origin)
+make release NAME=0.7 NOTES="..."     # ...with why beside the constant (else the notes' lead)
+make release NAME=0.7 PUSH=1          # ...and push master + the tag (origin, then GitLab)
 make release NAME=0.7 NO_PUBLISH=1    # cut and tag only; tools/release_publish.py --channel stable publishes
 ```
+
+**A release has its notes before it is cut**: `docs/releases/<NAME>.md`,
+a dated list of what a family or a maker notices, written on dev (the shape,
+and the pictures `tools/release_shots.py` takes, are in
+`tools/release_notes.py`'s header). `make release` refuses a NAME whose notes
+dev lacks, and the stable site's build refuses a FIRMWARE_NAME without them:
+the site's "What's new" and its `whats-new/` page are rendered from them.
 
 `tools/release.py` runs in a worktree (`tools/worktree.py new rel`), never
 the main checkout, under that tree's `.venv` python (another python runs
 it again under it; a tree with no venv, such as the site's master
 checkout, is refused up front, `tools/venv_guard.py`). It releases the
-REMOTE branches: it fetches GitLab (the source's home while GitHub is
-flagged, gitlab.com/moybyte-group/moybyte, the `gitlab` remote) and origin
-(unreachable: compared at its last fetch), refuses when origin's dev or
-master, or a local master, has commits GitLab's lacks, detaches HEAD at
-`gitlab/master` and merges `gitlab/dev` into it with `--no-ff -X theirs`,
+REMOTE branches: it fetches origin (GitHub, the source's home) and gitlab
+(the backup; unreachable: compared at its last fetch), refuses when
+gitlab's dev or master, or a local master, has commits origin's lacks,
+detaches HEAD at `origin/master` and merges `origin/dev` into it with `--no-ff -X theirs`,
 runs `tools/preflight.sh --no-firmware` on the merge, bumps
 `FIRMWARE_VERSION` past master's and sets `FIRMWARE_NAME`, commits
 `release: v<NAME>`, tags `v<NAME>`, then builds every board's image from
 the tagged tree and publishes them to `firmware-latest/`: that publish is
 the moment a device somewhere is offered the build. The site's flasher
 takes the new images at the next site deploy (`tools/deploy_dev.py`
-fast-forwards the master checkout to GitLab's master first). PUSH=1 pushes
-`HEAD:refs/heads/master` and the tag to GitLab, then to origin, where a
-failure is a warning; no local branch moves.
+fast-forwards the master checkout to origin's master first). PUSH=1 pushes
+`HEAD:refs/heads/master` and the tag to origin, then to GitLab, where a
+failure is a warning; no local branch moves. The tag's push starts CI's run
+on it.
 
 **Master can carry commits dev lacks** (a fix made there, a Pages change).
 When dev carries them in a newer form (v0.15 on 2026-10-28, v0.22), dev's
@@ -131,15 +139,21 @@ name, which master alone carries: `tools/release.py` checks that and stops,
 naming the files, when any other differs, which means master holds work dev
 does not. Bring it to dev and cut again.
 
-**A push of `dev` or `master` to GitLab or origin carries a green
+**A push of `dev` or `master` to origin or GitLab carries a green
 preflight** (`tools/preflight_stamp.py`, the `pre-push` hook `make hooks`
 installs). A green preflight on a tree with no tracked change stamps the
 commit it checked, under the git common dir so every worktree shares it;
 the hook refuses a push of one of those branches whose commit has no stamp
 and names the command. The release's merge is stamped by its gate, and the
 release commit carries that stamp (it changes `device/moy_ota.py` alone).
-`MOYBYTE_PUSH_UNCHECKED="why"` lets one push through, logged in
-`overrides.log` beside the stamps. The same hooks refuse to move a branch
+A stamp is said on GitHub too, as the commit's `preflight` status: the stamp
+posts it when GitHub has the commit, and a push to origin leaves a poster
+behind that posts it once the push lands (best-effort, a warning when `gh` or
+the network fails). `MOYBYTE_PUSH_UNCHECKED="why"` lets one push through, logged in
+`overrides.log` beside the stamps. The same hook refuses an agent's push of
+any other branch to origin but through `tools/ship.py`, which opens its pull
+request to dev (`MOYBYTE_PUSH_UNSHIPPED="why"`, logged there too), and the
+hooks refuse to move a branch
 checked out in another worktree (`git branch -f dev X` from a worktree left
 the main checkout's ~900 files staged on 2026-12-07): move it where it is
 checked out (`git -C <that tree> merge --ff-only X`).
@@ -147,8 +161,9 @@ checked out (`git -C <that tree> merge --ff-only X`).
 **`NAME` is the release** (`MAJOR.MINOR`; a third component only for a pure fix
 release): the tag, the manifest `label`, the string on the kid's update screen.
 `FIRMWARE_VERSION` is an opaque monotonic counter the device compares with `>`
-— signed as an int, and betas stamp a build epoch into it, labelled
-`beta <date>`. **Never bump it by hand**: a hand bump desynchronises the stamp
+— signed as an int, and betas stamp the build epoch into it (the commit's
+time, or the build's own when the tree has changed: `moybyte_build_epoch`),
+labelled `beta <date>` in UTC. **Never bump it by hand**: a hand bump desynchronises the stamp
 the publisher reads back out of the build (`ota_build.json`). Re-cutting a name already tagged is refused,
 which is the prompt to pick a fix release.
 

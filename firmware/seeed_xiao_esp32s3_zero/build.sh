@@ -67,7 +67,7 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is the console boards'; this headless board runs no game cart and its header does not carry it
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #320) is the console boards'; this headless board runs no game cart and its header does not carry it
 # DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 #
 # An equal-length slice store moves no tail: every board takes it, and
@@ -132,10 +132,10 @@ moybyte_patch_usj_improv
 #    frame loop. Taken the day something here looks names up at a rate.
 #
 # The mark rejects a word outside the heap's areas before it walks them:
-# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+# every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
-# (tools/patch_gc_stack_psram.py, #96).
+# (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 # DECLINED moybyte_patch_gc_meters -- gc.pauses() feeds the PERF line and
 #    gc.areas() the dev channel's `heapcaps`; this board runs neither.
@@ -152,6 +152,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board denies
 # native/moy_usbdisk, so TinyUSB's MSC class is not built.
 
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# the board has no panel.
 # DECLINED moybyte_patch_psram_retune -- the #169 vendor-gate patch. This is
 #    NOT a "no carts" argument, because the PSRAM is real (8MB octal, and the
 #    heap and the lwIP buffers both live in it). It is a dependency argument:

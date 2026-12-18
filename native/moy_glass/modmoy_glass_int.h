@@ -153,8 +153,9 @@ typedef struct {
     mp_obj_t bufs[10];          // by the engine's buffer ids
     mp_obj_t paint, quiet;      // this frame's game callables (paint None: the game composite)
     mp_obj_t stamp;             // the deferred stamp's tuple, or None
-    mp_obj_t held;              // the glass Bufs the paint buffers and scratch are
+    mp_obj_t held;              // the glass Bufs the paint buffers are
     mp_obj_t rotate, rotate_scale, bounce, copy_scale, refreshes;   // the transport's verbs
+    mp_obj_t scratch;           // the scratch's glass Buf, or None (drop_scratch)
     size_t scratch_n;
     bool shift_fly;             // a shift_last's copy is queued
     uint32_t shifts, shift_refused;     // shift_last: taken, refused behind a rotate

@@ -46,6 +46,7 @@ import datetime
 import glob
 import gzip
 import hashlib
+import html
 import json
 import os
 import re
@@ -83,6 +84,7 @@ def site_player():
 VENDOR_SRC = os.path.join(HERE, "vendor")
 FIRMWARE_SRC = os.path.join(ROOT, "dist", "ci-firmware")
 sys.path.insert(0, ROOT)
+from tools import release_notes  # noqa: E402
 
 # Which builds the flasher offers, in the order its channel switch shows them. Each is a
 # separate release that tools/fetch_ci_firmware.py pulls with --release into its
@@ -965,9 +967,10 @@ def provenance():
     return name, commit, stamp
 
 
-def channel_banner(channel):
+def channel_banner(channel, up="../"):
     """The strip a channel's page opens with: which build this is, that it is
-    not the release, and the way back to the stable site."""
+    not the release, and the way back to the stable site (`up` from this
+    page)."""
     ch = CHANNELS[channel]
     name, commit, stamp = provenance()
     bits = ["<b>%s</b>" % ch["label"]]
@@ -979,8 +982,8 @@ def channel_banner(channel):
         bits.append(when(stamp))
     return ('<div class="chbar" role="note"><div class="wrap">'
             '<span>%s &mdash; %s.</span>'
-            '<a href="../">Stable site &rarr;</a></div></div>\n'
-            % (" &middot; ".join(bits), ch["note"]))
+            '<a href="%s">Stable site &rarr;</a></div></div>\n'
+            % (" &middot; ".join(bits), ch["note"], up))
 
 
 # The page's colour scheme is ONE attribute, <html data-scheme="dark|light">,
@@ -1307,6 +1310,23 @@ pre{background:var(--surface);border:1px solid var(--line);padding:16px 18px;
   overflow-x:auto;font:13px/1.7 var(--mono);color:var(--ink);margin:20px 0 0}
 pre .c{color:var(--muted)}
 code{font:.92em var(--mono);background:var(--surface);border:1px solid var(--line);padding:1px 5px}
+/* --- what's new: a release's notes (whats_new) ----------------------------- */
+.shots{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%%),1fr))}
+.shots li{padding:0;display:flex;flex-direction:column}
+.shots .glass{display:flex;justify-content:center;background:var(--night-bg);
+  border-bottom:1px solid var(--line)}
+.shots img{display:block;width:320px;max-width:100%%;height:auto;image-rendering:pixelated}
+.shots h3{margin:14px 18px 6px}
+.shots p{margin:0 18px 16px}
+ul.news{margin:22px 0 0;padding:0 0 0 1.2em;max-width:62ch}
+ul.news li{margin:0 0 10px}
+ul.news b{color:var(--ink)}
+@media (min-width:900px){ul.news{columns:2;column-gap:40px;max-width:none}
+  ul.news li{break-inside:avoid}}
+.more{margin:20px 0 0}
+time{white-space:nowrap}
+.release{padding:40px 0 0}
+.release h2{margin:0;font-size:clamp(20px,2.6vw,26px)}
 footer{margin:64px 0 0;border-top:1px solid var(--line);padding:24px 0 44px;
   color:var(--muted);font-size:13px}
 footer a{margin-right:4px}
@@ -1353,7 +1373,133 @@ SITE_FOOTER = """  <footer>
   </footer>"""
 
 
-def page(pal, has_player, cards, channel=None, stills=False):
+# WHAT'S NEW: a release's notes (docs/releases/<NAME>.md, read by
+# tools/release_notes.py, which says their shape) as a section of the home
+# page, and every release's on a page of their own (whats-new/). The stable
+# site is master's tree, whose FIRMWARE_NAME is the release it ships, so a
+# release without notes stops its build (release_notes.due). A channel's tree
+# states no release of its own (make release names master's alone), so its
+# section shows the newest notes the tree holds: those of the release it leads
+# to.
+WHATS_NEW = "whats-new"
+TOP_SHOTS = 3          # the bullets with a picture the section sets side by side
+
+
+def whats_new_release(channel=None, notes_dir=release_notes.NOTES_DIR, root=ROOT):
+    """The notes the home page's section shows, None for none; a NotesError
+    where the stable site's release is due notes and has none."""
+    if channel:
+        names = release_notes.names(notes_dir)
+        return release_notes.read(names[0], notes_dir) if names else None
+    name = release_notes.firmware_name(root)
+    return release_notes.read(name, notes_dir) if release_notes.due(name) else None
+
+
+def notes_date(date):
+    """2026-12-18 -> <time>18 December 2026</time>."""
+    d = datetime.datetime.strptime(date, "%Y-%m-%d")
+    return '<time datetime="%s">%d %s %d</time>' % (date, d.day, d.strftime("%B"), d.year)
+
+
+def notes_body(n, media):
+    """A release's notes as HTML: its first bullets with a picture as cards
+    side by side, the rest a list. `media` is the way to whats-new/ from the
+    page."""
+    shots = [i for i in n["items"] if i["image"]][:TOP_SHOTS]
+    out = []
+    if shots:
+        out.append('  <ul class="cards shots">')
+        for i in shots:
+            m = re.match(r"\*\*(.+?)\*\*\s*(.*)$", i["text"])
+            title, rest = (m.group(1).rstrip(".,:"), m.group(2)) if m else ("", i["text"])
+            out.append(
+                '    <li><div class="glass"><img src="%s%s" width="320" height="240" '
+                'alt="%s"></div><h3>%s</h3><p>%s</p></li>'
+                % (media, i["image"], html.escape(i["alt"]),
+                   release_notes.inline(title), release_notes.inline(rest)))
+        out.append('  </ul>')
+    rest = [i for i in n["items"] if i not in shots]
+    if rest:
+        out.append('  <ul class="news">')
+        out += ['    <li>%s</li>' % release_notes.inline(i["text"]) for i in rest]
+        out.append('  </ul>')
+    return "\n".join(out)
+
+
+def whats_new_section(n):
+    """The home page's What's new, or nothing without notes."""
+    if n is None:
+        return ""
+    return ('<section id="new"><div class="wrap">\n'
+            '  <h2>What&rsquo;s new in %s</h2>\n'
+            '  <p class="slead">%s &middot; %s</p>\n%s\n'
+            '  <p class="more"><a class="btn" href="%s/">Every release&rsquo;s notes &rarr;</a></p>\n'
+            '</div></section>\n'
+            % (n["name"], notes_date(n["date"]), release_notes.inline(n["lead"]),
+               notes_body(n, WHATS_NEW + "/"), WHATS_NEW))
+
+
+def notes_page(pal, channel=None, notes_dir=release_notes.NOTES_DIR):
+    """whats-new/index.html: every release's notes, newest first."""
+    releases = "\n".join(
+        '<section class="release" id="v%s"><div class="wrap">\n'
+        '  <h2>Moybyte %s</h2>\n  <p class="slead">%s &middot; %s</p>\n%s\n</div></section>'
+        % (n["name"], n["name"], notes_date(n["date"]), release_notes.inline(n["lead"]),
+           notes_body(n, ""))
+        for n in (release_notes.read(name, notes_dir)
+                  for name in release_notes.names(notes_dir)))
+    return """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+<title>%(title_pre)sWhat&rsquo;s new &mdash; moybyte</title>
+%(robots)s
+<meta name="description" content="What each release of Moybyte brings, newest first.">
+%(scheme_head)s
+<style>
+%(site_css)s</style>
+</head>
+<body>
+%(chbar)s%(nav)s
+<div class="wrap" id="top">
+  <h1 class="px" style="margin:44px 0 0">What&rsquo;s <em>new</em></h1>
+  <p class="slead">Every release of Moybyte, newest first. A board updates
+    itself over Wi-Fi, or <a href="../#flash">flash the latest from the home page</a>.</p>
+</div>
+%(releases)s
+<div class="wrap">
+%(footer)s
+</div>
+<script>
+%(scheme_js)s
+</script>
+</body>
+</html>
+""" % {"site_css": site_css(), "nav": site_nav(pal, home="../"), "footer": SITE_FOOTER,
+       "releases": releases, "scheme_head": SCHEME_HEAD, "scheme_js": SCHEME_JS,
+       "title_pre": "[dev] " if channel else "",
+       "robots": '<meta name="robots" content="noindex,nofollow">' if channel else "",
+       "chbar": channel_banner(channel, "../../") if channel else ""}
+
+
+def write_whats_new(out, pal, channel=None, notes_dir=release_notes.NOTES_DIR):
+    """whats-new/: the page of every release's notes and the pictures they
+    name, copied from docs/releases/media/ (nothing there reaches a board)."""
+    dest = os.path.join(out, WHATS_NEW)
+    os.makedirs(dest, exist_ok=True)
+    for name in release_notes.names(notes_dir):
+        for i in release_notes.read(name, notes_dir)["items"]:
+            if i["image"]:
+                to = os.path.join(dest, i["image"])
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copyfile(os.path.join(notes_dir, i["image"]), to)
+    with open(os.path.join(dest, "index.html"), "w", encoding="utf-8") as f:
+        f.write(notes_page(pal, channel, notes_dir))
+
+
+def page(pal, has_player, cards, channel=None, stills=False, notes=None):
     still_html = (
         '<picture><source id="still-night" media="(prefers-color-scheme: dark)" '
         'srcset="media/console-night.png"><img src="media/console-day.png" '
@@ -1638,6 +1784,7 @@ body.noscroll{overflow:hidden}
   </ul>
 %(flash_hint)s</div></section>
 
+%(whats_new)s
 <section id="in"><div class="wrap">
   <h2>What's in it</h2>
   <p class="slead">Tap a tile to read about it.</p>
@@ -1702,6 +1849,7 @@ pickDevice();
         "title_pre": "[dev] " if channel else "",
         "robots": '<meta name="robots" content="noindex,nofollow">' if channel else "",
         "chbar": channel_banner(channel) if channel else "",
+        "whats_new": whats_new_section(notes),
     }
 
 
@@ -1713,42 +1861,52 @@ pickDevice();
 # the browser tests use (firmware/web_runner/browsershot.mjs: node 22 and
 # Google Chrome). The console is started the way the hero starts the desk (Star
 # Catcher open in the Editor's window on its Code tab, the game playing in its
-# Game pane), and shot once the boot animation that start plays has given the
-# canvas back to the console; each capture checks the page says the canvas
-# shows the console and the console says it is in that state and that
-# variant, so a still of the wrong thing fails the build rather than shipping.
+# Game pane). The still is a frame the page copies aside in the same task that
+# finds the canvas showing the console, not the boot animation that start
+# plays over it, and the game's pane clean; the shot writes that copy, so no
+# frame the console draws between the check and the shot can reach it. Each
+# capture then checks the copy is clean and the console says it is in that
+# state and that variant, so a still of the wrong thing fails the build rather
+# than shipping.
 STILLS = (("night", "dark"), ("day", "light"))
 STILL_QUERY = "?desktop=1&edit=moybyte.star_catcher.moy&tab=code&play=1"
-# Whether the game's frame (the docked game's rect, `__stillRect`) is a clean
-# one: Star Catcher whites out its whole screen for 0.18 s on a catch, and a
-# still of that is a blank pane. Clean is under a quarter of the frame near
-# white; the game's own backdrop is black in either scheme.
-STILL_CLEAN = r"""window.__stillClean = function () {
-  var r = window.__stillRect, c = document.getElementById("cv");
-  var o = document.createElement("canvas");
-  o.width = r[2]; o.height = r[3];
-  var g = o.getContext("2d");
-  g.drawImage(c, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
-  var d = g.getImageData(0, 0, r[2], r[3]).data, white = 0;
+# `__stillClean(o, r)`: whether the game's frame (rect `r` of canvas `o`) is a
+# clean one: Star Catcher whites out its whole screen for 0.18 s on a catch,
+# and a still of that is a blank pane. Clean is under a quarter of the frame
+# near white; the game's own backdrop is black in either scheme.
+# `__stillTake(r)`: when the canvas shows the console, copy its frame and keep
+# the copy as `__still` if the game's rect `r` in it is clean. One synchronous
+# call, so the frame checked is the frame kept.
+STILL_TAKE = r"""window.__stillClean = function (o, r) {
+  var d = o.getContext("2d").getImageData(r[0], r[1], r[2], r[3]).data, white = 0;
   for (var i = 0; i < d.length; i += 4)
     if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) white++;
   return white * 4 < r[2] * r[3];
+};
+window.__stillTake = function (r) {
+  if (window.__moyShown.last !== "console") return false;
+  var c = document.getElementById("cv"), o = document.createElement("canvas");
+  o.width = c.width; o.height = c.height;
+  o.getContext("2d").drawImage(c, 0, 0);
+  if (!window.__stillClean(o, r)) return false;
+  window.__still = o; window.__stillRect = r;
+  return true;
 }; 'ok'"""
-# Polled before the shot: the canvas shows the console, not the boot
-# animation the start plays over it (the page's `__moyShown`: what it drew
-# last), and the game plays and its frame is clean.
-STILL_WAIT = ("window.__moyShown.last === 'console' && window.__moyState().then(s => {"
-              " window.__stillRect = s.wins.desktop; return window.__stillClean(); })")
-# Asked right after the shot, the frame first (a flash outlasts the gap from the
-# check before to here, so clean on both sides means a clean shot), then what
-# the console reports (`__moyState`): the Editor's tab, the theme and its
-# variant, whether the Editor's window leaves the desk in sight, whether its
-# game plays, and whether the canvas still shows the console.
+# Polled until a frame is taken: the console's state names the docked game's
+# rect (its window `desktop`), and the take checks the frame there.
+STILL_WAIT = ("window.__moyShown.last === 'console' && window.__moyState().then(s =>"
+              " window.__stillTake(s.wins.desktop))")
+# The shot writes the frame taken, not the live canvas.
+STILL_SHOT = {"shot": "still", "canvas": "window.__still"}
+# Asked after the shot: whether the frame shot is clean, then what the console
+# reports (`__moyState`): the Editor's tab, the theme and its variant, whether
+# the Editor's window leaves the desk in sight, whether its game plays, and
+# whether the canvas still shows the console.
 STILL_STATE = ("(c => window.__moyState().then(s => 'STILL ' + JSON.stringify("
                "[s.edit.tab, s.theme.name, s.theme.variant,"
                " s.wins.menu[2] < 1024, 'desktop' in s.wins, c,"
                " window.__moyShown.last === 'console'])))"
-               "(window.__stillClean())")
+               "(window.__stillClean(window.__still, window.__stillRect))")
 
 
 def capture_stills(player, media):
@@ -1769,9 +1927,9 @@ def capture_stills(player, media):
                 json.dump({"query": STILL_QUERY, "scheme": scheme,
                            "boot_ms": 60000, "steps": [
                     {"wait": 2500},
-                    {"js": STILL_CLEAN},
+                    {"js": STILL_TAKE},
                     {"waitFor": STILL_WAIT, "timeout": 20000},
-                    {"shot": "still"},
+                    STILL_SHOT,
                     {"js": STILL_STATE}]}, f)
             r = subprocess.run(
                 ["node", "browsershot.mjs", scenario, tmp], cwd=runner,
@@ -1834,6 +1992,13 @@ def main():
                          "(place_image)")
     args = ap.parse_args()
 
+    # What's new first: a stable release without its notes stops the build
+    # before it costs anything.
+    try:
+        notes = whats_new_release(args.channel)
+    except release_notes.NotesError as e:
+        sys.exit("!! %s" % e)
+
     out = os.path.abspath(args.out)
     if os.path.isdir(out):
         shutil.rmtree(out)
@@ -1890,7 +2055,9 @@ def main():
                     ignore=shutil.ignore_patterns("*.gif"))
 
     with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
-        f.write(page(palette(), has_player, cards, args.channel, stills))
+        f.write(page(palette(), has_player, cards, args.channel, stills, notes))
+    if notes is not None:
+        write_whats_new(out, palette(), args.channel)
     with open(os.path.join(out, "favicon.ico"), "wb") as f:
         f.write(favicon_ico(palette()))
 

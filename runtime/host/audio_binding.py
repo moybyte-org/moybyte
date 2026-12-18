@@ -128,6 +128,7 @@ def _load(path):
     sigs = (
         ("moy_aud_open", [pu32, u32, C.c_char_p, C.c_size_t], i),
         ("moy_aud_bank", [u32, C.c_char_p, C.c_size_t], i),
+        ("moy_aud_clips", [u32], i),
         ("moy_aud_clip", [u32, C.c_char_p, p, C.c_size_t], i),
         ("moy_aud_focus", [u32], i),
         ("moy_aud_focused", [], u32),
@@ -157,10 +158,10 @@ def _load(path):
         ("moy_aud_trace_read", [C.POINTER(C.c_int32), C.c_size_t], C.c_size_t),
         ("moy_aud_out_start", [], i),
         ("moy_aud_out_state", [C.POINTER(C.c_char_p)], i),
-        ("moy_aud_snd_counts", [pu32, C.POINTER(i)], i),
+        ("moy_aud_snd_counts", [i, pu32, C.POINTER(i)], i),
         ("moy_audio_snd_open", [u32], i),
-        ("moy_audio_snd", [p, u32], u32),
-        ("moy_audio_snd_close", [], None),
+        ("moy_audio_snd", [i, p, u32], u32),
+        ("moy_audio_snd_close", [i], None),
         ("moy_aud_bg", [p], None),
         ("moy_aud_render_st", [p, i], None),
         ("moy_aud_up2", [p, p, i, p], None),
@@ -211,6 +212,21 @@ class Module:
     def bank(self, h, text):
         b, n = self._text(text)
         return _check(self._d.moy_aud_bank(int(h), b, n)) == OK
+
+    def bank_file(self, h, folder):
+        """`bank`'s text out of the sounds.json of the cart in `folder`: -2
+        when it does not read, -1 when the bank refused it, else how many
+        clip files the bank names (modmoy_audio.c's bank_file). The file is
+        read in C, as the board's is inside its bus gate: the store's own read
+        (`moy_store.read`), never Python's `open`."""
+        import moy_store
+        try:
+            text = moy_store.read(folder + "/sounds.json")
+        except OSError:
+            return -2
+        if not self.bank(h, text):
+            return -1
+        return self._d.moy_aud_clips(int(h))
 
     def clip(self, h, name, pcm):
         buf = (self._C.c_char * max(1, len(pcm))).from_buffer_copy(bytes(pcm) or b"\0")
@@ -334,31 +350,31 @@ class Module:
         none): the media service's (runtime/host/moy_media.py's attach)."""
         self._d.moy_aud_bg(fn)
 
-    SND_DEPTH, SND_MIN, SND_MAX = 2048, 64, 65536
+    SND_DEPTH, SND_MIN, SND_MAX, SND_STREAMS = 2048, 64, 65536, 6
 
-    def snd_counts(self):
+    def snd_counts(self, s=0):
         c = (self._C.c_uint32 * 5)()
         o = self._C.c_int()
-        if not self._d.moy_aud_snd_counts(c, self._C.byref(o)):
+        if not self._d.moy_aud_snd_counts(int(s), c, self._C.byref(o)):
             return None
-        return (c[0], c[1], c[2], c[3], bool(o.value), c[4])
+        return (c[0], c[1], c[2], c[3], o.value, c[4])
 
     def snd_open(self, depth=0):
         return self._d.moy_audio_snd_open(max(0, int(depth))) if int(depth) >= 0 else 0
 
-    def snd(self, buf=None):
+    def snd(self, s, buf=None):
         if buf is None:
-            return self._d.moy_audio_snd(None, 0)
+            return self._d.moy_audio_snd(int(s), None, 0)
         mv = memoryview(buf).cast("B")
         n = len(mv) // 2
         if n == 0:
             return 0
         raw = (self._C.c_char * len(mv)).from_buffer_copy(mv) if mv.readonly else \
             (self._C.c_char * len(mv)).from_buffer(mv)
-        return self._d.moy_audio_snd(raw, n)
+        return self._d.moy_audio_snd(int(s), raw, n)
 
-    def snd_close(self):
-        self._d.moy_audio_snd_close()
+    def snd_close(self, s):
+        self._d.moy_audio_snd_close(int(s))
 
 
 def get():

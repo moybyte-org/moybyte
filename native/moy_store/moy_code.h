@@ -1,4 +1,4 @@
-// The code area (native/moy_store/code_area.md, #81): installed code, written
+// The code area (native/moy_store/code_area.md, #320): installed code, written
 // once at install time into the internal store's partition and run in place
 // from flash through the mapping the store already reads by.
 //
@@ -45,6 +45,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_code_uses.h"
+
 #include "lib/littlefs/lfs2.h"
 #ifdef MOY_STORE_MICROPYTHON
 #include "py/mpconfig.h"
@@ -71,6 +73,8 @@
 #define MOY_CODE_COMMIT_AT 128u            // the commit word's offset
 #define MOY_CODE_DEAD_AT  132u             // the dead word's
 #define MOY_CODE_PAYLOAD  256u             // where the payload starts
+#define MOY_CODE_PAGE     0x10000u         // an MMU page: what a place's page_at aligns to
+#define MOY_CODE_NO_PAGE  0xffffffffu      // a place that aligns nothing
 #define MOY_CODE_COMMITTED 0x0d0e0d0eu
 #define MOY_CODE_PINS     16               // extents running carts hold at once
 #define MOY_CODE_HELD     64               // extents run since the reset
@@ -159,15 +163,28 @@ int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t
                            moy_code_part_t *parts, size_t n_parts,
                            const uint32_t *after, int nafter);
 
+// THE STATES' USES. A Lua state that loads a chunk where it lies, or holds
+// its image, points into the extent (its functions' code, an image's
+// Protos and strings, and the strings of the images it was built after)
+// until the state closes, and nothing does after: Lua copies out nothing it
+// keeps past its close. So a state's extents are a use each, recorded in
+// the state's own `moy_code_uses_t` and given back together once it has
+// closed (moy_code_uses_end), as a compiled or C module's run gives its one
+// back (moy_code_done); an extent with no use left is the cache an
+// install's eviction may take. With no record (NULL), or with the record or
+// the runs' table full, the extent is held until the reset instead. The
+// record and moy_code_uses_end are moy_code_uses.h's.
+
 // A live Lua extent's chunk, where it lies: its bytes without the signature,
-// the extent held until the reset (a loader keeps pointers into it). False
-// for any other extent, or when the boot's holds are full.
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+// the extent kept for the state `u` records (THE STATES' USES). False for any
+// other extent, or when it can be neither used nor held.
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
 
 // A live Lua extent's image of its chunk (native/moy_lua/lua/lrom.h: the
 // chunk's functions whole, built by the one writer beside the chunk for the
-// address it lies at, after the images of the extents its put named), held
-// with the extent and the extents of the images it was built after:
+// address it lies at, after the images of the extents its put named), kept
+// for the state `u` records with the extent and the extents of the images
+// it was built after (THE STATES' USES):
 // MOY_CODE_IMAGE_OK and `*img`, else NONE (the chunk can have none) or STALE
 // (one made by another VM, for another address, before images were made, or
 // after an image that is no longer live or no longer the same: a put of the
@@ -176,7 +193,8 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 // `after[0..nafter)` that have one that holds, in that order.
 enum { MOY_CODE_IMAGE_OK = 0, MOY_CODE_IMAGE_NONE = 1, MOY_CODE_IMAGE_STALE = -1 };
 #define MOY_CODE_AFTER 3                    // images one is built after: lrom.h's LUAI_MAXROM - 1
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
 
 // The compiled tier's admission of an AOT payload `p..p+n` (modmoy_wasm.c):
 // true when its signature verifies under the image's keys. Weak: an image
@@ -231,12 +249,32 @@ bool moy_code_key_of(const char *path, char *key, size_t *key_n);
 // extents of that kind, its older versions, then dropped. Its offset; 0 for
 // none with `part` NULL (a question that writes nothing), or a negative
 // errno (a put's: MP_ENOSPC, MP_EACCES for a payload its tier refuses).
+// A new extent is placed so that its payload's byte `page_at` starts a
+// flash MMU page (MOY_CODE_PAGE), which costs up to a page less a sector of
+// free space below it, where page_at lies a whole number of sectors short of
+// a page boundary from the partition's start (an S3 module's text,
+// native/moy_elf/moy_xip.h, THE POOL); MOY_CODE_NO_PAGE places it anywhere.
 int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig, uint32_t size,
-                       moy_code_part_t *part);
+                       moy_code_part_t *part, uint32_t page_at);
 
 // The oldest live extent the boot does not hold, dropped: what a put that
 // found no room makes before it tries again. False when there is none.
 bool moy_code_evict(void);
+// A Lua script's signed chunk as a state loads it (code_area.md section 5,
+// #320): the offset of the live Lua extent filed under `key` ("<cart id>/<script>")
+// holding the chunk at `path` (the script's `x.luac`, its name the signature's
+// last four bytes), its image built after those of the extents `after` names
+// (MOY_CODE_AFTER at most) -- written there first where it is not, an extent
+// of `key` holding other bytes dropped once the new one is down, and a full
+// area dropping its oldest extent neither held nor in `after` until it fits.
+// 0 where it cannot be: no area, no chunk, no room, or a signature the
+// image's key refuses. Its caller's script is then read as its text.
+uint32_t moy_code_lua(const char *key, size_t key_n, const char *path, const uint32_t *after,
+                      int nafter);
+// Every signed chunk of the Lua cart in `folder` written into the area, in
+// each order its states load them (moy_cat_lua_order), at its install: the
+// number of scripts that run in place, 0 with no area.
+int moy_code_lua_install(const char *folder);
 
 // A running cart's hold on its extent. Pinning also holds it until the next
 // reset, unpinned and dropped alike: MicroPython keeps names and strings it

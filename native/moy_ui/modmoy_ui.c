@@ -1,4 +1,4 @@
-// The module `moy_ui` (moy_ui.h): what runtime/toolkit/ui.py's face calls. Names in,
+// The module `moy_ui` (moy_ui.h): what runtime/toolkit/ui_draw.py calls. Names in,
 // ids out once; after that the face passes ints, and caches what it gets
 // back, so a widget draw reaches here only on a cache miss.
 
@@ -22,6 +22,7 @@
 #include "moy_str.h"
 #include "moy_ui_text.h"
 #include "moy_ui_run.h"
+#include "moy_ui_mp_lines.h"
 
 #define NAMES_CAP (MOY_THEME_PARTS > MOY_THEME_ROLES ? MOY_THEME_PARTS : MOY_THEME_ROLES)
 
@@ -1933,33 +1934,63 @@ static mp_obj_t ui_modal(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_modal_obj, 5, 5, ui_modal);
 
-// perf(cv, look, args, words, out): the perf HUD; `args` sixteen int16 --
-// right, bottom, fps, frame (tenths of a ms), detail, fs, desk, draw, then
-// the parts (draw, flush, logic, idle, tenths of a ms) -- and its box into
-// `out` (four int32), so a frame that paints it allocates nothing (a call of
-// few arguments keeps its caller's frame on the C stack)
+// perf(cv, look, args, words, out[, kept, pf]): the perf HUD; `args` sixteen
+// int16 -- right, bottom, fps, frame (tenths of a ms), detail, fs, desk,
+// draw, then the parts (draw, flush, logic, idle, tenths of a ms) -- and its
+// box into `out` (four int32), so a frame that paints it allocates nothing (a
+// call of few arguments keeps its caller's frame on the C stack). With
+// `kept`, a buffer the caller holds for it, and `pf`, the console's painted
+// frame (MOY_UI_PF_*), the call is the chip over a game's frame: in the
+// shell's faces whatever the app-cart boundary, the chip alone from what it
+// keeps under the frame's look epoch (moy_ui_perf_kept), and what it drew
+// recorded as drawn over the frame (ui_draw.overdrew).
 static mp_obj_t ui_perf(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
     moy_ui_sink_t s;
     sink_of(&s, a[0], a[1]);
-    mp_buffer_info_t ab, ob;
+    mp_buffer_info_t ab, ob, kb, pb;
     mp_get_buffer_raise(a[2], &ab, MP_BUFFER_READ);
     mp_get_buffer_raise(a[4], &ob, MP_BUFFER_WRITE);
-    if (ab.len < 24 || ob.len < 16) {
+    if (ab.len < 24 || ob.len < 16 || n_args == 6) {
         mp_raise_ValueError(NULL);
     }
     const int16_t *v = (const int16_t *)ab.buf;
     moy_ui_box_t b;
-    check(moy_ui_perf(&s, v[0], v[1], v[2], v + 8, v[3], v[4], span_of(a[3]), v[5], v[6], v[7],
-                      &b));
+    int rc;
+    int32_t *pf = NULL;
+    if (n_args > 6) {
+        mp_get_buffer_raise(a[5], &kb, MP_BUFFER_WRITE);
+        mp_get_buffer_raise(a[6], &pb, MP_BUFFER_WRITE);
+        if (pb.len < MOY_UI_PF_LEN * sizeof(int32_t)) {
+            mp_raise_ValueError(NULL);
+        }
+        pf = (int32_t *)pb.buf;
+        int was = moy_ui_cart_text(MOY_UI_CART_OFF);
+        s.cart = (uint8_t)moy_ui_cart_ui();
+        rc = v[4] ? moy_ui_perf(&s, v[0], v[1], v[2], v + 8, v[3], v[4], span_of(a[3]), v[5],
+                                v[6], v[7], &b)
+                  : moy_ui_perf_kept(&s, v[0], v[1], v[2], span_of(a[3]), v[5], v[6], v[7],
+                                     pf[MOY_UI_PF_KEY], kb.buf, kb.len, &b);
+        moy_ui_cart_text(was);
+    } else {
+        rc = moy_ui_perf(&s, v[0], v[1], v[2], v + 8, v[3], v[4], span_of(a[3]), v[5], v[6],
+                         v[7], &b);
+    }
+    check(rc);
     int32_t *o = (int32_t *)ob.buf;
     o[0] = b.x;
     o[1] = b.y;
     o[2] = b.w;
     o[3] = b.h;
+    if (pf != NULL && v[7]) {
+        pf[MOY_UI_PF_OVER_X] = b.x;
+        pf[MOY_UI_PF_OVER_Y] = b.y;
+        pf[MOY_UI_PF_OVER_W] = b.w;
+        pf[MOY_UI_PF_OVER_H] = b.h;
+        pf[MOY_UI_PF_OVER_F] = pf[MOY_UI_PF_FRAME];
+    }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_perf_obj, 5, 5, ui_perf);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_perf_obj, 5, 7, ui_perf);
 
 // frame_band(cv, look, rect, light, side): the bar's band
 static mp_obj_t ui_frame_band(size_t n_args, const mp_obj_t *a) {
@@ -2335,7 +2366,7 @@ static mp_obj_t ui_dragtap(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_dragtap_obj, 13, 13, ui_dragtap);
 
-// -- the public UI API (moy_ui_api.h; runtime/toolkit/ui.py is its Python face) ---------------
+// -- the UI API (moy_ui_api.h; runtime/toolkit/ui_draw.py and the UI tree's Python call it) ---
 //
 // Each verb takes the app's context (a bytearray of api_size() bytes), the
 // canvas and look it draws in, its arguments, and `o`: the override block
@@ -2414,8 +2445,8 @@ static void over_vals(mp_map_t *m, mp_obj_t *v) {
     }
 }
 
-// The override table (§3) straight from the app's dict, as runtime/toolkit/ui.py's
-// block reads: no block is built, so a verb given a table allocates nothing.
+// The override table (§3) straight from the caller's dict, as the override
+// block (moy_ui_api.h) reads: no block is built, so a verb given a table allocates nothing.
 #define OPTS_BUF 512
 #define JOINED_BUF (2 * OPTS_BUF)
 static void opts_cap(mp_obj_t o, uint8_t *buf, size_t cap, mp_buffer_info_t *out);
@@ -2502,9 +2533,9 @@ static const moy_ui_over_t *over_of(mp_obj_t o, moy_ui_over_t *out) {
 // A verb's options as the engine reads them, NUL-separated: bytes as they
 // are, or a list or tuple of the items, each as str() makes it (a small int
 // written here), joined into `buf` (`cap` bytes, the caller's) or, where
-// they run longer, into the heap. runtime/toolkit/ui.py's `_opts` hands a
-// sequence straight over where the module takes one (`opts_seq`), so a verb
-// given its options, texts or small ints, builds nothing.
+// they run longer, into the heap. A caller hands a sequence straight over
+// where the module takes one (`opts_seq`), so a verb given its options, texts
+// or small ints, builds nothing.
 static size_t int_text(mp_int_t v, uint8_t *out) {
     uint8_t tmp[24];
     size_t n = 0, k = 0;
@@ -2613,8 +2644,7 @@ static int word_of(mp_obj_t v, const char *const *w, int n) {
     return -1;
 }
 
-// A label's text options from its override dict, read as runtime/toolkit/ui.py's
-// `label` reads them where the module takes no dict: any of `wrap` (with
+// A label's text options from its override dict: any of `wrap` (with
 // `lines`), `align`, `inset`, `tone` and `face` present sets the next label's
 // text.
 static void label_text(moy_ui_ctx_t *c, mp_obj_t o) {
@@ -2676,21 +2706,6 @@ static mp_obj_t ui_api_label(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_label_obj, 5, 5, ui_api_label);
 
-// api_table_rows(ctx) -> (row0_y, row_h, view, pic_x, pic_side) of the table
-// drawn last, or None where it had no picture column
-static mp_obj_t ui_api_table_rows(mp_obj_t ctx) {
-    int32_t v[8];
-    if (!moy_ui_api_table_rows(ctx_of(ctx), v)) {
-        return mp_const_none;
-    }
-    mp_obj_t view[4] = {mp_obj_new_int(v[2]), mp_obj_new_int(v[3]), mp_obj_new_int(v[4]),
-                        mp_obj_new_int(v[5])};
-    mp_obj_t t[5] = {mp_obj_new_int(v[0]), mp_obj_new_int(v[1]), ret_tuple(4, view),
-                     mp_obj_new_int(v[6]), mp_obj_new_int(v[7])};
-    return ret_tuple(5, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_table_rows_obj, ui_api_table_rows);
-
 // fade(cv, rect, ci, up[, look]): a fade toward colour `ci` over `rect`
 static mp_obj_t ui_fade(size_t n_args, const mp_obj_t *a) {
     moy_ui_sink_t s;
@@ -2699,35 +2714,6 @@ static mp_obj_t ui_fade(size_t n_args, const mp_obj_t *a) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_fade_obj, 4, 5, ui_fade);
-
-// api_split(ctx, cv, look, id, sizes, n, mins, opt, out) -> the focused pane;
-// sizes, mins (None: none), opt and out are array('i')s
-static mp_obj_t ui_api_split(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    moy_ui_ctx_t *c = ctx_of(a[0]);
-    moy_ui_sink_t s;
-    sink_of(&s, a[1], a[2]);
-    int n = num(a[5]);
-    mp_buffer_info_t sb, mb, ob, wb;
-    mp_get_buffer_raise(a[4], &sb, MP_BUFFER_RW);
-    mp_get_buffer_raise(a[7], &ob, MP_BUFFER_READ);
-    mp_get_buffer_raise(a[8], &wb, MP_BUFFER_RW);
-    const int32_t *mins = NULL;
-    if (a[6] != mp_const_none) {
-        mp_get_buffer_raise(a[6], &mb, MP_BUFFER_READ);
-        if (mb.len < (size_t)n * 4) {
-            mp_raise_ValueError(MP_ERROR_TEXT("mins"));
-        }
-        mins = (const int32_t *)mb.buf;
-    }
-    if (n < 1 || n > MOY_UI_SPLIT_MAX || sb.len < (size_t)n * 4 || ob.len < MOY_UI_SPO_N * 4
-        || wb.len < (size_t)(4 * n + MOY_UI_SPLIT_OUT) * 4) {
-        mp_raise_ValueError(MP_ERROR_TEXT("split"));
-    }
-    return MP_OBJ_NEW_SMALL_INT(moy_ui_api_split(c, &s, span_of(a[3]), (int32_t *)sb.buf, n, mins,
-                                                 (const int32_t *)ob.buf, (int32_t *)wb.buf));
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_split_obj, 9, 9, ui_api_split);
 
 // api_split_frame(ctx, words, out) -> the split frame's answer
 // (moy_ui_api_split_frame): `words` eight int32 -- gen, known, still, top
@@ -2745,25 +2731,6 @@ static mp_obj_t ui_api_split_frame(mp_obj_t ctx, mp_obj_t words, mp_obj_t out) {
         moy_ui_api_split_frame(ctx_of(ctx), v[0], v[1], v[2], v[3], v + 4, (int32_t *)o.buf));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(ui_api_split_frame_obj, ui_api_split_frame);
-
-// api_table(ctx, cv, look, label, cols, cells, cur, o) -> (cur, opened); `cols`
-// and `cells` NUL-separated (bytes), the cells row by row
-static mp_obj_t ui_api_table(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    moy_ui_ctx_t *c = ctx_of(a[0]);
-    moy_ui_sink_t s;
-    sink_of(&s, a[1], a[2]);
-    moy_ui_over_t o;
-    mp_buffer_info_t cb, eb;
-    mp_get_buffer_raise(a[4], &cb, MP_BUFFER_READ);
-    mp_get_buffer_raise(a[5], &eb, MP_BUFFER_READ);
-    int32_t v[2];
-    moy_ui_api_table(c, &s, span_of(a[3]), (const uint8_t *)cb.buf, cb.len,
-                     (const uint8_t *)eb.buf, eb.len, num(a[6]), over_of(a[7], &o), v);
-    mp_obj_t t[2] = {mp_obj_new_int(v[0]), mp_obj_new_bool(v[1])};
-    return ret_tuple(2, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_table_obj, 8, 8, ui_api_table);
 
 // A verb that opens a nest: its answer, or RuntimeError where MOY_UI_API_NEST
 // were open already.
@@ -2786,6 +2753,21 @@ static const uint8_t *tv_line(void *src, int32_t i, size_t *n) {
     return (const uint8_t *)mp_obj_str_get_data(it[i], n);
 }
 
+// A text view's lines: a list's or a tuple's str items, or an object that hands its own in place
+// (moy_ui_mp_lines.h: a document's lines, no list made).
+static void lines_of(mp_obj_t v, moy_ui_lines_t *L) {
+    const mp_obj_type_t *t = mp_obj_get_type(v);
+    const moy_ui_lines_p_t *p = MP_OBJ_TYPE_HAS_SLOT(t, protocol) ? MP_OBJ_TYPE_GET_SLOT(t, protocol) : NULL;
+    if (p != NULL && p->name == MP_QSTR_moy_ui_lines) {
+        p->lines(v, L);
+        return;
+    }
+    size_t nl;
+    mp_obj_t *it;
+    mp_obj_get_array(v, &nl, &it);
+    L->src = (void *)v, L->n = (int32_t)nl, L->get = tv_line;
+}
+
 // api_text_view(ctx, cv, look, id, lines, opt, o[, err, find, into]) -> (first
 // line shown, rows shown); `opt` the MOY_UI_TXO_* words (an array('i')), `err`
 // an error's words and `find` the find query (None: none); `into`, an
@@ -2799,10 +2781,8 @@ static mp_obj_t ui_api_text_view(size_t n_args, const mp_obj_t *a) {
     if (ob.len < MOY_UI_TXO_LEN * sizeof(int32_t)) {
         mp_raise_ValueError(MP_ERROR_TEXT("moy_ui: text_view's options"));
     }
-    size_t nl;
-    mp_obj_t *it;
-    mp_obj_get_array(a[4], &nl, &it);
-    moy_ui_lines_t L = {(void *)a[4], (int32_t)nl, tv_line};
+    moy_ui_lines_t L;
+    lines_of(a[4], &L);
     moy_ui_over_t o;
     int32_t out[2];
     moy_ui_span_t marks[2] = {span_of(n_args > 7 ? a[7] : mp_const_none),
@@ -2829,10 +2809,8 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_text_view_obj, 7, 10, ui_api_t
 // (col -1: line first), so the move is the frame's shift
 static mp_obj_t ui_api_text_reveal(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
-    size_t nl;
-    mp_obj_t *it;
-    mp_obj_get_array(a[2], &nl, &it);
-    moy_ui_lines_t L = {(void *)a[2], (int32_t)nl, tv_line};
+    moy_ui_lines_t L;
+    lines_of(a[2], &L);
     return mp_obj_new_bool(moy_ui_api_text_reveal(ctx_of(a[0]), span_of(a[1]), &L,
                                                   mp_obj_get_int(a[3]), mp_obj_get_int(a[4])));
 }
@@ -2877,15 +2855,6 @@ static mp_obj_t ui_api_focus(mp_obj_t ctx, mp_obj_t id) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_focus_obj, ui_api_focus);
 
-// api_shift_drawn(ctx) -> what the pass begun last drew (MOY_UI_SHIFT_*),
-// plus 4 where it left R the page's alone
-static mp_obj_t ui_api_shift_drawn(mp_obj_t ctx) {
-    int clean = 0;
-    int k = moy_ui_api_shift_drawn(ctx_of(ctx), &clean);
-    return MP_OBJ_NEW_SMALL_INT(k | (clean ? 4 : 0));
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_shift_drawn_obj, ui_api_shift_drawn);
-
 // api_card_clip(ctx, r): `r`, four writable int32 words x, y, w, h, cut in
 // place to the floor's rect the last card's picture draws through
 // (moy_ui_api_card_clip); nothing made
@@ -2899,78 +2868,6 @@ static mp_obj_t ui_api_card_clip(mp_obj_t ctx, mp_obj_t r) {
     return r;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_card_clip_obj, ui_api_card_clip);
-
-// api_band(ctx[, r]) -> (x, y, w, h) of the open page this frame draws, in
-// the page's coordinates, or None with no page open; given `r`, four
-// writable int32 words, written there and `r` answered (nothing made)
-static mp_obj_t ui_api_band(size_t n_args, const mp_obj_t *a) {
-    int32_t v[4];
-    if (n_args > 1) {
-        mp_buffer_info_t b;
-        mp_get_buffer_raise(a[1], &b, MP_BUFFER_WRITE);
-        if (b.len < 4 * sizeof(int32_t)) {
-            mp_raise_ValueError(MP_ERROR_TEXT("four words"));
-        }
-        return moy_ui_api_band(ctx_of(a[0]), (int32_t *)b.buf) ? a[1] : mp_const_none;
-    }
-    if (!moy_ui_api_band(ctx_of(a[0]), v)) {
-        return mp_const_none;
-    }
-    mp_obj_t t[4];
-    for (int i = 0; i < 4; i++) {
-        t[i] = mp_obj_new_int(v[i]);
-    }
-    return ret_tuple(4, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_band_obj, 1, 2, ui_api_band);
-
-// api_view(ctx) -> (y, scroll, h, w, fs) of the open page's stack, or None
-// (moy_ui_api_view)
-static mp_obj_t ui_api_view(mp_obj_t ctx) {
-    int32_t v[5];
-    if (!moy_ui_api_view(ctx_of(ctx), v)) {
-        return mp_const_none;
-    }
-    mp_obj_t t[5];
-    for (int i = 0; i < 5; i++) {
-        t[i] = mp_obj_new_int(v[i]);
-    }
-    return ret_tuple(5, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_view_obj, ui_api_view);
-
-static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what);
-
-// api_lag_note(ctx, hist, bands, f, kind): frame f's slot of the lag history
-// `hist`, writable int32 words in slots of MOY_UI_LAG_SLOT(bands), from the
-// pass begun last (moy_ui_api_lag_note)
-static mp_obj_t ui_api_lag_note(size_t n_args, const mp_obj_t *args) {
-    mp_buffer_info_t b;
-    mp_get_buffer_raise(args[1], &b, MP_BUFFER_WRITE);
-    int bands = mp_obj_get_int(args[2]);
-    int slots = (int)(b.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
-    moy_ui_api_lag_note(ctx_of(args[0]), (int32_t *)b.buf, slots, bands,
-                        mp_obj_get_int(args[3]), mp_obj_get_int(args[4]));
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_note_obj, 5, 5, ui_api_lag_note);
-
-// api_lag(hist, bands, f, n, r, out) -> the bands the buffer frame f paints
-// lags by inside R `r` (int32 x, y, w, h) into `out` (writable int32 pairs),
-// their count, -1 where it lags otherwise (moy_ui_api_lag)
-static mp_obj_t ui_api_lag(size_t n_args, const mp_obj_t *args) {
-    mp_buffer_info_t h, o;
-    mp_get_buffer_raise(args[0], &h, MP_BUFFER_READ);
-    mp_get_buffer_raise(args[5], &o, MP_BUFFER_WRITE);
-    int bands = mp_obj_get_int(args[1]);
-    int slots = (int)(h.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
-    const int32_t *r = words_of(args[4], 4, 0, MP_ERROR_TEXT("r: 4 words"));
-    return MP_OBJ_NEW_SMALL_INT(moy_ui_api_lag((const int32_t *)h.buf, slots, bands,
-                                               mp_obj_get_int(args[2]), mp_obj_get_int(args[3]),
-                                               r, (int32_t *)o.buf,
-                                               (int)(o.len / (2 * sizeof(int32_t)))));
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_obj, 6, 6, ui_api_lag);
 
 // int32 words of `o`, at least `n` of them, writable where `w`
 static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what) {
@@ -3118,17 +3015,9 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     MOY_FACE_MOY_UI_ROWS
     { MP_ROM_QSTR(MP_QSTR_api_begin), MP_ROM_PTR(&ui_api_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_label), MP_ROM_PTR(&ui_api_label_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_split), MP_ROM_PTR(&ui_api_split_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_split_frame), MP_ROM_PTR(&ui_api_split_frame_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_table), MP_ROM_PTR(&ui_api_table_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_busy), MP_ROM_PTR(&ui_api_busy_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_table_rows), MP_ROM_PTR(&ui_api_table_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_focus), MP_ROM_PTR(&ui_api_focus_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_shift_drawn), MP_ROM_PTR(&ui_api_shift_drawn_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_band), MP_ROM_PTR(&ui_api_band_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_view), MP_ROM_PTR(&ui_api_view_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_lag_note), MP_ROM_PTR(&ui_api_lag_note_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_lag), MP_ROM_PTR(&ui_api_lag_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_host_begin), MP_ROM_PTR(&ui_api_host_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_text_view), MP_ROM_PTR(&ui_api_text_view_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_text_reveal), MP_ROM_PTR(&ui_api_text_reveal_obj) },

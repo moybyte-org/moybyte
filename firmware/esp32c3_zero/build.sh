@@ -51,7 +51,7 @@ moybyte_patch_native_code_free
 # internal SRAM, which no cache stands in front of.
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is the console boards'; this headless board runs no game cart and its header does not carry it
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #320) is the console boards'; this headless board runs no game cart and its header does not carry it
 # DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 # An equal-length slice store moves no tail: every board takes it.
 moybyte_patch_slice_store
@@ -92,7 +92,7 @@ moybyte_patch_lwip_pcb_pool
 #    of a 32 KB Python heap, for a frame loop this board has not got (the
 #    XIAO's reason).
 # The mark rejects a word outside the heap's areas before it walks them:
-# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+# every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
 # DECLINED moybyte_patch_gc_stack_psram -- no PSRAM: the mark stack stays in
 #    the MP state, at mpconfigboard.h's depth.
@@ -102,6 +102,9 @@ moybyte_patch_gc_ptr_bounds
 #    buffers to.
 # DECLINED moybyte_patch_tinyusb_msc_psram -- native/moy_usbdisk is denied, and
 #    the C3 has no USB OTG for TinyUSB at all.
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# the board has no panel.
 # DECLINED moybyte_patch_psram_retune -- the S3's MSPI timing for PSRAM; no PSRAM.
 # DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
 #    back to the C side; headless, no app opens and closes here, and the

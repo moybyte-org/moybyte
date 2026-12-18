@@ -213,18 +213,18 @@ WEB_HOST_ONLY = frozenset({"serve", "moy"})
 HOST_ONLY = {
     "tdeck-mainline": {"host_app", "host_api", "host_canvas", "moycore",
                        "input", "audio_binding", "lua_binding", "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play",
-                       "native_build", "host_native", "simulate_desktop", "wasm_host",
+                       "native_build", "host_native", "simulate_desktop", "moy_wasm",
                        "wasm_binding"},
     "p4": {"host_app", "host_api", "host_canvas", "moycore", "input",
            "audio_binding", "lua_binding", "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play", "native_build", "host_native",
-           "simulate_desktop", "wasm_host", "wasm_binding"},
+           "simulate_desktop", "moy_wasm", "wasm_binding"},
     "guition-s3": {"host_app", "host_api", "host_canvas", "moycore", "input",
                    "audio_binding", "lua_binding", "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play",
-                   "native_build", "host_native", "simulate_desktop", "wasm_host",
+                   "native_build", "host_native", "simulate_desktop", "moy_wasm",
                    "wasm_binding"},
     "guition-p4": {"host_app", "host_api", "host_canvas", "moycore", "input",
                    "audio_binding", "lua_binding", "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play",
-                   "native_build", "host_native", "simulate_desktop", "wasm_host",
+                   "native_build", "host_native", "simulate_desktop", "moy_wasm",
                    "wasm_binding"},
     # Same list as the console boards, and it is worth having even though the
     # Zero ALLOWLISTS `runtime/` and could not stage one of these by omission:
@@ -233,14 +233,14 @@ HOST_ONLY = {
     # stops working the moment a second allowlist board appears.
     "zero": {"host_app", "host_api", "host_canvas", "moycore", "input",
              "audio_binding", "lua_binding", "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play",
-             "native_build", "host_native", "simulate_desktop", "wasm_host", "wasm_binding"},
+             "native_build", "host_native", "simulate_desktop", "moy_wasm", "wasm_binding"},
     # The browser reaches libmoy through its compiled-in usermods, so every
     # ctypes/subprocess host binding is dead weight there -- and gfx_binding is
     # the one that would look most plausible to stage, because it is the host's
     # half of the very module device_canvas imports.
     "web": {"host_app", "moycore", "simulate_desktop",
             "audio_binding", "lua_binding",
-            "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play", "native_build", "host_native", "host_canvas", "wasm_host",
+            "gfx_binding", "glass_binding", "net_binding", "moy_input", "moy_loop", "moy_lease", "moy_evq", "lease_sim", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "mic_sim", "lora_sim", "gatt_sim", "moy_play", "native_build", "host_native", "host_canvas", "moy_wasm",
             "wasm_binding"},
 }
 
@@ -269,6 +269,11 @@ GENERATED = {
     "web": {"fonts_data", "uitree_pages", "uitree_lua", "release_keys"},
 }
 
+# ...and on every target the board's board.toml constants, which the staging
+# itself writes (tools/board_config.py, BOARD_VALUES).
+for _set in GENERATED.values():
+    _set.add("board_values")
+
 # Directory-shaped modules: a package staged wholesale rather than file by file.
 # The Zero's is EMPTY and is the only board's that is: `moybyte/` is the boards'
 # real InputState (plus the T-Deck keyboard matrix and the #69 poller), and the
@@ -287,10 +292,10 @@ for _table in (NATIVE, HOST_ONLY, GENERATED, PACKAGES):
 # #256), taken whole as the consoles take it (owner, 2026-11-26).
 NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app", "moy_gfx", "moy_glass"}
 # The C3 adds the same services over moycore's services part, which needs
-# neither the raster nor the glass (owner, 2026-12-07, #81).
+# neither the raster nor the glass (owner, 2026-12-07, #320).
 NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moycore", "moy_lua", "moy_app"}
 # ...and moy_elf's in-place part: a C module run from the code area, without
-# the relocating loader or the process model (owner, 2026-12-09, #81).
+# the relocating loader or the process model (owner, 2026-12-09, #320).
 NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moy_elf"}
 
 # The Elecrow P4 is the Waveshare's console on a 16 MB flash

@@ -115,6 +115,22 @@ static int file_write(const moy_vol_t *v, const char *rest, const int32_t cells[
     return rc;
 }
 
+int32_t moy_pmem_get(const int32_t cells[MOY_PMEM_CELLS], int64_t i) {
+    return i >= 0 && i < MOY_PMEM_CELLS ? cells[i] : 0;
+}
+
+int moy_pmem_set(int32_t cells[MOY_PMEM_CELLS], int64_t i, int64_t v) {
+    if (i < 0 || i >= MOY_PMEM_CELLS) {
+        return 0;
+    }
+    int32_t w = (int32_t)(uint32_t)(uint64_t)v;
+    if (cells[i] == w) {
+        return 0;
+    }
+    cells[i] = w;
+    return 1;
+}
+
 int moy_pmem_read(const char *path, int32_t cells[MOY_PMEM_CELLS]) {
     memset(cells, 0, BODY);
     moy_vol_t v;

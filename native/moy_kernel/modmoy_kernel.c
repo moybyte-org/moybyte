@@ -226,6 +226,16 @@ static mp_obj_t mod_boot_anim(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_boot_anim_obj, 0, 1, mod_boot_anim);
 #endif
 
+// card() -> whether a start mounts the card in the slot; card(on) keeps
+// that for the next start (moy_boot.h): whether it wrote.
+static mp_obj_t mod_card(size_t n_args, const mp_obj_t *args) {
+    if (n_args == 0) {
+        return mp_obj_new_bool(moy_kernel_card_kept());
+    }
+    return mp_obj_new_bool(moy_kernel_card_keep(mp_obj_is_true(args[0])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_card_obj, 0, 1, mod_card);
+
 // boot_play_wait() -> None once the glass is the console's (moy_boot.h).
 static mp_obj_t mod_boot_play_wait(void) {
     moy_boot_play_stats_t st;
@@ -365,6 +375,22 @@ static mp_obj_t mod_kpool(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
+// svc_pool() -> (high, misses), or None: the Lua services' pool
+// (native/moycore/moycore_svc.h, THE POOL), its bytes in use at the high
+// water and the blocks it could not take.
+bool moycore_svc_pool_stats(size_t *high, uint32_t *misses);
+#pragma weak moycore_svc_pool_stats
+static mp_obj_t mod_svc_pool(void) {
+    size_t high;
+    uint32_t misses;
+    if (moycore_svc_pool_stats == NULL || !moycore_svc_pool_stats(&high, &misses)) {
+        return mp_const_none;
+    }
+    mp_obj_t t[2] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_pool_obj, mod_svc_pool);
+
 // The tasks a read names at most; a board runs about thirty.
 #define TASKS_MAX 64
 
@@ -503,6 +529,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_pool), MP_ROM_PTR(&mod_svc_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },
     { MP_ROM_QSTR(MP_QSTR_boot_ok), MP_ROM_PTR(&mod_boot_ok_obj) },
@@ -522,6 +549,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_boot_anim), MP_ROM_PTR(&mod_boot_anim_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_boot_play_wait), MP_ROM_PTR(&mod_boot_play_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&mod_card_obj) },
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },

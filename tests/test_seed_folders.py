@@ -192,3 +192,119 @@ def test_every_other_root_adopts_the_bundle_on_a_first_visit_alone(tmp_path):
     os.remove(str(tmp_path / "moy" / "files" / "Pictures" / "a.moyimg"))
     _write(fsrc, {"Music/b.mp3": "x"})
     assert moy_sync.seed_store("files", fsrc, carts)["first"] is False
+
+
+RULE = r'''
+import sys, json
+sys.path.insert(0, @RUNTIME@)
+import moy_carts
+import moy_store
+print("impl", sys.implementation.name)
+root = @ROOT@
+names = sorted(n for n in __import__("os").listdir(root))
+print(json.dumps([[n, moy_store.seed_version(root + "/" + n)] for n in names]))
+print(json.dumps([[n, moy_store.seed_room(root + "/" + n, 5)] for n in names]))
+'''
+
+# One cart folder per reading of its manifest's version, and what a seed at 5
+# makes of each.
+VERSIONS = {
+    "none": ('{"title": "x"}', 0, True),
+    "four": ('{"version": 4}', 4, True),
+    "five": ('{"version": 5}', 5, False),
+    "text": ('{"version": "7"}', 7, False),
+    "float": ('{"version": 6.9}', 6, False),
+    "word": ('{"version": "new"}', 0, True),
+    "list": ('{"version": [9]}', 0, True),
+    "huge": ('{"version": 99999999999999999999}', 2 ** 63 - 1, False),
+    "huge_text": ('{"version": "99999999999999999999"}', 2 ** 63 - 1, False),
+    "tiny": ('{"version": -99999999999999999999}', -2 ** 63, True),
+    "torn": ('{"version": 9', None, True),
+}
+
+
+def test_the_version_rule_is_the_stores_on_both_faces(tmp_path):
+    """`seed_version` and `seed_room` (moy_seed.h), the one rule every seed
+    goes through: a version int() reads is it, one it does not is 0, one past
+    int64 its bound on its side; a folder at the seed's version or newer is
+    left, an older one pruned to the kid's saves and tuning, a torn one
+    removed."""
+    exe = require_unix_mp("moy_store", why="the version rule over the VM's store.")
+    outs = []
+    for cmd, tag in (([exe, "-X", "heapsize=16M"], "vm"), ([sys.executable], "cp")):
+        root = tmp_path / tag
+        files = {}
+        for n, (man, _v, _room) in VERSIONS.items():
+            files[n + "/manifest.json"] = man
+            files[n + "/main.py"] = "code"
+            files[n + "/pmem.bin"] = "[1]"
+            files[n + "/config.json"] = "{}"
+        _write(str(root), files)
+        script = (RULE.replace("@RUNTIME@", repr(runtime_tree()))
+                  .replace("@ROOT@", repr(str(root))))
+        out = subprocess.run(cmd + ["-c", script], capture_output=True, text=True,
+                             timeout=300)
+        assert out.returncode == 0, (out.stdout + out.stderr)[-3000:]
+        lines = [ln for ln in out.stdout.splitlines() if not ln.startswith("Moybyte cart ")]
+        outs.append(lines[1:])
+        assert dict(json.loads(lines[1])) == {n: v for n, (_m, v, _r) in VERSIONS.items()}
+        assert dict(json.loads(lines[2])) == {n: r for n, (_m, _v, r) in VERSIONS.items()}
+        tree = _tree(str(root))
+        for n, (_m, v, room) in VERSIONS.items():
+            if v is None:
+                assert not any(k.startswith(n + "/") for k in tree), n
+                continue
+            kept = sorted(k for k in tree if k.startswith(n + "/"))
+            want = ["config.json", "main.py", "manifest.json", "pmem.bin"]
+            if room:
+                want.remove("main.py")
+            assert kept == [n + "/" + f for f in want], n
+    assert outs[0] == outs[1]
+
+
+SEED_FULL = r'''
+import sys
+sys.path.insert(0, @RUNTIME@)
+import moy_store, os, vfs
+import moy_seed
+moy_store.kvol_load(None, 4090)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/carts")
+blob = bytes(4096 * 16)
+i = 0
+try:
+    while True:
+        with open("/kv/f%d" % i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("FILLED", e.args[0])
+os.remove("/kv/f0")
+big = {"title": "Big", "version": 1, "type": "game", "src": "x" * 300000, "cfg": {}}
+try:
+    moy_store.seed("/kv/carts", [moy_seed._pack(big)], {}, None, "moybyte")
+    print("SEEDED")
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LEFT", sorted(os.listdir("/kv/carts")))
+small = {"title": "Small", "version": 1, "type": "game", "src": "x" * 100, "cfg": {}}
+print("WROTE", moy_store.seed("/kv/carts", [moy_seed._pack(small)], {}, None, "moybyte"))
+'''
+
+
+def test_a_seed_the_store_has_no_room_for_leaves_no_folder(tmp_path):
+    """moy_seed_write on a store out of room (a LittleFS the store's own
+    volume fills): the cart it could not finish raises ENOSPC and its folder
+    is taken away again, so the room it had taken is the store's and a cart
+    that fits is written after it (boot_carts' `_short_of_room` keeps such a
+    store)."""
+    exe = require_unix_mp("moy_store", board_model=True, why="the seed's C over a full volume")
+    script = tmp_path / "drive.py"
+    script.write_text(SEED_FULL.replace("@RUNTIME@", repr(runtime_tree())))
+    out = subprocess.run([exe, "-X", "heapsize=64m", str(script)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = dict(ln.split(" ", 1) for ln in out.stdout.splitlines())
+    assert got["FILLED"] == "28" and got["NOSPC"] == "28", got
+    assert got["LEFT"] == "[]", "the unfinished cart's folder is gone"
+    assert got["WROTE"] == "['moybyte.small.moy']", got

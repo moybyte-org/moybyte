@@ -58,6 +58,8 @@ bool moy_play_front_end(int why);
 #define DOOR_RUNNING (-100)             // a role command goes on: `step` it again
 #define DOOR_FULL (-2)
 #define ANSWER_CAP 8192u
+#define INT_CROSS_MAX 160u              // door_int's crossing on the stack, at most
+#define INT_ANSWER_MAX 15u              // door_int's answer bytes, at most
 #define SHELL_PID 1
 #define POLL_BYTES 64
 #define YIELD_MS 200u
@@ -88,11 +90,18 @@ static void b_free(void *ctx, void *p) {
 // -- the door ---------------------------------------------------------------------
 
 // One crossing: `verb` and `argv` packed NUL-separated, the answer into a
-// buffer from b_alloc (*ans, freed by the caller) of *n bytes. On the
-// console's task: door() hops there (the running session's moy_sh_hop).
+// buffer from b_alloc (*ans, freed by the caller) of *n bytes. A crossing
+// whose answer is its int alone (`ans` NULL: door_int) packs its fields on
+// the stack where they fit, with room for an answer of INT_ANSWER_MAX bytes
+// (a longer one is DOOR_FULL): a foreground job's `step` crosses every
+// ROLE_POLL_MS, and a PSRAM block taken for each would end the job with 1
+// whenever PSRAM held no block of ANSWER_CAP. On the console's task: door()
+// hops there (the running session's moy_sh_hop).
 static int32_t cross(const char *verb, int argc, char *const *argv, char **ans, size_t *n) {
-    *ans = NULL;
-    *n = 0;
+    if (ans != NULL) {
+        *ans = NULL;
+        *n = 0;
+    }
     if (!moy_loop_vm()) {
         return DOOR_NEEDS_VM;
     }
@@ -100,7 +109,9 @@ static int32_t cross(const char *verb, int argc, char *const *argv, char **ans, 
     for (int i = 0; i < argc; i++) {
         len += 1 + strlen(argv[i]);
     }
-    char *arg = b_alloc(NULL, len + ANSWER_CAP);
+    char here[INT_CROSS_MAX];
+    size_t cap = ans != NULL ? ANSWER_CAP : INT_ANSWER_MAX + 1u;
+    char *arg = ans == NULL && len + cap <= sizeof here ? here : b_alloc(NULL, len + cap);
     if (arg == NULL) {
         return -ENOMEM;
     }
@@ -114,13 +125,13 @@ static int32_t cross(const char *verb, int argc, char *const *argv, char **ans, 
     }
     char *out = arg + len;
     int32_t r = moy_loop_role(0, MOY_SH_DOOR, (const uint8_t *)arg, len, (uint8_t *)out,
-                              ANSWER_CAP - 1);
-    if (r >= 0 && r < (int32_t)ANSWER_CAP) {
+                              cap - 1u);
+    if (ans != NULL && r >= 0 && r < (int32_t)ANSWER_CAP) {
         memmove(arg, out, (size_t)r);
         arg[r] = 0;
         *ans = arg;
         *n = (size_t)r;
-    } else {
+    } else if (arg != here) {
         b_free(NULL, arg);
     }
     return r;
@@ -147,11 +158,7 @@ static int32_t door(const char *verb, int argc, char *const *argv, char **ans, s
 }
 
 static int32_t door_int(const char *verb, int argc, char *const *argv) {
-    char *ans;
-    size_t n;
-    int32_t r = door(verb, argc, argv, &ans, &n);
-    b_free(NULL, ans);
-    return r;
+    return door(verb, argc, argv, NULL, NULL);
 }
 
 int32_t moy_sh_board_door(moy_sh_t *s, const char *verb, int argc, char *const *argv) {
@@ -300,10 +307,44 @@ static void job_of(const moy_sh_t *s, char *job, size_t n) {
     snprintf(job, n, "%lx", (unsigned long)(uintptr_t)s);
 }
 
+// A job the console steps (b_spawn's compiled command, b_role's role
+// command) waited for from its first answer `r`: the session waits between
+// the steps and the console's frame goes on; its exit code. Ctrl-C `stop`s
+// it. A step that fails -- any negative answer but RUNNING: the crossing
+// out of memory, no VM, an answer too long, a job the door no longer has --
+// never leaves the job running unwaited in the door: it is stopped there,
+// what failed said on the session's stderr, and the wait ends with
+// MOY_PROC_KILLED, the shell having ended it.
+static int job_wait(moy_sh_t *s, const char *name, char *job, int32_t r) {
+    char *one[1] = { job };
+    bool stepped = false;
+    while (r == DOOR_RUNNING) {
+        if (moy_sh_interrupted(s)) {
+            door_int("stop", 1, one);
+            return MOY_PROC_INTERRUPTED;
+        }
+        b_sleep(NULL, ROLE_POLL_MS);
+        r = door_int("step", 1, one);
+        stepped = true;
+    }
+    if (!stepped || r >= 0) {
+        return code_of(r);
+    }
+    door_int("stop", 1, one);
+    char line[160];
+    int n = snprintf(line, sizeof line, "%s: stopped: %s\n", name,
+                     r == -ENOMEM ? "the console had no memory to step it"
+                     : r == DOOR_NEEDS_VM ? "the console stopped under it"
+                     : r == DOOR_ABSENT ? "the console no longer has it"
+                     : r == DOOR_FULL ? "its step answered more than fits"
+                     : "its step failed");
+    moy_sh_fd_write(s, 2, line, n < (int)sizeof line ? (size_t)n : sizeof line - 1u);
+    return MOY_PROC_KILLED;
+}
+
 // A command started in the foreground may answer RUNNING (a compiled command,
 // runtime/shell/sh_door.py): it is a job the console steps, as a role
-// command is (b_role), so the session waits between the steps and the
-// console's frame goes on. Ctrl-C `stop`s it.
+// command is (b_role, job_wait).
 static int b_spawn(void *ctx, moy_sh_t *s, int argc, char **argv, int bg, int *pid) {
     (void)ctx;
     char job[2 * sizeof(uintptr_t) + 1];
@@ -322,16 +363,7 @@ static int b_spawn(void *ctx, moy_sh_t *s, int argc, char **argv, int bg, int *p
         *pid = (int)r;
         return 0;
     }
-    char *one[1] = { job };
-    while (r == DOOR_RUNNING) {
-        if (moy_sh_interrupted(s)) {
-            door_int("stop", 1, one);
-            return MOY_PROC_INTERRUPTED;
-        }
-        b_sleep(NULL, ROLE_POLL_MS);
-        r = door_int("step", 1, one);
-    }
-    return code_of(r);
+    return job_wait(s, argv[0], job, r);
 }
 
 // The commands the console serves: runtime/shell/sh_roles.py has an r_<name>
@@ -786,16 +818,7 @@ static int b_role(void *ctx, moy_sh_t *s, int argc, char **argv) {
         moy_sh_hop(s, store_role_here, &c);
         return c.r != MOY_SH_NOT_FOUND ? c.r : code_of(r);
     }
-    char *one[1] = { job };
-    while (r == DOOR_RUNNING) {
-        if (moy_sh_interrupted(s)) {
-            door_int("stop", 1, one);
-            return MOY_PROC_INTERRUPTED;
-        }
-        b_sleep(NULL, ROLE_POLL_MS);
-        r = door_int("step", 1, one);
-    }
-    return code_of(r);
+    return job_wait(s, argv[0], job, r);
 }
 
 // A session's question is over: the door's `unask JOB` lets go of what its
@@ -1107,7 +1130,7 @@ static void b_reboot(void *ctx) {
 
 static void nap(int ms) {
 #ifdef MOY_ON_BOARD
-    vTaskDelay(pdMS_TO_TICKS(ms > 0 ? ms : 0));
+    vTaskDelay(moy_ticks(ms > 0 ? (uint32_t)ms : 0));
 #else
     struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
     nanosleep(&ts, NULL);

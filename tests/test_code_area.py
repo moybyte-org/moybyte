@@ -1,4 +1,4 @@
-"""The code area (#81, native/moy_store/code_area.md): installed code written once
+"""The code area (#320, native/moy_store/code_area.md): installed code written once
 into the store's partition past its LittleFS and run in place
 (native/moy_store/moy_code.h, runtime/carts/code_area.py).
 
@@ -88,6 +88,31 @@ except OSError as e:
     assert got["GONE"] == "2"
     assert got["REUSED"] == "True"                  # a dropped extent is free space
     assert got["FULL"] == "28"
+
+
+def test_an_extent_can_put_a_payload_byte_on_a_flash_page(tmp_path):
+    """An S3 module in place has its text start an MMU page
+    (native/moy_elf/moy_xip.h, THE POOL): the writer places that extent so
+    the payload byte `page_at` lands on a 64 KB boundary of the medium,
+    taking it from the highest run that holds the extent at any sector
+    offset, and the slack above it stays free space, where a page_at that
+    no sector offset can align places an extent as any other."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+moy_store.kvol_load(None, 4000)            # 96 blocks of area at the end
+top = moy_code.put(moy_code.PYTHON, "top", 1, b"t" * 10)
+x = moy_code.put(moy_code.ELF + 99, "x", 1, b"x" * 9000, 0x1f00)
+y = moy_code.put(moy_code.ELF + 99, "y", 1, b"y" * 9000, 0x1f00)
+odd = moy_code.put(moy_code.ELF + 99, "odd", 1, b"o" * 10, 0x1f01)
+print("AT", top, x, y, odd)
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    top, x, y, odd = map(int, got["AT"].split())
+    for at in (x, y):
+        assert (at + 256 + 0x1f00) % 0x10000 == 0
+    assert top - 0x10000 < x + 3 * 4096 <= top      # the highest run that aligns
+    assert y + 3 * 4096 <= x - 0x10000 + 3 * 4096    # the next page down
+    assert x + 3 * 4096 <= odd < top                # the slack above x is free space
 
 
 def test_littlefs_grows_over_the_area_and_keeps_every_byte(tmp_path):
@@ -287,11 +312,89 @@ print("NOAREA", moy_code.area(), r.where, ns["ans"])
     assert got["NOAREA"] == "None ram 43"
 
 
+def test_an_edit_that_keeps_the_size_and_the_time_runs_its_new_code(tmp_path):
+    """An extent is filed under its cart's code as it reads: a main.mpy
+    replaced by one of the same size whose time is kept (an edit inside
+    FAT's two seconds, a restore that keeps times) runs the new code, never
+    the extent of the old."""
+    cart = tmp_path / "c.moy"
+    cart.mkdir()
+    old, new = _mpy(tmp_path).read_bytes(), _mpy(tmp_path, CART.replace("41", "31")).read_bytes()
+    assert len(old) == len(new) and old != new
+    (cart / "main.mpy").write_bytes(old)
+    (tmp_path / "new.mpy").write_bytes(new)
+    out = _run(tmp_path, '''
+import moy_store, os
+import code_area
+moy_store.kvol_load(None, 4000)
+cart = {"id": "moybyte.c", "path": %r, "version": 1, "main": "main.mpy"}
+ns = {"add": 100}
+r = code_area.run(cart, ns)
+print("OLD", r.where, ns["ans"])
+r.release()
+main = cart["path"] + "/main.mpy"
+was = os.stat(main)
+open(main, "wb").write(open(%r, "rb").read())
+
+
+class KeptTime:                             # the edit kept main's size and time
+    def stat(self, p):
+        return was if p == main else os.stat(p)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+code_area.os = KeptTime()
+ns = {"add": 100}
+r = code_area.run(cart, ns)
+print("NEW", r.where, ns["ans"])
+''' % (str(cart), str(tmp_path / "new.mpy")))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got == {"OLD": "area 142", "NEW": "area 132"}
+
+
+def test_a_signature_chains_each_files_crc_in_c_and_allocates_nothing_per_byte(tmp_path):
+    """`signature` is a crc32 over the version and each code file's name and
+    bytes, each file's taken by moy_store.crc_file: the number binascii's
+    chain over the same bytes gives, and the same heap, its names and the
+    files' list, for a 60 KB main as for a 1 KB one. A crc chained in
+    Python allocates a buffer and an int per piece it reads."""
+    import binascii
+    carts = {}
+    for size in (1 << 10, 60 << 10):
+        cart = tmp_path / ("c%05d.moy" % size)
+        (cart / "lib").mkdir(parents=True)
+        files = {"main.mpy": bytes(i * 7 & 0xFF for i in range(size)),
+                 "lib/a.mpy": b"M" * 300, "lib/b.mpy": b"N" * 500}
+        for name, data in files.items():
+            (cart / name).write_bytes(data)
+        crc = binascii.crc32(b"3;")
+        for name in ("main.mpy", "lib/a.mpy", "lib/b.mpy"):
+            crc = binascii.crc32(files[name], binascii.crc32(name.encode(), crc))
+        carts[size] = (str(cart), crc & 0x7FFFFFFF)
+    out = _run(tmp_path, """
+import gc
+import code_area
+for size, path in %r:
+    cart = {"id": "moybyte.c", "path": path, "version": 3, "main": "main.mpy"}
+    code_area.signature(cart)
+    gc.collect()
+    a = gc.mem_alloc()
+    sig = code_area.signature(cart)
+    print(size, sig, gc.mem_alloc() - a)
+""" % [(k, v[0]) for k, v in carts.items()])
+    got = {int(k): (int(s), int(n)) for k, s, n in (ln.split() for ln in out)}
+    assert {k: s for k, (s, _n) in got.items()} == {k: v[1] for k, v in carts.items()}
+    small, big = got[1 << 10][1], got[60 << 10][1]
+    assert big - small <= 256 and big <= 2560, got
+
+
 def test_an_install_writes_its_image_from_the_files_as_they_lie(tmp_path):
     """The extent is the ROMFS image of the cart's files (`romfs`), but its
     bytes come from the files by the C writer (`moy_code.put_file`'s pieces):
     the heap holds the records' few bytes, never a copy of the code, so a big
-    cart's install cannot force the gc heap to grow (#81)."""
+    cart's install cannot force the gc heap to grow (#320)."""
     cart = _lib_cart(tmp_path)
     big = "\n".join("def f%d(a):\n    return a * %d + len('%s')" % (i, i, "x" * 40)
                      for i in range(2400))
@@ -811,7 +914,7 @@ moycore.close()
     got = [ln.split(" ", 1) for ln in out]
     assert ["LOAD", "None"] in got
     assert ["RAN", "2 fixed"] in got
-    assert ["HELD", "[True]"] in got                # the loader's pointers keep it
+    assert ["HELD", "[False]"] in got               # its state closed: it let it go
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 3
     assert ["TEXT", "True"] in got                  # the same bytes as text: refused
 
@@ -878,7 +981,7 @@ for bad in (got[0][0] + 4096, 12345):
     assert ["ENT", "['t.area/shared.lua', 't.area/svc.lua']"] in got
     assert ["IMAGE", "[1, 1]"] in got               # each with its image beside it
     assert ["RUN", "(4, 42, '')"] in got            # exited, its code 40 + 2
-    assert ["HELD", "[True, True]"] in got
+    assert ["HELD", "[False, False]"] in got        # its state closed at its exit
     assert ["PLAIN", "str 9"] in got                # plain.luac refused: its text ran
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 2
 
@@ -923,21 +1026,28 @@ def run(src):
     return i[0], i[1], i[5]
 def ats():
     return [s for s, _n in zero_svc.chunks("/kv/app", m, "svc.lua")]
+def seqs():
+    return {e[3]: e[5] for e in moy_code.entries()}
 a, b = ats()
 print("IMAGE", moy_code.image(a), moy_code.image(b), moy_code.image(a, []), moy_code.image(b, [a]))
 print("OTHER", moy_code.image(b, []), moy_code.image(b, [b]))
 print("RUN", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
 print("AGAIN", ats() == [a, b])
+s0 = seqs()
 moy_code.drop(a)
 print("GONE", moy_code.image(b))
 a2, b2 = ats()
-print("WRITTEN", a2 != a, b2 != b, moy_code.image(a2), moy_code.image(b2, [a2]))
+s1 = seqs()
+print("WRITTEN", s1["t.share/shared.lua"] != s0["t.share/shared.lua"],
+      s1["t.share/svc.lua"] != s0["t.share/svc.lua"], moy_code.image(a2), moy_code.image(b2, [a2]))
 with open(%r + "/shared2.luac", "rb") as f:
     data = f.read()
 with open("/kv/app/shared.luac", "wb") as f:
     f.write(data)
 a3, b3 = ats()
-print("REWRITTEN", a3 != a2, b3 != b2, moy_code.image(a3), moy_code.image(b3, [a3]))
+s2 = seqs()
+print("REWRITTEN", s2["t.share/shared.lua"] != s1["t.share/shared.lua"],
+      s2["t.share/svc.lua"] != s1["t.share/svc.lua"], moy_code.image(a3), moy_code.image(b3, [a3]))
 print("ENT", sorted(e[3] for e in moy_code.entries()))
 print("RUN2", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
 ''' % (str(app), str(ROOT / "device"), str(app)))
@@ -947,7 +1057,10 @@ print("RUN2", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
     assert got["RUN"] == "(4, 42, '')"
     assert got["AGAIN"] == "True"                   # found, not written again
     assert got["GONE"] == "-1"                      # the one it was built after: dropped
-    assert got["WRITTEN"] == "True True 1 1"
+    # shared.lua written again where it lay (nothing holds the dropped
+    # extent's sectors: its run ended), the same image at the same address,
+    # so the image built after it holds again and is found, not rewritten
+    assert got["WRITTEN"] == "True False 1 1"
     assert got["REWRITTEN"] == "True True 1 1"      # shared.luac changed: both written again
     assert got["ENT"] == "['t.share/shared.lua', 't.share/svc.lua']"
     assert got["RUN2"] == "(4, 42, '')"
@@ -1095,7 +1208,7 @@ class _Compiler:
 
 
 def test_a_source_cart_saved_by_the_console_runs_its_copy_until_an_edit(tmp_path, monkeypatch):
-    """The #81 spike's save (code_area.save_copy): the board's compile of the
+    """The #320 spike's save (code_area.save_copy): the board's compile of the
     rewritten text goes beside main with the trailer the release writes, so
     the store's load takes it as the current copy; an edit drops it."""
     from runtime import code_area, moy_carts
@@ -1390,7 +1503,7 @@ def test_an_ended_runs_extent_is_evicted_where_a_reset_held_one_is_not(tmp_path)
     it ends, the extent is the cache an install's eviction takes, where a
     Python extent that ran is held until the reset. Two uses of one extent
     hold it until both are given back. Jet's install met ENOSPC with the
-    extents of ended runs still held (2026-12-11, #81)."""
+    extents of ended runs still held (2026-12-11, #320)."""
     out = _run(tmp_path, '''
 import moy_store, moy_code
 moy_store.kvol_load(None, 4000)
@@ -1430,8 +1543,8 @@ def test_a_store_past_16_mb_maps_only_where_the_bootloader_reads_32_bit():
 def test_stats_count_the_area_live_held_and_free_by_kind(tmp_path):
     """moy_code.stats(), the board pass's memory probe (the dev channel's
     CODE line): live extents by kind, the held ones (a dropped one stays
-    held until the reset, its sectors no free space), and the sectors
-    neither holds."""
+    held until the reset, its sectors no free space), the sectors
+    neither holds and the longest run of them, the most one put places."""
     out = _run(tmp_path, '''
 import moy_store, moy_code
 moy_store.kvol_load(None, 4000)            # 96 sectors of area
@@ -1442,12 +1555,19 @@ moy_code.pin(a, True)
 moy_code.pin(a, False)
 moy_code.drop(a)
 print("S1", sorted(moy_code.stats().items()))
+c = moy_code.put(moy_code.PYTHON, "three", 3, b"c" * 100)
+moy_code.drop(b)
+print("S2", sorted(moy_code.stats().items()))
 ''')
     got = {ln.split(" ", 1)[0]: dict(eval(ln.split(" ", 1)[1])) for ln in out}
     area = 96 * 4096
-    assert got["S0"] == {"area": area, "used": 0, "free": area, "held": 0, "held_n": 0,
-                         "n": 0, "python": 0, "lua": 0, "aot": 0, "elf": 0}
+    assert got["S0"] == {"area": area, "used": 0, "free": area, "largest": area, "held": 0,
+                         "held_n": 0, "n": 0, "python": 0, "lua": 0, "aot": 0, "elf": 0}
     # `two` is live (two sectors), `one` dropped but held since its pin
     assert got["S1"]["used"] == got["S1"]["python"] == 2 * 4096
     assert (got["S1"]["n"], got["S1"]["held"], got["S1"]["held_n"]) == (1, 4096, 1)
-    assert got["S1"]["free"] == area - 3 * 4096
+    assert got["S1"]["free"] == got["S1"]["largest"] == area - 3 * 4096
+    # `two` dropped unpinned frees its two sectors between `three`, below
+    # it, and the held `one`: free counts them, the longest run does not
+    assert got["S2"]["free"] == area - 2 * 4096
+    assert got["S2"]["largest"] == area - 4 * 4096

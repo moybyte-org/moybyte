@@ -15,17 +15,20 @@ ui._in = nil
 local NEW = __moy_uitree
 __moy_uitree = nil
 local V, VER, DECL, ACTIONS, ACTION_ORDER = I.V, I.VER, I.DECL, I.ACTIONS, I.ACTION_ORDER
-local LABELS, KEYMAP, DERIVED, stack, R = I.LABELS, I.KEYMAP, I.DERIVED, I.stack, I.R
+local LABELS, KEYMAP, DERIVES, WORKS, stack, R = I.LABELS, I.KEYMAP, I.DERIVES, I.WORKS, I.stack, I.R
+local PAGES, PAGE_ORDER = I.PAGES, I.PAGE_ORDER
 local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.fire, I.fire_fn
 local fire_placed, event = I.fire_placed, I.event
 local build_page, touched, T = I.build_page, I.touched, I.T
-local reading = I.reading
+local RUN = I.RUN
 local KEYS_ON, live = I.KEYS_ON, I.live
 local PICS, BACK_PICS = I.PICS, I.BACK_PICS
 
 -- the engine's numbers (native/moy_uitree/moy_uitree.h)
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
-local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
+-- or'ed into a state's type: an optional one (ui.opt), which a site that takes one asks for
+local OPTIONAL = 0x80
+local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC = 1, 2, 3, 4
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
@@ -37,21 +40,28 @@ local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, 
                 item = 18, split = 19, switch = 22, case = 23, table = 24, col = 25, foot = 26, popover = 30,
                 canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
                 bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
-                status = 33, tools = 31, panes = 35, pane = 36 }
+                status = 33, tools = 31, text_editor = 34, panes = 35, pane = 36 }
 -- an image is its text ("own:KEY"), which a card's image= hands the picture body
 local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL, image = TEXT }
 local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT, image = TEXT }
 -- a prop whose value is a literal the dump prints as one (its Python repr)
 local LIT = { kind = 1, wrap = 1, face = 1, size = 1, align = 1, alone = 1, span = 1, arg = 1, grow = 1, max = 1,
               secret = 1, commit = 1, look = 1, cur = 1, current = 1, check = 1, follow = 1, snap = 1, gutter = 1, filter = 1, dir = 1,
-              icons = 1, rule = 1, flow = 1, edit = 1 }
+              icons = 1, rule = 1, flow = 1, edit = 1, find = 1, marks = 1 }
+-- a document's fields, as its model holds them (uitree.py's DOC_ORDER: their names' order), after
+-- the row's key "doc"
+local DOC_ORDER = { "can_redo", "can_undo", "col", "edits", "line", "lines", "match", "matches", "sel", "word" }
+local DOC_TYPES = { can_redo = BOOL, can_undo = BOOL, word = TEXT }
 local FIX = "leave it out of the page: the C engine refuses it by name"
 
 local X = nil                   -- the store, made at the first frame
 local SLOT, NAMES, TYPES = {}, {}, {}   -- a state's slot by name; the name and declaration by slot
 local AIDX, ACTS = {}, {}       -- an action's index by name; the action by index
 local LETTERS = {}              -- the letter keys the actions declare, as key codes
-local PUSHED = {}               -- each state's write count (a derive's value) as last pushed
+local PUSHED = {}               -- each state's write count as last pushed
+local DOC_HELD = {}             -- each document state's document as the store holds it
+local DUES = {}                 -- a work's name -> its due= in the store (uit_expr)
+local EXPRS = {}                -- a page's templated title -> its uit_expr, which the layer's trace names the page by
 local LOWERED = nil             -- the page whose tree the store holds
 local KEYS = {}                 -- the keys of the lowered page's nodes: a row's node its model's name, a
                                 -- field "field", any other true
@@ -60,7 +70,7 @@ local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of t
 local ROWS = false              -- the lowered page lists rows (whose keys are data)
 local POINTERS = {}             -- each canvas of the lowered page a pointer is routed to: { node, key, its pointer= action, in a popover or a dialog }
 local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
-local READS_OF = {}             -- a canvas's node -> the states its draw may read (reads=), a set
+local RUNNING = 0               -- what runs (uit_run's UIT_RUN_*), the store's once it is made
 local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
 local PANE_KEY = {}             -- a pane's node -> its key
 local PANE_ROOTS = {}           -- the outermost panes: { node, focused=, grown= }
@@ -69,6 +79,7 @@ local PANE_KIDS = {}            -- a pane's or panes' node -> the panes and pane
 local PANE_CUR = nil            -- the key of the pane the keys reach
 local FOCUS_SEEN = nil          -- the focus the workspace last followed
 local FRAMED = nil              -- the outermost panes the last frame showed
+local ENDS = {}                 -- a panes' or a dialog's node -> its place: a refusal at the build's end names it
 local FRAMES = 0                -- the frames run
 local HELD = nil                -- the canvas a press started on, held until its release
 
@@ -79,7 +90,10 @@ end
 -- a refusal of the engine's at `at`: a mistake the contract names, or what it does not draw yet
 local function check(r, what, at)
   if r >= 0 then return r end
-  if r == E_CHECK then fail(X:error_code(), at, what .. ": " .. X:error()) end
+  if r == E_CHECK then
+    local fix = X:error_fix()
+    fail(X:error_code(), at, what .. ": " .. X:error(), nil, nil, fix ~= "" and fix or nil)
+  end
   fail("E00", at, "the C engine does not draw " .. what .. " yet (" .. X:error() .. ")", nil, nil, FIX)
 end
 
@@ -105,11 +119,15 @@ local function declare()
                          "the state " .. q(fname), "load")
         SLOT[fname], NAMES[fs], TYPES[fs] = fs, fname, ft
       end
+    elseif ty.t == "doc" then   -- its fields one row of a model of its own, the state a row_of of it
+      check(X:state(name .. "#doc", MODEL, nil), "the state " .. q(name), "load")
+      local s = check(X:state(name, ROWOF, nil), "the state " .. q(name), "load")
+      SLOT[name], NAMES[s], TYPES[s] = s, name, ty
     elseif not BASE[ty.t] then
       fail("E00", "load", "the C engine does not hold the state " .. q(name) .. " (" .. ty.t .. ") yet", nil, nil, FIX)
     else
       local vals = ty.t == "enum" and table.concat(ty.values, "\0") or nil
-      local s = check(X:state(name, BASE[ty.t], vals), "the state " .. q(name), "load")
+      local s = check(X:state(name, BASE[ty.t] | (ty.opt and OPTIONAL or 0), vals), "the state " .. q(name), "load")
       SLOT[name], NAMES[s], TYPES[s] = s, name, ty
     end
   end
@@ -134,6 +152,11 @@ local function declare()
       end
     elseif ty.t == "rowof" then
       check(X:row_of(SLOT[name], SLOT[ty.model]), "the row_of " .. q(name), "load")
+    elseif ty.t == "doc" then
+      local types = { string.char(TEXT) }
+      for i, f in ipairs(DOC_ORDER) do types[i + 1] = string.char(DOC_TYPES[f] or INT) end
+      check(X:model(SLOT[name] - 1, "doc\0" .. table.concat(DOC_ORDER, "\0"), table.concat(types), 0), "the document " .. q(name), "load")
+      check(X:row_of(SLOT[name], SLOT[name] - 1), "the document " .. q(name), "load")
     end
   end
   for _, name in ipairs(sorted(LABELS)) do
@@ -141,6 +164,9 @@ local function declare()
     local keys, words = {}, {}
     for _, k in ipairs(sorted(t)) do keys[#keys + 1] = k; words[#words + 1] = t[k] end
     check(X:labels(name, table.concat(keys, "\0"), table.concat(words, "\0")), "the labels " .. q(name), "load")
+  end
+  for _, d in ipairs(DERIVES) do
+    check(X:derive(SLOT[d.name], d.src, d.kind == "text"), "the derive " .. q(d.name), d.at)
   end
   for _, name in ipairs(ACTION_ORDER) do
     local a = ACTIONS[name]
@@ -164,6 +190,13 @@ local function declare()
       check(X:action_chars(i, a.chars), "the action " .. q(name) .. "'s chars", a.at)
       for c in a.chars:gmatch(".") do LETTERS[#LETTERS + 1] = string.byte(c) end
     end
+  end
+  for _, w in ipairs(WORKS) do
+    DUES[w.name] = check(X:expr(w.due, true), "the work " .. q(w.name) .. "'s due", w.at)
+  end
+  for _, name in ipairs(PAGE_ORDER) do
+    local t = PAGES[name].title
+    if t:find("[{}]") and not EXPRS[t] then EXPRS[t] = check(X:expr(t, false), "the page " .. q(name) .. "'s title", PAGES[name].at) end
   end
   local seen, once = {}, {}
   for _, code in ipairs(LETTERS) do
@@ -196,15 +229,14 @@ end
 local function push(name)
   local s, ty = SLOT[name], DECL[name]
   local v = V[name]
-  if ty.derived then
-    v = DERIVED[name]()
-    if PUSHED[name] == v and PUSHED[name] ~= nil then return end
-    PUSHED[name] = v
-  else
-    PUSHED[name] = VER[name] or 0
-  end
+  PUSHED[name] = VER[name] or 0
   local t = ty.t
-  if t == "model" then
+  if t == "doc" then              -- the store holds the document, which it reads itself
+    if DOC_HELD[name] ~= v then
+      check(X:set_doc(s, v), "the document " .. q(name), "frame")
+      DOC_HELD[name] = v
+    end
+  elseif t == "model" then
     local out = {}
     for _, r in ipairs(v.rows) do
       for _, f in ipairs(ty.order) do out[#out + 1] = cell(ty.fields[f].t, r[f]) end
@@ -218,10 +250,10 @@ local function push(name)
   else put(s, t, v) end
 end
 
--- each state whose writes moved since it was pushed, pushed; each derive whose value moved
+-- each state whose writes moved since it was pushed, pushed; a derive is the engine's own
 local function committed()
   for name, ty in pairs(DECL) do
-    if ty.derived or PUSHED[name] ~= (VER[name] or 0) then push(name) end
+    if not ty.derived and PUSHED[name] ~= (VER[name] or 0) then push(name) end
   end
 end
 
@@ -267,6 +299,10 @@ local function drain()
     local k, a, m, r, text = X:next()
     if k == nil then break end
     if k == EV_WRITE then pull(a)
+    elseif k == EV_DOC then       -- typed into its document: a write, which the store made
+      local name = NAMES[a]
+      touched(name)
+      PUSHED[name] = VER[name]
     elseif k == EV_CELL then pull_cell(a, m, r)
     elseif k == EV_ACTION then
       local act = ACTS[a]
@@ -299,7 +335,8 @@ local function c_key(n)
   if k == "page" then return "page" end
   if k == "button" or k == "link" then return n.o.arg ~= nil and n.action .. "/" .. tostring(n.o.arg) or n.action end
   if k == "item" or k == "card" then return n.action end
-  if k == "toggle" or k == "slider" or k == "field" or k == "seg" or k == "text_view" or k == "tabs" or k == "cells" then return n.a[2] end
+  if k == "toggle" or k == "slider" or k == "field" or k == "seg" or k == "text_view" or k == "tabs" or k == "cells"
+     or k == "text_editor" then return n.a[2] end
   if k == "rows" or k == "table" or k == "cards" or k == "hints" then return n.a[1] end
   if k == "switch" then return "switch:" .. n.a[1] end
   if k == "foot" then return "foot" end
@@ -352,7 +389,7 @@ local SHAPE = {
   pane = { takes = { "min", "offered" } },
 }
 -- the kinds that stand only on a placed page: a page that holds one is placed (uit_set_placed)
-local PLACED = { panes = true, pane = true, tools = true }
+local PLACED = { panes = true, pane = true, tools = true, text_editor = true }
 -- a prop given as a list that is one prop: its values joined, as the Python layer joins a tuple
 local JOINED = { sizes = 1 }
 
@@ -362,6 +399,7 @@ local function lower_node(n, parent, path, model, modal)
   local key = c_key(n)
   KEYS[key] = model or n.kind == "field" and "field" or true
   local me = check(X:node(kind, key, parent), "ui." .. n.kind .. " " .. q(key), n.at)
+  if n.kind == "panes" or n.kind == "dialog" then ENDS[me] = n.at end
   local function prop(k, v)
     if v == nil then return end
     if type(v) == "table" and JOINED[k] then
@@ -428,11 +466,6 @@ local function lower_node(n, parent, path, model, modal)
   if n.kind == "canvas" then
     DRAWS[me] = n.o.draw
     if n.o.keys then CANVAS_KEYS[key] = { n.o.keys, model, "keys on canvas " .. q(key) } end
-    if n.o.reads then
-      local r = {}
-      for _, name in ipairs(n.o.reads) do r[name] = true end
-      READS_OF[me] = r
-    end
     if n.o.pointer then POINTERS[#POINTERS + 1] = { me, key, n.o.pointer, modal, model } end
   end
   if n.action then check(X:node_action(me, AIDX[n.action]), "ui." .. n.kind .. " " .. q(key) .. "'s action", n.at) end
@@ -487,13 +520,14 @@ local function holds_placed(n)
 end
 
 local function lower(p)
-  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, false, {}, {}, nil, {}, {}
+  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN = {}, false, {}, {}, nil, {}
   CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, FOCUS_SEEN = {}, {}, {}, {}, {}, nil
-  PANES, PANE_KIDS, FRAMED = {}, {}, nil
+  PANES, PANE_KIDS, FRAMED, ENDS = {}, {}, nil, {}
   X:set_placed(holds_placed(p.root))
   X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
   lower_node(p.root, -1, p.def.name)
-  check(X:build_end(), "the page " .. q(p.def.name), p.def.at)
+  local r = X:build_end()
+  if r < 0 then check(r, "the page " .. q(p.def.name), ENDS[X:error_node()] or p.def.at) end
   anchors(p.root)
 end
 
@@ -529,6 +563,7 @@ end
 local function made()
   if X then return X end
   X = NEW()
+  X:run(RUNNING, -1)
   X:pics((rawget(_G, "W") or 320) * (rawget(_G, "H") or 240) * 4, pic_source)
   BACK_PICS.moved = function(text) X:pics_changed(text) end
   X:on_draw(function(node, x, y, w, h, m, ri)
@@ -537,7 +572,7 @@ local function made()
       local r = DRAWN[node]
       if r then r[1], r[2], r[3], r[4], r[5] = x, y, w, h, FRAMES else DRAWN[node] = { x, y, w, h, FRAMES } end
       local ok, err
-      reading(READS_OF[node])
+      local ran = X:run(3, node)            -- a canvas's draw runs: the run rules' R01 and S06
       if m >= 0 and ri >= 0 then             -- a canvas in a rows' body: handed its row
         local model = V[NAMES[m]]
         local row = model.rows[ri + 1]
@@ -545,14 +580,75 @@ local function made()
       else
         ok, err = pcall(f, x, y, w, h)
       end
-      reading(nil)
+      X:run(ran, -1)
       if not ok then error(err, 0) end
     end
   end)
   declare()
-  for name in pairs(DECL) do push(name) end
+  for name, ty in pairs(DECL) do if not ty.derived then push(name) end end
   X:open()
   return X
+end
+
+-- what the engine computes, over the state the handlers wrote so far (pushed first)
+local function now()
+  made()
+  committed()
+  return X
+end
+
+I.BACK.declare = made
+
+-- what runs entered (uit_run): the store keeps it once made, and answers the run rules by it
+I.BACK.runs = function(what)
+  local was = RUNNING
+  RUNNING = what
+  if X then X:run(what, -1) end
+  return was
+end
+
+-- op on `k` (a state's name, or a command's) now: nil, or the run rule's refusal (the code and
+-- message); with no store yet, the rules alone over what runs
+I.BACK.gate = function(op, k)
+  local r
+  if not X then
+    if not RUN then return end
+    return RUN(RUNNING, op, op == 0 and DECL[k] and DECL[k].derived and 1 or 0, k)
+  elseif op <= 1 then
+    local s = SLOT[k]
+    if not s then return end
+    r = op == 0 and X:write(s) or X:read(s)
+  else
+    r = X:command(op, k)
+  end
+  if r >= 0 then return end
+  return X:error_code(), X:error(), "", "", X:error_fix()
+end
+
+-- page p lowered into the store, never drawn: the engine's dump of it
+I.BACK.check = function(p)
+  made()
+  lower(p)
+  LOWERED = nil
+  return X:dump()
+end
+
+I.BACK.derived = function(name)
+  local x = now()
+  x:derive_settle()
+  if DECL[name].t == "bool" then return x:get_int(SLOT[name]) ~= 0 end
+  return x:get_text(SLOT[name])
+end
+
+I.BACK.holds = function(name) return now():action_holds(AIDX[name]) end
+
+I.BACK.due = function(name) return now():expr_holds(DUES[name]) end
+
+-- a page's title now (a template's text, rendered by the engine)
+I.BACK.text = function(src)
+  if not src:find("[{}]") then return src end
+  local x = now()
+  return x:expr_text(EXPRS[src])
 end
 
 -- The host's back (the bar's chevron, Esc, B), which the frame before offered
@@ -955,13 +1051,16 @@ I.BACK.frame = function(p)
   committed()
   pointers()
   if not took then letters() end
+  local fa = R.focus_asked                   -- the last frame judged an app's ui.focus
+  if fa then
+    R.focus_asked = nil
+    check(X:focus_missed(), "ui.focus(" .. q(fa.key) .. ")", fa.at)
+  end
   local pf = R.pending_focus
   if pf then
     R.pending_focus = nil
-    if not KEYS[pf.key] and not (ROWS and pf.key:find("/", 1, true)) then
-      fail("N08", pf.at, "ui.focus(" .. q(pf.key) .. ") names no node on the page", "a node's key", q(pf.key))
-    end
     check(X:want_focus(pf.key), "ui.focus(" .. q(pf.key) .. ")", pf.at)
+    R.focus_asked = pf
   end
   if X:backed() and not back_grown() then back() end
   FRAMES = FRAMES + 1

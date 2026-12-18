@@ -252,13 +252,14 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 3
+API_LEVEL = 6
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
-# row moy_present_lut.
+# row moy_present_lut; level 4 the text editor's look="ring"; level 5 a prose
+# text view's links (links=, on=); level 6 the cart verb add_actor.
 API_FROZEN = True
-# API fingerprint: level 3 sha256 d8461b84ac99ffbf4d2084388731f518946ead8b86ad1f766bbc3639c3e15b31
+# API fingerprint: level 6 sha256 30e96a5c3ac8c9b93655c473797f2425f338fbba01a9f2596ae6c8f788ecb023
 API_LOWEST = 1
 
 
@@ -375,6 +376,7 @@ def id_in_folder(cid, path, folders=None):
 # by what its manifest says: nothing a user cart's manifest can copy (its id,
 # its title, a marker permission, `"system": true`) makes it one.
 _SEEDED = {}
+_NS_DOT = BUILTIN_NS + "."
 
 
 def _root_key(root):
@@ -429,6 +431,29 @@ def builtin_name(path):
         return None
     roster = _SEEDED.get(p[:cut].rstrip("/")) if cut >= 0 else None
     return name if roster is None or name in roster else None
+
+
+def is_builtin(path):
+    """`builtin_name(path) is not None`, answered for a path as the store
+    spells it (no backslash) allocating nothing: a launch asks it."""
+    if not isinstance(path, str) or "\\" in path:
+        return builtin_name(path) is not None
+    cut = path.rfind("/")
+    if not path.startswith(_NS_DOT, cut + 1):
+        return False
+    if cut < 0:
+        return True
+    end = cut
+    while end > 0 and path[end - 1] == "/":
+        end -= 1
+    for root in _SEEDED:
+        if len(root) == end and path.startswith(root):
+            n = len(path) - cut - 1
+            for name in _SEEDED[root]:
+                if len(name) == n and path.endswith(name):
+                    return True
+            return False
+    return True
 
 
 def cart_folder(name, ns=None):

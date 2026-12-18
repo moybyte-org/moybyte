@@ -43,8 +43,9 @@ thing the store holds across them, so its rows are what take handles.
   reread(path) -> entry | None     the cart folder at `path` read again, with
                                    its "h": `catalogue`'s reconcile for that
                                    one folder (see below)
-  load(h, lean) -> cart | None     one cart whole: its entry and its payloads
-                                   (lean: but its sprites' text, moy_carts.load)
+  load(h, lean, into) -> cart|None one cart whole: its entry and its payloads
+                                   (lean: but its sprites' text; into: the
+                                   shelf's entry filled, moy_carts.load)
   path(h) -> str                   the cart's folder, composed from its root
                                    and its folder name (moy_store_base)
   handle(path) -> h                the row for a cart folder, made if absent,
@@ -179,6 +180,24 @@ def seed(seed, root, shelf, progress=None):
     return [byname[name] for name in sorted(byname)]
 
 
+def seed_core(seed, root, shelf):
+    """The core carts (`moy_carts.CORE`, the shell's apps) of the roster
+    `seed` that `shelf` lacks, written alone: a store whose seed ran out of
+    room still gets the carts the shell cannot do without, where they fit,
+    before any other built-in. The shelf read again when one was written,
+    else `shelf`; the store's error where one does not fit."""
+    packed = moy_carts.is_packed(seed)
+    have = set(e["path"][len(root) + 1:] for e in shelf)
+    core = []
+    for item in seed:
+        f = cart_folder(item[0] if packed else item["title"], BUILTIN_NS)
+        if moy_carts.is_core(f) and f not in have:
+            core.append(item)
+    if not core or not moy_carts.seed_any(core, root, {}):
+        return shelf
+    return catalogue(root)
+
+
 def entry(h):
     e = moy_carts.entry(path(h))
     if e:
@@ -186,8 +205,8 @@ def entry(h):
     return e
 
 
-def load(h, lean=False):
-    c = moy_carts.load(path(h), lean)
+def load(h, lean=False, into=None):
+    c = moy_carts.load(path(h), lean, into)
     if c:
         c["h"] = h
     return c
@@ -240,37 +259,41 @@ def create(title, root=CARTS_DIR, **fields):
 # The Lua starter: NEW_TEMPLATE's game (moy_carts) in Lua, line for line, so
 # a new game is the same game in either language.
 NEW_LUA_SRC = (
-    "-- My new game: steer the dot onto the star.\n"
-    "x = 0\n"
-    "y = 0\n"
-    "star_x = 0\n"
-    "star_y = 0\n"
-    "score = 0\n"
+    "-- My new game: steer the dot onto every star.\n"
+    "\n"
+    "function stars()\n"
+    "  for i = 1, 5 do\n"
+    "    add_actor('star', 0, 16 + flr(rnd(W - 32)), 24 + flr(rnd(H - 40)))\n"
+    "  end\n"
+    "end\n"
     "\n"
     "function _init()\n"
-    "  x, y = W // 2, H // 2\n"
-    "  star_x, star_y = 60, 60\n"
-    "  score = 0\n"
+    "  stars()\n"
+    "  add_actor('dot', 0, W // 2, H // 2)\n"
     "end\n"
     "\n"
     "function _update(dt)\n"
+    "  local dot = actors('dot')[1]\n"
     "  local speed = 120 * dt\n"
-    "  if btn('left') then x = x - speed end\n"
-    "  if btn('right') then x = x + speed end\n"
-    "  if btn('up') then y = y - speed end\n"
-    "  if btn('down') then y = y + speed end\n"
-    "  if math.abs(x - star_x) < 10 and math.abs(y - star_y) < 10 then\n"
-    "    score = score + 1\n"
-    "    star_x = 16 + flr(rnd(W - 32))\n"
-    "    star_y = 24 + flr(rnd(H - 40))\n"
+    "  if btn('left') then move_actor(dot, -speed, 0) end\n"
+    "  if btn('right') then move_actor(dot, speed, 0) end\n"
+    "  if btn('up') then move_actor(dot, 0, -speed) end\n"
+    "  if btn('down') then move_actor(dot, 0, speed) end\n"
+    "  for _, star in ipairs(actors('star')) do\n"
+    "    if touching(star, dot) then remove_actor(star) end\n"
     "  end\n"
+    "  if #actors('star') == 0 then stars() end\n"
     "end\n"
     "\n"
     "function _draw()\n"
     "  cls(col(cfg('bg', 'dark_blue')))\n"
-    "  circ(star_x, star_y, 4, col('white'))\n"
-    "  circ(flr(x), flr(y), cfg('size', 8), col(cfg('color', 'yellow')))\n"
-    "  print('SCORE ' .. score, 8, 8, col('white'))\n"
+    "  for _, star in ipairs(actors('star')) do\n"
+    "    circ(star.x + 4, star.y + 4, 4, col('white'))\n"
+    "  end\n"
+    "  for _, dot in ipairs(actors('dot')) do\n"
+    "    circ(dot.x + 4, dot.y + 4, cfg('size', 8), col(cfg('color', 'yellow')))\n"
+    "  end\n"
+    "  print('STARS LEFT ' .. #actors('star'), 8, 8, col('white'))\n"
     "end\n"
 )
 

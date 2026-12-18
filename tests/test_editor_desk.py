@@ -809,6 +809,227 @@ def test_closing_the_editor_keeps_a_game_moved_to_a_window(desk):
     assert ws.wm.focus_key == "desktop" and not ws.run.player.pace.paused
 
 
+def _play_docked(ws, drv):
+    """Code's Run slot playing the cart, the Editor full screen."""
+    _tap(drv, ord("2"), 1)
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(4):
+        drv.frame(DT)
+    game = ws.wm.windows["desktop"]
+    assert ws.wm.windows["menu"].full() and game.docked
+    assert not ws.run.player.pace.paused
+    return game
+
+
+def _shows_alone(ws, game):
+    """Whether the playtest stands on the glass outside its Editor: its
+    window shown with no slot to stand in."""
+    return game.docked is None and not game.minimized and "desktop" in ws.wm.windows
+
+
+def _leave_by_screens(ws, drv):
+    ws.screens.go(0)                             # the bar's desk screen (Super+Left)
+    ws.screens.slide.end()                       # a cut: the slide runs on the wall clock
+
+
+def _leave_by_home(ws, drv):
+    ws.home.home_key()                           # HOME: every window to its chip
+
+
+def _leave_by_chip(ws, drv):
+    for _ in range(2):                           # the Editor's chip: focus it, then
+        ws.wm.chip_tap("menu")                   # minimise it
+        drv.frame(DT)
+        if ws.wm.windows["menu"].minimized:
+            break
+
+
+def _back_by_screens(ws, drv):
+    ws.screens.go(1)
+    ws.screens.slide.end()
+
+
+def _back_by_home(ws, drv):
+    ws.home.home_key()                           # HOME again: every window back
+
+
+def _back_by_chip(ws, drv):
+    ws.wm.chip_tap("menu")
+
+
+@pytest.mark.parametrize("leave, back", [
+    (_leave_by_screens, _back_by_screens),
+    (_leave_by_home, _back_by_home),
+    (_leave_by_chip, _back_by_chip),
+], ids=["screens", "home", "chip"])
+def test_the_editors_game_waits_in_it_while_the_editor_is_off_the_glass(desk, leave, back):
+    """A game run from the Editor never leaves it for a window of its own
+    (#354): the Editor leaving the glass -- the desk's screen, HOME, its
+    chip -- hides the playtest with its run held by the Player's pause
+    (no tick, its music stopped), and the Editor back on the glass gives
+    the run back where it stood, docked in its slot."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    leave(ws, drv)
+    for _ in range(4):
+        drv.frame(DT)
+        assert not _shows_alone(ws, game), "the playtest stood outside its Editor"
+    assert ws.wm.windows["menu"].minimized
+    assert ws.run.player.pace.paused, "the playtest runs on with its Editor gone"
+    back(ws, drv)
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.windows["desktop"] is game and game.docked and not game.minimized
+    assert not ws.run.player.pace.paused
+
+
+@pytest.mark.parametrize("leave, back, holder", [
+    (_leave_by_screens, _back_by_screens, "desktop"),
+    (_leave_by_screens, _back_by_screens, "menu"),
+    (_leave_by_home, _back_by_home, "desktop"),
+    (_leave_by_home, _back_by_home, "menu"),
+    (_leave_by_chip, _back_by_chip, "menu"),     # its chip takes the keys first
+], ids=["screens-game", "screens-editor", "home-game", "home-editor", "chip-editor"])
+def test_the_keys_go_back_to_whichever_held_them_when_the_editor_left(desk, leave, back, holder):
+    """The Editor back on the glass gives the keys to whichever of it and
+    its playtest held them when it left: a game that held them takes them
+    again with no tap (Junior's music is heard again at once), an Editor
+    that held them keeps them."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.wm.move_focus(holder)
+    drv.frame(DT)
+    leave(ws, drv)
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.focus_key is None
+    back(ws, drv)
+    for _ in range(4):
+        drv.frame(DT)
+    assert game.docked and not game.minimized and not ws.run.player.pace.paused
+    assert ws.wm.focus_key == holder
+
+
+def test_the_chip_of_a_hidden_playtest_brings_its_editor(desk):
+    """A playtest the Editor hides with its run held (a workspace with no
+    game on show) is part of the Editor: its chip brings the Editor to the
+    front, never the game out alone."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.wm.move_focus("menu")                     # the Editor's keys
+    _tap(drv, ord("5"), 1)                       # Sound: no game on show
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.minimized and ws.run.player.pace.paused
+    ws.wm.chip_tap("menu")                       # the focused Editor's chip: off the glass
+    drv.frame(DT)
+    assert ws.wm.windows["menu"].minimized
+    assert "desktop" in [k for k, _r, _t in ws.wm.chip_rects()]
+    ws.wm.chip_tap("desktop")                    # the playtest's chip
+    for _ in range(4):
+        drv.frame(DT)
+        assert not _shows_alone(ws, game), "the playtest stood outside its Editor"
+    assert not ws.wm.windows["menu"].minimized
+
+
+def test_junior_s_game_is_heard_again_after_waiting_with_its_editor(desk):
+    """Junior's docked game is muted while the Editor holds the keys, so
+    HOME, which takes the keys first, held it with no session to give
+    back: once the run is given back with the keys it held, its music is
+    in the mix again with no tap (on glass, 2026-12-17)."""
+    from runtime import audio_session
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv = desk
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == "Moy's Jump"))
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.editor_app.junior
+    ws.text.leave_menu()                         # Play
+    for _ in range(4):
+        drv.frame(DT)
+    game = ws.wm.windows["desktop"]
+    ws.wm.move_focus("desktop")
+    drv.frame(DT)
+    assert game.docked and na.focused() == ws.run.audio.h
+    ws.home.home_key()
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.minimized and ws.run.player.pace.paused and na.focused() == 0
+    ws.home.home_key()                           # back: the keys the game's again
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.docked and not ws.run.player.pace.paused
+    assert ws.wm.focus_key == "desktop" and na.focused() == ws.run.audio.h
+
+
+def test_home_leaves_a_game_moved_to_a_window_playing(desk):
+    """A game the pause card moved to a window of its own is no playtest:
+    HOME shows the desk beside it, its run going on."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.system_key()
+    ws.pause.choose(ws.pause.rows.index(ws.pause.WINDOW))
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.own
+    ws.home.home_key()
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.wm.windows["menu"].minimized and _shows_alone(ws, game)
+    assert ws.wm.focus_key == "desktop" and not ws.run.player.pace.paused
+
+
+def test_a_playtest_paused_when_its_editor_leaves_comes_back_paused(desk):
+    """The pause card open over the playtest when the Editor leaves the
+    glass closes into the Run slot's pause: no card rides over the desk,
+    the run stays held, and the Editor comes back with its slot paused
+    under Play, which gives the run back."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.system_key()                              # Super over the docked game
+    drv.frame(DT)
+    assert ws.pause.open
+    ws.screens.go(0)
+    for _ in range(4):
+        drv.frame(DT)
+        assert not _shows_alone(ws, game)
+    assert not ws.pause.open and ws.run.player.pace.paused
+    ws.screens.go(1)
+    for _ in range(4):
+        drv.frame(DT)
+    d = ws.editor_desk
+    assert d.paused and game.minimized and ws.run.player.pace.paused
+    d.pause(False)
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.docked and not ws.run.player.pace.paused
+
+
+def test_a_workspace_chord_beside_the_focused_game_moves_its_slot(desk):
+    """Ctrl+digits while the docked game holds the keys switch the
+    Editor's workspace on the glass: the Editor, stamped while it is not
+    focused, draws again, so a workspace with no game on show hides the
+    playtest with its run held (the keys back to the Editor) and one
+    with a Run slot shows it there, going on."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    assert ws.wm.focus_key == "desktop"
+    code_slot = game.docked
+    _tap(drv, ord("5"), 1)                       # Sound: no game on show
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.editor_desk.key == "sound"
+    assert game.minimized and ws.run.player.pace.paused
+    assert ws.wm.focus_key == "menu"
+    _tap(drv, ord("1"), 1)                       # Settings: its game pane
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.docked and game.docked != code_slot
+    assert not ws.run.player.pace.paused
+
+
 def _contents(d):
     return [c for pane, _r, _p in d.panes() for c in pane]
 
@@ -1231,7 +1452,7 @@ def test_the_sounds_list_adds_a_sound(desk):
 
 
 def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
-    """#8: Record in the Sounds list takes the microphone (the host's
+    """#70: Record in the Sounds list takes the microphone (the host's
     stand-in), a take becomes a clip of the bank (SPEC.md 8.4) that sfx(n)
     plays, the list draws it as a waveform, and the save writes its file."""
     import os
@@ -1275,7 +1496,7 @@ def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
 
 
 def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
-    """#8: with a clip picked the Music pane shows its waveform and its
+    """#70: with a clip picked the Music pane shows its waveform and its
     tools (Hear, Record again, Rename, Loop) where the step's row and the
     grid were; Record again keeps the sound's index, and adding it and
     recording over it are each one undo step."""

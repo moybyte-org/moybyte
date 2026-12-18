@@ -131,6 +131,26 @@ def test_a_frame_that_draws_only_the_game_rotates_only_its_rows(src):
         assert g.frame(game)[1] == [rows]
 
 
+def test_a_runs_end_gives_back_the_copies_sized_to_its_game():
+    """The canvas's view crop and the compositor's copy of the game are the
+    game's: a run's end (release_fold) gives both back, and the next game
+    frame makes the crop again and draws as before."""
+    g = Glass()
+    gc, src = _game(), (8, 8, 300, 220)
+    dropped = []
+    drop = g.comp.drop_scratch
+    g.comp.drop_scratch = lambda: (dropped.append(1), drop())
+    g.frame(lambda cv: (cv.cls(3), cv.blit_game(gc, 160, 40, 3, src=src)))
+    assert g.cv._view_crop is not None
+    held = glass_binding.live_bytes()
+    g.cv.release_fold()
+    assert g.cv._view_crop is None, "the crop went with the run"
+    assert glass_binding.live_bytes() <= held - 300 * 220 * 2, "and its pixels"
+    assert dropped == [1], "the compositor's copy went with it"
+    paint, _ = g.frame(lambda cv: (cv.cls(3), cv.blit_game(gc, 160, 40, 3, src=src)))
+    assert bytes(paint) == _flat(gc, 160, 40, 3, src)
+
+
 @pytest.mark.parametrize("told", ["console", "window"])
 def test_what_is_painted_over_the_game_shows_over_it(told):
     """A frame that paints over the game it composited -- the pause card over
@@ -175,4 +195,9 @@ def test_a_window_stamp_rides_the_rotated_queue_whole_or_not_at_all():
     assert g.comp._stamp_pending == (g.cv._buf, LW, LH, 300, 200, win._buf, 512, 480)
     g.comp._stamp_pending = None
     assert g.cv.blit_strip_async(win, 900, 200) is False, "off the edge: the CPU stamps it"
+    assert g.comp._stamp_pending is None
+    scrim = g.cv.new_layer(LW, LH - 40)
+    assert scrim.w * scrim.h > g.comp.full_px
+    assert g.cv.blit_strip_async(scrim, 0, 40) is False, \
+        "a stamp the frame rotates whole: the CPU copies it beside the last rotate"
     assert g.comp._stamp_pending is None

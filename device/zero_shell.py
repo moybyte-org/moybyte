@@ -86,7 +86,7 @@ NOT_RUN, INTERRUPTED = 126, 130     # moy_proc_exit.h: asked a question; Ctrl-C
 SHELL = 1
 # What the server takes of the internal heap: at rest (its face's and
 # server's tasks, made at its start) and with one session beside it,
-# measured on the C3 (2026-12-09, the figures on #81).
+# measured on the C3 (2026-12-09, the figures on #320).
 SSH_NEED = 56 << 10
 NO_MEMORY = "not enough memory"
 

@@ -72,7 +72,7 @@ def _day(t):
 def tz_opened():
     if not len(s.zones):
         # the picker's rows are `wallclock.ZONES`, a constant: made at the first
-        # visit alone, each TZ string parsed for its offset (#84)
+        # visit alone, each TZ string parsed for its offset (#352)
         s.zones = [{"tz": tz, "place": place, "off": _wc.utc_label(_wc.parse(tz)[1])}
                    for place, tz in _wc.ZONES]
     s.zone = _wc.zone()
@@ -247,7 +247,7 @@ def bt_page():
         with ui.group("Bluetooth"):
             ui.toggle("Bluetooth input", "bt_on", on="bt_toggle")
             ui.info("{bt_name}", "{bt_state}")
-            ui.label("{bt_msg}", shown="bt_msg")
+            ui.label("{bt_msg}", wrap="word", lines=3, shown="bt_msg")
         with ui.group("Paired"):
             ui.label("None yet.", shown="!paired")
             with ui.rows("paired", cur="bt_psel", changed="bt_picked"):

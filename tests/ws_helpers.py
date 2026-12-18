@@ -56,6 +56,34 @@ def hold_ticks(monkeypatch, now):
     monkeypatch.setattr(ticks, "time", _HeldTime(now))
 
 
+class _StoppedTime(_HeldTime):
+    """`_HeldTime` with `ticks_us` held too, at the same instant."""
+
+    def ticks_us(self):
+        return self._now[0] * 1000
+
+
+class stopped_clock:
+    """`with stopped_clock(ms):` the console's tick clock, milliseconds and
+    microseconds alike, stands still at `ms` -- the machine as fast as it
+    can be. Every time slice then runs to its end inside one frame (a cover
+    decode, the scheduler's background budget), a cart's tick costs nothing,
+    and nothing that expires on the clock expires: what a frame draws
+    follows from the frames and their `dt` alone, never from how busy the
+    machine running the test is."""
+
+    def __init__(self, ms):
+        self._time = _StoppedTime([ms])
+
+    def __enter__(self):
+        self._was = ticks.time
+        ticks.time = self._time
+        return self
+
+    def __exit__(self, *exc):
+        ticks.time = self._was
+
+
 def fresh_icon_caches(monkeypatch):
     """runtime/toolkit/iconsets.py's module caches, empty for this test alone: what a
     test loads under an image it substitutes (no icon sets, another board's
@@ -568,3 +596,13 @@ def paint_grid_at(pl):
     last frame placed it, inside the layout's margins (None before it drew)."""
     r = pl.rect_of("grid")
     return None if r is None else (r[0] + pl.layout.gm, r[1] + pl.layout.gmv)
+
+
+def saved_pmem(folder):
+    """The cells a cart folder's pmem.bin holds, as a list of 256 ints
+    (moy_carts.load_pmem into a Pmem's buffer)."""
+    from runtime import moy_carts
+    from runtime.widgets import Pmem
+    pm = Pmem()
+    moy_carts.load_pmem(str(folder), pm.cells)
+    return pm.values()

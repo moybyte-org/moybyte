@@ -106,10 +106,13 @@ def test_the_console_starts_as_the_stills_were_taken(tmp_path, monkeypatch):
     assert build.STILL_QUERY == ("?desktop=1&edit=moybyte.star_catcher.moy"
                                  "&tab=code&play=1")
     # The capture fails unless the Editor is a window, its game plays and the
-    # game's frame is clean on both sides of the shot (no catch flash).
+    # frame shot is clean (no catch flash): the frame the wait checked, copied
+    # aside in the same call, not the canvas as it is by the shot.
     assert "s.wins.menu[2] < 1024" in build.STILL_STATE
-    assert "__stillClean()" in build.STILL_STATE and "__stillClean()" in build.STILL_WAIT
     assert "'desktop' in s.wins" in build.STILL_STATE
+    assert "__stillTake(s.wins.desktop)" in build.STILL_WAIT
+    assert build.STILL_SHOT == {"shot": "still", "canvas": "window.__still"}
+    assert "__stillClean(window.__still, window.__stillRect)" in build.STILL_STATE
 
 
 def test_a_failed_capture_stops_the_build(tmp_path, monkeypatch):

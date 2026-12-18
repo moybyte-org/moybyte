@@ -29,6 +29,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_sha256.h"
+
 // -- the pure half -------------------------------------------------------------------
 
 #define MOY_URL_HOST_MAX 128
@@ -38,16 +40,6 @@
 int moy_url_parse(const char *url, int *tls, char *host, size_t host_cap,
                   uint16_t *port, const char **path);
 
-typedef struct {
-    uint32_t h[8];
-    uint64_t len;
-    uint8_t buf[64];
-    uint32_t fill;
-} moy_sha256_t;
-
-void moy_sha256_init(moy_sha256_t *s);
-void moy_sha256_update(moy_sha256_t *s, const void *p, size_t n);
-void moy_sha256_final(moy_sha256_t *s, uint8_t out[32]);
 
 #define MOY_OTA_KEY_BYTES 256       // RSA-2048
 #define MOY_OTA_EXPONENT 65537u
@@ -315,6 +307,13 @@ const char *moy_ota_error(void);
 // the heap.
 void moy_ota_reserve(void);
 
+// The baked manifest url of `channel` for `board`, the release a console
+// updates from when nothing names another (device/moy_ota.py's
+// default_manifest_url): "unstable" is firmware-beta, any other
+// firmware-latest. The kernel's recovery floor and the installer read it.
+#define MOY_OTA_RELEASES "https://os.moybyte.com/releases/"
+void moy_ota_release_url(char *out, size_t cap, const char *channel, const char *board);
+
 // Fetch and judge a manifest (moy_ota_judge) under the trusted keys, then
 // what it needs of this board (moy_ota_needs): OK, CABLE or FRESH and its text
 // (a kernel buffer, freed with moy_net_free), ABSENT, or ERR. CABLE and FRESH
@@ -372,7 +371,7 @@ void moy_slot_abort(void);
 int moy_slot_exists(void);
 int moy_table_read(uint32_t at, void *p, size_t n);
 
-// THE INSTALLER (native/moy_installer, #111). A board with one app slot keeps
+// THE INSTALLER (native/moy_installer, #385). A board with one app slot keeps
 // the installer in its factory partition, and an update goes through it:
 // the OS stages the image and its manifest on the card (MOY_OTA_SINK_FILE,
 // MOY_INSTALLER_CARD_BIN and _JSON), or, with no card, hands the installer
@@ -400,7 +399,7 @@ int moy_installer_speaks_of(const char *version);
 int moy_installer_boot(const char *manifest, size_t n);
 void moy_installer_forget(void);
 
-// THE INSTALLER'S UPDATE (#111 decision 3): the OS writes the factory
+// THE INSTALLER'S UPDATE (#385 decision 3): the OS writes the factory
 // partition while it runs from ota_0. A manifest's `installer` block
 // ({"speaks", "size", "sha256", "url"}, under `installer_sig`) names the
 // board's installer; the updater writes it before the update it rides with

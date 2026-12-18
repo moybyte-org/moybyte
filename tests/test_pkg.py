@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import ota_sign  # noqa: E402
+from ota_sign import rsa_check  # noqa: E402
 from test_ota_signing import TEST_D, TEST_KEYS, TEST_N  # noqa: E402
 
 BASE = "https://carts.example/repo"
@@ -31,7 +32,7 @@ def _sign(data, d=TEST_D):
     """tools/ota_sign.py's signed document, with the test key's modexp."""
     body = ota_sign.index_unsigned(data)
     digest = hashlib.sha256(ota_sign.INDEX_SCHEME + body).digest()
-    block = ota_sign.pkcs1_v15_block(digest, (TEST_N.bit_length() + 7) // 8)
+    block = rsa_check.block(digest, (TEST_N.bit_length() + 7) // 8)
     sig = "%x" % pow(int.from_bytes(block, "big"), d, TEST_N)
     return body[:-1] + ota_sign.INDEX_TAIL + sig.encode() + b'"}\n'
 

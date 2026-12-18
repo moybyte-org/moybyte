@@ -51,14 +51,35 @@
 typedef void (*moycore_layer_blit_fn)(void *state, moy_canvas *dst,
                                       const moy_canvas *src, int cam_x, int cam_y,
                                       int edited);
+/* The restore's prediction forgotten: any copy in flight waited for, and no
+ * layer named. A layer's pixels go back only after this (THE PREDICTION
+ * GOES FIRST, moycore_layers_forget). */
+typedef void (*moycore_layer_forget_fn)(void *state);
 
 typedef struct {
     moy_console *con;            /* whose canvas a layer method swaps */
     moy_pixel   *pix;            /* parked by the bind, taken by the canvas */
     int          w, h;
     moycore_layer_blit_fn blit;  /* the host's, or NULL */
+    moycore_layer_forget_fn forget;  /* the host's, set with blit */
     void        *blit_state;
 } moycore_layers;
+
+/* THE PREDICTION GOES FIRST: the host's restore state names a layer of this
+ * run as its predicted copy's source, and the screen canvas kicks that copy
+ * (a DMA read) at its next frame. Before a layer's pixels go back -- the
+ * run's close, or its owner's end returning the loans the close has not
+ * (moycore_lua_owner_ends) -- the prediction is forgotten and the hooks
+ * unbound: a DMA read of a returned paged buffer is an MMU fault, a panic
+ * (a T-Deck's run ended from the kernel's front, 2026-12-17). */
+static inline void moycore_layers_forget(moycore_layers *ls)
+{
+    if (ls->forget && ls->blit_state)
+        ls->forget(ls->blit_state);
+    ls->blit = NULL;
+    ls->forget = NULL;
+    ls->blit_state = NULL;
+}
 
 /* Park a layer's buffer for the next __layer_canvas. 0 on success; nonzero
  * when the buffer cannot hold w x h pixels. Touches no Lua state. */
@@ -162,6 +183,7 @@ static inline void moycore_layers_open(lua_State *L, moycore_layers *ls,
     ls->con = con;
     ls->pix = NULL;
     ls->blit = NULL;
+    ls->forget = NULL;
     ls->blit_state = NULL;
     luaL_newmetatable(L, MOYCORE_LAYER_MT);
     lua_pop(L, 1);

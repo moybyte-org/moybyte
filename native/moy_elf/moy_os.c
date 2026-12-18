@@ -1365,9 +1365,11 @@ int moy_os_moy_game_snd(const int16_t *pcm, size_t n) {
     thr_t *t = moy_os_enter();
     game_ch_t *ch = ch_of(t);
     moy_os_snd_fn sink = NULL;
+    int s = 0;
     if (ch != NULL) {
         moy_os_lock();
         sink = ch->snd;
+        s = ch->snd_s;
         moy_os_unlock();
     }
     int r = -1;
@@ -1375,7 +1377,7 @@ int moy_os_moy_game_snd(const int16_t *pcm, size_t n) {
         moy_os_errno_set(ENODEV);
     } else {
         uint32_t k = n > 0x7FFFFFFFu ? 0x7FFFFFFFu : (uint32_t)n;
-        uint32_t got = sink(k ? (const uint8_t *)pcm : NULL, k);
+        uint32_t got = sink(s, k ? (const uint8_t *)pcm : NULL, k);
         r = (int)(k && got > k ? k : got);
     }
     moy_os_leave(t);
@@ -1725,13 +1727,14 @@ int moy_os_game_sound(uint32_t pid, int32_t *out, int max) {
     return (int)k;
 }
 
-int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink) {
+int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink, int s) {
     moy_os_proc_t *p = game_of(pid);
     if (p == NULL || p->ch == NULL) {
         return -1;
     }
     moy_os_lock();
     p->ch->snd = sink;
+    p->ch->snd_s = s;
     moy_os_unlock();
     return 0;
 }

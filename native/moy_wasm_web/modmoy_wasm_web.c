@@ -30,7 +30,7 @@
 // The MicroPython module is `moy_wasm`, the engine's name on every tier, with
 // the surface moycore_glue reads: CHIP and FORMAT (None: this engine has no
 // compiled-module tier, so a cart never "needs an update" here), footprint
-// and interp_footprint (one rule), mem() and usable().
+// and interp_footprint (one rule), mem(), usable() and fit().
 
 #include "moy_kmem.h"
 
@@ -79,6 +79,7 @@ EMSCRIPTEN_KEEPALIVE const void *moy_web_app_natives(uint32_t *count)
 // moycore's compiled run has none.
 #if __has_include("moycore_run.h")
 #include "moycore_run.h"
+#include "moy_play.h"
 #else
 const char *moycore_wasm_ext_module(uint32_t i);
 const void *moycore_wasm_ext_rows(uint32_t i, uint32_t *count);
@@ -372,6 +373,33 @@ static mp_obj_t mod_usable(mp_obj_t memory_obj, mp_obj_t module_obj, mp_obj_t in
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mod_usable_obj, mod_usable);
 
+// fit(folder, main, pages[, room]) -> (need, need_block, free, largest), or None: a
+// board's fit() in shape, the Player's check before a load (player_fit.py's
+// `_cart_fit`): footprint() of the cart's main.wasm (moy_play_cart_module,
+// with no compiled-module tier) declaring `pages` of linear memory (at most
+// 1 GiB), and usable(). None with no module or no pages. A board's `room`
+// (its caches dropped first) reads the same here: the browser's memory holds
+// no ledger cache.
+static mp_obj_t mod_fit(size_t n_args, const mp_obj_t *args)
+{
+    mp_obj_t folder = args[0], main_in = args[1], pages_in = args[2];
+    mp_int_t pages = mp_obj_get_int(pages_in);
+    size_t mn;
+    const char *main = mp_obj_str_get_data(main_in, &mn);
+    moy_play_module_t m;
+    if (pages <= 0
+        || !moy_play_cart_module(mp_obj_str_get_str(folder), main, mn, NULL, NULL, &m)) {
+        return mp_const_none;
+    }
+    unsigned long long memory = (unsigned long long)(pages > 16384 ? 16384 : pages) * 65536ull;
+    mp_obj_t *have;
+    mp_obj_get_array_fixed_n(mod_mem(), 5, &have);
+    mp_obj_t t[4] = { mp_obj_new_int_from_ull(memory + m.size), mp_obj_new_int_from_ull(memory),
+                      have[3], have[4] };
+    return mp_obj_new_tuple(4, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_fit_obj, 3, 4, mod_fit);
+
 // -- a WASI command (native/moy_wasm/moy_wasi.h) ---------------------------------
 //
 // The site's build only (MOY_WASI_WEB, `build.sh --site`): the console that
@@ -582,6 +610,7 @@ static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_footprint), MP_ROM_PTR(&mod_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_interp_footprint), MP_ROM_PTR(&mod_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_usable), MP_ROM_PTR(&mod_usable_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fit), MP_ROM_PTR(&mod_fit_obj) },
     { MP_ROM_QSTR(MP_QSTR_mem), MP_ROM_PTR(&mod_mem_obj) },
 #if MOY_WASI_WEB
     { MP_ROM_QSTR(MP_QSTR_command_start), MP_ROM_PTR(&mod_command_start_obj) },

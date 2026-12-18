@@ -1,4 +1,4 @@
-"""Two fingers on the glass (runtime/shell/two_fingers.py, #60): moved
+"""Two fingers on the glass (runtime/shell/two_fingers.py, #242): moved
 together they scroll what the wheel scrolls and pan the views that zoom,
 spread or pinched they zoom those views, and the first finger's press they
 take never draws, selects or taps. A game keeps the raw contacts.
@@ -10,6 +10,8 @@ import os
 import sys
 
 import pytest
+
+from web_host import import_web_boot
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -437,7 +439,7 @@ def test_a_pages_two_fingers_scroll_the_code(desk):
         if d not in sys.path:
             sys.path.insert(0, d)
     try:
-        import web_boot
+        web_boot = import_web_boot()
     except Exception as exc:  # noqa: BLE001 -- a wasm-only dep would skip, not fail
         pytest.skip("web_boot not importable on the host: %s" % exc)
     from runtime import web_input

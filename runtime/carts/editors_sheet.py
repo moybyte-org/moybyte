@@ -6,7 +6,7 @@ and it keeps the encoders off the interpreter), moy_gfx (the sheet's
 decoder, `sheet_hex`) and moy_store_base's `icon_rows` (the rows of a sheet
 an icon is cut from, which the shelf's scan reads straight off the card).
 
-Resident at the idle desk (#112): the desk's icons are IconSheets (chrome,
+Resident at the idle desk (#386): the desk's icons are IconSheets (chrome,
 iconsets) and the cover cache's pictures SpriteSheets."""
 
 from binascii import hexlify as _hexlify
@@ -421,6 +421,14 @@ class IconSheet(SpriteSheet):
         _fill_hex_grid(sheet.pix, sheet.w, sheet.h, text, clear)
         sheet.dirty = False
         return sheet
+
+
+def tile_flags(text):
+    """A flags.moyflags text (SPEC.md 3.5) as its 512-byte tile flag table, in
+    C (moy_gfx's `flags_hex`, moy_codec.h's moy_flags_hex states the grammar:
+    two hex digits a tile, blanks ignored, a short text leaving the rest
+    zero). ValueError for a text that is something else."""
+    return _gfx.flags_hex(text)
 
 
 def _cells(n, cells=None):

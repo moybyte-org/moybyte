@@ -28,11 +28,13 @@
 #include "moy_ui.h"
 #include "moy_ui_text.h"
 
-#define MOY_UI_API_STOPS 48         // the stops one frame records
+#define MOY_UI_API_STOPS 48         // the stops one frame records: what its views show and the
+                                    // nearest past them (mua_beyond), however long a page runs
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
 #define MOY_UI_API_KEEP 16          // the ids whose state is kept
-#define MOY_UI_API_CAPS 16          // the group captions one frame records
+#define MOY_UI_API_BEYOND 8         // the words of the bits that note the stops drawn past a view
+#define MOY_UI_API_CAPS 16          // the group captions one frame records, its views' (cap_note)
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
 #define MOY_UI_API_TIP 48           // a tooltip's text, NUL-terminated
 #define MOY_UI_API_FLOOR 24         // the rects a shift frame's floor holds
@@ -281,6 +283,8 @@ typedef struct {
     uint8_t quiet;                  // a press or a hover on it draws no mark: a text view's
     uint8_t cut;                    // placed while moy_ui_api_cut: inside its page's view, as stacked
     uint8_t open;                   // a field over O2_TYPING: focus coming onto it begins its edit
+    uint8_t gap;                    // stops drawn past the view between it and the one before it
+                                    // were given up (mua_beyond): a walk does not step across
     // A list's or a table's rows across its box, for what a hover marks
     // between passes (moy_ui_api_hover_same): r_h > 0 the pitch, r_org row
     // 0's leading edge on screen with the scroll applied, r_from where rows
@@ -698,6 +702,24 @@ typedef struct {
     uint32_t reveal_id;             // the stop that row is in where it is not the focus, or 0
     uint32_t dup, dup_told;         // a duplicate id this frame (its hash), the last told
     uint16_t lost, lost_told;       // the stops past MOY_UI_API_STOPS this frame, the last told
+    // The stops past the open page's view this frame (mua_beyond): its page;
+    // the run of them recorded last (cur[bey_b0 .. bey_bn), its line's span
+    // along the scroll), which a later line replaces; whether the line first
+    // past the view has begun (and its span); whether the focused stop lay
+    // past it, the line after it due (1) or begun (2, and its span); whether
+    // stops were given up since the last one recorded (the next one's gap).
+    uint8_t bey_pg, bey_b0, bey_bn, bey_a, bey_k, bey_r, bey_gap;
+    // PgUp's or PgDn's steps a frame had no stops for (signed, the next
+    // frame's to take), and how many stops past the view this frame keeps for
+    // them on page reach_pg (signed: before it, after it).
+    int16_t pwalk, reach;
+    uint32_t reach_pg;
+    int16_t bey_blo, bey_bhi, bey_alo, bey_ahi, bey_klo, bey_khi;
+    uint8_t reveal_wait;            // the focus's reveal waits a frame for its stop's record
+    uint8_t focus_new;              // an app moved focus onto a stop the last frame drew past its view
+    // The ids of the stops drawn past their views whose stops were given up (mua_beyond),
+    // this frame's and the last's, as bits of a hash.
+    uint32_t bey_ids[MOY_UI_API_BEYOND], bey_was[MOY_UI_API_BEYOND];
     char dup_name[MOY_UI_API_NAME];
     // The open group (ui.group): its card's top in content coordinates, the
     // rows stacked on it, its last row's box and that row's marks, and the
@@ -986,7 +1008,7 @@ enum {
     MOY_UI_TXO_SEL_R0, MOY_UI_TXO_SEL_C0, MOY_UI_TXO_SEL_R1, MOY_UI_TXO_SEL_C1,
     MOY_UI_TXO_ERR_LINE, MOY_UI_TXO_FIND_CI, MOY_UI_TXO_LEFT, MOY_UI_TXO_MARK,
     MOY_UI_TXO_GEN, MOY_UI_TXO_TOP, MOY_UI_TXO_FONT, MOY_UI_TXO_PAPER, MOY_UI_TXO_FACE,
-    MOY_UI_TXO_KEYS, MOY_UI_TXO_PAN, MOY_UI_TXO_LEN
+    MOY_UI_TXO_KEYS, MOY_UI_TXO_PAN, MOY_UI_TXO_BG, MOY_UI_TXO_LEN
 };
 // MOY_UI_TXO_FACE's: the mono face's cells (the default), or prose in the ui
 // face -- each line a paragraph broken at word breaks across the view, its
@@ -996,6 +1018,18 @@ enum {
 // lays its prose on a part's well (moy_ui_well), in from the page's sides,
 // its paragraphs one under the next and its foot fading where they run on.
 enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
+// A prose view's paragraph marks a link's words between MOY_UI_LINK_OPEN and
+// MOY_UI_LINK_CLOSE (the marks draw nothing): the words drawn as a link
+// (moy_ui_prose_links), each link a stop of its own named "KEY.N" (the
+// view's key, the link's count from 0 over the whole view) where its first
+// line lies, lit while held, or focused where focus draws (not under touch);
+// a view with links takes no keys of its own, but its last link keeps Up
+// and Down while the view runs on past it (Down scrolls on to its end, Up
+// back until the link shows). Every link the text marks is one, however many:
+// a frame takes stops for the links its view shows and the nearest past it
+// on each side, which an arrow steps onto and the reveal scrolls in.
+#define MOY_UI_LINK_OPEN 0x01
+#define MOY_UI_LINK_CLOSE 0x02
 // MOY_UI_TXO_KEYS 1: a view whose rows run past it is a focus stop (no
 // ring): Up and Down scroll it a line while it has rows that way, then step
 // focus on as a list's ends do; PgUp and PgDn scroll it a page less a line,
@@ -1005,14 +1039,23 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // as far as its longest line shows its end, and that frame draws the view
 // whole; the caller holds its columns and reads them back after the frame
 // (moy_ui_api_text_left). A view that does not pan takes no wheel across.
+// MOY_UI_TXO_BG: the token (MOY_UI_T_*) the mono face's rows lie on; -1,
+// or a token the look leaves unset, the surface.
 // The options' defaults, in MOY_UI_TXO_* order: what a face that takes
 // fewer of them fills the rest with.
-#define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0}
+#define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1}
+// The mono face a text view draws in at scale `fs`: `font` where it names a loaded face and the
+// sink is no cart's, else the sink's mono role. Its id; its cell's width, its text's height and
+// its line pitch into out.
+uint32_t moy_ui_api_text_face(const moy_ui_sink_t *s, uint32_t font, int fs, int32_t out[3]);
 // Answers 0, or MOY_UI_API_DEEP.
 int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                              const moy_ui_lines_t *L, const int32_t *opt,
                              const moy_ui_span_t *marks, const moy_ui_over_t *o,
                              int32_t out[2]);
+// The link of prose view `id` its last pass activated (a tap, A or Enter on
+// it), counted from 0 across its paragraphs; -1 none. Reading it spends it.
+int32_t moy_ui_api_text_link(const moy_ui_ctx_t *c, moy_ui_span_t id);
 // The text cell under (px, py) in view `id` as its last pass drew it: its
 // line and column into out, 1; 0 where the point lies off its rows (a
 // column left of the text is 0, past a row's end that row's end where it
@@ -1171,6 +1214,10 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
 // ends it. Answers 0, or MOY_UI_API_DEEP.
 int32_t moy_ui_api_scroll(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                           const moy_ui_over_t *o);
+// The scroll offset of scroll region `id` (0 where none is kept).
+int32_t moy_ui_api_scroll_y(const moy_ui_ctx_t *c, moy_ui_span_t id);
+// Jump scroll region `id` to pixel offset `y` (clamped on its next draw).
+void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y);
 // A text field (§1) editing the `len` bytes at `buf` (`cap` its room): a
 // stop the keys move past until Enter, A, a tap or a click begins its edit
 // (over O2_TYPING, focus coming onto it, or the app's moy_ui_api_focus
@@ -1322,11 +1369,6 @@ void moy_ui_api_grid(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, 
 // draws into it before its next ui call -- and the state bits (§5).
 void moy_ui_api_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t title,
                      moy_ui_span_t sub, const moy_ui_over_t *o, int32_t out[5]);
-// The table drawn last this frame (ui.table): out row 0's top (scrolled),
-// the rows' height, the view's x, y, w and h, the picture column's x and
-// side, where an app draws a row's own picture over its cell; 0 where that
-// table has no picture column or none was drawn.
-int moy_ui_api_table_rows(const moy_ui_ctx_t *c, int32_t out[8]);
 // The table drawn last, its pictures drawn: the fades at the edges its rows
 // run on past, again over its picture column, so a cut row's picture fades
 // with its row (Files' covers).
@@ -2131,6 +2173,12 @@ void moy_ui_api_host_stand(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);
+// A front end draws its own pixels into x, y, w, h this pass, through no part (a canvas
+// in a split's cell): where a shift frame planned before the layout moved finds it inside
+// R, which R's opening would ground over it, the frame draws whole from here, R grounded
+// first (a part does the same for its box).
+void moy_ui_api_own_draw(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t x, int32_t y, int32_t w,
+                         int32_t h);
 // ui.card_clip(rect): `r` (x, y, w, h, in and out) cut to the floor's rect
 // the picture the last card or part answered lies in, which is where the
 // app draws it on a shift frame; 0, `r` as it was, where the frame draws
@@ -2139,11 +2187,6 @@ void moy_ui_api_shift_break(moy_ui_ctx_t *c);
 // of the floor its row lies in (the floor is whole rows there), else to
 // nothing.
 int moy_ui_api_card_clip(const moy_ui_ctx_t *c, int32_t r[4]);
-// ui.band(): the rows of the page being laid out that this frame draws, as
-// x, y, w, h in the page's coordinates (y from its rows' top): the floor's
-// bounding rect on a shift frame, else what shows of the page. 0 where no
-// page is open.
-int moy_ui_api_band(const moy_ui_ctx_t *c, int32_t out[4]);
 // ui.view(): where the next stacked row of the open page, or of the scroll
 // region open innermost, lies and what shows of it, for a list that lays
 // out only the rows in view: out the row cursor (content coordinates), the

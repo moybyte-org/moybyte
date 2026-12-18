@@ -23,11 +23,13 @@ def aud():
     was = a.rate()
     a.set_rate(MIX)
     a.set_out_rate(0)
-    a.snd_close()
+    for s in range(1, a.SND_STREAMS + 1):
+        a.snd_close(s)
     a.bg(None)
     a.focus(0)
     yield a
-    a.snd_close()
+    for s in range(1, a.SND_STREAMS + 1):
+        a.snd_close(s)
     a.bg(None)
     a.focus(0)
     a.set_out_rate(0)
@@ -115,9 +117,10 @@ def test_the_render_ahead_stream_is_added_at_the_output_rate(aud):
     """A compiled cart's `snd` (22.05 kHz frames) plays at its own pitch in a
     48 kHz output: 2.18 output frames a frame."""
     aud.set_out_rate(48000)
-    assert aud.snd_open(4096) == 1
+    s = aud.snd_open(4096)
+    assert s > 0
     tone = [int(8000 * math.sin(2 * math.pi * 500 * i / MIX)) for i in range(2048)]
     buf = (ctypes.c_int16 * len(tone))(*tone)
-    aud._d.moy_audio_snd(buf, len(tone))
+    aud._d.moy_audio_snd(s, buf, len(tone))
     pcm = _render_out(aud, 4000)
     assert abs(_freq(pcm[200:4000], 48000) - 500) < 15

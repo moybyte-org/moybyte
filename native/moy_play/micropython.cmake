@@ -15,6 +15,8 @@ target_sources(usermod_moy_play INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_rt.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_play_rule.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_play.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_play_scripts.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_play_cart.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_shares.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_match.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_match_kernel.c
@@ -36,6 +38,6 @@ target_include_directories(usermod_moy_play INTERFACE ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/../moy_gfx
     ${CMAKE_CURRENT_LIST_DIR}/../moy_lua/lua ${CMAKE_CURRENT_LIST_DIR}/../moy_input
     ${CMAKE_CURRENT_LIST_DIR}/../moy_kernel ${CMAKE_CURRENT_LIST_DIR}/../moy_glass
-    ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
+    ${CMAKE_CURRENT_LIST_DIR}/../moy_ui ${CMAKE_CURRENT_LIST_DIR}/../moy_net)
 
 target_link_libraries(usermod INTERFACE usermod_moy_play)

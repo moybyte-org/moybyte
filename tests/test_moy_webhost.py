@@ -1379,7 +1379,7 @@ def test_a_failed_start_shows_its_reason_and_does_not_raise(tmp_path):
     ws.webhost = _FakeHost(fail="no wifi")
     ws.web.toggle()
     assert ws.web.serving() is False
-    assert "no wifi" in ws.web.label()
+    assert ws.web.why() == "Can't start: no wifi"
 
 
 def test_the_verbs_are_safe_with_no_service(tmp_path):
@@ -1395,7 +1395,7 @@ def test_the_verbs_are_safe_with_no_service(tmp_path):
 
 
 def test_make_webhost_reads_the_wifi_service_lazily():
-    """`ws.wifi` is attached by wire_workstation_core, which has not run when a
+    """`ws.wifi` is attached by build_console, which has not run when a
     board builds this -- so binding the service at construction time would
     capture None forever. The dial reads it when the switch turns."""
     dialled = []
@@ -1594,7 +1594,30 @@ def test_a_failed_start_does_not_park(tmp_path):
     ws.open_settings()
     ws.web.toggle()
     assert ws.wm.top_kind() == "settings" and ws.web.parked is False
-    assert "no wifi" in ws.web.label()
+    assert ws.web.why() == "Can't start: no wifi"
+
+
+def test_a_failed_start_is_a_whole_line_under_the_settings_row(tmp_path):
+    """A dead end (docs/os_voice_v1.md §5): the row stays the way to try
+    again, and the line under it says the refusal and its cause whole, never
+    cut to the row's width; a start that works takes the line away."""
+    import settings_rows        # the console's own module object, as it imports it
+    cause = "the station did not join MoyNet-5G-Long-Name in 20 s (no beacon)"
+    ws = _ws(tmp_path)
+    ws.webhost = _ModeHost(fail=cause)
+    ws.open_settings()
+    ws.web.toggle()
+    for _ in range(3):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert settings_rows.s.web_word == "Off"
+    assert settings_rows.s.web_why == "Can't start: " + cause
+    ws.webhost._fail = None
+    ws.web.toggle()
+    for _ in range(3):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert ws.web.serving() and ws.web.why() == "", "a start that works takes the line away"
 
 
 def test_wasm_mode_holds_the_radio_and_lets_it_go_with_the_socket(tmp_path):
@@ -1621,7 +1644,7 @@ def test_a_failed_start_holds_no_radio(tmp_path):
     ws.webhost = _ModeHost(fail="no wifi")
     ws.open_settings()
     ws.web.toggle()
-    assert "no wifi" in ws.web.label()
+    assert ws.web.why() == "Can't start: no wifi"
     assert ws.leases.holders() == [] and ws.wifi.radio is False
 
 
@@ -2274,13 +2297,19 @@ def test_a_start_with_no_link_returns_at_once_and_the_poll_brings_it_on(tmp_path
         nb._link(None)
 
 
+WC_JOIN_MS = 30000          # moy_net.h's MOY_WC_JOIN_MS (MOY_NET_DIAL_MS)
+
+
 def test_a_join_that_never_gets_a_link_fails_and_says_so(tmp_path):
     failed = []
     nb._link(None)
     h = wh.WebHost(str(_store(tmp_path)), port=free_port(),
                    on_failed=lambda: failed.append(h.error))
     h.start()
-    nb._skew_clock(20001)
+    nb._skew_clock(WC_JOIN_MS - 1)
+    h.poll()
+    assert failed == [] and h.joining
+    nb._skew_clock(2)
     h.poll()
     assert failed == ["no wifi"]
     assert not h.joining and not h.serving

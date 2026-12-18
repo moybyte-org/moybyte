@@ -1822,6 +1822,54 @@ static mp_obj_t mod_usable(mp_obj_t memory_in, mp_obj_t module_in, mp_obj_t inte
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mod_usable_obj, mod_usable);
 
+// fit(folder, main, pages[, room]) -> (need, need_block, free, largest), or None: a
+// cart's load against what this board can give it, the Player's check before
+// it loads (runtime/run/player_fit.py's `_cart_fit`), read whole in C. The
+// module is the one this console loads for the cart in `folder` whose main
+// is `main` (moy_play_cart_module: its own AOT module, else main.wasm on the
+// interpreter), in the shape its session takes (shape()), declaring `pages`
+// of linear memory (at most 1 GiB, past any board's PSRAM): footprint()'s
+// (total, block) and usable()'s (free, largest) for it. None when there is
+// no module to size or no pages: the load answers for itself. With `room`
+// true, read on the VM's task, the caches the load's takes would drop are
+// dropped first, one at a time until it fits or none is left to help
+// (moy_mem_drop): the room the load will find, as the kernel's VM-stop
+// verdict reads it (#389).
+#define FIT_MAX_PAGES 16384
+static mp_obj_t mod_fit(size_t n_args, const mp_obj_t *args)
+{
+    mp_obj_t folder = args[0], main_in = args[1], pages_in = args[2];
+    bool room = n_args > 3 && mp_obj_is_true(args[3]);
+    mp_int_t pages = mp_obj_get_int(pages_in);
+    size_t mn;
+    const char *main = mp_obj_str_get_data(main_in, &mn);
+    moy_play_module_t m;
+    if (pages <= 0 || !moy_play_cart_module(mp_obj_str_get_str(folder), main, mn, KEY_CHIP,
+                                            MOY_WASM_FORMAT_VERSION, &m)) {
+        return mp_const_none;
+    }
+    uint64_t memory = (uint64_t)(pages > FIT_MAX_PAGES ? FIT_MAX_PAGES : pages) * 65536u;
+    int shape = m.interp ? MOY_WASM_SHAPE_INTERP : aot_place(m.module, false, NULL, NULL);
+    uint64_t total, block;
+    moy_wasm_shape_footprint(memory, m.size, shape, moy_pages_from(), &total, &block);
+    bool paged = moy_wasm_wants_pages(memory, m.size, shape, moy_pages_from());
+    uint64_t free_;
+    size_t largest;
+    for (;;) {
+        free_ = moy_wasm_usable_free(memory, m.size, shape, moy_pages_from(),
+                                     heap_caps_get_free_size(PSRAM_CAPS), moy_pages_room());
+        largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
+        if (!room || (free_ >= total && largest >= block)
+            || !moy_mem_drop((size_t)total, paged)) {
+            break;
+        }
+    }
+    mp_obj_t t[4] = { mp_obj_new_int_from_ull(total), mp_obj_new_int_from_ull(block),
+                      mp_obj_new_int_from_ull(free_), INT(largest) };
+    return mp_obj_new_tuple(4, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_fit_obj, 3, 4, mod_fit);
+
 // mem() -> (internal_free, internal_largest, internal_min_since_boot,
 //           psram_free, psram_largest)
 static mp_obj_t mod_mem(void)
@@ -2574,6 +2622,7 @@ static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_footprint), MP_ROM_PTR(&mod_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_interp_footprint), MP_ROM_PTR(&mod_interp_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_usable), MP_ROM_PTR(&mod_usable_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fit), MP_ROM_PTR(&mod_fit_obj) },
     { MP_ROM_QSTR(MP_QSTR_shape), MP_ROM_PTR(&mod_shape_obj) },
     { MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj) },
     // The shapes a load takes (moy_wasm_footprint.h): footprint()'s and

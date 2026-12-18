@@ -111,7 +111,8 @@ import sh_door as _door
 
 USAGE = 2
 INTERRUPTED = _door.INTERRUPTED
-WAIT_MS = 20000                 # an http request's wait, at most
+WAIT_MS = 45000                 # an http request's wait for its head, at most: the
+                                # worker's dial (moy_net.h's MOY_NET_DIAL_MS) and the answer
 POLL_MS = 10
 
 _WHY = {1: "not permitted", 2: "not found", 5: "i/o error", 9: "not open",

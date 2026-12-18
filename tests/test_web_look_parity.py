@@ -5,7 +5,8 @@ and its icon set resolve in the wasm as they do on the glass.
 
 The handheld 320x240 is the T-Deck's (no glass declared, the handheld's
 class); the 1024x600 desk is the Waveshare P4's (its 7-inch glass, the desk's
-class: `layout_base.desk_diagonal_in`, the P4's glass at the P4's density). `tools/make_font.py module` writes each
+class: `layout_base.desk_diagonal_in` over its board.toml's `desk_glass`, the
+P4's glass at the P4's density). `tools/make_font.py module` writes each
 image's `fonts_data` from its board.toml (`font_tier`, else `tier`); the
 module the browser freezes is held here against each board's, and
 `iconsets.carried` -- what the bar, the Editor's ladder and the C parts draw
@@ -69,9 +70,14 @@ def _tiers(board):
     return (t,) if isinstance(t, str) else t
 
 
+# The glass the browser's desk declares (its board.toml's [panel] desk_glass):
+# the Waveshare P4's, which its staged board_values carries.
+DESK_GLASS = board_config.board_values(WEB)["DESK_GLASS"]
+
+
 def _web_glass(w=1024, h=600):
     """The diagonal web_boot declares for a `w` x `h` desk."""
-    return layout_base.desk_diagonal_in(w, h)
+    return layout_base.desk_diagonal_in(w, h, DESK_GLASS)
 
 
 def test_the_console_boards_are_found():
@@ -98,7 +104,7 @@ def _glass_in():
     """web_boot.glass_in, executed over the host's layout_base."""
     tree = ast.parse((WEB / "web_boot.py").read_text())
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "glass_in"]
-    ns = {"layout_base": layout_base}
+    ns = {"layout_base": layout_base, "DESK_GLASS": DESK_GLASS}
     exec(compile(ast.Module(body=fn, type_ignores=[]), "web_boot", "exec"), ns)
     return ns["glass_in"]
 
@@ -126,7 +132,7 @@ def test_a_page_glass_without_the_desk_s_room_is_the_handheld_s(wh):
 @pytest.mark.parametrize("wh", [(1024, 600), (1100, 650), (1375, 812), (1920, 1080)])
 def test_a_page_glass_with_the_desk_s_room_is_the_p4_s(wh):
     d = _glass_in()(*wh)
-    assert d == layout_base.desk_diagonal_in(*wh)
+    assert d == layout_base.desk_diagonal_in(wh[0], wh[1], DESK_GLASS)
     assert layout_base.class_of(d, *wh) == layout_base.DESK
 
 
@@ -135,9 +141,10 @@ def test_the_desk_keeps_the_p4s_density_at_any_size():
     the same density, so its chrome is not lifted the way a 7-inch 1920x1080
     panel's would be."""
     from runtime import chrome
-    assert layout_base.desk_diagonal_in(1024, 600) == 7.0
+    assert DESK_GLASS == board_config.glass(P4) == (7.0, 1024, 600)
+    assert layout_base.desk_diagonal_in(1024, 600, DESK_GLASS) == 7.0
     for w, h in ((1024, 600), (1280, 800), (1920, 1080), (2560, 1440)):
-        assert chrome.chrome_scale_floor(w, h, layout_base.desk_diagonal_in(w, h)) == 1, (w, h)
+        assert chrome.chrome_scale_floor(w, h, _web_glass(w, h)) == 1, (w, h)
 
 
 def _icons(img):

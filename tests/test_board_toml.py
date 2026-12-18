@@ -169,7 +169,10 @@ def test_stage_produces_the_declared_set_and_prunes_strays(tmp_path, board):
         assert not (dest / "wm_windowed.py").exists()      # no desktop to window
     else:
         assert (dest / "wm_windowed.py").exists()          # the two P4 desks
-    on_disk = {p.name for p in dest.glob("*.py")} - {generated, "moy_runtime.py"}
+    values = dest / board_config.BOARD_VALUES
+    assert values.read_text() == board_config.board_values_module(src)
+    on_disk = {p.name for p in dest.glob("*.py")} - {generated, "moy_runtime.py",
+                                                      board_config.BOARD_VALUES}
     assert on_disk == set(wanted)
 
 
@@ -228,10 +231,10 @@ def test_the_board_identity_matches_the_ota_stamp():
 
 
 def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
-    """The #203 tap-target floor's one input, and the same-fact-in-two-files
-    shape again: `[panel].diagonal_in` is the authority, `moy_runtime.py`'s
-    PANEL_DIAGONAL_IN is what the boot path hands the Workstation, and a floor
-    derived from a stale copy would size every tap target on the board wrong.
+    """The #203 tap-target floor's one input: `[panel].diagonal_in`, which
+    the staging hands the runtime as `board_values.PANEL_DIAGONAL_IN`
+    (test_board_values_carry_what_board_toml_says) and the boot path hands
+    the Workstation.
 
     Declaring a diagonal is the OPT-IN, so the silences are asserted too --
     each is a decision recorded in `chrome.chrome_scale_floor`'s docstring, and
@@ -258,7 +261,6 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
         diag = declared[name]
         runtime_py = (board_dir / "modules" / "moy_runtime.py").read_text(
             encoding="utf-8")
-        assert "PANEL_DIAGONAL_IN = %s" % diag in runtime_py, name
         assert "panel_diagonal_in=PANEL_DIAGONAL_IN" in runtime_py, name
         assert chrome_scale_floor(glass[0], glass[1], diag) == floor, name
 
@@ -275,32 +277,106 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
 
 def test_a_battery_divider_is_declared_once_and_reaches_the_gauge():
     """A cell behind a divider (device/battery.py's `Battery`): the board's
-    `battery` row holds its pin, divider and charger's hold, and the board's
-    moy_runtime.py carries them as BATTERY_* into the one gauge. A board whose
+    `battery` row holds its pin, divider and charger's hold, which the
+    staging hands the runtime as BATTERY_* for the one gauge. A board whose
     row names no pin (the CoreS3's power manager) constructs none of it."""
     dividers = {}
-    for name, board_dir in BOARDS.items():
-        hw = board_config.hardware(board_dir)
-        row = [r for r in (hw[2] if hw else []) if "battery" in r["api"]]
-        named = board_config.load(board_dir).get("hardware", {}).get("resource", [])
-        named = [r for r in named if r.get("name") == "battery"]
-        rt = board_dir / "modules" / "moy_runtime.py"
+    for decl in ALL_DECLS:
+        v = board_config.board_values(decl.parent)
+        rt = decl.parent / "modules" / "moy_runtime.py"
         runtime_py = rt.read_text(encoding="utf-8") if rt.exists() else ""
-        if not row or not isinstance(named[0].get("pins"), dict):
-            assert "BATTERY_ADC" not in runtime_py, name
+        if v["BATTERY_ADC"] is None:
+            assert not re.search(r"\bBattery\(", runtime_py), decl.parent.name
             continue
-        r = named[0]
-        dividers[name] = (r["pins"]["adc"], r["ratio"], r.get("hold_mv"))
-        assert "BATTERY_ADC = %d\n" % r["pins"]["adc"] in runtime_py, name
-        assert "BATTERY_RATIO = %d\n" % r["ratio"] in runtime_py, name
-        if r.get("hold_mv") is None:
-            assert "BATTERY_HOLD_MV" not in runtime_py, name
-            assert "Battery(BATTERY_ADC, BATTERY_RATIO)" in runtime_py, name
-        else:
-            assert "BATTERY_HOLD_MV = %d\n" % r["hold_mv"] in runtime_py, name
-            assert ("Battery(BATTERY_ADC, BATTERY_RATIO, hold_mv=BATTERY_HOLD_MV)"
-                    in runtime_py), name
+        dividers[v["BOARD"]] = (v["BATTERY_ADC"], v["BATTERY_RATIO"], v["BATTERY_HOLD_MV"])
+        hold = "" if v["BATTERY_HOLD_MV"] is None else ", hold_mv=BATTERY_HOLD_MV"
+        assert "Battery(BATTERY_ADC, BATTERY_RATIO%s)" % hold in runtime_py, decl.parent.name
     assert dividers == {"tdeck": (4, 2, None), "p4": (20, 3, 4150)}
+
+
+def test_board_values_carry_what_board_toml_says(tmp_path):
+    """board_values.py, which the staging writes beside every board's modules,
+    carries board.toml's constants, every name on every board and None where
+    the board names none; and no board's own module restates one of them: a
+    board's runtime imports what it reads from board_values."""
+    import ast
+    names = None
+    for decl in ALL_DECLS:
+        board_dir = decl.parent
+        cfg = board_config.load(board_dir)
+        ns = {}
+        exec(board_config.board_values_module(board_dir), ns)
+        got = {k: v for k, v in ns.items() if k.isupper()}
+        names = names or set(got)
+        assert set(got) == names, board_dir.name
+        panel, canvas = cfg.get("panel", {}), cfg.get("canvas", {})
+        bat = [r for r in cfg.get("hardware", {}).get("resource", [])
+               if r.get("name") == "battery" and r.get("api") == "battery"
+               and isinstance(r.get("pins"), dict)]
+        bat = bat[0] if bat else {}
+        assert got == {
+            "BOARD": cfg["board"].get("ota"),
+            "PANEL_DIAGONAL_IN": panel.get("diagonal_in"),
+            "ROTATION": panel.get("rotation"),
+            "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
+            "SLIDE_MS": canvas.get("slide_ms"),
+            "BATTERY_ADC": bat.get("pins", {}).get("adc"),
+            "BATTERY_RATIO": bat.get("ratio"),
+            "BATTERY_HOLD_MV": bat.get("hold_mv"),
+            "DESK_GLASS": (board_config.glass(board_dir.parent / panel["desk_glass"])
+                           if "desk_glass" in panel else None),
+        }, board_dir.name
+        mod = board_dir / "modules" / "moy_runtime.py"
+        if mod.exists():
+            tree = ast.parse(mod.read_text(encoding="utf-8"))
+            for node in tree.body:
+                for t in (node.targets if isinstance(node, ast.Assign) else []):
+                    assert getattr(t, "id", None) not in names, (
+                        "%s restates %s, which board.toml states" % (mod, t.id))
+            used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} & names
+            imported = {a.asname or a.name for n in ast.walk(tree)
+                        if isinstance(n, ast.ImportFrom) and n.module == "board_values"
+                        for a in n.names}
+            assert used <= imported, (mod, used - imported)
+    d = tmp_path / "b"
+    d.mkdir()
+    (d / "board.toml").write_text('[board]\nota = "x"\n[canvas]\nslide = 180\n')
+    with pytest.raises(ValueError):
+        board_config.board_values(d)
+
+
+def test_every_desk_states_its_lua_floor_and_the_spine_sets_it(tmp_path):
+    """The Lua heap's internal-SRAM floor once the desk is up (#371 item 3) is
+    board.toml's `[lua] desk_floor_kib` on every board that builds the desk
+    (stages device/desktop_spine.py): a number measured per board, never one
+    inherited by omission. It reaches moycore as MOYCORE_DESK_FLOOR_KIB
+    (moycore's DESK_SRAM_FLOOR), the spine sets it, and no board runtime sets
+    a floor of its own."""
+    floors = {}
+    for decl in ALL_DECLS:
+        board_dir = decl.parent
+        desk = "desktop_spine.py" in board_config.staged_modules(board_dir)
+        got = dict(board_config.lua_defines(board_dir))
+        if not desk:
+            assert got == {}, board_dir.name
+            continue
+        assert "MOYCORE_DESK_FLOOR_KIB" in got, (
+            "%s builds the desk and states no [lua] desk_floor_kib" % board_dir.name)
+        floors[board_dir.name] = got["MOYCORE_DESK_FLOOR_KIB"]
+        rt = board_dir / "modules" / "moy_runtime.py"
+        if rt.exists():
+            assert "set_sram_floor" not in rt.read_text(encoding="utf-8"), board_dir.name
+    assert floors["lilygo_t_deck_plus_mainline"] == 24
+    assert all(16 < kb <= 256 for kb in floors.values()), floors
+    spine = (ROOT / "device" / "desktop_spine.py").read_text(encoding="utf-8")
+    assert 'getattr(moycore, "DESK_SRAM_FLOOR", None)' in spine
+    mod = (ROOT / "native" / "moycore" / "modmoycore.c").read_text(encoding="utf-8")
+    assert "MP_ROM_INT(MOYCORE_DESK_FLOOR_KIB)" in mod
+    d = tmp_path / "b"
+    d.mkdir()
+    (d / "board.toml").write_text('[board]\nota = "x"\n[lua]\nfloor = 24\n')
+    with pytest.raises(ValueError):
+        board_config.lua_defines(d)
 
 
 # -- the [board] header, and where a declared key has a reader ----------------
@@ -498,7 +574,7 @@ def test_every_board_takes_the_app_abi(board):
     """native/moy_app is the app ABI's kernel half
     (docs/history/kernel_appabi_2026-10.md): every console takes it, and both
     Zeros for the apps' services they run (device/zero_svc.py, #256; the C3
-    over moycore's services part, #81)."""
+    over moycore's services part, #320)."""
     takes = board_config.native_takes(BOARDS[board])
     denies = board_config.native_denials(BOARDS[board])
     assert "moy_app" in takes or "moy_app" in denies, (
@@ -612,6 +688,9 @@ def test_stage_native_produces_the_declared_tree(tmp_path, board):
     cmake = (staged / "micropython.cmake").read_text(encoding="utf-8")
     for m in mods:
         assert "/%s/micropython.cmake" % m in cmake
+    # The ELF is the same from every checkout (tools/repro_check.py).
+    assert '"-ffile-prefix-map=${MOY_TREE}=." APPEND' in cmake
+    assert '"-gno-column-info" APPEND' in cmake
     # A stray from an older declaration must not survive the next stage.
     (staged / "moy_stray").mkdir()
     board_config.stage_native(work, ROOT, quiet=True)
@@ -669,8 +748,8 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     changed -- update board.toml first, this pin second."""
     assert sorted(board_config.native_denials(P4)) == ["moy_flush", "moy_lcd"]
     assert board_config.native_denials(TDECK) == {}
-    # The Guition's denial is a bring-up staging decision (audio is stage 5 --
-    # docs/board_ports_2026-08.md), named with its stage in board.toml; its
+    # The Guition's denial is a bring-up staging decision (audio is a stage of
+    # its own, docs/board_port_guide.md step 10), named in board.toml; its
     # card opens through moy_sd (the store's card volume). Update there first,
     # this pin second. The media service plays into that mix, and THE SHARES
     # give this board no MEDIA row, so it denies moy_media too. USB mass

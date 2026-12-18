@@ -142,20 +142,29 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
 
 // The banners a run the kernel drives shows over its frames, the shell's
 // copies (runtime/shell/console_notices.py): the system notice on `icon`'s
-// tile (the shell's NOTICE_ICONS: a check, a warning, work going on) until
-// `until_ms`, and the badge banner -- `head` over the badge's `name` on its
+// tile (the shell's NOTICE_ICONS: a check, a warning, work going on) for
+// `ms`, and the badge banner -- `head` over the badge's `name` on its
 // `icon`'s tile at the foot of the frame, its shine crossing it over
-// MOY_CHROME_BURST_MS, a secret's (`secret`) with confetti -- armed for
-// MOY_CHROME_TOAST_MS (widgets.TOAST_MS) up to `until_ms`.
+// MOY_CHROME_BURST_MS, a secret's (`secret`) with confetti -- for `ms`
+// (MOY_CHROME_TOAST_MS, widgets.TOAST_MS, its whole run). An `ms` of 0 takes
+// either down at once, whatever `now` the next frame passes in.
+//
+// THE CLOCK. Each is armed with a duration, and its deadline is set here on
+// the kernel's clock (moy_chrome_ms), which is the `now` its frames pass in:
+// the loop's on a board (mp_hal_ticks_ms is esp_timer's ms). A caller never
+// hands over an absolute time of its own clock: a VM's ticks_ms wraps every
+// 2^30 ms, this one every 2^32, and a deadline read across the two stood
+// wrong once a board had been up 12.4 days. Deadlines compare wrap-safe.
 #define MOY_CHROME_TOAST_MS 2600u
 #define MOY_CHROME_BURST_MS 420u      // achievements_ui.BURST_MS
-void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t until_ms);
+uint32_t moy_chrome_ms(void);
+void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t ms);
 void moy_chrome_toast_arm(const char *head, const char *name, const char *icon, bool secret,
-                          uint32_t until_ms);
+                          uint32_t ms);
 // The notification banner (runtime/system/notifications.py): `head` (the
-// posting app) over `name` (its summary) on `icon`'s tile until `until_ms`;
-// an `until_ms` of 0 takes it down.
-void moy_chrome_note(const char *head, const char *name, const char *icon, uint32_t until_ms);
+// posting app) over `name` (its summary) on `icon`'s tile for `ms`; an `ms`
+// of 0 takes it down.
+void moy_chrome_note(const char *head, const char *name, const char *icon, uint32_t ms);
 // Whether canvas pixel (x, y) is on the notification banner as last drawn
 // while it is up at `now`: a press there is the console's (moy_play's front
 // gives the frame back for it), which opens the notification.

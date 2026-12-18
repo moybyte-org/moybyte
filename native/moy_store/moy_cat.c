@@ -173,7 +173,8 @@ typedef struct {
     const char **sib;           // the scan's: the store's cart folders, else NULL
     const size_t *sib_n;
     size_t sibs;
-    int lean;                   // load: a Lua cart's scripts and the sheet left unread
+    int lean;                   // load: a Lua cart's scripts, the sheet, the map, the
+                                // flags, the scenes' texts and the sounds left unread
 } rd_t;
 
 // `name` in the folder: its path to open, and the volume it is on.
@@ -1451,6 +1452,86 @@ static int lua_chunk_beside(rd_t *r, const char *nm, size_t nn) {
     return has(r, buf);
 }
 
+// The folder's images.moypak, its directory read into `packed` (moy_load.h):
+// a pack laid out as runtime/carts/moyimg.py's pack_images writes it. No
+// pack, a foreign one or a torn directory is fewer images, never a failed
+// load; only the arena running out fails it.
+#define PACK "images.moypak"
+#define PACK_MAGIC "moypak1\n"
+#define PACK_HEAD 16u
+
+static int read_pack(rd_t *r, const files_t *loose, moy_cart_t *c) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    if (!has(r, PACK) || at(r, PACK, &v, &rest) != 0
+        || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return 0;
+    }
+    uint8_t head[PACK_HEAD];
+    uint8_t *d = NULL;
+    size_t got = 0, have = 0;
+    uint32_t size = 0, count = 0;
+    int ok = moy_vol_size(f, &size) == 0
+             && moy_vol_read(f, head, PACK_HEAD, &got) == 0 && got == PACK_HEAD
+             && memcmp(head, PACK_MAGIC, 8u) == 0;
+    if (ok) {
+        count = le32(head + 8);
+        uint32_t dir_n = le32(head + 12);
+        if (dir_n > size - PACK_HEAD) {
+            dir_n = size - PACK_HEAD;   // a torn directory: the entries it holds
+        }
+        d = aalloc(&r->a, dir_n + 1u);
+        if (d == NULL) {
+            moy_vol_close(f);
+            return MOY_ENOMEM;
+        }
+        ok = moy_vol_read(f, d, dir_n, &have) == 0;
+    }
+    moy_vol_close(f);
+    if (!ok) {
+        return 0;
+    }
+    size_t most = have / 9u < count ? have / 9u : count;
+    moy_load_ref_t *refs = aalloc(&r->a, sizeof(moy_load_ref_t) * (most + 1u));
+    if (refs == NULL) {
+        return MOY_ENOMEM;
+    }
+    size_t p = 0, n = 0;
+    for (uint32_t i = 0; i < count && n < most; i++) {
+        if (p >= have) {
+            break;
+        }
+        size_t ln = d[p];
+        if (p + 9u + ln > have || !moy_utf8_valid((const char *)d + p + 1, ln)) {
+            break;
+        }
+        const char *nm = (const char *)d + p + 1;
+        uint32_t at_ = le32(d + p + 1 + ln), len = le32(d + p + 5 + ln);
+        p += 9u + ln;
+        if ((uint64_t)at_ + len > size) {
+            continue;
+        }
+        int named = 0;
+        for (size_t k = 0; k < loose->len && !named; k++) {
+            named = loose->f[k].name_n == ln && memcmp(loose->f[k].name, nm, ln) == 0;
+        }
+        if (named) {
+            continue;
+        }
+        char *s = aalloc(&r->a, ln + 1u);
+        if (s == NULL) {
+            return MOY_ENOMEM;
+        }
+        memcpy(s, nm, ln);
+        s[ln] = 0;
+        refs[n++] = (moy_load_ref_t){ s, ln, at_, len };
+    }
+    c->packed = refs;
+    c->packed_n = n;
+    return 0;
+}
+
 static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                          const char *mend, moy_cat_note_fn note, void *ctx) {
     moy_cat_entry_t *e = &c->e;
@@ -1560,24 +1641,29 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     }
     c->cfg_file = file;
     int k;
-    if (why == NULL && (k = text(r, "flags.moyflags", &c->flags, &c->flags_n)) < 0) {
+    if (why == NULL && !r->lean && (k = text(r, "flags.moyflags", &c->flags, &c->flags_n)) < 0) {
         why = "flags are not UTF-8";
     }
     if (why == NULL && !r->lean && (k = text(r, SHEET, &c->sprites, &c->sprites_n)) < 0) {
         why = "sprites are not UTF-8";
     }
-    if (why == NULL && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
+    if (why == NULL && !r->lean && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
         why = "map is not UTF-8";
     }
-    c->sounds = json_file(r, "sounds.json");
+    if (!r->lean) {
+        c->sounds = json_file(r, "sounds.json");
+    }
     c->blocks = json_file(r, "blocks.json");
     files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0, 0 };
-    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, 0 };
+    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, r->lean };
     if (why == NULL && (read_assets(&images) != 0 || read_assets(&scenes) != 0)) {
         return 0;
     }
     if (why == NULL && (images.bad || scenes.bad)) {
         why = "an asset is not UTF-8";
+    }
+    if (why == NULL && read_pack(r, &images, c) != 0) {
+        return 0;
     }
     if (why != NULL) {
         if (note != NULL) {
@@ -1873,4 +1959,92 @@ int moy_cat_copy(const char *src, const char *dst, const char *main) {
     }
     afree(&a);
     return rc == MOY_ENOSPC ? rc : 0;
+}
+
+// -- a Lua cart's scripts in load order (moy_cat.h) ----------------------------
+
+// A script name a state may load: a `.lua` file inside the folder.
+static int lua_script_ok(const char *n, size_t nn) {
+    if (nn < 5u || nn >= MOY_CAT_SCRIPT_MAX || memcmp(n + nn - 4u, ".lua", 4u) != 0
+        || n[0] == '/') {
+        return 0;
+    }
+    for (size_t i = 0; i + 1u < nn; i++) {
+        if (n[i] == '.' && n[i + 1u] == '.' && (i == 0 || n[i - 1u] == '/')
+            && (i + 2u == nn || n[i + 2u] == '/')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// One name of a JSON list, decoded into `out` (MOY_CAT_SCRIPT_MAX): its
+// length, or 0 for a value that is no string or too long.
+static size_t lua_name(const char *x, const char *xe, char *out) {
+    if (*x != '"') {
+        return 0;
+    }
+    size_t n = moy_json_strlen(x, xe);
+    if (n == 0 || n >= MOY_CAT_SCRIPT_MAX) {
+        return 0;
+    }
+    moy_json_str(x, xe, out);
+    out[n] = 0;
+    return n;
+}
+
+int moy_cat_lua_order(const moy_cat_entry_t *e, int which, moy_cat_script_fn fn, void *ctx) {
+    const char *man = e->man, *mend = e->man + e->man_n;
+    const char *main = e->main != NULL && e->main_n ? e->main : "main.lua";
+    size_t main_n = e->main != NULL && e->main_n ? e->main_n : 8u;
+    char nm[MOY_CAT_SCRIPT_MAX], entry[MOY_CAT_SCRIPT_MAX];
+    size_t entry_n = 0;
+    if (which == MOY_CAT_LUA_SERVICE) {
+        moy_cat_json_t svc = { NULL, NULL };
+        if (e->entries.v != NULL && *e->entries.v == '{') {
+            svc = field(e->entries.v, e->entries.e, "service");
+        }
+        entry_n = svc.v != NULL ? lua_name(svc.v, svc.e, entry) : 0;
+        if (entry_n == 0 || !lua_script_ok(entry, entry_n)) {
+            return 0;
+        }
+    } else if (!runtime_is(e, "lua")) {
+        return 0;
+    }
+    int given = 0;
+    moy_cat_json_t src = field(man, mend, "sources");
+    int listed = src.v != NULL && *src.v == '[' && moy_json_truthy(src.v, src.e);
+    if (listed) {
+        moy_json_iter_t it;
+        const char *x, *xe;
+        moy_json_iter(&it, src.v, src.e);
+        while (moy_json_next(&it, NULL, NULL, &x, &xe)) {
+            size_t n = lua_name(x, xe, nm);
+            int is_main = n == main_n && memcmp(nm, main, n) == 0;
+            if (which == MOY_CAT_LUA_SERVICE) {
+                if (is_main) {
+                    break;
+                }
+                if (n == entry_n && memcmp(nm, entry, n) == 0) {
+                    continue;
+                }
+            }
+            if (n == 0 || !lua_script_ok(nm, n)) {
+                continue;
+            }
+            if (fn(ctx, nm, n, is_main) != 0) {
+                return -1;
+            }
+            given++;
+        }
+    }
+    if (which == MOY_CAT_LUA_SERVICE) {
+        return fn(ctx, entry, entry_n, 0) != 0 ? -1 : given + 1;
+    }
+    if (!listed && lua_script_ok(main, main_n)) {
+        memcpy(nm, main, main_n);
+        nm[main_n] = 0;
+        return fn(ctx, nm, main_n, 1) != 0 ? -1 : 1;
+    }
+    return given;
 }

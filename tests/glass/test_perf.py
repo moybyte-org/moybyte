@@ -3,8 +3,9 @@ animation, the start probe, the roster, the PICO-8 bench, the drift of the
 end from the start, and the PERF line every board emits in its one format.
 tests/glass/perf.py has the boot reading, the probe, the gate and the record.
 
-The memory cycle holds what one cart per runtime leaves behind when it is
-opened and closed (tools/perf_drift.py, CYCLE). The boot animation runs
+The memory cycle fails a leak: what one cart per runtime leaves behind when
+it is opened and closed, in every memory the board has (tools/perf_drift.py,
+CYCLE). The boot animation runs
 first in the session, the start probe next and the drift checks last (conftest's FIRST and LAST put them there); the roster
 runs in this module's place.
 The drift checks hold the end probe to the start's: the rates each within
@@ -177,16 +178,21 @@ def test_perf_p8_bench(board):
 def test_perf_memory_cycle(board):
     """One cart per runtime the board has (perf_pass.CYCLE_CARTS: Python,
     Lua, the compiled and the native tier) opened and closed
-    perf_pass.CYCLES times after one that warms it, the memory read at the
-    idle desk before and after: the heaps, the Lua heap, the buffer
-    registry and the code area are where they were (tools/perf_drift.py,
-    CYCLE), each move within its band of the board's history too. A
-    runtime past its floor is cycled once more and fails only when both
-    cycles are; a runtime the board lacks reads None (the condition
+    perf_pass.CYCLES times after one that warms it, every memory read at
+    the idle desk after the warm open and after each: the heaps (free,
+    largest, low), internal SRAM by part, the gc heap, the Lua heaps, the
+    buffer registry, PSRAM by the ledger's kinds and the code area by kind.
+    Each figure's leak, its last read less the best of them, is within its
+    floor (tools/perf_drift.py, CYCLE), so what the session pooled before
+    the cycle and let go during it is none, and within its band of the
+    board's history too. A runtime past its floor is cycled once more and
+    fails only when both cycles are (the condition `cycle_trace` holds the
+    reads); a runtime the board lacks reads None (the condition
     `cycle_absent` says why)."""
     st = perf.stage(board)
     taken = perf.Taken(st)
     runs = {"wasm": st.cycle_compiled, "elf": st.cycle_native}
+    leak = perf_drift.CYCLE_PREFIX
     st.begin()
     try:
         st.put_back([t for r, t in perf_pass.CYCLE_CARTS if r in ("python", "lua")])
@@ -196,18 +202,18 @@ def test_perf_memory_cycle(board):
                 continue
             fn = runs.get(runtime) or (lambda r=runtime, t=title: st.cycle(r, t))
             with perf.lock(title):
-                taken.phase("cycle " + runtime, fn)
+                taken.phase(leak + runtime, fn)
         for runtime in sorted(st.conditions.get("cycle_over") or {}):
             title = dict(perf_pass.CYCLE_CARTS)[runtime]
             with perf.lock(title):
-                taken.phase("cycle " + runtime, taken.failed.get("cycle " + runtime)
+                taken.phase(leak + runtime, taken.failed.get(leak + runtime)
                             or runs.get(runtime)
                             or (lambda r=runtime, t=title: st.cycle(r, t)))
     finally:
         st.end()
     over = dict(st.conditions.get("cycle_over") or {})
     worse = perf.gate(st, taken)
-    failed = {k: v for k, v in st.errors.items() if k.startswith("cycle ")}
+    failed = {k: v for k, v in st.errors.items() if k.startswith(leak)}
     assert not failed, failed
     assert not over, "left behind by a cart's open and close: " + \
         perf_drift.cycle_text(over)
@@ -253,6 +259,8 @@ def end_probe(board):
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
+    perf.RUN.metrics.update({perf_pass.END + name: dict(st.metrics[name])
+                             for name in perf_pass.ROOM_END if name in st.metrics})
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     for name, key, _u, _g in perf_pass.LEDGER_SPEC:
         m = perf.RUN.metrics.get(SESSION + name)
@@ -288,8 +296,8 @@ def drifted(end, names):
 SESSION = "session "
 LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 # What the session cost what the person feels, read at its end: a modal's
-# first frame and a window's drag (where windows are).
-FELT = ("modal open frame", "window drag fps", "window drag frame")
+# first frame, opened and closed, and a window's drag (where windows are).
+FELT = ("modal open frame", "modal close frame", "window drag fps", "window drag frame")
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
@@ -307,21 +315,25 @@ def drift_holds(end_probe, names):
     """The session's drift of `names` within the board's allowance
     (tools/perf_drift.py) and each `drift ` metric within its band of the
     board's history (the gate): either fails. One that beats its allowance
-    by more than the margin warns that the entry can tighten."""
+    by more than the margin warns that the entry can tighten. A failure says
+    where the radio's holders at the start differ from the board's run
+    before (perf.radio_text): that drift is the board's state, not the
+    image."""
     drift = perf_drift.moves(perf.RUN.start, end_probe)
     over, tighten = perf_drift.judge(glass.BOARD, {n: drift[n] for n in names})
     if tighten:
         warnings.warn(perf_drift.tighten_text(glass.BOARD, tighten))
     worse = perf.gate_drift(names)
-    assert not over and not worse, "; ".join(
-        t for t in (perf_drift.over_text(glass.BOARD, over), perf.worse_text(worse)) if t)
+    if over or worse:
+        pytest.fail("; ".join(t for t in (perf_drift.over_text(glass.BOARD, over),
+                                          perf.worse_text(worse), perf.radio_text()) if t))
 
 
 @needs("console")
 def test_perf_drift_gc_heap(end_probe):
     """The gc heap held and PSRAM free outside it at the end are the start's,
-    less what the board's allowance gives (#62: the gc heap grows by areas
-    and gives none back)."""
+    less what the board's allowance gives (#248: the gc heap grows by areas
+    and keeps one a survivor holds)."""
     drift_holds(end_probe, (perf_drift.PSRAM, "heap gc held"))
 
 
@@ -329,7 +341,7 @@ def test_perf_drift_gc_heap(end_probe):
 def test_perf_drift_internal_sram(end_probe):
     """Internal SRAM at the end is free as at the start, in as large a
     block, and no part holds more, less what the board's allowance gives
-    (#91)."""
+    (#360)."""
     drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
         "sram %s" % p for p in perf_pass.SRAM_PARTS])
 
@@ -346,10 +358,21 @@ def test_perf_drift_ledger(end_probe):
 
 
 @needs("console")
+def test_perf_drift_room(end_probe):
+    """Every heap's free bytes, largest block and room at the session's end
+    (perf_pass.ROOM_END), each within its band of the board's history: a
+    heap whose free total holds while its room falls is cut into pieces too
+    small for what a session asks of it (#389). A heap the board lacks reads
+    None."""
+    worse = perf.gate_keys([perf_pass.END + n for n in perf_pass.ROOM_END])
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
 def test_perf_drift_felt(end_probe):
-    """A modal's first frame and a window's drag at the session's end, each
-    within its band of the board's history: the caches a long session drops
-    or is refused are what those frames make or blit."""
+    """A modal's first frame, opened and closed, and a window's drag at the
+    session's end, each within its band of the board's history: the caches
+    a long session drops or is refused are what those frames make or blit."""
     names = [SESSION + n for n in FELT if n in end_probe]
     assert SESSION + "modal open frame" in names, "the modal's frame was not read"
     worse = perf.gate_keys(names)

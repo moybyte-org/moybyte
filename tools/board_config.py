@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # Map (grep -n a name to jump there):
 #   load                a board's board.toml, parsed
 #   staged_modules      the shared Python modules a board freezes
@@ -8,6 +9,7 @@
 #   headroom_floor      the OTA-slot headroom the build's size guard demands
 #   hardware            the [hardware] table, checked against its chip's GPIO list
 #   stage               stage the Python modules
+#   board_values        the constants a board's runtime reads (board_values.py)
 #   mirror              the content-keyed tree copy both stagers write through
 #   Setting             one sdkconfig.board assignment and its prose
 #   TomlError           a board.toml the parser refuses
@@ -313,6 +315,17 @@ def headroom_floor(board_dir):
         raise ValueError("%s/board.toml: [image] headroom_floor_kib must be a "
                          "non-negative integer, got %r" % (board_dir, kib))
     return ota, kib * 1024
+
+
+def static_dram_max(board_dir):
+    """`[image] static_dram_max`: the bytes of static DRAM the board's image
+    may keep (tools/image_ledger.py, THE STATIC DRAM), or None where the
+    board pins none."""
+    got = load(board_dir).get("image", {}).get("static_dram_max")
+    if got is not None and (not isinstance(got, int) or isinstance(got, bool) or got <= 0):
+        raise ValueError("%s/board.toml: [image] static_dram_max must be a positive "
+                         "integer, got %r" % (board_dir, got))
+    return got
 
 
 WEB_CONSOLES = ("addon", "online")
@@ -933,11 +946,11 @@ def native_takes(board_dir):
 NATIVE_PARTS = {
     # The Lua tier's services without the cart runtime, PICO-8 machine,
     # raster or glass (native/moycore/micropython.cmake, THE SERVICES PART):
-    # a board that runs apps' services and no cart (owner, 2026-12-07, #81).
+    # a board that runs apps' services and no cart (owner, 2026-12-07, #320).
     "moycore": ("services",),
     # A C module run in place from the code area, without the relocating
     # loader or the process model (native/moy_elf/micropython.cmake, THE XIP
-    # PART): a board whose slot has no room for them (#81).
+    # PART): a board whose slot has no room for them (#320).
     "moy_elf": ("xip",),
 }
 
@@ -1139,6 +1152,21 @@ def services_defines(board_dir):
     return _param_defines(board_dir, "services", SERVICES_PARAMS)
 
 
+# board.toml [lua]: the Lua heap's internal-SRAM floor once the desk is up
+# (native/moycore/moycore_lua.c): the internal SRAM a run's VM leaves free,
+# which the spine sets as moycore's DESK_SRAM_FLOOR once every boot-time
+# internal claim has taken its own. Every board that builds the desk states
+# it (tests/test_board_toml.py); a board without it keeps the boot floor.
+LUA_PARAMS = {
+    "desk_floor_kib": "MOYCORE_DESK_FLOOR_KIB",
+}
+
+
+def lua_defines(board_dir):
+    """board.toml [lua] as (DEFINE, value) pairs, as input_defines."""
+    return _param_defines(board_dir, "lua", LUA_PARAMS)
+
+
 # board.toml [store]: the internal store's partition, as the kernel formats a
 # new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_floor_kib`
 # declares the code area: a new store's LittleFS takes its first step of
@@ -1209,6 +1237,107 @@ def _param_defines(board_dir, table, params):
     return out
 
 
+# board.toml [canvas]: what the board's glass canvas is given beside its
+# construction (device/device_canvas.py's DeviceCanvas), each measured on the
+# board. A board without one gives none: the canvas's own None.
+CANVAS_PARAMS = ("layer_shift_cost", "slide_ms")
+
+# The generated module a board's runtime reads its board.toml constants from,
+# staged with its modules (`stage`): its OTA id, its glass and its gauge.
+BOARD_VALUES = "board_values.py"
+
+
+def glass(board_dir):
+    """(diagonal_in, w, h): the glass `board_dir`'s board.toml declares, its
+    [panel] diagonal_in across its `panel` resource's check_canvas pixels;
+    None where it declares no diagonal."""
+    cfg = load(board_dir)
+    diag = cfg.get("panel", {}).get("diagonal_in")
+    if diag is None:
+        return None
+    wh = [r.get("check_canvas") for r in cfg.get("hardware", {}).get("resource", [])
+          if r.get("name") == "panel" and r.get("check_canvas")]
+    if not wh:
+        raise ValueError("%s/board.toml declares [panel] diagonal_in without its "
+                         "panel's check_canvas" % board_dir)
+    return (float(diag), int(wh[0][0]), int(wh[0][1]))
+
+
+def board_values(board_dir):
+    """{NAME: value}: the constants board.toml gives a board's runtime, every
+    name on every board, None where the board names none (a lever a board
+    lacks is absence, never 0):
+
+      BOARD              [board] ota, the id on every serial line and link
+      PANEL_DIAGONAL_IN  [panel] diagonal_in, the glass in inches (#203)
+      ROTATION           [panel] rotation, which way is up on glass the
+                         compositor rotates (degrees counter-clockwise)
+      LAYER_SHIFT_COST   [canvas] layer_shift_cost (DeviceCanvas's)
+      SLIDE_MS           [canvas] slide_ms (DeviceCanvas's)
+      BATTERY_ADC        the `battery` resource's pins.adc, ratio and
+      BATTERY_RATIO      hold_mv (device/battery.py), where the row names a
+      BATTERY_HOLD_MV    pin and the board reads it (api "battery"; a
+                         power manager's row names none)
+      DESK_GLASS         [panel] desk_glass, on a tier without glass of its
+                         own (the browser's): the board whose glass a desk
+                         there declares, as that board's `glass`
+    """
+    cfg = load(board_dir)
+    where = "%s/board.toml" % board_dir
+    canvas = cfg.get("canvas", {})
+    for key, v in canvas.items():
+        if key not in CANVAS_PARAMS:
+            raise ValueError("%s [canvas] has no %r (it takes %s)"
+                             % (where, key, ", ".join(CANVAS_PARAMS)))
+        if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+            raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
+    panel = cfg.get("panel", {})
+    diag, rot = panel.get("diagonal_in"), panel.get("rotation")
+    desk = panel.get("desk_glass")
+    if desk is not None:
+        desk = glass(Path(board_dir).parent / desk)
+        if desk is None:
+            raise ValueError("%s [panel] desk_glass names a board without glass" % where)
+    if diag is not None and (isinstance(diag, bool) or not isinstance(diag, (int, float))
+                             or diag <= 0):
+        raise ValueError("%s [panel] diagonal_in must be inches > 0" % where)
+    if rot is not None and rot not in (90, 180, 270):
+        raise ValueError("%s [panel] rotation must be 90, 180 or 270" % where)
+    bat = [r for r in cfg.get("hardware", {}).get("resource", [])
+           if r.get("name") == "battery" and isinstance(r.get("pins"), dict)
+           and r.get("api") in ("battery", ["battery"])]
+    bat = bat[0] if bat else {}
+    return {
+        "BOARD": cfg["board"].get("ota"),
+        "PANEL_DIAGONAL_IN": None if diag is None else float(diag),
+        "ROTATION": rot,
+        "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
+        "SLIDE_MS": canvas.get("slide_ms"),
+        "BATTERY_ADC": bat.get("pins", {}).get("adc"),
+        "BATTERY_RATIO": bat.get("ratio"),
+        "BATTERY_HOLD_MV": bat.get("hold_mv"),
+        "DESK_GLASS": desk,
+    }
+
+
+def board_values_as_module(board_dir):
+    """An in-memory `board_values` module, so a host test can exec a board's
+    moy_runtime without staging it."""
+    import types
+    mod = types.ModuleType("board_values")
+    mod.__dict__.update(board_values(board_dir))
+    return mod
+
+
+def board_values_module(board_dir):
+    """board_values.py's text: `board_values` as module constants."""
+    lines = ['"""This board\'s board.toml constants (tools/board_config.py\'s',
+             'board_values). Generated by the staging; never edited by hand."""', ""]
+    for name, v in board_values(board_dir).items():
+        lines.append("%s = %r" % (name, v))
+    return "\n".join(lines) + "\n"
+
+
 def stage_native(board_dir, root=ROOT, quiet=False):
     """Stage the shared native modules into <board>/<native.dest> and write the
     cmake include list the board's tracked native/micropython.cmake pulls in.
@@ -1244,9 +1373,23 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # __assert_func call path, in an image where py/vm.c and py/gc.c
              # are already built with NDEBUG. The .mk twins need no equivalent:
              # the unix and wasm ports put -DNDEBUG in their own CFLAGS.
-             "target_compile_definitions(usermod INTERFACE NDEBUG)"]
+             "target_compile_definitions(usermod INTERFACE NDEBUG)",
+             # A path under the tree compiles as a relative one, in the code
+             # (__FILE__) and in the ELF's debug lines alike, so the ELF, whose
+             # digest the image's app description carries, is the same from
+             # every checkout of one commit (tools/repro_check.py). The tree
+             # is four up from firmware/<board>/native/.staged.
+             'get_filename_component(MOY_TREE "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)',
+             'idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=${MOY_TREE}=." APPEND)',
+             'target_compile_options(usermod INTERFACE "-ffile-prefix-map=${MOY_TREE}=.")',
+             # The debug lines carry no columns: the frozen content's C names
+             # each module by its absolute path in a comment, and GCC stops
+             # tracking columns at a source size that moves with the tree's
+             # path, so two checkouts' ELFs differed in which columns they kept.
+             'idf_build_set_property(COMPILE_OPTIONS "-gno-column-info" APPEND)']
     for define, v in (input_defines(board_dir) + net_defines(board_dir)
-                      + services_defines(board_dir) + store_defines(board_dir)):
+                      + services_defines(board_dir) + store_defines(board_dir)
+                      + lua_defines(board_dir)):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in hw_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
@@ -1446,10 +1589,11 @@ def stage(board_dir, root=ROOT, quiet=False):
 
     for name, src in sorted(staged_packages(board_dir, root).items()):
         mirror(src, dest / name, ignore=("__pycache__", "*.pyc"))
+    write_if_changed(dest / BOARD_VALUES, board_values_module(board_dir).encode("utf-8"))
 
     removed = []
     if mods.get("prune"):
-        keep = set(mods.get("keep", [])) | set(wanted)
+        keep = set(mods.get("keep", [])) | set(wanted) | {BOARD_VALUES}
         tracked = _tracked(dest)
         if tracked is None:
             print("board_config: git unavailable -- skipping the stale prune")

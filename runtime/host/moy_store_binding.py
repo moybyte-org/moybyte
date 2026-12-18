@@ -52,6 +52,8 @@ _SIGS = (
     ("moy_fs_publish", [_P, _P, _S], c.c_int),
     ("moy_pmem_read", [_P, c.POINTER(c.c_int32)], c.c_int),
     ("moy_save_pmem", [_P, c.POINTER(c.c_int32)], c.c_int),
+    ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
+    ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
     ("moy_pmem_tidy", [], c.c_int),
     ("moy_fs_publish_bak", [_P, _P, _S], c.c_int),
     ("moy_fs_publish_mark", [_P, _P, _S], c.c_int),
@@ -61,6 +63,7 @@ _SIGS = (
     ("moy_fs_read_file", [_P, _S, _PB], c.c_int),
     ("moy_fs_read_stamped", [_P, _PB], c.c_int),
     ("moy_fs_bak_stamp", [_P, _PU32, _PU32], c.c_int),
+    ("moy_fs_crc32_file", [_P, _PU32, _PU32], c.c_int),
     ("moy_fs_bak_into", [_P, c.c_char_p, _S], _S),
     ("moy_fs_stamp", [_P, _S, _PU32, _PU32], None),
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
@@ -106,6 +109,8 @@ _PACK_SIGS = (
     ("moy_adopt", [_P, _P], c.c_int),
     ("moy_seed_inflate", [_P, _S, _PB], c.c_int),
     ("moy_seed_write", [_P, _P, _P, _S], c.c_int),
+    ("moy_seed_version", [_P, c.POINTER(c.c_int64)], c.c_int),
+    ("moy_seed_room", [_P, c.c_int64], c.c_int),
 )
 
 _LIB = [None]
@@ -277,15 +282,22 @@ def _update(d, v):
             d[k] = x
 
 
-def _whole(at, ct, lean=False):
-    """The cart's dict, as modmoy_store.c's load_one builds it."""
-    d = _entry(at, ct.e)
-    del d["icon_rows"]
+def _whole(at, ct, lean=False, into=None):
+    """The cart's dict, as modmoy_store.c's load_one builds it, or `into`
+    filled as it fills it."""
+    if into is None:
+        d = _entry(at, ct.e)
+        del d["icon_rows"]
+    else:
+        d = into
+        d["palette"] = _json(ct.e.palette, None)
+        d["graduated"] = bool(ct.e.graduated)
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
     d["cfg"] = cfg
-    d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
+    if not lean:
+        d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
     d["src"] = _str(ct.src, ct.src_n) if ct.src else None
     d["mpy"] = _str(ct.mpy, ct.mpy_n) if ct.mpy else None
     d["mpy_layout"] = bool(ct.mpy_flags & 1)
@@ -294,11 +306,18 @@ def _whole(at, ct, lean=False):
     d["src_after"] = _files_of(ct.after, ct.after_n)
     if not lean:
         d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
-    d["sounds"] = _span(ct.sounds)
-    d["map"] = _str(ct.map, ct.map_n) if ct.map else None
+    if not lean:
+        d["sounds"] = _span(ct.sounds)
+    if not lean:
+        d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)
-    d["images"] = dict(_files_of(ct.images, ct.images_n))
-    d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
+    images = dict(_files_of(ct.images, ct.images_n))
+    for i in range(ct.packed_n):
+        r = ct.packed[i]
+        images[_str(r.name, r.name_n)] = (at, r.at, r.n)
+    d["images"] = images
+    if not lean:
+        d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
     return d
 
 
@@ -382,17 +401,31 @@ def binding():
     write = _publish(lambda: _lib().moy_fs_write)
     write_bytes = _publish(lambda: _lib().moy_fs_write_bytes)
 
-    def pmem_read(path):
-        cells = (c.c_int32 * 256)()
-        _lib().moy_pmem_read(_path(path), cells)
-        return list(cells)
+    def _cells(cells):
+        """A pmem's cells (a buffer of 1024 bytes) as the C's int32 array."""
+        if len(memoryview(cells).cast("B")) < 1024:
+            raise ValueError("pmem: cells are 1024 bytes")
+        return (c.c_int32 * 256).from_buffer(cells)
+
+    def pmem_read(path, cells):
+        _lib().moy_pmem_read(_path(path), _cells(cells))
+        return cells
+
+    def pmem_cell(cells, i, v=None):
+        if v is None:
+            return _lib().moy_pmem_get(_cells(cells), int(i))
+        w = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+        return bool(_lib().moy_pmem_set(_cells(cells), int(i), w))
 
     def pmem_save(path, cells):
         """The saver's verb (native/moy_store/moy_save.h) with no saver task,
         as the threadless tiers have it: the record written at once."""
         buf = (c.c_int32 * 256)()
-        for i, v in enumerate(cells[:256]):
-            buf[i] = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+        if isinstance(cells, (bytes, bytearray, memoryview)):
+            c.memmove(buf, bytes(cells)[:1024], min(len(cells), 1024))
+        else:
+            for i, v in enumerate(cells[:256]):
+                buf[i] = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
         _ok(_lib().moy_save_pmem(_path(path), buf))
 
     def save_wait(path=None):
@@ -430,6 +463,12 @@ def binding():
         if not _lib().moy_fs_bak_stamp(_path(path), c.byref(chars), c.byref(crc)):
             return None
         return (chars.value, crc.value)
+
+    def crc_file(path, seed):
+        crc, n = c.c_uint32(seed & 0xFFFFFFFF), c.c_uint32()
+        if _lib().moy_fs_crc32_file(_path(path), c.byref(crc), c.byref(n)) != 0:
+            return None
+        return (n.value, crc.value)
 
     def bak_path(path):
         p = os.fspath(path).encode("utf-8", "surrogateescape")     # a name stays a name
@@ -556,11 +595,13 @@ def binding():
             _raise(rc)
         return out[0] if out else None
 
-    def load(path, lean=False):
+    def load(path, lean=False, into=None):
         p = os.fspath(path)
+        if into is not None and not isinstance(into, dict):
+            raise TypeError("into: a dict")
         rc, out = _walk_cat(lambda at, fn, note, ctx: _lib().moy_cat_load(at, int(bool(lean)), fn,
                                                                           note, ctx),
-                            _path(p), lambda ct: _whole(p, ct, lean), _LOADFN)
+                            _path(p), lambda ct: _whole(p, ct, lean, into), _LOADFN)
         if rc and rc != _NONE:
             _raise(rc)
         return out[0] if out else None
@@ -602,6 +643,13 @@ def binding():
             elif rc:
                 _raise(rc)
         return wrote
+
+    def seed_version(path):
+        v = c.c_int64()
+        return v.value if _pack_lib().moy_seed_version(_path(path), c.byref(v)) else None
+
+    def seed_room(path, version):
+        return bool(_pack_lib().moy_seed_room(_path(path), int(version)))
 
     def _scanned(text):
         b = text.encode("utf-8")

@@ -9,6 +9,7 @@
 // drives it against libmoy sample for sample) and the browser, where nothing
 // feeds a speaker and the page pulls render() once a frame.
 
+#include <stdio.h>
 #include <string.h>
 
 #include "py/obj.h"
@@ -17,6 +18,9 @@
 #include "moy_aud.h"
 #include "moy_audio.h"
 #include "moy_audio_snd.h"
+#include "../moy_store/moy_fs.h"
+
+void moy_store_unwind(void);
 
 #if MOY_ON_BOARD && defined(MOY_HAS_SPEAKER_BCK)
 #include "moy_board.h"
@@ -69,6 +73,44 @@ static mp_obj_t mod_bank(mp_obj_t h, mp_obj_t text) {
     return mp_obj_new_bool(check(moy_aud_bank(h_of(h), s, n)) == MOY_AUD_OK);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_bank_obj, mod_bank);
+
+// bank_file(h, folder) -> int: the session's bank out of the sounds.json of
+// the cart in `folder`, read in C inside the bus gate, so the text never
+// reaches the heap: -2 when the file does not read (the bank unchanged), -1
+// when the bank refused it (a silent bank, as bank()'s False), else how many
+// clip files the bank names (moy_aud_clips), whose PCM clip() hands over.
+static mp_obj_t mod_bank_file(mp_obj_t h, mp_obj_t folder) {
+    char path[288];
+    int pn = snprintf(path, sizeof path, "%s/sounds.json", mp_obj_str_get_str(folder));
+    if (pn <= 0 || (size_t)pn >= sizeof path) {
+        return MP_OBJ_NEW_SMALL_INT(-2);
+    }
+    moy_buf_t b = { NULL, 0 };
+    int rc;
+    int gated = moy_vol_gate_enter(path);
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        rc = moy_fs_read_file(path, (size_t)-1, &b);
+        nlr_pop();
+    } else {
+        moy_store_unwind();
+        b.p = NULL;
+        rc = -1;
+    }
+    moy_vol_gate_leave(gated);
+    if (rc != 0 || b.p == NULL) {
+        moy_buf_free(&b);
+        return MP_OBJ_NEW_SMALL_INT(-2);
+    }
+    int took = moy_aud_bank(h_of(h), b.p, b.n);
+    moy_buf_free(&b);
+    if (took != MOY_AUD_OK) {
+        check(took == MOY_AUD_BANK ? MOY_AUD_OK : took);
+        return MP_OBJ_NEW_SMALL_INT(-1);
+    }
+    return MP_OBJ_NEW_SMALL_INT(moy_aud_clips(h_of(h)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_bank_file_obj, mod_bank_file);
 
 // clip(h, name, pcm): a clip file of the session's cart (SPEC.md 8.4), signed
 // 16-bit little-endian mono at 11,025 Hz, kept under `name` (moy_aud_clip).
@@ -357,28 +399,32 @@ static mp_obj_t mod_codec(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_codec_obj, mod_codec);
 
-// snd_counts() -> (queued, played, starved, room, open, depth), or None
-// before the render-ahead stream was first opened.
-static mp_obj_t mod_snd_counts(void) {
+// snd_counts(s=0) -> (queued, played, starved, room, open, depth) of stream
+// `s`, or with `s` 0 every open stream summed, `open` the streams mixed (one
+// closed keeps its counters until its id opens again); None before
+// the stream (any, with `s` 0) was first opened.
+static mp_obj_t mod_snd_counts(size_t n_args, const mp_obj_t *args) {
     uint32_t c[5];
     int open = 0;
-    if (!moy_aud_snd_counts(c, &open)) {
+    if (!moy_aud_snd_counts(n_args > 0 ? (int)mp_obj_get_int(args[0]) : 0, c, &open)) {
         return mp_const_none;
     }
     mp_obj_t t[6];
     for (int i = 0; i < 4; i++) {
         t[i] = mp_obj_new_int_from_uint(c[i]);
     }
-    t[4] = mp_obj_new_bool(open);
+    t[4] = MP_OBJ_NEW_SMALL_INT(open);
     t[5] = mp_obj_new_int_from_uint(c[4]);
     return mp_obj_new_tuple(6, t);
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_snd_counts_obj, mod_snd_counts);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_snd_counts_obj, 0, 1, mod_snd_counts);
 
-// snd_open(depth=0) -> 1 opened, 0 nothing would play it (or a depth outside
-// SND_MIN..SND_MAX), -1 the RINGS row or PSRAM refused a deep ring: the
-// render-ahead stream (moy_audio_snd.h), `depth` frames at 22,050 Hz mono, 0
-// for the default. The output is started first, as a focused session would.
+// snd_open(depth=0) -> the stream's id (1..SND_STREAMS), 0 nothing would play
+// it (a depth outside SND_MIN..SND_MAX, or every stream open), -1 the RINGS
+// row or PSRAM refused its ring: a render-ahead stream of its own
+// (moy_audio_snd.h), `depth` frames at 22,050 Hz mono, 0 for the default,
+// mixed beside every other open one. The output is started first, as a
+// focused session would.
 static mp_obj_t mod_snd_open(size_t n_args, const mp_obj_t *args) {
     mp_int_t depth = n_args > 0 ? mp_obj_get_int(args[0]) : 0;
     if (depth < 0) {
@@ -389,25 +435,27 @@ static mp_obj_t mod_snd_open(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_snd_open_obj, 0, 1, mod_snd_open);
 
-// snd(buf=None) -> frames queued from `buf` (signed 16-bit mono, little
-// endian: a bytearray, bytes or array('h')), or the room with no buffer.
-// Allocates nothing.
+// snd(s, buf=None) -> frames queued into stream `s` from `buf` (signed 16-bit
+// mono, little endian: a bytearray, bytes or array('h')), or the room with no
+// buffer; 0 for a stream not open. Allocates nothing.
 static mp_obj_t mod_snd(size_t n_args, const mp_obj_t *args) {
-    if (n_args == 0 || args[0] == mp_const_none) {
-        return MP_OBJ_NEW_SMALL_INT(moy_audio_snd(NULL, 0));
+    int s = (int)mp_obj_get_int(args[0]);
+    if (n_args == 1 || args[1] == mp_const_none) {
+        return MP_OBJ_NEW_SMALL_INT(moy_audio_snd(s, NULL, 0));
     }
     mp_buffer_info_t b;
-    mp_get_buffer_raise(args[0], &b, MP_BUFFER_READ);
+    mp_get_buffer_raise(args[1], &b, MP_BUFFER_READ);
     uint32_t n = (uint32_t)(b.len / 2u);
-    return MP_OBJ_NEW_SMALL_INT(n ? moy_audio_snd((const uint8_t *)b.buf, n) : 0);
+    return MP_OBJ_NEW_SMALL_INT(n ? moy_audio_snd(s, (const uint8_t *)b.buf, n) : 0);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_snd_obj, 0, 1, mod_snd);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_snd_obj, 1, 2, mod_snd);
 
-static mp_obj_t mod_snd_close(void) {
-    moy_audio_snd_close();
+// snd_close(s): stream `s` stopped and its ring given back.
+static mp_obj_t mod_snd_close(mp_obj_t s) {
+    moy_audio_snd_close((int)mp_obj_get_int(s));
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_snd_close_obj, mod_snd_close);
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_snd_close_obj, mod_snd_close);
 
 static const mp_rom_map_elem_t moy_audio_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),     MP_ROM_QSTR(MP_QSTR_moy_audio) },
@@ -419,6 +467,7 @@ static const mp_rom_map_elem_t moy_audio_globals_table[] = {
     // sessions
     { MP_ROM_QSTR(MP_QSTR_open),         MP_ROM_PTR(&mod_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_bank),         MP_ROM_PTR(&mod_bank_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bank_file),    MP_ROM_PTR(&mod_bank_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_clip),         MP_ROM_PTR(&mod_clip_obj) },
     { MP_ROM_QSTR(MP_QSTR_focus),        MP_ROM_PTR(&mod_focus_obj) },
     { MP_ROM_QSTR(MP_QSTR_focused),      MP_ROM_PTR(&mod_focused_obj) },
@@ -454,13 +503,14 @@ static const mp_rom_map_elem_t moy_audio_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_trace),        MP_ROM_PTR(&mod_trace_obj) },
     { MP_ROM_QSTR(MP_QSTR_codec),        MP_ROM_PTR(&mod_codec_obj) },
     { MP_ROM_QSTR(MP_QSTR_snd_counts),   MP_ROM_PTR(&mod_snd_counts_obj) },
-    // the render-ahead stream (moy_audio_snd.h)
+    // the render-ahead streams (moy_audio_snd.h)
     { MP_ROM_QSTR(MP_QSTR_snd_open),     MP_ROM_PTR(&mod_snd_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_snd),          MP_ROM_PTR(&mod_snd_obj) },
     { MP_ROM_QSTR(MP_QSTR_snd_close),    MP_ROM_PTR(&mod_snd_close_obj) },
     { MP_ROM_QSTR(MP_QSTR_SND_DEPTH),    MP_ROM_INT(MOY_AUDIO_SND_DEPTH) },
     { MP_ROM_QSTR(MP_QSTR_SND_MIN),      MP_ROM_INT(MOY_AUDIO_SND_MIN) },
     { MP_ROM_QSTR(MP_QSTR_SND_MAX),      MP_ROM_INT(MOY_AUDIO_SND_MAX) },
+    { MP_ROM_QSTR(MP_QSTR_SND_STREAMS),  MP_ROM_INT(MOY_AUDIO_SND_STREAMS) },
 };
 static MP_DEFINE_CONST_DICT(moy_audio_globals, moy_audio_globals_table);
 

@@ -14,6 +14,8 @@ inside a guarded method), which is what lets the whole handshake and a full
 two-console match run here instead of only on glass.
 """
 
+import ctypes
+import json
 import types
 
 import pytest
@@ -934,6 +936,84 @@ def _run(a, b, wsa, wsb, frames):
     return ok
 
 
+IN_WANT = 2          # moy_match.h's MOY_MATCH_IN_WANT
+
+
+def _inputs_from(air, mac):
+    """Every input packet `mac` puts on the air from now on, kept in order
+    (the air carries each as it did)."""
+    seen = []
+    carry = air.carry
+
+    def tap(src, dst, payload):
+        p = bytes(payload)
+        if src == mac and len(p) >= 23 and p[1] == moy_espnow.T_INPUT:
+            seen.append(p)
+        carry(src, dst, payload)
+    air.carry = tap
+    return seen
+
+
+def test_an_input_packet_wants_exactly_while_its_console_lacks_the_peers_input():
+    """POLL AND REPLY (native/moy_net/moy_radio.h): an input packet says
+    MOY_MATCH_IN_WANT while its sender lacks the peer's input for the frame
+    it waits for, which makes it a poll the peer's radio service answers at
+    once; on a clean air a console that holds what it needs sends none.
+    Each packet's peek (moy_match_rt_peek, what the radio service reads)
+    gives its session, newest frame, wait and want."""
+    from runtime import moy_play as host_play
+    air, clock, a, b = _pair(lambda ws, title: True)
+    wsa, wsb = _Ws(), _Ws()
+    _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
+    _run(a, b, wsa, wsb, 6)
+    from_a = _inputs_from(air, a.mac)
+    _run(a, b, wsa, wsb, 20)
+    assert from_a and not any(p[22] & IN_WANT for p in from_a), \
+        "a console that holds the peer's inputs polls nobody"
+    # B's packets stop reaching A: A stalls on its frame, and every packet it
+    # sends while it does is a poll for that frame.
+    carry = air.carry
+
+    def deaf_to_b(src, dst, payload):
+        if src != b.mac:
+            carry(src, dst, payload)
+    air.carry = deaf_to_b
+    for _ in range(8):                  # what A holds of B's lead plays out
+        clock.advance(moy_espnow.LOCK_MS)
+        a.poll(wsa)
+        if wsa.netplay.advance(0, clock()) == 0:
+            break
+    stuck = wsa.netplay.frame
+    del from_a[:]
+    for _ in range(6):
+        clock.advance(moy_espnow.LOCK_MS)
+        a.poll(wsa)
+        assert wsa.netplay.advance(0, clock()) == 0
+    assert wsa.netplay.frame == stuck
+    assert from_a and all(p[22] & IN_WANT for p in from_a)
+    s, n = ctypes.c_uint8(), ctypes.c_bool()
+    newest, wait = ctypes.c_uint16(), ctypes.c_uint16()
+    peek = host_play._lib().moy_match_rt_peek
+    peek.argtypes = [ctypes.c_char_p, ctypes.c_size_t] + [ctypes.c_void_p] * 4
+    peek.restype = ctypes.c_int
+    p = from_a[-1]
+    assert peek(p, len(p), ctypes.byref(s), ctypes.byref(n), ctypes.byref(newest),
+                ctypes.byref(wait)) == 1
+    assert (s.value, n.value, wait.value) == (p[2], True, stuck)
+    assert newest.value == stuck + wsa.netplay.delay
+    beacon = bytes([moy_espnow.PROTO if hasattr(moy_espnow, "PROTO") else 4,
+                    moy_espnow.T_BEACON]) + bytes(30)
+    assert peek(beacon, len(beacon), ctypes.byref(s), ctypes.byref(n), ctypes.byref(newest),
+                ctypes.byref(wait)) == 0, "only an input packet is real-time"
+    # B is heard again: A plays on, and wants no more.
+    air.carry = carry
+    _run(a, b, wsa, wsb, 4)
+    del from_a[:]
+    _run(a, b, wsa, wsb, 10)
+    assert wsa.netplay.frame > stuck
+    assert from_a and not any(p[22] & IN_WANT for p in from_a)
+
+
 def test_two_consoles_play_one_game_over_the_radio():
     air, clock, a, b = _pair(lambda ws, title: True)
     wsa, wsb = _Ws(), _Ws()
@@ -1169,6 +1249,42 @@ def test_the_host_config_wins_so_two_tunings_cannot_desync_the_sims():
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     assert wsa.netplay.config == {"enemies": 9}
     assert wsb.netplay.config == {"enemies": 9}, "the guest takes the host's"
+
+
+def test_a_lobby_hosted_from_outside_the_cart_sends_the_hosted_carts_config(tmp_path):
+    """A lobby the launcher or the Players sheet hosts names a cart that is
+    not running: START carries that cart's own config.json, never the
+    running project's (another cart's, or none). On glass a CoreS3 whose
+    Brick Siege said 7 enemies hosted a P4 whose copy said 6, the START said
+    nothing, and the worlds parted at frame 32."""
+    folder = tmp_path / "moybyte.brick_siege.moy"
+    folder.mkdir()
+    (folder / "config.json").write_text('{"enemies": 7, "autoplay": 0}')
+    hosted = {"title": "Brick Siege", "id": "moybyte.brick_siege", "path": str(folder)}
+    air, clock, a, b = _pair(lambda ws, title: True)
+    wsa, wsb = _Ws(), _Ws()
+    wsa.run.project = types.SimpleNamespace(
+        config={"theme": "dark"}, cart={"id": "moybyte.desk", "path": "/desk.moy"})
+    wsb.run.project.config = {"enemies": 6, "autoplay": 0}
+    assert a.lobby_host(wsa, "Brick Siege", cart_id=hosted["id"], version=1, cart=hosted)
+    b.looking("Brick Siege")
+    clock.advance(10)
+    b.poll(wsb)
+    p = b.sessions_for(hosted["id"], "Brick Siege")[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    clock.advance(10)
+    a.poll(wsa)
+    b.poll(wsb)
+    assert a.lobby_start(wsa)
+    b.poll(wsb)
+    assert wsa.netplay.config == {"enemies": 7, "autoplay": 0}
+    assert wsb.netplay.config == wsa.netplay.config, "the guest plays the host's tuning"
+    # The hosted cart running on the host: its live config is the one sent.
+    sent = []
+    a._m = types.SimpleNamespace(set_config=sent.append)
+    wsa.run.project = types.SimpleNamespace(config={"enemies": 9}, cart=dict(hosted))
+    a._apply_config(wsa)
+    assert sent == ['{"enemies": 9}']
 
 
 def test_an_oversized_config_is_dropped_rather_than_half_applied():
@@ -1666,6 +1782,47 @@ def test_a_lua_run_after_a_stopped_match_opens_once(tmp_path):
     assert starts == [1], "the run was started %d times" % len(starts)
 
 
+def test_a_guest_whose_last_match_run_ended_to_the_desk_opens_the_next_match_s_cart(tmp_path):
+    """Two matches in a row on the desk tier (the P4's shape). The first
+    match's run ends to its caller, which closes its window and keeps the
+    cart the open project; the next START opens the cart again, window and
+    all. Re-running it in place started a run with no place on screen: on
+    glass every second match's guest sat at the desk, live at frame 0, and
+    sent nothing while the host gave up."""
+    from ws_helpers import build_desktop_ws
+
+    air, clock = _Air(), _Clock()
+    host = _link(air, clock, b"\x01" * 6, "cores3", "Ada")
+    ws = build_desktop_ws(tmp_path)
+    ws.link = moy_espnow.EspNowLink(board="p4", name="Bo", ticks_ms=clock,
+                                    radio=_FakeRadio(air, b"\x02" * 6),
+                                    wlan=_FakeWlan(b"\x02" * 6),
+                                    launch=moy_espnow.launch_cart)
+    ws.link.start()
+    wsh = _Ws()
+    for match in (1, 2):
+        _join_lobby(host, ws.link, clock, wsh, ws, cart="Brick Siege Lua",
+                    cart_id="moybyte.brick_siege_lua")
+        assert host.lobby_start(wsh) is True
+        ws.link.poll(ws)
+        for _ in range(3):
+            ws.frame(0.016)
+        assert ws.cart["title"] == "Brick Siege Lua"
+        assert ws.procs.front_shown(), "match %d's cart has no window" % match
+        assert ws.netplay is not None and ws.link._m.live
+        # The run ends to its caller (quit(), the kernel's `end`): the desk
+        # comes back with the cart still the open project.
+        ws.spine.exit_to_caller()
+        for _ in range(3):
+            ws.frame(0.016)
+        assert not ws.procs.front_shown() and ws.cart["title"] == "Brick Siege Lua"
+        host.end_match(wsh)
+        ws.link.end_match(ws)
+        clock.advance(10)
+        host.poll(wsh)
+        ws.link.poll(ws)
+
+
 # -- two whole consoles, one cart -----------------------------------------------
 
 def _cart_world(ws):
@@ -1733,7 +1890,7 @@ def _two_consoles(tmp_path, monkeypatch, title, loss, frames, tamper=None, step=
     fps = item.get("fps")
     cid = item.get("id") or ""
     ver = int(item.get("version") or 0)
-    wss[0].link.lobby_host(wss[0], title, cart_id=cid, version=ver, fps=fps)
+    wss[0].link.lobby_host(wss[0], title, cart_id=cid, version=ver, fps=fps, cart=item)
     wss[1].link.looking(title, fps=fps)
     # Drive lobby discovery, join, and host START over the (possibly lossy) air.
     joined = False
@@ -1807,6 +1964,31 @@ def test_two_consoles_on_a_lossy_air_play_the_same_brick_siege(tmp_path, monkeyp
         ws.input.last_key = ord("x")
         ws.run.player._tick_keys(ws)
         assert ws.ns["key"]() == 0, "a key does not cross the air, so a match has none"
+
+
+def test_two_consoles_whose_copies_are_tuned_apart_play_one_world_past_the_first_check(
+        tmp_path, monkeypatch):
+    """The host's copy of Brick Siege retuned (7 enemies) and the guest's as
+    shipped (6), the lobby hosted from the launcher as the Players sheet
+    hosts it: the START carries the hosted cart's own config, and both
+    worlds agree through the checkpoints. On glass the START carried the
+    launcher's (none), each console played its own copy's, and the worlds
+    parted at frame 32, the first checkpoint."""
+    def retune(wss):
+        item = next(c for c in wss[0].carts.all if c.get("title") == "Brick Siege")
+        with open(item["path"] + "/config.json", "w") as f:
+            json.dump({"enemies": 7, "autoplay": 0}, f)
+
+    worlds, wss = _two_consoles(tmp_path, monkeypatch, "Brick Siege", 0.0, 300, ready=retune)
+    both = sorted(set(worlds[0]) & set(worlds[1]))
+    assert len([f for f in both if f[1] > 3 * 32]) > 0, "the premise: past three checkpoints"
+    bad = [f for f in both if worlds[0][f] != worlds[1][f]]
+    assert bad == [], "first divergent frame %r" % (bad[:1],)
+    for ws in wss:
+        np = ws.run.player.netplay
+        assert np.config == {"enemies": 7, "autoplay": 0}
+        assert ws.ns["spawn_q"] + len(ws.ns["enemies"]) <= 7
+        assert np.checks >= 3 and np.desync < 0, "the checkpoints compared and agreed"
 
 
 def test_restarting_a_match_from_the_pause_menu_restarts_both_for_host_only(

@@ -68,6 +68,7 @@ typedef struct {
     int err;                    // the run's first refusal (0 none), latched
     char errline[320];
     int handler;                // the action whose handler runs (handed out by next), -1 none
+    int built_from;             // what ran where the build began (uit_run), run again at its end
     int32_t arg;                // ...what it was handed, in `qtext` (`uitree_arg`); -1 none
     int opened;                 // the visit is open: a write is traced from here on
     int hook_open;              // the `opened` hook, owed to the next `next` (-1 none)
@@ -122,9 +123,11 @@ static void drawn(void *ud, int node, int model, int row, int x, int y, int w, i
         }
     }
     a->draw_row = model >= 0 ? row : -1;
+    int ran = uit_run(a->e, UIT_RUN_DRAW, node);     // its reads are a draw's: R01 off its reads=
     if (moycore_ui_draw_call != NULL && !a->trapped && moycore_ui_draw_call(node, x, y, w, h) < 0) {
         a->trapped = 1;
     }
+    uit_run(a->e, ran, -1);
     a->draw_row = -1;
 }
 
@@ -447,6 +450,7 @@ int32_t moy_uitree_wasm_build(void *x, const uint8_t *page, uint32_t page_n) {
     }
     a->depth = depth;
     uit_build_begin(a->e, at(a, p));
+    a->built_from = uit_run(a->e, UIT_RUN_BUILD, -1);
     a->page = -1;
     a->title[0] = 0;
     a->nptr = a->nkeyed = 0;
@@ -530,6 +534,7 @@ static owed_t *owe(app_t *a, int act, int m, int row, const int32_t *pev, const 
 int32_t moy_uitree_wasm_build_end(void *x) {
     (void)x;
     APP(a);
+    uit_run(a->e, a->built_from, -1);
     int r = check(a, uit_build_end(a->e), "build_end", "");
     if (r >= 0 && a->refocus_due >= 0) {
         if (a->refocus[a->refocus_due][0]) {
@@ -748,7 +753,9 @@ static int canvas_keys(app_t *a) {
         return 0;
     }
     a->draw_row = F->row;
+    int ran = uit_run(a->e, UIT_RUN_HANDLER, -1);    // a canvas's keys handle the keys: its writes are a handler's
     int took = moycore_ui_keys_call(F->node);
+    uit_run(a->e, ran, -1);
     a->draw_row = -1;
     if (took > 0) {
         uit_run_keys_taken();
@@ -813,6 +820,7 @@ int32_t moy_uitree_wasm_frame(void *x, int32_t flags) {
         back(a);
     }
     a->handler = -1;
+    uit_run(a->e, UIT_RUN_NONE, -1);
     a->frames++;
     a->trapped = 0;
     if (target != NULL && !a->budgeted) {       // two glasses of RGB565, as every front's
@@ -874,6 +882,7 @@ int32_t moy_uitree_wasm_next(void *x, uint8_t *ev, uint32_t ev_cap) {
     }
     a->handler = -1;
     a->arg = -1;
+    uit_run(a->e, UIT_RUN_HANDLER, -1);     // the app's code runs till it asks again
     if (a->hook_open >= 0) {
         a->handler = a->hook_open;
         a->hook_open = -1;
@@ -886,7 +895,7 @@ int32_t moy_uitree_wasm_next(void *x, uint8_t *ev, uint32_t ev_cap) {
         const char *src = a->qtext.p + o->src;
         if (o->act < 0) {
             memset(ev, 0xFF, 8);
-            return BACK_EV;         // the app pops its page (a build of the page under it)
+            return BACK_EV;         // the app pops its page (a build of the page under it), its cursor written
         }
         const char *name = uit_str(a->e, a->e->acts[o->act].name);
         if (!uit_can(a->e, o->act, o->ev[1])) {
@@ -905,6 +914,7 @@ int32_t moy_uitree_wasm_next(void *x, uint8_t *ev, uint32_t ev_cap) {
         memcpy(ev, o->ev, ev_cap < sizeof o->ev ? 8u : sizeof o->ev);   // the app's buffer need not be aligned
         return o->act;
     }
+    uit_run(a->e, UIT_RUN_NONE, -1);
     return -1;
 }
 
@@ -917,10 +927,17 @@ int32_t moy_uitree_wasm_next(void *x, uint8_t *ev, uint32_t ev_cap) {
         return refuse(a, UIT_E_ARG, row, where_, "no such slot");               \
     }
 
+// A write the run rules refuse (uit_write: in a build, a draw or outside a handler, to a derive)
+#define WRITABLE(a, slot, row)                                                  \
+    if (uit_write(a->e, (int)(slot)) < 0) {                                     \
+        return refuse(a, UIT_E_CHECK, row, uit_str(a->e, a->e->slots[slot].name), NULL); \
+    }
+
 int32_t moy_uitree_wasm_set_int(void *x, int32_t slot, int32_t v) {
     (void)x;
     APP(a);
     SLOT(a, slot, "set_int");
+    WRITABLE(a, slot, "set_int");
     uit_buf_t was = {0};
     was_of(a, (int)slot, &was);
     int r = uit_set_int(a->e, (int)slot, v);
@@ -935,6 +952,7 @@ int32_t moy_uitree_wasm_set_text(void *x, int32_t slot, const uint8_t *s, uint32
     (void)x;
     APP(a);
     SLOT(a, slot, "set_text");
+    WRITABLE(a, slot, "set_text");
     uit_buf_t was = {0};
     was_of(a, (int)slot, &was);
     int r;
@@ -963,6 +981,7 @@ int32_t moy_uitree_wasm_set_absent(void *x, int32_t slot) {
     (void)x;
     APP(a);
     SLOT(a, slot, "set_absent");
+    WRITABLE(a, slot, "set_absent");
     return check(a, uit_set_absent(a->e, (int)slot), "set_absent", uit_str(a->e, a->e->slots[slot].name));
 }
 
@@ -1067,6 +1086,7 @@ int32_t moy_uitree_wasm_set_model(void *x, int32_t slot, int32_t n, const uint8_
     (void)x;
     APP(a);
     SLOT(a, slot, "set_model");
+    WRITABLE(a, slot, "set_model");
     uit_slot_t *S = &a->e->slots[slot];
     const char *name = uit_str(a->e, S->name);
     if (S->type != UIT_MODEL || S->mf == NULL) {
@@ -1102,10 +1122,17 @@ int32_t moy_uitree_wasm_set_model(void *x, int32_t slot, int32_t n, const uint8_
     return check(a, r, "set_model", name);
 }
 
+// A read the run rules refuse (uit_read: in a build, or in a canvas's draw off its reads=)
+#define READABLE(a, slot, row)                                                  \
+    if (uit_read(a->e, (int)(slot)) < 0) {                                      \
+        return refuse(a, UIT_E_CHECK, row, uit_str(a->e, a->e->slots[slot].name), NULL); \
+    }
+
 int32_t moy_uitree_wasm_get_int(void *x, int32_t slot) {
     (void)x;
     APP(a);
     SLOT(a, slot, "get_int");
+    READABLE(a, slot, "get_int");
     return uit_get_int(a->e, (int)slot);
 }
 
@@ -1118,6 +1145,7 @@ int32_t moy_uitree_wasm_get_text(void *x, int32_t slot, uint8_t *out, uint32_t o
     (void)x;
     APP(a);
     SLOT(a, slot, "get_text");
+    READABLE(a, slot, "get_text");
     size_t n = 0;
     if (a->e->slots[slot].type == UIT_NUM) {        // a number: its digits, as the trace spells it
         uit_buf_t b = {0};
@@ -1138,6 +1166,7 @@ int32_t moy_uitree_wasm_get_cell(void *x, int32_t slot, int32_t row, int32_t f, 
     (void)x;
     APP(a);
     SLOT(a, slot, "get_cell");
+    READABLE(a, slot, "get_cell");
     const char *p = uit_get_cell(a->e, (int)slot, (int)row, (int)f);
     if (p == NULL) {
         char where[64];
@@ -1226,13 +1255,14 @@ static int moved(app_t *a, const char *kind, const char *key, size_t n) {
     return 0;
 }
 
-// The handler a put or a drop runs in, else S06 refused.
+// A put or a drop as the run rules take it (uit_command: in a handler alone, else S06).
 static int in_handler(app_t *a, const char *row, const char *key) {
-    if (a->handler >= 0) {
+    char name[80];
+    snprintf(name, sizeof name, "pictures.%s('%s')", row + 9, key);
+    if (uit_command(a->e, UIT_OP_PICTURE, name) >= 0) {
         return 0;
     }
-    return refuse(a, uit_check_fail(a->e, "S06", "pictures.%s('%s') outside a handler", row + 9, key), row,
-                  key, NULL);
+    return refuse(a, UIT_E_CHECK, row, key, NULL);
 }
 
 int32_t moy_uitree_wasm_pictures_put(void *x, const uint8_t *key, uint32_t key_n, int32_t w, int32_t h,

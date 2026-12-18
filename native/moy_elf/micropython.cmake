@@ -20,7 +20,7 @@
 # THE XIP PART (board.toml's take `part = "xip"`, tools/board_config.py): a
 # C module run in place from the code area (moy_xip.h) and the native tier's
 # admission into it, without the relocating loader or the process model --
-# the C3, whose slot has no room for those (#81).
+# the C3, whose slot has no room for those (#320).
 if(MOY_ELF_PART STREQUAL "xip")
     add_library(usermod_moy_elf INTERFACE)
     target_sources(usermod_moy_elf INTERFACE
@@ -145,5 +145,10 @@ if(CONFIG_IDF_TARGET_ESP32P4)
     target_compile_definitions(usermod_moy_elf INTERFACE MOY_OS_UMODE=1)
     target_link_options(usermod_moy_elf INTERFACE
         "-Wl,--wrap=esp_elf_malloc" "-Wl,--wrap=esp_elf_free")
+endif()
+# An S3 runs a big module in place (moy_xip.h, THE POOL), its literal pool
+# in a page of PSRAM the binding maps below its text.
+if(CONFIG_IDF_TARGET_ESP32S3)
+    target_sources(usermod_moy_elf INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_xip.c)
 endif()
 target_link_libraries(usermod INTERFACE usermod_moy_elf)

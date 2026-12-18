@@ -251,8 +251,8 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 //   wasm run's queue drops it; on the console's task moy_os_game_sound
 //   drains them into `out` (3 int32 a verb): how many. moy_game_snd(pcm, n)
 //   queues n frames of the cart's stream (SPEC.md 16.9's snd) into the sink
-//   moy_os_game_snd gave the game (the speaker's render-ahead stream,
-//   moy_audio_snd.h): how many fitted, with n 0 the room; -1 (ENODEV) with
+//   and stream moy_os_game_snd gave the game (the game's own render-ahead
+//   stream into the speaker, moy_audio_snd.h): how many fitted, with n 0 the room; -1 (ENODEV) with
 //   no sink, where the module drains its stream by the clock as libmoy's
 //   binding does.
 // - THE PMEM. moy_game_pmem(cells, n) leaves the module's pmem image (n cells,
@@ -273,8 +273,8 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 #define MOY_OS_SOUND_VOLUME 5
 #define MOY_OS_SOUND_MAX 32             // moycore_run.h's AQ_MAX
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
-typedef uint32_t (*moy_os_snd_fn)(const uint8_t *pcm, uint32_t n);
-int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink);
+typedef uint32_t (*moy_os_snd_fn)(int s, const uint8_t *pcm, uint32_t n);
+int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink, int s);
 int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 // On the console's task, once a frame: its screen slot's frame call
 // (native/moy_kernel/moy_screen_slot.h): the frame the last call took let

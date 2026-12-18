@@ -1,5 +1,4 @@
 # Map (grep -n a name to jump there):
-#   parse_flags                a flags blob -> 512 bytes
 #   load_cover                 a cart's cover.png bytes
 #   decode_cover               cover.png bytes -> 128x128 indices
 #   encode_cover               128x128 indices -> cover.png bytes
@@ -80,25 +79,6 @@ ARTWORK_NAME = "artwork.moyimg"
 SHARED_SHEET_NAME = "shared.moygfx"
 
 
-def parse_flags(text):
-    """A flags.moyflags blob -> a 512-byte bytearray (SPEC.md 3.5).
-
-    Two hex digits per tile in tile order, whitespace ignored; a SHORT file
-    leaves the remaining tiles zero. The mirror of moy-spec's
-    `moycore.cart.parse_flags` -- an odd digit count or more than 512 pairs is
-    the file being something else, and raises rather than guessing at an
-    alignment.
-    """
-    hexd = "".join(text.split())
-    if len(hexd) % 2 or len(hexd) > TILE_FLAGS * 2:
-        raise ValueError("expected up to %d hex byte pairs, got %d digits"
-                         % (TILE_FLAGS, len(hexd)))
-    out = bytearray(TILE_FLAGS)
-    for i in range(0, len(hexd), 2):
-        out[i // 2] = int(hexd[i:i + 2], 16)
-    return out
-
-
 def flags_to_hex(flags):
     """The file form: sixteen lines of thirty-two tiles."""
     return "\n".join(
@@ -111,7 +91,7 @@ def flags_to_hex(flags):
 # every `store.X` lookup reaches them. Same bare-or-package fallback as every
 # shared module.
 from moy_store_base import THUMBS_DIR
-from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig, pack_directory
+from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
@@ -211,6 +191,30 @@ def load_sprites(path):
         return None
 
 
+def load_map(path):
+    """The map's text (map.moymap) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/map.moymap")
+    except OSError:
+        return None
+
+
+def load_sounds(path):
+    """The sound bank (sounds.json) of the cart at `path` parsed, or None."""
+    try:
+        return json.loads(_read(path + "/sounds.json"))
+    except (OSError, ValueError):
+        return None
+
+
+def load_flags(path):
+    """The tile flags' text (flags.moyflags) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/" + FLAGS_NAME)
+    except OSError:
+        return None
+
+
 def load_scene(path, name):
     """One scene blob (scenes/<name>.moyscene) for the cart at `path`, or None."""
     try:
@@ -255,15 +259,13 @@ def save_scene(cart, name, text):
     """Persist one scene to scenes/<name>.moyscene (#85) -- the mirror of save_map,
     atomically so an interrupted write can't truncate the real file. Registers the
     scene in manifest.json's assets.scenes (so load() finds it) and updates the live
-    cart dict (cart['scenes'] + cart['scene_names']). `text` is the compact .moyscene
+    cart dict (cart['scenes'] where it holds them, and cart['scene_names']). `text` is the compact .moyscene
     JSON blob (an ordered actor list)."""
     _mkdir(cart["path"] + "/" + SCENES_DIR)
     _write_atomic(cart["path"] + "/" + SCENES_DIR + "/" + name + SCENE_EXT, text)
     scenes = cart.get("scenes")
-    if not isinstance(scenes, dict):
-        scenes = {}
-        cart["scenes"] = scenes
-    scenes[name] = text
+    if isinstance(scenes, dict):        # a lean load's cart has none: its folder's
+        scenes[name] = text
     order = _manifest_add_scene(cart["path"], name)
     if order is not None:
         cart["scene_names"] = order
@@ -351,15 +353,18 @@ def entry(path):
     return _native.entry(path)
 
 
-def load(path, lean=False):
+def load(path, lean=False, into=None):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
     the shelf's rehydrate merges into the entry it holds, `lean`: without
-    `sprites`, the key left out, whose one reader (the sheet's builder,
-    ProjectStore._build_sheet) reads the folder's file instead, and with a
+    `sprites`, `map`, `flags`, `scenes` and `sounds`, the keys left out, whose
+    readers (their builders, ProjectStore._build_sheet and the world's, and
+    the audio session's, whose kernel reads the bank: moy_audio.bank_file)
+    read the folder's files instead, as a run in C does, and with a
     Lua cart's scripts' texts None (`src`, and each in `src_before` and
     `src_after`), which its run reads out of the folder as it parses
-    (lua_code.run_chunks) and every other reader through `source_text`.
+    (native/moy_play/moy_play.h, THE SCRIPTS) and every other reader through
+    `source_text`.
 
     A corrupt cart (bad manifest.json, missing main.py, or anything else
     unexpected) returns None instead of throwing, so one broken folder can never
@@ -374,19 +379,18 @@ def load(path, lean=False):
     is built.
 
     `images` holds each loose images/<name>.moyimg as its text, and each
-    image of the cart's images.moypak that no loose one names as a reference
-    (moyimg.pack_directory), which a reader of the image reads when it decodes
-    it: a pack's texts are never held."""
-    c = _native.load(path, lean)
-    if c is not None:
-        packed = pack_directory(path)
-        if packed:
-            imgs = c.get("images") or {}
-            for name in packed:
-                if name not in imgs:
-                    imgs[name] = packed[name]
-            c["images"] = imgs
-    return c
+    image of the cart's images.moypak that no loose one names as a reference,
+    (path, offset, length), which a reader of the image reads when it decodes
+    it (moyimg.image_text): a pack's texts are never held, and its directory
+    is read in C (moy_cat.c's read_pack).
+
+    `into`, the cart's entry as the shelf holds it, is filled with what
+    loading adds to an entry (PAYLOADS and the palette) and answered: the
+    shelf's rehydrate makes no second dict to merge, and the entry's own
+    fields, already read, are not read again, but for `graduated`, which
+    the journal's grad commits (a graduation, an undo across one) write in
+    place behind the entry the shelf holds."""
+    return _native.load(path, lean, into)
 
 
 def entries(root=CARTS_DIR):
@@ -955,17 +959,13 @@ def drop_chunk(cart, name):
 # file is native/moy_store/moy_pmem.h's record, two slots written in turn, so
 # a cut save reads back as the cells before it or the ones it wrote.
 
-PMEM_CELLS = 256
 PMEM_FILE = "pmem.bin"
 
 
-def load_pmem(path):
-    """A cart's pmem (path = the .moy folder): 256 ints, all zero where it has
-    no record yet."""
-    try:
-        return _pmem_read(path + "/" + PMEM_FILE)
-    except OSError:
-        return [0] * PMEM_CELLS
+def load_pmem(path, cells):
+    """A cart's pmem (path = the .moy folder) read into `cells`, a Pmem's
+    buffer (widgets.Pmem), and answered: all zero where it has no record yet."""
+    return _pmem_read(path + "/" + PMEM_FILE, cells)
 
 
 def pmem_path(cart):
@@ -1019,54 +1019,54 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 
 # --- cart management (create / duplicate / delete) --------------------------
 
-# A friendly starter cartridge, as a GAME project: a dot the arrows steer onto a
-# star, and a score. The home's Make "+ New" card creates one of these and opens
-# it in the Editor (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new
-# creation is a real game project with "Make it mine" cards, not a wallpaper.
-# Its state is module-level names, and each function that changes them says
-# `global` with the reason beside it (#87, owner 2026-12-06).
+# A friendly starter cartridge, as a GAME project: a dot the arrows steer onto
+# five stars, five more each time they are gone. The home's Make "+ New" card
+# creates one of these and opens it in the Editor (spec shell_ux_v1.md) --
+# `type=="game"` so a kid's brand-new creation is a real game project with
+# "Make it mine" cards, not a wallpaper. Its state is actors it makes with
+# add_actor, so no function writes a module-level name and none says `global`
+# (owner, 2026-12-16). A new project has no sheet, so it draws them itself.
 NEW_TEMPLATE = {
     "type": "game",
     "src": (
-        "# My new game: steer the dot onto the star.\n"
-        "x = 0\n"
-        "y = 0\n"
-        "star_x = 0\n"
-        "star_y = 0\n"
-        "score = 0\n"
+        "# My new game: steer the dot onto every star.\n"
+        "\n"
+        "\n"
+        "def stars():\n"
+        "    for i in range(5):\n"
+        "        add_actor('star', 0, 16 + flr(rnd(W - 32)), 24 + flr(rnd(H - 40)))\n"
         "\n"
         "\n"
         "def _init():\n"
-        "    # global: these names live outside _init, and _init changes them\n"
-        "    global x, y, star_x, star_y, score\n"
-        "    x, y = W // 2, H // 2\n"
-        "    star_x, star_y = 60, 60\n"
-        "    score = 0\n"
+        "    stars()\n"
+        "    add_actor('dot', 0, W // 2, H // 2)\n"
         "\n"
         "\n"
         "def _update(dt):\n"
-        "    # global: these names live outside _update, and _update changes them\n"
-        "    global x, y, star_x, star_y, score\n"
+        "    dot = actors('dot')[0]\n"
         "    speed = 120 * dt\n"
         "    if btn('left'):\n"
-        "        x -= speed\n"
+        "        move_actor(dot, -speed, 0)\n"
         "    if btn('right'):\n"
-        "        x += speed\n"
+        "        move_actor(dot, speed, 0)\n"
         "    if btn('up'):\n"
-        "        y -= speed\n"
+        "        move_actor(dot, 0, -speed)\n"
         "    if btn('down'):\n"
-        "        y += speed\n"
-        "    if abs(x - star_x) < 10 and abs(y - star_y) < 10:\n"
-        "        score += 1\n"
-        "        star_x = 16 + flr(rnd(W - 32))\n"
-        "        star_y = 24 + flr(rnd(H - 40))\n"
+        "        move_actor(dot, 0, speed)\n"
+        "    for star in actors('star'):\n"
+        "        if touching(star, dot):\n"
+        "            remove_actor(star)\n"
+        "    if not actors('star'):\n"
+        "        stars()\n"
         "\n"
         "\n"
         "def _draw():\n"
         "    cls(col(cfg('bg', 'dark_blue')))\n"
-        "    circ(star_x, star_y, 4, col('white'))\n"
-        "    circ(int(x), int(y), cfg('size', 8), col(cfg('color', 'yellow')))\n"
-        "    print('SCORE ' + str(score), 8, 8, col('white'))\n"
+        "    for star in actors('star'):\n"
+        "        circ(star.x + 4, star.y + 4, 4, col('white'))\n"
+        "    for dot in actors('dot'):\n"
+        "        circ(dot.x + 4, dot.y + 4, cfg('size', 8), col(cfg('color', 'yellow')))\n"
+        "    print('STARS LEFT ' + str(len(actors('star'))), 8, 8, col('white'))\n"
     ),
     "cfg": {"bg": "dark_blue", "color": "yellow", "size": 8},
     "edit": [

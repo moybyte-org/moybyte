@@ -123,6 +123,23 @@ def _dot_top(y, s, d):
 
 
 _STAR = {}           # chip side -> (edge runs, inside runs) of its star
+_BADGE = [0, 0, 0, 0]   # a badge's square as a frame's draw takes it (`_favorite_badge_geom`)
+
+
+def _specs_of(grid, div):
+    """A grid's `cover_specs`: (cart, div) for each card with a cover of
+    its own, kept on the grid while its items (a list, never mutated) and
+    `div` stand, so the idle prefetch asking every frame makes none."""
+    out = grid._specs
+    if out is not None and grid._specs_of is grid.items and grid._specs_div == div:
+        return out
+    out = grid._specs = []
+    for it in grid.items:
+        if it.get("path") and it.get("type") not in PSEUDO_TILE_TYPES:
+            out.append((it, div))
+    grid._specs_of = grid.items
+    grid._specs_div = div
+    return out
 
 
 def _star_runs(side):
@@ -134,8 +151,12 @@ def _star_runs(side):
     each other; its edge the pixels with a side out of it. Made once a
     side."""
     got = _STAR.get(side)
-    if got is not None:
-        return got
+    return got if got is not None else _star_made(side)
+
+
+def _star_made(side):
+    """`_star_runs` for a side not made yet (its closures' cells are made
+    on every call of the function that holds them)."""
     import math
     ro = side * 0.31
     ri = ro * 0.42
@@ -361,8 +382,10 @@ class Launcher:
         self._cq = array("i", [0] * 4)      # a band (`_geom_cells`)
         self._cg = array("i", [0] * 16)     # ...and the cells' geometry in it
         self._ct = array("i", [0] * 4)      # a card's box (`tile_rect`)
+        self._fav_r = [0, 0, 0, 0]          # the badge `favorite_rect` answers
+        self._specs = self._specs_of = self._specs_div = None   # `cover_specs`' (`_specs_of`)
         self._put = None              # what its rows were put from: (items, their play records)
-        self._set = None              # ...and its current card and words' ink (`band_set`)
+        self._set = None              # ...and its current card and words' ink, side, tab (`band_set`)
         self._pic_ix = {}             # a card's picture name -> its item
         self._fkeys = array("i")      # each card's title and type, as its face's gen (`_face_key`)
         self._covs = []               # each card's cover as `cover_for` answered it (`_cover_of`)
@@ -595,9 +618,7 @@ class Launcher:
     def cover_specs(self):
         """Every (cart, div) cover the next full draw requests: each card's
         whole cover at its clean side's decode."""
-        div = self._face_div(self._cells().side)
-        return [(it, div) for it in self.items
-                if it.get("path") and it.get("type") not in PSEUDO_TILE_TYPES]
+        return _specs_of(self, self._face_div(self._cells().side))
 
     # -- the draw -------------------------------------------------------------
 
@@ -803,8 +824,7 @@ class Launcher:
             home_ui.ui.commit(pg)
             put = True
         q = self._set
-        if (q is None or q[0] != self._sel or q[1] is not self.wall_ink or q[2] is not self.on_menu
-                or self._set_more(q)):
+        if q is None or q[0] != self._sel or q[1] is not self.wall_ink or self._set_more(q):
             import home_ui
             pg = self._bpage
             pg.run(home_ui.band_set, action="band_set")
@@ -869,8 +889,11 @@ class Launcher:
         (`wall_ink`), else the theme's (home_ui's `band_set`)."""
         s.sel = str(self._sel)
         s.tone = "" if self.wall_ink is None else "#FFFFFF"
-        s.menu_on = self.on_menu is not None
-        self._set = (self._sel, self.wall_ink, self.on_menu)
+        q = self._set
+        if q is None:
+            q = self._set = [None] * 4
+        q[0] = self._sel
+        q[1] = self.wall_ink
 
     def band_open(self, row):
         """The band page's card action (Enter, a tap on a card): the
@@ -1256,25 +1279,37 @@ class Launcher:
     def _corner_r(self, side):
         return self._cells().r
 
-    def _favorite_badge_geom(self, rect, left=False):
+    def _favorite_badge_geom(self, rect, left=False, out=None):
         """The corner badge square for card rect `rect` -- one formula shared by
         the draw path and favorite_rect (hit-test), so they can never desync.
         `left`: the top-left corner's, the broken mark's. `rect` is read by
-        index: its first three words."""
+        index: its first three words. `out`: a list of four the square is
+        written into and answered (a frame's draw makes no tuple)."""
         x = rect[0]
         y = rect[1]
         w = rect[2]
         fs = self.layout.fs
         sz = max(14 * fs, 16, 12 * _lb.unit()) | 1      # odd: the star centres on a pixel
         pad = max(2 * fs, _ui_draw.depth()[1] // 2 + 2)
-        return (x + pad if left else x + w - sz - pad, y + pad, sz, sz)
+        x = x + pad if left else x + w - sz - pad
+        if out is None:
+            return (x, y + pad, sz, sz)
+        out[0] = x
+        out[1] = y + pad
+        out[2] = out[3] = sz
+        return out
 
-    def _broken_badge_geom(self, rect):
+    def _broken_badge_geom(self, rect, out=None):
         """The broken mark's square on card rect `rect`: the star's, in the
-        top-left corner, no wider than a quarter of a small card."""
-        x, y, sz, _sz = self._favorite_badge_geom(rect, True)
-        sz = min(sz, rect[2] // 4) | 1
-        return (x, y, sz, sz)
+        top-left corner, no wider than a quarter of a small card; written
+        into `out` as `_favorite_badge_geom`'s."""
+        if out is None:
+            x, y, sz, _sz = self._favorite_badge_geom(rect, True)
+            sz = min(sz, rect[2] // 4) | 1
+            return (x, y, sz, sz)
+        self._favorite_badge_geom(rect, True, out)
+        out[2] = out[3] = min(out[2], rect[2] // 4) | 1
+        return out
 
     def is_broken(self, it):
         """Whether card `it` wears the crash guard's mark: a cart on the Make

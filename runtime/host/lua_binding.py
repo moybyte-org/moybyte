@@ -49,6 +49,7 @@ _MOYCORE = os.path.join(_NATIVE, "moycore")          # the layer glue the boards
 _MOY_GFX = os.path.join(_NATIVE, "moy_gfx")          # the layer restore's kernels
 _SPINE = os.path.join(_NATIVE, "moy_spine")          # the JSON scanner, the handle tables
 _PLAY = os.path.join(_NATIVE, "moy_play")            # the kernel's Player
+_NET = os.path.join(_NATIVE, "moy_net")              # the radio's stream a beam rides
 _UI = os.path.join(_NATIVE, "moy_ui")                # moy_chrome's glyph raster
 _STORE = os.path.join(_NATIVE, "moy_store")          # the catalogue a launch reads
 _KERNEL = os.path.join(_NATIVE, "moy_kernel")        # the loop's upcall classes
@@ -101,8 +102,9 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_text.h", "moy_text.c",
     "moy_shape.h", "moy_shape.c",
     "moy_json.h", "moy_json.c", "moy_htab.h", "moy_htab.c",
-    "moy_play.h", "moy_play.c", "moy_play_rule.c", "moy_rt.h", "moy_rt.c",
+    "moy_play.h", "moy_play.c", "moy_play_rule.c", "moy_play_scripts.c", "moy_rt.h", "moy_rt.c",
     "moy_tick.h", "moy_tick.c", "moy_match.h", "moy_match.c", "moy_match_kernel.c",
+    "moy_radio.h", "moy_radio_stream.c", "moy_link.h",
     "moy_crash.h", "moy_chrome.h", "moy_chrome.c",
     "moy_ui.h", "moy_ui_glyph.c", "moy_ui_tables.h", "moy_ui_tables.c",
     "moycore_uitree.h", "moycore_uitree_check.h", "moy_ui.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c",
@@ -116,9 +118,9 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_cat.h", "moy_cat.c", "moy_load.h", "moy_arena.h", "moy_vol.h", "moy_vol.c",
     "moy_fs.h", "moy_fs.c", "moy_store_host.c", "moy_img.h",
     "moy_loop.h", "moy_idle.h", "moy_perf.h", "moy_input.h", "moy_tpad.h", "moy_aud.h", "moy_buf.h",
-    "moy_proc.h", "moy_proc_exit.h", "moy_proc.c", "moy_app_run.h", "moycore_svc.h", "moycore_svc.c", "moycore_moybyte.h", "moycore_moybyte.c", "moy_app_lua_rows.h",
+    "moy_proc.h", "moy_proc_exit.h", "moy_proc.c", "moy_app_run.h", "moycore_svc.h", "moycore_svc.c", "moy_code_uses.h", "moycore_moybyte.h", "moycore_moybyte.c", "moy_app_lua_rows.h",
 ] + ["moy_strtof.c"] + _lua_names(), (_LIBMOY, _BINDING_DIR, _LUA, _LUA_OWN, _HERE, _MOYCORE, _MOY_GFX, _SPINE,
-                   _PLAY, _STORE, _KERNEL, _INPUT, _AUDIO, _GLASS, _UI,
+                   _PLAY, _NET, _STORE, _KERNEL, _INPUT, _AUDIO, _GLASS, _UI,
                    os.path.join(_NATIVE, "moy_app")), shim=_SHIM)
 
 # ...and the compiled-cart run's, where WAMR builds for the host
@@ -127,8 +129,8 @@ PART = native_build.Part("lua", list(_RASTER) + [
 # its written files, and a WASI command's table (native/moy_wasm/moy_wasi.c).
 WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
-    "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h",
-    "moycore_wasm_ext.h",
+    "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moy_code_uses.h", "moycore_files.h",
+    "moycore_wasm_ext.h", "moycore_imports.h",
     "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
     "moy_wasi.c", "moy_wasi.h", "moy_wasi_os_rows.h", "moy_evq.h", "moy_screen_slot.h", "moy_vmq.h", "moy_super.h", "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc_exit.h"),
@@ -149,7 +151,7 @@ _U32 = ctypes.c_uint32
 
 _SIGS = (
     ("moycore_svc_start", [_U32, _C, ctypes.POINTER(SvcChunk), ctypes.c_size_t, _C,
-                           ctypes.c_size_t, _C, _U32, ctypes.POINTER(_U32)], _I),
+                           ctypes.c_size_t, _C, _U32, _P, ctypes.POINTER(_U32)], _I),
     ("moycore_svc_stop", [_U32], _I),
     ("moycore_svc_info", [_U32, ctypes.POINTER(SvcInfo)], _I),
     ("moycore_svc_reap", [_U32], _I),
@@ -182,11 +184,15 @@ _SIGS = (
     ("hl_own", [_P, _U32, _P, _I], _I),
     ("hl_call", [_P, _C, _C, _I, _P, _I], _I),
     ("hl_load", [_P, ctypes.POINTER(_C), ctypes.POINTER(_I), ctypes.POINTER(_C),
-                 ctypes.POINTER(_C), _I, _P, _P, _I], _I),
+                 ctypes.POINTER(_C), _I, _C, _P, _P, _I], _I),
     ("hl_layout", [_P, _I, _I, _I, _P, _I], _I),
     ("hl_tick", [_P, _F, _I, _P, _I], _I),
     ("hl_pmem_image", [_P, _P, _I], _I),
     ("hl_pmem_load", [_P, _P, _I], None),
+    ("hl_pmem_to", [_P, _C], _I),
+    ("hl_pmem_flush", [_P], _I),
+    ("hl_world", [_P, _C, _I], _I),
+    ("hl_scenes", [_P, _C], _I),
     ("hl_files", [_P, _C, _C, _I], _I),
     ("moycore_files_open", [_C, _C, ctypes.c_size_t], _P),
     ("moycore_files_close", [_P], None),
@@ -194,6 +200,8 @@ _SIGS = (
     ("moycore_files_write", [_P, _C, ctypes.c_size_t, _C, _U32], ctypes.c_int32),
     ("moycore_files_erase", [_P, _C, ctypes.c_size_t], ctypes.c_int32),
     ("moycore_files_list", [_P, _C, ctypes.c_size_t, _U32, _P, _U32], ctypes.c_int32),
+    ("moycore_files_sheet", [_C, _P, ctypes.c_size_t], _I),
+    ("moycore_files_flags", [_C, _P, ctypes.c_size_t], _I),
     ("hl_get_global_num", [_P, _C, ctypes.POINTER(ctypes.c_double)], _I),
     ("hl_get_global_str", [_P, _C, _P, _I], _I),
     ("hl_get_global_len", [_P, _C], _I),
@@ -309,15 +317,20 @@ class HostLuaRun:
     because the p8 machine seeds from them as it opens."""
 
     AUDIO_MAX = AQ_MAX
+    cart = None         # the cart's folder, whose scripts `load` runs (moycore.run_begin)
 
     @staticmethod
     def available():
         return _lib() is not None
 
     def __init__(self, buf, w, h, sheet=None, tilemap=None, wire=None,
-                 indexed=None, flags=None, cfg=None, snap=None, aq=None, app=None):
+                 indexed=None, flags=None, cfg=None, snap=None, aq=None, app=None,
+                 folder=None, world=False):
         """`app` is the app's run, moy_app's `run()` bytes, whose role names
-        the state opens (native/moy_app/moy_app_lua.h), or None."""
+        the state opens (native/moy_app/moy_app_lua.h), or None. `folder`,
+        the cart's, is where the run reads its pmem and, with `world`, its
+        map, tile flags and scenes (native/moycore/moycore_files.h, THE
+        RUN'S WORLD), in place of `tilemap` and `flags`."""
         d = _lib()
         if d is None:
             raise RuntimeError("no host lua binding")
@@ -368,17 +381,24 @@ class HostLuaRun:
         if flags is not None:
             blob = bytes(flags)              # COPIED on the C side
             d.hl_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        # The config as lua_ext.cfg_blob's pairs: a dict is encoded here, a blob
-        # (the boards' glue hands one over) is taken as it is.
+        # The config as lua_ext.cfg_blob's pairs: the glue's dict is encoded
+        # here (the boards' moycore encodes it in C), a blob taken as it is.
         blob = cfg if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hl_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))
+        raw = os.fsencode(folder) if folder else None
+        if raw is not None and d.hl_world(self._r, raw, int(bool(world))):
+            self.close()
+            raise MemoryError("host lua: no memory for the map")
         err = ctypes.create_string_buffer(128)
         app = None if app is None else ctypes.c_char_p(bytes(app))
         if d.hl_open(self._r, app, ctypes.cast(err, _P), 128):
             msg = err.value.decode("utf-8", "replace")
             self.close()
             raise RuntimeError("host lua: %s" % (msg or "no VM"))
+        if raw is not None and world and d.hl_scenes(self._r, raw):
+            self.close()
+            raise MemoryError("host lua: no room for the scenes")
 
     # The dispatch callback's C signature; kept alive on the instance because
     # ctypes collects a CFUNCTYPE object the C side still holds.
@@ -401,7 +421,7 @@ class HostLuaRun:
     def image_put(self, name, text):
         """A paint image's .moyimg text for the run's image(name), decoded in
         the run at its first call (moycore_lua.c), or a packed image's
-        reference (moyimg.pack_directory), read from the pack at each decode.
+        reference (moy_carts.load), read from the pack at each decode.
         Before load()."""
         if isinstance(text, tuple):
             folder, at, n = text
@@ -550,12 +570,14 @@ class HostLuaRun:
         return self._err(self._d.hl_call(self._r, str(fn).encode(), b, len(b),
                                          ctypes.cast(err, _P), 256), err)
 
-    def load(self, chunks, layout=None):
-        """The cart's chunks in order, then `_layout(*layout)` where `layout`
-        is given and the cart defines one, then `_init`: None, or the error.
-        `chunks` is [(src, chunkname), ...], SPEC.md 4's `sources`, a src
-        (folder, file) being a script the C reads out of its folder as it
-        parses (modmoycore.c's run_chunk)."""
+    def load(self, chunks, layout=None, cart=None):
+        """The chunks given in order, then the cart's own scripts where
+        `cart`, its folder, is given (native/moy_play/moy_play.h, THE
+        SCRIPTS), then `_layout(*layout)` where `layout` is given and the
+        cart defines one, then `_init`: None, or the error. `chunks` is
+        [(src, chunkname), ...], a src (folder, file) being a script the C
+        reads out of its folder as it parses (modmoycore.c's run_chunk)."""
+        chunks = list(chunks or ())
         n = len(chunks)
         bufs = [s[1].encode() if isinstance(s, tuple) else self._chunk_text(s)
                 for s, _ in chunks]
@@ -567,6 +589,7 @@ class HostLuaRun:
         err = ctypes.create_string_buffer(256)
         lay = (_I * 3)(*layout) if layout is not None else None
         return self._err(self._d.hl_load(self._r, srcs, lens, names, dirs, n,
+                                         cart.encode() if cart is not None else None,
                                          ctypes.cast(lay, _P) if lay is not None else None,
                                          ctypes.cast(err, _P), 256), err)
 
@@ -607,6 +630,16 @@ class HostLuaRun:
     def pmem_load(self, cells):
         img = (ctypes.c_int32 * 256)(*[int(c) for c in list(cells)[:256]])
         self._d.hl_pmem_load(self._r, ctypes.cast(img, _P), 256)
+
+    def pmem_to(self, path):
+        """Whether the run now saves its pmem at `path` while it plays
+        (moycore_run_pmem_to)."""
+        return bool(self._d.hl_pmem_to(self._r, os.fsencode(path) if path else None))
+
+    def pmem_flush(self):
+        """The run's pmem saved now where it moved, and the save waited out
+        (moycore_run_pmem_flush): 0, or the save's error."""
+        return self._d.hl_pmem_flush(self._r)
 
     def files(self, path, writable):
         """The cart's files (moy-spec SPEC.md 9.1) bound into the run: its

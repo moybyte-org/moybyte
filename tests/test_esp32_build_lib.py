@@ -1623,6 +1623,18 @@ def test_ci_keeps_its_own_cache_settings(tmp_path):
     assert _ccache_env(tmp_path, CI="true") == {}
 
 
+def test_the_board_image_compiles_everything_through_a_tree_relative_cache(tmp_path):
+    """In the image, CI or not, the base is the tree and the entries are a
+    namespace no compile of another shape hits."""
+    for ci in ({}, {"CI": "true"}):
+        got = _ccache_env(tmp_path, MOYBYTE_IN_IMAGE="1", **ci)
+        assert got == {"IDF_CCACHE_ENABLE": "1", "CCACHE_BASEDIR": str(ROOT),
+                       "CCACHE_NOHASHDIR": "1", "CCACHE_NAMESPACE": "moybyte-tree-relative",
+                       "IDF_PATH": "/x/esp-idf"}
+    got = _ccache_env(tmp_path, MOYBYTE_IN_IMAGE="1", MOYBYTE_CCACHE_DIR="/c")
+    assert got["CCACHE_DIR"] == "/c"
+
+
 # -- the frozen manifest --------------------------------------------------------
 
 
@@ -1638,7 +1650,19 @@ def _manifest(tmp_path, port_manifest=""):
 def test_the_manifest_freezes_the_board_tree_at_opt_3(tmp_path):
     mods, text = _manifest(tmp_path)
     assert 'include("%s")' % (ROOT / "tools" / "esp32_manifest.py") in text
-    assert 'freeze("%s", opt=3)' % mods in text
+    assert 'freeze("%s", (\n' % mods in text and text.count("), opt=3)") == 1
+
+
+def test_the_manifest_names_its_modules_in_byte_order(tmp_path):
+    """A bare freeze(dir) walks in the filesystem's order, which differs
+    between machines and moves every frozen module in the image."""
+    mods = tmp_path / "modules"
+    (mods / "moybyte").mkdir(parents=True)
+    for name in ("zeta.py", "Alpha.py", "moybyte/beta.py", "gamma.mpy", "notes.txt"):
+        (mods / name).write_text("", encoding="utf-8")
+    _, text = _manifest(tmp_path)
+    listed = [line.strip().strip('",') for line in text.splitlines() if line.startswith('    "')]
+    assert listed == ["Alpha.py", "gamma.mpy", "moybyte/beta.py", "zeta.py"]
 
 
 def test_the_console_manifest_leaves_out_what_no_board_imports():
@@ -1657,7 +1681,7 @@ def test_a_board_names_its_own_micropython_manifest(tmp_path):
     mods, text = _manifest(tmp_path, "/b/manifest.py")
     assert 'include("/b/manifest.py")' in text
     assert "boards/manifest.py" not in text
-    assert 'freeze("%s", opt=3)' % mods in text
+    assert 'freeze("%s", (\n' % mods in text
 
 
 def test_the_zero_freezes_its_own_micropython_manifest():
@@ -2978,3 +3002,29 @@ def test_the_gc_ledger_patch_names_the_split_reserve_a_tree_carries(tmp_path):
     r = _ledger(tmp_path, texts)
     assert r.returncode != 0 and "moybyte_patch_gc_split_reserve" in r.stderr
     assert "checkout -- ." in r.stderr
+
+
+def _guarded(tmp_path, python):
+    """The toolchain guard run over a build dir holding one configured tree,
+    with the IDF's Python environment `python`: whether the tree survived."""
+    build = tmp_path / "build"
+    tree = build / "micropython" / "ports" / "esp32" / "build-MOYBYTE_TEST"
+    if not tree.exists():
+        tree.mkdir(parents=True)
+        (tree / "CMakeCache.txt").write_text("PYTHON:FILEPATH=%s\n" % python)
+    idf = tmp_path / "idf"
+    idf.mkdir(exist_ok=True)
+    r = sh("BUILD_DIR='%s'; IDF_DIR='%s'; MPY_DIR='%s'\nmoybyte_toolchain_guard bash"
+           % (build, idf, build / "micropython"), IDF_PYTHON_ENV_PATH=python)
+    assert r.returncode == 0, r.stderr
+    return (tree / "CMakeCache.txt").exists()
+
+
+def test_a_moved_idf_python_starts_the_configured_trees_again(tmp_path):
+    """A board image whose IDF Python moved (3.10 to 3.11) is a toolchain
+    move: idf.py refuses a tree configured under the other one."""
+    assert _guarded(tmp_path, "/opt/py_env/idf5.5_py3.10_env")
+    assert _guarded(tmp_path, "/opt/py_env/idf5.5_py3.10_env")
+    assert not _guarded(tmp_path, "/opt/py_env/idf5.5_py3.11_env")
+    stamp = (tmp_path / "build" / ".toolchain").read_text()
+    assert "python=/opt/py_env/idf5.5_py3.11_env" in stamp

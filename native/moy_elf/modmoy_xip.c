@@ -22,6 +22,11 @@
 // `write` to 1 and 2 (the run's output), `moy_log` (the kernel's log, and the
 // output), `__errno`; every other row answers -1 with errno ENOSYS, as a
 // retired row does. A module runs on the calling task and makes no thread.
+//
+// THE STATE (the handles, the table and the run's output) is one internal
+// block made at the first start and freed with the last stop: on a C3 it
+// would be 1.5 KB of .bss, internal RAM an idle board keeps for no module
+// (its services' start charges that RAM, device/zero_svc.py's `room`).
 
 #include <errno.h>
 #include <stdint.h>
@@ -68,17 +73,39 @@ bool moy_code_admit_elf(const uint8_t *p, size_t n) {
 
 // -- the table ------------------------------------------------------------------------
 
-static struct {
+typedef struct {
     char buf[OUT_MAX];
     size_t n;
-} g_out;
+} out_t;
+
+typedef struct {
+    moy_os_table_t head;
+    void *fn[MOY_OS_ROWS];
+} table_t;
+
+typedef struct {
+    bool used;
+    moy_xip_t x;
+    void *raw;                              // the allocation; block is it aligned
+    uint8_t *block;
+    size_t bytes, got;
+    uintptr_t exec, data, s11;
+    uint32_t start_us, admit_us;
+} xip_t;
+
+static struct state {
+    xip_t h[HANDLES];
+    table_t table;
+    out_t out;
+} *S;
 static int g_errno;
 
 static void out(const void *p, size_t n) {
-    size_t room = sizeof g_out.buf - g_out.n;
+    out_t *o = &S->out;
+    size_t room = sizeof o->buf - o->n;
     n = n < room ? n : room;
-    memcpy(g_out.buf + g_out.n, p, n);
-    g_out.n += n;
+    memcpy(o->buf + o->n, p, n);
+    o->n += n;
 }
 
 static long row_write(int fd, const void *buf, size_t n) {
@@ -107,72 +134,74 @@ static long row_none(void) {
     return -1;
 }
 
-static struct {
-    moy_os_table_t head;
-    void *fn[MOY_OS_ROWS];
-} g_table;
-
-static void table_make(void) {
-    if (g_table.head.rows != 0) {
-        return;
+// THE STATE made, its table filled; false where there is no RAM for it.
+static bool state_make(void) {
+    if (S != NULL) {
+        return true;
     }
+    S = moy_kalloc(sizeof *S, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    if (S == NULL) {
+        return false;
+    }
+    table_t *t = &S->table;
     for (uint32_t i = 0; i < MOY_OS_ROWS; i++) {
-        g_table.fn[i] = (void *)row_none;
+        t->fn[i] = (void *)row_none;
     }
-    g_table.fn[MOY_OS_ROW_write] = (void *)row_write;
-    g_table.fn[MOY_OS_ROW_moy_log] = (void *)row_log;
-    g_table.fn[MOY_OS_ROW___errno] = (void *)row_errno;
-    g_table.head.version = MOY_OS_VERSION;
-    g_table.head.rows = MOY_OS_ROWS;
+    t->fn[MOY_OS_ROW_write] = (void *)row_write;
+    t->fn[MOY_OS_ROW_moy_log] = (void *)row_log;
+    t->fn[MOY_OS_ROW___errno] = (void *)row_errno;
+    t->head.version = MOY_OS_VERSION;
+    t->head.rows = MOY_OS_ROWS;
+    return true;
 }
 
 // -- the handles ----------------------------------------------------------------------
 
-typedef struct {
-    bool used;
-    moy_xip_t x;
-    void *raw;                              // the allocation; block is it aligned
-    uint8_t *block;
-    size_t bytes, got;
-    uintptr_t exec, data, s11;
-    uint32_t start_us, admit_us;
-} xip_t;
-
-static xip_t g_xip[HANDLES];
-
 static xip_t *handle(mp_obj_t h) {
     mp_int_t i = mp_obj_get_int(h);
-    if (i < 0 || i >= HANDLES || !g_xip[i].used) {
+    if (S == NULL || i < 0 || i >= HANDLES || !S->h[i].used) {
         mp_raise_ValueError(MP_ERROR_TEXT("no such module"));
     }
-    return &g_xip[i];
+    return &S->h[i];
 }
 
 // The handle let go: its block freed and its use of the extent given back
-// (moy_code_done), whether its start failed or its module stops.
+// (moy_code_done), whether its start failed or its module stops; THE STATE
+// freed with the last.
 static void drop(xip_t *m) {
     if (m->data != 0) {
         moy_code_done((const uint8_t *)m->data);
     }
     moy_kfree(m->raw);
     memset(m, 0, sizeof *m);
+    for (int i = 0; i < HANDLES; i++) {
+        if (S->h[i].used) {
+            return;
+        }
+    }
+    moy_kfree(S);
+    S = NULL;
 }
 
 static mp_obj_t mod_start(mp_obj_t at_in) {
     uint32_t at = (uint32_t)mp_obj_get_int(at_in);
+    if (!state_make()) {
+        mp_raise_OSError(MP_ENOMEM);
+    }
     int slot = -1;
     for (int i = 0; i < HANDLES && slot < 0; i++) {
-        slot = g_xip[i].used ? -1 : i;
+        slot = S->h[i].used ? -1 : i;
     }
     if (slot < 0) {
         mp_raise_OSError(MP_EBUSY);
     }
-    xip_t *m = &g_xip[slot];
+    xip_t *m = &S->h[slot];
     memset(m, 0, sizeof *m);
     int64_t t0 = moy_now_us();
     const uint8_t *p;
     size_t n;
     if (!moy_code_elf(at, &p, &n, &m->exec)) {
+        drop(m);
         mp_raise_OSError(MP_ENOENT);
     }
     m->data = (uintptr_t)p;             // the run's use of the extent, which drop() gives back
@@ -194,7 +223,6 @@ static mp_obj_t mod_start(mp_obj_t at_in) {
     uintptr_t exec = m->exec != 0 ? m->exec : m->data;
     m->s11 = moy_xip_fill(&m->x, m->block, exec, m->data);
     m->used = true;
-    table_make();
 #if defined(__riscv)
     if (m->exec != 0) {
         uint32_t ni;
@@ -203,7 +231,7 @@ static mp_obj_t mod_start(mp_obj_t at_in) {
             moy_xip_call(m->s11, init[i], 0, 0, 0, 0, 0);
         }
         // the SDK's entry with the table and BIND (sdk/src/moyos_crt.c)
-        moy_xip_call(m->s11, m->exec + m->x.entry, (uintptr_t)&g_table, 0, 0, 0, 0);
+        moy_xip_call(m->s11, m->exec + m->x.entry, (uintptr_t)&S->table, 0, 0, 0, 0);
     }
 #endif
     m->start_us = (uint32_t)(moy_now_us() - t0);
@@ -225,18 +253,18 @@ static mp_obj_t mod_main(mp_obj_t h, mp_obj_t args) {
         argv[i] = (char *)mp_obj_str_get_str(items[i]);
     }
     argv[argc] = NULL;
-    g_out.n = 0;
+    S->out.n = 0;
     mp_obj_t status = mp_const_none;
 #if defined(__riscv)
     if (m->exec != 0) {
-        int code = moy_xip_call(m->s11, m->exec + m->x.entry, (uintptr_t)&g_table,
+        int code = moy_xip_call(m->s11, m->exec + m->x.entry, (uintptr_t)&S->table,
                                 1 /* MOY_ELF_OP_MAIN */, argc, (uintptr_t)argv, 0);
         status = mp_obj_new_int(code);
     }
 #else
     (void)m, (void)argv;
 #endif
-    mp_obj_t t[2] = { status, mp_obj_new_bytes((const uint8_t *)g_out.buf, g_out.n) };
+    mp_obj_t t[2] = { status, mp_obj_new_bytes((const uint8_t *)S->out.buf, S->out.n) };
     return mp_obj_new_tuple(2, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_main_obj, mod_main);

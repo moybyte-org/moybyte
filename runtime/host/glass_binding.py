@@ -882,6 +882,8 @@ def _rot_lib():
         lib.moy_rot_on_glass.argtypes = [R]
         lib.moy_rot_on_glass.restype = ctypes.c_int
         lib.moy_rot_last.restype = ctypes.c_int
+        lib.moy_rot_full_px.argtypes = [R]
+        lib.moy_rot_full_px.restype = ctypes.c_long
         for name in ("moy_rot_rect", "moy_unrot_rect"):
             f = getattr(lib, name)
             f.argtypes = [ctypes.c_int] * 7
@@ -939,7 +941,7 @@ class RotatedCompositor:
                 self._gfx.fill(f, self._pw * self._ph, 0)
             for f in self._paints:
                 self._gfx.fill(f, self._w * self._h, 0)
-        self._scratch = None
+        self._scratch_buf = self._scratch = None
         self._scratch_n = 0
         self._game = None
         self._stamp = None
@@ -981,9 +983,11 @@ class RotatedCompositor:
 
         def scratch(_c, n):
             if self._scratch is None or self._scratch_n < n:
-                b = buf(n, ROLE_PAINT)
-                self._held.append(b)
-                self._scratch = b.view
+                if self._scratch_buf is not None:   # inside the flush: the queue waited out
+                    ppa.sync()
+                    self._scratch_buf.release()
+                self._scratch_buf = buf(n, ROLE_PAINT)
+                self._scratch = self._scratch_buf.view
                 self._scratch_n = n
 
         rb = getattr(ppa, "rotate_bounce", None)
@@ -1120,6 +1124,12 @@ class RotatedCompositor:
         _rot_lib().moy_rot_note_damage(ctypes.byref(self._r), int(x), int(y), int(w),
                                        int(h))
 
+    @property
+    def full_px(self):
+        """The pixels past which a frame's description is declined and the
+        frame is rotated whole (moy_rot_full_px)."""
+        return _rot_lib().moy_rot_full_px(ctypes.byref(self._r))
+
     def copy_last(self, x, y, w, h):
         _shift_fence(self._ppa, self)
         last = _rot_lib().moy_rot_last(ctypes.byref(self._r))
@@ -1170,6 +1180,17 @@ class RotatedCompositor:
     def sync(self):
         _shift_fence(self._ppa, self)
         _rot_lib().moy_rot_fence(ctypes.byref(self._r))
+
+    def drop_scratch(self):
+        """A run's end: the game's copy goes back to the glass, made again at
+        the next game frame that needs one (modmoy_glass_rot.c's)."""
+        b = self._scratch_buf
+        if b is None:
+            return
+        _rot_lib().moy_rot_fence(ctypes.byref(self._r))
+        self._scratch_buf = self._scratch = None
+        self._scratch_n = 0
+        b.release()
 
     def snap_fence(self):
         self._ppa.snap_wait()

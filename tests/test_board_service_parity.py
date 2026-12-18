@@ -31,10 +31,10 @@ WHAT COUNTS AS AN INJECTION. Two sites, because the wiring lives in two:
     per-frame STATE, not services -- a board that offers `diag 0|1` over serial
     is not thereby a board that has an FPS preference the others lack.
 
-  * an argument to `console.wire_workstation_core`, which is where `make_api`,
+  * an argument to `console.build_console`, which is where `make_api`,
     `wifi`, `audio_out`, `runtimes`, `keyboard`, `pointer`, `can_manage`
     and the store actually land on `ws`. That mapping is DERIVED from
-    `wire_workstation_core`'s own body rather than restated here, so a new
+    `build_console`'s own body rather than restated here, so a new
     parameter that assigns to `ws` is picked up without editing this file --
     and then fails, correctly, as an undeclared service.
 
@@ -42,7 +42,7 @@ A BOARD IS ITS DELEGATION CHAIN. A board's own `run_desktop` is the
 arguments; the boot body is the shared spine's `build_desktop`
 (`device/desktop_spine.py`), which the two P4 boards reach through the P4
 tier body (`device/p4_desktop.py`) first. Every link is read, and a link's
-assignment onto `ws` or argument to `wire_workstation_core` counts for THIS
+assignment onto `ws` or argument to `build_console` counts for THIS
 target only if the parameters it is built from were supplied down the chain:
 `ws.windowed_wm = wm` is the P4's, because only the P4 tier hands the spine a `wm`;
 `ws.ble_keyboard = ble_keyboard` is the T-Deck's. A parameter left at its
@@ -168,7 +168,7 @@ WIRING = {
         "make_game_canvas": INJECTED,
         "carts_store": INJECTED,
         "carts_root": INJECTED,
-        "can_manage": "derived, not passed -- wire_workstation_core defaults it "
+        "can_manage": "derived, not passed -- build_console defaults it "
                       "to `carts_root is not None`, and on this board a store "
                       "root means a mounted SD card, which is exactly the "
                       "condition writes need",
@@ -509,7 +509,7 @@ NOT_A_SERVICE = {
 
 
 def _wire_param_map():
-    """{ws attribute: wire_workstation_core parameter} -- read from the function.
+    """{ws attribute: build_console parameter} -- read from the function.
 
     Derived rather than restated so that adding a parameter that lands on `ws`
     is seen here immediately. `ws.can_manage` mentions two parameters (it
@@ -517,7 +517,7 @@ def _wire_param_map():
     A service the Workstation takes through its setter (`ws.set_pointer(p)`)
     lands on `ws.pointer` the same way.
     """
-    fn = _func(runtime_file("console.py"), "wire_workstation_core")
+    fn = _func(runtime_file("console.py"), "build_console")
     params = {a.arg for a in fn.args.args}
     out = {}
     for n in ast.walk(fn):
@@ -667,7 +667,7 @@ def _boot_assignments(fn, dead=frozenset()):
     board injects a service the others do not".
 
     Nested functions are NOT skipped: the T-Deck's `_with_sd` injection lives in
-    `_before_slim`, a closure handed to wire_workstation_core precisely because
+    `_before_slim`, a closure handed to build_console precisely because
     it must run between the store hookup and the cart diet. That is boot wiring in
     every sense that matters.
 
@@ -693,9 +693,9 @@ def _boot_assignments(fn, dead=frozenset()):
 
 
 def _wire_supplied(fn, param_map, dead=frozenset()):
-    """{attr: lineno} for services this link hands to wire_workstation_core.
+    """{attr: lineno} for services this link hands to build_console.
     SUPPLIED IS NOT INJECTED: only a value `_real` counts."""
-    fname = "wire_workstation_core"
+    fname = "build_console"
     order = _params(_func(runtime_file("console.py"), fname))
     out = {}
     for n in ast.walk(fn):
@@ -732,7 +732,7 @@ def test_the_extractor_still_sees_the_wiring():
     and this file reads four sources by path, any of which can be moved."""
     pmap = _wire_param_map()
     for expect in ("make_api", "wifi", "audio_out", "runtimes", "keyboard"):
-        assert expect in pmap, "wire_workstation_core no longer wires %s" % expect
+        assert expect in pmap, "build_console no longer wires %s" % expect
     for target in TARGETS:
         found = injections(target)
         assert len(found) >= 8, "%s: extraction found only %s" % (
@@ -1092,7 +1092,7 @@ def _chain_maps(links):
 
     The first says which of a link's OWN parameters land on the Workstation as
     a service -- directly (`ws.svc = <param>`) or by being handed on, to the
-    next link or to wire_workstation_core, under a parameter that does. The
+    next link or to build_console, under a parameter that does. The
     second seeds that link's handles: `keyboard=keyboard` into the spine is
     the only thing that says a board's BleHidKeyboard local IS ws.keyboard,
     and without it every lifecycle call on that object reads as a call on an
@@ -1101,7 +1101,7 @@ def _chain_maps(links):
     inv = {}
     for attr, param in _wire_param_map().items():
         inv.setdefault(param, attr)
-    wire = _func(runtime_file("console.py"), "wire_workstation_core")
+    wire = _func(runtime_file("console.py"), "build_console")
     maps = [None] * len(links)
     seeds = [None] * len(links)
     for i in range(len(links) - 1, -1, -1):

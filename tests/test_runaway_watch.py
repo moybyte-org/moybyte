@@ -140,8 +140,8 @@ SPIN = """(module
 
 
 def test_a_compiled_loop_that_calls_an_import_is_terminated_there(tmp_path, watch):
-    from runtime import wasm_binding, wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
     root = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(root)
@@ -208,8 +208,8 @@ def test_a_stuck_compiled_run_paints_its_stop_card_on_the_next_frame(tmp_path, w
     """The stop card opens inside the frame that draws the stopped run, past
     the stack that frame paints; that frame owes the next one, which paints
     the card -- a stopped run animates nothing else that would."""
-    from runtime import wasm_binding, wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
     root = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(root)

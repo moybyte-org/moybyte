@@ -1,9 +1,7 @@
 # Map (grep -n a name to jump there):
 #   reserve_p8_memory     take the PICO-8 buffers while the heap is whole
 #   MoycoreRun            one Lua cart run under moycore
-#   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, SlotFrame, WasmRun
-#   aot_path              where a cart's compiled module for a chip lives
-#   missing_imports       what a module imports that this console's table cannot link
+#   -- the compiled cart  wasm_exports, CartFrame, SlotFrame, WasmRun
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
 #   SlotFrame             a native game's frame on its way to the glass, as a CartFrame
@@ -69,7 +67,7 @@ from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
                      wasm_exts, layer_restore,
                      layer_restore_end,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
-                     drain_audio, cfg_blob, wants_layout)
+                     drain_audio, wants_layout)
 from moy_input import pointer_state
 from moy_store_base import SPRITES_NAME
 
@@ -97,7 +95,7 @@ except ImportError:                      # host tests: the ctypes binding
     from runtime import glass_binding as _glass
 
 from ticks import _since_ms
-from app_perms import run_admits_unsigned
+from app_perms import admits_unsigned
 
 # What NOT to register on top of libmoy's table -- LIBMOY_VERBS (the names
 # libmoy's own binding installs) and NOT_REGISTRABLE (ours, each excluded for
@@ -183,13 +181,25 @@ def reserve_p8_memory():
     return bool(_p8_buffers())
 
 
-def _run_flags(project):
-    """The run's own tile flags (`ProjectStore.play_world`); a harness's bare
-    project carries only `flags`."""
+def _world(project):
+    """(map, flags) run_begin takes for `project`'s run: WORLD_OWN and None
+    where the run reads its world from its cart's folder
+    (`ProjectStore.own_world`), else the run's own map and tile flags
+    (`ProjectStore.play_world`; a harness's bare project carries only
+    `tilemap` and `flags`)."""
     if project is None:
-        return None
+        return None, None
+    own = getattr(project, "own_world", None)
+    if own is not None and own():
+        return _moycore.WORLD_OWN, None
+    tm = getattr(project, "play_map", None) or getattr(project, "tilemap", None)
     fl = getattr(project, "play_flags", None)
-    return fl if fl is not None else getattr(project, "flags", None)
+    return tm, fl if fl is not None else getattr(project, "flags", None)
+
+
+def _cells(tm):
+    """run_begin's cells for map `tm`: WORLD_OWN passes as it is."""
+    return tm if isinstance(tm, int) else getattr(tm, "cells", None)
 
 
 
@@ -211,11 +221,11 @@ def _lua_files(ws, project):
 # bring the radio up while it plays (the "multiplayer" permission: a `net`
 # port of `moybyte.dev_open`, runtime/system/dev_handles.py). The radio's
 # start takes its buffers from internal SRAM, which a Lua heap grown to a
-# board's lowered floor (the T-Deck's 24 KB, its moy_runtime) has taken: the
+# board's lowered floor (the T-Deck's 24 KB, its board.toml's [lua]) has taken: the
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
 # (a match's) needs no room kept. A run that starts while a station plays
 # keeps the same room: the stream's connection and the WiFi driver's receive
-# buffers take internal SRAM through every frame (#81). It is the S3s' SRAM
+# buffers take internal SRAM through every frame (#320). It is the S3s' SRAM
 # floor and the radio's row together (native/moy_play/moy_play.h, THE SRAM
 # BUDGET), so the station's start is admitted.
 RADIO_FLOOR_KB = 76
@@ -281,14 +291,14 @@ def _sheet_file(project, h, pix):
         _moycore.sheet_file(h, path + "/" + SPRITES_NAME)
 
 
-def _sheet_adopt(project, h, pix):
-    """Run `h` on `project`'s sheet from its first read on, where the run was
+def _sheet_adopt(project, run, pix):
+    """`run` on `project`'s sheet from its first read on, where the run was
     begun with a sheet of its own (`pix` SHEET_OWN): an Editor that opens it
     edits what the run draws, as with a sheet built at the launch. The
     project whose hook it set, else None; `_sheet_drop` takes it back."""
     if not isinstance(pix, int):
         return None
-    project.on_sheet = lambda sheet: _moycore.sheet_adopt(h, sheet.pix)
+    project.on_sheet = run.adopt_sheet
     return project
 
 
@@ -297,21 +307,29 @@ def _sheet_drop(project):
         project.on_sheet = None
 
 
-def _pmem_to(pmem):
-    """Whether the run saves its own pmem while it plays, from the frame it
-    ends with (native/moycore/moycore_run.h): a cart whose pmem the console
-    persists (`Pmem.path`), on a module whose library links the saver."""
-    to = getattr(_moycore, "pmem_to", None)
-    path = getattr(pmem, "path", None) if pmem is not None else None
-    return bool(to is not None and path and to(path))
+def _pmem_to(project, run):
+    """The run saves its own pmem while it plays, from the frame it ends with
+    and at its end (native/moycore/moycore_run.h): its cart's pmem.bin where
+    the console keeps it (`ProjectStore.pmem_file`), else nowhere. The run
+    read its cells from its folder at its begin, and the project's `pmem`
+    reads the run's until its close (`ProjectStore.run_pmem`)."""
+    to = getattr(project, "pmem_file", None)
+    _moycore.pmem_to(to() if to is not None else None)
+    _pmem_hold(project, run, True)
 
-# The arrays a closed run handed run_begin (its snapshot, audio queue and
-# pmem image), kept for the next run: a launch while they lie here makes none.
+
+def _pmem_hold(project, run, holds):
+    hold = getattr(project, "run_pmem", None)
+    if hold is not None:
+        hold(run, holds)
+
+# The arrays a closed run handed run_begin (its snapshot and audio queue),
+# kept for the next run: a launch while they lie here makes none.
 _SPARE = []
 
 
 def _run_arrays():
-    """(snap, aq, pmem_img) for a run, zeroed: the spare ones, else new."""
+    """(snap, aq) for a run, zeroed: the spare ones, else new."""
     if _SPARE:
         arrs = _SPARE.pop()
         for a in arrs:
@@ -319,8 +337,27 @@ def _run_arrays():
                 a[i] = 0
         return arrs
     return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
-            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
-            array("i", bytearray(4 * 256)))
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
+
+
+def _give_arrays(run):
+    """The run's arrays back for the next run, once its console is closed:
+    by its close, or by a start that failed after it took them."""
+    if not _SPARE:
+        _SPARE.append((run.snap, run.aq))
+
+
+def _bind_slots():
+    """moycore's slot numbers and op codes on MoycoreRun, once."""
+    c = MoycoreRun
+    if c._I_SNAP is None:
+        c._I_BTN = _moycore.SNAP_BTN
+        c._I_BTNP = _moycore.SNAP_BTNP
+        c._I_QUIT = _moycore.SNAP_QUIT
+        c._I_TEXT = _moycore.SNAP_TEXTMODE
+        c._I_KEY = _moycore.SNAP_KEY
+        c._aq_ops = audio_ops(_moycore)
+        c._I_SNAP = snap_slots(_moycore)
 
 
 class MoycoreRun:
@@ -331,55 +368,48 @@ class MoycoreRun:
     # size rather than merely big.
     AUDIO_MAX = 32
 
+    # The answers a frame's calls write and its next lines read, one set for
+    # every run (one run's frame is over before another's begins), made once
+    # rather than at each launch: moy_input.pointer_state's, button_masks'
+    # and tick_split's, and frame_split's answer.
+    _touch_out = [0, 0, 0, 0]
+    _masks = [0, 0]
+    _split_us = array("i", bytearray(8))
+    _split = [0.0, 0.0]
+
+    # The snapshot's slot numbers and the audio queue's op codes, bound on
+    # the class once (`_bind_slots`): every one was a module attribute lookup
+    # per frame in _refresh, and none moves between runs.
+    _I_BTN = _I_BTNP = _I_QUIT = _I_TEXT = _I_KEY = 0
+    _I_SNAP = None     # the slots lua_ext's shared bodies take
+    _aq_ops = None     # the op codes drain_audio tests
+    _mask_inp = None   # the input _mask_ok answers for
+    _mask_ok = False
+    _pins = None
+
     _h = 0             # the run's row (run_begin's handle), 0 once closed
     _floor = None      # the SRAM floor its close puts back (_radio_room)
-    pmem_saves = False # it saves its pmem while it plays (_pmem_to)
+    _pmem_of = None    # the project whose pmem it holds (_pmem_to)
+    pmem_saves = True  # it saves its own pmem (_pmem_to, flush_pmem)
 
     def __init__(self, ws, ns, src):
         if _moycore is None:
             raise RuntimeError("moycore is not in this build")
         self.ws = ws
         self.ns = ns
-        self._dt = 0.0
         canvas = ws.run.canvas
         project = ws.run.project
         sheet_pix = _sheet_of(project)
-        # the run's own map (`ProjectStore.play_world`); a harness's bare
-        # project carries only `tilemap`
-        tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
-                   if project is not None else None)
-        # SPEC.md 3.5 tile flags. Unlike the sheet and the map this crosses as a
-        # COPY (run_begin memcpys 512 bytes into the console's own table), so a
-        # cart's fset writes are the C table's, not this bytearray's -- which is
-        # right: they are run state, and nothing persists them. An Editor flag
-        # edit reaches the table at the next frame (`flag_xor`).
-        flags = _run_flags(project)
+        # The run's map and SPEC.md 3.5 tile flags (`_world`): its own, read
+        # from its folder, or the Editor's run copies. The flags cross as a
+        # COPY (run_begin memcpys 512 bytes into the console's own table), so
+        # a cart's fset writes are the C table's -- which is right: they are
+        # run state, and nothing persists them. An Editor flag edit reaches
+        # the table at the next frame (`flag_xor`).
+        tilemap, flags = _world(project)
 
-        # Slot numbers bound ONCE: every one of these was a module attribute
-        # lookup per frame in _refresh.
-        self._I_BTN = _moycore.SNAP_BTN
-        self._I_BTNP = _moycore.SNAP_BTNP
-        # The slots and op codes lua_ext's shared bodies take, resolved once --
-        # the same reason the SNAP_* lookups above are bound at construction.
-        self._I_SNAP = snap_slots(_moycore)
-        self._aq_ops = audio_ops(_moycore)
-        self._touch_out = [0, 0, 0, 0]   # reused; see moy_input.pointer_state
-        self._masks = [0, 0]             # reused: button_masks' answer
-        self._mask_inp = None            # the input _mask_ok answers for
-        self._mask_ok = False
-        self._split_us = array("i", bytearray(8))   # reused: tick_split's
-        self._split = [0.0, 0.0]         # reused: frame_split's answer
-        self._I_QUIT = _moycore.SNAP_QUIT
-        self._I_TEXT = _moycore.SNAP_TEXTMODE
-        self._I_KEY = _moycore.SNAP_KEY
-        self.snap, self.aq, self.pmem_img = _run_arrays()
-
-        pmem = getattr(ws.run.project, "pmem", None)
-        if pmem is not None:
-            cells = getattr(pmem, "cells", None)
-            if cells is not None:
-                for i in range(min(256, len(cells))):
-                    self.pmem_img[i] = int(cells[i])
+        _bind_slots()
+        self.snap, self.aq = _run_arrays()
 
         # The wire table: what an index looks like in THIS canvas's buffer.
         # Read from the canvas rather than assumed, for the same reason
@@ -399,7 +429,8 @@ class MoycoreRun:
             except Exception:  # noqa: BLE001 -- no table: libmoy uses the spec palette
                 wire = None
 
-        cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
+        # The config dict, encoded into the run's table by run_begin in C.
+        cfg = (ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
         # The PICO-8 machine's memory (moy-spec libmoy moy_p8.c), BUFS blocks
         # handed over like the framebuffer. Taken once; moycore reseeds it
         # per run.
@@ -410,28 +441,37 @@ class MoycoreRun:
             else:
                 _moycore.p8_memory(None, None)      # no machine this run
 
-        # The cart's scripts (SPEC.md 4, runtime/run/lua_ext.py), known before
-        # its state is made: the state holds the images of those installed in
-        # the code area (runtime/carts/lua_code.py), their functions whole there.
-        chunks = cart_chunks(ns, src)
+        # The cart's scripts: a cart in a folder hands the run its folder,
+        # and the run's C reads them there in its manifest's order, each
+        # installed chunk in place (native/moy_play/moy_play.h, THE SCRIPTS)
+        # -- the run_begin below resolves them, before its state is made, so
+        # the state holds the images of those in the code area. A run with
+        # no folder (a script, a harness's bare project) hands its text: a
+        # script's `path` is its file (player.SCRIPT_TYPE), never a folder.
+        # `_moy_pre` (the UI tree's layer) loads ahead of either.
+        cart = getattr(project, "cart", None) or {}
+        folder = (cart.get("path") if hasattr(cart, "get") and cart.get("type") != "script"
+                  else None)
+        chunks = cart_chunks(ns, None if folder else src)
         # Only a game's VM takes internal SRAM: the speed lever the
         # SRAM-first allocator is (moycore_lua.c, THE BOUND) is its frame's,
         # and an app's, a tool's, a script's or a wallpaper's VM is in PSRAM.
         cap_next = getattr(_moycore, "sram_cap_next", None)
         if cap_next is not None:
-            cart = getattr(project, "cart", None) or {}
             cap_next(None if cart.get("type", "game") == "game" else 0)
-        self._h = _moycore.run_begin(
-            canvas._buf, canvas.w, canvas.h, wire,
-            sheet_pix,
-            getattr(tilemap, "cells", None),
-            getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-            self.snap, self.aq, self.pmem_img, cfg, flags, True,
-            ns.get("_moy_app") if hasattr(ns, "get") else None,
-            [c for c, _n in chunks if isinstance(c, int)])
-        self.pmem_saves = _pmem_to(pmem)
+        try:
+            self._h = _moycore.run_begin(
+                canvas._buf, canvas.w, canvas.h, wire, sheet_pix, _cells(tilemap),
+                getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
+                self.snap, self.aq, None, cfg, flags, True,
+                ns.get("_moy_app") if hasattr(ns, "get") else None, folder)
+        except BaseException:
+            _give_arrays(self)
+            raise
+        _pmem_to(project, self)
+        self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
-        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
+        self._sheet_hook = _sheet_adopt(project, self, sheet_pix)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
         # Anything callable in the namespace that libmoy did not already
@@ -478,6 +518,7 @@ class MoycoreRun:
                     raise RuntimeError(err)
         except Exception:  # noqa: BLE001 -- a bad verb must not strand the VM
             _moycore.close()
+            _give_arrays(self)
             layer_restore_end(canvas, self)
             raise
         # The cart's scripts in one call: main keeps the "@cart" name, so a runtime error in it renders `cart:12:`
@@ -490,6 +531,7 @@ class MoycoreRun:
             try:
                 end_handles(self._pins)
                 _moycore.close()
+                _give_arrays(self)
                 layer_restore_end(canvas, self)
             finally:
                 raise RuntimeError(err)
@@ -507,6 +549,11 @@ class MoycoreRun:
         # shape every other runtime presents, which the Player and its tests
         # both read.
         self.draw = self._draw_noop
+
+    def adopt_sheet(self, sheet):
+        """The run draws `sheet` (the project's, built at its first read)
+        from now on (`_sheet_adopt`)."""
+        _moycore.sheet_adopt(self._h, sheet.pix)
 
     # -- the frame ----------------------------------------------------------
 
@@ -594,7 +641,7 @@ class MoycoreRun:
 
     def frame_split(self):
         """[update_ms, draw_ms] for the last tick, or None. The list is the
-        run's own, rewritten by the next call: the Player asks after every tick.
+        runs' one, rewritten by the next call: the Player asks after every tick.
 
         The loop times `update()` and `draw()` to get its logic/render split,
         and both of those happen inside our update() -- so without this the
@@ -747,24 +794,26 @@ class MoycoreRun:
     # -- exit ---------------------------------------------------------------
 
     def flush_pmem(self):
-        """Write the C-side pmem image back into the console's Pmem, if it
-        moved. Called at the same boundaries the deferred save already uses."""
+        """The run's pmem saved now where it moved, and the save waited out
+        (moycore.pmem_flush): its end, a pause, a crash."""
+        if _moycore is None or not _moycore.use(self._h) or not _moycore.active():
+            return
+        _moycore.pmem_flush()
+
+    def pmem_image(self, cells):
+        """The run's 256 pmem cells into `cells` (a Pmem's buffer, 1024
+        bytes), or False once it has closed: the view the Project's `pmem`
+        answers while the run holds them."""
         if _moycore is None or not _moycore.use(self._h) or not _moycore.active():
             return False
-        if not _moycore.pmem_image(self.pmem_img):
-            return False
-        pmem = getattr(self.ws.run.project, "pmem", None)
-        if pmem is None:
-            return False
-        cell = getattr(pmem, "cell", None)
-        if cell is None:
-            return False
-        for i in range(256):
-            try:
-                cell(i, int(self.pmem_img[i]))
-            except Exception:  # noqa: BLE001
-                break
+        _moycore.pmem_image(cells)
         return True
+
+    def pmem_cells(self):
+        """The run's 256 pmem cells as a list, or None once it has closed:
+        what a reader asks (the dev channel's `pmem`, a test)."""
+        img = array("i", bytearray(4 * 256))
+        return list(img) if self.pmem_image(img) else None
 
     # -- probes: what a harness asks the run's state (the parity suites) ------
 
@@ -813,9 +862,10 @@ class MoycoreRun:
             self._pins = None
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
-                if not _SPARE:
-                    _SPARE.append((self.snap, self.aq, self.pmem_img))
+                _give_arrays(self)
             self._h = 0
+            _pmem_hold(self._pmem_of, self, False)
+            self._pmem_of = None
             _p8_give(self)
             _sheet_drop(getattr(self, "_sheet_hook", None))
             self._sheet_hook = None
@@ -831,81 +881,21 @@ class MoycoreRun:
 
 # -- the compiled cart (docs/history/wasm_tier_plan_2026-09.md, phase 3) ------------
 
-# The only two AOT refusals that are TAMPER EVIDENCE -- a module whose
-# signature bytes are present but do not verify -- and so stay a hard
-# refusal to the ordinary error panel. Every other reason an AOT open can
-# fail (no file by this console's name, unsigned without the cart's consent
-# to `full_access`, a corrupted key) means only that THIS console's copy of the module is
-# unusable, not that the cart is; WasmRun retries those on the interpreter
-# instead ("A cart survives its firmware", 2026-09-30).
-_AOT_TAMPER_EVIDENCE = ("refused: bad signature", "refused: malformed signature")
-
-# The one non-tamper refusal that names a SIGNED-vs-not cause rather than a
-# stale/foreign module: `self.interp_cause` reads this to pick the notice's
-# sub-line (`slow.unsigned` against `slow.missing`, runtime/run/player_fit.py).
-_AOT_UNSIGNED = "refused: unsigned module"
-
-# A load that stops on a helper the module calls and this firmware's runtime
-# does not register ("load: AOT module load failed: resolve symbol <name>
-# failed", #229) is the CONSOLE's gap, not the cart's: the module is the one
-# this console's chip and format name, and a firmware that registers the
-# helper loads it. `self.interp_cause` reads it as "firmware".
-_AOT_UNRESOLVED = "resolve symbol "
-
-# A module refused for an import its table does not hold at the module's type
-# ("imports <module>.<name>, which is not in the import table at that type",
-# libmoy's moy_wasm_check). The interpreter links main.wasm against the same
-# table, so it is never retried there: on a T-Deck that retry ran out of
-# memory with nothing to gain. The Player shows the cart's update notice.
-_AOT_IMPORT_TYPE = "at that type"
+def _granted(run):
+    """The permissions `run`'s Player granted at its launch check, or None
+    for a run with no Player (a wallpaper's, runtime/system/wallpaper.py),
+    which is granted nothing."""
+    player = getattr(run, "player", None)
+    return getattr(player, "granted", None)
 
 
-def aot_path(cart_dir, main, chip, format):
-    """Where a cart's compiled module for `chip` and a compiled-code format
-    version sits: its `main` with `.wasm` replaced by `.<chip>.f<format>.aot`,
-    in the cart's folder. `format` is normally `_moy_wasm.FORMAT`, this
-    console's own. A cart may carry any number of these (one per chip and
-    format it has been built for, native/moy_wasm/README.md, "A cart
-    survives its firmware") -- this names only the one THIS console would
-    take; a name that does not exist is not this console's, and the cart
-    plays on the interpreter instead of refusing. How a board finds the
-    module is host policy (the plan); tools/wasm_cart.py's `aot_name` states
-    the same rule and tests/test_wasm_cart.py holds the two equal."""
-    stem = main[:-5] if main.endswith(".wasm") else main
-    return "%s/%s.%s.f%s.aot" % (cart_dir, stem, chip, format)
-
-
-def wasm_head(path):
-    """The canonical module's bytes up to the end of its memory section --
-    what moy_wasm_check reads the declared memory from. Sections run in id
-    order and memory (5) precedes code and data, so this is the module's
-    small head, never its body. Everything read, when the file ends first."""
-    with open(path, "rb") as f:
-        data = f.read(8)
-        if data[:4] != b"\0asm":
-            return data
-        while True:
-            sid = f.read(1)
-            if not sid:
-                return data
-            data += sid
-            n = shift = 0
-            while True:
-                b = f.read(1)
-                if not b:
-                    return data
-                data += b
-                n |= (b[0] & 0x7F) << shift
-                shift += 7
-                if not b[0] & 0x80:
-                    break
-            if sid[0] > 5:
-                return data
-            body = f.read(n)
-            data += body
-            if sid[0] == 5 or len(body) < n:
-                return data
-
+def _module(gate, path, main):
+    """(file, interp, size) of the module this console loads for the cart in
+    folder `path` (moy_play.module: native/moy_play/moy_play_cart.c), inside
+    the board's bus `gate`; None when main.wasm is not there."""
+    def find():
+        return _moy_play.module(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
+    return gate(find) if gate is not None else find()
 
 
 def _uleb(b, i):
@@ -918,103 +908,6 @@ def _uleb(b, i):
         shift += 7
         if not c & 0x80:
             return v, i
-
-
-def _limits(b, i):
-    """Past a table's or a memory's limits at `b[i]`."""
-    flags = b[i]
-    _, i = _uleb(b, i + 1)
-    if flags & 1:
-        _, i = _uleb(b, i)
-    return i
-
-
-# A value type's letter in a WAMR signature: an import's type as the module
-# declares it, beside the table's row (whose `*`, `~` and `$` are one i32).
-_VALTYPE = {0x7F: "i", 0x7E: "I", 0x7D: "f", 0x7C: "F"}
-
-
-def _wamr_type(sig):
-    """A WAMR signature as a module types it: `*`, `~` and `$` are i32."""
-    return sig.replace("*", "i").replace("~", "i").replace("$", "i")
-
-
-def _letters(valtypes):
-    return "".join(_VALTYPE.get(v, "?") for v in valtypes)
-
-
-def missing_imports(head, table):
-    """What a compiled cart's module imports from "moy" that `table` -- this
-    console's import table, each name's WAMR signature by its name
-    (`moycore.wasm_table()` on a board and in the browser,
-    `wasm_binding.table()` on the host) -- cannot link: `(absent, retyped)`,
-    the names the table lacks and the names it has at another type, each in
-    the order the module declares them, each once. Every tier's runtime
-    answers the Player's `missing(cart)` through this, and the Player refuses
-    a cart that names any before it loads: an absent name is a cart built
-    for a newer console's table (moy-spec SPEC.md 16.3), a retyped one a cart
-    built against an older type of a verb (SPEC.md 16.3: `touch` at level
-    1), which needs its update. `head` is the module through its import
-    section at least (`wasm_head`). An import from another module or of
-    another kind is the cart's own error, which the engine's load check
-    names; bytes that do not parse answer what was read before them."""
-    absent, retyped = [], []
-    if len(head) < 8 or head[:4] != b"\0asm":
-        return absent, retyped
-    types = []
-    i = 8
-    try:
-        while i < len(head):
-            sid = head[i]
-            size, i = _uleb(head, i + 1)
-            if sid == 1:
-                count, j = _uleb(head, i)
-                for _ in range(count):
-                    n, j = _uleb(head, j + 1)          # past the 0x60 form
-                    params = head[j:j + n]
-                    n, j = _uleb(head, j + n)
-                    results = head[j:j + n]
-                    j += n
-                    types.append("(%s)%s" % (_letters(params), _letters(results)))
-            if sid != 2:
-                if sid > 2:
-                    break
-                i += size
-                continue
-            count, i = _uleb(head, i)
-            for _ in range(count):
-                n, i = _uleb(head, i)
-                module = head[i:i + n]
-                n, i = _uleb(head, i + n)
-                name = head[i:i + n]
-                i += n
-                kind = head[i]
-                i += 1
-                index = None
-                if kind == 0:
-                    index, i = _uleb(head, i)
-                elif kind == 1:
-                    i = _limits(head, i + 1)
-                elif kind == 2:
-                    i = _limits(head, i)
-                elif kind == 3:
-                    i += 2
-                else:
-                    break
-                if kind != 0 or module != b"moy":
-                    continue
-                name = name.decode("utf-8")
-                if name in absent or name in retyped:
-                    continue
-                if name not in table:
-                    absent.append(name)
-                elif (table[name] is not None and index < len(types)
-                      and types[index] != _wamr_type(table[name])):
-                    retyped.append(name)
-            break
-    except (IndexError, ValueError):
-        pass
-    return absent, retyped
 
 
 # The sections that follow the export section (7) in a module's order:
@@ -1072,23 +965,6 @@ def wasm_wants_layout(cart, gate=None):
     except OSError:
         return False
     return "_layout" in names
-
-
-def _sha256_file(path):
-    """The hex SHA-256 of the file at `path`, read through one buffer: a
-    module's main.wasm (Doom's is 450 KB) never passes through the heap."""
-    import hashlib
-    h = hashlib.sha256()
-    buf = bytearray(4096)
-    mv = memoryview(buf)
-    with open(path, "rb") as f:
-        while True:
-            n = f.readinto(buf)
-            if not n:
-                break
-            h.update(buf if n == len(buf) else mv[:n])
-    import binascii
-    return binascii.hexlify(h.digest()).decode()
 
 
 class CartFrame:
@@ -1261,6 +1137,24 @@ class CartFrame:
             b.release()
 
 
+# The CartFrame a closed compiled run handed back, its scratch freed: the
+# next run of the same size takes it rather than making its tables again.
+_FRAMES = [None]
+
+
+def _cart_frame(w, h):
+    """A CartFrame for a `w` x `h` run: the one a closed run left, as it
+    starts, where it is that size, else a new one."""
+    f = _FRAMES[0]
+    if f is None or f.w != w or f.h != h or f._scratch is not None:
+        return CartFrame(w, h)
+    _FRAMES[0] = None
+    f.nrects = 0
+    f.kept_off = 0
+    f.fmt = 0
+    return f
+
+
 class SlotFrame(CartFrame):
     """A native game's frame (runtime/run/elf_run.py's ElfGame) on its way
     to the glass from its screen (native/moy_kernel/moy_screen_slot.h) as a
@@ -1328,6 +1222,9 @@ class WasmRun(MoycoreRun):
     the audio queue and pmem are that class's -- so only construction is
     written here."""
 
+    interp = False
+    interp_cause = None
+
     def __init__(self, ws, ns, src):
         del src                          # a compiled cart has no source text
         if (_moycore is None or not getattr(_moycore, "WASM", 0)
@@ -1340,96 +1237,53 @@ class WasmRun(MoycoreRun):
         pages = cart.get("memory")
         if not pages:
             raise RuntimeError('refused: the manifest declares no "memory"')
-        # A module for THIS console (chip + compiled-code format version) is
-        # found by name, never opened to find out whether it matches
-        # (native/moy_wasm/README.md, "A cart survives its firmware",
-        # 2026-09-30): a stale or foreign one is simply the wrong file name,
-        # so it is absent to this console, same as no module at all, and the
-        # cart plays on the interpreter -- main.wasm itself, which needs
-        # neither key nor signature. `self.interp` is what the Player reads
-        # to show the short notice (never the blocking panel a missing or
-        # unsigned module used to get); `self.interp_cause` ("missing",
-        # "unsigned" or "firmware") is which sub-line it shows.
-        #
-        # An engine with no compiled-module tier -- the browser's
-        # (native/moy_wasm_web), whose CHIP is None -- runs main.wasm itself
-        # at its full speed: no module is looked for, none is missing, and
-        # the cart is never "slow" for it.
-        native = _moy_wasm.CHIP is not None
-        has_module = False
-        module = None
-        if native:
-            module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
-            try:
-                open(module, "rb").close()
-                has_module = True
-            except OSError:
-                pass
-        # main.wasm is the cart: an AOT module is a compiled form of it. A
-        # cart without one is off the shelf already (moy_carts.load), so this
-        # is the file gone between the scan and the run, refused by name.
-        try:
-            head = wasm_head(path + "/" + main)
-        except OSError:
-            raise RuntimeError("refused: this cart's %s is not on this console" % main)
-        sha = _sha256_file(path + "/" + main) if has_module else None
-        self.interp = native and not has_module
-        self.interp_cause = "missing" if self.interp else None
+        # The module this console loads, main.wasm's head and its sha256 are
+        # read by the C that opens the run (moycore's wasm_open, over
+        # native/moy_play/moy_play_cart.c): a module for THIS console (chip +
+        # compiled-code format version) is found by name, and a cart with
+        # none, or one this console refuses for anything but tamper evidence,
+        # plays main.wasm on the interpreter ("A cart survives its firmware",
+        # native/moy_wasm/README.md). `self.interp` is what the Player reads
+        # to show the short notice and `self.interp_cause` ("missing",
+        # "unsigned" or "firmware") which sub-line it shows. An engine with
+        # no compiled-module tier -- the browser's (native/moy_wasm_web),
+        # whose CHIP is None -- runs main.wasm itself at its full speed.
         self.ws = ws
         self.ns = ns
-        self._dt = 0.0
         canvas = ws.run.canvas
         sheet_pix = _sheet_of(project)
-        # the run's own map (`ProjectStore.play_world`); a harness's bare
-        # project carries only `tilemap`
-        tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
-                   if project is not None else None)
-        flags = _run_flags(project)
-        self._I_BTN = _moycore.SNAP_BTN
-        self._I_BTNP = _moycore.SNAP_BTNP
-        self._I_SNAP = snap_slots(_moycore)
-        self._aq_ops = audio_ops(_moycore)
-        self._touch_out = [0, 0, 0, 0]
-        self._masks = [0, 0]
-        self._mask_inp = None
-        self._mask_ok = False
-        self._split_us = array("i", bytearray(8))
-        self._split = [0.0, 0.0]
-        self._I_QUIT = _moycore.SNAP_QUIT
-        self._I_TEXT = _moycore.SNAP_TEXTMODE
-        self._I_KEY = _moycore.SNAP_KEY
-        self.snap, self.aq, self.pmem_img = _run_arrays()
-        pmem = getattr(ws.run.project, "pmem", None)
-        cells = getattr(pmem, "cells", None) if pmem is not None else None
-        if cells is not None:
-            for i in range(min(256, len(cells))):
-                self.pmem_img[i] = int(cells[i])
+        tilemap, flags = _world(project)
+        _bind_slots()
+        self.snap, self.aq = _run_arrays()
         wire = getattr(canvas, "_wire", None)
         import device_canvas
         if wire is None:
             wire = device_canvas._PAL565_WIRE_BUF
         swapped = device_canvas.PAL565_WIRE is not device_canvas.PAL565
-        cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
-        self._pins = None
-        self._h = _moycore.run_begin(
-            canvas._buf, canvas.w, canvas.h, wire,
-            sheet_pix,
-            getattr(tilemap, "cells", None),
-            getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-            self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
-        self.pmem_saves = _pmem_to(pmem)
+        cfg = (ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
+        try:
+            self._h = _moycore.run_begin(
+                canvas._buf, canvas.w, canvas.h, wire, sheet_pix, _cells(tilemap),
+                getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
+                self.snap, self.aq, None, cfg, flags, False, None, path)
+        except BaseException:
+            _give_arrays(self)
+            raise
+        _pmem_to(project, self)
+        self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
-        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
+        self._sheet_hook = _sheet_adopt(project, self, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are
         # moycore's C over the kernel's volume, inside the board's bus gate
         # (native/moy_store/moy_files.h). The cart's consent, as it stands at
         # this load, decides whether an AOT module with no signature may load
-        # (app_perms.run_admits_unsigned, the engine's moy_ota_admit_module);
+        # (app_perms.admits_unsigned over the Player's launch check, the
+        # engine's moy_ota_admit_module);
         # the engine checks everything else either way. The engine raises
         # MemoryError when it cannot hold the module file, and a run left
         # open here would refuse every later cart's run_begin.
-        unsigned_ok = run_admits_unsigned(ws, cart)
+        unsigned_ok = admits_unsigned(_granted(ws.run))
         writable = cart.get("writable") or ()
         joined = "\0".join(writable) if writable else None
         ring = cart.get("audio_ring") or 0
@@ -1442,51 +1296,30 @@ class WasmRun(MoycoreRun):
         # moycore_wasm_ext.h), and the scenes and paint images theirs read.
         exts = wasm_exts(cart)
 
-        def _open(target, target_sha, interp):
-            return _moycore.wasm_open(target, head, int(pages), target_sha, path,
-                                      swapped, unsigned_ok, interp, joined, ring,
-                                      app, lay, exts)
-
         # The frame's scratch is made before the run's load, inside the room
         # the Player reserved for the run (native/moy_kernel/moy_mem.h, THE
         # RUNS).
         sc = getattr(ws, "sys_canvas", None)
         frame = None
         if getattr(sc, "presents_frames", False):
-            frame = CartFrame(canvas.w, canvas.h)
+            frame = _cart_frame(canvas.w, canvas.h)
             sc.frame_scratch(frame, canvas.w, canvas.h)
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
-            if has_module:
-                err = _open(module, sha, False)
-                if (err and not err.startswith(_AOT_TAMPER_EVIDENCE)
-                        and _AOT_IMPORT_TYPE not in err
-                        and not _moycore.wasm_ran()):
-                    # Not tamper evidence -- a mismatched or unsigned module,
-                    # despite carrying this console's own file name (rare: a
-                    # push tool built it unsigned, or the file is corrupt),
-                    # or one calling a helper this firmware lacks. The cart
-                    # itself is fine; only this console cannot use its
-                    # module, so it plays on the interpreter, exactly as it
-                    # would have with no module at all. A module that loaded
-                    # and ran its _init (`wasm_ran`) is past that: its error
-                    # is a trap in the cart's own code, the cart's to show.
-                    self.interp = True
-                    self.interp_cause = (
-                        "unsigned" if err.startswith(_AOT_UNSIGNED)
-                        else "firmware" if _AOT_UNRESOLVED in err
-                        else "missing")
-                    err = _open(path + "/" + main, None, True)
-            else:
-                err = _open(path + "/" + main, None, True)
+            err = _moycore.wasm_open(path, main, int(pages), _moy_wasm.CHIP, _moy_wasm.FORMAT,
+                                     swapped, unsigned_ok, joined, ring, app, lay, exts)
+            self.interp_cause = _moycore.wasm_interp()
+            self.interp = self.interp_cause is not None
         except BaseException:
             _moycore.close()
+            _give_arrays(self)
             if frame is not None:
                 frame.drop()
             raise
         if err:
             try:
                 _moycore.close()
+                _give_arrays(self)
                 if frame is not None:
                     frame.drop()
             finally:
@@ -1528,6 +1361,7 @@ class WasmRun(MoycoreRun):
             if self.ws.run.cart_frame is f:
                 self.ws.run.cart_frame = None
             f.close(getattr(self.ws, "comp", None))
+            _FRAMES[0] = f               # the next compiled run's (`_cart_frame`)
         MoycoreRun.close(self)
 
 
@@ -1568,8 +1402,8 @@ _MAX_PAGES = 16384
 class WasmRuntime:
     """`ws.runtimes["wasm"]`: called with `(ns, src)` it starts a WasmRun,
     and before it does, the Player asks it what the cart imports that this
-    console lacks (`missing`), what the cart's load needs (`footprint`) and
-    what this board can give (`memory`)."""
+    console lacks (`missing`) and what the cart's load needs against what
+    this board can give it (`fit`)."""
 
     def __init__(self, ws):
         self.ws = ws
@@ -1581,82 +1415,54 @@ class WasmRuntime:
             return WasiApp(self, self.ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"))
         return WasmRun(self.ws, ns, src)
 
-    def footprint(self, cart):
-        """(total, block) the cart's load takes from PSRAM, by the engine's
-        own sizing (moy_wasm.footprint / interp_footprint): its declared
-        memory, the file it loads and the pool that file gets. None when
-        there is nothing to measure -- no "memory", no cart path -- and the
-        load's own refusal says why.
+    def fit(self, cart):
+        """(need, need_block, free, largest) of the cart's load against what
+        this console can give it, read whole in C (moy_wasm.fit), or None when
+        there is nothing to measure -- no "memory", no cart path, no module --
+        and the load's own refusal says why.
 
-        The file is this console's own AOT module when the cart carries one;
-        when it does not, the cart plays on the interpreter instead
-        (native/moy_wasm/README.md, "A cart survives its firmware"), and
-        the fit check sizes against main.wasm itself with the INTERPRETED
-        rule -- its pool is a different (measured) shape, and its module file
-        is never freed back to the linear memory the way an AOT load's is
-        (native/moy_wasm/README.md, "The interpreter tier") -- rather than
-        skipping a cart with no matching module, or sizing it as AOT would.
-        An engine with no compiled-module tier (CHIP None, the browser's)
-        sizes main.wasm by its one rule."""
-        shape = self._shape(cart)
-        return None if shape is None else self.footprint_of(*shape)
-
-    def _shape(self, cart):
-        """(pages, module bytes, shape) of the cart's load, as `footprint`
-        reads them, or None with nothing to measure: the shape is True for
-        the interpreter, False for an AOT module relocated into PSRAM, or the
-        engine's own (moy_wasm.shape: SHAPE_XIP, SHAPE_IN_PLACE)."""
+        The need is the engine's own sizing (moy_wasm_footprint.h): its
+        declared memory, the file it loads and the pool that file gets. The
+        file is this console's own AOT module when the cart carries one, in
+        the shape its session takes (an XIP module's load holds no text, and
+        none of its file where the code area holds it); when it does not, the
+        cart plays on the interpreter instead (native/moy_wasm/README.md, "A
+        cart survives its firmware"), sized against main.wasm itself with the
+        INTERPRETED rule -- its pool is a different (measured) shape, and its
+        module file is never freed back to the linear memory the way an AOT
+        load's is (native/moy_wasm/README.md, "The interpreter tier"). An
+        engine with no compiled-module tier (CHIP None, the browser's) sizes
+        main.wasm by its one rule. What it can give is the free its load can
+        count on as the kernel counts it (moy_wasm_usable_free) and the
+        largest block."""
         pages = cart.get("memory")
         path = cart.get("path")
         if not pages or not path:
             return None
-        main = cart.get("main", "main.wasm")
-        import os
-        gate = getattr(self.ws, "with_sd", None)
+        return _moy_wasm.fit(path, cart.get("main", "main.wasm"), pages)
 
-        def _size(p):
-            return gate(lambda: os.stat(p)[6]) if gate is not None else os.stat(p)[6]
-
-        size = None
-        interp = True
-        if _moy_wasm.CHIP is not None:
-            try:
-                module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
-                size = _size(module)
-                interp = False
-                # an XIP module's load holds no text, and none of its file
-                # where the code area holds it (moy_wasm_footprint.h's shapes)
-                shape = getattr(_moy_wasm, "shape", None)
-                if shape is not None:
-                    interp = gate(lambda: shape(module)) if gate is not None else shape(module)
-            except OSError:
-                pass
-        if size is None:
-            try:
-                size = _size(path + "/" + main)
-            except OSError:
-                return None
-        if not size:
+    def fit_room(self, cart):
+        """`fit` once the caches the load's takes would drop are dropped,
+        one at a time until it fits (moy_wasm.fit's `room`): the room the
+        load will find, as the kernel's VM-stop verdict reads it."""
+        pages = cart.get("memory")
+        path = cart.get("path")
+        if not pages or not path:
             return None
-        return pages, size, interp
+        return _moy_wasm.fit(path, cart.get("main", "main.wasm"), pages, True)
 
     def missing(self, cart):
-        """`(absent, retyped)`: the names the cart's main.wasm imports that
-        this console's table lacks, and those it has at another type
-        (`missing_imports`), which the Player refuses it for before it loads.
-        Both empty when there is nothing to read -- no module, or an engine
-        that does not report its table -- and the load answers for itself."""
-        table = getattr(_moycore, "wasm_table", None)
+        """None, or `(absent, retyped)`: the names the cart's main.wasm
+        imports that this console's table lacks, and those it has at another
+        type, which the Player refuses it for before it loads, read in C
+        (moycore.wasm_missing, native/moycore/moycore_imports.h). None too
+        when there is nothing to read -- no module, or an engine with no
+        table -- and the load answers for itself."""
+        fn = getattr(_moycore, "wasm_missing", None)
         path = cart.get("path")
-        if table is None or not path:
-            return [], []
-        p = path + "/" + cart.get("main", "main.wasm")
-        gate = getattr(self.ws, "with_sd", None)
-        try:
-            head = gate(lambda: wasm_head(p)) if gate is not None else wasm_head(p)
-        except OSError:
-            return [], []
-        return missing_imports(head, table())
+        if fn is None or not path:
+            return None
+        return fn(path, cart.get("main", "main.wasm"))
 
     def wants_layout(self, cart):
         """Whether the cart's module exports `_layout` (`wasm_wants_layout`)."""
@@ -1673,14 +1479,10 @@ class WasmRuntime:
             return _moy_wasm.footprint(memory, int(module_len), int(interp))
         return _moy_wasm.footprint(memory, int(module_len))
 
-    def memory(self, cart=None):
+    def memory(self):
         """(free, largest block) of the memory a cart loads into, the
         engine's own report: PSRAM on a board, the largest memory the
-        browser gives one module there. With `cart`, the free its load can
-        count on (`memory_of`)."""
-        shape = None if cart is None else self._shape(cart)
-        if shape is not None:
-            return self.memory_of(*shape)
+        browser gives one module there."""
         m = _moy_wasm.mem()
         return m[3], m[4]
 
@@ -1750,22 +1552,16 @@ class WasmRuntime:
         """`start(path, want_sha, interp, allow_unsigned)` on the cart's
         module for this console where it carries one, as a cart's is, and
         on main.wasm on the interpreter where it carries none or that one is
-        refused for anything but tamper evidence. start's answer, (code,
+        refused for what moy_play.retry retries. start's answer, (code,
         why) with -3 for a refusal."""
         path = cart["path"]
         main = cart.get("main", "main.wasm")
-        unsigned_ok = run_admits_unsigned(self.ws, cart)
-        if _moy_wasm.CHIP is not None:
-            module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
-            try:
-                open(module, "rb").close()
-            except OSError:
-                module = None
-            if module is not None:
-                sha = _sha256_file(path + "/" + main)
-                code, err = start(module, sha, False, unsigned_ok)
-                if code != -3 or err.startswith(_AOT_TAMPER_EVIDENCE):
-                    return code, err
+        unsigned_ok = admits_unsigned(_granted(self.ws.run))
+        found = _module(None, path, main)
+        if found is not None and not found[1]:
+            code, err = start(found[0], _moy_play.sha(path + "/" + main), False, unsigned_ok)
+            if code != -3 or _moy_play.retry(err) is None:
+                return code, err
         return start(path + "/" + main, None, True, unsigned_ok)
 
     def service(self, cart, pid, run=None):

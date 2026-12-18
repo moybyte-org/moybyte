@@ -17,7 +17,7 @@
 //                     (MOY_WASM).
 //
 // The Player (moy_play.h), the VM's alone -- on CPython the host's runs are
-// runtime/lua_host.py's and runtime/host/wasm_host.py's:
+// device/moycore_glue.py's over runtime/host/moycore.py:
 //
 //   launch(path, paced[, flags]) -> run   the cart's verdict and its runtime's
 //                                row; flags HOME, UNSIGNED feed the stop verdict
@@ -48,6 +48,17 @@
 //   sram_hold(n)     a test's lever: n bytes of the internal heap held (0:
 //                     given back); the bytes held
 //
+// THE COMPILED CART'S FILES (moy_play.h), every image:
+//
+//   module(path, main, chip, format) -> (file, interp, size), or None when
+//                    main.wasm is not there: the module this console loads
+//                    for the cart in folder `path`, found by name
+//   wasm_head(file)  main.wasm's bytes to the end of its memory section
+//   sha(file)        a file's SHA-256 as 64 hex digits
+//   retry(err)       moy_play_retry: None where the engine's refusal of that
+//                    module stands, else why main.wasm runs on the
+//                    interpreter instead: "missing", "unsigned", "firmware"
+//
 // The radio link and its lockstep session (modmoy_match.c has the list):
 //
 //   Match(...)       the kernel's link; seed_of(seed, frame)
@@ -67,6 +78,7 @@
 #include "moy_rt.h"
 #include "moy_tick.h"
 #include "moy_input.h"
+#include "moy_kmem.h"
 
 #if MICROPY_KBD_EXCEPTION
 // A Ctrl-C the serial ISR scheduled for the VM (docs/history/kernel_cartpath_2026-10.md
@@ -719,12 +731,69 @@ static mp_obj_t mod_kill_below(mp_obj_t procs_held) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_kill_below_obj, mod_kill_below);
 
+static mp_obj_t mod_module(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t mn = 0;
+    const char *main = a[1] == mp_const_none ? NULL : mp_obj_str_get_data(a[1], &mn);
+    moy_play_module_t m;
+    if (!moy_play_cart_module(mp_obj_str_get_str(a[0]), main, mn,
+                         a[2] == mp_const_none ? NULL : mp_obj_str_get_str(a[2]),
+                         a[3] == mp_const_none ? NULL : mp_obj_str_get_str(a[3]), &m)) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = {
+        mp_obj_new_str(m.module, strlen(m.module)), mp_obj_new_bool(m.interp),
+        mp_obj_new_int_from_uint(m.size),
+    };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_module_obj, 4, 4, mod_module);
+
+static mp_obj_t mod_wasm_head(mp_obj_t path) {
+    uint8_t *head = NULL;
+    size_t n = 0;
+    int e = moy_play_head(mp_obj_str_get_str(path), &head, &n);
+    if (e != 0) {
+        mp_raise_OSError(e);
+    }
+    mp_obj_t out = mp_obj_new_bytes(head, n);
+    moy_kfree(head);
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_wasm_head_obj, mod_wasm_head);
+
+static mp_obj_t mod_sha(mp_obj_t path) {
+    char hex[65];
+    int e = moy_play_sha(mp_obj_str_get_str(path), hex);
+    if (e != 0) {
+        mp_raise_OSError(e);
+    }
+    return mp_obj_new_str(hex, 64);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_sha_obj, mod_sha);
+
+// moy_play_retry's verdict as the console reads it: None, or why the cart is
+// on the interpreter (moycore's wasm_interp() answers the same words).
+mp_obj_t moy_play_interp_obj(int why) {
+    switch (why) {
+    case MOY_PLAY_INTERP_MISSING: return MP_OBJ_NEW_QSTR(MP_QSTR_missing);
+    case MOY_PLAY_INTERP_UNSIGNED: return MP_OBJ_NEW_QSTR(MP_QSTR_unsigned);
+    case MOY_PLAY_INTERP_FIRMWARE: return MP_OBJ_NEW_QSTR(MP_QSTR_firmware);
+    default: return mp_const_none;
+    }
+}
+
+static mp_obj_t mod_retry(mp_obj_t err) {
+    return moy_play_interp_obj(moy_play_retry(mp_obj_str_get_str(err)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_retry_obj, mod_retry);
+
 // The radio link and its lockstep session (modmoy_match.c).
 extern const mp_obj_type_t moy_play_match_type;
 extern const mp_obj_fun_builtin_fixed_t moy_play_seed_of_obj;
 // The chrome (modmoy_chrome.c).
 extern const mp_obj_fun_builtin_fixed_t moy_chrome_inks_obj,
-    moy_chrome_band_obj, moy_chrome_note_pressed_obj,
+    moy_chrome_band_obj, moy_chrome_note_pressed_obj, moy_chrome_ms_obj,
     moy_chrome_say_title_obj, moy_chrome_crash_title_obj, moy_chrome_newer_text_obj;
 extern const mp_obj_fun_builtin_var_t moy_chrome_panel_obj,
     moy_chrome_cell_obj, moy_chrome_toast_arm_obj, moy_chrome_note_obj,
@@ -757,6 +826,10 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_front_pid), MP_ROM_PTR(&mod_front_pid_obj) },
     { MP_ROM_QSTR(MP_QSTR_spine), MP_ROM_PTR(&mod_spine_obj) },
     { MP_ROM_QSTR(MP_QSTR_spine_reset), MP_ROM_PTR(&mod_spine_reset_obj) },
+    { MP_ROM_QSTR(MP_QSTR_module), MP_ROM_PTR(&mod_module_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wasm_head), MP_ROM_PTR(&mod_wasm_head_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sha), MP_ROM_PTR(&mod_sha_obj) },
+    { MP_ROM_QSTR(MP_QSTR_retry), MP_ROM_PTR(&mod_retry_obj) },
     { MP_ROM_QSTR(MP_QSTR_AT_FRONT), MP_ROM_INT(MOY_PLAY_AT_FRONT) },
     { MP_ROM_QSTR(MP_QSTR_AT_BACK), MP_ROM_INT(MOY_PLAY_AT_BACK) },
     { MP_ROM_QSTR(MP_QSTR_AT_OWN), MP_ROM_INT(MOY_PLAY_AT_OWN) },
@@ -799,6 +872,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_chrome_toast_arm), MP_ROM_PTR(&moy_chrome_toast_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_chrome_note), MP_ROM_PTR(&moy_chrome_note_obj) },
     { MP_ROM_QSTR(MP_QSTR_chrome_note_pressed), MP_ROM_PTR(&moy_chrome_note_pressed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_kernel_ms), MP_ROM_PTR(&moy_chrome_ms_obj) },
 };
 static MP_DEFINE_CONST_DICT(moy_play_globals, moy_play_globals_table);
 

@@ -89,8 +89,8 @@ on offer is one press away:
 
 ```
  HOSTING BRICK SIEGE
- as Nikola's T-Deck
-  1  Nikola's T-Deck  (you)
+ as Sam's T-Deck
+  1  Sam's T-Deck  (you)
   2  waiting…
  Invite
  > Ben's CoreS3      ▂▄▆   INVITE
@@ -119,7 +119,7 @@ on offer is one press away:
  BRICK SIEGE
  Joined Ana's T-Deck
   1  Ana's T-Deck
-  2  Nikola's T-Deck  (you)
+  2  Sam's T-Deck  (you)
  Waiting for Ana to start…
  [ LEAVE ]
 ```

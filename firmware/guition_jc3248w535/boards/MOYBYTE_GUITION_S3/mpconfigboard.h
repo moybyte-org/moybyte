@@ -48,13 +48,9 @@
 #define MICROPY_FATFS_ENABLE_LFN            (2)
 #define MICROPY_FATFS_SYNC_T                uintptr_t
 
-// The Python heap may grow on demand (split heap), but never into this much
-// of PSRAM: it is the Lua VM's, the panel DMA's and the layer pool's share.
-// The biggest corpus cart's VM peaks near 1.8MB live and the pool that serves
-// it holds up to half that again at its parse-time peak; a card with two
-// dozen carts grows the launcher's heap 1.5MB at boot. 3MB keeps the biggest
-// cart loadable behind that. See tools/patch_gc_ledger.py.
-#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+// The Python heap's PSRAM reserve: the T-Deck's, over the same 8 MB (its
+// mpconfigboard.h says what it covers).
+#define MOYBYTE_GC_SPLIT_KEEP               (1024 * 1024)
 // While a compiled or native cart's run reserves its need, the reserve is
 // this plus what the run has still to take: the run takes its share as it
 // loads, and the console's own Python (the pause card, a notice) still grows
@@ -73,7 +69,7 @@
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
 // An area grown while a run reserves (a compiled or native cart's) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep
-// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
+// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #386).
 #define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --
@@ -193,7 +189,7 @@
 // (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
 #define MICROPY_VFS_ROM                     (1)
 
-// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; the
+// The console saves a source cart's compiled code (#320, MOY_CODE_SAVE; the
 // T-Deck's mpconfigboard.h says what it takes).
 #ifndef MOY_CODE_SAVE
 #define MOY_CODE_SAVE                       (1)

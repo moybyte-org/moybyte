@@ -1,7 +1,7 @@
 """moycore's services part (native/moycore/micropython.cmake, THE SERVICES
 PART): the Lua tier's services without the cart runtime, which a board takes
 with `part = "services"` on its moycore take (the C3 Zero, owner 2026-12-07,
-#81).
+#320).
 
 The part's sources are read from the cmake's own services block and compiled
 here as the board compiles them: with the include dirs of the native modules

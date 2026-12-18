@@ -20,7 +20,7 @@ readings, each with its noise.
 The metrics, in KiB: internal SRAM free, its largest block and each part of
 the SRAM line (perf_pass.SRAM_PARTS), the gc heap held, and PSRAM free outside
 the gc heap -- PSRAM free's drift less the gc heap's growth, which `heap gc
-held` carries: the gc heap grows by whole areas (#62), 512 KiB at the first on
+held` carries: the gc heap grows by whole areas (#248), 512 KiB at the first on
 the S3 consoles, and a session grows it by one or by none, so PSRAM free
 alone reads two sessions of one image half a megabyte apart. The PSRAM
 ledger's caches count as free (the LEDGER line's `ledger caches`): each is
@@ -29,10 +29,11 @@ made from headroom and given back to the take that needs it
 desk's caches a session ends with are no drift.
 
 THE CYCLE (`CYCLE`, `cycle_metrics`, `cycle_over`): what one cart's open and
-close leaves behind, per runtime -- the memory read at the idle desk before
-and after perf_pass.CYCLES of them, each figure's move held to its floor (a
-move past it fails the check) and, as the record's `cycle ` metrics, to the
-board's history. A runtime the board lacks reads None.
+close leaves behind, per runtime -- every memory read at the idle desk after
+each of perf_pass.CYCLES of them, each figure's leak (its last read less the
+best) held to its floor (a leak past it fails the check) and, as the record's
+`leak ` metrics, to the board's history. A runtime the board lacks reads
+None.
 """
 
 import perf_pass
@@ -59,10 +60,10 @@ for _part in perf_pass.SRAM_PARTS:
 #   PSRAM outside gc: the KiB unit's 32 KiB per reading, twice;
 #   the gc heap: one area grown or not (above) is no move; a second is.
 NAMES = tuple(SPEC)
-ISSUES = {"heap sram free": "#91", "heap sram largest": "#91", PSRAM: "#62",
-          "heap gc held": "#62"}
+ISSUES = {"heap sram free": "#360", "heap sram largest": "#360", PSRAM: "#248",
+          "heap gc held": "#248"}
 for _part in perf_pass.SRAM_PARTS:
-    ISSUES["sram " + _part] = "#91"
+    ISSUES["sram " + _part] = "#360"
 
 # Each console's worst drift on 2026-12-03, before its step (its `before`), KiB.
 # A metric the board lacks (an SRAM part it has no driver for) is absent.
@@ -88,7 +89,7 @@ ALLOWANCE = {
     # password starts the SSH server, which keeps its globals parked
     # (native/moy_ssh/README.md, Memory) -- 45 KiB PSRAM, the largest block
     # 60 -> 31 KiB, once; the cover cache swings the end 49 KiB (f07a0551, 679795b2).
-    # The gc heap from #112's first-use modules on: the boot's live heap fits
+    # The gc heap from #386's first-use modules on: the boot's live heap fits
     # the first 1 MiB area, so the session's first app grows the one 512 KiB
     # area the boot grew before, as on the T-Deck and the CoreS3.
     "guition_s3": {"before": "a159c90d",
@@ -98,23 +99,40 @@ ALLOWANCE = {
                    "sram kernel": 0.68, "sram system": 0.0, "sram unnamed": 12.18},
     # 9a0df269 to 0732ac1c. The largest block from 960824bf on: the NimBLE
     # pools in PSRAM raised the boot's largest block 160 -> 184 KiB, and the
-    # session's end stayed where it was (50-76 KiB, 64 at d6a3868f).
+    # session's end stayed where it was (50-76 KiB, 64 at d6a3868f). PSRAM
+    # from 1f851a08e on: the mic's state and a theme's slot, sheet and looks
+    # go back when they are done.
     "p4": {"before": None,
            "heap sram free": -70.28, "heap sram largest": -130.0,
-           PSRAM: -965.4, "heap gc held": 0.01,
+           PSRAM: -240.0, "heap gc held": 0.01,
            "sram radio": 8.67, "sram usb": 0.0, "sram audio": 6.2,
            "sram vm": -0.13, "sram kernel": 0.68, "sram system": 0.0,
            "sram unnamed": 60.2},
     # 9a0df269 to 1256099c; PSRAM from a4e45005 on (owner, 2026-12-06): the
     # SSH server's first start, 46 KiB kept parked, as guition_s3 (f07a0551, 679795b2).
     # The largest block from 960824bf on: the boot's rose 88 -> 104 KiB with
-    # the NimBLE pools in PSRAM, and the session's end held at 48 KiB.
+    # the NimBLE pools in PSRAM, and the session's end held at 48 KiB. PSRAM
+    # from 1f851a08e on: a radio start that fails keeps no ring (#257's C6
+    # has no ESP-NOW), a run's end gives back the rotated compositor's copy
+    # of its game, and the mic and a theme give back what they took; the
+    # cover cache swings the end as on guition_s3.
     "guition_p4": {"before": None,
                    "heap sram free": -65.99, "heap sram largest": -60.0,
-                   PSRAM: -1108.9, "heap gc held": 0.01,
+                   PSRAM: -258.0, "heap gc held": 0.01,
                    "sram radio": 3.34, "sram usb": 0.0, "sram audio": 6.21,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.68,
                    "sram system": 0.0, "sram unnamed": 55.78},
+    # 29980189 and 5edfed6b (2026-12-17): its store on the internal flash
+    # (Settings' Use SD card off), WiFi saved. The radio, the largest block
+    # and PSRAM from 5edfed6b on: its C6 took the ESP-NOW shim, so the radio
+    # check's start opens the link and keeps what a started link keeps, as on
+    # the Waveshare (a start that fails kept none: guition_p4's entry).
+    "elecrow_p4": {"before": None,
+                   "heap sram free": -51.05, "heap sram largest": -100.0,
+                   PSRAM: -320.09, "heap gc held": 0.0,
+                   "sram radio": 6.67, "sram usb": 0.0, "sram audio": 6.21,
+                   "sram vm": -0.13, "sram kernel": 1.02, "sram system": 0.0,
+                   "sram unnamed": 37.16},
 }
 
 
@@ -216,82 +234,167 @@ def tighten_text(board, tighten):
 
 # -- the cycle: a cart opened and closed ------------------------------------------
 
-CYCLE_PREFIX = "cycle "
+CYCLE_PREFIX = "leak "
 
-# What one cart's open and close may leave behind, KiB, read at the idle desk
-# before and after perf_pass.CYCLES of them (perf_pass.Stage.cycle, after one
-# open that warms the cart): name -> (better, floor). A move the worse way
-# past its floor fails the cycle; each move is also a metric the gate holds to
-# the board's history, its floor its own.
-#   internal SRAM free: the probe repeats it to within 1 KiB, twice over;
+# What one cart's open and close may leave behind, KiB: name -> (better,
+# floor). The memory is read at the idle desk after one open that warms the
+# cart and again after each of perf_pass.CYCLES more (perf_pass.Stage.cycle),
+# and a figure's leak is its last read less the best of them all (`cycle_moves`),
+# so what the session pooled before the cycle and the cycle let go is no move,
+# and what a cart keeps of each open is. A leak the worse way past its floor
+# fails the cycle; each is also a `leak <runtime> ` metric the gate holds to
+# the board's history, its floor its own. A floor of None is information
+# only: a low-water is a peak, not something held.
+#   internal SRAM free and each of its parts: the probe repeats them to within
+#     1 KiB, twice over;
 #   its largest block and PSRAM's: TLSF's size classes and where the last
 #     allocations fell (the drift's floors), and PSRAM's moves with a gc area;
 #   PSRAM outside gc: two readings' 32 KiB;
-#   the gc heap held: one area grown is no move (#62), a second is;
+#   the gc heap held, and the ledger's gc areas (`psram heap`): one area grown
+#     is no move (#248), a second is;
 #   the gc heap live: what the console keeps of a run (its recent row, the
 #     log ring) is the same after each, so a few KiB is a leak's floor;
-#   the Lua heap and the buffer registry: a closed run holds none of either;
-#   the code area: an open runs the extent it installed once, so used, held
-#     and free move by no sector at all.
+#   the Lua heaps, the buffer registry and each PSRAM owner the ledger books
+#     (perf_pass.PSRAM_KINDS): a closed run holds none, a service's own heap
+#     what its work holds; the ledger's caches are made from headroom and
+#     given back to the take that needs it (native/moy_kernel/memory_budget.md
+#     section 2), information only;
+#   the code area: an open runs the extent it installed once, so used, held,
+#     free and each kind move by no sector at all.
 CYCLE = {
     "heap sram free": (perf_pass.HIGHER, 4.0),
     "heap sram largest": (perf_pass.HIGHER, 32.0),
+    "heap sram low": (perf_pass.HIGHER, None),
     PSRAM: (perf_pass.HIGHER, 64.0),
     "heap psram largest": (perf_pass.HIGHER, 576.0),
+    "heap psram low": (perf_pass.HIGHER, None),
     "heap gc held": (perf_pass.LOWER, 768.0),
     "heap gc live": (perf_pass.LOWER, 16.0),
     "lua heap sram": (perf_pass.LOWER, 4.0),
     "lua heap psram": (perf_pass.LOWER, 16.0),
+    "lua heap services": (perf_pass.LOWER, 16.0),
     "psram buffers": (perf_pass.LOWER, 4.0),
-    "code used": (perf_pass.LOWER, 0.0),
-    "code held": (perf_pass.LOWER, 0.0),
-    "code free": (perf_pass.HIGHER, 0.0),
 }
+for _kind in perf_pass.PSRAM_KINDS:
+    CYCLE["psram " + _kind] = (perf_pass.LOWER, {"heap": 768.0, "cache": None}.get(_kind, 4.0))
+for _part in perf_pass.SRAM_PARTS:
+    CYCLE["sram " + _part] = (perf_pass.LOWER, 4.0)
+for _key in ("used", "held", "python", "lua", "aot", "elf"):
+    CYCLE["code " + _key] = (perf_pass.LOWER, 0.0)
+CYCLE["code free"] = (perf_pass.HIGHER, 0.0)
 
 
-def cycle_moves(before, after):
-    """{name: after less before, KiB, or None} of CYCLE over two memory
-    reads ({name: metric}); None where either lacks it."""
+def cycle_figures(read):
+    """{name: KiB or None} of CYCLE in one memory read ({name: metric}):
+    PSRAM outside gc is PSRAM free plus the gc heap held."""
     out = {}
     for name in CYCLE:
         if name == PSRAM:
-            p = [_value(x, "heap psram free") for x in (before, after)]
-            g = [_value(x, "heap gc held") for x in (before, after)]
-            out[name] = None if None in p or None in g else round(
-                (p[1] - p[0]) + (g[1] - g[0]), 2)
+            p, g = _value(read, "heap psram free"), _value(read, "heap gc held")
+            out[name] = None if p is None or g is None else p + g
         else:
-            a, b = _value(before, name), _value(after, name)
-            out[name] = None if a is None or b is None else round(b - a, 2)
+            out[name] = _value(read, name)
     return out
 
 
-def cycle_metrics(runtime, before, after):
-    """{"cycle <runtime> <name>": metric} of every CYCLE name, None where
-    either read lacks it (a runtime the board lacks: both empty)."""
+def cycle_moves(reads):
+    """{name: KiB or None} of CYCLE over the cycle's memory reads, first to
+    last: the last less the best of them all (the least held, the most
+    free), so 0 or the worse way; None where any read lacks the figure."""
+    figs = [cycle_figures(r) for r in reads]
     out = {}
-    for name, v in cycle_moves(before, after).items():
+    for name, (better, _floor) in CYCLE.items():
+        vals = [f[name] for f in figs]
+        if not vals or None in vals:
+            out[name] = None
+            continue
+        best = max(vals) if better == perf_pass.HIGHER else min(vals)
+        out[name] = round(vals[-1] - best, 2)
+    return out
+
+
+def cycle_metrics(runtime, reads):
+    """{"leak <runtime> <name>": metric} of every CYCLE name, None where a
+    read lacks it (a runtime the board lacks: no reads)."""
+    out = {}
+    for name, v in cycle_moves(reads).items():
         better, floor = CYCLE[name]
-        m = perf_pass.metric(v, "KiB", better, n=1)
-        m["band"], m["min_move"] = 5.0, floor
+        m = perf_pass.metric(v, "KiB", better, n=len(reads), gated=floor is not None)
+        m["band"], m["min_move"] = 5.0, floor or 0.0
         out["%s%s %s" % (CYCLE_PREFIX, runtime, name)] = m
     return out
 
 
-def cycle_over(before, after):
-    """[(name, move KiB, floor)] of the CYCLE figures that moved the worse
-    way past their floor: what the cycle left behind."""
+def cycle_over(reads):
+    """[(name, leak KiB, floor)] of the CYCLE figures past their floor: what
+    the cycle left behind."""
     out = []
-    for name, v in cycle_moves(before, after).items():
-        if v is None:
-            continue
+    for name, v in cycle_moves(reads).items():
         better, floor = CYCLE[name]
+        if v is None or floor is None:
+            continue
         if (v < -floor) if better == perf_pass.HIGHER else (v > floor):
             out.append((name, v, floor))
     return out
 
 
+def cycle_trace(reads, names):
+    """{name: [KiB per read]} of `names`: how a leak grew, read by read."""
+    figs = [cycle_figures(r) for r in reads]
+    return {n: [f[n] if f[n] is None else round(f[n], 1) for f in figs] for n in names}
+
+
 def cycle_text(over):
-    """{runtime: [(name, move, floor)]} as one line."""
+    """{runtime: [(name, leak, floor)]} as one line."""
     return "; ".join("%s: %s" % (rt, ", ".join(
         "%s %+.1f KiB (floor %.0f)" % (n, v, f) for n, v, f in rows))
         for rt, rows in sorted(over.items()))
+
+
+# -- the soak: a long session against its boot ------------------------------------
+
+# THE SOAK (tests/glass/test_soak.py, #389): every heap's figures after the
+# soak's last round, the ledger's caches dropped, held to its first round's
+# (the boot's session once every step has run). name -> (better, allowance
+# KiB): the most a figure may end the worse way. A figure the board lacks
+# reads None and holds nothing.
+#   PSRAM's free, largest block and room: one gc area grown and kept (#248:
+#     512 KiB on the S3 consoles), which the room counts as the pages it took,
+#     and where the round's last cache and run happened to fall (a T-Deck's
+#     rounds 2-12 read the room 4.67-4.99 MB);
+#   internal SRAM's free and largest block: the drift's margins
+#     (SPEC's) over a boot's own spread;
+#   the gc heap's longest free run: what the console keeps of a session in
+#     its first area (its recents, the log ring);
+#   the code area's longest free run: what the soak's carts install once;
+#   the Lua heap: a closed run holds none.
+SOAK = {
+    "heap psram free": (perf_pass.HIGHER, 640.0),
+    "heap psram largest": (perf_pass.HIGHER, 640.0),
+    "heap psram room": (perf_pass.HIGHER, 640.0),
+    "heap sram free": (perf_pass.HIGHER, 8.0),
+    "heap sram largest": (perf_pass.HIGHER, 32.0),
+    "heap gc largest": (perf_pass.HIGHER, 64.0),
+    "code largest": (perf_pass.HIGHER, 512.0),
+    "lua heap sram": (perf_pass.LOWER, 4.0),
+    "lua heap psram": (perf_pass.LOWER, 16.0),
+}
+
+
+def soak_over(boot, end):
+    """[(name, boot, end, allowance)] of SOAK whose `end` reading ({name:
+    KiB or None}) is past its allowance of `boot`'s, the worse way."""
+    out = []
+    for name, (better, allow) in SOAK.items():
+        a, b = boot.get(name), end.get(name)
+        if a is None or b is None:
+            continue
+        lost = a - b if better == perf_pass.HIGHER else b - a
+        if lost > allow:
+            out.append((name, a, b, allow))
+    return out
+
+
+def soak_text(over):
+    return "the soak ends past its boot: " + "; ".join(
+        "%s %.0f -> %.0f KiB (allowance %.0f)" % o for o in over)

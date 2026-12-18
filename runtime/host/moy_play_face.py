@@ -132,6 +132,7 @@ class moy_match_peer_t(_c.Structure):
         ("hz", _c.c_uint8),
         ("ch", _c.c_uint8),
         ("pinned", _c.c_bool),
+        ("receiving", _c.c_bool),
     ]
 
 
@@ -409,4 +410,14 @@ class moy_chrome_list_t(_c.Structure):
         ("full", _c.c_bool),
         ("op", moy_chrome_op_t * 128),
         ("text", _c.c_char * 1536),
+    ]
+
+
+class moy_play_module_t(_c.Structure):
+    _fields_ = [
+        ("main", _c.c_char * 192),
+        ("module", _c.c_char * 224),
+        ("interp", _c.c_bool),
+        ("chip", _c.c_bool),
+        ("size", _c.c_uint32),
     ]

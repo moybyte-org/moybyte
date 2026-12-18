@@ -86,27 +86,23 @@
 // a console takes an offer only while a person on it has opened the receive
 // state (moy_match_beam_listen), holds the first one it hears and asks its
 // person, or refuses it (moy_match_beam_refuse: no room). Its accept is a
-// NEED, which binds the two by MAC and beam id.
-//   THE BYTES MOVE THROUGH A WINDOW. Each side holds a ring of BEAM_WINDOW
-// chunks and nothing else, whatever the size: the sender's console fills it
-// from its store as room opens (moy_match_beam_room, _fill: what it fills
-// leaves at once, within the pace) and the receiver's empties it into its
-// store (moy_match_beam_held, _take), so a beam's RAM is fixed. The receiver
-// drives completion, because the ack lies: every BEAM_NEED_MS, and at once
-// when its console has taken a quarter of the window's room since the last,
-// it sends the lowest chunk it lacks, the top of what it holds, the end of
-// its room (the window past what its console took) and a bitmap of the
-// BEAM_WINDOW chunks from the lowest; the sender sends what it has filled up
-// to that room, then again the chunks a NEED reports lost below the top
-// (everything the receiver lacks once nothing else is left). A bound
-// receiver's poll drains up to BEAM_DRAIN frames, a window's worth, where
-// any other poll drains DRAIN_MAX.
-//   THE PACE IS FOUND, not fixed: a beam starts at BEAM_RATE chunks a second
-// and each NEED adjusts it -- down by a quarter where a send was refused
-// since the last one (THE SEND BUDGET's queue on a P4) or the receiver's
-// holes grew by more than a quarter of what was sent, else up by a quarter
-// where the rate held the sender back -- between BEAM_RATE_MIN and
-// BEAM_RATE_MAX, its bucket BEAM_BURST_MS of the rate deep.
+// NEED, which binds the two by MAC and beam id. A free receiver walks the
+// channels to find an offer; a pinned one (a page a Zero serves, on its
+// router's channel) cannot, so a console in the receive state says so in
+// its beacon ("|r") while it listens and while it asks, and an offering
+// sender goes to the channel of the pinned one heard last saying it. To hear
+// one, a sender that follows another pinned console keeps probing while it
+// offers (THE CHANNEL's follow would otherwise hold it there).
+//   THE BYTES RIDE THE RELIABLE LANE'S STREAM (native/moy_net/moy_radio.h,
+// A STREAM: the window, the receiver's acks, the resend and the found pace
+// are its, #350). Each side holds one ring of BEAM_RING bytes whatever the
+// size: the sender's console fills it from its store as room opens
+// (moy_match_beam_room, _fill: what it fills leaves at once, within the
+// pace) and the receiver's empties it into its store (moy_match_beam_held,
+// _take), so a beam's RAM is fixed. The stream's ack is the beam's NEED and
+// its chunk the beam's DATA. A bound receiver's poll drains up to
+// BEAM_DRAIN frames, a window's worth, where any other poll drains
+// DRAIN_MAX.
 //   THE HASH IS STREAMED. The sender folds FNV-1a over the bytes as its
 // console fills them and the receiver over the bytes as its console takes
 // them; once the receiver holds every chunk its NEED says so, the sender
@@ -201,6 +197,10 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_CHECKS 4
 #define MOY_MATCH_IN_HDR 23             // an input packet's header (22 + flags byte)
 #define MOY_MATCH_IN_PAUSED 1u          // flags bit 0: sender is paused (§3.5)
+// flags bit 1: the sender lacks the peer's input for the frame it waits for,
+// so the packet is a poll the peer's radio answers at once (POLL AND REPLY,
+// native/moy_net/moy_radio.h). A console that predates it reads past it.
+#define MOY_MATCH_IN_WANT 2u
 // A 60 Hz match that cannot keep its rate steps down to 30 for the rest of
 // the match: the host decides after a settled window ticked under STEP_BAR
 // percent of the rate and names the frame the step takes, STEP_LEAD frames
@@ -233,7 +233,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // A console one of whose open ports heard a frame in the last PORT_HOLD_MS
 // has company where it is and probes nothing: a probe's tick deafened a
 // Party Pack host to the Zero buttons pressed on its channel, and a press
-// sent then was lost (2026-12-02, #85).
+// sent then was lost (2026-12-02, #353).
 // THE GATHER. A group larger than two meets where its pinned member is
 // (2026-12-05: a T-Deck and a CoreS3 at home heard each other's ports, so
 // neither probed, and a P4 pinned to its AP's 6 was never found). A port's
@@ -332,38 +332,33 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_LIVE_BURST 1
 enum { MOY_MATCH_FROM_ANY = 0, MOY_MATCH_FROM_MATCH = 1 };
 // BEAMING A FILE. Every frame is [proto, 8, kind, id (4)] and, but for the
-// offer, the destination (6); a chunk follows its index (4). The payloads:
-// OFFER size (4), what (1), the sender's chunk (2), "name|board|title"; NEED
-// lowest lacked (4), top (4), room's end (4), the bitmap (BEAM_WINDOW bits),
-// the chunk (2); DATA index (4), the bytes; NO why (1); DONE good (1); SUM
-// hash (4). A size and a chunk's index are 32 bits, so a beam carries up to
+// offer, the destination (6); the stream's chunk and ack follow it
+// (moy_radio.h's wire). The payloads: OFFER size (4), what (1), the sender's
+// chunk (2), "name|board|title"; NEED the stream's ack; DATA the stream's
+// chunk, its index (4) and its bytes; NO why (1); DONE good (1); SUM hash
+// (4). A size and a chunk's index are 32 bits, so a beam carries up to
 // BEAM_MAX bytes and what bounds one is the receiver's free space.
 //   A CHUNK IS AS LONG AS BOTH LINKS CARRY. Each console's link says the
 // largest frame it carries (moy_match_set_frame: MOY_MATCH_FRAME unless its
 // radio takes ESP-NOW v2's FRAME_MAX); the offer names the sender's chunk,
 // the receiver's accept takes the smaller of it and its own and every NEED
 // names that, which the sender adopts at its first. Each side's ring is
-// BEAM_RING bytes whatever the chunk -- the stream's byte `b` lives at `b` %
-// BEAM_RING -- so it holds BEAM_RING / chunk chunks, BEAM_WINDOW at most.
+// BEAM_RING bytes whatever the chunk, so it holds BEAM_RING / chunk chunks,
+// the stream's WINDOW at most. RING and DRAIN name moy_radio.h's WINDOW, so
+// only a file that includes it (moy_match.c) reads them.
 #define MOY_MATCH_BEAM_MAX 0xFFFF0000u  // the size field's ceiling
 #define MOY_MATCH_BEAM_HDR 17
 #define MOY_MATCH_BEAM_CHUNK (MOY_MATCH_FRAME - MOY_MATCH_BEAM_HDR)      // every link's
 #define MOY_MATCH_BEAM_CHUNK_MAX (MOY_MATCH_FRAME_MAX - MOY_MATCH_BEAM_HDR)
-#define MOY_MATCH_BEAM_WINDOW 512
-#define MOY_MATCH_BEAM_RING (MOY_MATCH_BEAM_WINDOW * MOY_MATCH_BEAM_CHUNK)
+#define MOY_MATCH_BEAM_RING (MOY_RADIO_WINDOW * MOY_MATCH_BEAM_CHUNK)
 #define MOY_MATCH_BEAM_OFFER_MS 100     // an offer's resend
-#define MOY_MATCH_BEAM_NEED_MS 200      // a receiver's report, and a sender's SUM
+#define MOY_MATCH_BEAM_NEED_MS 200      // a sender's SUM, and a NO said again
 #define MOY_MATCH_BEAM_WAIT_MS 60000    // an offer or a receive state nobody answers
 #define MOY_MATCH_BEAM_SILENT_MS 3000   // a bound peer heard from
 #define MOY_MATCH_BEAM_TEND_MS 3000     // a beam's console looked at it
 #define MOY_MATCH_BEAM_KEEP_MS 3000     // a receiver answers a finished beam's SUM
 #define MOY_MATCH_BEAM_HERE_MS 1500     // a free station stays where its beam's peer was heard
-#define MOY_MATCH_BEAM_RATE 60          // chunks/s a beam starts at
-#define MOY_MATCH_BEAM_RATE_MIN 20
-#define MOY_MATCH_BEAM_RATE_MAX 4000
-#define MOY_MATCH_BEAM_BURST 6          // the bucket's floor, chunks
-#define MOY_MATCH_BEAM_BURST_MS 100     // ...and its depth in time at the rate
-#define MOY_MATCH_BEAM_DRAIN (MOY_MATCH_BEAM_WINDOW + 32)  // a bound receiver's poll, frames
+#define MOY_MATCH_BEAM_DRAIN (MOY_RADIO_WINDOW + 32u)  // a bound receiver's poll, frames
 #define MOY_MATCH_BEAM_DONES 3          // a receiver's DONE and either side's NO, sent this many times
 enum { MOY_MATCH_BEAM_OFFER = 1, MOY_MATCH_BEAM_NEED = 2, MOY_MATCH_BEAM_DATA = 3,
        MOY_MATCH_BEAM_NO = 4, MOY_MATCH_BEAM_DONE = 5, MOY_MATCH_BEAM_SUM = 6 };
@@ -457,6 +452,7 @@ typedef struct {
     uint8_t hz;                         // the tick it says it can hold; 0 unsaid (30)
     uint8_t ch;                         // the channel it beacons on; 0 unsaid
     bool pinned;                        // ...an associated station's, which it cannot leave
+    bool receiving;                     // its beam listens for an offer ("|r", BEAMING A FILE)
 } moy_match_peer_t;
 
 // A send budget: `credit` in thousandths of a frame, refilled from the ms
@@ -856,6 +852,12 @@ uint32_t moy_lockstep_hash(uint32_t h, const uint8_t *p, size_t n);
 // Ticks per second since the last call (the PERF line's net=); one reader.
 uint32_t moy_lockstep_tps(moy_match_t *m, uint32_t now);
 int32_t moy_lockstep_expand(const moy_match_t *m, uint32_t f16);
+// The radio's real-time lane's peek (native/moy_net/moy_radio.h): 1 when `p`
+// is an input packet, with its session, the newest frame it carries, the
+// frame its sender waits for (both the wire's 16 bits) and whether its
+// sender lacks that one (MOY_MATCH_IN_WANT); else 0.
+int moy_match_rt_peek(const uint8_t *p, size_t n, uint8_t *session, bool *want,
+                      uint16_t *newest, uint16_t *wait);
 
 // The layout's size and the session's offset, for a binding that maps it.
 size_t moy_match_size(void);

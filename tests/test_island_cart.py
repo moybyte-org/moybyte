@@ -57,22 +57,28 @@ def test_every_shot_is_played(built):
     _scene, cart, info = built
     assert tuple(info["included"]) == PLAYS and not info["left_out"]
     assert len(info["atlases"]) < 256
-    from runtime.moyimg import pack_directory
-    assert sorted(pack_directory(cart)) == sorted(n for n, _w, _h in info["atlases"])
+    assert sorted(_packed(cart)) == sorted(n for n, _w, _h in info["atlases"])
     assert not os.path.exists(os.path.join(cart, "images"))
+
+
+def _packed(cart):
+    """The cart's packed images, the references its load answers."""
+    from runtime import host_app
+    imgs = host_app.moy_carts.load(cart)["images"]
+    return {k: v for k, v in imgs.items() if isinstance(v, tuple)}
 
 
 def _files(top):
     """{path in the cart: its bytes, or for the image pack each atlas's decoded pixels, under
     images.moypak/<name>}: an atlas's deflate stream is zopfli's, which another version may write
     otherwise for the same pixels."""
-    from runtime.carts.moyimg import PACK_FILE, decode_moyimg, pack_directory
+    from runtime.carts.moyimg import PACK_FILE, decode_moyimg
     out = {}
     for base, _dirs, names in os.walk(top):
         for n in names:
             path = os.path.relpath(os.path.join(base, n), top)
             if path == PACK_FILE:
-                for name, ref in pack_directory(top).items():
+                for name, ref in _packed(top).items():
                     out[PACK_FILE + "/" + name] = decode_moyimg(ref)
                 continue
             with open(os.path.join(base, n), "rb") as f:
@@ -159,7 +165,8 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
     pl = ws.run.player
     assert pl.cart_error is None, pl.cart_error
     fps, rate = rp.doc["fps"], island_cart.RATE
-    seen, wrong, cells = collections.Counter(), collections.Counter(), [0] * 256
+    from array import array
+    seen, wrong, cells = collections.Counter(), collections.Counter(), array("i", bytes(1024))
     early, late = [], []            # per draw: the frame's start and end, less the film time of what it shows
     t0 = [0.0]
     play = pl.play

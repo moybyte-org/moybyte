@@ -85,7 +85,8 @@ no seed pack:
 |---|---|
 | the card (dead, absent, unreadable) | the internal store, seeded from the seed pack there: the whole seed pack, offline (`boot_carts.load_carts`' `fallback_root`, unchanged) |
 | the seed pack (a wiped internal store, a table change) | the core carts, seeded from the image; the seed pack is fetched from the board's release once a network is up (§3.5), and Get Carts lists the official carts meanwhile |
-| the internal store itself | `moy_seed.embedded_floor`: the core carts read-only, Settings, and the update screen; a cable flash or an update is the way back |
+| the internal store itself (it will not open or read) | `moy_seed.embedded_floor`: the core carts read-only, Settings, and the update screen, the desk saying so once ("Changes won't be kept", `Notices.card_trouble` "builtins", with the store's failure exact); a cable flash or an update is the way back |
+| room, while seeding (the store opened and read) | nothing: the store stays with the carts it holds, the core carts the shell needs written first where any is missing and fits (`moy_catalogue.seed_core`), the desk saying the store is full ("No room left: delete a cart first"); a built-in that did not fit leaves no folder and is written by a later boot that finds room (owner, 2026-12-16) |
 
 Settings and Get Carts are always there, so a board with a network can always
 put its seed pack back, and a board without one still has Wi-Fi setup and the
@@ -191,7 +192,7 @@ way, which would leave this step only a board that has none.
 A child edits official carts in place: Moy's Jump is Junior's starter and is
 meant to be changed (`docs/junior_learning_2026-12.md`). Today a newer
 version replaces the code and art of whatever the store holds, keeping only
-`pmem.bin` and `config.json` (`moy_seed._RESEED_PRESERVE`), so a release
+`pmem.bin` and `config.json` (`moy_seed_room` in `native/moy_store/moy_seed.c`), so a release
 that bumps Moy's Jump would take a child's rules away. This plan fixes that
 before anything moves (§9, phase 1).
 
@@ -322,7 +323,7 @@ boards and the browser (`targets`), and its removal holds like any other.
 
 Paint, Storybook, Music, My Art and Terminal are system apps whose
 modules only they import on every console board (§11 row 5); Calc, the
-sixth, became a built-in app cart on 2026-12-08 (#81). They follow
+sixth, became a built-in app cart on 2026-12-08 (#320). They follow
 Junior the same way, one per landing, each with the host it needs (most need
 nothing beyond the app API's contexts, `docs/app_api_v1.md`). Two crossings
 come first: the shell's media status calls `music_app.follow`
@@ -481,7 +482,7 @@ from `sys.modules`.
 4. **Junior on the handhelds.** Junior opens on a desk only. As a cart it
    could reach a handheld later with a layout of its own; is that wanted, or
    does Junior stay a desk app?
-5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #81): every tier runs its
+5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #320): every tier runs its
    installed code in place; `native/moy_store/code_area.md` is the design.
 6. **The other apps (§4.5).** The five left, or only the big three
    (Storybook, Paint, Music), leaving Terminal frozen? (Calc is a cart.)

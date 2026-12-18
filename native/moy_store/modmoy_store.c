@@ -612,6 +612,19 @@ static mp_obj_t mod_bak_path(mp_obj_t path) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_bak_path_obj, mod_bak_path);
 
+// crc_file(path, crc): (length, crc32) of the file at `path`, its crc
+// continuing `crc` (binascii.crc32's chaining), or None when it does not read.
+static mp_obj_t mod_crc_file(mp_obj_t path, mp_obj_t seed) {
+    const char *p = path_arg(path);
+    uint32_t crc = (uint32_t)mp_obj_get_int_truncated(seed), n = 0;
+    int rc = -1;
+    GUARD_BEGIN
+    rc = moy_fs_crc32_file(p, &crc, &n);
+    GUARD_END
+    return rc == 0 ? stamp_tuple(n, crc) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_crc_file_obj, mod_crc_file);
+
 static mp_obj_t mod_stamp(mp_obj_t data) {
     mp_buffer_info_t bi;
     mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
@@ -788,6 +801,8 @@ typedef struct {
     size_t root_n;
     int whole_path;
     int lean;                   // load: the sprites' text left out
+    mp_obj_t path;              // load: the path, which each pack reference names
+    mp_obj_t into;              // load: the dict it fills, or MP_OBJ_NULL for a new one
 } cat_ctx_t;
 
 static void cat_note(void *ctx, const char *what, const char *path,
@@ -1021,13 +1036,26 @@ static void update_from(mp_obj_t d, const char *v, const char *ve) {
 
 static int load_one(void *ctx, const moy_cart_t *c) {
     cat_ctx_t *cc = ctx;
-    mp_obj_t d = entry_dict(cc, &c->e);
-    mp_obj_dict_delete(d, MP_OBJ_NEW_QSTR(MP_QSTR_icon_rows));
+    mp_obj_t d = cc->into;
+    if (d == MP_OBJ_NULL) {
+        d = entry_dict(cc, &c->e);
+        mp_obj_dict_delete(d, MP_OBJ_NEW_QSTR(MP_QSTR_icon_rows));
+    } else {
+        // An entry the shelf holds: its fields are the catalogue's, and of
+        // what the shelf drops (CartManager.slim) only the palette is one.
+        // `graduated` is read again: the journal's grad commits (a
+        // graduation, an undo across one) write it in place, behind the
+        // entry the shelf holds (moy_journal.c).
+        put(d, MP_QSTR_palette, json_or(c->e.palette, mp_const_none));
+        put(d, MP_QSTR_graduated, mp_obj_new_bool(c->e.graduated));
+    }
     mp_obj_t cfg = mp_obj_new_dict(0);
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
     put(d, MP_QSTR_cfg, cfg);
-    put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
+    }
     put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
     put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
     put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
@@ -1037,27 +1065,52 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     if (!cc->lean) {
         put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
     }
-    put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
-                                                : mp_const_none);
-    put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
+                                                    : mp_const_none);
+    }
+    if (!cc->lean) {
+        put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
+    }
     put(d, MP_QSTR_blocks, c->blocks.p != NULL ? json_obj(c->blocks.p, c->blocks.e, 1u)
                                                 : mp_const_none);
-    put(d, MP_QSTR_images, files_dict(c->images, c->images_n));
-    put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
+    mp_obj_t images = files_dict(c->images, c->images_n);
+    for (size_t i = 0; i < c->packed_n; i++) {
+        const moy_load_ref_t *p = &c->packed[i];
+        mp_obj_t t[3] = { cc->path, mp_obj_new_int_from_uint(p->at),
+                          mp_obj_new_int_from_uint(p->n) };
+        mp_obj_dict_store(images, mp_obj_new_str(p->name, p->name_n), mp_obj_new_tuple(3, t));
+    }
+    put(d, MP_QSTR_images, images);
+    if (!cc->lean) {
+        put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
+    }
     cc->out = d;
     return 0;
 }
 
-// load(path, lean=False): the cart whole, or None when it will not load;
-// lean, without its sprites' text (no "sprites" key), which the sheet reads
-// from the folder where it is built, and a Lua cart's scripts' texts None,
-// which its run reads out of the folder as it parses (moy_load.h).
+// load(path, lean=False, into=None): the cart whole, or None when it will
+// not load; lean, without its sprites', map's, flags' and scenes' texts and
+// its sounds (no "sprites", "map", "flags", "scenes" or "sounds" key), which
+// their builders read from the folder where it is built (the sounds' the
+// kernel's audio, moy_audio.bank_file), and a Lua cart's scripts' texts None,
+// which its run reads out of the folder as it parses (moy_load.h). Its
+// "images" holds each loose image's text and each image of its pack as a
+// reference, (path, offset, length) (moy_load.h's `packed`). `into`, the
+// cart's entry as the shelf holds it, is filled with what loading adds to
+// an entry (moy_carts.PAYLOADS and the palette) and its `graduated` read
+// again, and answered, its entry's other fields untouched.
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     mp_obj_t path = args[0];
     cat_ctx_t c;
     c.root = mp_obj_str_get_data(path, &c.root_n);
     c.whole_path = 1;
     c.lean = n_args > 1 && mp_obj_is_true(args[1]);
+    c.path = path;
+    c.into = n_args > 2 && args[2] != mp_const_none ? args[2] : MP_OBJ_NULL;
+    if (c.into != MP_OBJ_NULL && !mp_obj_is_type(c.into, &mp_type_dict)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("into: a dict"));
+    }
     c.out = mp_const_none;
     const char *p = path_arg(path);
     int rc = 0;
@@ -1069,7 +1122,7 @@ static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     }
     return c.out;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_load_obj, 1, 2, mod_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_load_obj, 1, 3, mod_load);
 
 // -- the journal ---------------------------------------------------------------------------
 
@@ -1583,6 +1636,32 @@ static mp_obj_t mod_seed(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_seed_obj, 3, 5, mod_seed);
 
+// seed_version(path): the version of the cart in the folder `path`, or None
+// when its manifest does not read as one (moy_seed_version).
+static mp_obj_t mod_seed_version(mp_obj_t path) {
+    const char *p = path_arg(path);
+    int64_t v = 0;
+    int whole = 0;
+    GUARD_BEGIN
+    whole = moy_seed_version(p, &v);
+    GUARD_END
+    return whole ? mp_obj_new_int_from_ll(v) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_seed_version_obj, mod_seed_version);
+
+// seed_room(path, version): whether a seed at `version` is written into the
+// cart folder `path`, the folder made ready for it when it is (moy_seed_room).
+static mp_obj_t mod_seed_room(mp_obj_t path, mp_obj_t version) {
+    const char *p = path_arg(path);
+    int64_t v = (int64_t)mp_obj_get_ll(version);
+    int room = 0;
+    GUARD_BEGIN
+    room = moy_seed_room(p, v);
+    GUARD_END
+    return mp_obj_new_bool(room);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_seed_room_obj, mod_seed_room);
+
 // folder(title, ns): the folder a cart named `title` is stored in (moy_cat_folder).
 static mp_obj_t mod_folder(mp_obj_t title, mp_obj_t ns) {
     size_t tn;
@@ -1616,37 +1695,60 @@ static mp_obj_t mod_lock_stats(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_lock_stats_obj, 0, 1, mod_lock_stats);
 
-// A cart's pmem (moy_pmem.h) through THE SAVER (moy_save.h).
-// pmem_read(path) -> the 256 cells of its newest valid record, all zero with
-// none. pmem_save(path, cells) hands a list of up to 256 ints (the rest zero)
-// to the saver, which queues it or writes it now. save_wait(path=None) waits,
-// the VM let go, until no save of `path` (of any) is queued or being written.
-// save_stats(reset=False) -> (saves, errors, replaced, last us, longest us,
-// saves written on the caller's task, busy slots).
-static mp_obj_t mod_pmem_read(mp_obj_t path) {
+// A cart's pmem (moy_pmem.h) through THE SAVER (moy_save.h). Its cells
+// are a buffer of 256 int32 (widgets.Pmem's, a moy_mem Buf of 1024 bytes).
+// pmem_read(path, cells) fills `cells` with its newest valid record, all zero
+// with none. pmem_save(path, cells) hands cells (that buffer, or a sequence
+// of up to 256 ints, the rest zero) to the saver, which queues it or writes
+// it now. pmem_cell(cells, i[, v]) is pmem(i[, v]) over the buffer: cell i,
+// or True when writing v (its low 32 bits, signed) changed it. save_wait(
+// path=None) waits, the VM let go, until no save of `path` (of any) is queued
+// or being written. save_stats(reset=False) -> (saves, errors, replaced, last
+// us, longest us, saves written on the caller's task, busy slots).
+static int32_t *pmem_cells(mp_obj_t cells, mp_uint_t flags) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(cells, &b, flags);
+    if (b.len < MOY_PMEM_CELLS * sizeof(int32_t)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("pmem: cells are 1024 bytes"));
+    }
+    return (int32_t *)b.buf;
+}
+
+static mp_obj_t mod_pmem_read(mp_obj_t path, mp_obj_t cells) {
     const char *p = path_arg(path);
-    int32_t cells[MOY_PMEM_CELLS];
+    int32_t *c = pmem_cells(cells, MP_BUFFER_WRITE);
     GUARD_BEGIN
     table_sync(0);
-    moy_pmem_read(p, cells);
+    moy_pmem_read(p, c);
     GUARD_END
-    mp_obj_t l = mp_obj_new_list(MOY_PMEM_CELLS, NULL);
-    mp_obj_t *items = ((mp_obj_list_t *)MP_OBJ_TO_PTR(l))->items;
-    for (int i = 0; i < MOY_PMEM_CELLS; i++) {
-        items[i] = mp_obj_new_int(cells[i]);
-    }
-    return l;
+    return cells;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_read_obj, mod_pmem_read);
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_pmem_read_obj, mod_pmem_read);
+
+static mp_obj_t mod_pmem_cell(size_t n_args, const mp_obj_t *args) {
+    if (n_args < 3) {
+        return mp_obj_new_int(moy_pmem_get(pmem_cells(args[0], MP_BUFFER_READ),
+                                           mp_obj_get_int(args[1])));
+    }
+    return mp_obj_new_bool(moy_pmem_set(pmem_cells(args[0], MP_BUFFER_WRITE),
+                                        mp_obj_get_int(args[1]),
+                                        mp_obj_get_int_truncated(args[2])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pmem_cell_obj, 2, 3, mod_pmem_cell);
 
 static mp_obj_t mod_pmem_save(mp_obj_t path, mp_obj_t cells) {
     const char *p = path_arg(path);
-    size_t n;
-    mp_obj_t *items;
-    mp_obj_get_array(cells, &n, &items);
     int32_t c[MOY_PMEM_CELLS] = { 0 };
-    for (size_t i = 0; i < n && i < MOY_PMEM_CELLS; i++) {
-        c[i] = (int32_t)mp_obj_get_int_truncated(items[i]);
+    mp_buffer_info_t b;
+    if (mp_get_buffer(cells, &b, MP_BUFFER_READ)) {
+        memcpy(c, b.buf, b.len < sizeof c ? b.len : sizeof c);
+    } else {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_get_array(cells, &n, &items);
+        for (size_t i = 0; i < n && i < MOY_PMEM_CELLS; i++) {
+            c[i] = (int32_t)mp_obj_get_int_truncated(items[i]);
+        }
     }
     int rc = 0;
     GUARD_BEGIN
@@ -1950,6 +2052,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_lock_stats), MP_ROM_PTR(&mod_lock_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_read), MP_ROM_PTR(&mod_pmem_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_save), MP_ROM_PTR(&mod_pmem_save_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_log), MP_ROM_PTR(&mod_pmem_log_obj) },
@@ -1971,6 +2074,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_bak_stamp), MP_ROM_PTR(&mod_bak_stamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_bak_path), MP_ROM_PTR(&mod_bak_path_obj) },
     { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&mod_stamp_obj) },
+    { MP_ROM_QSTR(MP_QSTR_crc_file), MP_ROM_PTR(&mod_crc_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_claim), MP_ROM_PTR(&mod_claim_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget_bak), MP_ROM_PTR(&mod_forget_bak_obj) },
     { MP_ROM_QSTR(MP_QSTR_unmark), MP_ROM_PTR(&mod_unmark_obj) },
@@ -2008,6 +2112,8 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_copy_files), MP_ROM_PTR(&mod_copy_files_obj) },
     { MP_ROM_QSTR(MP_QSTR_canon), MP_ROM_PTR(&mod_canon_obj) },
     { MP_ROM_QSTR(MP_QSTR_seed), MP_ROM_PTR(&mod_seed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_seed_version), MP_ROM_PTR(&mod_seed_version_obj) },
+    { MP_ROM_QSTR(MP_QSTR_seed_room), MP_ROM_PTR(&mod_seed_room_obj) },
     { MP_ROM_QSTR(MP_QSTR_folder), MP_ROM_PTR(&mod_folder_obj) },
     { MP_ROM_QSTR(MP_QSTR_loads), MP_ROM_PTR(&mod_loads_obj) },
 };

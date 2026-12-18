@@ -234,6 +234,9 @@ def test_textmode_in_both_make_api_namespaces(monkeypatch):
     sys.path.insert(0, str(ROOT / "tools"))
     import gen_device_carts
     sys.modules["carts_data"] = gen_device_carts.as_module(str(SYSTEM_CARTS))
+    from tools import board_config
+    sys.modules["board_values"] = board_config.board_values_as_module(
+        ROOT / "firmware" / "lilygo_t_deck_plus_mainline")
     fw = ROOT / "firmware" / "lilygo_t_deck_plus_mainline" / "modules" / "moy_runtime.py"
     # its board-only imports (tdeck_input) sit beside it: on the path here, not
     # by whichever other file happened to put them there first

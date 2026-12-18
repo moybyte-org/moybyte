@@ -72,10 +72,10 @@ moybyte_patch_gc_run_hints
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
-# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+# every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
-# (tools/patch_gc_stack_psram.py, #96).
+# (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
@@ -102,7 +102,7 @@ moybyte_patch_gc_ledger
 #    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
 moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
-# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #386).
 moybyte_patch_gc_shrink_tail
 
 # 2d) esp_lcd tx_color no-acquire (#66), applied to the IDF tree.
@@ -120,11 +120,7 @@ moybyte_patch_gc_shrink_tail
 #     blocking flush it replaced. The build has no way to check this at runtime,
 #     so the on-glass tell is a PUMP line whose pump= is near the whole transfer
 #     (~14ms) instead of ~3-4ms.
-ESP_LCD_SPI_C="${IDF_DIR}/components/esp_lcd/spi/esp_lcd_panel_io_spi.c"
-if [ -f "${ESP_LCD_SPI_C}" ] && ! grep -q "Moybyte #66" "${ESP_LCD_SPI_C}"; then
-  echo "== applying esp_lcd tx_color no-acquire patch (#66)"
-  patch -d "${IDF_DIR}" -p1 < "${PATCH_DIR}/esp_lcd_tx_color_noacquire.patch"
-fi
+moybyte_patch_esp_lcd_tx_color
 
 # 2e) Un-static esp_native_code_free_all (#66) -- shared with the P4.
 moybyte_patch_native_code_free
@@ -134,9 +130,9 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
-# A saved copy's machine code runs in place from the code area (#81).
+# A saved copy's machine code runs in place from the code area (#320).
 moybyte_patch_native_in_place
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
@@ -151,7 +147,7 @@ moybyte_patch_usj_rx_init
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
-# The cable image puts the OS in ota_0 beside the installer's factory (#111).
+# The cable image puts the OS in ota_0 beside the installer's factory (#385).
 moybyte_patch_makeimg_slot
 
 # 2f) PSRAM temperature retune (#169) -- REQUIRED by this board's 120MHz octal

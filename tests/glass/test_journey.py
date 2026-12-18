@@ -1,4 +1,4 @@
-"""The first ten minutes on glass (#28, #86 step 3): the first-run setup a
+"""The first ten minutes on glass (#129, #354 step 3): the first-run setup a
 new console opens on its first frame, walked on the board by the inputs a
 person has, to a first thing made -- the on-glass half of
 tests/test_first_ten_minutes.py, which walks every step's controls on the
@@ -38,12 +38,16 @@ look is never changed."""
 
 import json
 import os
+import secrets
+import time
 
 import glass
 from glass import needs, chaos
 
 NAME = "Journey Moy"
-PASSWORD = "moonbeam42"
+# The password the walk chooses where none is set: MOYBYTE_JOURNEY_PASSWORD,
+# or one made for this run (the `finally` clears it again).
+PASSWORD = os.environ.get("MOYBYTE_JOURNEY_PASSWORD") or "moy" + secrets.token_hex(4)
 COPY = "Moy's Jump copy"
 
 # On the board, in the pyexec namespace (`ws._g`): what the walk may change,
@@ -211,7 +215,6 @@ class Walk:
 
     def until(self, expr, what, timeout=20.0):
         """Polls `expr` on the board until it is truthy; its value."""
-        import time
         end = time.time() + timeout
         while True:
             got = self.val(expr)
@@ -266,9 +269,18 @@ class Walk:
             low = c.lower()
             got = find(K_CHAR, low)
             if got is None:                         # the other page's
-                self.tap(find(K_PAGE), "the page key")
-                keys = self.val("ws._g['_josk']()")
-                got = find(K_CHAR, low)
+                # the bottom row's page key: 123's "ABC", the letters' "123"
+                # (123's third row holds a "#+=" page key too)
+                # the turned page is the frame's to lay out, which can come
+                # after the tap's settle: wait for it
+                self.tap(find(K_PAGE, "ABC") or find(K_PAGE, "123"), "the page key")
+                end = time.time() + 5.0
+                while True:
+                    keys = self.val("ws._g['_josk']()")
+                    got = find(K_CHAR, low)
+                    if got is not None or time.time() > end:
+                        break
+                    self.b.drain(0.1)
             if c != low:
                 self.tap(find(K_SHIFT), "Shift")
             self.tap(got, "the key %r" % low)
@@ -313,14 +325,17 @@ def _wifi(w):
     if typed is not None:
         w.until("ws.input_policy.typing()", "the password field typing")
         w.type(typed)
-    try:
-        w.until("ws.wifi.status()[0]", "joined", timeout=45)
-    except AssertionError as e:
-        page = w.val("(ws.settings_layer.wifi_pick, ws.settings_layer.wifi_msg)")
-        raise AssertionError("%s: %r tapped, the page asks for %r and says %r"
-                             % (e, ssid, page[0], page[1])) from None
-    w.until("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.connected",
-            "back on the setup, joined")
+    for expr, what, most in (
+            ("ws.wifi.status()[0]", "joined", 45),
+            ("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.connected",
+             "back on the setup, joined", 20)):
+        try:
+            w.until(expr, what, timeout=most)
+        except AssertionError as e:
+            page = w.val("(ws.settings_layer.page, ws.settings_layer.wifi_pick,"
+                         " ws.settings_layer.wifi_msg, ws.settings_layer.wifi_joining is None)")
+            raise AssertionError("%s: %r tapped, the page %r asks for %r, says %r, "
+                                 "its join settled %r" % ((e, ssid) + tuple(page))) from None
     return ssid
 
 

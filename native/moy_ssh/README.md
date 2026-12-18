@@ -15,7 +15,7 @@ is `runtime/system/ssh_service.py`.
 | `moy_ssh_run.c` | the run: the server's task, made at the first start and parked between a stop and the next, and its hold on the face task; the console's start and stop (`moy_ssh.h`'s THE RUN) |
 | `modmoy_ssh.c` | the module `moy_ssh`: `start`, `stop`, `stats`, `hash`, over the run |
 | `port/` | Dropbear's options (`localoptions.h`), its `config.h`, the names the port renames (`moy_ssh_port.h`, `moy_ssh_names.h`), and in `port/esp/` the headers ESP-IDF lacks |
-| `moy_ssh_cli.c`, `port/moy_ssh_cli.h` | the client (#21, `moy_ssh.h`'s THE CLIENT): a session on its own task over Dropbear's client half (`cli-*.c`), and the hooks that half calls; built where the board has PSRAM (The client, below) |
+| `moy_ssh_cli.c`, `port/moy_ssh_cli.h` | the client (#119, `moy_ssh.h`'s THE CLIENT): a session on its own task over Dropbear's client half (`cli-*.c`), and the hooks that half calls; built where the board has PSRAM (The client, below) |
 | `dropbear/`, `patches/`, `dropbear_vendor.json` | the vendored Dropbear (`UPSTREAM.md`) |
 | `host/ssh_main.c` | the host harness `tests/test_moy_ssh.py` builds, the client compiled in: the run, the face (`native/moy_tty`) and the board's shell over a folder, the console's task a thread, the face's socket pair a board's loopback (its bytes cross a thread, a little late, its sends counted), and a VM that answers `passwd` and the console's rows |
 
@@ -100,7 +100,7 @@ a key on a Dropbear server in the first, a current one in the home's.
 
 ## The client
 
-`moy_ssh_cli_start` opens one outgoing session (#21): Dropbear's client half,
+`moy_ssh_cli_start` opens one outgoing session (#119): Dropbear's client half,
 vendored beside the server, on a task of its own made at the first start and
 parked between sessions. One Dropbear serves both roles (`ses.isserver` says
 whose session runs), and its allocator and globals are one set, so THE LOCK

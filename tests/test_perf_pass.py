@@ -3,6 +3,7 @@ band and the comparison a pass prints (tools/perf_pass.py)."""
 
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -210,7 +211,9 @@ def test_the_block_says_when_the_radio_was_held_in_one_run_and_not_the_other():
     out = pp.block(new, old).splitlines()
     assert ("  ! WiFi held by ssh while it measured, by nothing in aaaaaaaa's run: "
             "the station's internal SRAM is in one heap and not the other") in out
+    assert "  ! " + pp.radio_text(new, old) in out      # the drift checks' failure says it too
     new["conditions"] = {"wifi_held": []}
+    assert pp.radio_text(new, old) == ""
     assert not any("WiFi held" in ln for ln in pp.block(new, old).splitlines())
     del old["conditions"]                   # a run that did not record its holders
     new["conditions"] = {"wifi_held": ["ssh"]}
@@ -495,6 +498,7 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
                 self.readings.pop(0), "KiB", pp.HIGHER, n=1, sram=True)
 
         def desk_idle(self): pass
+        def room(self): pass
         def sram(self): pass
         def code(self): pass
         def owners(self): pass
@@ -901,13 +905,33 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
 
 def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
     import perf_pass as pp
-    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 held=8192 "
-                          "held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
+    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 largest=983040 "
+                          "held=8192 held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
     assert got["code used"]["value"] == 40.0 and got["code lua"]["value"] == 32.0
+    assert got["code largest"]["value"] == 960.0
     assert got["code free"]["better"] == pp.HIGHER
     assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
     for line in ("CODE -", None):
         assert all(m["value"] is None for m in pp.code_metrics(line).values())
+
+
+def test_the_room_line_is_each_heaps_room_in_kib_and_none_where_absent():
+    """The ROOM line (#389): PSRAM's room, the gc heap's free and longest
+    run; a heap the board lacks, or an image without the word, is None."""
+    import perf_pass as pp
+    got = pp.room_metrics("ROOM psram=4718592/1048576/3145728 sram=90112/40960 "
+                          "gc=524288/131072")
+    assert got["heap psram room"]["value"] == 3072.0
+    assert got["heap psram room"]["min_move"] == pp.ROOM_PAGES_MOVE
+    assert (got["heap gc free"]["value"], got["heap gc largest"]["value"]) == (512.0, 128.0)
+    assert all(m["better"] == pp.HIGHER for m in got.values())
+    assert not pp.gated(got["heap gc free"]) and pp.gated(got["heap gc largest"])
+    for line in ("ROOM psram=- sram=1/1 gc=-/-", "REMOTE what?", None):
+        assert all(m["value"] is None for m in pp.room_metrics(line).values())
+    # every figure the end probe records again is one a probe reads
+    probed = set(pp.room_metrics(None)) | set(pp.heap_metrics("HEAPCAPS")) \
+        | set(pp.code_metrics(None)) | set(pp.owners_metrics(None))
+    assert set(pp.ROOM_END) <= probed
 
 
 def test_the_owners_line_is_the_lua_heap_and_the_registry():
@@ -917,6 +941,21 @@ def test_the_owners_line_is_the_lua_heap_and_the_registry():
     assert got["lua heap psram"]["value"] is None
     assert got["psram buffers"]["value"] == 10.0
     assert got["lua heap services"]["value"] == 4.0
+    assert all(got["psram " + k]["value"] is None for k in pp.PSRAM_KINDS)
+    kinds = pp.owners_metrics("OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=0 covers=- "
+                              "psram_procs=2048 psram_glass=1048576 psram_cache=0")
+    assert kinds["psram procs"]["value"] == 2.0 and kinds["psram glass"]["value"] == 1024.0
+    assert kinds["psram media"]["value"] is None
+    assert not pp.gated(kinds["psram glass"])
+
+
+def test_the_psram_kinds_are_the_ledgers_but_its_buffers():
+    """PSRAM_KINDS is moy_mem.c's KIND_NAMES in its order, but `bufs`, which
+    the OWNERS line carries as `buffers`."""
+    src = open(os.path.join(ROOT, "native", "moy_kernel", "moy_mem.c")).read()
+    names = re.search(r"KIND_NAMES\[MOY_MEM_KINDS\] = \{([^}]*)\}", src).group(1)
+    kinds = tuple(n for n in re.findall(r'"(\w+)"', names) if n != "bufs")
+    assert kinds == pp.PSRAM_KINDS
 
 
 def test_the_heap_records_psram_largest_and_low():
@@ -937,6 +976,9 @@ class _MemoryBoard:
             "owners": "OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=307200 covers=%s"
                       % covers,
             "code": "CODE -",
+            "sram": "SRAM total=400000 free=200000 largest=100000 low=90000 unnamed=4096 "
+                    "radio=2048 usb=- audio=- display=1024 vm=0 kernel=512 system=0 "
+                    "kalloc=0 sites= tasks=",
         }
 
     def cmd(self, line, wait_for=None, timeout=None):
@@ -953,6 +995,7 @@ def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram()
     bare = pp.Stage(_MemoryBoard("-"), "p4", "/nonexistent", log=lambda s: None).memory()
     assert bare["psram buffers"]["value"] == 300.0
     assert bare["heap psram free"]["value"] == 4096.0
+    assert got["sram radio"]["value"] == 2.0 and got["sram usb"]["value"] is None
 
 
 class _Board:
@@ -1016,6 +1059,25 @@ def test_a_chip_with_no_native_build_measures_the_wasm_module_alone(monkeypatch)
     assert not any(isinstance(s, tuple) and s[0] == "drop" for s in b.said)
 
 
+def test_a_cycle_whose_cart_the_store_cannot_hold_is_absent_and_says_why(monkeypatch):
+    """A card board on its internal store: the cart's push is refused with
+    what it needs and what the store has free, and the runtime's cycle
+    measures nothing (None) and says why, instead of failing the check."""
+    import push_cart
+
+    def full(_b, _d, local, folder):
+        raise push_cart.StoreFull("the cart does not fit: it needs 1.0 MB more "
+                                  "and the store at /moy has 0.5 MB free")
+    monkeypatch.setattr(push_cart, "push_folder", full)
+    st = pp.Stage(_Board(), "elecrow_p4", "firmware/x", log=lambda *a: None)
+    monkeypatch.setattr(st, "cycle", lambda *a: pytest.fail("a cart not pushed was cycled"))
+    st._cycle_pushed("wasm", pp.COMPILED, pp.COMPILED_FOLDER, "/tmp/jet")
+    why = st.conditions["cycle_absent"]["wasm"]
+    assert "needs 1.0 MB more" in why and "0.5 MB free" in why
+    leak = [m for k, m in st.metrics.items() if k.startswith("leak wasm")]
+    assert leak and all(m["value"] is None for m in leak)
+
+
 @pytest.mark.parametrize("ran", ["wasm", None])
 def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
     import p4_perf
@@ -1040,8 +1102,9 @@ def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
 
 def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path, monkeypatch):
     """`modal open`'s arm, run on a host console as the dev channel runs it
-    on a board: the next frame opens the system menu and is timed into
-    `ws._modal_us`, and `ws.frame` is the console's own again after it."""
+    on a board: the next frame opens the system menu, and the next after a
+    second arm closes it, each timed into `ws._modal_us`, and `ws.frame` is
+    the console's own again after it."""
     import time
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
@@ -1053,3 +1116,7 @@ def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path
     ws.frame(1 / 30)
     assert ws._modal_us is not None and ws._modal_us >= 0
     assert "frame" not in vars(ws)
+    exec(pp._MODAL_ARM, {"ws": ws})                # the close, timed the same way
+    assert not ws.sysmenu.open and ws._modal_us is None
+    ws.frame(1 / 30)
+    assert ws._modal_us is not None and "frame" not in vars(ws)

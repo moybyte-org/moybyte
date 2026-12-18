@@ -10,10 +10,11 @@ at every block write."""
 
 import os
 import re
+import struct
 import time
 
 from runtime.toolkit.widgets import Pmem
-from ws_helpers import build_ws_with_cart
+from ws_helpers import build_ws_with_cart, saved_pmem
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -27,10 +28,10 @@ class _Saver:
         self.waits = 0
 
     def later(self, cells):
-        self.later_calls.append(list(cells))
+        self.later_calls.append(Pmem(bytearray(cells)).values())
 
     def now(self, cells):
-        self.now_calls.append(list(cells))
+        self.now_calls.append(Pmem(bytearray(cells)).values())
 
     def wait(self):
         self.waits += 1
@@ -63,7 +64,7 @@ def test_the_period_is_ten_seconds_on_every_tier():
 
 def test_a_clean_pmem_hands_over_nothing():
     saver = _Saver()
-    pm = Pmem([5] * 256, saver=saver)
+    pm = Pmem(bytearray(struct.pack("<256i", *[5] * 256)), saver=saver)
     for t in range(0, 5000, 33):
         pm.cell(0, 5)                           # the same value: no change
         pm.tick(t)
@@ -88,18 +89,21 @@ def test_the_record_reads_back_its_newest_whole_slot(tmp_path):
     """Two slots written in turn: a slot whose checksum fails -- a write the
     power cut -- reads as the other, the cells before it."""
     import moy_store
+
+    def read(path):
+        return list(struct.unpack("<256i", moy_store.pmem_read(path, bytearray(1024))))
     path = str(tmp_path / "pmem.bin")
-    assert moy_store.pmem_read(path) == [0] * 256
+    assert read(path) == [0] * 256
     moy_store.pmem_save(path, [1, -1, 2 ** 31 - 1, -2 ** 31])
     moy_store.pmem_save(path, [2])
-    assert moy_store.pmem_read(path)[:5] == [2, 0, 0, 0, 0]
+    assert read(path)[:5] == [2, 0, 0, 0, 0]
     assert os.path.getsize(path) == 2 * 1536
     raw = bytearray(open(path, "rb").read())
     raw[1536 + 12] ^= 0xFF                      # the newer slot, torn
     open(path, "wb").write(bytes(raw))
-    assert moy_store.pmem_read(path)[:5] == [1, -1, 2 ** 31 - 1, -2 ** 31, 0]
+    assert read(path)[:5] == [1, -1, 2 ** 31 - 1, -2 ** 31, 0]
     moy_store.pmem_save(path, [3])              # takes the torn slot
-    assert moy_store.pmem_read(path)[0] == 3
+    assert read(path)[0] == 3
     raw = bytearray(open(path, "rb").read())
     assert raw[1536 + 12] == 3 and raw[12] == 1
 
@@ -150,13 +154,14 @@ def test_the_player_saves_a_spamming_cart_once_a_period_and_its_last_value_at_ex
     last = ws.ns["n"][0]
     folder = ws.run.project.cart["path"]
     ws.spine.exit_to_caller()
-    assert moy_carts.load_pmem(folder)[0] == last
+    assert saved_pmem(folder)[0] == last
 
 
-def test_a_lua_cart_is_saved_while_it_plays_and_at_exit(tmp_path):
-    """A Lua run's image is read every Pmem.SAVE_MS where its run does not
-    save itself (the host's: moycore.pmem_to answers False), and its close
-    hands the last image over before the exit's save."""
+def test_a_lua_cart_s_run_reads_and_saves_its_own_pmem(tmp_path):
+    """A Lua run reads its cells from its folder at its begin and saves them
+    itself (native/moycore/moycore_files.h, THE RUN'S WORLD; the in-play save
+    is moycore_run_pmem_tick's, every MOYCORE_PMEM_SAVE_MS): its exit saves
+    what it wrote, and the console builds no Pmem for it."""
     from runtime import lua_binding, moy_carts
     if not lua_binding.HostLuaRun.available():
         import pytest
@@ -164,23 +169,51 @@ def test_a_lua_cart_is_saved_while_it_plays_and_at_exit(tmp_path):
     from ws_helpers import build_ws
     ws = build_ws(tmp_path)
     cart = moy_carts.create("Spam Lua", str(tmp_path / "carts"),
-                            src="n = 0\nfunction _update(dt) n = n + 1 pmem(0, n) end\n",
+                            src="function _update(dt) pmem(0, pmem(0) + 1) end\n",
                             runtime="lua", main="main.lua")
+    moy_carts.save_pmem(cart, [1000])
     ws.launcher.items.append(cart)
     ws.launcher.sel = len(ws.launcher.items) - 1
     ws.open()
     assert ws.run.player.cart_error is None
-    pm = ws.run.project.pmem
-    pm.SAVE_MS = 500                            # the period, shortened for the test
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 1.5:
+    for _ in range(10):
         ws.input.begin_frame()
         ws.frame(1 / 30)
-    mid = moy_carts.load_pmem(cart["path"])[0]
-    assert mid > 0, "nothing saved while it played"
+    assert ws.run.project.pmem_held() is None
+    cells = ws.run.player.lua.pmem_cells()
+    assert cells[0] > 1000
     ws.spine.exit_to_caller()
-    last = moy_carts.load_pmem(cart["path"])[0]
-    assert last >= mid and last == pm.cells[0]
+    assert saved_pmem(cart["path"])[0] >= cells[0]
+
+
+def test_the_project_s_pmem_is_a_lua_run_s_cells_while_it_plays(tmp_path):
+    """While a run in C holds the cart's pmem, the project's `pmem` reads the
+    run's cells, not the file's (ProjectStore.run_pmem), and holds nothing a
+    save would write: the run saves its own."""
+    from runtime import lua_binding, moy_carts
+    if not lua_binding.HostLuaRun.available():
+        import pytest
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    cart = moy_carts.create("Pmem View", str(tmp_path / "carts"),
+                            src="function _update(dt) pmem(0, pmem(0) + 1) end\n",
+                            runtime="lua", main="main.lua")
+    moy_carts.save_pmem(cart, [1000])
+    ws.launcher.items.append(cart)
+    ws.launcher.sel = len(ws.launcher.items) - 1
+    ws.open()
+    project = ws.run.project
+    for _ in range(3):
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
+        cells = ws.run.player.lua.pmem_cells()
+        assert project.pmem.cell(0) == cells[0] > 1000
+    assert project.pmem_held() is None
+    last = ws.run.player.lua.pmem_cells()[0]
+    ws.spine.exit_to_caller()
+    assert project.pmem_held() is None
+    assert saved_pmem(cart["path"])[0] == last
 
 
 _MP_SAVER = """
@@ -195,10 +228,17 @@ moy_store.save_stats(True)
 for i in range(50):
     moy_store.pmem_save("/sd/carts/a.moy/pmem.bin", [i, -i])
 moy_store.save_wait()
-print("card", moy_store.pmem_read("/sd/carts/a.moy/pmem.bin")[:3])
+
+
+def read(path, n):
+    cells = moy_store.pmem_read(path, bytearray(1024))
+    return [moy_store.pmem_cell(cells, i) for i in range(n)]
+
+
+print("card", read("/sd/carts/a.moy/pmem.bin", 3))
 moy_store.pmem_save("/v/carts/a.moy/pmem.bin", [7])
-print("flash", moy_store.pmem_read("/v/carts/a.moy/pmem.bin")[:2])
-print("none", moy_store.pmem_read("/v/carts/b.bin") == [0] * 256)
+print("flash", read("/v/carts/a.moy/pmem.bin", 2))
+print("none", read("/v/carts/b.bin", 256) == [0] * 256)
 saves, errors, replaced, last_us, max_us, now, busy = moy_store.save_stats()
 print("stats", saves, errors, now, busy)
 """

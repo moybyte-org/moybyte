@@ -346,9 +346,9 @@ def elf_built(tmp_path_factory):
 def wasi_built(tmp_path_factory):
     if native_build.cc() is None:
         pytest.skip("no C compiler")
-    from runtime import wasm_binding, wasm_host
+    from runtime import moy_wasm, wasm_binding
     from tools import jet_cart, wasm_cart
-    if not wasm_host.available():
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
     try:
         jet_cart.wasi_sdk(fetch=True)

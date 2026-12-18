@@ -869,3 +869,64 @@ def test_a_copy_that_stops_answering_fails_by_name(monkeypatch, tmp_path, capsys
     assert board_flash.install_addon(str(C3_ZERO), "/dev/fake") == 1
     assert "no answer from /dev/fake after %d s" % board_flash.EXEC_S \
         in capsys.readouterr().out
+
+
+def test_the_official_carts_install_keeps_what_the_store_s_re_seed_keeps(
+        monkeypatch, tmp_path):
+    """install_carts over a REPL, played by the VM's store: a cart the store
+    holds at an older version is replaced, its saves and config kept and the
+    rest of its old folder gone, a torn one is replaced whole, and a current
+    one is left; the store's own `seed_version` and `seed_room` (moy_seed.h)
+    decide each, so the tool keeps no list of its own."""
+    import json
+    import shutil
+    from unix_mp import require_unix_mp
+    exe = require_unix_mp("moy_store", why="the cart install over the VM's store.")
+    seeds, root = tmp_path / "seeds", tmp_path / "store" / "carts"
+    for name, ver in (("moybyte.old.moy", 3), ("moybyte.torn.moy", 3),
+                      ("moybyte.same.moy", 2)):
+        d = seeds / name
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text(json.dumps({"title": name, "version": ver}))
+        (d / "main.py").write_text("new = %d\n" % ver)
+        (d / "config.json").write_text('{"tree": 1}')
+    held = {"moybyte.old.moy": {"manifest.json": '{"version": 2}', "main.py": "old",
+                                "gone.py": "x", "pmem.bin": "[7]",
+                                "config.json": '{"kid": 1}'},
+            "moybyte.torn.moy": {"manifest.json": '{"version": 2', "main.py": "old",
+                                 "pmem.bin": "[1]"},
+            "moybyte.same.moy": {"manifest.json": '{"version": 2}', "main.py": "same"}}
+    for name, files in held.items():
+        (root / name).mkdir(parents=True)
+        for f, text in files.items():
+            (root / name / f).write_text(text)
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "board.toml").write_text(
+        '[board]\nota = "t"\n[flash]\naddon = %s\n[roster]\nimage = "core"\n'
+        % json.dumps(str(root)))
+
+    def mpremote(port, *args, timeout=None):
+        if args[0] == "exec":
+            return subprocess.run([exe, "-X", "heapsize=8M", "-c", args[1]],
+                                  capture_output=True, text=True, timeout=120)
+        if args[0] == "cp":
+            src, dest = Path(args[2]), Path(args[3][1:])
+            shutil.copytree(str(src), str(dest / src.name))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(board_flash, "_mpremote", mpremote)
+    monkeypatch.setattr(board_flash, "_await_repl", lambda *a: True)
+    monkeypatch.setattr(board_flash, "_reserve", lambda: 0)
+    assert board_flash.install_carts(board, "port", seeds=seeds) == 0
+
+    def tree(name):
+        return {p.name: p.read_text() for p in (root / name).iterdir()}
+    assert tree("moybyte.old.moy") == {
+        "manifest.json": (seeds / "moybyte.old.moy" / "manifest.json").read_text(),
+        "main.py": "new = 3\n", "pmem.bin": "[7]", "config.json": '{"kid": 1}'}
+    assert tree("moybyte.torn.moy") == {
+        p.name: p.read_text() for p in (seeds / "moybyte.torn.moy").iterdir()}
+    assert tree("moybyte.same.moy") == held["moybyte.same.moy"]
+    assert sorted(p.name for p in root.parent.iterdir()) == ["carts", "install"]
+    assert not list((root.parent / "install").iterdir())

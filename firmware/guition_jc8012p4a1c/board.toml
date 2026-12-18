@@ -36,9 +36,22 @@ wrong on the S3 boards."""
 # draw the handheld's 16px icons at 32, 5.4mm at ~150 PPI, over
 # `chrome.MIN_TAP_MM`, so the floor is 1 and every glyph stays at font
 # scale 1.
-# `modules/moy_runtime.py`'s PANEL_DIAGONAL_IN carries this number to the
-# console; tests/test_board_toml.py pins the two together.
 diagonal_in = 10.1
+# Which way is up: 270 counter-clockwise (the PPA's convention) turns the
+# 1280x800 landscape desk onto the portrait-native glass; 90 turns it the
+# other way, live as `py comp.set_angle(90)`.
+rotation = 270
+
+[canvas]
+# What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
+# A layer's in-place shift (LAYER_SHIFT_COST, measured in #58): the CPU's
+# copy through PSRAM, about what its rows cost to draw. The 2D-DMA
+# (moy_ppa.shift_in) mostly refuses it here: the previous frame's rotate
+# holds the engine when a frame's shift comes.
+layer_shift_cost = 900
+# No slide_ms (SLIDE_MS): a screen switch cuts here, where the slide's
+# frames, rotated onto the portrait glass, came too few to read as one
+# (2026-12-06).
 
 # ---------------------------------------------------------------------------
 
@@ -188,7 +201,7 @@ isr_ring_max = 1024
 isr_iram = 1
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait
 # glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
@@ -219,15 +232,21 @@ headroom_floor_kib = 256
 # They were 6.5 MiB from 2026-11-17, when the browser console left the image
 # for its add-on cart (native/moy_net/moy_page.h), and the internal vfs had
 # the 2.5 MiB back. The one slot is 8.5 MiB since 2026-12-08, beside the
-# installer (#111).
+# installer (#385).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
 # which wipes the store.
 headroom_floor_kib = 0
 
+[lua]
+# The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
+# moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
+# 48 KB, kept, as on every P4 (docs/chip_divergences_2026-12.md).
+desk_floor_kib = 48
+
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the auto-built vfs tail's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte
@@ -478,7 +497,7 @@ module = "moy_usbdisk"
 why = """
 USB mass storage runs on the high-speed OTG port, the USB3 connector
 (README's USB row), which this board drives as its USB host; the drive has
-not been taken beside it here (#10). The console's USB-C is the
+not been taken beside it here (#83). The console's USB-C is the
 USB-Serial/JTAG on full-speed PHY 0; moving the OTG controller there puts
 USB-Serial/JTAG on PHY 1, whose pad 27 is the panel's reset, so that route
 is not taken."""

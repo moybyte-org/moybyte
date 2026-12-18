@@ -18,3 +18,13 @@ class uit_pic_src_t(_c.Structure):
         ("clear", _c.c_uint8),
         ("why", _c.c_char * 62),
     ]
+
+
+class uit_doc_op_t(_c.Structure):
+    _fields_ = [
+        ("pos", _c.c_int32),
+        ("cut", _c.c_void_p),
+        ("put", _c.c_void_p),
+        ("cut_n", _c.c_uint32),
+        ("put_n", _c.c_uint32),
+    ]

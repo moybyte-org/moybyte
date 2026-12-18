@@ -103,12 +103,14 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_3_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_6_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
-    adds the OS row moy_present_lut."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (3, True)
+    adds the OS row moy_present_lut; level 4 the text editor's look="ring";
+    level 5 a prose text view's links (links=, on=); level 6 add_actor."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (6, True)
     game = api_level.game_table()
+    assert "add_actor" in game["verbs"]
     assert game["image_draws"] == ["spr", "sspr"]
     assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]
     before = dict(game, image_draws=[], extensions=dict(game["extensions"], **{
@@ -290,6 +292,9 @@ def _cart(tmp_path, files, api=None):
     ({"src/main.c": "void draw(void) { image_sspr(h, 0, 0, 8, 8, 0, 0, 8, 8, -1, 0); }\n"}, 2),
     ({"src/main.c": "void draw(void) { image_spr(h, 0, 0); }\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
+    ({"main.py": "def _init():\n    add_actor('hero', 1, 8, 8)\n"}, 6),
+    ({"main.lua": "function _init() add_actor('hero', 1, 8, 8) end\n"}, 6),
+    ({"main.lua": "local w = {}\nfunction w.add_actor(t) end\nw.add_actor(1)\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
       "src/main.c": "image_sspr\n"}, 1),
 ])
@@ -298,7 +303,7 @@ def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_ne
     folder, man = _cart(tmp_path, files, api=1)
     assert api_level.cart_level(folder, man) == level, api_level.source_level(folder)
     folder, man = _cart(tmp_path, files, api=3)
-    assert api_level.cart_level(folder, man) == 3            # the manifest names a higher one: it stands
+    assert api_level.cart_level(folder, man) == max(3, level)   # the higher of the two stands
 
 
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):

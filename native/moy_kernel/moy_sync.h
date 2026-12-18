@@ -57,8 +57,7 @@ static inline bool moy_sync_wait(volatile uint32_t *word, uint32_t seen, uint32_
         return false;
     }
     #if defined(MOY_ON_BOARD)
-    TickType_t t = pdMS_TO_TICKS(ms);
-    ulTaskNotifyTake(pdTRUE, t > 0 ? t : 1);
+    ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms));
     #elif defined(MOY_THREADS)
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);

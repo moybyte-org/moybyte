@@ -3,6 +3,6 @@
     "about": "the UI engine, native/moy_uitree: one Engine object a front end drives",
     "host": "moy_uitree_binding",
     "lazy": true,
-    "structs": ["uit_pic_src_t"]
+    "structs": ["uit_pic_src_t", {"c": "uit_doc_op_t", "addr": ["cut", "put"]}]
   }
 }

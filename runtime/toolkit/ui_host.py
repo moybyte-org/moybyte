@@ -249,6 +249,14 @@ class AppHost:
         """(x, y, w, h) where stop `id` drew in the last frame, or None."""
         return _C.api_box(self.ctx, id)
 
+    def scroll_y(self, id):
+        """The scroll offset of scroll region `id` in pixels (0 where none is kept)."""
+        return _C.api_scroll_y(self.ctx, id)
+
+    def scroll_to(self, id, y):
+        """Jump scroll region `id` to pixel offset `y` (clamped on its next draw)."""
+        _C.api_scroll_to(self.ctx, id, int(y))
+
     def split_at(self, x, y):
         """Whether (x, y) lies on a divider the last frame's splits drew
         (`ui.split`), where a press would hold it: a host that routes its

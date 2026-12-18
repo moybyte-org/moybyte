@@ -21,7 +21,7 @@ A board with two slots ping-pongs between ota_0 and ota_1 and the bootloader
 rolls a never-confirmed image back, so a failed or half-written update cannot
 brick a board; the two consents are the download (into an INACTIVE slot, which
 changes nothing a board runs) and `finish()`, which makes it the next boot's.
-A board with one slot and the installer (#111, native/moy_installer) keeps the
+A board with one slot and the installer (#385, native/moy_installer) keeps the
 same two consents: the download stages the image and its manifest on the card
 (or, with no card, stages nothing, the installer fetching it), and `finish()`
 makes the installer the next boot's ("Restart to install"); the installer
@@ -40,18 +40,19 @@ UPDATE_DIR = "/sd/update"    # the T-Deck default; a board with no SD passes its
 # How long poll_online() lets a dial run. `connect()` returning False does not
 # mean the association failed: on the P4 (2026-08-02, saved network, cold
 # reset) connect() gave up at 4s and the link came up 1.5s later, because the
-# radio is a separate C6 over SDIO. About one association in seven there takes
-# a slow path of 11-16s, sometimes 20s, past the driver's fourth attempt
-# (native/moy_net/moy_wifi.c's backoff). A polled dial holds no frame, so the
-# budget can outlast all of that.
-DIAL_MS = 20000
+# radio is a separate C6 over SDIO. An association through a C6 can fail four
+# or five attempts before the driver's retry lands it (native/moy_net/
+# moy_wifi.c's backoff), which the Guition P4 measured past 20 s (#58). A
+# polled dial holds no frame, so the budget outlasts the backoff's fifth
+# retry.
+DIAL_MS = 30000
 
 # What the kernel's updater says when the network's gate refused a request
 # (moy_net.h's MOY_NET_ENET, THE NETWORK'S GATE): the station's link held no
 # address when the request opened. Python's "online" (`poll_online`) reads the
 # same link, so a refusal after it answered True is a link that went in
 # between -- seen right after a boot, where a retry seconds later worked
-# (#86). The check and the download each dial and poll the link again ONCE
+# (#354). The check and the download each dial and poll the link again ONCE
 # on it (`OtaUpdater._relink`) instead of failing.
 NET_REFUSED = "net error 101"
 
@@ -111,8 +112,10 @@ BOARD_NAMES = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": 
 #   FIRMWARE_VERSION -- monotonic build number, bumped per stable release. `make release`
 #       (tools/release.py) owns it: the merge of dev into master IS the release, so the
 #       bump rides that merge rather than whichever commit happened to land last.
-#       Unstable (beta) builds ignore it and stamp a build epoch, so every beta
-#       reads as newer than the last for anyone on the beta channel.
+#       Unstable (beta) builds ignore it and stamp the build epoch: the commit's
+#       time (tools/esp32_build_lib.sh, moybyte_build_epoch), so a beta of a later
+#       commit reads as newer than the last for anyone on the beta channel and one
+#       commit built twice stamps the same.
 #   FIRMWARE_CHANNEL -- "stable" (master) or "unstable" (dev/beta). The build STAMPS this
 #       (and the version) via a generated `_ota_build` module from MOYBYTE_OTA_CHANNEL, so
 #       the committed default stays "stable" and the channel is a build choice -- clean
@@ -221,7 +224,7 @@ SINK_C6 = 2
 SINK_FILE = 3
 SINK_INSTALLER = 4
 _VERIFIED = 2
-# THE INSTALLER (moy_ota.h, #111): a board with one app slot updates through
+# THE INSTALLER (moy_ota.h, #385): a board with one app slot updates through
 # the installer in its factory partition. What `download_finish` returns there:
 # the image waits for it, staged on the card (CARD_BIN, its manifest CARD_JSON
 # written last, so a manifest on the card always names a whole image), or for
@@ -511,8 +514,8 @@ class OtaUpdater(SlotHealth):
     def manifest_url(self, channel=None):
         """The manifest URL for `channel`: update_dir/ota.json if it names one,
         else the baked release for this board. Schema: {"channels": {"stable":
-        url, "unstable": url}}; a legacy {"manifest_url": url} is the one
-        channel. The card WINS so a LAN host stays a one-file override."""
+        url, "unstable": url}}. The card WINS so a LAN host stays a one-file
+        override."""
         return self._manifest_source(channel)[0]
 
     def own_index(self):
@@ -540,13 +543,13 @@ class OtaUpdater(SlotHealth):
                 with open(self.update_dir + "/" + OTA_CFG_NAME) as f:
                     cfg = json.load(f)
                 chans = cfg.get("channels")
-                if chans:
-                    if channel and chans.get(channel):
-                        return chans.get(channel)
-                    return (chans.get(FIRMWARE_CHANNEL)
-                            or chans.get("stable")
-                            or next(iter(chans.values()), None))
-                return cfg.get("manifest_url")
+                if not chans:
+                    return None
+                if channel and chans.get(channel):
+                    return chans.get(channel)
+                return (chans.get(FIRMWARE_CHANNEL)
+                        or chans.get("stable")
+                        or next(iter(chans.values()), None))
             except Exception:
                 return None
         try:

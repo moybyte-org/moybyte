@@ -1491,9 +1491,8 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
         // with no key typed into it (the app's own) draws its row again
         int32_t h = (int32_t)mua_hash(buf, len, 0x51ed270bu + (uint32_t)peek);
         c->cur[at].gen = h;
-        int j = at - c->fl.s0;
         const moy_ui_stop_t *q = mua_armed(c) && c->fl.stage == 1 && !c->fl.unlike && !c->fl.mute
-                                 && j >= 0 && j < c->fl.pn ? &c->prev[c->fl.p0 + j] : NULL;
+                                 && at >= c->fl.s0 ? mua_r_prev(c, at) : NULL;
         if (q != NULL && q->id == c->cur[at].id && q->gen != h && !mua_floor_holds(c, b)) {
             if (c->sh.dlg) {
                 mua_dlg_widen(c, b.y, b.y + b.h);

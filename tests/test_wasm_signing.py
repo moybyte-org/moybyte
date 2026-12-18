@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT))
 from test_ota_signing import TEST_D, TEST_KEYS, TEST_N  # noqa: E402
 from tools import wasm_module as wm  # noqa: E402
 from tools.wasm_module import ota_sign  # noqa: E402
+rsa_check = ota_sign.rsa_check
 
 K = (TEST_N.bit_length() + 7) // 8
 KEY_TEXT = (wm.KEY_MAGIC + "wasm " + "ab" * 32 + "\n" + wm.key_tail("esp32s3")).encode()
@@ -44,7 +45,7 @@ MODULE = (b"\0aot\x05\0\0\0" + bytes(range(256)) * 3 + wm.KEY_SECTION.encode()
 
 def sign_with_test_key(text):
     """RSA signing is modexp once the private exponent is known."""
-    block = ota_sign.pkcs1_v15_block(hashlib.sha256(text).digest(), K)
+    block = rsa_check.block(hashlib.sha256(text).digest(), K)
     return pow(int.from_bytes(block, "big"), TEST_D, TEST_N).to_bytes(K, "big")
 
 
@@ -201,19 +202,25 @@ def test_the_consent_is_native_granted():
 
 
 def test_only_tamper_evidence_stays_a_hard_refusal():
-    """device.moycore_glue._AOT_TAMPER_EVIDENCE is the engine's own refusal
-    text for a SIGNATURE that does not verify -- the one case a WasmRun does
-    not retry on the interpreter (native/moy_wasm/README.md, "A cart
-    survives its firmware", 2026-09-30). "unsigned module" (no signature at
-    all, without the consent) is deliberately NOT in that tuple: it is
-    retried, never a panel."""
-    from device import moycore_glue as glue
+    """moy_play_retry (native/moy_play/moy_play_cart.c) reads the engine's
+    own refusal texts: a SIGNATURE that does not verify is the case no run
+    retries on the interpreter (native/moy_wasm/README.md, "A cart survives
+    its firmware", 2026-09-30), and neither is an import at another type,
+    which main.wasm makes too. "unsigned module" (no signature at all,
+    without the consent) is retried, never a panel, and says so."""
+    import moy_play
     src = (ROOT / "native" / "moy_wasm" / "modmoy_wasm.c").read_text()
     ota = (ROOT / "native" / "moy_net" / "moy_ota.c").read_text()
     assert 'snprintf(err, errlen, "refused: %s", why);' in src
-    for text in glue._AOT_TAMPER_EVIDENCE:
-        assert ('"%s"' % text[len("refused: "):]) in ota, text
-    assert not any("unsigned" in text for text in glue._AOT_TAMPER_EVIDENCE)
+    for why in ("bad signature", "malformed signature"):
+        assert '"%s"' % why in ota, why
+        assert moy_play.retry("refused: " + why) is None
+    assert moy_play.retry("imports moy.touch, which is not in the import table "
+                          "at that type") is None
+    assert moy_play.retry("refused: unsigned module") == "unsigned"
+    assert moy_play.retry("load: AOT module load failed: resolve symbol __fixsfdi "
+                          "failed") == "firmware"
+    assert moy_play.retry("refused: key mismatch 'opt 2'") == "missing"
 
 
 def test_the_verify_command_answers_with_and_without_consent(tmp_path, capsys):

@@ -151,17 +151,41 @@ static bool rot_quiet(void *ctx) {
     return mp_obj_is_true(mp_call_function_0(((glass_rot_obj_t *)ctx)->quiet));
 }
 
-static mp_obj_t rot_buf(glass_rot_obj_t *c, size_t n) {
+static mp_obj_t rot_buf(size_t n) {
     mp_obj_t a[2] = { mp_obj_new_int_from_uint(n), I(MOY_ROLE_PAINT) };
-    mp_obj_t b = glass_buf(2, a);
-    mp_obj_list_append(c->held, b);
+    return glass_buf(2, a);
+}
+
+static mp_obj_t buf_view(mp_obj_t b) {
     return ((glass_buf_obj_t *)MP_OBJ_TO_PTR(b))->view;
 }
 
+// The scratch given back, once no queued op reads it: between frames the
+// pending frame is fenced and shown, inside a flush (a larger game's) the
+// engine's queue is waited out and the frame goes on.
+static void scratch_drop(glass_rot_obj_t *c, bool in_flush) {
+    if (c->scratch == mp_const_none) {
+        return;
+    }
+    if (in_flush) {
+        c->ops.ppa_sync(c);
+    } else {
+        moy_rot_fence(&c->r);
+    }
+    mp_obj_t b = c->scratch;
+    c->scratch = c->bufs[MOY_ROT_SCRATCH] = mp_const_none;
+    c->scratch_n = 0;
+    mp_call_function_0(mp_load_attr(b, MP_QSTR_release));
+}
+
+// The game's copy, sized to the game: a larger game's takes the last one's
+// place, and a run's end gives it back (drop_scratch).
 static void rot_scratch(void *ctx, size_t n) {
     glass_rot_obj_t *c = ctx;
-    if (c->bufs[MOY_ROT_SCRATCH] == mp_const_none || c->scratch_n < n) {
-        c->bufs[MOY_ROT_SCRATCH] = rot_buf(c, n);
+    if (c->scratch == mp_const_none || c->scratch_n < n) {
+        scratch_drop(c, true);
+        c->scratch = rot_buf(n);
+        c->bufs[MOY_ROT_SCRATCH] = buf_view(c->scratch);
         c->scratch_n = n;
     }
 }
@@ -190,6 +214,7 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     c->stamp = mp_const_none;
     c->paint = c->quiet = mp_const_none;
     c->held = mp_obj_new_list(0, NULL);
+    c->scratch = mp_const_none;
     c->scratch_n = 0;
     for (int i = 0; i < 10; i++) {
         c->bufs[i] = mp_const_none;
@@ -216,7 +241,9 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
         c->bufs[i] = mp_call_function_1(fb, I(i));
     }
     for (int i = 0; i < 2; i++) {
-        c->bufs[MOY_ROT_PAINT0 + i] = rot_buf(c, (size_t)pw * ph * 2u);
+        mp_obj_t b = rot_buf((size_t)pw * ph * 2u);
+        mp_obj_list_append(c->held, b);
+        c->bufs[MOY_ROT_PAINT0 + i] = buf_view(b);
     }
     if (c->gfx != mp_const_none) {
         mp_obj_t fill = mp_load_attr(c->gfx, MP_QSTR_fill);
@@ -520,6 +547,14 @@ static mp_obj_t rot_sync(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(rot_sync_obj, rot_sync);
 
+// drop_scratch(): a run's end -- the game's copy goes back to the glass, made
+// again at the next game frame that needs one.
+static mp_obj_t rot_drop_scratch(mp_obj_t self_in) {
+    scratch_drop(MP_OBJ_TO_PTR(self_in), false);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(rot_drop_scratch_obj, rot_drop_scratch);
+
 static mp_obj_t rot_snap_fence(mp_obj_t self_in) {
     rot_snap_wait(MP_OBJ_TO_PTR(self_in));
     return mp_const_none;
@@ -674,6 +709,9 @@ static void rot_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR_retained_frames:
             dest[0] = I(2);
             return;
+        case MP_QSTR_full_px:       // a frame described past this is rotated whole
+            dest[0] = mp_obj_new_int(moy_rot_full_px(&c->r));
+            return;
         case MP_QSTR__async:
             dest[0] = mp_obj_new_bool(c->r.async);
             return;
@@ -759,6 +797,7 @@ static const mp_rom_map_elem_t rot_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&rot_flush_obj) },
     { MP_ROM_QSTR(MP_QSTR_present_pending), MP_ROM_PTR(&rot_present_pending_obj) },
     { MP_ROM_QSTR(MP_QSTR_sync), MP_ROM_PTR(&rot_sync_obj) },
+    { MP_ROM_QSTR(MP_QSTR_drop_scratch), MP_ROM_PTR(&rot_drop_scratch_obj) },
     { MP_ROM_QSTR(MP_QSTR_snap_fence), MP_ROM_PTR(&rot_snap_fence_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_fence), MP_ROM_PTR(&rot_frame_fence_obj) },
     { MP_ROM_QSTR(MP_QSTR_async_stats), MP_ROM_PTR(&rot_async_stats_obj) },

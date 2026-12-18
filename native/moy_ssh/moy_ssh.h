@@ -104,7 +104,7 @@ void moy_ssh_run_tasks(uintptr_t *server, uintptr_t *face);
 int moy_ssh_hold(int who);
 void moy_ssh_let_go(int who);
 
-// THE CLIENT (#21, moy_ssh_cli.c), where a board builds one
+// THE CLIENT (#119, moy_ssh_cli.c), where a board builds one
 // (MOY_SSH_HAS_CLIENT): one outgoing session at a time on a task of its own,
 // made at the first start and parked between sessions. A start connects to
 // `host`:`port` as `user` (the password asked before, given here: Dropbear

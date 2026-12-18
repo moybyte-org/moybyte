@@ -1,4 +1,4 @@
-"""A console's first-run theme variant (`wire_workstation_core(first_variant=)`).
+"""A console's first-run theme variant (`build_console(first_variant=)`).
 
 The browser passes its colour scheme (dark -> Moy Night, light -> Moy Day) as the
 variant a console with NO saved `theme_variant` boots in; the boards pass

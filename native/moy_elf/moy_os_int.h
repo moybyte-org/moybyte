@@ -170,6 +170,7 @@ typedef struct {
     int32_t pmem[256];
     uint8_t pmem_moved;
     moy_os_snd_fn snd;          // the stream's sink, NULL for none
+    int snd_s;                  // the stream the sink writes (moy_audio_snd.h)
     struct moycore_files *files;
 } game_ch_t;
 

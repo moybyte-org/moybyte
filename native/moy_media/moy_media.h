@@ -57,7 +57,7 @@
 // its buffers and its decoded ring are one PSRAM block, and the URL's client
 // buffers are kernel memory (moy_ota.h). The task's stack, which carries
 // minimp3's ~16.7 KB scratch through every frame's decode, and the decoder's
-// state are PSRAM on every board (owner, 2026-12-10, #81): internal SRAM is
+// state are PSRAM on every board (owner, 2026-12-10, #320): internal SRAM is
 // the display's, the radio's and the cache-off path's, and a station's start
 // with them internal took a T-Deck to 8 KB free. A board whose decode cannot
 // keep up is the one to measure and overturn it for. The row counts the

@@ -147,6 +147,7 @@ void mua_floor_late(moy_ui_ctx_t *c, uint32_t id, int flags, int st, moy_ui_box_
 void mua_dlg_widen(moy_ui_ctx_t *c, int y0, int y1);
 void mua_ground_fill(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b);
 void mua_ground_due(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
+void mua_plan_moved(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int leaf);
 int mua_clip_in(clip_t *k, const moy_ui_sink_t *s, moy_ui_box_t b);
 void mua_clip_out(clip_t *k);
 int mua_clip_meets(const moy_ui_sink_t *s, int y, int h, int m);
@@ -165,6 +166,11 @@ void mua_sig_mix(moy_ui_ctx_t *c, const void *p, size_t n);
 void mua_sig_int(moy_ui_ctx_t *c, int32_t v);
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name);
 int mua_grey_hover(const moy_ui_ctx_t *c, moy_ui_box_t b);
+// The last frame's stop of R (a shift frame's region) that this frame's stop
+// i is, by its id, else NULL: the stops past a view come and go as it
+// scrolls (mua_beyond), so the two frames' stops are matched by id, never
+// by place.
+const moy_ui_stop_t *mua_r_prev(const moy_ui_ctx_t *c, int i);
 int mua_pic_note(moy_ui_ctx_t *c, const moy_ui_over_t *o, int pic);
 void mua_pic_redraw(moy_ui_ctx_t *c, moy_ui_box_t r);
 int mua_interact(int st);

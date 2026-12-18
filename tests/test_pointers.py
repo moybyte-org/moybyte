@@ -154,7 +154,8 @@ def test_the_page_wears_the_familys_own_pixels(tmp_path):
     for p in ("firmware/web_runner", "device"):
         if str(ROOT / p) not in sys.path:
             sys.path.insert(0, str(ROOT / p))
-    web_boot = pytest.importorskip("web_boot")
+    from web_host import import_web_boot
+    web_boot = import_web_boot()
     build_ws(tmp_path)                          # the faces and the binding up
     key, ratio, imgs = web_boot._cursor_images("blocks", False, "hand")
     assert key == "blocks/0/hand/" and ratio == 2

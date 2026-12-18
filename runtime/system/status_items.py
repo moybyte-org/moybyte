@@ -7,7 +7,9 @@ in the bar with `moybyte.status`, the menu-extra model.
                     icon set, `section` what its menu draws, `order` where it
                     stands among the others (lower first, ties by age)
   item.show(state=ON)   in the bar, its icon in the state's ink: ON the
-                    accent, PAUSED the paused ink, ERROR the danger ink
+                    accent, PAUSED the paused ink, ERROR the bar's own
+                    ink, as its Wi-Fi's (a failure is never the danger ink:
+                    docs/os_voice_v1.md §5)
   item.changed()    what the section draws moved: the bar and an open menu
                     draw it again
   item.remove()     out of the bar, its menu closed

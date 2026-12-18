@@ -38,8 +38,8 @@ _DT = 1.0 / 30.0
 
 
 def _binding_or_skip():
-    from runtime import wasm_binding, wasm_host
-    if wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if moy_wasm.available():
         return
     why = wasm_binding.why_unavailable() or "unknown"
     if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
@@ -68,9 +68,7 @@ def _ws(tmp_path, edit=None):
 
 
 def _pmem(ws):
-    run = ws.run.player.lua
-    run.flush_pmem()
-    return list(ws.run.project.pmem.cells)
+    return ws.run.player.lua.pmem_cells()
 
 
 @pytest.fixture

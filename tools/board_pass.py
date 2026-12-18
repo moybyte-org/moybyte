@@ -8,7 +8,8 @@
 #   glass_env           the suite's environment: its board, its pair stage's peer
 #   suite_perf          a suite and the perf record it writes
 #   chaos_stage         the suite's chaos checks under each mode of the ledger's lever
-#   pair_stage          each Zero against the T-Deck, after every board's suite
+#   pair_console        the console a Zero's pair stage plays against
+#   pair_stage          each Zero against that console, after every board's suite
 #   serve_mirror        this machine's browser console mirror, for the Zeros' suites
 #   table               the one table, a row a board
 #   main                the pass
@@ -36,11 +37,14 @@ THE SUITE IS ONE (tests/glass): each board runs it with its id and port
 capabilities say which checks run there (tools/board_caps.py). Every board
 runs from the first minute, the Zeros included.
 
-THE PAIR STAGE follows when a Zero and the T-Deck are both in the pass:
-once both boards' own suites have ended, tests/glass/test_pair.py runs on
-the Zero with the T-Deck as its peer (MOYBYTE_GLASS_PEER,
-MOYBYTE_GLASS_PEER_PORT) -- the page's match against it and Moy Mesh over
-LoRa -- one Zero at a time, a row of its own (`xiao_zero+tdeck`).
+THE PAIR STAGE follows when a Zero and a console are both in the pass:
+once their own suites have ended, tests/glass/test_pair.py runs on the
+Zero with the console as its peer (MOYBYTE_GLASS_PEER,
+MOYBYTE_GLASS_PEER_PORT) -- the page's match against it, beams each way
+and Moy Mesh over LoRa -- one Zero at a time, a row of its own
+(`xiao_zero+tdeck`). The console is the first of PAIR_CONSOLES whose suite
+ran (pair_console): the T-Deck where it is in the pass, as Moy Mesh needs
+its LoRa, and a check whose peer lacks what it needs skips by capability.
 
 THE CHAOS STAGE follows each suite on a board whose set has `caches`
 (tools/board_caps.py: every console): the suite's checks marked `chaos`
@@ -99,9 +103,11 @@ A PASS THAT BUILDS builds the browser console first
 (`firmware/web_runner/build.sh`, once), because every image names the digest
 of this tree's bundle and the add-on cart the pass installs is packed from it.
 
-THE MAIN CHECKOUT IS REFUSED FOR A BUILD (`--main` overrides): a build writes
-`dist/` and each board's `.build/`, and those are the images every other
-session flashes from. Build in a worktree (`tools/worktree.py new NAME`).
+A SHARED MAIN CHECKOUT IS REFUSED FOR A BUILD (`--main` overrides): one that
+worktrees hang off (`tools/worktree.py new NAME`) is the checkout every
+session on the machine flashes from, and a build writes its `dist/` and each
+board's `.build/`. Build in a worktree. A clone with no worktree is its one
+person's, and builds where it is: preflight's image lane runs there as is.
 
 EVERY BOARD BUILDS AT ONCE, their configure steps one at a time. Every ESP32
 build checks out the same git component from the component manager's one
@@ -177,8 +183,11 @@ HEADROOM_RE = re.compile(r"App image: \d+ bytes of a \d+-byte \S+ slot -- "
 # The one suite every board runs, and the pair stage's module in it.
 SUITE = "tests/glass"
 PAIR = "tests/glass/test_pair.py"
-# The console a Zero's pair stage plays against, when both are in the pass.
-MATCH_CONSOLE = "tdeck"
+# The consoles a Zero's pair stage plays against, the first whose suite ran:
+# the T-Deck first (the one with LoRa), the P4s whose C6 runs a vendor's
+# slave last. tests/test_board_pass.py holds every console with `play`
+# (the netplay core) to this list.
+PAIR_CONSOLES = ("tdeck", "cores3", "guition_s3", "p4", "elecrow_p4", "guition_p4")
 # What a pass sets for the suite; a value the caller exported is not passed on.
 GLASS_ENV = ("MOYBYTE_GLASS_BOARD", "MOYBYTE_GLASS_PORT", "MOYBYTE_GLASS_PEER",
              "MOYBYTE_GLASS_PEER_PORT", "MOYBYTE_GLASS_CHAOS")
@@ -246,15 +255,21 @@ class Row:
 
 
 def in_main_checkout(root=ROOT):
-    """True when `root` is the repository's main checkout, not a worktree."""
+    """True when `root` is the repository's main checkout and worktrees hang
+    off it (a stale entry counts): the checkout other sessions flash from. A
+    worktree, or a clone with none, is False."""
     try:
         out = subprocess.run(
             ["git", "-C", root, "rev-parse", "--path-format=absolute",
              "--git-dir", "--git-common-dir"],
             capture_output=True, text=True, check=True).stdout.split()
+        trees = subprocess.run(
+            ["git", "-C", root, "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return False
-    return len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
+    main = len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
+    return main and sum(l.startswith("worktree ") for l in trees.splitlines()) > 1
 
 
 def plan(a, dirs, main_checkout):
@@ -280,8 +295,9 @@ def plan(a, dirs, main_checkout):
     builds = not (a.skip_build or a.no_flash)
     if builds and main_checkout and not a.main:
         raise PassError(
-            "this is the main checkout: a build here overwrites dist/ and the "
-            "boards' .build/ trees, the images every other session flashes. "
+            "this is the main checkout, and worktrees hang off it: a build here "
+            "overwrites dist/ and the boards' .build/ trees, the images every "
+            "other session flashes. "
             "Run it from a worktree (`tools/worktree.py new NAME`), or pass "
             "--main to build here on purpose.")
     return list(dict.fromkeys(names))
@@ -641,24 +657,34 @@ def chaos_stage(row, a, ctx):
             r.passed, r.skipped, r.failed, r.failing = got
 
 
+def pair_console(rows):
+    """The console the pair stage takes: the first of PAIR_CONSOLES whose
+    suite ran in this pass, None where none did."""
+    for n in PAIR_CONSOLES:
+        row = rows.get(n)
+        if row is not None and row.passed is not None:
+            return n
+    return None
+
+
 def pair_stage(a, ctx, rows, names):
-    """tests/glass/test_pair.py on each Zero in the pass with the match's
+    """tests/glass/test_pair.py on each Zero in the pass with pair_console's
     console as its peer, once both boards' own suites ran: one Zero at a
     time, a row each. Never raises."""
-    console = rows.get(MATCH_CONSOLE)
-    if console is None or console.passed is None or a.build_only:
+    peer = pair_console(rows)
+    if peer is None or a.build_only:
         return []
     out = []
     for n in names:
         zero = rows.get(n)
         if zero is None or board.is_console(ctx["dirs"][n]) or zero.passed is None:
             continue
-        row = Row("%s+%s" % (n, MATCH_CONSOLE))
+        row = Row("%s+%s" % (n, peer))
         out.append(row)
         path = os.path.join(ctx["logdir"], "%s.pair.log" % n)
         row.logs.append(path)
         ports = ctx["ports"]
-        if board.holders(ports[n]) or board.holders(ports[MATCH_CONSOLE]):
+        if board.holders(ports[n]) or board.holders(ports[peer]):
             row.note = "port held (%s)" % os.path.basename(path)
             continue
         xml = os.path.join(ctx["logdir"], "%s.pair.junit.xml" % n)
@@ -667,9 +693,9 @@ def pair_stage(a, ctx, rows, names):
         t = time.monotonic()
         try:
             ctx["run"](suite_cmd(PAIR, xml, a.k), path,
-                       env=glass_env(n, ports[n], MATCH_CONSOLE, ports[MATCH_CONSOLE]))
-            ctx["run"]([sys.executable, BOARD_PY, MATCH_CONSOLE, "desk", "--port",
-                        ports[MATCH_CONSOLE]], path)
+                       env=glass_env(n, ports[n], peer, ports[peer]))
+            ctx["run"]([sys.executable, BOARD_PY, peer, "desk", "--port",
+                        ports[peer]], path)
         except Exception as exc:  # noqa: BLE001 -- one pair's crash is its row
             row.note = "pass error: %s" % (str(exc).splitlines() or [repr(exc)])[0]
         row.times["suite"] = row.times["total"] = time.monotonic() - t
@@ -788,7 +814,7 @@ def parser():
                     help="build each image and stop: no port, no flash, no "
                          "suite; with --all, every board the tree builds")
     ap.add_argument("--main", action="store_true",
-                    help="build in the main checkout anyway")
+                    help="build in a main checkout with worktrees anyway")
     ap.add_argument("--logs", help="the log directory (default: one under "
                                    "$TMPDIR/board-pass)")
     return ap

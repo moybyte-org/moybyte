@@ -16,7 +16,7 @@
 // the ring source "usb" (moy_input.h): `id` the event (MOY_USB_EV_*), `a` the
 // device's address, `b` a length or a status (0, or a negative errno).
 //
-// THE CONSOLE'S OWN INPUT (#10). With it on (moy_usb_console, at boot) the
+// THE CONSOLE'S OWN INPUT (#83). With it on (moy_usb_console, at boot) the
 // host runs with no holder, and every HID interface whose report map
 // (native/moy_input/moy_hidrep.h) or boot layout carries keys, a pointer or
 // media keys writes the kernel table's "usbhid" source through one

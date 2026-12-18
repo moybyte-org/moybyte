@@ -3,7 +3,8 @@ d-pad, A and B), as on the T-Deck's glass: no part of a tab is a dead end.
 
 Up past the top of a tab's page walks onto the bar (its page's engine edge,
 `PaintLayer.at_top` and `PageHost.at_top`), B leaves the Editor as on every
-tab, and the Sprites tab's header walks its parts: the sprite before, the
+tab, and the Sprites tab's header walks its parts: the sprite's flags (left
+and right walk them, and past the last reach on), the sprite before, the
 sprite after and Size, each its own stop.
 """
 
@@ -44,7 +45,7 @@ def _tab(ws, drv, tab):
     _frames(drv)
 
 
-HEAD = ("prev", "next", "pickers")
+HEAD = ("flags", "prev", "next", "pickers")
 
 
 def _to_head(drv, pg):
@@ -53,6 +54,15 @@ def _to_head(drv, pg):
         if pg.focus_key in HEAD:
             return
         _press(drv, "up")
+    raise AssertionError(pg.focus_key)
+
+
+def _past_flags(drv, pg):
+    """Right along the flags until it walks off the last onto the steps."""
+    for _ in range(9):
+        if pg.focus_key != "flags":
+            return
+        _press(drv, "right")
     raise AssertionError(pg.focus_key)
 
 
@@ -67,6 +77,8 @@ def test_the_sprites_header_walks_its_parts_and_up_reaches_the_bar(editor):
     pg = ws.layer_of("paint").page
     assert pg.focus_key == "grid"
     _to_head(drv, pg)
+    assert pg.focus_key == "flags"
+    _past_flags(drv, pg)
     assert pg.focus_key == "prev"
     _press(drv, "right")
     assert pg.focus_key == "next"
@@ -91,6 +103,7 @@ def test_b_leaves_the_sprites_tab_and_first_closes_its_popover(editor):
     _tab(ws, drv, "paint")
     pg = ws.layer_of("paint").page
     _to_head(drv, pg)
+    _past_flags(drv, pg)
     _press(drv, "right", 2)
     assert pg.focus_key == "pickers"
     _press(drv, "a")

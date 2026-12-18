@@ -522,6 +522,31 @@ def test_a_required_take_drops_caches_in_order_oldest_first_no_further_than_need
         mm.give(q)
 
 
+def test_a_fit_check_drops_one_cache_a_step_in_order_and_only_on_the_vms_task(s3_line):
+    """moy_mem_drop: a fit check that reads its own room (the VM-stop
+    verdict, the Player's fit) drops the next unheld cache in the drop order
+    each step, never a held one, and nothing off the VM's task or where the
+    caches left cannot make its total; where PSRAM has the total free it
+    drops still, for the block or the whole pages it is short of (#389)."""
+    a = mm.cache_raw(mm.STAMP, 600 * KIB)
+    b = mm.cache_raw(mm.STAMP, 600 * KIB)
+    d = mm.cache_raw(mm.POOL, 100 * KIB)
+    mm.hold(b)
+    filler = _down_to(400 * KIB)
+    mm.elsewhere(True)
+    assert not mm.drop(1000 * KIB) and mm.cached(d), "another task drops nothing"
+    mm.elsewhere(False)
+    assert not mm.drop(4 * MIB) and mm.cached(d), "the caches cannot make 4 MiB"
+    drops = mm.stats()[DROPS]
+    assert mm.drop(1000 * KIB) and not mm.cached(d) and mm.cached(a), "the pool first"
+    assert mm.drop(300 * KIB, pages=True) and not mm.cached(a), "free, but pages short"
+    assert not mm.drop(300 * KIB, pages=True) and mm.cached(b), "a held cache stays"
+    assert mm.stats()[DROPS] == drops + 2
+    mm.unhold(b)
+    for q in (b, filler):
+        mm.give(q)
+
+
 def test_the_home_s_retained_frame_drops_before_a_shelf_cover(s3_line):
     """memory_budget.md 4.4: a cover goes last, after the retained frame,
     however old it is."""

@@ -65,6 +65,9 @@ def test_host_and_device_make_api_keysets_match_except_wifi(monkeypatch):
     sys.path.insert(0, str(ROOT / "tools"))
     import gen_device_carts
     sys.modules["carts_data"] = gen_device_carts.as_module(str(SYSTEM_CARTS))
+    from tools import board_config
+    sys.modules["board_values"] = board_config.board_values_as_module(
+        ROOT / "firmware" / "lilygo_t_deck_plus_mainline")
     fw = ROOT / "firmware" / "lilygo_t_deck_plus_mainline" / "modules" / "moy_runtime.py"
     # its board-only imports (tdeck_input) sit beside it: on the path here, not
     # by whichever other file happened to put them there first
@@ -1092,6 +1095,71 @@ def test_a_saved_locked_network_that_fails_asks_for_its_password_again(tmp_path)
     assert sl.wifi_pick == "Cafe"
 
 
+class _LateWifi(_SlowWifi):
+    """The Guition P4's join through its C6: the verdict reads failed (a
+    retry's reason, or JOIN_MS passed) while the kernel's driver retries,
+    and the link comes up after."""
+
+    def __init__(self):
+        super().__init__()
+        self.polls = 10
+        self.up = False
+
+    def status(self):
+        return (self.up, "Cafe" if self.up else None, "10.0.0.9" if self.up else None)
+
+    def known(self):
+        return ["Cafe"]
+
+
+def test_a_join_that_read_as_failed_returns_to_the_setup_when_its_link_comes(tmp_path):
+    """The setup's Wi-Fi step on a saved network: the join reads failed and
+    the page asks for the password again, then the station's retry brings
+    the link up. The page says connected, the question goes and the setup
+    is back, its Next on, as for a join that said so (the Guition P4's
+    journey stopped there, the link up, about one full pass in four)."""
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _LateWifi()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_setup(True)
+    sl.open_page("wifi")
+    assert sl.showing("setup") and sl.page == "wifi"
+    sl.wifi_known = ["Cafe"]
+    sl.wifi_sel = 0
+    sl._wifi_activate()
+    w.verdict = False
+    sl._wifi_tick()
+    assert sl.wifi_pick == "Cafe" and sl.wifi_late == "Cafe"
+    assert sl._wifi_wake is not None
+    sl._wifi_tick()
+    assert sl.wifi_pick == "Cafe" and sl.page == "wifi"
+    w.up = True
+    sl._wifi_tick()
+    assert sl.wifi_pick is None and sl.wifi_msg == "Connected to Cafe"
+    assert sl.wifi_late is None and sl._wifi_wake is None
+    sl.draw(0.016)
+    assert sl.page == "setup"
+
+
+def test_a_failed_join_is_watched_only_while_the_page_holds_the_radio(tmp_path):
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _LateWifi()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    sl._wifi_connect("Cafe", "wrong", True)
+    w.verdict = False
+    sl._wifi_tick()
+    assert sl.wifi_msg == "That password didn't work." and sl.wifi_late == "Cafe"
+    sl.close_page()
+    assert sl.wifi_late is None and sl._wifi_wake is None
+
+
 def test_the_board_transport_polls_the_link_it_dialled(monkeypatch):
     wire_links = _wire_links()
     import moy_ota
@@ -1114,8 +1182,8 @@ def test_the_board_transport_polls_the_link_it_dialled(monkeypatch):
     assert net.ready() is True
     state["up"] = False
     assert net.ready() is None and state["dials"] == 2
-    clock.ms = 16000
-    assert net.ready() is None              # a P4's slow association: 11-16 s, sometimes 20
+    clock.ms = 21300
+    assert net.ready() is None              # a P4's slow association through its C6
     clock.ms = moy_ota.DIAL_MS
     assert net.ready() is False
     net.dial()
@@ -1130,3 +1198,31 @@ def _wire_links():
         sys.path.insert(0, str(ROOT / "device"))
     import wire_links
     return wire_links
+
+
+class _BrokenScan(_SlowWifi):
+    """A station whose scan raises a long cause, and whose join is refused."""
+
+    CAUSE = "Wifi Internal Error: the radio's firmware did not answer the scan in time"
+
+    def scan_poll(self):
+        raise OSError(self.CAUSE)
+
+
+def test_a_settings_dead_end_keeps_its_cause_whole_and_says_the_retry(tmp_path):
+    """docs/os_voice_v1.md §5: what happened, what to do, the cause exact and
+    never cut short -- the panel's line wraps instead of truncating."""
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _BrokenScan()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    for _ in range(3):
+        sl._wifi_tick()
+    assert sl.wifi_msg == "Can't scan: " + _BrokenScan.CAUSE
+    sl._wifi_connect("Cafe", "", False)
+    w.verdict = False
+    sl._wifi_tick()
+    assert sl.wifi_msg == "Couldn't connect. Pick it to try again."

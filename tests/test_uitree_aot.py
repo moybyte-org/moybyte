@@ -280,7 +280,7 @@ def test_a_blob_carries_every_field_of_every_record():
     visit = set(v.strip() for v in visit.split(",")) | {"mf"}
     for t in ("uit_slot_t", "uit_fields_t", "uit_act_t", "uit_labels_t", "uit_tmpl_t", "uit_op_t",
               "uit_cond_t", "uit_term_t", "uit_node_t", "uit_prop_t"):
-        body = re.search(r"typedef struct \{([^}]*)\} %s;" % t, h).group(1)
+        body = re.search(r"typedef struct \{((?:[^{}]|\{[^{}]*\})*)\} %s;" % t, h).group(1)
         body = re.sub(r"//[^\n]*", "", body)
         members = set(re.findall(r"(\w+)(?:\[\w+\])?\s*[,;]", body))
         missing = members - set(m for s, m in listed if s == t) - (visit if t == "uit_slot_t" else set())

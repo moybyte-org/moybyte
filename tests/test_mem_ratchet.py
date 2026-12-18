@@ -44,12 +44,11 @@ HANDLERS = {
     "runtime/boot/dev_channel.py": 1,
     "runtime/carts/cart_index.py": 1,
     "runtime/carts/moy_carts.py": 3,
-    "runtime/carts/moyimg.py": 4,
+    "runtime/carts/moyimg.py": 3,
     "runtime/carts/web_addon.py": 1,
     "runtime/editors/code_layer.py": 1,
     "runtime/editors/text_modes.py": 1,
     "runtime/run/audio_session.py": 2,
-    "runtime/run/player_diag.py": 1,
     "runtime/shell/console_saves.py": 1,
     "runtime/shell/cover_cache.py": 2,
     "runtime/wm/wm_windowed.py": 3,
@@ -61,7 +60,7 @@ NOT_IMAGE = re.compile(r"(_host\.c|/fuzz_[^/]*\.c|/test_apps/)")
 
 DIRECT = {
     "moy_alloc/modmoy_alloc.c": 7,
-    "moy_elf/modmoy_elf.c": 12,
+    "moy_elf/modmoy_elf.c": 11,
     "moy_flush/moy_flush.c": 4,
     "moy_kernel/moy_devbus.c": 3,
     "moy_net/moy_lora.c": 4,

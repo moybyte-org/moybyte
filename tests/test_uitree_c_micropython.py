@@ -136,14 +136,6 @@ def bar(out):
     out["bar"] = look.drawn + [z.zone_need(20)]
 
 
-def _use(tag):
-    """Pages made after this: "c" (the C engine, its build direct: C
-    compiles every template) or "c_checked" (`uitree.Builder`'s checked
-    build, lowered)."""
-    import uitree_c
-    uitree_c.BUILD = "checked" if tag == "c_checked" else "direct"
-
-
 def _digest(buf):
     import binascii
     import hashlib
@@ -250,9 +242,8 @@ def conf(loop):
     eng = mod = None
     gc.collect()
     for name, src in (("long", LONG_SRC), ("counter", FIXTURES[0][1])):
-        for tag in ("c", "c_checked"):
+        for tag in ("c",):
             cls = uitree_c.CEngine
-            _use(tag)
             gc.collect()
             mod = _load("cost_%s_%s" % (name, tag), src)
             m0 = gc.mem_alloc()
@@ -263,7 +254,6 @@ def conf(loop):
             _frame(eng, host, cv, th, box)
             first = time.ticks_diff(time.ticks_us(), t1)
             opened = time.ticks_diff(t1, t0)
-            _use("c")
             gc.collect()
             held = gc.mem_alloc() - m0
             for _ in range(5):
@@ -328,9 +318,7 @@ def _rows_frames(ws, sl, settings_rows, uitree_app, tag):
         gc.collect()
         m0 = gc.mem_alloc()
         t0 = time.ticks_us()
-        _use(tag)
         page = settings_rows.RowsPage(sl, host)
-        _use("c")
         page.open()
         t1 = time.ticks_us()
         host.begin(cv, th, box)
@@ -375,9 +363,7 @@ def settings(loop):
     first = None
     for tag in SETTINGS_RUNS:
         frames, r = _rows_frames(ws, sl, settings_rows, uitree_app, tag)
-        _use(tag)
         sl._rows = settings_rows.RowsPage(sl, sl._host)
-        _use("c")
         ws.open_settings()
         _steps(loop, 20)
         r["digests"] = [_digest(b) for b in frames]
@@ -435,7 +421,7 @@ def settings(loop):
 # covers itself and is held to test_frame_alloc's HOME_BAND_FRAME.
 CAROUSEL_FRAME = 768
 
-SETTINGS_RUNS = ("c", "c_checked")
+SETTINGS_RUNS = ("c",)
 
 # each a step of Settings' rows on the T-Deck, every change undone (Volume starts at its top)
 SETTINGS_KEYS = ["down", "down", "right", "left", "down", "left", "left",
@@ -571,10 +557,9 @@ def test_the_c_engine_on_the_boards_micropython_draws_as_the_reference_did(resul
         R.held(__file__, "conf/" + name, [C.norm_trace(f["trace_c"]), f["digests_c"]])
     for k, v in sorted(info["cost"].items()):
         print(k, json.dumps(v))
-    # A still frame of a page on the C engine allocates nothing, in either build.
+    # A still frame of a page on the C engine allocates nothing.
     for name in ("long", "counter"):
-        for tag in ("c", "c_checked"):
-            assert info["cost"][name + "_" + tag]["paint_alloc_median"] == 0, info["cost"][name + "_" + tag]
+        assert info["cost"][name + "_c"]["paint_alloc_median"] == 0, info["cost"][name + "_c"]
 
 
 def test_a_lent_row_lays_out_as_the_reference_did_on_the_boards_micropython(result):
@@ -590,18 +575,16 @@ def _median(xs):
 
 def test_settings_rows_on_the_c_engine_draw_the_reference_and_shift_cheaper(result):
     """Settings' rows page on the C engine in the booted console: every frame
-    of a script of keys is what the reference engine recorded, in either
-    build, its drag shifts, and a shift frame allocates less than the
+    of a script of keys is what the reference engine recorded, its drag shifts, and a shift frame allocates less than the
     Settings drag pin allows (test_frame_alloc's SETTINGS_FRAME) and no more
     than the reference's recorded median. Each build's numbers are printed
     for the record (`-s`)."""
     info, text = result
     st = info["settings"]
-    c, ck = st["c"], st["c_checked"]
-    assert c["engine"] == "CPage" and ck["engine"] == "CPage"
+    c = st["c"]
+    assert c["engine"] == "CPage"
     R.held(__file__, "settings_rows", c["digests"])
-    assert len(ck["same"]) == ck["frames"], ("frames that differ", sorted(set(range(ck["frames"])) - set(ck["same"])))
-    for tag, r in (("c", c), ("c_checked", ck)):
+    for tag, r in (("c", c),):
         drawn = [d for d in r["drag"] if d[1]]
         shifted = [d[0] for d in drawn if d[2]]
         r["shift_median"] = _median(shifted)

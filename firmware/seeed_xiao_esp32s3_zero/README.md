@@ -89,9 +89,9 @@ tools/board.py pass xiao_zero c3_zero                # build, flash, reset, both
 The Zeros run the one on-glass suite (`tests/glass`), their checks in
 `tests/glass/test_web.py`: Improv over the cable to a bench network
 (`MOYBYTE_BENCH_WIFI`), the browser console this board serves, the live
-socket's echo and the RAM it costs; with a T-Deck in the same pass, the
-pair stage (`tests/glass/test_pair.py`) plays a page's match against it
-and Moy Mesh over LoRa. It reaches the
+socket's echo and the RAM it costs; with a console in the same pass, the
+pair stage (`tests/glass/test_pair.py`) plays a page's match against it,
+beams with it each way, and runs Moy Mesh over LoRa with a T-Deck. It reaches the
 board over Improv and the raw REPL (Ctrl-C stops the store host, a soft
 reset starts it again) and gives the store back as it found it.
 
@@ -338,8 +338,8 @@ network — and counts poll iterations survived after it. An image whose host
 never comes up never confirms, which is exactly the image the bootloader should
 take back.
 
-The board id inside a signed manifest is **`xiao_zero`**, which is also its CI
-matrix row and the `latest-xiao_zero.json` a device asks for. Channels are the
+The board id inside a signed manifest is **`xiao_zero`**, which is also the
+name every tool takes and the `latest-xiao_zero.json` a device asks for. Channels are the
 repo's two: `dev` → beta/`unstable`, `master` → stable.
 
 ## First setup over the cable: Improv (2026-11-24)
@@ -531,6 +531,10 @@ webhost in its poll, so an open page is one connection to this board.
   held a page's frames to the router's beacons. The station stays associated, so the match plays on the
   router's channel, where a free console finds it by its probes.
 - **The page's address on the air is this board's MAC.**
+- **Its link's frames leave at 1 Mbps**, whatever rate the page asks
+  (`MOY_LINK_DSSS` in `mpconfigboard.cmake`): at the station's full power a
+  console hears none of this board's OFDM beam chunks, and every 1 Mbps one
+  (`docs/netplay_v1.md` section 4).
 - **Python carts play matches here as Lua carts do**: the browser's VM
   computes floats as the consoles' does (REPR_C singles), which the netplay
   doc makes part of the lockstep contract.
@@ -914,10 +918,10 @@ new image's host did not come up.
   `dtr = true, rts = true` in `board.toml`, for the opposite reason.
 
 - **It now shares `303a:1001` with the two console S3 boards**, and unlike them
-  it has no dev channel to answer "which board are you". `board.toml` names its
-  USB `serial_number` and `tools/board.py` matches on that. Read yours
-  with `udevadm info -q property -n /dev/ttyACM0 | grep ID_SERIAL_SHORT` if you
-  are working with a different unit.
+  it has no dev channel to answer "which board are you". `tools/board.py`
+  matches its USB serial (the chip's MAC) in this machine's learned map: read
+  yours with `udevadm info -q property -n /dev/ttyACM0 | grep ID_SERIAL_SHORT`
+  and record it once with `tools/board.py ports --remember <serial>=xiao_zero`.
 
 - **(Historical) Software entry into the loader is NOT reliable, and the failure wedges USB**
   (2026-08-30, THREE times in one session). `mpremote exec "import machine;

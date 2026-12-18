@@ -144,6 +144,7 @@
       {"py": "live_hint(topics)", "hand": true, "absent": ["host"]},
       {"py": "live_mine(on)", "hand": true, "absent": ["host"]},
       {"py": "live_serve(app, on)", "hand": true, "absent": ["host"]},
+      {"py": "live_prefs()", "hand": true, "absent": ["host"]},
       {"py": "live_served()", "hand": true, "absent": ["host"]},
       {"py": "live_report(text=None)", "hand": true, "absent": ["host"],
        "doc": "the RAM report a page hears in its board's 'H': a Zero says it with text, and either end reads it without"},

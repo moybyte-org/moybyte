@@ -976,6 +976,31 @@ def converge(comp):
     game(comp)
 
 
+def test_the_copy_of_the_game_is_one_buffer_and_goes_back_on_demand():
+    """A quiet game frame copies the game into the scratch; a larger game's
+    copy takes the smaller one's place, and drop_scratch (a run's end, the
+    canvas's release_fold) gives it back, made again by the next."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        rows0 = len(glass_binding.rows())
+        converge(comp)
+        game(comp)
+        step(comp)
+        first = comp._scratch_buf
+        assert first is not None and len(glass_binding.rows()) == rows0 + 1
+        for _ in range(3):
+            comp.mark_game(GAME, 400, 300, 100, 50, 2, lambda: None, lambda: True, True)
+            step(comp)
+        assert comp._scratch_buf is not first and not first.live, "the smaller copy went"
+        assert len(glass_binding.rows()) == rows0 + 1, "one copy, never two"
+        comp.drop_scratch()
+        assert comp._scratch_buf is None and comp._scratch is None
+        assert len(glass_binding.rows()) == rows0, "the copy outlived its game"
+        converge(comp)
+        game(comp)
+        step(comp)
+        assert comp._scratch_buf is not None, "the next game's frame makes it again"
+
+
 def test_a_quiet_game_is_copied_and_scaled_in_one_queued_job():
     """The game canvas's copy is what the cart's next tick waits for: where
     the pipeline has copy_scale, the copy is its job's first transaction and
@@ -1328,6 +1353,7 @@ def test_a_description_dearer_than_the_full_rotate_is_declined():
         comp.flush()
         assert ppa.rotates[-1][5:] == (0, 1280, 800, 90)
         assert comp.damage_stats()[:3] == (1, 1, 1)
+        assert comp.full_px == 1280 * 800 * 6 // 10    # the line it crossed
 
 
 def test_a_damage_frame_leaves_the_other_buffer_a_stale_rect_it_copies_next():
@@ -1569,6 +1595,7 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
         rotated = True
         _async = True
         _stamp_pending = None
+        full_px = 1280 * 800 * 6 // 10
 
     class Layer:
         w, h = 512, 480
@@ -1593,6 +1620,14 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
     cv3 = types.SimpleNamespace(_ppa=object(), _comp=Comp(), w=1280, h=800,
                                 _buf=buf, flush_batch=lambda: None)
     assert verb(cv3, Layer(), 900, 200) is False, "a stamp off the edge stays on the CPU"
+
+    class Scrim(Layer):
+        w, h = 1280, 760
+
+    cv5 = types.SimpleNamespace(_ppa=object(), _comp=Comp(), w=1280, h=800,
+                                _buf=buf, flush_batch=lambda: None)
+    assert verb(cv5, Scrim(), 0, 40) is False, "a stamp the frame rotates whole: the CPU's"
+    assert cv5._comp._stamp_pending is None
     flat = Comp()
     flat.rotated = False
     cv4 = types.SimpleNamespace(_ppa=object(), _comp=flat, w=1280, h=800,

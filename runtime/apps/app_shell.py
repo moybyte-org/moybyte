@@ -1,7 +1,7 @@
 # The Desk Lab apps' shared app-layer mixin (#78 family: Files).
 # `ListShellApp` carries:
 #
-#   the persist tail          -- `_persist`, the CAN'T SAVE HERE / CAN'T SAVE
+#   the persist tail          -- `_persist`, the Can't save here / Can't save:
 #                                <why> status contract over a role write's
 #                                `(value, err)` pair;
 #   the rename entry cap      -- RENAME_MAX.
@@ -21,15 +21,14 @@ class ListShellApp(AppLayer):
 
     def _persist(self, res):
         """Apply the shared status contract to a role write's `(value, err)`:
-        no store -> CAN'T SAVE HERE; a failure -> CAN'T SAVE <why>; sets
+        no store -> Can't save here; a failure -> Can't save: <why>, whole; sets
         _save_failed both ways and returns True on success."""
         _value, err = res
         if err is None:
             self._save_failed = False
             return True
         self._save_failed = True
-        self.status = ("CAN'T SAVE HERE" if err is NO_STORE
-                       else ("CAN'T SAVE " + str(err))[:28])
+        self.status = "Can't save here" if err is NO_STORE else "Can't save: " + str(err)
         return False
 
     # Rename entry cap -- a label, not a paragraph.

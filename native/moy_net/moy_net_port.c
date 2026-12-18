@@ -37,7 +37,7 @@ uint64_t moy_net_ms64(void) {
 }
 
 void moy_net_sleep_ms(uint32_t ms) {
-    vTaskDelay(pdMS_TO_TICKS(ms ? ms : 1));
+    vTaskDelay(moy_ticks_by(ms ? ms : 1));
 }
 
 // The kernel's small-block pool first (moy_kernel.h): the decoded keys live

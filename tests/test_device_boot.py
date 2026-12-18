@@ -89,10 +89,12 @@ class FakeWs:
 class FakeStore:
     CARTS_DIR = "/sd/moybyte/carts"
 
-    def __init__(self, carts=None, raise_on=None, dead_root=None, seeds=None):
+    def __init__(self, carts=None, raise_on=None, dead_root=None, seeds=None, full_root=None):
         self.carts = carts if carts is not None else [{"title": "a"}]
         self.seeds = seeds            # the shelf a seed leaves, where it writes carts
         self.raise_on = raise_on
+        # A store that opens and reads but whose seed runs out of room there.
+        self.full_root = full_root
         # A store that is dead at ONE root and fine at another: an empty card
         # slot, which is not "storage is broken" but "storage is elsewhere".
         self.dead_root = dead_root
@@ -113,6 +115,8 @@ class FakeStore:
         self.calls.append(("seed_builtins", root, len(seed)))
         if self.raise_on == "seed_builtins":
             raise OSError("write failed")
+        if root == self.full_root:
+            raise OSError(28, "ENOSPC")
         if progress is not None:
             for i in range(len(seed)):
                 progress(i, len(seed), seed[i].get("title"))
@@ -380,18 +384,20 @@ def test_an_unreadable_store_degrades_to_the_embedded_carts(capsys):
 
     carts, root = boot.load_carts(store, seed)
 
-    assert root is None, ("a None root is what wire_workstation_core turns into "
+    assert root is None, ("a None root is what build_console turns into "
                           "can_manage=False -- the console must not offer edits "
                           "it cannot save")
     assert carts == seed and carts[0] is not seed[0], "the seed must be copied"
     out = capsys.readouterr().out
     assert "Moybyte SD carts unavailable: no card" in out
     assert "Moybyte using built-in carts" in out
+    assert boot.card_trouble == "builtins", "the read-only floor is said on the desk"
+    assert boot.card_why.startswith("SD carts: "), boot.card_why
 
 
 def test_a_cardless_board_keeps_a_writable_store_on_internal_flash(capsys):
     """The T-Deck bug: no card in the slot meant a None root, which
-    `wire_workstation_core` turns into can_manage=False -- a console showing
+    `build_console` turns into can_manage=False -- a console showing
     every cart and able to save, edit or import none of them."""
     boot, _, _ = _boot()
     store = FakeStore(dead_root="/sd/moybyte/carts")
@@ -425,13 +431,71 @@ def test_a_mounted_card_whose_store_fails_is_said_on_the_desk(capsys):
     assert "Moybyte SD carts unavailable: no card" in capsys.readouterr().out
 
 
-def test_an_internal_store_that_fails_is_no_card_trouble():
+def test_an_internal_store_that_fails_is_the_builtins_verdict():
     """With no second store the root is the internal one: its failure reaches
-    the read-only floor, and says nothing about a card."""
+    the read-only floor, which the desk is told as "builtins" (not a card's
+    verdict), with the store's failure exact."""
     boot, _, _ = _boot()
-    boot.load_carts(FakeStore(raise_on="ensure_dirs"), [{"title": "s"}],
-                    root="/moy/carts", media="flash")
-    assert boot.card_trouble is None
+    _carts, root = boot.load_carts(FakeStore(raise_on="ensure_dirs"), [{"title": "s"}],
+                                   root="/moy/carts", media="flash")
+    assert root is None and boot.card_trouble == "builtins"
+    assert boot.card_why == "flash carts: OSError: no card", boot.card_why
+
+
+def test_a_full_store_still_opens_with_its_carts_and_says_it_is_full(capsys):
+    """A store that opened and read but had no room for every built-in is
+    the store, its carts on the shelf: never the read-only floor, which
+    would hide them (owner, 2026-12-16). The desk says it is full
+    (`seed_full`), and the shell's core carts are written first where any is
+    missing (`seed_core`)."""
+    boot, _, _ = _boot()
+    store = FakeStore(carts=[{"title": "mine"}, {"title": "yours"}], full_root="/moy/carts")
+    cored = []
+    store.seed_core = lambda seed, root, shelf: cored.append(root) or shelf
+    carts, root = boot.load_carts(store, [{"title": "s"}], root="/moy/carts", media="flash")
+    assert root == "/moy/carts" and carts == [{"title": "mine"}, {"title": "yours"}]
+    assert boot.card_trouble is None, "a full store is no trouble of the floor's"
+    assert boot.seed_full.startswith("flash carts: OSError: "), boot.seed_full
+    assert cored == ["/moy/carts"]
+    out = capsys.readouterr().out
+    assert "flash full: built-in carts not all written" in out
+    assert "using built-in carts" not in out
+
+
+def test_a_full_card_stays_the_store_and_a_good_flash_is_not_tried():
+    """The card case: the card opened and read and its seed ran out of
+    room, the flash beside it fine. The card stays the store, full."""
+    boot, _, _ = _boot()
+    store = FakeStore(full_root="/sd/moybyte/carts")
+    carts, root = boot.load_carts(store, [{"title": "s"}], session=lambda fn: fn(),
+                                  root="/sd/moybyte/carts", media="SD",
+                                  fallback_root="/moy/carts")
+    assert root == "/sd/moybyte/carts" and carts
+    assert boot.card_trouble is None and boot.seed_full.startswith("SD carts: ")
+    assert ("ensure_dirs", "/moy/carts") not in store.calls
+
+
+def test_a_seed_that_fails_for_another_reason_is_the_stores_failure():
+    """Only room is forgiven: a seed that failed otherwise fails the store,
+    and with no other store the floor says so."""
+    boot, _, _ = _boot()
+    _carts, root = boot.load_carts(FakeStore(raise_on="seed_builtins"), [{"title": "s"}],
+                                   root="/moy/carts", media="flash")
+    assert root is None and boot.card_trouble == "builtins" and boot.seed_full is None
+
+
+def test_a_full_card_that_is_then_left_says_nothing_of_its_room():
+    """A full seed is the kept store's news alone: a card whose seed ran out
+    of room and whose shelf read empty is left for the flash, and the desk
+    is not told a store it does not use is full."""
+    boot, _, _ = _boot()
+    store = FakeStore(full_root="/sd/moybyte/carts")
+    orig = store.catalogue
+    store.catalogue = lambda root: [] if root == "/sd/moybyte/carts" else orig(root)
+    carts, root = boot.load_carts(store, [{"title": "s"}], session=lambda fn: fn(),
+                                  root="/sd/moybyte/carts", media="SD",
+                                  fallback_root="/moy/carts")
+    assert root == "/moy/carts" and boot.seed_full is None
 
 
 def test_the_fallback_store_runs_without_the_boards_session():
@@ -737,8 +801,23 @@ def test_the_boot_steps_run_in_ONE_order():
     """...and the order itself, pinned where it lives. When this fails, read
     the diff before changing the test -- either a board grew a real reason to
     reorder, or a step went missing, which is the failure this whole phase
-    exists to make loud."""
-    seq = [m for m, _ in _calls_on(_fn(SPINE, "build_desktop"), "boot")]
+    exists to make loud. The carts are loaded by the board's `load_carts`,
+    handed the boot (device/card_store.py's carts_loader, the BusStore's
+    load), so its call is the step."""
+    seq = []
+
+    def walk(node):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Call):
+                f = child.func
+                if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                        and f.value.id == "boot"):
+                    seq.append(f.attr)
+                elif (isinstance(f, ast.Name) and f.id == "load_carts" and child.args
+                      and isinstance(child.args[0], ast.Name) and child.args[0].id == "boot"):
+                    seq.append("load_carts")
+            walk(child)
+    walk(_fn(SPINE, "build_desktop"))
     assert seq == ["note", "note", "load_carts", "note",
                    "runtimes", "start_frames"], seq
 
@@ -1188,4 +1267,5 @@ def test_a_fresh_boot_tells_the_desk_what_the_card_store_did():
     a fresh boot only: a return start is the same boot's VM back."""
     src = SPINE.read_text(encoding="utf-8")
     tail = src.split("report_update(ws, lambda m: log(\"OTA\", m))", 1)[1]
-    assert tail.lstrip().startswith("ws.notices.card_trouble(boot.card_trouble)")
+    assert tail.lstrip().startswith("ws.notices.card_trouble(boot.card_trouble, boot.card_why)\n"
+                                    "        ws.notices.seed_full(boot.seed_full)")

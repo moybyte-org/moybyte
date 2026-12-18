@@ -17,7 +17,7 @@
 # `moybyte` table, the sandbox and modmoycore_svc.c's rows, which
 # modmoycore_services.c makes the whole `moycore` module. No cart runtime,
 # PICO-8 machine, raster or glass: it needs moy_lua and moy_app beside it and
-# neither moy_gfx nor moy_glass. The C3 Zero takes it (owner, 2026-12-07, #81): a
+# neither moy_gfx nor moy_glass. The C3 Zero takes it (owner, 2026-12-07, #320): a
 # headless board with no PSRAM runs no carts. tests/test_moycore_services.py
 # holds the part to its own includes and symbols.
 

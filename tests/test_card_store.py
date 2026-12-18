@@ -264,6 +264,8 @@ def _trouble(make_card, store, capsys):
     _carts, root, _ota = card_store.carts_loader(make_card, [{"title": "seed"}],
                                                  SD_ROOT, FLASH_ROOT, OTA)(boot, store)
     capsys.readouterr()
+    if boot.card_trouble == "format":
+        assert boot.card_why == card_store.STATUS, "the desk says the mount's failure exact"
     return boot.card_trouble, root
 
 
@@ -290,6 +292,7 @@ def test_an_empty_slot_tells_the_desk_nothing(vfs, capsys, make):
 
 def test_a_filesystem_this_build_cannot_read_is_the_format_verdict(vfs, capsys):
     assert _trouble(_enodev, _Store(), capsys) == ("format", FLASH_ROOT)
+    assert card_store.STATUS.startswith("no card interface: OSError(19"), card_store.STATUS
     vfs.error = OSError(19)
     assert _trouble(_Card, _Store(), capsys) == ("format", FLASH_ROOT)
 
@@ -300,6 +303,22 @@ def test_a_mounted_card_whose_store_fails_is_the_errors_verdict(vfs, capsys, sto
     trouble, root = _trouble(_Card, store, capsys)
     assert (trouble, root) == ("errors", FLASH_ROOT)
     assert ("seed", SD_ROOT) not in store.calls, "a card whose store failed is never seeded"
+
+
+class _BlankDamage(_Store):
+    """A damaged directory as MicroPython's listing raises it: a UnicodeError
+    with no text at all."""
+
+    def catalogue(self, root):
+        if root == SD_ROOT:
+            raise UnicodeError()
+        return [{"title": "a"}]
+
+
+def test_a_failure_with_no_text_names_its_type_on_the_serial_line(vfs, capsys):
+    (_carts, root, _ota), out = _load(_Card, _BlankDamage(), capsys)
+    assert root == FLASH_ROOT
+    assert "SD carts unavailable: UnicodeError" in out, out
 
 
 # -- the P4 boards ---------------------------------------------------------
@@ -532,13 +551,42 @@ def test_the_p4s_name_the_ldo_that_powers_their_slot():
         assert prof["card"]["ldo_reg"] == 0x501151D8, b
 
 
-@pytest.mark.parametrize("path,names", [
-    (GUITION_S3 / "modules" / "moy_runtime.py", ["SD_CARTS_ROOT"]),
-    (ROOT_DIR / "device" / "p4_desktop.py", ["SD_CARTS_ROOT"]),
-])
-def test_a_card_store_lives_where_the_t_deck_keeps_it(path, names):
-    """One layout on every board: the store is `moy_carts.CARTS_DIR`, and the
-    system documents beside it land in /sd/moybyte, not at the card's root."""
+def test_a_card_store_lives_where_the_t_deck_keeps_it():
+    """One layout on every board: the store the card boards' spine names is
+    `moy_carts.CARTS_DIR`, and the system documents beside it land in
+    /sd/moybyte, not at the card's root."""
     from runtime import moy_carts
-    root = _module_part(path, names)["SD_CARTS_ROOT"]
-    assert root == moy_carts.CARTS_DIR, path.name
+    path = ROOT_DIR / "device" / "desktop_spine.py"
+    assert _module_part(path, ["SD_CARTS_ROOT"])["SD_CARTS_ROOT"] == moy_carts.CARTS_DIR
+
+
+# -- Settings' Use SD card --------------------------------------------------------
+
+
+@pytest.fixture
+def card_off(monkeypatch):
+    """The kernel's switch (moy_kernel.card) kept off."""
+    k = types.ModuleType("moy_kernel")
+    k.card = lambda *on: False
+    monkeypatch.setitem(sys.modules, "moy_kernel", k)
+
+
+def test_a_card_turned_off_in_settings_is_never_brought_up(vfs, card_off):
+    made, lines = [], []
+
+    def make():
+        made.append(1)
+        return _Card()
+
+    assert card_store.mount(make, say=lines.append) is False
+    assert made == [] and vfs.mounts == []
+    assert card_store.STATUS == "turned off in Settings"
+    assert card_store.WHY == ""
+    assert lines == ["SD: turned off in Settings -- carts on internal flash"]
+
+
+def test_a_card_turned_off_boots_on_the_internal_store_and_tells_the_desk_nothing(
+        vfs, capsys, card_off):
+    store = _Store()
+    assert _trouble(_Card, store, capsys) == (None, FLASH_ROOT)
+    assert not any(SD_ROOT in str(c) for c in store.calls)

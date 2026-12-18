@@ -459,8 +459,7 @@ def test_find_counts_once_an_edit_query_and_caret(tmp_path):
     assert ed.edits and cl.find_count() == (1, 3)
     ed.set_text("alpha")
     assert cl.find_count() == (1, 1)
-    ed.lines.append("alpha")                       # not an edit the editor saw...
-    ed.dirty = True                                # ...until it is marked
+    ed.lines[0] = "alpha alpha"                    # a line written in place is an edit too
     assert cl.find_count() == (1, 2)
 
 
@@ -1137,13 +1136,13 @@ def test_selected_code_reads_in_every_seed_theme(tmp_path, theme, variant):
     the text sinks into (issue 269: Moy Night's light inks on its light
     accent, Moy Day's dark ones on its dark one): the selected lines' text
     stands off their ground at 3:1 or better."""
-    import code_ui
     ws = _ws(tmp_path)
     ws.look.set_theme(theme, variant=variant)
     drv = _enter_code(ws)
     for _ in range(3):
         drv.frame(DT)
-    code_ui.s.code.select_all()
+    page = ws.code_layer.page
+    page.run_action(page.actions["select_all"], (), "host")   # the Code tab's Select all, a handler
     for _ in range(3):
         ws.mark_dirty()
         drv.frame(DT)
@@ -1191,4 +1190,4 @@ def test_going_home_leaves_the_code_page_its_own_document(tmp_path):
     ws.release_editor()
     doc = code_ui.s._v["code"]
     assert doc is not held and doc is code_ui.s._init["code"]
-    assert doc.match == 0
+    assert doc.field("match") == 0

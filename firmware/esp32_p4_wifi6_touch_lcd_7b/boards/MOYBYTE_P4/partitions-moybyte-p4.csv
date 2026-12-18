@@ -1,5 +1,5 @@
 # Moybyte P4 (#58) partition table -- 32MB flash, one app slot and the
-# installer (#111, native/moy_installer/README.md, section 4).
+# installer (#385, native/moy_installer/README.md, section 4).
 #
 # The 16 MB P4s' rows (the Guition P4's CSV says why each sits where it
 # does): the table at 0x10000 (CONFIG_PARTITION_TABLE_OFFSET in
@@ -10,7 +10,7 @@
 #
 # The store is the TF card when one mounts; the internal fallback is the tail
 # from 0xA20000 to 32 MB (21.875 MiB), its code area at the end (what
-# LittleFS leaves free, board.toml's [store] code_floor_kib; #81,
+# LittleFS leaves free, board.toml's [store] code_floor_kib; #320,
 # native/moy_store/code_area.md). The cache reads the whole chip
 # (sdkconfig.board's 32-bit cache reads), so all of it maps and the area runs
 # in place past the 16 MB line. Deliberately UNLISTED: mainline MicroPython auto-builds the vfs

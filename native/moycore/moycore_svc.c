@@ -22,6 +22,8 @@
 #include "moy_proc_exit.h"
 #include "moy_super.h"
 #include "moy_vmq.h"
+#include "moy_code_uses.h"
+#pragma weak moy_code_uses_end
 
 // The console calls a service's `moybyte` table holds, generated from
 // native/os_calls.json (none in an image without the app ABI).
@@ -135,6 +137,7 @@ typedef struct {
     size_t ans_n;
     char id[32];
     char why[MOYCORE_SVC_WHY];
+    moy_code_uses_t code;       // the code area's extents its state points into
 #ifdef SVC_APP
     moy_app_run_t run;          // its app's run, g 0 for none
 #endif
@@ -187,6 +190,91 @@ static char *mem_copy(const char *p, size_t n) {
 
 static uint32_t s_held;         // every state's bytes, summed (THE BUDGET)
 
+// THE POOL (moycore_svc.h): a state's small blocks, out of PSRAM's one heap.
+#if defined(MOY_ON_BOARD) && defined(MOY_HAS_PSRAM)
+#include "multi_heap.h"
+static uint8_t *s_pool;
+static multi_heap_handle_t s_pool_heap;
+static portMUX_TYPE s_pool_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t s_pool_misses;
+
+void moycore_svc_reserve(void) {
+    if (s_pool == NULL) {
+        s_pool = moy_kalloc(MOYCORE_SVC_POOL_BYTES, MOY_KMEM_PSRAM);
+        s_pool_heap = s_pool != NULL ? multi_heap_register(s_pool, MOYCORE_SVC_POOL_BYTES)
+                                     : NULL;
+        if (s_pool_heap != NULL) {
+            multi_heap_set_lock(s_pool_heap, &s_pool_mux);
+        }
+    }
+}
+
+static bool pooled(const void *p) {
+    return s_pool != NULL && (const uint8_t *)p >= s_pool
+           && (const uint8_t *)p < s_pool + MOYCORE_SVC_POOL_BYTES;
+}
+
+// A state's block of `n` bytes in place of `p` (Lua's realloc, n > 0): the
+// pool's while it fits there, PSRAM's past MOYCORE_SVC_POOL_MAX or a full pool.
+static void *state_realloc(void *p, size_t osize, size_t n) {
+    if (s_pool_heap != NULL && n <= MOYCORE_SVC_POOL_MAX && (p == NULL || pooled(p))) {
+        void *q = p == NULL ? multi_heap_malloc(s_pool_heap, n)
+                            : multi_heap_realloc(s_pool_heap, p, n);
+        if (q != NULL) {
+            return q;
+        }
+        s_pool_misses++;
+    }
+    if (p == NULL || !pooled(p)) {
+        return mem_realloc(p, n);
+    }
+    void *q = mem_realloc(NULL, n);         // out of the pool: past its max, or it is full
+    if (q != NULL) {
+        memcpy(q, p, osize < n ? osize : n);
+        multi_heap_free(s_pool_heap, p);
+    }
+    return q;
+}
+
+static void state_free(void *p) {
+    if (pooled(p)) {
+        multi_heap_free(s_pool_heap, p);
+    } else {
+        moy_kfree(p);
+    }
+}
+
+bool moycore_svc_pool_stats(size_t *high, uint32_t *misses) {
+    *high = 0u;
+    *misses = s_pool_misses;
+    if (s_pool_heap == NULL) {
+        return false;
+    }
+    multi_heap_info_t i;
+    multi_heap_get_info(s_pool_heap, &i);
+    *high = MOYCORE_SVC_POOL_BYTES - i.minimum_free_bytes;
+    return true;
+}
+#else
+void moycore_svc_reserve(void) {
+}
+
+static void *state_realloc(void *p, size_t osize, size_t n) {
+    (void)osize;
+    return mem_realloc(p, n);
+}
+
+static void state_free(void *p) {
+    moy_kfree(p);
+}
+
+bool moycore_svc_pool_stats(size_t *high, uint32_t *misses) {
+    *high = 0u;
+    *misses = 0u;
+    return false;
+}
+#endif
+
 // The state's allocator: every byte it holds counted, HEAP_MAX the cap and
 // the board's budget the services' sum's.
 static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
@@ -195,7 +283,7 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
         osize = 0;
     }
     if (nsize == 0) {
-        moy_kfree(ptr);
+        state_free(ptr);
         s->heap -= (uint32_t)osize;
         __atomic_sub_fetch(&s_held, (uint32_t)osize, __ATOMIC_RELAXED);
         return NULL;
@@ -214,7 +302,7 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
             return NULL;
         }
     }
-    void *p = mem_realloc(ptr, nsize);
+    void *p = state_realloc(ptr, osize, nsize);
     if (p != NULL) {
         s->heap += (uint32_t)nsize - (uint32_t)osize;
         __atomic_add_fetch(&s_held, (uint32_t)nsize - (uint32_t)osize, __ATOMIC_RELAXED);
@@ -527,6 +615,15 @@ static int l_open_env(lua_State *L) {
 
 // -- the life ------------------------------------------------------------------------
 
+// The extents its scripts lie in given back (moy_code_uses.h): its state,
+// which pointed into them, is closed or was never made.
+static void code_end(svc_t *s) {
+    if (s->code.n != 0u && moy_code_uses_end != NULL) {
+        moy_code_uses_end(&s->code);
+    }
+    s->code.n = 0;
+}
+
 static void end(svc_t *s, int32_t code) {
     if (s->L != NULL && s->mb_open) {
         lua_settop(s->L, 0);
@@ -542,6 +639,7 @@ static void end(svc_t *s, int32_t code) {
         lua_close(s->L);
         s->L = NULL;
     }
+    code_end(s);
     s->co = NULL;
     moy_kfree(s->src);
     s->src = NULL;
@@ -952,6 +1050,7 @@ static svc_t *row_of(uint32_t h) {
 static void row_free(uint32_t slot) {
     svc_t *s = s_row[slot];
     row_put(slot, NULL);
+    code_end(s);
     #if MOY_TASK_SVC_PSRAM
     if (s->task != NULL) {
         moy_task_delete(MOY_TASK_SVC, s->task);
@@ -976,7 +1075,8 @@ static uint32_t handle_of(uint32_t slot) {
 
 int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *chunks,
                       size_t count, const char *env, size_t envn,
-                      const struct moy_app_run *app, uint32_t start_ms, uint32_t *h) {
+                      const struct moy_app_run *app, uint32_t start_ms,
+                      struct moy_code_uses *code, uint32_t *h) {
     if (count == 0) {
         return MOYCORE_SVC_BAD;
     }
@@ -1029,12 +1129,19 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
         }
         s->own_q = 1;
     }
+    if (code != NULL) {
+        s->code = *code;                    // the service's from here: its end gives them back
+        code->n = 0;
+    }
     row_put(slot, s);
     #ifdef SVC_TASKS
     if (!moy_task_spawn(MOY_TASK_SVC, svc_task, s, &s->task)) {
         row_put(slot, NULL);
         if (s->own_q) {
             moy_evq_close(pid);
+        }
+        if (code != NULL) {
+            *code = s->code;                // the caller's, as if never handed
         }
         moy_kfree(copy);
         moy_kfree(envc);
@@ -1166,6 +1273,7 @@ void moycore_svc_reset(void) {
                 end(s, MOY_PROC_KILLED);
             }
             row_put(i, NULL);
+            code_end(s);
             moy_kfree(s);
         }
     }

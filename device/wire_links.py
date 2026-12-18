@@ -88,7 +88,7 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
             from shell_servers import ShellInstall
             ws.cart_own = ws.updater.own_index()
             ws.addon = web_addon.AddonStep(ShellInstall(ws), ws.updater.own_index,
-                                           absent=True)
+                                           absent=True, reserve=web_addon.CONSOLE_RESERVE)
         except Exception as exc:  # noqa: BLE001
             log("boot", "browser console add-on step unavailable: %s" % exc)
     if c6_updater is not None and ws.updater is not None:

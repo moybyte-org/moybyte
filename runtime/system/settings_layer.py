@@ -57,7 +57,8 @@ from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
         "DIAG SD LOG": "Diag SD log", "UPGRADE C6 RADIO": "Upgrade C6 radio",
-        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad"}
+        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
+        "USE SD CARD": "Use SD card"}
 
 
 _SAID = {}                    # label -> its words, made once
@@ -186,9 +187,13 @@ class SettingsLayer(Layer):
         # The radio's slow halves, polled, never waited on (a scan or a join
         # through the P4's C6 takes seconds): the scan running, the join
         # running as (ssid, password, locked), and the wake that polls them
-        # while either runs.
+        # while either runs. A join that read as failed is still the
+        # station's to finish (the kernel's driver retries it while the
+        # radio is held), so its network stays watched as `wifi_late` and
+        # its link coming up reads as joined.
         self.wifi_scanning = False
         self.wifi_joining = None
+        self.wifi_late = None
         self._wifi_wake = None
         # Bluetooth panel, capability-gated through _bt_service(): a board
         # with no BLE service never shows the row.
@@ -509,7 +514,7 @@ class SettingsLayer(Layer):
             self.bt_devices = list(svc.settings_devices())
         except Exception as exc:  # noqa: BLE001 -- Settings must stay usable
             self.bt_devices = []
-            self.bt_msg = ("Bluetooth stopped: " + str(exc))[:40]
+            self.bt_msg = "Bluetooth stopped: " + str(exc)
             return (False, "error", None, None, self.bt_msg)
         if self.bt_sel >= len(self.bt_devices):
             self.bt_sel = max(0, len(self.bt_devices) - 1)
@@ -518,7 +523,7 @@ class SettingsLayer(Layer):
             if not status[0]:
                 self.bt_msg = "Bluetooth input is off."
             elif status[4]:
-                self.bt_msg = ("Didn't connect: " + str(status[4]))[:40]
+                self.bt_msg = "Didn't connect: " + str(status[4])
             elif state == "ready":
                 self.bt_msg = "Connected and saved."
             elif state == "scanning":
@@ -569,7 +574,7 @@ class SettingsLayer(Layer):
                 else:
                     self.bt_msg = "Couldn't pick it: forget one first."
         except Exception as exc:  # noqa: BLE001
-            self.bt_msg = ("Bluetooth stopped: " + str(exc))[:40]
+            self.bt_msg = "Bluetooth stopped: " + str(exc)
         self._bt_state = None
         self.ws.mark_dirty()
 
@@ -612,6 +617,7 @@ class SettingsLayer(Layer):
                 pop.open and pop.widget == "wifi"):
             self.wifi_scanning = False
             self.wifi_joining = None
+            self.wifi_late = None
             self._wifi_unwatch()
             self._wifi.release()
 
@@ -655,15 +661,16 @@ class SettingsLayer(Layer):
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
             self.wifi_nets = []
-            self.wifi_msg = ("Can't scan: " + str(exc))[:34]
+            self.wifi_msg = "Can't scan: " + str(exc)
         self.wifi_scanning = False
         if self.wifi_sel >= len(self.wifi_nets):
             self.wifi_sel = max(0, len(self.wifi_nets) - 1)
         ws.mark_dirty()
 
     def _wifi_watch(self):
-        """Poll the running scan or join every WIFI_POLL_MS, as the shell's
-        wake, until neither runs."""
+        """Poll the running scan or join, and a failed join's network
+        (`wifi_late`), every WIFI_POLL_MS, as the shell's wake, until none
+        is left."""
         if self._wifi_wake is not None:
             return
         import moybyte as _mb
@@ -700,8 +707,33 @@ class SettingsLayer(Layer):
                 ok = False
             if ok is not None:
                 self._wifi_settle(ok)
-        if not self.wifi_scanning and self.wifi_joining is None:
+        elif self.wifi_late is not None:
+            self._wifi_late_poll()
+        if not self.wifi_scanning and self.wifi_joining is None and self.wifi_late is None:
             self._wifi_unwatch()
+
+    def _wifi_late_poll(self):
+        """The failed join's network once more: its link up settles it as
+        joined, as if the join had said so."""
+        w = self._wifi.station()
+        try:
+            up, on, _ip = w.status() if w is not None else (False, None, None)
+        except Exception:  # noqa: BLE001 -- a station that cannot say has not joined
+            return
+        ssid = self.wifi_late
+        if not up or (on and on != ssid):
+            return
+        self.wifi_late = None
+        if self.wifi_pick == ssid:
+            self.wifi_pick = None         # its password asked again: answered
+        self.wifi_msg = ("Connected to " + str(ssid))[:34]
+        try:
+            self.wifi_known = list(w.known())
+        except Exception:  # noqa: BLE001
+            pass
+        if self.showing("setup"):
+            self._setup_back = True
+        self.ws.mark_dirty()
 
     def wifi_busy(self):
         """A scan or a join runs: the panel shows it and polls it."""
@@ -760,18 +792,19 @@ class SettingsLayer(Layer):
             self.wifi_known = list(w.known())
             self.wifi_msg = ("Saved " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Can't save: " + str(exc))[:34]
+            self.wifi_msg = "Can't save: " + str(exc)
         self.ws.mark_dirty()
 
     def _wifi_join(self, ssid, pw, locked):
         ws = self.ws
+        self.wifi_late = None
         w = self._wifi.station()
         try:
             join = getattr(w, "join", None) if w is not None else None
             ok = (join(ssid, pw) if join is not None else w.connect(ssid, pw)) \
                 if w is not None else False
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Can't connect: " + str(exc))[:34]
+            self.wifi_msg = "Can't connect: " + str(exc)
             ws.mark_dirty()
             return False
         self.wifi_joining = (ssid, pw, locked)
@@ -791,7 +824,7 @@ class SettingsLayer(Layer):
         self.wifi_joining = None
         self.wifi_msg = ("Connected to " + str(ssid))[:34] if ok \
             else ("That password didn't work." if pw
-                  else "Couldn't connect.")
+                  else "Couldn't connect. Pick it to try again.")
         w = self._wifi.station()
         card = None
         if w is not None:
@@ -806,6 +839,9 @@ class SettingsLayer(Layer):
             ws.confirm.tell(card[0], card[1])
         elif not ok and locked and not pw:
             self._wifi_ask(ssid)
+        if not ok and w is not None:
+            self.wifi_late = ssid
+            self._wifi_watch()
         if ok and self.showing("setup"):
             self._setup_back = True       # the setup's Wi-Fi step, from the next frame
         ws.mark_dirty()
@@ -822,7 +858,7 @@ class SettingsLayer(Layer):
             self.wifi_known = list(w.known())
             self.wifi_msg = ("Forgot " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
-            self.wifi_msg = ("Can't forget: " + str(exc))[:34]
+            self.wifi_msg = "Can't forget: " + str(exc)
         ws.mark_dirty()
 
     def _wifi_cancel(self):

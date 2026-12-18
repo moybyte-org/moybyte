@@ -92,7 +92,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     draw composes the wallpaper backdrop -> the tab row and the cards (`grid`,
     ws.launcher) -> the top bar; input is the grid nav / selection, dispatching
     the active tab's tap (ws.home.launch_selected). Owns the cursor's hover state
-    (_lhover), the tab-row focus; `grid` is the single source
+    (_lhx, _lhy), the tab-row focus; `grid` is the single source
     it reads. `HomeWindowLayer` is the same home in a window."""
 
     id = "launcher"
@@ -105,7 +105,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     def __init__(self, ws, names):
         self.ws = ws
         self._NAMES = names
-        self._lhover = (-1, -1)       # the last pointer sample (a release is not a move)
+        self._lhx = self._lhy = -1    # the last pointer sample (a release is not a move)
         self._back_tip = False        # a mouse rests on the bar's way back to the desk
         self._tip_at = [None, None, None]   # its pill's (w, h), and the layout and look it was laid out in
         self._on_open = self._band_open     # the handheld band's card opened (`Carousel.on_open`)
@@ -115,15 +115,17 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # stacks megabytes of writes on a board): the band table's
         # (`_band_key`), the hint strip's and the caption band's (`_beside`),
         # and the rects `_beside` drew.
-        self._sk = _Keyed()
-        self._bk = _Keyed()
+        self._sk = _Keyed(17)
+        self._bk = _Keyed(3)
         self._keys = array("i", [-1, -1])
         self._keyed_gen = -1          # the cover gen `_band_key` keyed the band under
-        self._hk = _Keyed()
+        self._hk = _Keyed(5)
         self._beside_drew = []
         self._beside_fn = self._beside   # bound once: `_band_frame` hands it each step
+        self._backdrop_fill_fn = self._backdrop_fill   # ...and the band's ground, each band frame
+        self._name_beside_fn = self._name_beside       # ...and the naming a whole paint hands
         # what the hint strip's key was made of, and the key (`_outside_key`)
-        self._ok = [None, None, None, None, None, None, None, None, None, None, None]
+        self._ok = [None, None, None, None, None, None, None, [None] * 5, None, None, None]
         self._st_parts = [None] * 17  # the statics key's parts (`_statics_key`)
         # Retained WHOLE-frame cache (2026-07-27, the damage-model doctrine at
         # shelf granularity): the last full home frame, captured at the END of
@@ -138,8 +140,13 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # of it would cache another screen's pixels under this frame's key.
         self._lib_cache = None        # a RETAINED cache sized to the canvas
         self._lib_key = None          # _retained_key at capture
+        self._rk = _Keyed(12)         # _retained_key's, and what it is made of
+        self._rk_row = [None] * 12
+        self._bko = _Keyed(7)        # _band_key_of's, and what it is made of
+        self._bko_row = [None] * 7
         self._paint_epoch = 0         # moy_mem.epoch() as this paint began
-        self._cap_owed = None         # (frame, key, parts) a still frame owes
+        self._cap_owed = None         # [frame, key, parts] a still frame owes (`_cap_row`)
+        self._cap_row = [0, 0, None]
         self._debt_owed = None        # the frame a step left a buffer behind (`debt_due`)
         self._lib_unsupported = False # web RecordingLayer: no pixels to copy
         # The wallpaper under the carousel band, captured on every full paint
@@ -213,19 +220,13 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         draws, the hint strip names the bar's keys under its own key
         (`_outside_key`)
         and the selected card wears the focus as its part's gen. The base's
-        six (`_statics_base`) then these, read into a kept list and made a
-        tuple only where one moved from the key the band last keyed on
-        (`_band_key`): that tuple while they stand."""
+        six (`_statics_base`) then these, read into a kept list: an int, the
+        same while they stand (`home_band._Keyed`)."""
         ws = self.ws
         g = self.grid
         look = ws.look
         v = self._st_parts
-        v[0] = cv.w
-        v[1] = cv.h
-        v[2] = ws.layout.fs
-        v[3] = look.look_gen
-        v[4] = g.band_rect()
-        v[5] = len(g.items)
+        _statics_base(ws, cv, g, v)
         v[6] = look.wallpaper_id
         mk = modal_keys(ws)
         v[7] = None if mk is _ui_draw.BAR_KEYS else mk
@@ -239,12 +240,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         v[15] = self._back_tip
         # the back key a modal's hint strip names them with (Mic+Backspace)
         v[16] = None if v[7] is None else _ui_draw.hint_text()
-        k = self._sk.v
-        i = 0
-        if k is not None:
-            while i < 17 and v[i] == k[i]:
-                i += 1
-        return k if i == 17 else tuple(v)
+        return self._sk.of_row(v)
 
     def _retained_key(self, cv, statics=None):
         """Everything the WHOLE home frame's pixels are a pure function of: the
@@ -261,13 +257,24 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         Anything that draws a pixel of the home frame and is NOT derivable
         from this tuple is a staleness bug -- the silent-cache family
         surface_model_v1.md §14.2 documents -- so additions to the home draw
-        must extend this key."""
+        must extend this key. An int, the same while they stand
+        (`home_band._Keyed`)."""
         ws = self.ws
         g = self.grid
-        return (self._statics_key(cv) if statics is None else statics, g.sel,
-                g.scroll, ws.covers.gen, self._lhover, g.items,
-                ws.carts.titled, ws.system.gen(), ws.bar_layer.shown_key("home"),
-                self._on_bar, self._sgen)
+        r = self._rk_row
+        r[0] = self._statics_key(cv) if statics is None else statics
+        r[1] = g.sel
+        r[2] = g.scroll
+        r[3] = ws.covers.gen
+        r[4] = self._lhx
+        r[5] = self._lhy
+        r[6] = g.items
+        r[7] = ws.carts.titled
+        r[8] = ws.system.gen()
+        r[9] = ws.bar_layer.shown_key("home")
+        r[10] = self._on_bar
+        r[11] = self._sgen
+        return self._rk.of_row(r)
 
     def _try_stamp_retained(self, cv, dt):
         """Present the retained home frame when nothing it depends on changed:
@@ -353,8 +360,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._band_key = None
 
     def _band_key_of(self, cv):
+        """What the band's backdrop copy is a function of: the statics'
+        base (`_statics_base`) and the wallpaper. An int, the same while
+        they stand (`home_band._Keyed`)."""
         ws = self.ws
-        return _statics_base(ws, cv, self.grid) + (ws.look.wallpaper_id,)
+        r = self._bko_row
+        _statics_base(ws, cv, self.grid, r)
+        r[6] = ws.look.wallpaper_id
+        return self._bko.of_row(r)
 
     def _capture_band_backdrop(self, cv, dt):
         """Copy the band's rect of the wallpaper just drawn -- before any
@@ -479,7 +492,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
               or self._band_key != self._band_key_of(cv)):
             return False
         else:
-            fill = self._backdrop_fill
+            fill = self._backdrop_fill_fn
         if self._search_line() is not None or self._shelf_fed():
             return False
         steps = (bd is not None and not self._lib_unsupported
@@ -523,7 +536,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         grid's selection or items (its `zone_gen`), its tab, the favourites
         (the settings rows' generation), the keys on the bar, the store's
         `can_manage`, the pointer samples the strip took (`_sgen`) and the
-        input whose keys it names (a gamepad connecting changes them)."""
+        input whose keys it names (a gamepad connecting changes them). An
+        int, the same while it stands (`home_band._Keyed`)."""
         g = self.grid
         ws = self.ws
         m = self._ok
@@ -536,7 +550,13 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if not (m[1] == zg and m[0] is g and m[2] == g.tab and m[3] == sg and m[4] == tk
                 and m[5] == cm and m[6] is g.favorite_for and m[9] == pg and m[10] == hk):
             it = self.favourable()
-            m[7] = (self.zone_verbs(), it is not None and ws.carts.is_favorite(it), tk, pg, hk)
+            r = m[7]
+            r[0] = self.zone_verbs()
+            r[1] = it is not None and ws.carts.is_favorite(it)
+            r[2] = tk
+            r[3] = pg
+            r[4] = hk
+            m[8] = self._hk.of_row(r)
             m[0] = g
             m[1] = zg
             m[2] = g.tab
@@ -546,11 +566,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             m[6] = g.favorite_for
             m[9] = pg
             m[10] = hk
-        hint = m[7]
-        now = m[8]
-        if now is None or now[0] is not hint:
-            now = m[8] = (hint, None)
-        return now
+        return m[8]
 
     def _beside(self, cv, whole, draw=True):
         """The parts outside the band a selection changes (the hint strip,
@@ -562,10 +578,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         drew = self._beside_drew
         drew.clear()
         g = self.grid
-        now = self._outside_key()
-        if now is None:
+        kh = self._outside_key()
+        if kh is None:
             return
-        kh = self._hk.of(now[0])
         held = _band.held("hint", kh)
         # where the last frame's buffer holds the frame round the band and
         # the part as this frame draws them, the part is copied out of it
@@ -598,9 +613,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         and the next step's floor takes what that buffer lacks."""
         if end == 0:
             # (the statics this frame's band key was made of: `_band_key`)
-            key = self._retained_key(self.ws.sys_canvas, self._sk.v)
+            key = self._retained_key(self.ws.sys_canvas, self._sk.n)
             if key != self._lib_key:
-                self._cap_owed = (self.ws.frame_state.frames_drawn, key, None)
+                self._owe_capture(key, None)
         elif end == -1:
             if whole:
                 self._still_debt()
@@ -613,7 +628,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         table and the parts beside it noted as this frame holds them."""
         g = self.grid
         return g.band_pass(cv, None, _band_key(self, cv, dt, g, vouch),
-                           True, _cursor_stamp(self.ws), self._name_beside if vouch else None,
+                           True, _cursor_stamp(self.ws), self._name_beside_fn if vouch else None,
                            note=True)
 
     def _band_landed(self, cv, dt, vouch=True):
@@ -661,7 +676,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         return (base,
                 (g.tab, sel, it, it and it.get("title"), it and it.get("description"),
                  gen, rows, self._dgen, g.today()),
-                (g.tab, sel, gen, self._lhover, tuple(i.get("title") for i in items),
+                (g.tab, sel, gen, self._lhx, self._lhy, tuple(i.get("title") for i in items),
                  rows, g.scroll, g.moving and ws.frame_state.frames_drawn, g.tab_focus))
 
     def _sel_rect(self):
@@ -714,11 +729,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         wm = ws.wm
         if ws.animating(dt, False):
             return False
-        top = getattr(wm, "top_kind", None)
-        if top is not None and top() != self.id:
+        # (hasattr, then the call: a bound method a frame is a heap object a frame)
+        if hasattr(wm, "top_kind") and wm.top_kind() != self.id:
             return False
-        alone = getattr(wm, "content_alone", None)
-        return alone is not None and alone()
+        return hasattr(wm, "content_alone") and wm.content_alone()
 
     def _note_still(self, cv, parts, bar=None):
         """Name this painted frame's parts in the band host's paint
@@ -733,9 +747,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         _band.held("sel", self._slk.of(parts[1]))
         _band.held("shelf", self._shk.of(parts[2]))
         _band.held("bar", bar)
-        now = self._outside_key()
-        if now is not None:
-            _band.held("hint", self._hk.of(now[0]))
+        kh = self._outside_key()
+        if kh is not None:
+            _band.held("hint", kh)
         return _band.held_all()
 
     def _try_still_frame(self, cv, dt):
@@ -751,12 +765,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if parts is None or not self._content_alone(dt):
             return False
         bar = ws.bar_layer.shown_gen("home")
-        now = self._outside_key()
+        kh = self._outside_key()
         kb = self._stk.of(parts[0])
         ks = self._slk.of(parts[1])
         kd = self._shk.of(parts[2])
         kr = bar
-        kh = self._hk.of(now[0])
         g = self.grid
         fed = self._shelf_fed()
         g.begin_band_host(cv)
@@ -820,7 +833,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             # nothing waits on the board (`capture_due`)
             key = self._retained_key(cv)
             if key != self._lib_key:
-                self._cap_owed = (ws.frame_state.frames_drawn, key, parts)
+                self._owe_capture(key, parts)
         else:
             self._still_debt()
         return True
@@ -841,6 +854,13 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         ws = self.ws
         if owed is not None and owed + 1 == ws.frame_state.frames_drawn and not self.grid.moving:
             ws.mark_dirty()
+
+    def _owe_capture(self, key, parts):
+        """Owe the retained frame of this frame, under `key` (`capture_due`)."""
+        o = self._cap_owed = self._cap_row
+        o[0] = self.ws.frame_state.frames_drawn
+        o[1] = key
+        o[2] = parts
 
     def capture_due(self):
         """Take the retained frame a still frame owed (`_cap_owed`) on an
@@ -985,7 +1005,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # (the band's kept table records this paint: the cursor's stamp about
         # to land on top in it, and the parts beside the band named)
         end = self.grid.draw(cv, _band_key(self, cv, dt, self.grid, True),
-                             _cursor_stamp(ws), self._name_beside)
+                             _cursor_stamp(ws), self._name_beside_fn)
         self._band_landed(cv, dt)
         if carousel and self.grid.desk():
             self._draw_details(cv)
@@ -1203,12 +1223,15 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if grid.band_point(px, py, click, down):
             ws.mark_dirty()
         if click or down:
-            self._lhover = (px, py)
+            self._lhx = px
+            self._lhy = py
             return True
-        if self._lhover == (-1, -1):
-            self._lhover = (px, py)
-        elif (px, py) != self._lhover:
-            self._lhover = (px, py)
+        if self._lhx == -1 and self._lhy == -1:
+            self._lhx = px
+            self._lhy = py
+        elif px != self._lhx or py != self._lhy:
+            self._lhx = px
+            self._lhy = py
             i = grid.tile_at(px, py)
             if i is not None and i != grid.sel:
                 grid.sel = i
@@ -1254,7 +1277,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if grid.band_point(px, py, click, down):
             ws.mark_dirty()
         if click or down:
-            self._lhover = (px, py)
+            self._lhx = px
+            self._lhy = py
         return True
 
     def context(self, x, y):

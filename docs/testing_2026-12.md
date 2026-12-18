@@ -149,7 +149,7 @@ after both boards' suites end. Solo runs of multiplayer carts arm no radio
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
   Zeros' tests and the consoles' web console), `journey` (the first-run
-  setup walked to a first make, #28), `perf` (the probes and the drift
+  setup walked to a first make, #129), `perf` (the probes and the drift
   test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
@@ -262,7 +262,7 @@ set.
 | desk idle loop ms | consoles | history band | start and end probes |
 | internal SRAM free, largest block, low-water; PSRAM free, largest, low-water; gc held and live after a collect | every board | history band at the start probe; drift band at the end (below) | start and end probes |
 | the code area (size, used, free, held, by kind), the Lua heap, the buffer registry | consoles (None where a board lacks the area or the meter) | history band, loose for the area (`perf_pass.CODE_BAND`) | start and end probes |
-| what one cart per runtime leaves behind, opened and closed `perf_pass.CYCLES` times: the heaps, the Lua heap, the registry, the code area | consoles, each runtime the board has (None where it lacks one) | `tools/perf_drift.py`'s CYCLE floors (a move past one fails, read twice), and the history band | `test_perf_memory_cycle` |
+| what one cart per runtime leaves behind, opened and closed `perf_pass.CYCLES` times after one that warms it, every memory read after each: internal SRAM (free, largest, low, by part), PSRAM (free outside the gc heap, largest, low, by the ledger's kinds), the gc heap, the Lua heaps, the buffer registry, the code area by kind. A figure's leak is its last read less the best of them, so a pool the session made before the cycle and the cycle let go is none | consoles, each runtime the board has; the Zeros, an app's Lua service and (the C3) a C module in place; None where a board lacks the runtime or the memory | `tools/perf_drift.py`'s CYCLE floors (a leak past one fails, read twice; a low-water is information), and the history band (`leak ` metrics) | `test_perf_memory_cycle`; a Zero's `test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind` |
 | the roster's drawn fps and frame ms | consoles | history band | in the test that runs the cart. Star Catcher, Sakura Lua and Brick Siege Lua already run (`cart_runs_and_exits`, the front-run checks); Brick Siege and Letter Blitz get one launch each |
 | window drag fps and frame ms | windowed tier | history band | the drag test, which also holds `a_drag_touches_no_storage_and_rebuilds_no_cache` and the `wm` meters |
 | Jet Teapot uncapped fps and frame ms | `moy_wasm` | history band; it replaces `JET_*_FPS_FLOOR` | the one Jet run (S4) |
@@ -366,8 +366,8 @@ both a fresh and an after-suite record):
 
 The known sources this test names:
 
-- **#248.** The gc heap grows by doubling and never gives an area back.
-  That is the gc-held step.
+- **#248.** The gc heap grows by whole areas, and an area one survivor
+  holds stays for the session. That is the gc-held step.
 - **The internal largest block halving after a suite** on all four
   consoles compared. The CoreS3, which has no fresh record, shows the same
   block as its noisiest heap metric between runs (A4).
@@ -375,14 +375,14 @@ The known sources this test names:
 - **#276.** The C3's internal RAM under an SSH session.
 - **The Guition P4's popover close**, slower after a fresh boot than deep
   in a session (#248's first item). This is drift in the other direction,
-  and the probe catches it once the popover close is in the probe set.
+  and the probe's `modal close frame` reads it.
 
 **How the drift checks hold.** They are three (`tests/glass/test_perf.py`):
 the rates (`test_perf_drift_rates`: the idle loop, Star Catcher's fps and
 frame) assert from the first day; the gc heap and PSRAM free outside it
-(`test_perf_drift_gc_heap`, GitLab #62, which carries GitHub issue 248) and
+(`test_perf_drift_gc_heap`, #248) and
 internal SRAM's free, largest block and parts (`test_perf_drift_internal_sram`,
-GitLab #91) hold two bounds (owner, 2026-12-05, replacing the strict xfails
+#360) hold two bounds (owner, 2026-12-05, replacing the strict xfails
 of 2026-11-27, which could not fail on a session that lost more):
 
 - **The allowance** (`tools/perf_drift.py`'s `ALLOWANCE`): each console may
@@ -524,20 +524,20 @@ Appendix B marks each move. Most have a host test already:
 ### CI serial against local xdist
 
 `tools/preflight.sh` and `make test` run the host suite under xdist with its
-`serial` tests deselected, then the `serial` tests alone; the GitHub workflow
-(`.github/workflows/ci.yml`, two shards a Python version by
-`tools/ci_shard.py`) scheduled the same way, and has run nothing since GitHub
-flagged the organisation (2026-11-28). A test
+`serial` tests deselected, then the `serial` tests alone, and GitHub Actions'
+host suite (`.github/workflows/ci.yml`: nightly on dev, by hand, and on a
+release tag; owner, 2026-12-15) schedules it the same way. A test
 that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
-does). A serial CI beside an xdist preflight is how a timing pin passed in
-one and failed in the other.
+does). Preflight's browser lane schedules its suites the same way: the boot
+chime's beat (`tests/test_web_chime_e2e.py`) is heard late when other
+Chromes starve its audio thread. A serial CI beside an xdist preflight is how
+a timing pin passed in one and failed in the other.
 
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
-- The second Python version (3.10, the floor `pyproject.toml`'s
-  `requires-python` names, beside the CI image's 3.11) ran only in dev's
-  GitHub nightly (`.github/workflows/nightly.yml`, owner, 2026-11-28), which
-  has not run since that day: preflight runs 3.11 alone.
+- The host suite runs under Python 3.11 alone, the CI image's, in preflight
+  and on Actions; 3.10, the floor `pyproject.toml`'s `requires-python` names,
+  runs nowhere (owner, 2026-12-15: CI stays light).
 
 ## 7. Targets and the order of work
 
@@ -548,7 +548,7 @@ flash and boot.
 
 | board | target |
 |---|---|
-| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #102) |
+| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #368) |
 | **a pass of every board** | **35 min wall**: build, flash, boot, the longest suite, the pair stage |
 
 Appendix A1 has today's numbers beside these. How the consoles get there:
@@ -917,7 +917,7 @@ the board's toml declares the absence.
 | a_folder_in_the_cart_reads_as_a_missing_file | TSWGE | 4 | – | 8/13 | KEEP |
 | a_compiled_carts_written_files_outlive_its_session | TSWGE | 4 | – | 13/24 | KEEP |
 | a_lua_cart_after_a_wasm_run_keeps_its_sram | TSWGE | 5 | – | 11/23 | KEEP |
-| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #101) |
+| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #367) |
 | a_run_with_wifi_and_ble_up_costs_at_most_a_constant | TSWGE | 3, 5 | – | 4/4 | KEEP |
 | load_unload_loop_under_a_live_cart_and_wifi | TSWGE | 3, 5 | – | 10/9 | KEEP |
 | a_compiled_app_reaches_its_roles_through_imports | TWE | 1 | – | 19/- | KEEP, add S, G |

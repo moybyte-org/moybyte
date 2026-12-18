@@ -115,7 +115,8 @@ def test_a_drawing_stands_whole_in_its_tile_letterboxed():
     import uitree as S
     import uitree_pics
     blob = moy_carts.encode_moyimg(96, 96, bytes([1]) * (96 * 96))
-    app = type("App", (), {})()             # the engine the put runs as: its pictures its own
+    # the engine the put runs as, in a handler (its run rules take the put): its pictures its own
+    app = type("App", (), {"gate": lambda self, op, k: None})()
     was, S._NOW.app = S._NOW.app, app
     try:
         S.pictures.put("t_square", data=blob.encode() if isinstance(blob, str) else blob)
@@ -134,7 +135,7 @@ def test_a_picture_key_is_its_apps_alone():
     its own gen, and a put outside a handler is refused (S06)."""
     import pytest
     import uitree as S
-    a, b = type("A", (), {})(), type("B", (), {})()
+    a, b = (type(n, (), {"gate": lambda self, op, k: None})() for n in "AB")
     was = S._NOW.app
     try:
         S._NOW.app = a

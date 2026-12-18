@@ -1,4 +1,4 @@
-"""The kids desk (#86 step 3, owner 2026-11-30): a preset, not a policy.
+"""The kids desk (#354 step 3, owner 2026-11-30): a preset, not a policy.
 
 Offered at the end of the setup (runtime/system/setup_ui.py's `kids` step)
 and turned off by Settings' plain Grown-up desk row: Paint, Music, My Art and the
@@ -82,7 +82,7 @@ def test_the_kids_desk_opens_the_handbook_on_start_here(tmp_path, board):
     assert ws.spine.open_app(book)
     book.show("v.circ", deep=False)                      # left on the Verb reference
     drv.frame(DT)
-    assert H.s.part == "verbs"
+    assert H.s.part == "lookup"
     if board == "p4":
         ws.wm.close_window_kind("handbook")
     else:
@@ -99,7 +99,7 @@ def test_the_kids_desk_opens_the_handbook_on_start_here(tmp_path, board):
     for _ in range(3):
         drv.frame(DT)
     assert ws.wm.input_kind() == "handbook"
-    assert H.s.part == "start" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Welcome"
+    assert H.s.part == "learn" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Hello!"
 
 
 def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):

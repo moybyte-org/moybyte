@@ -12,20 +12,18 @@
 #   -- button kinds                   use_buttons, button_unreadable, begin_frame, primary_warnings
 #   -- list rows and grid cells       row, cell
 #   -- the classic game-canvas button family  game_btn, mini_btn, toolbar
-#   ui_frame                          a host begins an app's frame of runtime/toolkit/ui.py's verbs
+#   ui_frame                          a host begins a frame of drawing into an app's context
 #   text_words                        a text view's syntax words (C); text_tones, its code tones
 #   -- the halves re-exported         ui_scroll's ScrollRegion, ui_host's AppHost and Hold, ui_cover's covers, ui_font's print font
-"""The toolkit's engine layer: the rect-taking widgets under the public UI API.
+"""The toolkit's engine layer: the rect-taking widgets the shell draws with.
 
-`runtime/toolkit/ui.py` is the public UI API (docs/history/ui_api_2026-10.md), the verbs every
-app and cart draws with; this module is what lies under them and what the
-chrome keeps (§7 there): the rect-taking widgets -- buttons, rows, cells, tab
-rows, status rows, panels -- the marks (`focus`, `current`), the theme's shape, depth and
-fonts, and `ui_frame`, which a host calls to begin an app's frame of verbs.
-The one scroll model is `ui_scroll`'s, an app's host side `ui_host`'s and a
-coverless cart's cover `ui_cover`'s; this module re-exports their names.
-The shell's apps not yet moved onto the verbs draw here too, and
-tests/test_ui_public.py pins which. The rect algebra is `runtime/toolkit/ui.py`'s.
+An app draws with the UI tree (native/moy_uitree, docs/app_api_v1.md §3); this
+module is what the shell's surfaces and the chrome draw with: the rect-taking
+widgets -- buttons, rows, cells, tab rows, status rows, panels -- the marks
+(`focus`, `current`), the theme's shape, depth and fonts, and `ui_frame`, which
+a host calls to begin a frame of drawing into an app's context. The one scroll
+model is `ui_scroll`'s, an app's host side `ui_host`'s and a coverless cart's
+cover `ui_cover`'s; this module re-exports their names.
 Design rules (deliberate, argued in the redesign thread):
 
   * IMMEDIATE MODE, and the bodies are C: each widget is one call into
@@ -34,8 +32,7 @@ Design rules (deliberate, argued in the redesign thread):
     renders identically on the host, every board and the browser. No retained tree, no per-frame
     allocation beyond small tuples. tests/ui_twin.py keeps the Python bodies
     as the oracle.
-  * Widgets take RECTS; the per-surface Layout classes keep owning reflow,
-    with `runtime/toolkit/ui.py`'s rect algebra.
+  * Widgets take RECTS; the per-surface Layout classes own reflow.
   * Colors come from the semantic theme tokens (chrome.theme_colors -- surface/ink/
     focus/value/danger/...), so restyling an app means routing it
     through this module, not hunting literals. A button names its KIND
@@ -1541,6 +1538,7 @@ def modal_drop(cv):
 # perf's argument slots in its array('h') of sixteen
 PERF_RIGHT, PERF_BOTTOM, PERF_FPS, PERF_FRAME, PERF_DETAIL, PERF_FS, PERF_DESK, PERF_DRAW = range(8)
 PERF_PARTS = 8
+PERF_KEPT = 12288       # the bytes fps_chip's `kept` takes (moy_ui.h's MOY_UI_PERF_KEPT)
 
 
 def perf(cv, th, args, words, out):
@@ -1552,6 +1550,24 @@ def perf(cv, th, args, words, out):
     idle in tenths of a ms -- and `words` its NUL-separated labels; the box
     it covers into `out`, an array('i', 4). Allocates nothing."""
     _C.perf(cv, _LOOK if th is _TH else _look(th), args, words, out)
+
+
+def fps_chip(args, words, out, kept):
+    """The perf HUD over a game's frame: `chip(cv, th)`, which paints
+    `perf`'s chip (and with `PERF_DETAIL` its card) on canvas `cv` in theme
+    `th` from `args`, `words` and `out` as `perf` takes them, in one native
+    call with these bound: in the shell's faces whatever the app-cart
+    boundary, the chip alone painted from what it keeps in `kept` (a
+    bytearray(PERF_KEPT) the chip holds for it alone) under the look's epoch,
+    pixel for pixel perf's (moy_ui_perf_kept), and with `PERF_DRAW` its box
+    marked drawn over the painted frame, as `overdrew` marks one. A game
+    frame reaches it with the caches cold, where every name Python looks up
+    is dear (#250), hence the binding. Allocates nothing."""
+    perf, pf = _C.perf, _PF
+
+    def chip(cv, th):
+        perf(cv, _LOOK if th is _TH else _look(th), args, words, out, kept, pf)
+    return chip
 
 
 def scrim(cv, th, rect, src=None, also=None, alpha=None):
@@ -1728,13 +1744,13 @@ def mark_reach(item="cell"):
     return _C.mark_reach(_MARK_KIND[item])
 
 
-# -- the public UI API's host side (docs/history/ui_api_2026-10.md) ----------------------
+# -- an app's frame, its host side -------------------------------------------------
 #
-# runtime/toolkit/ui.py's verbs draw into UI_TARGET: the running app's context (its
-# focus, the stops its last frame drew, each id's kept state: bytes it keeps
-# between frames), the canvas and the look. A host begins each frame of an
-# app's verbs with ui_frame, before the app's update, so `ui.keys_taken()`
-# answers there.
+# What draws into an app's context draws into UI_TARGET: the running app's
+# context (its focus, the stops its last frame drew, each id's kept state:
+# bytes it keeps between frames), the canvas and the look. A host begins each
+# frame with ui_frame, before the app's update, so what the context answers
+# about the keys (`api_keys_taken`) is this frame's there.
 
 UI_TARGET = [None, None, 0, 0]  # the frame's context, canvas, look and desk flags
 _DESK = 1                               # moy_ui.h's MOY_UI_DESK

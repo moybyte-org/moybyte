@@ -29,6 +29,14 @@ tier, on a bigger glass."""
 # over the tap floor (`chrome.MIN_TAP_MM`, 4.5).
 diagonal_in = 10.1
 
+[canvas]
+# What the glass canvas is given (device/device_canvas.py's DeviceCanvas),
+# the Waveshare's: the same 1024x600 desk on the same PPA. A layer's
+# in-place shift (LAYER_SHIFT_COST, measured in #58) is the 2D-DMA's.
+layer_shift_cost = 500
+# The slide between two screens (SLIDE_MS, runtime/shell/screens.py), ms.
+slide_ms = 180
+
 # ---------------------------------------------------------------------------
 
 [modules]
@@ -181,16 +189,19 @@ isr_ring_max = 1024
 isr_iram = 1
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus (the 1-bit `sdmmc0` row) and
 # panel (the EK79007, its reset MOY_DSI_LCD_RST_GPIO in mpconfigboard.cmake).
 # `screen` is its text screen's driver: the kernel's splash over MIPI-DSI at
-# the geometry mpconfigboard.h gives the kernel's screens. No `net`: the C6
-# runs Elecrow's factory slave, whose ESP-Hosted major is unread, and the
-# installer speaks the network only over a slave that agrees with its host
-# (native/moy_installer/README.md, sections 2 and 6), so this board's
-# installer installs from a card.
+# the geometry mpconfigboard.h gives the kernel's screens. `net` is its
+# network source with no card in use (`hosted`: the C6 over ESP-Hosted, the
+# host the OS carries), so a console that keeps Use SD card off updates over
+# the air. The installer speaks the network only over a slave that agrees
+# with its host (native/moy_installer/README.md, section 2); this C6 speaks
+# ESP-Hosted major 2, Elecrow's factory slave (2.12.3) and the Waveshare's
+# `c6_slave/` image it runs alike.
 screen = "dsi"
+net = "hosted"
 # The installer's partition is written only by a cable: this much of it stays
 # free for what the installer may yet carry (its build's guard,
 # tools/installer_build.py place).
@@ -199,14 +210,20 @@ headroom_floor_kib = 256
 [image]
 # The OTA-slot headroom this board's app image keeps. The build FAILS under it
 # (moybyte_app_size_guard, tools/esp32_build_lib.sh, MOYBYTE_ALLOW_UNDER_FLOOR=1
-# for an experiment). The one slot is 8.5 MiB beside the installer (#111), the
+# for an experiment). The one slot is 8.5 MiB beside the installer (#385), the
 # 16 MB P4s' table; the two 6.5 MiB slots before it could no longer hold the
 # image (2026-12-11). Floor 0 (owner, 2026-11-07): with no users the slots are
 # still ours to resize.
 headroom_floor_kib = 0
 
+[lua]
+# The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
+# moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
+# 48 KB, kept, as on every P4 (docs/chip_divergences_2026-12.md).
+desk_floor_kib = 48
+
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the auto-built vfs tail's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte

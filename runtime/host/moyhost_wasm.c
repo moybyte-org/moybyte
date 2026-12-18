@@ -44,8 +44,10 @@
 #include "moy_audio.h"
 #include "moy_wasm.h"
 #include "moy_wasm_footprint.h"
+#include "moycore_imports.h"
 #include "moycore_run.h"
 #include "moycore_lua.h"
+#include "moycore_files.h"
 #include "moy_files.h"
 #include "moy_ui_run.h"
 #include "moy_app_run.h"
@@ -236,7 +238,7 @@ static const char *or_oom(const char *msg, const char *what)
  * host twin refuses a cart over its configured limit by the same arithmetic
  * a board refuses one over its free PSRAM. `pages_from` is the board's
  * moy_pages_from(): 0 for a board with no page window, every block in one
- * piece, as the host is (wasm_host.PAGES_FROM). */
+ * piece, as the host is (moy_wasm.PAGES_FROM, runtime/host/moy_wasm.py). */
 void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uint64_t *total,
                   uint64_t *block)
 {
@@ -244,7 +246,7 @@ void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uin
 }
 
 /* interp_footprint's twin: the host always interprets a cart's own main.wasm
- * (there is no AOT tier here), so this is the one WasmHostRuntime sizes by. */
+ * (there is no AOT tier here), so this is the one the host's moy_wasm sizes by. */
 void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from,
                          uint64_t *total, uint64_t *block)
 {
@@ -258,6 +260,18 @@ uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int shape, uint64_
                         uint64_t free_, uint64_t room)
 {
     return moy_wasm_usable_free(memory, module_len, shape, pages_from, free_, room);
+}
+
+/* What the module head `head` imports from "moy" that `rows` (NULL: this
+ * library's own table, moy_wasm_natives) cannot link, into `out`: the
+ * boards' one comparison (native/moycore/moycore_imports.h). */
+int hw_wasm_missing(const uint8_t *head, size_t n, const NativeSymbol *rows, uint32_t nrows,
+                    char *out, size_t cap)
+{
+    if (rows == NULL) {
+        rows = moy_wasm_natives(&nrows);
+    }
+    return moycore_wasm_missing(head, n, rows, nrows, out, cap);
 }
 
 /* The app ABI's import adapter (native/moy_app/moy_app_wasm.h), in this same
@@ -720,6 +734,7 @@ int hw_tick(host_wasm *r, float dt, int draw, char *err, int errlen)
     if (moy_wasm_update(&r->w, dt, err, (size_t)errlen)) return trapped(r);
     if (draw && !r->w.quitting && moy_wasm_draw(&r->w, err, (size_t)errlen))
         return trapped(r);
+    moycore_run_pmem_tick(&WRUN.c);        /* the frame's end: the run's save */
     return 0;
 }
 
@@ -749,8 +764,43 @@ int hw_pmem_image(host_wasm *r, int32_t *out, int n)
 void hw_pmem_load(host_wasm *r, const int32_t *in, int n)
 { if (r->rh) moycore_run_pmem_load(&WRUN.c, in, n); }
 
+/* Where the run saves its pmem (moycore_run_pmem_to), and its save now
+ * (moycore_run_pmem_flush). */
+int hw_pmem_to(host_wasm *r, const char *path)
+{ return r->rh ? moycore_run_pmem_to(&WRUN.c, path) : 0; }
+
+int hw_pmem_flush(host_wasm *r)
+{ return r->rh ? moycore_run_pmem_flush(&WRUN.c) : 0; }
+
+/* The run's world from its cart's folder (moycore_files.h, THE RUN'S WORLD):
+ * its pmem, and with `world` its map, tile flags and, where `scenes`, its
+ * scenes. Before hw_load. 0, or 1 with no memory. */
+int hw_world(host_wasm *r, const char *dir, int world, int scenes)
+{
+    if (!r->rh) return 1;
+    hw_row(r);
+    if (moycore_files_world(&WRUN.c, dir, world) != 0) return 1;
+    return world && scenes && moycore_files_scenes(dir) != 0;
+}
+
 int hw_get_view(host_wasm *r, int *w, int *h)
 { return r->rh ? moycore_run_view(&WRUN.c, w, h) : 0; }
+
+/* The run's handle (moycore_run_handle), 0 once its row has gone: what
+ * runtime/host/moycore.py's `use` and `runs` hold a compiled run by. */
+uint32_t hw_handle(host_wasm *r)
+{ return r != NULL && r->rh && moycore_run_of(r->rh) != NULL ? r->rh : 0u; }
+
+/* The run's row made current, as a board's `moycore.use` makes it: the
+ * kernel's Player ticks the current row (moycore_frame). 1, or 0 once the
+ * row has gone. */
+int hw_use(host_wasm *r)
+{
+    moycore_run *row = r != NULL && r->rh ? moycore_run_of(r->rh) : NULL;
+    if (row == NULL) return 0;
+    moycore_run_use(row);
+    return 1;
+}
 
 /* The manifest's "audio_ring": `snd`'s queue `depth` frames deep, in the
  * boards' range (native/moy_audio/moy_audio_snd.h's 64..65536). 0, or -1
@@ -777,6 +827,11 @@ void hw_free(host_wasm *r)
 {
     if (!r) return;
     if (r->rh) hw_release(r);
+    /* Its process row names its engine no longer: a process that outlives
+     * its run (ended, not yet reaped) must not answer for the next run
+     * allocated where this one was (moy_proc_of_engine). */
+    uint32_t ph = moy_proc_of_engine(&r->w);
+    if (ph) moy_proc_bind(ph, NULL, NULL);
     for (host_wasm **p = &G_RUNS; *p; p = (host_wasm **)&(*p)->next)
         if (*p == r) {
             *p = (host_wasm *)r->next;

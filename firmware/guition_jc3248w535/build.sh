@@ -64,10 +64,10 @@ moybyte_patch_gc_run_hints
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
-# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+# every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
-# (tools/patch_gc_stack_psram.py, #96).
+# (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
@@ -94,7 +94,7 @@ moybyte_patch_gc_ledger
 #    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
 moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
-# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #386).
 moybyte_patch_gc_shrink_tail
 
 # 2b) Un-static esp_native_code_free_all (#66) -- shared with both siblings.
@@ -105,9 +105,9 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
-# A saved copy's machine code runs in place from the code area (#81).
+# A saved copy's machine code runs in place from the code area (#320).
 moybyte_patch_native_in_place
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
@@ -143,6 +143,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board denies
 # native/moy_usbdisk, so TinyUSB's MSC class is not built.
 
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# unmeasured on this board's QSPI panel, whose flush did not take the inline patch the T-Deck's did.
 # DECLINED moybyte_patch_p4_dsi_underrun -- an ESP32-P4 silicon patch (#106):
 # the MIPI-DSI bridge-underrun ISR. This board has no DSI peripheral.
 

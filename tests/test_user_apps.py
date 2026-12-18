@@ -25,6 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from web_host import import_web_boot
+
 ROOT = Path(__file__).resolve().parent.parent
 
 from runtime import app_context as _ac        # noqa: E402
@@ -787,9 +789,9 @@ def test_a_proven_app_opens_with_no_settings_write(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     writes = _count_writes(monkeypatch)
     _open(ws, "Notes")
-    assert len(writes) == 1                  # the arm, carrying the recent rows
+    assert len(writes) == 1                  # the arm, carrying the play record
     notes = ws.cart["path"]
-    assert writes[0]["desk_mru"][0] == notes
+    assert notes in writes[0]["plays"]
     _frames(ws, CrashGuard.HEAL_FRAMES + 1)
     assert writes[-1][crash_guard.KEY]["proven"]["moybyte.notes"]   # the heal
     ws.home.go_home()
@@ -1041,7 +1043,7 @@ def test_a_pages_site_carts_are_its_own_and_a_dropped_cart_is_asked(tmp_path):
         if str(root / p) not in sys.path:
             sys.path.insert(0, str(root / p))
     try:
-        import web_boot
+        web_boot = import_web_boot()
     except Exception as exc:  # noqa: BLE001 -- a wasm-only dep would skip, not fail
         pytest.skip("web_boot not importable on the host: %s" % exc)
     from runtime import moy_sync

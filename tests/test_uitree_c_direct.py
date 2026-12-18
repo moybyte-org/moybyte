@@ -1,8 +1,8 @@
-"""The C engine's board build mode (`uitree_c.BUILD = "direct"`): the build's
-calls keep each template's and condition's source and C compiles it at
-lowering. Every build-stage mistake the reference raises is raised there too,
-with the same code: the template and condition codes from C's compiler, the
-rest from the Python checks the build still makes.
+"""The C engine's compiler is every template's and condition's: the build's
+calls keep each source and C compiles it at lowering. Every build-stage
+mistake the reference raised is raised there too, with the same code: the
+template and condition codes from C's compiler, the rest from the Python
+checks the build still makes.
 
 - the planted mistakes of tests/test_uitree_mistakes.py's PY table that the
   reference raises at build, each built on both;
@@ -163,7 +163,6 @@ def _answer(mod):
     import uitree_c
     eng = uitree_c.CEngine(S.decl_of(mod), mod.build, ui_draw.AppHost(), None, _Damage())
     try:
-        assert eng.direct
         eng._ready()
     except uitree_c.EngineGap:
         return "gap", 0
@@ -188,8 +187,10 @@ def test_a_mistake_raises_its_code_on_the_direct_build(case, tmp_path):
 def _build_stage():
     import test_uitree_contract as K
     import test_uitree_mistakes as M
-    # N09 is an app's (a cart's) alone: the direct build loads a module of the shell's
-    return sorted(code for code in M.PY if "build" in K.TABLE["codes"][code]["stage"] and code != "N09")
+    # N09 is an app's (a cart's) alone: the direct build loads a module of the shell's; N07 is a
+    # panes', which stand on a placed page alone, and the direct build flows; N03 is the engine's
+    # placement rule, which the reference engine never recorded
+    return sorted(code for code in M.PY if "build" in K.TABLE["codes"][code]["stage"] and code not in ("N03", "N07", "N09"))
 
 
 @pytest.mark.parametrize("code", _build_stage())
@@ -208,8 +209,8 @@ def test_the_planted_mistakes_raise_their_codes_on_the_direct_build(code, tmp_pa
     assert (c, c_line) == (ref, ref_line)
 
 
-def test_the_direct_build_skips_the_python_compile(tmp_path):
-    """A direct build's nodes keep their sources and compile nothing in Python."""
+def test_the_build_keeps_its_sources_for_the_engine(tmp_path):
+    """A build's nodes keep their sources and compile nothing in Python."""
     import ui_draw
     import uitree as S
     import uitree_c

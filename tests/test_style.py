@@ -242,7 +242,7 @@ def test_a_theme_switch_packs_once_and_then_stays_cached(monkeypatch, empty_ring
 
 # The shell's own row kinds -- style.json's kinds beyond the toolkit's
 # own vocabulary, added by #207. Named here rather than derived, so that adding
-# one to `ui.py` without a consumer, a transcription row and an "outline" delta
+# one to the toolkit without a consumer, a transcription row and an "outline" delta
 # is a red test in three places.
 _SHELL_KINDS = ("row_menu", "row_list", "row_chrome", "row_cta")
 # Kinds no surface asks for that stay in the table: the part list theme
@@ -367,8 +367,6 @@ def test_the_colors_hatch_is_pinned_site_by_site():
     with."""
     total = 0
     for path in sorted(ROOT.joinpath("runtime").rglob("*.py")):
-        if path.name == "ui.py":            # where the parameter is DEFINED
-            continue
         frozen = _hatch_sites(path)
         want, why = _FROZEN_HATCH.get(path.name, (0, ""))
         assert len(frozen) == want, (
@@ -390,8 +388,6 @@ def test_no_surface_names_a_shell_kind():
     a shell kind again draws a row the verbs already draw."""
     named = {}
     for path in sorted(ROOT.joinpath("runtime").rglob("*.py")):
-        if path.name == "ui.py":
-            continue
         k = _named_kinds(path)
         if k:
             named[path.name] = len(k)
@@ -405,13 +401,9 @@ def test_every_kind_a_surface_asks_the_catalog_for_exists():
     may name a kind but never import this module.
 
     A widget's `kind=` argument and a direct `state_colors` call are the same
-    question asked two ways, so both shapes are collected. `ui.py` is skipped
-    because it is the toolkit ASKING, not a surface: its own draw functions map
-    a caller's `kind=` through `_BUTTON_KIND_KEY`, computed by construction."""
+    question asked two ways, so both shapes are collected."""
     asked = {}
     for path in sorted(ROOT.joinpath("runtime").rglob("*.py")):
-        if path.name == "ui.py":
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in _reaching(tree, "kind"):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):

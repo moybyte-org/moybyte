@@ -82,7 +82,8 @@ def main():
             return carts, root, None
 
         moy_runtime.BusStore.load = _load
-        moy_runtime.POWER_SAVE_MS = 0
+        import desktop_spine
+        desktop_spine.POWER_SAVE_MS = 0
         build = moy_runtime.build_desktop
 
         def _windowed(*a, **k):

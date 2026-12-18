@@ -44,7 +44,11 @@ late in the suite (a window drag where there are windows, the carts' drawn
 fps and frame ms, Jet Teapot uncapped, and the PICO-8 bench where the board
 runs Lua: `tools/p8_bench.py`'s BBS carts from this machine's corpus, each
 scripted into play and measured uncapped, ABSENT where the corpus lacks
-one), the starts under a grown Lua heap
+one), the memory cycle (`test_perf_memory_cycle`: one cart per runtime
+opened and closed, every memory read after each, and what a run leaves
+behind past `tools/perf_drift.py`'s CYCLE floors fails the pass; a Zero's
+suite cycles its Lua service and, on the C3, a module in place), the starts
+under a grown Lua heap
 (`tests/glass/test_sram.py`) and, last, the drift checks that hold the
 suite's end to its start. A roster cart a removal record took off the board
 (an optional built-in, `moy_seed.note_removed`) is put back first, and the
@@ -90,6 +94,11 @@ equal across an A/B:
   ms; the on-glass helpers (`tests/on_glass.py`'s `perf_diag`) arm it too,
   because the suites' floors were set with it on. Say which. DIAG SD LOG stays
   off for serial measurement (it stutters).
+- **The FPS chip off.** SHOW FPS is off by default, and the `diag` word
+  switches the chip with the diag, so `perf`, `p4_perf.py` and the pass's
+  perf phases (`p4_perf.set_diag`) measure with the chip off whether the
+  diag is on or not, a P4's suite (which runs under the diag) included, and
+  put back the chip they found. What the chip itself costs a frame is #250.
 - **WiFi off** — the radio is a lease; `wifi_held` in `state` names holders.
 - **LINKED** means a second console in the same two-player cart made it a real
   ESP-NOW match on the shared tick (#65): move the peer and re-measure.
@@ -114,6 +123,7 @@ the best remaining lever is a few hundred µs a frame.
 | WHO holds it | `tools/mem_census.py BOARD fresh\|after\|offheap\|cut\|...`: the boot trace (which step grew each gc area, and for what request), the `moy_alloc` registry by owner, each area's occupancy, live bytes by boot step (`arm live`), a compiled cart's PSRAM at the Player's fit check (`device/mem_census.py`'s header) |
 | the S3 panel pump, draw batches, loop hitches | `HITCH` (a frame's work past 80 ms, by stage) and `LOOP` (the PERF period's average frame by stage, and its longest frame, `max`) are the kernel's on every console under PERF DIAG (`native/moy_kernel/moy_loop.c`); `device_diag`'s `DRAWBRK`/`BATCH`/`DRAW2`/`PUMP`/`I2CSTAT`/`WEBHOST` are staged on the T-Deck alone (each board.toml says why); elsewhere `state`'s `pump`/`fold`/`ppa`/`stages` read the same C meters |
 | instructions or memory? | `PERFCNT`: `perfcnt on [event]`, then `perfcnt` — retired instructions per cycle over update and draw (`runtime/boot/dev_channel.py`; the strategy doc argues its readings) |
+| code or data? which cache misses | `CACHECNT`: `cachecnt on` with a cart in front, then `cachecnt` — the cache controller's own counters (`moy_prof.cache`) per drawn frame: the instruction bus against the data bus, an S3's data misses split between flash and PSRAM, a P4's L1 and L2 with the L2's fills. The S3s and P4s; PERFCNT cannot see this cache, which sits outside the core |
 | a Lua/p8 cart's draw | `VERBS`: `verbs on`, then `verbs` — per-frame calls and ms per verb. The canvas meters read zero on a Lua cart: it draws through libmoy's C verbs (`native/moycore/README.md`) |
 | a Lua cart's own code vs the p8 shim | `LUAPROF`: `luaprof on`, then `luaprof` — samples on a VM instruction count, because a call hook would inflate the shim's small functions; it perturbs the frame and cannot see the collector (`luagc` for that) |
 | the whole image, across tiers | `moy_prof`: `python3 tools/prof_sample.py --board tdeck --cart "..."` (`--frame 1` for the caller). PC-sampled from a GPTimer ISR, free at its default 1000 Hz, symbolized on the host; the module header says how each arch takes the PC. The only meter that sees the collector and costs living between tiers |

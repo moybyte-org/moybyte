@@ -74,6 +74,7 @@ class _ActorAPI(dict):
         self["move_actor"] = world.move
         self["move_actor_to"] = world.move_to
         self["remove_actor"] = world.remove
+        self["add_actor"] = world.add
 
         def draw_scene():
             for a in world.actors():
@@ -263,7 +264,7 @@ def test_empty_scene_world_is_harmless():
 
 def test_new_verbs_are_reserved():
     for name in ("actors", "touching", "move_actor", "move_actor_to",
-                 "remove_actor", "draw_scene"):
+                 "remove_actor", "add_actor", "draw_scene"):
         assert blocks.is_reserved_name(name)
 
 
@@ -361,3 +362,130 @@ def test_going_to_a_scene_again_brings_back_its_actors_and_counts_them():
     _run(src, api)
     assert len(api["actors"]("coin")) == 1
     assert (api["n"], api["none"], api["lvl"]) == (2, 0, 2)
+
+
+# ----------------------------------------------------------------------------
+# Actors made in code (add_actor)
+# ----------------------------------------------------------------------------
+
+def test_an_added_actor_joins_the_world_after_the_others_and_every_verb_reaches_it():
+    scenes = widgets.Scenes(
+        {"main": json.dumps([{"tag": "coin", "tile": 2, "x": 10, "y": 10}])}, ["main"])
+    w = scenes.world()
+    hero = w.add("hero", 1.9, 12.7, -3.5)
+    assert (hero.tag, hero.tile, hero.x, hero.y, hero.flip, hero.flags) == \
+        ("hero", 1, 12, -3, 0, {})                     # int() as the scene's rows
+    assert [a.tag for a in w.actors()] == ["coin", "hero"]     # draw order: last
+    assert w.actors("hero") == [hero]
+    assert w.touching(hero, "coin") is False            # 13 px down: apart
+    w.move(hero, 0, 10)
+    assert w.touching(hero, "coin") is True
+    assert w.touching(w.actors("coin")[0], hero) is True
+    w.move_to(hero, 100, 100)
+    assert (hero.x, hero.y) == (100, 100)
+    w.remove(hero)
+    assert w.actors("hero") == []
+    assert len(scenes.scene()) == 1                     # the scene never changes
+
+
+def test_load_scene_clears_the_actors_code_added():
+    scenes = widgets.Scenes(
+        {"main": json.dumps([{"tag": "coin", "tile": 2, "x": 10, "y": 10}])}, ["main"])
+    w = scenes.world()
+    w.add("hero", 1, 0, 0)
+    scenes.load_scene("nope")                           # unknown: the world stays
+    assert [a.tag for a in w.actors()] == ["coin", "hero"]
+    scenes.load_scene("main")
+    assert [a.tag for a in w.actors()] == ["coin"]
+
+
+def test_a_cart_with_no_scenes_builds_its_world_in_code_and_plays_again():
+    w = widgets.Scenes({}, []).world()
+    for i in range(3):
+        w.add("coin", 2, i * 20, 0)
+    for a in w.actors():                                # play again: all out...
+        w.remove(a)
+    assert w.actors() == []
+    w.add("coin", 2, 0, 0)                              # ...and made afresh
+    assert len(w.actors("coin")) == 1
+
+
+def test_a_run_holds_at_most_256_live_actors_whoever_made_them():
+    w = widgets.Scenes({}, []).world()
+    for i in range(widgets.MAX_ACTORS):
+        w.add("t", 1, i, 0)
+    try:
+        w.add("t", 1, 0, 0)
+    except ValueError as exc:
+        assert "256" in str(exc)
+    else:
+        raise AssertionError("the 257th actor was let in")
+    w.remove(w.actors()[0])
+    w.add("t", 1, 0, 0)                                 # room again after a remove
+
+
+def test_the_add_actor_block_makes_an_actor_the_other_blocks_reach():
+    prog = _program(vars_=["n"], scripts=[
+        mk("on_start", children=[
+            mk("add_actor", {"tag": "coin", "tile": 2, "x": 40, "y": 40}),
+            mk("add_actor", {"tag": "player", "tile": 1, "x": 44, "y": 44})]),
+        mk("on_update", children=[
+            mk("for_each_actor", {"tag": "coin"}, children=[
+                mk("if", {"cond": mk("actor_touching", {"tag": "player"})}, children=[
+                    mk("remove_actor"),
+                    mk("change_var", {"var": "n", "value": 1})])])]),
+        mk("on_draw", children=[mk("draw_scene")])])
+    src = blocks.compile_blocks(prog)
+    _assert_micropython_safe(src)
+    assert 'add_actor("coin", 2, 40, 40)' in src
+    api = _ActorAPI([])
+    _run(src, api)
+    assert api["n"] == 1 and [a.tag for a in api.world.actors()] == ["player"]
+    assert api.spr_calls == [(1, 44, 44, 0)]
+
+
+MP_FIELDS = """
+import sys
+sys.path.insert(0, @TREE@)
+import widgets
+w = widgets.Scenes({}, []).world()
+h = w.add('hero', 1, 0, 0)
+h.vy = -5
+h.hearts = 3
+h.vy += 0.5
+print(h.vy, h.hearts, w.actors('hero')[0].hearts)
+try:
+    h.safe
+    print('NO ERROR')
+except AttributeError:
+    print('AttributeError')
+"""
+
+
+def test_an_actor_keeps_any_field_on_the_vm_a_board_runs(tmp_path):
+    """The board's MicroPython (single-precision, REPR_C) gives an Actor
+    free fields as CPython does, and reading one never set raises."""
+    import subprocess
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(why="an actor's own fields on the VM a board runs",
+                          board_model=True)
+    script = tmp_path / "fields.py"
+    script.write_text(MP_FIELDS.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([str(exe), str(script)], capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.split("\n")[:2] == ["-4.5 3 3", "AttributeError"], done.stdout
+
+
+def test_an_actor_keeps_any_field_and_reading_one_never_set_raises():
+    w = widgets.Scenes({}, []).world()
+    h = w.add("hero", 1, 0, 0)
+    h.vy, h.hearts = -5, 3
+    h.vy += 0.5
+    assert (w.actors("hero")[0].vy, w.actors("hero")[0].hearts) == (-4.5, 3)
+    try:
+        h.safe
+    except AttributeError:
+        pass
+    else:
+        raise AssertionError("a field never set read as a value")

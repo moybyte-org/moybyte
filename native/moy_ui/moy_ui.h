@@ -1109,6 +1109,25 @@ int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, i
 // not NULL, the line's pitch.
 int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
                  int y0, int y1, int fs, int desk, int draw, int *pitch);
+// A paragraph's links (moy_ui_prose_links): `n` spans of its bytes, link k
+// from at[2k] to before at[2k + 1], in order and apart. Links lit[0] and
+// lit[1] (-1: none) draw lit (focused or held: the selection's fill under
+// the selection's ink); `box`, where not NULL, takes each link's first
+// line's box (h 0: the link lies past the paragraph's lines). A prose view
+// lays its links out MOY_UI_PROSE_LINKS at a time for their boxes, and only
+// in the paragraphs its view shows and the nearest past it on each side.
+#define MOY_UI_PROSE_LINKS 16
+typedef struct {
+    const uint16_t *at;
+    int n;
+    int lit[2];
+    moy_ui_box_t *box;
+} moy_ui_plinks_t;
+// moy_ui_prose with links: each drawn in the accent's ink, underlined, a
+// lit one on the selection's fill.
+int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
+                       int y0, int y1, int fs, int desk, int draw, int *pitch,
+                       const moy_ui_plinks_t *links);
 // An empty page's head (ui.empty), centred across b from its top: icon `slot`
 // (else `glyph`) on a disc of `value` mixed into the ground (`surface_alt` in
 // a dark look; neither, -1 both: no disc, the title at the top), `title` in the title role, then `lines` (NUL-separated, `n`
@@ -1195,6 +1214,17 @@ int moy_ui_toast(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t text, int
 int moy_ui_perf(const moy_ui_sink_t *s, int right, int bottom, int fps, const int16_t *parts,
                 int frame, int detail, moy_ui_span_t words, int fs, int desk, int draw,
                 moy_ui_box_t *out);
+// The perf HUD's chip alone, as moy_ui_perf paints it, kept in the caller's
+// buffer `kept` of `len` bytes (MOY_UI_PERF_KEPT fits the chip of a game
+// canvas), which starts zeroed and is the call's alone: a chip painted from
+// what it keeps is pixel for pixel moy_ui_perf's over whatever lies under
+// it (moy_ui_parts.c, the chip kept). `gen` is the caller's look epoch,
+// moved by every change of the look (the painted frame's MOY_UI_PF_KEY). MOY_UI_BAD for a buffer too small to
+// hold its header.
+#define MOY_UI_PERF_KEPT 12288
+int moy_ui_perf_kept(const moy_ui_sink_t *s, int right, int bottom, int fps,
+                     moy_ui_span_t words, int fs, int desk, int draw, int gen, void *kept,
+                     size_t len, moy_ui_box_t *out);
 // A month (ui.month) from box b's top: `title` in the title role, the
 // weekdays' initials `days` (seven letters) in the caption role's dim ink,
 // then the `n` days in seven columns from column `first` (0 Monday), the

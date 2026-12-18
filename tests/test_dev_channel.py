@@ -22,7 +22,7 @@ import pytest
 from runtime import moy_input
 from runtime.console_frame import FrameState
 from runtime.dev_channel import (DevChannel, PERF_EVENTS, _remote_state,
-                                 heapcaps_line,
+                                 cachecnt_line, heapcaps_line,
                                  luaprof_line, perfcnt_line, shim_line_range,
                                  cart_shim_range,
                                  verbs_line)
@@ -130,7 +130,7 @@ def test_the_fullscreen_consoles_state_is_its_back_stack_and_a_live_idle_blank(
         tmp_path, capsys):
     """The handheld console itself, a frame drawn: `state`'s screen is the top
     of its process back-stack, and the idle blank is armed (the boards'
-    shared five minutes, their moy_runtime.py's POWER_SAVE_MS) and awake."""
+    shared five minutes, desktop_spine.POWER_SAVE_MS) and awake."""
     from runtime import host_app, idle_ladder
     from runtime import moy_loop as L
     ws = host_app.build_workstation(str(tmp_path / "carts"))
@@ -314,6 +314,18 @@ def test_py_env_reaches_injected_names(capsys):
     ws, ch = make(env={"marker": 41})
     ch.run(ws, "py marker + 1")
     assert "PY 42" in capsys.readouterr().out
+
+
+def test_py_prints_a_container_as_its_repr(capsys):
+    """A container's reply is printed piece by piece, never built whole, and
+    reads back exactly as its repr; a string and a scalar are their repr."""
+    value = ("a 'q'", [1, 2.5, None], {"k": b"\x00"}, ())
+    ws, ch = make(env={"v": value})
+    for expr, want in (("v", value), ("v[1]", value[1]), ("v[2]", value[2]),
+                       ("v[0]", value[0]), ("3", 3)):
+        ch.run(ws, "py " + expr)
+        line = capsys.readouterr().out.strip()
+        assert line == "PY %r" % (want,), line
 
 
 def test_kstale_hands_the_spine_four_dead_handles_and_all_are_refused(capsys):
@@ -619,7 +631,7 @@ def test_a_store_with_no_room_stops_the_upload_plainly_and_on_screen(
     ch.run(ws, "recv %d 512 %s" % (len(EVERY_BYTE), dst))
     said = _said(capsys)
     assert said[-1] == "RECV ERR store full after 512 of %d bytes" % len(EVERY_BYTE)
-    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left: delete a cart first", "warn")]
     assert not (tmp_path / "main.aot.new").exists()
 
 
@@ -1053,7 +1065,7 @@ def test_a_failure_at_the_payload_rate_is_said_there_before_going_back(
             2000000) in host.said
     assert host.mod.rate == 115200
     assert host.raw.data == bytearray()
-    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left: delete a cart first", "warn")]
     assert not (tmp_path / "main.aot.new").exists()
 
 
@@ -1170,6 +1182,79 @@ def test_the_perfcnt_line_says_when_the_silicon_only_counts_two_things():
 def test_a_perfcnt_reading_with_no_frames_says_so_rather_than_dividing():
     assert perfcnt_line((240000000, 0, 0, 0, 0, 0, 2, 0xffff, True)) == \
         "PERFCNT no frames (run a cart with `perfcnt on`)"
+
+
+# -- the CACHECNT line (the cache controller's counters, moy_prof.cache) ------
+
+
+def test_the_cachecnt_line_splits_an_s3_data_miss_by_where_it_went():
+    """Code or data is the question, and on an S3 a data miss went to flash
+    (rodata, the frozen bytecode) or to PSRAM (the heaps): each field per
+    frame, with its share of its bus's accesses."""
+    counts = (("i.acs", 1000000), ("i.miss", 20000), ("d.acs", 500000),
+              ("d.flash", 5000), ("d.psram", 10000))
+    line = cachecnt_line(counts, 100, 2000)
+    assert line.startswith("CACHECNT frames=100 ms=2000")
+    assert "i acs=10000 miss=200 2.00%" in line
+    assert "d acs=5000 flash=50 1.00% psram=100 2.00%" in line
+
+
+def test_a_cachecnt_group_without_an_access_count_totals_hits_and_misses():
+    """The P4's counters are hits and misses (and the L2's next-level reads),
+    so a group's accesses are their sum and the hits are not printed twice."""
+    counts = (("i.hit", 900), ("i.miss", 100), ("l2i.hit", 60),
+              ("l2i.miss", 40), ("l2i.fill", 40))
+    line = cachecnt_line(counts, 10, 1000)
+    assert "i acs=100 miss=10 10.00%" in line
+    assert "l2i acs=10 miss=4 40.00% fill=4 40.00%" in line
+    assert "hit=" not in line
+
+
+def test_a_cachecnt_reading_with_no_frames_says_so_rather_than_dividing():
+    assert cachecnt_line((("i.acs", 5),), 0, 100).startswith(
+        "CACHECNT no frames")
+
+
+class _FakeProf:
+    def __init__(self, counts):
+        self.counts, self.armed = counts, None
+
+    def cache(self, on=None):
+        if on is not None:
+            self.armed = bool(on) and self.counts is not None
+            return True if self.armed else None
+        return self.counts if self.armed else None
+
+
+def test_cachecnt_counts_the_frames_drawn_since_it_was_armed(
+        capsys, monkeypatch):
+    prof = _FakeProf((("i.acs", 300), ("i.miss", 30)))
+    monkeypatch.setitem(sys.modules, "moy_prof", prof)
+    ws, ch = make()
+    ws.frame_state.frames_drawn = 7
+    ch.run(ws, "cachecnt on")
+    assert _said(capsys, "REMOTE ") == ["REMOTE cachecnt on"]
+    ws.frame_state.frames_drawn = 10
+    ch.run(ws, "cachecnt")
+    line = _said(capsys, "CACHECNT ")[0]
+    assert line.startswith("CACHECNT frames=3 ")
+    assert "i acs=100 miss=10 10.00%" in line
+    ch.run(ws, "cachecnt off")
+    assert prof.armed is False
+    ch.run(ws, "cachecnt")
+    assert "not armed" in _said(capsys, "REMOTE ")[-1]
+
+
+def test_cachecnt_declines_where_there_are_no_counters(capsys, monkeypatch):
+    """A chip whose cache keeps no counters answers None, and a board without
+    moy_prof has no module: both are a line, never a zero reading."""
+    monkeypatch.setitem(sys.modules, "moy_prof", _FakeProf(None))
+    ws, ch = make()
+    ch.run(ws, "cachecnt on")
+    assert "no cache counters" in _said(capsys, "REMOTE ")[0]
+    monkeypatch.setitem(sys.modules, "moy_prof", None)
+    ch.run(ws, "cachecnt on")
+    assert "no cache counters" in _said(capsys, "REMOTE ")[0]
 
 
 def test_every_named_perf_event_is_a_selector_and_a_mask():
@@ -1555,7 +1640,7 @@ def test_a_full_store_is_said_plainly_to_moy_push_and_on_screen(tmp_path, capsys
     pump(ws, ch, stdin)
     said = _said(capsys, "moy-")
     assert said[0] == "moy-ok" and said[1].startswith("moy-err big.moy/main.wasm: store full")
-    assert ws.noted == [("Can't add cart", "No room left on this console", "warn")]
+    assert ws.noted == [("Can't add cart", "No room left: delete a cart first", "warn")]
     assert not list(tmp_path.rglob("*.new"))
 
 
@@ -1694,19 +1779,46 @@ def test_heapcaps_is_a_dev_channel_word(capsys):
     assert "HEAPCAPS psram=- sram=- dma=- gc=-/-/-" in out
 
 
+def test_room_is_a_dev_channel_word(capsys):
+    """On the host: no heap_caps sets and no largest gc run, each `-`; the
+    gc's free where the gc tells it (CPython's does not)."""
+    from runtime.dev_channel import room_line
+    ws, ch = make()
+    ch.run(ws, "room")
+    out = capsys.readouterr().out.splitlines()
+    assert "ROOM psram=- sram=- gc=-/-" in out
+
+    class Gc:
+        def collect(self):
+            pass
+
+        def mem_free(self):
+            return 4096
+    assert room_line(Gc()) == "ROOM psram=- sram=- gc=4096/-"
+    assert room_line(None) == "ROOM psram=- sram=- gc=-/-"
+
+
 def test_the_code_line_is_the_areas_stats_or_a_dash():
     from runtime.dev_channel import code_line, owners_line
 
     class Code:
         def stats(self):
-            return {"area": 4096 * 10, "used": 8192, "free": 28672, "held": 4096,
-                    "held_n": 1, "n": 2, "python": 4096, "lua": 4096, "aot": 0, "elf": 0}
+            return {"area": 4096 * 10, "used": 8192, "free": 28672, "largest": 20480,
+                    "held": 4096, "held_n": 1, "n": 2, "python": 4096, "lua": 4096,
+                    "aot": 0, "elf": 0}
+
+    class Older:
+        def stats(self):
+            return {"area": 4096, "used": 0, "free": 4096, "held": 0, "held_n": 0, "n": 0,
+                    "python": 0, "lua": 0, "aot": 0, "elf": 0}
 
     class NoArea:
         def stats(self):
             return None
-    assert code_line(Code()) == ("CODE area=40960 used=8192 free=28672 held=4096 "
-                                 "held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
+    assert code_line(Code()) == ("CODE area=40960 used=8192 free=28672 largest=20480 "
+                                 "held=4096 held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
+    # an image whose stats() has no longest run says so: `-`, never 0
+    assert "free=4096 largest=- held=0" in code_line(Older())
     assert code_line(NoArea()) == "CODE -"
     assert code_line(None) == "CODE -"
 
@@ -1736,6 +1848,17 @@ def test_the_owners_line_counts_the_lua_pool_and_the_buffers():
         "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=2345"
     assert owners_line(None, None, Covers()) == \
         "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=- covers=-"
+
+    class Ledger(Mem):
+        KINDS = 3
+
+        def kind_name(self, k):
+            return ("procs", "glass", "bufs")[k]
+
+        BUFS = 2
+    assert owners_line(Moycore(), Ledger()) == \
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=- " \
+        "psram_procs=99 psram_glass=99"
 
 
 def test_code_and_owners_are_dev_channel_words(capsys):

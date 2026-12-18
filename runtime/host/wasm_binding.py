@@ -55,7 +55,7 @@ _BINDING_DIR = os.path.join(_ROOT, "native", "moycore", "libmoy")   # moy_wasm.c
 _ENGINE_DIR = os.path.join(_ROOT, "native", "moy_wasm")   # moy_wasm_footprint.h
 _PIN_H = os.path.join(_ENGINE_DIR, "wamr_pin.h")
 WAMR_DIR = os.path.join(_ROOT, ".build", "host_wamr")
-WAMR_REPO = "https://gitlab.com/moybyte-group/wasm-micro-runtime.git"
+WAMR_REPO = "https://github.com/moybyte-org/wasm-micro-runtime.git"
 
 # The interpreter with nothing a cart may not import: no libc-wasi, no builtin libc
 # (moy-spec's wasm-test build); software bounds checks, so no SIGSEGV handler
@@ -268,8 +268,18 @@ def _lib():
             d.hw_pmem_image.argtypes = [_P, _P, _I]
             d.hw_pmem_image.restype = _I
             d.hw_pmem_load.argtypes = [_P, _P, _I]
+            d.hw_pmem_to.argtypes = [_P, _C]
+            d.hw_pmem_to.restype = _I
+            d.hw_pmem_flush.argtypes = [_P]
+            d.hw_pmem_flush.restype = _I
+            d.hw_world.argtypes = [_P, _C, _I, _I]
+            d.hw_world.restype = _I
             d.hw_get_view.argtypes = [_P, ctypes.POINTER(_I), ctypes.POINTER(_I)]
             d.hw_get_view.restype = _I
+            d.hw_handle.argtypes = [_P]
+            d.hw_handle.restype = ctypes.c_uint32
+            d.hw_use.argtypes = [_P]
+            d.hw_use.restype = _I
             d.hw_free.argtypes = [_P]
             d.hw_snd_mix.argtypes = [_P, _P, _I, _I, _I]
             d.hw_snd_mix.restype = None
@@ -308,6 +318,9 @@ def _lib():
             d.hw_wasi_service_keep.restype = _I
             d.hw_wasi_service_done.argtypes = [ctypes.c_uint32]
             d.hw_wasi_service_done.restype = _I
+            d.hw_wasm_missing.argtypes = [_C, ctypes.c_size_t, ctypes.POINTER(_NativeSymbol),
+                                          ctypes.c_uint32, _P, ctypes.c_size_t]
+            d.hw_wasm_missing.restype = _I
             d.moy_wasm_natives.argtypes = [ctypes.POINTER(ctypes.c_uint32)]
             d.moy_wasm_natives.restype = ctypes.POINTER(_NativeSymbol)
             if not d.hw_runtime():
@@ -335,7 +348,7 @@ def footprint(memory, module_len, pages_from=0):
 
 def interp_footprint(memory, module_len, pages_from=0):
     """`footprint`'s twin for a session with no AOT module -- the one the
-    host always runs by (`wasm_host.WasmHostRuntime`): the module file is
+    host always runs by (runtime/host/moy_wasm.py): the module file is
     never freed back to the linear memory, so the two are separate,
     simultaneous allocations over the interpreter's own (smaller) pool."""
     d = _lib()
@@ -366,7 +379,7 @@ def table():
     """The import table this binding registers -- libmoy's moy_wasm.c, the
     boards' own (moy_wasm_natives) -- as each name's WAMR signature by its
     name, which the host holds a module's imports to before it loads one
-    (moycore_glue.missing_imports)."""
+    (`missing`)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
@@ -375,6 +388,33 @@ def table():
     return {rows[i].symbol.decode("utf-8"):
             rows[i].signature.decode("utf-8") if rows[i].signature else None
             for i in range(n.value)}
+
+
+def missing(head, table=None):
+    """`(absent, retyped)`: what the module head `head` imports from "moy"
+    that `table` (each name's WAMR signature by name; None: this binding's
+    own, `table()`) lacks, and what it holds at another type, each in the
+    module's order: the boards' one comparison in C
+    (native/moycore/moycore_imports.h), which moycore.wasm_missing answers."""
+    d = _lib()
+    if d is None:
+        raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
+    rows, n = None, 0
+    if table is not None:
+        n = len(table)
+        rows = (_NativeSymbol * max(n, 1))()
+        for i, (name, sig) in enumerate(table.items()):
+            rows[i].symbol = name.encode("utf-8")
+            rows[i].signature = sig.encode("utf-8") if sig is not None else None
+    head = bytes(head)
+    out = ctypes.create_string_buffer(512)
+    found = d.hw_wasm_missing(head, len(head), rows, n, out, 512)
+    absent, retyped, raw, at = [], [], out.raw, 0
+    for _ in range(found):
+        end = raw.index(b"\0", at + 1)
+        (absent if raw[at:at + 1] == b"A" else retyped).append(raw[at + 1:end].decode("utf-8"))
+        at = end + 1
+    return absent, retyped
 
 
 def run_command(path, argv, roots=(), bg_pid=0, budget_ms=0, run=None):
@@ -537,7 +577,8 @@ class HostWasmRun:
     module's `PAL565_WIRE` answers it), which a palette blit's 256 colours must
     match. The shape
     is `lua_binding.HostLuaRun`'s -- `snap`, `tick`, `audio`, `view`, `pmem`,
-    `close` -- so `wasm_host.WasmHostRun` shares MoycoreHostRun's frame."""
+    `handle`, `close` -- so runtime/host/moycore.py serves a compiled run to
+    the boards' glue (`moycore_glue.WasmRun`) as it serves a Lua one."""
 
     AUDIO_MAX = 32
 
@@ -548,15 +589,22 @@ class HostWasmRun:
     def __init__(self, buf, w, h, cart_dir, main, pages, sheet=None,
                  tilemap=None, wire=None, wire_swapped=False, flags=None,
                  cfg=None, files=None, writable=None, ring=None, app=None,
-                 exts=0, images=None, scenes=None):
+                 exts=0, images=None, scenes=None, world=False, snap=None, aq=None):
+        """The run reads its pmem from `cart_dir` and, with `world`, its map,
+        tile flags and scenes (native/moycore/moycore_files.h, THE RUN'S
+        WORLD), in place of `tilemap`, `flags` and `scenes` (a Scenes, or
+        its (name, text) pairs in order). `snap` and `aq` are the caller's
+        int32 arrays (the glue's), else the run's own."""
         d = _lib()
         if d is None:
             raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
         self._d = d
         self._r = None
         w, h = int(w), int(h)
-        self.snap = (ctypes.c_int32 * SNAP_LEN)()
-        self.aq = (ctypes.c_int32 * (1 + AQ_SLOTS * self.AUDIO_MAX))()
+        self.snap = ((ctypes.c_int32 * SNAP_LEN)() if snap is None
+                     else (ctypes.c_int32 * len(snap)).from_buffer(snap))
+        self.aq = ((ctypes.c_int32 * (1 + AQ_SLOTS * self.AUDIO_MAX))() if aq is None
+                   else (ctypes.c_int32 * len(aq)).from_buffer(aq))
         self._cbuf = (ctypes.c_char * len(buf)).from_buffer(buf)
         self._wire = None
         if wire is not None:
@@ -588,7 +636,9 @@ class HostWasmRun:
         if flags is not None:
             blob = bytes(flags)
             d.hw_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        blob = cfg_blob(cfg)
+        # A config dict (the glue's, which the boards' moycore encodes in C),
+        # or its table already made (lua_ext.cfg_blob).
+        blob = bytes(cfg) if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hw_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))
         # The cart's written files (moy_files.c, by the cart's folder `files`)
@@ -620,8 +670,15 @@ class HostWasmRun:
                     raise MemoryError("host wasm: no memory for %s" % name)
             else:
                 self._put(d.hw_image_put, name, text)
-        if scenes is not None:
-            put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
+        if d.hw_world(self._r, os.fsencode(cart_dir), int(bool(world)), int(exts) & 1):
+            self.close()
+            raise MemoryError("host wasm: no memory for the cart's world")
+        if scenes is not None and not world:
+            if hasattr(scenes, "names"):
+                put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
+            else:
+                for name, text in scenes:
+                    self._put(d.hw_scene_put, name, text)
         err = ctypes.create_string_buffer(256)
         if d.hw_load(self._r, os.fsencode(cart_dir), os.fsencode(main),
                      int(pages or 0), ctypes.cast(err, _P), 256):
@@ -711,12 +768,32 @@ class HostWasmRun:
         img = (ctypes.c_int32 * 256)(*[int(c) for c in list(cells)[:256]])
         self._d.hw_pmem_load(self._r, ctypes.cast(img, _P), 256)
 
+    def pmem_to(self, path):
+        """Whether the run now saves its pmem at `path` while it plays
+        (moycore_run_pmem_to)."""
+        return bool(self._d.hw_pmem_to(self._r, os.fsencode(path) if path else None))
+
+    def pmem_flush(self):
+        """The run's pmem saved now where it moved, and the save waited out:
+        0, or the save's error."""
+        return self._d.hw_pmem_flush(self._r) if self._r else 0
+
     def view(self):
         """(w, h) as the cart last declared with view(), or None."""
         w, h = _I(0), _I(0)
         if self._d.hw_get_view(self._r, ctypes.byref(w), ctypes.byref(h)):
             return (w.value, h.value)
         return None
+
+    def handle(self):
+        """The run's handle, its console's row (moycore_run_handle), or 0
+        once it has gone."""
+        return self._d.hw_handle(self._r) if getattr(self, "_r", None) else 0
+
+    def use(self):
+        """The run's row made current, the row the kernel's Player ticks:
+        whether it is still there."""
+        return bool(getattr(self, "_r", None)) and bool(self._d.hw_use(self._r))
 
     def close(self):
         if getattr(self, "_r", None):

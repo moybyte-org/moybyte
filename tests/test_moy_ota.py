@@ -510,11 +510,13 @@ def test_the_running_channel_wins_over_stable_on_the_card(board):
     assert board.u._manifest_source()[0] == "http://h/u.json"
 
 
-def test_a_legacy_single_url_card_still_works(board):
-    """The Phase-3 shape, from before there were two channels. A board in a
-    drawer with that file on its card must not stop updating."""
+def test_a_card_without_channels_is_no_override(board):
+    """The card's ota.json names its manifests under `channels`; any other
+    shape (the single `manifest_url` of before the two channels) overrides
+    nothing, and the baked channel url stands."""
     _card_cfg(board, {"manifest_url": "http://h/latest.json"})
-    assert board.u._manifest_source() == ("http://h/latest.json", True)
+    assert board.u._manifest_source() == (board.mod.default_manifest_url(
+        board.mod.FIRMWARE_CHANNEL), False)
 
 
 def test_no_card_entry_means_the_baked_channel_url(board):
@@ -559,7 +561,7 @@ def test_a_release_s_own_index_is_beside_its_manifest(board):
 def test_a_dev_build_reads_the_dev_channel_s_index(board):
     """A build no release published (no channel chosen at build) reads the
     index the dev site publishes from dev's tree: its release's would list
-    the official carts of an older tree (#85: Get Carts on a dev CoreS3 never
+    the official carts of an older tree (#353: Get Carts on a dev CoreS3 never
     listed a cart added after the last release). The card still wins, so a
     LAN mirror serves a dev build as it serves any."""
     board.mod.FIRMWARE_DEV = True
@@ -616,7 +618,8 @@ def test_a_network_that_comes_up_late_is_polled_not_waited_for(board, monkeypatc
 
 def test_the_dial_is_bounded_and_gives_up(board, monkeypatch):
     """A console cannot sit behind a CHECKING screen forever: DIAL_MS, which
-    outlasts a P4's 20 s slow association."""
+    outlasts a P4's slow association, which the Guition P4 measured past
+    20 s (four or five attempts through its C6)."""
     fake = _fake_time(ticks=True)
     monkeypatch.setitem(sys.modules, "time", fake)
     board.u.set_wifi(_Wifi(up_after=10 ** 9), lambda: None)
@@ -625,7 +628,7 @@ def test_the_dial_is_bounded_and_gives_up(board, monkeypatch):
     assert board.u.poll_online() is None
     fake.now += 1
     assert board.u.poll_online() is False
-    assert board.mod.DIAL_MS >= 20000
+    assert board.mod.DIAL_MS >= 30000
 
 
 def test_an_already_connected_board_neither_dials_nor_waits(board, monkeypatch):
@@ -765,7 +768,7 @@ class _Flicker:
     comes back `back` looks later: Python's "online" (status) and the
     kernel's gate (the host's station, `nb._link`) read the one link, as on
     a board, so the request after that first look meets the gate shut --
-    the first update after a boot that failed with `net error 101` (#86)."""
+    the first update after a boot that failed with `net error 101` (#354)."""
 
     def __init__(self, back=3):
         self.back = back
@@ -852,8 +855,9 @@ def test_only_the_signed_updater_skips_the_certificate():
     """VERIFY_NONE is the updater's alone (its manifest is signed): the one
     mode that sets it is MOY_CONN_TLS_SIGNED, which only MOY_HTTPC_SIGNED
     asks for, and only the updater's two fetches pass that, and the
-    installer's fetch of the image a judged manifest names
-    (native/moy_installer); every other client verifies or is refused."""
+    installer's two (native/moy_installer): its channel's manifest, which
+    it judges before anything else reads it, and the image a judged
+    manifest names; every other client verifies or is refused."""
     import re
     net = ROOT / "native" / "moy_net"
     port = (net / "moy_net_port.c").read_text()
@@ -867,7 +871,7 @@ def test_only_the_signed_updater_skips_the_certificate():
     inst = ROOT / "native" / "moy_installer" / "app" / "main" / "installer_net.c"
     code = re.sub(r"//[^\n]*", "", inst.read_text())
     assert sorted({re.findall(r"\n(?:static )?int (\w+)\(", code[:m.start()])[-1]
-                   for m in re.finditer(r"MOY_HTTPC_SIGNED", code)}) == ["open_at"]
+                   for m in re.finditer(r"MOY_HTTPC_SIGNED", code)}) == ["net_offer", "open_at"]
     for path in list(ROOT.glob("native/**/*.c")) + list(ROOT.glob("native/**/*.h")):
         if "wamr" in path.parts or path.name in ("moy_ota.c", "moy_ota.h") or path == inst:
             continue
@@ -1374,7 +1378,7 @@ def test_an_online_update_from_the_manifest_to_the_next_boot(board, monkeypatch)
     assert nxt.boot_check() is None
 
 
-# == one slot: the installer installs (#111) ======================================
+# == one slot: the installer installs (#385) ======================================
 
 @pytest.fixture
 def one_slot(board, tmp_path, monkeypatch):
@@ -1742,7 +1746,7 @@ def test_a_radio_that_refuses_a_write_stops_the_stream_with_it_named(board):
     assert cu.download_finish() is None
 
 
-# == the installer's own update (#111 decision 3) ====================================
+# == the installer's own update (#385 decision 3) ====================================
 
 def installer_image(speaks, payload=9000, project="moy_installer"):
     """An image the host's installer partition takes: an ESP image's first
@@ -2016,7 +2020,7 @@ def test_a_vm_stop_leaves_the_worker_s_and_the_media_service_s_clients():
             nb.http_close(media)
 
 
-# == the layout: an image that installs by cable (#86 step 6) ===================
+# == the layout: an image that installs by cable (#354 step 6) ===================
 
 def _table(*rows):
     """A partition table's bytes as gen_esp32part writes them: the entries,

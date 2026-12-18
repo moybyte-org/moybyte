@@ -161,7 +161,7 @@ ENOSPC = 28
 
 def store_full(exc):
     """True for an error that says the store has no room left. A copy or an
-    install that fails this way is a notice to the kid ("No room left on this console"), never
+    install that fails this way is a notice to the kid ("No room left: delete a cart first"), never
     a silent half-cart: its writer removes what it had written."""
     if not isinstance(exc, OSError):
         return False

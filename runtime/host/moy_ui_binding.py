@@ -98,6 +98,7 @@ _SIGS = (
     ("moy_text_lanes", [c.c_void_p], None),
     ("moy_text_print_font_use", [c.c_uint32], c.c_int64),
     ("moy_ui_cart_text", [_I], _I),
+    ("moy_ui_cart_ui", [], _I),
     ("moy_ui_cmask", [], _I),
     ("moy_canvas_cart", [_I], None),
     ("moy_theme_look", [_P, _Z, _I, _I, c.c_void_p], _I),
@@ -118,8 +119,8 @@ _SIGS = (
 
 
 # moy_ui_api.h's MOY_UI_TXO_LEN and MOY_UI_TXO_DEFAULTS (tests/test_text_view.py pins both).
-_TXO_LEN = 22
-_TXO_DEFAULTS = (0, 0, 4, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0)
+_TXO_LEN = 23
+_TXO_DEFAULTS = (0, 0, 4, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1)
 
 
 _I16 = c.c_int16
@@ -186,6 +187,8 @@ _DRAW_SIGS = (
     ("moy_ui_modal", [c.POINTER(_Sink), _Box, _Span, _I, _I, _I], _I),
     ("moy_ui_perf", [c.POINTER(_Sink), _I, _I, _I, c.POINTER(c.c_int16), _I, _I, _Span, _I,
                      _I, _I, c.POINTER(_Box)], _I),
+    ("moy_ui_perf_kept", [c.POINTER(_Sink), _I, _I, _I, _Span, _I, _I, _I, _I, c.c_void_p,
+                          c.c_size_t, c.POINTER(_Box)], _I),
     ("moy_ui_icon_slot", [c.c_char_p, _Z], _I),
     ("moy_ui_icon_glyph", [c.c_char_p, _Z], _I),
     ("moy_ui_depth_use", [c.c_char_p, c.c_size_t, _I], None),
@@ -238,16 +241,8 @@ _DRAW_SIGS = (
     ("moy_ui_sink_marks", [c.c_void_p], _I),
     ("moy_ui_over_block", [c.c_void_p, c.c_char_p, c.c_size_t], _I),
     ("moy_ui_api_begin", [c.c_void_p, c.c_void_p, _Box, _I, _I], _I),
-    ("moy_ui_api_split", [c.c_void_p, c.POINTER(_Sink), _Span, c.c_void_p, _I, c.c_void_p,
-                          c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_split_frame", [c.c_void_p, c.c_int32, _I, _I, _I, c.c_void_p, c.c_void_p], _I),
-    ("moy_ui_api_table", [c.c_void_p, c.POINTER(_Sink), _Span, c.c_char_p, _Z, c.c_char_p, _Z,
-                          c.c_int32, c.c_void_p, c.c_void_p], None),
-    ("moy_ui_api_shift_drawn", [c.c_void_p, c.POINTER(_I)], _I),
-    ("moy_ui_api_band", [c.c_void_p, c.c_void_p], _I),
-    ("moy_ui_api_view", [c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_card_clip", [c.c_void_p, c.c_void_p], _I),
-    ("moy_ui_api_lag_note", [c.c_void_p, c.c_void_p, _I, _I, _I, _I], None),
     ("moy_ui_api_lag", [c.c_void_p, _I, _I, _I, _I, c.c_void_p, c.c_void_p, _I], _I),
     ("moy_ui_api_host_begin", [c.c_void_p, c.c_void_p, _Box, _I, _I, c.c_void_p, c.c_void_p],
      _I),
@@ -258,7 +253,6 @@ _DRAW_SIGS = (
     ("moy_ui_text_words", [_I, c.c_char_p, c.c_size_t, _I], _I),
     ("moy_ui_text_words_reset", [], None),
     ("moy_ui_text_runs", [c.c_char_p, c.c_size_t, _I, c.c_void_p, _I], _I),
-    ("moy_ui_api_table_rows", [c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_focus", [c.c_void_p, _Span, c.c_char_p, c.c_size_t], _I),
     ("moy_ui_over_size", [], c.c_size_t),
 )

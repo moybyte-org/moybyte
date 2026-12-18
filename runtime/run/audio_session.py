@@ -87,11 +87,21 @@ class AudioSession:
     `bank` None the session plays `sounds` (a cart's sounds.json as the load
     parsed it; None for the default bank) as the kernel reads the file, and
     the bank model is built from them the first time it is asked for (the
-    Music editor's), so a run that never edits its sounds builds none."""
+    Music editor's), so a run that never edits its sounds builds none.
 
-    def __init__(self, bank, owner="cart", focus=True, sounds=None):
+    With `folder` (a lean load's cart, which left its sounds in the folder:
+    moy_carts.load) the kernel reads the folder's sounds.json itself
+    (moy_audio.bank_file), the default bank's where it has none, and
+    `sounds` is what reads it parsed for the model when one is asked for
+    (ProjectStore.sounds_data). `clips` is how many clip files (SPEC.md 8.4)
+    the bank the kernel read names: their PCM crosses only with a model."""
+
+    clips = 0
+
+    def __init__(self, bank, owner="cart", focus=True, sounds=None, folder=None):
         self._bank = bank
         self._sounds = sounds
+        self._folder = folder
         self.owner = owner
         self.h = 0
         self._na = na = native()
@@ -122,8 +132,10 @@ class AudioSession:
         if b is None:
             from audio import AudioBank
             s = self._sounds
+            if self._folder is not None:
+                s = s() if s is not None else None
             b = self._bank = AudioBank.from_dict(s) if s else AudioBank.default()
-            self._sounds = None
+            self._sounds = self._folder = None
             self._pushed, self._rev = b, b.rev      # what the kernel holds
             if self.h:
                 b.sessions.append(self)
@@ -136,6 +148,14 @@ class AudioSession:
     def _push(self):
         b = self._bank
         if b is None:
+            if self._folder is not None:
+                n = self._na.bank_file(self.h, self._folder)
+                if n != -2:
+                    self.ok = n >= 0
+                    self.clips = max(n, 0)
+                    return
+                self.ok = self._na.bank(self.h, _bank_text(None))
+                return
             self.ok = self._na.bank(self.h, _bank_text(self._sounds))
             return
         self.ok = self._na.bank(self.h, json.dumps(b.to_dict()))
@@ -280,9 +300,9 @@ class PcmPump:
     """The kernel's mix pulled once a frame, where no feeder task runs: the
     host's SDL stream and headless runs, and the browser's page. `rate` is the
     rate the mix is made at; the fraction of a frame `dt` leaves over is
-    carried, so the blocks add up to the rate exactly. `stream` is a compiled
-    cart's `snd` queue on the host (`wasm_binding.HostWasmRun`), mixed in after
-    the synth under the console's level."""
+    carried, so the blocks add up to the rate exactly. `streams` are the open
+    compiled runs' `snd` queues on the host (`wasm_binding.HostWasmRun`), each
+    mixed in after the synth, saturating, at the console's level."""
 
     def __init__(self, rate=22050):
         self.rate = int(rate)
@@ -292,7 +312,7 @@ class PcmPump:
         self._carry = 0.0
         self.rendered = 0
         self.last_pcm = b""         # the last tick's mix
-        self.stream = None
+        self.streams = []
 
     def frames(self, dt):
         want = self.rate * max(0.0, dt) + self._carry
@@ -307,8 +327,8 @@ class PcmPump:
         buf = bytearray(2 * n)
         if self._na is not None:
             self._na.render(buf, n)
-        if self.stream is not None:
-            self.stream.snd_mix(buf, n, self.rate, console_volume())
+        for s in self.streams:
+            s.snd_mix(buf, n, self.rate, console_volume())
         self.rendered += n
         return bytes(buf)
 

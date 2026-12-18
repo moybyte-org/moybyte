@@ -296,15 +296,13 @@ def _bar_engine_reset(m):
     m._PAGE[0] = None
 
 
-def _carousel_reset(m):
-    m._PK[0] = m._PK[1] = None
-
-
 def _devices_reset(m):
     m.console = m.grants = m.cart_of = None
 
 
 def _handbook_reset(m):
+    m.s._v["part"] = m.PARTS[0]     # the part the book was left on, which its next open keeps
+    m._mode[0] = m._mode[1] = False  # the rail beside the page, as the last console's window laid it
     m.s._v["code"].ed.clip = None   # the console's clipboard, which `open` lends it
 
 
@@ -324,7 +322,7 @@ def _moycore_reset(m):
 
 _CONSOLE_GLOBALS = (("wm_strip", _strip_reset), ("code_ui", _code_ui_reset),
                     ("editor_ui", _editor_ui_reset), ("storybook_app", _storybook_reset),
-                    ("bar_engine", _bar_engine_reset), ("home_carousel", _carousel_reset),
+                    ("bar_engine", _bar_engine_reset),
                     ("devices", _devices_reset), ("handbook_app", _handbook_reset),
                     ("music_app", _music_reset), ("editor_settings", _editor_settings_reset),
                     ("moycore", _moycore_reset))

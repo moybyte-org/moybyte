@@ -1,4 +1,4 @@
-// moy_ssh_cli: the SSH client (#21, moy_ssh.h's THE CLIENT) around Dropbear's
+// moy_ssh_cli: the SSH client (#119, moy_ssh.h's THE CLIENT) around Dropbear's
 // client half, and the hooks that half calls (port/moy_ssh_cli.h). Shared by
 // the board and the host harness; built only where the client is
 // (micropython.cmake).

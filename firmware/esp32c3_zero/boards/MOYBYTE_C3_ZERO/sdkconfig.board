@@ -97,7 +97,7 @@ CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
 # (native/moy_net/moy_crypto.h, runtime/system/app_keys.py) are mbedTLS's
 # Montgomery ladder on Curve25519, which MicroPython's base config turns off;
 # without this line the row answers ABSENT. An app's service on this board
-# needs it (#81: Moy Mesh's node key), as on the XIAO; it costs 3.5 KB of
+# needs it (#320: Moy Mesh's node key), as on the XIAO; it costs 3.5 KB of
 # flash.
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
 

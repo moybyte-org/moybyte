@@ -21,7 +21,8 @@ when not. Everything else -- the boot order, the service set, the frame loop
 
 from mem_census import mark as _census
 from card_store import carts_loader
-from desktop_spine import build_desktop, bt_command
+from desktop_spine import (build_desktop, bt_command, CARTS_ROOT, OTA_UPDATE_DIR,
+                           SD_CARTS_ROOT)
 from wire_input import TOUCH_BLE_INPUTS
 # The seed roster, generated from system_carts/ at build time and PACKED
 # (2026-08-30): one raw-deflate blob per cart, inflated ONE AT A TIME by
@@ -30,6 +31,11 @@ from wire_input import TOUCH_BLE_INPUTS
 # compression is a storage detail of this one import.
 from carts_data import CARTS_Z as CARTS
 from device_canvas import SystemCanvas
+# This board's board.toml constants: its id and its glass, whose diagonal buys
+# the #203 chrome tap-target floor (at ~165 PPI a 16px bar icon is 2.5mm, so
+# interactive geometry lays out at scale 2 while every glyph stays at
+# FONT_SCALE).
+from board_values import BOARD, PANEL_DIAGONAL_IN
 
 _census("imports")
 
@@ -37,36 +43,20 @@ GAME_W, GAME_H = 320, 240
 FONT_SCALE = 1                 # 2x was BUILT AND REVERTED on owner verdict
                                # (2026-08-19, same day): text at 1x reads fine on
                                # this glass and 2x "looks bad" -- the real problem
-                               # is TAP TARGETS, and PANEL_DIAGONAL_IN below is
-                               # the lever that answers them. Do not re-flip this
+                               # is TAP TARGETS, and PANEL_DIAGONAL_IN is the
+                               # lever that answers them. Do not re-flip this
                                # constant to solve tap size.
-PANEL_DIAGONAL_IN = 3.5        # the glass, in inches -- board.toml [panel] is the
-                               # authority and tests/test_board_toml.py pins the
-                               # two together. It buys the #203 chrome tap-target
-                               # floor: at ~165 PPI a 16px bar icon is 2.5mm, so
-                               # interactive geometry lays out at scale 2 while
-                               # every glyph stays at FONT_SCALE.
-# Internal-flash store root -- the P4's arrangement and the P4's hard-learned
-# name rule: NOT "/moybyte/..." (a root-level VFS dir named like a frozen
-# module SHADOWS it; '' precedes '.frozen' on sys.path).
-CARTS_ROOT = "/moy/carts"
-OTA_UPDATE_DIR = "/moy/update"
 
 # A TF card, when present, IS the cart store (the T-Deck model -- removable,
-# kid-swappable carts); no card, an unreadable one or a store that cannot be
-# seeded there all degrade to the internal-flash root above, exactly the store
-# this board shipped with. The mount is `device/card_store.py`'s, once at boot;
-# what is this board's is how the card is CONSTRUCTED. The slot is on its OWN
-# SPI3 pins (community map, verified on this glass), nothing shared with the
-# panel's QSPI on SPI2, so none of the T-Deck's bus-sharing machinery applies:
-# `tf_card` opens the bus once and mounts the store's card volume over it. The OTA directory (a
-# copied image, the pending marker) and the BLE bond store stay on the INTERNAL
-# VFS (device identity, not cart data). A WiFi update stages nothing: it streams
-# into the inactive slot, because this VFS cannot hold the image. The store on a
-# card is moy_carts.CARTS_DIR, so the system documents beside the carts
-# (system/settings, wifi.json, shared.moygfx) land in /sd/moybyte, not at the
-# card's root.
-SD_CARTS_ROOT = "/sd/moybyte/carts"
+# kid-swappable carts) at the spine's SD_CARTS_ROOT; no card, an unreadable one
+# or a store that cannot be seeded there all degrade to the internal-flash root
+# (the spine's CARTS_ROOT), exactly the store this board shipped with. The mount
+# is `device/card_store.py`'s, once at boot; what is this board's is how the
+# card is CONSTRUCTED. The slot is on its OWN SPI3 pins (community map, verified
+# on this glass), nothing shared with the panel's QSPI on SPI2, so none of the
+# T-Deck's bus-sharing machinery applies: `tf_card` opens the bus once and
+# mounts the store's card volume over it. The OTA directory and the BLE bond
+# store stay on the INTERNAL VFS (device identity, not cart data).
 
 
 def tf_card():
@@ -78,10 +68,6 @@ def tf_card():
     import moy_sd
     import moy_store
     return moy_store.card(moy_sd.up())
-
-
-# The idle ladder's blank rung (the kernel's) -- the shared 5 minutes.
-POWER_SAVE_MS = 300000         # 0 disables
 
 
 def run_desktop(fps_cap=60):
@@ -106,11 +92,11 @@ def run_desktop(fps_cap=60):
     _census("panel")
     inp, keyboard = make_input()
 
-    d = build_desktop("Moybyte Guition", "guition_s3", comp, sys_canvas,
+    d = build_desktop("Moybyte Guition", BOARD, comp, sys_canvas,
                       set_backlight, inp,
                       inputs=lambda: make_touch(sys_canvas.w, sys_canvas.h),
-                      keyboard=keyboard, seed_carts=CARTS,
-                      power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H),
+                      keyboard=keyboard,
+                      game_wh=(GAME_W, GAME_H),
                       input_kinds=TOUCH_BLE_INPUTS,
                       font_scale=FONT_SCALE,
                       panel_diagonal_in=PANEL_DIAGONAL_IN,

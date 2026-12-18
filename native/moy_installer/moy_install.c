@@ -156,15 +156,16 @@ int moy_install_run(const moy_inst_ops_t *o, const moy_inst_want_t *w, uint32_t 
     return MOY_INST_DONE;
 }
 
-int moy_install_settle(int state, int verifies, int *given) {
+int moy_install_settle(int state, int verifies, int fault, int *given) {
     if (!verifies || state == MOY_SLOT_INVALID) {
         return MOY_SETTLE_WAIT;
     }
     if (state == MOY_SLOT_ABORTED) {
-        if (*given >= MOY_INST_RETRIES) {
+        int cost = fault ? MOY_INST_FAULT : 1;
+        if (*given + cost > MOY_INST_RETRIES * MOY_INST_FAULT) {
             return MOY_SETTLE_WAIT;
         }
-        *given += 1;
+        *given += cost;
         return MOY_SETTLE_RETRY;
     }
     *given = 0;
@@ -173,4 +174,59 @@ int moy_install_settle(int state, int verifies, int *given) {
 
 int moy_install_restore(int settled, uint32_t old_tag, uint32_t restored) {
     return settled == MOY_SETTLE_WAIT && old_tag != 0u && old_tag != restored;
+}
+
+static int str_of(const char *v, const char *ve, char *out, size_t cap) {
+    if (moy_json_kind(v, ve) != MOY_JSON_STR || moy_json_strlen(v, ve) >= cap
+        || moy_json_strlen(v, ve) == 0) {
+        return -1;
+    }
+    out[moy_json_str(v, ve, out)] = '\0';
+    return 0;
+}
+
+int moy_install_channel_url(const char *text, size_t n, const char *channel, char *out,
+                            size_t cap) {
+    const char *te = text + n, *v, *ve;
+    const char *o = moy_json_ws(text, te);
+    const char *oe = moy_json_value(o, te, 0);
+    if (oe == NULL || moy_json_kind(o, oe) != MOY_JSON_OBJ || !moy_json_get(o, oe, "channels", &v, &ve)
+        || moy_json_kind(v, ve) != MOY_JSON_OBJ) {
+        return -1;
+    }
+    const char *c = v, *ce = ve, *u, *ue;
+    if ((moy_json_get(c, ce, channel, &u, &ue) && str_of(u, ue, out, cap) == 0)
+        || (moy_json_get(c, ce, "stable", &u, &ue) && str_of(u, ue, out, cap) == 0)) {
+        return 0;
+    }
+    moy_json_iter_t it;
+    moy_json_iter(&it, c, ce);
+    const char *k, *ke;
+    if (moy_json_next(&it, &k, &ke, &u, &ue) && str_of(u, ue, out, cap) == 0) {
+        return 0;                   // the first
+    }
+    return -1;
+}
+
+int moy_install_offer(const char *text, size_t n, const moy_inst_want_t *want,
+                      const uint8_t *table, size_t tn, const uint8_t *slot_sha, char *why,
+                      size_t cap) {
+    const char *te = text + n, *v, *ve;
+    const char *o = moy_json_ws(text, te);
+    const char *oe = moy_json_value(o, te, 0);
+    char layout[MOY_OTA_LAYOUT_HEX + 1];
+    if (oe != NULL && moy_json_get(o, oe, "layout", &v, &ve) && str_of(v, ve, layout,
+                                                                         sizeof(layout)) == 0) {
+        char bare[MOY_OTA_LAYOUT_HEX + 1], area[MOY_OTA_LAYOUT_HEX + 1];
+        if (moy_ota_layout_of(table, tn, 0, bare) != 0 || moy_ota_layout_of(table, tn, 1, area) != 0
+            || (strcmp(layout, bare) != 0 && strcmp(layout, area) != 0)) {
+            say(why, cap, "the image is for another partition table");
+            return MOY_OFFER_TABLE;
+        }
+    }
+    if (slot_sha != NULL && memcmp(slot_sha, want->sha, 32) == 0) {
+        say(why, cap, "the image offered is the one that does not start");
+        return MOY_OFFER_SAME;
+    }
+    return MOY_OFFER_TAKE;
 }

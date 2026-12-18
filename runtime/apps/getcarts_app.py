@@ -531,7 +531,8 @@ def _cards():
                   pad="{@desk?8:12}"):
         ui.card("open", label="{.name}", sub="{.sub}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
                 image=".pic")
-    ui.label("No carts on the shelf yet", tone="dim", shown="none")
+    ui.label("No carts on the shelf yet. Check looks again.", tone="dim", wrap="word", lines=2,
+             shown="none")
 
 
 def _facts():
@@ -684,6 +685,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.fetched_at = None
         self.indexes = ()
         self.unreached = 0
+        self.away_why = None          # the last shelf's failure exact (the away page's Details)
         self.starved = False          # an index failed for want of memory
         self.no_addon = False         # an index lists browser consoles, none for this image
         self.free = None              # (bytes, block) of the store
@@ -832,6 +834,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._found = []
         self._covers = []
         self.unreached = 0
+        self.away_why = None
         self.starved = False
         self.no_addon = False
         self._checking = None
@@ -1042,6 +1045,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                 self._found.extend(_ci.fitting(got))
             except _ci.InstallError as exc:
                 self.unreached += 1
+                self.away_why = exc.detail
                 self.starved = self.starved or exc.text == _ci.NET_MEMORY
                 _ci._log(exc.detail)
             yield
@@ -1089,6 +1093,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._fetching = None
         if job.error is not None:
             _ci._log("the console's carts: %s" % job.error)
+            self.away_why = str(job.error)
             self._go("nomemory" if job.error == _ci.NET_MEMORY else "unreached")
             return
         doc = job.doc
@@ -1797,7 +1802,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._focus = self._card_id(row)
 
     def _not_removed(self, exc):
-        self._say("Can't remove it", "warn")
+        self._say("Can't remove it: %s" % (exc,), "warn")
         self._damage.all()
 
     def has_page(self):
@@ -2003,7 +2008,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if st in ("get", "update"):
             newer = _ci.newer_why(c)
             if newer is not None:
-                return (newer, "warn", "danger")
+                return (newer, "warn", "")
         if st == "update":
             if row.get("had"):
                 return ("Update ready: %s%s%s" % (row["had"], arrow, c["version"]),
@@ -2012,14 +2017,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         if st == "installed":
             return ("On console", "check", "value")
         if st == "taken":
-            return ("Another cart here is already called %s." % c["folder"], "warn",
-                    "danger")
+            return ("Another cart here is already called %s." % c["folder"], "warn", "")
         if st == "revoked":
-            return ("Its store took this cart back. It won't run: remove it.", "warn",
-                    "danger")
+            return ("Its store took this cart back. It won't run: remove it.", "warn", "")
         why = self.blocker(row) if st == "get" else None
         if why:
-            return (why, "warn", "danger")
+            return (why, "warn", "")
         return None
 
     def _info(self, row, desk):
@@ -2122,8 +2125,10 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             return ("wifi_off", "Wi-Fi is off", ["Join a network and Get Carts",
                                                  "looks again by itself."])
         if ph == "unreached":
-            return ("moy", "Can't reach the shelf", ["The cart shelf didn't answer.",
-                                                      "Try again in a little while."])
+            lines = ["The cart shelf didn't answer.", "Try again in a little while."]
+            if self.away_why:
+                lines.append("Details: " + self.away_why)
+            return ("moy", "Can't reach the shelf", lines)
         if ph == "nomemory":
             return ("moy", "Can't download now", [_ci.NET_MEMORY])
         if ph == "failed":

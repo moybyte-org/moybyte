@@ -166,3 +166,24 @@ def test_every_glass_target_runs_on_its_board():
         if p["board"] in m["xfail_on"] and p["test"] != rest:
             bad.append("%s on %s: an xfail on a board that ran the check" % (rest, p["board"]))
     assert not bad, "\n".join(bad)
+
+
+def test_a_glass_marker_sits_on_a_test():
+    """`needs`, `check`, `peer_needs` and `xfail_on` act only on a collected
+    test: on a helper they mark nothing, and the test they were meant for
+    runs on every board (a helper put between a marker and its test sent a
+    Zero's Wi-Fi check to every console, 2026-12-18)."""
+    marks = {"needs", "check", "peer_needs", "xfail_on"}
+    stray = []
+    for path in sorted((ROOT / "tests" / "glass").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for d in node.decorator_list:
+                f = d.func if isinstance(d, ast.Call) else d
+                name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+                if name in marks and not node.name.startswith("test_"):
+                    stray.append("%s:%d %s on %s" % (path.relative_to(ROOT), node.lineno,
+                                                     name, node.name))
+    assert not stray, stray

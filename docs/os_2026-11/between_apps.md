@@ -332,8 +332,9 @@ stack (Reticulum, Meshtastic) can be an app on any tier. Decisions
 One radio service owns each board radio's traffic, ESP-NOW first and LoRa
 beside it, and every user of that radio goes through it: a match, a beamed
 cart, an app's messages. Its body is `native/moy_net/moy_link.c`, which
-holds ESP-NOW's one receive slot and dispatches by frame type, and
-`native/moy_play/moy_match.c`, the match's protocol over it
+holds ESP-NOW's one receive slot and runs the service's task over its two
+lanes (`native/moy_net/moy_radio.h`), and `native/moy_play/moy_match.c`, the
+match's protocol over it, which dispatches by frame type
 (`docs/netplay_v1.md` §1). The order of work and its measurements are #350.
 Decisions (owner, 2026-11-27):
 
@@ -346,8 +347,10 @@ Decisions (owner, 2026-11-27):
   older one, no queue. The reliable lane carries everything else (a beamed
   file, an app's message): acknowledged, resent until taken, in order,
   chunked, and sent only when the real-time lane is idle, so a chat message
-  never delays a tick. A beamed cart's resend and chunking (`netplay_v1.md`
-  §7) become the reliable lane's, moved, not copied.
+  never delays a tick. Its stream (`moy_radio.h`, A STREAM) is what a beam
+  rides (`netplay_v1.md` §7): the receiver's acks, the resend and the found
+  pace, moved there from the beam, clocked by its user and pure, so the
+  browser's page, whose radio is its board's, runs the same body.
 - **One port verb set for apps, every tier, both radios.** An app opens a
   port by name, sends to a console or to everyone in range, and reads what
   came. The interface is published when its first app (a messaging app) needs

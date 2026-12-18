@@ -11,7 +11,7 @@ socket and every tier without the service is untouched. The service contract
 is `.serving` / `.start()` / `.stop()` / `.url()`.
 
 The webhost is read THROUGH `ws` on every call and never captured here: it is
-`None` at construction and injected later by `wire_workstation_core`, and the
+`None` at construction and injected later by `build_console`, and the
 settings load later still (the same ordering `make_webhost` respects by reading
 the sign-in's folder at `start()` rather than at construction).
 """
@@ -225,6 +225,15 @@ class WebConsole:
         if getattr(ws.wm, "has_desk", False):
             ws.home.open_desk()
 
+    def why(self):
+        """The line under the Settings row when the last start failed: the
+        refusal and its cause whole ("Can't start: <cause>"), else "". The
+        Settings page is this feature's only surface, so a start that failed
+        is read there, the row itself the way to try again."""
+        wh = self.ws.webhost
+        err = getattr(wh, "error", None) if wh is not None else None
+        return "Can't start: %s" % (err,) if err else ""
+
     def serving(self):
         wh = self.ws.webhost
         return bool(wh is not None and getattr(wh, "serving", False))
@@ -252,14 +261,10 @@ class WebConsole:
 
         The address IS the feature -- the kid has to type it into a browser --
         so a row that said only "ON" would be telling them to go and find the
-        IP somewhere else. A failure shows its reason here too, for the same
-        reason: this row is the only surface this feature has.
-        """
+        IP somewhere else. A failure is `why`'s, the line under the row."""
         wh = self.ws.webhost
         if wh is None:
             return "OFF"
-        if getattr(wh, "error", None):
-            return str(wh.error)[:22]
         if getattr(wh, "joining", False):
             return "JOINING..."
         if not getattr(wh, "serving", False):

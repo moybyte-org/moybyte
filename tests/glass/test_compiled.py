@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
@@ -25,7 +25,6 @@ import time
 import pytest
 
 import glass
-import on_glass
 from glass import needs, chaos, perf
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
@@ -341,18 +340,21 @@ ws._pp_lay = None
 
 
 # The headroom the probes below are made from: PSRAM free and the caches
-# the ledger may drop, over the reserve and a growth step. A session's gc
-# heap keeps the areas it grew wherever a survivor pins one
+# the ledger may drop, over the reserve and a growth step, and a block of
+# POST_BLOCK once the caches are dropped (moy_mem.room makes the drops). A
+# session's gc heap keeps the areas it grew wherever a survivor pins one
 # (tools/patch_gc_shrink_tail.py cuts only an area grown beside a run), and
-# no drop takes them back: an 8 MB board's long session leaves less than
-# the 768 KB probe and what the stuck run and the WASI command take beside
-# it. Below this, the check boots the board first, which gives it the
-# headroom a boot has (over 2 MB on the T-Deck, the CoreS3 and the Guition S3).
+# the probe, the stuck run and the WASI command take beside them: the check
+# holds a long session to that room, which THE SOAK holds too (#389).
 POST_ROOM = 1024 * 1024
+POST_BLOCK = 1536 * 1024
 
 
 def _post_room(board):
+    """The headroom, or 0 where the drops leave no block of POST_BLOCK."""
     s = board.pyval("__import__('moy_mem').stats()", strict=True)
+    if not board.pyval("__import__('moy_mem').room(0, %d)" % POST_BLOCK, strict=True):
+        return 0
     return s[0] + s[15] - s[19] - s[20]
 
 
@@ -418,15 +420,13 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     short on the command's own thread, its shortfall is served on the VM's
     task, and the grow succeeds. Each probe cache is made from the headroom
     the ledger's figures give at the time (_PROBE), the desk's caches
-    dropped for it first; a session that left less headroom than POST_ROOM
-    boots the board first."""
+    dropped for it first; a session holds POST_ROOM of headroom and a block
+    of POST_BLOCK once the caches are dropped, however long it has run."""
     import tempfile
     from tools import wasm_cart
-    if _post_room(board) < POST_ROOM:
-        on_glass.reboot(board, board_dir)
-        room = _post_room(board)
-        assert room >= POST_ROOM, "a boot leaves %d B of headroom (%r)" % (
-            room, board.pyval("__import__('moy_mem').stats()", strict=True))
+    room = _post_room(board)
+    assert room >= POST_ROOM, "the session leaves %d B of headroom or no block of %d (%r)" % (
+        room, POST_BLOCK, board.pyval("__import__('moy_mem').stats()", strict=True))
     wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
@@ -699,6 +699,64 @@ def elf_runs_in_place(board, board_dir):
     fault = board.pyval(elf + ".faults()[0]", strict=True)
     assert fault[2] == 7 and "wild" in fault[1] and fault[3] < 0x10000, fault
     assert board.pyval(elf + ".load()[5]", strict=True) == 2
+    board.pyval(elf + ".area(False)", strict=True)
+    try:
+        copy = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 1)
+    finally:
+        board.pyval(elf + ".area(True)", strict=True)
+    print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
+          "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
+    reboot(board, board_dir)
+    n0 = board.pyval(elf + ".area()[1]", strict=True)
+    runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
+    assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
+    stats = board.pyval(elf + ".stats()", strict=True)
+    assert stats[3] == 0, stats
+    _elf_healthy(board, "the in-place runs")
+
+
+def elf_runs_in_place_s3(board, board_dir):
+    """An S3 runs a big signed C module in place (native/moy_elf/README.md,
+    In place on the S3s): the fixture, built past the threshold
+    (elf_cart.CHIPS' xip_min at 0), is written into the code area at its
+    first run with its text on a flash page and found there by the runs
+    after, its literal pool in a PSRAM page the window maps below its text;
+    area(False) runs it from its file's copy; a reboot keeps the extent and
+    the next run starts from it, its data fresh. Prints what each way holds."""
+    import tempfile
+    from on_glass import reboot
+    from tools import elf_cart, elf_xip, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    if wasm_module.signing_key() is None:
+        pytest.skip("no OTA signing key: only a signed module runs from the code area")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    out = os.path.join(tmp, "elf_xip.moy")
+    least = elf_cart.CHIPS[chip]["xip_min"]
+    elf_cart.CHIPS[chip]["xip_min"] = 0
+    try:
+        mod = elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_xip.moy"), out,
+                             [chip])[chip]
+    finally:
+        elf_cart.CHIPS[chip]["xip_min"] = least
+    with open(mod, "rb") as f:
+        assert elf_xip.Elf(f.read()).section(".moy.xip") is not None
+    _push_folder(board, board_dir, out, root + "/elf_xip.moy")
+    board.pyval(RESCAN, timeout=60)
+    elf = "__import__('moy_elf')"
+
+    def runs(line, want, where):
+        got = _sh(board, line, timeout=120)
+        assert got == want, "%s -> %r (%s)" % (line, got, _where(board))
+        load = board.pyval(elf + ".load()", strict=True)
+        assert load[5] == where, (line, load)
+        return load
+
+    board.pyval(elf + ".area(True)", strict=True)
+    runs("elf.xip/xip bump 3", (8, ["counter 8 total 6 ring 0 made 42"]), 2)
+    area = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 2)
     board.pyval(elf + ".area(False)", strict=True)
     try:
         copy = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 1)
@@ -1100,9 +1158,13 @@ def hello_read_its_greeting(board):
     black band spans the text (8 pixels a character) only when the read
     returned the file's bytes; with nothing read it is 8 pixels wide and row 9
     at x=24 is the blit's gradient. The system notice an interpreted run
-    shows ("RUNNING SLOWLY"), which the kernel's front draws centred over the
+    shows ("Running slowly"), which the kernel's front draws centred over the
     top of the run's canvas, spans the band, so it is said again for no time
-    and the band read from a frame drawn after it is down."""
+    and the band read from a frame drawn after it is down. The band is read
+    through the VM, so a run the kernel took with the VM stopped fails here
+    with its verdict (`state`'s `run`)."""
+    run = board.state().get("run") or {}
+    assert not run.get("vm_down"), "Hello Wasm ran with the VM stopped: %r" % (run,)
     if board.pyval("ws.notice_up is not None", strict=True):
         board.pyval("ws.notices.notice(*ws.notice_up, ms=0)", strict=True)
         board.drain(0.5)
@@ -1346,8 +1408,8 @@ def wasm_unsigned_cart_follows_its_consent(board, board_dir):
 #
 # A compiled cart above what a board can fit is allowed, and the board refuses
 # it at launch with a plain notice -- never an error panel, never a crash. The
-# Player compares the cart's load footprint, by the engine's own sizing
-# (`moy_wasm.footprint`), with the engine's PSRAM report before anything loads.
+# Player compares the cart's load footprint, by the engine's own sizing, with
+# what the board can give it before anything loads (`moy_wasm.fit`, in C).
 
 HUGE_TITLE = "Huge Wasm"
 
@@ -1356,10 +1418,11 @@ def wasm_fit(board, title):
     """((total, block), (free, largest)) the Player's fit check reads for
     the cart `title`: its footprint and the free PSRAM its load can count
     on."""
-    return board.pyval(
-        "(lambda c, r: (r.footprint(c), r.memory(c)))"
+    fit = board.pyval(
+        "(lambda c, r: r.fit(c))"
         "([c for c in ws.carts.all if c['title'] == %r][0], ws.runtimes['wasm'])"
         % title, timeout=30, strict=True)
+    return tuple(fit[:2]), tuple(fit[2:])
 
 
 def _notice_on_launch(board, title, text=None):
@@ -1450,16 +1513,16 @@ def timed_lanes_run(board, tier, runaway):
         assert timer[2] > 1000 and not timer[5], timer
         if runaway:
             assert audio[5] and audio[6].startswith("deadline"), audio
-            assert audio[2] == 200 and ring[4] is False, (audio, ring)
+            assert audio[2] == 200 and ring[4] == 0, (audio, ring)
         else:
             assert audio[3] > 22050 and not audio[5], audio
-            assert ring[4] is True and ring[5] == 512, ring
+            assert ring[4] == 1 and ring[5] == 512, ring
         return lanes
     finally:
         board.leave_cart()
 
 
-INTERP_NOTICE_TITLE = "RUNNING SLOWLY"
+INTERP_NOTICE_TITLE = "Running slowly"
 # The sub-line by cause (runtime/run/player.py's INTERP_NOTICE_SUB, duplicated
 # here because this file drives a real board over serial rather than
 # importing the runtime): "missing" covers no module for this console at
@@ -1496,9 +1559,14 @@ def _runs_on_interpreter(board, title, check=None, cause="missing"):
         assert notice == [INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB[cause]], notice
         if check is not None:
             check(board)
-        return notice
     finally:
         board.leave_cart()
+    if glass.has("speaker"):
+        # the run's speaker streams went with it, the one its refused
+        # module's open took before the interpreter's included
+        ring = board.pyval("__import__('moy_audio').snd_counts()", strict=True)
+        assert ring is None or ring[4] == 0, ring
+    return notice
 
 
 def wasm_par_matches_items_in_order(board, lanes=1, seconds=5.0):
@@ -1536,10 +1604,13 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     and what this board has free -- where an error panel used to be, and the
     board stays healthy: the hello cart runs after it and reads its greeting,
     the file-read path the loader fix is guarded by. Returns (notice, need,
-    have)."""
+    have). The hello cart's read is checked through the VM, so the check
+    starts where hello keeps it (`_fits_beside_the_vm`), and the huge
+    launch leaves that room as it found it."""
     import tempfile
     from tools import wasm_cart
     wasm_signing_key()
+    _fits_beside_the_vm(board, WASM_CARTS["hello"])
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_huge_")
     out = os.path.join(tmp, "huge.moy")
@@ -1552,6 +1623,9 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     assert need[0] > have[0], (need, have)
     notice = _notice_on_launch(board, HUGE_TITLE)
     print("\nWASM fit notice: %r (footprint %r, free %r)" % (notice, need, have))
+    fit = board.pyval(_FIT % WASM_CARTS["hello"], strict=True)
+    assert fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]), (
+        "after the fit notice, Hello Wasm no longer fits beside the VM: %r" % (fit,))
     _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
     return notice, need, have
 
@@ -1855,6 +1929,13 @@ def big_push_skips_when_current_and_sends_when_changed(board, board_dir):
 
     ser = board_config.load(board_dir)["serial"]
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    # A store without the room is the board's storage, as for Doom: a 16 MB
+    # P4's internal store, with no card in the slot, holds no doom1.wad.
+    st = board.pyval("__import__('os').statvfs(%r)" % root, timeout=30, strict=True)
+    if st[0] * st[3] < BIG_PUSH_SIZE:
+        shutil.rmtree(tmp, ignore_errors=True)
+        pytest.skip("the cart store at %s has %d bytes free and the file is %d: "
+                    "the store cannot hold it" % (root, st[0] * st[3], BIG_PUSH_SIZE))
     dest = root.rstrip("/") + "/" + BIG_PUSH_NAME
     file_dest = dest + "/big.bin"
     try:
@@ -2016,6 +2097,24 @@ def _ff_proof():
 """
 
 
+# moy_wasm.fit's (need, block, free, largest) for the cart titled %r, the
+# caches its load would drop dropped first: the reading the launch's VM-stop
+# verdict makes (native/moy_play/moy_play_stop.c), which keeps the VM up
+# where the need fits.
+_FIT = ("(lambda c: __import__('moy_wasm').fit(c['path'], c.get('main', 'main.wasm'), "
+        "c['memory'], True))(next(c for c in ws.carts.all if c.get('title') == %r))")
+
+
+def _fits_beside_the_vm(board, title):
+    """`title`, a compiled cart, keeps the VM up when it launches, however
+    long the session has run (#389, THE SOAK): what the verdict reads, with
+    the caches the load would drop dropped first, fits its need."""
+    fit = board.pyval(_FIT % title, timeout=20, strict=True)
+    assert fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]), (
+        "%s needs %d B (a block of %d) beside the VM, which has %d (%d)"
+        % ((title,) + tuple(fit)))
+
+
 def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
                                                   seconds=6.0):
     """The frame fold on a banded board, on the console's frame: run `title`
@@ -2028,6 +2127,7 @@ def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
     Returns the frames folded in `seconds`."""
     assert board.state().get("wifi_held") == rest_holders(board), \
         "WiFi is held: not a cart's state"
+    _fits_beside_the_vm(board, title)
     st = board.state()
     fps_was = board.pyval("ws.show_fps", strict=True)
     board.pyexec("ws.show_fps = True\nws._g['_bind_was'] = ws.front_bind\n"
@@ -2315,6 +2415,33 @@ def _front_settle_proof(kind):
 """
 
 
+# What a banner over a run changes: the notifications' generation, the
+# unlock banner's and the notice's arming, and whether any of them, the
+# notification banner included, is up now. While one is up the front writes
+# the run's frames into the canvas under it (moy_play.c's front frame), so a
+# window with one in it shows no frame from the cart's memory. A service
+# posts them whenever it likes: the T-Deck's Moy Mesh posts one for each
+# message a Zero's mesh check sends it over LoRa while a pass runs both
+# suites.
+_OVERLAY = ("(lambda t, n, up: (n.gen, ws.toast_at, ws._notice_until, up is not None "
+            "or t.ticks_diff(ws.toast_until, t.ticks_ms()) > 0 "
+            "or t.ticks_diff(ws._notice_until, t.ticks_ms()) > 0))"
+            "(__import__('time'), __import__('notifications').NOTES, "
+            "__import__('notifications').NOTES.up())")
+QUIET_WINDOWS = 4
+
+
+def _quiet_from(board, most=20.0):
+    """`_OVERLAY` once nothing is up over the run (at most `most` s)."""
+    end = time.time() + most
+    q = board.pyval(_OVERLAY, strict=True)
+    while q[3] and time.time() < end:
+        board.drain(0.5)
+        q = board.pyval(_OVERLAY, strict=True)
+    assert not q[3], "a banner stayed up over the run for %.0f s: %r" % (most, q)
+    return q
+
+
 def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     """`title`, a compiled cart, plays fullscreen in the kernel's front with
     the VM up: the front is live, the frames it shows from the cart's memory
@@ -2324,6 +2451,7 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     frames shown."""
     assert board.state().get("wifi_held") == rest_holders(board), \
         "WiFi is held: not a cart's state"
+    _fits_beside_the_vm(board, title)
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     crc = "__import__('binascii').crc32(ws.run.canvas._buf)"
@@ -2335,13 +2463,23 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
         assert board.pyval("__import__('moy_play').front_live()", strict=True), \
             "the run did not take the front"
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
-        s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
-        c0 = board.pyval(crc, strict=True)
-        f0 = board.state(keys=("frames",))["frames"]
-        board.drain(seconds)
-        f1 = board.state(keys=("frames",))["frames"]
-        s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
-        c1 = board.pyval(crc, strict=True)
+        for _ in range(QUIET_WINDOWS):
+            q0 = _quiet_from(board)
+            s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
+            c0 = board.pyval(crc, strict=True)
+            f0 = board.state(keys=("frames",))["frames"]
+            board.drain(seconds)
+            f1 = board.state(keys=("frames",))["frames"]
+            s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
+            c1 = board.pyval(crc, strict=True)
+            q1 = board.pyval(_OVERLAY, strict=True)
+            if q1[:3] == q0[:3] and not q1[3]:
+                break
+            print("\nFRONT FRAMES %s: a banner over the window (%r -> %r), measured again"
+                  % (title, q0, q1))
+        else:
+            raise AssertionError("no %.0f s window of %d without a banner over the run"
+                                 % (seconds, QUIET_WINDOWS))
         bad = board.pyval("ws._g['_front_frame_proof'](%r, 0)" % kind, timeout=180,
                           strict=True)
         off = board.pyval("ws._g['_front_frame_proof'](%r, 1)" % kind, timeout=180,
@@ -2727,3 +2865,8 @@ def test_elf_modules_run_isolated_in_u_mode(board):
 @needs("console", "elf", "esp32p4")
 def test_a_signed_module_runs_in_place_from_the_code_area(board):
     elf_runs_in_place(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32s3")
+def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
+    elf_runs_in_place_s3(board, glass.BOARD_DIR)

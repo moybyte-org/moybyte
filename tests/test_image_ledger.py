@@ -96,6 +96,37 @@ def test_parts_are_the_loaded_sections_by_object(build):
     assert sum(v for k, v in p.items() if k != "image format") == got["loaded"]
 
 
+def test_static_dram_is_the_data_and_the_bss(tmp_path):
+    elf = str(tmp_path / "micropython.elf")
+    _elf(elf, [(".flash.text", 1, 6, 0x100), (".dram0.data", 1, 3, 0x200),
+               (".dram0.bss", 8, 3, 0x1000), (".iram0.text", 1, 6, 0x400)])
+    assert il.static_dram(elf) == 0x1200
+    _elf(elf, [(".flash.text", 1, 6, 0x100)])
+    assert il.static_dram(elf) is None
+
+
+def test_the_static_dram_pin_is_a_ratchet():
+    """Over the pin fails; under it by more than the slack fails too, until
+    the pin is lowered to the figure; a board with no pin passes."""
+    assert il.dram_verdict("c3_zero", 46_000, None) == (True, None)
+    assert il.dram_verdict("c3_zero", 46_000, 46_000)[0]
+    assert il.dram_verdict("c3_zero", 46_000 - il.DRAM_SLACK, 46_000)[0]
+    ok, msg = il.dram_verdict("c3_zero", 46_001, 46_000)
+    assert not ok and "1 over" in msg
+    ok, msg = il.dram_verdict("c3_zero", 45_000, 46_000)
+    assert not ok and "to 45000" in msg
+
+
+def test_the_c3_pins_its_static_dram(tmp_path):
+    """The C3's service starts are admitted against its one internal heap
+    (#320), so its image pins its static DRAM; a board with PSRAM need not."""
+    import board_config
+    assert board_config.static_dram_max(os.path.join(ROOT, "firmware", "esp32c3_zero"))
+    (tmp_path / "board.toml").write_text("[image]\nstatic_dram_max = 0\n")
+    with pytest.raises(ValueError):
+        board_config.static_dram_max(str(tmp_path))
+
+
 FROZEN_MAP = """\
 Linker script and memory map
 
@@ -177,6 +208,20 @@ def _record(date, image=7_000_000, board="tdeck"):
             "parts": {"frozen Python console": 1_500_000, "image format": 100},
             "addon": 1_900_000,
             "native": {"moy_ui": 300_000}, "loaded": image - 100}
+
+
+def test_a_part_a_record_lacks_is_absent_never_0():
+    """A record without a part shows `-` for it, in the summary and in a diff,
+    never 0: a 0 reads as a part that shrank to nothing."""
+    a = _record("2026-11-17T10:00:00")
+    b = _record("2026-11-17T11:00:00")
+    del b["parts"]["frozen Python console"]
+    b["native"] = {"moy_ui": 300_000, "moy_new": 2_000}
+    row = [l for l in il.summary([("tdeck", b)]).splitlines() if l.startswith("| `tdeck`")][0]
+    assert row.split(" | ")[7] == "-", row
+    text = "\n".join(il.diff_lines(a, b))
+    assert "(1,500,000 -> -)" in text and "(- -> 2,000)" in text, text
+    assert "+2000" in text and "-1500000" in text, text
 
 
 def test_the_ledger_is_what_its_records_give(tmp_path):

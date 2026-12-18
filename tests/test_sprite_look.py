@@ -215,3 +215,32 @@ def test_the_more_menus_arrow_keys_stand_as_tall_as_its_letters(tmp_path, theme,
         got = _key_ink_h(px, host.box(rows[op]), ox, oy, w)
         assert got >= 0.8 * letter, "%s %s: %s's arrow %d px against F's %d" % (
             theme, mode, op, got, letter)
+
+
+def test_a_handhelds_head_row_sets_a_sprites_flags_by_touch_and_by_keys(tmp_path):
+    """The handheld's Sprites tab carries the sprite's eight flags beside its
+    number, as the desk's pane does under its grid (#378: the Handbook's
+    Build a room sets flag 0, solid): a tap flips the flag under it, and
+    with the flags focused the keys walk them and A flips one."""
+    from runtime import host_app
+    ws, pl, ox, oy = _open(tmp_path, HANDHELD, "moy", "dark")
+    fx, fy, fw, fh = pl.rect_of("flags")
+    hx, hy, hw, hh = pl.rect_of("head")
+    assert hy <= fy and fy + fh <= hy + hh and fw >= 8 * 8
+    n = ws.paint.n
+    flags = ws.run.project.flags
+    assert not flags[n] & 1
+    pitch = pl._flag_pitch(fw)[0]
+    drv = host_app.ConsoleDriver(ws)
+    drv.click(ox + fx + pitch // 2, oy + fy + fh // 2)
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert flags[n] & 1, "a tap on the first flag sets it: the tile is solid"
+    assert ws.run.project.flags_dirty
+    drv.press("up")                     # the grid's top: up to the head row's flags
+    drv.frame(1 / 30)
+    assert pl.page._focus_key() == "flags"
+    for name in ("right", "a"):
+        drv.press(name)
+        drv.frame(1 / 30)
+    assert flags[n] & 0xFF == 3, "right then A sets the second flag: %s" % bin(flags[n])

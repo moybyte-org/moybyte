@@ -470,7 +470,8 @@ def test_the_wheel_scrolls_the_slide_strip_while_the_slide_has_the_keys(tmp_path
     for _ in range(20):
         ws.mark_dirty()
         drv.frame(_DT)
-    assert app._ui.box("0/goto_slide")[1] < top, "a notch down scrolled the strip"
+    first = app._ui.box("0/goto_slide")     # (scrolled past the strip's view, a thumb has no stop)
+    assert first is None or first[1] < top, "a notch down scrolled the strip"
     assert app.ed.on_slide, "and left the keys where they were"
 
 

@@ -54,6 +54,14 @@ import json
 import os
 import sys
 
+try:
+    import key_source
+except ImportError:                 # imported as tools.ota_sign
+    from tools import key_source
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "runtime", "carts"))
+import rsa_check  # noqa: E402
+
 SCHEME = "moybyte-ota-v2"        # v2 added `board` -- see canonical()
 # The C6 co-processor image rides the SAME manifest as the P4's app image but
 # under its OWN signature: the app `sig` covers only the app fields (and must
@@ -72,18 +80,9 @@ C6_SCHEME_V1 = "moybyte-c6-v1"
 INSTALLER_SCHEME = "moybyte-installer-v1"
 EXPONENT = 65537
 KEY_BITS = 2048
-KEY_BYTES = KEY_BITS // 8
 
-# The DER prefix of a PKCS#1 v1.5 DigestInfo for SHA-256 -- the ASN.1 header in
-# front of the 32 digest bytes. Fixed for the algorithm, so it is a constant
-# here and in the device verifier rather than an ASN.1 parser on either side.
-SHA256_DER = bytes((
-    0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65,
-    0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20,
-))
-
-MOY_OTA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       "device", "moy_ota.py")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MOY_OTA = os.path.join(ROOT, "device", "moy_ota.py")
 ENV_KEY = "MOYBYTE_OTA_SIGNING_KEY"      # PEM, or a path to one
 DEFAULT_KEY = os.path.expanduser("~/.moybyte-ota-signing-key.pem")   # where keygen writes
 
@@ -108,41 +107,16 @@ def canonical(manifest):
     )).encode()
 
 
-def pkcs1_v15_block(digest, k=KEY_BYTES):
-    """EMSA-PKCS1-v1_5: 00 01 FF..FF 00 <DigestInfo>. Built whole and compared
-    whole on the way back -- parsing the padding is where the classic
-    signature-forgery bugs live, and there is nothing here worth parsing."""
-    tail = SHA256_DER + digest
-    pad = k - len(tail) - 3
-    if pad < 8:
-        raise ValueError("key too small for a SHA-256 PKCS#1 block")
-    return b"\x00\x01" + b"\xff" * pad + b"\x00" + tail
-
-
 def verify(manifest, signature_hex, n, e=EXPONENT):
     """True when `signature_hex` is a valid signature over `manifest` for the
-    public key (n, e). Pure arithmetic -- no crypto library, byte-identical in
-    intent to the device's moy_ota_verify."""
+    public key (n, e): runtime/carts/rsa_check.py's arithmetic, which a
+    console without the kernel's C runs too."""
     return _verify_bytes(canonical(manifest), signature_hex, n, e)
 
 
 def _verify_bytes(payload, signature_hex, n, e=EXPONENT):
-    try:
-        s = int(signature_hex, 16)
-    except (TypeError, ValueError):
-        return False
-    if not 0 < s < n:
-        return False
-    m = pow(s, e, n)
-    k = (n.bit_length() + 7) // 8
-    try:
-        got = m.to_bytes(k, "big")
-    except OverflowError:
-        return False
-    want = pkcs1_v15_block(hashlib.sha256(payload).digest(), k)
-    # Not constant-time, and it does not need to be: this compares a public
-    # value against a public value, with no secret to leak through timing.
-    return got == want
+    return rsa_check.verify_digest(hashlib.sha256(payload).digest(), signature_hex,
+                                   (("%x" % n, e),))
 
 
 # -- signing (host only; needs `cryptography`) -------------------------------
@@ -160,18 +134,9 @@ def _load_backend():
 
 
 def read_key(source=None):
-    """The private key as PEM bytes, from `source` or $MOYBYTE_OTA_SIGNING_KEY.
-    Either may be the PEM itself (how CI passes a secret) or a path to it."""
-    raw = source or os.environ.get(ENV_KEY)
-    if not raw:
-        return None
-    if "-----BEGIN" in raw:
-        return raw.encode()
-    try:
-        with open(os.path.expanduser(raw), "rb") as f:
-            return f.read()
-    except OSError as exc:
-        raise SystemExit("cannot read the signing key: %s" % exc)
+    """The private key as PEM bytes, from `source` or $MOYBYTE_OTA_SIGNING_KEY
+    (tools/key_source.py); None when neither names one."""
+    return key_source.read(source, ENV_KEY)
 
 
 def sign(manifest, key_pem):

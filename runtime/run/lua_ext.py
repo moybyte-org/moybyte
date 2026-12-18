@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   cart_chunks                       a cart's Lua scripts as chunks
+#   cart_chunks                       a folderless Lua run's chunks
 #   uitree_chunks                     the UI tree layer ahead of a cart that declares it
 #   wants_layout                      a Lua cart's responsive opt-in
 #   -- the frame seam, once for both Lua tiers  snap_shared, sync_view, drain_audio
@@ -38,32 +38,25 @@ and the web runner stage it by name. Pure source and closures: it imports
 nothing at load (the UI tree layer's frozen chunks only when a cart declares
 it), so it costs a frozen module and no runtime dependency.
 
-Resident at the idle desk (#112): the Lua runtime the boot makes
+Resident at the idle desk (#386): the Lua runtime the boot makes
 (moycore_glue), the compiled runner (elf_run) and the Player bind its frame
 seam at their import. The one large thing it makes, the joined prelude, is
 made at each run's start (`prelude_handles`).
 """
 
-# SPEC.md 4: the cart's scripts as the (src, chunkname) pairs both Lua tiers
-# hand to `load()`, in load order. ONE definition, because the ORDER is the
-# whole of it -- a tier that ran a port's shim AFTER its game would fail inside
-# the author's own code, which is the report that sends the reader furthest
-# wrong.
-#
-# The Player puts the scripts either side of main on the namespace as
-# `_moy_pre` / `_moy_post`, each a list of (filename, text); `src` is main's
-# and travels on its own because the Editor edits it and the crash panel maps
-# its lines. Hence main's chunk name stays "@cart" -- player_fit._lua_cart_line
-# parses exactly that to mark the bad line (#24) -- while the others are named
-# after their file, so a fault in a generated shim reads `p8.lua:412:` and
-# never lands on the kid's line.
+# The chunks a Lua run hands `load()`: `_moy_pre` (the UI tree's layer, as
+# (filename, text)), then, for a run with no folder (a script, a harness's
+# bare project), main's text `src`, named "@cart" -- player_fit._lua_cart_line
+# parses exactly that to mark the bad line (#24). A cart in a folder hands
+# its run the folder instead (`src` None here), and the run's C loads its
+# scripts there after these in the manifest's order (native/moy_play/
+# moy_play.h, THE SCRIPTS), main's chunk named "@cart" and every other after
+# its file, so a fault in a generated shim reads `p8.lua:412:` and never
+# lands on the kid's line.
 def cart_chunks(ns, src):
-    out = []
-    for name, text in ns.get("_moy_pre") or ():
-        out.append((text, "@" + name))
-    out.append((src, "@cart"))
-    for name, text in ns.get("_moy_post") or ():
-        out.append((text, "@" + name))
+    out = [(text, "@" + name) for name, text in ns.get("_moy_pre") or ()]
+    if src is not None:
+        out.append((src, "@cart"))
     return out
 
 
@@ -194,13 +187,12 @@ MOY_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
 
 # -- the frame seam, once for both Lua tiers ---------------------------------
 #
-# The glue (device/moycore_glue.py, every tier's Lua cart and a board's
-# compiled one) and the host's compiled-cart runtime (runtime/host/wasm_host.py) do
-# the same three things around every tick the kernel's Player does not run:
-# fill the snapshot slots libmoy reads, apply the cart's view() declaration,
-# and drain the audio queue through the api closures. They differ only in
-# WHERE the ABI constants come from -- the `moycore` module, `wasm_binding` on
-# the host -- so each resolves its own indices once and the bodies are these.
+# The glue (device/moycore_glue.py, every tier's Lua and compiled cart) and
+# the runs beside it (a native game's, runtime/run/elf_run.py) do the same
+# three things around every tick the kernel's Player does not run: fill the
+# snapshot slots libmoy reads, apply the cart's view() declaration, and drain
+# the audio queue through the api closures. Each resolves its ABI constants
+# from its own module once, and the bodies are these.
 #
 # That is the same argument MOY_BUTTONS above records, applied one level up: a
 # seam written twice diverges in the half nobody runs, and the d-pad incident
@@ -220,14 +212,26 @@ AQ_OPS = ("AQ_SFX", "AQ_MUSIC", "AQ_BEEP", "AQ_MUSIC_STOP", "AQ_SOUND_STOP",
           "AQ_VOLUME")
 
 
+_READ = {}     # (mod, names) -> their values: an ABI module's constants never move
+
+
+def _read_off(mod, names):
+    got = _READ.get(names)
+    if got is None or got[0] is not mod:
+        got = _READ[names] = (mod, tuple(getattr(mod, name) for name in names))
+    return got[1]
+
+
 def snap_slots(mod):
-    """The indices `snap_shared` writes, read off this tier's ABI module."""
-    return tuple(getattr(mod, name) for name in SNAP_SLOTS)
+    """The indices `snap_shared` writes, read off this tier's ABI module
+    once."""
+    return _read_off(mod, SNAP_SLOTS)
 
 
 def audio_ops(mod):
-    """The op codes `drain_audio` tests, read off this tier's ABI module."""
-    return tuple(getattr(mod, name) for name in AQ_OPS)
+    """The op codes `drain_audio` tests, read off this tier's ABI module
+    once."""
+    return _read_off(mod, AQ_OPS)
 
 
 def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
@@ -342,7 +346,8 @@ def cfg_blob(cfg):
     """A config dict as the "key\\0value\\0" table the cart's cfg() reads
     (native/moycore/moycore_run.c): a string without its quotes, a boolean as
     1/0, a number as config.json spells it; a list, a dict or None is no
-    value. One table, built here for every tier."""
+    value. The host's bindings build it here; the boards' moycore builds the
+    same table from the dict in C (modmoycore.c's cfg_put)."""
     out = bytearray()
     for k, v in sorted((cfg or {}).items()):
         if isinstance(v, bool):
@@ -490,6 +495,7 @@ NOT_REGISTRABLE = frozenset((
     "Image",                               # a constructor, likewise
     "scene", "load_scene", "actors",       # rows of actors: prelude + C
     "touching", "move_actor", "move_actor_to", "remove_actor", "draw_scene",
+    "add_actor",
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
@@ -600,8 +606,9 @@ do
   -- table -- a.tag / a.tile / a.x / a.y / a.flip / a.flags, the same names the
   -- Python rows carry. The scene texts are the run's, parsed in C
   -- (native/moycore/moycore_scene.h's __scene_rows), and the live world is
-  -- these tables: actors()/touching()/move_actor()/remove_actor() are Lua over
-  -- it and draw_scene() is C over it, so no row crosses into Python.
+  -- these tables: actors()/touching()/move_actor()/remove_actor()/add_actor()
+  -- are Lua over it and draw_scene() is C over it, so no row crosses into
+  -- Python.
   --
   -- The rules are widgets.Scenes' and SceneWorld's: scene(name) answers a
   -- named scene's rows without switching the active one, each scene parsed
@@ -612,6 +619,13 @@ do
   local scene_names, scene_rows, draw_rows = __scene_names, __scene_rows, __draw_scene
   __scene_names, __scene_rows, __draw_scene = nil, nil, nil
   local floor, tremove, type, pairs = math.floor, table.remove, type, pairs
+  local setmetatable, tostring, error = setmetatable, tostring, error
+  -- A row takes any field a cart gives it (hero.vy = 0), as a Python Actor
+  -- does; reading one never set is an error, as Python's AttributeError is.
+  -- __index runs only for an absent key, so a row's own fields cost nothing.
+  local ROW = { __index = function(_, k)
+    error("actor has no field '" .. tostring(k) .. "'", 2)
+  end }
   local names = scene_names()
   local known = {}
   for i = 1, #names do known[names[i]] = true end
@@ -622,6 +636,7 @@ do
     local got = parsed[n]
     if got == nil then
       got = scene_rows(n)
+      for i = 1, #got do setmetatable(got[i], ROW) end
       parsed[n] = got
     end
     return got
@@ -670,8 +685,8 @@ do
         if type(r.flags) == "table" then
           for k, v in pairs(r.flags) do fl[k] = v end
         end
-        live[i] = { tag = r.tag, tile = r.tile, x = r.x, y = r.y, flip = r.flip,
-                    flags = fl }
+        live[i] = setmetatable({ tag = r.tag, tile = r.tile, x = r.x, y = r.y,
+                                 flip = r.flip, flags = fl }, ROW)
       end
     end
     return live
@@ -721,6 +736,17 @@ do
         return
       end
     end
+  end
+
+  function add_actor(tag, tile, x, y)
+    local w = world()
+    if #w >= 256 then
+      error("add_actor: a run holds at most 256 live actors", 2)
+    end
+    local a = setmetatable({ tag = tostring(tag), tile = itrunc(tile),
+                             x = itrunc(x), y = itrunc(y), flip = 0, flags = {} }, ROW)
+    w[#w + 1] = a
+    return a
   end
 
   function draw_scene()
@@ -934,7 +960,7 @@ def prelude_handles():
     runs in order alongside one `install_handles` call (`run_prelude`). Each
     piece is a `do ... end` block of its own, so none needs the others'
     text, and each is a frozen string as written: a run's start makes none
-    (joined, the text was 11 KB of heap the desk held for no run, #112)."""
+    (joined, the text was 11 KB of heap the desk held for no run, #386)."""
     return _PRELUDE
 
 
@@ -1053,6 +1079,17 @@ class _RunEvents:
         if err and err != "the run has closed":
             raise RuntimeError(err)
 
+    def read(self, h):
+        """`__grant_read`: granted item `h`'s contents, as text."""
+        g = self.grants.get(h)
+        d = g.read() if g is not None else None
+        return d.decode("utf-8", "replace") if isinstance(d, (bytes, bytearray)) else d
+
+    def write(self, h, data):
+        """`__grant_write`: `data` into granted item `h`."""
+        g = self.grants.get(h)
+        return bool(g.write(data)) if g is not None and data is not None else False
+
     def end(self):
         self.grants.clear()
 
@@ -1061,49 +1098,39 @@ class _RunEvents:
 LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open")
 
 
+def _moybyte_call(verb, text):
+    """`__moybyte_call`: the moybyte module's verb `verb` with the values of
+    the JSON array `text`, as the calling process; one function every run
+    registers."""
+    mod = _moybyte_mod()
+    fn = getattr(mod, verb, None) if verb in LUA_RUN_CALLS else None
+    if fn is None:
+        return None
+    try:
+        import json as _json
+        r = fn(*_json.loads(text))
+    except Exception as exc:  # noqa: BLE001 -- refused: the OS log says why
+        mod.log(mod.ERR, "moybyte.%s: %s: %s" % (verb, type(exc).__name__, exc))
+        return None
+    return r if r is None or isinstance(r, (bool, int, str)) else None
+
+
 def _install_moybyte(ns, reg, call, pins):
     """The console calls of a run's `moybyte` table, one dispatch over the
     moybyte module's own verbs, which act as the calling process
     (`__moybyte_call`, which `moycore.own` takes into the table's C), and
-    the window events where the run has `call`."""
-    mod = _moybyte_mod()
-    try:
-        import json as _json
-    except ImportError:  # pragma: no cover - every VM has it
-        _json = None
-    calls = {v: getattr(mod, v) for v in LUA_RUN_CALLS}
-
-    def _call(verb, text):
-        fn = calls.get(verb)
-        if fn is None:
-            return None
-        try:
-            r = fn(*_json.loads(text))
-        except Exception as exc:  # noqa: BLE001 -- refused: the OS log says why
-            mod.log(mod.ERR, "moybyte.%s: %s: %s" % (verb, type(exc).__name__, exc))
-            return None
-        return r if r is None or isinstance(r, (bool, int, str)) else None
-
-    reg("__moybyte_call", _call)
+    the window events where the run has `call`: the namespace's
+    `_moy_events`, which `Player.window_event` hands each of LUA_EVENTS."""
+    reg("__moybyte_call", _moybyte_call)
     if call is None:
         return
+    import json as _json
     rw = _RunEvents(call, _json)
     pins.append(rw)
-
-    def _read(h):
-        g = rw.grants.get(h)
-        d = g.read() if g is not None else None
-        return d.decode("utf-8", "replace") if isinstance(d, (bytes, bytearray)) else d
-
-    def _write(h, data):
-        g = rw.grants.get(h)
-        return bool(g.write(data)) if g is not None and data is not None else False
-
-    reg("__grant_read", _read)
-    reg("__grant_write", _write)
+    reg("__grant_read", rw.read)
+    reg("__grant_write", rw.write)
     if hasattr(ns, "__setitem__"):
-        for name in LUA_EVENTS:
-            ns[name] = (lambda n: lambda *a: rw.event(n, a))(name)
+        ns["_moy_events"] = rw
 
 
 def _install_net(ns, reg, call):

@@ -12,8 +12,8 @@ sidecar stay in moy_image.py. MicroPython-safe (json + binascii + deflate).
 
 A cart may carry its paint images in one file, `images.moypak` (PACK_FILE):
 the same .moyimg texts, one after another, behind a directory of where each
-one is. `pack_images` writes one, `pack_directory` reads its directory into
-the references a cart's `images` holds, and every reader of a cart's image
+one is. `pack_images` writes one, a cart's load reads its directory in C into
+the references its `images` holds (moy_carts.load), and every reader of a cart's image
 (`decode_moyimg`, `image_text`, the C tiers' image_put) takes a reference as
 it takes a text, reading only that image's bytes from the file.
 """
@@ -233,43 +233,9 @@ def pack_images(items):
     return b"".join(head + texts)
 
 
-def pack_directory(folder):
-    """{name: (folder, offset, length)}: the references to the images of the
-    cart in `folder`'s images.moypak, {} when it has none or it is not one
-    (a cart then has fewer images, as with an unreadable loose one)."""
-    import struct
-    try:
-        f = open(folder + "/" + PACK_FILE, "rb")
-    except OSError:
-        return {}
-    out = {}
-    try:
-        head = f.read(len(PACK_MAGIC) + 8)
-        if len(head) != len(PACK_MAGIC) + 8 or head[:len(PACK_MAGIC)] != PACK_MAGIC:
-            return {}
-        count, dir_n = struct.unpack("<II", head[len(PACK_MAGIC):])
-        d = f.read(dir_n)
-        size = f.seek(0, 2)
-        p = 0
-        for _ in range(count):
-            ln = d[p]
-            name = str(d[p + 1:p + 1 + ln], "utf-8")
-            at, n = struct.unpack("<II", d[p + 1 + ln:p + 9 + ln])
-            p += 9 + ln
-            if at + n <= size:
-                out[name] = (folder, at, n)
-    except (MemoryError, KeyboardInterrupt):
-        raise
-    except Exception:  # noqa: BLE001 -- a torn directory: the entries read so far
-        pass
-    finally:
-        f.close()
-    return out
-
-
 def image_text(blob):
     """A cart image's .moyimg text: `blob` itself, or for a pack's reference
-    (pack_directory) its bytes read from the pack; None when they will not
+    (moy_carts.load) its bytes read from the pack; None when they will not
     read."""
     if not isinstance(blob, tuple):
         return blob
@@ -300,7 +266,7 @@ def decode_moyimg(text):
     merely not free yet. Costing nothing when the heap is fine is the point of
     doing it on the failure rather than before the attempt.
 
-    `text` may be a pack's reference (pack_directory): its bytes are read
+    `text` may be a pack's reference (moy_carts.load): its bytes are read
     first."""
     if isinstance(text, tuple):
         text = image_text(text)

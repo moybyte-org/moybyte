@@ -187,20 +187,11 @@ class _Hosted:
         run = type(ws.run)(canvas)    # a run of the shell's kind (procs.Run)
         run.project = project
         run.cart_start_ms = _ticks_ms()
-        if rt == "lua":
-            # its scripts as a window run's are: a signed chunk in place, a
-            # text the load left in the folder read as it parses
-            import lua_code
-            pre, src, post = lua_code.run_chunks(cart, True)
-        else:
-            pre, src, post = cart.get("src_before"), cart.get("src"), cart.get("src_after")
-        if pre:
-            ns["_moy_pre"] = pre
-        if post:
-            ns["_moy_post"] = post
+        # A Lua wallpaper's scripts are its run's to read, as a window run's
+        # are (native/moy_play/moy_play.h, THE SCRIPTS): its folder is all
+        # the run takes.
+        src = cart.get("src")
         back = ws.run
-        out = getattr(ws, "audio_out", None)
-        stream = getattr(out, "stream", None)
         ws.run = run
         try:
             _was = _cart_text(True)
@@ -216,8 +207,6 @@ class _Hosted:
                 _cart_text(_was)
         finally:
             ws.run = back
-            if out is not None and getattr(out, "stream", None) is not stream:
-                out.stream = stream       # a wallpaper is silent
         return _Hosted(ws, run, h)
 
     def update(self, dt):

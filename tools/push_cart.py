@@ -179,16 +179,31 @@ def has_card(board):
     return "card" in board_caps.facts(os.path.join(ROOT, BOARDS[board]))
 
 
-def off_card(board, carts_root):
+# The board's Settings' Use SD card as its kernel keeps it (moy_kernel.card,
+# native/moy_kernel/moy_boot.h): on where the image keeps no such switch.
+CARD_KEPT = "getattr(__import__('moy_kernel'), 'card', lambda: True)()"
+
+
+def off_card(board, carts_root, status=None, card_on=True):
     """Why a push to `carts_root` misses the card, or None. On a board with a
-    card, a store outside it is the internal one the console booted on because
-    the card did not mount, and a cart pushed there is not on the card at the
-    next boot that mounts it."""
+    card, a store outside it is the internal one the console booted on, and a
+    cart pushed there is not on the card at the next boot that uses it.
+    `status` is the board's card_store.STATUS where it has one: "mounted"
+    means the card mounted and its store failed (the console falls back,
+    card_store.carts_loader), anything else that the card did not mount.
+    `card_on` False: Settings turned the card off, so the internal store is
+    the one every boot uses, and a push there misses nothing."""
     root = carts_root.rstrip("/") + "/"
-    if not has_card(board) or root.startswith(CARD_MOUNT + "/"):
+    if not has_card(board) or root.startswith(CARD_MOUNT + "/") or not card_on:
         return None
+    if status == "mounted":
+        return ("%s's card mounted, but its console is on the internal store "
+                "(%s): the store on the card failed at this boot (the desk's "
+                "card notice says why)" % (board, carts_root))
     return ("%s has a card, and its console is on the internal store (%s): "
-            "the card did not mount at this boot" % (board, carts_root))
+            "the card did not mount at this boot%s"
+            % (board, carts_root,
+               " (card_store.STATUS: %s)" % status if status else ""))
 
 
 def serial_cfg(board):
@@ -919,8 +934,8 @@ def main(argv=None):
                     help="leave the launcher's shelf as it is (it lists what "
                          "the store held when it last scanned)")
     ap.add_argument("--internal", action="store_true",
-                    help="push to the internal store on a board with a card "
-                         "that did not mount (refused without it)")
+                    help="push to the internal store on a card board whose "
+                         "console booted there (refused without it)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
 
@@ -947,7 +962,10 @@ def push_folder(b, board_dir, local, folder):
     """The cart folder `local` pushed into the board's store as `folder`,
     rescanned and recorded as made on the console (`CONSENT`), as a cable
     push is. True where the store had no `folder` before, so the caller
-    removes it after (`remove_folders`)."""
+    removes it after (`remove_folders`). A store without the room raises
+    StoreFull, naming what the cart needs and what the store has free, before
+    a byte is sent where the board can say (`check_room`); a push the store
+    fills part way takes the folder it began back off."""
     import contextlib
     import io
     had = {f for f, _m in (store_folders(b) or ())}
@@ -957,8 +975,15 @@ def push_folder(b, board_dir, local, folder):
     link = raw_link(b, board_config.load(board_dir)["serial"])
     if not install(b, HELPERS):
         raise RuntimeError("could not install the upload helpers")
-    with contextlib.redirect_stdout(io.StringIO()):
-        push_files(b, {n: os.path.join(local, n) for n in names}, names, dest, link)
+    files = {n: os.path.join(local, n) for n in names}
+    check_room(b, files, names, dest)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            push_files(b, files, names, dest, link)
+    except StoreFull:
+        if folder not in had:
+            remove_folders(b, [folder])
+        raise
     b.pyval("len(ws.carts.synced() or ())", timeout=60)
     b.pyval(CONSENT % dest, timeout=60)
     return folder not in had
@@ -1066,13 +1091,14 @@ def _push(a, cart, names, local, work):
         dest = a.dest or root.rstrip("/") + "/" + os.path.basename(cart)
         why = root and off_card(a.board, root)
         if why:
-            said = b.pyval("__import__('card_store').STATUS", timeout=20)
-            if said:
-                why += " (card_store.STATUS: %s)" % said
-            if not a.internal:
-                sys.exit("NOT PUSHED: %s. Reset the board so the card mounts, "
-                         "or pass --internal to push to the internal store."
-                         % why)
+            why = off_card(a.board, root, b.pyval(
+                "__import__('card_store').STATUS", timeout=20),
+                b.pyval(CARD_KEPT, timeout=20) is not False)
+        if why and not a.internal:
+            sys.exit("NOT PUSHED: %s. Reset the board so its console boots "
+                     "on the card, or pass --internal to push to the "
+                     "internal store." % why)
+        if why:
             print("INTERNAL STORE: %s; pushing there (--internal)." % why)
         # ONE probe per session, before the first file: `recv` is a property of
         # the IMAGE, not of the cart, and asking per file would spend a round

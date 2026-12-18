@@ -247,7 +247,9 @@ before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
 the OS row `moy_present_lut`, a native module's palette frame presented from
-its own memory. A console
+its own memory; level 4 adds the text editor's `look="ring"`; level 5 a
+prose text view's links (`text_view`'s `links=` and `on=`); level 6 the
+cart verb `add_actor`, an actor made in code. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -402,21 +404,46 @@ name (true where a bool is true, a number non-zero, a text non-empty, a
 model holds rows; an enum is compared, `mode=a`), `!name`,
 `name=value` or `name!=value`, joined by `&&` or by `||` but never both.
 `ui.derive("ok", cond="a && (b || c)")` names a longer one, and
-`ui.derive("line", text="...")` a template. A Python derive reads the state
-and the derives declared above it, so its one cycle is a derive that reads
-itself; a Lua derive may read one declared below it, and two that read each
-other are a cycle too (G01). Every node takes `shown=`, which
-hides it while its condition is false.
+`ui.derive("line", text="...")` a template. A derive may read one declared
+below it, and derives that read each other are a cycle (G01). Every node
+takes `shown=`, which hides it while its condition is false.
 
 **Strict errors.** Every mistake is an error with a code, the app's file and
 line, what was expected, what was found and the fix, in one line:
 `error[A01] main.py:12: ...; fix: ...`. There are no warnings. A mistake
 raises at the call that makes it, a declaration's as the app loads and a
-page's as it builds, and the run stops on the stop card (§11). The checkers
-find them with nothing drawn: `tools/uitree_check.py` imports a Python app
-(a cart by its folder) and builds every page for every size class, and
-`tools/uitree_lua_check.py` runs a Lua app's scripts and builds its pages.
-The codes are in the table below.
+page's as it builds, and the run stops on the stop card (§11). The rules
+are the engine's, one body on every front: a declaration's and a build's
+(an enum's values, a state's and a model's types, an action's options,
+keys and handler, an app's fields, a switch's cases, a label table's words:
+`uit_check_decl`) and a node's props (`uit_check_prop`), both in
+`native/moy_uitree/moy_uitree_check.c`, which a front hands what the app
+declared at the call that declares it, raising the engine's code and text
+at that call's line. Where a node may stand (two siblings with one key,
+N02; an item outside a menu or a list's row, a card outside a cards, N03;
+the one growing child of `ui.panes`, N07) and the state a site names (S01,
+T03: a `bind=`, a `switch`, a list's `cur=`, `current=` and `filter=`, a
+pane's `size=` and `start=`, the panes' `focused=` and `grown=`, a text
+editor's `find=` and `marks=`) the engine checks as the page lowers, at the
+node's line. The run rules are the engine's too (`uit_check_run`): the app's
+store keeps what runs (a handler, a build, a canvas's draw, a compiled
+app's too) and answers each write, read and command as it happens (S06,
+S09, B01, B02, R01, A10; a picture's `put` and `drop` outside a handler is
+S06); a front's state proxy hands the write over before it keeps it and
+raises the refusal. A front refuses alone what it cannot hand over at all:
+its own calling convention (a Lua verb's head that is no text, a body that
+is no function) and its own values, which the engine never sees: the shape
+of a record or a row written (S02–S05: a field's type, an unknown field, a
+write into a row, a row of the wrong shape), and a push's argument and the
+first page's pop (P04, P05), whose page stack is the front's. Templates, conditions and derives have one compiler, the
+engine's (`native/moy_uitree/moy_uitree_lang.c`): its mistakes are raised as
+the page lowers into the engine, at the line of the call that holds the
+source, with the engine's text, which names what it found and the fix
+(`uit_error_fix`). The checkers find them with nothing drawn:
+`tools/uitree_check.py` imports a Python app (a cart by its folder) and
+builds every page for every size class, and `tools/uitree_lua_check.py` runs
+a Lua app's scripts and builds its pages; each lowers every page into the
+engine's store. The codes are in the table below.
 
 ### The kinds
 
@@ -425,14 +452,12 @@ takes a function last in Lua. The tables spell each kind as Python calls
 it; Lua passes the props in a table after the head
 (`ui.toggle("loud", { label = "Loud" })`, §1). Every node takes `shown=`; a
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
-Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
-`lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
-never meets L03 either. `text_editor` needs what the Python front end holds
-beyond the C engine: the text editor's drawing and its document (`ui.doc`,
-`runtime/uitree/uitree_editor.py`, `uitree_doc.py`). A Lua app's frame runs
-in moycore on the C engine alone, which holds neither;
-`tests/uitree_contract/known.json` lists each gap. Pictures are the C
-engine's on every front, a compiled app's too (Pictures, below).
+Python's alone: `slot`, `lent` and a `tools` row's `lend=` are the shell's,
+and every Lua page is an app's (N09), so a Lua app never meets L03 either;
+`tests/uitree_contract/known.json` lists each gap a layer has. The text
+editor and its document are the C engine's on every front
+(`native/moy_uitree/moy_uitree_doc.h`), as pictures are, a compiled app's
+too (Pictures, below).
 
 Panes take their head, then their props and body:
 `ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
@@ -476,7 +501,7 @@ pane's right or bottom divider 8 desk units.
 | `empty(title)` | what a page with nothing on it says, centred down the room it has; controls built in it stand under it; its lines wrap at word breaks to the column it stands in (a page, a cell); where its disc would push them past its room (its view, a placed page's stack), its words stand without it | `icon=`, `lines=` |
 | `toast(text)` | a pill over the page's foot, or a banner | `icon=`, `sub=`, `burst=`, `look="flat"` `"badge"` `"secret"`, `key=` the name a host's `rect_of` asks by |
 | `bubble(text)` | a chat message, a stop | `side="in"`/`"out"`, `head=`, `status=`, `signal=`, `tone="failed"`, `lines=`, `on=`, `cut=` |
-| `text_view(name)` | read-only lines of a text state or a model | `wrap=`, `follow=`, `syntax=`, `face=`, `look="well"`, `gutter=` |
+| `text_view(name)` | read-only lines of a text state or a model | `wrap=`, `follow=`, `syntax=`, `face=`, `look="well"`, `gutter=`; with `face="ui"`, a paragraph's words between `"\x01"` and `"\x02"` are a link, each a stop named `"KEY.N"` (the last keeps Up and Down while the words run on past it, scrolling them), and `on=` runs with row N of the model `links=` names (level 5) |
 | `picture(image)` | one picture | `side=`, `icon=`, `tone=`, `look="tile"`, `on=` makes it a stop |
 | `progress(value)` | a bar of an int state | `max=` (required), `label=`, `look="count"` |
 | `month()` | a month's calendar | `year=`, `month=`, `today=`, `prev=`, `next=` |
@@ -490,7 +515,7 @@ pane's right or bottom divider 8 desk units.
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
 | `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
-| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#58; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
+| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#239; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
 | `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
 | `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
 | `stepper(value, prev, next)` | "‹ value ›", its chevrons two actions | `tone="dim"`, `grow=` |
@@ -517,7 +542,7 @@ pane's right or bottom divider 8 desk units.
 | kind | is | key props |
 |---|---|---|
 | `canvas(key, draw)` | a rect the app draws itself (Canvases, below) | `h=`, `w=`, `reads=`, `pointer=`, `keys=`, `hint=`, `focus=`, `mark=`, `ground=` |
-| `text_editor(name)` | the console's text editor over a `ui.doc` (no Lua) | `find=`, `marks=`, `gutter=`, `focus=` |
+| `text_editor(name)` | the console's text editor over a `ui.doc` | `find=`, `marks=`, `gutter=`, `focus=`, `look="ring"` |
 
 ### Layout
 
@@ -606,8 +631,8 @@ stack instead, as `dir="row"` stands them along a placed row: a button its
 `w=` down the stack, else a square of the stack's width, and a labelled bar
 item its own width, centred across. A Python app whose
 state holds a `ui.doc` runs on the Editor's kinds (`text_editor`, `panes`),
-and its pages are placed; a Lua app's page that holds `panes`, a `pane` or
-`tools` is placed; `split` and `grid` place their cells on any page.
+and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
+`tools` or a `text_editor` is placed; `split` and `grid` place their cells on any page.
 
 **How the kinds look.** What the tables above leave out:
 
@@ -747,8 +772,8 @@ app that lists `audio` is too, since its sound is pulled in the frame.
 
 **Five names with no permission**, because they are how an app draws: `ui`,
 `screen()` (the canvas), `theme()` (the live colour tokens),
-`content_rect()` and `bar_h()`. Lua holds `ui` and `content_rect()`, which
-answers four values.
+`content_rect()` and `bar_h()`. Lua holds `ui`, `content_rect()`, which
+answers four values, and `bar_h()`; its state holds `theme` in C.
 
 **The canvas: fixed by default, responsive by opt-in** (a game, and an app
 on the immediate API). The manifest's `canvas` is the raster, which the
@@ -879,8 +904,9 @@ below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col
 its fields. A long press on its text, or a right click, takes the word there
 (a selection it lands in stays) and offers Cut, Copy and Paste at the
 pointer, each the page's action of that name where it declares one; a held
-finger that moves pans the text. A document is Python's: Lua has no `ui.doc`
-(see "The kinds").
+finger that moves pans the text. Lua calls the verbs as methods
+(`s.note:go(2, 1)`) and reads the fields as Python does (`s.note.line`);
+`defs()`, `completions(names)` and `count()` are calls on both.
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`
@@ -1158,7 +1184,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `stepper` | 2 | tpl | `value` tpl, `prev` action, `next` action, `tone` `"ink"` `"dim"`, `focus` cond |
 | `picture` | 2 | state | `side` int, `on` action, `look` `"tile"`, `icon` tpl, `tone` tpl |
 | `progress` | 2 | state | `max` int, `label` tpl, `look` `"count"` |
-| `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"` |
+| `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"`, `links` name, `on` action |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
 | `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
 | `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
@@ -1181,7 +1207,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `grid` | 1 | none | `cols` int, `rows` int, `gap` int, `pad` int, `w` int, `h` int |
 | `panes` | 2 | key | `dir` `"row"` `"col"`, `size` name, `start` int or name, `min` list, `grow` bool, `gap` int, `focused` name, `grown` name |
 | `pane` | 2 | key | `title` tpl, `icon` tpl, `tabs` name, `labels` table, `size` name, `start` int or name, `grow` bool, `min` list or conds, `head` bool, `offered` conds |
-| `text_editor` | 2 | state | `find` name, `find_on` cond, `marks` name, `gutter` cond, `focus` cond |
+| `text_editor` | 2 | state | `find` name, `find_on` cond, `marks` name, `gutter` cond, `focus` cond, `look` `"ring"` |
 | `canvas` | 1 | key | `draw` fn, `reads` list, `pointer` action or hook, `keys` fn, `mark` lit, `hint` tpl, `focus` cond, `h` int, `ground` name, `w` int |
 | `hints` | 2 | model | `keys` tpl, `label` tpl, `tail` cond, `drop` cond, `on` action or hook |
 
@@ -1213,7 +1239,7 @@ derives it from what the surface holding the keys has focused, and a menu
 over it is game mode. So every action is a stop (a button, a link, a list
 row, a menu item), and a key shortcut only ever doubles one. A field's open edit on
 a console that takes touch or a pad and has no keyboard in hand docks the
-on-screen keyboard under the page (#58, `runtime/shell/console_osk.py`): the
+on-screen keyboard under the page (#239, `runtime/shell/console_osk.py`): the
 page lays out above it and its focused field scrolls into view there, a
 `secret` field gets a Show key, a `keys="number"` field opens it on its
 numbers (focus moving on to another field opens it as that one's keys
@@ -2251,7 +2277,8 @@ which the shell draws (in the item's menu on the desk, in its card of the
 control centre on a handheld). `status_show(icon, state, order)` answers
 the item's handle (FULL, `ERANGE`, while the bar holds its four), `icon`
 a name of the console's icon set and `state` `MOY_STATUS_ON` (0, the
-accent), `MOY_STATUS_PAUSED` (1) or `MOY_STATUS_ERROR` (2, the danger ink);
+accent), `MOY_STATUS_PAUSED` (1) or `MOY_STATUS_ERROR` (2, the bar's own ink: a
+failure is never the danger ink, `docs/os_voice_v1.md` §5);
 `status_state(h, state)` changes it, `status_remove(h)` takes it out, and
 the process's end takes out what it left. `status_panel(h, rows)`
 describes the panel, one row a line, eight at most:
@@ -2394,7 +2421,7 @@ the console's own apps take this path. **Files** (`runtime/apps/files_app.py`,
 the Layer class below from it, which its manifest's `entry` names. Calc
 (`system_carts/moybyte.calc.moy`) is a built-in app cart instead, the
 same page as a cart's `build` with its window floor in `ui.app(min=)`: it
-runs from the store's code area like any installed app (#81), and keeps
+runs from the store's code area like any installed app (#320), and keeps
 the `calc` marker so an older console still opens the Calc it froze.
 
 **The two files.** An identity cart, `system_carts/moybyte.<slug>.moy`,
@@ -2558,7 +2585,8 @@ deep, back)` and `lookup(word)` are what the Editor's Help and F1 call
 the desk the Editor docks the app's window beside its panes
 (`EditorDesk.open_book`, over `WindowedWM.dock`), a window docked so drawing
 no frame and no strip. Its pages are generated at build time
-(`tools/handbook_build.py`) from `docs/moy_cart_api.md` and `docs/handbook/`.
+(`tools/handbook_build.py`) from `docs/moy_cart_api.md` and `docs/handbook/`,
+the console's pictures on Start here with them (`tools/handbook_pictures.py`).
 
 ## Non-goals
 

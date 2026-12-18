@@ -163,6 +163,23 @@ enum {
 #ifdef MOYCORE_SVC_BUDGET_KIB
 #define MOYCORE_SVC_BUDGET ((uint32_t)MOYCORE_SVC_BUDGET_KIB * 1024u)
 #endif
+// THE POOL (#389). A service's state makes and frees small blocks for as
+// long as it runs (a call's CallInfo, a string, a table's nodes), and made in
+// PSRAM's one heap each was cut from wherever the free run then started:
+// right after the cache or the run just made there, which that block's end
+// then left parted from the rest (a T-Deck's soak, a 36-byte CallInfo after
+// each dropped stamp, the room a paged load counts falling a stamp a round).
+// Every block of a state of at most MOYCORE_SVC_POOL_MAX bytes comes from a
+// pool of the services' own, made at boot before the VM's first area
+// (moycore_svc_reserve, from the kernel's reserve, as its small-block pool
+// is); a larger block, or one the full pool cannot take, comes from PSRAM as
+// before. A board without PSRAM keeps no pool: its states are internal RAM's.
+#define MOYCORE_SVC_POOL_BYTES (128u * 1024u)
+#define MOYCORE_SVC_POOL_MAX 2048u
+void moycore_svc_reserve(void);
+// (bytes in use at the high water, blocks the pool could not take); false,
+// both 0, where there is no pool.
+bool moycore_svc_pool_stats(size_t *high, uint32_t *misses);
 // THE COST. On a board whose services run in internal RAM (no PSRAM), what
 // a running service holds of it beside its state: its task's stack and
 // control block, its event queue, its row, its scripts' list and its
@@ -170,7 +187,7 @@ enum {
 // makes for good: the app ABI's state, its grant table's first rows, the
 // kernel's device table, the services host's settings rows and the live
 // socket's prefs table (MOYCORE_SVC_FIRST). Both were measured with Moy
-// Mesh on the C3 Zero (2026-12-09, the figures on #81) and are charged, with
+// Mesh on the C3 Zero (2026-12-09, the figures on #320) and are charged, with
 // THE BUDGET's room, against THE FLOOR. Where a board has PSRAM they are 0:
 // all of it lies there.
 #ifndef MOY_HAS_PSRAM
@@ -225,8 +242,9 @@ typedef struct {
 // chunk runs under (`@mesh.lua`); NULL names it after the service (`=id`).
 // `fixed`: `src` is instead an installed Lua extent's chunk where it lies in
 // the code area (moy_code_chunk, native/moy_store/code_area.md section 5),
-// which the release signed and the area's writer verified, held there until
-// the reset: it is not copied, and loads in mode "bf" with its code in place.
+// which the release signed and the area's writer verified, kept there for
+// the service while its state lives (moycore_svc_start's `code`): it is not
+// copied, and loads in mode "bf" with its code in place.
 // `rom`: a fixed chunk's image where its extent holds one (moy_code_image,
 // native/moy_lua/lua/lrom.h): its functions whole beside it, which the
 // service's state holds from its making (in the scripts' order, each built
@@ -251,10 +269,17 @@ typedef struct {
 // of its start, sh_door's COMMAND_MS): OK with *h, FULL, NOMEM, BAD where
 // this chip runs none or `count` is 0. The start itself runs on the
 // service's task, or at the next step.
+// `code`: the code area's extents (native/moy_kernel/moy_code_uses.h) the
+// caller kept for the fixed scripts it hands (NULL for none). A start that
+// is OK takes them, leaving `code` empty: its service holds them and gives
+// them back at its end, once its state has closed. A start that fails
+// leaves them with the caller to give back.
 struct moy_app_run;
+struct moy_code_uses;
 int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *chunks,
                       size_t count, const char *env, size_t envn,
-                      const struct moy_app_run *app, uint32_t start_ms, uint32_t *h);
+                      const struct moy_app_run *app, uint32_t start_ms,
+                      struct moy_code_uses *code, uint32_t *h);
 // The TERM: its `moy_stop` runs next on its task. OK, STALE.
 int moycore_svc_stop(uint32_t h);
 // The budget and the bytes the services hold now, summed: 0 where the board

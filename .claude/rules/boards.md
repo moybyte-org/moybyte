@@ -24,11 +24,35 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   OTA identity stamp from `device/moy_ota.py`, the frozen manifest and its
   fingerprint, the stale-sdkconfig guard, the #168 size guard, the hot C's
   64-bit helper guard (`tools/hot64.py`: a new `__divdi3` and kin in the
-  raster, presenters, audio or frame loop fails the build) and, outside
+  raster, presenters, audio or frame loop fails the build), the static
+  DRAM pin of a board that sets one (`[image] static_dram_max`, the C3's:
+  `tools/image_ledger.py dram` fails an image over it, or under it by more
+  than its slack until the pin is lowered) and, outside
   CI, the one ccache every checkout and worktree shares (`moybyte_ccache`). What stays per
-  board is its patch ladder and its sdkconfig facts. Builds clone mainline
-  MicroPython and ESP-IDF at the releases `tools/upstream_pins.env` names
-  into the board's `.build/`, and an
+  board is its patch ladder and its sdkconfig facts. **Every build runs in
+  the board image** (the `board` stage of `tools/ci_image/Dockerfile`, entered
+  by each `build.sh` itself through `tools/ci_image/board.sh`): ubuntu 26.04,
+  Python 3.11, and ESP-IDF at the release and commit `tools/upstream_pins.env`
+  names with every board's ESP-IDF patch applied (`moybyte_idf_patches` in
+  `tools/esp32_idf_patches.sh`, the file the image is named for, so a lib
+  edit leaves the image alone; a patcher of the ESP-IDF tree anywhere else
+  fails `tests/test_ci_image.py`)
+  and only the Xtensa and RISC-V compilers, CMake, Ninja and the ROM ELFs. No Docker fails
+  the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
+  machine's own toolchain, and a board's `.build/` starts its configured trees
+  again when it moves between the two (`moybyte_toolchain_guard`). Two
+  image builds of one commit are byte-identical, every file in the board's
+  `dist/`, on any machine and from a checkout at any path (`tools/repro_check.py BOARD` builds it twice from clean and
+  compares; `--c6` adds the P4's C6 slave): the build's epoch is the commit's time (`SOURCE_DATE_EPOCH`,
+  `moybyte_build_epoch`, which a beta's version is too) and a path under the
+  tree compiles as a relative one (`-ffile-prefix-map`, in the staged
+  `micropython.cmake`, the installer's project and the C6 slave's), the
+  firmware's debug lines keep no columns (`-gno-column-info`: GCC stops
+  tracking them past a source size, and the frozen content's moves with the
+  tree's path), and the frozen manifests name their modules in byte order, never in a directory
+  walk's, which differs between machines (`moybyte_frozen_files`). Builds
+  clone mainline MicroPython at the tag the pin file names into the board's
+  `.build/` (and, natively, ESP-IDF into the Waveshare P4's), and an
   oversized image, or one under its board's headroom floor (`[image]
   headroom_floor_kib` in board.toml), is a build FAILURE on every board. Every
   floor is 0 since 2026-11-07 (owner): with no users the slots are still ours
@@ -68,8 +92,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   second-generation one) for `tools/board_flash.py`; `[serial]` (the line state
   at open, `attach_only`, the `py` chunk, the `recv` window and, on the
   Waveshare P4, the `recv_baud` its payload crosses at) for `P4Board` and
-  `tools/push_cart.py`. No tool restates them, and the CI matrix is one row a
-  board.
+  `tools/push_cart.py`. No tool restates them, and a board's Makefile targets
+  are three lines over them.
 - **The frame loop is the kernel's** (`native/moy_kernel/moy_loop.c`,
   #224): inputs → dev channel → idle ladder → pointer → present → the three
   console upcalls → backlight gate → pump tail → tail → pace → account, once,
@@ -102,7 +126,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   is: its own MicroPython trees, local clones of the main checkout's, over the
   one shared ESP-IDF, and its own browser console, whose digest every image
   names (an image built with none fails the suites' add-on check).
-  `tools/board.py pass` refuses a build in the main checkout without `--main`.
+  `tools/board.py pass` refuses a build in a main checkout that worktrees hang
+  off without `--main`; a clone with no worktree (a contributor's) builds where
+  it is.
 - **Every ESP32 build checks out micropython's tinyusb fork from the component
   manager's one git cache** (`~/.cache/Espressif/ComponentManager`) while it
   configures, so two builds configuring at the same moment race on its
@@ -185,12 +211,12 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   heap, so a 20 KB request a collect cannot place added a megabyte that stayed;
   `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth, a bigger
   request still getting its own size: 512 KB on the S3s, and on the P4s the
-  value each board's soak chose (#96), because every area lengthens every
+  value each board's soak chose (#363), because every area lengthens every
   collection.
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
   THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth
-  leaves the C side the board's reserve: `MOYBYTE_GC_SPLIT_KEEP` (3 MB on the
+  leaves the C side the board's reserve: `MOYBYTE_GC_SPLIT_KEEP` (1 MB on the
   S3s) at the desk, `MOYBYTE_GC_SPLIT_LENT` (1 MB) plus what a compiled or
   native cart's run has still to take of the need it reserved while it runs
   (`moy_mem.h`, THE RUNS), none at the P4s' desk; without it
@@ -382,7 +408,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   every CPU reset, and both of the host's slots, the TF card and the C6,
   then fail. `native/moy_sd`'s boot check (THE AXI DEADLOCK) resets the chip
   through the LP watchdog when it finds one. Each is in `patches/`, and each
-  patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
+  patcher is in `tools/esp32_idf_patches.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards
   build with `CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n` and
@@ -413,7 +439,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `/sd/moybyte/carts` and its sibling documents `/sd/moybyte/*`; no card, a dead
   one or a filesystem the build cannot read all boot on the internal store with
   one line, and `card_store.STATUS` is the verdict (the desk dialog for the last
-  two is the Guition S3's paragraph's). An EMPTY slot surfaces as
+  two is the Guition S3's paragraph's). Settings' Use SD card off (every board
+  with a slot, `device_util.card_on`) boots on the internal store without
+  bringing the card up, and says nothing on the desk; the installer reads
+  the same kept key and leaves the card alone too. An EMPTY slot surfaces as
   `moy_sd.up()`'s `card_init` error, named the way a failed mount is. The
   bring-up is native/moy_sd's C from each board's board.toml card row
   (`moy_sd.h`), which the kernel's recovery floor calls with no VM.
@@ -466,7 +495,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   the Waveshare's does). It differs in its panel reset pin, a TF slot on a
   1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
   microphone with no codec (`[profile.speaker]` `i2s = 1`, `MOY_MIC_PDM`), and a C6
-  running Elecrow's factory slave, which no tool here flashes. Its README is
+  that took the Waveshare's `c6_slave/` image over SDIO (`tools/board.py
+  elecrow_p4 c6 URL`; Elecrow's factory slave takes an OTA), so its
+  installer speaks the network (`net = "hosted"`). Its README is
   the authority and lists what is still unconfirmed.
 
 ## The Zero (headless, #41)
@@ -508,10 +539,11 @@ stages 1–6 all absent. Its README is the authority; what bites:
   (never `watchdog_reset`: it re-enumerates the USB while the board boots,
   and a port opened then wedged it until a replug; `machine.bootloader()`
   loops forever on this chip). Holding BOOT while plugging in is the recovery. It has no dev
-  channel, so `tools/board.py` knows it by the USB serial in its board.toml.
+  channel, so `tools/board.py` knows it by its USB serial in this machine's
+  learned map (`tools/board.py ports --remember <serial>=xiao_zero`).
 - **The Zeros run apps' services** (#256, `device/zero_svc.py`): the XIAO
   takes moycore and moy_lua whole (owner, 2026-11-26), the C3 moycore's
-  services part beside moy_lua and moy_app (owner, 2026-12-07, #81:
+  services part beside moy_lua and moy_app (owner, 2026-12-07, #320:
   `part = "services"` on its take, held by `tests/test_moycore_services.py`),
   and an installed app's Lua service starts with the board, holds its
   devices and is the service the page's window reaches over the live

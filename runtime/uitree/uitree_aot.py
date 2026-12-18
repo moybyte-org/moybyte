@@ -313,7 +313,7 @@ def _load(eng, x, blob, packed, f, tb):
     eng._slot, eng._aidx = slot, aidx
     eng._names = list(names)
     eng._types = types
-    eng._docs = dict((d, [-1] * 8) for d in docs)
+    eng._docs = dict((d, None) for d in docs)
     eng._acts = bound
     eng._draws, eng._grounds = draws, f["G"]
     eng.unfront(f["X"])

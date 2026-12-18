@@ -256,6 +256,7 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     ws.sys_canvas.set_crisp_scale = lambda on: None
     ws.ble_keyboard = _FakeSecondKeyboard()
     ws.usb_gamepad = object()
+    ws.toggles.card_keep = lambda: _Kept()
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1
@@ -433,3 +434,41 @@ def test_boot_animation_is_kept_where_the_next_start_reads_it(tmp_path):
     assert ws.boot_anim is False and ws.system.get("boot_anim") is False
     ws.toggles.set_boot_anim(True, persist=False)
     assert kept == [False, True] and ws.system.get("boot_anim") is False
+
+
+class _Kept:
+    """The kernel's NVS switch as `moy_kernel.card` is: no argument reads
+    it, one keeps it."""
+
+    def __init__(self, on=True):
+        self.on = on
+        self.writes = []
+
+    def __call__(self, *on):
+        if on:
+            self.writes.append(on[0])
+            self.on = on[0]
+            return True
+        return self.on
+
+
+def test_use_card_is_kept_where_the_next_start_reads_it_and_nowhere_else(tmp_path):
+    """Use SD card (native/moy_kernel/moy_boot.h): a flip goes to the kernel's
+    NVS, never to system/settings, which lives on the store the switch
+    chooses; the boot apply reads the kept switch whatever the store says."""
+    ws = build_ws(tmp_path)
+    assert ws.toggles.card_keep() is None               # the host has no slot
+    assert "use_card" not in [r[0] for r in ws.settings_layer._settings_rows()]
+    kept = _Kept()
+    ws.toggles.card_keep = lambda: kept
+    assert "use_card" in [r[0] for r in ws.settings_layer._settings_rows()]
+    from runtime import settings_layer
+    assert settings_layer.say("USE SD CARD") == "Use SD card"
+    ws.toggles.set_use_card(False)
+    assert kept.writes == [False] and ws.use_card is False
+    assert ws.system.get("use_card") is None
+    ws.system.set("use_card", True)                      # a store that says otherwise
+    ws.spine.load_system()
+    assert ws.use_card is False and kept.writes == [False]
+    ws.toggles.set_use_card(True)
+    assert kept.writes == [False, True] and ws.use_card is True

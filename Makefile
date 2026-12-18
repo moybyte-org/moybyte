@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-flash-c3-zero firmware-monitor-c3-zero firmware-build-cores3 firmware-flash-cores3 firmware-monitor-cores3 firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -65,9 +65,18 @@ setup: hooks
 # prints a note and the host runs silent (which, since the check above, is the
 # smaller half of what a missing compiler costs).
 	$(PYTHON) -m runtime.audio_binding
+# CMake builds the boards' WebAssembly engine for the host (runtime/host/
+# wasm_binding.py) on the first compiled cart; without it the host has no
+# compiled carts, and the suite's tests that play one fail. Said here, as above.
+	@command -v cmake >/dev/null 2>&1 || { \
+	  echo ""; \
+	  echo "  ^^ no cmake: compiled (wasm) carts will not run on the host, and"; \
+	  echo "     'make test' fails the tests that play one. Install cmake."; \
+	  echo ""; }
 
 # The repository's git hooks (tools/githooks/): a push of dev or master
-# carries a commit a green preflight stamped (tools/preflight_stamp.py), and a
+# carries a commit a green preflight stamped (tools/preflight_stamp.py), an
+# agent pushes any other branch to origin through tools/ship.py, and a
 # branch checked out in one worktree moves only from that worktree. The path
 # is relative, so each worktree runs its own tree's hooks. tools/worktree.py
 # new installs them too.
@@ -395,9 +404,9 @@ readme-shots:
 site-tiles:
 	$(PYTHON) tools/make_feature_tiles.py
 
-# Mirror GitLab issues into docs/issues/ (open/ + closed/ + INDEX.md) so issue
-# numbers referenced in commits/docs/chat resolve locally. Needs the `glab` CLI,
-# authed. The GitHub issues are frozen in docs/history/github_issues_2026-11-28.md.
+# Mirror GitHub issues into docs/issues/ (open/ + closed/ + INDEX.md) so issue
+# numbers referenced in commits/docs/chat resolve locally. Needs the `gh` CLI,
+# authed.
 sync-issues:
 	$(PYTHON) tools/sync_issues.py
 
@@ -494,7 +503,7 @@ vendor-jet-carts:
 
 # Each vendor pin above against OSV.dev, NVD and its upstream's GitHub security
 # advisories; fails on one tools/vendor_advisories_ack.json does not acknowledge.
-# Needs the network; .github/workflows/vendor-advisories.yml runs it weekly.
+# Needs the network; run by hand, since the answer moves with the databases.
 #   make vendor-advisories
 vendor-advisories:
 	$(PYTHON) tools/vendor_advisories.py
@@ -579,14 +588,14 @@ lua-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/lua_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Cut a release: merge gitlab's dev into gitlab's master, bump moy_ota.FIRMWARE_VERSION, tag,
+# Cut a release: merge origin's dev into origin's master, bump moy_ota.FIRMWARE_VERSION, tag,
 # build every board's image and publish them to `firmware-latest` (tools/release.py explains the
 # whole sequence). Run it in a tools/worktree.py worktree. Work lands on `dev`, published as the
 # beta with each /dev/ deploy; `master` is what users get, so the merge is the release and the
 # bump rides it. Pushing waits for PUSH=1.
 #   make release NAME=0.7
-#   make release NAME=0.7 NOTES="what changed for a device owner"
-#   make release NAME=0.7 PUSH=1        # ...and push master + the tag (gitlab, then origin)
+#   make release NAME=0.7 NOTES="what changed for a device owner"   # default: docs/releases/0.7.md's lead
+#   make release NAME=0.7 PUSH=1        # ...and push master + the tag (origin, then gitlab)
 #   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
 	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)

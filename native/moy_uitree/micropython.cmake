@@ -13,7 +13,9 @@ target_sources(usermod_moy_uitree INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_pics.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_check.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_wasm.c
-    ${CMAKE_CURRENT_LIST_DIR}/modmoy_uitree.c)
+    ${CMAKE_CURRENT_LIST_DIR}/moy_uitree_doc.c
+    ${CMAKE_CURRENT_LIST_DIR}/modmoy_uitree.c
+    ${CMAKE_CURRENT_LIST_DIR}/modmoy_uitree_doc.c)
 target_include_directories(usermod_moy_uitree INTERFACE ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/../moy_ui
     ${CMAKE_CURRENT_LIST_DIR}/../moy_gfx ${CMAKE_CURRENT_LIST_DIR}/../moy_gfx/libmoy

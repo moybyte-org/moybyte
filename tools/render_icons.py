@@ -10,10 +10,11 @@ output path can't be written it falls back to an ASCII grid per icon on stdout.
 Usage:
     python tools/render_icons.py [out.png]
 
-Default out is the session scratchpad path the task specifies."""
+Default out is icons_preview.png in the system's temp directory."""
 
 import os
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -28,8 +29,7 @@ from runtime.gfx_binding import moy64  # noqa: E402
 
 _BASE16 = moy64()[:16]
 
-DEFAULT_OUT = ("/tmp/claude-1000/-home-nikola-Documents-Work-moybyte/"
-               "950f1685-037e-4148-b85c-4b08b06bd9eb/scratchpad/icons_preview.png")
+DEFAULT_OUT = os.path.join(tempfile.gettempdir(), "icons_preview.png")
 
 SCALE = 4               # px per icon pixel
 PAD = 6                 # padding around each cell

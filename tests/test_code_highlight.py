@@ -194,7 +194,7 @@ def test_an_unbound_global_marks_its_line(tmp_path):
            / "main.py").read_text()
     ws = _make_ws_with_cart(tmp_path, src)
     ws.frame(1 / 30)
-    # The error says what to do (#87).
+    # The error says what to do (#356).
     assert ws.cart_error == ("`ballx` is changed inside `step`: "
                              "add `global ballx` at the top of `step`")
     assert ws.run.player.crash_line == 7
@@ -216,23 +216,18 @@ def test_the_unbound_hint_reads_the_source_where_the_error_names_nothing():
     assert player_fit._unbound_hint(cp, src, 6).startswith("`score` is changed")
 
 
-def test_the_starter_cart_runs_and_its_global_line_is_what_it_needs(tmp_path):
-    # The Python starter (moy_carts.NEW_TEMPLATE) plays clean; without the
-    # `global` line in _update, it dies naming the line and what to add.
+def test_the_starter_cart_plays_clean_and_keeps_its_state_in_actors(tmp_path):
+    # The Python starter (moy_carts.NEW_TEMPLATE) plays clean, and its dot
+    # and stars are actors it makes: no function writes a module-level name.
     from runtime import moy_carts
     src = moy_carts.NEW_TEMPLATE["src"]
+    assert "global" not in src
     ws = _make_ws_with_cart(tmp_path, src)
     for _ in range(5):
         ws.frame(1 / 30)
     assert ws.cart_error is None
-    lines = src.split("\n")
-    gl = [i for i, ln in enumerate(lines) if ln.strip().startswith("global")][1]
-    broken = "\n".join(lines[:gl] + lines[gl + 1:])
-    ws = _make_ws_with_cart(tmp_path / "b", broken)
-    ws.frame(1 / 30)
-    # no key held: the first name read before _update binds it is `x`
-    assert ws.cart_error == ("`x` is changed inside `_update`: "
-                             "add `global x` at the top of `_update`"), ws.cart_error
+    actors = ws.run.player.ns["actors"]
+    assert [a.tag for a in actors()] == ["star"] * 5 + ["dot"]
 
 
 def test_clean_cart_has_no_crash_line(tmp_path):

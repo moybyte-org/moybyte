@@ -31,9 +31,10 @@ def _read(rel):
 
 
 def test_the_pin_file_names_both_releases():
-    assert set(PINS) == {"MOYBYTE_MPY_TAG", "MOYBYTE_IDF_VER"}
-    for v in PINS.values():
-        assert RELEASE.fullmatch(v), v
+    assert set(PINS) == {"MOYBYTE_MPY_TAG", "MOYBYTE_IDF_VER", "MOYBYTE_IDF_COMMIT"}
+    for k in ("MOYBYTE_MPY_TAG", "MOYBYTE_IDF_VER"):
+        assert RELEASE.fullmatch(PINS[k]), PINS[k]
+    assert re.fullmatch(r"[0-9a-f]{40}", PINS["MOYBYTE_IDF_COMMIT"])
 
 
 def test_a_line_bash_and_make_would_read_differently_is_refused(tmp_path):
@@ -88,16 +89,6 @@ def test_make_builds_the_unix_micropython_at_the_pinned_tag():
                        env={k: v for k, v in os.environ.items() if k != "UNIX_MP_TAG"})
     assert r.returncode == 0, r.stderr
     assert r.stdout.split()[-1] == PINS["MOYBYTE_MPY_TAG"]
-
-
-def test_ci_keys_its_caches_on_the_pins_and_checks_the_patches():
-    fw = _read(".github/workflows/firmware-build.yml")
-    assert "tools/upstream_pins.env >> \"$GITHUB_OUTPUT\"" in fw
-    assert "idf-${{ matrix.board }}-${{ runner.os }}-${{ steps.pins.outputs.MOYBYTE_IDF_VER }}" in fw
-    assert "tools/patch_check.py" in fw
-    for wf in ("firmware-build.yml", "web-e2e.yml"):
-        for key in re.findall(r"key: (web-runner-.*)", _read(".github/workflows/" + wf)):
-            assert "upstream_pins.env" in key, (wf, key)
 
 
 # -- the patch check -------------------------------------------------------------

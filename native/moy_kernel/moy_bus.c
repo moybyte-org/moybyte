@@ -124,7 +124,7 @@ int moy_bus_add(uint8_t addr, uint32_t timeout_ms, uint8_t *dev) {
     if (r != MOY_BUS_OK) {
         return r;
     }
-    TickType_t t = pdMS_TO_TICKS(timeout_ms);
+    TickType_t t = moy_ticks(timeout_ms);
     portENTER_CRITICAL(&s_lock);
     for (uint8_t i = 0; i < s_ndev; i++) {
         if (s_dev[i].addr == addr) {

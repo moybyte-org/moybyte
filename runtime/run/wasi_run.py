@@ -2,8 +2,7 @@
 (`"moybyte": {"type": "app", "wasi": true}`) is a WASI command
 (native/moy_wasm/moy_wasi.h) drawing a screen of its own whole, instead of exporting a
 cart's loop. The wasm runtime (`ws.runtimes["wasm"]`,
-runtime/host/wasm_host.py on the host, device/moycore_glue.py on a board)
-answers such a cart with a WasiApp.
+device/moycore_glue.py's WasmRuntime on every tier) answers such a cart with a WasiApp.
 
 Its `_start` runs as a WASI service for the Player run's pid, on a task of
 its own (`rt.service`), kept out of the scheduler's reap (`rt.keep`): its end

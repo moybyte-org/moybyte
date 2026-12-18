@@ -394,11 +394,11 @@ def test_flags_moyflags_loads_and_zero_pads(tmp_path):
     """A flags file may be SHORT (an author tags the first few tiles and stops)
     and may be laid out however -- sixteen lines, one line, spaces. Whitespace
     is not data; length is: the rest of the 512 tiles are zero."""
-    from runtime import moy_carts
+    from runtime import editors_sheet, moy_carts
     path = _write_moy1(tmp_path, "flagged", {"format": "moy-1", "title": "F"})
     Path(path, moy_carts.FLAGS_NAME).write_text("00 01\n03\t80\n")
     cart = moy_carts.load(path)
-    flags = moy_carts.parse_flags(cart["flags"])
+    flags = editors_sheet.tile_flags(cart["flags"])
     assert len(flags) == 512
     assert list(flags[:5]) == [0x00, 0x01, 0x03, 0x80, 0x00]
     assert not any(flags[4:])
@@ -434,7 +434,7 @@ def test_a_corrupt_flags_file_degrades_to_zero_rather_than_dropping_the_cart(tmp
 def test_the_flags_blob_round_trips_through_a_seed(tmp_path):
     """A baked built-in carries its flags like its sheet and its map, or a
     seeded device runs the same cart with every tile untagged."""
-    from runtime import moy_carts
+    from runtime import editors_sheet, moy_carts
     root = str(tmp_path / "carts")
     Path(root).mkdir(parents=True)
     table = bytearray(512)
@@ -445,7 +445,7 @@ def test_the_flags_blob_round_trips_through_a_seed(tmp_path):
         "flags": moy_carts.flags_to_hex(table),
     }], root)
     cart = moy_carts.load(root + "/moybyte.tagged.moy")
-    assert moy_carts.parse_flags(cart["flags"]) == table
+    assert editors_sheet.tile_flags(cart["flags"]) == table
 
 
 def test_duplicate_leaves_behind_saves_and_undo_history(tmp_path):
@@ -572,9 +572,10 @@ def test_pmem_is_signed_and_a_json_save_is_not_read(tmp_path):
     d = Path(tmp_path) / "c.moy"
     d.mkdir()
     (d / "pmem.json").write_text(json.dumps([41, 7]))
-    assert moy_carts.load_pmem(str(d)) == [0] * 256
+    from ws_helpers import saved_pmem
+    assert saved_pmem(d) == [0] * 256
     moy_carts.save_pmem({"path": str(d)}, [4294967295, 7, 2147483648])
-    cells = moy_carts.load_pmem(str(d))
+    cells = saved_pmem(d)
     assert cells[:3] == [-1, 7, -2147483648]
 
 

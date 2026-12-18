@@ -161,6 +161,8 @@
 //   panel flush may overlap an SD session -- see .claude/rules/boards.md,
 //   every line of which was learned by hanging a board.
 
+#include "moy_platform.h"
+
 #include <string.h>
 
 #include "py/runtime.h"
@@ -221,7 +223,7 @@ int moy_lcd_board_light(int level);
 // THE RAIL (`power poweron`): when the bring-up raised it, 0 where the board
 // names none. What rides it -- the card on this bus, the T-Deck keyboard's
 // C3 -- answers only once it has settled: a card asked straight after the
-// panel's bring-up answered card_init with a timeout (#86).
+// panel's bring-up answered card_init with a timeout (#354).
 #define MOY_LCD_RAIL_SETTLE_US 400000
 static int64_t s_rail_us;
 
@@ -231,7 +233,7 @@ void moy_lcd_rail_settled(void) {
     }
     int64_t left = s_rail_us + MOY_LCD_RAIL_SETTLE_US - moy_now_us();
     if (left > 0) {
-        vTaskDelay(pdMS_TO_TICKS((uint32_t)((left + 999) / 1000)));
+        vTaskDelay(moy_ticks((uint32_t)((left + 999) / 1000)));
     }
 }
 
@@ -551,7 +553,7 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
         MOY_LCD_TRY(esp_lcd_panel_io_tx_param(s_io, c->cmd,
                                                 c->len ? c->data : NULL, c->len), "init cmd");
         if (c->delay_ms) {
-            vTaskDelay(pdMS_TO_TICKS(c->delay_ms));
+            vTaskDelay(moy_ticks(c->delay_ms));
         }
     }
 

@@ -10,6 +10,7 @@
 //           moy_sheet_hex      a .moygfx text into a sheet, a digit a pixel
 //           moy_map_head       a map.moymap text's `w h` head
 //           moy_map_hex        its rows into a map, two digits a cell
+//           moy_flags_hex      a flags.moyflags text into the tile flags
 //   UTF-8   moy_utf8_next      one codepoint, by the strict rule
 //           moy_utf8_valid     every byte, by the strict rule
 //           moy_utf8_whole     the bytes up to the last whole sequence
@@ -289,6 +290,45 @@ static MOY_SPINE_OUTLINE int moy_map_hex(uint8_t *cells, size_t cap, int w, int 
         y++;
     }
     return y;
+}
+
+// A flags.moyflags text (SPEC.md 3.5) into the tile flag table `out` (`cap`
+// bytes, zeroed first): two hex digits a tile in tile order, blanks ignored;
+// a short text leaves the rest zero. -1, with the table all zero, for an odd
+// digit count, more than `cap` pairs or any other character: the file is
+// something else. The pairs read.
+static MOY_SPINE_OUTLINE int moy_flags_hex(uint8_t *out, size_t cap, const char *s, size_t n) {
+    size_t k = 0;
+    int hi = -1;
+    for (size_t i = 0; i < cap; i++) {
+        out[i] = 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        int c = (unsigned char)s[i];
+        if (moy_sheet_blank(c)) {
+            continue;
+        }
+        int d = moy_hex_value(c);
+        if (d < 0 || (hi < 0 && k == cap)) {
+            for (size_t j = 0; j < k; j++) {
+                out[j] = 0;
+            }
+            return -1;
+        }
+        if (hi < 0) {
+            hi = d;
+        } else {
+            out[k++] = (uint8_t)(hi << 4 | d);
+            hi = -1;
+        }
+    }
+    if (hi >= 0) {
+        for (size_t j = 0; j < k; j++) {
+            out[j] = 0;
+        }
+        return -1;
+    }
+    return (int)k;
 }
 
 // -- UTF-8 -------------------------------------------------------------------------

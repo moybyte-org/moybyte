@@ -68,6 +68,7 @@ static const char *const ut_kind_names_[] = {
 #define UT_LOOK_ICONS "icons"
 #define UT_LOOK_COLUMN "column"
 #define UT_LOOK_KEYS "keys"
+#define UT_LOOK_RING "ring"
 #define UT_SIZE_FIT "fit"
 #define UT_SIZE_TEXT "text"
 #define UT_SYNTAX_PLAIN "plain"
@@ -144,6 +145,7 @@ static inline int32_t ut_p_label_icon(const char *v) { return ut_prop_("label_ic
 static inline int32_t ut_p_labels(const char *v) { return ut_prop_("labels", v); }
 static inline int32_t ut_p_lend(const char *v) { return ut_prop_("lend", v); }
 static inline int32_t ut_p_lines(const char *v) { return ut_prop_("lines", v); }
+static inline int32_t ut_p_links(const char *v) { return ut_prop_("links", v); }
 static inline int32_t ut_p_lo(int32_t v) { return ut_prop_int_("lo", v); }
 static inline int32_t ut_p_look(const char *v) { return ut_prop_("look", v); }
 static inline int32_t ut_p_mark(const char *v) { return ut_prop_("mark", v); }

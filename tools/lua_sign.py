@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Signed Lua chunks: what lets a Lua cart's code run from the code area in
-place (native/moy_store/code_area.md section 5, #81).
+place (native/moy_store/code_area.md section 5, #320).
 
 A cart's script `x.lua` gets `x.luac` beside it: the script compiled by this
 tree's VM and dumped stripped and aligned (tools/lua_dump.c, LUA_DUMP_FIXED;
@@ -36,6 +36,11 @@ import subprocess
 import sys
 import tempfile
 
+try:
+    import key_source
+except ImportError:                 # imported as tools.lua_sign
+    from tools import key_source
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LUA = os.path.join(ROOT, "native", "moy_lua", "lua")
 DUMP_C = os.path.join(ROOT, "tools", "lua_dump.c")
@@ -49,27 +54,11 @@ CHUNK = "c"                             # x.lua's signed chunk: x.luac
 SIG_BYTES = 64
 
 
-def read_key(source=None):
-    """The private key as PEM bytes from `source` or $MOYBYTE_LUA_SIGNING_KEY,
-    each the PEM itself or a path to it; None when neither names one."""
-    raw = source or os.environ.get(ENV_KEY)
-    if not raw:
-        return None
-    if isinstance(raw, bytes):
-        return raw
-    if "-----BEGIN" in raw:
-        return raw.encode()
-    with open(os.path.expanduser(raw), "rb") as f:
-        return f.read()
-
-
 def signing_key(source=None):
     """The Lua signing key as PEM bytes: `source`, $MOYBYTE_LUA_SIGNING_KEY,
-    or the file `make lua-keygen` writes; None when there is none."""
-    key = read_key(source)
-    if key is None and os.path.isfile(DEFAULT_KEY):
-        key = read_key(DEFAULT_KEY)
-    return key
+    or the file `make lua-keygen` writes (tools/key_source.py); None when
+    there is none."""
+    return key_source.read(source, ENV_KEY, DEFAULT_KEY)
 
 
 def _private(key_pem):

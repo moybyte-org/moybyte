@@ -1472,6 +1472,14 @@
     "look": {
      "type": "word:well",
      "level": 2
+    },
+    "links": {
+     "type": "name",
+     "level": 2
+    },
+    "on": {
+     "type": "action",
+     "level": 2
     }
    }
   },
@@ -2295,6 +2303,10 @@
     },
     "focus": {
      "type": "cond",
+     "level": 2
+    },
+    "look": {
+     "type": "word:ring",
      "level": 2
     }
    }

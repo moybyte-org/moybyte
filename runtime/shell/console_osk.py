@@ -8,7 +8,7 @@
 #   Osk._face_for       its keys' pixels, painted only when what they show changed
 #   Osk._repaint_key    a pressed key's cell painted again, alone
 #   Osk.keys_frame      a frame whose one change is its face: the last frame, and the face's change
-"""The on-screen keyboard (#58): every text field works by touch alone, and
+"""The on-screen keyboard (#239): every text field works by touch alone, and
 by a gamepad on a handheld.
 
 WHEN IT SHOWS. A console offers it (`available`) where it can take a finger

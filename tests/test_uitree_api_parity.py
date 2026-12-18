@@ -274,7 +274,7 @@ def test_lua_a_canvas_takes_the_keys_while_it_holds_focus(tmp_path):
         frame()
         assert player.cart_error is None, player.cart_error
     player.lua.flush_pmem()
-    assert ws.run.project.pmem.cells[0] == 112, ws.run.project.pmem.cells[0]
+    assert ws.run.project.pmem.cell(0) == 112, ws.run.project.pmem.cell(0)
     ws.spine.exit_to_caller()
 
 
@@ -367,7 +367,8 @@ def test_compiled_rows_refuse_the_shell_s_own(kind, name, src):
     try:
         r.build("1 page")
         page = r.node(PAGE, "page", -1)
-        n = r.node(uitree_c._KINDS[kind], "n", page)
+        up = r.node(uitree_c._KINDS["cards"], "c", page) if kind == "card" else page    # a card stands in cards
+        n = r.node(uitree_c._KINDS[kind], "n", up)
         if name is None:
             assert n == E_CHECK
         else:

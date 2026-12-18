@@ -277,13 +277,3 @@ def test_every_subject_reads_its_pin_and_asks_something(s):
 def test_the_checked_in_acknowledgements_parse():
     _, problems = va.load_acks()
     assert problems == []
-
-
-def test_the_workflow_runs_weekly_and_on_demand_never_per_push():
-    with open(os.path.join(ROOT, ".github", "workflows", "vendor-advisories.yml")) as f:
-        text = f.read()
-    on = text.split("\non:\n", 1)[1].split("\n\n", 1)[0]
-    triggers = {line.strip().rstrip(":") for line in on.splitlines()
-                if line.startswith("  ") and not line.startswith("    ")}
-    assert triggers == {"schedule", "workflow_dispatch"}
-    assert "tools/vendor_advisories.py" in text

@@ -73,8 +73,9 @@ def render(title, tab, desk, variant, carts):
     """One shot: the glass after `title` opens in the Editor on `tab`; on the
     desk, in a window with its cart playing in the Game pane."""
     random.seed(1)
-    kw = (dict(sys_size=(1024, 600), font_scale=1, windowed=True,
-               panel_diagonal_in=7.0) if desk else {})
+    d, w, h = host_app.desk_glass()
+    kw = (dict(sys_size=(w, h), font_scale=1, windowed=True,
+               panel_diagonal_in=d) if desk else {})
     ws = host_app.build_workstation(carts, **kw)
     ws.look.set_theme("moy", persist=False, variant=variant)
     ws.bar_layer.clock_text = lambda: CLOCK

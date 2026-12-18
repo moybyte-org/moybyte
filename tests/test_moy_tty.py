@@ -58,6 +58,7 @@ NET_SOURCES = [os.path.join(NET, n) for n in (
     "moy_ota.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_net_host.c",
     "moy_webauth.c", "moy_page.c")]
 NET_SOURCES.append(os.path.join(STORE, "moy_journal.c"))
+NET_SOURCES.append(os.path.join(SPINE, "moy_sha256.c"))
 
 pytestmark = pytest.mark.skipif(shutil.which("cc") is None, reason="needs a C compiler")
 
@@ -477,8 +478,9 @@ def test_a_resize_reaches_the_shell(host):
     resized terminal's last."""
     ws = WS(host, cols=80, rows=24)
     ws.read_until(b"$ ")
+    # the resize's frame is read before the line's, and sets the face's size
+    # as it is read (moy_tty_winch), so `top` starts on it
     ws.size(100, 30)
-    time.sleep(0.4)
     ws.send(b"top\r")
     out = ws.read_until(b"\x1b[30;1H", 5.0)
     assert b"\x1b[30;1H" in out and b"\x1b[31;1H" not in out, out[-400:]
@@ -491,7 +493,7 @@ def test_ctrl_c_ends_a_command_and_exit_closes_with_its_status(host):
     ws = WS(host)
     ws.read_until(b"$ ")
     ws.send(b"sleep 30\r")
-    time.sleep(0.5)
+    ws.read_until(b"sleep 30\r\n")    # the line is taken: the command runs
     t0 = time.monotonic()
     ws.send(b"\x03")
     out = ws.read_until(b"$ ", 5.0)
@@ -562,7 +564,8 @@ def test_a_command_whose_client_went_away_frees_the_face(host):
     end = time.monotonic() + 5
     while "SSH 0" not in host.log() and time.monotonic() < end:
         time.sleep(0.05)
-    time.sleep(0.3)                     # the face is in its `sleep 30`
+    # whether the hang-up finds the face in its `sleep 30` or still starting
+    # it, the flag it sets (moy_tty_reap_all) ends the command at its next poll
     t0 = time.monotonic()
     host.say("hangup")
     end = time.monotonic() + 8

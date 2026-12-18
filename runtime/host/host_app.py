@@ -31,6 +31,41 @@ from .input import InputState  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SYSTEM_CARTS = os.path.join(ROOT, "system_carts")
+# The board the windowed host simulates: the Waveshare's desk.
+WINDOWED_BOARD = os.path.join(ROOT, "firmware", "esp32_p4_wifi6_touch_lcd_7b")
+
+
+_BOARD_CONFIG = []
+_READ = {}
+
+
+def _board_config():
+    """tools/board_config.py, loaded once."""
+    if not _BOARD_CONFIG:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "board_config", os.path.join(ROOT, "tools", "board_config.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BOARD_CONFIG.append(mod)
+    return _BOARD_CONFIG[0]
+
+
+def board_values(board_dir):
+    """What `board_dir`'s board.toml gives its runtime (tools/board_config.py's
+    board_values, the board's staged board_values.py), read once."""
+    if ("values", board_dir) not in _READ:
+        _READ["values", board_dir] = _board_config().board_values(board_dir)
+    return _READ["values", board_dir]
+
+
+def desk_glass():
+    """(diagonal_in, w, h): the glass of the board the windowed host
+    simulates (tools/board_config.py's `glass`), which its desk declares at
+    that board's density (`layout_base.desk_diagonal_in`), read once."""
+    if "glass" not in _READ:
+        _READ["glass"] = _board_config().glass(WINDOWED_BOARD)
+    return _READ["glass"]
 WIDTH, HEIGHT = 320, 240        # the fixed GAME canvas (the console spec)
 HOST_INPUTS = (("local", "keys"),)   # the inputs it declares (Workstation.use_inputs)
 
@@ -213,7 +248,7 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
                       kernel_input=False, pad=False, setup=False):
     """Build the shared console.Workstation wired to host backends.
     `first_variant` ("dark"/"light") is the theme variant of a first run, as
-    `console.wire_workstation_core` takes it.
+    `console.build_console` takes it.
 
     The two-domain seam (#39): `sys_size` is the SYSTEM canvas size (w, h) -- the
     panel/window the desktop renders on, responsive. The GAME canvas is always the
@@ -286,59 +321,66 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     from . import moy_input as _mi
     table = _mi.InputTable if pad else InputState
     inp = table(_mi._lib().moy_input_kernel()) if kernel_input else table()
-    ws = console.Workstation(_NullComp(), canvas, inp, carts,
-                             sys_canvas=sys_canvas, font_scale=font_scale,
-                             panel_diagonal_in=panel_diagonal_in)
-    # The host's inputs: its keyboard, on the table's own source. Its mouse is
-    # a mouse, not a finger, so a click leaves the keys showing.
-    ws.use_inputs(HOST_INPUTS)
     # Its media keys are MEDIA records on this table, which the media service
     # answers (a board's console and the service share the kernel's).
     _bind_media_keys(inp)
-    # Per-run cart canvas factory (SPEC.md 1/3.1): a cart declaring a smaller
-    # raster plays on its own Canvas; the WM composites it up like a view.
-    ws.make_game_canvas = lambda w, h, owner=None: host_canvas.make_canvas(
-        w, h, owner, owners)
     # ONE Lua runtime on the host, and it is the boards': device/moycore_glue.py
     # over runtime/host/moycore.py, the C a board runs (moycore_lua.c) and the
     # kernel's Player (moy_play.c) by ctypes. A "lua" cart with no binding opens
     # the Player's runtime-missing panel, exactly as a device build without the
-    # module does. A "wasm" cart runs on runtime/wasm_binding: libmoy's import
-    # table over WAMR built for Linux at the boards' pin; no compiler (or no
-    # WAMR) is an absent key.
+    # module does. A "wasm" cart runs through the same glue's WasmRun, over
+    # runtime/host/moy_wasm.py: libmoy's import table over WAMR built for
+    # Linux at the boards' pin; no compiler (or no WAMR) is an absent key.
     host_canvas.install()
     import moycore_glue                 # device/, on the path host_canvas puts it
-    import wasm_host
 
-    runtimes = {}
-    lua = moycore_glue.make_moycore_runtime(ws)
-    if lua is not None:
-        runtimes["lua"] = lua
-    if wasm_host.available():
-        runtimes["wasm"] = wasm_host.WasmHostRuntime(ws)
-    from runtime import elf_binding
-    if elf_binding.available():
-        from runtime.elf_run import ElfRuntime
-        runtimes["elf"] = ElfRuntime(ws, elf_binding)
-    # The shared service wiring (console.wire_workstation_core -- one canonical
-    # order for host + both boards). WiFi (#38) is the fake host service over the
-    # same moy_carts wifi.json store the device uses; the pointer ranges over the
-    # SYSTEM canvas (the surface the cursor moves on), so it's sized to that.
-    console.wire_workstation_core(
-        ws, moy_carts, carts_dir, make_api, make_wifi(moy_carts, carts_dir),
-        audio_out=PcmPump(), runtimes=runtimes, can_manage=True,
-        pointer=console.Pointer(ws.sys_canvas.w, ws.sys_canvas.h), inp=inp,
-        first_variant=first_variant)
-    # Multiplayer (#65): a host-side fake net transport (the sim's fake radio, for
-    # net.*), so a "multiplayer"-permission cart runs in the sim. Unlinked here (a
-    # solo desktop has no second console) -> send() drops; a test link()s two. The
-    # PlayerRouter (extra controller slots) is attached to inp by wire_workstation_core.
-    ws.net = _players.LoopbackNet()
-    # The Picotron-style windowed WM (#73): the tier this console stands
-    # where the desk fits, before the first frame (Workstation.place_tier).
+    def _runtimes(ws):
+        runtimes = {}
+        lua = moycore_glue.make_moycore_runtime(ws)
+        if lua is not None:
+            runtimes["lua"] = lua
+        # A compiled cart: the boards' WasmRun on moycore's console, over the
+        # host's engine (runtime/host/moy_wasm.py) where WAMR builds; its
+        # `snd` stream adds into this console's mix, as a board's goes to
+        # its speaker's.
+        wasm = moycore_glue.make_wasm_runtime(ws)
+        if wasm is not None:
+            import moycore
+            moycore.speaker(ws.audio_out)
+            runtimes["wasm"] = wasm
+        from runtime import elf_binding
+        if elf_binding.available():
+            from runtime.elf_run import ElfRuntime
+            runtimes["elf"] = ElfRuntime(ws, elf_binding)
+        return runtimes
+
+    def _services(ws):
+        # Multiplayer (#65): a host-side fake net transport (the sim's fake
+        # radio, for net.*), so a "multiplayer"-permission cart runs in the sim.
+        # Unlinked here (a solo desktop has no second console) -> send() drops;
+        # a test link()s two.
+        ws.net = _players.LoopbackNet()
+
+    glass = canvas if sys_canvas is None else sys_canvas
     if windowed:
         from runtime.wm_windowed import WindowedWM
-        ws.windowed_wm = WindowedWM
-        ws.sys_canvas.SLIDE_MS = 180      # the Waveshare's slide between screens (its moy_runtime.py)
-        ws.place_tier()
+        glass.SLIDE_MS = board_values(WINDOWED_BOARD)["SLIDE_MS"]
+    # The console in its one order (console.build_console). WiFi (#38) is the
+    # fake host service over the same moy_carts wifi.json store the device
+    # uses; the pointer ranges over the SYSTEM canvas (the surface the cursor
+    # moves on), so it's sized to that. Its inputs are its keyboard, on the
+    # table's own source; its mouse is a mouse, not a finger, so a click
+    # leaves the keys showing. The Picotron-style windowed WM (#73) is the
+    # tier this console stands where the desk fits.
+    ws = console.build_console(
+        _NullComp(), canvas, inp, carts, moy_carts, carts_dir, make_api,
+        make_wifi(moy_carts, carts_dir),
+        sys_canvas=sys_canvas, font_scale=font_scale,
+        panel_diagonal_in=panel_diagonal_in, input_kinds=HOST_INPUTS,
+        # Per-run cart canvas factory (SPEC.md 1/3.1): a cart declaring a
+        # smaller raster plays on its own Canvas; the WM composites it up.
+        game_canvas=lambda w, h, owner=None: host_canvas.make_canvas(w, h, owner, owners),
+        runtimes=_runtimes, audio_out=PcmPump(), can_manage=True,
+        pointer=console.Pointer(glass.w, glass.h), first_variant=first_variant,
+        services=_services, windowed_wm=WindowedWM if windowed else None)
     return ws

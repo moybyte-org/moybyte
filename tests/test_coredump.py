@@ -206,13 +206,10 @@ class _Native:
         return True
 
 
-def test_the_console_reads_the_dump_once_and_clears_it(monkeypatch):
+def test_the_console_reads_the_kernels_dump_size_and_clears_it(monkeypatch):
     native = _Native(23456)
     monkeypatch.setattr(crash_guard, "_native", native)
-    monkeypatch.setattr(crash_guard, "_dump", [])
     assert crash_guard.core_dump() == 23456
-    native.size = 1
-    assert crash_guard.core_dump() == 23456          # read once a boot
     assert crash_guard.clear_core_dump() is True
     assert crash_guard.core_dump() is None
     assert crash_guard.crash_lines(None, 23456) == ["NO CRASH RECORDED", "CORE DUMP 23 KB IN FLASH"]
@@ -220,7 +217,6 @@ def test_the_console_reads_the_dump_once_and_clears_it(monkeypatch):
 
 def test_no_kernel_no_dump(monkeypatch):
     monkeypatch.setattr(crash_guard, "_native", None)
-    monkeypatch.setattr(crash_guard, "_dump", [])
     assert crash_guard.core_dump() is None
     assert crash_guard.clear_core_dump() is False
 

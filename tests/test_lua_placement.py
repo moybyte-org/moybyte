@@ -1,7 +1,7 @@
 """The placement API from a Lua cart (#214) -- the same calls, the same rows.
 
 `scene`, `load_scene`, `actors`, `touching`, `move_actor`, `move_actor_to`,
-`remove_actor` and `draw_scene` are, for a Lua cart, the handles prelude's Lua
+`remove_actor`, `add_actor` and `draw_scene` are, for a Lua cart, the handles prelude's Lua
 (runtime/run/lua_ext.py) over the run's C (native/moycore/moycore_scene.h): the
 scene texts are handed to the run before the load, parsed in C into plain row
 tables, and the live world is those tables, drawn by C. Nothing crosses into
@@ -504,5 +504,129 @@ def test_a_run_holds_at_most_256_live_actors():
         assert r.get("N") == 257, "the read-only rows have no cap"
         err = r.run.exec("actors()", "probe")
         assert err and "256" in err
+    finally:
+        r.run.close()
+
+
+def test_an_added_actor_is_the_python_one_and_every_verb_reaches_it():
+    """add_actor's Lua half: the row it makes is the one SceneWorld.add makes,
+    drawn after the scene's actors, found by tag, moved, touched, removed,
+    and gone at the next load_scene."""
+    with run_cart("""
+      HERO = add_actor("hero", 1.9, 12.7, -3.5)
+      SAME = (actors("hero")[1] == HERO) and 1 or 0
+      draw_scene()
+      move_actor(HERO, 92, 103)
+      TOUCH = touching(HERO, "coin") and 1 or 0
+      move_actor_to(HERO, 0, 0)
+      APART = touching(HERO, "coin") and 1 or 0
+      remove_actor(HERO)
+      GONE = #actors("hero")
+      add_actor("ghost", 4, 1, 2)
+      BEFORE = #actors("ghost")
+      load_scene("main")
+      AFTER = #actors("ghost")
+    """) as r:
+        py = Scenes({"main": MAIN}, ["main"]).world()
+        hero = py.add("hero", 1.9, 12.7, -3.5)
+        want = [(a.tag, a.tile, a.x, a.y, a.flip, dict(a.flags)) for a in py.actors()]
+        assert r.drawn[0] == want, r.drawn[0]
+        assert want[-1] == ("hero", 1, 12, -3, 0, {})
+        assert r.get("SAME") == 1
+        py.move(hero, 92, 103)
+        assert r.get("TOUCH") == 1 and py.touching(hero, "coin") is True
+        assert r.get("APART") == 0 and r.get("GONE") == 0
+        assert (r.get("BEFORE"), r.get("AFTER")) == (1, 0)
+
+
+def test_a_cart_with_no_scenes_makes_its_actors_in_code():
+    with run_cart("""
+      for i = 0, 2 do add_actor("coin", 2, i * 20, 0) end
+      for _, a in ipairs(actors()) do remove_actor(a) end
+      EMPTY = #actors()
+      add_actor("coin", 2, 0, 0)
+      draw_scene()
+    """, blobs={}, names=[]) as r:
+        assert r.get("EMPTY") == 0
+        assert r.drawn == [[("coin", 2, 0, 0, 0, {})]]
+
+
+def test_add_actor_stops_at_256_live_actors_as_python_does():
+    with run_cart("""
+      for i = 1, 253 do add_actor("t", 1, i, 0) end
+      N = #actors()
+    """) as r:
+        assert r.get("N") == 256
+        err = r.run.exec('add_actor("t", 1, 0, 0)', "probe")
+        assert err and "256" in err
+        assert r.run.exec("remove_actor(actors()[1]) add_actor('t', 1, 0, 0)",
+                          "probe") is None
+
+
+
+def test_an_actor_keeps_any_field_and_a_field_never_set_is_an_error_in_both():
+    """hero.vy = 0 works like .x on both halves, survives in the world from
+    call to call, never reaches the draw, and reading a field nobody set is
+    an error in each language, as Python's AttributeError is."""
+    with run_cart("""
+      local h = add_actor("hero", 1, 4, 4)
+      h.vy, h.hearts = -5, 3
+      h.vy = h.vy + 0.5
+      local c = actors("coin")[1]
+      c.got = true
+      VY, HEARTS = actors("hero")[1].vy, actors("hero")[1].hearts
+      GOT = actors("coin")[1].got and 1 or 0
+      draw_scene()
+    """) as r:
+        py = Scenes({"main": MAIN}, ["main"]).world()
+        h = py.add("hero", 1, 4, 4)
+        h.vy, h.hearts = -5, 3
+        h.vy = h.vy + 0.5
+        py.actors("coin")[0].got = True
+        assert (r.get("VY"), r.get("HEARTS")) == (py.actors("hero")[0].vy, 3) == (-4.5, 3)
+        assert r.get("GOT") == 1 and py.actors("coin")[0].got is True
+        # the draw reads its own fields only: the extras change nothing
+        assert r.drawn[0][-1] == ("hero", 1, 4, 4, 0, {})
+        err = r.run.exec("local x = actors('hero')[1].safe", "probe")
+        assert err and "actor has no field 'safe'" in err, err
+        err = r.run.exec("local x = scene()[1].vy", "probe")
+        assert err and "actor has no field 'vy'" in err, err
+        assert r.run.exec("local x = actors('player')[1].x", "probe") is None
+        with pytest.raises(AttributeError):
+            py.actors("hero")[0].safe
+        with pytest.raises(AttributeError):
+            Scenes({"main": MAIN}, ["main"]).scene()[0].vy
+
+
+# The template's game in each language (moy_carts.NEW_TEMPLATE and
+# moy_catalogue.NEW_LUA_SRC): the same stars, the same world every frame.
+def test_the_new_game_templates_leave_the_same_world_in_each_language(monkeypatch):
+    from runtime import cart_api, moy_carts, moy_catalogue
+    from ws_helpers import StubInput
+
+    held = {"right": True, "down": True}
+    canvas = host_canvas.make_canvas(320, 240)
+    ns = cart_api.make_api(canvas, StubInput(), {}, scenes=Scenes({}, []))
+    ns["btn"] = lambda b=None, p=0: held.get(b, False)
+    ns["rnd"] = lambda n=1: n / 2
+    exec(compile(moy_carts.NEW_TEMPLATE["src"], "<py>", "exec"), ns)  # noqa: S102
+    ns["_init"]()
+
+    r = Run({}, [], host_canvas.make_canvas(320, 240))
+    try:
+        assert r.run.exec("W, H = 320, 240", "size") is None
+        assert r.run.load([(moy_catalogue.NEW_LUA_SRC, "@cart")]) is None
+        assert r.run.exec("btn = function(b) return b == 'right' or b == 'down' end\n"
+                          "rnd = function(n) return n / 2 end\n"
+                          "cfg = function(k, d) return d end\n"
+                          "for _, a in ipairs(actors()) do remove_actor(a) end\n"
+                          "_init()", "drive") is None
+        for _ in range(60):
+            ns["_update"](1 / 30)
+            assert r.run.exec("_update(1 / 30)", "tick") is None
+            py = [(a.tag, a.x, a.y) for a in ns["actors"]()]
+            lua = [row[0:1] + row[2:4] for row in r.state()]
+            assert lua == py
+        assert len(ns["actors"]("star")) == 5            # caught, and five more
     finally:
         r.run.close()

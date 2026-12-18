@@ -260,10 +260,7 @@ def split(data):
 def signing_key(source=None):
     """The OTA signing key as PEM bytes: `source`, $MOYBYTE_OTA_SIGNING_KEY,
     or the file `make ota-keygen` writes; None when there is none."""
-    key = ota_sign.read_key(source)
-    if key is None and os.path.isfile(ota_sign.DEFAULT_KEY):
-        key = ota_sign.read_key(ota_sign.DEFAULT_KEY)
-    return key
+    return ota_sign.key_source.read(source, ota_sign.ENV_KEY, ota_sign.DEFAULT_KEY)
 
 
 def sign(module, chip, key, scheme=None):
@@ -316,7 +313,7 @@ def wamrc_flags(chip, override=None):
 # of the chip's own instructions. wamrc's --xip alone names a list per
 # architecture that calls out every f32 operation, every i64 one on a 32-bit
 # core and, on RISC-V, loads every i32 constant from a table, which held Jet
-# Teapot uncapped to two thirds of a relocated module's rate on a P4 (#81).
+# Teapot uncapped to two thirds of a relocated module's rate on a P4 (#320).
 # This list keeps only what the chip's code would otherwise reach through a
 # library call or a constant in data, each a text relocation an XIP module
 # may not carry: f64 arithmetic and conversions (no double-precision unit on

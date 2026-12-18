@@ -50,17 +50,27 @@ def notice_icon(kind):
 STOP_POLL_MS = 50               # how often Stop & play looks for the music's end
 STOP_QUIET_MS = 3000            # and how long it waits for it
 
-# The card's trouble on the desk (`Notices.card_trouble`): a title, and its
-# lines as (line, tone) rows.
+# The store's trouble on the desk (`Notices.card_trouble`): a title (what
+# happened), and its lines as (line, tone) rows: what it means, then what to
+# do. The cause exact follows them, dim, where the boot kept one.
 CARD_TROUBLE = {
-    "errors": ("Your card has errors", (
+    "errors": ("Can't use this card", (
         ("Moybyte is using its own memory for now. Your carts are still on the card.", "plain"),
         ("Copy what you need from the card on a computer, then reformat it or try "
          "another card.", "dim"))),
     "format": ("This card can't be read", (
         ("Moybyte is using its own memory for now.", "plain"),
         ("Reformat the card as FAT32 or exFAT on a computer.", "dim"))),
+    "builtins": ("Changes won't be kept", (
+        ("Moybyte couldn't open its storage, so it started with its built-in carts.",
+         "plain"),
+        ("Anything you make or change now is lost when it turns off.", "plain"),
+        ("Restart to try again.", "dim"))),
 }
+
+# A store that opened with no room for every built-in (the boot's
+# `seed_full`): the notice a full store gives a cart it could not make.
+SEED_FULL_TITLE = "Can't add built-in carts"
 
 
 def _in_box(px, py, b):
@@ -139,7 +149,7 @@ class Notices:
         ws.toast_until = now + TOAST_MS
         # ...and the kernel's copy, which a run it drives draws over its frames.
         if t:
-            _ch._moy_play().chrome_toast_arm(t[0], t[1], t[2], bool(t[3]), ws.toast_until)
+            _ch._moy_play().chrome_toast_arm(t[0], t[1], t[2], bool(t[3]), TOAST_MS)
         au = ws.run.audio
         if au is not None:
             try:
@@ -163,7 +173,7 @@ class Notices:
         ws.frame_state.dirty = True
         # The kernel's copy, which a run it drives draws over its frames.
         _ch._moy_play().chrome_notice(ws.notice_up[0], ws.notice_up[1], notice_icon(kind),
-                                      ws._notice_until)
+                                      int(ms))
 
     def withdraw(self, title):
         """The notice titled `title` taken down before its time, where it is
@@ -175,7 +185,7 @@ class Notices:
         ws.notice_up = None
         ws._notice_until = _ticks_ms()
         ws.frame_state.dirty = True
-        _ch._moy_play().chrome_notice(up[0], up[1], notice_icon(up[2]), ws._notice_until)
+        _ch._moy_play().chrome_notice(up[0], up[1], notice_icon(up[2]), 0)
 
     def notice_active(self, now=None):
         ws = self.ws
@@ -205,18 +215,30 @@ class Notices:
             self.notice(_ui_draw.s("notice.undone"), _ui_draw.s("notice.still_on") % u.version_label(), "warn")
         return True
 
-    def card_trouble(self, kind):
-        """Say on the desk, once a boot, why the console is on its internal
-        store while a card is in the slot (the boot's `card_trouble`,
-        runtime/boot/boot_carts.py): "errors", a card that mounted and whose
-        store failed; "format", a filesystem this build cannot read. None
-        (no card, or a card that works) says nothing. A dialog with OK, not
-        the timed notice: what to do with the card takes longer to read than
-        a notice stays up. True when it said something."""
+    def card_trouble(self, kind, why=None):
+        """Say on the desk, once a boot, why the console is not on the store
+        it meant to be (the boot's `card_trouble`, runtime/boot/boot_carts.py):
+        "errors", a card that mounted and whose store failed; "format", a
+        filesystem this build cannot read; "builtins", no store at all, the
+        read-only built-in carts. None (no card, or a card that works) says
+        nothing. `why` is the cause exact, the last line. A dialog with OK,
+        not the timed notice: what to do takes longer to read than a notice
+        stays up. True when it said something."""
         words = CARD_TROUBLE.get(kind)
         if words is None:
             return False
-        return self.ws.confirm.tell(words[0], words[1])
+        rows = words[1] + (((str(why), "dim"),) if why else ())
+        return self.ws.confirm.tell(words[0], rows)
+
+    def seed_full(self, why):
+        """Say on the desk, once a boot, that the store the console opened
+        had no room for every built-in (the boot's `seed_full`, its cause
+        exact, which the serial line carries): the full store's notice, whose
+        line says what to do. None says nothing. True when it said something."""
+        if not why:
+            return False
+        self.notice(SEED_FULL_TITLE, _ui_draw.s("notice.store_full"), "warn")
+        return True
 
     def room(self, which, x, y, w, h):
         """Page `which`'s room (x, y, w, h), the tuple kept while it stands:
@@ -473,25 +495,31 @@ class Notices:
                 STOP_POLL_MS, lambda: self._open_when_quiet(media, cart, waited))
         waited[0] += STOP_POLL_MS
 
-    def ask_first(self, cart, then):
+    def asks(self, cart):
+        """Whether `ask_first` would ask before `cart` runs: what an opener
+        checks before it makes the `then` it would hand it."""
+        consent = getattr(self.ws, "consent", None)
+        if consent is None or not cart:
+            return False
+        return _perms.asks_first(cart, consent.get(_perms.app_id(cart)))
+
+    def ask_first(self, cart, then, *args):
         """A cart that is asked before its first run (`app_perms.asks_first`:
         it arrived as files, with no consent record): the install prompt's
         lines in the running set's dialog, "Open <title>?", No focused;
-        Open records the consent, as an install does, then `then()`. No
+        Open records the consent, as an install does, then `then(*args)`. No
         records nothing and the cart stays unrun. True when it asked."""
+        if not self.asks(cart):
+            return False
         ws = self.ws
-        consent = getattr(ws, "consent", None)
-        if consent is None or not cart:
-            return False
+        consent = ws.consent
         aid = _perms.app_id(cart)
-        if not _perms.asks_first(cart, consent.get(aid)):
-            return False
         title = str(cart.get("title") or "this cart")[:18]
         perms = _perms.perms_of(cart)
 
         def allow():
             consent.record(aid, perms)
-            then()
+            then(*args)
         ws.confirm.ask_lines("Open %s?" % title, _perms.prompt(cart), allow)
         return True
 
@@ -544,7 +572,8 @@ class Notices:
             ws._note_rect = None
             _ch._moy_play().chrome_note("", "", "", 0)
         else:
-            _ch._moy_play().chrome_note(n.app, n.summary, n.icon, until or 1)
+            _ch._moy_play().chrome_note(n.app, n.summary, n.icon,
+                                        max(1, _ticks_diff(until, _ticks_ms())))
 
     def _note_acted(self, n, key):
         """Notification `n` was opened by `key`: its process comes to the

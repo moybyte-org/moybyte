@@ -211,7 +211,7 @@ def chunks(folder, m, entry):
     return out
 
 
-# THE CODE AREA (native/moy_store/code_area.md section 5, #81). A script
+# THE CODE AREA (native/moy_store/code_area.md section 5, #320). A script
 # `x.lua` whose app carries `x.luac` beside it, the release's signed chunk of
 # it, runs from the store's code area with its code in place, through
 # runtime/carts/lua_code.py (the consoles' body too): neither copy passes
@@ -471,6 +471,7 @@ class Services:
             return None
         self.refused.pop(app_id, None)
         roles, kind = moy_app.policy(perms)
+        self._prefs_table()
         try:
             s.grant = self.app.grant(app_id, roles, kind=kind, ns=app_id, run=True,
                                      owner=pid)
@@ -633,6 +634,16 @@ class Services:
             if app_id not in self.running and _ticks_diff(_ticks(), due) >= 0:
                 del self.pending[app_id]
                 self.start(app_id, folder, m)
+
+    def _prefs_table(self):
+        # What the first start makes for good (the served apps' prefs
+        # table, the app ABI's state, its grant table) is made before the
+        # service's state, so it lies below what the stop gives back and
+        # the C3's free heap stays one run (THE HEAP'S SHAPE in zero_host).
+        import moy_net
+        fn = getattr(moy_net, "live_prefs", None)
+        if fn is not None:
+            fn()
 
     def _serve(self, app_id, on):
         import moy_net

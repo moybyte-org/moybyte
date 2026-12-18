@@ -132,6 +132,19 @@ int moy_cat_scan(const char *root, moy_cat_fn fn, moy_cat_note_fn note,
 int moy_cat_entry(const char *path, moy_cat_fn fn, moy_cat_note_fn note,
                   void *ctx);
 
+// A Lua cart's scripts in the order a state of it loads them (SPEC.md 4,
+// native/moy_store/code_area.md section 5): MOY_CAT_LUA_WINDOW its window
+// run's -- its "sources", or its main alone -- and MOY_CAT_LUA_SERVICE its
+// service's -- its sources before its main, then the Lua entry its
+// `moybyte.entries` names "service" (nothing where it names no Lua one).
+// Only a `.lua` file inside the folder is a script. Each name goes to `fn`,
+// NUL-terminated, with whether it is the cart's main; a nonzero return stops
+// the walk. The names given, or -1 for a walk `fn` stopped.
+#define MOY_CAT_SCRIPT_MAX 64
+enum { MOY_CAT_LUA_WINDOW = 0, MOY_CAT_LUA_SERVICE = 1 };
+typedef int (*moy_cat_script_fn)(void *ctx, const char *name, size_t n, int main);
+int moy_cat_lua_order(const moy_cat_entry_t *e, int which, moy_cat_script_fn fn, void *ctx);
+
 // A folder and everything in it removed; errors are ignored, as _rmtree does.
 void moy_cat_rmtree(const char *path);
 // A cart folder's files copied into a fresh copy, one level of subfolders

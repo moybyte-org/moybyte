@@ -33,12 +33,22 @@ module lists differ by exactly those files, and by nothing else."""
 # (`layout_base.class_of`, docs/history/look_2026-10.md step 9): its chrome lays out
 # on the desk's metrics -- a 40px bar, 28px list rows, 44px title strips, the
 # handheld's 16px icons at 32 -- at chrome size 1 and font scale 1
-# (`FONT_SCALE`, owner call 2026-07-12: the 7" panel fits CONTENT, not
+# (`p4_desktop.FONT_SCALE`, owner call 2026-07-12: the 7" panel fits CONTENT, not
 # magnification). At ~170 PPI a 32px bar icon is 4.8mm, over the floor
 # (`chrome.MIN_TAP_MM`, 4.5), so CHROME SIZE offers 1 and 2. The T-Deck was
 # declined on 2026-09-06 for the opposite arithmetic; its board.toml records
 # why.
 diagonal_in = 7.0
+
+[canvas]
+# What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
+# A layer's in-place shift (LAYER_SHIFT_COST, measured in #58): the 2D-DMA
+# moves it (moy_ppa.shift_in), up in one transfer and down through a scratch,
+# for well under what its rows cost to draw; the CPU takes the few the engine
+# refuses.
+layer_shift_cost = 500
+# The slide between two screens (SLIDE_MS, runtime/shell/screens.py), ms.
+slide_ms = 180
 
 # ---------------------------------------------------------------------------
 
@@ -199,7 +209,7 @@ isr_ring_max = 1024
 isr_iram = 1
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the EK79007 over MIPI-DSI, drawn with the kernel's
 # splash at the geometry mpconfigboard.h gives the kernel's screens. `net` is
@@ -224,15 +234,21 @@ headroom_floor_kib = 256
 # and the store (the card, the internal vfs its fallback) gives the room. They
 # are 6.5 MiB since 2026-11-17, when the browser console left the image for its
 # add-on cart (native/moy_net/moy_page.h). The one slot is 8.5 MiB since
-# 2026-12-09, beside the installer (#111).
+# 2026-12-09, beside the installer (#385).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
 # which wipes the store.
 headroom_floor_kib = 0
 
+[lua]
+# The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
+# moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
+# 48 KB, kept, as on every P4 (docs/chip_divergences_2026-12.md).
+desk_floor_kib = 48
+
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the auto-built vfs tail's first 256 KiB alone and installed code the
 # rest, written once and run in place from the back; the cache reads the
 # whole 32 MB here (sdkconfig.board), so the tail maps past the 16 MB line.
@@ -425,6 +441,8 @@ class = "class"
 api = ["http", "ble"]
 pins = {clk = 18, cmd = 19, d0 = 14, d1 = 15, d2 = 16, d3 = 17, reset = 54}
 
+# The gauge (device/battery.py): J4's BAT on GPIO20 behind R92 200K / R93
+# 100K, and the ETA6098's 4.2 V hold, which says the board is on USB.
 [[hardware.resource]]
 name = "battery"
 check = "battery"

@@ -1,9 +1,9 @@
-# The code area (2026-12, #81)
+# The code area (2026-12, #320)
 
 Installed code runs in place from flash on every board (owner, 2026-11-24 and
 2026-12-04): Python's bytecode, Lua's precompiled chunks, C modules and
 compiled carts' AOT code. One area and one install-time writer serve all
-four; PSRAM loading stays for the dev loop (#73). This document is the design;
+four; PSRAM loading stays for the dev loop (#267). This document is the design;
 issue 81 holds the measurements and what is open. The Python tier on the
 consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`),
 and so are Lua's extents, the compiled tier's AOT modules and, on the C3, C
@@ -27,10 +27,10 @@ modules (section 5).
   from RAM until its store is made new. No shrink and no rebuild at boot is
   built. If one is ever needed, the route is the store's backup door: back
   up, make the store new, restore (`runtime/carts/moy_backup.py`).
-- The area is as large as the store leaves free (#81, 2026-12-11; it
+- The area is as large as the store leaves free (#320, 2026-12-11; it
   replaced 2026-12-08's fixed quarter of the store, `code_kib`): a new
   store's LittleFS takes one step of blocks and the area the rest, so on the
-  boards with the one-slot table of #111 the area starts at all of the
+  boards with the one-slot table of #385 the area starts at all of the
   store's 6.375 MiB (the S3s) or 5.875 MiB (the 16 MB P4s) but that step.
   The Waveshare P4's 21.875 MiB store maps whole, past the 16 MB line
   (section 1).
@@ -81,21 +81,21 @@ new kernel formatted.
 **What a store from an older image has.** Its LittleFS fills the partition,
 so it has no area, and every compiled cart runs from RAM (section 4). The area
 appears when the store is made new: a cable flash that erases it, or the
-website's install. On a one-slot board (#111) the cable flash makes such a
+website's install. On a one-slot board (#385) the cable flash makes such a
 store new itself: it reads the store's superblock and erases a LittleFS that
 spans its partition (`tools/board_flash.py`, `arealess`). So an image with an area is a different LAYOUT for such a
 board (`tools/ota_layout.py`): its id hashes, after the partition table, one
 record saying the store has an area, which the build adds when the board
 declares a floor and the kernel adds when its store has one
 (`moy_ota_layout`). A board whose store has none is offered the cable
-install (#86 step 6), never an update that leaves it without an area; a board
+install (#354 step 6), never an update that leaves it without an area; a board
 already on an area updates over the air. The record says only that an area
 exists, not its size: a store keeps the boundary it has, so a store made
 with 2026-12-08's fixed area keeps that LittleFS until it is made new. The floor keeps the area's last sector
 from LittleFS's growth at least, so a store full to the end still has one and
 reads as the layout it was made with.
 
-**The 32 MB Waveshare P4: the cache reads the whole chip (#81,
+**The 32 MB Waveshare P4: the cache reads the whole chip (#320,
 2026-12-12).** A cache reads with 24-bit addresses by default, which reach
 the flash's first 16 MB, and that board's store runs to 32 MB. Its
 bootloader is built with ESP-IDF's experimental 32-bit cache reads for quad
@@ -239,19 +239,26 @@ option also makes the native emitter's code position-independent (its qstrs
 through the module's table), on every compile. A saved copy's machine code
 calls its firmware's `mp_fun_table` by index, which Moybyte's MicroPython
 patches extend, so its trailer's flags carry `MOY_MPY_SAVED` and the 4
-bytes before the trailer the firmware's 32-bit tag (`moy_code.build`, a crc
-of that table; MicroPython's loader reads neither): a copy another image
-saved, after an update or in a store restored from another board, is
-dropped at its next run and saved again (`code_area.current`). A copy the
+bytes before the trailer the firmware's 32-bit tag (`moy_code.build`;
+MicroPython's loader reads neither). The tag is a crc32 the board's build
+takes over the patched MicroPython sources the machine code depends on: the
+`py/` headers, the native emitters, assemblers and glue, and the port's and
+board's configuration (`tools/code_abi.py`, `MOY_CODE_ABI`). The code reaches
+the table, qstrs and constants through data, never an address of the image,
+so a build that only moves the image's code keeps the tag and every saved
+copy. A copy saved under another tag, after an update that changed those
+sources or in a store restored from another board, is dropped at its next
+run and saved again (`code_area.current`). A copy the
 loader refuses as another VM's ("incompatible .mpy", `py/persistentcode.c`,
 before any of it runs) runs main's source in its place
 (`code_area.foreign`).
 
 **What is stored.** One extent a cart: a ROMFS image (MicroPython's
 `extmod/vfs_rom.c` format, `code_area.romfs`) of its `.mpy` files, filed under
-the cart's id and a signature of the files' names, sizes and times and the
-cart's version. Stock ROMFS is one immutable image in a partition named
-`romfs`, which cannot take a cart's install or removal on its own; each extent
+the cart's id and a signature of the files' names and bytes and the cart's
+version (one crc32 chained over them, each file's taken in C by
+`moy_store.crc_file`: an edit that keeps a file's size and time is a new
+signature). Stock ROMFS is one immutable image in a partition named `romfs`, which cannot take a cart's install or removal on its own; each extent
 is its own image instead, which `vfs.VfsRom` mounts from any buffer.
 
 **No step holds a cart's code whole in the heap.** The install lays the
@@ -374,7 +381,7 @@ costs. A host has no area and runs no compiled Python cart.
   the writer then puts alone. A state holds images from its
   making (`lua_newstaterom`), so each door makes its state with the images
   of the chunks it will load: a service's from its scripts, a window's run
-  from the offsets `run_begin` is handed.
+  from the scripts `run_begin` resolves in its cart's folder.
 
   **A service's images share their strings.** A service's scripts load in
   one order (`device/zero_svc.py`'s `chunks`: its shared scripts, then its
@@ -389,7 +396,21 @@ costs. A host has no area and runs no compiled Python cart.
   `zero_svc` passes), when it followed others; the services host writes
   such an extent again, after the scripts before it, and the state holds
   an image only beside the ones it was built after as they were, whatever
-  the area says. A held image also holds those extents until the reset.
+  the area says. A held image also holds those extents.
+
+  **Held while a state lives** (#320, 2026-12-16). A Lua state points into
+  its chunks' extents (their functions' code), its images' and the extents
+  of the images those were built after until it closes, and Lua copies out
+  nothing it keeps past its close: no interned name or string outlives the
+  state, as MicroPython's do (section 2). So each is a use the state takes
+  (`moy_code_chunk`'s and `moy_code_image`'s record, `moy_code_uses.h`)
+  and gives back once it has closed, as a compiled or C module's run gives
+  its one back: a cart's run at its close (`moycore_lua_close`), a service
+  at its end (`moycore_svc.c`'s `end`). An extent no state uses is the cache
+  an install's eviction may take. A record that is full, or the runs' table
+  (`MOY_CODE_PINS` extents in use at once), holds the extent until the
+  reset instead, and a caller with no record (`moy_code.chunk`, a test's)
+  holds it until the reset too.
 
   **The key and the chunks** (owner, 2026-12-10). The release's Lua signing
   key is Ed25519, made once by `make lua-keygen` (`tools/lua_sign.py`) and
@@ -410,24 +431,27 @@ costs. A host has no area and runs no compiled Python cart.
   **The door into a run.** `moycore.load` takes, in place of a chunk's text,
   an installed Lua extent's offset (`modmoycore.c`'s `run_chunk`): it is
   resolved by `moy_code_chunk`, which answers only for a live extent of the
-  Lua kind and holds it until the reset, and loaded with its functions where
+  Lua kind and keeps it for the run's state, and loaded with its functions where
   its image lies when the run's state holds that image, else in mode `bf`
   (`moycore_lua_exec_fixed`). The state holds the images of the offsets
   `moycore.run_begin` is handed (its `rom`, the same scripts in the same
   order: `device/moycore_glue.py`), each unless an earlier one has its
   strings or one it was built after is not held before it. That is the one
   binary a run takes; every text
-  chunk stays mode `t`. `runtime/carts/lua_code.py` is the consoles' and the
-  Zeros' one body over it: the store's load leaves a script with its signed
-  chunk beside it unread (main's chunk is the cart's `mpy`, a source's text
-  None, `moy_cat.c`), the install writes every chunk of the cart into the
-  area in the orders its states load them (`lua_code.install`, which Get
-  Carts and `pkg install` step), and a window's run and an app's service
-  take each script as its extent's offset (`run_chunks`), writing one that
-  is missing first. A kid's own cart carries no chunk and compiles from its
-  text: the launch's lean load leaves it unread too, and the window's run
-  reads it out of the cart's folder as it parses (`moycore_lua_exec_file`),
-  where a service's takes the text. An Editor write of a script drops the chunk beside it
+  chunk stays mode `t`. The area's C finds, writes and replaces a script's
+  extent (`moy_code_lua`, `moy_code.h`), in the orders a cart's states load
+  its scripts (`moy_cat_lua_order`, `moy_cat.h`): the store's load leaves a
+  script with its signed chunk beside it unread (main's chunk is the cart's
+  `mpy`, a source's text None, `moy_cat.c`), the install writes every chunk
+  of the cart into the area in those orders (`moy_code_lua_install`, which
+  `lua_code.install`, Get Carts and `pkg install` step), a window's run
+  takes its cart's folder and resolves each script in C, writing one that is
+  missing first (`native/moy_play/moy_play.h`, THE SCRIPTS), and an app's
+  service takes each as its extent's offset through `runtime/carts/lua_code.py`'s
+  `script`, the consoles' and the Zeros' one body. A kid's own cart carries
+  no chunk and compiles from its text: the launch's lean load leaves it
+  unread too, and the window's run reads it out of the cart's folder as it
+  parses (`moycore_lua_exec_file`), where a service's takes the text. An Editor write of a script drops the chunk beside it
   (`moy_carts.drop_chunk`).
 
   **The door into a service** is the same: `moycore.svc_start` takes an
@@ -462,10 +486,13 @@ costs. A host has no area and runs no compiled Python cart.
   C3), and the P4s in U-mode, a PMP window RX over the extent, written at
   the module's first run and filed under its cart's folder and file name as
   an AOT module is (`moy_code_place`; `native/moy_elf/README.md`, In place
-  on the P4s); the S3's Xtensa reaches every address through a literal pool
-  in its text, which no register replaces (issue 81 has the toolchain's
-  census).
-- **AOT** (WAMR XIP, #46; owner, 2026-12-04 and 2026-12-09): an extent of
+  on the P4s). An S3's big module runs from its extent too (owner,
+  2026-12-15; `native/moy_elf/README.md`, In place on the S3s): its Xtensa
+  code reaches every address through a literal pool, which no register
+  replaces, so its build puts the pool below its text, the writer places the
+  extent so the text starts a flash page (`moy_code_place`'s `page_at`), and
+  the start maps a page of PSRAM holding the pool below the text's pages.
+- **AOT** (WAMR XIP, #158; owner, 2026-12-04 and 2026-12-09): an extent of
   kind `MOY_CODE_KIND_AOT` holds one compiled cart's module file whole, its
   signature trailer included, filed under its folder and file name
   (`doom.moy/main.esp32s3.f2.aot`, which `code_area.forget` drops with the
@@ -491,8 +518,8 @@ costs. A host has no area and runs no compiled Python cart.
   through the I-bus alias) and holds it for the session: the module is
   unloaded before the session ends, and nothing points into the extent after,
   so the session's end lets it go (`moy_code_done`) and a later install's
-  eviction may take it (the hold until the reset below is Python's and
-  Lua's). The session hands
+  eviction may take it, as a Lua state's end lets its extents go (the hold
+  until the reset is Python's alone, section 2). The session hands
   the runtime the mapped file; the loader reads it through the data bus and
   runs the text through the instruction bus, on the S3 at the alias
   (`os_get_ibus_mirror`), on a P4 at the address. The admission runs again

@@ -124,9 +124,7 @@ def _slots_py(ws):
 
 
 def _slots_lua(ws):
-    run = ws.run.player.lua
-    run.flush_pmem()
-    p = list(ws.run.project.pmem.cells)
+    p = ws.run.player.lua.pmem_cells()
     return [None if p[i * 3] == -1 else (p[i * 3], p[i * 3 + 1], bool(p[i * 3 + 2] & 1),
                                           bool(p[i * 3 + 2] & 2)) for i in range(6)]
 

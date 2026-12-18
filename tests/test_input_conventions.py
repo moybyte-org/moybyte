@@ -1,4 +1,4 @@
-"""The input conventions (#60), each driven through the real input path on
+"""The input conventions (#242), each driven through the real input path on
 every path a desk keyboard and mouse take (`test_desk_keys.Keyboard`: the
 simulator's driver, the browser page's events through
 `web_input.apply_events`, a BLE keyboard's HID reports), and each answered

@@ -29,7 +29,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "show_fps")
-GENERAL = ("usb_pad", "boot_anim")
+GENERAL = ("usb_pad", "boot_anim", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)
@@ -40,7 +40,7 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
         "update_c6", "idle_dim", "idle_blank", "offline", "password")
 
 s = ui.state(
-    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="",
+    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="",
     usb_pad_word="", usb_pad_said=False,
     offline_word="",
     paired_words="", ach_words="", pw_word="", svc_word="",
@@ -126,6 +126,7 @@ def _words(sl, kept):
         s.usb_pad_said = bool(s.usb_pad_word)
     if s.has_webhost:
         s.web_word = ws.web.label() if ws.web.serving() else "Off"
+        s.web_why = ws.web.why()
     if s.has_offline:
         s.offline_word = ws.console_offline.word()
     s.paired_words = sl._paired_words
@@ -376,9 +377,18 @@ for _key, _label in IDLE:
 
 # -- the page -------------------------------------------------------------------
 
+# The rows a kid's desk never shows among the toggles: a lasting change.
+GROWN = ("use_card",)
+# What Use SD card says beside it: a flip is the next start's.
+CARD_NEXT_START = "Takes effect at the next start"
+
+
 def _toggle_row(name, label):
+    shown = ("has_" + name) if name in GATED else None
+    if name in GROWN:
+        shown = shown + " && !kids"
     ui.toggle(label, name, on=name + "_set", hint="{%s?Turn off:Turn on}" % name,
-              shown=("has_" + name) if name in GATED else None)
+              shown=shown)
 
 
 # The kids desk's Settings (owner, 2026-12-04: "it still needs non destructive
@@ -419,6 +429,8 @@ def rows_page():
                     _toggle_row(name, label)
                     if name == "usb_pad":
                         ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
+                    if name == "use_card":
+                        ui.info("", CARD_NEXT_START, shown="has_use_card && !kids")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):
@@ -431,6 +443,7 @@ def rows_page():
                        shown="has_idle_dim" if key == IDLE[0][0] and IDLE_ROWS[0][1] == DIM else None)
         with ui.group("Updates", shown="has_updates && !kids"):
             ui.link("webhost", "{web_word}", shown="has_webhost")
+            ui.label("{web_why}", wrap="word", lines=3, shown="has_webhost && web_why")
             ui.link("paired", "{paired_words}", shown="has_webhost")
             ui.link("update", shown="has_update")
             ui.seg("Channel", "ota_channel", labels="channels", on="channel_set", shown="has_ota_channel")
@@ -464,7 +477,7 @@ class RowsPage:
     the frames Settings draws, its draft Name written on every way out.
 
     `rows_poll` reads before a frame drawn for anything but the page's own
-    press, its hold or its release (#84): those move only what the press's
+    press, its hold or its release (#352): those move only what the press's
     answer moves, and the frame after an answer reads (the page's damage,
     `all`), as does the frame back on the rows from one of their pages
     (`due`) and one where the console's settings rows, look or text size

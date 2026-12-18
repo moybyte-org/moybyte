@@ -6,9 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "moy_canvas.h"
 #include "moy_text.h"
 #include "moy_ui_tables.h"
 #include "moy_uitree_int.h"
+#include "moy_uitree_doc.h"
 
 #define NODE(k) (&e->nodes[k])
 // A function whose frame is its own, never folded into its caller's: each level of the
@@ -77,6 +79,7 @@ int uit_can(uit_t *e, int a, int row)
 {
     if (a < 0 || a >= e->nacts)
         return 0;
+    uit_docs_sync(e);
     return uit_act_can(e, a, -1, row);
 }
 
@@ -1437,6 +1440,8 @@ static void draw_field(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
         fire(e, field_enter(e, c, N->on), k, -1, -1, NULL);
 }
 
+static int te_prop(uit_t *e, int k, const char *name, int pk);
+
 // A text view's lines: a model's rows (each its text field), or a text cut at its newlines (none
 // for an empty text), where each starts kept while the text's version holds.
 typedef struct {
@@ -1495,11 +1500,18 @@ static UIT_OWN_FRAME void draw_text_view(uit_t *e, moy_ui_ctx_t *c, const moy_ui
     opt[MOY_UI_TXO_GUTTER] = (N->lit & TV_GUTTER) != 0;
     if (N->lit & TV_WELL)
         opt[MOY_UI_TXO_PAPER] = 0;      // look="well"
+    if ((e->in_scroll || e->in_flow) && (N->lit & TV_PROSE))
+        opt[MOY_UI_TXO_ROWS] = -1;      // inline prose inside ui.scroll or flow split: fits its paragraphs, no inner scroll
     over_for(e, k, model, row, c, &o, id);
     moy_ui_api_text_view(c, s, span_of(id, strlen(id)), &L, opt, NULL, &o, out);
     int32_t box[4];
     if (moy_ui_api_box(c, span_of(id, strlen(id)), box))
         e->tv_stop_now = 1;
+    // a link its pass activated: on= with that row of links=
+    int32_t lk = N->on >= 0 ? moy_ui_api_text_link(c, span_of(id, strlen(id))) : -1;
+    int lm = lk >= 0 ? te_prop(e, k, "links", PK_LIT) : -1;
+    if (lm >= 0 && lk < e->slots[lm].nrows && uit_act_can(e, N->on, lm, lk))
+        fire(e, N->on, k, lm, lk, NULL);
 }
 
 // A label's rows as the toolkit's labels, drawn; or with `h`, measured (their steps added to *h).
@@ -3028,6 +3040,8 @@ static void put_cell(uit_t *e, int k, int model, int row, const int32_t r[4]);
 // split's or a grid's cell) lays that room out in cells.
 static int split_flows(uit_t *e, int k)
 {
+    if (e->in_scroll)
+        return 1;
     if (e->placed || e->in_pop)
         return 0;
     int p = NODE(k)->parent;
@@ -3065,9 +3079,9 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
     KIDS(k, g)
     if (nk < SPLIT_CELLS && flow_shown(e, g, model, row))
         kids[nk++] = g;
-    int32_t span = split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
+    split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
     for (int i = 0, at = 0; i < nk; i++) {
-        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : span - at;
+        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && i >= nz)
             w = 0;
         hs[i] = w > 0 ? flow_h(e, c, s, kids[i], model, row, x + (across ? at : 0), y, w) : 0;
@@ -3079,8 +3093,42 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
         }
     }
     int grouped = moy_ui_api_group_row(c, s, h + 2 * pad);
+    int has_cards = 0;
+    if (!grouped) {
+        for (int i = 0; i < nk; i++)
+            if (NODE(kids[i])->kind == UIT_GROUP && NODE(kids[i])->lit == 1)
+                has_cards = 1;
+    }
+    if (has_cards) {
+        // Align card columns with mua_card_of(c): exact same left/right inset
+        // and vertical gap from MOY_UI_K_GROUP metrics (also clears the scrollbar).
+        int mn;
+        const int16_t *gm = moy_ui_metrics(MOY_UI_K_GROUP, &mn);
+        int32_t inset = gm[MOY_UI_M_GROUP_INSET] * e->fs - (c->cls ? e->fs : 0);
+        x = c->page.x + inset + pad;
+        room = c->page.w - 2 * inset - 2 * pad;
+        if (room < 1)
+            room = 1;
+        h = 0;
+        split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
+        for (int i = 0, at = 0; i < nk; i++) {
+            int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;
+            if (across && i >= nz)
+                w = 0;
+            hs[i] = w > 0 ? flow_h(e, c, s, kids[i], model, row, x + (across ? at : 0), y, w) : 0;
+            if (across) {
+                h = hs[i] > h ? hs[i] : h;
+                at += w + gap;
+            } else {
+                h += hs[i] + (i ? gap : 0);
+            }
+        }
+        // moy_ui_api_group_card adds MOY_UI_M_GROUP_GAP above the next card;
+        // add only the 1px card-ring clearance here so gaps match identically.
+        step_gap = c->cls ? e->fs : 0;
+    }
     for (int i = 0, at = 0; i < nk; i++) {
-        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : span - at;
+        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && (i >= nz || w <= 0))
             continue;
         if (i && (N->lit & SP_RULE)) {
@@ -3117,7 +3165,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int pad = gap_px(e, N->btn), gap = gap_px(e, N->nbtn), nz;
     int32_t r[4], spans[SPLIT_CELLS];
     moy_ui_inset32(e->rect, pad, pad, r);
-    int32_t span = split_spans(e, N, model, row, across ? r[2] : r[3], gap, across, SPLIT_CELLS, spans, &nz);
+    int32_t room = across ? r[2] : r[3];
+    int32_t span = split_spans(e, N, model, row, room, gap, across, SPLIT_CELLS, spans, &nz);
     int kids[SPLIT_CELLS], nk = 0;
     KIDS(k, g)
     if (nk < SPLIT_CELLS && uit_shown(e, g, model, row))
@@ -3140,7 +3189,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int32_t at = 0;
     for (int i = 0; i < nk && i < nz; i++) {
         int g = kids[i];
-        int32_t sz = i < nk - 1 ? spans[i] : span - at, y = r[1] + at;
+        int32_t sz = i < nk - 1 ? spans[i] : room - at, y = r[1] + at;   // the last: the rest
         if (over > 0) {
             int32_t m[5];
             sz = i < nk - 1 ? spans[i] : 0;
@@ -3166,7 +3215,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
         }
-        if (NODE(g)->kind == UIT_TEXT_EDITOR) {    // a text editor: the front end's rows in its cell
+        if (NODE(g)->kind == UIT_TEXT_EDITOR) {    // a text editor: its document's rows in its cell
             place_at(e, c, s, g, model, row, cell);
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
@@ -3174,8 +3223,10 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         if (NODE(g)->kind == UIT_CANVAS) {
             put_rect(e, g, cell);       // where a press on it lands (`uit_rect`)
             canvas_drew(e, g);
-            if (e->draw_fn)             // a cell of its own that only draws: drawn into the cell
+            if (e->draw_fn) {           // a cell of its own that only draws: drawn into the cell
+                moy_ui_api_own_draw(c, s, cell[0], cell[1], cell[2], cell[3]);
                 canvas_draw(e, g, model, row, cell[0], cell[1], cell[2], cell[3]);
+            }
             continue;
         }
         if (NODE(g)->kind == UIT_GRID || NODE(g)->kind == UIT_SPLIT) {     // a grid's or a split's room is its cell
@@ -3824,10 +3875,26 @@ static int flow_shown(uit_t *e, int g, int model, int row)
 
 static int32_t len_of(uit_t *e, int t, int model, int row, int32_t dflt);
 
-// The gap between a column's children: its group's gap=, else a small one.
+// The gap between a column's children: its group's gap=, else a small one
+// (card columns keep slightly wider vertical rhythm).
 static int32_t col_gap(uit_t *e, int k, int model, int row)
 {
-    return space_of(e, NODE(k)->t_value, model, row, 2);
+    int dflt = NODE(k)->lit == 1 ? ((e->flags & UIT_F_DESK) ? 6 : 4) : 2;
+    return space_of(e, NODE(k)->t_value, model, row, dflt);
+}
+
+static int32_t col_card_pad(const uit_t *e, int k)
+{
+    if (NODE(k)->lit != 1)
+        return 0;
+    return (e->flags & UIT_F_DESK) ? 8 : 6 * e->fs;
+}
+
+static int32_t te_ring_pad(const uit_t *e, int k)
+{
+    if (!(NODE(k)->lit & TE_RING))
+        return 0;
+    return e->fs + ((e->flags & UIT_F_DESK) ? 6 : 3 * e->fs);
 }
 
 static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
@@ -3837,15 +3904,18 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
 static int32_t col_h_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                         int32_t x, int32_t y, int32_t w)
 {
+    int32_t pad = col_card_pad(e, k);
+    int32_t iw = w - 2 * pad > 1 ? w - 2 * pad : 1;
     int32_t h = 0;
     int n = 0;
     KIDS(k, g)
     if (flow_shown(e, g, model, row))
-        h += flow_h(e, c, s, g, model, row, x, y, w) + (n++ ? col_gap(e, k, model, row) : 0);
-    return h;
+        h += flow_h(e, c, s, g, model, row, x + pad, y + pad, iw) + (n++ ? col_gap(e, k, model, row) : 0);
+    return n ? h + 2 * pad : 0;
 }
 
 static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row, int dry);
+static uit_doc_t *te_doc(uit_t *e, int k);
 
 // Child `g`'s height in a cell `w` wide at (x, y).
 static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
@@ -3880,6 +3950,43 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     case UIT_ROW:                       // a row in a column: its cells' height in the cell
         moy_ui_api_at(c, x, y, w, 0);
         return flow_row(e, c, s, g, model, row, 1);
+    case UIT_CANVAS: {
+        int32_t ch = canvas_h(e, g);
+        return ch > 0 ? size_of(e, ch) : h_row(e);
+    }
+    case UIT_TEXT_VIEW: {
+        if (!(G->lit & TV_PROSE))
+            return h_row(e);
+        tv_src_t src = {e, G->slot, G->cur};
+        int32_t nl = G->cur >= 0 ? e->slots[G->slot].nrows : tv_lines(e, G->slot);
+        int lh = 0;
+        moy_ui_box_t tb = {0, 0, (int16_t)(w > 1 ? w : 1), 0};
+        int gnd = (c->cls ? MOY_UI_DESK : 0) | (c->win == 1 ? MOY_UI_WINDOW : 0);
+        moy_ui_prose(s, tb, span_of("", 0), MOY_UI_FONT_UI, 0, 0, 0, e->fs, gnd, 0, &lh);
+        int32_t gap = lh / 2, total = 0;
+        for (int32_t i = 0; i < nl; i++) {
+            size_t ln = 0;
+            const uint8_t *p = tv_line(&src, i, &ln);
+            total += i ? gap : 0;
+            // strip inline link control bytes (0x01/0x02) when measuring wrapped width
+            uint32_t m0 = e->scratch.n;
+            for (size_t j = 0; j < ln; j++)
+                if (p[j] != MOY_UI_LINK_OPEN && p[j] != MOY_UI_LINK_CLOSE)
+                    uit_buf_put(&e->scratch, (const char *)&p[j], 1);
+            total += moy_ui_prose(s, tb, sspan(e, m0, e->scratch.n - m0), MOY_UI_FONT_UI, 0, 0, 0,
+                                  e->fs, gnd, 0, NULL);
+            e->scratch.n = m0;
+        }
+        return total > 0 ? total : h_row(e);
+    }
+    case UIT_TEXT_EDITOR: {
+        uit_doc_t *d = te_doc(e, g);
+        int32_t m[3];
+        moy_ui_api_text_face(s, 0, e->fs, m);
+        int32_t lh = m[2] > 0 ? m[2] : 8 * e->fs;
+        int32_t nl = d != NULL && d->nl > 0 ? d->nl : 1;
+        return nl * lh + 2 * te_ring_pad(e, g);
+    }
     case UIT_RULE:
         return 0;                       // a row's rule: as tall as the row it divides
     }
@@ -3889,23 +3996,69 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
 static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
                       const int32_t r[4]);
 
+static int scroll_clip_push(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t saved[4]);
+static void scroll_clip_pop(const moy_ui_sink_t *s, const int32_t saved[4]);
+
 // A column down `r`: each child its own height, a small gap between.
 static void col_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                      const int32_t r[4])
 {
-    int32_t y = r[1];
+    int32_t pad = col_card_pad(e, k);
+    if (pad > 0) {
+        moy_ui_box_t box = {(int16_t)r[0], (int16_t)r[1], (int16_t)r[2], (int16_t)r[3]};
+        int desk = (c->cls ? (MOY_UI_DESK | MOY_UI_CARDED) : 0) | (c->win == 1 ? MOY_UI_WINDOW : 0);
+        int32_t saved[4];
+        if (!e->in_scroll || scroll_clip_push(c, s, saved)) {
+            moy_ui_group_band(s, box, box, 1, e->fs, desk);
+            moy_ui_group_end(s, box, box, 0, e->fs, desk);
+        }
+        if (e->in_scroll)
+            scroll_clip_pop(s, saved);
+    }
+    int32_t ix = r[0] + pad, iw = r[2] - 2 * pad > 1 ? r[2] - 2 * pad : 1;
+    int32_t y = r[1] + pad;
     KIDS(k, g) {
         if (!flow_shown(e, g, model, row))
             continue;
-        int32_t h = flow_h(e, c, s, g, model, row, r[0], y, r[2]), cell[4] = {r[0], y, r[2], h};
+        int32_t h = flow_h(e, c, s, g, model, row, ix, y, iw), cell[4] = {ix, y, iw, h};
         if (NODE(g)->kind == UIT_BUTTON && !(NODE(g)->btn & BT_GROW)) {
             int32_t bw = button_w(e, c, s, g, model, row);
-            cell[2] = bw < r[2] ? bw : r[2];    // a button its natural width (a grow= one across)
+            cell[2] = bw < iw ? bw : iw;        // a button its natural width (a grow= one across)
         }
         flow_draw(e, c, s, g, model, row, cell);
         y += h + col_gap(e, k, model, row);
     }
 }
+
+static int scroll_clip_push(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t saved[4])
+{
+    if (s->dst == NULL)
+        return 0;
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st;
+    memcpy(saved, &st[MOY_ST_CX0], 4 * sizeof(int32_t));
+    int32_t x0 = c->page.x - st[MOY_ST_CAM_X], y0 = c->page.y - st[MOY_ST_CAM_Y];
+    int32_t x1 = x0 + c->page.w, y1 = y0 + c->page.h;
+    if (x0 > st[MOY_ST_CX0])
+        st[MOY_ST_CX0] = x0;
+    if (y0 > st[MOY_ST_CY0])
+        st[MOY_ST_CY0] = y0;
+    if (x1 < st[MOY_ST_CX1])
+        st[MOY_ST_CX1] = x1;
+    if (y1 < st[MOY_ST_CY1])
+        st[MOY_ST_CY1] = y1;
+    return st[MOY_ST_CX0] < st[MOY_ST_CX1] && st[MOY_ST_CY0] < st[MOY_ST_CY1];
+}
+
+static void scroll_clip_pop(const moy_ui_sink_t *s, const int32_t saved[4])
+{
+    if (s->dst == NULL)
+        return;
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st;
+    memcpy(&st[MOY_ST_CX0], saved, 4 * sizeof(int32_t));
+}
+
+static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row);
+static void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, const int32_t r[4]);
 
 // Child `g` drawn into its cell `r`.
 static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
@@ -3914,6 +4067,22 @@ static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     int kind = NODE(g)->kind;
     if (kind == UIT_GROUP) {
         col_draw(e, c, s, g, model, row, r);
+        return;
+    }
+    if (kind == UIT_TEXT_EDITOR) {
+        if (e->in_scroll && (r[1] + r[3] <= c->page.y || r[1] >= c->page.y + c->page.h))
+            return;
+        id_put(e, g, model, row, uit_str(e, NODE(g)->key));
+        int32_t saved[4];
+        if (!e->in_scroll || scroll_clip_push(c, s, saved))
+            draw_text_editor(e, c, s, g, r);
+        if (e->in_scroll)
+            scroll_clip_pop(s, saved);
+        return;
+    }
+    if (kind == UIT_CANVAS) {
+        moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
+        draw_canvas_at(e, c, s, g, model, row);
         return;
     }
     if (kind == UIT_PICTURE) {
@@ -3989,8 +4158,6 @@ static int32_t draw_wrap_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, 
         top += rh + (b < n ? gap : 0);
         a = b;
     }
-    if (!dry && !e->in_flow)
-        moy_ui_api_space(c, top - y + step_gap);   // in a column's cell its column moves on
     return top - y + step_gap;
 }
 
@@ -4024,10 +4191,17 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     int32_t pad = space_of(e, NODE(k)->t_aux, model, row, 0);   // pad=: in from either side
     x += pad, room -= 2 * pad;
     if (NODE(k)->lit & RW_WRAP) {
-        int cut = dry ? 0 : moy_ui_api_cut(c, !e->placed && !e->in_foot);  // as below
-        int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, dry);
-        if (!dry)
-            moy_ui_api_cut(c, cut);
+        // measured first: a row of an open group takes all its lines' height as the group's
+        // row, so a card's plate is under every line, not the first alone
+        int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, 1);
+        if (dry)
+            return h;
+        int grouped = !e->in_flow && moy_ui_api_group_row(c, s, h - step_gap);   // (a cell's: its column's)
+        int cut = moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);  // as below
+        draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, 0);
+        moy_ui_api_cut(c, cut);
+        if (!grouped && !e->in_flow)
+            moy_ui_api_space(c, h);             // in a column's cell its column moves on
         return h;
     }
     for (int i = 0; i < n; i++) {
@@ -4085,7 +4259,7 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
         return rh + step_gap;
     int grouped = moy_ui_api_group_row(c, s, rh);     // a row of an open group: its rule
     // its cells scroll with the page: what they place ends at its view, as a stacked row does
-    int cut = moy_ui_api_cut(c, !e->placed && !e->in_foot);
+    int cut = moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);
     cx = at;
     for (int i = 0; i < n; i++) {
         int kind = NODE(kids[i])->kind;
@@ -4644,8 +4818,21 @@ static UIT_OWN_FRAME void draw_canvas(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
     if (model >= 0)
         put_cell(e, k, model, row, at); // in a list's body: its row's (`uit_rect`'s ROWKEY/KEY)
     canvas_drew(e, k);
-    if (e->draw_fn && !c->pa_none)
-        canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+    if (e->draw_fn && !c->pa_none) {
+        if (e->in_scroll) {
+            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
+                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
+                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
+                return;
+            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
+            e->draw_clip_on = 1;
+            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+            e->draw_clip_on = 0;
+        } else {
+            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+        }
+    }
 }
 
 // An empty (`ui.empty`): its words and its controls, centred down its room.
@@ -5070,8 +5257,11 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     switch (N->kind) {
     case UIT_GROUP: {
         uint32_t n1, a1 = text(e, k, 0, model, row, &n1);
-        if (N->lit == 1)
+        if (N->lit == 1) {
+            if (n1)                             // look="card" with a title: the title over its card
+                moy_ui_api_group(c, s, sspan(e, a1, n1), NULL);
             moy_ui_api_group_card(c, s);        // look="card": its rows on a card of their own
+        }
         else if (N->lit == 2)
             moy_ui_api_group_rules(c, s);       // look="rules": its rows ruled apart
         else
@@ -5133,11 +5323,44 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     case UIT_POPOVER:
         draw_popover(e, c, s, k, model, row);
         break;
-    case UIT_SCROLL:
+    case UIT_SCROLL: {
         scroll_open(e, c, s, k, N->lit);
+        int cut = moy_ui_api_cut(c, 1);
+        e->in_scroll++;
         walk(e, c, s, k, model, row);
+        e->in_scroll--;
+        moy_ui_api_cut(c, cut);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         break;
+    }
+    case UIT_TEXT_EDITOR: {
+        uit_doc_t *d = te_doc(e, k);
+        if (d != NULL) {
+            int32_t m[3], r[5], one = 1;
+            moy_ui_api_text_face(s, 0, e->fs, m);
+            int32_t lh = m[2] > 0 ? m[2] : 8 * e->fs;
+            int32_t nl = d->nl > 0 ? d->nl : 1;
+            int32_t hpx = nl * lh + 2 * te_ring_pad(e, k);
+            int32_t su = (e->flags & UIT_F_DESK) ? 1 : e->fs;
+            const char *key = uit_str(e, N->key);
+            moy_ui_over_t o;
+            moy_ui_over_none(&o);
+            moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(key, strlen(key)));
+            moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &one);
+            moy_ui_over_put(&o, MOY_UI_OV_BARE, &one);
+            moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, (hpx + su - 1) / su, &o, r);
+            if (!c->pa_none) {
+                int32_t er[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
+                id_put(e, k, model, row, key);
+                int32_t saved[4];
+                if (!e->in_scroll || scroll_clip_push(c, s, saved))
+                    draw_text_editor(e, c, s, k, er);
+                if (e->in_scroll)
+                    scroll_clip_pop(s, saved);
+            }
+        }
+        break;
+    }
     default:
         draw_leaf(e, c, s, k, model, row);
         break;
@@ -5371,8 +5594,29 @@ static int land_focus(uit_t *e, moy_ui_ctx_t *c, char ahead[UIT_ID_MAX + 1])
     return moved;
 }
 
+// A stop this frame drew answers to `key`: its id, or a menu row's words before its shortcut's
+// tab on either side ("Copy" and "Copy\tCtrl C"); or `key` names an action, whose sites (a
+// stepper's sides, a dialog's buttons) are stops a later frame may draw.
+static int drew_named(uit_t *e, const char *key)
+{
+    for (int a = 0; a < e->nacts; a++)
+        if (!strcmp(uit_str(e, e->acts[a].name), key))
+            return 1;
+    size_t kn = strcspn(key, "\t");
+    for (int i = 0; i < e->nids; i++) {
+        const char *id = e->ids[i].id;
+        if (!strcmp(id, key) || (strcspn(id, "\t") == kn && !strncmp(id, key, kn)))
+            return 1;
+    }
+    return 0;
+}
+
 static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead, const uit_id_t *last)
 {
+    if (e->want && e->want_chk) {       // the page built and drew since the app asked
+        e->want_chk = 0;
+        e->want_miss = !uit_has_key(e, e->want) && !drew_named(e, e->want);
+    }
     if (ahead[0] && !id_find(e->ids, e->nids, ahead))
         uit_want_focus(e, ahead);
     char f[UIT_ID_MAX + 1];
@@ -5382,6 +5626,7 @@ static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead,
     if (I)
         e->focused = *I;
     snprintf(e->focus_key, sizeof e->focus_key, "%s", fl > 0 ? f : "");
+    e->dmoved = 1;
     if (last && last->kind == UIT_FIELD && last->gen == e->gen &&
         (!I || I->node != last->node || I->gen != last->gen))
         commit_field(e, last->node);    // focus left a commit field: its draft is written
@@ -6313,9 +6558,332 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     else
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &(int32_t){1});
     moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, 0, &o, got);
+    int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
+    put_rect(e, k, at);
     canvas_drew(e, k);
-    if (e->draw_fn)
-        canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+    if (e->draw_fn && !c->pa_none) {
+        if (e->in_scroll) {
+            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
+                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
+                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
+                return;
+            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
+            e->draw_clip_on = 1;
+            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+            e->draw_clip_on = 0;
+        } else {
+            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+        }
+    }
+}
+
+// -- the text editor: its document's rows, its keys, its view ---------------------------------
+//
+// `ui.text_editor(name)` shows the document state `name` holds (uit_set_doc): its lines in a
+// text view under its key, the view's options the document's (its syntax, wrap, caret,
+// selection and the columns cut off) and the node's (gutter=, find= while find_on= holds, the
+// first error of marks=), and takes the keys into it (uit_doc_keys).
+
+enum { TE_PAD = 8 };            // moy_ui_api_int.h's TEXT_PAD: the view's text inset at the scale
+
+static const uint8_t *te_line(void *src, int32_t i, size_t *n)
+{
+    return (const uint8_t *)uit_doc_line((const uit_doc_t *)src, i, n);
+}
+
+// The document text editor `k` shows, NULL where its state holds none.
+static uit_doc_t *te_doc(uit_t *e, int k)
+{
+    int s = NODE(k)->slot;
+    return s >= 0 ? e->slots[s].doc : NULL;
+}
+
+// Text editor `k`'s prop `name` of kind `pk`: its index (a state's slot, a condition), -1 none.
+static int te_prop(uit_t *e, int k, const char *name, int pk)
+{
+    for (int p = NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next)
+        if (e->props[p].kind == pk && !strcmp(uit_str(e, e->props[p].name), name))
+            return e->props[p].idx;
+    return -1;
+}
+
+// The first error a text editor's marks= model holds: its line (from 0) and its words; -1 none.
+static int32_t te_error(uit_t *e, int k, const char **words)
+{
+    int m = te_prop(e, k, "marks", PK_LIT);
+    *words = NULL;
+    if (m < 0)
+        return -1;
+    int fk = uit_field_find(e, m, "kind", 4), fl = uit_field_find(e, m, "line", 4),
+        fw = uit_field_find(e, m, "words", 5);
+    for (int r = 0; r < e->slots[m].nrows; r++) {
+        const char *kd = uit_get_cell(e, m, r, fk);
+        if (kd && !strcmp(kd, "error")) {
+            const char *ln = uit_get_cell(e, m, r, fl);
+            *words = uit_get_cell(e, m, r, fw);
+            return (ln ? (int32_t)strtol(ln, NULL, 10) : 1) - 1;
+        }
+    }
+    return -1;
+}
+
+// Text editor `k`'s rows in `r`: whole lines, the floor under them the surface's, inside a ring
+// where look="ring" sets them off from a ground that is that surface (a window's body, a theme
+// whose panel is it), a light theme's rows inside it on its sunk well (#378). The view's words go back to the document (uit_te_view), and where a
+// popover shows, its caret and its word are anchors ("KEY.caret", "KEY.word").
+static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
+                                           const int32_t r[4])
+{
+    uit_doc_t *d = te_doc(e, k);
+    if (d == NULL)
+        return;
+    put_rect(e, k, r);
+    const uit_node_t *N = NODE(k);
+    const char *key = uit_str(e, N->key);
+    moy_ui_span_t id = span_of(key, strlen(key));
+    int fs = e->fs;
+    int32_t x = r[0], y = r[1], w = r[2], h = r[3];
+    int ground = MOY_UI_T_SURFACE;
+    if ((N->lit & TE_RING) &&
+        (c->win == 1 || moy_ui_token(s->look, MOY_UI_T_PANEL) == moy_ui_token(s->look, MOY_UI_T_SURFACE))) {
+        if (!moy_ui_marks()->dark && moy_ui_token(s->look, MOY_UI_T_SUNK) >= 0)
+            ground = MOY_UI_T_SUNK;     // a light theme's rows on its sunk well, never white on white
+        fill_token(s, x, y, w, fs, MOY_UI_T_BORDER);
+        fill_token(s, x, y + h - fs, w, fs, MOY_UI_T_BORDER);
+        fill_token(s, x, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
+        fill_token(s, x + w - fs, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
+        x += fs, y += fs, w -= 2 * fs, h -= 2 * fs;
+        int32_t rpad = (e->flags & UIT_F_DESK) ? 6 : 3 * fs;
+        if (w > 2 * rpad && h > 2 * rpad) {
+            fill_token(s, x, y, w, rpad, ground);
+            fill_token(s, x, y + h - rpad, w, rpad, ground);
+            fill_token(s, x, y + rpad, rpad, h - 2 * rpad, ground);
+            fill_token(s, x + w - rpad, y + rpad, rpad, h - 2 * rpad, ground);
+            x += rpad, y += rpad, w -= 2 * rpad, h -= 2 * rpad;
+        }
+    }
+    int32_t m[3];
+    moy_ui_api_text_face(s, 0, fs, m);
+    int32_t cell = m[0], lh = m[2] > 0 ? m[2] : 1;
+    int32_t lines = h / lh > 1 ? h / lh : 1;
+    if (lines * lh < h) {
+        fill_token(s, x, y + lines * lh, w, h - lines * lh, ground);
+        h = lines * lh;
+    }
+    int g = te_prop(e, k, "gutter", PK_COND);
+    int gutter = g >= 0 && uit_cond_eval(e, g, -1, -1) == 1;
+    int32_t gcols = 0;
+    if (gutter)
+        for (int32_t n = d->nl, i = (gcols = 2, 0); n >= 10 && i < 10; n /= 10, i++)
+            gcols++;
+    int32_t x0 = x + TE_PAD * fs + gcols * cell, in = x0 - x;
+    if (d->wrap)
+        d->left = 0;                    // wrapped lines never pan sideways
+    int32_t cols = (w - (d->wrap ? 2 : 1) * in) / (cell > 0 ? cell : 1);
+    uit_doc_view(d, cols > 1 ? cols : 1, lines);
+    const char *q = "";
+    size_t qn = 0;
+    int fq = te_prop(e, k, "find", PK_LIT), fo = te_prop(e, k, "find_on", PK_COND);
+    if (fq >= 0 && (fo < 0 || uit_cond_eval(e, fo, -1, -1) == 1) && e->slots[fq].s)
+        q = e->slots[fq].s, qn = e->slots[fq].sn;
+    uit_doc_set_find(d, q, qn);
+    const char *err;
+    int32_t opt[MOY_UI_TXO_LEN] = MOY_UI_TXO_DEFAULTS, b[4], out[2] = {0, 0};
+    opt[MOY_UI_TXO_WRAP] = d->wrap;
+    opt[MOY_UI_TXO_SYNTAX] = d->lang;
+    int ro_ring = d->read_only && (N->lit & TE_RING);
+    opt[MOY_UI_TXO_MARK] = ro_ring ? 0 : 1; // the caret's line marked (hidden on read-only code cards)
+    opt[MOY_UI_TXO_PAN] = 1;            // the wheel across pans its columns
+    opt[MOY_UI_TXO_BG] = ground;
+    opt[MOY_UI_TXO_ERR_LINE] = te_error(e, k, &err);
+    opt[MOY_UI_TXO_GUTTER] = gutter;
+    opt[MOY_UI_TXO_CARET_LINE] = ro_ring ? -1 : d->row;
+    opt[MOY_UI_TXO_CARET_COL] = ro_ring ? -1 : d->col;
+    if (uit_doc_sel_bounds(d, b)) {
+        opt[MOY_UI_TXO_SEL_R0] = b[0], opt[MOY_UI_TXO_SEL_C0] = b[1];
+        opt[MOY_UI_TXO_SEL_R1] = b[2], opt[MOY_UI_TXO_SEL_C1] = b[3];
+    }
+    opt[MOY_UI_TXO_FIND_CI] = qn && d->find_ci;
+    opt[MOY_UI_TXO_LEFT] = d->left;
+    opt[MOY_UI_TXO_GEN] = (int32_t)d->edits + 1;    // the lines' content: a wrapped view counts its rows a gen
+    // the document's top line, where it moved it; a wrapped view's rows are its own (the
+    // document counts lines), which its host reveals the caret in
+    opt[MOY_UI_TXO_TOP] = d->vtop != d->top && !d->wrap ? d->top : -1;
+    moy_ui_span_t marks[2] = {span_of(err, err ? strlen(err) : 0), span_of(q, qn)};
+    moy_ui_lines_t L = {d, d->nl, te_line};
+    moy_ui_api_at(c, x, y, w, h);
+    moy_ui_api_text_view(c, s, id, &L, opt, marks, NULL, out);
+    d->top = out[0];
+    if (!d->wrap) {
+        int32_t left = moy_ui_api_text_left(c, id);
+        if (left >= 0)
+            d->left = left;             // the wheel across panned it in the pass
+    }
+    if (out[1] > 0)
+        lh = h / out[1];
+    d->vx = (int16_t)x, d->vy = (int16_t)y, d->vw = (int16_t)w, d->vh = (int16_t)h, d->vtop = d->top;
+    d->vcell = (int16_t)cell, d->vlh = (int16_t)lh, d->vx0 = (int16_t)x0;
+    d->vrows = (int16_t)(out[1] > 1 ? out[1] : 1);
+    e->te_now = (int16_t)k;
+    if (popover_of(e) >= 0) {
+        // where a popover may hang from: its caret, the word before it
+        char nm[UIT_ID_MAX + 1];
+        int32_t cy = y + (d->row - d->top) * lh + ((e->flags & UIT_F_DESK) ? lh / 2 : 0);
+        int32_t cx = x0 + (d->col - d->left) * cell, p = 0;
+        size_t wn;
+        const char *wp = uit_doc_word_prefix(d, &wn);
+        for (size_t i = 0; i < wn; i++)
+            p += ((uint8_t)wp[i] & 0xC0) != 0x80;
+        snprintf(nm, sizeof nm, "%s.caret", key);
+        uit_anchor(e, nm, cx, cy, cell, lh);
+        snprintf(nm, sizeof nm, "%s.word", key);
+        uit_anchor(e, nm, cx - p * cell, cy, p * cell > cell ? p * cell : cell, lh);
+    }
+}
+
+// Whether popover `p` holds a field of its own, which takes typed keys.
+static int pop_has_field(uit_t *e, int p)
+{
+    KIDS(p, g)
+    if (NODE(g)->kind == UIT_FIELD)
+        return 1;
+    return 0;
+}
+
+// The text editor the frame drawn last drew, while it is this build's and holds a document; -1.
+static int te_shown(uit_t *e)
+{
+    int k = e->te_node;
+    return k >= 0 && k < e->nnodes && NODE(k)->kind == UIT_TEXT_EDITOR && te_doc(e, k) ? k : -1;
+}
+
+static int te_keys(uit_t *e, int flags)
+{
+    int k = te_shown(e);
+    if (k < 0 || (flags & UIT_DK_REST) || popover_of(e) >= 0 || uit_dialog(e) >= 0 || te_doc(e, k)->read_only)
+        return -1;
+    if (e->has_focused && (e->focused.kind == UIT_FIELD || e->focused.kind == UIT_LINK))
+        return -1;
+    return k;
+}
+
+int uit_te_keys(uit_t *e, int flags, char *buf, size_t cap)
+{
+    int k = te_keys(e, flags);
+    if (k >= 0 && buf && cap)
+        snprintf(buf, cap, "%s", uit_str(e, NODE(k)->key));
+    return k;
+}
+
+// A typed byte into text editor `k`'s document: Shift+Tab outdents. The run of typing is one
+// line of the trace, its first value to its last (the front joins them).
+static void te_type(uit_t *e, int k, int ch, int shift)
+{
+    uit_doc_t *d = te_doc(e, k);
+    char was[64];
+    int trace = (e->flags & UIT_F_TRACE) != 0;
+    if (trace)
+        uit_doc_summary(d, was, sizeof was);
+    int got = uit_doc_type(d, ch == 9 && shift ? 0x109 : ch);
+    if (got > 0 && trace) {
+        char now[64];
+        const char *key = uit_str(e, NODE(k)->key);
+        uit_doc_summary(d, now, sizeof now);
+        uit_trace(e, "state", key, "%s -> %s   (typed in text_editor '%s')", was, now, key);
+    }
+}
+
+int uit_doc_keys(uit_t *e, int typed, int mods, int arrows, int ev, int flags)
+{
+    int ch = typed & 0xFF;
+    int text = ch && (ch == 8 || ch == 9 || ch == 13 || ch == 127 || (ch >= 32 && ch < 127));
+    int shift = (mods & UIT_MOD_SHIFT) != 0;
+    int k = te_shown(e), took = 0;
+    if (k < 0)
+        return -1;
+    uit_doc_t *d = te_doc(e, k);
+    uint32_t edits = d->edits;
+    int p = text && ch != 13 ? popover_of(e) : -1;
+    if (p >= 0 && !pop_has_field(e, p) && NODE(p)->on >= 0 && uit_act_can(e, NODE(p)->on, -1, -1)) {
+        // a popover with no field of its own (a completion, the scripts) is left by a typed key,
+        // which then edits as though it was never open
+        fire(e, NODE(p)->on, p, -1, -1, "typed on popover");
+        te_type(e, k, ch, shift);
+        took = UIT_DK_TOOK;
+    } else {
+        if ((k = te_keys(e, flags)) < 0)
+            return -1;
+        if (!(flags & UIT_DK_HOST_ARROWS)) {
+            static const uint8_t BIT[4] = {UIT_DK_UP, UIT_DK_DOWN, UIT_DK_LEFT, UIT_DK_RIGHT};
+            static const int8_t DY[4] = {-1, 1, 0, 0}, DX[4] = {0, 0, -1, 1};
+            for (int i = 0; i < 4; i++)
+                if (arrows & BIT[i]) {
+                    uit_doc_move(d, DY[i], DX[i], shift ? 1 : -1);
+                    took = UIT_DK_TOOK;
+                }
+        }
+        if (text) {
+            te_type(e, k, ch, shift);
+            took = UIT_DK_TOOK;
+        }
+        if (ev) {
+            // a press: Ctrl+Left/Right a word along and Ctrl+Backspace/Delete a word deleted,
+            // whoever moves the caret; Home, End, PgUp and PgDn where the arrows are the
+            // document's (else the host's nav)
+            int em = (ev >> 16) & 0xFF, code = ev & 0xFFFF, sel = (em & UIT_MOD_SHIFT) ? 1 : -1, got;
+            int word = (em & (UIT_MOD_CTRL | UIT_MOD_ALT)) == UIT_MOD_CTRL;
+            if (word && (code == UIT_KEY_LEFT || code == UIT_KEY_RIGHT)) {
+                uit_doc_move_word(d, code == UIT_KEY_LEFT ? -1 : 1, sel);
+                got = 1;
+            } else if (word && (code == 0x08 || code == 0x7F))
+                got = uit_doc_word_delete(d, code == 0x08 ? -1 : 1) > 0;
+            else
+                got = !(flags & UIT_DK_HOST_ARROWS) && uit_doc_jump(d, code, (em & UIT_MOD_CTRL) != 0, sel) > 0;
+            if (got)
+                took = UIT_DK_TOOK | UIT_DK_EV;     // the press is the document's: the page's keys see none
+        }
+        if (!took)
+            return -1;
+    }
+    int slot = NODE(k)->slot;
+    if (d->edits != edits) {
+        took |= UIT_DK_EDITED;
+        if (flags & UIT_DK_EVENT)
+            uit_event(e, UIT_EV_DOC, slot, -1, -1, NULL, 0);
+    }
+    return took | slot << UIT_DK_SLOT_SHIFT;
+}
+
+int uit_te_view(uit_t *e, const char *key, int32_t out[UIT_TE_N])
+{
+    for (int k = 0; k < e->nnodes; k++) {
+        if (NODE(k)->kind != UIT_TEXT_EDITOR || strcmp(uit_str(e, NODE(k)->key), key))
+            continue;
+        const uit_doc_t *d = te_doc(e, k);
+        if (d == NULL || d->vtop < 0)
+            return 0;
+        out[UIT_TE_X] = d->vx, out[UIT_TE_Y] = d->vy, out[UIT_TE_W] = d->vw, out[UIT_TE_H] = d->vh;
+        out[UIT_TE_TOP] = d->vtop, out[UIT_TE_CELL] = d->vcell, out[UIT_TE_LH] = d->vlh;
+        out[UIT_TE_X0] = d->vx0, out[UIT_TE_ROWS] = d->vrows, out[UIT_TE_LEFT] = d->left;
+        return 1;
+    }
+    return 0;
+}
+
+int uit_te_drawn(const uit_t *e, const char *key)
+{
+    int k = e->te_node;
+    if (k >= 0 && k < e->nnodes && e->nodes[k].kind == UIT_TEXT_EDITOR && !strcmp(uit_str(e, e->nodes[k].key), key))
+        return 1;
+    if (!e->rects)
+        return 0;
+    for (int i = 0; i < e->nnodes; i++) {
+        if (e->nodes[i].kind == UIT_TEXT_EDITOR && e->rects[4 * i + 2] >= 0 &&
+            !strcmp(uit_str(e, e->nodes[i].key), key))
+            return 1;
+    }
+    return 0;
 }
 
 // Node `k` in its rect: the rect recorded, the node drawn there (in a placement, only the
@@ -6403,15 +6971,11 @@ static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         draw(e, c, s, k, model, row);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         return;
-    case UIT_TEXT_EDITOR: {
-        // its document is the front end's: it draws the editor's rows in the rect, under the
-        // node's id (a stop)
-        const char *key = uit_str(e, N->key);
-        id_put(e, k, model, row, key);
-        if (e->draw_fn)
-            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+    case UIT_TEXT_EDITOR:
+        // its document's rows in the rect, under the node's id (a stop)
+        id_put(e, k, model, row, uit_str(e, N->key));
+        draw_text_editor(e, c, s, k, r);
         return;
-    }
     }
     moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
     draw(e, c, s, k, model, row);
@@ -7091,6 +7655,7 @@ int uit_place(uit_t *e, int x, int y, int w, int h, int flags, int fs)
         return UIT_E_NOMEM;
     e->flags = flags & ~(UIT_F_UP | UIT_F_DOWN);
     e->fs = fs;
+    e->dmoved = 1;
     e->placing = 1;
     int32_t r[4] = {x, y, w, h};
     if (!pn_pass(e)) {
@@ -7547,6 +8112,7 @@ static uint32_t still_sum(const uit_t *e)
 
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input)
 {
+    uit_docs_sync(e);
     if (!e->still_ok || !e->nnodes || e->fresh || e->want || e->evat < e->nevs || e->trace_at < e->trace.n)
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
@@ -7615,6 +8181,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->deep = 0;
     if (!e->nnodes)
         return 0;
+    uit_docs_sync(e);
     e->flags = flags & ~(UIT_F_UP | UIT_F_DOWN);
     e->fs = fs;
     e->input = input;
@@ -7625,6 +8192,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     uit_pics_frame(e);
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;
     e->scratch.n = 0;
+    e->dmoved = 1;              // the size classes, @input and the focus a derive may read
     e->nanc = 0;
     if (e->fits_on) {
         e->fits.n = 0;
@@ -7673,6 +8241,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->page_gen = -1;
     e->canvas_last = e->canvas_now;
     e->canvas_now = 0;
+    e->te_now = -1;
     if ((flags & UIT_F_GEN) && gen_ok(e)) {
         uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
         for (int i = 0; i < e->nslots; i++)
@@ -7869,6 +8438,7 @@ ids:;
     e->band[2] = c->hint_band.w, e->band[3] = c->hint_band.h;
     e->pop_hints_n = 0;         // (its buffer goes with this frame)
     e->tv_stop = e->tv_stop_now;
+    e->te_node = e->te_now;
     e->page_tabs = e->page_tabs_now;
     e->page_tabs_gen = e->gen;
     // after: what holds focus, and whether the band named another node's verbs

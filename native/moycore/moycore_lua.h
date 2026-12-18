@@ -32,6 +32,7 @@
 #include "lua.h"
 
 #include "moy.h"
+#include "moy_code_uses.h"
 #include "moycore_layers.h"
 #include "moycore_moybyte.h"
 #include "moycore_run.h"
@@ -75,6 +76,8 @@ typedef struct moycore_run {
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
     size_t      sram_live;       // its VM's bytes in internal SRAM (THE BOUND)
     size_t      sram_cap;        // ...and the most it may hold there
+    moy_code_uses_t code;        // the code area's extents its VM points into,
+                                 // given back once it has closed (moy_code_uses.h)
 } moycore_run;
 
 // The current row, NULL before the first ask; moycore_RUN reads it.
@@ -159,6 +162,14 @@ int moycore_lua_exec_file(const char *dir, const char *file, const char *name, c
 // Only that door reaches it.
 int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
                            char *err, size_t n);
+// A Lua cart's own scripts in its window's order (native/moy_play/moy_play.h,
+// THE SCRIPTS): each installed chunk in place (moycore_lua_exec_fixed, its
+// image where the state holds it), its extents kept for the run's state
+// until it closes (the row's `code`), every other script out of `s`'s folder
+// as the parser asks (moycore_lua_exec_file); main's chunk named "@cart",
+// each other "@" and its file's name. 0, or -1 with `err`.
+struct moy_play_scripts;
+int moycore_lua_scripts(const struct moy_play_scripts *s, char *err, size_t n);
 // The load's two brackets: begin before the cart's first chunk, finish after
 // its last (it runs _layout with `layout`'s three words where `layout` is not
 // NULL and the cart defines one, then _init, then settles the collector). 0,
@@ -242,6 +253,9 @@ int moycore_lua_layer(int i, moy_pixel **pix, int *w, int *h);
 // layer and image pixels are BUF rows on loan to it. 0 leaves them plain
 // allocations.
 void moycore_lua_owner(uint32_t owner);
+// The OWNER row `owner` is ending and its loans go back: every run row it
+// owns forgets its layer prediction first (moycore_layers_forget).
+void moycore_lua_owner_ends(uint32_t owner);
 
 // A scene's .moyscene text, copied, for the run's scene verbs
 // (moycore_scene.h, and a compiled cart's below), in the order the cart's

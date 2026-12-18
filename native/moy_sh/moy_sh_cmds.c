@@ -17,6 +17,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "moy_net.h"                  // before dash's headers, whose macros it never sees
 #include "shell.h"
 #include "builtins.h"
 #include "error.h"
@@ -2496,9 +2497,8 @@ static int clearcmd(int argc, char **argv) {
 #define MOY_SH_FETCH_CHIP 1
 #endif
 
-// The kernel's WiFi link and its address (native/moy_net/moy_net.h): weak,
-// so an image without moy_net, or a link not up, shows no IP row.
-int moy_net_link(uint32_t *ip);
+// The kernel's WiFi link and its address (moy_net.h): weak, so an image
+// without moy_net, or a link not up, shows no IP row.
 #pragma weak moy_net_link
 
 // The console's palette, its first sixteen the base colours: native/moy_ui's
@@ -2921,16 +2921,6 @@ static uint32_t now_ms(void) {
     return (uint32_t)(now_us() / 1000u);
 }
 
-// moy_net.h's, declared here as moy_net_link is (dash's shim reaches this file)
-enum { NET_DOWN, NET_IDLE, NET_JOINING, NET_JOINED };   // its MOY_WIFI_*
-int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]);
-int moy_wifi_shell_hold(int on);
-int moy_net_resolve(const char *name);
-int moy_net_resolved(int q, uint32_t *ip);
-int moy_net_echo_open(void);
-int moy_net_echo_send(int fd, uint32_t ip, uint16_t id, uint16_t seq);
-int moy_net_echo_recv(int fd, uint32_t ip, uint16_t id, uint16_t *seq, uint8_t *ttl);
-void moy_net_echo_close(int fd);
 #pragma weak moy_wifi_info
 #pragma weak moy_wifi_shell_hold
 #pragma weak moy_net_resolve
@@ -2941,9 +2931,7 @@ void moy_net_echo_close(int fd);
 #pragma weak moy_net_echo_close
 
 #define NET_POLL_MS 10                  // the wait between two looks
-#define NET_DIAL_MS 16000u              // moy_net.h's MOY_NET_DIAL_MS
 #define NET_ANSWER_MS 15000u            // a name's answer, at most
-#define NET_NONE 101                    // moy_net.h's MOY_NET_ENET
 #define PING_EVERY_MIN_MS 200u          // -i, at least (each other above 0)
 #define PING_SECS_MAX 3600u             // -i and -W, at most
 #define PING_COUNT_MAX 4000000u         // -c, at most
@@ -2998,8 +2986,8 @@ static int ifconfigcmd(int argc, char **argv) {
     uint32_t addr[4];
     uint8_t m[6];
     int st = moy_wifi_info(ssid, addr, m) & 3;
-    out1fmt("wlan0: %s%s\n", state[st], st >= NET_JOINING ? ssid : "");
-    if (st == NET_JOINED) {
+    out1fmt("wlan0: %s%s\n", state[st], st >= MOY_WIFI_JOINING ? ssid : "");
+    if (st == MOY_WIFI_JOINED) {
         for (int i = 0; i < 4; i++) {
             quad(a[i], addr[i]);
         }
@@ -3064,11 +3052,11 @@ static net_run_t *net_up(const char *cmd, const char *name, uint32_t *ip, int ba
             uint32_t addr[4];
             uint8_t mac[6];
             int st = moy_wifi_info(ssid, addr, mac);
-            if (st == NET_JOINED) {
+            if (st == MOY_WIFI_JOINED) {
                 q = moy_net_resolve(name);
                 t0 = now_ms();
-            } else if (st != NET_JOINING || now_ms() - t0 >= NET_DIAL_MS) {
-                q = -NET_NONE;
+            } else if (st != MOY_WIFI_JOINING || now_ms() - t0 >= MOY_NET_DIAL_MS) {
+                q = -MOY_NET_ENET;
             }
         }
         if (q > 0) {
@@ -3080,7 +3068,7 @@ static net_run_t *net_up(const char *cmd, const char *name, uint32_t *ip, int ba
             q = k < 0 ? k : now_ms() - t0 >= NET_ANSWER_MS ? -ETIMEDOUT : q;
         }
         if (q < 0) {
-            if (q == -NET_NONE) {
+            if (q == -MOY_NET_ENET) {
                 moy_sh_fail("%s: no network", cmd);
             } else {
                 moy_sh_fail("%s: %s: %s", cmd, name, q == -EBUSY ? "busy"
@@ -3148,7 +3136,7 @@ static void ping_end(const ping_t *p, const char *host) {
 // that reply is in or its TIMEOUT is up. It exits 0 with a reply, 1 with none
 // and 2 for an error.
 // `ssh [-p PORT] USER@HOST[:PORT]`: a shell on another machine, in front of
-// the face as the `ssh` app (moy_sh_ssh.c, the SSH client's session, #21).
+// the face as the `ssh` app (moy_sh_ssh.c, the SSH client's session, #119).
 // The password is asked first, unseen (the line runs again with it); the
 // radio is held and the host's name resolved as ping's are, and the hold
 // goes with the request to the app when it opens, and the app lets it go at

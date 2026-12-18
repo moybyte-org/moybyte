@@ -94,6 +94,27 @@ def test_this_checkout_knows_whether_it_is_a_worktree():
     assert board_pass.in_main_checkout(ROOT) in (True, False)
 
 
+def test_only_a_main_checkout_with_worktrees_is_refused_a_build(tmp_path):
+    """A contributor's plain clone builds where it is (preflight's image lane
+    runs there); the checkout worktrees hang off is every session's, so a
+    build there is refused, and a worktree of it builds."""
+    import subprocess
+
+    def git(*a, cwd):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                       cwd=cwd, check=True, capture_output=True)
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    git("init", "-q", cwd=clone)
+    git("commit", "-q", "--allow-empty", "-m", "x", cwd=clone)
+    assert board_pass.in_main_checkout(str(clone)) is False
+    git("worktree", "add", "-q", str(tmp_path / "wt"), cwd=clone)
+    assert board_pass.in_main_checkout(str(clone)) is True
+    assert board_pass.in_main_checkout(str(tmp_path / "wt")) is False
+    assert board_pass.in_main_checkout(str(tmp_path / "none")) is False
+
+
 def test_board_py_hands_pass_to_the_pass(monkeypatch):
     got = []
     monkeypatch.setattr(board_pass, "main", lambda argv: got.append(argv) or 7)
@@ -389,13 +410,43 @@ def test_the_mirror_s_port_is_the_one_the_images_name(monkeypatch):
     assert board_pass.mirror_port() is None
 
 
-def test_zeros_without_the_tdeck_take_no_pair_stage(bench, monkeypatch):
+def test_zeros_without_a_console_take_no_pair_stage(bench, monkeypatch):
     monkeypatch.setenv("MOYBYTE_GLASS_PEER", "tdeck")
     steps = FakeSteps()
     assert run_pass(bench, steps, "xiao_zero", "c3_zero") == 0
     for c, e in steps.cmds:
         if "pytest" in c:
             assert board_pass.PAIR not in c and "MOYBYTE_GLASS_PEER" not in e
+
+
+def test_without_the_tdeck_the_zeros_pair_with_the_next_console_present(bench, capsys):
+    """Every pass with a Zero and a console runs the pair stage: the T-Deck
+    where it is in the pass, else the first of PAIR_CONSOLES that is."""
+    steps = FakeSteps()
+    assert run_pass(bench, steps, "p4", "cores3", "c3_zero", "--no-perf") == 0
+    pairs = [e for c, e in steps.cmds if "pytest" in c and board_pass.PAIR in c]
+    assert [e["MOYBYTE_GLASS_PEER"] for e in pairs] == ["cores3"]
+    assert pairs[0]["MOYBYTE_GLASS_PEER_PORT"] == "/dev/fake-cores3"
+    assert "c3_zero+cores3" in capsys.readouterr().out
+
+
+def test_the_pair_console_is_the_first_of_the_list_whose_suite_ran():
+    row = board_pass.Row
+    ran, built = row("x"), row("x")
+    ran.passed = 3
+    assert board_pass.pair_console({"p4": ran, "cores3": ran, "tdeck": ran}) == "tdeck"
+    assert board_pass.pair_console({"p4": ran, "tdeck": built, "guition_s3": ran}) == "guition_s3"
+    assert board_pass.pair_console({"p4": ran, "c3_zero": ran}) == "p4"
+    assert board_pass.pair_console({"tdeck": built, "xiao_zero": ran}) is None
+
+
+def test_every_console_with_the_netplay_core_is_a_pair_console():
+    """A console board added to the tree plays the Zeros' page unless the
+    list says otherwise: every console with `play` is in it, and nothing else."""
+    import board_caps
+    play = sorted(n for n, d in DIRS.items()
+                  if board.is_console(d) and "play" in board_caps.caps(d))
+    assert sorted(board_pass.PAIR_CONSOLES) == play
 
 
 def test_every_console_is_put_at_volume_0_before_its_flash_and_around_its_suite(bench):

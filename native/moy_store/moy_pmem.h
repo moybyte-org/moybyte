@@ -42,6 +42,12 @@
 // 1: `cells` holds the newest valid record; 0: none is (no file, both slots
 // torn), `cells` is all zero. A medium error answers 0 too.
 int moy_pmem_read(const char *path, int32_t cells[MOY_PMEM_CELLS]);
+// A cart's pmem(i) over its cells: cell `i`, 0 past either end.
+int32_t moy_pmem_get(const int32_t cells[MOY_PMEM_CELLS], int64_t i);
+// A cart's pmem(i, v): cell `i` set to `v`'s low 32 bits as a signed value,
+// as the VM wraps it (SPEC.md 4.2). 1 when the cell changed; 0 when it held
+// that already or `i` is past either end, which is a dropped write.
+int moy_pmem_set(int32_t cells[MOY_PMEM_CELLS], int64_t i, int64_t v);
 // 0, or the medium's code (MOY_ENOMEM where the scratch is short).
 int moy_pmem_write(const char *path, const int32_t cells[MOY_PMEM_CELLS]);
 // The log's records at or under `path` (NULL: all) written back to their

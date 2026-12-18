@@ -724,6 +724,13 @@ static bool rb_setup(void) {
 // Wait for the ISR-cleared flag / the fence count, waking on completions,
 // by DEADLINE: a wake-up that arrives for another band just re-checks.
 #define RB_WAIT_US 500000
+// A wait's take blocks for at least one tick, the bound on a lost wake: the
+// completion ISR gives the semaphore while a job runs, so the worker wakes
+// on the completion, not the tick. The worker runs above the VM on the VM's
+// core, so a take of 0 ticks, which returns at once, spins it there and the
+// console stops until the engine reaches the fence; pdMS_TO_TICKS(5) is 0 at
+// the boards' 100 Hz tick.
+#define RB_WAKE_TICKS 1
 
 static bool rb_wait_flag(volatile bool *flag) {
     int64_t deadline = esp_timer_get_time() + RB_WAIT_US;
@@ -731,7 +738,7 @@ static bool rb_wait_flag(volatile bool *flag) {
         if (esp_timer_get_time() > deadline) {
             return false;                             // a completion that never came
         }
-        xSemaphoreTake(s_rb_ppa_sem, pdMS_TO_TICKS(5));
+        xSemaphoreTake(s_rb_ppa_sem, RB_WAKE_TICKS);
     }
     return true;
 }
@@ -742,7 +749,7 @@ static bool rb_wait_fence(uint32_t fence) {
         if (esp_timer_get_time() > deadline) {
             return false;
         }
-        xSemaphoreTake(s_rb_ppa_sem, pdMS_TO_TICKS(5));
+        xSemaphoreTake(s_rb_ppa_sem, RB_WAKE_TICKS);
     }
     return true;
 }
@@ -761,7 +768,7 @@ static void rb_submit(ppa_srm_oper_config_t *op, volatile bool *busy) {
     if (err != ESP_OK) {
         int64_t deadline = esp_timer_get_time() + RB_WAIT_US;
         while (err != ESP_OK && esp_timer_get_time() < deadline) {
-            xSemaphoreTake(s_rb_ppa_sem, pdMS_TO_TICKS(5));
+            xSemaphoreTake(s_rb_ppa_sem, RB_WAKE_TICKS);
             err = ppa_submit_srm(op);
         }
     }
@@ -1058,7 +1065,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_rotate_bounce_obj, 13, 14,
 //   frame's critical path beside the cart's own work, and the engine reads
 //   PSRAM at a third of the AXI GDMA's rate (rotate_bounce's note). On the
 //   engine, a cart whose tick filled most of its slot spent the rest waiting
-//   at that fence instead of asleep (#86 has the measurements).
+//   at that fence instead of asleep (#354 has the measurements).
 static mp_obj_t moy_ppa_copy_scale(size_t n_args, const mp_obj_t *args) {
     (void)n_args;
     if (s_srm == NULL) {

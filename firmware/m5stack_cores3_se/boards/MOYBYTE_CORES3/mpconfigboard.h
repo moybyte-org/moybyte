@@ -29,7 +29,7 @@
 #define MICROPY_PY_MACHINE_I2S              (1)
 // The Python heap's PSRAM reserve and growth step: the T-Deck's, over the same
 // 8 MB (quad here, octal there).
-#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+#define MOYBYTE_GC_SPLIT_KEEP               (1024 * 1024)
 // While a compiled or native cart's run reserves its need, the reserve is
 // this plus what the run has still to take: the run takes its share as it
 // loads, and the console's own Python (the pause card, a notice) still grows
@@ -40,7 +40,7 @@
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
 // An area grown while a run reserves (a compiled or native cart's) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep
-// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
+// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #386).
 #define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
@@ -120,7 +120,7 @@
 // (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
 #define MICROPY_VFS_ROM                     (1)
 
-// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; the
+// The console saves a source cart's compiled code (#320, MOY_CODE_SAVE; the
 // T-Deck's mpconfigboard.h says what it takes).
 #ifndef MOY_CODE_SAVE
 #define MOY_CODE_SAVE                       (1)

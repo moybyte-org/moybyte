@@ -79,7 +79,7 @@ attribute.
 
 **Storage returns `(value, err)`, it does not raise.** `err` is `None` on
 success, the `NO_STORE` singleton when there is no writable store, else the
-failure's text -- the difference between CAN'T SAVE HERE and CAN'T SAVE <why>.
+failure's text -- the difference between Can't save here and Can't save: <why>.
 Each storage verb is one store op; `begin`/`end` bracket a session, which holds
 nothing a frame waits on (runtime/shell/shell_servers.py).
 """
@@ -91,8 +91,8 @@ import moy_app as _moy_app
 class _NoStore:
     """The `err` value meaning "there is no writable store here" -- distinct
     from any exception text, so a caller can tell "storage is off" from "the
-    write failed", which is the difference between CAN'T SAVE HERE and
-    CAN'T SAVE <why>."""
+    write failed", which is the difference between Can't save here and
+    Can't save: <why>."""
 
     def __str__(self):
         return "NO STORAGE"

@@ -35,29 +35,9 @@ owns the mount (LDO4, SDMMC slot 0), `device/card_store.py` the choice.
 # Named CARTS because that is what it is to everything downstream -- the
 # compression is a storage detail of this one import.
 from carts_data import CARTS_Z as CARTS
-
-GAME_W, GAME_H = 320, 240
-FONT_SCALE = 1                     # 1x everywhere (owner call, 2026-07-12): a
-                                   # 1024x600 desk fits CONTENT, not magnification --
-                                   # geometry is resolution-driven; persisted
-                                   # system/settings still overrides (Settings FONT SIZE)
-PANEL_DIAGONAL_IN = 10.1           # the glass, in inches -- board.toml [panel] is
-                                   # the authority and tests/test_board_toml.py
-                                   # pins the two together. It buys the #203 chrome
-                                   # tap-target floor: at ~170 PPI a 16px bar icon
-                                   # is 2.4mm, so interactive geometry lays out at
-                                   # scale 2 while every glyph stays at FONT_SCALE.
-# Internal-flash store root. NOT "/moybyte/..." -- a root-level dir named like an
-# importable module SHADOWS the frozen module of that name ('' precedes '.frozen'
-# on sys.path), and the first boot's seeded /moybyte dir broke the next boot's
-# `from moybyte.input import ...` (hardware-learned 2026-07-08).
-CARTS_ROOT = "/moy/carts"
-# The OTA directory (#53) -- a copied image, the pending marker, the C6's
-# image. It is on the internal VFS whether or not a card holds the carts: it
-# is the device's own, and a card can be pulled out. NOT under /moy/carts: the
-# store scans that directory. A WiFi firmware update streams into the inactive
-# slot and stages nothing here.
-OTA_UPDATE_DIR = "/moy/update"
+# This board's board.toml constants: its id, its glass (the #203 chrome
+# tap-target floor's diagonal) and its canvas's measured costs.
+from board_values import BOARD, PANEL_DIAGONAL_IN, LAYER_SHIFT_COST, SLIDE_MS
 
 
 # Loading the carts is DeviceBoot.load_carts (#161 Phase 4): the seed + scan +
@@ -110,29 +90,7 @@ def run_ppa_smoke(scale=2, iters=60):
     """
     from moy_glass import backlight as set_backlight
     from p4_canvas import run_ppa_smoke as _smoke
-    _smoke(P4Compositor(), set_backlight, scale=scale, iters=iters,
-           game_w=GAME_W, game_h=GAME_H)
-
-
-# Idle screen blank (#58): milliseconds of NO INPUT before the panel goes dark,
-# so the board can sit plugged in for days without a lit screen. 0 disables it.
-# Overridable before boot (`import moy_runtime; moy_runtime.POWER_SAVE_MS = ...`)
-# and at runtime over the serial `power` command.
-#
-# This is a DARK SCREEN, not a suspend, and deliberately so: the loop keeps
-# running, a cart mid-run keeps ticking, and the serial dev channel stays live,
-# because the on-glass harness (#156) has to reach a board that has been idle
-# for hours. The backlight is also the one power lever the board README calls
-# out as unmeasured -- its 2.85W draw has never been split between the SoC and
-# the panel, and "one reading with the backlight blanked settles it".
-POWER_SAVE_MS = 300000          # 5 minutes
-# A layer's in-place shift (DeviceCanvas.LAYER_SHIFT_COST, measured in #58):
-# the 2D-DMA moves it (moy_ppa.shift_in), up in one transfer and down through
-# a scratch, for well under what its rows cost to draw; the CPU takes the few
-# the engine refuses.
-LAYER_SHIFT_COST = 500
-# The slide between two screens (DeviceCanvas.SLIDE_MS, runtime/shell/screens.py), ms.
-SLIDE_MS = 180
+    _smoke(P4Compositor(), set_backlight, scale=scale, iters=iters)
 
 
 def run_desktop(fps_cap=60):
@@ -142,15 +100,13 @@ def run_desktop(fps_cap=60):
     the CH340K REPL interrupts the loop.
 
     The BODY is `device/p4_desktop.py`, shared by every P4 board. What is left
-    here is what    this glass decides -- its compositor, its touch, its constants."""
+    here is what this glass decides -- its compositor, its touch, its constants."""
     from moy_glass import backlight as set_backlight
     from moy_input import touch as Touch
     from p4_desktop import run_desktop as _run_desktop
 
     return _run_desktop(
-        name="Moybyte Elecrow P4", link_id="elecrow_p4",
+        name="Moybyte Elecrow P4", link_id=BOARD,
         compositor=P4Compositor, set_backlight=set_backlight, touch_cls=Touch,
-        font_scale=FONT_SCALE, panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS,
-        store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,
-        power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H), fps_cap=fps_cap,
+        panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS, fps_cap=fps_cap,
         layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)

@@ -665,7 +665,6 @@ SYSTEM_KEYS = {
     "pointer": (PORTABLE, str),
     "show_fps": (PORTABLE, bool),
     "favorites": (PORTABLE, list),
-    "desk_mru": (PORTABLE, list),
     "plays": (PORTABLE, dict),
     "volume": (LOCAL, None),
     "brightness": (LOCAL, None),
@@ -681,6 +680,7 @@ SYSTEM_KEYS = {
     "diag_sd": (LOCAL, None),
     "usb_pad": (LOCAL, None),       # this console's USB port; never kept, every start OFF
     "boot_anim": (LOCAL, None),     # this console's own start, kept where it reads it
+    "use_card": (BOARD, None),      # this board's slot, kept in its NVS, never in the rows
     "app_guard": (LOCAL, None),
     "wallpaper_guard": (LOCAL, None),
     "service_restart": (LOCAL, None),
@@ -696,7 +696,7 @@ SYSTEM_KEYS = {
 
 # The BOARD keys a board with no screen (a Zero) takes from the page it serves
 # and sends it, as PORTABLE keys of the shape named: that page is its only
-# screen, so it is where its person sets them (owner, 2026-12-04, #85). Which
+# screen, so it is where its person sets them (owner, 2026-12-04, #353). Which
 # of its services run and whether its SSH server does (Settings' Services)
 # are the Zero's (device/zero_svc.py and zero_shell.py read them). A console
 # keeps them its own: its glass sets them, and a page it serves runs its own
@@ -706,7 +706,7 @@ HEADLESS_KEYS = {"service_run": dict, "ssh": bool}
 # The keys whose values name carts by PATH (`<carts root>/<folder>`). They cross
 # as folder names and land under the receiver's own carts root: a cart's folder
 # is its id on every console, its root is not.
-CART_PATH_KEYS = ("favorites", "desk_mru", "plays")
+CART_PATH_KEYS = ("favorites", "plays")
 
 
 def key_class(key, headless=False):

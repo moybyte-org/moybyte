@@ -464,7 +464,7 @@ def test_the_reboot_is_the_boards_and_the_screen_does_not_pretend(tmp_path):
 @pytest.mark.parametrize("cable, store", [("fresh", "Your games and files will be erased."),
                                           ("keep", "Your games and files stay.")])
 def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, cable, store):
-    """#86 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
+    """#354 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
     over the air -- no OTA slot (the C3), or another partition table -- gets
     the page's notice of where it installs, and whether its store starts
     fresh, instead of an update that fails."""

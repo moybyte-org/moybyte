@@ -590,7 +590,7 @@ def run_side(kind):
             canvas.reset_state()            # the Player's frame-end flush
             hashes.append(hashlib.sha256(canvas._buf).digest().hex())
         stats = (moycore.active(), moycore.alloc_stats())
-        run.flush_pmem()
+        run.pmem_image(pmem.cells)          # the run's own cells, its C's
         run.close()
     else:
         exec(PY_CART, ns)
@@ -605,7 +605,7 @@ def run_side(kind):
             canvas.reset_state()
             hashes.append(hashlib.sha256(canvas._buf).digest().hex())
         stats = None
-    return hashes, tlog, audio.log, list(pmem.cells), stats
+    return hashes, tlog, audio.log, pmem.values(), stats
 
 
 ha, ta, aa, pa, stats_a = run_side("lua")
@@ -2499,7 +2499,8 @@ def main():
             return carts, root, None
 
         moy_runtime.BusStore.load = _load
-        moy_runtime.POWER_SAVE_MS = 0
+        import desktop_spine
+        desktop_spine.POWER_SAVE_MS = 0
         desk = moy_runtime.run_desktop()
         import moy_loop
         for _ in range(5):

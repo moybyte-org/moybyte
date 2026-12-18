@@ -417,6 +417,12 @@ class Run:
             row["gc_every_s"] = round(p["secs"] / p["gc_n"], 1)
         self.save()
         self.home()
+        # The strokes are a drawing Paint saves on the leave: it goes again,
+        # or each run leaves one in the store (an Elecrow on its internal
+        # store held 21, 680 KB, and a compiled cart then had no room).
+        b.pyval("(lambda a: a._files.delete(a.doc_kind(), a.doc_name()) "
+                "if a.doc_name() else None)(ws.app('artwork')._art) and None",
+                timeout=30)
 
     def notes(self):
         b = self.b

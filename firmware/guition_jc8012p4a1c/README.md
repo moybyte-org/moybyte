@@ -17,7 +17,8 @@ canvas `device/p4_canvas.py`, and the
 P4 silicon patch moved to `patches/p4_*.patch` behind a shared build-lib
 function. This directory owns what this glass decides: the panel define, the
 backlight, the touch driver + its firmware, and the rotated (landscape) desk.
-`docs/board_ports_2026-08.md` carries the checklist this port walked.
+`docs/board_port_guide.md` is the walk a port takes; `docs/board_ports_2026-08.md`
+records this port's Phase C promotions.
 
 **Support level: beta, permanently (owner, 2026-11-01).** The glass scans
 portrait and the console runs landscape, so every frame pays a rotation, and
@@ -195,7 +196,7 @@ as a Home Assistant panel.
   no BOOT button: esptool's default reset drove `chip_id`, a full 16MB
   `read_flash` and every `write_flash` first try.
 - **16MB flash, not 32**: one 8.5 MiB app slot beside the installer in
-  `factory` (#111, `native/moy_installer`), the table at 0x10000 and otadata
+  `factory` (#385, `native/moy_installer`), the table at 0x10000 and otadata
   at 0x1D000, then the 128 KiB coredump partition (a panic's ESP-IDF core
   dump, `tools/coredump.py`) and the pmem log's partition
   (`native/moy_store/moy_plog.h`), which leaves the tail from 0xA20000
@@ -212,9 +213,10 @@ make firmware-monitor-guition-p4 PORT=/dev/ttyACM4   # miniterm @115200
 MOYBYTE_GLASS_BOARD=guition_p4 MOYBYTE_GLASS_PORT=/dev/ttyACM4 .venv/bin/python -m pytest tests/glass -v
 ```
 
-`build.sh` clones its own MicroPython v1.28.0 into `.build/`, reuses the
-Waveshare's ESP-IDF v5.5.6 checkout when present (its own clone otherwise —
-CI), applies the same patch ladder (the `p4_*` patch through the shared
+`build.sh` runs in the board image (`tools/ci_image/board.sh`), clones its
+own MicroPython v1.28.0 into `.build/` (natively, `MOYBYTE_BUILD_NATIVE=1`,
+it also reuses the Waveshare's ESP-IDF checkout, or clones its own), applies
+the same patch ladder (the `p4_*` patch through the shared
 lib, the ESP-Hosted 2.12.12 bump, REPR_C, native-code-free, the GC split
 reserve), stages the shared modules + the `native/p4` tier per `board.toml`,
 and builds `BOARD_DIR=boards/MOYBYTE_GUITION_P4`. The factory image (Guition's

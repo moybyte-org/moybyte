@@ -23,7 +23,10 @@
         "surface",
         "theme",
         "damage",
-        "clipboard"
+        "clipboard",
+        "prefs",
+        "carts",
+        "nav"
       ]
     },
     "permissions": [

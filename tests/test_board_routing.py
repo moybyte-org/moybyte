@@ -133,8 +133,8 @@ def test_micropython_native_sd_shares_display_spi_host():
     assert "_ws.with_sd = store.session" in runtime
     assert "return moybyte_sd.with_sd_live(fn)" in runtime
     # can_manage defaults to "the store root is known" inside the shared
-    # console.wire_workstation_core (the runtime hands it carts_root).
-    assert "wire_workstation_core(ws, moy_carts, carts_root, make_api" in runtime
+    # console.build_console (the runtime hands it carts_root).
+    assert "build_console(comp, game, inp, carts, moy_carts, carts_root, make_api" in runtime
     assert "ws.can_manage = False" not in runtime
 
 
@@ -240,7 +240,7 @@ def test_device_wifi_wired():
     reached ONLY through the OTA path's go_online lambda. The service and the
     gating are executed in tests/test_wifi.py."""
     runtime = _device_backend_src()
-    assert "make_wifi(moy_carts, carts_root)" in runtime   # via wire_workstation_core
+    assert "make_wifi(moy_carts, carts_root)" in runtime   # via build_console
     assert "go_online=lambda: autoconnect_wifi(ws.wifi)" in runtime
     assert runtime.count("autoconnect_wifi(ws.wifi)") == 1
 
@@ -251,9 +251,9 @@ def test_code_editor_wired_into_device_shell():
     save chain is executed in tests/test_code_multifile.py,
     tests/test_safe_edit.py and tests/test_journal_wiring.py."""
     runtime = _device_backend_src()
-    assert "from console import Workstation" in runtime
+    assert "from console import build_console" in runtime
     assert "from console import Pointer" in runtime    # via wire_input
-    assert "keyboard=keyboard" in runtime      # via wire_workstation_core
+    assert "keyboard=keyboard" in runtime      # via build_console
 
 
 def test_both_boards_service_the_web_console_every_frame():
@@ -442,47 +442,32 @@ def test_the_sd_guard_is_a_nesting_depth_not_a_flag():
     assert "s_sd_guard++" in c and "s_sd_guard--" in c
 
 
-def test_async_layer_copy_wired():
-    """The GDMA layer copy is TIED to the SRAM-bounce flush: against a panel
-    DMA that reads PSRAM, the PSRAM->PSRAM GDMA copy starves the SPI FIFO into
-    horizontal garbage bands -- it is only safe when the panel reads internal
-    SRAM. One flag must feed both, so turning bounce off turns the layer copy
-    off with it. The copy's refusal path is executed in tests/test_gfx_binding.py."""
+def test_the_async_layer_copy_is_the_canvas_s_and_only_the_tdeck_takes_it():
+    """#54 St.2: the GDMA layer copy is safe only where the panel DMA reads
+    internal SRAM alone -- against a panel DMA reading PSRAM, the
+    PSRAM->PSRAM GDMA copy starves the SPI FIFO into horizontal garbage
+    bands. So it is a canvas's construction argument, off by default, which
+    the T-Deck (moy_lcd's SRAM-bounce flush) passes to its system canvas and
+    the spine's game canvases take from the system canvas; no module global
+    stands in for it, so no construction order can lose it. The copy's
+    refusal path is executed in tests/test_gfx_binding.py."""
     device_canvas = (DEVICE / "device_canvas.py").read_text(encoding="utf-8")
-    assert "LAYER_COPY_ASYNC = _SRAM_BOUNCE_FLUSH" in device_canvas
-    assert "from moy_compositor import SRAM_BOUNCE_FLUSH" in device_canvas
+    assert "LAYER_COPY_ASYNC" not in device_canvas
+    assert "def __init__(self, compositor, layer_copy_async=False):" in device_canvas
+    assert "self._gfx.layer_init(self._lrs, layer_copy_async)" in device_canvas
 
+    spine = (DEVICE / "desktop_spine.py").read_text(encoding="utf-8")
+    assert spine.count("sys_canvas.layer_copy_async)") == 2
 
-def test_the_mainline_tdeck_arms_the_async_layer_copy_before_its_canvas():
-    """#54 St.2 on the mainline port, where the flag has to come from elsewhere.
+    taking = []
+    for board in sorted((_REPO / "firmware").glob("*/modules/moy_runtime.py")):
+        if "layer_copy_async=True" in board.read_text(encoding="utf-8"):
+            taking.append(board.parent.parent.name)
+    assert taking == ["lilygo_t_deck_plus_mainline"]
 
-    `device_canvas.py` is STAGED from the shared `device/` tree and is not this
-    board's to edit, so the flag is declared in the board's runtime beside
-    ASYNC_FLUSH and `run_desktop` assigns it across.
-
-    The thing worth pinning is the ORDER. `DeviceCanvas.__init__` (the base of
-    the board's SystemCanvas) latches
-    `_async_ok` from the module global, so an assignment that drifts BELOW the
-    construction reaches nothing at all: the lever would be off, the flag would
-    read True, and no diag line would contradict either.
-    """
-    mainline = _REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
-    runtime = (mainline / "moy_runtime.py").read_text(encoding="utf-8")
-
-    # Plain module constants, so each revert is one flag.
-    assert "\nLAYER_COPY_ASYNC = True\n" in runtime
-    assert "\nASYNC_FLUSH = True\n" in runtime
-
-    # ... applied onto the staged module, never edited into it.
-    assign = "device_canvas.LAYER_COPY_ASYNC = LAYER_COPY_ASYNC"
-    assert assign in runtime
-    assert "import device_canvas" in runtime
-
-    # THE ORDER. Both live in run_desktop, and the assignment must precede the
-    # first canvas (a SystemCanvas, whose base __init__ does the latching).
-    build = "canvas = SystemCanvas(comp)"
-    assert build in runtime
-    assert runtime.index("def run_desktop") < runtime.index(assign) < runtime.index(build)
+    runtime = (_REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
+               / "moy_runtime.py").read_text(encoding="utf-8")
+    assert "canvas = SystemCanvas(comp, layer_copy_async=True)" in runtime
 
     # DRAW2 is the only line that names `layer=` (the copy this lever removes)
     # and `fill=` (what a colour background() actually costs). Without it the
@@ -496,13 +481,15 @@ def test_sram_bounce_flush_wired():
     the two bounce slots -- three was tried and reverted. The compositor half
     is executed in tests/test_banded_panel.py.
 
-    The patch application is a `patch` call in this board's build.sh with its
-    own applied-marker grep, not a `moybyte_patch_*` of the shared lib, so it
-    has no patch-harness twin; its guard stays a grep until it moves."""
+    The board calls moybyte_patch_esp_lcd_tx_color, which applies the patch
+    behind its applied-marker grep (tools/esp32_idf_patches.sh)."""
     build = (ROOT / "build.sh").read_text(encoding="utf-8")
     assert (PATCHES / "esp_lcd_tx_color_noacquire.patch").exists()
-    assert "esp_lcd_tx_color_noacquire.patch" in build
-    assert 'grep -q "Moybyte #66"' in build
+    assert re.search(r"^moybyte_patch_esp_lcd_tx_color$", build, re.M)
+    idf = (_REPO / "tools" / "esp32_idf_patches.sh").read_text(encoding="utf-8")
+    body = idf.split("moybyte_patch_esp_lcd_tx_color() {")[1].split("\n}")[0]
+    assert "esp_lcd_tx_color_noacquire.patch" in body
+    assert 'grep -q "Moybyte #66"' in body
     _c = ((_REPO / "native" / "moy_lcd" / "modmoy_lcd.c")).read_text(encoding="utf-8")
     assert "MOY_LCD_BOUNCE_SLOTS" in _c
 
@@ -760,7 +747,7 @@ def test_the_gc_tail_shrink_call_and_the_board_define_agree():
             "MOYBYTE_GC_SHRINK_MIN = %r" % (build, called, defined))
 
 
-# The gc mark stack (#96). A board with PSRAM takes
+# The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines
 # it and sets its depth in mpconfigboard.h, internal SRAM at 8 bytes an entry.
@@ -1104,17 +1091,17 @@ def test_moycore_hardware_learned_constraints_pinned():
     lua_dir = NATIVE / "moy_lua" / "lua"
     # 1) lua_Alloc is internal-SRAM-first with a headroom floor and a PSRAM
     #    fallback (all-PSRAM measured ~2x slower on the S3's 120MHz-OCT bus),
-    #    and the floor is a RUNTIME knob -- run_desktop drops it 48 -> 24KB
-    #    once the boot-time internal claims are taken. moycore shipped without
-    #    the knob while run_desktop lowered the old runtime's, which left a
-    #    moycore cart at 48KB: ~97% PSRAM on this board, i.e. the 2x regime.
-    #    (The knob itself is executed in tests/test_moycore_loop.py.)
+    #    and the floor is a RUNTIME knob -- the desk's spine sets a board's
+    #    [lua] desk_floor_kib (the T-Deck's 24KB) once the boot-time internal
+    #    claims are taken; left at 48KB a cart is ~97% PSRAM on the T-Deck,
+    #    i.e. the 2x regime. (The knob itself is executed in
+    #    tests/test_moycore_loop.py, its declaration in test_board_toml.py.)
     assert "MOY_KMEM_SRAM_CAPS" in mod                 # internal SRAM, one spelling
     assert "MALLOC_CAP_INTERNAL" in (NATIVE / "moy_kernel" / "moy_kmem.h").read_text()
     assert "48 * 1024" in mod                          # the WiFi/DMA headroom floor
     assert mod.index("MOY_KMEM_SRAM_CAPS") < mod.index("MALLOC_CAP_SPIRAM")
-    runtime_src = runtime_text(ROOT / "modules" / "moy_runtime.py")
-    assert 'for _mod in ("moy_lua", "moycore")' in runtime_src, \
+    spine = (DEVICE / "desktop_spine.py").read_text(encoding="utf-8")
+    assert 'moycore.set_sram_floor(kb)' in spine, \
         "the boot-time floor drop must reach moycore by name"
     # 2) every vendored Lua source carries the in-source -O2 pragma (usermods
     #    compile at -Os, which halved the VM -- the #77 moy_gfx lesson; cmake
@@ -1160,14 +1147,16 @@ def test_moycore_hardware_learned_constraints_pinned():
 def test_each_p4_board_says_what_its_layers_in_place_shift_costs():
     """A layer's in-place shift costs what the board's engine for it costs
     (the Waveshare's 2D-DMA, the Guition's CPU behind its rotate), so each
-    P4 board's runtime names its own LAYER_SHIFT_COST and hands it to the
-    shared P4 body, which gives it to the system canvas its layers come
-    from; measured in #58."""
+    P4 board's board.toml states its `[canvas] layer_shift_cost` and its
+    runtime hands it to the shared P4 body, which gives it to the system
+    canvas its layers come from; measured in #58."""
     body = (_REPO / "device" / "p4_desktop.py").read_text()
     assert "sys_canvas.shift_costs(None, layer_shift_cost)" in body
-    for board in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"):
+    for board in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c",
+                  "elecrow_crowpanel_p4_10_1"):
+        cost = board_config.board_values(_REPO / "firmware" / board)["LAYER_SHIFT_COST"]
+        assert cost and cost > 0, board
         src = (_REPO / "firmware" / board / "modules" / "moy_runtime.py").read_text()
-        assert re.search(r"^LAYER_SHIFT_COST = \d+$", src, re.M), board
         assert "layer_shift_cost=LAYER_SHIFT_COST" in src, board
 
 

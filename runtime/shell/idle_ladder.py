@@ -29,8 +29,8 @@ DIM, SAVER, BLANK = 1, 2, 3
 # The values a rung steps through, in seconds; 0 is OFF.
 STEPS = (0, 30, 60, 120, 300, 600, 1800)
 
-# (system key, rung, label, default). The blank rung's default is the board's
-# (its POWER_SAVE_MS); the others ship OFF.
+# (system key, rung, label, default). The blank rung's default is the boards'
+# (desktop_spine.POWER_SAVE_MS); the others ship OFF.
 ROWS = (
     ("idle_dim", DIM, "DIM AFTER", 0),
     ("idle_saver", SAVER, "SAVER AFTER", 0),

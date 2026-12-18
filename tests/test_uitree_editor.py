@@ -1,5 +1,5 @@
 """The Editor's half of `uitree`: the document a `ui.doc` declares
-(runtime/uitree/uitree_doc.py) under its verbs, and the C engine's placed
+(native/moy_uitree/moy_uitree_doc.h, `moy_uitree.Doc`) under its verbs, and the C engine's placed
 kinds (`uitree_c.CEditorEngine`) hosting an app built from tabs, a text
 editor, a find strip, a popover hung from the caret and panes, on every
 size the shell goldens draw."""
@@ -20,16 +20,20 @@ SIZES = sorted({(c["sys_size"], c["font_scale"], c["windowed"]): name
 
 
 def _buf(text="a = 1\nb = 2\n", lang="python"):
-    import uitree_doc
-    return uitree_doc.DocBuf(text, lang)
+    from moy_uitree import Doc
+    return Doc(text, 80, 40, lang=lang)
+
+
+def _at(d):
+    return d.field("line"), d.field("col")
 
 
 def test_typing_is_one_burst_that_one_undo_takes_back():
     d = _buf()
-    assert (d.line, d.col, d.lines) == (1, 1, 3)
+    assert _at(d) + (d.field("lines"),) == (1, 1, 3)
     assert not d.can_undo and not d.can_redo
     for c in b"xy":
-        assert d.key(c)
+        assert d.type(c)
     assert d.text().startswith("xya = 1") and d.can_undo
     assert d.undo() and d.text() == "a = 1\nb = 2\n"
     assert d.can_redo and d.redo() and d.text().startswith("xya")
@@ -38,7 +42,7 @@ def test_typing_is_one_burst_that_one_undo_takes_back():
 def test_enter_and_punctuation_close_a_burst():
     d = _buf("")
     for c in b"ab.cd":
-        d.key(c)
+        d.type(c)
     assert d.text() == "ab.cd"
     d.undo()
     assert d.text() == "ab."
@@ -49,31 +53,31 @@ def test_enter_and_punctuation_close_a_burst():
 def test_find_counts_against_the_caret_and_moves_it():
     d = _buf("x\nx x\nx\n")
     d.find_q = "x"
-    assert (d.match, d.matches) == (1, 4)
-    assert d.find("x", True)
-    assert (d.line, d.col) == (2, 1) and d.match == 2
-    d.go(3)
-    assert (d.line, d.col, d.match) == (3, 1, 4)
+    assert d.count() == (1, 4)
+    assert d.seek("x", True)
+    assert _at(d) == (2, 1) and d.field("match") == 2
+    d.goto_row(2, 0)
+    assert _at(d) + (d.field("match"),) == (3, 1, 4)
 
 
 def test_go_place_select_and_the_word_before_the_caret():
     d = _buf("def spawn():\n    spa\n")
-    d.go(2, 8)
-    assert (d.line, d.col) == (2, 8) and d.word == "spa"
-    d.complete("spawn")
+    d.goto_row(1, 7)
+    assert _at(d) == (2, 8) and d.field("word") == "spa"
+    d.step("complete", "spawn")
     assert d.text().splitlines()[1] == "    spawn"
     d.select(1, 1, 1, 4)
-    assert d.sel == 3
-    d.place(1, 99)
-    assert (d.line, d.col, d.sel) == (1, 13, 0)
-    assert d.defs() == [("spawn", 1)]
+    assert d.field("sel") == 3
+    d.place_at(1, 99)
+    assert _at(d) + (d.field("sel"),) == (1, 13, 0)
+    assert d.def_symbols() == [("spawn", 0)]
 
 
 def test_set_text_clears_the_journal():
     d = _buf()
-    d.key(ord("z"))
-    d.set_text("new\n")
-    assert d.text() == "new\n" and not d.can_undo and d.lines == 2
+    d.type(ord("z"))
+    d.step("set_text", "new\n")
+    assert d.text() == "new\n" and not d.can_undo and d.field("lines") == 2
 
 
 def test_a_handler_changes_a_document_only_through_its_verbs():
@@ -142,7 +146,7 @@ def test_a_desk_editor_lays_its_panes_and_keeps_the_held_size(config, tmp_path):
     seen = {}
     P.frames(config, _open(seen), ["f:1"], str(tmp_path / "carts"))
     eng = seen["app"].engine
-    assert "code_pane" in [p.key for p, _r in eng.pane_order] and "code" in eng.views
+    assert "code_pane" in [p.key for p, _r in eng.pane_order] and eng.view("code") is not None
     (sid, divs), = eng.dividers.items()
     assert sid == "split:code_pane/side" and len(divs) == 1
     assert E.s.side_w is None

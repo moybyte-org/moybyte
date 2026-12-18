@@ -23,7 +23,9 @@ and the measurement that settled it. Trackers **#65**, **#7**, **#99**, **#350**
 tape, `advance()` — and the link's protocol, in C (#224, sprint 4): the kernel's
 one instance owns the radio's receive ring for the whole console (ESP-NOW has
 one firmware-wide receive slot, held by `native/moy_net/moy_link.c`), dispatches
-by frame type and is polled from the loop's tail with no crossing into Python.
+by frame type and is polled from the loop's tail with no crossing into Python;
+every frame it sends leaves through the radio service's two lanes (§2, a lost
+input is answered on the radio's clock).
 `runtime/run/players.py` is the console's view of it: the radio's bring-up, the
 session's player slots, the cart it asks the console to open.
 `runtime/run/player.py` adopts a session, feeds it and lets go; a Lua run's
@@ -64,6 +66,21 @@ Fixed span is a deadlock: a console stalled past it drops out, and then each
 side waits on a frame the other has scrolled past. Two boards ran to frame ~150
 and froze solid with packets flowing both ways (2026-08-22) before that field
 existed.
+
+**A lost input is answered on the radio's clock** (2026-12-16, #350). Every
+frame the link sends goes on one of the radio service's two lanes
+(`native/moy_net/moy_radio.h`), and the service's own task hands the radio
+the frame they choose (`native/moy_net/moy_link.c`, THE SERVICE): an input
+packet is the real-time lane's one frame, the newest replacing one not yet
+sent, ahead of every other frame, which waits on the reliable lane. A packet
+whose sender lacks the peer's input for the frame it waits for says so
+(`MOY_MATCH_IN_WANT`): it is a poll, and the peer's service answers it at
+once with its own newest input packet, from the frame heard, without waiting
+for the peer's frame; while its own packet wants, the service resends it a
+few times on its own clock. A lost input then costs a round trip rather than
+the next tick of a console whose frame is slow (a collection, a heavy Python
+frame). What crosses is still the inputs, and a console still stalls without
+the one it owes.
 
 **Input delay is ADAPTIVE: it opens at one tick (33 ms at 30 Hz; a match
 across a page higher, below), rises under
@@ -144,7 +161,9 @@ then measures 1.8–2.3% stalls at 29.5 ticks/s on delay 1.
 
 **Determinism is a precondition, enforced here rather than asked of carts:** a
 fixed `dt`, a re-seed each logic frame from (seed, frame) since drawing consumes
-the stream too, the HOST's cart config winning for the match, and a cart's
+the stream too, the HOST's cart config winning for the match (the hosted
+cart's own `config.json` when the lobby was hosted from outside it, the
+running copy's live config when from inside), and a cart's
 `_draw` running exactly once for each tick it simulates (2026-11-06): a kid's
 `_draw` keeps state as often as not, and a "free"-paced cart such as Brick
 Siege drew every loop frame of a match, a count no two boards share. The
@@ -196,7 +215,7 @@ that leaves the channel hears nothing more of the peer there (2026-12-03): a
 free T-Deck hosting heard 3 to 7 of ~33 frames in each 12 s of a page a Zero
 relayed, went home in the gaps and lost the page's channel, and the page
 never joined. A console one of whose open ports heard a frame in the last
-`MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
+`MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #353): a Party Pack
 host was deaf to the Zero buttons on its channel for a probe's tick, and
 every press sent then was lost. Only a sender that beacons no console holds
 it so (a Zero button); consoles move with their group.
@@ -401,7 +420,11 @@ either field, and the kernel's loop writes both from its own match
   other way every rate delivered all but a frame or two. In a Brick Siege
   match at 54M the T-Deck's losses came in bursts, and both consoles
   stalled together through them. `players.MATCH_RATE` names it, and
-  `BEAM_RATE` the beam's 12M below. **A station whose join lowered its
+  `BEAM_RATE` the beam's 12M below. Between a CoreS3 and a Waveshare P4
+  (2026-12-16, #350's table, `tools/link_bench.py`), no PHY rate from 1M
+  to 54M and no transmit ceiling from 8.5 to 20 dBm moved delivery past
+  the bench's spread, and 24M at the radio's full power kept over 95% both
+  ways, so a match keeps it. **A station whose join lowered its
   transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
   `moy_link_rate`): a C3 Super Mini that had joined below full power sent
   24M and 12M frames a T-Deck on its channel all but never heard while its
@@ -410,7 +433,14 @@ either field, and the kernel's loop writes both from its own match
   reached the T-Deck, at 11 dBm they all did, so a join's step below full is
   11 dBm (2026-12-03, `moy_net.h`'s station's transmit power). The C3 Zero's
   image caps its station at 8.5 dBm (2026-12-11, THE BOARD'S CAP there),
-  where nearly all its 1M frames reached the T-Deck too.
+  where nearly all its 1M frames reached the T-Deck too. **The XIAO
+  ESP32-S3 Zero sends at 1M at its full power** (2026-12-17, on glass,
+  `MOY_LINK_DSSS` in its `mpconfigboard.cmake`, THE BOARD'S RATE in
+  `native/moy_net/moy_link.c`): from the bench XIAO on its router's channel,
+  a T-Deck heard none of its 1000- and 1400-byte 12M frames at 20 or 18 dBm
+  and under half at 17 and 16, all of them from 15 dBm down, and its 1M
+  frames all arrived at 20 dBm; so a page it served could beam to no
+  console. Its station keeps full power, which its router needs.
 - **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
   (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
   Waveshare P4 by content: a given full frame arrives nearly every time or
@@ -539,8 +569,12 @@ but the offer names its destination in the payload, as the handshake does
 receiver's free space, checked before it asks: an offer it has no room for
 is refused with a NO that carries why, and its sender says so.
 
-**The bytes go through a window, one store op a frame.** Each side's link
-holds one ring of `MOY_MATCH_BEAM_WINDOW` chunks whatever the size; the
+**The bytes go through a window, one store op a frame.** They ride the
+radio service's reliable lane as its stream (`native/moy_net/moy_radio.h`,
+A STREAM; #350): the beam keeps its session (the offer, the answer, the
+hash, the verdict) and the stream holds the window, the acks, the resend
+and the pace, one body any reliable sender of the lane takes. Each side's
+link holds one ring of `MOY_MATCH_BEAM_RING` bytes whatever the size; the
 sender's console reads into it, and the receiver's writes what it holds in
 order into the arrival's temporary (a file's, or the cart's staged folder),
 `link_beam.BLOCK` at a time at block-aligned offsets of each file, in one
@@ -560,13 +594,13 @@ at 1M.
 
 **The receiver drives completion, because the ack lies** (§4). The sender
 offers on the air until a console answers; the receiver's yes binds the two
-by address and beam id, and from then on it reports, every
-`MOY_MATCH_BEAM_NEED_MS` and as soon as its console has taken a quarter of
-the window's room, the lowest chunk it lacks, the top of what it
+by address and beam id, and from then on its stream acks (the beam's NEED),
+every `MOY_RADIO_ACK_MS` and as soon as its console has taken a quarter of
+the window's room, with the lowest chunk it lacks, the top of what it
 holds, the end of its room and which of the window's chunks it lacks. The
-sender sends what its console filled up to that room, then again what a
-report names lost. **The pace is found**: it starts at
-`MOY_MATCH_BEAM_RATE` and each report moves it, down where a send was
+sender sends what its console filled up to that room, then again what an
+ack names lost. **The pace is found**: it starts at
+`MOY_RADIO_PACE` and each ack moves it, down where a send was
 refused (the Waveshare P4's queue, §5) or the receiver's holes grew, up
 where the rate held the sender back. **The hash is streamed**: FNV-1a over
 the bytes as the sender's console fills them and as the receiver's takes
@@ -620,7 +654,13 @@ a game takes the radio (`EspNowLink.start`), and a beam holds the channel
 while it is bound, as a peer on the cart does (§2's probes): a free station
 stays on the channel its beam's peer was last heard on
 (`MOY_MATCH_BEAM_HERE_MS`), which is where an offer taken on a probe tick
-came from. While a bound beam's peer is heard where it rests the link
+came from. A receiver pinned to its router's channel (the page a Zero
+serves) cannot walk to an offer, so the receive state says itself in the
+console's beacon while it listens and while it asks, and a sender offers
+on the channel of the pinned receiver it heard last; one that follows
+another pinned console keeps probing while it offers, so it hears the
+receiver (2026-12-16, #350: a CoreS3 following a P4 pinned to channel 4
+never reached a page on its Zero's channel). While a bound beam's peer is heard where it rests the link
 asks the radio nothing (`tune`, 2026-11-19): on the Waveshare P4 the
 channel's read is two round trips to the C6 over the link the chunks arrive
 by, and with them a beam into that console stopped the C6 answering a few
@@ -638,7 +678,10 @@ side, a stale temporary, a refusing send queue and the pace, the lost DONEs
 over forty seeds, a console not receiving, a decline, a sender gone
 mid-transfer, a beam nobody tends, the receive state's give-up, the game's
 precedence, an inert link, and the shell's half (the system menu's row, the
-dialog's keys, the shelf, the first-run ask, Files' Send).
+dialog's keys, the shelf, the first-run ask, Files' Send). The stream under
+it, over two consoles' lanes, is `tests/test_radio_lanes.py`'s. On glass,
+the pair stage (`tests/glass/test_pair.py`) beams a file from the console
+to its Zero's page and back, and a cart from the page to the console.
 
 ## 8. Where the numbers live
 

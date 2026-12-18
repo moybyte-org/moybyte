@@ -34,13 +34,14 @@ has none on this machine.
 THE TABLES. Per board, the carts (the roster `tools/p4_perf.py` runs, then any
 other cart a record carries, the PICO-8 bench's `p8 <lid>` among them, `-` on
 a machine whose corpus lacks the cart): drawn fps and frame ms. Then the desk: idle,
-collector, heap and window drag. Then memory: the code area, the Lua heap
-and the buffer registry at the idle desk, and what one cart per runtime left
-behind when opened and closed (its `cycle` metrics, tools/perf_drift.py).
+collector, heap and window drag. Then memory: the code area, the Lua heap,
+the buffer registry and PSRAM by owner at the idle desk, and what one cart
+per runtime left behind when opened and closed (its `leak` metrics,
+tools/perf_drift.py).
 Then the boot animation (its `boot anim`
 metrics), where a selected record carries it. A Zero's record (its metrics named `zero
 ...`, its suite's, tests/zero_glass.py) has neither: its board is a row of
-the Zeros' tables only. A metric a record does not hold is `-`, never
+the Zeros' tables only, with its own leak table under it. A metric a record does not hold is `-`, never
 0; a change past the metric's noise band is marked as perf_pass's block marks
 it. Each record's errors and conditions are notes under its board's table.
 """
@@ -66,8 +67,8 @@ ARGS_TAG = "<!-- perf_ledger:"
 DESK_PREFIXES = ("desk idle", "heap ", "sram ", "window drag")
 ZERO_PREFIX = "zero "            # a Zero's metrics (tests/zero_glass.py METRICS)
 BOOT_PREFIX = perf_pass.BOOT_ANIM + " "
-MEMORY_PREFIXES = ("code ", "lua heap ", "psram buffers", "ledger ", "gc grow ")
-CYCLE_PREFIX = "cycle "          # tools/perf_drift.py's CYCLE moves
+MEMORY_PREFIXES = ("code ", "lua heap ", "psram ", "ledger ", "gc grow ", perf_pass.END)
+CYCLE_PREFIX = "leak "           # tools/perf_drift.py's CYCLE leaks
 SUFFIXES = (" fps", " frame")
 
 
@@ -272,15 +273,18 @@ def _is_memory(name):
 
 def cycle_table(latest):
     """What one cart per runtime left behind when opened and closed
-    (perf_drift.CYCLE): a row a figure, a column a runtime, the latest
-    record's moves in KiB."""
+    (perf_drift.CYCLE): a row a figure the board has, a column a runtime,
+    the latest record's leaks in KiB."""
     import perf_drift
     runtimes = [r for r, _t in perf_pass.CYCLE_CARTS]
     rows = []
     for name in perf_drift.CYCLE:
-        rows.append([name] + [_value(latest, "%s%s %s" % (CYCLE_PREFIX, r, name))
-                              for r in runtimes])
-    return _table(["KiB moved"] + runtimes, rows)
+        names = ["%s%s %s" % (CYCLE_PREFIX, r, name) for r in runtimes]
+        if all(((latest.get("metrics") or {}).get(n) or {}).get("value") is None
+               for n in names):
+            continue
+        rows.append([name] + [_value(latest, n) for n in names])
+    return _table(["KiB left"] + runtimes, rows)
 
 
 def has_cycle(rec):
@@ -426,15 +430,19 @@ def render(picked, until, baseline=None, protocol=perf_pass.PASS,
             out += [""] + n
     memory_names = desk_metrics(picked, _is_memory)
     if memory_names or any(has_cycle(p[1]) for p in picked):
-        out += ["", "## Memory (#81)", "",
+        out += ["", "## Memory (#320)", "",
                 "The code area at the idle desk (its size, the live extents' "
-                "sectors, the sectors no extent holds, those run since the "
+                "sectors, the sectors no extent holds and their longest run, those run since the "
                 "reset, and the live ones by kind), the cart's Lua heap, internal "
                 "and PSRAM, the app services' Lua states and the buffer registry; the heaps "
-                "themselves are the desk's `heap` rows. Under it, what one "
+                "themselves are the desk's `heap` rows, and the PSRAM each "
+                "kind of the ledger's rows holds. The `end` rows are every heap's "
+                "free bytes, largest block and room at the session's end "
+                "(`perf_pass.ROOM_END`, #389), the desk's rows those at its boot. Under it, what one "
                 "cart per runtime left behind when opened and closed "
                 "`perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): "
-                "each figure's move, `-` where the board lacks the runtime."]
+                "each figure's last read less its best, `-` where the board "
+                "lacks the runtime, a figure the board lacks no row."]
         for board, latest, base in picked:
             out += ["", "### %s" % board, ""]
             out += desk_table(latest, base, memory_names)
@@ -467,11 +475,19 @@ def render(picked, until, baseline=None, protocol=perf_pass.PASS,
                 "the Lua heap idle, internal RAM with "
                 "the page's live socket open, the socket's echo round trip, "
                 "the Improv join over the cable, the loader's (or page's) and "
-                "/sync's serving time, and the page's boot on a reload."]
+                "/sync's serving time, and the page's boot on a reload. Under "
+                "it, what each runtime the board runs left behind when started "
+                "and stopped `perf_pass.CYCLES` times (an app's Lua service, a "
+                "C module in place), as the consoles' cycle."]
         names = zero_metrics(zeros)
         for board, latest, base in zeros:
             out += ["", "### %s" % board, ""]
             out += desk_table(latest, base, names)
+            if has_cycle(latest):
+                out += [""] + cycle_table(latest)
+                absent = (latest.get("conditions") or {}).get("cycle_absent") or {}
+                if absent:
+                    out += [""] + ["- %s: %s" % (r, why) for r, why in sorted(absent.items())]
             n = notes(latest, base, baseline, "cart", others=others.get(board, ()))
             if n:
                 out += [""] + n

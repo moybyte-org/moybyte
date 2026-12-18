@@ -243,7 +243,7 @@ class UpdateUI:
             self.ws.updater.begin_download(self._online_manifest)
         except Exception as exc:               # noqa: BLE001 -- shown to the kid
             self._upd_phase = "error"
-            self._upd_msg = self._err_text(exc)[:30]
+            self._upd_msg = self._err_text(exc)
 
     def _addon_failed(self, addon):
         self._upd_phase = "error"
@@ -326,7 +326,7 @@ class UpdateUI:
             self._upd_phase = "install"
         except Exception as exc:               # noqa: BLE001 -- shown to the kid
             self._upd_phase = "error"
-            self._upd_msg = self._err_text(exc)[:30]
+            self._upd_msg = self._err_text(exc)
 
     def _update_input(self, i):
         """The screen's keys: Home leaves (but past the point of no return);
@@ -359,7 +359,7 @@ class UpdateUI:
             self._upd_phase = "c6_downloading"
         except Exception as exc:               # noqa: BLE001 -- shown to the kid
             self._upd_phase = "error"
-            self._upd_msg = self._err_text(exc)[:30]
+            self._upd_msg = self._err_text(exc)
 
     def _pump_c6(self):
         """The C6 flow's per-frame step (called from _pump_update). Same shape
@@ -405,7 +405,7 @@ class UpdateUI:
                     self._upd_phase = "c6_flashing"
                 except Exception as exc:       # noqa: BLE001 -- shown to the kid
                     self._upd_phase = "error"
-                    self._upd_msg = self._err_text(exc)[:30]
+                    self._upd_msg = self._err_text(exc)
         elif ph == "c6_flashing":
             more = cu.flash_step()
             if cu.error:

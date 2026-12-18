@@ -106,12 +106,12 @@ def test_a_run_the_kernel_drives_shows_the_banners_until_their_deadlines(ws):
     th = ws.theme_colors
     for _ in range(toolkit._RING_MAX + 1):
         toolkit.state_colors({"surface": 8, "panel": 8, "ink": 8}, "row", toolkit.REST)
-    now = 1000000
     # The kernel's banners are process state: a notice an earlier test armed
-    # on the real clock may still be up at this made-up `now`.
-    moy_play.chrome_notice("", "", "check", now)
+    # may still be up.
+    moy_play.chrome_notice("", "", "check", 0)
     ui.chrome_inks(th, NAMES)
-    moy_play.chrome_toast_arm("You found a badge!", "Map Maker", "map", False, now + 2600)
+    moy_play.chrome_toast_arm("You found a badge!", "Map Maker", "map", False, 2600)
+    now = moy_play.kernel_ms()
     raw = (ctypes.c_uint16 * (w * h))()
     assert moy_play.chrome_overlay_draw(raw, w, h, pal, now)
     top = [i for i in range(w * h) if raw[i]]
@@ -121,6 +121,30 @@ def test_a_run_the_kernel_drives_shows_the_banners_until_their_deadlines(ws):
     raw = (ctypes.c_uint16 * (w * h))()
     assert not moy_play.chrome_overlay_draw(raw, w, h, pal, now + 2601)
     assert not any(raw)
+    moy_play.chrome_toast_arm("", "", "", False, 0)
+
+
+def test_a_banner_armed_for_0_ms_is_down_at_any_frame_s_now(ws):
+    """A notice withdrawn (console_notices' withdraw arms the kernel's copy
+    for 0 ms) and a toast armed for 0 are down at once: a frame whose `now`
+    was taken before the arm draws neither, and neither does one long
+    before the kernel's clock, as a test's made-up frame times are."""
+    cv = ws.run.canvas
+    w, h = cv.w, cv.h
+    pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
+    ui.chrome_inks(ws.theme_colors, NAMES)
+    moy_play.chrome_note("", "", "", 0)
+    moy_play.chrome_toast_arm("", "", "", False, 0)
+    ws.notices.notice("Importing c.p8", "Writing the cart", "busy")
+    now = moy_play.kernel_ms()
+    raw = (ctypes.c_uint16 * (w * h))()
+    assert moy_play.chrome_overlay_draw(raw, w, h, pal, now), "the notice is up"
+    ws.notices.withdraw("Importing c.p8")
+    moy_play.chrome_toast_arm("You found a badge!", "Map Maker", "map", False, 0)
+    for at in (now - 1, now - (1 << 30), 1033):
+        raw = (ctypes.c_uint16 * (w * h))()
+        assert not moy_play.chrome_overlay_draw(raw, w, h, pal, at & 0xFFFFFFFF), at
+        assert not any(raw)
 
 
 def test_a_busy_notice_s_tile_shows_work_going_on(ws):
@@ -129,18 +153,19 @@ def test_a_busy_notice_s_tile_shows_work_going_on(ws):
     and the Music app's opening icon for work going on (a browser's
     PICO-8 import, worker.js THE CONVERTER), each tile its own."""
     import console_notices
-    from chrome import _ticks_ms
     assert [console_notices.notice_icon(k) for k in ("ok", "busy", "bad")] == \
         ["check", "pulse", "warn"]
     cv = ws.run.canvas
     w, h = cv.w, cv.h
     pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
     ui.chrome_inks(ws.theme_colors, NAMES)
+    moy_play.chrome_toast_arm("", "", "", False, 0)     # an earlier test's, taken down
+    moy_play.chrome_note("", "", "", 0)
     drawn, shell = {}, {}
     for kind in ("ok", "busy", "bad", "busy"):
         ws.notices.notice("Importing c.p8", "Writing the cart", kind)
         raw = (ctypes.c_uint16 * (w * h))()
-        assert moy_play.chrome_overlay_draw(raw, w, h, pal, _ticks_ms())
+        assert moy_play.chrome_overlay_draw(raw, w, h, pal, moy_play.kernel_ms())
         drawn.setdefault(kind, []).append(bytes(raw))
         ws.sys_canvas._buf[:] = bytes(len(ws.sys_canvas._buf))  # its edges blend over what is under
         assert ws.notices._draw_notice() is not None
@@ -150,4 +175,4 @@ def test_a_busy_notice_s_tile_shows_work_going_on(ws):
         assert len({got["ok"][0], got["busy"][0], got["bad"][0]}) == 3
     ws.notices.withdraw("Importing c.p8")
     assert not moy_play.chrome_overlay_draw((ctypes.c_uint16 * (w * h))(), w, h, pal,
-                                            _ticks_ms() + 1)
+                                            moy_play.kernel_ms() + 1)
