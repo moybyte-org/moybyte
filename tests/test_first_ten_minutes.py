@@ -978,3 +978,34 @@ def test_the_starter_is_made_once(tmp_path):
     assert not any(ws.carts.is_own(c) for c in ws.carts.all)
     again = ws.home.own_starter()
     assert again is not None and ws.carts.is_own(again) and os.path.isdir(again["path"])
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_a_copy_made_before_the_row_is_adopted(tmp_path, renamed):
+    """A console set up before `starter_copy` was kept has the kid's copy of
+    Moy's Jump and no row: its first Change opens that copy, by the Junior
+    field the copy carries (renamed or not), and keeps the row from then
+    on; no second copy is made."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ship_shelf(ws, "device")
+    starter = ws.home.starter()
+    old = ws.carts.dup(starter)                      # the setup's Make before the row
+    if renamed:
+        made = os.path.join(old["path"], "manifest.json")
+        with open(made) as f:
+            man = f.read()
+        with open(made, "w") as f:
+            f.write(man.replace(JUMP_COPY, "Moy Flies"))
+        ws.carts.rescan([old["path"]])
+    ws.carts.dup([c for c in ws.carts.all if c["path"].endswith("brick_siege.moy")][0])
+    assert ws.system.get("starter_copy") is None
+    opened = []
+    ws.open_in_editor = lambda cart, *a, **k: opened.append(cart["path"])
+    g = ws.launcher
+    g.sel = [it.get("path") for it in g.items].index(starter["path"])
+    ws.home.change_selected(g)
+    assert opened == [old["path"]], opened
+    assert ws.system.get("starter_copy") == old["path"].rstrip("/").rsplit("/", 1)[-1]
+    owns = sorted(c["path"] for c in ws.carts.all if ws.carts.is_own(c))
+    assert len(owns) == 2 and old["path"] in owns, owns
