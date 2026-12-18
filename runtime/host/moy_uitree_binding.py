@@ -924,6 +924,8 @@ _DOC_SIGS = (
     ("uit_doc_text_copy", [_P, c.c_char_p], None),
     ("uit_doc_line", [_P, c.c_int32, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_doc_hashes", [_P, c.POINTER(c.c_uint32)], None),
+    ("uit_doc_journal_asks", [_P, _I], _I),
+    ("uit_doc_hash_diff", [_P, c.c_void_p, c.c_int32, c.c_void_p, c.c_int32], c.c_int32),
     ("uit_doc_set_line", [_P, c.c_int32, _S, _Z], _I),
     ("uit_doc_view", [_P, c.c_int32, c.c_int32], None),
     ("uit_doc_reveal", [_P], None),
@@ -1052,6 +1054,14 @@ class _Lines:
         out = (c.c_uint32 * max(n, 1))()
         _dlib().uit_doc_hashes(self._d._p, out)
         return tuple(out[:n])
+
+    def diff(self, old, nold, rows):
+        """uit_doc_hash_diff over the array('I') `old` and the array('i') `rows`."""
+        if len(old) < len(self) or len(rows) < 2:
+            raise ValueError("no room")
+        o, _n = old.buffer_info()
+        r, m = rows.buffer_info()
+        return _dlib().uit_doc_hash_diff(self._d._p, o, nold, r, m)
 
 
 class _View:
@@ -1189,12 +1199,13 @@ class Doc:
         it answers them, which the engine's row of the document shows."""
         L = _dlib()
         op = _Op()
-        told = False
+        told = ops = False
         while True:
             ev = L.uit_doc_take(self._p, c.byref(op))
             if not ev:
                 break
             told = told or self.journal is not None
+            ops = ops or ev == _EV_OP
             if ev == _EV_OP:
                 t = ("edit", op.pos, _s(op.cut, op.cut_n), _s(op.put, op.put_n))
                 L.uit_doc_op_free(c.byref(op))
@@ -1202,7 +1213,7 @@ class Doc:
                     self.journal.record(t)
             elif self.journal is not None:
                 self.journal.edited()
-        if told:
+        if told and L.uit_doc_journal_asks(self._p, int(ops)):
             L.uit_doc_journal(self._p, int(bool(self.journal.can_undo())), int(bool(self.journal.can_redo())))
 
     # -- the buffer's verbs -----------------------------------------------------------

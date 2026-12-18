@@ -70,3 +70,40 @@ def test_two_shown_units_answering_one_chord_is_u08():
     with pytest.raises(S.UIError) as e:
         eng._chord(S._chord_byte("ctrl+s"))
     assert e.value.code == "U08" and "save and store" in str(e.value)
+
+
+def test_a_typed_key_asks_the_journal_only_where_its_undo_or_redo_could_move():
+    """A drain asks its journal's undo and redo again where it handed an op,
+    or where they were not (undo, no redo): an edit alone takes no undo away
+    and brings no redo, so the keys of a word ask once."""
+    from runtime.host.moy_uitree_binding import Doc
+
+    class Journal:
+        def __init__(self):
+            self.asked, self.ops, self.live = 0, [], False
+
+        def record(self, op):
+            self.ops.append(op)
+
+        def edited(self):
+            self.live = True
+
+        def can_undo(self):
+            self.asked += 1
+            return self.live or bool(self.ops)
+
+        def can_redo(self):
+            self.asked += 1
+            return False
+
+    d = Doc("x = 1")
+    j = Journal()
+    d.adopt(j)
+    d.type(ord("a"))
+    assert j.asked == 2
+    d.type(ord("b"))
+    d.type(ord("c"))
+    assert j.asked == 2
+    d.type(ord(" "))                # the word and its break: one op, handed on
+    assert len(j.ops) == 1 and j.asked == 4
+    assert d.lines[0] == "abc x = 1"
