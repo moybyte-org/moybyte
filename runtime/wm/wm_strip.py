@@ -13,8 +13,13 @@ layer at the window's place, inside the canvas's clip, with no page work
 and nothing allocated. `CAP` layers are kept, the least recently stamped
 drawn over first; each is as wide as the canvas, so a strip of any window
 draws into one already made (a layer costs an allocation and a canvas's
-construction, the most of a strip's first render on a board)."""
+construction, the most of a strip's first render on a board). They are
+the memory ledger's caches (`moy_mem.STRIP`), kept for the console's life
+(`reset`): the ledger may drop one, which is then made again where it
+is stamped next, and where it refuses one the strip draws straight onto
+the canvas."""
 
+import moy_mem as _mem
 import uitree as S
 import wm_strip_ui
 from shell_layout import SCREENS as _SCREENS
@@ -185,12 +190,17 @@ def stamp(cv, th, x, y, w, h, title_h, title, focused, btns, fs, unit, icon, ton
         if _hit(_KEYS[j], cv, w, h, title_h, title, focused, btns, fs, unit, icon, tone, back, look):
             i = j
             break
-    if i < 0:
-        i = 0
-        for j in range(1, CAP):
-            if _USED[j] < _USED[i]:
-                i = j
-        _render(i, cv, th, w, h, title_h, title, focused, btns, fs, unit, icon, tone, back, look, inset)
+    if i < 0 or not _LAYS[i].live:          # (a kept one the ledger dropped is drawn again)
+        if i < 0:
+            i = 0
+            for j in range(1, CAP):
+                if _USED[j] < _USED[i]:
+                    i = j
+        if not _render(i, cv, th, w, h, title_h, title, focused, btns, fs, unit, icon, tone, back, look,
+                       inset):
+            _WIN[0], _WIN[1], _WIN[2], _WIN[3] = x + 1, y + 1, w - 2, title_h
+            draw(cv, th, _WIN, unit, title, icon, tone, back, inset)
+            return
     _USED[i] = _TICK[0]
     lay = _LAYS[i]
     ox, oy = cv._ox, cv._oy
@@ -210,10 +220,16 @@ def stamp(cv, th, x, y, w, h, title_h, title, focused, btns, fs, unit, icon, ton
 
 
 def _render(i, cv, th, w, h, title_h, title, focused, btns, fs, unit, icon, tone, back, look, inset):
+    """The strip drawn into kept layer `i`, made where it has none of this
+    size and canvas or the ledger dropped it: False where the ledger
+    refuses one."""
     lay = _LAYS[i]
-    if lay is None or lay.w < w - 2 or lay.h != title_h or _KEYS[i][0] is not cv:
+    if lay is None or not lay.live or lay.w < w - 2 or lay.h != title_h or _KEYS[i][0] is not cv:
         release(i)
-        lay = _LAYS[i] = cv.new_layer(max(w - 2, cv.w), title_h)
+        lay = cv.new_cache(max(w - 2, cv.w), title_h, _mem.STRIP)
+        if not lay.live:
+            return False
+        _LAYS[i] = lay
     D = _D[0]
     if D is None:
         import ui_draw as D
@@ -224,6 +240,7 @@ def _render(i, cv, th, w, h, title_h, title, focused, btns, fs, unit, icon, tone
     k = _KEYS[i]
     k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7] = cv, w, h, title_h, title, focused, btns, fs
     k[8], k[9], k[10], k[11], k[12] = unit, icon, tone, back, look
+    return True
 
 
 def release(i=None):

@@ -204,7 +204,8 @@ def test_a_kinetic_scroll_runs_no_handler(tmp_path, size, page, gaps):
     touch, glide = _fling(g, kind)
     assert glide, "the release left no glide to count"
     for what, frames in (("a still frame", still), ("the touch", touch), ("the glide", glide)):
-        ran = [_strip(n, gaps) for n in frames]
+        # a feed's gap is a still frame's: the page's own touch and glide read nothing
+        ran = [_strip(n, gaps) if frames is still else n for n in frames]
         assert ran == [[]] * len(frames), "%s on %s ran handlers: %r" % (what, page, ran)
 
 

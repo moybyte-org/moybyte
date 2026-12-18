@@ -8,7 +8,7 @@ gated toggle, the theme package's Layout) is a condition over a bool the
 `rows_poll` hook keeps from `SettingsLayer._settings_rows()`, which stays
 the one place a capability decides a row. The hook reads every value the
 rows show before each frame drawn, but for the frames of the page's own
-press (`RowsPage`); a row's answer calls into the layer
+press and glide (`RowsPage`); a row's answer calls into the layer
 (`uitree_app.env()`): its pages, its level and action verbs, the console's
 setters.
 
@@ -491,8 +491,8 @@ class RowsPage:
     the frames Settings draws, its draft Name written on every way out.
 
     `rows_poll` reads before a frame drawn for anything but the page's own
-    press, its hold or its release (#352): those move only what the press's
-    answer moves, and the frame after an answer reads (the page's damage,
+    press, its hold, its release or its glide (#352): those move only what
+    the press's answer moves, and the frame after an answer reads (the page's damage,
     `all`), as does the frame back on the rows from one of their pages
     (`due`) and one where the console's settings rows, look or text size
     moved (`_gens_moved`)."""
@@ -533,10 +533,10 @@ class RowsPage:
                 or look.font_scale != self._scale)
 
     def pressed(self):
-        """Whether the frame begun next is the page's own press, its hold
-        or its release."""
+        """Whether the frame begun next is the page's own press, its hold,
+        its release or its scroll's glide."""
         h = self._host
-        return bool(h.tap or h.hold)
+        return bool(h.tap or h.hold or h.moving)
 
     def draw(self, cv, th, rect, desk, dt, pressed=False):
         # The kids desk's rows are a finger's (owner, 2026-12-04: larger touch
