@@ -54,7 +54,9 @@ def _open_editor(ws):
     its own above the home window."""
     ws.home.open_projects()
     g = ws.projects_grid
-    g.sel = next(i for i, it in enumerate(g.items) if it.get("path"))
+    from runtime.console_home import STARTER     # Moy's Jump: its Change opens a copy
+    g.sel = next(i for i, it in enumerate(g.items)
+                 if it.get("path") and not it["path"].endswith(STARTER))
     ws.home.launch_selected(g)
 
 

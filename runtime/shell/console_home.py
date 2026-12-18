@@ -253,12 +253,20 @@ class Home:
         Config (or the gentlest editable tab when the cart has no edit schema --
         editor_app.open decides, deterministically per project). The bridge from
         playing to making: same Project, same persistence path, never a surprise
-        duplicate (COPY stays an explicit Make verb). No-op for the "+ New" card
+        duplicate (COPY stays an explicit Make verb). Moy's Jump, the starter,
+        is the exception: it is everyone's first play, so its Change opens the
+        kid's own copy (`own_starter`) and the built-in stays as it shipped
+        (docs/junior_learning_2026-12.md §3.12). No-op for the "+ New" card
         (one verb: its tap)."""
         ws = self.ws
         sel = (grid or ws.launcher).selected()
         if sel is None or sel.get("type") in PSEUDO_TILE_TYPES:
             return
+        starter = self.starter()
+        if starter is not None and sel.get("path") == starter.get("path"):
+            sel = self.own_starter()
+            if sel is None:
+                return
         ws.open_in_editor(sel)
 
     # -- the home in a window (the desk's PROJECTS) --------------------------
@@ -338,6 +346,23 @@ class Home:
             if str(cart.get("path") or "").rsplit("/", 1)[-1] == STARTER:
                 return cart
         return None
+
+    def own_starter(self):
+        """The kid's own copy of Moy's Jump, the first make: the copy made
+        last (its folder the `starter_copy` row) while it is on the shelf,
+        else a new copy, remembered. None where none could be made (no
+        starter, a read-only store)."""
+        ws = self.ws
+        kept = ws.system.get("starter_copy")
+        if kept:
+            for cart in ws.carts.all:
+                if str(cart.get("path") or "").rsplit("/", 1)[-1] == kept:
+                    return cart
+        cart = self.starter()
+        own = None if cart is None else ws.carts.dup(cart)
+        if own is not None:
+            ws.system.set("starter_copy", own["path"].rstrip("/").rsplit("/", 1)[-1])
+        return own
 
     def junior_here(self):
         """Whether the Editor opens a cart in Editor Junior here: on the
@@ -751,7 +776,8 @@ class Home:
 
     def _make_items(self, carts):
         """The Make tab's entries: the "+ New" card first (create a game + open
-        it), then every editable cart (wallpapers + built-ins included).
+        it), Moy's Jump, the first make (`STARTER`), next to it, then every
+        editable cart (wallpapers + built-ins included).
 
         SYSTEM-APP carts are the one exclusion, and it is TEMPORARY (owner call
         2026-07-31). Files/Paint/Calc/Appearance are not really
@@ -786,7 +812,8 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        return [self.new_card()] + list(carts)
+        first = [c for c in carts if str(c.get("path") or "").rsplit("/", 1)[-1] == STARTER]
+        return [self.new_card()] + first + [c for c in carts if c not in first]
 
     def leave_or_home(self, leave):
         """The B-leaves-the-sub-view / HOME-backs-out (`home_key`) shape shared by

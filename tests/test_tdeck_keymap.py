@@ -433,7 +433,9 @@ def _matrix_press(ws, drv, data):
 
 
 def _real_card(ws):
-    ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items) if it.get("path"))
+    from runtime.console_home import STARTER     # Moy's Jump: its Change opens a copy
+    ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items)
+                           if it.get("path") and not it["path"].endswith(STARTER))
     return ws.launcher.selected()
 
 

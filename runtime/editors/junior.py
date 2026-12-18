@@ -91,6 +91,7 @@ RESTART_MS = 1500               # the pill says the level restarted
 PILL_H = 34                     # the keys' pill under the game
 PAD_H = 96                      # the touch pad's row in the pill's place (touch_pad.py)
 PLAY_H, PLAY_MIN = 70, 56       # Play under them; under the pad as low as the rect holds it
+MOY_ROOM = 122                  # Moy (84) and his bubble's rise over him (30, 8 clear): under Play
 COVER_SIDE = 64                 # the square of Level 1 a made game's cover is
 PULSE_MS = 900                  # the free level's pulse: lit, then dim
 
@@ -1159,7 +1160,8 @@ class Junior:
         ww = cx - 12 * u - wx
         wy, wh = y0 + 12 * u, H - 24 * u - foot
         if full:
-            self._game(cv, th, cx, y0 + 18 * u, wy + wh, u)
+            self._game(cv, th, cx, y0 + 18 * u, wy + wh,
+                       None if self.keys else y0 + H - MOY_ROOM * u, u)
         else:
             self._play_tile(cv, th, cx, y0 + 18 * u, u)
         if self.tab == "map":
@@ -1228,10 +1230,12 @@ class Junior:
 
     # -- the game --------------------------------------------------------------------
 
-    def _game(self, cv, th, gx, gy, floor, u):
+    def _game(self, cv, th, gx, gy, floor, moy, u):
         """The live game at 320x240 in a frame that wears the play ink while
         the game has the keys; under it the keys' pill, or the touch pad
-        where the column holds it above `floor`, and Play."""
+        where the column holds it above `floor`, and Play, ending above
+        `moy` where the pad and Play still fit there, so Moy's bubble shows
+        under them (`_moy`)."""
         ws = self.ws
         keys = ws.wm.input_holder() == "desktop"
         play = th.get("play", th["value"])
@@ -1248,6 +1252,8 @@ class Junior:
         px, py = gx - 4 * u, gy + (GAME_H + 10) * u
         pw, ph = (GAME_W + 8) * u, PILL_H * u
         left = floor - py - (PAD_H + 10) * u
+        if moy is not None and moy - py - (PAD_H + 10) * u >= PLAY_MIN * u:
+            left = min(left, moy - py - (PAD_H + 10) * u)
         ox, oy = self.desk._origin()
         if left >= PLAY_MIN * u and ws.tpad.row(cv, th["panel"], px, py, pw, PAD_H * u, ox, oy):
             ph = PAD_H * u
@@ -1750,7 +1756,7 @@ class Junior:
             self.ws.request_frame()
         _icons.moy(cv, (mx, my - jump, 64 * u, 64 * u), self.ws.icon_spec())
         self._target((mx, my, 64 * u, 64 * u), ("moy",))
-        if not full or my - 30 * u < top + 8 * u:
+        if not full or bottom - MOY_ROOM * u < top:
             return
         if hn.card or hn.made > 0:
             self._card(cv, th, mx, my, u)

@@ -675,6 +675,7 @@ SYSTEM_KEYS = {
     "chrome_scale": (LOCAL, None),
     "pointer_large": (LOCAL, None),
     "kids_desk": (LOCAL, None),
+    "starter_copy": (LOCAL, None),  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
     "crisp_pixels": (LOCAL, None),
     "diag_live": (LOCAL, None),
     "diag_sd": (LOCAL, None),
