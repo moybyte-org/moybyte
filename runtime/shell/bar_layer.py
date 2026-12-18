@@ -900,18 +900,18 @@ class BarLayer:
     def _sync_items(self):
         """Pack the bars again where the apps' status items came or went
         (`status_items.ITEMS.layout_gen`): the count `shell_layout.pack`
-        reserves their cell for."""
+        reserves their cell for, and each item's cell its icon's ink wide,
+        so one that went and another that came in its place pack again at
+        the same count."""
         lg = _ITEMS.layout_gen
         if lg == self._items_lgen:
             return
         self._items_lgen = lg
-        n = _ITEMS.count()
-        if _SL_ITEMS[0] != n:
-            _SL_ITEMS[0] = n
-            self._game_of = None
-            repack = getattr(self.ws.layout, "repack", None)
-            if repack is not None:
-                repack()
+        _SL_ITEMS[0] = _ITEMS.count()
+        self._game_of = None
+        repack = getattr(self.ws.layout, "repack", None)
+        if repack is not None:
+            repack()
         self.invalidate()
 
     def _packed(self, where, game=None):
