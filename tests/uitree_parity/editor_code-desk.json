@@ -1,7 +1,7 @@
 {
  "surface": "editor_code",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "a022d1fb0",
+ "commit": "f7112931e",
  "script": [
   "k:down",
   "k:down",
@@ -27,87 +27,87 @@
  "frames": [
   [
    "(open)",
-   "dd26dd39df6d7d521bc9633a6e38d59984b009e0d6033fbe79b3d34167e05dc4"
+   "68c3e966a34b2573af52c786f9417befee67a1864a3fef026d7b3132de36b13a"
   ],
   [
    "k:down",
-   "6b8dfdeccb804f22fcb35bf2940a38c9773df0b23d6eaf7a430dd25c7e53095f"
+   "21ea68b0b2cc995c26d5931f3fef9e8f2033b0ff7fea9ee7e8f6ea85d6122ca5"
   ],
   [
    "k:down",
-   "f22d8d149b8bfde62a9d9c5640ca5419d50ced44f0b61f3d8360ffc2d68ce6b1"
+   "af4a851c35b16627d2dbb2923e7cace277cc19e9f1ef809af7258f15cafda8b3"
   ],
   [
    "k:right",
-   "92129795bc3fe9054f774bf674aeaf48fab34ed6a62469e5c0133fde61deeef7"
+   "b9547eae6332eb2fbff26997c48127f38f76d41aede68892df1f9bd441fcaa24"
   ],
   [
    "k:right",
-   "bd22e558af151ad0ded8f9cbd40b1a5ad164240930cc079b2fd224209f7f1835"
+   "5e8d2c87e9230de3061686026ccb4c06c37e2a635e93ea1ec114f9cdfb7da5cd"
   ],
   [
    "t:x",
-   "665aa5d06cc9e9ee8f8db18b7ce5b16f99d15c2dd9631cab1d1b3a5e1e652bec"
+   "b463635fc7ebfe4e18432e9f2de0f0c5e859a4e77359d49222d31c8a90e681e7"
   ],
   [
    "enter",
-   "b84468607a1b57e7384dd9bbdbd13cec8e5f9352986f24e6f198cd7cd2eaba98"
+   "8ce42028bb6126db7fe2c44fce4b2f2ba1062b58dfc9ee1b13af02aa4091e989"
   ],
   [
    "t:\u0006",
-   "834bd02cd755ffafdaa70a94efe00c1b7120d17d05fbd7250ca241a6c6e9a8af"
+   "de22090d118b50eefdae2910c775e8cefe90780c25107059d4b230772132afa9"
   ],
   [
    "t:spr",
-   "2074e2978bc677bfc9421416a29992b4c0eb413ceb77995aec0d39e4725180f4"
+   "ac8c7b95c78f1e54ea5570a104277954f56ffeb6ff5cd46f2d61547f0999731b"
   ],
   [
    "enter",
-   "955e3d81833bae595106cf6b5d3ab01c0b5a414d9864610d5ffdd3c00a08edf5"
+   "1db32fb22c821bcebeb00769a9fe887c686c2e628ff99fbbb32e9f6f6328000f"
   ],
   [
    "t:\u0006",
-   "7de142265e2e06ee93577090c1381b890113a0d03a8ff3e05cc796560dc7e2db"
+   "8d0f9a6219f3811a8caefbf79200efd1ba60c93ff3fe542364576fd1781a2916"
   ],
   [
    "t:\u0007",
-   "c852df1d162c5d26643b49a30161d29093809e98f8d092215500757b0f827b67"
+   "d6555edc8c600892a64a50e74c5704286c574018b038369537d1ff419fafce0a"
   ],
   [
    "t:dr",
-   "7dffacf91ea7e07c98e27a977da89e37e7020cb5508085cc9a53e63f6e3106c9"
+   "eeabba42428e45c7ee800cf6bc343987810445026d36aa4c05b58e15d7ae7af9"
   ],
   [
    "enter",
-   "348d4f77ea60dfce96c5aa379b2d706cf4dba2fa268bca5b01d2f923042c9c13"
+   "13da1bbb0453eaa646cace8d052461fba8b570755b6662ac3378b45dc0050ef9"
   ],
   [
    "k:down",
-   "44a7413ed9b018a8da78b7e0aadee12ad10ccab9cf847257c71ddcc3076fbd72"
+   "682bd11748a4d842bd0fbcbf96467941d63753e903cd1860c0d6c73910c9933a"
   ],
   [
    "t:sp",
-   "2517a19c9dc12ff3d379a09f77fe605325fdaef5a4df53295e2a9370b0d01d28"
+   "a11c9bb64413f54a6468e8bc6d45bd229bc1241c9202ffa556b09eb899f9007a"
   ],
   [
    "t:\u0005",
-   "c92664da79a7447c054f37137eecb5672d83c13aceed55e7420f2b7b0ae816c9"
+   "a11c9bb64413f54a6468e8bc6d45bd229bc1241c9202ffa556b09eb899f9007a"
   ],
   [
    "enter",
-   "533f191a49efab43bb863e22e2f3d8a8574b7ba47c918581d3219e779fa1d1ac"
+   "8b1df78ce8ec04e962111768e541ab33f9d5bf25f9e21ea6b0b00df3d19f0116"
   ],
   [
    "t:\u001a",
-   "5c5c02a881f1acd0e702cffce0fab6672717b6b333b80db46d4d40d283344f87"
+   "4bedc8335ca0f45baac81d48c5840401de5ca939b4bb66a0550b01f26760bd02"
   ],
   [
    "t:\u001a",
-   "11b3a786272ac672a11a7efc305bbd54950e8a0e8fc89b0c67b9dbbc834a8fe6"
+   "b06b8243e8546f0e84d01da54d2652f9604012546d36c0e068df5c9562b18757"
   ],
   [
    "k:up",
-   "c6295e1d7c22a5cf9b49e67476dc24ec1c535201203d4d4bcffc9b3985b5b757"
+   "bdfaa3a50175069d3da6837261332ed2ae297b50bf32f0a311ab07aea63fff22"
   ]
  ],
  "states": [
@@ -126,9 +126,9 @@
   "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=goto err=None tab=code",
   "87d10c09caca L101:1 sel=None find=False/'spr' over=none err=None tab=code",
   "87d10c09caca L102:1 sel=None find=False/'spr' over=none err=None tab=code",
-  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=none err=None tab=code",
   "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=complete err=None tab=code",
-  "5eebd2957eca L102:4 sel=None find=False/'spr' over=none err=None tab=code",
+  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=complete err=None tab=code",
+  "b966291ddd64 L102:7 sel=None find=False/'spr' over=none err=None tab=code",
   "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=none err=None tab=code",
   "87d10c09caca L102:1 sel=None find=False/'spr' over=none err=None tab=code",
   "87d10c09caca L101:1 sel=None find=False/'spr' over=none err=None tab=code"

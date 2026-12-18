@@ -5048,62 +5048,97 @@
     oy -= stepDrop(cx, (BP_FAR + BP_NEAR) >> 1);
     const X = cx - ox, ry = Math.max(1, r - 3);
     const yf = BP_FAR + 3 - ry - oy, yn = BP_NEAR - r - oy;
-    fbRectFill(fb, vpW, vpH, X - r, BP_NEAR + 1 - oy, 2 * r + 1, 1, 60);       // its shadow
+    fbRectFill(fb, vpW, vpH, X - r - 1, BP_NEAR + 1 - oy, 2 * r + 3, 1, 60);   // its shadow on grass/stone
     if (flap) {
-      // The loose edge: a tongue of the sheet trailing back along the grass from under the roll
-      const L = r - 1, y0 = BP_NEAR - 2 - (flap === 2 ? 1 : 0) - oy;
-      fbRectFill(fb, vpW, vpH, X - r - L, y0 - 1, L + 2, 4, 0);
-      fbRectFill(fb, vpW, vpH, X - r - L + 1, y0, L + 1, 2, 42);
-      fbRectFill(fb, vpW, vpH, X - r - L + 1, y0, L + 1, 1, 7);
-      if (flap === 2) fbRectFill(fb, vpW, vpH, X - r - L, y0 - 2, 2, 2, 0);
+      // The loose edge: a tongue of blueprint peeling back onto the grass, showing bright blueprint blue
+      // on its print face with white paper margins (and pale underside at the lifted tip)
+      const L = r, y0 = BP_NEAR - 3 - (flap === 2 ? 1 : 0) - oy;
+      fbRectFill(fb, vpW, vpH, X - r - L - 1, y0 - 1, L + 3, 5, 0);
+      fbRectFill(fb, vpW, vpH, X - r - L, y0, L + 2, 3, 42);
+      fbRectFill(fb, vpW, vpH, X - r - L, y0, L + 2, 1, 7);                     // white far paper margin
+      fbRectFill(fb, vpW, vpH, X - r - L, y0 + 2, L + 2, 1, 48);                // white near paper lip
+      fbRectFill(fb, vpW, vpH, X - r - L + 2, y0 + 1, 2, 1, 7);                 // tiny white plan mark
+      if (flap === 2) {
+        fbRectFill(fb, vpW, vpH, X - r - L - 1, y0 - 2, 3, 2, 0);
+        fbRectFill(fb, vpW, vpH, X - r - L, y0 - 1, 2, 1, 7);                   // lifted white paper curl
+      }
     }
-    fbEllipseFill(fb, vpW, vpH, X, yf, r, ry, 0);
-    fbRectFill(fb, vpW, vpH, X - r, yf, 2 * r + 1, yn - yf, 0);
-    fbEllipseFill(fb, vpW, vpH, X, yf, r - 1, Math.max(0, ry - 1), 42);
-    fbRectFill(fb, vpW, vpH, X - r + 1, yf, 2 * r - 1, yn - yf, 42);
-    if (r >= 3) fbRectFill(fb, vpW, vpH, X - r + 2, yf, 1, yn - yf, 59);       // lit side
-    fbRectFill(fb, vpW, vpH, X - r + 1, yf - ry + 1, 2 * r - 1, 1, 7);          // the paper's top edge
-    // Near end: the wound sheet's pale edge with its spiral in dark paper line, turning with phase
+    // Cylinder exterior: white paper back of the blueprint (print side wound inside), shaded 7 -> 48 -> 49 -> 50
+    const yTop = yf - ry + 1;
+    fbRectFill(fb, vpW, vpH, X - r + 2, yTop, 2 * r - 3, 1, 0);                 // crisp rounded top outline (no 1 px nub)
+    fbRectFill(fb, vpW, vpH, X - r + 1, yTop + 1, 2 * r - 1, 1, 0);
+    fbRectFill(fb, vpW, vpH, X - r, yTop + 2, 2 * r + 1, yn - (yTop + 2), 0);
+    fbRectFill(fb, vpW, vpH, X - r + 2, yTop + 1, 2 * r - 3, 1, 7);             // sunlit white paper far rim
+    fbRectFill(fb, vpW, vpH, X - r + 1, yTop + 2, 2 * r - 1, yn - (yTop + 2), 48);
+    if (r >= 4) {
+      fbRectFill(fb, vpW, vpH, X - r + 1, yTop + 2, 2, yn - (yTop + 2), 7);     // sunlit paper-white left curve
+      fbRectFill(fb, vpW, vpH, X + r - 3, yTop + 2, 2, yn - (yTop + 2), 49);    // soft cool paper shadow
+      fbRectFill(fb, vpW, vpH, X + r - 1, yTop + 2, 1, yn - (yTop + 2), 50);    // deep far-right underside curve
+      fbRectFill(fb, vpW, vpH, X - r + 3, yTop + 2, 2 * r - 5, 1, 42);          // subtle blueprint-blue inner edge at far rim
+    } else if (r >= 3) {
+      fbRectFill(fb, vpW, vpH, X - r + 1, yTop + 2, 1, yn - (yTop + 2), 7);
+      fbRectFill(fb, vpW, vpH, X + r - 1, yTop + 2, 1, yn - (yTop + 2), 49);
+    }
+    // Near end: white paper thickness disc with crisp blueprint-blue (42) inner spiral turning with phase
     fbCircleFill(fb, vpW, vpH, X, yn, r, 0);
     fbCircleFill(fb, vpW, vpH, X, yn, r - 1, 7);
-    const turns = Math.max(1, (r - 1) / 2.2), a0 = phase * Math.PI * 2, n = 24 * r;
-    for (let k = 0; k <= n; k++) {
-      const u = k / n, a = a0 + u * Math.PI * 2 * turns, rr = 0.6 + u * (r - 1.6);
-      fbRectFill(fb, vpW, vpH, Math.round(X + Math.cos(a) * rr), Math.round(yn + Math.sin(a) * rr), 1, 1, 42);
+    if (r >= 5) {
+      for (let dy = 1; dy < r - 1; dy++) {
+        for (let dx = 1; dx < r - 1; dx++) {
+          if (dx * dx + dy * dy <= (r - 1) * (r - 1)) fbRectFill(fb, vpW, vpH, X + dx, yn + dy, 1, 1, 48);
+        }
+      }
     }
-    fbRectFill(fb, vpW, vpH, X, yn, 1, 1, 0);
+    const turns = Math.max(1, (r - 1) / 2.9), a0 = phase * Math.PI * 2, n = 22 * r;
+    for (let k = 0; k <= n; k++) {
+      const u = k / n, a = a0 + u * Math.PI * 2 * turns, rr = 0.9 + u * (r - 2.0);
+      fbRectFill(fb, vpW, vpH, Math.round(X + Math.cos(a) * rr), Math.round(yn + Math.sin(a) * rr), 1, 1, u < 0.25 ? 1 : 42);
+    }
+    fbRectFill(fb, vpW, vpH, X, yn, 1, 1, 0);                                   // hollow paper core
   }
 
-  // The laid sheet from BP_X0 to x1 (exclusive): its grid, then its drawing, revealed only where it lies.
-  // lift raises the columns from liftX on by 1 px (the freshly laid paper by the roll, the end's bounce);
+  // The laid sheet from BP_X0 to x1 (exclusive): bright blueprint blue (42) framed in crisp white paper
+  // margins (7 far & start, 48 near), with a subtle dotted cyan (12) drafting grid and its white/pale-cyan
+  // drawing revealed as laid. liftX raises freshly emerging columns by 1 px with a cast shadow from the roll;
   // corner (0..3) curls its near right corner up. Over the flight of steps every paper point falls with the
-  // tread under it (bpFall): the sheet lies on each tread, folds over its leaning nosing and hangs down the
-  // riser in shade.
+  // tread under it (bpFall): lit sky-blue crease (12) over the nosing, deep blueprint shade (60/1) down the riser.
   function drawBlueprintSheet(fb, vpW, vpH, x1, ox, oy, liftX = Infinity, corner = 0) {
     const depth = BP_NEAR - BP_FAR;
     for (let x = BP_X0; x < x1; x++) {
       const up = x >= liftX ? 1 : 0, X = x - ox;
+      const rollShade = liftX < Infinity && x >= liftX + 1;
+      const liftLit = up && !rollShade;
       let last = null;
       for (let v = 0; v <= depth; v++) {
         const row = BP_FAR + v, st = stepAt(x, row);
         const y = row + bpFall(x, row) - up - oy;
+        const isMargin = v === 0 || v === depth || x === BP_X0;
         let c = 42;
-        if (v === 0) c = 7;
-        else if (v === depth) c = 1;
-        else if (v % 7 === 0 || (x - BP_X0) % 12 === 11 || x === BP_X0) c = 12;
-        if (st.riser) c = v === 0 ? 48 : (st.riser === 3 ? 43 : 60);        // the fold: its lit crease, then shade
-        // where a nosing crosses this column the nearer rows lie a tread lower: the paper between hangs in shade
+        if (v === 0 || x === BP_X0) c = 7;                                      // crisp white paper margin
+        else if (v === depth) c = 48;                                           // cool white near paper edge
+        else {
+          const onH = v % 7 === 0, onV = (x - BP_X0) % 12 === 11;
+          if ((onH && onV) || (onH && ((x - BP_X0) & 1) === 0) || (onV && (v & 1) === 0)) c = 12;
+          else if (liftLit && v === 1) c = 12;                                  // sky catchlight on emerging paper arch
+        }
+        if (rollShade) c = isMargin ? 49 : 60;                                  // cast shadow of the cylinder onto the sheet
+        if (st.riser) {
+          if (st.riser === 3) c = isMargin ? 7 : 12;                            // lit nosing fold crease
+          else if (st.riser === 2) c = isMargin ? 49 : 60;                      // shadowed riser drop
+          else c = isMargin ? 50 : 1;                                           // deep inner riser crease
+        }
+        // where a nosing crosses this column the nearer rows lie a tread lower: the paper between hangs in blueprint shade
         if (last !== null && y > last + 1) fbRectFill(fb, vpW, vpH, X, last + 1, 1, y - last - 1, 60);
         fbRectFill(fb, vpW, vpH, X, y, 1, 1, c);
         last = y;
       }
-      fbRectFill(fb, vpW, vpH, X, last + 1, 1, 1, 60);
+      fbRectFill(fb, vpW, vpH, X, last + 1, 1, 1, 60);                          // sheet's soft contact shadow
     }
     drawBlueprintPlan(fb, vpW, vpH, x1, ox, oy);
     if (corner > 0 && x1 > BP_X0 + 6) {
-      // The near right corner curling up off the grass: its pale underside in a black outline
+      // The near right corner curling up off the grass: its white paper underside in a black outline
       for (let i = 0; i <= corner; i++) {
-        fbRectFill(fb, vpW, vpH, x1 - 1 - i - ox, BP_NEAR - (corner - i) - oy, 1, corner - i + 1, 12);
+        fbRectFill(fb, vpW, vpH, x1 - 1 - i - ox, BP_NEAR - (corner - i) - oy, 1, corner - i + 1, 7);
         fbRectFill(fb, vpW, vpH, x1 - 1 - i - ox, BP_NEAR - (corner - i) - 1 - oy, 1, 1, 0);
       }
       fbRectFill(fb, vpW, vpH, x1 - ox, BP_NEAR - corner - oy, 1, corner + 1, 0);
@@ -5128,7 +5163,13 @@
   function drawBlueprintPlan(fb, vpW, vpH, x1, ox, oy) {
     const px = (x, y, c) => {
       if (x >= x1 || x <= BP_X0 || y <= BP_FAR || y >= BP_NEAR) return;
-      fbRectFill(fb, vpW, vpH, x - ox, y + bpFall(x, y) - oy, 1, 1, c);
+      const st = stepAt(x, y);
+      let col = c;
+      if (st.riser === 1 || st.riser === 2) {
+        if (col === 7) col = 49;                                                // dim white ink on shadowed riser
+        else if (col === 27 || col === 21) col = 50;
+      }
+      fbRectFill(fb, vpW, vpH, x - ox, y + bpFall(x, y) - oy, 1, 1, col);
     };
     const hline = (xa, xb, y, c) => { for (let x = xa; x <= xb; x++) px(x, y, c); };
     const vline = (x, ya, yb, c) => { for (let y = ya; y <= yb; y++) px(x, y, c); };
@@ -5309,35 +5350,39 @@
     return WIDE_ROUTE[WIDE_ROUTE.length - 1][1];
   }
   function drawWideStrip(fb, vpW, vpH, x1, ox, oy, endUp) {
-    // Two rows of white paper over its blue edge and a shadow, so the strip reads at x1; the last 6 px of the
-    // end lift by endUp (the end's bounce)
+    // Crisp white paper far margin (7) over a 2 px bright blueprint-blue (42) strip with tiny white plan
+    // markings and a shadow (60), so the strip reads unmistakably as blueprint paper at x1; the last 6 px lift by endUp
     let prev = null;
     for (let x = WIDE_ROUTE[0][0]; x < x1; x++) {
       const y = wideRouteY(x) - (x >= x1 - 6 ? endUp : 0);
       const hidden = x >= 212 && x <= 231;
       if (!hidden) {
         const top = prev === null ? y : Math.min(prev, y);
-        fbRectFill(fb, vpW, vpH, x - ox, top - 1 - oy, 1, y - top + 2, 7);
-        fbRectFill(fb, vpW, vpH, x - ox, y + 1 - oy, 1, 1, 42);
-        fbRectFill(fb, vpW, vpH, x - ox, y + 2 - oy, 1, 1, 60);
+        fbRectFill(fb, vpW, vpH, x - ox, top - 1 - oy, 1, 1, 7);                // white paper far edge
+        fbRectFill(fb, vpW, vpH, x - ox, top - oy, 1, y - top + 2, 42);         // bright blueprint-blue body
+        if (x > 103 && (x % 7 === 0 || x % 7 === 1)) {
+          fbRectFill(fb, vpW, vpH, x - ox, y - oy, 1, 1, (x % 7 === 0) ? 7 : 21); // miniature blueprint markings
+        }
+        fbRectFill(fb, vpW, vpH, x - ox, y + 2 - oy, 1, 1, 60);                 // soft ground shadow
       }
       prev = y;
     }
-    // The plan at the terrace end: the five gems as single pixels
+    // The plan at the terrace end: the five gems as single pixels on the blue face
     for (let g = 0; g < 5; g++) fbRectFill(fb, vpW, vpH, 92 + g * 2 - ox, wideRouteY(92 + g * 2) - oy, 1, 1, CANON_GEMS[g].fill);
   }
 
-  // The wide's roll at (X, Y) ground point, radius r: a dark outline, the pale wound edge and its spiral turning
+  // The wide's roll at (X, Y) ground point, radius r: white paper roll with a dark outline and blueprint-blue spiral turning
   function drawWideRoll(fb, vpW, vpH, X, Y, r, phase) {
     const cy = Y - r;
     fbCircleFill(fb, vpW, vpH, X, cy, r, 0);
     fbCircleFill(fb, vpW, vpH, X, cy, r - 1, 7);
+    if (r >= 3) fbRectFill(fb, vpW, vpH, X + 1, cy + 1, r - 2, r - 2, 48);      // soft paper shade
     const a = phase * Math.PI * 2;
     for (let k = 0; k < 3; k++) {
-      const rr = r - 2 - k * 0.0, ak = a + k * 2.1;
+      const rr = r - 2, ak = a + k * 2.1;
       if (rr >= 1) fbRectFill(fb, vpW, vpH, Math.round(X + Math.cos(ak) * rr), Math.round(cy + Math.sin(ak) * rr), 1, 1, 42);
     }
-    fbRectFill(fb, vpW, vpH, X, cy, 1, 1, 42);
+    fbRectFill(fb, vpW, vpH, X, cy, 1, 1, 1);
   }
 
   // The wide 48..62 (wf 0..14): the roll comes out of the gatehouse arch at one steady pace with the strip
@@ -5359,10 +5404,17 @@
       if (wf < stop) {
         drawWideRoll(fb, vpW, vpH, X, Y, wf < stop - 3 ? 4 : (wf < stop - 1 ? 3 : 2), rx / 12);
       } else if (wf === stop) {
-        // The last curl flipping over: the paper's end standing up off the path, its pale back to us
-        fbRectFill(fb, vpW, vpH, X + 1, Y - 13, 5, 10, 0);
-        fbRectFill(fb, vpW, vpH, X + 2, Y - 12, 3, 8, 7);
-        fbRectFill(fb, vpW, vpH, X + 2, Y - 12, 1, 8, 42);
+        // The last curl flipping over: a curved sheet end standing clear of the path, bright blueprint-blue
+        // inner print face (42) curving into its crisp white paper back (7/48)
+        const curve = [
+          [2, -3], [3, -4], [4, -5], [4, -6], [4, -7], [4, -8], [3, -9], [2, -10], [1, -11], [0, -11],
+        ];
+        for (const [dx, dy] of curve) fbRectFill(fb, vpW, vpH, X + dx - 1, Y + dy - 1, 5, 3, 0);
+        for (let i = 0; i < curve.length; i++) {
+          const [dx, dy] = curve[i];
+          fbRectFill(fb, vpW, vpH, X + dx, Y + dy, 2, 1, (i === 3 || i === 6) ? 7 : 42); // blueprint print side
+          fbRectFill(fb, vpW, vpH, X + dx + 2, Y + dy, 1, 1, i > 6 ? 7 : 48);            // white paper back
+        }
       }
     }, true);
   }
@@ -6766,11 +6818,12 @@ class AnimaticAudio {
     this.track(osc, now + dur + 0.01);
   }
 
-  noise(dur, { vol = 0.22, filterFreq = 1200, endFreq = null, q = 1.2, filterType = "bandpass", attack = 0.01, delay = 0 } = {}) {
+  noise(dur, { vol = 0.22, filterFreq = 1200, endFreq = null, q = 1.2, filterType = "bandpass", attack = 0.01, delay = 0, hold = false, release = 0.06, texture = null } = {}) {
     if (!this.ctx || this.muted || !this.noiseBuf) return;
     const now = this.at() + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
+    src.loop = dur > 1.4;
     const flt = this.ctx.createBiquadFilter();
     flt.type = filterType;
     flt.frequency.setValueAtTime(filterFreq, now);
@@ -6779,9 +6832,52 @@ class AnimaticAudio {
       flt.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), now + dur);
     }
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(vol, now + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    if (texture && texture.kind === "crackle") {
+      let s = (texture.seed || 1) >>> 0;
+      const u = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s >>> 8) / 16777216; };
+      const gap = texture.gap || 0.055, floor = texture.floor || 0, tail = texture.fadeTail || 0;
+      g.gain.setValueAtTime(0.0001, now);
+      let t = 0;
+      if (texture.burst) {
+        g.gain.linearRampToValueAtTime(vol, now + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+        t = 0.025;
+      }
+      while (t < dur - 0.012) {
+        const dt = Math.max(0.009, Math.min(gap * 3.5, -gap * Math.log(Math.max(1e-6, 1 - u()))));
+        t += dt;
+        if (t >= dur - 0.01) break;
+        const fade = tail > 0 && t > dur - tail ? Math.max(0.1, (dur - t) / tail) : 1;
+        const amp = vol * (0.45 + 0.55 * u()) * fade;
+        g.gain.setValueAtTime(Math.max(0.0001, floor * vol * 0.25), now + t);
+        g.gain.linearRampToValueAtTime(amp, now + t + 0.002);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0001, floor * vol * 0.2), now + Math.min(dur, t + 0.011));
+      }
+      g.gain.linearRampToValueAtTime(0.0001, now + dur);
+    } else if (hold || (texture && texture.kind === "rumble")) {
+      const rel = Math.min(dur * 0.4, (texture && texture.release) || release);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + Math.min(attack, dur * 0.5));
+      if (texture && texture.kind === "rumble") {
+        let s = (texture.seed || 1) >>> 0;
+        const u = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s >>> 8) / 16777216; };
+        const n = Math.max(4, Math.round(dur * 14));
+        const boost = texture.boostAt != null ? texture.boostAt : 2;
+        for (let i = 1; i < n; i++) {
+          const frac = i / n, tt = now + frac * (dur - rel);
+          flt.frequency.linearRampToValueAtTime(Math.max(60, filterFreq * (0.72 + 0.56 * u())), tt);
+          const sw = (frac >= boost ? 1.25 : 1.0) * (0.85 + 0.30 * u());
+          g.gain.linearRampToValueAtTime(vol * sw, tt);
+        }
+      } else {
+        g.gain.setValueAtTime(vol, now + Math.max(attack, dur - rel));
+      }
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    } else {
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    }
     src.connect(flt);
     flt.connect(g);
     g.connect(this.sfxBus);
@@ -7087,18 +7183,41 @@ class AnimaticAudio {
     add(41.82, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak as the ear pokes up behind Grim
 
     // --- SHOT 13 (42.25..49.00 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Blueprint Unroll (5-Gem Plan) rolling
-    // on and on -> a silent stare -> far off, the roll runs out -> march again -> 0.42 s Freeze ---
+    // on and on -> a silent stare -> far off, the roll runs out -> march again -> 0.50 s Freeze ---
     const cogNotes = [[42.92, 48], [43.18, 55], [43.44, 52], [43.70, 55], [43.96, 48], [44.22, 55], [44.48, 52],
       [44.74, 55], [45.00, 48], [45.26, 55], [45.52, 52], [47.50, 48], [47.76, 55], [48.02, 52], [48.28, 55]];
-    for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
-    add(43.50, () => this.tone(220, 0.06, { type: "triangle", endFreq: 160, vol: 0.18, bus: "sfx" })); // soft paper bump
-    add(43.52, () => this.noise(2.17, { vol: 0.18, filterFreq: 1600, endFreq: 1600, attack: 0.02 })); // one steady paper rrrrroll until it leaves the frame
-    add(46.25, () => this.noise(0.83, { vol: 0.06, filterFreq: 1300, endFreq: 1300, attack: 0.02 })); // the same roll, far off along the valley path
-    add(47.17, () => this.tone(1320, 0.04, { type: "sine", endFreq: 990, vol: 0.10, bus: "sfx" })); // tiny far tick as the last curl lands
-    add(48.50, () => {
-      this.stopAll(); // abrupt march stop on the freeze!
-      this.noise(0.65, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 }); // paper rolls under cut into Shot 14!
-    });
+    for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }), "M6 Cog March");
+    add(43.50, () => { // soft hollow cardboard-tube paper bump
+      this.tone(112, 0.042, { type: "sine", endFreq: 48, vol: 0.18, bus: "sfx", attack: 0.003 });
+      this.noise(0.020, { vol: 0.18, filterFreq: 280, filterType: "lowpass", q: 0.7, attack: 0.003 });
+    }, "blueprint bump");
+    add(43.52, () => { // steady blueprint unroll across grass and down the steps: low-mid rolling body + irregular dry paper crackles
+      this.noise(2.17, { vol: 0.14, filterFreq: 360, filterType: "lowpass", q: 0.7, attack: 0.035, hold: true,
+        texture: { kind: "rumble", seed: 101, span: 7, vBase: 1, swell: 0.18, boostAt: 0.66, release: 0.20 } });
+      this.noise(0.556, { vol: 0.14, filterFreq: 2800, filterType: "highpass", q: 0.7,
+        texture: { kind: "crackle", seed: 211, pLo: 80, pHi: 95, gap: 0.054, floor: 0.22, vLo: 1, vHi: 2, burst: true } });
+      this.noise(0.556, { vol: 0.14, filterFreq: 2800, filterType: "highpass", q: 0.7, delay: 0.556,
+        texture: { kind: "crackle", seed: 212, pLo: 80, pHi: 95, gap: 0.057, floor: 0.20, vLo: 1, vHi: 2 } });
+      this.noise(0.504, { vol: 0.14, filterFreq: 2800, filterType: "highpass", q: 0.7, delay: 1.112,
+        texture: { kind: "crackle", seed: 214, pLo: 80, pHi: 95, gap: 0.054, floor: 0.21, vLo: 1, vHi: 2 } });
+      this.noise(0.556, { vol: 0.15, filterFreq: 2800, filterType: "highpass", q: 0.7, delay: 1.616,
+        texture: { kind: "crackle", seed: 213, pLo: 80, pHi: 95, gap: 0.040, floor: 0.26, vLo: 1, vHi: 2, fadeTail: 0.12 } });
+    }, "blueprint roll");
+    // Soft muted tube knocks as the roll drops down the terrace's six stone steps (44.96..45.55 s)
+    [[44.965, 220, 0.16], [45.085, 260, 0.11], [45.198, 235, 0.16], [45.318, 250, 0.15], [45.435, 225, 0.11], [45.550, 210, 0.10]].forEach(([tt, ff, vv]) =>
+      add(tt, () => this.noise(0.028, { vol: vv, filterFreq: ff, filterType: "lowpass", q: 0.7, attack: 0.003 }), "step knock"));
+    add(46.25, () => { // far off along the valley path: faint distant paper roll + sparse delicate dry grains
+      this.noise(0.83, { vol: 0.09, filterFreq: 420, filterType: "lowpass", q: 0.7, attack: 0.03, hold: true,
+        texture: { kind: "rumble", distant: true, seed: 411, span: 5, vBase: 1, swell: 0.0, release: 0.13 } });
+      this.noise(0.76, { vol: 0.09, filterFreq: 3000, filterType: "highpass", q: 0.7,
+        texture: { kind: "crackle", seed: 412, pLo: 82, pHi: 95, gap: 0.090, floor: 0.0, vLo: 1, vHi: 1, fadeTail: 0.14 } });
+    }, "blueprint far roll");
+    add(47.08, () => this.noise(0.030, { vol: 0.22, filterFreq: 3200, filterType: "highpass", q: 0.7, attack: 0.003 }), "curl flip"); // last curl flips clear of the path
+    add(47.17, () => { // tiny dry paper pat/tick as the last curl lands
+      this.noise(0.024, { vol: 0.32, filterFreq: 3000, filterType: "highpass", q: 0.7, attack: 0.002 });
+      this.noise(0.024, { vol: 0.16, filterFreq: 280, filterType: "lowpass", q: 0.7, attack: 0.002 });
+    }, "curl land");
+    add(48.50, () => this.stopAll(), "Cog freeze"); // abrupt march stop on the freeze!
 
     // --- SHOT 14 (49.00..53.00 s): Five Hollow Wrench Tinks L->R, one hop every 0.45 s (Colour Ghosts) -> Beat ->
     // Slow Wrench Slide-Off & Off-Frame Clunk -> "Can't" Shrug ---

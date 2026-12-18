@@ -1471,6 +1471,7 @@ class Player(PlayerDiag):
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
             if not ws.app_guard.arm(self._app_id, _cart_proof(cart)):
+                self._write_behind()
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
@@ -1495,7 +1496,16 @@ class Player(PlayerDiag):
         # window like any cart.)
         elif self.script:
             ws.binding.bind_app_canvas()
+        self._write_behind()
         return None
+
+    def _write_behind(self):
+        """The settings a write-behind holds, the guard's strike among them,
+        on the medium before a line of the cart runs: a launch is a way out
+        (runtime/shell/system_store.py)."""
+        prefs = getattr(self.ws, "prefs", None)
+        if prefs is not None:
+            prefs.write_now()
 
     @staticmethod
     def _wants_layout(ws, cart):

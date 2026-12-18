@@ -186,8 +186,10 @@ def _make_chip(ws, verb):
 
 
 def test_make_tab_copy_and_delete_through_the_bar(tmp_path):
-    """COPY duplicates the selected project at once (a copy only ADDS); DEL asks
-    first (a cart's delete is permanent), and the dialog's Delete deletes it."""
+    """COPY duplicates the selected project at once (a copy only ADDS); DEL on
+    the copy asks first (a cart's delete is permanent), and the dialog's
+    Delete deletes it. The first project is Moy's Jump, a built-in with no
+    Delete where no release index can bring it back."""
     from runtime import host_app
     ws = _ws(tmp_path)
     assert ws.can_manage
@@ -196,9 +198,13 @@ def test_make_tab_copy_and_delete_through_the_bar(tmp_path):
     ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items) if it.get("path"))
     drv.frame(1 / 30)
     n0 = len(ws.launcher.items)
+    had = {it.get("path") for it in ws.launcher.items}
     drv.click(*_make_chip(ws, "copy"))
     drv.frame(1 / 30)
     assert len(ws.launcher.items) == n0 + 1
+    ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items)
+                           if it.get("path") and it.get("path") not in had)
+    drv.frame(1 / 30)
     drv.click(*_make_chip(ws, "delete"))
     drv.frame(1 / 30)                 # the strip takes the press; the tail asks
     drv.frame(1 / 30)

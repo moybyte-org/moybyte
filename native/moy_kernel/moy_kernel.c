@@ -1754,7 +1754,7 @@ static void moy_k_app_began(void) {
 
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
-void moy_hot_boot(void);
+#include "moy_hot.h"
 #pragma weak moy_hot_boot
 
 void app_main(void) {

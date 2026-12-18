@@ -1,3 +1,15 @@
+# Map (grep -n a name to jump there):
+#   tab_labels               the Editor's tab names a page may cite
+#   expand_cheats            a page's cheat-sheet tokens expanded
+#   profile_for_board        the board profile a page's on= conditions read
+#   plain                    markdown as the Handbook's plain text
+#   verbs                    the verb tables of docs/moy_cart_api.md
+#   names                    every verb name the tables hold
+#   pages                    a markdown source as the Handbook's pages
+#   verb_pages               a page per verb, with its example and notes
+#   collect                  every page from the checkout
+#   build                    the deflated pages a board freezes
+#   pictures                 the pictures the pages show
 """The Handbook's pages built from their sources (host-only: no board stages
 runtime/host/). `build` is the data a board freezes as `handbook_data`
 (tools/handbook_build.py writes the module); `handbook_book` builds it in

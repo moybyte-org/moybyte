@@ -2590,16 +2590,19 @@ def make_s16_island_map() -> ba.PixelBuf:
         for i in range(steps + 1):
             x, y = int(round(xa + (xb - xa) * i / steps)), int(round(ya + (yb - ya) * i / steps))
             if x <= 262:                                                # the blueprint's strip beside it
-                b.set(x, y - 4, 7, 2)
-                b.set(x, y - 3, 42 if x % 4 else 7, 2)
+                b.set(x, y - 5, 7, 2)
+                b.set(x, y - 4, 7 if x % 7 == 0 else 42, 2)
+                b.set(x, y - 3, 42, 2)
             b.set(x, y - 2, 0, 2)
             b.set(x, y + 2, 0, 2)
             for dy in (-1, 0, 1):
                 brick = (x + (3 if dy == 0 else 0)) % 6 == 0
                 b.set(x, y + dy, 56 if brick else (36 if dy == -1 else 4), 2)
 
-    b.rect(262, 180, 4, 4, 0, 2)                                            # where the roll ran out
-    b.rect(263, 181, 2, 2, 7, 2)
+    b.rect(262, 179, 5, 5, 0, 2)                                            # where the roll ran out (curled blueprint end)
+    b.rect(263, 180, 3, 3, 7, 2)
+    b.set(263, 181, 42, 2)
+    b.set(264, 181, 42, 2)
 
     # 7. The brick bridge from Castle Hill to the gatehouse: its deck, three arches standing in the channel
     for x in range(118, 172):
@@ -2621,8 +2624,9 @@ def make_s16_island_map() -> ba.PixelBuf:
         t = (x - 118) / 53.0
         y = (188 if x < 118 else 190 - int(round(4.0 * math.sin(t * math.pi)))) - 2
         if x >= 112:
-            b.set(x, y, 7, 2)
-            b.set(x, y + 1, 42 if x % 4 else 7, 2)
+            b.set(x, y - 1, 7, 2)
+            b.set(x, y, 7 if x % 7 == 0 else 42, 2)
+            b.set(x, y + 1, 42, 2)
 
     # 8. Castle Hill: the watchtower, the Game Machine (dead screen, empty crown), its bench, the terrace's steps
     b.rect(50, 152, 14, 30, 0, 2)

@@ -20,10 +20,26 @@ Reads are `ws.system.get(key, default)`, a value decoded afresh from its row, so
 what a reader does to it cannot change the store. A write is `ws.system.set(key,
 value)`: it marks the store dirty and persists it through `SystemStore._write`,
 the rows' save hook, so a write cannot be left out of the file by a caller that
-forgot to ask. A write that fails stays dirty and rides on the next. There is no
-dict beside the rows to write to, and none to push from: the rows a native
+forgot to ask. A write that fails stays dirty and rides on the next. There is
+no dict beside the rows to write to, and none to push from: the rows a native
 component owns (the strike ledger, sprint 2) are written by that component
 through the same store.
+
+## THE WRITE-BEHIND (owner, 2026-12-18)
+
+A change applies at once and the file follows it: once the console's frame runs
+(`behind`) the hook notes the write due and leaves the rows dirty, and the
+console's frame hands them on its next quiet frame or `BEHIND_MS` after the
+last change, whichever comes first (`tick`), to the store's saver
+(native/moy_store/moy_save.h's moy_save_file), whose task publishes the file
+where it writes the card, so a pick in Settings never waits for the medium
+(the atomic publish puts the whole file down twice); a failed write leaves the
+rows dirty for the next. Every way
+out writes them first and waits for the saver (`write_now`): Sleep, a reboot,
+an update's reset, a cart's launch. A power cut inside that window loses the last change, never the
+file. A write that must be on the medium before the caller's next line -- the
+crash guard's strike, armed before a cart's code runs (the Player, the
+wallpaper) -- calls `write_now` after its `set`.
 
 ## Reading the store through `ws`, per call
 
@@ -40,6 +56,7 @@ avoided by ordering.
 
 from chrome import _err_text
 from moy_spine import Prefs, Settings
+from ticks import _ticks_add, _ticks_diff, _ticks_ms
 
 
 def _rows(save):
@@ -166,6 +183,85 @@ class SystemStore:
         self.apps = _prefs(self._write_prefs)
         self.safe = safe_mode()
         self._landed = None           # the rows' gen save_steps just put down
+        self._due = None              # the write-behind's deadline (ms), or None
+        self._now = True              # the hook writes (False: it notes a write due)
+        self._sent = False            # a write the store's saver has not answered yet
+
+    BEHIND_MS = 1000
+
+    def behind(self):
+        """The write-behind on: from here a `set` notes its write due and the
+        console's frame writes it (`tick`). The console's first frame turns
+        it on: until a frame runs there is none to write behind, and every
+        write lands as it is made."""
+        self._now = False
+
+    def tick(self, quiet):
+        """The console frame's turn: the rows a write-behind holds, written on
+        a `quiet` frame (no input waits on it) or once their deadline has
+        passed, handed to the store's saver; and the saver's answer once it
+        has written them, a failed write leaving the rows dirty for the next.
+        True when it handed them over, and on a quiet frame while the saver
+        still writes them: the card is the saver's, so the quiet frame's
+        other store work (the console's idle branch) waits for the next one
+        rather than for the saver. The first frame's turns the write-behind
+        on (`behind`)."""
+        if self._sent and self._landed_yet(False) is None:
+            return quiet
+        due = self._due
+        if due is None:
+            if self._now:
+                self.behind()
+            return False
+        if not quiet and _ticks_diff(due, _ticks_ms()) > 0:
+            return False
+        self._flush(False)
+        return True
+
+    def write_now(self):
+        """The write a write-behind holds, made now: every way out of the
+        console (Sleep, a reboot, an update, a cart's launch) and a write that
+        must be on the medium before the caller's next line. Rows a
+        `set(..., False)` left dirty wait for the write they ride on, as
+        before. Waits for the saver's write. True when the rows are on the
+        medium."""
+        if self._due is None and not self._sent:
+            return True
+        return self._flush()
+
+    def _flush(self, wait=True):
+        """The rows written, whatever left them dirty: handed to the store's
+        saver, and on the medium before this returns when `wait`."""
+        self._due = None
+        was, self._now = self._now, True
+        try:
+            clean = self.rows.flush()
+        finally:
+            self._now = was
+        if wait and self._sent:
+            clean = self._landed_yet(True) and clean
+        return clean
+
+    def _landed_yet(self, wait):
+        """The saver's answer for the write `_write` handed it (`wait`: once
+        it has written it): True when it landed, False when it failed, which
+        leaves the rows dirty for the next write, None while it runs."""
+        ws = self.ws
+        try:
+            ok = ws.carts_store.system_saved(ws.carts_root, wait)
+        except Exception as exc:  # noqa: BLE001 -- a store that cannot say is a write to make again
+            print("Moybyte system save failed:", _err_text(exc))
+            ok = False
+        if ok is None:
+            return None
+        self._sent = False
+        if not ok:
+            print("Moybyte system save failed: the saver's write")
+            rows = self.rows
+            for k in rows.keys():
+                rows.set_text(k, rows.text(k), False)    # dirty again: the next write carries them
+                break
+        return ok
 
     # -- system/settings ---------------------------------------------------------
 
@@ -183,7 +279,7 @@ class SystemStore:
             return self.rows
         # A return start's rows may carry a write the stopped VM never saved:
         # it reaches the file before the file is read back.
-        self.rows.flush()
+        self._flush()
         ws = self.ws
         try:
             loaded = self.store.call(
@@ -251,10 +347,19 @@ class SystemStore:
         rows = self.rows
         if self.safe or not self.store.writable() or rows.gen() == self._landed:
             return True
+        if not self._now:
+            self._due = _ticks_add(_ticks_ms(), self.BEHIND_MS)
+            return False
         ws = self.ws
         body = rows.file_view()
+        store = ws.carts_store
+        behind = getattr(store, "save_system_behind", None)
         try:
-            self.store.call(lambda: ws.carts_store.save_system_file(body, ws.carts_root))
+            if behind is None:
+                self.store.call(lambda: store.save_system_file(body, ws.carts_root))
+            else:
+                self.store.call(lambda: behind(body, ws.carts_root))
+                self._sent = True
         except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
             print("Moybyte system save failed:", _err_text(exc))
             return False
@@ -270,7 +375,7 @@ class SystemStore:
         A change to the rows between the two is written whole by `flush`."""
         rows = self.rows
         if self.safe or not self.store.writable() or not rows.dirty():
-            rows.flush()
+            self._flush()
             return
         gen = rows.gen()
         ws = self.ws
@@ -284,6 +389,6 @@ class SystemStore:
         except Exception as exc:  # noqa: BLE001 -- flush below writes it whole
             print("Moybyte system save failed:", _err_text(exc))
         try:
-            rows.flush()
+            self._flush()
         finally:
             self._landed = None

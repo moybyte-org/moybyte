@@ -51,6 +51,7 @@
 #include "soc/ext_mem_defs.h"
 #include "soc/soc.h"
 
+#include "moy_hot.h"
 #include "moy_kmem.h"
 #include "moy_mem.h"
 
