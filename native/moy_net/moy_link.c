@@ -28,12 +28,14 @@
 static moy_link_ring_t s_ring;
 static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
 static int s_up;
-// Parallel per-record RSSI ring aligned with `s_ring` puts/gets (64 entries,
-// in the link's block below). When the ring wraps or drops, `s_rssi_n` stays
-// bounded; a frame with no `rx_ctrl` (C6 shim without RSSI yet) records
-// `has = 0` so callers see None.
+// The records' signals, in the link's block below: 64 entries, each naming
+// the record it belongs to by its number among the ring's puts, so a
+// record put while the entries were full (more than 64 waiting) reads no
+// signal rather than a later record's. A frame with no `rx_ctrl` (a C6
+// shim without RSSI) records `has = 0`, so callers see None.
 #define RSSI_CAP 64u
 static uint8_t s_rssi_head, s_rssi_n;
+static uint16_t s_rssi_put, s_rssi_got;   // records put, records taken
 static int8_t s_last_rssi;
 static bool s_last_has;
 
@@ -62,6 +64,7 @@ typedef struct {
     uint8_t tx[MOY_LINK_MAX];           // the frame the task hands the radio
     int8_t rssi_val[RSSI_CAP];
     uint8_t rssi_has[RSSI_CAP];
+    uint16_t rssi_seq[RSSI_CAP];        // the record's number (s_rssi_put's)
 } lane_block_t;
 static lane_block_t *s_lb;
 static TaskHandle_t s_task;
@@ -193,10 +196,12 @@ static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data,
     int reply = 0;
     portENTER_CRITICAL(&s_latch);
     if (moy_link_ring_put(&s_ring, info->src_addr, data, (uint32_t)len)) {
+        uint16_t seq = s_rssi_put++;
         if (s_lb != NULL && s_rssi_n < RSSI_CAP) {
             unsigned at = (unsigned)(s_rssi_head + s_rssi_n) % RSSI_CAP;
             s_lb->rssi_val[at] = rssi;
             s_lb->rssi_has[at] = has ? 1u : 0u;
+            s_lb->rssi_seq[at] = seq;
             s_rssi_n++;
         }
     }
@@ -294,6 +299,7 @@ void moy_link_stop(void) {
     lane_block_t *lb = s_lb;
     s_lb = NULL;
     s_rssi_head = s_rssi_n = 0;
+    s_rssi_put = s_rssi_got = 0;
     s_last_has = false;
     portEXIT_CRITICAL(&s_latch);
     // The ring goes with the match, made again at the next (moy_link_start),
@@ -403,13 +409,15 @@ int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len) {
 int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap) {
     portENTER_CRITICAL(&s_latch);
     int n = moy_link_ring_get(&s_ring, mac, data, cap);
-    if (n >= 0 && s_rssi_n > 0 && s_lb != NULL) {
-        s_last_has = s_lb->rssi_has[s_rssi_head] != 0u;
-        s_last_rssi = s_lb->rssi_val[s_rssi_head];
-        s_rssi_head = (uint8_t)((s_rssi_head + 1u) % RSSI_CAP);
-        s_rssi_n--;
-    } else {
-        s_last_has = false;
+    s_last_has = false;
+    if (n >= 0) {
+        uint16_t seq = s_rssi_got++;
+        if (s_rssi_n > 0 && s_lb != NULL && s_lb->rssi_seq[s_rssi_head] == seq) {
+            s_last_has = s_lb->rssi_has[s_rssi_head] != 0u;
+            s_last_rssi = s_lb->rssi_val[s_rssi_head];
+            s_rssi_head = (uint8_t)((s_rssi_head + 1u) % RSSI_CAP);
+            s_rssi_n--;
+        }
     }
     portEXIT_CRITICAL(&s_latch);
     return n;
