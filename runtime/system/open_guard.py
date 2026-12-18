@@ -93,7 +93,7 @@ def refuse(ws, cart):
         return False
     notices = getattr(ws, "notices", None)
     if notices is not None:
-        notices.notice(why, READ_ONLY, kind="warn")
+        notices.notice(why, READ_ONLY, "warn")
     return True
 
 
