@@ -462,6 +462,8 @@ def test_use_card_is_kept_where_the_next_start_reads_it_and_nowhere_else(tmp_pat
     kept = _Kept()
     ws.toggles.card_keep = lambda: kept
     assert "use_card" in [r[0] for r in ws.settings_layer._settings_rows()]
+    from runtime import settings_layer
+    assert settings_layer.say("USE SD CARD") == "Use SD card"
     ws.toggles.set_use_card(False)
     assert kept.writes == [False] and ws.use_card is False
     assert ws.system.get("use_card") is None

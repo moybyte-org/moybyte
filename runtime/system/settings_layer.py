@@ -57,7 +57,8 @@ from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_
 # row tuples keep their keys and words).
 _SAY = {"WIFI": "Wi-Fi", "FONT SIZE": "Text size", "UPDATE FW": "Update from SD card",
         "DIAG SD LOG": "Diag SD log", "UPGRADE C6 RADIO": "Upgrade C6 radio",
-        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad"}
+        "SHOW FPS": "Show FPS", "USB DRIVE": "USB drive", "USB GAMEPAD": "USB gamepad",
+        "USE SD CARD": "Use SD card"}
 
 
 _SAID = {}                    # label -> its words, made once
