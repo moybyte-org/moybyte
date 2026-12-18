@@ -78,6 +78,9 @@ int moy_ssh_listen(int port);
 int moy_ssh_serve_one(int lfd, int wait_ms);
 
 void moy_ssh_stats(moy_ssh_stats_t *out);
+// 1 while a connection is served, from its accept to its end (a takeover's
+// sign-in beside it included): the console's question, read from any task.
+int moy_ssh_in_session(void);
 // The store's system folder setup was given.
 const char *moy_ssh_system(void);
 

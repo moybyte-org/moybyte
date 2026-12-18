@@ -47,6 +47,9 @@ PARK_MS. A start before then cancels the wake and keeps both.
   default_name()           `moybyte-XXXX`, the name of a console with none set
   hostname(ws)             the mDNS name the console answers to
   rename(ws)               the name re-announced after Settings' Name changed
+  serving()                whether the server serves (allocates nothing)
+  in_session()             whether a connection is served now (allocates nothing)
+  announced()              the mDNS name announced now, or None
   status()                 (serving, sessions, signed in, refused) or None
   fingerprint(ws)          the host key's SHA256 fingerprint as OpenSSH prints it,
                            or None before the server first made its key
@@ -92,6 +95,7 @@ NAME_MAX = 63
 PREFIX = "moybyte"
 HOST_MAC = b"\x02\x00\x00\x00\xbe\xef"
 PARK_MS = 100
+PORT = 22                       # the port moy_ssh.start serves on
 SWITCH = "ssh"                  # system/settings: False while Settings' Services has it off
 NOT_RUN = 126                   # moy_proc_exit.h: a question asked, the line runs again
 PW_LINE = 256                   # the most of stdin a password is read from
@@ -510,6 +514,19 @@ def passwd(d, a):
         return 2
     d.err("usage", "passwd | -S | -d | -l | -r ID|all")
     return 2
+
+
+def serving():
+    return _state["serving"]
+
+
+def in_session():
+    return _N is not None and _state["serving"] and _N.in_session()
+
+
+def announced():
+    """The name the console answers to on the network now, or None."""
+    return _state["name"]
 
 
 def status():

@@ -435,6 +435,7 @@ def measure(loop):
     background(loop, info)
     asleep(loop, info)
     music(loop, info)
+    net(loop, info)
     banner(loop, info)
     periodic(loop, info)
     notes(loop, info)
@@ -554,6 +555,53 @@ def music(loop, info):
     info["music_item"] = s.item is not None
     s.stop()
     s.face = None
+
+
+class _NetHost:
+    """The browser console's webhost as the bar's item reads it: serving,
+    a page with the console."""
+
+    serving = True
+    browsing = True
+    port = 80
+
+    def url(self):
+        return "http://192.168.1.151/"
+
+
+class _NetServer:
+    """moy_ssh as ssh_service reads it: a connection served."""
+
+    def in_session(self):
+        return True
+
+
+def net(loop, info):
+    """The play frame again with the browser console and SSH serving, each
+    with someone connected (the status item lit, its rows described before
+    the window): a frame reads what they say and finds it still."""
+    import net_item
+    import ssh_service
+    import status_items
+    ws = loop.ws
+    was = ws.webhost
+    ws.webhost = _NetHost()
+    ssh_service._N = _NetServer()
+    ssh_service._state["serving"] = True
+    net_item.NET.attach(ws)
+    for _ in range(30):
+        loop.step()
+    gc.collect()
+    gc.disable()
+    info["net"] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
+    gc.enable()
+    it = net_item.NET.item
+    info["net_item"] = it is not None and it.state == status_items.ON
+    ssh_service._state["serving"] = False
+    ssh_service._N = None
+    ws.webhost = was
+    loop.step()
+    info["net_gone"] = net_item.NET.item is None
 
 
 POSTER = """
@@ -1708,6 +1756,12 @@ def test_a_play_frame_with_music_playing_allocates_nothing(result):
     info, text = result
     assert info["music_item"] and info["music_polls"] > 2, text[-3000:]
     _assert_quiet(info["music"], "music playing on", text)
+
+
+def test_a_play_frame_with_ssh_and_the_browser_console_on_allocates_nothing(result):
+    info, text = result
+    assert info["net_item"] and info["net_gone"], text[-3000:]
+    _assert_quiet(info["net"], "SSH and the browser console on", text)
 
 
 def test_a_play_frame_under_a_notification_banner_allocates_nothing(result):

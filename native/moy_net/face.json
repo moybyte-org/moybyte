@@ -68,6 +68,7 @@
       {"py": "web_events()", "c": "moy_web_events", "when": "SERVE"},
       {"py": "web_shelf()", "hand": true},
       {"py": "web_open(path, on)", "c": "moy_web_open", "ret": "bool", "when": "SERVE"},
+      {"py": "web_page()", "c": "moy_web_page", "ret": "bool", "when": "SERVE"},
       {"py": "web_opens()", "hand": true},
       {"py": "web_take()", "hand": true},
       {"py": "web_live_asked()", "hand": true},

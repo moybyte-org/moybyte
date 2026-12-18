@@ -330,6 +330,13 @@ class WebHost:
         return self._state() == self.JOINING
 
     @property
+    def browsing(self):
+        """Whether a page is with the console now: a request came within
+        moy_net.h's MOY_WEB_OPEN_MS (moy_web_page). No allocation: the frame
+        asks it."""
+        return moy_net.web_page()
+
+    @property
     def ip(self):
         st = moy_net.wc_state()
         mine = st[2] == self.port and st[0] in (self.SERVING, self.CLOSING)

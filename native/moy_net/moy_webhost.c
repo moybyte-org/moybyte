@@ -328,6 +328,7 @@ typedef struct {
     // THE TWO WRITERS (below), under `mu`: the board's open paths and the page's
     char opens[2][MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
     uint32_t page_at;               // the page's last POST /open
+    uint32_t asked_at;              // the last request's start, 0 before the bind's first
 } web_t;
 
 static web_t *W;
@@ -526,6 +527,7 @@ static int start(const moy_web_cfg_t *cfg) {
         }
         W->lfd = fd;
         W->requests = 0;
+        W->asked_at = 0;
     }
     return 0;
 }
@@ -558,6 +560,7 @@ static int bind_at(uint16_t port) {
     W->lfd = fd;
     W->port = port;
     W->requests = 0;
+    W->asked_at = 0;
     W->closing = 0;
     W->err = 0;
     return 0;
@@ -650,6 +653,14 @@ void moy_web_state(moy_web_state_t *out) {
     out->requests = W->requests;
     out->events = W->events;
     out->err = W->err;
+}
+
+int moy_web_page(void) {
+    if (W == NULL || W->lfd < 0 || W->closing) {
+        return 0;
+    }
+    uint32_t at = __atomic_load_n(&W->asked_at, __ATOMIC_RELAXED);
+    return at != 0 && (uint32_t)(moy_net_ms() - at) < MOY_WEB_OPEN_MS;
 }
 
 uint32_t moy_web_events(void) {
@@ -2444,6 +2455,7 @@ static int serve_live(void) {
         return 0;
     }
     W->requests++;
+    __atomic_store_n(&W->asked_at, moy_net_ms() | 1u, __ATOMIC_RELAXED);
     req_done();
     W->req = W->big = (char *)q;    // its bytes are the request's until it ends
     lout_t lv = {.gen = q->gen, .id = q->id};
@@ -2792,6 +2804,7 @@ static int read_req(int fd, moy_http_req_t *r, size_t *got) {
 
 static void serve(int fd) {
     W->requests++;
+    __atomic_store_n(&W->asked_at, moy_net_ms() | 1u, __ATOMIC_RELAXED);
     size_t got = 0;
     moy_http_req_t r;
     if (read_req(fd, &r, &got) != 1) {

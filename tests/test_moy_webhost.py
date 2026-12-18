@@ -710,6 +710,18 @@ def test_the_chunked_wire_format_is_well_formed(serving):
     assert json.loads(b"".join(_chunks(got)))["hop.moy/pmem.bin"] == {"b": SAVES_B64}
 
 
+def test_a_request_makes_a_page_with_the_console_until_the_host_stops(serving):
+    """`browsing` (moy_web_page): a request served says a page is with the
+    console, which the bar's status item lights for, and a stopped host has
+    none."""
+    h = serving()
+    assert h.browsing is False
+    _exchange(h, b"GET /sync HTTP/1.1\r\n\r\n")
+    assert h.browsing is True
+    h.stop()
+    assert h.browsing is False
+
+
 def test_a_post_body_split_across_packets_is_read_whole(serving):
     h = serving()
     body = json.dumps({"v": 1, "ops": [{"p": "hop.moy/main.py",

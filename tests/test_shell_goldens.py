@@ -387,6 +387,7 @@ class _GoldenWebHost:
     webhost verbs use, over a fixed address."""
 
     serving = False
+    browsing = False
     error = None
 
     def start(self):
@@ -523,6 +524,15 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_status": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="status"),
+    "tdeck_320x240_fs1_net": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="net"),
+    "p4_1024x600_cs2_fs1_net": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="net"),
+    "p4_1024x600_cs2_fs1_net_console": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, console=True, plan="net"),
     "tdeck_320x240_fs1_music": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="music"),
@@ -759,6 +769,11 @@ def _build(cfg, carts_dir):
     for it in ITEMS.slots:              # no app's status item outlives its config
         if it.pid:
             ITEMS._free(it)
+    from runtime import ssh_service, net_item
+    ssh_service._N = None               # nor the SSH server a net config faked
+    ssh_service._state["serving"] = False
+    ssh_service._state["name"] = None
+    net_item.NET.attach(None)
     ws = host_app.build_workstation(
         str(carts_dir), sys_size=cfg["sys_size"],
         font_scale=cfg["font_scale"], windowed=cfg["windowed"],
@@ -860,6 +875,8 @@ def _surface_plan(ws, cfg):
         return _music_plan(ws, cfg)
     if cfg.get("plan") == "status":
         return _status_plan(ws, cfg)
+    if cfg.get("plan") == "net":
+        return _net_plan(ws, cfg)
     if cfg.get("plan") == "osk":
         return _osk_plan(ws, cfg)
     if cfg.get("plan") == "pad":
@@ -1902,6 +1919,67 @@ def _status_plan(ws, cfg):
             ("status_paused_bar", paused), ("status_battery_low", low),
             ("status_battery_charging", charging), ("status_wifi_joining", joining),
             ("status_wifi_failed", failed), ("status_cc_panel", cc_panel)]
+
+
+# SSH's and the browser console's status item (runtime/system/net_item.py):
+# the browser console serving with no page (the icon dim), a page with it
+# (lit), and the item's rows with SSH serving too, a session in it.
+NET_HANDHELD = ("net_bar_waiting", "net_bar_lit", "net_panel")
+NET_DESK = ("net_desk_waiting", "net_desk_lit", "net_desk_menu")
+
+
+class _NetServer:
+    """moy_ssh as ssh_service reads it: a connection served or not."""
+
+    session = False
+
+    def in_session(self):
+        return self.session
+
+
+def _net_plan(ws, cfg):
+    """The browser console turned on through its funnel (its webhost the
+    golden one, no page with it), then a page with it, then SSH serving with
+    a session too and the item's rows open: on a handheld the control
+    center, on a P4 (the desk, console mode) the item's menu."""
+    from runtime import net_item, ssh_service
+    from runtime.status_items import ITEMS
+    drv_frame = lambda: (ws.frame(_DT), ws.frame(_DT))
+    desk = cfg["windowed"] and not cfg.get("console")
+
+    def waiting():
+        if desk:
+            ws.home.open_desk()
+        else:
+            ws.home.go_home()
+        ws.webhost = _GoldenWebHost()
+        ws.web.turn(True, show=False)
+        net_item.NET.attach(ws)
+        drv_frame()
+        assert ITEMS.count() == 1 and ITEMS.at(0).state == net_item.WAITING_STATE
+
+    def lit():
+        ws.webhost.browsing = True
+        drv_frame()
+
+    def panel():
+        srv = _NetServer()
+        srv.session = True
+        ssh_service._N = srv
+        ssh_service._state["serving"] = True
+        ssh_service._state["name"] = "moybyte-beef"
+        drv_frame()
+        assert ITEMS.at(0).state == net_item.LIT_STATE
+        ws._golden_popover = True
+        if cfg["windowed"]:
+            ws.notices.open_status_menu(ITEMS.at(0))
+            assert ws.sysmenu.open and ws.sysmenu.widget == "status"
+        else:
+            ws.widget_tap("control")
+            assert ws.sysmenu.open and ws.sysmenu.widget == "control"
+
+    names = NET_DESK if desk else NET_HANDHELD
+    return list(zip(names, (waiting, lit, panel)))
 
 
 MUSIC_HANDHELD = ("music_radio", "music_radio_connecting", "music_files", "music_files_empty",
@@ -2987,6 +3065,8 @@ def surface_names(config_name):
         return ["music_noaudio"]
     if cfg.get("plan") == "status":
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
+    if cfg.get("plan") == "net":
+        return list(NET_DESK if cfg["windowed"] and not cfg.get("console") else NET_HANDHELD)
     if cfg.get("plan") == "osk":
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
     if cfg.get("plan") == "pad":

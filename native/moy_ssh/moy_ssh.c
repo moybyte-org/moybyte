@@ -818,6 +818,10 @@ int moy_ssh_serve_one(int lfd, int wait_ms) {
     return 0;
 }
 
+int moy_ssh_in_session(void) {
+    return g != NULL && __atomic_load_n(&g->lfd, __ATOMIC_RELAXED) >= 0;
+}
+
 void moy_ssh_stats(moy_ssh_stats_t *out) {
     if (g == NULL) {
         memset(out, 0, sizeof *out);

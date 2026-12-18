@@ -162,6 +162,9 @@ class _SshServer(object):
     def parked(self):
         return True
 
+    def in_session(self):
+        return False
+
     def stats(self):
         return (0, 0, 0, 0, 0, 0, 0, self.on)
 

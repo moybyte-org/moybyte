@@ -460,6 +460,10 @@ int moy_web_signout(void);
 #define MOY_WEB_OPEN_MAX 128
 #define MOY_WEB_OPEN_MS 15000u
 int moy_web_open(const char *path, int on);
+// 1 while a page is with the console: the host serves and a request came
+// within MOY_WEB_OPEN_MS (an open page asks every few seconds: its sync's
+// heartbeat, GET /sync every 3 s, worker.js HEARTBEAT_MS).
+int moy_web_page(void);
 size_t moy_web_opens(char *out, size_t cap);
 
 // The parked request: 1 and its spans (good until moy_web_answer), or 0.

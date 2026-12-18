@@ -672,6 +672,9 @@ def _processes_reset():
     DM = sys.modules.get("runtime.dev_media")
     if DM is not None:
         DM._HEARD[0] = None
+    NI = sys.modules.get("runtime.net_item")
+    if NI is not None:
+        NI.NET.attach(None)
     SL = sys.modules.get("runtime.shell_layout")
     if SL is not None:
         SL.ITEMS[0] = 0

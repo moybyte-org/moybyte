@@ -211,6 +211,8 @@ import scheduler as _scheduler
 
 # The SSH server, served at the first frame where a password is set.
 import ssh_service as _ssh
+# SSH's and the browser console's status item, read on every frame.
+from net_item import NET as _NET
 import open_guard
 
 
@@ -3715,7 +3717,8 @@ class Workstation:
         holding `autostart`, those a VM stop paused (scheduler.boot), and the
         SSH server where a password is set and its switch is on
         (ssh_service.boot), the browser console where its switch is on
-        (web_console.boot), the crontab's lines (cron.boot), and Music's
+        (web_console.boot), the crontab's lines (cron.boot), the status
+        item of those two (net_item, read every frame after), and Music's
         card in the bar for every run
         of the media service, the one a VM stop left playing first
         (dev_media.listen, music_app.follow), and every frame after for one a
@@ -3731,6 +3734,7 @@ class Workstation:
             except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
                 print("Moybyte browser console: %s" % (exc,))
         _cron.boot(self)
+        _NET.attach(self)
         media = _devices.api("media")
         if media is not None:
             media.listen(self._music_follows)
@@ -3779,6 +3783,7 @@ class Workstation:
         media = _MEDIA[0]
         if media is not None:
             media.frame()             # a stream a compiled program's handle started
+        _NET.frame()                  # SSH or the browser console moved: its status item
         if sched.mail_owed():
             sched.mail()              # messages the input sent: served before the draw
         if self._press_owed:

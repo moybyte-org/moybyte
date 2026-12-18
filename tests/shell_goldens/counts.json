@@ -549,6 +549,16 @@
     "music_desk_files": [40, 47],
     "music_desk_menu": [62, 75]
   },
+  "p4_1024x600_cs2_fs1_net": {
+    "net_desk_lit": [0, 0],
+    "net_desk_menu": [10, 18],
+    "net_desk_waiting": [0, 0]
+  },
+  "p4_1024x600_cs2_fs1_net_console": {
+    "net_bar_lit": [0, 0],
+    "net_bar_waiting": [0, 0],
+    "net_panel": [10, 18]
+  },
   "p4_1024x600_cs2_fs1_osk": {
     "osk_desk_code": [0, 0],
     "osk_desk_name": [34, 14],
@@ -1219,6 +1229,11 @@
     "music_nowifi": [10, 13],
     "music_radio": [32, 31],
     "music_radio_connecting": [31, 31]
+  },
+  "tdeck_320x240_fs1_net": {
+    "net_bar_lit": [0, 0],
+    "net_bar_waiting": [0, 0],
+    "net_panel": [48, 21]
   },
   "tdeck_320x240_fs1_pad": {
     "pad_editor_code": [8, 15],

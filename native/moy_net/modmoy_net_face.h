@@ -88,6 +88,11 @@ static mp_obj_t face_moy_net_web_open(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_net_web_open_obj, face_moy_net_web_open);
 
+static mp_obj_t face_moy_net_web_page(void) {
+    return mp_obj_new_bool(moy_web_page());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_web_page_obj, face_moy_net_web_page);
+
 static mp_obj_t face_moy_net_web_answer(mp_obj_t a0) {
     mp_buffer_info_t resp_b;
     mp_get_buffer_raise(a0, &resp_b, MP_BUFFER_READ);
@@ -235,6 +240,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
     { MP_ROM_QSTR(MP_QSTR_web_state), MP_ROM_PTR(&face_moy_net_web_state_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_events), MP_ROM_PTR(&face_moy_net_web_events_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_open), MP_ROM_PTR(&face_moy_net_web_open_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_web_page), MP_ROM_PTR(&face_moy_net_web_page_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_answer), MP_ROM_PTR(&face_moy_net_web_answer_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_stamp), MP_ROM_PTR(&face_moy_net_web_stamp_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_page_at), MP_ROM_PTR(&face_moy_net_page_at_obj) }, \
