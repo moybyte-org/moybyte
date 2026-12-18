@@ -923,6 +923,7 @@ _DOC_SIGS = (
     ("uit_doc_text_len", [_P], _Z),
     ("uit_doc_text_copy", [_P, c.c_char_p], None),
     ("uit_doc_line", [_P, c.c_int32, c.POINTER(_Z)], c.POINTER(c.c_char)),
+    ("uit_doc_hashes", [_P, c.POINTER(c.c_uint32)], None),
     ("uit_doc_set_line", [_P, c.c_int32, _S, _Z], _I),
     ("uit_doc_view", [_P, c.c_int32, c.c_int32], None),
     ("uit_doc_reveal", [_P], None),
@@ -1044,6 +1045,13 @@ class _Lines:
 
     def __iter__(self):
         return iter([self[i] for i in range(len(self))])
+
+    def hashes(self):
+        """Each line's hash (uit_doc_hashes), as a tuple."""
+        n = len(self)
+        out = (c.c_uint32 * max(n, 1))()
+        _dlib().uit_doc_hashes(self._d._p, out)
+        return tuple(out[:n])
 
 
 class _View:

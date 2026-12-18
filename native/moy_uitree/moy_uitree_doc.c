@@ -316,6 +316,17 @@ int32_t uit_doc_line_chars(const uit_doc_t *d, int32_t i)
     return i >= 0 && i < d->nl ? len_of(d, i) : 0;
 }
 
+void uit_doc_hashes(const uit_doc_t *d, uint32_t *out)
+{
+    for (int32_t r = 0; r < d->nl; r++) {
+        const uit_line_t *l = &d->ln[r];
+        uint32_t h = 2166136261u;
+        for (uint32_t i = 0; i < l->n; i++)
+            h = (h ^ (uint8_t)l->p[i]) * 16777619u;
+        out[r] = h & 0x3fffffffu;
+    }
+}
+
 int uit_doc_set_line(uit_doc_t *d, int32_t i, const char *s, size_t n)
 {
     if (i < 0 || i >= d->nl || d->read_only || memchr(s, '\n', n))

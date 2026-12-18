@@ -6758,12 +6758,24 @@ static int te_shown(uit_t *e)
     return k >= 0 && k < e->nnodes && NODE(k)->kind == UIT_TEXT_EDITOR && te_doc(e, k) ? k : -1;
 }
 
+// Whether node k is drawn inside a popover (its focus is gone with it once that closes).
+static int in_popover(uit_t *e, int k)
+{
+    for (; k >= 0 && k != (int)UIT_NONE; k = NODE(k)->parent)
+        if (NODE(k)->kind == UIT_POPOVER)
+            return 1;
+    return 0;
+}
+
 static int te_keys(uit_t *e, int flags)
 {
     int k = te_shown(e);
     if (k < 0 || (flags & UIT_DK_REST) || popover_of(e) >= 0 || uit_dialog(e) >= 0 || te_doc(e, k)->read_only)
         return -1;
-    if (e->has_focused && (e->focused.kind == UIT_FIELD || e->focused.kind == UIT_LINK))
+    // a field or link keeps the keys; one a popover drew is no focus once the popover has
+    // closed (a row's action closes it, and the key typed before the next frame is the text's)
+    if (e->has_focused && (e->focused.kind == UIT_FIELD || e->focused.kind == UIT_LINK) &&
+        !(e->focused.node < e->nnodes && in_popover(e, e->focused.node)))
         return -1;
     return k;
 }

@@ -96,6 +96,10 @@ size_t uit_doc_text_len(const uit_doc_t *d);
 void uit_doc_text_copy(const uit_doc_t *d, char *out);      // uit_doc_text_len bytes
 const char *uit_doc_line(const uit_doc_t *d, int32_t i, size_t *n);
 int32_t uit_doc_line_chars(const uit_doc_t *d, int32_t i);
+// Each line's hash into out[0..nl): 30 bits of FNV-1a over its bytes, so a reader that keeps
+// what it made of each line (the Code tab's completion) finds the lines that moved without
+// making every line a string.
+void uit_doc_hashes(const uit_doc_t *d, uint32_t *out);
 int uit_doc_set_line(uit_doc_t *d, int32_t i, const char *s, size_t n);
 void uit_doc_view(uit_doc_t *d, int32_t cols, int32_t rows);
 void uit_doc_reveal(uit_doc_t *d);                          // the caret into the view, a cell in
