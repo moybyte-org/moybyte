@@ -337,7 +337,7 @@ def test_another_build_lists_its_release_s_official_carts_by_api_level(tmp_path,
     for c in ahead:
         if c["id"] in newer:
             assert "Needs a newer firmware" in ci.newer_why(c)
-            assert "API level %d" % (moy_store_base.API_LEVEL + 1) in ci.newer_why(c)
+            assert "API level %d" % c["moybyte"]["api"] in ci.newer_why(c)
 
 
 def test_a_python_built_in_from_anywhere_else_is_still_refused():
@@ -493,10 +493,13 @@ def test_moybyte_island_on_a_c3_and_on_a_console_before_level_2(tmp_path, keys, 
     assert sorted(os.listdir(os.path.join(root, folder))) == sorted(os.listdir(SEEDS / folder))
     monkeypatch.setattr(ci, "entry_max", most)
     c, = [c for c in ci.parse_index(routes[OWN], OWN, OWN) if c["folder"] == folder]
-    assert c["moybyte"]["api"] == 2 <= moy_store_base.API_LEVEL
+    # the film's shared sounds play by offset and length (sfx, API 7): a console
+    # before that would play each whole, so it names the level and is refused there
+    api = c["moybyte"]["api"]
+    assert api == 7 <= moy_store_base.API_LEVEL
     assert ci.newer_why(c) is None
-    monkeypatch.setattr(moy_store_base, "API_LEVEL", 1)
-    assert "API level 2" in ci.newer_why(c)
+    monkeypatch.setattr(moy_store_base, "API_LEVEL", api - 1)
+    assert "API level %d" % api in ci.newer_why(c)
 
 
 def _rows(root, carts):
