@@ -376,6 +376,7 @@ def test_chrome_size_steps_live_and_persists(tmp_path):
     _step_chrome(ws)
     assert ws.layout.cs == 2 and ws.layout.fs == 1             # text stays 1x
     assert ws.system.get("chrome_scale") == 2
+    ws.prefs.write_now()                                       # the reboot's way out
     again = _desk(tmp_path)                                    # the same store, rebooted
     assert again.look.chrome_scale == 2 and again.layout.cs == 2
     _appearance(again)

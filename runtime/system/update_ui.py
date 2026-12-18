@@ -425,6 +425,7 @@ class UpdateUI:
             # re-verifying against the exact npl minefield the D-tail mapped.
             if _ticks_diff(_ticks_ms(), self._upd_at) >= 1500:
                 try:
+                    self.ws.prefs.write_now()   # what a write-behind holds
                     self.ws.updater.reset()
                 except Exception:
                     self._upd_phase = "error"
@@ -554,6 +555,7 @@ class UpdateUI:
             if _ticks_diff(_ticks_ms(), self._upd_at) >= 1200:
                 self._leave_every_surface()
                 try:
+                    self.ws.prefs.write_now()   # what a write-behind holds
                     u.reset()
                 except Exception:
                     self._upd_phase = "error"

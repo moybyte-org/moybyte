@@ -249,6 +249,7 @@ def test_a_healthy_wallpaper_boots_for_free_once_proven(tmp_path, monkeypatch):
     assert len(writes) == 1
     assert writes[0][WALLPAPER_KEY]["open"] == "calm"   # written before it ran
     _paint(ws)
+    ws.prefs.write_now()                    # the heal, the write-behind's write landed
     assert len(writes) == 2
     assert ws.wallpaper_guard.strikes("calm") == 0
     assert ws.wallpaper_guard.last_open() is None
@@ -257,6 +258,7 @@ def test_a_healthy_wallpaper_boots_for_free_once_proven(tmp_path, monkeypatch):
         del writes[:]
         ws = build_ws(tmp_path)
         _paint(ws, 10)
+        ws.prefs.write_now()
         assert writes == [], "a proven wallpaper wrote on boot"
         assert ws.wallpaper._wp_draw is not None
 
@@ -267,6 +269,7 @@ def test_a_healthy_wallpaper_boots_for_free_once_proven(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     assert len(writes) == 1
     _paint(ws)
+    ws.prefs.write_now()
     assert len(writes) == 2
 
     # So is a new firmware build.
@@ -285,6 +288,7 @@ def test_the_windowed_desk_heals_it_too(tmp_path, monkeypatch):
     _paint(ws)
     assert ws.wallpaper_guard.strikes("calm") == 0
     assert ws.wallpaper_guard.last_open() is None
+    ws.prefs.write_now()                    # the reboot's way out
     writes = _count_writes(monkeypatch)
     ws = build_desktop_ws(tmp_path)
     _paint(ws, 10)

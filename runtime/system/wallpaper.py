@@ -570,8 +570,10 @@ class Wallpaper:
             self._wp_pics = pics
             return
         guard = getattr(ws, "wallpaper_guard", None)
-        if guard is not None and not guard.arm(ws.look.wp_id_for(cart),
-                                               self._proof(cart)):
+        armed = guard is None or guard.arm(ws.look.wp_id_for(cart), self._proof(cart))
+        if guard is not None:
+            ws.prefs.write_now()    # the strike on the medium before the cart's code runs
+        if not armed:
             self._refused = cart.get("title") or "Wallpaper"
             return
         try:

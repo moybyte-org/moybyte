@@ -2371,6 +2371,7 @@ class DevChannel:
                 print("REMOTE kcrash: no kernel on this board")
                 return
             ws.app_guard.arm(parts[1] if len(parts) > 1 else "kernel-test")
+            ws.prefs.write_now()        # the strike on the card before the fault
             moy_crash.panic(parts[2] if len(parts) > 2 else "fault")
             return
         if cmd == "khang":
@@ -2390,6 +2391,7 @@ class DevChannel:
                 print("REMOTE khang: the console's loop has not armed the watchdog")
                 return
             ws.app_guard.arm(parts[1] if len(parts) > 1 else "kernel-test")
+            ws.prefs.write_now()        # the strike on the card before the fault
             print("REMOTE khang: hanging, the watchdog fires in %ds" % (armed[1] // 1000))
             while True:
                 pass

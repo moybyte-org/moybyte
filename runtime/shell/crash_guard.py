@@ -298,7 +298,8 @@ class CrashGuard:
         return d
 
     def _commit(self, d):
-        """Write the slot back: the store persists it before this returns."""
+        """Write the slot back into the rows; an arm's caller lands it on the
+        medium before the cart's code runs (SystemStore.write_now)."""
         self._store.set(self._key, d)
 
     def strikes(self, cid):
