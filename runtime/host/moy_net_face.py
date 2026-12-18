@@ -8,10 +8,11 @@ import face_ctypes as _f
 
 __all__ = (
     "sync_path", "sync_song", "web_stop", "web_cable", "web_key_drop", "web_signout",
-    "web_poll", "web_state", "web_events", "web_answer", "web_stamp", "page_at", "page_state",
-    "page_why", "page_online", "page_say", "page_asked", "wc_off", "wc_poll", "dns_port",
-    "dns_poll", "dns_stop", "wc_park", "ota_dl_step", "ota_dl_finish", "ota_cancel",
-    "ota_slot_write", "ota_slot_close", "ota_c6_commit", "ota_state", "http_close", "PW_ITER",
+    "web_poll", "web_task", "web_state", "web_events", "web_open", "web_answer", "web_stamp",
+    "page_at", "page_state", "page_why", "page_online", "page_say", "page_asked", "wc_off",
+    "wc_poll", "dns_port", "dns_poll", "dns_stop", "ota_dl_step", "ota_dl_finish",
+    "ota_cancel", "ota_slot_write", "ota_slot_close", "ota_c6_commit", "ota_state",
+    "http_close", "PW_ITER",
 )
 
 PW_ITER = 32768
@@ -47,6 +48,7 @@ class moy_sync_store_t(_c.Structure):
         ("shelf_cap", _c.c_size_t),
         ("apps", _c.c_char_p),
         ("spend", _c.c_int),
+        ("held", _c.CFUNCTYPE(_c.c_int, _c.c_int, _c.c_char_p, _c.c_size_t)),
     ]
 
 
@@ -107,7 +109,6 @@ class moy_ota_state_t(_c.Structure):
 class moy_wc_state_t(_c.Structure):
     _fields_ = [
         ("state", _c.c_uint8),
-        ("parked", _c.c_uint8),
         ("dialled", _c.c_uint8),
         ("port", _c.c_uint16),
         ("ip", _c.c_uint32),
@@ -134,8 +135,10 @@ _SIGS = (
     ("moy_web_key_drop", [_c.c_char_p], _c.c_int),
     ("moy_web_signout", [], _c.c_int),
     ("moy_web_poll", [], _c.c_int),
+    ("moy_web_task", [_c.c_int], _c.c_int),
     ("moy_web_state", [_c.POINTER(moy_web_state_t)], None),
     ("moy_web_events", [], _c.c_uint32),
+    ("moy_web_open", [_c.c_char_p, _c.c_int], _c.c_int),
     ("moy_web_answer", [_c.c_void_p, _c.c_size_t], None),
     ("moy_web_stamp_text", [], _c.c_char_p),
     ("moy_page_at", [_c.c_char_p], None),
@@ -149,7 +152,6 @@ _SIGS = (
     ("moy_dns_port", [], _c.c_uint16),
     ("moy_dns_poll", [], _c.c_int),
     ("moy_dns_stop", [], None),
-    ("moy_wc_park", [_c.c_int], None),
     ("moy_ota_dl_step", [_c.c_uint32], _c.c_int),
     ("moy_ota_dl_finish", [], _c.c_int),
     ("moy_ota_cancel", [], None),
@@ -195,6 +197,10 @@ def web_poll():
     return bool(_lib().moy_web_poll())
 
 
+def web_task(on):
+    return bool(_lib().moy_web_task(int(on)))
+
+
 def web_state():
     out = moy_web_state_t()
     _lib().moy_web_state(_c.byref(out))
@@ -204,6 +210,10 @@ def web_state():
 
 def web_events():
     return _lib().moy_web_events()
+
+
+def web_open(path, on):
+    return bool(_lib().moy_web_open(_f.cstr(path), int(on)))
 
 
 def web_answer(resp):
@@ -257,10 +267,6 @@ def dns_poll():
 
 def dns_stop():
     _lib().moy_dns_stop()
-
-
-def wc_park(on):
-    _lib().moy_wc_park(int(on))
 
 
 def ota_dl_step(max_bytes):

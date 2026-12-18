@@ -1023,7 +1023,7 @@ def test_the_web_build_reaches_no_board_only_name_unprobed():
         if face.exists():
             absent[mod] |= _gated_table_names(face.read_text(encoding="utf-8"), flag)
     assert {"DsiCompositor", "RotatedCompositor", "front"} <= absent["moy_glass"]
-    assert {"web_start", "wc_park", "ota_verify", "dns_start"} <= absent["moy_net"]
+    assert {"web_start", "wc_on", "web_open", "ota_verify", "dns_start"} <= absent["moy_net"]
     assert not absent["moy_net"] & {"encode_batch", "sync_batch", "sync_apply"}
     assert {"keyboard", "touch", "trackball", "ble"} <= absent["moy_input"]
     assert not absent["moy_input"] & {

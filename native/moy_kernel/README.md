@@ -68,6 +68,7 @@ every lock is empty and nothing blocks.
 | `moy_fetch`, `moy_lora`, `usbdisk` | their request rows | a critical section (`moy_fetch.c`), the radio's timed mutex (`moy_lora.c`), a binary semaphore (`moy_usbdisk.c`); each woken by a task notification |
 | `moy_svc` (a Lua service), `moy_elf` (a compiled program's thread) | the kernel's tables through their APIs: status, notes, items, devices, leases | `moy_sync.h`'s lock, the lease lock; the VM only by a hop |
 | `moy_sh` (a shell runner), a terminal's face (SSH, serial, web) | the store, the process table, their session | the store's lock (`moy_store_lock`); the VM only by a hop |
+| `moy_web`, the webhost's server (a console's while it serves) | its sockets, its request buffers, the store | the store's lock and its bus gate; the hand-off to the VM (the parked request, its answer, the shelf) under the webhost's own lock, the VM's control calls between its passes (`moy_webhost.c`, THE SERVER'S TASK); the VM never |
 | `moy_pake`, the web login's key job | its one job record | atomics, its handle under a critical section, and a task notification (`moy_webauth.c`) |
 | `moy_radio`, the ESP-NOW link's service | the radio's two lanes and the frame it hands the radio | the ring's latch (`moy_link.c`, THE SERVICE); woken by a task notification; the VM never |
 | `moy_live`, the live socket's bridge (one a page's socket) | that socket, the radio's link and ring | atomics on the socket it serves, the ring's latch (`moy_live.c`, `moy_link.c`); the VM never |

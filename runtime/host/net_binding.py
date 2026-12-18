@@ -106,6 +106,7 @@ _SIGS = (
                              ctypes.c_char_p, ctypes.c_char_p], _I),
     ("moy_web_events", [], ctypes.c_uint32),
     ("moy_web_shelf", [ctypes.c_void_p, _Z], _Z),
+    ("moy_web_opens", [ctypes.c_void_p, _Z], _Z),
     ("moy_web_take", [ctypes.POINTER(ctypes.c_void_p), _PZ,
                       ctypes.POINTER(ctypes.c_void_p), _PZ,
                       ctypes.POINTER(ctypes.c_void_p), _PZ], _I),
@@ -185,7 +186,6 @@ _SIGS = (
     ("moy_wc_off", [_P], None),
     ("moy_wc_poll", [], _I),
     ("moy_wc_state", [ctypes.c_void_p], None),
-    ("moy_wc_park", [_I], None),
     ("moy_wc_url", [ctypes.c_void_p, _Z, _I], _Z),
     ("moy_c6_version", [], _I),
     ("moy_clock_state", [ctypes.POINTER(ctypes.c_int64)], _I),
@@ -415,14 +415,14 @@ def wc_on(port, carts, files, kinds, system, defer, ip, apps=None):
 
 
 def wc_state():
-    """(state, parked, dialled, port, ip or None, err)"""
+    """(state, dialled, port, ip or None, err)"""
     st = _WcState()
     _lib().moy_wc_state(ctypes.byref(st))
     ip = None
     if st.ip:
         ip = "%d.%d.%d.%d" % (st.ip & 255, (st.ip >> 8) & 255,
                               (st.ip >> 16) & 255, st.ip >> 24)
-    return (st.state, bool(st.parked), bool(st.dialled), st.port, ip, st.err)
+    return (st.state, bool(st.dialled), st.port, ip, st.err)
 
 
 def wc_phase(port):
@@ -519,6 +519,14 @@ def web_shelf():
     n = _lib().moy_web_shelf(buf, _SHELF_BYTES)
     if n == _SHELF_ALL:
         return None
+    return tuple(x.decode("utf-8") for x in buf.raw[:n].split(b"\0") if x)
+
+
+def web_opens():
+    """The paths the page holds open (moy_net.h, THE TWO WRITERS)."""
+    cap = 8 * 128 + 1
+    buf = ctypes.create_string_buffer(cap)
+    n = _lib().moy_web_opens(buf, cap)
     return tuple(x.decode("utf-8") for x in buf.raw[:n].split(b"\0") if x)
 
 

@@ -18,6 +18,8 @@
 //   POST /sync                                 sealed: a batch applied
 //   POST /sync of the system root              sealed: parked for the VM when it
 //                                              answers /console.json, else 400
+//   GET, POST /open                            sealed: what the board holds open, and
+//                                              (POST) what the page does (THE TWO WRITERS)
 //   GET, POST /gpio                            sealed: the board's pins, where it has a table (moy_gpio.c)
 //   GET  /term (Upgrade: websocket)            sealed: the board's shell, the socket handed
 //                                              to the web terminal's bridge (native/moy_tty)
@@ -114,6 +116,23 @@
 // bytes in hex, since a query here is never percent-decoded; it names one
 // file of the music folder itself, no folder and no hidden name.
 //
+// THE TWO WRITERS (owner, 2026-11-10, #256: the console serves its page in
+// the background, its own glass live). What one side holds open is
+// read-only to the other: a cart folder or a file, named root-qualified
+// ("carts/hop.moy", "files/Notes/a.txt"), and a path holds every path under
+// it. The board's are the VM's (moy_web_open: the Editor's cart, a document
+// an app has open), each refused while the page holds it; the page's are
+// its POST /open {"open": [path, ...]}, the whole set each time, kept
+// MOY_WEB_OPEN_MS from the last, a path the board holds refused. Both
+// answer {"board": [...], "refused": [...]}. A batch op under a path the
+// board holds is refused "open on the board" (moy_sync_store_t's held), so
+// no write of the page's lands on what the board is editing.
+//
+// THE SERVER'S TASK (moy_web_task): on a console the passes below are a
+// task's of its own, so a page load, a sign-in or a slow client never
+// holds the console's frame; the VM takes and answers what is parked for
+// it and reads the events and the shelf, under the webhost's own lock.
+//
 // THE GOODBYE: a stop with a reason answers every request, ahead of the sign-in,
 // with {"error":"closing","why":...} for MOY_WEB_CLOSING_MS before the socket
 // closes, so the page can tell a console switched off from one unplugged.
@@ -123,12 +142,25 @@
 // a band in flight is the documented Cache/MMU panic.
 
 #include "moy_cold.h"
+#include "moy_platform.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#ifdef ESP_PLATFORM
+#include "lwip/sockets.h"
+#else
+#include <sys/select.h>
+#endif
+#ifdef MOY_ON_BOARD
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "moy_tasks.h"
+#elif defined(MOY_THREADS)
+#include <pthread.h>
+#endif
 
 #include "moy_sb.h"
 #include "moy_codec.h"
@@ -225,6 +257,16 @@ static const struct {
 
 enum { SI_AUTH, SI_SEALING, SI_HANDING };
 
+// THE SERVER'S TASK (moy_net.h, moy_web_task; the passes, below).
+#define WAITING 6                       // accepted connections waiting for their request
+#define TASK_TICK_MS 20                 // a pass at least this often
+#define TASK_SOON_MS 2                  // ...and this often while an answer is owed it
+
+typedef struct {
+    int fd;                             // -1: none
+    uint32_t peer, at;                  // its source, and moy_net_ms of its accept
+} waiting_t;
+
 typedef struct {
     int fd;                             // -1: none
     uint8_t state;                      // SI_*
@@ -271,6 +313,21 @@ typedef struct {
     char *io;                       // READ_CHUNK + 4 (a UTF-8 carry)
     char *b64;                      // BIN_CHUNK / 3 * 4
     uint32_t peer;                  // the request's source
+    waiting_t wait[WAITING];        // accepted, their requests not yet readable
+    // THE PASSES: `run` is held by whoever runs one (the task, or the VM's
+    // own poll where no task runs) and by the VM's control calls; `mu` by
+    // the hand-off to the VM alone, never across a socket or the store.
+    moy_mutex_t run, mu;
+    uint8_t want_task;              // the passes are the task's (moy_web_task)
+    uint8_t tasked;                 // ...and it runs
+    uint8_t ask;                    // a control call waits for `run`: the pass ends its request
+    uint8_t park;                   // (mu) a parked request waits for the VM
+    uint32_t taken_at;              // (mu) when the VM took it
+    char *ans;                      // (mu) the VM's answer to it, for the pass to send
+    size_t ans_n;
+    // THE TWO WRITERS (below), under `mu`: the board's open paths and the page's
+    char opens[2][MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
+    uint32_t page_at;               // the page's last POST /open
 } web_t;
 
 static web_t *W;
@@ -323,6 +380,11 @@ static int ensure(void) {
     for (int i = 0; i < SIGNINS; i++) {
         w->si[i].fd = -1;
     }
+    for (int i = 0; i < WAITING; i++) {
+        w->wait[i].fd = -1;
+    }
+    moy_mutex_init(&w->run, true);
+    moy_mutex_init(&w->mu, false);
     W = w;
     return 1;
 }
@@ -388,10 +450,58 @@ static int parked(void) {
     return W->pfd >= 0 || W->plive;
 }
 
+// The request just parked, shown to the VM (moy_web_take).
+static void park_now(void) {
+    W->parked_at = moy_net_ms();
+    moy_mutex_lock(&W->mu);
+    W->park = 1;
+    W->taken = 0;
+    moy_mutex_unlock(&W->mu);
+}
+
+// The park over (answered, late or stopped): `mu`'s side of it cleared, the
+// VM's answer if one came handed back to the caller.
+static char *park_end(size_t *n) {
+    moy_mutex_lock(&W->mu);
+    char *a = W->ans;
+    *n = W->ans_n;
+    W->ans = NULL;
+    W->ans_n = 0;
+    W->park = 0;
+    W->taken = 0;
+    moy_mutex_unlock(&W->mu);
+    return a;
+}
+
+// A control call of the VM's (a start, a bind, a stop, a pack): the pass in
+// hand ends its request at the next piece it writes, and the call runs
+// between passes, never inside one.
+static void hold(void) {
+    __atomic_store_n(&W->ask, 1, __ATOMIC_RELEASE);
+    moy_mutex_lock(&W->run);
+    __atomic_store_n(&W->ask, 0, __ATOMIC_RELEASE);
+}
+
+static void unhold(void) {
+    moy_mutex_unlock(&W->run);
+}
+
+static void task_spawn(void);
+
+static int start(const moy_web_cfg_t *cfg);
+
 int moy_web_start(const moy_web_cfg_t *cfg) {
     if (!ensure()) {
         return MOY_ENOMEM;
     }
+    hold();
+    int rc = start(cfg);
+    task_spawn();
+    unhold();
+    return rc;
+}
+
+static int start(const moy_web_cfg_t *cfg) {
     // A folder that does not fit is refused, never cut short: a cut root names
     // some other folder, which every long root with that prefix then shares.
     if (!fits(cfg->carts) || !fits(cfg->files) || !fits(cfg->apps)
@@ -420,10 +530,20 @@ int moy_web_start(const moy_web_cfg_t *cfg) {
     return 0;
 }
 
+static int bind_at(uint16_t port);
+
 int moy_web_bind(uint16_t port) {
     if (!ensure()) {
         return MOY_ENOMEM;
     }
+    hold();
+    int rc = bind_at(port);
+    task_spawn();
+    unhold();
+    return rc;
+}
+
+static int bind_at(uint16_t port) {
     if (W->lfd >= 0) {
         if (W->port == port) {
             return 0;
@@ -454,25 +574,31 @@ static void stop_now(void) {
         signin_drop(i, 1001, "stopped");
     }
     W->plive = 0;                   // the page's socket asks again
+    size_t an;
+    moy_net_free(park_end(&an));
+    for (int i = 0; i < WAITING; i++) {
+        close_conn(&W->wait[i].fd);
+    }
     if (W->cur < 0) {
         req_done();                 // a stop from inside a route leaves serve() its request
     }
     W->closing = 0;
-    W->taken = 0;
-    W->events |= MOY_WEB_EV_STOPPED;
+    __atomic_fetch_or(&W->events, MOY_WEB_EV_STOPPED, __ATOMIC_RELAXED);
 }
 
 void moy_web_stop(const char *why) {
     if (W == NULL) {
         return;
     }
+    hold();
     if (why == NULL) {
         stop_now();
-        return;
+    } else {
+        copy_str(W->why, sizeof(W->why), why);
+        W->closing = 1;
+        W->closing_at = moy_net_ms();
     }
-    copy_str(W->why, sizeof(W->why), why);
-    W->closing = 1;
-    W->closing_at = moy_net_ms();
+    unhold();
 }
 
 int moy_web_auth(const char *system) {
@@ -519,7 +645,7 @@ void moy_web_state(moy_web_state_t *out) {
     out->serving = W->lfd >= 0 && !W->closing;
     out->listening = W->lfd >= 0;
     out->closing = W->closing;
-    out->parked = parked();
+    out->parked = __atomic_load_n(&W->park, __ATOMIC_ACQUIRE);
     out->port = W->port;
     out->requests = W->requests;
     out->events = W->events;
@@ -530,19 +656,21 @@ uint32_t moy_web_events(void) {
     if (W == NULL) {
         return 0;
     }
+    uint32_t e = __atomic_exchange_n(&W->events, 0u, __ATOMIC_ACQ_REL);
     if (moy_wa_paired()) {
-        W->events |= MOY_WEB_EV_PAIRED;
+        e |= MOY_WEB_EV_PAIRED;
     }
     if (moy_wa_claimed()) {
-        W->events |= MOY_WEB_EV_PASSWORD;
+        e |= MOY_WEB_EV_PASSWORD;
     }
-    uint32_t e = W->events;
-    W->events = 0;
     return e;
 }
 
 size_t moy_web_shelf(char *out, size_t cap) {
     size_t n = 0;
+    if (W != NULL) {
+        moy_mutex_lock(&W->mu);
+    }
     if (W != NULL && !W->shelf_all) {
         while (W->shelf[n] != '\0') {
             n += strlen(W->shelf + n) + 1u;
@@ -556,6 +684,7 @@ size_t moy_web_shelf(char *out, size_t cap) {
     if (W != NULL) {
         W->shelf[0] = '\0';
         W->shelf_all = 0;
+        moy_mutex_unlock(&W->mu);
     }
     return all ? MOY_WEB_SHELF_ALL : n;
 }
@@ -612,6 +741,11 @@ static void unprefix(out_t *o, const char **t, size_t *tn) {
 
 static void raw(out_t *o, const void *p, size_t n) {
     if (o->err || n == 0) {
+        return;
+    }
+    if ((o->fd >= 0 || o->lv != NULL) && W->tasked
+        && __atomic_load_n(&W->ask, __ATOMIC_ACQUIRE)) {
+        o->err = 1;                 // a control call waits: this answer ends here
         return;
     }
     if (o->lv != NULL) {
@@ -1191,12 +1325,213 @@ static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
     body(o, "}", 1);
 }
 
+// -- THE TWO WRITERS (the header) -----------------------------------------------------
+
+enum { OPEN_BOARD, OPEN_PAGE };
+
+static const char *root_name(int root) {
+    return root == MOY_SYNC_CARTS ? "carts" : root == MOY_SYNC_FILES ? "files"
+           : root == MOY_SYNC_APPS ? "apps" : NULL;
+}
+
+// Whether one of [a, a+an) and [b, b+bn) is the other or a folder holding it.
+static int overlaps(const char *a, size_t an, const char *b, size_t bn) {
+    size_t n = an < bn ? an : bn;
+    if (memcmp(a, b, n) != 0) {
+        return 0;
+    }
+    return an == bn || (an < bn ? b[an] == '/' : a[bn] == '/');
+}
+
+// The side's paths, the page's only while its last word is fresh. Under `mu`.
+static int side_live(int side) {
+    return side == OPEN_BOARD
+           || (uint32_t)(moy_net_ms() - W->page_at) < MOY_WEB_OPEN_MS;
+}
+
+static int side_holds(int side, const char *p, size_t n) {
+    for (int i = 0; side_live(side) && i < MOY_WEB_OPENS; i++) {
+        const char *h = W->opens[side][i];
+        if (h[0] && overlaps(h, strlen(h), p, n)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int moy_web_open(const char *path, int on) {
+    size_t n = path != NULL ? strlen(path) : 0;
+    if (!ensure() || n == 0 || n >= MOY_WEB_OPEN_MAX) {
+        return 0;
+    }
+    moy_mutex_lock(&W->mu);
+    char (*t)[MOY_WEB_OPEN_MAX] = W->opens[OPEN_BOARD];
+    int at = -1, free_at = -1;
+    for (int i = 0; i < MOY_WEB_OPENS; i++) {
+        if (strcmp(t[i], path) == 0) {
+            at = i;
+        } else if (!t[i][0] && free_at < 0) {
+            free_at = i;
+        }
+    }
+    int ok = 1;
+    if (!on) {
+        if (at >= 0) {
+            t[at][0] = '\0';
+        }
+    } else if (at < 0) {
+        ok = free_at >= 0 && !side_holds(OPEN_PAGE, path, n);
+        if (ok) {
+            memcpy(t[free_at], path, n + 1u);
+        }
+    }
+    moy_mutex_unlock(&W->mu);
+    return ok;
+}
+
+size_t moy_web_opens(char *out, size_t cap) {
+    size_t k = 0;
+    if (cap == 0) {
+        return 0;
+    }
+    if (W != NULL) {
+        moy_mutex_lock(&W->mu);
+        for (int i = 0; side_live(OPEN_PAGE) && i < MOY_WEB_OPENS; i++) {
+            size_t n = strlen(W->opens[OPEN_PAGE][i]);
+            if (n && k + n + 2u <= cap) {
+                memcpy(out + k, W->opens[OPEN_PAGE][i], n + 1u);
+                k += n + 1u;
+            }
+        }
+        moy_mutex_unlock(&W->mu);
+    }
+    out[k] = '\0';
+    return k;
+}
+
+// moy_sync_store_t's held: an op of the page's under a path the board holds.
+static int board_held(int root, const char *rel, size_t n) {
+    const char *r = root_name(root);
+    char p[MOY_WEB_OPEN_MAX + 8];
+    size_t rn = r != NULL ? strlen(r) : 0;
+    if (r == NULL || rn + 1u + n >= sizeof p) {
+        return 0;
+    }
+    memcpy(p, r, rn);
+    p[rn] = '/';
+    memcpy(p + rn + 1u, rel, n);
+    moy_mutex_lock(&W->mu);
+    int held = side_holds(OPEN_BOARD, p, rn + 1u + n);
+    moy_mutex_unlock(&W->mu);
+    return held;
+}
+
+// The side's paths as a JSON array's members. Under `mu`.
+static void open_list(out_t *o, char (*t)[MOY_WEB_OPEN_MAX], int live) {
+    int first = 1;
+    for (int i = 0; live && i < MOY_WEB_OPENS; i++) {
+        if (t[i][0]) {
+            body(o, first ? "" : ",", first ? 0 : 1);
+            jstr(o, t[i], strlen(t[i]));
+            first = 0;
+        }
+    }
+}
+
+// GET and POST /open (the header's THE TWO WRITERS).
+static void open_route(out_t *o, int post, const char *b, size_t bn) {
+    char refused[MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
+    int nref = 0;
+    if (post) {
+        const char *end = b + bn, *a = moy_json_ws(b, end);
+        const char *e = moy_json_value(a, end, 0), *v, *ve;
+        if (e == NULL || moy_json_kind(a, e) != MOY_JSON_OBJ
+            || !moy_json_get(a, e, "open", &v, &ve) || moy_json_kind(v, ve) != MOY_JSON_ARR) {
+            json(o, 400, "{\"error\":\"open\"}");
+            return;
+        }
+        char got[MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
+        int n = 0;
+        moy_json_iter_t it;
+        moy_json_iter(&it, v, ve);
+        const char *k, *ke, *s, *se;
+        while (n < MOY_WEB_OPENS && moy_json_next(&it, &k, &ke, &s, &se)) {
+            if (moy_json_kind(s, se) == MOY_JSON_STR
+                && moy_json_strlen(s, se) < MOY_WEB_OPEN_MAX) {
+                got[n][moy_json_strcut(s, se, got[n], MOY_WEB_OPEN_MAX - 1u)] = '\0';
+                n += got[n][0] != '\0';
+            }
+        }
+        moy_mutex_lock(&W->mu);
+        memset(W->opens[OPEN_PAGE], 0, sizeof W->opens[OPEN_PAGE]);
+        for (int i = 0, j = 0; i < n; i++) {
+            if (side_holds(OPEN_BOARD, got[i], strlen(got[i]))) {
+                memcpy(refused[nref++], got[i], MOY_WEB_OPEN_MAX);
+            } else {
+                memcpy(W->opens[OPEN_PAGE][j++], got[i], MOY_WEB_OPEN_MAX);
+            }
+        }
+        W->page_at = moy_net_ms();
+        moy_mutex_unlock(&W->mu);
+    }
+    o->status = 200;
+    chunked_head(o);
+    body(o, "{\"board\":[", 10);
+    moy_mutex_lock(&W->mu);
+    char board[MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
+    memcpy(board, W->opens[OPEN_BOARD], sizeof board);
+    moy_mutex_unlock(&W->mu);
+    open_list(o, board, 1);
+    body(o, "],\"refused\":[", 13);
+    for (int i = 0; i < nref; i++) {
+        body(o, i ? "," : "", i ? 1 : 0);
+        jstr(o, refused[i], strlen(refused[i]));
+    }
+    body(o, "]}", 2);
+    chunked_end(o);
+}
+
 // -- the routes ------------------------------------------------------------------------
 
+// The panel feeder drained, from a pass on the VM's task (moy_flush_drain is
+// the VM's call). The server's task's store ops wait at the bus gate each
+// takes instead (moy_vol.h, THE STORE'S LOCK).
+int moy_store_on_vm(void);
+#pragma weak moy_store_on_vm
+
 static void store_gate(void) {
-    if (moy_flush_drain != NULL) {
+    if (moy_flush_drain != NULL && (moy_store_on_vm == NULL || moy_store_on_vm())) {
         moy_flush_drain();
     }
+}
+
+// A batch's changed cart folders, `got` (moy_sync_store_t's list), added to
+// what the VM has not read yet (moy_web_shelf); `full`: some did not fit.
+static void shelf_add(const char *got, int full) {
+    moy_mutex_lock(&W->mu);
+    size_t n = 0;
+    while (W->shelf[n] != '\0') {
+        n += strlen(W->shelf + n) + 1u;
+    }
+    for (const char *k = got; *k && !W->shelf_all; k += strlen(k) + 1u) {
+        size_t kn = strlen(k) + 1u;
+        int have = 0;
+        for (const char *h = W->shelf; *h && !have; h += strlen(h) + 1u) {
+            have = strcmp(h, k) == 0;
+        }
+        if (have) {
+            continue;
+        }
+        if (n + kn + 1u > sizeof(W->shelf)) {
+            W->shelf_all = 1;
+            break;
+        }
+        memcpy(W->shelf + n, k, kn);
+        n += kn;
+        W->shelf[n] = '\0';
+    }
+    W->shelf_all |= (uint8_t)(full != 0);
+    moy_mutex_unlock(&W->mu);
 }
 
 static int path_is(const char *p, size_t n, const char *want) {
@@ -1385,21 +1720,23 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         json(o, 400, "{\"error\":\"no such store\"}");
         return 1;
     }
+    char shelf[MOY_WEB_SHELF_BYTES] = "";
     moy_sync_store_t s = {
         .carts = W->carts,
         .files = W->has_files ? W->files : NULL,
         .kinds = W->kinds[0] ? W->kinds : NULL,
         .journal = 1,
         .ts = moy_net_time(),
-        .shelf = W->shelf,
-        .shelf_cap = sizeof(W->shelf),
+        .shelf = shelf,
+        .shelf_cap = sizeof(shelf),
         .apps = W->has_apps ? W->apps : NULL,
         .spend = 1,                 // the request's own buffer, opened in place
+        .held = board_held,
     };
     moy_sync_result_t r;
-    store_gate();
     // the live socket's own page's changes are no news to it (moy_live.c, THE HINTS)
     int mine = moy_live_store_mine != NULL && moy_wa_holds(MOY_WA_LIVE, o->seal);
+    store_gate();
     if (mine) {
         moy_live_store_mine(1);
     }
@@ -1408,10 +1745,8 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         moy_live_store_mine(0);
     }
     if (r.shelf && batch.root == MOY_SYNC_CARTS) {
-        W->events |= MOY_WEB_EV_SHELF;
-        if (r.shelf & MOY_SYNC_SHELF_FULL) {
-            W->shelf_all = 1;
-        }
+        shelf_add(shelf, (r.shelf & MOY_SYNC_SHELF_FULL) != 0);
+        __atomic_fetch_or(&W->events, MOY_WEB_EV_SHELF, __ATOMIC_RELEASE);
     }
     if (r.refused) {
         printf("SYNC %u applied, %u refused: %s\n", (unsigned)r.applied,
@@ -1599,7 +1934,7 @@ static int gated(int post, int get, const char *p, size_t pn) {
                        || ((path_is(p, pn, "/files.json") || path_is(p, pn, "/media"))
                            && W->has_files)
                        || (path_is(p, pn, "/apps.json") && W->has_apps)))
-           || ((post || get) && path_is(p, pn, "/gpio"));
+           || ((post || get) && (path_is(p, pn, "/gpio") || path_is(p, pn, "/open")));
 }
 
 // A sealed route's request opened (`o->bn` its body's length, `o->seal` its
@@ -1685,6 +2020,10 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     }
     if (post && path_is(t, pn, "/sync")) {
         return sync_post(o, b, bn) ? ROUTE_DONE : ROUTE_PARKED;
+    }
+    if (path_is(t, pn, "/open") && (post || get)) {
+        open_route(o, post, b, bn);
+        return ROUTE_DONE;
     }
     const uint8_t *gpins;
     if (path_is(t, pn, "/gpio") && (post || get) && moy_gpio_pins != NULL
@@ -2149,8 +2488,7 @@ static int serve_live(void) {
     W->preq = r;
     W->pbn = o.bn;
     W->pseal = o.sealed;
-    W->taken = 0;
-    W->parked_at = moy_net_ms();
+    park_now();
     return 1;
 }
 
@@ -2499,8 +2837,7 @@ static void serve(int fd) {
     W->preq = r;
     W->pbn = o.bn;
     W->pseal = o.sealed;
-    W->taken = 0;
-    W->parked_at = moy_net_ms();
+    park_now();
 }
 
 // -- the door's browsers (moy_net.h) ----------------------------------------------
@@ -2577,10 +2914,114 @@ static void unpark_live(const char *resp, size_t n) {
     W->plive = 0;
 }
 
-int moy_web_poll(void) {
-    if (W == NULL) {
+// The parked request's end: the VM's answer sent once it came, or a 503
+// once nobody answered in MOY_WEB_DEFER_MS (from the park, or from the
+// VM's take, so a request the VM took is never pulled from under it). 1
+// when it ended.
+static int deliver(void) {
+    if (!parked()) {
         return 0;
     }
+    uint32_t now = moy_net_ms();
+    moy_mutex_lock(&W->mu);
+    uint32_t since = W->taken ? W->taken_at : W->parked_at;
+    int due = W->ans != NULL || (uint32_t)(now - since) >= MOY_WEB_DEFER_MS;
+    moy_mutex_unlock(&W->mu);
+    if (!due) {
+        return 0;
+    }
+    size_t n;
+    char *a = park_end(&n);
+    if (W->plive) {
+        unpark_live(a, n);
+    } else {
+        out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
+        if (a != NULL) {
+            answer_vm(&o, a, n);
+        } else {
+            json(&o, 503, "{\"error\":\"busy\"}");
+        }
+        close_conn(&W->pfd);
+    }
+    moy_net_free(a);
+    req_done();
+    moy_seal_wipe(&W->pseal, sizeof W->pseal);
+    return 1;
+}
+
+// THE WAITING CONNECTIONS. An accepted connection waits in a place of its
+// own until its request's first bytes are there to read, so a client that
+// connects and sends nothing (a browser's spare connection) holds no pass:
+// one silent for MOY_HTTP_RECV_MS is closed. The listener's connections are
+// taken while a place is free; past them the stack's backlog holds the rest.
+static int take_waiting(void) {
+    int did = 0;
+    for (int i = 0; i < WAITING; i++) {
+        if (W->wait[i].fd >= 0) {
+            continue;
+        }
+        uint32_t peer = 0;
+        int fd = moy_http_accept(W->lfd, &peer);
+        if (fd < 0) {
+            break;
+        }
+        W->wait[i] = (waiting_t){.fd = fd, .peer = peer, .at = moy_net_ms()};
+        did = 1;
+    }
+    return did;
+}
+
+// Up to `max` waiting connections whose bytes came, served oldest first;
+// the silent ones past their wait closed.
+static int serve_waiting(int max) {
+    int did = take_waiting();
+    fd_set rd;
+    FD_ZERO(&rd);
+    int top = -1;
+    for (int i = 0; i < WAITING; i++) {
+        if (W->wait[i].fd >= 0) {
+            FD_SET(W->wait[i].fd, &rd);
+            top = W->wait[i].fd > top ? W->wait[i].fd : top;
+        }
+    }
+    struct timeval tv = {0, 0};
+    if (top < 0 || select(top + 1, &rd, NULL, NULL, &tv) < 0) {
+        return did;
+    }
+    for (int served = 0; served < max && !parked();) {
+        int pick = -1;
+        for (int i = 0; i < WAITING; i++) {
+            waiting_t *w = &W->wait[i];
+            if (w->fd >= 0 && FD_ISSET(w->fd, &rd)
+                && (pick < 0 || (int32_t)(w->at - W->wait[pick].at) < 0)) {
+                pick = i;
+            }
+        }
+        if (pick < 0) {
+            break;
+        }
+        waiting_t w = W->wait[pick];
+        W->wait[pick].fd = -1;
+        W->peer = w.peer;
+        via_take(w.fd);
+        serve(w.fd);
+        did = 1;
+        served++;
+    }
+    uint32_t now = moy_net_ms();
+    for (int i = 0; i < WAITING; i++) {
+        if (W->wait[i].fd >= 0 && (uint32_t)(now - W->wait[i].at) >= MOY_HTTP_RECV_MS) {
+            close_conn(&W->wait[i].fd);
+            did = 1;
+        }
+    }
+    return did | take_waiting();
+}
+
+// One pass of the server: the sign-in's worker's answer, the goodbye, the
+// sockets signing in, the parked request's end, the live socket's next
+// request and the connections whose requests came. Under `run`.
+static int pass(int max) {
     later();
     moy_wa_poll();
     if (W->closing
@@ -2592,30 +3033,150 @@ int moy_web_poll(void) {
         return 0;
     }
     int did = signin_poll();
+    did |= deliver();
     if (parked()) {
-        if ((uint32_t)(moy_net_ms() - W->parked_at) < MOY_WEB_DEFER_MS) {
-            return 0;               // the request buffer is the parked one's
-        }
-        if (W->plive) {
-            unpark_live(NULL, 0);
-        } else {
-            out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
-            json(&o, 503, "{\"error\":\"busy\"}");
-            close_conn(&W->pfd);
-        }
-        req_done();
-        W->taken = 0;
+        return did;                 // the request buffer is the parked one's
     }
     did |= serve_live();
-    for (int i = 0; i < MOY_WEB_POLL_MAX && !parked(); i++) {
-        int fd = moy_http_accept(W->lfd, &W->peer);
-        if (fd < 0) {
-            break;
-        }
-        did = 1;
-        via_take(fd);
-        serve(fd);
+    if (!parked()) {
+        did |= serve_waiting(max);
     }
+    return did;
+}
+
+// -- THE SERVER'S TASK (moy_net.h, moy_web_task) -------------------------------------
+//
+// Where the passes are the task's, it runs one, lets `run` go, and waits on
+// the listener, the waiting connections and the sockets signing in, at most
+// TASK_TICK_MS (TASK_SOON_MS while an answer is owed it: the VM's, the
+// sign-in's worker's, a socket the live bridge is to take), so the console's
+// frame never carries a request, and the VM's calls meet it only at `mu`. It
+// is made while the host listens and ends when it stops listening.
+
+// The wait after a pass: what to wake on into `rd`, the highest descriptor
+// (-1: none), and how long.
+static int task_wait_set(fd_set *rd, uint32_t *ms) {
+    FD_ZERO(rd);
+    int top = -1, soon = parked() || W->afd >= 0 || W->asi >= 0;
+    int place = 0;
+    for (int i = 0; i < WAITING; i++) {
+        int fd = W->wait[i].fd;
+        place |= fd < 0;
+        if (fd >= 0) {
+            FD_SET(fd, rd);
+            top = fd > top ? fd : top;
+        }
+    }
+    if (W->lfd >= 0 && place && !parked()) {
+        FD_SET(W->lfd, rd);
+        top = W->lfd > top ? W->lfd : top;
+    }
+    for (int i = 0; i < SIGNINS; i++) {
+        signin_t *si = &W->si[i];
+        if (si->fd >= 0 && si->state == SI_HANDING) {
+            soon = 1;
+        } else if (si->fd >= 0) {
+            FD_SET(si->fd, rd);
+            top = si->fd > top ? si->fd : top;
+        }
+    }
+    *ms = soon ? TASK_SOON_MS : TASK_TICK_MS;
+    return top;
+}
+
+static void task_body(void) {
+    for (;;) {
+        while (__atomic_load_n(&W->ask, __ATOMIC_ACQUIRE)) {
+            moy_net_sleep_ms(1);    // a control call goes first
+        }
+        moy_mutex_lock(&W->run);
+        if (!W->want_task || (W->lfd < 0 && !W->closing)) {
+            W->tasked = 0;
+            moy_mutex_unlock(&W->run);
+            return;
+        }
+        pass(WAITING);
+        fd_set rd;
+        uint32_t ms;
+        int top = task_wait_set(&rd, &ms);
+        moy_mutex_unlock(&W->run);
+        // A descriptor a control call closes meanwhile ends the wait early
+        // (or answers EBADF): the next pass looks again under `run`.
+        struct timeval tv = {0, (long)ms * 1000L};
+        if (top < 0 || select(top + 1, &rd, NULL, NULL, &tv) < 0) {
+            moy_net_sleep_ms(ms);
+        }
+    }
+}
+
+#if defined(MOY_ON_BOARD)
+static void task_main(void *arg) {
+    (void)arg;
+    task_body();
+    moy_task_delete(MOY_TASK_WEB, NULL);
+}
+#elif defined(MOY_THREADS)
+static void *task_main(void *arg) {
+    (void)arg;
+    task_body();
+    return NULL;
+}
+#endif
+
+// The task made where the passes are to be its and the host listens.
+// Under `run`.
+static void task_spawn(void) {
+    if (!W->want_task || W->tasked || W->lfd < 0) {
+        return;
+    }
+    W->tasked = 1;
+    #if defined(MOY_ON_BOARD)
+    if (!moy_task_spawn(MOY_TASK_WEB, task_main, NULL, NULL)) {
+        W->tasked = 0;
+    }
+    #elif defined(MOY_THREADS)
+    pthread_t t;
+    if (pthread_create(&t, NULL, task_main, NULL) == 0) {
+        pthread_detach(t);
+    } else {
+        W->tasked = 0;
+    }
+    #else
+    W->tasked = 0;
+    #endif
+    if (!W->tasked) {
+        W->want_task = 0;           // no task: the caller's polls stay the passes
+    }
+}
+
+int moy_web_task(int on) {
+    if (!ensure()) {
+        return 0;
+    }
+    #if !defined(MOY_ON_BOARD) && !defined(MOY_THREADS)
+    on = 0;
+    #endif
+    hold();
+    W->want_task = on != 0;
+    task_spawn();
+    int got = W->want_task;
+    unhold();
+    return got;
+}
+
+int moy_web_poll(void) {
+    if (W == NULL) {
+        return 0;
+    }
+    if (__atomic_load_n(&W->want_task, __ATOMIC_ACQUIRE)) {
+        moy_mutex_lock(&W->mu);
+        int waits = W->park && !W->taken;
+        moy_mutex_unlock(&W->mu);
+        return waits;               // the task's passes: the VM's part is the take
+    }
+    moy_mutex_lock(&W->run);
+    int did = pass(MOY_WEB_POLL_MAX);
+    moy_mutex_unlock(&W->run);
     return did;
 }
 
@@ -2627,22 +3188,34 @@ void moy_web_abort(void) {
 
 int moy_web_take(const char **method, size_t *method_n, const char **target,
                  size_t *target_n, const char **body, size_t *body_n) {
-    if (W == NULL || !parked() || W->taken) {
+    if (W == NULL) {
         return 0;
     }
-    moy_http_req_t *r = &W->preq;
-    *method = r->method;
-    *method_n = r->method_n;
-    *target = r->target;
-    *target_n = r->target_n;
-    *body = W->req + r->head_end;
-    *body_n = W->pbn;
-    W->taken = 1;
-    return 1;
+    moy_mutex_lock(&W->mu);
+    int got = W->park && !W->taken && W->ans == NULL;
+    if (got) {
+        moy_http_req_t *r = &W->preq;
+        *method = r->method;
+        *method_n = r->method_n;
+        *target = r->target;
+        *target_n = r->target_n;
+        *body = W->req + r->head_end;
+        *body_n = W->pbn;
+        W->taken = 1;
+        W->taken_at = moy_net_ms();
+    }
+    moy_mutex_unlock(&W->mu);
+    return got;
 }
 
 int moy_web_live_asked(void) {
-    return W != NULL && parked() && W->plive;
+    if (W == NULL) {
+        return 0;
+    }
+    moy_mutex_lock(&W->mu);
+    int live = W->park && W->plive;
+    moy_mutex_unlock(&W->mu);
+    return live;
 }
 
 // The VM's response, as it wrote it: sealed when the request was, its status
@@ -2663,20 +3236,27 @@ static void answer_vm(out_t *o, const char *resp, size_t n) {
     answer(o, status, NULL, b, (size_t)(end - b));
 }
 
+// The VM's answer is copied for the pass that sends it: the VM never waits
+// on the page's socket. Without the task the caller's own pass sends it now.
 void moy_web_answer(const void *resp, size_t n) {
-    if (W == NULL || !parked()) {
+    if (W == NULL) {
         return;
     }
-    if (W->plive) {
-        unpark_live(resp, n);
-    } else {
-        out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
-        answer_vm(&o, resp, n);
-        close_conn(&W->pfd);
+    char *a = moy_net_alloc(n ? n : 1u);
+    moy_mutex_lock(&W->mu);
+    if (a != NULL && W->park && W->taken && W->ans == NULL) {
+        memcpy(a, resp, n);
+        W->ans = a;
+        W->ans_n = n;
+        a = NULL;
     }
-    req_done();
-    moy_seal_wipe(&W->pseal, sizeof W->pseal);
-    W->taken = 0;
+    moy_mutex_unlock(&W->mu);
+    moy_net_free(a);                // nothing waits for it, or no memory: the park's 503
+    if (!__atomic_load_n(&W->want_task, __ATOMIC_ACQUIRE)) {
+        moy_mutex_lock(&W->run);
+        deliver();
+        moy_mutex_unlock(&W->run);
+    }
 }
 
 int moy_web_handle(const char *method, size_t method_n, const char *target,
@@ -2688,6 +3268,7 @@ int moy_web_handle(const char *method, size_t method_n, const char *target,
         return 0;
     }
     out_t o = {.fd = -1};
+    hold();
     W->peer = 0;
     moy_seal_wipe(&W->hseal, sizeof W->hseal);
     unprefix(&o, &target, &target_n);
@@ -2696,6 +3277,7 @@ int moy_web_handle(const char *method, size_t method_n, const char *target,
         moy_net_free(o.buf);
         W->hseal = o.sealed;
         *out_n = o.bn;
+        unhold();
         return 0;
     }
     if (done == ROUTE_LATER) {
@@ -2707,6 +3289,7 @@ int moy_web_handle(const char *method, size_t method_n, const char *target,
         json(&o, st, doc);
         done = ROUTE_DONE;
     }
+    unhold();
     *out = o.buf;
     *out_n = o.n;
     return done == ROUTE_DONE;
@@ -2734,7 +3317,9 @@ int moy_web_pack(const char *root, const char *kinds, int bytes, char **out,
         return MOY_ENOMEM;
     }
     out_t o = {.fd = -1};
+    hold();
     pack(&o, root, kinds, bytes);
+    unhold();
     *out = o.buf;
     *out_n = o.n;
     return o.err ? MOY_ENOMEM : 0;

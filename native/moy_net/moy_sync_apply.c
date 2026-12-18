@@ -480,6 +480,10 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         why(out, "bad path");
         return 1;
     }
+    if (o->s->held != NULL && o->s->held(o->root, o->rel, o->rel_n)) {
+        why(out, "open on the board");
+        return 1;
+    }
     int dc = truthy(op, op_end, "dc");
     if (o->root == MOY_SYNC_FILES) {
         if (o->s->kinds == NULL) {

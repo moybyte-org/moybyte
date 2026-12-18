@@ -30,7 +30,7 @@
 // client, the WiFi password rule. A build that only syncs -- the browser's,
 // whose wire is the page's fetch -- sets MOY_NET_SERVE=0 and carries the sync
 // codec and apply alone: every other name is ABSENT from the module, so a
-// caller probes it (`getattr(moy_net, "wc_park", None)`).
+// caller probes it (`getattr(moy_net, "wc_on", None)`).
 #ifndef MOY_NET_SERVE
 #define MOY_NET_SERVE 1
 #endif
@@ -993,14 +993,14 @@ static mp_obj_t mod_wc_on(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_wc_on_obj, 7, 8, mod_wc_on);
 
-// (state, parked, dialled, port, ip or None, err)
+// (state, dialled, port, ip or None, err)
 static mp_obj_t mod_wc_state(void) {
     moy_wc_state_t st;
     moy_wc_state(&st);
-    mp_obj_t t[6] = {MP_OBJ_NEW_SMALL_INT(st.state), mp_obj_new_bool(st.parked),
-                     mp_obj_new_bool(st.dialled), MP_OBJ_NEW_SMALL_INT(st.port),
-                     ip_text(st.ip), MP_OBJ_NEW_SMALL_INT(st.err)};
-    return mp_obj_new_tuple(6, t);
+    mp_obj_t t[5] = {MP_OBJ_NEW_SMALL_INT(st.state), mp_obj_new_bool(st.dialled),
+                     MP_OBJ_NEW_SMALL_INT(st.port), ip_text(st.ip),
+                     MP_OBJ_NEW_SMALL_INT(st.err)};
+    return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_wc_state_obj, mod_wc_state);
 
@@ -1108,6 +1108,20 @@ static mp_obj_t mod_web_shelf(void) {
     return mp_obj_new_tuple(len, items);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_web_shelf_obj, mod_web_shelf);
+
+// web_opens() -> the paths the page holds open (moy_net.h, THE TWO WRITERS),
+// a tuple of str.
+static mp_obj_t mod_web_opens(void) {
+    char names[MOY_WEB_OPENS * MOY_WEB_OPEN_MAX + 1];
+    size_t n = moy_web_opens(names, sizeof(names));
+    mp_obj_t items[MOY_WEB_OPENS];
+    size_t k = 0;
+    for (size_t i = 0; i < n && k < MOY_WEB_OPENS; i += strlen(names + i) + 1u) {
+        items[k++] = mp_obj_new_str(names + i, strlen(names + i));
+    }
+    return mp_obj_new_tuple(k, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_web_opens_obj, mod_web_opens);
 
 // web_take() -> (method, target, body bytes) for the parked request, or None.
 static mp_obj_t mod_web_take(void) {
@@ -1492,6 +1506,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_web_claim), MP_ROM_PTR(&mod_web_claim_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_keys), MP_ROM_PTR(&mod_web_keys_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_shelf), MP_ROM_PTR(&mod_web_shelf_obj)},
+    {MP_ROM_QSTR(MP_QSTR_web_opens), MP_ROM_PTR(&mod_web_opens_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_take), MP_ROM_PTR(&mod_web_take_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_live_asked), MP_ROM_PTR(&mod_web_live_asked_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_pack), MP_ROM_PTR(&mod_web_pack_obj)},

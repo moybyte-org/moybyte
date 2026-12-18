@@ -1805,9 +1805,7 @@ except ValueError as e:
 # -- the web-console switch (native/moy_net/moy_webconsole.c) ------------------
 moy_net.wc_on(0, carts, None, None, ROOT + "/system", ("/run",), None)
 say("wc join", moy_net.wc_state()[0], moy_net.wc_url(True) == "")
-moy_net.wc_park(True)
-say("wc park", moy_net.wc_state()[1])
-moy_net.wc_park(False)
+say("wc dialled", moy_net.wc_state()[1])
 moy_net.wc_off()
 say("wc off", moy_net.wc_state()[0])
 
@@ -1852,7 +1850,7 @@ open ftp://x/y 22
 open http://h:0/ 22
 dl manifest has no url
 wc join 1 True
-wc park True
+wc dialled False
 wc off 0
 dns 45 133 1 True
 dns 29 133 0 False
