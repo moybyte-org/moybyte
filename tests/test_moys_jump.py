@@ -111,7 +111,7 @@ def test_the_things_pages_lack_what_their_levels_teach():
     start = _hat(prog["scripts"], "on_start")["c"]
     assert start == [{"t": "music", "p": {"n": 0}}]
     assert _hat(prog["scripts"], "on_update")["c"] == [
-        {"t": "call", "p": {"name": "doors", "args": []}}]
+        {"t": "call", "p": {"name": "open_doors", "args": []}}]
 
 
 def test_seven_levels_side_by_side_on_the_one_map():
@@ -190,7 +190,7 @@ def until(ws, done, keys=(), n=60):
 
 
 def place(ws, x, y, air=0):
-    ws.ns["px"], ws.ns["py"], ws.ns["vy"], ws.ns["air"] = x, y, 0, air
+    ws.ns["x"], ws.ns["y"], ws.ns["vy"], ws.ns["air"] = x, y, 0, air
 
 
 def moy(ws):
@@ -240,7 +240,7 @@ def walk_right(ws, n=600, jump_x=(), keys=("right",)):
     todo = list(jump_x)
     for _ in range(n):
         k = list(keys)
-        if todo and ws.ns["px"] - ox(level) >= todo[0] and ws.ns["air"] == 0:
+        if todo and ws.ns["x"] - ox(level) >= todo[0] and ws.ns["air"] == 0:
             k.append("a")
             todo.pop(0)
         step(ws, 1, k)
@@ -259,10 +259,10 @@ def test_the_level_start_turns_the_music_on(game):
 def test_moy_stands_walks_and_faces_the_way_it_walks(game):
     assert (moy(game).x, moy(game).y) == START and moy(game).tile == 1
     step(game, 20, ("right",))
-    assert game.ns["px"] == START[0] + 20 and game.ns["py"] == START[1]
+    assert game.ns["x"] == START[0] + 20 and game.ns["y"] == START[1]
     assert moy(game).tile in (2, 3)                        # a walking costume
     step(game, 5, ("left",))
-    assert game.ns["px"] == START[0] + 15
+    assert game.ns["x"] == START[0] + 15
     assert moy(game).flags["dir"] == 270                   # drawn mirrored
     step(game, 1)
     assert moy(game).tile == 1
@@ -274,7 +274,7 @@ def test_level_one_is_whole_a_walk_out_of_its_open_right_edge(game):
     assert game.ns["vy"] == 0 and 1 not in game.sounds         # no jump yet
     assert walk_right(game)
     assert game.ns["level"] == 1 and 3 in game.sounds
-    assert (game.ns["px"], game.ns["py"]) == (LEVEL_W + START[0], START[1])
+    assert (game.ns["x"], game.ns["y"]) == (LEVEL_W + START[0], START[1])
 
 
 def test_level_two_wants_the_jump_on_a(game):
@@ -336,7 +336,7 @@ def test_level_five_gate_goes_when_the_spikes_start_the_level_again(game):
     rules(game, lambda p: (spikes(p), A_JUMP(p)))
     assert door_there(game, "gate")
     walk_right(game, 120)                                      # onto the spikes: again
-    assert not door_there(game, "gate") and game.ns["gate"] == 1
+    assert not door_there(game, "gate") and game.ns["gate_open"] == 1
     assert walk_right(game, 600, (56,))                        # over the spikes, through
 
 
@@ -363,7 +363,7 @@ def cloud_moves(p):
 
 
 def onto_the_cloud(ws):
-    assert until(ws, lambda w: w.ns["px"] >= ox(6) + 42, ("right",), n=120)   # wholly on it
+    assert until(ws, lambda w: w.ns["x"] >= ox(6) + 42, ("right",), n=120)   # wholly on it
     step(ws, 10)
 
 
@@ -371,7 +371,7 @@ def test_moy_stands_on_the_still_cloud_and_cannot_cross(game):
     go(game, 6)
     onto_the_cloud(game)
     cloud = game.ns["actors"]("cloud")[0]
-    assert game.ns["py"] == cloud.y - 8 and game.ns["air"] == 0
+    assert game.ns["y"] == cloud.y - 8 and game.ns["air"] == 0
     assert not walk_right(game, 300)
 
 
@@ -387,10 +387,10 @@ def test_level_seven_moy_rides_the_moving_cloud_across(game):
                  and cloud(w).flags.get("_way") == "right", n=600)
     step(game, 8, ("right",))                                  # onto the cloud
     assert game.ns["air"] == 0
-    x0, c0 = game.ns["px"], cloud(game).x
+    x0, c0 = game.ns["x"], cloud(game).x
     step(game, 40)
-    assert cloud(game).x > c0 and abs((game.ns["px"] - x0) - (cloud(game).x - c0)) <= 1
-    assert game.ns["py"] == cloud(game).y - 8 and game.ns["level"] == 6
+    assert cloud(game).x > c0 and abs((game.ns["x"] - x0) - (cloud(game).x - c0)) <= 1
+    assert game.ns["y"] == cloud(game).y - 8 and game.ns["level"] == 6
     assert until(game, lambda w: cloud(w).flags.get("_way") == "left", n=400)
     assert walk_right(game) and game.ns["won"] == 1            # off the cloud to the flag
 
@@ -408,8 +408,8 @@ def a_jump(height):
     return fn
 
 
-BODY = ("px", "py", "vx", "vy", "air", "jbuf", "push", "pushx", "pushy",
-        "fx", "fy", "jx", "jy", "wx", "wy", "pull", "level")
+BODY = ("x", "y", "vx", "vy", "air", "want_jump", "push", "push_x", "push_y",
+        "face_x", "face_y", "jump_x", "jump_y", "way_x", "way_y", "gravity", "level")
 
 
 def reaches_the_flag(ws):
@@ -436,7 +436,7 @@ def reaches_the_flag(ws):
         me.flags.update(s[3])
 
     def where():
-        return ns["px"], round(ns["py"], 3), round(ns["vy"], 3), min(ns["air"], 8)
+        return ns["x"], round(ns["y"], 3), round(ns["vy"], 3), min(ns["air"], 8)
 
     walks = [(), ("left",), ("right",)]
     jumps = walks + [("a",), ("left", "a"), ("right", "a")]
@@ -451,7 +451,7 @@ def reaches_the_flag(ws):
                 fresh.clear()
                 fresh.update(k for k in keys if k == "a")
                 update(1 / 60)
-                if abs(ns["px"] - flag.x) < 8 and abs(ns["py"] - flag.y) < 8:
+                if abs(ns["x"] - flag.x) < 8 and abs(ns["y"] - flag.y) < 8:
                     return True
                 if where() not in seen:
                     seen.add(where())
@@ -501,7 +501,7 @@ def test_a_solid_thing_turns_round_at_ground_and_pushes_moy(game):
         c, m = cloud(game), moy(game)
         assert m.x + 7 <= c.x or m.x + 1 >= c.x + 8
         turned = turned or c.flags["_way"] == "right"
-    assert turned and ns["px"] == ox(6) and ns["level"] == 6
+    assert turned and ns["x"] == ox(6) and ns["level"] == 6
 
 
 def test_a_bump_on_a_solid_thing_is_the_landing_or_the_walk_into_it(game):
@@ -522,16 +522,16 @@ def test_spikes_switched_solid_are_stood_on(game):
     game.ns["fset"](9, 0, True)
     place(game, ox(4) + 72, 70)                                # above the spikes
     step(game, 40)
-    assert game.ns["py"] == 88 and game.ns["air"] == 0
+    assert game.ns["y"] == 88 and game.ns["air"] == 0
 
 
 def test_the_level_has_a_ceiling(game):
-    game.ns["jh"] = 30                                     # a jump far past the top
-    game.ns["jbuf"] = 8
-    assert until(game, lambda ws: ws.ns["py"] == 0)
+    game.ns["jump_height"] = 30                                     # a jump far past the top
+    game.ns["want_jump"] = 8
+    assert until(game, lambda ws: ws.ns["y"] == 0)
     step(game)
-    assert game.ns["py"] == 0 or game.ns["vy"] >= 0        # stopped there, then falls
-    assert until(game, lambda ws: ws.ns["py"] == START[1] and ws.ns["air"] == 0, n=120)
+    assert game.ns["y"] == 0 or game.ns["vy"] >= 0        # stopped there, then falls
+    assert until(game, lambda ws: ws.ns["y"] == START[1] and ws.ns["air"] == 0, n=120)
 
 
 def test_a_hero_buried_in_ground_starts_on_top_of_it(game):
@@ -541,18 +541,18 @@ def test_a_hero_buried_in_ground_starts_on_top_of_it(game):
     ns["mset"](1, 12, ground)                              # Moy's start cell made Ground,
     ns["mset"](1, 11, ground)                              # and the one above it
     ns["restart"]()
-    assert (ns["px"], ns["py"]) == (START[0], START[1] - 16)   # the first free cell above
+    assert (ns["x"], ns["y"]) == (START[0], START[1] - 16)   # the first free cell above
     for row in range(13):
         ns["mset"](1, row, ground)                         # the column solid to the top
     ns["restart"]()
-    assert ns["py"] == 0
+    assert ns["y"] == 0
 
 
 def test_falling_into_a_pit_restarts_the_level(game):
     go(game, 1)
     place(game, LEVEL_W + 52, 96)                          # over level 2's gap
     step(game, 30)
-    assert game.ns["px"] == LEVEL_W + START[0] and game.ns["py"] == START[1]
+    assert game.ns["x"] == LEVEL_W + START[0] and game.ns["y"] == START[1]
     assert 2 in game.sounds
 
 
@@ -596,7 +596,7 @@ FOUR_WAYS = [(held(d), call("walk", 2, d)) for d in ("left", "right", "up", "dow
 
 
 def xy(ws):
-    return ws.ns["px"], ws.ns["py"]
+    return ws.ns["x"], ws.ns["y"]
 
 
 def test_with_fall_zero_moy_walks_up_and_down_and_stops_on_release(game):
@@ -613,9 +613,9 @@ def test_with_fall_zero_moy_walks_up_and_down_and_stops_on_release(game):
     assert xy(game) == (x + 4, y - 10)                              # no pull: no fall
     step(game, 30, ("down",))
     assert xy(game) == (x + 4, y)                                   # the ground stops it
-    assert until(game, lambda w: w.ns["py"] == oy(0), ("up",), n=200)
+    assert until(game, lambda w: w.ns["y"] == oy(0), ("up",), n=200)
     step(game, 5, ("up",))
-    assert game.ns["py"] == oy(0)                                   # and the level's top
+    assert game.ns["y"] == oy(0)                                   # and the level's top
 
 
 def test_with_fall_zero_a_wall_stops_the_walk(game):
@@ -668,7 +668,7 @@ def test_with_a_pull_up_is_the_leap_and_none_comes_at_the_top(game):
     top = START[1]
     for _ in range(25):
         step(game)
-        top = min(top, game.ns["py"])
+        top = min(top, game.ns["y"])
     assert 24 <= START[1] - top <= 30 and game.ns["air"] > 8
     step(game, 1, ("a",))                                           # at the top: no second jump
     assert game.ns["vy"] >= 0 and game.ns["push"] == 0
@@ -707,7 +707,7 @@ def test_the_backdrop_picture_draws_over_the_sky_and_under_the_map(game):
     cv = ws.run.canvas
     assert [cv.pix(x, y) for x, y in spots] == [8, sky, before[2]]
     step(ws, 40, ("right",))            # Moy walks; a one-screen level's camera stays
-    assert ws.ns["px"] > ox(2) + 30 and ws.ns["cx"] == ox(2)
+    assert ws.ns["x"] > ox(2) + 30 and ws.ns["cam_x"] == ox(2)
     assert [cv.pix(x, y) for x, y in spots] == [8, sky, before[2]]
 
 
@@ -752,7 +752,7 @@ def widen(ws, level, screens, backdrop=None):
     ws.ns["sfx"] = lambda n, *a: None
     step(ws, 2)
     go(ws, level)
-    assert (ws.ns["lx"], ws.ns["ly"], ws.ns["lw"]) == home(level) + (screens * LEVEL_W,)
+    assert (ws.ns["level_x"], ws.ns["level_y"], ws.ns["level_w"]) == home(level) + (screens * LEVEL_W,)
 
 
 def test_a_wide_level_lives_in_its_home_and_moy_walks_across_it(game):
@@ -762,7 +762,7 @@ def test_a_wide_level_lives_in_its_home_and_moy_walks_across_it(game):
     ws = game
     widen(ws, 0, 3)
     lx, ly = home(0)
-    assert ws.ns["px"] == lx + START[0] and ws.ns["py"] == ly + START[1]
+    assert ws.ns["x"] == lx + START[0] and ws.ns["y"] == ly + START[1]
     assert walk_right(ws, 600)
     assert ws.ns["level"] == 1
 
@@ -778,7 +778,7 @@ def test_the_camera_follows_moy_across_a_wide_level(game):
         step(ws, 1, ("right",))
         if ws.ns["level"] != 0:
             break
-        seen.append((ws.ns["px"], ws.ns["cx"]))
+        seen.append((ws.ns["x"], ws.ns["cam_x"]))
     assert seen[0][1] == lx                             # at the start, the level's left end
     assert all(cx == max(lx, min(px - 76, lx + LEVEL_W)) for px, cx in seen)
     assert any(lx < cx < lx + LEVEL_W for _px, cx in seen)
@@ -801,12 +801,12 @@ def test_the_backdrop_scrolls_at_half_the_cameras_speed(game):
     def post():
         return [x for x in range(LEVEL_W) if cv.pix(x, 60) == 8]
 
-    assert ws.ns["cx"] == lx and post() == [100]
+    assert ws.ns["cam_x"] == lx and post() == [100]
     for _ in range(600):
         step(ws, 1, ("right",))
         if ws.ns["level"] != 0:
             break
-        d = ws.ns["cx"] - lx
+        d = ws.ns["cam_x"] - lx
         want = [x for x in (100 - round(d / 2), 260 - round(d / 2)) if 0 <= x < LEVEL_W]
         assert post() == want, (d, post())
     assert d == 2 * LEVEL_W                             # its last screen reached
@@ -819,10 +819,10 @@ def test_the_shipped_levels_are_one_screen_with_a_still_camera(game):
     assert ws.run.project.config.get("screens1") is None
     for level in range(LEVELS):
         go(ws, level)
-        assert (ws.ns["lx"], ws.ns["ly"], ws.ns["lw"]) == (ox(level), oy(level), LEVEL_W)
-        place(ws, ox(level) + 140, ws.ns["py"])
+        assert (ws.ns["level_x"], ws.ns["level_y"], ws.ns["level_w"]) == (ox(level), oy(level), LEVEL_W)
+        place(ws, ox(level) + 140, ws.ns["y"])
         step(ws, 1)
-        assert ws.ns["cx"] == ox(level)
+        assert ws.ns["cam_x"] == ox(level)
 
 
 PLAYED = ROOT / "tests" / "fixtures" / "moys_jump_played.json"
@@ -842,7 +842,7 @@ def _played(ws):
             for _ in range(n):
                 step(ws, 1, keys)
                 m = moy(ws)
-                out.append([ws.ns["level"], ws.ns["px"], ws.ns["py"], ws.ns["vy"],
+                out.append([ws.ns["level"], ws.ns["x"], ws.ns["y"], ws.ns["vy"],
                             ws.ns["air"], m.tile, m.flags.get("dir")])
 
     R, L, A = ("right",), ("left",), ("a",)
