@@ -1844,6 +1844,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         bt.colors[0] = bt.colors[1] = bt.colors[2] = MOY_UI_FROM_STYLE;
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
+        bt.trail = 0;
         clip_t bk_;
         EACH_PIECE(c, bk_, s, bb) {
             moy_ui_button(s, bb, moy_ui_button_kind(kn, strlen(kn)),

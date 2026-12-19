@@ -252,7 +252,8 @@ prose text view's links (`text_view`'s `links=` and `on=`); level 6 the
 cart verb `add_actor`, an actor made in code; level 7 `sfx`'s offset and
 length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 `sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
-additions the Blocks editor first used: a table's `look="peek"`. A console
+additions the Blocks editor first used: a table's `look="peek"`, a
+button's `look="menu"`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -514,7 +515,7 @@ pane's right or bottom divider 8 desk units.
 
 | kind | is | key props |
 |---|---|---|
-| `button(action)` | a button | `kind=` (`normal`, `primary`, `danger`, `tonal`, `bar`), `label=`, `icon=`, `alone=` icon only, `arg=`, `marked=`, `look="hero"`, `w=` |
+| `button(action)` | a button | `kind=` (`normal`, `primary`, `danger`, `tonal`, `bar`), `label=`, `icon=`, `alone=` icon only, `arg=`, `marked=`, `look="hero"` or `"menu"`, `w=` |
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
 | `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
@@ -562,8 +563,10 @@ path of its own (owner, 2026-10-29). A long document is a `text_view` or a
 
 - a button at its natural width unless `grow=True`, a field growing, a
   picture beside a `group` column of labels, a `rule()` a line down the row
-  between its neighbours, a label after the row's filler at its end;
-  children all at their own widths are centred; what they draw ends at
+  between its neighbours, a label after the row's filler at its end; the
+  filler is a `grow=True` button, else the first other child but a
+  `size="text"` label, which keeps its text's width (Blocks' "Add:" before
+  its scope chip); children all at their own widths are centred; what they draw ends at
   the page's view, as a stacked row's does;
 - `wrap=True` packs its children from its start at their natural widths (a
   group as wide as its widest child), one that does not fit starting a line
@@ -651,7 +654,9 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   page's scale, centred in its cell), and a button's `kind=` may be a
   template;
   `look="hero"` is the page's lead verb (the desk home's), half again a
-  row's height with twice the pads, on a flowing page. On the desk a
+  row's height with twice the pads, on a flowing page; `look="menu"` is a
+  button that opens a choice (Blocks' "Inside if"): a down chevron after
+  its label, in its icon's place. On the desk a
   popover anchored at a button or a link hangs under it.
 - A link with `sub=` is a list's two-line row (a conversation, a contact):
   its `icon=` leads it (`"@NAME"`: the name's initials on a disc), its value
@@ -1189,7 +1194,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `progress` | 2 | state | `max` int, `label` tpl, `look` `"count"` |
 | `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"`, `links` name, `on` action |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
-| `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
+| `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` `"menu"` |
 | `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
 | `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
 | `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"`, `icon` tpl |

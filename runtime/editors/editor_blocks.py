@@ -376,8 +376,9 @@ def _palette():
     with ui.split("col", sizes="{pal_sizes}", gap=0, pad=0, shown="adding"):
         with ui.group(""):
             with ui.row("pal_head", pad=4, gap=4, shown="!seeking"):
-                ui.label("Add:", tone="dim")
-                ui.button("pal_go", label="{pal_where}")
+                ui.label("Add:", tone="dim", size="text")
+                ui.button("pal_go", label="{pal_where}", look="menu")
+                ui.label("")
                 ui.button("pal_find", icon="search", alone=True)
                 ui.button("pal_close", icon="close", alone=True)
             with ui.row("pal_seek", pad=4, gap=4, shown="seeking"):

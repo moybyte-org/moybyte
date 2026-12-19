@@ -355,7 +355,7 @@ def _palette():
         ui.seg("", "pmode", labels="PMODES", on="pmode_set")
     with ui.row("pwhere_row", pad="{@desk?3:6}", gap=4, shown="blocks && pmode=blocks"):
         ui.label("Add:", tone="dim")
-        ui.button("pwhere_go", label="{pwhere}")
+        ui.button("pwhere_go", label="{pwhere}", look="menu")
     with ui.row("pfind_row", pad="{@desk?3:6}", shown="blocks"):
         ui.field("", "pfind", max=16, hint="Filter blocks", changed="pfound", grow=True)
     ui.canvas("cats", _draw_cats, h="{cats_h}", keys=cats_keys, pointer="cats_press", mark=False,

@@ -318,7 +318,12 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
         if (ink >= 0)
             moy_ui_over_put(o, MOY_UI_OV_INK, &ink);
     }
-    if (N->t_icon >= 0) {
+    if (N->kind == UIT_BUTTON && (N->btn & BT_MENU)) {
+        // look="menu": a down chevron after its label, the menu it opens
+        int32_t one = 1;
+        moy_ui_over_put(o, MOY_UI_OV_TRAIL, &one);
+        moy_ui_api_icon(c, span_of("down", 4));
+    } else if (N->t_icon >= 0) {
         uint32_t n, at = uit_tmpl_render(e, N->t_icon, model, row, &n);
         if (n)
             moy_ui_api_icon(c, sspan(e, at, n));
@@ -3687,6 +3692,8 @@ static int button_kind(uit_t *e, int k, int model, int row)
 static int btn_icon(uit_t *e, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
+    if (N->btn & BT_MENU)
+        return 1;                   // look="menu": its chevron
     if (N->t_icon < 0)
         return N->act >= 0 && uit_str(e, e->acts[N->act].icon)[0];
     uint32_t ni, mark = e->scratch.n;
@@ -3851,7 +3858,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
 // row of the stack, as tall as its tallest. A button takes its natural width (unless grow=), a
 // picture its side and its margin, a rule a line down the row between its neighbours, a label
 // after the row's filler its text's width; the filler
-// (a grow= button, else the first other child) takes the width left. A row whose children all
+// (a grow= button, else the first other child but a size="text" label) takes the width left. A row whose children all
 // take their own widths centres them; pad= sets it in from either side. A group in it is a
 // column, its children one under the next from its cell's top (a button its natural width);
 // every other child is centred down the row.
@@ -4215,7 +4222,8 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     }
     for (int i = 0; i < n && fill < 0; i++)
         if (NODE(kids[i])->kind != UIT_BUTTON && NODE(kids[i])->kind != UIT_PICTURE &&
-            NODE(kids[i])->kind != UIT_RULE && NODE(kids[i])->kind != UIT_STEPPER)
+            NODE(kids[i])->kind != UIT_RULE && NODE(kids[i])->kind != UIT_STEPPER &&
+            !(NODE(kids[i])->kind == UIT_LABEL && (NODE(kids[i])->nbtn & LT_TEXT)))
             fill = i;
     for (int i = 0; i < n; i++) {
         int g = kids[i], kind = NODE(g)->kind;

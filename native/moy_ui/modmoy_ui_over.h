@@ -48,6 +48,7 @@ static int over_slot(qstr q) {
         case MP_QSTR_name: return MOY_UI_OV_NAME;
         case MP_QSTR_number: return MOY_UI_OV_NUMBER;
         case MP_QSTR_peek: return MOY_UI_OV_PEEK;
+        case MP_QSTR_trail: return MOY_UI_OV_TRAIL;
         default: return -1;
     }
 }

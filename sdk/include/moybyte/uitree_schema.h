@@ -56,6 +56,7 @@ static const char *const ut_kind_names_[] = {
 #define UT_LOOK_COUNT "count"
 #define UT_LOOK_WELL "well"
 #define UT_LOOK_HERO "hero"
+#define UT_LOOK_MENU "menu"
 #define UT_LOOK_BAR "bar"
 #define UT_LOOK_STEPS "steps"
 #define UT_LOOK_BLOCKS "blocks"

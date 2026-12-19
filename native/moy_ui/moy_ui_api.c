@@ -200,6 +200,9 @@ void moy_ui_over_put(moy_ui_over_t *o, int k, const int32_t *v) {
         case MOY_UI_OV_PEEK:
             o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PEEK : o->flags2 & ~MOY_UI_O2_PEEK;
             break;
+        case MOY_UI_OV_TRAIL:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_TRAIL : o->flags2 & ~MOY_UI_O2_TRAIL;
+            break;
         default: break;
     }
 }
@@ -4284,6 +4287,7 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         colours(s, o, bt.colors);
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
+        bt.trail = (int16_t)((o->flags2 & MOY_UI_O2_TRAIL) != 0);
         int fl = mua_mark_flags(st, o) | (disabled ? MOY_UI_F_DISABLED : 0);
         if (c->row_slot >= 0 || c->row_glyph >= 0) {
             fl |= MOY_UI_F_ICON;

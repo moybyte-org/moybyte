@@ -1777,11 +1777,12 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_BUTTON) {
         // look="hero" (BT_HERO): the page's lead verb, half again a row's height, twice the pads, a
-        // wider least width
-        if (strcmp(src, "hero"))
-            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\"", "button look=%s"), src);
-        N->btn |= BT_HERO;
-        return add_prop(e, node, name, src, repr, PK_LIT, 1);
+        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens
+        if (strcmp(src, "hero") && strcmp(src, "menu"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\" or \"menu\"", "button look=%s"),
+                            src);
+        N->btn |= src[0] == 'h' ? BT_HERO : BT_MENU;
+        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : 2);
     }
     if (!strcmp(name, "look") && kind == UIT_TABLE) {
         // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts

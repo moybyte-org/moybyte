@@ -1230,7 +1230,9 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
             int fl = kf.id != MOY_FONT_PETME128 ? kf.line * d.tfs : 0;
             side = fl > side && fl <= h ? fl : side;
         }
-        int ix = ln ? tx : x + moy_ui_fdiv(w - side, 2);
+        // before its label, or after it where the button trails it (a menu button's chevron)
+        int ix = !ln ? x + moy_ui_fdiv(w - side, 2)
+                 : k->trail ? tx + t_w(&d.f, lt.p, (size_t)ln, fs) + iw - side : tx;
         moy_ui_box_t ib = {(int16_t)ix, (int16_t)(y + moy_ui_fdiv(h - side, 2)), (int16_t)side,
                            (int16_t)side};
         moy_ui_icon_in(s, icon, gl, ib, ink, fs);
@@ -1244,8 +1246,9 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
             // key's `(` or `;` sits on the key's middle
             tx += moy_ui_fdiv(lw - i0 - i1, 2);
         }
-        text_over(&d, lt.p, (size_t)ln, tx + iw, y + moy_ui_fdiv(h - d.f.line * fs, 2), ink,
-                  on, span_box(tx + iw, tx + iw + lw, b, ring));
+        int lx = k->trail ? tx : tx + iw;
+        text_over(&d, lt.p, (size_t)ln, lx, y + moy_ui_fdiv(h - d.f.line * fs, 2), ink,
+                  on, span_box(lx, lx + lw, b, ring));
     }
     return MOY_UI_OK;
 }

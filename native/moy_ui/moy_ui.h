@@ -660,6 +660,8 @@ typedef struct {
     int16_t app;                    // button: its app's row of overrides, or -1
     int16_t icon;                   // button, with F_ICON: an icon set's slot it draws (its
                                     // glyph where the set has none), or -1: the caller's
+    int16_t trail;                  // button: 1, its icon after its label (a menu button's
+                                    // chevron), else 0: before it
 } moy_ui_button_t;
 // A button: the field, its rings, the icon or glyph, the label (centred by
 // the style; in the `key` or `op` role's face where the kind's font leaf
