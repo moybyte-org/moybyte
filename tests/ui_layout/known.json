@@ -114,8 +114,6 @@
     "small runtime.editor_settings cards_page slider fall_speed/v @p4_1024x600_fs1/default",
     "small runtime.editor_settings cards_page slider star_count/v @p4_1024x600_fs1/console",
     "small runtime.editor_settings cards_page slider star_count/v @p4_1024x600_fs1/default",
-    "small runtime.editor_settings cards_page toggle autoplay/on @p4_1024x600_fs1/console",
-    "small runtime.editor_settings cards_page toggle autoplay/on @p4_1024x600_fs1/default",
     "small runtime.editor_settings files_page link cover.png/open_file @p4_1024x600_fs1/pages",
     "small runtime.editor_settings files_page link main.py/open_file @p4_1024x600_fs1/pages",
     "small runtime.editor_settings files_page link manifest.json/open_file @p4_1024x600_fs1/pages",

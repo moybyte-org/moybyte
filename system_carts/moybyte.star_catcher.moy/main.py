@@ -51,7 +51,7 @@ class Spark:
 def _init():
     global score, combo, lives, basket_x
     global catcher, stars, sparks
-    global flash, shake, game_over
+    global shake, game_over
     background(col("black"))
     score = 0
     combo = 0
@@ -67,12 +67,11 @@ def _init():
     sparks = []
     for i in range(6):
         sparks.append(Spark())
-    flash = 0       # seconds of white flash
     shake = 0       # pixels of screen shake
     game_over = 0   # seconds of GAME OVER
 
 def _update(dt):
-    global flash, shake, game_over
+    global shake, game_over
     if game_over > 0:
         game_over -= dt
         if game_over <= 0:
@@ -87,12 +86,9 @@ def _update(dt):
             miss(star)
     for spark in sparks:
         spark.move(dt)
-    flash = max(0, flash - dt)
     shake = max(0, shake - 12 * dt)
 
 def _draw():
-    if flash > 0:
-        cls(col("white"))
     # shake the world a little sideways
     camera(rnd(2 * shake) - shake, 0)
     for star in stars:
@@ -114,15 +110,7 @@ def move_basket(dt):
         basket_x -= step
     elif btn("right") or btn("a"):
         basket_x += step
-    elif cfg("autoplay", 0):
-        # chase the star that lands first
-        star = min(stars, key=land_time)
-        goal = star.x - BASKET_W / 2
-        basket_x += max(-step, min(step, goal - basket_x))
     basket_x = max(0, min(W - BASKET_W, basket_x))
-
-def land_time(star):
-    return (BASKET_Y - star.y) / star.speed
 
 def in_basket(star):
     over = basket_x <= star.x <= basket_x + BASKET_W
@@ -131,12 +119,11 @@ def in_basket(star):
     return over and down
 
 def catch(star):
-    global score, combo, best, flash, shake
+    global score, combo, best, shake
     # 1 point, and 1 more for every 5 in a row
     score += 1 + combo // 5
     combo += 1
     best = max(best, score)
-    flash = 0.18
     shake = 3
     for spark in sparks:
         spark.fly(star.x, BASKET_Y)
