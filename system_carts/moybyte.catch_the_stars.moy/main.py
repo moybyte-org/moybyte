@@ -359,14 +359,10 @@ def _image(name, x, y):
     if im is not None:
         spr(im, x, y)
 
-_WAYS = {'right': (1, 0),
-         'left': (-1, 0),
-         'up': (0, -1),
-         'down': (0, 1)}
-_BACK = {'right': 'left',
-         'left': 'right',
-         'up': 'down',
-         'down': 'up'}
+_WAYS = {'right': (1, 0), 'left': (-1, 0),
+         'up': (0, -1), 'down': (0, 1)}
+_BACK = {'right': 'left', 'left': 'right',
+         'up': 'down', 'down': 'up'}
 
 def _move(a, way, n):
     # a goes its way, n half-pixels a
@@ -394,12 +390,10 @@ def _move(a, way, n):
     t = a.tag
     if not turn and dx:
         e = x + 7 if dx > 0 else x
-        turn = (_solid(e, y + 1, t)
-                or _solid(e, y + 6, t))
+        turn = _solid(e, y + 1, t) or _solid(e, y + 6, t)
     elif not turn:
         e = y + 7 if dy > 0 else y
-        turn = (_solid(x + 1, e, t)
-                or _solid(x + 6, e, t))
+        turn = _solid(x + 1, e, t) or _solid(x + 6, e, t)
     if not turn and fget(_pic(a), 0):
         turn = _push(a, x, y, dx, dy)
     if turn:
@@ -416,14 +410,10 @@ def _push(a, x, y, dx, dy):
     t = a.tag
     lx = (a.x + 4) // W * W
     for o in actors():
-        if o is a:
+        if o is a or '_on' not in o.flags:
             continue
-        if '_on' not in o.flags:
-            continue
-        if not (x < o.x + 7
-                and o.x + 1 < x + 8
-                and y < o.y + 8
-                and o.y < y + 8):
+        if not (x < o.x + 7 and o.x + 1 < x + 8
+                and y < o.y + 8 and o.y < y + 8):
             continue
         if dy > 0:
             turn = True
@@ -439,13 +429,9 @@ def _push(a, x, y, dx, dy):
         q = o.x + p
         e = q + k
         oy = o.y
-        if q < lx or q > lx + W - 8:
-            turn = True
-            continue
-        if _solid(e, oy + 1, t):
-            turn = True
-            continue
-        if _solid(e, oy + 7, t):
+        if (q < lx or q > lx + W - 8
+                or _solid(e, oy + 1, t)
+                or _solid(e, oy + 7, t)):
             turn = True
             continue
         o.x = q
@@ -488,8 +474,7 @@ def _ride(a, axis):
         k = 6 if c > 0 else 1
         e = a.x + d + c + k
         y = a.y
-        if not (_solid(e, y + 1, o)
-                or _solid(e, y + 7, o)):
+        if not (_solid(e, y + 1, o) or _solid(e, y + 7, o)):
             d = d + c
     return d
 
@@ -515,17 +500,14 @@ def _near(a, tag):
         g = e
         if not g and fget(_pic(o), 0):
             g = 1
-        if (a.x - g < o.x + 8
-                and o.x - g < a.x + 8
+        if (a.x - g < o.x + 8 and o.x - g < a.x + 8
                 and a.y - g < o.y + 8
                 and o.y - g < a.y + 8):
             return True
     return False
 
-_EDGE = ((-1, 1), (-1, 6),
-         (8, 1), (8, 6),
-         (1, -1), (6, -1),
-         (1, 8), (6, 8))
+_EDGE = ((-1, 1), (-1, 6), (8, 1), (8, 6),
+         (1, -1), (6, -1), (1, 8), (6, 8))
 
 def _gbump(a):
     # true as a starts touching Ground
@@ -592,8 +574,7 @@ def _thing_at(x, y, skip=None):
     for a in actors():
         if a is skip or a.tag == skip:
             continue
-        if (a.x <= x < a.x + 8
-                and a.y <= y < a.y + 8
+        if (a.x <= x < a.x + 8 and a.y <= y < a.y + 8
                 and fget(_pic(a), 0)):
             return a
     return None

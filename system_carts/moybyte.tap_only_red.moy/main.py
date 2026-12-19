@@ -82,8 +82,7 @@ def _taphit(a):
     s = 8 * max(1, z // 100)
     x = t[0]
     y = t[1]
-    return (a.x <= x < a.x + s
-            and a.y <= y < a.y + s)
+    return a.x <= x < a.x + s and a.y <= y < a.y + s
 
 def _setsize(a, n):
     if a is not None:
