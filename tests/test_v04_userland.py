@@ -520,7 +520,7 @@ def test_console_runs_wallpaper_and_config_drives_content(tmp_path):
 def test_console_runs_game_cart_and_scores(tmp_path):
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
-    _open_cart(ws, "Star Catcher")
+    _open_cart(ws, "Harpoon Pop")                       # a game that keeps an attract mode
     assert ws.cart["type"] == "game"
     ws.run.project.config["autoplay"] = 1               # opt into attract mode, then re-run
     ws.saves.apply()
