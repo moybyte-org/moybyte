@@ -1,13 +1,10 @@
 # BRICK SIEGE
-# Drive your tank with the arrows, and
-# press A to fire. Shoot the grey tanks
-# before they blow up your eagle at the
-# bottom. Bricks crumble when shot; steel
-# never does. Clear the wave to win!
-# Lose your 3 lives, or the eagle, and
-# the game starts over.
-# Two players? A blue tank joins, and
-# you defend the eagle together.
+# Drive your tank with the arrows, and press A to fire.
+# Shoot the grey tanks before they blow up your eagle at the
+# bottom. Bricks crumble when shot; steel never does. Clear
+# the wave to win! Lose your 3 lives, or the eagle, and the
+# game starts over. Two players? A blue tank joins, and you
+# defend the eagle together.
 
 try:
     import moybyte  # to find a friend
@@ -39,8 +36,7 @@ DX = {UP: 0, DOWN: 0, LEFT: -1, RIGHT: 1}
 DY = {UP: -1, DOWN: 1, LEFT: 0, RIGHT: 0}
 
 ENEMY = -1      # an enemy's player number
-LOOK = {0: GREEN_TANK, 1: BLUE_TANK,
-        ENEMY: GREY_TANK}
+LOOK = {0: GREEN_TANK, 1: BLUE_TANK, ENEMY: GREY_TANK}
 
 TANK = 14       # a tank's size: it fits
 HALF = TANK // 2    # in 1-cell gaps
@@ -53,8 +49,7 @@ LIVES = 3
 BASE_X = 7 * CELL   # the eagle
 BASE_Y = 14 * CELL
 # where players 1 and 2 start
-START_X = (4 * CELL + INSET,
-           10 * CELL + INSET)
+START_X = (4 * CELL + INSET, 10 * CELL + INSET)
 START_Y = 14 * CELL + INSET
 DOORS = (1, 7, 13)  # enemies come in
 start_map = None    # the map, unbroken
@@ -91,16 +86,14 @@ class Boom:
 def _init():
     global tanks, enemies, bullets
     global booms, waiting, next_enemy
-    global base_alive, score, mode
-    global mode_time, clock, shake
+    global base_alive, score, mode, mode_time, clock, shake
     global choice
     background(col("dark_blue"))
     reset_map()
     # a tank for each player, up to 2
     tanks = []
     for p in range(min(players(), 2)):
-        tank = Tank(START_X[p], START_Y,
-                    UP, p)
+        tank = Tank(START_X[p], START_Y, UP, p)
         tanks.append(tank)
     enemies = []
     bullets = []
@@ -156,9 +149,8 @@ def _update(dt):
         sfx(2)
 
 def _draw():
-    # Shake by the clock, not rnd(): two
-    # linked consoles draw at different
-    # speeds, and drawing must not use up
+    # Shake by the clock, not rnd(): two linked consoles
+    # draw at different speeds, and drawing must not use up
     # their shared random numbers.
     k = int(clock * 371)
     camera(wobble(k), wobble(k // 3))
@@ -182,11 +174,9 @@ def _draw():
     if mode == "title" or mode == "pick":
         draw_menu()
     elif mode == "won":
-        print("WAVE CLEAR!", 76, 116,
-              col("yellow"))
+        print("WAVE CLEAR!", 76, 116, col("yellow"))
     elif mode == "lost":
-        print("GAME OVER", 84, 116,
-              col("red"))
+        print("GAME OVER", 84, 116, col("red"))
 
 def autoplay():
     # "Make it mine" can let the game play
@@ -310,8 +300,7 @@ def nearest_enemy(tank):
     best = None
     best_d = 0
     for enemy in enemies:
-        d = (abs(enemy.x - tank.x)
-             + abs(enemy.y - tank.y))
+        d = (abs(enemy.x - tank.x) + abs(enemy.y - tank.y))
         if best is None or d < best_d:
             best = enemy
             best_d = d
@@ -360,8 +349,7 @@ def send_enemy():
     return True
 
 def update_enemy(enemy, dt):
-    enemy.reload = max(0.0,
-                       enemy.reload - dt)
+    enemy.reload = max(0.0, enemy.reload - dt)
     enemy.think -= dt
     if enemy.think <= 0:
         turn_enemy(enemy)
@@ -467,8 +455,7 @@ def hit_tank(b):
 
 def inside(b, x, y, size):
     # is bullet b in this square?
-    return (x <= b.x <= x + size
-            and y <= b.y <= y + size)
+    return (x <= b.x <= x + size and y <= b.y <= y + size)
 
 def blow_up(tank):
     global score
@@ -595,11 +582,9 @@ def draw_menu():
     print("BRICK SIEGE", 116, 74, yellow)
     if mode == "title":
         grey = col("light_grey")
-        print("DEFEND THE EAGLE", 96, 98,
-              grey)
+        print("DEFEND THE EAGLE", 96, 98, grey)
         if int(clock * 2.5) % 2 == 0:
-            print("PRESS A TO PLAY", 100,
-                  136, col("white"))
+            print("PRESS A TO PLAY", 100, 136, col("white"))
         return
     y = 118 + 24 * choice
     rect(68, y, 184, 20, col("dark_blue"))
