@@ -176,7 +176,7 @@ small helper:
 ```lua
 function trunc(v)
   if v >= 0 then
-    return math.floor(v)
+    return floor(v)  -- local floor = math.floor, at the top
   end
   return math.ceil(v)
 end

@@ -9,14 +9,20 @@
 -- (test_lua_sakura_parity checks). The hillside (images/bg)
 -- is the project's own picture, AI-made.
 
-PUSH = 52  -- how far a finger reaches
+local PUSH = 52  -- how far a finger reaches
 
 -- The blossom colours, in the sprite sheet's order. Each
 -- has 3 tiles side by side: near, middle and far.
 BLOSSOMS = {"pink", "white", "peach", "mixed"}
 
-SINE = {}       -- a sine table
+local SINE = {} -- a sine table
 hill = nil      -- the picture's layer
+
+-- What each petal calls every frame is local: Lua reaches a
+-- local at once, and a global by looking up its name. The
+-- three functions are written further down.
+local sine, trunc, push
+local floor = math.floor
 
 function _init()
   -- where the tree sheds petals: the
@@ -159,7 +165,7 @@ end
 
 -- turn: 0 to 1 is once round the circle
 function sine(turn)
-  local i = math.floor(turn * 256.0)
+  local i = floor(turn * 256.0)
   return SINE[(i & 255) + 1]
 end
 
@@ -168,7 +174,7 @@ end
 -- edge at -3.7 must draw at -3.
 function trunc(v)
   if v >= 0 then
-    return math.floor(v)
+    return floor(v)
   end
   return math.ceil(v)
 end
