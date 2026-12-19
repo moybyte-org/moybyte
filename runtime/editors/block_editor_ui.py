@@ -169,8 +169,8 @@ _HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
 # typed keys take it), so its back is Mic+Backspace, as inside text.
 _HINTS_CARD = {"tdeck": (("Mic backspace", "Cancel"),), "keys": (("back", "Cancel"),)}
 _HINTS_PAL = {
-    "tdeck": (("I", "Where"), ("/", "Search"), ("change", "Pane"), ("back", "Close")),
-    "keys": (("I", "Where"), ("/", "Search"), ("change", "Pane"), ("back", "Close")),
+    "tdeck": (("I", "Where"), ("search", "Search"), ("change", "Pane"), ("back", "Close")),
+    "keys": (("I", "Where"), ("search", "Search"), ("change", "Pane"), ("back", "Close")),
     "pad": (("change", "Pane"), ("confirm", "Add"), ("back", "Close")),
 }
 
