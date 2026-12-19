@@ -36,8 +36,8 @@ TOUCH = (("touch", "touch"), ("ble", "keys"))
 SHAPES = {
     # the T-Deck and the CoreS3: the game canvas is the glass, folded
     "320x240": ({}, True),
-    # the Guition S3: 480x320 banded glass, the 320x240 game folded at 1x
-    "guition_s3": ({"sys_size": (480, 320), "panel_diagonal_in": 3.5}, True),
+    # the Guition S3: 320x480 banded glass, the 320x240 game folded at 1x
+    "guition_s3": ({"sys_size": (320, 480), "panel_diagonal_in": 3.5}, True),
     # the P4s: a 7" desk in console mode, the game scaled by the DSI path
     "p4": ({"sys_size": (1024, 600), "windowed": True, "panel_diagonal_in": 7.0},
            False),
