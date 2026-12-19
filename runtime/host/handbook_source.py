@@ -56,7 +56,7 @@ The sources' shape:
                                    matching TAG (desk, handheld, touch, keys,
                                    pad, sd)
     {cheat:palette|buttons|blocks} generated cheat-sheet tables from chrome.NAMES,
-                                   blocks_catalog.BUTTONS, and editor_part.CATS
+                                   blocks_catalog.BUTTONS, and the blocks' categories
     ```python picture frames=30    its code: `picture` draws it on the
     ...                             160x120 stage after that many frames
     ```                             (a verb's example always, but `text`),
@@ -136,7 +136,8 @@ ON_TAGS = ("desk", "handheld", "touch", "keys", "pad", "sd")
 # Valid Moy expression names for `<!-- moy=... -->` (rendered from pixel_rig.py).
 MOY_POSES = ("tip", "cheer", "think", "surprised", "worried", "wary", "focus")
 
-# Cheat-sheet Blocks category -> Python verbs/description (keys match editor_part.CATS).
+# Cheat-sheet Blocks category -> Python verbs/description, in the cheat sheet's
+# order (every catalogue category: `tests/test_handbook_guards.py`).
 _BLOCKS_PY = {
     "events": "[_init](#v._init), [_update](#v._update), [_draw](#v._draw)",
     "control": "`if`, loops, timers",
@@ -182,9 +183,10 @@ def _cheat_text(kind):
         btns = ["'%s'" % b for b in blocks_catalog.BUTTONS]
         return ", ".join(btns[:-1]) + ", and " + btns[-1]
     if kind == "blocks":
-        from runtime import editor_part
+        from runtime import block_editor_ui
         lines = []
-        for cid, label in editor_part.CATS:
+        for cid in _BLOCKS_PY:
+            label = block_editor_ui.cat_word(cid)
             desc = _BLOCKS_PY.get(cid, "")
             lines.append("- *%s* -> %s" % (label, desc) if desc else "- *%s*" % label)
         return "\n".join(lines)

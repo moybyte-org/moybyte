@@ -53,7 +53,7 @@ def _call(name, args=None):
     return mk("call", {"name": name, "args": list(args or [])})
 
 
-from blocks_helpers import run_cart as _run_cart, go_to_insert  # noqa: E402
+from blocks_helpers import run_cart as _run_cart, go_to_insert, pal_items  # noqa: E402
 
 
 _FORBIDDEN = {"eval", "exec", "getattr", "setattr", "compile", "open",
@@ -359,13 +359,13 @@ def test_editor_current_params_only_inside_body():
     be.add_param(pd, "px")
     # cursor parks on the define-hat after creation -> not "inside" the body
     assert be.current_params() == []
-    # move to the trailing insert inside the proc body
-    ins = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == 1]
-    be.cur = ins[-1]
+    # put a block inside the proc body: the cursor stands in it
+    be.cur = [i for i, r in enumerate(be.rows) if r.block is pd][0]
+    be.insert_block("cls")
     assert be.enclosing_proc() is pd
     assert be.current_params() == ["px"]
     # a top-level script body is outside any proc
-    be.cur = ins[0]
+    go_to_insert(be, 1, 0)
     assert be.current_params() == []
 
 
@@ -376,19 +376,12 @@ def test_editor_param_used_as_variable_compiles_and_runs():
     be.add_var("out")
     pd = be.new_proc("store")
     be.add_param(pd, "v")
-    # put `set out = v` inside the PROC body (the insert whose enclosing proc is pd)
-    for i, r in enumerate(be.rows):
-        if r.kind == "insert" and r.depth == 1:
-            be.cur = i
-            if be.enclosing_proc() is pd:
-                break
+    # put `set out = v` inside the PROC body (an add on its define-hat)
+    be.cur = [i for i, r in enumerate(be.rows) if r.block is pd][0]
     be.insert_block("set_var", {"var": "out", "value": mk("var", {"var": "v"})})
     # call store(7) from a top-level script body (enclosing proc is None there)
-    for i, r in enumerate(be.rows):
-        if r.kind == "insert" and r.depth == 1:
-            be.cur = i
-            if be.enclosing_proc() is None:
-                break
+    go_to_insert(be, 1, 0)
+    assert be.enclosing_proc() is None
     call = be.insert_call("store")
     be.set_slot("arg0", 7, call)
     src = blocks.compile_blocks(be.program)
@@ -430,26 +423,23 @@ def test_ui_my_blocks_palette_creates_proc_and_places_call(tmp_path):
     be = bui.blocks_ed
 
     # open the My Blocks category -> "+ new block" heads it
-    bui._blk_open_blocks(blocks.CAT_PROCS)
-    assert bui.blk_menu["items"][0] == BUI._NEW_PROC_ITEM
-    bui.blk_menu["sel"] = 0
-    bui._blk_menu_select()                          # create the proc + open name prompt
+    bui._blk_open_categories()
+    assert pal_items(bui, blocks.CAT_PROCS)[0] == BUI._NEW_PROC_ITEM
+    bui.pal("add", 0)                               # create the proc + open name prompt
     assert bui.blk_kbd is not None and bui.blk_kbd["kind"] == "proc"
     bui._blk_kbd_commit()                           # accept the default name
     assert be.proc_names(), "a custom block was created"
     name = be.proc_names()[0]
 
-    # reopen My Blocks -> a "call NAME" row now exists
-    bui._blk_open_blocks(blocks.CAT_PROCS)
-    call_items = [it for it in bui.blk_menu["items"]
-                  if it[:len(BUI._CALL_PREFIX)] == BUI._CALL_PREFIX]
-    assert call_items == [BUI._CALL_PREFIX + name]
-
-    # park on an insert point in a script body and place the call
+    # park on an insert point in a script body, reopen My Blocks -> a
+    # "call NAME" row now exists, and place the call
     go_to_insert(be, 1)
-    bui.blk_menu["sel"] = bui.blk_menu["items"].index(BUI._CALL_PREFIX + name)
-    bui._blk_menu_select()
-    assert bui.blk_menu is None
+    bui._blk_open_categories()
+    items = pal_items(bui, blocks.CAT_PROCS)
+    call_items = [it for it in items if it[:len(BUI._CALL_PREFIX)] == BUI._CALL_PREFIX]
+    assert call_items == [BUI._CALL_PREFIX + name]
+    bui.pal("add", items.index(BUI._CALL_PREFIX + name))
+    assert bui.blk_pal is None
     assert any((r.block or {}).get("t") == "call" for r in be.rows)
 
     # the program compiles + the cart runs without error
