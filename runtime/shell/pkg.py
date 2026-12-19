@@ -315,6 +315,21 @@ def _forget_prefs(inst, aid):
     inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
 
 
+def _forget_stars(cart):
+    """Removed app `cart`'s Editor Junior stars, kept in the console's
+    settings by its path, gone with it: a cart made later at that path
+    would open on levels it never beat. An image without Editor Junior
+    (the T-Deck's) keeps none."""
+    try:
+        import junior_hints
+    except ImportError:
+        return
+    import scheduler
+    path = cart.get("path")
+    if path:
+        junior_hints.forget(scheduler.SCHED.ws.system, path)
+
+
 def _stop_service(cart):
     """App `cart`'s own service, where one runs, told to stop (asked: no
     restart follows): left running, a removed app's service would hold its
@@ -330,7 +345,8 @@ def removed(inst, *folders):
     off the shelf, its own service stopped first, with what it wrote
     (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
     the records, their keys and prefs deleted (app_keys.forget,
-    `_forget_prefs`), and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
+    `_forget_prefs`), its Editor Junior stars forgotten (`_forget_stars`),
+    and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
     shelf's Delete all step it for one folder, through `through`; the
@@ -342,6 +358,7 @@ def removed(inst, *folders):
         if cart is not None:
             _stop_service(cart)
             _code.forget(cart)
+            _forget_stars(cart)
         if _store.recorded(folder):
             inst.op(lambda: _store.note_removed(inst.root(), folder))
         yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
