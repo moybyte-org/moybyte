@@ -5,6 +5,7 @@ tests/test_web_sync_e2e.py
 tests/test_web_persist_e2e.py
 tests/test_web_board_system_e2e.py
 tests/test_web_term_e2e.py
+tests/test_web_two_writers_e2e.py
 tests/test_web_live_e2e.py
 tests/test_web_takeover_e2e.py
 tests/test_web_glass_e2e.py
