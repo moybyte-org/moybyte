@@ -7,10 +7,11 @@ seeded PRNG, same scripted buttons, same manifest config, same tilemap -- and
 after EVERY frame compares
 
   * the whole draw stream, call for call (cls / map / spr / rect / print / sfx),
-  * the whole game state (tanks, enemies, bullets, booms, spawn_q, spawn_t,
-    base_alive, score, state, state_t, t, shake), value for value AND type for
-    type (an int that became a float is a real bug here: the HUD stringifies
-    score and the spawn count), and
+  * the whole game state (tanks, enemies, bullets and booms, each object as
+    its fields in FIELDS' order; waiting, next_enemy, base_alive, score, mode,
+    mode_time, clock, shake, choice), value for value AND type for type (an
+    int that became a float is a real bug here: the HUD stringifies score and
+    the enemies left), and
   * the TILEMAP, cell for cell -- the cart destroys brick cells with mset(), so
     the map is game state and a one-cell divergence in what a bullet crumbled
     would otherwise hide until it changed a collision.
@@ -34,8 +35,8 @@ bit-for-bit on every float, and the contract is what a faithful port CAN hold:
 
   * integers, booleans, strings and the tilemap: EXACT;
   * the draw stream: the same calls in the same order with EXACT arguments --
-    the cart truncates every coordinate before it draws, so a draw argument is
-    an integer, and one pixel of drift is a failure;
+    a coordinate is a position the cart computed, exact in both widths at this
+    dt (below), and one pixel of drift is a failure;
   * every float in the game state: within FLOAT_TOL of the double, scaled by
     the larger of 1 and its magnitude (parity_wire.py says why absolute). The
     only floats that differ at all are the rnd-derived timers -- every
@@ -93,10 +94,17 @@ LUA_CART_DIR = os.path.join(_CARTS, "moybyte.brick_siege_lua.moy")   # the #67 A
 DT = 1.0 / 32.0
 SEED = 0xC0FFEE % 2147483648
 
-# The state globals both sides must agree on, in comparison order.
+# The state globals both sides must agree on, in comparison order, and the
+# fields of each list's objects.
+FIELDS = {
+    "tanks": ("x", "y", "facing", "player", "alive", "reload", "lives", "think"),
+    "enemies": ("x", "y", "facing", "player", "alive", "reload", "lives", "think"),
+    "bullets": ("x", "y", "facing", "player", "alive"),
+    "booms": ("x", "y", "big", "life", "alive"),
+}
 STATE_LISTS = ("tanks", "enemies", "bullets", "booms")
-STATE_SCALARS = ("spawn_q", "spawn_t", "base_alive", "score", "state",
-                 "state_t", "t", "shake")
+STATE_SCALARS = ("waiting", "next_enemy", "base_alive", "score", "mode",
+                 "mode_time", "clock", "shake", "choice")
 STATE_NAMES = list(STATE_LISTS) + list(STATE_SCALARS) + ["tilemap"]
 
 
@@ -107,11 +115,10 @@ STATE_NAMES = list(STATE_LISTS) + list(STATE_SCALARS) + ["tilemap"]
 # (that's how a kid plays); "a" arrives as a press EDGE only, which is btnp's
 # contract.
 #
-# The IDLE phase matters: with no button at all the cart evaluates
-# `if auto and not any_in` with a falsy `auto`, which is the one place Lua's
-# truthy 0 can silently flip the whole control path to the auto-pilot. A script
-# that always holds a direction never reaches that test (verified: it lets the
-# `auto ~= 0` -> `auto` mutation escape).
+# The IDLE phase matters: with no button at all update_player asks
+# autoplay(), whose `cfg("autoplay", 0) ~= 0` is the one place Lua's truthy 0
+# can silently flip the whole control path to the auto-pilot. A script that
+# always holds a direction never reaches that test.
 def _button_script(frames):
     script = {}
     for f in range(frames):
@@ -164,6 +171,16 @@ def _check_maps():
     if a != b:
         raise AssertionError("moybyte.brick_siege.moy and moybyte.brick_siege_lua.moy "
                              "map.moymap drifted")
+
+
+def _row(obj, fields):
+    """An object as the list of its fields, as the Lua dump writes one."""
+    return [getattr(obj, f) for f in fields]
+
+
+# FIELDS for the Lua prelude's dump.
+_FIELDS_LUA = "__FIELDS = { %s }\n" % ", ".join(
+    "%s = { %s }" % (k, ", ".join('"%s"' % f for f in v)) for k, v in FIELDS.items())
 
 
 # --- the fake API both sides share -------------------------------------------
@@ -248,6 +265,9 @@ class FakeConsole:
             "mget": lambda x, y: self.tilemap.mget(x, y),
             "mset": lambda x, y, tile: self.tilemap.mset(x, y, tile),
             "background": background,
+            "touch": lambda i=0: None,
+            "camera": lambda x=0, y=0: ev.append(("camera", x, y)),
+            "rectb": lambda x, y, w, h, c: ev.append(("rectb", x, y, w, h, c)),
             "cls": lambda c=0: ev.append(("cls", c)),
             "map": lambda mx=0, my=0, w=None, h=None, sx=0, sy=0,
             colorkey=-1, scale=1:
@@ -305,7 +325,7 @@ class PyCart:
     def state(self):
         out = []
         for name in STATE_LISTS:
-            out.append([list(row) for row in self.ns[name]])
+            out.append([_row(o, FIELDS[name]) for o in self.ns[name]])
         for name in STATE_SCALARS:
             out.append(self.ns[name])
         out.append(self.console.cells())
@@ -335,6 +355,8 @@ do
   end
   function spr(n, x, y, ck, sc) ev("spr", n, x, y, ck or -1, sc or 1) end
   function rect(x, y, w, h, c) ev("rect", x, y, w, h, c) end
+  function rectb(x, y, w, h, c) ev("rectb", x, y, w, h, c) end
+  function camera(x, y) ev("camera", x or 0, y or 0) end
   function print(s, x, y, c, sc) ev("print", s, x, y, c, sc or 1) end
   function sfx(n, ch) ev("sfx", n, ch) end
   local CFG = __CFG
@@ -343,11 +365,24 @@ do
     if v == nil then return d end
     return v
   end
+  local FIELDS = __FIELDS
+  -- an object as the list of its fields, in FIELDS' order
+  function __row(o, kind)
+    local out = {}
+    for i, f in ipairs(FIELDS[kind]) do out[i] = o[f] end
+    return out
+  end
+  local function rows(list, kind)
+    local out = {}
+    for i, o in ipairs(list) do out[i] = __row(o, kind) end
+    return out
+  end
   function __dump()
-    rec("STATE|" .. enc(tanks) .. "|" .. enc(enemies) .. "|" .. enc(bullets)
-        .. "|" .. enc(booms) .. "|" .. enc(spawn_q) .. "|" .. enc(spawn_t)
-        .. "|" .. enc(base_alive) .. "|" .. enc(score) .. "|" .. enc(state)
-        .. "|" .. enc(state_t) .. "|" .. enc(t) .. "|" .. enc(shake))
+    rec("STATE|" .. enc(rows(tanks, "tanks")) .. "|" .. enc(rows(enemies, "enemies"))
+        .. "|" .. enc(rows(bullets, "bullets")) .. "|" .. enc(rows(booms, "booms"))
+        .. "|" .. enc(waiting) .. "|" .. enc(next_enemy) .. "|" .. enc(base_alive)
+        .. "|" .. enc(score) .. "|" .. enc(mode) .. "|" .. enc(mode_time)
+        .. "|" .. enc(clock) .. "|" .. enc(shake) .. "|" .. enc(choice))
   end
 end
 """
@@ -381,7 +416,7 @@ class LuaCart:
         # and the Python side's _init is a separate call the scenario makes at
         # the same point.
         ns = self.console.ns()
-        ns["_moy_prelude"] = (_cfg_lua(self.console.config)
+        ns["_moy_prelude"] = (_cfg_lua(self.console.config) + _FIELDS_LUA
                               + "__SEED = %d\n" % SEED + PRELUDE)
         with open(os.path.join(LUA_CART_DIR, "main.lua")) as fh:
             src = fh.read()
@@ -455,7 +490,7 @@ def run_scenario(name, config, script, frames, verbose=True, units=False,
     pyc.init()
     luc.init()
     if units:
-        # After _init (so the tilemap/_FIELD0 exist) and before the frame loop
+        # After _init (so the tilemap/start_map exist) and before the frame loop
         # (the crafted calls consume randoms, which would shift the run).
         bad = _unit_checks(pyc, luc, verbose)
         if bad:
@@ -477,12 +512,12 @@ def run_scenario(name, config, script, frames, verbose=True, units=False,
     for f in range(frames):
         pyc.set_frame(f)
         luc.set_frame(f)
-        was = pyc.ns["state"]
+        was = pyc.ns["mode"]
         pyc.tick(DT)
         luc.tick(DT)
-        if pyc.ns["state"] != was:
-            banners.add(pyc.ns["state"])
-            if pyc.ns["state"] == 0:
+        if pyc.ns["mode"] != was:
+            banners.add(pyc.ns["mode"])
+            if was in ("won", "lost"):
                 rounds += 1
         ev_py = pyc.console.take_events()
         n_events += len(ev_py)
@@ -508,43 +543,32 @@ def run_scenario(name, config, script, frames, verbose=True, units=False,
 
 
 # --- the branches gameplay cannot reach -----------------------------------------
-# Six statements of main.py are defensive and unreachable in play (verified by
-# tracing 120k frames over 30 seed/config combinations): _move_tank's four
-# out-of-bounds clamps (a step off the field is already rejected by the wall
-# check, which reads outside the field as STEEL), _ai_retarget's boxed-in
-# fallthrough, and _ai_player's no-live-target return. They still have to match,
-# so they are compared by calling the helpers DIRECTLY on both sides with
-# crafted state -- return values, the mutated struct, AND the PRNG cursor (equal
-# cursors prove both sides drew the same number of randoms).
+# Two statements of main.py are defensive and unreachable in play: turn_enemy's
+# boxed-in fallthrough, and autopilot's no-enemy return. They still have to
+# match, so they are compared by calling the helpers DIRECTLY on both sides
+# with crafted state -- the mutated object AND the PRNG cursor (equal cursors
+# prove both sides drew the same number of randoms).
 
 UNITS_LUA = """
 do
   local enc, rec = __enc, __rec
-  local function unit(label, ret, obj)
-    rec("unit|" .. enc(label) .. "|" .. enc(ret) .. "|" .. enc(obj) .. "|"
+  local function unit(label, obj)
+    rec("unit|" .. enc(label) .. "|" .. enc(__row(obj, "tanks")) .. "|"
         .. enc(__rnd_state))
   end
-  -- 1. _ai_player with nothing alive to shoot -> (0, 0, false).
+  -- 1. autopilot with nothing alive to shoot: the tank stays put.
   local saved = enemies
   enemies = {}
-  local p = _make_player(4)
-  local a, b, c = _ai_player(p, %(dt)r)
-  unit("_ai_player(no target)", { a, b, c }, p)
+  local p = new_tank(START_X[1], START_Y, UP, 1)
+  autopilot(p, %(dt)r)
+  unit("autopilot(no target)", p)
   enemies = saved
-  -- 2. _ai_retarget on an enemy boxed in on all four sides -- sat on the steel
+  -- 2. turn_enemy on an enemy boxed in on all four sides -- sat on the steel
   --    block at cell (1, 1), where every 2px probe still overlaps it, so the
-  --    four-try loop falls through to the last-resort heading.
-  local e = { TS, TS, 0, true, 0.0, 0.0 }
-  _ai_retarget(e)
-  unit("_ai_retarget(boxed in)", {}, e)
-  -- 3. _move_tank's clamps: a tank parked outside the field on both axes, with
-  --    speed 0 so the step itself is a no-op and only the clamps can move it.
-  for _, pos in ipairs({ { -50, -50 }, { 999, 999 } }) do
-    local tk = _make_player(4)
-    tk[1], tk[2] = pos[1], pos[2]
-    _move_tank(tk, 1, 1, 0.0, 0.0)
-    unit("_move_tank(clamp " .. pos[1] .. ")", {}, tk)
-  end
+  --    four-try loop falls through to the heading it drew.
+  local e = new_tank(CELL, CELL, UP, ENEMY)
+  turn_enemy(e)
+  unit("turn_enemy(boxed in)", e)
 end
 """
 
@@ -552,30 +576,26 @@ end
 def _unit_checks(pyc, luc, verbose):
     ns = pyc.ns
     lcg = pyc.console.lcg
+    fields = FIELDS["tanks"]
     py = []
 
-    def unit(label, ret, obj):
-        py.append(("unit", label, list(ret), list(obj), lcg.state))
+    def unit(label, obj):
+        py.append(("unit", label, _row(obj, fields), lcg.state))
 
     saved = ns["enemies"]
     ns["enemies"] = []
-    p = ns["_make_player"](4)
-    unit("_ai_player(no target)", ns["_ai_player"](p, DT), p)
+    p = ns["Tank"](ns["START_X"][1], ns["START_Y"], ns["UP"], 1)
+    ns["autopilot"](p, DT)
+    unit("autopilot(no target)", p)
     ns["enemies"] = saved
-    ts = ns["TS"]
-    e = [ts, ts, 0, True, 0.0, 0.0]
-    ns["_ai_retarget"](e)
-    unit("_ai_retarget(boxed in)", (), e)
-    for pos in ((-50, -50), (999, 999)):
-        tk = ns["_make_player"](4)
-        tk[0], tk[1] = pos
-        ns["_move_tank"](tk, 1, 1, 0.0, 0.0)
-        unit("_move_tank(clamp %d)" % pos[0], (), tk)
+    e = ns["Tank"](ns["CELL"], ns["CELL"], ns["UP"], ns["ENEMY"])
+    ns["turn_enemy"](e)
+    unit("turn_enemy(boxed in)", e)
 
     lua = [tuple(decode(line)) for line in luc.exec(UNITS_LUA % {"dt": DT},
                                                     "units")]
-    if luc.run.get_global("TS") != ts:
-        raise AssertionError("TS drifted between the twins")
+    if luc.run.get_global("CELL") != ns["CELL"]:
+        raise AssertionError("CELL drifted between the twins")
     bad = 0
     if len(lua) != len(py):
         if verbose:
@@ -605,10 +625,8 @@ def run_parity(frames=600, verbose=True):
     ok_manual = run_scenario("manual", manual, script, frames, verbose,
                              stats=stats)
 
-    # The sitting duck: autoplay off and no buttons at all. This is the only run
-    # that reaches the "all players dead, no lives left" game over (every other
-    # scenario loses the BASE first), and the `if auto and not any_in` test with a
-    # falsy auto -- Lua's truthy 0 trap.
+    # Autoplay off and no buttons at all: the title menu holds the whole run,
+    # its autoplay() test reading the 0 that Lua would take for true.
     ok_idle = run_scenario("idle", manual, {}, frames, verbose, stats=stats)
 
     # The _wave_size clamps, which the shipped config (6, inside 1..16) can't reach.

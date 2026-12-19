@@ -154,7 +154,7 @@ def test_two_consoles_in_one_process_keep_their_own_runs(tmp_path):
     for i in range(12):
         b.frame(1 / 30)
         a.frame(1 / 30)
-        seen.append(float(lua_b.get_global("t")))
+        seen.append(float(lua_b.get_global("clock")))
     assert a.run is ra and b.run is rb
     assert rb.player.ns is not None and rb.player.cart_error is None
     assert ra.player.ns is not None and ra.player.cart_error is None
@@ -163,4 +163,4 @@ def test_two_consoles_in_one_process_keep_their_own_runs(tmp_path):
     for _ in range(3):
         b.frame(1 / 30)
     assert b.run is rb and rb.player.ns is not None
-    assert float(lua_b.get_global("t")) > seen[-1]
+    assert float(lua_b.get_global("clock")) > seen[-1]
