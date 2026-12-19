@@ -1,25 +1,19 @@
 -- SAKURA LUA
--- Cherry blossom petals fall from the
--- tree and drift in the breeze. Touch
--- the screen and your finger pushes
--- them away. The cards set how many
--- petals, how fast they fall, the
--- breeze and the blossom colour.
+-- Cherry blossom petals fall from the tree and drift in the
+-- breeze. Touch the screen and your finger pushes them
+-- away. The cards set how many petals, how fast they fall,
+-- the breeze and the blossom colour.
 --
--- This is the Sakura wallpaper written
--- in Lua. The two must draw the same
--- petals, so change moybyte.sakura.moy
--- too (test_lua_sakura_parity checks).
--- The hillside (images/bg) is the
--- project's own picture, AI-made.
+-- This is the Sakura wallpaper written in Lua. The two must
+-- draw the same petals, so change moybyte.sakura.moy too
+-- (test_lua_sakura_parity checks). The hillside (images/bg)
+-- is the project's own picture, AI-made.
 
 PUSH = 52  -- how far a finger reaches
 
--- The blossom colours, in the sprite
--- sheet's order. Each has 3 tiles side
--- by side: near, middle and far.
-BLOSSOMS = {"pink", "white", "peach",
-            "mixed"}
+-- The blossom colours, in the sprite sheet's order. Each
+-- has 3 tiles side by side: near, middle and far.
+BLOSSOMS = {"pink", "white", "peach", "mixed"}
 
 SINE = {}       -- a sine table
 hill = nil      -- the picture's layer
@@ -38,10 +32,8 @@ function _init()
   if bg ~= nil then
     hill:spr(bg, 0, 0)
   end
-  local count = cfg("petal_count", 120)
-  count = trunc(tonumber(count))
-  local fall = cfg("fall_speed", 30)
-  fall = tonumber(fall) * 1.0
+  local count = trunc(tonumber(cfg("petal_count", 120)))
+  local fall = tonumber(cfg("fall_speed", 30)) * 1.0
   blossom = blossom_tile()
   petals = {}
   for i = 0, count - 1 do
@@ -54,8 +46,7 @@ function _update(dt)
   if dt > 0.1 then
     dt = 0.1
   end
-  local breeze = cfg("breeze", 18)
-  breeze = tonumber(breeze) * 1.0
+  local breeze = tonumber(cfg("breeze", 18)) * 1.0
   local fx, fy = touch()  -- nil: none
   for i = 1, #petals do
     local p = petals[i]
@@ -87,8 +78,7 @@ function _draw()
   draw_layer(hill, 0, 0)
   for i = 1, #petals do
     local p = petals[i]
-    spr(blossom + p.shade,
-        trunc(p.x), trunc(p.y), 0)
+    spr(blossom + p.shade, trunc(p.x), trunc(p.y), 0)
   end
 end
 
@@ -96,24 +86,19 @@ end
 -- is near, middle or far (its shade).
 function new_petal(i, fall)
   local shade = i % 3
-  -- far petals fall slower, and each
-  -- falls at its own speed
+  -- far petals fall slower, and each falls at its own speed
   local depth = 1.0 - 0.18 * shade
-  local speed = fall * depth
-                * (0.7 + rnd(0.6))
-  local p = {x = 0.0, y = 0.0,
-             speed = speed, phase = 0.0,
-             sway = 4.0 + rnd(9.0),
-             shade = shade}
+  local speed = fall * depth * (0.7 + rnd(0.6))
+  local p = {x = 0.0, y = 0.0, speed = speed, phase = 0.0,
+             sway = 4.0 + rnd(9.0), shade = shade}
   -- start it somewhere down the tree,
   -- so the air is full from the start
   shed(p, false)
   return p
 end
 
--- Put a petal at a flower on the tree.
--- fresh: right at the flower; else
--- anywhere below it.
+-- Put a petal at a flower on the tree. fresh: right at the
+-- flower; else anywhere below it.
 function shed(p, fresh)
   local n = #flowers
   local bx, by
@@ -123,8 +108,7 @@ function shed(p, fresh)
     bx = f.x
     by = f.y
   else
-    -- no flowers placed: anywhere
-    -- along the top
+    -- no flowers placed: anywhere along the top
     bx = rnd(W)
     by = 0.0
   end
@@ -142,20 +126,17 @@ end
 function push(p, fx, fy, dt)
   local dx = p.x - fx
   local dy = p.y - fy
-  local far = math.max(math.abs(dx),
-                       math.abs(dy))
+  local far = math.max(math.abs(dx), math.abs(dy))
   if far < PUSH then
-    local k = (PUSH - far) / PUSH
-    k = k * 130.0
+    local k = (PUSH - far) / PUSH * 130.0
     local inv = 1.0 / (far + 4.0)
     p.x = p.x + dx * inv * k * dt
     p.y = p.y + dy * inv * k * dt
   end
 end
 
--- The BLOSSOM card picks the first of
--- its 3 tiles; each petal adds its
--- shade. An unknown name is pink.
+-- The BLOSSOM card picks the first of its 3 tiles; each
+-- petal adds its shade. An unknown name is pink.
 function blossom_tile()
   local name = cfg("blossom", "pink")
   for i = 1, #BLOSSOMS do
@@ -171,8 +152,7 @@ end
 function make_sine()
   if #SINE == 0 then
     for i = 0, 255 do
-      SINE[i + 1] = math.sin(
-        i / 256.0 * 6.2831853)
+      SINE[i + 1] = math.sin(i / 256.0 * 6.2831853)
     end
   end
 end
@@ -183,10 +163,9 @@ function sine(turn)
   return SINE[(i & 255) + 1]
 end
 
--- Python's int(), which the wallpaper
--- uses: math.floor(-3.7) is -4, but a
--- petal just off the left edge at -3.7
--- must draw at -3.
+-- Python's int(), which the wallpaper uses:
+-- math.floor(-3.7) is -4, but a petal just off the left
+-- edge at -3.7 must draw at -3.
 function trunc(v)
   if v >= 0 then
     return math.floor(v)
