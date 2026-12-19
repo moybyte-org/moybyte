@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 8,
+  "version": 9,
   "title": "Pin Light",
   "id": "moybyte.pin_light",
   "runtime": "python",
