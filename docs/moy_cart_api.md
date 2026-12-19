@@ -143,8 +143,8 @@ end
 **Why pick Lua:** speed. Logic-heavy carts run flat frame times with no
 garbage-collector pauses (the measured verdicts live in issue #67 — e.g. Sakura's
 logic at a flat 3–4ms where the Python twin spikes to 19–24ms).
-`system_carts/moybyte.sakura_lua.moy` is the living example — a line-by-line twin of
-`moybyte.sakura.moy`, pixel-identical by test.
+`system_carts/moybyte.sakura_lua.moy` is the living example — a twin of
+`moybyte.sakura.moy` that draws the same petals, pixel-identical by test.
 
 The few Lua-specific notes:
 
@@ -568,8 +568,8 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
    with `draw_layer(lay, 0, 0)`. One flat copy replaces `cls` + a full `map()`
    re-render, and it erases last frame's sprites for free. For scrolling worlds make
    the layer wider than the screen and pan with `draw_layer(lay, cam_x, 0)`.
-   (Letter Blitz draws its floor and arena into one layer this way — read where it
-   builds `_bg`.)
+   (Letter Blitz draws its floor and arena into one layer this way — read its
+   `paint_arena`.)
 4. **Lots of sprites? Just call `spr()` in a loop.** The engine coalesces consecutive
    `spr()` calls into one native batch automatically — there is no manual form and you
    do not need one. Likewise one `map()` call always beats drawing tiles one by one.
