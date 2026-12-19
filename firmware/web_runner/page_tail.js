@@ -67,7 +67,7 @@ else if(m.t==="exported"){pzDownload(m.name,m.buf);}
 else if(m.t==="imported"){window.__moyImported=m.s;if(m.ok)pzAsk();
 if(m.report)p8Report(m.report,m.ok,m.dir);else pzSay(m.s,!m.ok);}
 else if(m.t==="update"){updBound(m);}
-else if(m.t==="edited"){window.__moyEdited=m.s;pzSay(m.s,!m.ok);}
+else if(m.t==="edited"){window.__moyEdited=m.s;if(!m.held)pzSay(m.s,!m.ok);}
 else if(m.t==="pair"){pinAsk(m);linkState("sign-in",m.wait||m.why||"");}
 else if(m.t==="claimed"){claimed(m);}
 else if(m.t==="key"){keyGot(m);}
