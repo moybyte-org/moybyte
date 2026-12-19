@@ -339,3 +339,31 @@ def test_the_value_cards_field_holds_the_number_at_its_end_picked(tmp_path):
             ui.val("cancel", None)
             _frames(ws)
 
+
+# -- the browse band: a chord pad names one chord at most -----------------------
+
+def test_a_chord_pads_band_names_as_verb_and_one_chord(tmp_path):
+    """Where the pad reaches the menu and Add only by Select chords (the
+    CoreS3), the band names A's verb on the cursor's row, Menu's chord and
+    Back: never two chords. A pad with X and Y keeps Y Add and X Menu."""
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    if1, mv, if2 = _script(be)
+    ui_draw.input_kind("pad")
+    try:
+        _frames(ws)
+        assert [(h["keys"], h["words"]) for h in ui.hints()] == \
+            [("more", "Add"), ("options", "Menu"), ("back", "Back")]
+        ui_draw.menu_twin(True)
+        _frames(ws)
+        assert [(h["keys"], h["words"]) for h in ui.hints()] == \
+            [("confirm", "Edit"), ("options", "Menu"), ("back", "Back")]
+        be.cur = next(k for k in range(len(be.rows)) if be.rows[k].kind == "insert")
+        _frames(ws)
+        assert [(h["keys"], h["words"]) for h in ui.hints()][0] == ("confirm", "Add")
+        assert [r.words for r in ui.s.hints] == ["Add", "Menu", "Back"]      # the page's band
+    finally:
+        ui_draw.menu_twin(False)
+        ui_draw.input_kind("keys")

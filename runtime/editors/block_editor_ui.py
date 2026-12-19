@@ -157,6 +157,13 @@ _HINTS = {
              ("Del", "Delete")),
     "pad": (("more", "Add"), ("options", "Menu"), ("back", "Back")),
 }
+# A pad that reaches the menu only by a chord (the CoreS3's Select+A, its
+# `ui_draw.menu_twin`) reaches Add by one too: the band names A's verb on the
+# cursor's row instead (Add on an add row or a body, Edit on a block's
+# values), so one chord at most stands in it. Add stays under Select+B.
+_HINTS_CHORD = {"Edit": (("confirm", "Edit"), ("options", "Menu"), ("back", "Back")),
+                "Add": (("confirm", "Add"), ("options", "Menu"), ("back", "Back")),
+                None: (("options", "Menu"), ("back", "Back"))}
 _HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
 # A card's Cancel: the T-Deck's Backspace rubs out a digit there (the page's
 # typed keys take it), so its back is Mic+Backspace, as inside text.
@@ -395,6 +402,7 @@ class BlockEditorUI:
         self._looks_lh = 0            # a label's height (`_lines`)
         self._hint_kind = None        # the input the page's hints are for...
         self._hint_moving = 0         # ...and what the outline did: 1 a block moved, 2 a card up
+        self._hint_word = None        # ...and A's verb on the cursor's row (a chord pad's band)
         self._cur_at = [0, 0, 0, 0]   # the cursor's row's rect, as it was last drawn
 
     def page(self):
@@ -2007,12 +2015,14 @@ class BlockEditorUI:
         kind = _ui_draw.input_kind()
         mv = (3 if self.blk_pal is not None else 2 if self.blk_val is not None or self.blk_pick is not None
               else 1 if be.moving() else 0)
-        if kind is not self._hint_kind or mv != self._hint_moving:
+        at = self._at(be)
+        word = self._a_word(be) if at is not self._at_shown else self._hint_word
+        if kind is not self._hint_kind or mv != self._hint_moving or word is not self._hint_word:
             self._hint_kind = kind
             self._hint_moving = mv
+            self._hint_word = word
             self.run("hinted", (self.hints(), kind == "touch"))
         # a move of the cursor or its slot alone: the rows it left and it is on
-        at = self._at(be)
         if at is not self._at_shown or self.blk_slot != self._slot_shown:
             self.run("marked", (self._at_shown, at, self.blk_slot + 1))
             self._at_shown = at
@@ -2023,6 +2033,19 @@ class BlockEditorUI:
         where the text is (a desk's Large and Larger)."""
         lay = self.block_layout
         return max(lay.row, _ui_draw.font("ui")[3] * lay.fs + 6)
+
+    def _a_word(self, be):
+        """What A does on the cursor's row, as the band names it (`_blk_a`):
+        "Add" on an add row, a divider or a block with a body and no values,
+        "Edit" on a block's values or a define, else None."""
+        b = be.selected_block()
+        if b is None:
+            return "Add"
+        if b.get("t") == _blocks_mod.PROC_DEF:
+            return "Edit"
+        if not self._is_hat_block(b) and be.slots(b):
+            return "Edit"
+        return "Add" if be.has_body(b) else None
 
     def _at(self, be):
         """The cursor's row's key, the one its row was made with."""
@@ -2499,6 +2522,8 @@ class BlockEditorUI:
             items = _HINTS_CARD.get(kind, _HINTS_CARD["keys"])
         elif be is not None and be.moving():
             items = _HINTS_MOVING
+        elif kind == "pad" and _ui_draw.menu_twin():
+            items = _HINTS_CHORD[self._hint_word]
         else:
             items = _HINTS.get(kind, _HINTS["keys"])
         if self._hint_rows[0] is not items:
