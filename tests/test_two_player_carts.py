@@ -71,7 +71,7 @@ def test_brick_siege_alone_fields_one_tank(tmp_path):
     _run(ws, 4)
     assert ws.cart_error is None
     assert len(ws.ns["tanks"]) == 1
-    assert ws.ns["tanks"][0][6] == 0, "the one tank is player one's"
+    assert ws.ns["tanks"][0].player == 0, "the one tank is player one's"
 
 
 def test_harpoon_pop_alone_fields_one_hunter(tmp_path):
@@ -96,12 +96,11 @@ def test_brick_siege_fields_a_second_tank_when_somebody_joins(tmp_path):
     assert ws.cart_error is None
     tanks = ws.ns["tanks"]
     assert len(tanks) == 2
-    assert [t[6] for t in tanks] == [0, 1]
-    assert tanks[0][0] != tanks[1][0], "two kids must not start on one square"
+    assert [t.player for t in tanks] == [0, 1]
+    assert tanks[0].x != tanks[1].x, "two kids must not start on one square"
     # Player two is drawn in the blue tank set, which had to be generated --
     # the sheet only ever carried the one blue tile.
-    assert ws.ns["TANK_SET"] == (ws.ns["P_TANK"], ws.ns["P2_TANK"])
-    assert ws.ns["P2_TANK"] == (15, 16, 17, 18)
+    assert ws.ns["LOOK"][1] == ws.ns["BLUE_TANK"] == 15
 
 
 def test_each_brick_siege_tank_answers_only_its_own_pad(tmp_path):
@@ -110,19 +109,19 @@ def test_each_brick_siege_tank_answers_only_its_own_pad(tmp_path):
     _open_cart(ws, "Brick Siege")
     _run(ws, 2)
     tanks = ws.ns["tanks"]
-    p1x, p2x = tanks[0][0], tanks[1][0]
+    p1x, p2x = tanks[0].x, tanks[1].x
 
     # Player two drives LEFT; player one is not touched.
     _hold(slot, "left")
     _run(ws, 6)
-    assert tanks[1][0] < p2x, "player two moved"
-    assert tanks[0][0] == p1x, "and player one did NOT"
+    assert tanks[1].x < p2x, "player two moved"
+    assert tanks[0].x == p1x, "and player one did NOT"
 
     # Now player one drives RIGHT off the local console's own controls.
     _hold(slot)
     ws.input.set_held("right", True)
     _run(ws, 6)
-    assert tanks[0][0] > p1x, "player one moved"
+    assert tanks[0].x > p1x, "player one moved"
 
 
 def test_brick_siege_gives_each_kid_their_own_bullet(tmp_path):
@@ -135,11 +134,11 @@ def test_brick_siege_gives_each_kid_their_own_bullet(tmp_path):
     bullets = ws.ns["bullets"]
     del bullets[:]
     tanks = ws.ns["tanks"]
-    ws.ns["_fire"](tanks[0], 0, 0)
-    ws.ns["_fire"](tanks[1], 0, 1)
-    mine = [b for b in bullets if b[3] == 0]
+    ws.ns["shoot"](tanks[0])
+    ws.ns["shoot"](tanks[1])
+    mine = [b for b in bullets if b.player != ws.ns["ENEMY"]]
     assert len(mine) == 2, "both players got their shot off"
-    assert sorted(b[4] for b in mine) == [0, 1]
+    assert sorted(b.player for b in mine) == [0, 1]
     assert slot is not None
 
 
@@ -254,3 +253,24 @@ def test_a_linked_match_reports_no_pointer(tmp_path):
     assert ws.ns["touch"]() is None, "linked, there is no pointer"
     ws.input.netplay_live = False
     assert ws.ns["touch"]() is not None
+
+
+def test_the_world_check_reads_the_fields_of_a_carts_own_objects(tmp_path):
+    """Brick Siege keeps its tanks as Tank objects. The desync check's world
+    digest reads the fields of an object of a class the cart wrote, so a tank
+    two consoles put on different squares is a world that differs; the
+    console's own objects (`net`, `prefs`) and classes stay out of it."""
+    import sys
+    sys.path.insert(0, str(ROOT / "runtime" / "run"))
+    from players import world_text
+    from runtime.run import cart_api
+    ws = _ws(tmp_path)
+    _open_cart(ws, "Brick Siege")
+    _run(ws, 2)
+    api = set(cart_api.make_api(ws.run.canvas, ws.input, {}))
+    world = world_text(ws.ns, api)
+    tank = ws.ns["tanks"][0]
+    assert "tanks=[{'alive':True," in world and "'x':%r" % tank.x in world
+    assert "net=" not in world and "prefs=" not in world
+    tank.x += 1
+    assert world_text(ws.ns, api) != world

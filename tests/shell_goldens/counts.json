@@ -1292,8 +1292,8 @@
     "status_wifi_joining": [0, 0]
   },
   "tdeck_320x240_fs1_tasks": {
-    "note_banner": [11, 14],
-    "rec_indicator": [8, 11],
+    "note_banner": [9, 14],
+    "rec_indicator": [6, 11],
     "tasks_crashed_service": [10, 23],
     "tasks_empty": [9, 14],
     "tasks_notes": [11, 15],
