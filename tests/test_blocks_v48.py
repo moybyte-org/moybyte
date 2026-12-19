@@ -183,15 +183,15 @@ def test_unknown_list_raises_blockerror():
 
 def test_new_comparison_operators_emit_and_evaluate():
     cases = {
-        "op_le": ("({a} <= {b})", lambda a, b: a <= b),
-        "op_ge": ("({a} >= {b})", lambda a, b: a >= b),
-        "op_ne": ("({a} != {b})", lambda a, b: a != b),
+        "op_le": ("<=", lambda a, b: a <= b),
+        "op_ge": (">=", lambda a, b: a >= b),
+        "op_ne": ("!=", lambda a, b: a != b),
     }
     for tid, (frag, fn) in cases.items():
         prog = _program(["r"], None, [mk("on_start", children=[
             mk("set_var", {"var": "r", "value": mk(tid, {"a": 3, "b": 5})})])])
         src = blocks.compile_blocks(prog)
-        assert "(3 " in src                       # rendered as an infix comparison
+        assert "r = 3 " + frag + " 5" in src     # an infix comparison, bare
         _assert_portable(src)
         fake = _run_cart(src)
         assert fake["r"] == fn(3, 5), tid
@@ -207,7 +207,7 @@ def test_math_operator_reporters():
             mk("set_var", {"var": "mx", "value": mk("op_max", {"a": 4, "b": 9})}),
             mk("set_var", {"var": "sq", "value": mk("op_sqrt", {"a": 16})})])])
     src = blocks.compile_blocks(prog)
-    assert "(17 % 5)" in src
+    assert "m = 17 % 5" in src
     assert "round(2.6)" in src
     assert "abs(-8)" in src
     assert "min(4, 9)" in src and "max(4, 9)" in src
@@ -226,7 +226,7 @@ def test_string_operators():
             mk("set_var", {"var": "ch", "value": mk("op_letter", {"n": 2, "a": "abc"})}),
             mk("set_var", {"var": "oob", "value": mk("op_letter", {"n": 9, "a": "abc"})})])])
     src = blocks.compile_blocks(prog)
-    assert '(str("sc:") + str(7))' in src
+    assert 'j = "sc:" + str(7)' in src            # a text joins as itself
     assert 'len(str("hello"))' in src
     assert '_letter("abc", 2)' in src             # note: letter helper takes (text, n)
     assert "def _letter(" in src
@@ -250,7 +250,7 @@ def test_repeat_until_is_bounded_and_breaks_when_true():
     src = blocks.compile_blocks(prog)
     assert "while True" not in src                 # never an unbounded loop
     assert "range(100000)" in src                  # bounded, like forever
-    assert "(n >= 5)" in src and "break" in src
+    assert "if n >= 5:" in src and "break" in src
     _assert_portable(src)
     fake = _run_cart(src, frames=1)
     assert fake["n"] == 5                           # incremented until the cond held

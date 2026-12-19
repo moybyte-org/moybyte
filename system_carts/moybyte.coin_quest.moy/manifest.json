@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 6,
+  "version": 7,
   "title": "Coin Quest",
   "id": "moybyte.coin_quest",
   "runtime": "python",

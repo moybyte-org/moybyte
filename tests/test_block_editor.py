@@ -182,7 +182,7 @@ def test_set_expr_slot_nests_an_expression():
     assert _select_type(be, "spr")
     be.set_slot("x", mk("op_add", {"a": 5, "b": 3}))
     src = blocks.compile_blocks(be.program)
-    assert "spr(0, (5 + 3), 0)" in src
+    assert "spr(0, 5 + 3, 0)" in src
 
 
 # ----------------------------------------------------------------------------
@@ -776,7 +776,7 @@ def test_negative_and_decimal_literals_type_correctly(tmp_path):
     ws.block_ui._blk_kbd_commit()
     assert blk["p"]["value"] == -2
     src = blocks.compile_blocks(be.program)
-    assert "v = v + (-2)" in src
+    assert "v -= 2" in src
 
 
 def test_number_slot_is_typeable(tmp_path):
@@ -1088,7 +1088,7 @@ def test_compile_after_paste_is_correct():
     be.cur = _inserts_at(be, 1)[-1]
     be.paste()
     src = blocks.compile_blocks(be.program)
-    assert src.count("if (x > 5):") == 2                 # the whole guarded block, twice
+    assert src.count("if x > 5:") == 2                 # the whole guarded block, twice
     assert src.count("spr(0, 1, 2)") == 2
     _run(src)
 

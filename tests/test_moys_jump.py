@@ -562,9 +562,9 @@ def test_the_last_level_is_the_last_scene_not_a_number():
     `setting` names (Editor Junior's frame) and restarts it with
     `go to scene`."""
     src = (CART / "main.py").read_text()
-    assert 'len(scene((str("level") + str((level + 2))))) > 0' in src
+    assert 'if len(scene("level" + str(level + 2))) > 0:' in src
     assert 'level = cfg("level", 0)' in src
-    assert 'load_scene((str("level") + str((level + 1))))' in src
+    assert 'load_scene("level" + str(level + 1))' in src
 
 
 # -- every way: walk and jump go where their rule's key points ------------------

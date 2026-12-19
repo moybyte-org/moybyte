@@ -102,7 +102,7 @@ def test_params_are_locals_global_var_is_hoisted():
     fn = src.split("def bump(amount):")[1].split("def ")[0]
     assert "global score" in fn                   # the global var is hoisted
     assert "amount" not in fn.split("global")[1].split("\n")[0]  # param NOT in `global`
-    assert "score = score + (amount)" in fn
+    assert "score += amount" in fn
     _assert_portable(src)
     fake = _run_cart(src, frames=3)
     assert fake["score"] == 15                     # 5 per frame x3

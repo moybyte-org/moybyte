@@ -103,12 +103,12 @@ def test_always_and_level_starts_stand_on_as_many_rows_as_a_child_makes():
     upd = [s for s in prog["objects"][0]["scripts"] if s["t"] == "on_update"][0]["c"]
     assert [b["t"] for b in upd[-3:]] == ["always", "always", "call"]
     src = blocks.compile_blocks(prog)
-    coin = src[src.index('for _self in actors("coin"):'):]
+    coin = src[src.index('def update_coin(coin):'):]
     coin = coin[:coin.index("\n\n")]
-    assert coin.count("_show(_self, False)") == 1 and coin.count("_move(_self, \"left\", 1)") == 1
-    assert coin.count("score = score + (1)") == 2
+    assert coin.count("_show(coin, False)") == 1 and coin.count("_move(coin, \"left\", 1)") == 1
+    assert coin.count("score += 1") == 2
     init = src[src.index("def _init():"):]
-    assert init[:init.index("\n\n")].count("score = score + (1)") == 2
+    assert init[:init.index("\n\n")].count("score += 1") == 2
     # an always strip turned into a rule keeps its actions, and back
     i = R.set_trigger(prog, "coin", 1, "press:a")
     assert R.strips(prog, "coin")[i].when == "press:a"
@@ -148,14 +148,14 @@ def test_an_edit_and_its_inverse_round_trip_to_the_same_program():
 
 
 def test_the_starters_strips_are_real_code():
-    """§7: "always → fall 5" is the line `fall(5)` in Moy's loop, before its
-    body, and a bump is one `if` on the bumped thing's loop."""
+    """§7: "always → fall 5" is the line `fall(5)` in Moy's script, before its
+    body, and a bump is one `if` in the bumped thing's script."""
     from runtime import blocks
     src = blocks.compile_blocks(_prog())
-    moy = src[src.index('for _self in actors("moy"):'):]
+    moy = src[src.index('def update_moy(moy):'):]
     assert moy.index("fall(5)") < moy.index("body()")
-    coin = src[src.index('for _self in actors("coin"):'):]
-    assert coin.split("\n")[1].strip() == 'if _bump(_self, "moy"):'
+    coin = src[src.index('def update_coin(coin):'):].split("\n")[1:]
+    assert [ln.strip() for ln in coin if "global" not in ln][0] == 'if _bump(coin, "moy"):'
 
 
 def test_a_statement_junior_has_no_tile_for_is_grey_and_unreadable():
@@ -430,7 +430,7 @@ def test_wait_and_again_make_a_strip_a_timeline_each_thing_in_its_place(junior):
     # a thing's timeline keeps its place on that thing
     j.edit(R.add_rule, "coin", "always", [R.make_action(j.program(), "wait")])
     from runtime import blocks as B
-    assert "_tl(_self, 1, True)" in B.compile_blocks(j.program())
+    assert "_tl(coin, 1, True)" in B.compile_blocks(j.program())
     j.tap(("tab", "rules"))
     j.tap(("page", R.LEVEL))
     _frames(ws, drv, 2)
