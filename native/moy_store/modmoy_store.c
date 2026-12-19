@@ -18,6 +18,7 @@
 
 #include "moy_cold.h"
 #include "moy_platform.h"
+#include "moy_join.h"
 
 #include <string.h>
 

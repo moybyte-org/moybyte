@@ -3,8 +3,8 @@
 Our C decides what it is built for, reads the clock, makes a lock, allocates,
 starts a task and names an optional symbol through one owner each:
 
-  native/moy_kernel/moy_platform.[ch]  the board probe and what it has, the clock, the mutex,
-                                    the join
+  native/moy_kernel/moy_platform.[ch]  the board probe and what it has, the clock, the mutex
+  native/moy_kernel/moy_join.h      every pthread join, once its thread has ended
   native/moy_kernel/moy_kmem.[ch]   every allocation, its placement in its flags
   native/moy_kernel/moy_tasks.[ch]  every task, one table, one spawn and its delete
   the owning module's header        an optional symbol's declaration; the
@@ -40,7 +40,7 @@ RULES = {
                         r"\s*\("),
     "task": re.compile(r"\bxTaskCreate\w*\s*\(|\bvTaskDeleteWithCaps\s*\("),
     # ESP-IDF's pthread_join wakes on any notification of its caller's task
-    # and deletes the thread as it stands (moy_platform.h's THE JOIN).
+    # and deletes the thread as it stands (moy_join.h).
     "join": re.compile(r"\bpthread_join\s*\("),
     # The caps of "internal SRAM" spelled out: on a P4 they reach the LP SRAM
     # too (moy_kmem.h's MOY_KMEM_SRAM_CAPS).
@@ -60,7 +60,7 @@ OWNERS = {
     "mutex": ("moy_kernel/moy_platform.h", "moy_kernel/moy_platform.c"),
     "alloc": ("moy_kernel/moy_kmem.h", "moy_kernel/moy_kmem.c"),
     "task": ("moy_kernel/moy_tasks.c",),
-    "join": ("moy_kernel/moy_platform.h",),
+    "join": ("moy_kernel/moy_join.h",),
     "sram": ("moy_kernel/moy_kmem.h",),
     "weak": (),
 }

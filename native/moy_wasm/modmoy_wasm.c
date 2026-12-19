@@ -43,6 +43,7 @@
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "moy_kmem.h"
+#include "moy_join.h"
 #include "moy_mem.h"
 #include "esp_task.h"
 #include "esp_timer.h"

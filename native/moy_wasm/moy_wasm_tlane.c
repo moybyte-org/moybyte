@@ -55,6 +55,7 @@ int moy_wasm_tlane_here(void) {
 #include "py/mphal.h"                   // MP_TASK_COREID
 #include "esp_heap_caps.h"
 #include "moy_kmem.h"
+#include "moy_join.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"   // pxTaskGetStackStart
