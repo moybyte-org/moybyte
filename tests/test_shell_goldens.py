@@ -1872,8 +1872,13 @@ def _status_plan(ws, cfg):
     def focus():
         bl = ws.bar_layer
         items = bl.focus_items("home")
-        k = [j for j, it in enumerate(items) if it[2] == "cluster"][0]
-        assert bl.focus_enter("home", k=k)
+        k = [j for j, it in enumerate(items) if it[2] == "cluster"]
+        if not k:
+            # a bar too narrow for the cluster beside the home's tabs (the
+            # S3 held upright) gave its room to the zone (bar_layer._YIELD)
+            assert ws.sys_canvas.w < 480, items
+            return
+        assert bl.focus_enter("home", k=k[0])
 
     def cc():
         ws.bar_layer.focus_leave()
