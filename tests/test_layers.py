@@ -132,8 +132,8 @@ CROSSINGS = {
                   ("handbook_source",)),
     "editor_panes": ("the Handbook's build names the desk Editor's workspaces as the Editor does",
                      ("handbook_source",)),
-    "editor_part": ("the Handbook's build lists the blocks' categories as the Editor does",
-                    ("handbook_source",)),
+    "block_editor_ui": ("the Handbook's build names the blocks' categories as the Editor does",
+                        ("handbook_source",)),
     "blocks_catalog": ("the Handbook's build lists the game buttons the blocks know",
                        ("handbook_source",)),
 }
