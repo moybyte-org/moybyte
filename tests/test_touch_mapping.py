@@ -115,6 +115,37 @@ def test_axs_maps_its_corners_and_centre(raw, glass):
 
 
 @pytest.mark.parametrize("raw, glass", [
+    ((0, 0), (479, 0)),            # portrait top-left -> landscape top-right
+    ((319, 0), (479, 319)),
+    ((0, 479), (0, 0)),
+    ((319, 479), (0, 319)),
+    ((160, 240), (239, 160)),      # the centre
+    ((4095, 4095), (0, 319)),      # a 12-bit maximum on both
+])
+def test_axs_maps_onto_the_turned_screen(raw, glass):
+    """Settings' Screen turned to landscape (moy_touch_map_turn, at the
+    touch's bring-up when moy_kernel_turned): what the panel's portrait reads
+    at (x, y) lands at (479-y, x) on the 480x320 console -- the swap and
+    flip_x the landscape console's profile carried."""
+    k = knobs("guition_s3")
+    assert mi.map_point(*raw, 480, 320, bool(k["SWAP"]), bool(k["FLIP_X"]),
+                        bool(k["FLIP_Y"]), turned=True) == glass
+
+
+@pytest.mark.parametrize("swap, fx, fy", [(s, x, y) for s in (0, 1) for x in (0, 1)
+                                          for y in (0, 1)])
+def test_a_turn_is_a_quarter_of_any_map(swap, fx, fy):
+    """Whatever a board's knobs, the turned map puts the board's own (x, y)
+    at (w'-1-y, x): one rule, never a second set of knobs per orientation."""
+    for raw in ((3, 7), (100, 20), (250, 400)):
+        x, y = mi.map_point(*raw, 320, 480, swap, fx, fy, raw_w=300, raw_h=500, raw_x0=4,
+                            raw_y0=9)
+        got = mi.map_point(*raw, 480, 320, swap, fx, fy, raw_w=300, raw_h=500, raw_x0=4,
+                           raw_y0=9, turned=True)
+        assert got == (479 - y, x), (raw, swap, fx, fy)
+
+
+@pytest.mark.parametrize("raw, glass", [
     ((350, 240), (319, 240)),      # past the 320 axis -> clamped on x
     ((160, 500), (160, 479)),      # past the 480 axis -> clamped on y
     ((4095, 4095), (319, 479)),    # a 12-bit maximum on both

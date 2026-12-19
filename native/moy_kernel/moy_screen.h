@@ -1,0 +1,30 @@
+// moy_screen: the console's screen this start, which way it is turned.
+#ifndef MOY_SCREEN_H
+#define MOY_SCREEN_H
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The console's screen this start (MOY_KERNEL_PANEL_W x H, the board's own
+// orientation), turned a quarter (W and H exchanged) on a board whose
+// [panel] orientations names both (moy_board()->turns) when the console
+// keeps it turned (Settings' Screen, moy_kernel.screen). Read once a start:
+// the panel, the kernel's screens, the touch map and the console all take
+// this one answer, and a change waits for the next start.
+bool moy_kernel_turned(void);
+int moy_kernel_screen_w(void);
+int moy_kernel_screen_h(void);
+// The kept turn for the next start: 1 turned, 0 the board's own, -1 a board
+// that turns not at all; keep(on) writes it (only when it changes) and says
+// whether it wrote.
+int moy_kernel_turn_kept(void);
+bool moy_kernel_turn_keep(bool on);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // MOY_SCREEN_H

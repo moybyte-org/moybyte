@@ -1408,3 +1408,25 @@ def test_each_console_image_names_its_shares_line_by_its_ota_id(board):
         assert ota in _shares_lines()
     else:
         assert named == [] and ota not in _shares_lines()
+
+
+def test_a_screen_that_turns_is_declared_in_board_toml_alone(tmp_path):
+    """[panel] orientations (Settings' Screen): the board's own first, as its
+    glass is, then the one it turns to; the image's profile carries it as
+    `turns` (native/moy_kernel/moy_board.h), and a board that names none
+    turns not at all. Today the Guition S3 alone."""
+    turns = {d.parent.name for d in ALL_DECLS if board_config.orientations(d.parent)}
+    assert turns == {GUITION.name}
+    assert board_config.orientations(GUITION) == ("portrait", "landscape")
+    for d in ALL_DECLS:
+        if (d.parent / "boards").is_dir():
+            assert (".turns = true," in board_config.profile_header(d.parent)) == (
+                d.parent.name in turns), d.parent.name
+    board = tmp_path / "b"
+    board.mkdir()
+    text = (GUITION / "board.toml").read_text(encoding="utf-8")
+    for bad in ('["landscape", "portrait"]', '["portrait"]', '["portrait", "upside"]'):
+        (board / "board.toml").write_text(text.replace('["portrait", "landscape"]', bad),
+                                          encoding="utf-8")
+        with pytest.raises(ValueError, match="orientations"):
+            board_config.orientations(board)

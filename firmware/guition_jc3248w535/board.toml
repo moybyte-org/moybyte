@@ -25,11 +25,13 @@ tier    = "handheld"
 font_tier = ["handheld", "tap"]
 tier_why = """
 Fullscreen tier, like the T-Deck, but with TWO canvases: the system surface is
-the PORTRAIT 320x480 glass, held upright as a handheld (the panel's own
+the 320x480 glass, held upright as a handheld by default (the panel's own
 orientation, shipped straight by moy_axs; mpconfigboard.h's
-MOY_KERNEL_PANEL_W/H) and the game stays a fixed 320x240 composited 1:1 in
-its top half by wm.FullscreenStackWM's composite_game, the touch pad in the
-half under it -- the seam the P4 runs windowed, run fullscreen.
+MOY_KERNEL_PANEL_W/H) or turned to landscape 480x320 ([panel] orientations),
+and the game stays a fixed 320x240 composited 1:1 by
+wm.FullscreenStackWM's composite_game: upright in its top half, the touch
+pad in the half under it; turned, centred -- the seam the P4 runs windowed,
+run fullscreen.
 `wm_windowed.py` is still the wrong tier here; see its denial below."""
 
 # ---------------------------------------------------------------------------
@@ -50,6 +52,14 @@ half under it -- the seam the P4 runs windowed, run fullscreen.
 # legibility. The staging carries this number to the console as
 # `board_values.PANEL_DIAGONAL_IN`.
 diagonal_in = 3.5
+# The console's screen: upright (the glass's own, mpconfigboard.h's
+# MOY_KERNEL_PANEL_W x H), or turned a quarter to 480x320, which moy_axs
+# turns in its band copy (its MADCTL MV is dead on this glass). Settings'
+# Screen keeps the choice in the kernel's NVS for the next start
+# (moy_kernel_turned, native/moy_kernel/moy_screen.h); the panel, the kernel's
+# screens, the touch map and the console's layout all follow it. The
+# installer in the factory partition draws the board's own.
+orientations = ["portrait", "landscape"]
 
 # ---------------------------------------------------------------------------
 
@@ -417,8 +427,9 @@ port = 0
 hz = 400000
 
 # The AXS15231B bridge at 0x3B (native/moy_input/moy_input_task.c),
-# portrait-native like the console it lands on (no swap, no flip),
-# extrapolated through its lift window with a 90 ms hold.
+# portrait-native like the board's own console (no swap, no flip; a turned
+# screen turns the map with it, moy_touch_map_turn), extrapolated through its
+# lift window with a 90 ms hold.
 [profile.touch]
 kind = "axs15231"
 addr = 0x3B
@@ -444,6 +455,7 @@ name = "panel"
 check = ["panel", "own"]
 check_canvas = [320, 480]
 check_viewport = [0, 0, 1]
+check_viewport_turned = [80, 40, 1]
 class = "os"
 pins = {clk = 47, d0 = 21, d1 = 48, d2 = 40, d3 = 39, cs = 45}
 why = "the AXS15231B's QSPI on SPI2, fed by the kernel's banded present"

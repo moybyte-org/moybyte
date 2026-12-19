@@ -2177,7 +2177,7 @@ WMs), and the composer is `runtime/toolkit/shell_layout.py`'s `resolve`.
 | board | glass, input | modes (default first) | WM | widgets placeable |
 |---|---|---|---|---|
 | T-Deck | 320×240, keyboard and trackball | console | `FullscreenStackWM` | all but `chips` |
-| Guition S3 | 320×480 (portrait), touch | console | `FullscreenStackWM` | all but `chips` |
+| Guition S3 | 320×480 portrait, or 480×320 landscape (Settings' Screen, at the next start), touch | console | `FullscreenStackWM` | all but `chips` |
 | Waveshare P4 | 1024×600, touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode |
 | Guition P4 | 1280×800 landscape desk rotated onto 800×1280 portrait glass (`firmware/guition_jc8012p4a1c/README.md`), touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode; side bars since their on-glass check (§8.11) |
 | browser | the arrangement picked at boot | handheld arrangement: console; desktop arrangement: desktop, console | as the arrangement | as the arrangement |

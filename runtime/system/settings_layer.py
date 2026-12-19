@@ -1100,6 +1100,11 @@ class SettingsLayer(Layer):
             # HOME STYLE arranges the full-screen home, which the desk has not
             # got (its Projects window draws the console home's design)
             rows = tuple(r for r in rows if r[0] != "home_style")
+        if ws.toggles.screen_keep() is not None:
+            # SCREEN: portrait or landscape, where the board's screen turns
+            # (board.toml [panel] orientations). Asked once a start, so the
+            # cache need not ask it again.
+            rows = rows + (("screen", "SCREEN", "screen"),)
         if len(sizes) < 2:
             # TEXT SIZE only where the glass offers more than one
             # (`Appearance.font_scales`)
@@ -1269,6 +1274,11 @@ class SettingsLayer(Layer):
             return
         if kind == "home":                      # HOME STYLE: THEME / an arrangement
             ws.look.cycle_home_style(d)
+            return
+        if kind == "screen":                    # SCREEN: the other, for the next start
+            now = ws.toggles.screen()
+            if now is not None:
+                ws.toggles.set_screen("landscape" if now[1] == "portrait" else "portrait")
             return
         if kind == "level":                     # VOLUME / BRIGHTNESS
             self.set_level(key, self.level(key)[0] + d)

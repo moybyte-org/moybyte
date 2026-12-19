@@ -8,6 +8,8 @@ the T-Deck, a **new port class** on every other axis -- QSPI panel
 (no keyboard, no trackball), and a 320x480 PORTRAIT console on the
 fullscreen tier, held upright as a handheld: the game in the glass's top
 half and the touch pad, or the on-screen keyboard, in the lower half.
+Settings' Screen turns it to a 480x320 LANDSCAPE console at the next start
+(board.toml's `[panel] orientations`).
 
 ## Hardware facts (pin provenance: the owner's working ESPHome definition,
 `~/Documents/Work/esphome/JC3248W535.yaml` -- pins verified on the physical
@@ -15,8 +17,8 @@ board; tuning deliberately not copied, see `boards/.../sdkconfig.board`)
 
 | subsystem | facts |
 |---|---|
-| panel | AXS15231B, 320x480 portrait-native, QSPI @ 40MHz: CLK 47, D0 21, D1 48, D2 40, D3 39, CS 45. No reset GPIO. MADCTL MV is DEAD on this glass (tested 0x60 + 0x20 live, both scramble; Arduino_GFX writes the bit, the LVGL-forum reports match ours) -- so the console's size is the board's `MOY_KERNEL_PANEL_W`/`_H` (mpconfigboard.h): 320x480 PORTRAIT ships straight through (since 2026-12, the owner's handheld try); 480x320 LANDSCAPE (the owner's call of 2026-08-18) is turned in moy_axs's band copy. |
-| touch | AXS15231 (same bridge), I2C0 SDA 4 / SCL 8, addr 0x3B. Raw coords are portrait panel coords (driver: the kernel's `native/moy_input/moy_touchdev.c`, knobs in `mpconfigboard.h`). |
+| panel | AXS15231B, 320x480 portrait-native, QSPI @ 40MHz: CLK 47, D0 21, D1 48, D2 40, D3 39, CS 45. No reset GPIO. MADCTL MV is DEAD on this glass (tested 0x60 + 0x20 live, both scramble; Arduino_GFX writes the bit, the LVGL-forum reports match ours) -- so the console's size is the kernel's screen this start (`moy_kernel_screen_w`/`_h`, `native/moy_kernel/moy_screen.h`): 320x480 PORTRAIT, the board's own (`MOY_KERNEL_PANEL_W`/`_H`, mpconfigboard.h) and the default since 2026-12, ships straight through; 480x320 LANDSCAPE (the owner's call of 2026-08-18, Settings' Screen since 2026-12) is turned in moy_axs's band copy, and the touch map with it (`moy_touch_map_turn`). The installer draws the board's own. |
+| touch | AXS15231 (same bridge), I2C0 SDA 4 / SCL 8, addr 0x3B. Raw coords are portrait panel coords (driver: the kernel's `native/moy_input/moy_touchdev.c`, knobs in board.toml's `[profile.touch]`, turned with a turned screen). |
 | backlight | GPIO1, active high, an LEDC PWM channel at the kernel's level (`native/moy_glass/moy_light_ledc.h`): Settings' Brightness and the idle ladder's dim rung. |
 | battery | ADC GPIO5, divider ~1.72x (unwired here yet). |
 | flash/PSRAM | 16MB quad flash in QIO (2026-12-09, #320); octal PSRAM. BOTH at 120MHz since 2026-08-19 (the T-Deck's experimental MSPI profile, A/B'd on this glass with the numbers in #66; needs the #169 retune patch, applied by build.sh). |
@@ -37,7 +39,7 @@ glass -- back onto a full-root CPU composite every frame, which is the case the
 port exists for. And because the bezels never change while the
 panel's GRAM persists, only the FIRST folded flush ships full-screen (laying
 the bezels); every steady play frame after it arms CASET/RASET to the game's
-physical rectangle (8-aligned; 320x240 in the top half, upright) and ships the game alone -- the
+physical rectangle (8-aligned: 320x240 in the top half upright, 240x320 turned) and ships the game alone -- the
 T-Deck's exact payload at a quarter of this bus's full-frame time. Proven
 byte-identical to the composite path on the device itself
 (`moy_axs.fold_test`, both passes, 0 mismatched bytes); `fold_stats`'

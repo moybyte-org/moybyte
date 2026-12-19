@@ -26,6 +26,7 @@ class SettingsToggles:
     def __init__(self, ws):
         self.ws = ws
         self._card = False          # card_keep's answer, once asked
+        self._screen = False        # screen_keep's answer, once asked
 
     def _set_toggle(self, key, on, persist):
         """The tail every SETTINGS_TOGGLES verb shares: the flat mirror, the
@@ -103,6 +104,39 @@ class SettingsToggles:
                 keep(bool(on))
             on = keep()
         self._set_toggle("use_card", bool(on), False)
+
+    def screen_keep(self):
+        """Where the next start reads Screen before the panel comes up, as a
+        verb (no argument: "portrait" or "landscape"; one: keep it): the
+        kernel's NVS on a board whose board.toml [panel] orientations names
+        both (moy_kernel.screen, native/moy_kernel/moy_screen.h); None
+        elsewhere, where Settings shows no row. Asked once."""
+        keep = self._screen
+        if keep is False:
+            keep = getattr(_kernel, "screen", None)
+            if keep is not None and keep() is None:
+                keep = None
+            self._screen = keep
+        return keep
+
+    def screen(self):
+        """Settings -> Screen: (this start's orientation, the next start's),
+        or None where the screen does not turn. This start's is the
+        console's size, which the panel, the touch map and the layout all
+        took from the kernel at the start."""
+        keep = self.screen_keep()
+        if keep is None:
+            return None
+        c = self.ws.sys_canvas
+        return ("portrait" if c.h > c.w else "landscape", keep())
+
+    def set_screen(self, name):
+        """Keep `name` ("portrait" or "landscape") for the next start: the
+        screen turns at a start alone, which the row says, offering one."""
+        keep = self.screen_keep()
+        if keep is not None:
+            keep(name)
+            self.ws.frame_state.dirty = True
 
     def set_usb_pad(self, on, persist=True):
         """Settings -> USB gamepad (runtime/system/usb_gamepad.py): the mode
