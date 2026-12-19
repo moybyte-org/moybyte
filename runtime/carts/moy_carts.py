@@ -911,7 +911,11 @@ def save_blocks(cart, program):
     ok, msg = compile_check(src)        # belt-and-braces: the emitted code must parse
     if not ok:
         return SAVE_BAD_SYNTAX, msg
-    text = json.dumps(program)
+    # "made" is the digest of the code this save makes (blocks.made_digest):
+    # main.py that no longer matches it was changed outside the Editor.
+    rec = dict(program)
+    rec["made"] = blocks.made_digest(src)
+    text = json.dumps(rec)
     _write_atomic(cart["path"] + "/blocks.json", text)
     # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
     # `program` in place after this save, and its undo/redo REBINDS its own

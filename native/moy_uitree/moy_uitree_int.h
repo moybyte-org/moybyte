@@ -167,9 +167,11 @@ enum { TS_FLAT = 1, TS_BADGE = 2, TS_SECRET = 4 };
 enum { TV_FOLLOW = 1, TV_WRAP = 2, TV_PROSE = 4, TV_WELL = 8, TV_GUTTER = 16 };
 // a scroll node's lit: follow=
 enum { SC_FOLLOW = 1 };
-// A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero"
-// (`btn`).
-enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4 };
+// a table's lit: look="peek"
+enum { TB_PEEK = 1 };
+// A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero",
+// look="menu" (`btn`).
+enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8 };
 // a rows list's lit: check=True; dir="col", its cells down the stack; pick=True (`uit_picks`)
 enum { RS_CHECK = 1, RS_COL = 2, RS_PICK = 4 };
 enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the row it is a cell of; a fill of
@@ -195,7 +197,8 @@ typedef struct {
                                 // hint= and a slider's hi
     int16_t slot;               // a two-way control's state, a rows' model
     int16_t cur;                // a rows' cur= slot; a seg's label table; a toggle's row field (NL_FIELD,
-                                // `slot` then its list's model); a hints row's drop= cond
+                                // `slot` then its list's model); a hints row's drop= cond; a
+                                // field's selected= cond
     int16_t current;            // a rows' current= slot: the row whose key it holds is current
     int16_t changed;            // a rows' or a field's changed= action
     int16_t on;                 // a two-way control's on= action

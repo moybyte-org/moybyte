@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 14,
+  "version": 15,
   "title": "Tap Only Red",
   "id": "moybyte.tap_only_red",
   "runtime": "python",

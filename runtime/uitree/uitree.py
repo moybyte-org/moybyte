@@ -1510,13 +1510,13 @@ SCHEMA = {
                    icon="text", when="cond", off="lit"),
     "field": dict(_C, label="text", max="lit", on="action0", secret="lit", focus="cond",
                   changed="action0", hint="text", commit="lit", when="cond", off="lit", grow="lit",
-                  edit="lit", keys="lit"),
+                  edit="lit", keys="lit", selected="cond"),
     "seg": dict(_C, label="text", on="action0", focus="cond", look="lit", labels="lit", text="text",
                 icons="text"),
     "rows": dict(_C, cur="lit", current="lit", empty="text", filter="lit", changed="action1", group="lit",
                  dir="lit", by="lit", check="lit", pick="lit"),
     "table": dict(_C, cur="lit", cols="lit", changed="action1", on="action1", empty="text", hint="text", focus="cond",
-                  row="int"),
+                  row="int", look="lit"),
     "col": dict(_C, text="text"),
     "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", new="action0",
                   changed="action1", group="lit", pad="int", flow="lit", look="lit", tone="text",
@@ -1911,7 +1911,10 @@ def field(label, name, max=32, commit=False, edit="stop", keys="text", **p):
     caret, and Enter (commit) or Esc (give back) ends it. `edit="open"`: its
     page exists for typing, so focus coming onto it begins its edit and Enter
     commits with the edit going on. `keys="number"`: the on-screen keyboard opens
-    on its numbers for it (#239); what it takes is as without it. `keys="name"`: it takes a name's characters
+    on its numbers for it (#239), and its text stands at its box's end as a
+    number does; what it takes is as without it. `selected=COND`: while it
+    holds and the field is not being edited, its whole text is drawn
+    selected, the app's word that the next key replaces it. `keys="name"`: it takes a name's characters
     alone, a-z 0-9 _ -, a capital typed as its small letter and a space as -, _
     and - never first; any other key is refused as it is typed.
     `commit=True` holds the edit as a draft: the state is written when Enter
@@ -2009,7 +2012,9 @@ def table(model_name, **p):
     """Rows as a table: a header of cols=, one `col` child per column; or,
     with `row=` (a row's height: a literal in the page's unit, or an int
     state, pixels the host measured) and one `canvas` child, each row drawn
-    by that canvas, `draw(cv, x, y, w, h, row)` handed its row."""
+    by that canvas, `draw(cv, x, y, w, h, row)` handed its row.
+    `look="peek"`: on a placed page its rows run flat to its view's edge,
+    the row the edge cuts drawn cut, with no fade over it."""
     return _list("table", model_name, p, _caller())
 
 
@@ -2288,19 +2293,26 @@ def tabs(name, labels=None, text=None, **p):
     same name, whose cases are built once and kept. `hint=` puts the tabs
     keys in the band with its words (a template), and the strip is then no
     stop: those keys or a tap switch it. Bound to a `row_of`, one tab per
-    row of its model in order, each worded by the row template `text=`."""
+    row of its model in order, each worded by the row template `text=`, and
+    with `icons=` (a row template too) each row's icon before its word: an
+    icon's name, or an image's text (`own:KEY`) whose picture the engine
+    draws in the icon's box."""
     where = _caller()
     _state_name(name, (Enum, RowOf), "ui.tabs", where)
     t = _st()._t[name]
     if isinstance(t, RowOf):
-        if labels is not None or text is None or p.get("offered") or p.get("icons"):
+        if labels is not None or text is None or p.get("offered"):
             raise UIError("N01", "ui.tabs(%r) over a row_of words each row with text=" % name, where=where,
-                          fix='text="{.FIELD}", a template over a row of %s (no labels=, icons= or offered=)'
+                          fix='text="{.FIELD}", a template over a row of %s (no labels= or offered=)'
                           % t.model)
+        icons = p.pop("icons", None)
         n = _node("tabs", name, p, where)
         n.l["model"] = t.model
         _direct_src("tabs", "text", text, "text", where)
         n.src["text"] = text
+        if icons is not None:
+            _direct_src("tabs", "icons", icons, "text", where)
+            n.src["icons"] = icons
         return n
     if text is not None:
         raise UIError("N01", "ui.tabs(%r): text= words a row_of's rows; an enum's words are a label table"

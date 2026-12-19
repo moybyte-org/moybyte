@@ -237,6 +237,7 @@ class EditorApp:
         reported and where the file that caused it is offered."""
         self.project = project
         ws = self.ws
+        project.open_made_code()
         self._drop_theme()
         ws.wm.activate("menu")   # Stage 6e: spawn/return the Editor on the back-stack
         # Another cart may ladder differently (a compiled cart without `src/`

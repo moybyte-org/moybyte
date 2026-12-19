@@ -580,6 +580,9 @@ enum {
     MOY_UI_F_BAND = 16, MOY_UI_F_EDGE_LAST = 32, MOY_UI_F_LABEL = 64, MOY_UI_F_ICON = 128,
     MOY_UI_F_GLYPH = 256, MOY_UI_F_FOCUS = 512, MOY_UI_F_LEAD = 1024, MOY_UI_F_WRAP = 2048,
     MOY_UI_F_PART = 4096, MOY_UI_F_BAR = 8192, MOY_UI_F_PRESSED = 16384, MOY_UI_F_FILL = 32768,
+    // a field's: its text (and what an empty one shows) at its box's end, as a number stands;
+    // its whole text drawn selected while it is not being edited
+    MOY_UI_F_END = 65536, MOY_UI_F_PICKED = 131072,
 };
 // A widget whose caller draws an icon image (or its own glyph) between the
 // frame and the content draws in two calls, FRAME then CONTENT; every other
@@ -660,6 +663,8 @@ typedef struct {
     int16_t app;                    // button: its app's row of overrides, or -1
     int16_t icon;                   // button, with F_ICON: an icon set's slot it draws (its
                                     // glyph where the set has none), or -1: the caller's
+    int16_t trail;                  // button: 1, its icon after its label (a menu button's
+                                    // chevron), else 0: before it
 } moy_ui_button_t;
 // A button: the field, its rings, the icon or glyph, the label (centred by
 // the style; in the `key` or `op` role's face where the kind's font leaf
@@ -956,8 +961,10 @@ typedef struct {
                                     // there (the current pick)
     int16_t two;                    // pics: its label on a line of its own over the tiles
                                     // (moy_ui_pics_two), the row a line taller
-    moy_ui_span_t icons;            // seg: each option's icon before its word, by name,
-                                    // NUL-separated as value's (n 0: none; an empty name none)
+    moy_ui_span_t icons;            // seg, tabs: each option's icon before its word, by name,
+                                    // NUL-separated as value's (n 0: none; an empty name none;
+                                    // a name with a colon a picture its caller draws in the
+                                    // icon's box, moy_ui_vrow_icon)
     int16_t twin;                   // link: the menu button (moy_ui_twin) in its chevron's place
 } moy_ui_vrow_t;
 enum { MOY_UI_VROW_PLAIN = 0, MOY_UI_VROW_DANGER = 1 };
@@ -989,6 +996,8 @@ int moy_ui_pics_two(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t 
 // option (-1 none), a slider's value (lo..hi), -1 for another kind.
 int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const moy_ui_vrow_t *r,
                        int x);
+// A tab row's option i's icon box on row box b, 0 wide where it has no icon.
+moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r, int i);
 // A table (ui.table): its columns' x and width over box b, the picture
 // column first where its header is empty, a column the first text column's
 // room drops 0 wide; `head` 1 where any header is named.

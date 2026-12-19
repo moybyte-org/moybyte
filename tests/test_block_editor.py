@@ -30,7 +30,7 @@ mk = blocks.make_block
 # Helpers
 # ----------------------------------------------------------------------------
 
-from blocks_helpers import run_cart as _run, go_to_insert  # noqa: E402
+from blocks_helpers import run_cart as _run, go_to_insert, pal_add, pal_items, pal_row_at  # noqa: E402
 
 
 
@@ -40,6 +40,21 @@ def _type(ws, key):
     k = ws.block_ui.blk_kbd
     text = k["entry"].text
     ws.block_ui.typed(text[:-1] if key == 8 else text + chr(key))
+
+def _val_type(ws, text, enter=True):
+    """`text` typed into the open value editor's field through the real
+    input model, a key a frame, then Enter (its OK)."""
+    drv = _driver(ws)
+    drv.frame(1 / 30)
+    for ch in text:
+        drv.type_char(ord(ch))
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+    if enter:
+        drv.type_char(0x0D)
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+
 
 def _be():
     return BlockEditor(blocks)
@@ -57,14 +72,19 @@ def _select_type(be, tid):
 # BlockEditor core: flatten + cursor
 # ----------------------------------------------------------------------------
 
-def test_empty_program_flattens_to_three_hats_with_inserts():
+def test_empty_program_flattens_to_three_hats_densely():
     be = _be()
     kinds = [(r.kind, (r.block or {}).get("t")) for r in be.rows]
-    # the three lifecycle hats, each with a trailing insert point under it
-    assert ("block", "on_start") in kinds
-    assert ("block", "on_update") in kinds
-    assert ("block", "on_draw") in kinds
-    assert any(r.kind == "insert" and r.depth == 1 for r in be.rows)
+    # the three lifecycle hats, one row each: an empty body stands no row
+    assert kinds == [("block", "on_start"), ("block", "on_update"), ("block", "on_draw")]
+    # a hat's place is inside it
+    assert [(w, b["t"]) for w, b, _p, _i in be.places()] == [("in", "on_start")]
+    # a body with blocks stacks them with no row between, and ends in one add row
+    be.insert_block("cls", {"color": "black"})
+    be.insert_block("cls", {"color": "red"})
+    kinds = [(r.kind, r.depth) for r in be.rows]
+    assert kinds[:4] == [("block", 0), ("block", 1), ("block", 1), ("insert", 1)]
+    assert not any(r.drop for r in be.rows)
 
 
 def test_cursor_moves_and_clamps():
@@ -138,19 +158,17 @@ def test_if_else_divider_and_branches():
     be = _be()
     go_to_insert(be, 1)
     be.insert_block("if_else", {"cond": mk("btnp", {"dir": "a"})})
-    assert be.insert_else() is True
-    assert be.insert_else() is False             # only one else
-    # else divider shows as a non-deletable label row
+    assert be.insert_else() is False             # it comes with its one else
+    # else divider shows as a non-deletable label row, at its if's depth
     else_rows = [r for r in be.rows if r.is_else]
     assert len(else_rows) == 1
+    assert else_rows[0].depth == 1
     be.cur = be.rows.index(else_rows[0])
     assert be.delete() is False                  # can't delete the divider
-    # put a block in each branch
-    inserts2 = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == 2]
-    be.cur = inserts2[0]                          # if-body
+    # put a block in each branch: the if's place is its then-branch, the else's its own
+    assert _select_type(be, "if_else")
     be.insert_block("cls", {"color": "green"})
-    inserts2 = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == 2]
-    be.cur = inserts2[-1]                          # else-body (after the divider)
+    be.cur = be.rows.index([r for r in be.rows if r.is_else][0])
     be.insert_block("cls", {"color": "red"})
     src = blocks.compile_blocks(be.program)
     assert "    else:" in src
@@ -182,7 +200,7 @@ def test_set_expr_slot_nests_an_expression():
     assert _select_type(be, "spr")
     be.set_slot("x", mk("op_add", {"a": 5, "b": 3}))
     src = blocks.compile_blocks(be.program)
-    assert "spr(0, (5 + 3), 0)" in src
+    assert "spr(0, 5 + 3, 0)" in src
 
 
 # ----------------------------------------------------------------------------
@@ -251,18 +269,18 @@ def test_insert_flow_through_the_menu_then_runs(tmp_path):
     drv.press("a")
     drv.frame(1 / 30)
     drv.frame(1 / 30)                                  # release
-    assert ws.block_ui.blk_menu is not None and ws.block_ui.blk_menu["mode"] == "cat"
-    # navigate to DRAW and select (the menu's keys are the UI engine's)
-    _menu_focus(ws, blocks.CAT_DRAW)
+    assert ws.block_ui.blk_pal is not None
+    # the DRAW category, then down its list to cls and A (the palette's keys
+    # are the UI engine's)
+    items = pal_items(ws.block_ui, blocks.CAT_DRAW)
+    for _ in range(items.index("cls")):
+        drv.press("down")
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
     drv.press("a")
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ws.block_ui.blk_menu["mode"] == "blk"
-    _menu_focus(ws, "cls")
-    drv.press("a")
-    drv.frame(1 / 30)
-    drv.frame(1 / 30)
-    assert ws.block_ui.blk_menu is None
+    assert ws.block_ui.blk_pal is None
     body = [c["t"] for c in be.program["scripts"][2].get("c", [])]
     assert "cls" in body
     # save + leave -> the compiled cart runs on the desktop
@@ -283,12 +301,14 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     assert ws.block_ui.save_blocks() is True and ws.block_ui.blk_status is None
     # both files landed; reload restores the program AND a runnable main.py
     reloaded = moy_carts.load(cart["path"])
-    assert reloaded["blocks"] == be.program
+    mine = {k: v for k, v in be.program.items() if k != "made"}
+    assert reloaded["blocks"].pop("made") == blocks.made_digest(reloaded["src"])
+    assert reloaded["blocks"] == mine
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "score = 0" in reloaded["src"]
     # a fresh editor over the reloaded cart restores the same tree
     again = BlockEditor(blocks, moy_carts.load_blocks(cart["path"]))
-    assert again.program == be.program
+    assert {k: v for k, v in again.program.items() if k != "made"} == mine
 
 
 def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):
@@ -326,11 +346,10 @@ def test_dropdown_slot_picker_sets_the_value(tmp_path):
     be.insert_block("cls", {"color": "black"})
     assert _select_type(be, "cls")
     ws.block_ui.blk_slot = 0
-    ws.block_ui._blk_a()                                     # A opens the color picker
-    assert ws.block_ui.blk_menu is not None and ws.block_ui.blk_menu["mode"] == "dropdown"
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index("green")
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu is None
+    ws.block_ui._blk_a()                                     # A opens the colour picker
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "col"
+    ws.block_ui.val("col", blocks.COLORS.index("green"))
+    assert ws.block_ui.blk_val is None
     assert be.selected_block()["p"]["color"] == "green"
     assert 'cls(col("green"))' in blocks.compile_blocks(be.program)
 
@@ -403,13 +422,20 @@ def test_pointer_taps_insert_and_action_bar(tmp_path):
     ws, _, _ = _ws_with_block_cart(tmp_path)
     ws.text.open_blocks()
     drv = _driver(ws)
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")                   # touch alone: the foot's tools
     drv.frame(1 / 30)
-    # tap Add -> the category menu opens
+    # tap Add -> the palette opens
     _tap_stop(ws, drv, "add")
-    assert ws.block_ui.blk_menu is not None
-    # tap a menu row (Draw) -> its blocks
-    _tap_stop(ws, drv, _menu_word(ws, blocks.CAT_DRAW))
-    assert ws.block_ui.blk_menu["mode"] == "blk"
+    assert ws.block_ui.blk_pal is not None
+    for _ in range(3):                            # the palette laid out where a finger finds it
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    # tap a category's row (Draw) -> its blocks
+    drv.click(*pal_row_at(ws.block_ui, "cats", ws.block_ui.blk_pal["cats"].index(blocks.CAT_DRAW)))
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.block_ui.blk_pal["cat"] == blocks.CAT_DRAW
 
 
 # ----------------------------------------------------------------------------
@@ -529,14 +555,11 @@ def test_new_variable_entry_creates_names_and_is_usable(tmp_path):
     # open the insert menu -> Variables category
     go_to_insert(be, 1)
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu["mode"] == "blk"
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)
     # the FIRST entry in Variables is "+ new variable"
-    assert ws.block_ui.blk_menu["items"][0] == C._NEW_VAR_ITEM
-    assert ws.block_ui._blk_menu_label(0) == C._NEW_VAR_LABEL
-    ws.block_ui.blk_menu["sel"] = 0
-    ws.block_ui._blk_menu_select()                                # create + open name prompt
+    assert ws.block_ui.blk_pal["items"][0][0] == C._NEW_VAR_ITEM
+    assert ws.block_ui.blk_pal["items"][0][1] == C._NEW_VAR_LABEL
+    ws.block_ui.pal("add", 0)                                     # create + open name prompt
     assert ws.block_ui.blk_kbd is not None
     # type a name: "lives" (each char is a keystroke; backspace + a digit too)
     for ch in "lives":
@@ -585,10 +608,8 @@ def test_name_prompt_keyboard_flow_through_the_driver(tmp_path):
     drv = _driver(ws)
     # drive to the Variables block list and pick "+ new variable"
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    ws.block_ui.blk_menu["sel"] = 0                               # "+ new variable"
-    drv.frame(1 / 30)                                    # the menu up, on it
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)                  # on "+ new variable"
+    drv.frame(1 / 30)                                    # the palette up, on it
     drv.press("a")
     drv.frame(1 / 30)
     drv.frame(1 / 30)                                    # release
@@ -618,10 +639,8 @@ def test_new_variable_prompt_survives_the_opening_keypress(tmp_path):
     drv = _driver(ws)
     # drill to Variables -> "+ new variable" highlighted
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    ws.block_ui.blk_menu["sel"] = 0
-    drv.frame(1 / 30)                                    # the menu up, on it
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)                  # on "+ new variable"
+    drv.frame(1 / 30)                                    # the palette up, on it
     # SELECT it with A *while ALSO* holding the Enter byte (0x0D) -- on the device A
     # is the Enter/z alias, so last_key carries that byte; with no idle frame between
     # the select and the next pass the trigger could leak into the prompt's commit.
@@ -668,15 +687,12 @@ def test_new_variable_prompt_survives_the_opening_tap(tmp_path):
     drv = _driver(ws)
     # drill to Variables block list
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu["mode"] == "blk"
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)
     # tap the "+ new variable" row (index 0) to select it -> opens the name prompt
     ws.mark_dirty()
     drv.frame(1 / 30)
-    drv.frame(1 / 30)                                  # the popover settles in place
-    x, y, w, h = ws.block_ui._host.box(ws.block_ui.menu_word(0))
-    drv.click(x + w // 2, y + h // 2)
+    drv.frame(1 / 30)                                  # the palette settles in place
+    drv.click(*pal_row_at(ws.block_ui, "items", 0))
     drv.frame(1 / 30)
     drv.frame(1 / 30)                                  # the release activates the row
     assert ws.block_ui.blk_kbd is not None, "tapping '+ new variable' should open the prompt"
@@ -701,11 +717,11 @@ def test_expr_slot_defaults_to_a_typeable_literal(tmp_path):
     be.new_var("score")
     go_to_insert(be, 1)
     blk = be.insert_block("set_var", {"var": "score", "value": 0})
-    # edit the value (expr) slot -> the NUMBER PAD opens (a literal), not the block menu
+    # edit the value (expr) slot -> the value editor opens (a literal), not the block menu
     slot = [s for s in be.slots(blk) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
-    assert ws.block_ui.blk_kbd is not None and ws.block_ui.blk_kbd["kind"] == "num"
-    assert ws.block_ui.blk_kbd.get("allow_block"), "an expr slot must offer the BLOCK escape"
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "num"
+    assert ws.block_ui.blk_val["expr"], "an expr slot must offer Use a block"
     assert ws.block_ui.blk_menu is None
 
 
@@ -721,9 +737,8 @@ def test_type_a_literal_into_an_expr_slot_compiles_to_bare_value(tmp_path):
     slot = [s for s in be.slots(blk) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
     # type "5" then OK
-    _type(ws, ord("5"))
-    ws.block_ui._blk_kbd_commit()
-    assert ws.block_ui.blk_kbd is None
+    _val_type(ws, "5")
+    assert ws.block_ui.blk_val is None
     assert blk["p"]["value"] == 5 and isinstance(blk["p"]["value"], int)
     src = blocks.compile_blocks(be.program)
     assert "score = 5" in src                    # bare literal, not "5"
@@ -745,12 +760,10 @@ def test_set_var_to_zero_and_three_roundtrip_and_execute(tmp_path):
     # type 0 into score's value, 3 into lives' value, both via the number pad
     s0 = [s for s in be.slots(b0) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(b0, s0)
-    _type(ws, ord("0"))
-    ws.block_ui._blk_kbd_commit()
+    _val_type(ws, "0")
     s3 = [s for s in be.slots(b3) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(b3, s3)
-    _type(ws, ord("3"))
-    ws.block_ui._blk_kbd_commit()
+    _val_type(ws, "3")
     src = blocks.compile_blocks(be.program)
     assert "score = 0" in src and "lives = 3" in src
     # these run in _init; check the values land
@@ -768,15 +781,11 @@ def test_negative_and_decimal_literals_type_correctly(tmp_path):
     blk = be.insert_block("change_var", {"var": "v", "value": 0})
     slot = [s for s in be.slots(blk) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
-    for ch in "-2":                              # type "-2"
-        _type(ws, ord(ch))
-    # a stray second '-' and letters are filtered out of the buffer
-    _type(ws, ord("-"))
-    _type(ws, ord("x"))
-    ws.block_ui._blk_kbd_commit()
+    # "-2" typed; a stray second '-' and letters are filtered out
+    _val_type(ws, "-2-x")
     assert blk["p"]["value"] == -2
     src = blocks.compile_blocks(be.program)
-    assert "v = v + (-2)" in src
+    assert "v -= 2" in src
 
 
 def test_number_slot_is_typeable(tmp_path):
@@ -789,11 +798,9 @@ def test_number_slot_is_typeable(tmp_path):
     blk = be.insert_block("beep", {"freq": 440})
     slot = [s for s in be.slots(blk) if s["name"] == "freq"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
-    assert ws.block_ui.blk_kbd is not None and ws.block_ui.blk_kbd["kind"] == "num"
-    assert not ws.block_ui.blk_kbd.get("allow_block")     # a number slot can't hold a block
-    for ch in "880":
-        _type(ws, ord(ch))
-    ws.block_ui._blk_kbd_commit()
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "num"
+    assert not ws.block_ui.blk_val["expr"]     # a number slot can't hold a block
+    _val_type(ws, "880")
     assert blk["p"]["freq"] == 880
 
 
@@ -814,11 +821,11 @@ def test_expr_menu_leads_with_type_a_number_and_keeps_reporters(tmp_path):
     # the reporters survived
     for rid in ("op_add", "op_gt", "var", "btn", "touched"):
         assert rid in items
-    # picking "type a number" opens the number pad on that slot
+    # picking "type a number" opens the value editor on that slot
     ws.block_ui.blk_menu["sel"] = 0
     ws.block_ui._blk_menu_select()
     assert ws.block_ui.blk_menu is None
-    assert ws.block_ui.blk_kbd is not None and ws.block_ui.blk_kbd["kind"] == "num"
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "num"
 
 
 def test_expr_slot_can_still_hold_a_reporter_block(tmp_path):
@@ -854,9 +861,9 @@ def test_number_prompt_typing_through_the_driver(tmp_path):
     go_to_insert(be, 1)
     blk = be.insert_block("beep", {"freq": 0})
     slot = [s for s in be.slots(blk) if s["name"] == "freq"][0]
-    ws.block_ui._blk_edit_slot(blk, slot)                  # opens the number pad (armed next frame)
-    assert ws.block_ui.blk_kbd is not None
-    drv.frame(1 / 30)                             # one frame to ARM the prompt
+    ws.block_ui._blk_edit_slot(blk, slot)                  # opens the value editor
+    assert ws.block_ui.blk_val is not None
+    drv.frame(1 / 30)                             # one frame to focus its field
     for ch in "440":
         drv.type_char(ord(ch))
         drv.frame(1 / 30)
@@ -864,7 +871,7 @@ def test_number_prompt_typing_through_the_driver(tmp_path):
     drv.type_char(0x0D)                          # confirm: Enter, OK's
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ws.block_ui.blk_kbd is None
+    assert ws.block_ui.blk_val is None
     assert blk["p"]["freq"] == 440
 
 
@@ -881,34 +888,14 @@ def test_number_prompt_survives_the_opening_keypress(tmp_path):
     ws.block_ui.blk_slot = 0
     drv.hold("a", True)
     drv.type_char(0x0D)
-    drv.frame(1 / 30)                            # A opens the slot editor (number pad)
-    assert ws.block_ui.blk_kbd is not None
+    drv.frame(1 / 30)                            # A opens the slot editor (the value editor)
+    assert ws.block_ui.blk_val is not None
     drv.type_char(0x0D)
     drv.frame(1 / 30)
-    assert ws.block_ui.blk_kbd is not None, "opening keypress must not auto-commit the number pad"
+    assert ws.block_ui.blk_val is not None, "opening keypress must not auto-commit the value editor"
     drv.hold("a", False)
     drv.type_char(0)
     drv.frame(1 / 30)
-
-
-def test_left_nudges_an_expr_literal_slot(tmp_path):
-    """The quick -1 nudge (left) works on an expr slot holding a numeric literal,
-    not just plain number slots -- but leaves a slot holding a block alone."""
-    ws, _, _ = _ws_with_block_cart(tmp_path)
-    ws.text.open_blocks()
-    be = ws.block_ui.blocks_ed
-    be.new_var("x")
-    go_to_insert(be, 1)
-    blk = be.insert_block("set_var", {"var": "x", "value": 5})  # value is an expr-literal
-    # cursor on the block, slot index pointing at "value"
-    assert _select_type(be, "set_var")
-    ws.block_ui.blk_slot = [s["name"] for s in be.slots(blk)].index("value")
-    ws.block_ui._blk_left()
-    assert blk["p"]["value"] == 4
-    # now put a block in the slot -> left must NOT touch it
-    be.set_slot("value", mk("op_add", {"a": 1, "b": 2}), blk)
-    ws.block_ui._blk_left()
-    assert isinstance(blk["p"]["value"], dict)
 
 
 # ----------------------------------------------------------------------------
@@ -922,11 +909,9 @@ def test_lists_category_block_list_leads_with_new_list(tmp_path):
     be = ws.block_ui.blocks_ed
     go_to_insert(be, 1)
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_LISTS)
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu["mode"] == "blk"
-    assert ws.block_ui.blk_menu["items"][0] == C._NEW_LIST_ITEM
-    assert ws.block_ui._blk_menu_label(0) == C._NEW_LIST_LABEL
+    pal_items(ws.block_ui, blocks.CAT_LISTS)
+    assert ws.block_ui.blk_pal["items"][0][0] == C._NEW_LIST_ITEM
+    assert ws.block_ui.blk_pal["items"][0][1] == C._NEW_LIST_LABEL
 
 
 def test_list_slot_picker_leads_with_new_list_and_fills_the_slot(tmp_path):
@@ -998,12 +983,9 @@ def test_copy_paste_subtree_keeps_structure_and_deep_copies():
     be = _be()
     go_to_insert(be, 1)                                  # under on_draw
     be.insert_block("if_else", {"cond": mk("btnp", {"dir": "a"})})
-    assert be.insert_else() is True
-    ins2 = _inserts_at(be, 2)
-    be.cur = ins2[0]                                      # if-body
+    go_to_insert(be, 2, 0)                                # if-body
     be.insert_block("cls", {"color": "green"})
-    ins2 = _inserts_at(be, 2)
-    be.cur = ins2[-1]                                     # else-body (after divider)
+    go_to_insert(be, 2)                                   # else-body (after divider)
     be.insert_block("cls", {"color": "red"})
     # copy the whole if_else (subtree: both arms + the else divider)
     assert _select_type(be, "if_else")
@@ -1013,7 +995,7 @@ def test_copy_paste_subtree_keeps_structure_and_deep_copies():
     kinds = [c.get("t") for c in subtree.get("c", [])]
     assert "cls" in kinds and blocks.ELSE_MARKER in kinds
     # paste it under on_draw (a second, independent copy)
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     pasted = be.paste()
     assert pasted is not None
     # deep-copy: distinct objects, distinct nested param/children containers
@@ -1061,19 +1043,20 @@ def test_duplicate_in_place_inserts_a_sibling_copy():
     _run(blocks.compile_blocks(be.program))
 
 
-def test_paste_only_at_insert_point_and_needs_clipboard():
+def test_paste_lands_where_an_add_goes_and_needs_clipboard():
     be = _be()
-    # nothing copied yet -> paste is a no-op even at an insert point
+    # nothing copied yet -> paste is a no-op
     go_to_insert(be, 1)
     assert be.paste() is None
-    # copy a block, then try to paste while the cursor is ON A BLOCK (not an insert)
+    # copy a block; with the cursor ON it, a paste lands right after it
     be.insert_block("cls", {"color": "black"})
     assert _select_type(be, "cls")
     assert be.copy_block() is True
-    assert be.paste() is None                             # cursor is on a block
-    # at an insert it works
-    be.cur = _inserts_at(be, 1)[-1]
-    assert be.paste() is not None
+    body = be.program["scripts"][2]["c"]
+    assert be.paste() is body[1] and body[1] is not body[0]
+    # on an empty hat it lands inside it
+    assert _select_type(be, "on_start")
+    assert be.paste() is be.program["scripts"][0]["c"][0]
 
 
 def test_compile_after_paste_is_correct():
@@ -1081,14 +1064,14 @@ def test_compile_after_paste_is_correct():
     be.add_var("x")
     go_to_insert(be, 1)                                  # under on_draw
     be.insert_block("if", {"cond": mk("op_gt", {"a": mk("var", {"var": "x"}), "b": 5})})
-    be.cur = _inserts_at(be, 2)[0]
+    go_to_insert(be, 2, 0)
     be.insert_block("spr", {"id": 0, "x": 1, "y": 2})
     assert _select_type(be, "if")
     assert be.copy_block() is True
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     be.paste()
     src = blocks.compile_blocks(be.program)
-    assert src.count("if (x > 5):") == 2                 # the whole guarded block, twice
+    assert src.count("if x > 5:") == 2                 # the whole guarded block, twice
     assert src.count("spr(0, 1, 2)") == 2
     _run(src)
 
@@ -1101,8 +1084,7 @@ def test_move_across_the_if_else_divider():
     be = _be()
     go_to_insert(be, 1)
     be.insert_block("if_else", {"cond": mk("btnp", {"dir": "a"})})
-    be.insert_else()
-    be.cur = _inserts_at(be, 2)[0]                        # if-body
+    go_to_insert(be, 2, 0)                                # if-body
     be.insert_block("cls", {"color": "green"})
     assert _select_type(be, "cls")
     assert be.start_move() is True and be.moving() is True
@@ -1134,8 +1116,12 @@ def test_move_rejects_dropping_a_block_inside_itself():
     be.insert_block("if", {"cond": mk("btn", {"dir": "left"})})
     assert _select_type(be, "if")
     assert be.start_move() is True
-    be.cur = _inserts_at(be, 2)[0]                        # the if's OWN body
-    assert be.complete_move() is False                   # can't orphan itself
+    src = be.program["scripts"][2]["c"][0]
+    # no drop row stands in the if's OWN body: it can't orphan itself
+    assert not any(r.drop and r.owner is src for r in be.rows)
+    assert all(r.drop for r in be.rows if r.kind == "insert")
+    _select_type(be, "if")
+    assert be.complete_move() is False                   # a block row is no drop
     assert be.moving() is True                            # still armed
     be.cancel_move()
     assert be.moving() is False
@@ -1200,7 +1186,7 @@ def test_undo_redo_over_paste():
     assert _select_type(be, "cls")
     be.copy_block()
     s = _snap(be)
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     be.paste()
     assert be.program != s
     assert be.undo() is True and be.program == s
@@ -1236,7 +1222,7 @@ def test_actions_menu_copy_then_paste_ui(tmp_path):
     bu._blk_menu_select()
     assert bu.blk_menu is None and be.has_clipboard()
     # move to an insert point and paste through the menu
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     bu._blk_open_actions()
     assert B._ACT_PASTE in bu.blk_menu["items"]
     bu.blk_menu["sel"] = bu.blk_menu["items"].index(B._ACT_PASTE)

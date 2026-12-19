@@ -7,7 +7,7 @@ Five drift guards:
   2. Key hints in runtime/host/shortcuts.py agree with the real C bindings
      (`moy_ui.hint_keys`).
   3. Cheat sheets are generated from their canonical sources: chrome.NAMES
-     (MOY64 palette), blocks_catalog.BUTTONS, and editor_part.CATS.
+     (MOY64 palette), blocks_catalog.BUTTONS, and the blocks' categories.
   4. Every Do recipe's `example_cart` exists in system_carts/ and contains
      the mechanism the recipe quotes.
   5. Every `Try:` claim on a coding step is applied to its step's code and
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime import blocks_catalog, chrome, editor_part, editor_ui
+from runtime import block_editor_ui, blocks_catalog, chrome, editor_ui
 from runtime import handbook_book as hb
 from runtime import handbook_source, host_canvas, shortcuts
 
@@ -232,8 +232,9 @@ def test_guard_cheat_sheets_match_palette_buttons_and_blocks_sources():
     assert "#boards" not in (ROOT / "docs" / "handbook" / "cheats.md").read_text(encoding="utf-8")
 
     blocks_p = "\n".join(st.get("p", "") for st in BOOK.body("cheat.blocks")["s"])
-    for _cid, label in editor_part.CATS:
-        assert label in blocks_p, label
+    assert sorted(handbook_source._BLOCKS_PY) == sorted(blocks_catalog.categories())
+    for cid in blocks_catalog.categories():
+        assert block_editor_ui.cat_word(cid) in blocks_p, cid
 
     # Every editor_ui.TABS id has a label on both handheld and desk.
     tabs = handbook_source.tab_labels()
@@ -246,11 +247,11 @@ def test_guard_cheat_sheets_match_palette_buttons_and_blocks_sources():
 # Each recipe ends on what its `example_cart` does ("*Harpoon Pop* keeps your
 # best score in pmem."): the code in that cart that makes the claim true.
 _RECIPE_CART_CHECKS = {
-    "walls": (r"fget\(mget\(.*\), 0\)",),                           # checks flag 0 the same way
-    "jump": (r"vy = vy \+", r"fall\("),                             # off a ledge, gravity pulls
-    "aabb": (r"by <= by \+|s\[1\] <= by \+ BH",),                    # every star against the catcher
+    "walls": (r"fget\(mget\(.*\), 0\)",),                            # checks flag 0 the same way
+    "jump": (r"vy \+= ", r"fall\("),                                # off a ledge, gravity pulls
+    "aabb": (r"basket_x <= star\.x <= basket_x \+ BASKET_W",),      # every star against the catcher
     "damage": (r"INVULN", r"blink"),                                # a blink after every hit
-    "particles": (r"sparks\.append",),                              # sparks on every catch
+    "particles": (r"spark\.fly\(",),                                # sparks on every catch
     "juice": (r"shake = \d",),                                      # shakes the screen
     "music": (r"\bbeep\(", r"\bsfx\("),                               # a note per letter, sounds over
     "title": (r"menu", r"over"),                                     # a title, play and a game over

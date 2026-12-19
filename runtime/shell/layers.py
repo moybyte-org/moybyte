@@ -396,8 +396,15 @@ class _BlocksLayer(Layer):
         return True
 
     def typing(self):
-        """An entry prompt's keypad types."""
-        return self.ws.block_ui.blk_kbd is not None
+        """An entry prompt's keypad types, and the value editor's field
+        (the on-screen keyboard's 123 where no keyboard is in hand)."""
+        bu = self.ws.block_ui
+        return bu.blk_kbd is not None or (bu.blk_val is not None and _ui_draw.app_typing(bu._host.ctx))
+
+    def typing_ctx(self):
+        """The context of the page the value editor's field types on (the
+        on-screen keyboard's, which opens on its 123)."""
+        return self.ws.block_ui._host.ctx
 
     def back(self):
         """Esc or B in an entry prompt: it closes, as its Cancel does."""
