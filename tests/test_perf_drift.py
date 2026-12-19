@@ -77,7 +77,7 @@ def test_a_board_that_gets_better_is_told_to_tighten():
     d[pd.PSRAM] = pd.ALLOWANCE["p4"][pd.PSRAM] + 10.0     # inside the margin: no word
     over, tighten = pd.judge("p4", d)
     assert over == []
-    assert tighten == [("heap sram free", -60.0, -70.28)]
+    assert tighten == [("heap sram free", -60.0, pd.ALLOWANCE["p4"]["heap sram free"])]
     assert "heap sram free" in pd.tighten_text("p4", tighten)
 
 

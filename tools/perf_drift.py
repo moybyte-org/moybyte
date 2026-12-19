@@ -102,8 +102,11 @@ ALLOWANCE = {
     # session's end stayed where it was (50-76 KiB, 64 at d6a3868f). PSRAM
     # from 1f851a08e on: the mic's state and a theme's slot, sheet and looks
     # go back when they are done.
+    # The free from 845716cb5 on (#256, owner OK 2026-12-19): SSH is off until
+    # turned on, so the radio's first start falls inside the session, 5 KiB
+    # its first hold and release keep (a second keeps none).
     "p4": {"before": None,
-           "heap sram free": -70.28, "heap sram largest": -130.0,
+           "heap sram free": -75.28, "heap sram largest": -130.0,
            PSRAM: -240.0, "heap gc held": 0.01,
            "sram radio": 8.67, "sram usb": 0.0, "sram audio": 6.2,
            "sram vm": -0.13, "sram kernel": 0.68, "sram system": 0.0,
