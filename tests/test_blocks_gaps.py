@@ -122,8 +122,9 @@ def test_the_edited_row_stays_in_view_over_its_value_card(tmp_path, desk):
 
 @pytest.mark.parametrize("kind", ("touch", "pad", "tdeck"))
 def test_a_value_cards_cancel_is_the_hint_bands_on_every_input(tmp_path, kind):
-    from runtime import ui_draw
+    from runtime import ui_draw, host_app
     ws = _ws(tmp_path)
+    ws.use_inputs([("pad", "pad"), ("touch", "touch")])
     ui = ws.block_ui
     ui_draw.input_kind(kind)
     be = ui.blocks_ed
@@ -133,13 +134,22 @@ def test_a_value_cards_cancel_is_the_hint_bands_on_every_input(tmp_path, kind):
     _frames(ws)
     ui._blk_a()
     _frames(ws)
-    assert ui.s.valuing and ui.page().derived("banded")         # under touch too, while the card is up
+    assert ui.s.valuing and ui.page().derived("carded")
     keys = "Mic backspace" if kind == "tdeck" else "back"
     assert [(h["keys"], h["words"]) for h in ui.hints()] == [(keys, "Cancel")]
-    ui.hint_tap("Cancel")
-    _frames(ws)
+    drv = host_app.ConsoleDriver(ws)
+    if kind == "touch":
+        x, y, w, h = ui._host.box("val_back")    # the band's place: a Cancel button
+        lx, ly, lw, lh = ui.page().rect_of("lines")
+        assert y > ly + lh and y + h <= ws.sys_canvas.h
+        drv.touch(x + w // 2, y + h // 2)
+        drv.frame(1 / 30)
+        drv.touch_up()
+    else:
+        drv.press("b")
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
     assert ui.blk_val is None and not ui.s.valuing and blk["p"]["dx"] == 3
-    assert ui.page().derived("banded") == (kind != "touch")         # and goes with it: the foot's tools are back
 
 
 # -- 2: the value card's own number pad, its variables and Use a block kept ----

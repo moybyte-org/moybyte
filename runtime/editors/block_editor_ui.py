@@ -2345,8 +2345,8 @@ class BlockEditorUI:
     def hints(self):
         """The hint rows under the outline for the input in use (none under
         touch, which has the foot's tools), while a block moves its own, and
-        while a value's card is up its Cancel, under touch too: a card holds
-        no Back of its own."""
+        while a value's card is up its Cancel (under touch the band's place
+        holds a Cancel button): a card holds no Back of its own."""
         kind = _ui_draw.input_kind()
         be = self.blocks_ed
         if self.blk_pal is not None:
@@ -2363,14 +2363,6 @@ class BlockEditorUI:
                                        tail=items[n][1] in ("Back", "Cancel"), spare=False)
                                   for n in range(len(items))]
         return self._hint_rows[1]
-
-    def hint_tap(self, words):
-        """A tap on the hint band's hint `words`: Cancel lets a value's card
-        go (the band is a card's foot under touch, its Back a finger's)."""
-        if words == "Cancel" and self.blk_val is not None:
-            self.val_close()
-        elif words == "Cancel" and self.blk_pick is not None:
-            self.pick_close()
 
     def _blk_ink(self, fill_idx):
         """Black or white text, whichever reads on the fill colour (luminance)."""

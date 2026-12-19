@@ -314,8 +314,7 @@ ui.hook("marked", marked, takes="arg")
 ui.hook("ask", ask, takes="arg")
 ui.hook("asked", asked)
 ui.hook("hinted", hinted, takes="arg")
-ui.derive("banded", cond="!touch || valuing || coloring")    # the hints band: a card's Cancel under touch too
-ui.hook("hint_tap", lambda row: uitree_app.env().hint_tap(row.words), takes="row")
+ui.derive("carded", cond="valuing || coloring")     # a value's card is up under the outline
 ui.hook("typed", typed)
 ui.hook("picker", picker, takes="arg")
 ui.hook("valued", valued, takes="arg")
@@ -437,7 +436,7 @@ def blocks_page():
             ui.label("{col_name}", tone="dim", align="center")
         _palette()
         ui.rule(shown="!none && !adding")
-        with ui.row("foot", pad=4, gap=4, shown="!none && touch && !adding && !valuing && !coloring"):
+        with ui.row("foot", pad=4, gap=4, shown="!none && touch && !adding && !carded"):
             for a, _w, icon, worded in TOOLS:
                 if a == "move":
                     ui.button(a, kind="bar", grow=True, marked="moving")
@@ -445,8 +444,10 @@ def blocks_page():
                     ui.button(a, icon=icon, kind="bar", grow=True)
                 else:
                     ui.button(a, icon=icon, kind="bar", alone=True, grow=True)
-        with ui.row("keys", pad=4, shown="!none && banded && !adding"):
-            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare", on="hint_tap")
+        with ui.row("card_foot", pad=4, shown="!none && touch && carded && !adding"):
+            ui.button("val_back", label="Cancel", kind="bar")
+        with ui.row("keys", pad=4, shown="!none && !touch && !adding"):
+            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare")
         with ui.popover("menu_pop", anchor="lines", w=220, close="menu_back", shown="menu"):
             with ui.menu("{menu_title}"):
                 with ui.rows("items"):
