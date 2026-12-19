@@ -1,7 +1,7 @@
 {
  "surface": "editor_code",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "f7112931e",
+ "commit": "c89fdca11",
  "script": [
   "k:down",
   "k:down",
@@ -27,110 +27,110 @@
  "frames": [
   [
    "(open)",
-   "68c3e966a34b2573af52c786f9417befee67a1864a3fef026d7b3132de36b13a"
+   "972aee1080b845166bd95559b6cd12ff5513bd17a27a825193344ce35179eec8"
   ],
   [
    "k:down",
-   "21ea68b0b2cc995c26d5931f3fef9e8f2033b0ff7fea9ee7e8f6ea85d6122ca5"
+   "a1f8ed387b87ef5ac075eb0c030414f63e9709989bcb01e38c37d95a400340a9"
   ],
   [
    "k:down",
-   "af4a851c35b16627d2dbb2923e7cace277cc19e9f1ef809af7258f15cafda8b3"
+   "f211853da523ef8173c886adc35a5b32c6c5de34fa85862f1e8bb31762882675"
   ],
   [
    "k:right",
-   "b9547eae6332eb2fbff26997c48127f38f76d41aede68892df1f9bd441fcaa24"
+   "b69a4c95c3372a055f42a73858ee57d50ce8e23e223d640aae3d578dc96f743e"
   ],
   [
    "k:right",
-   "5e8d2c87e9230de3061686026ccb4c06c37e2a635e93ea1ec114f9cdfb7da5cd"
+   "20f0cbfbd2fc089dc85ad690429fcd5e079e205eacec8e9fac703eb4f6436b76"
   ],
   [
    "t:x",
-   "b463635fc7ebfe4e18432e9f2de0f0c5e859a4e77359d49222d31c8a90e681e7"
+   "e07f8e4e1f330a742d8d83c08b3f660b8c80df5172da4151e71fcf3968953be5"
   ],
   [
    "enter",
-   "8ce42028bb6126db7fe2c44fce4b2f2ba1062b58dfc9ee1b13af02aa4091e989"
+   "ecf71e2b73fad23c9f0cb3b95f74d67b5bd36307844bdd989f0770b0b42d097b"
   ],
   [
    "t:\u0006",
-   "de22090d118b50eefdae2910c775e8cefe90780c25107059d4b230772132afa9"
+   "6dd797bcb3c0aed8ef24acdb3960f4e940a7f1bfea3064111237f3f50bce331b"
   ],
   [
    "t:spr",
-   "ac8c7b95c78f1e54ea5570a104277954f56ffeb6ff5cd46f2d61547f0999731b"
+   "23f3a9e9ae7d07066d754bc524efc36c27e9cdc33277ac6c72e101b0ffb2b22f"
   ],
   [
    "enter",
-   "1db32fb22c821bcebeb00769a9fe887c686c2e628ff99fbbb32e9f6f6328000f"
+   "48e51e8940900ca6ece2a6974afc417c1fa46a007f25bbe5fce65aaf777849c1"
   ],
   [
    "t:\u0006",
-   "8d0f9a6219f3811a8caefbf79200efd1ba60c93ff3fe542364576fd1781a2916"
+   "6821caa9c5d6c87c183ee169821e07f79b8746b1dc24f63d7b731bf2a765d1cb"
   ],
   [
    "t:\u0007",
-   "d6555edc8c600892a64a50e74c5704286c574018b038369537d1ff419fafce0a"
+   "49ca790d08fcb59b5afab4ac86b8ced760adc280aed6174c7b157f4490ffa5fa"
   ],
   [
    "t:dr",
-   "eeabba42428e45c7ee800cf6bc343987810445026d36aa4c05b58e15d7ae7af9"
+   "e5440f8e8f0b407e7781ec301d22a35b59cc8fb5cabaa13529cc8f279ec674c2"
   ],
   [
    "enter",
-   "13da1bbb0453eaa646cace8d052461fba8b570755b6662ac3378b45dc0050ef9"
+   "63296f83c0db240f296d5b374306839d323b43cd1de664f300274a0a18f302f2"
   ],
   [
    "k:down",
-   "682bd11748a4d842bd0fbcbf96467941d63753e903cd1860c0d6c73910c9933a"
+   "5832dd52598712b85989e7841caeb20b220c8ffaa55a9824ae8a710f0ee51692"
   ],
   [
    "t:sp",
-   "a11c9bb64413f54a6468e8bc6d45bd229bc1241c9202ffa556b09eb899f9007a"
+   "c2c1d98497b1638dd9b5e597f1db9b7ef0d4b79e1f23a31b937e1123dbc75f14"
   ],
   [
    "t:\u0005",
-   "a11c9bb64413f54a6468e8bc6d45bd229bc1241c9202ffa556b09eb899f9007a"
+   "c2c1d98497b1638dd9b5e597f1db9b7ef0d4b79e1f23a31b937e1123dbc75f14"
   ],
   [
    "enter",
-   "8b1df78ce8ec04e962111768e541ab33f9d5bf25f9e21ea6b0b00df3d19f0116"
+   "b5e9f32bb984b848ead4df241e2f9ab20e7b05e3e512ba1fa81c8b23a3338466"
   ],
   [
    "t:\u001a",
-   "4bedc8335ca0f45baac81d48c5840401de5ca939b4bb66a0550b01f26760bd02"
+   "2f9905d78145db2c3e1690971beaa5cef5ffed47f716a8cd2e9d6913c5a82821"
   ],
   [
    "t:\u001a",
-   "b06b8243e8546f0e84d01da54d2652f9604012546d36c0e068df5c9562b18757"
+   "5832dd52598712b85989e7841caeb20b220c8ffaa55a9824ae8a710f0ee51692"
   ],
   [
    "k:up",
-   "bdfaa3a50175069d3da6837261332ed2ae297b50bf32f0a311ab07aea63fff22"
+   "63296f83c0db240f296d5b374306839d323b43cd1de664f300274a0a18f302f2"
   ]
  ],
  "states": [
-  "9a76021a7296 L1:1 sel=None find=False/'' over=none err=None tab=code",
-  "9a76021a7296 L2:1 sel=None find=False/'' over=none err=None tab=code",
-  "9a76021a7296 L3:1 sel=None find=False/'' over=none err=None tab=code",
-  "9a76021a7296 L3:2 sel=None find=False/'' over=none err=None tab=code",
-  "9a76021a7296 L3:3 sel=None find=False/'' over=none err=None tab=code",
-  "b3e3c492b1e6 L3:4 sel=None find=False/'' over=none err=None tab=code",
-  "87d10c09caca L4:1 sel=None find=False/'' over=none err=None tab=code",
-  "87d10c09caca L4:1 sel=None find=True/'' over=none err=None tab=code",
-  "87d10c09caca L11:25 sel=(10, 24, 10, 27) find=True/'spr' over=none err=None tab=code",
-  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=True/'spr' over=none err=None tab=code",
-  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=none err=None tab=code",
-  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=goto err=None tab=code",
-  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=goto err=None tab=code",
-  "87d10c09caca L101:1 sel=None find=False/'spr' over=none err=None tab=code",
-  "87d10c09caca L102:1 sel=None find=False/'spr' over=none err=None tab=code",
-  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=complete err=None tab=code",
-  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=complete err=None tab=code",
-  "b966291ddd64 L102:7 sel=None find=False/'spr' over=none err=None tab=code",
-  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=none err=None tab=code",
-  "87d10c09caca L102:1 sel=None find=False/'spr' over=none err=None tab=code",
-  "87d10c09caca L101:1 sel=None find=False/'spr' over=none err=None tab=code"
+  "3f2ce01251b1 L1:1 sel=None find=False/'' over=none err=None tab=code",
+  "3f2ce01251b1 L2:1 sel=None find=False/'' over=none err=None tab=code",
+  "3f2ce01251b1 L3:1 sel=None find=False/'' over=none err=None tab=code",
+  "3f2ce01251b1 L3:2 sel=None find=False/'' over=none err=None tab=code",
+  "3f2ce01251b1 L3:3 sel=None find=False/'' over=none err=None tab=code",
+  "a3b89880eefe L3:4 sel=None find=False/'' over=none err=None tab=code",
+  "5a58a0202efa L4:1 sel=None find=False/'' over=none err=None tab=code",
+  "5a58a0202efa L4:1 sel=None find=True/'' over=none err=None tab=code",
+  "5a58a0202efa L10:32 sel=(9, 31, 9, 34) find=True/'spr' over=none err=None tab=code",
+  "5a58a0202efa L96:9 sel=(95, 8, 95, 11) find=True/'spr' over=none err=None tab=code",
+  "5a58a0202efa L96:9 sel=(95, 8, 95, 11) find=False/'spr' over=none err=None tab=code",
+  "5a58a0202efa L96:9 sel=(95, 8, 95, 11) find=False/'spr' over=goto err=None tab=code",
+  "5a58a0202efa L96:9 sel=(95, 8, 95, 11) find=False/'spr' over=goto err=None tab=code",
+  "5a58a0202efa L92:1 sel=None find=False/'spr' over=none err=None tab=code",
+  "5a58a0202efa L93:1 sel=None find=False/'spr' over=none err=None tab=code",
+  "10c04b2f8dbd L93:3 sel=None find=False/'spr' over=complete err=None tab=code",
+  "10c04b2f8dbd L93:3 sel=None find=False/'spr' over=complete err=None tab=code",
+  "a6284ad31152 L93:7 sel=None find=False/'spr' over=none err=None tab=code",
+  "10c04b2f8dbd L93:3 sel=None find=False/'spr' over=none err=None tab=code",
+  "5a58a0202efa L93:1 sel=None find=False/'spr' over=none err=None tab=code",
+  "5a58a0202efa L92:1 sel=None find=False/'spr' over=none err=None tab=code"
  ]
 }
