@@ -21,6 +21,8 @@
 
 #include "moy_lora.h"
 
+#ifdef MOY_LORA_STACK  // THE IMAGE (moy_lora.h)
+
 #if defined(__has_include)
 #if __has_include("moy_flush.h") && defined(MOY_ON_BOARD)
 #define LORA_GATE 1
@@ -249,3 +251,5 @@ const mp_obj_module_t moy_lora_module = {
 };
 
 MP_REGISTER_MODULE(MP_QSTR_moy_lora, moy_lora_module);
+
+#endif  // MOY_LORA_STACK

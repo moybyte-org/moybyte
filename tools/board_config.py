@@ -421,8 +421,9 @@ HW_CLASSES = ("os", "class", "lease", "never")
 # The device APIs a `class` row may name (hardware.md section 1), and the
 # device-tier module that serves each where one exists: a board whose row names
 # it stages that module. `http`, `mic`, `lora` and `ble` are served by shared
-# runtime modules (runtime/system/devices.py) over C drivers every image
-# compiles, which read the board's `hw_defines`.
+# runtime modules (runtime/system/devices.py) over C drivers, which read the
+# board's `hw_defines`; the `lora` stack compiles only where a row names its
+# API (native/moy_net/moy_lora.h, THE IMAGE).
 DEVICE_APIS = {
     "battery": "battery.py", "brightness": None, "alarms": None, "mic": None,
     "http": None, "media": None, "gps": None, "lora": None, "ble": None,
@@ -1393,6 +1394,11 @@ def stage_native(board_dir, root=ROOT, quiet=False):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in hw_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
+        # The qstr scan preprocesses every source with the port's defines,
+        # not the usermod's, so a source a hardware define gates (the `lora`
+        # module, native/moy_net/moy_lora.h's THE IMAGE) is scanned as it
+        # compiles only with the define given to the scan too.
+        lines.append("list(APPEND MICROPY_CPP_DEF_EXTRA %s=%d)" % (define, v))
     for define, v in lease_defines(board_dir):
         lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
     pub = lua_pub_define()

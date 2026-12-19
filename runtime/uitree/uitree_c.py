@@ -550,13 +550,13 @@ class CEngine(Engine):
         if self._x is None or self._shut:
             return              # pushed at the open (or the frame) that comes next
         ver, pushed = self.s._ver, self._pushed
-        total = sum(ver.values())
+        total = S.ver_sum(ver)
         if total == self._clean:
             return              # no version moved since every one was pushed (they only grow)
         for name in self._names:
             if pushed.get(name) != ver.get(name, 0):
                 self._push(name)
-        self._clean = sum(ver.values())
+        self._clean = S.ver_sum(ver)
 
     def settle(self):
         """The removal rule runs in C, when a model is pushed (`_push`)."""

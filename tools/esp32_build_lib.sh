@@ -360,12 +360,70 @@ moybyte_idf_compiler() {
   esac
 }
 
+# MicroPython v1.28's py/makeqstrdefs.py writes a source's split (its qstrs,
+# its module registrations, its root pointers) only where the source has
+# some, so a source that stops having any keeps its old split, and the build
+# collects it: a module a define now compiles out (native/moy_net/moy_lora.h's
+# THE IMAGE) stays registered in a warm build, and the link fails on its
+# missing object. The edit removes the split of each source the preprocessed
+# file names that yields none in any of its stretches (a source included into
+# another is several); one that yields some is written as before. Run by
+# moybyte_setup_idf for every board. A no-op on a tree already edited, and a
+# FAILURE when the code changed shape. Reads MPY_DIR.
+moybyte_mpy_stale_split() {
+  local f="${MPY_DIR}/py/makeqstrdefs.py"
+  [ -f "${f}" ] || return 0
+  grep -q "Moybyte: a source with nothing left" "${f}" && return 0
+  python3 - "${f}" <<'PY' || exit 1
+import sys
+p = sys.argv[1]
+s = open(p).read()
+edits = (
+    ("""def write_out(fname, output):
+    if output:
+""", """_MET, _HAD = set(), set()  # Moybyte: a source with nothing left loses its split
+
+
+def _split_path(fname):
+    for m, r in [("/", "__"), ("\\\\", "__"), (":", "@"), ("..", "@@")]:
+        fname = fname.replace(m, r)
+    return args.output_dir + "/" + fname + "." + args.mode
+
+
+def write_out(fname, output):
+    if fname is not None:
+        _MET.add(fname)
+        if output:
+            _HAD.add(fname)
+    if output:
+"""),
+    ("""    if last_fname:
+        write_out(last_fname, output)
+    return ""
+""", """    if last_fname:
+        write_out(last_fname, output)
+    for fname in _MET - _HAD:
+        if os.path.exists(_split_path(fname)):
+            os.remove(_split_path(fname))
+    return ""
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit("!! makeqstrdefs.py's split changed shape")
+    s = s.replace(old, new)
+open(p, "w").write(s)
+PY
+  echo "== patched py/makeqstrdefs.py: a source with nothing left loses its split"
+}
+
 moybyte_setup_idf() {
   local chip="$1"; shift
   moybyte_resolve_idf "$@" || exit 1
   echo "== using ESP-IDF ${MOYBYTE_IDF_VER} at ${IDF_DIR}"
   moybyte_mpy_wlan_auth_max
   moybyte_mpy_usj_sof
+  moybyte_mpy_stale_split
   moybyte_mpy_usj_tx
   local cc
   cc="$(moybyte_idf_compiler "${chip}")"

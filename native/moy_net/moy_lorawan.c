@@ -2,6 +2,9 @@
 
 #include "moy_cold.h"
 #include "moy_lorawan.h"
+#include "moy_lora.h"
+
+#ifdef MOY_LORA_STACK  // THE IMAGE (moy_lora.h)
 
 #include <string.h>
 
@@ -231,3 +234,5 @@ uint32_t moy_lw_channel(const moy_lw_t *s, uint32_t r) {
     }
     return s->chan[0];
 }
+
+#endif  // MOY_LORA_STACK

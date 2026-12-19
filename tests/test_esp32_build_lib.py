@@ -3075,3 +3075,38 @@ def test_a_moved_idf_python_starts_the_configured_trees_again(tmp_path):
     assert not _guarded(tmp_path, "/opt/py_env/idf5.5_py3.11_env")
     stamp = (tmp_path / "build" / ".toolchain").read_text()
     assert "python=/opt/py_env/idf5.5_py3.11_env" in stamp
+
+
+def test_a_source_that_registers_nothing_now_loses_its_stale_split(tmp_path):
+    """A source whose registration a define compiles out (moy_lora.h's THE
+    IMAGE) kept its old split, and a warm build linked a module whose object
+    was gone: moybyte_mpy_stale_split removes the split of a source that
+    yields nothing in any of its stretches, and keeps one that yields some in
+    one stretch of several (a source another includes)."""
+    pinned = ROOT / ".build" / "unix_micropython" / "micropython" / "py" / "makeqstrdefs.py"
+    if not pinned.exists():
+        pytest.skip("no pinned MicroPython checkout (make unix-micropython)")
+    py = tmp_path / "mpy" / "py"
+    py.mkdir(parents=True)
+    (py / "makeqstrdefs.py").write_text(pinned.read_text(encoding="utf-8"))
+    for _ in range(2):          # the second run is a warm tree's no-op
+        r = sh("moybyte_mpy_stale_split", MPY_DIR=str(tmp_path / "mpy"))
+        assert r.returncode == 0, r.stderr
+    split = tmp_path / "module"
+    split.mkdir()
+    stale = split / "gone.c.module"
+    stale.write_text("MP_REGISTER_MODULE(MP_QSTR_gone, gone_module);\n")
+    pre = tmp_path / "qstr.i.last"
+    pre.write_text('# 1 "kept.c"\n'
+                   "MP_REGISTER_MODULE(MP_QSTR_kept, kept_module);\n"
+                   '# 1 "inner.c"\n'
+                   "int x;\n"
+                   '# 9 "kept.c"\n'
+                   "int y;\n"
+                   '# 1 "gone.c"\n'
+                   "int z;\n")
+    r = subprocess.run([sys.executable, str(py / "makeqstrdefs.py"), "split", "module",
+                        str(pre), str(split), "_"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert not stale.exists()
+    assert "MP_QSTR_kept" in (split / "kept.c.module").read_text()

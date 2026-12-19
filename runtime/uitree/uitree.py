@@ -912,6 +912,16 @@ def commit(app):
         _NOW.app = was
 
 
+def ver_sum(ver):
+    """The sum of a store's versions (they only grow, so it moves when any
+    does), allocating nothing: `sum(ver.values())` makes a view and an
+    iterator on the heap, on every commit (tests/test_frame_alloc.py)."""
+    total = 0
+    for k in ver:
+        total += ver[k]
+    return total
+
+
 def derive_commit(app):
     """After a commit: each derive whose value moved is traced once, with the
     names that moved it."""
@@ -922,7 +932,7 @@ def derive_commit(app):
     if seen is None:
         _derive_seen(app, st)
         return
-    if sum(st._ver.values()) == seen["sum"] and not seen["docs"]:
+    if ver_sum(st._ver) == seen["sum"] and not seen["docs"]:
         return                          # no version moved (they only grow): no derive did
     _derive_moved(app, st, seen)
 
@@ -975,7 +985,7 @@ def _derive_moved(app, st, seen):
             st._ver[k] += 1
     if moved is not None:
         seen["ver"] = dict(st._ver)
-    seen["sum"] = sum(st._ver.values())
+    seen["sum"] = ver_sum(st._ver)
 
 
 def _undeclared(k, names):

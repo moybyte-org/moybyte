@@ -10,6 +10,8 @@
 #include "moy_dev_kinds.h"
 #include "moy_lora.h"
 
+#ifdef MOY_LORA_STACK  // THE IMAGE (moy_lora.h)
+
 typedef struct {
     moy_lora_cfg_t cfg;         // what the radio was last told
     uint8_t port;               // 0: a write is a raw packet, else an uplink on this port
@@ -220,3 +222,5 @@ const moy_dev_ops_t moy_dev_lora = {
     .open = lora_open, .close = lora_close, .read = lora_read, .write = lora_write,
     .set = lora_set, .get = lora_get, .present = moy_lora_present,
 };
+
+#endif  // MOY_LORA_STACK

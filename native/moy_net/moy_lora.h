@@ -45,6 +45,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_platform.h"
+
+// THE IMAGE. The stack (this driver, the LoRaWAN MAC moy_lorawan.c and its
+// AES moy_aes.c, the module moy_lora, a compiled program's handles
+// moy_lora_dev.c) compiles to nothing in a board image whose [hardware] names
+// no `lora` API: with no radio it has nothing to drive. What else names the
+// driver names it weakly (moy_lease.c, moy_dev_kinds.c, moy_sh_board.c), and
+// `moybyte.lora` answers None there (runtime/system/devices.py: an image
+// without the face). The gate is in each file, not the source list, and the
+// qstr scan is given the board's MOY_API_* defines (tools/board_config.py's
+// stage_native), so the module's names and registration are scanned as the
+// image compiles them.
+#if !defined(MOY_ON_BOARD) || defined(MOY_API_LORA)
+#define MOY_LORA_STACK 1
+#endif
+
 #define MOY_LORA_PKT 255
 #define MOY_LORA_QUEUE 8                // packets waiting for the holder
 #define MOY_LORA_WIN_EARLY_MS 20        // a window opens this much before its time
