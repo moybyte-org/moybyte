@@ -1,7 +1,7 @@
 {
  "surface": "editor_desk_panes",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "455936fb9",
+ "commit": "819d7ddb3",
  "script": [
   "t:#",
   "key:F6",
@@ -23,39 +23,39 @@
  "frames": [
   [
    "(open)",
-   "972aee1080b845166bd95559b6cd12ff5513bd17a27a825193344ce35179eec8"
+   "cb3989bf1c73ee1765b3ceedb39c9c63f191802bad6d9bd01f6167cbb5c1b3fd"
   ],
   [
    "t:#",
-   "286b72231b8d0ee701750604247b829613bf71fa865bbfa578a9f98a4cc7db47"
+   "ba2983b0f74f4b8d87a12074454cbae34a0f7c58eacfab23e350332cca281a26"
   ],
   [
    "key:F6",
-   "aadf79c88c38dedc9c6e8af9ac6db186ef272c586d93c9755691eeccf2ab79ac"
+   "71818025dd883d78c6770317aee59723618b50eeac629cf88fb8c71a3015ed5b"
   ],
   [
    "key:F6",
-   "f53a9a8498cf61f5de7f10b2fba558a82c6f8081c7ce10e449a6c6bbd4b615f7"
+   "5f9fe313c37da4f2989e4fa4d1331ff85cb8ded0f15b99fe1e82ec2e05fd7392"
   ],
   [
    "key:S-F6",
-   "aadf79c88c38dedc9c6e8af9ac6db186ef272c586d93c9755691eeccf2ab79ac"
+   "71818025dd883d78c6770317aee59723618b50eeac629cf88fb8c71a3015ed5b"
   ],
   [
    "div:0:-100",
-   "e49d55c64fef3e71dc78755f490fba92b85eb10d9d630489364e8e51441a07ea"
+   "f9e03f21b97bb286c8040d05c8e93c119832bbfb268b8a82ed53efaea1222f03"
   ],
   [
    "pane:0",
-   "374e19bc91547d21100c29a89183711f484bf95001a088be3fc3c31d683948d8"
+   "49b04be44dc96a91c3d45952e17ac80dc232887952512ec3bfc1e9e6b522c077"
   ],
   [
    "key:C-A-Right",
-   "ebd8be865153df73b86e91d11fb3eb1ed5b1aef1173feffabac81659c864a96c"
+   "9bffdb06194919b0d530373dd979f263aae34d72f35ac2ea2ad4168286677a05"
   ],
   [
    "key:C-0",
-   "7a6bdb968193182f675ec194fe281f6680ad8d54d1066e802ad440b734cf0c33"
+   "dbf2c83aa459d354b9316d4bcdab6f99b76331b56486dfc265045934ee0671b9"
   ],
   [
    "key:C-4",
@@ -83,30 +83,30 @@
   ],
   [
    "cell:ws:code",
-   "7a6bdb968193182f675ec194fe281f6680ad8d54d1066e802ad440b734cf0c33"
+   "dbf2c83aa459d354b9316d4bcdab6f99b76331b56486dfc265045934ee0671b9"
   ],
   [
    "t:y",
-   "dd057f0b6b53a94929b21df867b6ff858903add62b1eb032d9c70551ac043460"
+   "98607ae075d7a520f9f91e4c32b15c7b43dc7842a23b2b3631f5478a81a195c1"
   ]
  ],
  "states": [
-  "tab=code text=3f2ce01251b1 undo=False redo=False playing=False top=menu ws=code focus=0 grown=None caret=0:0 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=1 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=2 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=1 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=1 grown=None caret=0:1 panes=[0:code=560x548 1:game=440x282 2:sprites=440x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:11 panes=[0:code=560x548 1:game=440x282 2:sprites=440x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:11 panes=[0:code=568x548 1:game=432x282 2:sprites=432x254]",
-  "tab=code text=1708b968f92d undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:11 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=paint text=1708b968f92d undo=False redo=False playing=False top=menu ws=art focus=0 grown=None caret=18:11 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
-  "tab=map text=1708b968f92d undo=True redo=False playing=False top=menu ws=art focus=1 grown=None caret=18:11 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
-  "tab=map text=1708b968f92d undo=True redo=False playing=False top=menu ws=art focus=1 grown=map+game caret=18:11 panes=[1:map=1012x548]",
-  "tab=map text=1708b968f92d undo=True redo=False playing=False top=menu ws=art focus=1 grown=None caret=18:11 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
-  "tab=scene text=1708b968f92d undo=False redo=False playing=False top=menu ws=world focus=0 grown=None caret=18:11 panes=[0:scene=660x548 1:game=340x282 2:actor=340x254]",
-  "tab=scene text=1708b968f92d undo=True redo=False playing=False top=menu ws=world focus=0 grown=None caret=18:11 panes=[0:scene=660x548 1:game=340x282 2:actor=340x254]",
-  "tab=code text=1708b968f92d undo=False redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:11 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
-  "tab=code text=bef51e2d809d undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:12 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]"
+  "tab=code text=fced51d08b21 undo=False redo=False playing=False top=menu ws=code focus=0 grown=None caret=0:0 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=1 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=2 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=1 grown=None caret=0:1 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=1 grown=None caret=0:1 panes=[0:code=560x548 1:game=440x282 2:sprites=440x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:22 panes=[0:code=560x548 1:game=440x282 2:sprites=440x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:22 panes=[0:code=568x548 1:game=432x282 2:sprites=432x254]",
+  "tab=code text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:22 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=paint text=af8f60ed3bd3 undo=False redo=False playing=False top=menu ws=art focus=0 grown=None caret=18:22 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
+  "tab=map text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=art focus=1 grown=None caret=18:22 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
+  "tab=map text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=art focus=1 grown=map+game caret=18:22 panes=[1:map=1012x548]",
+  "tab=map text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=art focus=1 grown=None caret=18:22 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
+  "tab=scene text=af8f60ed3bd3 undo=False redo=False playing=False top=menu ws=world focus=0 grown=None caret=18:22 panes=[0:scene=660x548 1:game=340x282 2:actor=340x254]",
+  "tab=scene text=af8f60ed3bd3 undo=True redo=False playing=False top=menu ws=world focus=0 grown=None caret=18:22 panes=[0:scene=660x548 1:game=340x282 2:actor=340x254]",
+  "tab=code text=af8f60ed3bd3 undo=False redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:22 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=b85773b74296 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:23 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]"
  ]
 }
