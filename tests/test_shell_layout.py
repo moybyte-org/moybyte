@@ -319,6 +319,9 @@ def test_the_fixture_layouts_drop_as_specified_on_every_config(tmp_path, config_
     assert bars == (_laid(TODAY[:2] + (want_left, ()) + TODAY[4:]),
                     _bar("left", 16)), config_name
     want = [] if desktop else ["chips: not in this mode"]
+    if cfg["sys_size"] == (320, 480):
+        # the S3 held upright: 320 wide at its tap floor, less the left bar
+        want.append("battery: does not fit the top bar")
     want += ["title: not on a left bar",
              "text: does not fit the left bar"]
     assert list(notes) == want
