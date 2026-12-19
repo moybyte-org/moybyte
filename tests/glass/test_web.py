@@ -915,8 +915,10 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     """Booted, the console pairs with the password, makes a cart through the
     real UI (+New, and Enter on the New picker's first row: the Python game),
     and after a reload (the board's pull) the shelf it pulled holds
-    it."""
+    it, which goes after: a C3's store has no room to spare for the checks
+    after it (Moybyte Island's)."""
     _needs_password(zero)
+    made = CARTS + "/local.new_cart.moy"
     steps = sign_in(zero) + [
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},
@@ -926,8 +928,13 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
         {"js": "pzAsk(), 1"}, {"wait": 1000},
         {"js": "(window.__moyCarts || []).join(',')"},
     ]
-    out = _browse(zero, zero.url, steps, tmp_path / "sync")
-    assert "local.new_cart.moy" in out.rsplit("js ->", 1)[-1], out[-2000:]
+    try:
+        out = _browse(zero, zero.url, steps, tmp_path / "sync")
+        assert "local.new_cart.moy" in out.rsplit("js ->", 1)[-1], out[-2000:]
+    finally:
+        if made not in zero.before_tree:
+            with zero.repl() as r:
+                r.remove(made)
 
 
 # -- the claim: setup's password ----------------------------------------------------------
@@ -2529,8 +2536,11 @@ def _room_for(zero, r, src):
         r.write(RECORD, json.dumps(rec).encode())
     print("%s: %s needs %d blocks of the store's %d free; taken off for it: %s"
           % (zero.name, src.name, need, free, [t[0].rsplit("/", 1)[1] for t in taken]))
-    assert free >= need, "the store holds no room for %s with every installed cart off: " \
-        "%d blocks free, %d needed" % (src.name, free, need)
+    if free < need:
+        new = sorted((p, n) for p, n in r.tree(STORE).items() if p not in zero.before_tree)
+        _room_back(r, taken)
+        pytest.fail("the store holds no room for %s with every installed cart off: %d blocks "
+                    "free, %d needed; the suite added %s" % (src.name, free, need, new))
     return taken
 
 
