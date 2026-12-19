@@ -156,7 +156,9 @@ _HINTS = {
     "pad": (("more", "Add"), ("options", "Menu"), ("back", "Back")),
 }
 _HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
-_HINTS_CARD = (("back", "Cancel"),)
+# A card's Cancel: the T-Deck's Backspace rubs out a digit there (the page's
+# typed keys take it), so its back is Mic+Backspace, as inside text.
+_HINTS_CARD = {"tdeck": (("Mic backspace", "Cancel"),), "keys": (("back", "Cancel"),)}
 _HINTS_PAL = {
     "tdeck": (("I", "Where"), ("/", "Search"), ("change", "Pane"), ("back", "Close")),
     "keys": (("I", "Where"), ("/", "Search"), ("change", "Pane"), ("back", "Close")),
@@ -1650,6 +1652,10 @@ class BlockEditorUI:
             if i.pressed("b"):
                 self.val_close()
                 return
+            held = i.held("a") and not i.pressed("a")      # the press that opened the card, still down
+            if i.last_key in (10, 13) and not held and self.blk_val["kind"] == "num":
+                self.val("ok", None)        # a keyboard's Enter is OK, the pad's A the key it is on
+                return
             self._sync()
             self.page().keys(i)
             return
@@ -2346,7 +2352,7 @@ class BlockEditorUI:
         if self.blk_pal is not None:
             items = _HINTS_PAL.get(kind, _HINTS_PAL["keys"])
         elif self.blk_val is not None or self.blk_pick is not None:
-            items = _HINTS_CARD
+            items = _HINTS_CARD.get(kind, _HINTS_CARD["keys"])
         elif be is not None and be.moving():
             items = _HINTS_MOVING
         else:

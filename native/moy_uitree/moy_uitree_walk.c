@@ -3958,6 +3958,12 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         return out[3];
     case UIT_GROUP:
         return col_h_at(e, c, s, g, model, row, x, y, w);
+    case UIT_GRID: {                    // a grid: its h=, else its rows a row tall, its gaps and pads
+        if (G->t_aux >= 0)
+            return len_of(e, G->t_aux, model, row, 0);
+        int32_t rows = G->lit >> 4;
+        return rows * h_row(e) + (rows > 1 ? (rows - 1) * gap_px(e, G->nbtn) : 0) + 2 * gap_px(e, G->btn);
+    }
     case UIT_CELLS: {                   // a palette's cells: its rows of side= squares
         int32_t count = prop_int(e, g, "count", model, row), cols = prop_int(e, g, "cols", model, row);
         int32_t side = prop_int(e, g, "side", model, row) * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
@@ -4100,6 +4106,14 @@ static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     if (kind == UIT_CANVAS) {
         moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
         draw_canvas_at(e, c, s, g, model, row);
+        return;
+    }
+    if (kind == UIT_GRID) {
+        int32_t was[4];                 // a grid lays its cells out in its rect
+        memcpy(was, e->rect, sizeof was);
+        memcpy(e->rect, r, sizeof was);
+        draw_grid(e, c, s, g, model, row);
+        memcpy(e->rect, was, sizeof was);
         return;
     }
     if (kind == UIT_PICTURE) {

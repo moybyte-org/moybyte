@@ -134,8 +134,29 @@ def test_a_value_cards_cancel_is_the_hint_bands_on_every_input(tmp_path, kind):
     ui._blk_a()
     _frames(ws)
     assert ui.s.valuing and ui.page().derived("banded")         # under touch too, while the card is up
-    assert [(h["keys"], h["words"]) for h in ui.hints()] == [("back", "Cancel")]
+    keys = "Mic backspace" if kind == "tdeck" else "back"
+    assert [(h["keys"], h["words"]) for h in ui.hints()] == [(keys, "Cancel")]
     ui.hint_tap("Cancel")
     _frames(ws)
     assert ui.blk_val is None and not ui.s.valuing and blk["p"]["dx"] == 3
     assert ui.page().derived("banded") == (kind != "touch")         # and goes with it: the foot's tools are back
+
+
+# -- 2: the value card's own number pad, its variables and Use a block kept ----
+
+def test_the_value_card_holds_a_number_pad_beside_its_variables(tmp_path):
+    from runtime.editors import editor_blocks
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    be.add_var("score")
+    be.cur = 0
+    be.insert_block("set_var", {"var": "score", "value": 3})
+    ui.blk_slot = [s["name"] for s in be.slots(be.rows[be.cur].block)].index("value")
+    _frames(ws)
+    ui._blk_a()
+    _frames(ws)
+    boxes = [ui._host.box("val_key/" + k) for k in editor_blocks.PAD]
+    assert all(boxes) and len({b[1] for b in boxes}) == 2          # two rows of six
+    assert [r.name for r in ui.s.val_vars] == ["score"] and ui._host.box("val_block")
+    assert not ws.osk.shown

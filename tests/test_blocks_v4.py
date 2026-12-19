@@ -436,7 +436,9 @@ def _on_slot(ws, tid, slot, p=None):
 
 @pytest.mark.parametrize("kind", ("tdeck", "keys"))
 def test_a_keyboard_types_a_number_into_the_value_editor(tmp_path, kind):
-    from runtime import ui_draw
+    """A keyboard's digits, sign, point and Backspace type into the card
+    wherever its focus is (the page's typed keys), Enter is its OK."""
+    from runtime import ui_draw, host_app
     ws = _ws(tmp_path)
     ui = ws.block_ui
     ui_draw.input_kind(kind)
@@ -445,14 +447,18 @@ def test_a_keyboard_types_a_number_into_the_value_editor(tmp_path, kind):
     _frames(ws)
     assert ui.blk_val is not None and ui.blk_val["text"] == ""
     assert ui.s.valuing and ui.s.val_cap == "move by" and ui.s.val == "" and ui.s.val_hint == "-2"
-    from runtime.layers import _BlocksLayer
-    assert _BlocksLayer(ws).typing()             # the keyboard types into its field
-    ui.val("typed", "1a2")                      # the field keeps a number's characters
-    assert ui.blk_val["text"] == "12"
-    ui.val("typed", "-1.5.x-2")
+    assert not ws.osk.shown                     # the card's pad, no on-screen keyboard
+    drv = host_app.ConsoleDriver(ws)
+    for c in "1a2\b5":
+        drv.type_char(ord(c))
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+    assert ui.blk_val["text"] == "15" and ui.s.val == "15"
+    ui.val("typed", "-1.5.x-2")                 # the field keeps a number's characters
     assert ui.blk_val["text"] == "-1.52"
     ui.val("typed", "12")
-    ui.val("ok", ui.blk_val["text"])
+    drv.type_char(0x0D)
+    drv.frame(1 / 30)
     assert blk["p"]["dx"] == 12 and ui.blk_val is None
     ui._blk_a()
     assert ui.cancel_prompt() is True and ui.blk_val is None      # Mic+Backspace, Esc
@@ -460,11 +466,11 @@ def test_a_keyboard_types_a_number_into_the_value_editor(tmp_path, kind):
 
 
 @pytest.mark.parametrize("kind", ("pad", "touch"))
-def test_a_pad_or_a_finger_types_on_the_keyboards_numbers(tmp_path, kind):
-    """No keyboard in hand: the on-screen keyboard docks on its 123 page
-    while the value editor is up, and its keys type into the field."""
-    from runtime import ui_draw
-    from runtime.console_osk import K_CHAR, NUM
+def test_a_pad_or_a_finger_types_on_the_cards_number_pad(tmp_path, kind):
+    """No keyboard in hand: the card's own pad types, its focus on its 1
+    for a pad's A, a finger's tap on any key; the on-screen keyboard stays
+    down."""
+    from runtime import ui_draw, host_app
     ws = _ws(tmp_path)
     ws.use_inputs([("pad", "pad"), ("touch", "touch")])
     ui = ws.block_ui
@@ -472,23 +478,32 @@ def test_a_pad_or_a_finger_types_on_the_keyboards_numbers(tmp_path, kind):
     blk = _on_slot(ws, "move_actor_by", "dy", {"dx": 0, "dy": 0})
     ui._blk_a()
     _frames(ws, 4)
-    osk = ws.osk
-    assert osk.shown and osk.page == NUM
-    from runtime import host_app
+    assert not ws.osk.shown
     drv = host_app.ConsoleDriver(ws)
-    ui.val("typed", "")
-    for c in "-15":
-        osk.press([n for n, k in enumerate(osk.keys) if k[4] == K_CHAR and k[5] == c][0])
-        for _ in range(2):
-            ws.mark_dirty()
+
+    def step(*names):
+        for n in names:
+            drv.press(n)
             drv.frame(1 / 30)
+            drv.frame(1 / 30)
+
+    if kind == "touch":
+        for key in ("\u00b1", "1", "5"):
+            x, y, w, h = ui._host.box("val_key/" + key)
+            drv.touch(x + w // 2, y + h // 2)
+            drv.frame(1 / 30)
+            drv.touch_up()
+            drv.frame(1 / 30)
+            drv.frame(1 / 30)
+    else:
+        step("a", "right", "right", "right", "right", "a", "right", "a")     # 1, 5, then the sign
     assert ui.s.val == "-15" and ui.blk_val["text"] == "-15"
     ui.val("bump", 1)
     assert ui.s.val == "-14"
     ui.val("ok", ui.s.val)
     assert blk["p"]["dy"] == -14
     _frames(ws, 3)
-    assert not osk.shown
+    assert not ws.osk.shown
 
 
 def test_an_expr_slots_foot_offers_the_carts_variables_and_a_block(tmp_path):

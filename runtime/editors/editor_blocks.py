@@ -69,6 +69,9 @@ s = ui.state(
 PICK_CELLS = 10
 
 # The foot's tools under a finger: (action, its word, icon, its word shown).
+# The value card's number pad: its keys in two rows of six, each the character it types
+# (the sign key turns the number's sign).
+PAD = ("1", "2", "3", "4", "5", "\u00b1", "6", "7", "8", "9", "0", ".")
 TOOLS = (("add", "Add", "new", True), ("up", "Up", "arrow_up", False),
          ("down", "Down", "arrow_down", False), ("move", "Move", "pan", True),
          ("delete", "Delete", "del", False), ("more", "More", "more", False))
@@ -143,7 +146,7 @@ def valued(vals):
     s.val_more = bool(more)
     s.val_more_word = more
     s.valuing = True
-    ui.focus("val")
+    ui.focus("val_key/1")
 
 
 def val_text(text):
@@ -339,6 +342,10 @@ ui.hook("val_typed", lambda: _val("typed", s.val))
 ui.action("val_minus", "Less", lambda: _val("bump", -1))
 ui.action("val_plus", "More", lambda: _val("bump", 1))
 ui.action("val_ok", "OK", lambda: _val("ok", s.val))
+ui.action("val_key", "Key", lambda k: _val("key", k), takes="arg")
+# a keyboard's digits, sign, point and Backspace type into the card wherever focus is in it
+ui.action("val_type", "Type", lambda ch: _val("key", ch), takes="char", chars="0123456789.-\b",
+          when="valuing", off="hide", hint="")
 ui.action("val_back", "Back", lambda: _val("cancel", ""))
 ui.action("val_var", "Use", lambda row: _val("var", row.name), takes="row")
 ui.action("val_vars_all", "Variables", lambda: _val("vars", ""))
@@ -412,10 +419,14 @@ def blocks_page():
         with ui.group("", look="card", close="val_back", shown="valuing && !adding"):
             with ui.row("val_head", gap=3):
                 ui.label("{val_cap}", tone="dim", size="text")
-                ui.field("", "val", max=12, keys="number", hint="{val_hint}", edit="open", on="val_ok", changed="val_typed", grow=True)
+                ui.field("", "val", max=12, keys="number", hint="{val_hint}", on="val_ok", changed="val_typed", grow=True)
                 ui.button("val_minus", icon="minus", alone=True)
                 ui.button("val_plus", icon="plus", alone=True)
+                ui.button("val_key", icon="backspace", label="", arg="\b")
                 ui.button("val_ok", kind="primary")
+            with ui.grid(6, 2, gap=3, pad=0):
+                for k in PAD:
+                    ui.button("val_key", label=k, arg=k)
             with ui.row("val_foot", gap=3, shown="val_expr"):
                 with ui.rows("val_vars", dir="row"):
                     ui.button("val_var", label="{.name}")
