@@ -1386,7 +1386,8 @@ def way_back(addon):
 # 66 KB, made whole at boot and never grown; this host's own modules and
 # objects hold about two thirds of it for good, and what a request works in
 # is the rest. Three rules keep that rest in one run, and
-# tests/test_zero_heap.py holds each of them on a host (#319):
+# tests/test_zero_heap.py holds each of them on a host (#319); a fourth is
+# the C side's:
 #
 #   1. WHAT LIVES FOR GOOD IS MADE FIRST. `start` makes every module, object
 #      and kernel block the host keeps, in one order, before its loop turns
@@ -1402,6 +1403,12 @@ def way_back(addon):
 #   3. A REQUEST LEAVES WHAT IT FOUND. What a session caches is bounded and
 #      given back when the session's asks stop (zero_wifi's networks, the
 #      system receiver's parts, an install's buffers and listing).
+#   4. A SMALL BLOCK MADE LATE HAS A LANDING. The C side's heap keeps the
+#      same rule 1, but one maker it cannot hold to it is the WiFi driver,
+#      which makes a key's block at each group-key rekey the access point
+#      chooses to send. The start's last step cuts the landing at the foot of
+#      the internal heap's free run (moy_kernel.landing, moy_kmem.h's THE
+#      LANDING), where such a block lands instead of splitting the run.
 LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
@@ -1527,6 +1534,10 @@ def start():
     if improv is not None:
         improv.serving = True
         improv.finish()              # a join from the setup AP, answered now it serves
+    # Rule 4: everything the start keeps is made, so the landing is cut now.
+    landing = getattr(moy_kernel, "landing", None)
+    if landing is not None:
+        landing()
     # Built by `url()` rather than reassembled here: that is the one body that
     # knows a port is spelled only when it is not 80. A browser pairs with the
     # password the setup form set; with none, only the browser the cable's
