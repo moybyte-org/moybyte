@@ -91,6 +91,14 @@ uint32_t moy_kmem_sram_free(void);
 // pieces of its largest free block (0: every piece given back); the bytes
 // held.
 uint32_t moy_kmem_sram_hold(uint32_t n);
+// THE LANDING (moy_kmem.c): on a board without PSRAM, a free hole of
+// MOY_KMEM_LANDING bytes or a little more at the foot of the internal heap's
+// largest free run, kept apart from it for good by a block of a few bytes,
+// where a small block made late lands instead of in the run. Made once, at the
+// end of a start that has made everything it keeps; the hole's bytes, or 0 (a
+// board with PSRAM, a second call, or no room).
+#define MOY_KMEM_LANDING 1024u
+uint32_t moy_kmem_landing(void);
 // THE HIGH END (moy_kmem.c): a run about to make `n` bytes of blocks it
 // holds only while it lives takes the low part of PSRAM's largest free block
 // first (moy_kmem_high_hold; NULL: none taken), so those blocks are cut from

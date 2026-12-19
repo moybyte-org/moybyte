@@ -9,7 +9,8 @@ on stdin is answered with the heap as it stands after a collect: `HEAP <line>
 
 What a board has and this process lacks is stood in for here and nowhere
 else: the radio (Radio), the join (`connect`), the release keys an index is
-checked against, and the browser console, which this store does not hold.
+checked against, the kernel's landing (Kernel: its cut said as a line), and
+the browser console, which this store does not hold.
 """
 import sys
 
@@ -44,7 +45,20 @@ class Radio:
         pass
 
 
+class Kernel:
+    """The kernel's half the start reaches: no watchdog armed, and the
+    landing's cut (THE HEAP'S SHAPE, rule 4) said as a line."""
+
+    def watchdog(self):
+        return (False,)
+
+    def landing(self):
+        print("LANDING cut")
+        return 1024
+
+
 def main():
+    zero_host.moy_kernel = Kernel()
     zero_host.connect = lambda **kw: "127.0.0.1"
     zero_host.make_wifi = lambda name: zero_wifi.ZeroWifi(zero_host.WIFI_STORE, name,
                                                          radio=Radio())
