@@ -12,7 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from runtime import blocks  # noqa: E402
-from test_blocks_v4 import _ws, _frames, _row_of  # noqa: E402
+from test_blocks_v4 import _ws, _frames, _row_of, _on_slot, _script  # noqa: E402
 
 mk = blocks.make_block
 
@@ -300,3 +300,42 @@ def test_a_press_off_the_grip_or_off_a_desk_is_the_pages(tmp_path):
     assert not be.moving() and be.cur == i
     ws, drv = _coin_quest(tmp_path / "hh", False)
     assert ws.block_ui._grip_w() == 0
+
+
+# -- 2: the card's field opens on the slot's number, picked whole ---------------
+
+def test_the_value_cards_field_holds_the_number_at_its_end_picked(tmp_path):
+    """The field shows the slot's number at its box's end (a number field's
+    text stands there), drawn selected: a digit replaces it, the sign and
+    less or more act on it, a rub-out clears it."""
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    _on_slot(ws, "move_actor_by", "dx", {"dx": -2, "dy": 0})
+    ui._blk_a()
+    _frames(ws)
+    assert ui.s.val == "-2" and ui.s.val_fresh
+    cv = ws.sys_canvas
+    box = ui._host.box("val")
+    picked = [[_px(cv, box[0] + i, box[1] + j) for i in range(box[2])] for j in range(box[3])]
+    mid = picked[box[3] // 2]
+    edge = [i for i in range(len(mid)) if mid[i] != mid[0]]
+    inner = [i for i in edge if edge[0] < i < edge[-1]]       # inside the field's border
+    assert inner and inner[0] > (edge[0] + edge[-1]) // 2     # the number at the box's end
+    ui.val("key", "5")
+    _frames(ws)
+    assert ui.s.val == "5" and not ui.s.val_fresh     # the digit replaced it
+    plain = [[_px(cv, box[0] + i, box[1] + j) for i in range(box[2])] for j in range(box[3])]
+    # the picked number stood on the selection's ground, which the typed one has not
+    assert {p for r in picked for p in r} - {p for r in plain for p in r}
+    for verb, arg, want in (("key", "\u00b1", "2"), ("bump", 1, "-1"), ("key", "\b", ""),
+                            ("key", ".", ".")):
+        ui.val("cancel", None)
+        ui._blk_a()
+        _frames(ws)
+        assert ui.s.val_fresh
+        ui.val(verb, arg)
+        assert ui.blk_val["text"] == want and not ui.blk_val["fresh"], (verb, arg)
+        if want:
+            ui.val("cancel", None)
+            _frames(ws)
+

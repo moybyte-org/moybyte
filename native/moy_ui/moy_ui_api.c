@@ -203,6 +203,9 @@ void moy_ui_over_put(moy_ui_over_t *o, int k, const int32_t *v) {
         case MOY_UI_OV_TRAIL:
             o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_TRAIL : o->flags2 & ~MOY_UI_O2_TRAIL;
             break;
+        case MOY_UI_OV_PICKED:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PICKED : o->flags2 & ~MOY_UI_O2_PICKED;
+            break;
         default: break;
     }
 }

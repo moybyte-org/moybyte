@@ -580,6 +580,9 @@ enum {
     MOY_UI_F_BAND = 16, MOY_UI_F_EDGE_LAST = 32, MOY_UI_F_LABEL = 64, MOY_UI_F_ICON = 128,
     MOY_UI_F_GLYPH = 256, MOY_UI_F_FOCUS = 512, MOY_UI_F_LEAD = 1024, MOY_UI_F_WRAP = 2048,
     MOY_UI_F_PART = 4096, MOY_UI_F_BAR = 8192, MOY_UI_F_PRESSED = 16384, MOY_UI_F_FILL = 32768,
+    // a field's: its text (and what an empty one shows) at its box's end, as a number stands;
+    // its whole text drawn selected while it is not being edited
+    MOY_UI_F_END = 65536, MOY_UI_F_PICKED = 131072,
 };
 // A widget whose caller draws an icon image (or its own glyph) between the
 // frame and the content draws in two calls, FRAME then CONTENT; every other

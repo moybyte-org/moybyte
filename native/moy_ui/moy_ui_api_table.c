@@ -1253,7 +1253,9 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     // field's box under its caption, its flags, its text (a secret's `*`s)
     int f = mua_mark_flags(st, o) & ~MOY_UI_F_ON;
     int fill = (o->flags2 & MOY_UI_O2_BARE) && !stacked && !c->grp_open && !caph ? MOY_UI_F_FILL : 0;
-    int fflags = f | fill | (disabled ? MOY_UI_F_DISABLED : 0);
+    int fflags = f | fill | (disabled ? MOY_UI_F_DISABLED : 0)
+                 | ((o->flags2 & MOY_UI_O2_NUMBER) ? MOY_UI_F_END : 0)
+                 | ((o->flags2 & MOY_UI_O2_PICKED) ? MOY_UI_F_PICKED : 0);
     moy_ui_box_t fb = b;
     moy_ui_span_t lb = label;
     if (caph) {

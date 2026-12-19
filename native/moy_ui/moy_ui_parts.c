@@ -4535,6 +4535,11 @@ static int field_lay(const moy_ui_sink_t *s, const pd_t *d, const pf_t *fl, moy_
     if (L->tt.n && tw(fl, L->tt.p, L->tt.n, sc) > L->room - L->lead) {
         L->tt.n = (uint16_t)moy_ui_fit(fl->id, L->tt, L->room - L->lead, sc, NULL);   // what lies past the caret
     }
+    if ((flags & MOY_UI_F_END) && !L->lead) {
+        // at the box's end: the room the text leaves goes before it
+        int w = L->tt.n ? tw(fl, L->tt.p, L->tt.n, sc) : 0;
+        L->tx += L->room - w > 0 ? L->room - w : 0;
+    }
     return 1;
 }
 
@@ -4645,6 +4650,14 @@ int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, mo
         moy_ui_span_t dots = moy_ui_dots(moy_text_covers(fl.id, (const uint8_t *)"\xe2\x80\xa6", 3) ? 1 : 2);
         moy_ui_text_in(s, fl.id, 0, dots, tx, ty, tink);
     }
+    if ((flags & MOY_UI_F_PICKED) && !editing && tt.n) {
+        // picked whole: the selection's ground under its letters in the selection's ink, so the
+        // next key replaces it
+        int tw0 = tw(&fl, tt.p, tt.n, sc);
+        fill(&d, tx + lead - d.fs, f.y + 2 * d.fs, tw0 + 2 * d.fs, f.h - 4 * d.fs,
+             pal(&d, tok(&d, MOY_UI_T_SELECTION, MOY_UI_T_HILITE)));
+        tink = pal(&d, tok(&d, MOY_UI_T_SELECTION_INK, MOY_UI_T_INK));
+    }
     int w = tt.n ? moy_ui_text_in(s, fl.id, 0, tt, tx + lead, ty, tink) + lead : 0;
     if (editing && mark >= 0 && (size_t)mark != cend) {
         // the selection, between the caret and its other end: the
@@ -4671,6 +4684,10 @@ int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, mo
         int ell = 0, hx = tx + (editing ? 2 * d.fs : 0);
         size_t hn = moy_ui_fit(fl.id, hint, room, sc, &ell);
         moy_ui_span_t ht = {hint.p, (uint16_t)hn};
+        if (flags & MOY_UI_F_END) {
+            int hw = tw(&fl, ht.p, ht.n, sc);
+            hx = f.x + f.w - inner - hw - (editing ? 2 * d.fs : 0);
+        }
         hx += moy_ui_text_in(s, fl.id, 0, ht, hx, ty, pal(&d, hc));
         if (ell) {
             moy_ui_text_in(s, fl.id, 0, moy_ui_dots(ell), hx, ty, pal(&d, hc));

@@ -1740,6 +1740,10 @@
     "changed": {
      "type": "hook",
      "level": 2
+    },
+    "selected": {
+     "type": "cond",
+     "level": 2
     }
    }
   },

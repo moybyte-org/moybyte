@@ -1211,10 +1211,12 @@ class BlockEditorUI:
     # -- the value editor (a number's keys) and the colour picker -------------
     def _blk_open_value(self, block, name, slot):
         """Open the value editor on number or expr slot `name` of `block`:
-        its field empty over the value it holds (what OK on an empty field
-        keeps), a key a digit, the sign and the point, less and
-        more, OK; an expr slot's foot offers the cart's variables (two by
-        name, or one button listing them all) and Use a block."""
+        its field holding the number the slot holds, picked, so the first
+        digit typed replaces it while the sign, less and more act on it (a
+        slot holding a variable or a block opens empty over 0); a key a
+        digit, the sign and the point, less and more, OK; an expr slot's
+        foot offers the cart's variables (two by name, or one button
+        listing them all) and Use a block."""
         be = self.blocks_ed
         cur = _slot_value(block, name)
         expr = self._blk_slot_is_expr(block, name, slot)
@@ -1223,8 +1225,9 @@ class BlockEditorUI:
             names = be.current_params() + [v for v in be.variables() if v not in be.current_params()]
         self.blk_menu = None
         self._pick_gen += 1
+        text = str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else ""
         self.blk_val = {"gen": self._pick_gen, "kind": "num", "block": block, "slot": name,
-                        "cur": cur, "expr": expr, "names": names, "text": ""}
+                        "cur": cur, "expr": expr, "names": names, "text": text, "fresh": bool(text)}
 
     def _blk_open_colors(self, block, name):
         """Open the colour picker on colour slot `name` of `block`: the
@@ -1241,17 +1244,15 @@ class BlockEditorUI:
         return 1 if self._desk() else self.block_layout.fs
 
     def _val_vals(self, v):
-        """The page's value editor for state `v`: (the caption, the text,
-        the slot's value as its hint, a variable or a block offered, the
+        """The page's value editor for state `v`: (the caption, the text and
+        whether it is picked whole, a variable or a block offered, the
         variables on its foot, the word listing them all): two by name on a
         card VAL_TWO wide, else one."""
         names = v["names"]
         lay = self.block_layout
         many = len(names) > (2 if lay.cw - 16 * lay.fs >= VAL_TWO * lay.fs else 1)
         cap = self._slot_caption(v["block"], v["slot"])
-        cur = v["cur"]
-        return (cap, v["text"], str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0",
-                v["expr"],
+        return (cap, (v["text"], v["fresh"]), v["expr"],
                 [] if many else [dict(k=str(n), name=names[n]) for n in range(len(names))],
                 ("Variables (%d)" % len(names)) if many else "")
 
@@ -1293,17 +1294,23 @@ class BlockEditorUI:
             self.val_close()
             return
         t = v["text"]
+        fresh = v["fresh"]
+        v["fresh"] = False                  # the first key ends the pick
         if verb == "typed":
             t = ""
             for ch in arg:
                 if _blk_num_allow(ch, t):
                     t += ch
         elif verb == "key":
+            if fresh and arg != "\u00b1":
+                t = ""                      # picked whole: a digit, the point or a rub-out replaces it
             if arg == "\b":
                 t = t[:-1]
             elif arg == "\u00b1":
                 t = t[1:] if t[:1] == "-" else "-" + t
             elif _blk_num_allow(arg, t.lstrip("-") if arg == "-" else t):
+                if arg.isdigit() and t.lstrip("-") == "0":
+                    t = t[:-1]              # a lone 0 is a digit's place: "-0" then 1 reads "-1"
                 t += arg
         elif verb == "bump":
             n = _blocks_mod.parse_number_literal(t, v["cur"] if isinstance(v["cur"], (int, float))
@@ -1330,9 +1337,9 @@ class BlockEditorUI:
             self.val_close()
             self._blk_open_expr_menu(v["block"], v["slot"])
             return
-        if t != v["text"] or verb == "typed":
+        if t != v["text"] or verb == "typed" or fresh:
             v["text"] = t
-            self.run("val_text", t)
+            self.run("val_text", (t, False))
         self.ws.mark_dirty()
 
     def val_close(self):

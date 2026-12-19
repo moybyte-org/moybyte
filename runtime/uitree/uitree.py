@@ -1510,7 +1510,7 @@ SCHEMA = {
                    icon="text", when="cond", off="lit"),
     "field": dict(_C, label="text", max="lit", on="action0", secret="lit", focus="cond",
                   changed="action0", hint="text", commit="lit", when="cond", off="lit", grow="lit",
-                  edit="lit", keys="lit"),
+                  edit="lit", keys="lit", selected="cond"),
     "seg": dict(_C, label="text", on="action0", focus="cond", look="lit", labels="lit", text="text",
                 icons="text"),
     "rows": dict(_C, cur="lit", current="lit", empty="text", filter="lit", changed="action1", group="lit",
@@ -1911,7 +1911,10 @@ def field(label, name, max=32, commit=False, edit="stop", keys="text", **p):
     caret, and Enter (commit) or Esc (give back) ends it. `edit="open"`: its
     page exists for typing, so focus coming onto it begins its edit and Enter
     commits with the edit going on. `keys="number"`: the on-screen keyboard opens
-    on its numbers for it (#239); what it takes is as without it. `keys="name"`: it takes a name's characters
+    on its numbers for it (#239), and its text stands at its box's end as a
+    number does; what it takes is as without it. `selected=COND`: while it
+    holds and the field is not being edited, its whole text is drawn
+    selected, the app's word that the next key replaces it. `keys="name"`: it takes a name's characters
     alone, a-z 0-9 _ -, a capital typed as its small letter and a space as -, _
     and - never first; any other key is refused as it is typed.
     `commit=True` holds the edit as a draft: the state is written when Enter

@@ -197,7 +197,8 @@ typedef struct {
                                 // hint= and a slider's hi
     int16_t slot;               // a two-way control's state, a rows' model
     int16_t cur;                // a rows' cur= slot; a seg's label table; a toggle's row field (NL_FIELD,
-                                // `slot` then its list's model); a hints row's drop= cond
+                                // `slot` then its list's model); a hints row's drop= cond; a
+                                // field's selected= cond
     int16_t current;            // a rows' current= slot: the row whose key it holds is current
     int16_t changed;            // a rows' or a field's changed= action
     int16_t on;                 // a two-way control's on= action

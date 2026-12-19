@@ -61,7 +61,7 @@ s = ui.state(
     adding=False, seeking=False, pal_where="", pal_sizes="28 1*", find="",
     pcats=ui.model(key="k", k="", label=""), pcat=ui.row_of("pcats"),
     pitems=ui.model(key="k", k="", label=""), pitem=ui.row_of("pitems"),
-    valuing=False, val="", val_hint="", val_cap="", val_expr=False, val_more=False, val_more_word="",
+    valuing=False, val="", val_fresh=False, val_cap="", val_expr=False, val_more=False, val_more_word="",
     val_vars=ui.model(key="k", k="", name=""),
     coloring=False, col=0, col_name="",
 )
@@ -145,11 +145,11 @@ def hinted(vals):
 
 def valued(vals):
     """The value editor up, its card under the outline: (the slot's
-    caption, the field's text and the value the slot holds, whether a
+    caption, the field's text and whether it is picked whole, whether a
     variable or a block can go in it, the variables offered on its foot,
     the word of the button that lists them all, or "" where the foot holds
     them all)."""
-    (s.val_cap, s.val, s.val_hint, s.val_expr, vars_, more) = vals
+    (s.val_cap, (s.val, s.val_fresh), s.val_expr, vars_, more) = vals
     s.val_vars = vars_
     s.val_more = bool(more)
     s.val_more_word = more
@@ -157,9 +157,10 @@ def valued(vals):
     ui.focus("val_key/1")
 
 
-def val_text(text):
-    """The host's value text, after a key of the editor's own changed it."""
-    s.val = text
+def val_text(vals):
+    """The host's value text and whether it is still picked whole, after a
+    key of the editor's own changed it."""
+    s.val, s.val_fresh = vals
 
 
 def unvalued():
@@ -427,7 +428,8 @@ def blocks_page():
         with ui.group("", look="card", close="val_back", shown="valuing && !adding"):
             with ui.row("val_head", gap=3):
                 ui.label("{val_cap}", tone="dim", size="text")
-                ui.field("", "val", max=12, keys="number", hint="{val_hint}", on="val_ok", changed="val_typed", grow=True)
+                ui.field("", "val", max=12, keys="number", hint="0", selected="val_fresh", on="val_ok",
+                         changed="val_typed", grow=True)
                 ui.button("val_minus", icon="minus", alone=True)
                 ui.button("val_plus", icon="plus", alone=True)
                 ui.button("val_key", icon="backspace", label="", arg="\b")

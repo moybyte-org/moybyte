@@ -1988,6 +1988,14 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= name[0] == 'c' ? NL_COMMIT : NL_SECRET;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
+    if (kind == UIT_FIELD && !strcmp(name, "selected")) {
+        // its whole text drawn selected while the condition holds: the next key replaces it
+        int c = uit_cond_compile(e, src, model);
+        if (c < 0)
+            return c;
+        N->cur = (int16_t)c;
+        return add_prop(e, node, name, src, repr, PK_COND, c);
+    }
     if (kind == UIT_FIELD && (!strcmp(name, "edit") || !strcmp(name, "keys"))) {
         // edit="open": focus coming onto it begins its edit; keys="number": the on-screen
         // keyboard opens on its numbers (#239), which draws nothing; keys="name": it takes

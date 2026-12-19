@@ -172,6 +172,7 @@ static inline int32_t ut_p_rows(int32_t v) { return ut_prop_int_("rows", v); }
 static inline int32_t ut_p_rule(int v) { return ut_prop_("rule", v ? "True" : "False"); }
 static inline int32_t ut_p_scale(int32_t v) { return ut_prop_int_("scale", v); }
 static inline int32_t ut_p_secret(int v) { return ut_prop_("secret", v ? "True" : "False"); }
+static inline int32_t ut_p_selected(const char *v) { return ut_prop_("selected", v); }
 static inline int32_t ut_p_shown(const char *v) { return ut_prop_("shown", v); }
 static inline int32_t ut_p_side(const char *v) { return ut_prop_("side", v); }
 static inline int32_t ut_p_signal(int32_t v) { return ut_prop_int_("signal", v); }

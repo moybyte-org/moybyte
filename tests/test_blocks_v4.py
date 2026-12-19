@@ -445,8 +445,8 @@ def test_a_keyboard_types_a_number_into_the_value_editor(tmp_path, kind):
     blk = _on_slot(ws, "move_actor_by", "dx", {"dx": -2, "dy": 0})
     ui._blk_a()
     _frames(ws)
-    assert ui.blk_val is not None and ui.blk_val["text"] == ""
-    assert ui.s.valuing and ui.s.val_cap == "move by" and ui.s.val == "" and ui.s.val_hint == "-2"
+    assert ui.blk_val is not None and ui.blk_val["text"] == "-2"
+    assert ui.s.valuing and ui.s.val_cap == "move by" and ui.s.val == "-2" and ui.s.val_fresh
     assert not ws.osk.shown                     # the card's pad, no on-screen keyboard
     drv = host_app.ConsoleDriver(ws)
     for c in "1a2\b5":
