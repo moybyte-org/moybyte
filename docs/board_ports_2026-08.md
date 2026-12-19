@@ -185,8 +185,8 @@ codegen decline below stands.
   `moy_kbd.c`), so a touch-only board takes the table and names no keyboard.
 * **A third system resolution on the fullscreen tier.** 480×320 landscape
   (owner call 2026-08-18, off the portrait-native 320×480 glass), the glass's
-  own 320×480 portrait since 2026-12 (the game in its top half, the touch
-  pad under it): system UI
+  own 320×480 portrait the default since 2026-12 (the game in its top half,
+  the touch pad under it) and landscape Settings' Screen: system UI
   responsive at native res (#39 — closed, the machinery exists), the game a
   fixed 320×240 composited 1:1. First fullscreen-tier board where system
   canvas ≠ game canvas — the seam the P4 runs windowed, run fullscreen.

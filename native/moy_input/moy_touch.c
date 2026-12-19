@@ -65,6 +65,21 @@ void moy_touch_map(const moy_touch_map_t *m, int32_t rx, int32_t ry, int32_t *x,
     *y = py;
 }
 
+void moy_touch_map_turn(moy_touch_map_t *m) {
+    // The board's own (x, y) comes from one raw axis each; turned, x' reads
+    // the axis y read, flipped, and y' the one x read.
+    bool fx = m->flip_x;
+    m->swap = !m->swap;
+    m->flip_x = !m->flip_y;
+    m->flip_y = fx;
+    int32_t t = m->raw_w;
+    m->raw_w = m->raw_h;
+    m->raw_h = t;
+    t = m->raw_x0;
+    m->raw_x0 = m->raw_y0;
+    m->raw_y0 = t;
+}
+
 void moy_touch_held_init(moy_touch_held_t *hp, bool extrapolate, int32_t w, int32_t h, float damp,
                          int32_t hold_ms) {
     memset(hp, 0, sizeof(*hp));

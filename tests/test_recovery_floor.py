@@ -31,6 +31,7 @@ ROOT = os.path.dirname(HERE)
 CONSOLES = {
     "tdeck": (320, 240, 0, 1, 1, 1),
     "guition_s3": (320, 480, 0, 1, 1, 3),
+    "guition_s3_turned": (480, 320, 0, 1, 1, 3),     # Settings' Screen, landscape
     "p4": (1024, 600, 1, 2, 0, 3),
     "guition_p4": (1280, 800, 1, 2, 0, 3),
     "elecrow_p4": (1024, 600, 1, 2, 0, 3),
@@ -39,6 +40,7 @@ CONSOLES = {
 HINTS = {
     "tdeck": "Type retry, safe or reboot.",
     "guition_s3": "Tap a choice, or type retry, safe or repl on serial.",
+    "guition_s3_turned": "Tap a choice, or type retry, safe or repl on serial.",
     "p4": "Tap a choice, or type retry, safe or repl on serial.",
     "guition_p4": "Tap a choice, or type retry, safe or repl on serial.",
     "elecrow_p4": "Tap a choice, or type retry, safe or repl on serial.",
@@ -53,6 +55,7 @@ LINES = ["The console kept crashing.", "Last: fault in mp_task", "app: paint",
 GOLDEN = {
     "tdeck": 0xA8A22ABC,
     "guition_s3": 0x2FF9FA31,
+    "guition_s3_turned": 0xE2EB9378,
     "p4": 0x5E02C492,
     "guition_p4": 0x77130E47,
     "elecrow_p4": 0x5E02C492,
