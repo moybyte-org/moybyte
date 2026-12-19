@@ -213,6 +213,11 @@ def palette_items(be, cat, recent=()):
     return out
 
 
+def cat_word(c):
+    """Category `c` in a child's words ("When...", "Sprite", "Math")."""
+    return _CAT_LABEL.get(c, c)
+
+
 def palette_cats():
     """The categories that hold a statement, in the catalog's order (the
     Buttons and the Math are reporters alone)."""
@@ -1521,6 +1526,18 @@ class BlockEditorUI:
         self.blk_menu = {"mode": "expr", "sel": 0, "top": 0, "items": ids,
                          "block": block, "slot": name}
 
+    def value_into_slot(self, type_id):
+        """A reporter of `type_id` into the slot the cursor is on, where
+        that slot takes an expression (the desk palette's Values)."""
+        be = self.blocks_ed
+        b = be.selected_block() if be is not None else None
+        slots = be.slots(b) if b is not None else []
+        sl = slots[self.blk_slot % len(slots)] if slots else None
+        if sl is None or sl["type"] != _blocks_mod.SLOT_EXPR:
+            self.blk_status = "PICK A NUMBER'S SLOT FIRST"
+            return
+        be.set_slot(sl["name"], _blocks_mod.make_block(type_id), b)
+
     def _blk_insert_expr(self, type_id):
         """Write a fresh expression block of `type_id` into the target expr slot."""
         m = self.blk_menu
@@ -2317,8 +2334,8 @@ class BlockEditorUI:
         self.ws.mark_dirty()
 
     def act(self, verb):
-        """A foot tool's verb, the keys' too: add, up, down, move, delete or
-        more (the block's menu)."""
+        """A foot tool's verb, the keys' and the desk pane's header's too:
+        add, up, down, move, dup, delete or more (the block's menu)."""
         be = self.blocks_ed
         if be is None:
             return
@@ -2326,6 +2343,10 @@ class BlockEditorUI:
             self._blk_open_categories()
         elif verb == "delete":
             self._blk_delete()
+        elif verb == "dup":
+            if be.row() is not None and be.row().owner is not None and be.duplicate() is not None:
+                self.blk_slot = 0
+                self.blk_status = "DUPLICATED"
         elif verb in ("up", "down"):
             be.move_across(-1 if verb == "up" else 1)
             self.blk_slot = 0

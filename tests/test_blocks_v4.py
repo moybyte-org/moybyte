@@ -656,3 +656,93 @@ def test_a_finger_picks_a_category_and_a_block(tmp_path):
     ui.pal("close")
     _frames(ws)
     assert not ui.s.adding and ui.blk_pal is None
+
+
+# -- stage 5: the desk's palette and the Blocks pane's header -------------------
+
+def _desk_blocks(tmp_path):
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Coin Quest"))
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    ws.editor_app.open_zone_tab("ws:blocks")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    return ws, drv
+
+
+def test_the_desk_palette_offers_blocks_or_values(tmp_path):
+    from runtime import editor_parts as Parts
+    ws, drv = _desk_blocks(tmp_path)
+    d = ws.editor_desk
+    part = d.part("palette")
+    st = d.part_state
+    be = ws.block_ui.blocks_ed
+    mode, cats, _cat = part._pal_mode()
+    assert mode == "blocks" and "operators" not in cats and "input" not in cats
+    for c in cats:
+        for t, _w in Parts.palette_items(be, c):
+            dd = blocks.block_def(t)
+            assert dd is None or dd["shape"] in (blocks.SHAPE_STATEMENT, blocks.SHAPE_CBLOCK), t
+    part.act("mode", "values")
+    mode, cats, _cat = part._pal_mode()
+    assert mode == "values" and "operators" in cats and "input" in cats
+    for c in cats:
+        assert all(blocks.block_def(t)["shape"] == blocks.SHAPE_EXPR for t, _w in Parts.palette_items(be, c, True))
+    part.act("mode", "blocks")
+    part.act("find", "screen")
+    drv.frame(1 / 30)
+    assert [t for t, _w in part._items] == ["cls"]
+
+
+def test_a_desk_palette_block_lands_at_the_cursors_place_and_a_value_in_its_slot(tmp_path):
+    ws, drv = _desk_blocks(tmp_path)
+    d = ws.editor_desk
+    part = d.part("palette")
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    be.cur = 0
+    mv = be.insert_block("move_actor_by", {"dx": 1, "dy": 0})
+    drv.frame(1 / 30)
+    be.cur = _row_of(be, mv)
+    parent = next(r.parent for r in be.rows if r.block is mv)
+    at = parent.index(mv)
+    part.act("cat", "draw")
+    drv.frame(1 / 30)
+    part.act("block", str([t for t, _w in part._items].index("cls")))
+    assert parent[at + 1]["t"] == "cls"                  # after the block, not the script's end
+    be.cur = _row_of(be, mv)
+    ui.blk_slot = 0
+    part.act("mode", "values")
+    part.act("cat", "operators")
+    drv.frame(1 / 30)
+    part.act("block", str([t for t, _w in part._items].index("op_add")))
+    assert isinstance(mv["p"]["dx"], dict) and mv["p"]["dx"]["t"] == "op_add"
+
+
+def test_the_blocks_pane_header_adds_moves_duplicates_and_deletes(tmp_path):
+    ws, drv = _desk_blocks(tmp_path)
+    d = ws.editor_desk
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    assert [op for _i, _w, op in __import__("runtime.editor_desk", fromlist=["_HEAD_TOOLS"])._HEAD_TOOLS["blocks"]] \
+        == ["blocks:more", "blocks:delete", "blocks:dup", "blocks:down", "blocks:up", "blocks:add"]
+    be.cur = 0
+    mv = be.insert_block("move_actor_by", {"dx": 1, "dy": 0})
+    drv.frame(1 / 30)
+    be.cur = _row_of(be, mv)
+    parent = next(r.parent for r in be.rows if r.block is mv)
+    n = len(parent)
+    d._head_tool("blocks:dup")
+    assert len(parent) == n + 1
+    d._head_tool("blocks:delete")
+    assert len(parent) == n
+    d._head_tool("blocks:add")
+    assert ui.blk_pal is not None
+    ui.pal("close")
+    d._head_tool("blocks:more")
+    assert ui.blk_menu is not None and ui.blk_menu["mode"] == "actions"
