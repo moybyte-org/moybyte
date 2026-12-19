@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 17,
+  "version": 18,
   "title": "Sakura Lua",
   "id": "moybyte.sakura_lua",
   "runtime": "lua",
