@@ -255,9 +255,7 @@ def test_the_world_check_reads_the_fields_of_a_carts_own_objects(tmp_path):
     digest reads the fields of an object of a class the cart wrote, so a tank
     two consoles put on different squares is a world that differs; the
     console's own objects (`net`, `prefs`) and classes stay out of it."""
-    import sys
-    sys.path.insert(0, str(ROOT / "runtime" / "run"))
-    from players import world_text
+    from runtime.players import world_text
     from runtime.run import cart_api
     ws = _ws(tmp_path)
     _open_cart(ws, "Brick Siege")
