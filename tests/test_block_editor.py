@@ -200,7 +200,7 @@ def test_set_expr_slot_nests_an_expression():
     assert _select_type(be, "spr")
     be.set_slot("x", mk("op_add", {"a": 5, "b": 3}))
     src = blocks.compile_blocks(be.program)
-    assert "spr(0, (5 + 3), 0)" in src
+    assert "spr(0, 5 + 3, 0)" in src
 
 
 # ----------------------------------------------------------------------------
@@ -301,12 +301,14 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     assert ws.block_ui.save_blocks() is True and ws.block_ui.blk_status is None
     # both files landed; reload restores the program AND a runnable main.py
     reloaded = moy_carts.load(cart["path"])
-    assert reloaded["blocks"] == be.program
+    mine = {k: v for k, v in be.program.items() if k != "made"}
+    assert reloaded["blocks"].pop("made") == blocks.made_digest(reloaded["src"])
+    assert reloaded["blocks"] == mine
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "score = 0" in reloaded["src"]
     # a fresh editor over the reloaded cart restores the same tree
     again = BlockEditor(blocks, moy_carts.load_blocks(cart["path"]))
-    assert again.program == be.program
+    assert {k: v for k, v in again.program.items() if k != "made"} == mine
 
 
 def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):
@@ -783,7 +785,7 @@ def test_negative_and_decimal_literals_type_correctly(tmp_path):
     _val_type(ws, "-2-x")
     assert blk["p"]["value"] == -2
     src = blocks.compile_blocks(be.program)
-    assert "v = v + (-2)" in src
+    assert "v -= 2" in src
 
 
 def test_number_slot_is_typeable(tmp_path):
@@ -1069,7 +1071,7 @@ def test_compile_after_paste_is_correct():
     go_to_insert(be, 1)
     be.paste()
     src = blocks.compile_blocks(be.program)
-    assert src.count("if (x > 5):") == 2                 # the whole guarded block, twice
+    assert src.count("if x > 5:") == 2                 # the whole guarded block, twice
     assert src.count("spr(0, 1, 2)") == 2
     _run(src)
 

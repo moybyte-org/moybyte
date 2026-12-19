@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 14,
+  "version": 16,
   "title": "Star Catcher",
   "id": "moybyte.star_catcher",
   "fps": "free",
@@ -20,8 +20,7 @@
     "config": {
       "star_count": 5,
       "fall_speed": 70,
-      "basket": 0,
-      "autoplay": 0
+      "basket": 0
     },
     "edit": [
       {
@@ -63,21 +62,6 @@
         ],
         "display": "sprite-tiles",
         "card": "CATCHER IS A {value}"
-      },
-      {
-        "key": "autoplay",
-        "label": "AUTOPLAY",
-        "type": "choice",
-        "choices": [
-          0,
-          1
-        ],
-        "icons": [
-          "close",
-          "run"
-        ],
-        "display": "choice-icons",
-        "card": "AUTOPLAY {value}"
       }
     ]
   }

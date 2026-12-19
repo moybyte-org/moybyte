@@ -103,8 +103,8 @@ def test_for_each_actor_emits_snapshot_loop():
         mk("for_each_actor", {"tag": "coin"}, children=[mk("remove_actor")])])])
     src = blocks.compile_blocks(prog)
     _assert_micropython_safe(src)
-    assert 'for _actor1 in actors("coin"):' in src
-    assert "remove_actor(_actor1)" in src
+    assert 'for coin in actors("coin"):' in src
+    assert "remove_actor(coin)" in src
 
 
 def test_touching_move_render_against_current_actor():
@@ -115,9 +115,9 @@ def test_touching_move_render_against_current_actor():
                          mk("move_actor_to", {"x": 5, "y": 6})])])])])
     src = blocks.compile_blocks(prog)
     _assert_micropython_safe(src)
-    assert 'touching(_actor1, "player")' in src
-    assert "move_actor(_actor1, 1, -1)" in src
-    assert "move_actor_to(_actor1, 5, 6)" in src
+    assert 'touching(coin, "player")' in src
+    assert "move_actor(coin, 1, -1)" in src
+    assert "move_actor_to(coin, 5, 6)" in src
 
 
 def test_nested_for_each_actor_distinct_loop_vars():
@@ -128,12 +128,29 @@ def test_nested_for_each_actor_distinct_loop_vars():
                    children=[mk("remove_actor")])])])])])
     src = blocks.compile_blocks(prog)
     _assert_micropython_safe(src)
-    # outer/inner loop vars differ (namespaced by indent); the inner remove/touching
+    # outer/inner loop vars differ (each its tag's name); the inner remove/touching
     # bind to the INNER actor
-    assert 'for _actor1 in actors("a"):' in src
-    assert 'for _actor2 in actors("b"):' in src
-    assert "touching(_actor2, \"a\")" in src
-    assert "remove_actor(_actor2)" in src
+    assert 'for a in actors("a"):' in src
+    assert 'for b in actors("b"):' in src
+    assert "touching(b, \"a\")" in src
+    assert "remove_actor(b)" in src
+
+
+def test_an_actor_loop_never_takes_a_name_the_code_holds():
+    """A loop's name is its tag's, numbered past a variable, a verb or a
+    loop around it of the same name, and a tag that makes no name is
+    `thing`: the body always reads the actor it means."""
+    prog = _program(vars_=["coin"], scripts=[mk("on_update", children=[
+        mk("for_each_actor", {"tag": "coin"}, children=[
+            mk("for_each_actor", {"tag": "coin"}, children=[mk("remove_actor")]),
+            mk("for_each_actor", {"tag": "map"}, children=[mk("remove_actor")]),
+            mk("for_each_actor", {"tag": "?!"}, children=[mk("remove_actor")])])])])
+    src = blocks.compile_blocks(prog)
+    _assert_micropython_safe(src)
+    assert 'for coin2 in actors("coin"):' in src
+    assert 'for coin3 in actors("coin"):' in src and "remove_actor(coin3)" in src
+    assert 'for map2 in actors("map"):' in src
+    assert 'for thing in actors("?!"):' in src
 
 
 def test_draw_scene_emits_bare_call():

@@ -212,9 +212,9 @@ def test_a_handhelds_bands_hold_it_at_a_fingers_size(tmp_path):
     assert tp.shows() and tp.still() and tp.fronts()
     assert ws.wm.play_viewport() is not None, "the front keeps the pad's glass"
     ns = ws.run.player.ns
-    x0 = ns["px"]
+    x0 = ns["x"]
     _stick(ws, drv, tp.ring, 0)
-    assert ns["px"] > x0
+    assert ns["x"] > x0
     _frames(ws, drv, 4)
     assert tp.holding() and tp.still() and ws.wm.play_viewport() is not None
     drv.touch_up()
@@ -329,12 +329,12 @@ def test_a_desk_game_window_opens_with_room_beside_the_game(tmp_path):
 def test_the_stick_walks_moy_and_springs_back(tmp_path):
     ws, drv = _play(tmp_path)
     ns = ws.run.player.ns
-    x0 = ns["px"]
+    x0 = ns["x"]
     _stick(ws, drv, ws.tpad.ring, 0)
     tp = ws.tpad
     assert tp.dirs == T.D_RIGHT and ws.input.held("right") and not ws.input.held("up")
     assert tp.kx == tp.ring - tp.knob, "the knob clamped to the ring"
-    assert ns["px"] > x0, "Moy walked right"
+    assert ns["x"] > x0, "Moy walked right"
     drv.touch_up()
     _frames(ws, drv, 2)
     assert tp.dirs == 0 and tp.kx == 0 and not ws.input.held("right")
@@ -547,10 +547,10 @@ def test_junior_puts_it_in_the_pills_place_under_the_game(tmp_path):
     assert tp.cy - tp.ring >= oy + gy + gh, "under the game"
     assert tp.a[1] + tp.a[3] <= oy + play[1], "above Play"
     assert ws.wm.input_holder() == "menu"
-    x0 = ws.run.player.ns["px"]
+    x0 = ws.run.player.ns["x"]
     _stick(ws, drv, tp.ring, 0)
     assert ws.wm.input_holder() == "desktop", "a press on the pad gives the game the keys"
-    assert ws.run.player.ns["px"] > x0
+    assert ws.run.player.ns["x"] > x0
     drv.touch_up()
     _frames(ws, drv)
 

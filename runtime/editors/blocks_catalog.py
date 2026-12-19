@@ -95,9 +95,16 @@ def _slot(name, kind, **extra):
 # }
 #
 # Expression entries carry "expr": a template string with "{slot}" holes filled
-# by the rendered sub-expressions/literals (e.g. op_add -> "({a} + {b})").
+# by the rendered sub-expressions/literals (e.g. op_add -> "{a} + {b}"). An
+# operator's "prec" is (its own Python precedence, then the least each slot's
+# code may have bare), from 1 (`or`) to 10 (a name, a number, a call); the
+# compiler wraps a slot's code in parentheses below that (`_render_expr`), and
+# a template with no "prec" is a call whose slots need none.
 # Statement entries carry "emit": a code template (single line) similarly filled
 # (e.g. cls -> "cls({color})"); c-block entries carry a special emitter name.
+# An actor block's "bound" is its template where a loop binds the current
+# actor ({__actor__} its name): `star.x` where "expr" asks a helper `_ax`,
+# which answers for an actor that may be None.
 
 CATALOG = {
 
@@ -403,7 +410,7 @@ CATALOG = {
         "category": CAT_VARIABLES, "shape": SHAPE_STATEMENT,
         "label": "change {var} by {value}",
         "slots": [_slot("var", SLOT_VARIABLE), _slot("value", SLOT_EXPR)],
-        "emit": "{var} = {var} + ({value})",
+        "emit": "{var} += {value}",
     },
     # a value the console hands the cart at its start (`cfg`): the cart's
     # Make it mine values, and the level Editor Junior's frame plays
@@ -423,43 +430,43 @@ CATALOG = {
     # -- operators (expression blocks) ---------------------------------------
     "op_add": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} + {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} + {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} + {b}", "prec": (6, 6, 7),
     },
     "op_sub": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} - {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} - {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} - {b}", "prec": (6, 6, 7),
     },
     "op_mul": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} x {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} * {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} * {b}", "prec": (7, 7, 8),
     },
     "op_div": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} / {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} / {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} / {b}", "prec": (7, 7, 8),
     },
     "op_eq": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} = {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} == {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} == {b}", "prec": (4, 5, 5),
     },
     "op_lt": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} < {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} < {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} < {b}", "prec": (4, 5, 5),
     },
     "op_gt": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} > {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} > {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} > {b}", "prec": (4, 5, 5),
     },
     "op_and": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} and {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} and {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} and {b}", "prec": (2, 3, 3),
     },
     "op_or": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} or {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} or {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} or {b}", "prec": (1, 3, 3),
     },
     "op_not": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "not {a}",
-        "slots": [_slot("a", SLOT_EXPR)], "expr": "(not {a})",
+        "slots": [_slot("a", SLOT_EXPR)], "expr": "not {a}", "prec": (3, 5),
     },
     # Editor Junior's "counter reaches n" (§2.4): true on the frame variable
     # {var} becomes {n}, once for the rule wherever it stands (its last
@@ -473,7 +480,7 @@ CATALOG = {
     # frame by chance, about once in 90 (once a second and a half at 60 fps).
     "dice": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "sometimes?",
-        "slots": [], "expr": "(rnd(90) < 1)",
+        "slots": [], "expr": "rnd(90) < 1", "prec": (4,),
     },
     "op_rnd": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "random to {n}",
@@ -484,19 +491,19 @@ CATALOG = {
     # -- more operators (#48): comparisons + math reporters ------------------
     "op_le": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} <= {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} <= {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} <= {b}", "prec": (4, 5, 5),
     },
     "op_ge": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} >= {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} >= {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} >= {b}", "prec": (4, 5, 5),
     },
     "op_ne": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} != {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} != {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} != {b}", "prec": (4, 5, 5),
     },
     "op_mod": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "{a} mod {b}",
-        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "({a} % {b})",
+        "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)], "expr": "{a} % {b}", "prec": (7, 7, 8),
     },
     "op_round": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "round {a}",
@@ -517,13 +524,13 @@ CATALOG = {
     "op_sqrt": {
         # sqrt without importing math (carts import nothing): x ** 0.5 is portable.
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "sqrt {a}",
-        "slots": [_slot("a", SLOT_EXPR)], "expr": "(({a}) ** 0.5)",
+        "slots": [_slot("a", SLOT_EXPR)], "expr": "{a} ** 0.5", "prec": (9, 10),
     },
     # simple string ops (clean, no helpers needed except a safe "letter of")
     "op_join": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "join {a} {b}",
         "slots": [_slot("a", SLOT_EXPR), _slot("b", SLOT_EXPR)],
-        "expr": "(str({a}) + str({b}))",
+        "expr": "str({a}) + str({b})", "prec": (6, 0, 0),
     },
     "op_text_len": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "length of text {a}",
@@ -669,34 +676,36 @@ CATALOG = {
     "my_x": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
         "label": "my x", "slots": [], "expr": "_ax({__actor__})",
+        "bound": "{__actor__}.x",
     },
     "my_y": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
         "label": "my y", "slots": [], "expr": "_ay({__actor__})",
+        "bound": "{__actor__}.y",
     },
     "set_my_x": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "set my x to {x}",
         "slots": [_slot("x", SLOT_EXPR, default=0)],
-        "emit": "_setax({__actor__}, {x})",
+        "emit": "_setax({__actor__}, {x})", "bound": "{__actor__}.x = {x}",
     },
     "set_my_y": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "set my y to {y}",
         "slots": [_slot("y", SLOT_EXPR, default=0)],
-        "emit": "_setay({__actor__}, {y})",
+        "emit": "_setay({__actor__}, {y})", "bound": "{__actor__}.y = {y}",
     },
     "change_my_x": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "change my x by {dx}",
         "slots": [_slot("dx", SLOT_EXPR, default=0)],
-        "emit": "_chax({__actor__}, {dx})",
+        "emit": "_chax({__actor__}, {dx})", "bound": "{__actor__}.x += {dx}",
     },
     "change_my_y": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "change my y by {dy}",
         "slots": [_slot("dy", SLOT_EXPR, default=0)],
-        "emit": "_chay({__actor__}, {dy})",
+        "emit": "_chay({__actor__}, {dy})", "bound": "{__actor__}.y += {dy}",
     },
     # -- direction / steps (Scratch's default motion) --------------------------
     "point_dir": {
@@ -808,10 +817,12 @@ CATALOG = {
         "label": "switch costume to {n}",
         "slots": [_slot("n", SLOT_NUMBER, default=0)],
         "emit": "_setcostume({__actor__}, {n})",
+        "bound": "{__actor__}.tile = int({n})",
     },
     "next_costume": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
         "label": "next costume", "slots": [], "emit": "_nextcostume({__actor__})",
+        "bound": "{__actor__}.tile += 1",
     },
     "say": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
@@ -826,6 +837,7 @@ CATALOG = {
     "my_costume": {
         "category": CAT_LOOKS, "shape": SHAPE_EXPR,
         "label": "costume #", "slots": [], "expr": "_getcostume({__actor__})",
+        "bound": "{__actor__}.tile",
     },
 
     # -- sound ---------------------------------------------------------------

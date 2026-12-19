@@ -151,7 +151,7 @@ def _keys(drv, text):
 
 def completion(carts):
     """The handheld's Code tab over Star Catcher's draw, a word begun at the
-    end of its floor's height: the completion list open on what was typed,
+    end of its floor's line: the completion list open on what was typed,
     its first row's signature and doc line under it."""
     from runtime import ui_draw
     ws = _handheld(carts)
@@ -162,7 +162,8 @@ def completion(carts):
     ui_draw.input_kind("keys")
     ed = ws.editor
     lines = list(ed.lines)
-    at = lines.index("    by = H - 24 - BH", lines.index("def _draw():"))
+    at = next(i for i in range(lines.index("def _draw():"), len(lines))
+              if lines[i].startswith("    rect("))
     drv = host_app.ConsoleDriver(ws)
     drv.frame(DT)
     ed.goto_row(at, len(ed.lines[at]))

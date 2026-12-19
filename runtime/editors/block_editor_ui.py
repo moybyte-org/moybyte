@@ -1593,6 +1593,7 @@ class BlockEditorUI:
             # moy_carts.save_blocks' own snapshot copy).
             ws.run.project.cart["src"] = src
             ws.run.project.cart["blocks"] = _clone_tree(prog)
+            ws.run.project.blocks_saved()
             be.dirty = False
             self.blk_status = None        # save is invisible (#111): no "SAVED"
             ws.ach.award("first_code")
@@ -1603,6 +1604,7 @@ class BlockEditorUI:
             if status != ws.carts_store.SAVE_OK:
                 self.blk_status = "CAN'T SAVE " + str(smsg)
                 return False
+            ws.run.project.blocks_saved()
             be.dirty = False
             self.blk_status = None        # save is invisible (#111): no "SAVED"
             ws.ach.award("first_code")        # Code Wizard: a program saved

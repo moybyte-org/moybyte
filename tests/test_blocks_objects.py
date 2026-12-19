@@ -38,18 +38,36 @@ def _prog_with_objects():
 
 def test_object_scripts_emit_actor_loops():
     src = B.compile_blocks(_prog_with_objects())
-    assert 'for _self in actors("player"):' in src
-    assert 'for _self in actors("coin"):' in src
-    assert "move_actor(_self, 2, 0)" in src
-    assert "remove_actor(_self)" in src
+    # each script is a function of its own, which its lifecycle function
+    # calls for each actor of the tag
+    assert 'for player in actors("player"):' in src
+    assert "        update_player(player)" in src
+    assert 'for coin in actors("coin"):' in src
+    assert "def update_player(player):\n    move_actor(player, 2, 0)" in src
+    assert "def update_coin(coin):\n    remove_actor(coin)" in src
 
 
 def test_object_var_assignment_hoists_global():
     src = B.compile_blocks(_prog_with_objects())
-    # `score = 0` inside the player on_start loop -> _init must declare it global.
+    # `score = 0` in the player's start script -> its function declares it global.
     init = src.split("def _init():", 1)[1].split("def ", 1)[0]
-    assert "global score" in init
-    assert 'for _self in actors("player"):' in init
+    assert 'for player in actors("player"):' in init
+    assert "start_player(player)" in init
+    start = src.split("def start_player(player):", 1)[1].split("def ", 1)[0]
+    assert "global score" in start
+
+
+def test_an_object_script_stays_in_its_loop_where_stop_or_break_would_leave_it():
+    """`stop` leaves the lifecycle function and `break out of loop` the actor
+    loop, which a script's own function would not: such a program keeps
+    every object script in its loop."""
+    for stopper in ("stop", "break_loop"):
+        prog = _prog_with_objects()
+        prog["objects"][1]["scripts"][0]["c"].append(mb(stopper))
+        src = B.compile_blocks(prog)
+        assert "def update_coin" not in src, stopper
+        assert ('for coin in actors("coin"):\n        remove_actor(coin)\n        '
+                + ("return" if stopper == "stop" else "break")) in src, stopper
 
 
 def test_auto_draw_scene_when_objects_present_and_not_manual():
@@ -87,7 +105,7 @@ def test_blank_and_duplicate_tags_are_dropped():
     objs = B.collect_objects(prog)
     assert [o["tag"] for o in objs] == ["e"]        # blank dropped, dup 'e' first-wins
     src = B.compile_blocks(prog)
-    assert src.count('for _self in actors("e"):') == 1
+    assert src.count('for e in actors("e"):') == 1
 
 
 def test_object_can_run_against_live_world():
@@ -120,12 +138,12 @@ def test_self_motion_blocks_compile_to_none_safe_helpers():
             mb("if", {"cond": mb("touching_edge")}, children=[mb("set_my_x", {"x": 0})]),
         ])]}]}
     src = B.compile_blocks(prog)
-    for helper in ("def _setax(", "def _chax(", "def _atedge("):
-        assert helper in src                          # emitted only because used
-    assert "_setax(_self, 100)" in src and "_chax(_self, 2)" in src
-    assert "if _atedge(_self):" in src
+    assert "def _atedge(" in src                     # emitted only because used
+    # in the actor's own script the actor is named, never None: no helper
+    assert "ball.x = 100" in src and "ball.x += 2" in src
+    assert "if _atedge(ball):" in src
     # helpers are gated: an unused one is never emitted
-    assert "def _ay(" not in src
+    assert "def _ay(" not in src and "def _setax(" not in src
 
 
 def test_self_motion_runs_and_is_none_safe():
@@ -157,7 +175,7 @@ def test_motion_depth_compiles_and_runs():
         mb("on_update", children=[mb("move_steps", {"n": 5}), mb("bounce_edge")])]}]}
     src = B.compile_blocks(prog)
     assert "import math" in src                       # move steps needs trig
-    assert "_movesteps(_self, 5)" in src and "_bounce(_self)" in src
+    assert "_movesteps(ball, 5)" in src and "_bounce(ball)" in src
     scenes = widgets.Scenes({"main": json.dumps([
         {"tag": "ball", "tile": 1, "x": 100, "y": 100}])}, ["main"])
     world = scenes.world()
@@ -274,7 +292,7 @@ def test_on_key_compiles_to_btnp_guard():
         mb("on_key", {"key": "left"}, children=[mb("change_my_x", {"dx": -3})])]}]}
     src = B.compile_blocks(prog)
     assert 'if btnp("left"):' in src
-    assert "_chax(_self, -3)" in src
+    assert "hero.x -= 3" in src
 
 
 def test_broadcast_and_receive_pump_and_deliver():
@@ -345,8 +363,8 @@ def test_on_tap_compiles_to_a_per_sprite_tap_guard():
     prog = {"scripts": [], "objects": [{"tag": "coin", "scripts": [
         mb("on_tap", children=[mb("remove_actor")])]}]}
     src = B.compile_blocks(prog)
-    assert 'for _self in actors("coin"):' in src
-    assert "if _taphit(_self):" in src and "def _taphit(" in src
+    assert 'for coin in actors("coin"):' in src
+    assert "if _taphit(coin):" in src and "def _taphit(" in src
 
 
 def test_a_tap_hits_the_box_a_sprite_is_drawn_in():
