@@ -361,7 +361,7 @@ FRAME_DESK_SCRIPT = ["cell:ws:art", "cell:ws:world", "cell:ws:sound", "cell:ws:s
 # keys and takes a second letter
 FRAME_PANES_SCRIPT = ["t:x", "key:F6", "key:F6", "key:S-F6", "div:0:-100", "pane:0",
                       "key:C-A-Right",
-                      "key:C-0", "key:C-3", "pane:1", "key:C-S-Enter", "back", "key:C-Tab",
+                      "key:C-0", "key:C-4", "pane:1", "key:C-S-Enter", "back", "key:C-Tab",
                       "pane:0", "cell:ws:code", "t:y"]
 
 # The System log's ring: (t_us, level, process, text) on a pinned clock, more

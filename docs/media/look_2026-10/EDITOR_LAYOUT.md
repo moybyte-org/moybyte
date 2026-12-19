@@ -18,7 +18,7 @@ it builds on.
 The pictures were drawn before these; where one differs, the decision
 holds and the picture shows the parts.
 
-- **E-01, workspaces.** The five workspaces are the starting layouts, and
+- **E-01, workspaces.** The workspaces are the starting layouts, and
   their dividers move (R-01, `MAXIMISE_VARIANTS.md`'s Resize): panels do
   not move between panes and panes do not split.
 - **E-02, live edits.** A sprite, sound or flag edit reaches a running
@@ -65,7 +65,7 @@ holds and the picture shows the parts.
   maximised, which is full screen (E-05), and the row under the title
   strip of a restored window. Left to right: the icon and the cart's name
   alone ("Sky Run") in a fixed title slot (144 px at 1024, 112 at 800, an
-  ellipsis past it); the five workspaces, labelled, or icons with the
+  ellipsis past it); the workspaces the cart has, labelled, or icons with the
   current one labelled where the row is short (800); Help (the Handbook,
   `EditorDesk.open_book`), undo and redo at a fixed place; a hairline; the 170 px Play slot (Play, or Restart and
   Stop); then minimise, restore and close, which the WM draws and answers
@@ -121,13 +121,13 @@ Panes from x 6–1018, y 90–594 (1012 × 504). Each workspace's picture is
 |---|---|---|---|
 | **Settings** (`config`) | Settings | 6, 90, 360, 504 | rows ≥ 36: Run at (one slider, the value at its right), Hero (sprite tiles), Autorun (a toggle); This project: Cart info, Files |
 | | Game | 372, 90, 646, 504 | no header; 2× (640 × 480) while running, else the still frame |
-| **Code** (`code`) | Code | 6, 90, 666, 504 | file tabs; find, go to definition, more; ~79 columns × 32 rows at 11 px; a 26 px status line (Ln, Col, lines, issues, language; F6) |
-| | Run slot | 678, 90, 340, 282 | the game at 1× from (688, 127) |
-| | Reference | 678, 378, 340, 216 | Sprites (one page at 2×, 256 × 128, page chips), Sounds (named rows with ▶), Map, Log (print and errors, linking to their line); a pick inserts at the caret |
-| **Code**, a blocks cart (`blocks`) | Block palette | 6, 90, 200, 504 | the eleven categories as a 2-column grid of 32 px chips, then the current one's blocks as 32 px rows |
+| **Blocks** (`blocks`) | Block palette | 6, 90, 200, 504 | the eleven categories as a 2-column grid of 32 px chips, then the current one's blocks as 32 px rows |
 | | Blocks | 212, 90, 460, 504 | object tabs (the actor kind, Stage, the others); add, delete, up, down, more; the outline with "+ add block" under each hat |
 | | Scene · Game | 678, 90, 340, 282 | the scene at 1×; picking an actor opens its script; Play switches to Game |
 | | Code | 678, 378, 340, 216 | the code the blocks make, read only |
+| **Code** (`code`) | Code | 6, 90, 666, 504 | file tabs; find, go to definition, more; ~79 columns × 32 rows at 11 px; a 26 px status line (Ln, Col, lines, issues, language; F6) |
+| | Run slot | 678, 90, 340, 282 | the game at 1× from (688, 127) |
+| | Reference | 678, 378, 340, 216 | Sprites (one page at 2×, 256 × 128, page chips), Sounds (named rows with ▶), Map, Log (print and errors, linking to their line); a pick inserts at the caret |
 | **Art** (`art`) | Sprite | 6, 90, 400, 504 | flip, rotate; a 44 px tool row of 36 px cells: pen, fill, shape, select, stamp, picker, more; the canvas box 288 × 288 (8 × 8 at 36, 16 × 16 at 18, 24 × 24 at 12); the palette 2 × 8 at 36 at its right; ‹ n ›, the size, "64" for MOY64; the 8 flags at 36; hints |
 | | Map · Game | 412, 90, 606, 336 | pen, box, fill, select, erase, rotate, flip (the last two the selection's, folded first into the header's more menu); brush 1×1; zoom ‹ 2× ›; the view 592 × 288 at 2× (37 × 18 tiles) with the one-screen frame; a status line; holding a cell picks its tile |
 | | Sheet | 412, 432, 606, 162 | its pages as a grid, as many across as the pane takes and wrapping into the rows its height takes, each captioned with its number, at the zoom its stepper under them sets (1× to 4×, 2× at first: both pages side by side here); one pick sets the sprite and the map's brush; a press on a tile shows a 3× loupe |
@@ -139,9 +139,15 @@ Panes from x 6–1018, y 90–594 (1012 × 504). Each workspace's picture is
 | | Run slot | 678, 90, 340, 282 | |
 | | Song | 678, 378, 340, 216 | 8 slots, 4 × 2 at 72 × 56; the playing one on the current plate with a ▶ |
 
-The Run slot is in the same place in Code, World and Sound; Art's and a
-blocks cart's game is a Game tab beside the Map and the Scene, which Play
+The Run slot is in the same place in Code, World and Sound; Art's and
+Blocks' game is a Game tab beside the Map and the Scene, which Play
 selects and Stop leaves.
+
+Blocks is on the row of every Python cart, before Code, as the handheld's
+ladder offers its Blocks tab (`EditorApp._offers`, 2026-12-19): a cart with
+no blocks yet starts them there, and one whose code is hand-written opens
+them locked. A blocks cart opens on it; its See code, and the Code
+workspace, are the code to edit, which graduates the cart.
 
 ## B at 800 × 480
 
@@ -170,7 +176,7 @@ At 1280 × 800 the Run slot is 2× (660 × 512).
 | | switch workspace | move focus | grow a pane | Play / Restart / Stop |
 |---|---|---|---|---|
 | touch | tap it | tap the pane | the grow button or a double tap on its header | the app's row |
-| keys | Ctrl+1 … 5, Ctrl+Tab | F6, Shift+F6, in reading order | Ctrl+Shift+Enter; Esc restores | Ctrl+Enter plays and restarts, Ctrl+. stops |
+| keys | Ctrl+1 … 6 (the workspaces the cart has, in order), Ctrl+Tab | F6, Shift+F6, in reading order | Ctrl+Shift+Enter; Esc restores | Ctrl+Enter plays and restarts, Ctrl+. stops |
 | pad | L, R (they type Q and E); with no shoulders, the system menu's workspace rows | Select and the d-pad, by direction | Select+A | Select+Start plays; Start is the console key |
 | pointer | click | click | grow, or a double click | click |
 

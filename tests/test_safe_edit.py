@@ -399,7 +399,7 @@ def _code_tab(tmp_path, desk):
         ws.home.open_desk()
         ws.open_in_editor(install_shape(ws, "sky_run"))
         drv = host_app.ConsoleDriver(ws)
-        _key(drv, ord("2"), 1)                     # Ctrl+2: the Code workspace
+        _key(drv, ord("3"), 1)                     # Ctrl+3: the Code workspace
         d = ws.editor_desk
         d.focus_pane([pane for pane, _r, _p in d.panes()].index(("code",)))
         ws.editor.set_text(src)

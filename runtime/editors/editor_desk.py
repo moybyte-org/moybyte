@@ -82,7 +82,7 @@ _FILLS_BODY = ("paint", "map", "scene", "code", "cards", "theme_config")
 
 # Which workspace shows an Editor tab, for a tab opened from elsewhere (a
 # crash's throw to Code, Files opening a sprite sheet).
-_HOME = {"cards": "settings", "code": "code", "blocks": "code", "paint": "art",
+_HOME = {"cards": "settings", "code": "code", "blocks": "blocks", "paint": "art",
          "map": "art", "scene": "world", "music": "sound",
          "theme_config": P.THEME}
 
@@ -150,7 +150,7 @@ class EditorDesk(Layer):
     """The desk Editor's content layer (the "menu" window's, while `active`)."""
 
     id = "editor_desk"
-    OWN_QE = True                     # its workspaces are Ctrl+1 to 5; Junior steps its rail
+    OWN_QE = True                     # its workspaces are Ctrl+1 to 6; Junior steps its rail
 
     def __init__(self, ws, host):
         self.ws = ws
@@ -263,11 +263,11 @@ class EditorDesk(Layer):
 
     def junior_shown(self, on):
         """Editor Junior entered (`on`) or left: its one workspace, else the
-        Code workspace, where the cart's blocks are."""
+        Blocks workspace."""
         if on and self.key != P.JUNIOR:
             self.key = P.JUNIOR
         elif not on and self.key == P.JUNIOR:
-            self.key = "code"
+            self.key = "blocks"
             self._seen = None           # the Editor's tab finds its pane (`follow`)
         else:
             return
@@ -399,7 +399,7 @@ class EditorDesk(Layer):
         right column 660 at 1240x760 units and over, its Run slot 512; the
         Sprite 330 where the area is 420 units tall, else 320; the Song as
         `editor_panes.song_start` makes it) and the cart
-        (its tabs, blocks, the Game while no window holds it)."""
+        (its tabs, the Game while no window holds it)."""
         import editor_ui
         st = editor_ui.s
         page._bind()
@@ -407,7 +407,7 @@ class EditorDesk(Layer):
         big = P.wide(w)
         col = 660 if w >= 1240 * u and h >= 760 * u else 340
         offers = self.ws.editor_app._offers
-        vals = (("big", big), ("by_blocks", self._blocks()), ("game", self.shows_game()),
+        vals = (("big", big), ("game", self.shows_game()),
                 ("col_w", col), ("run_h", 512 if col == 660 else 282),
                 ("art_w", 400 if big else 330 if h >= 420 * u else 320),
                 ("set_w", 360 if big else 300),
@@ -532,7 +532,7 @@ class EditorDesk(Layer):
 
     def _warm_sig(self, key, area, u):
         cart = self.ws.cart or {}
-        return (key, area, u, self._blocks(), cart.get("path") or cart.get("title"),
+        return (key, area, u, cart.get("path") or cart.get("title"),
                 self.shows_game(), self.lacks())
 
     def warm_step(self):
@@ -2041,7 +2041,7 @@ class EditorDesk(Layer):
 
     def step_tab(self, d):
         """Q and E step Editor Junior's rail where it shows; the desk's
-        workspaces are Ctrl+1 to 5 (`OWN_QE`)."""
+        workspaces are Ctrl+1 to 6 (`OWN_QE`)."""
         return self.key == P.JUNIOR and self.junior_view().step_tab(d)
 
     def pad_roles(self):
@@ -2295,7 +2295,7 @@ class EditorDesk(Layer):
         ctrl = mods & _CTRL
         if ctrl and mods & _ALT and code in (_LEFT, _RIGHT, _UP, _DOWN):
             return self._nudge(code)
-        if ctrl and not mods & (_ALT | _SHIFT) and ord("1") <= code <= ord("5"):
+        if ctrl and not mods & (_ALT | _SHIFT) and ord("1") <= code <= ord("6"):
             keys = self.keys()
             n = code - ord("1")
             return (n < len(keys) and self.switch(keys[n])) or True

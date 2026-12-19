@@ -218,7 +218,7 @@ def _code_pane(tmp_path, path, text):
     ws.open_in_editor(install_shape(ws, "sky_run"))
     kb = Keyboard(ws, path)
     kb.frame(2)
-    kb.tap(ord("2"), mi.CTRL)                   # the Code workspace
+    kb.tap(ord("3"), mi.CTRL)                   # the Code workspace
     d = ws.editor_desk
     d.focus_pane([pane for pane, _r, _p in d.panes()].index(("code",)))
     ed = ws.editor

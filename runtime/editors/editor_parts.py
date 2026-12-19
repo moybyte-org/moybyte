@@ -12,7 +12,7 @@ World, Art, Code and Sound workspaces), over the editor cores the handheld
 tabs edit (`SceneEditor`, `MusicEditor`, the blocks): each a part of
 editor_part.py's page, hosted by `PartHost` on the pane's body -- the
 Actor, the Sheet, the Reference's Sprites, Sounds, Map and Log, the
-Stamps, the made code, a blocks cart's palette, and the Sound workspace's
+Stamps, the made code, the Blocks workspace's palette, and the Sound workspace's
 list and Song. A change is the core's own (its undo step), synced to the
 running game as the tab's is."""
 
