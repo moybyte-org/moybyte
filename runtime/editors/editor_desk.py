@@ -201,6 +201,7 @@ class EditorDesk(Layer):
         self._mid = None                # the middle button's last place, while held
         self._scale = 0                 # the Run slot's scale, last drawn
         self._still_at = None           # where the game stands on the surface
+        self._slot_at = None            # the Run slot's rect it stands in
         self._picked = 0                # the sprite picked with no Sprite pane built
         self._was_playing = False
         self.paused = False             # the Run slot's pause: the run held, its still shown
@@ -1492,7 +1493,8 @@ class EditorDesk(Layer):
 
     def _dock(self):
         """The playtest stands in the Run slot or the Game tab, at the
-        slot's whole scale (`WindowedWM.dock`): Play selects the workspace's
+        slot's whole scale, an app at the slot itself, and never past the
+        slot (`WindowedWM.dock`): Play selects the workspace's
         Game tab, Stop gives the tab back, and a workspace with no game on
         show hides it, its run held."""
         ws = self.ws
@@ -1507,7 +1509,10 @@ class EditorDesk(Layer):
             return
         ox, oy = self._origin()
         gx, gy, gw, gh = self._still_at
-        dock("desktop", (ox + gx, oy + gy, gw, gh))
+        sx, sy, sw, sh = self._slot_at       # nothing the slot runs stands past it
+        x0, y0 = max(gx, sx), max(gy, sy)
+        x1, y1 = min(gx + gw, sx + sw), min(gy + gh, sy + sh)
+        dock("desktop", (ox + x0, oy + y0, max(1, x1 - x0), max(1, y1 - y0)))
 
     def _play_tabs(self):
         """Play selects the workspace's Game tab; Stop gives the tab back."""
@@ -1998,25 +2003,42 @@ class EditorDesk(Layer):
     def _game(self, cv, th, r, u):
         """The Run slot: the game's frame at the largest whole scale the pane
         holds, centred; a still frame, dimmed under the Play glyph, while no
-        game runs."""
+        game runs. An app cart has no raster to scale: it lays out at the
+        slot (the playtest's window docks there, and a window-bound app's
+        size is its window's content rect), drawn at its canvas's top left
+        at 1x, and the pane names no scale."""
         ws = self.ws
         gc = ws.run.canvas
         x, y, w, h = r
         pad = 4 * u
-        s = max(1, min((w - 2 * pad) // gc.w, (h - 2 * pad) // gc.h))
-        gw, gh = gc.w * s, gc.h * s
-        self._scale = s
-        gx = x + (w - gw) // 2
-        gy = y + max(0, (h - gh) // 2)
+        app = ws.run.app_window_canvas
+        if app:
+            s = 1
+            gw = min(gc.w, w - 2 * pad)
+            gh = min(gc.h, h - 2 * pad)
+            self._scale = 0
+            gx = x + pad
+            gy = y + pad
+        else:
+            s = max(1, min((w - 2 * pad) // gc.w, (h - 2 * pad) // gc.h))
+            gw, gh = gc.w * s, gc.h * s
+            self._scale = s
+            gx = x + (w - gw) // 2
+            gy = y + max(0, (h - gh) // 2)
+        self._slot_at = r
         cv.clip(x, y, w, h)
         fb = getattr(gc, "flush_batch", None)
         if fb is not None:
             fb()
         live = ws.editor_app.playing() and not self.paused
-        if live:
+        if live and app:
+            cv.clip(gx, gy, gw, gh)       # the canvas past its window is no app's
+            cv.blit565(gc._buf, gc.w, gc.h, gx, gy)
+            cv.clip(x, y, w, h)
+        elif live:
             cv.blit565_resize(gc._buf, gc.w, gc.h, gx, gy, gw, gh)
         elif s == 1:
-            cv.tint565_at(gc._buf, gc.w, 0, 0, gc.w, gc.h, gx, gy, th["panel"], 140)
+            cv.tint565_at(gc._buf, gc.w, 0, 0, gw, gh, gx, gy, th["panel"], 140)
         else:
             # The still dimmed at the game's own size, then scaled: the same
             # pixels as the panel's colour over the scaled frame, at a
