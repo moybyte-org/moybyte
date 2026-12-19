@@ -248,9 +248,9 @@ def test_guard_cheat_sheets_match_palette_buttons_and_blocks_sources():
 _RECIPE_CART_CHECKS = {
     "walls": (r"fget\(mget\(.*\), 0\)",),                           # checks flag 0 the same way
     "jump": (r"vy = vy \+", r"fall\("),                             # off a ledge, gravity pulls
-    "aabb": (r"by <= by \+|s\[1\] <= by \+ BH",),                    # every star against the catcher
+    "aabb": (r"basket_x <= star\.x <= basket_x \+ BASKET_W",),      # every star against the catcher
     "damage": (r"INVULN", r"blink"),                                # a blink after every hit
-    "particles": (r"sparks\.append",),                              # sparks on every catch
+    "particles": (r"spark\.fly\(",),                                # sparks on every catch
     "juice": (r"shake = \d",),                                      # shakes the screen
     "music": (r"\bbeep\(", r"\bsfx\("),                               # a note per letter, sounds over
     "title": (r"menu", r"over"),                                     # a title, play and a game over
