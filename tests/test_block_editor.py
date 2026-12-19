@@ -30,7 +30,7 @@ mk = blocks.make_block
 # Helpers
 # ----------------------------------------------------------------------------
 
-from blocks_helpers import run_cart as _run, go_to_insert  # noqa: E402
+from blocks_helpers import run_cart as _run, go_to_insert, pal_add, pal_items, pal_row_at  # noqa: E402
 
 
 
@@ -269,18 +269,18 @@ def test_insert_flow_through_the_menu_then_runs(tmp_path):
     drv.press("a")
     drv.frame(1 / 30)
     drv.frame(1 / 30)                                  # release
-    assert ws.block_ui.blk_menu is not None and ws.block_ui.blk_menu["mode"] == "cat"
-    # navigate to DRAW and select (the menu's keys are the UI engine's)
-    _menu_focus(ws, blocks.CAT_DRAW)
+    assert ws.block_ui.blk_pal is not None
+    # the DRAW category, then down its list to cls and A (the palette's keys
+    # are the UI engine's)
+    items = pal_items(ws.block_ui, blocks.CAT_DRAW)
+    for _ in range(items.index("cls")):
+        drv.press("down")
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
     drv.press("a")
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ws.block_ui.blk_menu["mode"] == "blk"
-    _menu_focus(ws, "cls")
-    drv.press("a")
-    drv.frame(1 / 30)
-    drv.frame(1 / 30)
-    assert ws.block_ui.blk_menu is None
+    assert ws.block_ui.blk_pal is None
     body = [c["t"] for c in be.program["scripts"][2].get("c", [])]
     assert "cls" in body
     # save + leave -> the compiled cart runs on the desktop
@@ -423,12 +423,17 @@ def test_pointer_taps_insert_and_action_bar(tmp_path):
     from runtime import ui_draw
     ui_draw.input_kind("touch")                   # touch alone: the foot's tools
     drv.frame(1 / 30)
-    # tap Add -> the category menu opens
+    # tap Add -> the palette opens
     _tap_stop(ws, drv, "add")
-    assert ws.block_ui.blk_menu is not None
-    # tap a menu row (Draw) -> its blocks
-    _tap_stop(ws, drv, _menu_word(ws, blocks.CAT_DRAW))
-    assert ws.block_ui.blk_menu["mode"] == "blk"
+    assert ws.block_ui.blk_pal is not None
+    for _ in range(3):                            # the palette laid out where a finger finds it
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    # tap a category's row (Draw) -> its blocks
+    drv.click(*pal_row_at(ws.block_ui, "cats", ws.block_ui.blk_pal["cats"].index(blocks.CAT_DRAW)))
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.block_ui.blk_pal["cat"] == blocks.CAT_DRAW
 
 
 # ----------------------------------------------------------------------------
@@ -548,14 +553,11 @@ def test_new_variable_entry_creates_names_and_is_usable(tmp_path):
     # open the insert menu -> Variables category
     go_to_insert(be, 1)
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu["mode"] == "blk"
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)
     # the FIRST entry in Variables is "+ new variable"
-    assert ws.block_ui.blk_menu["items"][0] == C._NEW_VAR_ITEM
-    assert ws.block_ui._blk_menu_label(0) == C._NEW_VAR_LABEL
-    ws.block_ui.blk_menu["sel"] = 0
-    ws.block_ui._blk_menu_select()                                # create + open name prompt
+    assert ws.block_ui.blk_pal["items"][0][0] == C._NEW_VAR_ITEM
+    assert ws.block_ui.blk_pal["items"][0][1] == C._NEW_VAR_LABEL
+    ws.block_ui.pal("add", 0)                                     # create + open name prompt
     assert ws.block_ui.blk_kbd is not None
     # type a name: "lives" (each char is a keystroke; backspace + a digit too)
     for ch in "lives":
@@ -604,10 +606,8 @@ def test_name_prompt_keyboard_flow_through_the_driver(tmp_path):
     drv = _driver(ws)
     # drive to the Variables block list and pick "+ new variable"
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    ws.block_ui.blk_menu["sel"] = 0                               # "+ new variable"
-    drv.frame(1 / 30)                                    # the menu up, on it
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)                  # on "+ new variable"
+    drv.frame(1 / 30)                                    # the palette up, on it
     drv.press("a")
     drv.frame(1 / 30)
     drv.frame(1 / 30)                                    # release
@@ -637,10 +637,8 @@ def test_new_variable_prompt_survives_the_opening_keypress(tmp_path):
     drv = _driver(ws)
     # drill to Variables -> "+ new variable" highlighted
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    ws.block_ui.blk_menu["sel"] = 0
-    drv.frame(1 / 30)                                    # the menu up, on it
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)                  # on "+ new variable"
+    drv.frame(1 / 30)                                    # the palette up, on it
     # SELECT it with A *while ALSO* holding the Enter byte (0x0D) -- on the device A
     # is the Enter/z alias, so last_key carries that byte; with no idle frame between
     # the select and the next pass the trigger could leak into the prompt's commit.
@@ -687,15 +685,12 @@ def test_new_variable_prompt_survives_the_opening_tap(tmp_path):
     drv = _driver(ws)
     # drill to Variables block list
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_VARIABLES)
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu["mode"] == "blk"
+    pal_items(ws.block_ui, blocks.CAT_VARIABLES)
     # tap the "+ new variable" row (index 0) to select it -> opens the name prompt
     ws.mark_dirty()
     drv.frame(1 / 30)
-    drv.frame(1 / 30)                                  # the popover settles in place
-    x, y, w, h = ws.block_ui._host.box(ws.block_ui.menu_word(0))
-    drv.click(x + w // 2, y + h // 2)
+    drv.frame(1 / 30)                                  # the palette settles in place
+    drv.click(*pal_row_at(ws.block_ui, "items", 0))
     drv.frame(1 / 30)
     drv.frame(1 / 30)                                  # the release activates the row
     assert ws.block_ui.blk_kbd is not None, "tapping '+ new variable' should open the prompt"
@@ -912,11 +907,9 @@ def test_lists_category_block_list_leads_with_new_list(tmp_path):
     be = ws.block_ui.blocks_ed
     go_to_insert(be, 1)
     ws.block_ui._blk_open_categories()
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index(blocks.CAT_LISTS)
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu["mode"] == "blk"
-    assert ws.block_ui.blk_menu["items"][0] == C._NEW_LIST_ITEM
-    assert ws.block_ui._blk_menu_label(0) == C._NEW_LIST_LABEL
+    pal_items(ws.block_ui, blocks.CAT_LISTS)
+    assert ws.block_ui.blk_pal["items"][0][0] == C._NEW_LIST_ITEM
+    assert ws.block_ui.blk_pal["items"][0][1] == C._NEW_LIST_LABEL
 
 
 def test_list_slot_picker_leads_with_new_list_and_fills_the_slot(tmp_path):

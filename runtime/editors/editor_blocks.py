@@ -12,8 +12,14 @@ each slot's value on a pill (the cursor's ringed where keys move it), a
 script's "+ add block" under its last block, and while a block moves a
 drop row at each place it can land. Under the outline, touch alone has the
 foot's tools (add, up, down, move, delete, more) and every other input the
-hints of its own keys. The insert menu, the block actions and the pickers
-are a popover's menu; a number slot with a small range (its catalogue
+hints of its own keys. Add opens the palette in the outline's place: where
+an add goes (I, or a tap, steps it on to the next place: inside the if,
+after it), Search, which puts its field in the head's place, and Close
+over the categories' rail (Recent first once a block is added, then each
+that holds a statement) beside the current one's statements, never a hat
+or a reporter; the keys walk the rail and the list as the engine's, A adds,
+and a finger adds with one tap. The block actions and the pickers are a
+popover's menu; a number slot with a small range (its catalogue
 `pick`) opens the number picker, a popover hung under the edited row (over
 it where there is no room under): its pad, which the host draws
 (`draw_pad`), the number big, a cell a value, ten at most in two rows of
@@ -49,6 +55,9 @@ s = ui.state(
     entry="",
     picking=False, pick_at="", pick_w=0, pad_w=0, pad_h=0,
     hints=ui.model(key="k", k="", keys="", words="", tail=False, spare=False), touch=False,
+    adding=False, seeking=False, pal_where="", pal_sizes="28 1*", find="",
+    pcats=ui.model(key="k", k="", label=""), pcat=ui.row_of("pcats"),
+    pitems=ui.model(key="k", k="", label=""), pitem=ui.row_of("pitems"),
     valuing=False, val="", val_hint="", val_cap="", val_w=0, val_expr=False, val_more=False, val_more_word="",
     val_vars=ui.model(key="k", k="", name=""),
     coloring=False, col=0, col_name="", col_w=0,
@@ -229,6 +238,64 @@ def cancel():
     _done("cancel")
 
 
+def paletted(vals):
+    """The palette up: (where an add goes, its head's, rail's and hints'
+    heights, the categories, the current one, its statements)."""
+    s.pal_where, s.pal_sizes, cats, s.pcat, items = vals
+    s.pcats = cats
+    s.pitems = items
+    s.pitem = "0" if items else ""
+    s.adding = True
+    s.seeking = False
+    if not s.touch:
+        ui.focus("pitems")          # the keys on the list (a finger takes either)
+
+
+def unpaletted():
+    s.adding = False
+    s.seeking = False
+
+
+def pal_listed(vals):
+    """The palette's statements again: (its category, its rows)."""
+    s.pcat, items = vals
+    s.pitems = items
+    s.pitem = "0" if items else ""
+
+
+def pal_placed(word):
+    s.pal_where = word
+
+
+def pal_tapped(row):
+    """A statement picked: under touch, where only a finger picks one, a
+    tap adds it (the keys walk the list, and A adds)."""
+    if s.touch:
+        _pal("add", row.k)
+
+
+def pal_open(row):
+    """A category opened (a tap, A): its statements, the keys on them."""
+    _pal("cat", row.k)
+    ui.focus("pitems")
+
+
+def pal_seek():
+    s.find = ""
+    s.seeking = True
+    ui.focus("find")
+
+
+def pal_unseek():
+    s.seeking = False
+    uitree_app.env().pal("find", None)
+    ui.focus("pitems")
+
+
+def _pal(verb, arg=None):
+    uitree_app.env().pal(verb, arg)
+
+
 def _val(verb, arg):
     uitree_app.env().val(verb, arg)
 
@@ -247,6 +314,20 @@ ui.hook("picker", picker, takes="arg")
 ui.hook("valued", valued, takes="arg")
 ui.hook("val_text", val_text, takes="arg")
 ui.hook("unvalued", unvalued)
+ui.hook("paletted", paletted, takes="arg")
+ui.hook("unpaletted", unpaletted)
+ui.hook("pal_listed", pal_listed, takes="arg")
+ui.hook("pal_placed", pal_placed, takes="arg")
+ui.hook("pal_seek", pal_seek)
+ui.hook("pal_cat", lambda row: _pal("cat", row.k), takes="row")
+ui.hook("pal_found", lambda: _pal("find", s.find))
+ui.hook("pal_tapped", pal_tapped, takes="row")
+ui.action("pal_add", "Add", lambda row: _pal("add", row.k), takes="row")
+ui.action("pal_open", "Open", pal_open, takes="row")
+ui.action("pal_go", "Where", lambda: _pal("where"))
+ui.action("pal_find", "Search", pal_seek)
+ui.action("pal_unseek", "Back", pal_unseek)
+ui.action("pal_close", "Close", lambda: _pal("close"))
 ui.hook("colored", colored, takes="arg")
 ui.hook("uncolored", uncolored)
 ui.hook("col_named", col_named, takes="arg")
@@ -279,18 +360,53 @@ def _draw_row(cv, x, y, w, h, row):
     uitree_app.env().draw_row(cv, int(row.k), x, y, w, h)
 
 
+def _draw_pcat(cv, x, y, w, h, row):
+    uitree_app.env().draw_pal_cat(cv, row.k, x, y, w, h)
+
+
+def _draw_pitem(cv, x, y, w, h, row):
+    uitree_app.env().draw_pal_item(cv, int(row.k), x, y, w, h)
+
+
+def _palette():
+    """The palette in the outline's place: where an add goes, Search and
+    Close over the categories' rail beside the current one's statements;
+    Search puts its field in the head's place."""
+    with ui.split("col", sizes="{pal_sizes}", gap=0, pad=0, shown="adding"):
+        with ui.group(""):
+            with ui.row("pal_head", pad=4, gap=4, shown="!seeking"):
+                ui.label("Add:", tone="dim")
+                ui.button("pal_go", label="{pal_where}")
+                ui.button("pal_find", icon="search", alone=True)
+                ui.button("pal_close", icon="close", alone=True)
+            with ui.row("pal_seek", pad=4, gap=4, shown="seeking"):
+                ui.field("", "find", max=16, hint="Search blocks", edit="open", changed="pal_found", grow=True)
+                ui.button("pal_unseek", icon="close", alone=True)
+        with ui.split("row", sizes=(84, "1*"), gap=2, pad=0):
+            with ui.group(""):
+                with ui.table("pcats", cur="pcat", row="{row_h}", changed="pal_cat", on="pal_open"):
+                    ui.canvas("pcat_row", _draw_pcat)
+            with ui.group(""):
+                with ui.table("pitems", cur="pitem", row="{row_h}", changed="pal_tapped", on="pal_add",
+                              empty="No blocks match"):
+                    ui.canvas("pitem_row", _draw_pitem)
+        with ui.row("pal_keys", pad=4, shown="!touch"):
+            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare")
+
+
 def blocks_page():
     with ui.page(""):
         ui.empty("No blocks", icon="blocks", lines=["This cart has no program to show"], shown="none")
-        with ui.row("head", pad=4, gap=8, shown="!none"):
+        with ui.row("head", pad=4, gap=8, shown="!none && !adding"):
             ui.tabs("obj", text="{.name}", on="chose", shown="!graduated")
             ui.label("You levelled up to code!", tone="value", shown="graduated")
             ui.label("{status}", tone="dim", align="end", shown="status && !graduated")
-        with ui.row("body", grow=True, shown="!none"):
+        with ui.row("body", grow=True, shown="!none && !adding"):
             with ui.table("lines", cur="at", row="{row_h}", changed="picked", on="opened"):
                 ui.canvas("line", _draw_row)
-        ui.rule(shown="!none")
-        with ui.row("foot", pad=4, gap=4, shown="!none && touch"):
+        _palette()
+        ui.rule(shown="!none && !adding")
+        with ui.row("foot", pad=4, gap=4, shown="!none && touch && !adding"):
             for a, _w, icon, worded in TOOLS:
                 if a == "move":
                     ui.button(a, kind="bar", grow=True, marked="moving")
@@ -298,7 +414,7 @@ def blocks_page():
                     ui.button(a, icon=icon, kind="bar", grow=True)
                 else:
                     ui.button(a, icon=icon, kind="bar", alone=True, grow=True)
-        with ui.row("keys", pad=4, shown="!none && !touch"):
+        with ui.row("keys", pad=4, shown="!none && !touch && !adding"):
             ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare")
         with ui.popover("menu_pop", anchor="lines", w=220, close="menu_back", shown="menu"):
             with ui.menu("{menu_title}"):

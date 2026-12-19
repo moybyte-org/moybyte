@@ -13,7 +13,7 @@ from ws_helpers import shelf, select_on_home
 from runtime import blocks
 from runtime import moy_carts
 from runtime.editors_block import BlockEditor
-from blocks_helpers import go_to_insert
+from blocks_helpers import go_to_insert, pal_add, pal_items
 
 mk = blocks.make_block
 
@@ -232,9 +232,8 @@ def test_touch_a_chevron_folds_and_an_add_chip_adds_inside(tmp_path, desk):
     ax = ui._row_x(be.rows[j]) + ui._looks[j][0] + 4 * lay.fs + 2
     assert ui._row_part(j, ax) == "add"
     _tap_row(ws, j, ax)
-    assert ui.blk_menu is not None and ui.blk_menu["mode"] == "cat"
-    ui._blk_open_blocks("draw")
-    ui._blk_insert_chosen("cls")
+    assert ui.blk_pal is not None
+    pal_add(ui, "draw", "cls")
     assert [b["t"] for b in if2["c"]] == ["cls"]
 
 
@@ -250,9 +249,8 @@ def test_keys_and_pad_on_an_empty_hat_open_add_and_it_lands_inside(tmp_path, key
         ui._blk_a()
     else:
         ui._blk_a()
-    assert ui.blk_menu is not None and ui.blk_menu["mode"] == "cat"
-    ui._blk_open_blocks("draw")
-    ui._blk_insert_chosen("cls")
+    assert ui.blk_pal is not None
+    pal_add(ui, "draw", "cls")
     assert [b["t"] for b in be.program["scripts"][0]["c"]] == ["cls"]
 
 
@@ -316,8 +314,8 @@ def test_keyboard_n_adds_m_menus_g_moves_c_v_copy_and_paste(tmp_path):
     drv = _drv(ws)
     if1, mv, if2 = _script(be)
     _key(ws, drv, "n")
-    assert ui.blk_menu is not None and ui.blk_menu["mode"] == "cat"
-    ui.blk_menu = None
+    assert ui.blk_pal is not None
+    ui.pal("close")
     _key(ws, drv, "m")
     assert ui.blk_menu is not None and ui.blk_menu["mode"] == "actions"
     ui.blk_menu = None
@@ -371,8 +369,8 @@ def test_pad_y_adds_x_menus_and_select_with_up_moves(tmp_path):
     be = ui.blocks_ed
     if1, mv, if2 = _script(be)
     _pad(ws, pressed=("y",))
-    assert ui.blk_menu is not None and ui.blk_menu["mode"] == "cat"
-    ui.blk_menu = None
+    assert ui.blk_pal is not None
+    ui.pal("close")
     _pad(ws, pressed=("x",))
     assert ui.blk_menu["mode"] == "actions"
     ui.blk_menu = None
@@ -420,7 +418,7 @@ def test_the_block_menu_offers_what_the_row_can_do(tmp_path):
     assert B._ACT_DEL not in ui.blk_menu["items"] and B._ACT_MOVE not in ui.blk_menu["items"]
     ui.blk_menu["sel"] = ui.blk_menu["items"].index(B._ACT_DEL if False else B._ACT_ADD)
     ui._blk_menu_select()
-    assert ui.blk_menu["mode"] == "cat"
+    assert ui.blk_pal is not None and ui.blk_menu is None
 
 
 # -- stage 3: the value editor, by input ----------------------------------------
@@ -558,3 +556,103 @@ def test_a_ranges_type_opens_the_value_editor(tmp_path):
     assert ui.blk_val is not None and ui.blk_kbd is None
     ui.val("ok", "25")
     assert blk["p"]["times"] == 25
+
+
+# -- stage 4: the palette, by input ---------------------------------------------
+
+def test_the_palette_offers_statements_alone(tmp_path):
+    """The rail holds the categories with a statement (not Buttons, not
+    Math); a category lists its statements, never a hat or a reporter, the
+    When... its broadcast, and Variables its make-one row first."""
+    from runtime import block_editor_ui as B
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    ui.act("add")
+    _frames(ws)
+    p = ui.blk_pal
+    assert ui.s.adding and B.PAL_RECENT not in p["cats"]
+    assert "input" not in p["cats"] and "operators" not in p["cats"] and "events" in p["cats"]
+    for c in p["cats"]:
+        for item in pal_items(ui, c):
+            d = blocks.block_def(item)
+            assert d is None or d["shape"] in (blocks.SHAPE_STATEMENT, blocks.SHAPE_CBLOCK), item
+    assert "broadcast" in pal_items(ui, "events")
+    assert pal_items(ui, "variables")[0] == B._NEW_VAR_ITEM
+    assert [r.label for r in ui.s.pitems][:1] == ["+ new variable"]
+
+
+def test_keys_add_from_the_palette_where_i_says_and_find_by_slash(tmp_path):
+    from runtime import block_editor_ui as B
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    drv = _drv(ws)
+    if1, mv, if2 = _script(be)
+    be.cur = _row_of(be, mv)
+    _key(ws, drv, "n")
+    _frames(ws)
+    assert ui.s.adding and ui.s.pal_where == "Inside if"
+    _key(ws, drv, "i")                                   # the next place: after the if
+    assert ui.s.pal_where == "After if"
+    pal_add(ui, "draw", "cls")
+    assert ui.blk_pal is None and be.program["scripts"][1]["c"][1]["t"] == "cls"
+    _frames(ws)
+    assert not ui.s.adding
+    _key(ws, drv, "n")                                   # Recent heads the rail now
+    assert ui.blk_pal["cats"][0] == B.PAL_RECENT and pal_items(ui, B.PAL_RECENT) == ["cls"]
+    _key(ws, drv, "/")
+    _frames(ws)
+    assert ui.s.seeking
+    ui.pal("find", "screen")
+    assert [it[0] for it in ui.blk_pal["items"]] == ["cls"]
+    ui.pal("find", None)
+    _key(ws, drv, "\b")                                 # Backspace closes it
+    assert ui.blk_pal is None
+
+
+def test_a_pad_walks_the_rail_and_the_list_and_adds_with_a(tmp_path):
+    from runtime import host_app, ui_draw
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    ui_draw.input_kind("pad")
+    be.cur = 0
+    _pad(ws, pressed=("y",))
+    _frames(ws)
+    p = ui.blk_pal
+    drv = host_app.ConsoleDriver(ws)
+
+    def press(b):
+        drv.press(b)
+        drv.frame(1 / 30)
+        drv.release(b) if hasattr(drv, "release") else None
+        drv.frame(1 / 30)
+
+    first = p["cat"]
+    press("left")                                        # onto the rail
+    press("down")                                        # the next category
+    assert p["cat"] != first and ui.s.pcat == p["cat"]
+    press("right")                                       # back onto its list
+    want = p["items"][0][0]
+    press("a")
+    assert ui.blk_pal is None
+    assert want.startswith("\x00") or be.program["scripts"][0]["c"][0]["t"] == want
+
+
+def test_a_finger_picks_a_category_and_a_block(tmp_path):
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    ui_draw.input_kind("touch")
+    be.cur = 0
+    ui.act("add")
+    _frames(ws)
+    assert ui.s.adding and ui.s.pal_sizes.count(" ") == 1      # no hints under touch
+    pal_add(ui, "actors", "move_actor_by")
+    assert be.program["scripts"][0]["c"][0]["t"] == "move_actor_by"
+    ui.act("add")
+    _frames(ws)
+    ui.pal("close")
+    _frames(ws)
+    assert not ui.s.adding and ui.blk_pal is None

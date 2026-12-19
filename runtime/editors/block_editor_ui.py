@@ -5,7 +5,7 @@
 #   BlockEditorUI.save_blocks       compile-on-save to the cart's source
 #   BlockEditorUI.graduate_to_code  the one-way graduation to code
 """The block editor's UI layer (issue #29 Part 2): the structured outline of a
-cart's block program, its insert menu, and the number/name/text prompts.
+cart's block program, its palette, its menus and pickers, and the name/text prompts.
 
 Two layers, the same split as the console's other sub-editors:
   * BlockEditor (runtime/editors/editors_block.py) -- the pure tree-edit core: flattens the
@@ -60,13 +60,12 @@ PICK_CELL = 64
 VAL_W = 360
 VAL_TWO = 340
 
-# The insert menu (category list, then the block list for the chosen category,
-# then for some slots a small option picker) is the page's popover, its keys the
-# engine's; B backs out one level.
+# The menus (a block's actions, a slot's options, variables or reporters) are
+# the page's popover, its keys the engine's; B closes one.
 _BLK_MENU_ROWS = 10
 
 # The menu's caption by its mode.
-MENU_TITLES = {"cat": "Pick a kind", "blk": "Pick a block", "dropdown": "Pick one",
+MENU_TITLES = {"dropdown": "Pick one",
                "variable": "Pick a variable", "valvar": "Pick a variable", "list": "Pick a list",
                "expr": "Pick a value", "actions": "Block actions",
                "proc": "Edit this block"}
@@ -79,7 +78,7 @@ _KBD_CAPTIONS = {"text": "Text"}
 # In-row slot editing: tapping/right-step on a selected block cycles to its NEXT
 # editable slot; that slot is highlighted, and A opens its editor (number bump,
 # variable/dropdown picker, expr -> a nested expression insert).
-# Kid-facing category names for the insert menu (the catalog ids are terse keys).
+# Kid-facing category names for the palette (the catalog ids are terse keys).
 _CAT_LABEL = {
     "events": "When...", "control": "Control", "draw": "Draw", "input": "Buttons",
     "variables": "Variables", "lists": "Lists", "actors": "Sprite", "looks": "Looks",
@@ -159,6 +158,66 @@ _HINTS = {
 }
 _HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
 _HINTS_CARD = (("back", "Cancel"),)
+_HINTS_PAL = {
+    "tdeck": (("I", "Where"), ("/", "Search"), ("change", "Pane"), ("back", "Close")),
+    "keys": (("I", "Where"), ("/", "Search"), ("change", "Pane"), ("back", "Close")),
+    "pad": (("change", "Pane"), ("confirm", "Add"), ("back", "Close")),
+}
+
+
+# The palette's own category: the blocks added last, newest first.
+PAL_RECENT = "recent"
+PAL_RECENT_N = 8
+_PAL_NEW = {_blocks_mod.CAT_VARIABLES: (_NEW_VAR_ITEM, _NEW_VAR_LABEL),
+            _blocks_mod.CAT_LISTS: (_NEW_LIST_ITEM, _NEW_LIST_LABEL),
+            _blocks_mod.CAT_PROCS: (_NEW_PROC_ITEM, _NEW_PROC_LABEL)}
+
+
+def _statement(t):
+    """Whether block type `t` stands in a script: a statement or a C-block
+    (a hat heads one, a reporter goes in a slot)."""
+    d = _blocks_mod.block_def(t)
+    return d is not None and d["shape"] in (_blocks_mod.SHAPE_STATEMENT, _blocks_mod.SHAPE_CBLOCK)
+
+
+def palette_filled(d):
+    """A catalog block's label as a new block reads: each slot its default,
+    one with none its name ("move by {dx} {dy}" reads "move by 2 0")."""
+    label = d.get("palette_label") or d["label"]
+    for slot in d.get("slots", ()):
+        v = slot.get("default")
+        if v is not None:
+            label = label.replace("{%s}" % slot["name"], str(v))
+    label = label.replace("{", "").replace("}", "")
+    while "  " in label:
+        label = label.replace("  ", " ")
+    return label.strip()
+
+
+def palette_items(be, cat, recent=()):
+    """(item, label) for the statements category `cat` offers: its make-one
+    row first where it has one, My Blocks' calls, the recent's `recent`;
+    never a hat or a reporter."""
+    if cat == PAL_RECENT:
+        return [(t, palette_filled(_blocks_mod.block_def(t))) for t in recent]
+    out = []
+    if cat in _PAL_NEW:
+        out.append(_PAL_NEW[cat])
+    if cat == _blocks_mod.CAT_PROCS:
+        for n in (be.proc_names() if be is not None else []):
+            out.append((_CALL_PREFIX + n, "call " + n))
+        return out
+    for t in _blocks_mod.blocks_in_category(cat):
+        if _statement(t):
+            out.append((t, palette_filled(_blocks_mod.block_def(t))))
+    return out
+
+
+def palette_cats():
+    """The categories that hold a statement, in the catalog's order (the
+    Buttons and the Math are reporters alone)."""
+    return [c for c in _blocks_mod.categories()
+            if c in _PAL_NEW or any(_statement(t) for t in _blocks_mod.blocks_in_category(c))]
 
 
 def _blk_plain_label(label):
@@ -267,7 +326,7 @@ class _Damage:
 
 
 class BlockEditorUI:
-    """The structured-outline UI over a cart's block program: cursor + insert menu
+    """The structured-outline UI over a cart's block program: cursor + palette
     + inline prompts (draw + input/pointer). One instance lives on Workstation
     (`self.block_ui`), built at its first use and let go as the Editor is left
     (`Workstation.release_editor`); `ws.block_ui.build()` is
@@ -288,13 +347,17 @@ class BlockEditorUI:
         # the structured-outline UI state. `blocks_ed` is built lazily on first open.
         self.blocks_ed = None         # BlockEditor while menu_view == "blocks"
         self.blk_slot = 0             # which slot of the selected block is highlighted
-        self.blk_menu = None          # active insert menu state dict, or None
+        self.blk_menu = None          # the open menu's state dict, or None
         self.blk_status = None        # last block-editor SAVE result text
         self.blk_protect = False      # block editor opened on a hand-written-code cart
         self.blk_graduated = False    # cart has GRADUATED (Stage 8): blocks read-only
         self.blk_kbd = None           # inline name-entry prompt state dict, or None
         self.blk_pick = None          # the number picker's state dict, or None
         self.blk_val = None           # the value editor's (or the colour picker's) state, or None
+        self.blk_pal = None           # the palette's state, or None
+        self._paletted = 0            # the palette the page shows (0 none)
+        self._pal_cat = None          # the category the palette opened on last
+        self._recent = []             # the block types added from it, newest first
         self._valued = 0              # the value editor the page shows (0 none)
         self._pick_gen = 0            # the pickers opened, each its number
         self._picked = 0              # the picker the page shows (0 none)
@@ -507,9 +570,9 @@ class BlockEditorUI:
         self.blk_slot = 0          # a new selection resets the slot highlight
 
     def _blk_a(self):
-        """The A/primary action in the outline: open the insert menu on a `+` row,
+        """The A/primary action in the outline: open the palette on a `+` row,
         or edit the highlighted slot of the selected block (a c-block with no slots
-        falls back to opening the insert menu for its body's first gap)."""
+        falls back to opening the palette for its body)."""
         be = self.blocks_ed
         if be is None:
             return
@@ -547,11 +610,141 @@ class BlockEditorUI:
         if slots:
             self.blk_slot = (self.blk_slot + d) % len(slots)
 
-    # -- the insert menu (category -> block, plus slot pickers) --------------
+    # -- the palette: a category rail beside its statements -----------------
     def _blk_open_categories(self):
-        """Open the modal insert menu at the category level."""
-        self.blk_menu = {"mode": "cat", "sel": 0, "top": 0,
-                         "items": _blocks_mod.categories()}
+        """Open the palette over the outline: the categories beside the
+        current one's statements (Recent first where a block was added),
+        where an add goes named over them."""
+        be = self.blocks_ed
+        if be is None:
+            return
+        self.blk_menu = None
+        cats = ([PAL_RECENT] if self._recent else []) + palette_cats()
+        cat = self._pal_cat if self._pal_cat in cats else cats[0]
+        self._pick_gen += 1
+        self.blk_pal = {"gen": self._pick_gen, "cats": cats, "cat": cat, "find": None,
+                        "items": palette_items(be, cat, self._recent)}
+
+    def _pal_where(self):
+        """Where an add from the palette goes, in words: "Inside if",
+        "After repeat", "In this script"."""
+        be = self.blocks_ed
+        ts = be.places() if be is not None else []
+        if not ts:
+            return "Here"
+        where, b, _parent, _i = ts[be.scope() % len(ts)]
+        d = _blocks_mod.block_def(b.get("t")) if b is not None else None
+        if d is None or d["shape"] == _blocks_mod.SHAPE_HAT:
+            return "In this script"
+        word = _blk_plain_label(d.get("palette_label") or d["label"]).split(" ")[0]
+        return ("Inside " if where == "in" else "After ") + word
+
+    def _pal_vals(self, p):
+        """The page's palette for state `p`: (where an add goes, its
+        split's sizes (its head, its lists and, but under touch, its hints),
+        the categories, the current one's key, its rows)."""
+        lay = self.block_layout
+        pu = self._page_unit()
+        head = (lay.hit or 24 * lay.fs) + 4 * lay.fs
+        keys = 0 if _ui_draw.input_kind() == "touch" else _ui_draw.font("ui")[3] * lay.fs + 16 * lay.fs
+        return (self._pal_where(), "%d 1* %d" % (head // pu, keys // pu) if keys else "%d 1*" % (head // pu),
+                [dict(k=c, label=self._pal_cat_word(c)) for c in p["cats"]],
+                p["cat"], self._pal_rows(p))
+
+    def _pal_cat_word(self, c):
+        return "\u2605 Recent" if c == PAL_RECENT else _CAT_LABEL.get(c, c)
+
+    def _pal_rows(self, p):
+        return [dict(k=str(i), label=p["items"][i][1]) for i in range(len(p["items"]))]
+
+    def pal(self, verb, arg=None):
+        """The palette's verb, from its page: "cat" a category picked,
+        "add" row `arg` added at the cursor, "where" the next place an add
+        can go, "find" the statements whose words hold `arg` (None: the
+        category again), "close"."""
+        p = self.blk_pal
+        be = self.blocks_ed
+        if p is None or be is None:
+            return
+        if verb == "close":
+            self.blk_pal = None
+        elif verb == "cat":
+            if arg in p["cats"]:
+                p["cat"] = self._pal_cat = arg
+                p["find"] = None
+                p["items"] = palette_items(be, arg, self._recent)
+                self.run("pal_listed", (arg, self._pal_rows(p)))
+        elif verb == "find":
+            p["find"] = arg
+            if arg is None:
+                p["items"] = palette_items(be, p["cat"], self._recent)
+            else:
+                want = arg.strip().lower()
+                p["items"] = [it for c in palette_cats() for it in palette_items(be, c)
+                              if want and want in it[1].lower() and not it[0].startswith("\x00new")]
+            self.run("pal_listed", (p["cat"], self._pal_rows(p)))
+        elif verb == "where":
+            be.next_scope()
+            self.run("pal_placed", self._pal_where())
+        elif verb == "add":
+            i = int(arg)
+            if 0 <= i < len(p["items"]):
+                self.blk_pal = None
+                self._pal_add(p["items"][i][0])
+        self.ws.mark_dirty()
+
+    def draw_pal_cat(self, cv, k, x, y, w, h):
+        """A palette category's row: its colour's stripe at its left, its
+        name."""
+        fs = self.block_layout.fs
+        if k != PAL_RECENT:
+            cv.rect(x, y + fs, 3 * fs, h - 2 * fs, self._cat_color(k))
+        self._pal_print(cv, self._pal_cat_word(k), x + 8 * fs, y, h)
+
+    def draw_pal_item(self, cv, i, x, y, w, h):
+        """A palette statement's row: its category's bar, its picture and
+        its words as a new block reads."""
+        p = self.blk_pal
+        if p is None or not 0 <= i < len(p["items"]):
+            return
+        fs = self.block_layout.fs
+        item, label = p["items"][i]
+        d = _blocks_mod.block_def(item)
+        cat = d["category"] if d is not None else (p["cat"] if p["cat"] != PAL_RECENT else "control")
+        col = self._cat_color(cat)
+        cv.rect(x + 2 * fs, y + 2 * fs, 3 * fs, h - 4 * fs, col)
+        lx = x + 10 * fs
+        if d is not None and item in _pictures.names():
+            pic = self.block_layout.pic
+            _pictures.draw(cv, item, lx, y + (h - _pictures.SIZE * pic) // 2, col, pic)
+            lx += _pictures.SIZE * pic + 4 * fs
+        self._pal_print(cv, label, lx, y, h)
+
+    def _pal_print(self, cv, word, x, y, h):
+        """`word` in the UI face, in the theme's ink, centred down a row `h`
+        tall at `y`."""
+        was = _ui_font.print_face("ui")
+        lh = _ui_font.print_size("Ag", self.block_layout.fs)[1]
+        cv.print(word, x, y + (h - lh) // 2, self.ws.theme_colors["ink"], 1)
+        _ui_font.print_font(was)
+
+    def _pal_add(self, item):
+        """Palette item `item` at the cursor's place: a block (kept among
+        the recent), a call, or a make-one row's new variable, list or block."""
+        if item == _NEW_VAR_ITEM:
+            self._blk_new_variable()
+        elif item == _NEW_LIST_ITEM:
+            self._blk_new_list()
+        elif item == _NEW_PROC_ITEM:
+            self._blk_new_proc()
+        elif item[:len(_CALL_PREFIX)] == _CALL_PREFIX:
+            self._blk_insert_call(item[len(_CALL_PREFIX):])
+        else:
+            if item in self._recent:
+                self._recent.remove(item)
+            self._recent.insert(0, item)
+            del self._recent[PAL_RECENT_N:]
+            self._blk_insert_chosen(item)
 
     # -- copy / paste / duplicate / move + undo (#93) ------------------------
     def _blk_open_actions(self):
@@ -627,28 +820,6 @@ class BlockEditorUI:
             self.blk_slot = 0
             self.blk_status = "DELETED"
 
-    def _blk_open_blocks(self, category):
-        ids = _blocks_mod.blocks_in_category(category)
-        # Events are the lifecycle hats -- they live at the top level and the empty
-        # program already has all three, so they're not insertable into a body.
-        if category == _blocks_mod.CAT_EVENTS:
-            ids = []
-        # Variables: head the list with "+ new variable" so creating + naming one is
-        # the first, obvious thing in the category (#29 Bug 2).
-        if category == _blocks_mod.CAT_VARIABLES:
-            ids = [_NEW_VAR_ITEM] + list(ids)
-        # Lists: the same affordance -- "+ new list" heads the category (#48).
-        if category == _blocks_mod.CAT_LISTS:
-            ids = [_NEW_LIST_ITEM] + list(ids)
-        # My Blocks (#48): "+ new block" heads the category, then one "call NAME" row
-        # per defined proc (the catalog's own proc_def/call ids never list here).
-        if category == _blocks_mod.CAT_PROCS:
-            be = self.blocks_ed
-            names = be.proc_names() if be is not None else []
-            ids = [_NEW_PROC_ITEM] + [_CALL_PREFIX + n for n in names]
-        self.blk_menu = {"mode": "blk", "cat": category, "sel": 0, "top": 0,
-                         "items": ids}
-
     def _blk_menu_label(self, i):
         """The display label for menu item i (a category name or a block label)."""
         m = self.blk_menu
@@ -672,11 +843,6 @@ class BlockEditorUI:
             return _ACT_LABELS[item]
         if item in _PROC_LABELS:
             return _PROC_LABELS[item]
-        if m["mode"] == "cat":
-            return _CAT_LABEL.get(item, item).upper()
-        if m["mode"] == "blk":
-            d = _blocks_mod.block_def(item)
-            return _blk_plain_label(d["label"]) if d else item
         if m["mode"] in ("dropdown", "variable", "valvar", "list"):
             return str(item)
         return str(item)
@@ -711,13 +877,6 @@ class BlockEditorUI:
             self._blk_do_action(item)
         elif m["mode"] == "proc":
             self._blk_do_proc_action(item)
-        elif m["mode"] == "cat":
-            self._blk_open_blocks(item)
-        elif m["mode"] == "blk":
-            if item[:len(_CALL_PREFIX)] == _CALL_PREFIX:   # "call NAME" (#48)
-                self._blk_insert_call(item[len(_CALL_PREFIX):])
-            else:
-                self._blk_insert_chosen(item)
         elif m["mode"] == "dropdown":
             self.blocks_ed.set_slot(m["slot"], item, m["block"])
             self.blk_menu = None
@@ -731,14 +890,8 @@ class BlockEditorUI:
             self.blk_menu = None
 
     def _blk_menu_back(self):
-        """Back out one menu level (block list -> categories), or close the menu."""
-        m = self.blk_menu
-        if not m:
-            return
-        if m["mode"] == "blk":
-            self._blk_open_categories()
-        else:
-            self.blk_menu = None
+        """Close the menu."""
+        self.blk_menu = None
 
     def _blk_insert_chosen(self, type_id):
         """Insert the chosen block type at the cursor and close the menu."""
@@ -1062,6 +1215,11 @@ class BlockEditorUI:
         self._pick_gen += 1
         self.blk_val = {"gen": self._pick_gen, "kind": "col", "block": block, "slot": name, "col": i}
 
+    def _page_unit(self):
+        """The pixels a page unit is (a split's sizes are in them): 1 on
+        the desk, else the font scale."""
+        return 1 if self._desk() else self.block_layout.fs
+
     def _val_w(self):
         """The value editor's card's width: the row's, less a margin, at
         most VAL_W."""
@@ -1206,6 +1364,9 @@ class BlockEditorUI:
         `InputPolicy.cancel`); False where none is open."""
         if self.blk_val is not None:
             self.val_close()
+            return True
+        if self.blk_pal is not None:
+            self.pal("close")
             return True
         if self.blk_kbd is None:
             return False
@@ -1477,6 +1638,20 @@ class BlockEditorUI:
         cancel key closing a prompt."""
         ws = self.ws
         i = ws.input
+        if self.blk_pal is not None and self.blk_kbd is None:
+            p = self.blk_pal
+            if p["find"] is None and (i.pressed("b") or i.last_key in (8, 127)):
+                self.pal("close")
+                return
+            if p["find"] is None and i.last_key == ord("i"):
+                self.pal("where")
+                return
+            if p["find"] is None and i.last_key == ord("/"):
+                self.run("pal_seek")
+                return
+            self._sync()
+            self.page().keys(i)
+            return
         if self.blk_val is not None and self.blk_kbd is None:
             if i.pressed("b"):
                 self.val_close()
@@ -1653,7 +1828,7 @@ class BlockEditorUI:
         cv = ws.sys_canvas
         pg = self.page()
         up = (self.blk_menu is not None or self.blk_kbd is not None or self.blk_pick is not None
-              or self.blk_val is not None)
+              or self.blk_val is not None or self.blk_pal is not None)
         pg.band = self.blk_kbd is not None          # a prompt's keys in the band
         self._host.begin(cv, ws.theme_colors, r, desk, False, not up)
         self._sync()
@@ -1676,6 +1851,13 @@ class BlockEditorUI:
             self._asked = 0
             if self.s.asking:
                 self.run("asked")
+        p = self.blk_pal
+        if p is not None and p["gen"] != self._paletted:
+            self._paletted = p["gen"]
+            self.run("paletted", self._pal_vals(p))
+        elif p is None and self._paletted:
+            self._paletted = 0
+            self.run("unpaletted")
         v = self.blk_val
         if v is not None and v["gen"] != self._valued:
             self._valued = v["gen"]
@@ -1734,7 +1916,8 @@ class BlockEditorUI:
                                        for i in range(13)))
                 self._at_shown = None           # the rows made again: the cursor's marked anew
         kind = _ui_draw.input_kind()
-        mv = 2 if self.blk_val is not None or self.blk_pick is not None else 1 if be.moving() else 0
+        mv = (3 if self.blk_pal is not None else 2 if self.blk_val is not None or self.blk_pick is not None
+              else 1 if be.moving() else 0)
         if kind is not self._hint_kind or mv != self._hint_moving:
             self._hint_kind = kind
             self._hint_moving = mv
@@ -2161,7 +2344,9 @@ class BlockEditorUI:
         while a value's card is up its Cancel."""
         kind = _ui_draw.input_kind()
         be = self.blocks_ed
-        if self.blk_val is not None or self.blk_pick is not None:
+        if self.blk_pal is not None:
+            items = _HINTS_PAL.get(kind, _HINTS_PAL["keys"])
+        elif self.blk_val is not None or self.blk_pick is not None:
             items = _HINTS_CARD
         elif be is not None and be.moving():
             items = _HINTS_MOVING

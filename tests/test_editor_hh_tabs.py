@@ -13,6 +13,7 @@ sys.path.insert(0, ROOT)
 from runtime import host_app                # noqa: E402
 from runtime import ui_draw                 # noqa: E402
 from ws_helpers import settle_badges  # noqa: E402
+from blocks_helpers import pal_row_at  # noqa: E402
 
 DT = 1 / 30
 
@@ -574,32 +575,39 @@ def test_add_opens_the_menu_and_a_pick_inserts_the_block(hh):
     be.cur = next(i for i, r in enumerate(be.rows) if r.kind == "insert")
     n = len(be.rows)
     _tap(drv, page.rect_of("add"))
-    assert bu.blk_menu is not None and bu.blk_menu["mode"] == "cat"
-    _tap(drv, _item(bu, page, "Control"))
-    assert bu.blk_menu["mode"] == "blk"
-    _tap(drv, _item(bu, page, "forever"))
-    assert bu.blk_menu is None
+    assert bu.blk_pal is not None
+    for _ in range(3):                    # the palette laid out where a finger finds it
+        ws.mark_dirty()
+        drv.frame(DT)
+    drv.click(*pal_row_at(bu, "cats", bu.blk_pal["cats"].index("control")))
+    for _ in range(2):
+        drv.frame(DT)
+    assert bu.blk_pal["cat"] == "control"
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(DT)
+    drv.click(*pal_row_at(bu, "items", [it[0] for it in bu.blk_pal["items"]].index("forever")))
+    for _ in range(2):
+        drv.frame(DT)
+    assert bu.blk_pal is None
     assert len(be.rows) > n
     assert any(r.kind == "block" and r.block.get("t") == "forever" for r in be.rows)
 
 
-def test_the_menus_keys_are_the_engines_and_b_steps_back(hh):
+def test_the_palettes_keys_are_the_engines_and_b_closes_it(hh):
     ws, drv, bu, page = _blocks(hh)
     bu.act("add")
-    drv.press("down")
     drv.frame(DT)
-    drv.press("a")
-    for _ in range(2):
+    first = bu.blk_pal["cat"]
+    for b in ("left", "down", "right"):    # onto the rail, the next kind, back on its list
+        drv.press(b)
         drv.frame(DT)
-    assert bu.blk_menu["mode"] == "blk", "the second kind opened"
+        drv.frame(DT)
+    assert bu.blk_pal["cat"] != first, "the second kind opened"
     drv.press("b")
     drv.frame(DT)
     drv.frame(DT)
-    assert bu.blk_menu["mode"] == "cat"
-    drv.press("b")
-    drv.frame(DT)
-    drv.frame(DT)
-    assert bu.blk_menu is None
+    assert bu.blk_pal is None
     assert ws.menu_view == "blocks"
 
 

@@ -267,7 +267,7 @@ def test_block_editor_add_tool_tap_opens_menu(tmp_path):
     drv.click(bx + bw // 2, by + bh // 2)
     for _ in range(3):
         drv.frame(1 / 30)
-    assert ws.block_ui.blk_menu is not None and ws.block_ui.blk_menu["mode"] == "cat"
+    assert ws.block_ui.blk_pal is not None
 
 
 def test_block_editor_cursor_nav_works(tmp_path):
