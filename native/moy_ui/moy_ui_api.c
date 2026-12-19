@@ -197,6 +197,9 @@ void moy_ui_over_put(moy_ui_over_t *o, int k, const int32_t *v) {
         case MOY_UI_OV_NUMBER:
             o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_NUMBER : o->flags2 & ~MOY_UI_O2_NUMBER;
             break;
+        case MOY_UI_OV_PEEK:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PEEK : o->flags2 & ~MOY_UI_O2_PEEK;
+            break;
         default: break;
     }
 }

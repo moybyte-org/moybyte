@@ -1783,6 +1783,14 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         N->btn |= BT_HERO;
         return add_prop(e, node, name, src, repr, PK_LIT, 1);
     }
+    if (!strcmp(name, "look") && kind == UIT_TABLE) {
+        // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts
+        // drawn cut, no fade over it
+        if (strcmp(src, "peek"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("table look=%s: \"peek\"", "table look=%s"), src);
+        N->lit |= TB_PEEK;
+        return add_prop(e, node, name, src, repr, PK_LIT, 1);
+    }
     if (kind == UIT_STEPPER && (!strcmp(name, "grow") || !strcmp(name, "tone"))) {
         // a fill along a row (BT_GROW); its value's ink, ink or dim (`lit`)
         if (name[0] == 'g') {

@@ -52,6 +52,7 @@ enum {
     MOY_UI_OV_TYPING,
     MOY_UI_OV_NAME,
     MOY_UI_OV_NUMBER,
+    MOY_UI_OV_PEEK,
     MOY_UI_OV_COUNT
 };
 
@@ -140,6 +141,7 @@ enum {
 #define MOY_UI_O2_TYPING 0x10
 #define MOY_UI_O2_NAME 0x20
 #define MOY_UI_O2_NUMBER 0x40
+#define MOY_UI_O2_PEEK 0x80
 
 typedef struct {
     const char *name;
@@ -191,6 +193,7 @@ typedef struct {
     {"typing", MOY_UI_KIND_FLAG, MOY_UI_AT_FLAGS2, 4}, \
     {"name", MOY_UI_KIND_FLAG, MOY_UI_AT_FLAGS2, 5}, \
     {"number", MOY_UI_KIND_FLAG, MOY_UI_AT_FLAGS2, 6}, \
+    {"peek", MOY_UI_KIND_FLAG, MOY_UI_AT_FLAGS2, 7}, \
 }
 
 #endif

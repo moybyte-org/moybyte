@@ -1516,7 +1516,7 @@ SCHEMA = {
     "rows": dict(_C, cur="lit", current="lit", empty="text", filter="lit", changed="action1", group="lit",
                  dir="lit", by="lit", check="lit", pick="lit"),
     "table": dict(_C, cur="lit", cols="lit", changed="action1", on="action1", empty="text", hint="text", focus="cond",
-                  row="int"),
+                  row="int", look="lit"),
     "col": dict(_C, text="text"),
     "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", new="action0",
                   changed="action1", group="lit", pad="int", flow="lit", look="lit", tone="text",
@@ -2009,7 +2009,9 @@ def table(model_name, **p):
     """Rows as a table: a header of cols=, one `col` child per column; or,
     with `row=` (a row's height: a literal in the page's unit, or an int
     state, pixels the host measured) and one `canvas` child, each row drawn
-    by that canvas, `draw(cv, x, y, w, h, row)` handed its row."""
+    by that canvas, `draw(cv, x, y, w, h, row)` handed its row.
+    `look="peek"`: on a placed page its rows run flat to its view's edge,
+    the row the edge cuts drawn cut, with no fade over it."""
     return _list("table", model_name, p, _caller())
 
 

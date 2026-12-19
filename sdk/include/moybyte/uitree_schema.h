@@ -67,6 +67,7 @@ static const char *const ut_kind_names_[] = {
 #define UT_LOOK_SHELF "shelf"
 #define UT_LOOK_ICONS "icons"
 #define UT_LOOK_COLUMN "column"
+#define UT_LOOK_PEEK "peek"
 #define UT_LOOK_KEYS "keys"
 #define UT_LOOK_RING "ring"
 #define UT_SIZE_FIT "fit"

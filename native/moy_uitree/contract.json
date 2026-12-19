@@ -2046,6 +2046,10 @@
     "row": {
      "type": "int",
      "level": 2
+    },
+    "look": {
+     "type": "word:peek",
+     "level": 2
     }
    }
   },

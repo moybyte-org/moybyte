@@ -167,6 +167,8 @@ enum { TS_FLAT = 1, TS_BADGE = 2, TS_SECRET = 4 };
 enum { TV_FOLLOW = 1, TV_WRAP = 2, TV_PROSE = 4, TV_WELL = 8, TV_GUTTER = 16 };
 // a scroll node's lit: follow=
 enum { SC_FOLLOW = 1 };
+// a table's lit: look="peek"
+enum { TB_PEEK = 1 };
 // A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero"
 // (`btn`).
 enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4 };

@@ -976,9 +976,12 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         if (any && !part) {
             // the row the view's foot cuts draws clipped to it, and the
             // fade, a row tall, lies over what shows of it (the desk's
-            // Files ends its view half a row into one); a part's table
-            // draws them over its parts (mua_parts_close)
-            mua_edge_fades(c, s, view, count * rh, offset, MOY_UI_DEFAULT, 1, rh);
+            // Files ends its view half a row into one), but on a peek
+            // table, whose cut row shows flat; a part's table draws them
+            // over its parts (mua_parts_close)
+            if (!(o->flags2 & MOY_UI_O2_PEEK)) {
+                mua_edge_fades(c, s, view, count * rh, offset, MOY_UI_DEFAULT, 1, rh);
+            }
             mua_thumb_track(c, kp, view, count * rh, offset);
             mua_thumb(c, s, view, count * rh, offset);   // as a region's (mua_nest_close)
         }
@@ -1020,10 +1023,11 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         c->tp.carry = (uint8_t)(carry && valid && mua_armed(c) && c->fl.stage != 0);
         c->tp.keep = (uint8_t)keeping;
         c->tp.np = (uint8_t)(o->has_across && nc < 256 ? nc : 1);
-        // (rows side by side, rows the app scrolls itself, and rows exactly as tall as the view --
-        // a page at a time, which a fade a row tall would veil whole -- fade at no edge)
+        // (rows side by side, rows the app scrolls itself, rows exactly as tall as the view --
+        // a page at a time, which a fade a row tall would veil whole -- and a peek table's,
+        // its cut row flat, fade at no edge)
         c->tp.fade = (uint8_t)(placed && !xa && !cl && !o->has_offset && rh != view.h && pv.x0 < pv.x1 &&
-                               pv.y0 < pv.y1);
+                               pv.y0 < pv.y1 && !(o->flags2 & MOY_UI_O2_PEEK));
         if (xa) {
             c->tp.w = (int16_t)(ph > 0 && ph < view.h ? ph : view.h);   // a row's height
         }

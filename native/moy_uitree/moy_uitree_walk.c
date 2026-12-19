@@ -3549,6 +3549,10 @@ static UIT_OWN_FRAME void draw_table(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         moy_ui_over_put(&o, MOY_UI_OV_PART, part);
         moy_ui_over_put(&o, MOY_UI_OV_BAR, &one);
     }
+    if (N->lit & TB_PEEK) {
+        int32_t one = 1;
+        moy_ui_over_put(&o, MOY_UI_OV_PEEK, &one);      // look="peek": its cut row flat
+    }
     int32_t out[2] = {at, 0};
     moy_ui_api_table(c, s, span_of("", 0), (const uint8_t *)B->p, cols_n, (const uint8_t *)B->p + cols_n,
                      B->n - cols_n, at, &o, out);

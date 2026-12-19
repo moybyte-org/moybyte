@@ -4,7 +4,8 @@ desk Editor's Blocks pane alike (docs/media/look_2026-10/EDITOR_LAYOUT.md's
 scripts or on the stage, as many as the row holds) and the last edit's word
 at the head's end, or "You levelled up to code!" on a cart that graduated;
 the outline of the picked object's scripts as a table whose canvas draws
-each row, the blocks stacked with no row between them: a hat in its
+each row (`look="peek"`: the rows run flat to its foot, the next one cut
+there), the blocks stacked with no row between them: a hat in its
 category's colour, a statement on a plate with its category's bar,
 indented by depth, a body's spine down its blocks to a foot on its last,
 its fold chevron where it has blocks and its add chip where it has none,
@@ -402,7 +403,7 @@ def blocks_page():
             ui.label("You levelled up to code!", tone="value", shown="graduated")
             ui.label("{status}", tone="dim", align="end", shown="status && !graduated")
         with ui.row("body", grow=True, shown="!none && !adding"):
-            with ui.table("lines", cur="at", row="{row_h}", changed="picked", on="opened"):
+            with ui.table("lines", cur="at", row="{row_h}", changed="picked", on="opened", look="peek"):
                 ui.canvas("line", _draw_row)
         _palette()
         ui.rule(shown="!none && !adding")
