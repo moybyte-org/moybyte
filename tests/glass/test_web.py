@@ -1234,11 +1234,14 @@ MESH_ID = "moymesh"
 MESH_SVC = ("window.__moyState().then(function (s) { return 'MESH ' + JSON.stringify("
             "{cart: s.cart, svc: s.svc, devs: s.devs}); })")
 MESH_TEXT = "hi-from-the-page"
+# The radio's owner where the board has one: an image without the LoRa stack
+# has no moy_lora module (board.toml's `lora` row, MOY_LORA_STACK).
+RADIO_OWNER = "__import__('moy_lora').owner()" if "lora" in glass.CAPS else "None"
 SVC_LOOK = ("(lambda s: (s.info(), __import__('moycore').svc_budget(), "
-            "s.prefs.rows('moymesh').get('log', None), __import__('moy_lora').owner(), "
+            "s.prefs.rows('moymesh').get('log', None), %s, "
             "__import__('moy_log').read(0, 32), __import__('moy_net').live_stats()[16:18]) "
             "if s else None)"
-            "(__import__('zero_host').SERVICES[0])")
+            "(__import__('zero_host').SERVICES[0])" % RADIO_OWNER)
 
 
 MEM_LOOK = ("(lambda e: (__import__('gc').collect(), e.idf_heap_info(%d), "
@@ -2470,8 +2473,10 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
     folder = "moybyte.moybyte_island.moy"
     src = ROOT / "system_carts" / folder
     dst = CARTS + "/" + folder
+    taken = []
     try:
         with zero.repl() as r:
+            taken = _room_for(zero, r, src)
             r.mkdirs(dst)
             for p in sorted(src.iterdir()):
                 r.write(dst + "/" + p.name, p.read_bytes())
@@ -2491,6 +2496,59 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
     finally:
         with zero.repl() as r:
             r.remove(dst)
+            _room_back(r, taken)
+
+
+def _room_for(zero, r, src):
+    """Room in the store for host folder `src` and FILL_SLACK blocks beside
+    it, made where the store as found has none: the carts the flash
+    installed (`[roster] install`), the largest first, taken off with their
+    install records, as a person makes room for a cart. The C3's store holds
+    Moybyte Island only so. -> what was taken, for `_room_back`."""
+    bs, free = r.eval("(lambda s: (s[0], s[3]))(__import__('os').statvfs(%r))" % STORE)
+    need = 1 + FILL_SLACK + sum(-(-p.stat().st_size // bs) for p in src.iterdir())
+    if free >= need:
+        return []
+    tree = r.tree(CARTS)
+    installs = board_config.load(zero.dir).get("roster", {}).get("install", ())
+    held = sorted(((sum(n for p, n in tree.items() if p.startswith(d + "/") and n > 0), d)
+                   for d in (CARTS + "/" + c + ".moy" for c in installs) if d in tree),
+                  reverse=True)
+    got = r.read(RECORD)
+    rec = json.loads(got) if got else {}
+    taken = []
+    for _size, d in held:
+        if free >= need:
+            break
+        name = d.rsplit("/", 1)[1]
+        taken.append((d, {p: r.read(p) for p, n in r.tree(d).items() if n >= 0},
+                      (rec.get("carts") or {}).pop(name, None)))
+        r.remove(d)
+        free = r.eval("__import__('os').statvfs(%r)[3]" % STORE)
+    if any(t[2] is not None for t in taken):
+        r.write(RECORD, json.dumps(rec).encode())
+    print("%s: %s needs %d blocks of the store's %d free; taken off for it: %s"
+          % (zero.name, src.name, need, free, [t[0].rsplit("/", 1)[1] for t in taken]))
+    assert free >= need, "the store holds no room for %s with every installed cart off: " \
+        "%d blocks free, %d needed" % (src.name, free, need)
+    return taken
+
+
+def _room_back(r, taken):
+    """The carts `_room_for` took off, written back with their records."""
+    if not taken:
+        return
+    for d, files, _entry in taken:
+        r.mkdirs(d)
+        for p, data in sorted(files.items()):
+            r.mkdirs(p.rsplit("/", 1)[0])
+            r.write(p, data)
+    got = r.read(RECORD)
+    rec = json.loads(got) if got else {}
+    for d, _files, entry in taken:
+        if entry is not None:
+            rec.setdefault("carts", {})[d.rsplit("/", 1)[1]] = entry
+    r.write(RECORD, json.dumps(rec).encode())
 
 
 FILL = STORE + "/zbench_fill.bin"
@@ -2949,8 +3007,10 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
         found = _mesh_benched(zero)
         info = _mesh_up(zero, 120)
         if not _mesh_runs(info):
-            said = _svc_look(zero)[4]
-            _mesh_unbenched(zero, found)
+            try:
+                said = _svc_look(zero)[4]
+            finally:
+                _mesh_unbenched(zero, found)
             pytest.skip("Moy Mesh's service does not run on %s: %s; its log %s"
                         % (zero.name, info, said))
     serving, _refused = zero.peek(SSH_STATE)
