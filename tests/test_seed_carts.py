@@ -108,10 +108,10 @@ CONVERTED_SHEETS = {
     "moybyte.bench_lua": (64, 65, 66, 67, 80, 81, 82, 83),
 }
 # Letter Blitz is the partial case worth stating: its PROPS are sheet tiles above,
-# but its 26 letters deliberately stay GLYPH_ROWS in main.py -- the trace bonus
-# reads which pixels are ink and no verb reads the sheet back (there is no sget),
-# so a sheet copy would be a second source of truth, not an editable one.
-GLYPH_DATA_CARTS = {"moybyte.letter_blitz": "GLYPH_ROWS"}
+# but its 26 letters deliberately stay LETTER_ART, dot pictures as text in
+# main.py -- the trace bonus reads which dots are ink, so the letters are data
+# the code reads, kept in one place.
+GLYPH_DATA_CARTS = {"moybyte.letter_blitz": 'LETTER_ART = """'}
 
 def test_converted_carts_have_nonempty_sprite_sheets():
     from runtime.editors_sheet import SpriteSheet
@@ -129,10 +129,10 @@ def test_converted_carts_have_nonempty_sprite_sheets():
 
 def test_glyph_data_carts_keep_their_table_in_source():
     # The one table that must NOT become sheet tiles: the cart reads its pixels as
-    # DATA, and nothing reads the sheet back, so moving it would fork the source.
-    for folder, name in GLYPH_DATA_CARTS.items():
+    # DATA, so the table stays the one source of the letters.
+    for folder, marker in GLYPH_DATA_CARTS.items():
         src = (SYSTEM_CARTS / (folder + ".moy") / "main.py").read_text(encoding="utf-8")
-        assert name + " = {" in src, "%s lost %s" % (folder, name)
+        assert marker in src, "%s lost %s" % (folder, marker)
 
 
 def test_converted_carts_draw_no_hand_rolled_art():
