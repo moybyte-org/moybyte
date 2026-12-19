@@ -144,7 +144,6 @@ def the_scheduler_stops_a_runaway_service(board):
     board.pyexec("import scheduler as S, sched_proc as P, sched_python as Y, moy_guard\n"
                  "ws._sq = (Y.MOY_BG_ABORT_US, P.MOY_SERVICE_STOP_MS)\n"
                  "Y.MOY_BG_ABORT_US = 50000\n"
-                 "P.MOY_SERVICE_STOP_MS = 100\n"
                  "SRC = 'import moybyte\\n"
                  "def spin():\\n    while True:\\n        pass\\n"
                  "def moy_start():\\n    moybyte.every(200, spin)\\n"
@@ -156,9 +155,10 @@ def the_scheduler_stops_a_runaway_service(board):
                  strict=True)
     try:
         time.sleep(2.5)
-        board.pyexec("import scheduler as S, moy_guard\n"
+        board.pyexec("import scheduler as S, sched_proc as P, moy_guard\n"
                      "p = S.SCHED.procs[ws._sp]\n"
                      "ws._sq2 = (p.strikes, p.state, moy_guard.can_abort())\n"
+                     "P.MOY_SERVICE_STOP_MS = 100\n"
                      "S.SCHED.stop(ws._sp)\n"
                      "ws._sq2 = ws._sq2 + (moy_guard.stats()[1] - ws._sa, p.code, "
                      "S.SCHED.wakes.count(ws._sp))",
