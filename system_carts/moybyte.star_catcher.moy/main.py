@@ -1,10 +1,8 @@
 # STAR CATCHER
-# Catch the falling stars before they
-# hit the floor! Move with LEFT and RIGHT
-# (or B and A). Stars caught in a row make
-# a COMBO that scores extra. Miss one and
-# you lose a heart; lose all 3 and the
-# game starts over.
+# Catch the falling stars before they hit the floor! Move
+# with LEFT and RIGHT (or B and A). Stars caught in a row
+# make a COMBO that scores extra. Miss one and you lose a
+# heart; lose all 3 and the game starts over.
 
 STAR = 2        # tiles on the sprite sheet
 BASKET = 3
@@ -50,8 +48,7 @@ class Spark:
 
 def _init():
     global score, combo, lives, basket_x
-    global catcher, stars, sparks
-    global shake, game_over
+    global catcher, stars, sparks, shake, game_over
     background(col("black"))
     score = 0
     combo = 0
