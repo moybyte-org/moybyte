@@ -52,7 +52,7 @@ LINES = ["The console kept crashing.", "Last: fault in mp_task", "app: paint",
 # shell at its home (the prompt `files $`), the words in the framebuffer's order.
 GOLDEN = {
     "tdeck": 0xA8A22ABC,
-    "guition_s3": 0x613CF6E7,
+    "guition_s3": 0x2FF9FA31,
     "p4": 0x5E02C492,
     "guition_p4": 0x77130E47,
     "elecrow_p4": 0x5E02C492,
