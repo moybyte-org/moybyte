@@ -33,6 +33,7 @@ import editor_blocks
 import block_pictures as _pictures
 
 from editors_block import BlockEditor, _clone_tree
+from editors_scene import parse_rows as _scene_rows
 from editors_base import TextEntry, text_key as _text_key
 # The block vocabulary/compiler (#29). Mirrors console.py's own import (see its
 # comment there): bare `blocks` on the device (frozen top-level) and once
@@ -385,6 +386,7 @@ class BlockEditorUI:
         self._looks = []              # each row's look, made at its first draw
         self._tags = []               # the objects' tabs after the Stage's: their tags
         self._obj_pics = None         # the objects' pictures last put: (key, tile) each, the sheet's gen
+        self._scene = [None, ()]      # the cart's scenes and its default scene's rows, read without its editor
         self._rails = []              # each row's spines, fold chevron and add chip (`_lines`)
         self._hint_rows = [None, None]    # the hints' items and the rows made of them
         self._pill = [0, 0, 0, 0]     # the cursor's slot's pill, its focus ring's rect
@@ -2066,13 +2068,24 @@ class BlockEditorUI:
         return objs, str(cur)
 
     def _tag_tile(self, tag):
-        """The sprite tile of the first object the scene places under `tag`,
+        """The sprite tile of the first object the scene places under `tag`
+        (the scene editor's rows, else the cart's default scene as saved),
         else None."""
         se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
-        for r in (se.rows if se is not None else ()):
+        for r in (se.rows if se is not None else self._saved_scene()):
             if r.get("tag") == tag:
                 return r.get("tile", 0)
         return None
+
+    def _saved_scene(self):
+        """The cart's default scene's rows as saved, read once a cart."""
+        sc = self.ws.run.project.scenes
+        c = self._scene
+        if c[0] is not sc:
+            names = getattr(sc, "names", None) if sc is not None else None
+            c[0] = sc
+            c[1] = _scene_rows(sc.raw(names[0])) if names else ()
+        return c[1]
 
     def _tile_render(self, sheet, tile):
         """A drawer of sprite `tile` at the largest whole zoom its picture's

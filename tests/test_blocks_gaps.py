@@ -214,6 +214,12 @@ def test_each_objects_tab_shows_its_sprite_before_its_name(tmp_path):
     moved = [with_icons[i] << 8 | with_icons[i + 1] for i in range(0, len(bare), 2)
              if with_icons[i:i + 2] != bare[i:i + 2]]
     assert sum(1 for p in moved if p in sprite) >= 16   # the player's pixels, only with icons
+    # a desk whose Scene pane never built its editor reads the cart's scene as saved
+    ws.scene_ui.reset()
+    ui._made[0] = None
+    ws.mark_dirty()
+    drv.frame(1 / 30)
+    assert ("player", "own:obj:player") in [(r.name, r.icon) for r in ui.s.objs]
 
 
 # -- 4: a desk row's drag grip carries its block to a drop row ------------------
