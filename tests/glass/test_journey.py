@@ -36,7 +36,8 @@ the name, the `setup` and `starter_copy` rows, the known networks (read and writ
 board, so no password crosses the cable), the password it set (only one
 it set: a board with a password keeps it untouched), and the copy, which
 goes the way the console removes a cart. A copy of Moy's Jump the store
-already held is set aside for the walk and put back after it. Nothing is
+already held is set aside for the walk, its Junior stars with it, and put
+back after it. Nothing is
 formatted and the look is never changed."""
 
 import json
@@ -97,12 +98,27 @@ def _jaside():
         return None
     r = str(ws.carts_root).rstrip('/')
     f = str(own['path']).rstrip('/').rsplit('/', 1)[-1]
+    try:
+        jh = __import__('junior_hints')
+    except ImportError:
+        jh = None
+    stars = None if jh is None else ws.system.get(jh.STARS, None)
+    _jb['aside'] = (own['path'], stars.get(own['path']) if isinstance(stars, dict) else None)
+    if stars is not None:
+        jh.forget(ws.system, own['path'])
     _jstore(lambda: __import__('os').rename(r + '/' + f, r + '/' + f + '.journey'))
     _jrescan()
     return f
 def _jback(f):
     r = str(ws.carts_root).rstrip('/')
     _jstore(lambda: __import__('os').rename(r + '/' + f + '.journey', r + '/' + f))
+    path, got = _jb['aside']
+    if got is not None:
+        jh = __import__('junior_hints')
+        stars = ws.system.get(jh.STARS, None)
+        stars = dict(stars) if isinstance(stars, dict) else {}
+        stars[path] = got
+        ws.system.set(jh.STARS, stars)
     return _jrescan()
 def _jglass(r, ox=0, oy=0):
     if r is None:
@@ -477,10 +493,11 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
     assert board.pyval("ws._g['_jjump'] is not None", strict=True), "no Moy's Jump on the shelf"
     pw_before = board.pyval("ws._g['_jb']['pw']", strict=True)
     folder = None
-    # a copy of Moy's Jump already on the store (a session killed mid-walk
-    # leaves the console's copy, which no give-back knows) goes aside for the
-    # walk: the first make is a copy of the built-in, and the copy kept
-    # comes back as it was
+    # Make opens a copy of Moy's Jump the store already holds
+    # (Home.own_starter), and the walk's own copy takes its path: one there
+    # goes aside for the walk with its Editor Junior stars (kept by path), so
+    # the first make is a copy of the built-in on any store, and it comes
+    # back as it was
     aside = board.pyval("ws._g['_jaside']()", timeout=30, strict=True)
     try:
         board.pyexec("ws.system.set('setup', 'due')\nws.setup_if_due()", strict=True)
