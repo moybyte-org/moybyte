@@ -10,8 +10,11 @@ its sketch and play tool, over `sfx(n)` and Insert), Map (the cart's map at
 1x, a cell picked by a press or the arrows, over `mget(x, y)` and Insert)
 and Log (the run's and the code's errors, each to its line), the Stamps
 (the Sheet over the tag a stamp gives), the code the blocks make (read
-only, numbered), the Blocks workspace's palette (the categories in two columns by
-their colours, then the current one's blocks), and the Sound workspace's
+only, numbered), the Blocks workspace's palette (Blocks, the statements a
+block added at the Blocks pane's cursor's place takes, or Values, the
+reporters that go into the slot the cursor is on; where an add goes; a
+filter; the categories that hold them in two columns by their colours, then
+the current one's), and the Sound workspace's
 Sounds list (a row a sound: its number, name, wave, notes and how many
 slots play it, New sound and Record at its foot) and the Song (its four
 lanes of slots, `music_view.MusicView.draw_lanes`).
@@ -24,12 +27,6 @@ edit (`SceneEditor`, `MusicEditor`, the blocks)."""
 import uitree as ui
 import uitree_app
 
-# The palette's categories (the insert menu's, block_editor_ui._CAT_LABEL)
-# in the pictures' order, read across two columns.
-CATS = (("events", "When..."), ("control", "Control"), ("draw", "Draw"),
-        ("input", "Buttons"), ("variables", "Variables"), ("lists", "Lists"),
-        ("actors", "Sprite"), ("looks", "Looks"), ("operators", "Math"),
-        ("sound", "Sound"), ("myblocks", "My Blocks"))
 
 s = ui.state(
     part=ui.enum("actor", "sheet", "sprites", "stamps", "made", "palette", "sounds", "ref_sounds",
@@ -42,6 +39,9 @@ s = ui.state(
     # of them), the current one's blocks or why there are none
     blocks=False, cat="", cats_h=168, cats=ui.model(key="k", k="", label=""), cat_at=ui.row_of("cats"),
     cats_fold=False,
+    # ...its Blocks (the statements) or its Values (the reporters, into the slot the Blocks
+    # pane's cursor is on), where a block added goes, and the words it is filtered by
+    pmode=ui.enum("blocks", "values", init="blocks"), pwhere="", pfind="",
     items=ui.model(key="k", k=""), item=ui.row_of("items"), note="",
     # the sounds (the Sound workspace's list, the Reference's) and the song
     row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), recs=False,
@@ -98,10 +98,14 @@ def _made_sync(vals):
 def _palette_sync(vals):
     """A program opened, the current category, the categories' height
     and whether they fold into a cycle, a row's, the count of the
-    category's blocks and the note standing in for them ("" none)."""
-    s.blocks, s.cat, s.cats_h, s.cats_fold, s.row_h, items, s.note = vals
-    if not s.cats:
-        s.cats = [dict(k=k, label=label) for k, label in CATS]
+    category's blocks, the note standing in for them ("" none), Blocks or
+    Values, where a block added goes, and the categories (key, word) where
+    they changed (None: as they were)."""
+    s.blocks, s.cat, s.cats_h, s.cats_fold, s.row_h, items, s.note, mode, s.pwhere, cats = vals
+    if s.pmode != mode:
+        s.pmode = mode
+    if cats is not None:
+        s.cats = [dict(k=k, label=label) for k, label in cats]
     if s.cat_at != s.cat:
         s.cat_at = s.cat
     s.items = [dict(k=str(n)) for n in range(items)]
@@ -214,6 +218,14 @@ def item_press(ev):
         _act("block", ev.row.k)
 
 
+def pmode_set():
+    _act("mode", s.pmode)
+
+
+def pfound():
+    _act("find", s.pfind)
+
+
 def _draw_cats(cv, x, y, w, h):
     uitree_app.env().draw_cats(cv, x, y, w, h)
 
@@ -260,6 +272,10 @@ ui.hook("map_press", map_press, takes="pointer")
 ui.hook("snd_press", snd_press, takes="pointer")
 ui.hook("snd_moved", snd_moved, takes="row")
 ui.hook("cats_press", cats_press, takes="pointer")
+ui.hook("pfound", pfound)
+ui.labels("PMODES", {"blocks": "Blocks", "values": "Values"})
+ui.action("pmode_set", "Show", pmode_set)
+ui.action("pwhere_go", "Where", lambda: _act("where"))
 ui.hook("item_press", item_press, takes="pointer")
 ui.action("tag_set", "Tag", tag_set)
 ui.action("tag_pick", "Tag", tag_pick)
@@ -335,6 +351,13 @@ def _made():
 
 def _palette():
     ui.empty("No blocks", icon="blocks", lines=["This cart's blocks did not open"], shown="!blocks")
+    with ui.row("pmode_row", pad="{@desk?3:6}", shown="blocks"):
+        ui.seg("", "pmode", labels="PMODES", on="pmode_set")
+    with ui.row("pwhere_row", pad="{@desk?3:6}", gap=4, shown="blocks && pmode=blocks"):
+        ui.label("Add:", tone="dim")
+        ui.button("pwhere_go", label="{pwhere}")
+    with ui.row("pfind_row", pad="{@desk?3:6}", shown="blocks"):
+        ui.field("", "pfind", max=16, hint="Filter blocks", changed="pfound", grow=True)
     ui.canvas("cats", _draw_cats, h="{cats_h}", keys=cats_keys, pointer="cats_press", mark=False,
               shown="blocks && !cats_fold", hint="Open")
     with ui.row("cats_row", pad="{@desk?3:6}", shown="blocks && cats_fold"):

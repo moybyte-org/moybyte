@@ -376,8 +376,7 @@ def test_insert_lands_in_the_target_objects_scripts():
     be.set_target("enemy")
     upd = be.program["objects"][0]["scripts"][1]      # on_update
     upd.setdefault("c", [])
-    be.cur = next(i for i, r in enumerate(be.rows)
-                  if r.kind == "insert" and r.parent is upd["c"])
+    assert be.aim(upd["c"], 0)
     be.insert_block("move_actor_by", {"dx": 1, "dy": 0})
     assert [b["t"] for b in upd["c"]] == ["move_actor_by"]
     # the Stage program's scripts were NOT touched
