@@ -17,8 +17,14 @@ are a popover's menu; a number slot with a small range (its catalogue
 `pick`) opens the number picker, a popover hung under the edited row (over
 it where there is no room under): its pad, which the host draws
 (`draw_pad`), the number big, a cell a value, ten at most in two rows of
-five, and Type a number, the keypad; a number, a text or a name is typed
-into a dialog's field, with Use a block where the slot takes one.
+five, and Type a number, the value editor. The value editor, hung from the
+row the same way, types any other number: the slot's words as its caption,
+its field (the slot's value its placeholder, the on-screen keyboard's
+numbers where no keyboard is in hand), less, more and OK, and where the
+slot takes an expression the cart's variables and Use a block on its foot.
+A colour slot opens the colour picker, the sixteen colours as cells and
+the one the focus is on named; a text or a name is typed into a dialog's
+field.
 
 `BlockEditorUI` (block_editor_ui.py) is the host, which the handlers and the
 rows' draw reach through `uitree_app.env()`: it writes the core's state into
@@ -26,8 +32,8 @@ the page's (`sync`), draws the outline's rows (`draw_row`), makes the hints
 (`hinted`), filters what is typed (`typed`) and does what the page's
 handlers ask over the core (`BlockEditor`). The keys are the host's (up and
 down the cursor, left and right the slot, A acts, and the letters and the
-pad's chords of `block_editor_ui._HINTS`) but while the menu or a dialog is
-up."""
+pad's chords of `block_editor_ui._HINTS`) but while the menu, a card or a
+dialog is up."""
 import uitree as ui
 import uitree_app
 
@@ -39,10 +45,13 @@ s = ui.state(
     at=ui.row_of("lines"),
     menu=False, menu_title="",
     items=ui.model(key="k", k="", label=""),
-    asking=False, ask_title="", ask_rule=False, ask_cap="", ask_hint="", to_block=False,
+    asking=False, ask_title="", ask_rule=False, ask_cap="", ask_hint="",
     entry="",
     picking=False, pick_at="", pick_w=0, pad_w=0, pad_h=0,
     hints=ui.model(key="k", k="", keys="", words="", tail=False, spare=False), touch=False,
+    valuing=False, val="", val_hint="", val_cap="", val_w=0, val_expr=False, val_more=False, val_more_word="",
+    val_vars=ui.model(key="k", k="", name=""),
+    coloring=False, col=0, col_name="", col_w=0,
 )
 
 # The number picker's cells: two rows of five.
@@ -91,8 +100,8 @@ def marked(vals):
 
 def ask(vals):
     """A dialog up: (its title, the name rule shown, the field's caption,
-    its placeholder, Use a block offered)."""
-    s.ask_title, s.ask_rule, s.ask_cap, s.ask_hint, s.to_block = vals
+    its placeholder)."""
+    s.ask_title, s.ask_rule, s.ask_cap, s.ask_hint = vals
     s.entry = ""
     s.asking = True
     ui.focus("entry")
@@ -108,6 +117,47 @@ def hinted(vals):
     outline is doing (one row a hint), and whether that input is touch
     alone, which has the foot's tools instead."""
     s.hints, s.touch = vals
+
+
+
+
+def valued(vals):
+    """The value editor up, hung from the edited row: (the row's rect, its
+    width, the slot's caption, the field's text and the value the slot
+    holds, whether a variable or a block can go in it, the variables
+    offered on its foot, the word of the button that lists them all, or ""
+    where the foot holds them all)."""
+    (s.pick_at, s.val_w, s.val_cap, s.val, s.val_hint, s.val_expr, vars_, more) = vals
+    s.val_vars = vars_
+    s.val_more = bool(more)
+    s.val_more_word = more
+    s.valuing = True
+    ui.focus("val")
+
+
+def val_text(text):
+    """The host's value text, after a key of the editor's own changed it."""
+    s.val = text
+
+
+def unvalued():
+    s.valuing = False
+
+
+def colored(vals):
+    """The colour picker up: (the edited row's rect, the card's width, the
+    slot's colour, its name)."""
+    s.pick_at, s.col_w, s.col, s.col_name = vals
+    s.coloring = True
+    ui.focus("col")
+
+
+def uncolored():
+    s.coloring = False
+
+
+def col_named(name):
+    s.col_name = name
 
 
 def picker(vals):
@@ -179,8 +229,8 @@ def cancel():
     _done("cancel")
 
 
-def use_block():
-    _done("block")
+def _val(verb, arg):
+    uitree_app.env().val(verb, arg)
 
 
 def _do(verb):
@@ -194,6 +244,23 @@ ui.hook("asked", asked)
 ui.hook("hinted", hinted, takes="arg")
 ui.hook("typed", typed)
 ui.hook("picker", picker, takes="arg")
+ui.hook("valued", valued, takes="arg")
+ui.hook("val_text", val_text, takes="arg")
+ui.hook("unvalued", unvalued)
+ui.hook("colored", colored, takes="arg")
+ui.hook("uncolored", uncolored)
+ui.hook("col_named", col_named, takes="arg")
+ui.hook("val_typed", lambda: _val("typed", s.val))
+ui.action("val_minus", "Less", lambda: _val("bump", -1))
+ui.action("val_plus", "More", lambda: _val("bump", 1))
+ui.action("val_ok", "OK", lambda: _val("ok", s.val))
+ui.action("val_back", "Back", lambda: _val("cancel", ""))
+ui.action("val_var", "Use", lambda row: _val("var", row.name), takes="row")
+ui.action("val_vars_all", "Variables", lambda: _val("vars", ""))
+ui.action("val_block", "Use a block...", lambda: _val("block", ""))
+ui.hook("col_moved", lambda: _val("col_at", s.col))
+ui.action("col_pick", "Pick", lambda: _val("col", s.col))
+ui.action("col_back", "Back", lambda: _val("cancel", ""))
 ui.hook("unpicked", unpicked)
 ui.hook("pad_press", pad_press, takes="pointer")
 ui.action("pick_back", "Back", pick_back)
@@ -204,7 +271,6 @@ ui.action("pick", "Pick", pick, takes="row")
 ui.action("menu_back", "Back", menu_back)
 ui.action("ok", "OK", ok)
 ui.action("cancel", "Cancel", cancel)
-ui.action("use_block", "Use a block", use_block)
 for _a, _w, _i, _l in TOOLS:
     ui.action(_a, _w, (lambda v: lambda: _do(v))(_a), when="!graduated", off="grey")
 
@@ -242,8 +308,24 @@ def blocks_page():
                         shown="picking"):
             ui.canvas("pick_pad", _draw_pad, w="{pad_w}", h="{pad_h}", keys=pad_keys,
                       pointer="pad_press", mark=False, hint="Pick")
+        with ui.popover("val_pop", anchor="lines", at="{pick_at}", w="{val_w}", close="val_back",
+                        shown="valuing"):
+            with ui.row("val_head", gap=3):
+                ui.label("{val_cap}", tone="dim", size="text")
+                ui.field("", "val", max=12, keys="number", hint="{val_hint}", edit="open", on="val_ok", changed="val_typed", grow=True)
+                ui.button("val_minus", icon="minus", alone=True)
+                ui.button("val_plus", icon="plus", alone=True)
+                ui.button("val_ok", kind="primary")
+            with ui.row("val_foot", gap=3, shown="val_expr"):
+                with ui.rows("val_vars", dir="row"):
+                    ui.button("val_var", label="{.name}")
+                ui.button("val_vars_all", label="{val_more_word}", shown="val_more")
+                ui.button("val_block", icon="blocks", grow=True)
+        with ui.popover("col_pop", anchor="lines", at="{pick_at}", w="{col_w}", close="col_back",
+                        shown="coloring"):
+            ui.cells("col", first=0, count=16, cols=8, side=20, on="col_moved", pick="col_pick")
+            ui.label("{col_name}", tone="dim", align="center")
         with ui.dialog("{ask_title}", ["cancel", "ok"], kind="primary", look="keys", shown="asking"):
             ui.label("Use letters, numbers and underscores.", tone="dim", wrap="word", lines=2,
                      shown="ask_rule")
             ui.field("{ask_cap}", "entry", max=24, on="ok", changed="typed", hint="{ask_hint}", edit="open")
-            ui.button("use_block", icon="blocks", shown="to_block")

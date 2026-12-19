@@ -152,7 +152,7 @@ def test_a_tap_on_a_value_through_the_page_picks_its_slot(tmp_path):
     drv.click((spans[0][0] + spans[0][1]) // 2, y + h // 2)
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ui.blk_slot == 0 and ui.blk_pick is None and ui.blk_kbd is not None
+    assert ui.blk_slot == 0 and ui.blk_pick is None and ui.blk_val is not None
 
 
 # -- the number picker --------------------------------------------------------
@@ -205,8 +205,8 @@ def test_the_pointer_picks_a_cell_and_type_opens_the_keypad(tmp_path):
     kx, ky, kw, kh = ui._pick_cell(p, 10)               # Type a number
     ui.pad_pointer("down", kx + 1, ky + 1)
     ui.pad_pointer("up", kx + 1, ky + 1)
-    assert ui.blk_pick is None and ui.blk_kbd is not None and ui.blk_kbd["kind"] == "num"
-    assert ui.blk_kbd["slot"] == "times"
+    assert ui.blk_pick is None and ui.blk_val is not None and ui.blk_val["kind"] == "num"
+    assert ui.blk_val["slot"] == "times"
 
 
 class _Keys:
@@ -258,12 +258,12 @@ def test_b_closes_the_picker_and_the_slot_keeps_its_value(tmp_path):
     assert ws.menu_view == "blocks"
 
 
-def test_a_wide_number_keeps_the_keypad(tmp_path):
+def test_a_wide_number_opens_the_value_editor(tmp_path):
     ws = _ws(tmp_path, desk=True)
     ui = ws.block_ui
     _with_block(ws, "beep", {"freq": 440})
     ui._blk_a()
-    assert ui.blk_pick is None and ui.blk_kbd is not None and ui.blk_kbd["kind"] == "num"
+    assert ui.blk_pick is None and ui.blk_val is not None and ui.blk_val["kind"] == "num"
 
 
 def test_every_pick_range_fits_the_pad():

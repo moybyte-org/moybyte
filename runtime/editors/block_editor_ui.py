@@ -55,6 +55,10 @@ DESK_INDENT = 22
 # The number picker's cell on the desk (half that, at the font scale, on a
 # handheld).
 PICK_CELL = 64
+# The value editor's card's widest, and the narrowest whose foot holds two
+# variables by name beside Use a block, at the font scale.
+VAL_W = 360
+VAL_TWO = 340
 
 # The insert menu (category list, then the block list for the chosen category,
 # then for some slots a small option picker) is the page's popover, its keys the
@@ -63,13 +67,13 @@ _BLK_MENU_ROWS = 10
 
 # The menu's caption by its mode.
 MENU_TITLES = {"cat": "Pick a kind", "blk": "Pick a block", "dropdown": "Pick one",
-               "variable": "Pick a variable", "list": "Pick a list",
+               "variable": "Pick a variable", "valvar": "Pick a variable", "list": "Pick a list",
                "expr": "Pick a value", "actions": "Block actions",
                "proc": "Edit this block"}
 
 # The entry prompts (the page's dialog): their titles by kind and the field's
-# caption by kind (a number's is its slot's); a name's says the rule for one.
-_KBD_TITLES = {"num": "Type a number", "text": "Type some text", "proc": "Name your block",
+# caption by kind; a name's says the rule for one.
+_KBD_TITLES = {"text": "Type some text", "proc": "Name your block",
                "param": "Name an input"}
 _KBD_CAPTIONS = {"text": "Text"}
 # In-row slot editing: tapping/right-step on a selected block cycles to its NEXT
@@ -154,6 +158,7 @@ _HINTS = {
     "pad": (("more", "Add"), ("options", "Menu"), ("back", "Back")),
 }
 _HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
+_HINTS_CARD = (("back", "Cancel"),)
 
 
 def _blk_plain_label(label):
@@ -200,7 +205,7 @@ def _blk_name_allow(c, text):
 
 
 # Which characters each prompt kind types; a kind not listed is a NAME.
-_BLK_KBD_ALLOW = {"num": _blk_num_allow, "text": None}
+_BLK_KBD_ALLOW = {"text": None}
 
 class BlockLayout(LayoutBase):
     """The block editor's geometry, from the SYSTEM canvas size (w, h) and
@@ -289,6 +294,8 @@ class BlockEditorUI:
         self.blk_graduated = False    # cart has GRADUATED (Stage 8): blocks read-only
         self.blk_kbd = None           # inline name-entry prompt state dict, or None
         self.blk_pick = None          # the number picker's state dict, or None
+        self.blk_val = None           # the value editor's (or the colour picker's) state, or None
+        self._valued = 0              # the value editor the page shows (0 none)
         self._pick_gen = 0            # the pickers opened, each its number
         self._picked = 0              # the picker the page shows (0 none)
         self.block_layout = BlockLayout()
@@ -313,7 +320,7 @@ class BlockEditorUI:
         self._add_w = 0               # "add block"'s width (`_lines`)
         self._looks_lh = 0            # a label's height (`_lines`)
         self._hint_kind = None        # the input the page's hints are for...
-        self._hint_moving = False     # ...and whether a block moved as they were made
+        self._hint_moving = 0         # ...and what the outline did: 1 a block moved, 2 a card up
         self._cur_at = [0, 0, 0, 0]   # the cursor's row's rect, as it was last drawn
 
     def page(self):
@@ -670,7 +677,7 @@ class BlockEditorUI:
         if m["mode"] == "blk":
             d = _blocks_mod.block_def(item)
             return _blk_plain_label(d["label"]) if d else item
-        if m["mode"] in ("dropdown", "variable", "list"):
+        if m["mode"] in ("dropdown", "variable", "valvar", "list"):
             return str(item)
         return str(item)
 
@@ -698,7 +705,7 @@ class BlockEditorUI:
             # expr slot (the Scratch white oval -- a literal instead of a block).
             blk, name = m["block"], m["slot"]
             self.blk_menu = None
-            self._blk_open_number_prompt(blk, name, None)
+            self._blk_open_value(blk, name, None)
             return
         if m["mode"] == "actions":
             self._blk_do_action(item)
@@ -719,6 +726,9 @@ class BlockEditorUI:
             self.blk_menu = None
         elif m["mode"] == "expr":
             self._blk_insert_expr(item)
+        elif m["mode"] == "valvar":
+            self.blocks_ed.set_slot(m["slot"], _blocks_mod.make_block("var", {"var": item}), m["block"])
+            self.blk_menu = None
 
     def _blk_menu_back(self):
         """Back out one menu level (block list -> categories), or close the menu."""
@@ -794,22 +804,27 @@ class BlockEditorUI:
     # -- slot editors --------------------------------------------------------
     def _blk_edit_slot(self, block, slot):
         """Open the right editor for a slot's type: a number slot (and an expr slot
-        holding a literal) opens the on-screen number pad so the kid TYPES the value;
-        an expr slot is the Scratch white oval -- type a number OR drop in a reporter
-        block; variable + dropdown open a picker; text opens the keyboard."""
+        holding a literal) opens its range's picker or the value editor, where the
+        kid TYPES the value; an expr slot is the Scratch white oval -- a number, a
+        variable OR a reporter block, a condition's its reporters first; the
+        colours open their swatches, a variable or another dropdown its list; text
+        opens the keyboard."""
         t = slot["type"]
         name = slot["name"]
         if t == _blocks_mod.SLOT_DROPDOWN:
-            # A dropdown opens its option list (16 colors is a lot to cycle through);
-            # left/right still cycle it in place for a quick one-step tweak.
-            self._blk_open_dropdown_picker(block, slot)
+            # The colours are picked from their swatches, any other option
+            # from its list.
+            if _blocks_mod.slot_options(slot) == _blocks_mod.COLORS:
+                self._blk_open_colors(block, name)
+            else:
+                self._blk_open_dropdown_picker(block, slot)
         elif t == _blocks_mod.SLOT_NUMBER:
-            # A small range is picked from its cells, any other number typed (the
-            # +/- bump still lives on left/right).
+            # A small range is picked from its cells, any other number typed
+            # on the value editor's keys.
             if self._picks(slot) is not None:
                 self._blk_open_picker(block, name, slot)
             else:
-                self._blk_open_number_prompt(block, name, slot)
+                self._blk_open_value(block, name, slot)
         elif t == _blocks_mod.SLOT_TEXT:
             cur = str((block.get("p", {}) or {}).get(name, ""))
             self._blk_open_text_prompt(block, name, cur)
@@ -818,14 +833,16 @@ class BlockEditorUI:
         elif t == _blocks_mod.SLOT_LIST:
             self._blk_open_list_picker(block, name)
         elif t == _blocks_mod.SLOT_EXPR:
-            # Scratch's editable oval: a literal opens the number pad (with an
-            # "insert a block" escape hatch); a slot already holding a reporter block
-            # re-opens the block chooser so the kid can swap/clear it.
+            # Scratch's editable oval: a literal opens the value editor (with its
+            # variables and Use a block); a condition, or a slot already holding a
+            # reporter block, opens the block chooser so the kid can swap it.
             val = _slot_value(block, name)
-            if _blocks_mod.is_literal_value(val) and self._picks(slot) is not None:
+            if slot.get("expect") == "bool":
+                self._blk_open_expr_menu(block, name)
+            elif _blocks_mod.is_literal_value(val) and self._picks(slot) is not None:
                 self._blk_open_picker(block, name, slot)
             elif _blocks_mod.is_literal_value(val):
-                self._blk_open_number_prompt(block, name, slot)
+                self._blk_open_value(block, name, slot)
             else:
                 self._blk_open_expr_menu(block, name)
 
@@ -1006,16 +1023,152 @@ class BlockEditorUI:
         self.pick_close()
 
     def pick_keypad(self):
-        """The picker's Type a number: the keypad on the same slot."""
+        """The picker's Type a number: the value editor on the same slot."""
         p = self.blk_pick
         self.pick_close()
         if p is not None:
-            self._blk_open_number_prompt(p["block"], p["slot"], None)
+            self._blk_open_value(p["block"], p["slot"], None)
             self.ws.mark_dirty()
 
     def pick_close(self):
         """The picker let go, the slot as it was."""
         self.blk_pick = None
+        self.ws.mark_dirty()
+
+    # -- the value editor (a number's keys) and the colour picker -------------
+    def _blk_open_value(self, block, name, slot):
+        """Open the value editor on number or expr slot `name` of `block`:
+        its field empty over the value it holds (what OK on an empty field
+        keeps), a key a digit, the sign and the point, less and
+        more, OK; an expr slot's foot offers the cart's variables (two by
+        name, or one button listing them all) and Use a block."""
+        be = self.blocks_ed
+        cur = _slot_value(block, name)
+        expr = self._blk_slot_is_expr(block, name, slot)
+        names = []
+        if expr:
+            names = be.current_params() + [v for v in be.variables() if v not in be.current_params()]
+        self.blk_menu = None
+        self._pick_gen += 1
+        self.blk_val = {"gen": self._pick_gen, "kind": "num", "block": block, "slot": name,
+                        "cur": cur, "expr": expr, "names": names, "text": ""}
+
+    def _blk_open_colors(self, block, name):
+        """Open the colour picker on colour slot `name` of `block`: the
+        sixteen colours as cells, the slot's current."""
+        cur = _slot_value(block, name)
+        i = _blocks_mod.COLORS.index(cur) if cur in _blocks_mod.COLORS else 0
+        self.blk_menu = None
+        self._pick_gen += 1
+        self.blk_val = {"gen": self._pick_gen, "kind": "col", "block": block, "slot": name, "col": i}
+
+    def _val_w(self):
+        """The value editor's card's width: the row's, less a margin, at
+        most VAL_W."""
+        lay = self.block_layout
+        return min(lay.cw - 16 * lay.fs, VAL_W * lay.fs)
+
+    def _val_vals(self, v):
+        """The page's value editor for state `v`: (the edited row's rect,
+        the card's width, the caption, the text, the slot's value as its
+        hint, a variable or a block offered, the variables on its foot, the
+        word listing them all)."""
+        names = v["names"]
+        w = self._val_w()
+        many = len(names) > (2 if w >= VAL_TWO * self.block_layout.fs else 1)
+        cap = self._slot_caption(v["block"], v["slot"])
+        cur = v["cur"]
+        return ("%d %d %d %d" % tuple(self._cur_at), w,
+                cap, v["text"], str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0",
+                v["expr"],
+                [] if many else [dict(k=str(n), name=names[n]) for n in range(len(names))],
+                ("Variables (%d)" % len(names)) if many else "")
+
+    def _slot_caption(self, b, name):
+        """Slot `name` of block `b` in words: the label's words just before
+        it ("move by" for `dx`), else its name."""
+        prog = self.blocks_ed.program if self.blocks_ed is not None else {}
+        tmpl = _blocks_mod.block_label(prog, b)
+        at = tmpl.find("{" + name + "}")
+        words = tmpl[:at] if at > 0 else ""
+        cut = words.rfind("}")
+        words = words[cut + 1:].split() if cut >= 0 else words.split()
+        return " ".join(words[-2:]) if words else str(name).replace("_", " ")
+
+    def _col_vals(self, v):
+        lay = self.block_layout
+        return ("%d %d %d %d" % tuple(self._cur_at), min(lay.cw - 16 * lay.fs, 200 * lay.fs),
+                v["col"], self._col_word(v["col"]))
+
+    def _col_word(self, i):
+        return _blocks_mod.COLORS[i].replace("_", " ")
+
+    def val(self, verb, arg):
+        """The value editor's (or the colour picker's) verb, from its page:
+        "key" a key's character ("\b" rubs one out), "typed" the field's
+        text, "bump" less or more, "ok", "cancel", "var" a variable into the
+        slot, "vars" the list of them all, "block" the reporter menu, and the
+        colour picker's "col_at" (its focus moved) and "col" (one taken)."""
+        v = self.blk_val
+        be = self.blocks_ed
+        if v is None or be is None:
+            return
+        if verb == "cancel":
+            self.val_close()
+            return
+        if verb == "col_at":
+            self.run("col_named", self._col_word(int(arg)))
+            return
+        if verb == "col":
+            be.set_slot(v["slot"], _blocks_mod.COLORS[int(arg)], v["block"])
+            self.val_close()
+            return
+        t = v["text"]
+        if verb == "typed":
+            t = ""
+            for ch in arg:
+                if _blk_num_allow(ch, t):
+                    t += ch
+        elif verb == "key":
+            if arg == "\b":
+                t = t[:-1]
+            elif arg == "\u00b1":
+                t = t[1:] if t[:1] == "-" else "-" + t
+            elif _blk_num_allow(arg, t.lstrip("-") if arg == "-" else t):
+                t += arg
+        elif verb == "bump":
+            n = _blocks_mod.parse_number_literal(t, v["cur"] if isinstance(v["cur"], (int, float))
+                                                 and not isinstance(v["cur"], bool) else 0)
+            t = str(n + int(arg))
+        elif verb == "ok":
+            cur = v["cur"]
+            default = cur if _blocks_mod.is_literal_value(cur) and cur is not None else 0
+            val = _blocks_mod.parse_number_literal(arg if arg is not None else t, default)
+            be.set_slot(v["slot"], val, v["block"])
+            self.blk_status = "= " + str(val)
+            self.val_close()
+            return
+        elif verb == "var":
+            be.set_slot(v["slot"], _blocks_mod.make_block("var", {"var": arg}), v["block"])
+            self.val_close()
+            return
+        elif verb == "vars":
+            self.val_close()
+            self.blk_menu = {"mode": "valvar", "sel": 0, "top": 0, "items": v["names"],
+                             "block": v["block"], "slot": v["slot"]}
+            return
+        elif verb == "block":
+            self.val_close()
+            self._blk_open_expr_menu(v["block"], v["slot"])
+            return
+        if t != v["text"] or verb == "typed":
+            v["text"] = t
+            self.run("val_text", t)
+        self.ws.mark_dirty()
+
+    def val_close(self):
+        """The value editor (or the colour picker) let go."""
+        self.blk_val = None
         self.ws.mark_dirty()
 
     def _blk_bump_number(self, block, name, d):
@@ -1051,27 +1204,17 @@ class BlockEditorUI:
     def cancel_prompt(self):
         """Close the open entry prompt as its Cancel does (the T-Deck's Mic,
         `InputPolicy.cancel`); False where none is open."""
+        if self.blk_val is not None:
+            self.val_close()
+            return True
         if self.blk_kbd is None:
             return False
         self._blk_kbd_cancel()
         return True
 
-    def _blk_open_number_prompt(self, block, name, slot):
-        """Open the on-screen number pad to TYPE a literal into a number / expr slot
-        (#29 blocking gap: you can now set `score to 0`, `x to 50`, compare `> 100`).
-        `slot` is the catalog slot (or None when reopened from the expr chooser): an
-        expr slot can ALSO hold a reporter, so the pad offers a "BLOCK" escape hatch
-        for it. The pad starts EMPTY (default-on-OK is the slot's current value), so
-        the kid types a fresh number."""
-        cur = (block.get("p", {}) or {}).get(name)
-        allow_block = self._blk_slot_is_expr(block, name, slot)
-        self.blk_menu = None
-        self._blk_open_kbd("num", cur=cur, block=block, slot=name,
-                           allow_block=allow_block)
-
     def _blk_slot_is_expr(self, block, name, slot):
-        """True if the named slot on `block` is an expr slot (so the number pad can
-        offer 'BLOCK' to drop a reporter instead). Uses `slot` when given; else looks
+        """True if the named slot on `block` is an expr slot (so the value editor
+        offers its variables and Use a block). Uses `slot` when given; else looks
         the slot up in the catalog by name."""
         if slot is not None:
             return slot["type"] == _blocks_mod.SLOT_EXPR
@@ -1145,8 +1288,7 @@ class BlockEditorUI:
         self._blk_open_kbd("list", var=name, slot_target=slot_target)
 
     def _blk_kbd_commit(self):
-        """Confirm a prompt: a name prompt renames the var; a number prompt parses the
-        typed text into a numeric literal and writes it to the slot; a text prompt
+        """Confirm a prompt: a name prompt renames the var; a text prompt
         stores the string. Falls back to the slot's current value on a blank entry."""
         be = self.blocks_ed
         k = self.blk_kbd
@@ -1154,13 +1296,7 @@ class BlockEditorUI:
             self.blk_kbd = None
             return
         kind = k.get("kind", "var")
-        if kind == "num":
-            cur = k.get("cur")
-            default = cur if _blocks_mod.is_literal_value(cur) and cur is not None else 0
-            val = _blocks_mod.parse_number_literal(k["entry"].text, default)
-            be.set_slot(k["slot"], val, k["block"])
-            self.blk_status = "= " + str(val)
-        elif kind == "text":
+        if kind == "text":
             be.set_slot(k["slot"], k["entry"].text, k["block"])
             self.blk_status = "TEXT SET"
         elif kind == "list":                   # "list": rename the freshly-created list
@@ -1210,13 +1346,17 @@ class BlockEditorUI:
         """Open the expression chooser for an expr slot. Heads the list with "type a
         number" (the Scratch white oval -- a typed literal is the DEFAULT a kid wants),
         then every reporter block (operator / input / variable -- everything with an
-        `expr` shape). Selecting "type a number" opens the number pad; selecting a
-        block writes a fresh nested reporter into the slot."""
+        `expr` shape); a condition's slot (`expect="bool"`) lists its reporters
+        first and "type a number" last. Selecting "type a number" opens the value
+        editor; selecting a block writes a fresh nested reporter into the slot."""
         ids = [_NUM_LITERAL_ITEM]
         for cat in _blocks_mod.categories():
             for bid in _blocks_mod.blocks_in_category(cat):
                 if _blocks_mod.is_expr(bid):
                     ids.append(bid)
+        for sl in self.blocks_ed.slots(block):
+            if sl["name"] == name and sl.get("expect") == "bool":
+                ids.append(ids.pop(0))      # a condition's own reporters first
         self.blk_menu = {"mode": "expr", "sel": 0, "top": 0, "items": ids,
                          "block": block, "slot": name}
 
@@ -1337,6 +1477,13 @@ class BlockEditorUI:
         cancel key closing a prompt."""
         ws = self.ws
         i = ws.input
+        if self.blk_val is not None and self.blk_kbd is None:
+            if i.pressed("b"):
+                self.val_close()
+                return
+            self._sync()
+            self.page().keys(i)
+            return
         if self.blk_pick is not None and self.blk_kbd is None:
             if i.pressed("b"):
                 self.pick_close()
@@ -1492,17 +1639,6 @@ class BlockEditorUI:
                 return "add"
         return None
 
-    def _blk_num_to_block(self):
-        """From the number pad, switch to dropping a reporter BLOCK into the slot
-        (the Scratch white-oval -> drop-a-block move). Discards the typed number and
-        opens the expr chooser on the same slot."""
-        k = self.blk_kbd
-        if k is None:
-            return
-        block, name = k["block"], k["slot"]
-        self.blk_kbd = None
-        self._blk_open_expr_menu(block, name)
-
     # -- the page ----------------------------------------------------------------
 
     def _draw_blocks(self, dt=0):
@@ -1516,7 +1652,8 @@ class BlockEditorUI:
         desk = _layout_base.metric_class() == _layout_base.DESK
         cv = ws.sys_canvas
         pg = self.page()
-        up = self.blk_menu is not None or self.blk_kbd is not None or self.blk_pick is not None
+        up = (self.blk_menu is not None or self.blk_kbd is not None or self.blk_pick is not None
+              or self.blk_val is not None)
         pg.band = self.blk_kbd is not None          # a prompt's keys in the band
         self._host.begin(cv, ws.theme_colors, r, desk, False, not up)
         self._sync()
@@ -1539,6 +1676,19 @@ class BlockEditorUI:
             self._asked = 0
             if self.s.asking:
                 self.run("asked")
+        v = self.blk_val
+        if v is not None and v["gen"] != self._valued:
+            self._valued = v["gen"]
+            if v["kind"] == "col":
+                self.run("colored", self._col_vals(v))
+            else:
+                self.run("valued", self._val_vals(v))
+        elif v is None and self._valued:
+            self._valued = 0
+            if self.s.valuing:
+                self.run("unvalued")
+            if self.s.coloring:
+                self.run("uncolored")
         p = self.blk_pick
         if p is not None and p["gen"] != self._picked:
             self._picked = p["gen"]
@@ -1584,7 +1734,7 @@ class BlockEditorUI:
                                        for i in range(13)))
                 self._at_shown = None           # the rows made again: the cursor's marked anew
         kind = _ui_draw.input_kind()
-        mv = be.moving()
+        mv = 2 if self.blk_val is not None or self.blk_pick is not None else 1 if be.moving() else 0
         if kind is not self._hint_kind or mv != self._hint_moving:
             self._hint_kind = kind
             self._hint_moving = mv
@@ -1609,18 +1759,11 @@ class BlockEditorUI:
 
     def _ask_vals(self, k):
         """The page's dialog for prompt `k`: (its title, the name rule
-        shown, the field's caption, its placeholder, Use a block offered)."""
+        shown, the field's caption, its placeholder)."""
         kind = k.get("kind")
-        if kind == "num":
-            cur = k.get("cur")
-            hint = str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0"
-            cap = str(k.get("slot") or "Number").replace("_", " ")
-            cap = cap[:1].upper() + cap[1:]
-        else:
-            hint = "" if kind == "text" else str(k.get("var", ""))
-            cap = _KBD_CAPTIONS.get(kind, "Name")
-        return (_KBD_TITLES.get(kind, "Name your variable"), kind not in ("num", "text"), cap,
-                hint[:24], bool(kind == "num" and k.get("allow_block")))
+        hint = "" if kind == "text" else str(k.get("var", ""))
+        return (_KBD_TITLES.get(kind, "Name your variable"), kind != "text",
+                _KBD_CAPTIONS.get(kind, "Name"), hint[:24])
 
     def _objects(self, be, status):
         """The objects' tabs: the Stage, then each object with scripts or on
@@ -1822,6 +1965,9 @@ class BlockEditorUI:
                 if self.blk_pick is not None:
                     self._picked = 0            # the picker hangs from where the row is now
                     self.ws.mark_dirty()
+                if self.blk_val is not None:
+                    self._valued = 0            # ...and the value editor
+                    self.ws.mark_dirty()
         rl = self._rails[i]
         sp = lay.spine
         base = x + 8 * fs + (lay.indent - sp) // 2 - 2 * fs
@@ -1976,14 +2122,12 @@ class BlockEditorUI:
 
     def ask_done(self, how, text):
         """The prompt's dialog let go: "ok" commits what was typed, "cancel"
-        drops it, "block" puts a reporter block in its slot instead."""
+        drops it."""
         if self.blk_kbd is None:
             return
         self.typed(text)
         self._asked = 0
-        if how == "block":
-            self._blk_num_to_block()
-        elif how == "ok":
+        if how == "ok":
             self._blk_kbd_commit()
         else:
             self._blk_kbd_cancel()
@@ -2013,10 +2157,16 @@ class BlockEditorUI:
 
     def hints(self):
         """The hint rows under the outline for the input in use (none under
-        touch, which has the foot's tools), and while a block moves its own."""
+        touch, which has the foot's tools), while a block moves its own, and
+        while a value's card is up its Cancel."""
         kind = _ui_draw.input_kind()
         be = self.blocks_ed
-        items = _HINTS_MOVING if be is not None and be.moving() else _HINTS.get(kind, _HINTS["keys"])
+        if self.blk_val is not None or self.blk_pick is not None:
+            items = _HINTS_CARD
+        elif be is not None and be.moving():
+            items = _HINTS_MOVING
+        else:
+            items = _HINTS.get(kind, _HINTS["keys"])
         if self._hint_rows[0] is not items:
             self._hint_rows[0] = items
             self._hint_rows[1] = [dict(k=str(n), keys=items[n][0], words=items[n][1],

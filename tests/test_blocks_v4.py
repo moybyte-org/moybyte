@@ -421,3 +421,140 @@ def test_the_block_menu_offers_what_the_row_can_do(tmp_path):
     ui.blk_menu["sel"] = ui.blk_menu["items"].index(B._ACT_DEL if False else B._ACT_ADD)
     ui._blk_menu_select()
     assert ui.blk_menu["mode"] == "cat"
+
+
+# -- stage 3: the value editor, by input ----------------------------------------
+
+def _on_slot(ws, tid, slot, p=None):
+    """A `tid` block in on_start, the cursor on it and its slot `slot`."""
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    be.cur = 0
+    blk = be.insert_block(tid, p or {})
+    ui.blk_slot = [s["name"] for s in be.slots(blk)].index(slot)
+    _frames(ws)
+    return blk
+
+
+@pytest.mark.parametrize("kind", ("tdeck", "keys"))
+def test_a_keyboard_types_a_number_into_the_value_editor(tmp_path, kind):
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    ui_draw.input_kind(kind)
+    blk = _on_slot(ws, "move_actor_by", "dx", {"dx": -2, "dy": 0})
+    ui._blk_a()
+    _frames(ws)
+    assert ui.blk_val is not None and ui.blk_val["text"] == ""
+    assert ui.s.valuing and ui.s.val_cap == "move by" and ui.s.val == "" and ui.s.val_hint == "-2"
+    from runtime.layers import _BlocksLayer
+    assert _BlocksLayer(ws).typing()             # the keyboard types into its field
+    ui.val("typed", "1a2")                      # the field keeps a number's characters
+    assert ui.blk_val["text"] == "12"
+    ui.val("typed", "-1.5.x-2")
+    assert ui.blk_val["text"] == "-1.52"
+    ui.val("typed", "12")
+    ui.val("ok", ui.blk_val["text"])
+    assert blk["p"]["dx"] == 12 and ui.blk_val is None
+    ui._blk_a()
+    assert ui.cancel_prompt() is True and ui.blk_val is None      # Mic+Backspace, Esc
+    assert blk["p"]["dx"] == 12
+
+
+@pytest.mark.parametrize("kind", ("pad", "touch"))
+def test_a_pad_or_a_finger_types_on_the_keyboards_numbers(tmp_path, kind):
+    """No keyboard in hand: the on-screen keyboard docks on its 123 page
+    while the value editor is up, and its keys type into the field."""
+    from runtime import ui_draw
+    from runtime.console_osk import K_CHAR, NUM
+    ws = _ws(tmp_path)
+    ws.use_inputs([("pad", "pad"), ("touch", "touch")])
+    ui = ws.block_ui
+    ui_draw.input_kind(kind)
+    blk = _on_slot(ws, "move_actor_by", "dy", {"dx": 0, "dy": 0})
+    ui._blk_a()
+    _frames(ws, 4)
+    osk = ws.osk
+    assert osk.shown and osk.page == NUM
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ui.val("typed", "")
+    for c in "-15":
+        osk.press([n for n, k in enumerate(osk.keys) if k[4] == K_CHAR and k[5] == c][0])
+        for _ in range(2):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+    assert ui.s.val == "-15" and ui.blk_val["text"] == "-15"
+    ui.val("bump", 1)
+    assert ui.s.val == "-14"
+    ui.val("ok", ui.s.val)
+    assert blk["p"]["dy"] == -14
+    _frames(ws, 3)
+    assert not osk.shown
+
+
+def test_an_expr_slots_foot_offers_the_carts_variables_and_a_block(tmp_path):
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    be.add_var("score")
+    blk = _on_slot(ws, "set_var", "value", {"var": "score", "value": 0})
+    ui._blk_a()
+    _frames(ws)
+    assert ui.s.val_expr and [r.name for r in ui.s.val_vars] == ["score"] and not ui.s.val_more
+    ui.val("var", "score")
+    assert blk["p"]["value"] == blocks.make_block("var", {"var": "score"})
+    for n in ("lives", "level"):
+        be.add_var(n)
+    blk["p"]["value"] = 3
+    ui._blk_a()
+    _frames(ws)
+    assert ui.s.val_more and ui.s.val_more_word == "Variables (3)" and len(ui.s.val_vars) == 0
+    ui.val("vars", "")
+    assert ui.blk_menu["mode"] == "valvar"
+    ui.blk_menu["sel"] = ui.blk_menu["items"].index("lives")
+    ui._blk_menu_select()
+    assert blk["p"]["value"] == blocks.make_block("var", {"var": "lives"})
+    blk["p"]["value"] = 3
+    ui._blk_a()
+    ui.val("block", "")
+    assert ui.blk_menu["mode"] == "expr" and ui.blk_val is None
+
+
+def test_a_number_slot_has_no_foot_and_a_colour_slot_its_swatches(tmp_path):
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    _on_slot(ws, "beep", "freq")
+    ui._blk_a()
+    assert ui.blk_val["kind"] == "num" and not ui.s.val_expr      # a number: no foot
+    ui.val_close()
+    blk = _on_slot(ws, "cls", "color", {"color": "black"})
+    ui._blk_a()
+    _frames(ws)
+    assert ui.blk_val["kind"] == "col" and ui.s.coloring and ui.s.col == 0
+    ui.val("col_at", 12)
+    assert ui.s.col_name == "blue"
+    ui.val("col", 12)
+    assert blk["p"]["color"] == "blue" and ui.blk_val is None
+
+
+def test_a_condition_opens_its_reporters_first(tmp_path):
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    _on_slot(ws, "if", "cond")
+    ui._blk_a()
+    items = ui.blk_menu["items"]
+    from runtime import block_editor_ui as B
+    assert ui.blk_menu["mode"] == "expr" and items[-1] == B._NUM_LITERAL_ITEM and items[0] != items[-1]
+
+
+def test_a_ranges_type_opens_the_value_editor(tmp_path):
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    blk = _on_slot(ws, "repeat", "times")
+    ui._blk_a()
+    assert ui.blk_pick is not None
+    ui.pick_keypad()
+    assert ui.blk_val is not None and ui.blk_kbd is None
+    ui.val("ok", "25")
+    assert blk["p"]["times"] == 25

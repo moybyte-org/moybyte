@@ -153,13 +153,13 @@ CATALOG = {
     "if": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "if {cond}",
-        "slots": [_slot("cond", SLOT_EXPR)],
+        "slots": [_slot("cond", SLOT_EXPR, expect="bool")],
         "emit": "if",
     },
     "if_else": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "if {cond} else",
-        "slots": [_slot("cond", SLOT_EXPR)],
+        "slots": [_slot("cond", SLOT_EXPR, expect="bool")],
         "emit": "if_else",   # children split on the "else" marker block
     },
     "repeat": {
@@ -208,13 +208,13 @@ CATALOG = {
     "repeat_until": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "repeat until {cond}",
-        "slots": [_slot("cond", SLOT_EXPR)],
+        "slots": [_slot("cond", SLOT_EXPR, expect="bool")],
         "emit": "repeat_until",   # NOTE: emits a bounded loop on-cart (see compiler)
     },
     "wait_until": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait until {cond}",
-        "slots": [_slot("cond", SLOT_EXPR)],
+        "slots": [_slot("cond", SLOT_EXPR, expect="bool")],
         "emit": "wait_until",  # a frame at a time, its script a thread (see compiler)
     },
     "stop": {

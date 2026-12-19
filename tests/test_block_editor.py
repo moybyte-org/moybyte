@@ -41,6 +41,21 @@ def _type(ws, key):
     text = k["entry"].text
     ws.block_ui.typed(text[:-1] if key == 8 else text + chr(key))
 
+def _val_type(ws, text, enter=True):
+    """`text` typed into the open value editor's field through the real
+    input model, a key a frame, then Enter (its OK)."""
+    drv = _driver(ws)
+    drv.frame(1 / 30)
+    for ch in text:
+        drv.type_char(ord(ch))
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+    if enter:
+        drv.type_char(0x0D)
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+
+
 def _be():
     return BlockEditor(blocks)
 
@@ -329,11 +344,10 @@ def test_dropdown_slot_picker_sets_the_value(tmp_path):
     be.insert_block("cls", {"color": "black"})
     assert _select_type(be, "cls")
     ws.block_ui.blk_slot = 0
-    ws.block_ui._blk_a()                                     # A opens the color picker
-    assert ws.block_ui.blk_menu is not None and ws.block_ui.blk_menu["mode"] == "dropdown"
-    ws.block_ui.blk_menu["sel"] = ws.block_ui.blk_menu["items"].index("green")
-    ws.block_ui._blk_menu_select()
-    assert ws.block_ui.blk_menu is None
+    ws.block_ui._blk_a()                                     # A opens the colour picker
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "col"
+    ws.block_ui.val("col", blocks.COLORS.index("green"))
+    assert ws.block_ui.blk_val is None
     assert be.selected_block()["p"]["color"] == "green"
     assert 'cls(col("green"))' in blocks.compile_blocks(be.program)
 
@@ -706,11 +720,11 @@ def test_expr_slot_defaults_to_a_typeable_literal(tmp_path):
     be.new_var("score")
     go_to_insert(be, 1)
     blk = be.insert_block("set_var", {"var": "score", "value": 0})
-    # edit the value (expr) slot -> the NUMBER PAD opens (a literal), not the block menu
+    # edit the value (expr) slot -> the value editor opens (a literal), not the block menu
     slot = [s for s in be.slots(blk) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
-    assert ws.block_ui.blk_kbd is not None and ws.block_ui.blk_kbd["kind"] == "num"
-    assert ws.block_ui.blk_kbd.get("allow_block"), "an expr slot must offer the BLOCK escape"
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "num"
+    assert ws.block_ui.blk_val["expr"], "an expr slot must offer Use a block"
     assert ws.block_ui.blk_menu is None
 
 
@@ -726,9 +740,8 @@ def test_type_a_literal_into_an_expr_slot_compiles_to_bare_value(tmp_path):
     slot = [s for s in be.slots(blk) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
     # type "5" then OK
-    _type(ws, ord("5"))
-    ws.block_ui._blk_kbd_commit()
-    assert ws.block_ui.blk_kbd is None
+    _val_type(ws, "5")
+    assert ws.block_ui.blk_val is None
     assert blk["p"]["value"] == 5 and isinstance(blk["p"]["value"], int)
     src = blocks.compile_blocks(be.program)
     assert "score = 5" in src                    # bare literal, not "5"
@@ -750,12 +763,10 @@ def test_set_var_to_zero_and_three_roundtrip_and_execute(tmp_path):
     # type 0 into score's value, 3 into lives' value, both via the number pad
     s0 = [s for s in be.slots(b0) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(b0, s0)
-    _type(ws, ord("0"))
-    ws.block_ui._blk_kbd_commit()
+    _val_type(ws, "0")
     s3 = [s for s in be.slots(b3) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(b3, s3)
-    _type(ws, ord("3"))
-    ws.block_ui._blk_kbd_commit()
+    _val_type(ws, "3")
     src = blocks.compile_blocks(be.program)
     assert "score = 0" in src and "lives = 3" in src
     # these run in _init; check the values land
@@ -773,12 +784,8 @@ def test_negative_and_decimal_literals_type_correctly(tmp_path):
     blk = be.insert_block("change_var", {"var": "v", "value": 0})
     slot = [s for s in be.slots(blk) if s["name"] == "value"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
-    for ch in "-2":                              # type "-2"
-        _type(ws, ord(ch))
-    # a stray second '-' and letters are filtered out of the buffer
-    _type(ws, ord("-"))
-    _type(ws, ord("x"))
-    ws.block_ui._blk_kbd_commit()
+    # "-2" typed; a stray second '-' and letters are filtered out
+    _val_type(ws, "-2-x")
     assert blk["p"]["value"] == -2
     src = blocks.compile_blocks(be.program)
     assert "v = v + (-2)" in src
@@ -794,11 +801,9 @@ def test_number_slot_is_typeable(tmp_path):
     blk = be.insert_block("beep", {"freq": 440})
     slot = [s for s in be.slots(blk) if s["name"] == "freq"][0]
     ws.block_ui._blk_edit_slot(blk, slot)
-    assert ws.block_ui.blk_kbd is not None and ws.block_ui.blk_kbd["kind"] == "num"
-    assert not ws.block_ui.blk_kbd.get("allow_block")     # a number slot can't hold a block
-    for ch in "880":
-        _type(ws, ord(ch))
-    ws.block_ui._blk_kbd_commit()
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "num"
+    assert not ws.block_ui.blk_val["expr"]     # a number slot can't hold a block
+    _val_type(ws, "880")
     assert blk["p"]["freq"] == 880
 
 
@@ -819,11 +824,11 @@ def test_expr_menu_leads_with_type_a_number_and_keeps_reporters(tmp_path):
     # the reporters survived
     for rid in ("op_add", "op_gt", "var", "btn", "touched"):
         assert rid in items
-    # picking "type a number" opens the number pad on that slot
+    # picking "type a number" opens the value editor on that slot
     ws.block_ui.blk_menu["sel"] = 0
     ws.block_ui._blk_menu_select()
     assert ws.block_ui.blk_menu is None
-    assert ws.block_ui.blk_kbd is not None and ws.block_ui.blk_kbd["kind"] == "num"
+    assert ws.block_ui.blk_val is not None and ws.block_ui.blk_val["kind"] == "num"
 
 
 def test_expr_slot_can_still_hold_a_reporter_block(tmp_path):
@@ -859,9 +864,9 @@ def test_number_prompt_typing_through_the_driver(tmp_path):
     go_to_insert(be, 1)
     blk = be.insert_block("beep", {"freq": 0})
     slot = [s for s in be.slots(blk) if s["name"] == "freq"][0]
-    ws.block_ui._blk_edit_slot(blk, slot)                  # opens the number pad (armed next frame)
-    assert ws.block_ui.blk_kbd is not None
-    drv.frame(1 / 30)                             # one frame to ARM the prompt
+    ws.block_ui._blk_edit_slot(blk, slot)                  # opens the value editor
+    assert ws.block_ui.blk_val is not None
+    drv.frame(1 / 30)                             # one frame to focus its field
     for ch in "440":
         drv.type_char(ord(ch))
         drv.frame(1 / 30)
@@ -869,7 +874,7 @@ def test_number_prompt_typing_through_the_driver(tmp_path):
     drv.type_char(0x0D)                          # confirm: Enter, OK's
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ws.block_ui.blk_kbd is None
+    assert ws.block_ui.blk_val is None
     assert blk["p"]["freq"] == 440
 
 
@@ -886,11 +891,11 @@ def test_number_prompt_survives_the_opening_keypress(tmp_path):
     ws.block_ui.blk_slot = 0
     drv.hold("a", True)
     drv.type_char(0x0D)
-    drv.frame(1 / 30)                            # A opens the slot editor (number pad)
-    assert ws.block_ui.blk_kbd is not None
+    drv.frame(1 / 30)                            # A opens the slot editor (the value editor)
+    assert ws.block_ui.blk_val is not None
     drv.type_char(0x0D)
     drv.frame(1 / 30)
-    assert ws.block_ui.blk_kbd is not None, "opening keypress must not auto-commit the number pad"
+    assert ws.block_ui.blk_val is not None, "opening keypress must not auto-commit the value editor"
     drv.hold("a", False)
     drv.type_char(0)
     drv.frame(1 / 30)
