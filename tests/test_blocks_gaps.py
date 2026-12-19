@@ -90,3 +90,29 @@ def test_a_menu_buttons_chevron_stands_after_its_label(tmp_path):
     cols = [[r[i] for r in mrows] for i in range(menu[2])]
     at = [i for i in range(m0, m1 - 2) if cols[i:i + 3] == chev]
     assert at and at[0] > (m0 + m1) // 2, (at, m0, m1)
+
+
+# -- 3: the edited row stays in view over the value card ------------------------
+
+@pytest.mark.parametrize("desk", (False, True))
+def test_the_edited_row_stays_in_view_over_its_value_card(tmp_path, desk):
+    ws = _ws(tmp_path, desk)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    _long(be, 24)
+    _frames(ws)
+    lx, ly, lw, lh = ui.page().rect_of("lines")
+    rh = ui.row_h()
+    # the cursor on the last row the outline shows whole, near its foot
+    shown = lh // rh
+    be.cur = shown - 1
+    ui.blk_slot = 0
+    _frames(ws)
+    ui._blk_a()
+    _frames(ws)
+    assert ui.s.valuing
+    lx, ly, lw, lh = ui.page().rect_of("lines")
+    card_y = ui._host.box("val")[1]
+    x, y, w, h = ui._cur_at
+    assert ly + lh <= card_y                    # the outline gave the card its room
+    assert ly <= y and y + h <= ly + lh, ((x, y, w, h), (ly, lh))     # and the row shows whole

@@ -55,9 +55,8 @@ DESK_INDENT = 22
 # The number picker's cell on the desk (half that, at the font scale, on a
 # handheld).
 PICK_CELL = 64
-# The value editor's card's widest, and the narrowest whose foot holds two
-# variables by name beside Use a block, at the font scale.
-VAL_W = 360
+# The narrowest value card whose foot holds two variables by name beside
+# Use a block, at the font scale.
 VAL_TWO = 340
 
 # The menus (a block's actions, a slot's options, variables or reporters) are
@@ -1225,24 +1224,17 @@ class BlockEditorUI:
         the desk, else the font scale."""
         return 1 if self._desk() else self.block_layout.fs
 
-    def _val_w(self):
-        """The value editor's card's width: the row's, less a margin, at
-        most VAL_W."""
-        lay = self.block_layout
-        return min(lay.cw - 16 * lay.fs, VAL_W * lay.fs)
-
     def _val_vals(self, v):
-        """The page's value editor for state `v`: (the edited row's rect,
-        the card's width, the caption, the text, the slot's value as its
-        hint, a variable or a block offered, the variables on its foot, the
-        word listing them all)."""
+        """The page's value editor for state `v`: (the caption, the text,
+        the slot's value as its hint, a variable or a block offered, the
+        variables on its foot, the word listing them all): two by name on a
+        card VAL_TWO wide, else one."""
         names = v["names"]
-        w = self._val_w()
-        many = len(names) > (2 if w >= VAL_TWO * self.block_layout.fs else 1)
+        lay = self.block_layout
+        many = len(names) > (2 if lay.cw - 16 * lay.fs >= VAL_TWO * lay.fs else 1)
         cap = self._slot_caption(v["block"], v["slot"])
         cur = v["cur"]
-        return ("%d %d %d %d" % tuple(self._cur_at), w,
-                cap, v["text"], str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0",
+        return (cap, v["text"], str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0",
                 v["expr"],
                 [] if many else [dict(k=str(n), name=names[n]) for n in range(len(names))],
                 ("Variables (%d)" % len(names)) if many else "")
@@ -1259,9 +1251,7 @@ class BlockEditorUI:
         return " ".join(words[-2:]) if words else str(name).replace("_", " ")
 
     def _col_vals(self, v):
-        lay = self.block_layout
-        return ("%d %d %d %d" % tuple(self._cur_at), min(lay.cw - 16 * lay.fs, 200 * lay.fs),
-                v["col"], self._col_word(v["col"]))
+        return v["col"], self._col_word(v["col"])
 
     def _col_word(self, i):
         return _blocks_mod.COLORS[i].replace("_", " ")
@@ -1333,21 +1323,6 @@ class BlockEditorUI:
         """The value editor (or the colour picker) let go."""
         self.blk_val = None
         self.ws.mark_dirty()
-
-    def _blk_bump_number(self, block, name, d):
-        # +/- nudge of a numeric slot (left/right in the outline). Works on a number
-        # slot AND on an expr slot holding a numeric literal -- a quick tweak without
-        # the keypad. A float keeps its fraction (e.g. 4.5 -> 5.5).
-        be = self.blocks_ed
-        cur = (block.get("p", {}) or {}).get(name, 0)
-        if isinstance(cur, float):
-            val = cur + d
-        else:
-            try:
-                val = int(cur) + d
-            except (TypeError, ValueError):
-                val = d
-        be.set_slot(name, val, block)
 
     # -- the entry prompts (name / number / text), one on-screen keypad -------
     def _blk_open_kbd(self, kind, text="", **fields):
@@ -2441,42 +2416,6 @@ class BlockEditorUI:
                 out += ch
                 i += 1
         return out
-
-    def _blk_slot_text_col(self, b, si):
-        """The character column where slot `si`'s value starts in the rendered row
-        label (so the caret underlines the right run). None if it can't be found."""
-        prog = self.blocks_ed.program if self.blocks_ed is not None else {}
-        bslots = _blocks_mod.block_slots(prog, b)
-        if si >= len(bslots):
-            return None
-        target = bslots[si]["name"]
-        tmpl = _blocks_mod.block_label(prog, b)
-        col = 0
-        i = 0
-        n = len(tmpl)
-        while i < n:
-            ch = tmpl[i]
-            if ch == "{":
-                j = tmpl.find("}", i)
-                if j < 0:
-                    col += 1
-                    i += 1
-                    continue
-                name = tmpl[i + 1:j]
-                slot = None
-                for s in bslots:
-                    if s["name"] == name:
-                        slot = s
-                        break
-                disp = self._blk_slot_display(b, slot) if slot else name
-                if name == target:
-                    return col
-                col += len(disp)
-                i = j + 1
-            else:
-                col += 1
-                i += 1
-        return None
 
     def _blk_slot_at_x(self, b, row_x, px, chev=False):
         """Which slot of block `b` the tap `px` falls on, or None where it

@@ -3958,6 +3958,12 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         return out[3];
     case UIT_GROUP:
         return col_h_at(e, c, s, g, model, row, x, y, w);
+    case UIT_CELLS: {                   // a palette's cells: its rows of side= squares
+        int32_t count = prop_int(e, g, "count", model, row), cols = prop_int(e, g, "cols", model, row);
+        int32_t side = prop_int(e, g, "side", model, row) * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
+        count = count ? count : 64, cols = cols ? cols : 8;
+        return (count + cols - 1) / cols * (side ? side : 12 * ((e->flags & UIT_F_DESK) ? 1 : e->fs));
+    }
     case UIT_ROW:                       // a row in a column: its cells' height in the cell
         moy_ui_api_at(c, x, y, w, 0);
         return flow_row(e, c, s, g, model, row, 1);
@@ -5946,7 +5952,9 @@ static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int 
             continue;
         }
         kids[n] = (int16_t)g, km[n] = (int16_t)model, kr[n] = (int16_t)row;
-        hs[n] = fixed_h(e, g);
+        // a card (a group of look="card") as tall as its rows on it, a column down the stack
+        hs[n] = kind == UIT_GROUP && NODE(g)->lit == 1 ? col_h_at(e, c, s, g, model, row, r[0], r[1], r[2])
+                                                       : fixed_h(e, g);
         if (kind == UIT_ROW && (NODE(g)->lit & RW_WRAP) && hs[n] > 0)
             hs[n] *= row_lines(e, g, model, row, r[2], hs[n]);     // a wrap= row: a line each
         if (hs[n] > 0)
@@ -5980,7 +5988,13 @@ static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int 
             }
             put_cell(e, kids[i], km[i], kr[i], cell);   // a column's cell: its row's (`uit_rect`)
         }
-        place_at(e, c, s, kids[i], km[i], kr[i], cell);
+        if (NODE(kids[i])->kind == UIT_GROUP && NODE(kids[i])->lit == 1) {
+            put_rect(e, kids[i], cell);
+            if (!e->placing)
+                col_draw(e, c, s, kids[i], km[i], kr[i], cell);     // a card: its rows on it
+        } else {
+            place_at(e, c, s, kids[i], km[i], kr[i], cell);
+        }
         y += kh;
     }
     if (e->placing)

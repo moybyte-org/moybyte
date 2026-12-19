@@ -603,6 +603,9 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         // current row, wherever the app put it
         int stepped = !car && focused && ((xa ? c->step_x : c->step_y) || (st & MOY_UI_ST_ACTIVATED));
         int moved = !stepped && cur >= 0 && ((carry && cur != c->tc.cur) || kp->rh == 0);
+        // its view shrank under its current row (a card docked under the table): the row
+        // comes back into view at once, at the view's foot
+        moved = moved || (!stepped && cur >= 0 && kp->view_ext > ext && (cur + 1) * rh > offset + ext);
         int snap = o->snap == 1 && count > 0 && !o->has_offset && !car;
         moved = moved && !car;
         if (cur >= 0 && (stepped || moved) && !o->has_offset) {
@@ -660,6 +663,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         kp->drawn = offset;
         kp->gen = o->gen;
         kp->rh = (int16_t)rh;
+        kp->view_ext = (int16_t)ext;
         kp->s0 = kp->sn = 0;
     }
     if (si >= 0 && c->cur[si].id == id) {

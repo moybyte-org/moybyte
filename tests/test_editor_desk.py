@@ -1913,7 +1913,8 @@ def test_a_nudged_number_shows_in_the_outline_and_the_made_code(blocks_desk):
     was = bu.s.lines.get(k).sig
     code = list(Parts.made_lines(be))
     blk = be.rows[be.cur].block
-    bu._blk_bump_number(blk, be.slots(blk)[bu.blk_slot]["name"], -1)
+    name = be.slots(blk)[bu.blk_slot]["name"]
+    be.set_slot(name, blk["p"][name] - 1, blk)
     ws.mark_dirty()
     drv.frame(DT)
     now = bu.s.lines.get(k).sig

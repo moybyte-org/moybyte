@@ -360,6 +360,7 @@ typedef struct {
     // back this pass (2).
     uint8_t live;
     int16_t rh;                     // a placed table: its row height as it drew
+    int16_t view_ext;               // a table: its view's extent along its axis as it drew
     uint8_t rest;                   // a page under `follow`: it rests on its foot
     uint8_t cancel;
     // A field's edit mode: `edit` while its keys type, `begun` once its edit took the text it
