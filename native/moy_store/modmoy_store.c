@@ -1857,6 +1857,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pmem_log_obj, 0, 1, mod_pmem_log)
 
 typedef struct {
     pthread_t t;
+    void *volatile task;            // its thread's task, once it runs (moy_join)
     char dir[96];
     int rounds, ok, bad_at, bad_rc, refused, running;
 } task_t;
@@ -1939,6 +1940,9 @@ static void task_walk(task_t *k, int ms) {
 
 static void *task_run(void *arg) {
     task_t *k = arg;
+#ifdef MOY_ON_BOARD
+    k->task = xTaskGetCurrentTaskHandle();
+#endif
     if (k->rounds < 0) {
         task_walk(k, -k->rounds);
         return NULL;
@@ -1984,7 +1988,7 @@ static mp_obj_t mod_task_join(size_t n_args, const mp_obj_t *args) {
     task_t *k = task_slot(n_args, args, 0);
     if (k->running) {
         MP_THREAD_GIL_EXIT();
-        pthread_join(k->t, NULL);
+        moy_join(k->t, &k->task);
         MP_THREAD_GIL_ENTER();
         k->running = 0;
     }

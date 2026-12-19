@@ -147,6 +147,7 @@ typedef struct {
     volatile bool terminated;
     // the MicroPython side's bookkeeping
     pthread_t tid;
+    void *volatile task;           // the thread's task, once it runs (moy_join)
     bool started;
     bool threaded;                 // the thread was spawned (a refused module never has one)
     int64_t t_start;
@@ -471,6 +472,7 @@ static void run_passes(run_t *r)
 static void *run_thread(void *arg)
 {
     run_t *r = arg;
+    r->task = xTaskGetCurrentTaskHandle();
     run_passes(r);
     r->stack_free_min = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
     r->t_end = moy_now_us();
@@ -939,6 +941,7 @@ enum { SESS_CALL = 1, SESS_CLOSE = 2 };
 typedef struct {
     bool up;
     pthread_t tid;
+    void *volatile task;            // its thread's task, once it runs (moy_join)
     SemaphoreHandle_t go, done;
     void (*volatile fn)(void *);
     void *volatile arg;
@@ -981,7 +984,7 @@ typedef struct sess {
     void (*volatile vm_fn)(void *);
     void *volatile vm_arg;
     volatile bool waiting;          // the task is in sess_wait and can serve
-    TaskHandle_t thread;            // the session's task, once it runs
+    TaskHandle_t volatile thread;   // the session's task, once it runs (moy_join)
     uint8_t *stack_lo;              // its stack's low end when the boundary was set
     wasm_module_inst_t volatile inst;   // what moy_wasm_session_terminate stops
     lane_t lane[LANES_MAX + 1];     // [1..]: the par lanes, started on demand
@@ -1171,6 +1174,7 @@ int moy_wasm_on_vm(void (*fn)(void *arg), void *arg)
 static void *lane_thread(void *arg)
 {
     lane_t *l = arg;
+    l->task = xTaskGetCurrentTaskHandle();
     lane_stats_t *st = &g_lane_stats[l - g_sess->lane];
     wasm_runtime_init_thread_env();
     for (;;) {
@@ -1219,6 +1223,7 @@ int moy_wasm_session_lane_go(int lane, void (*fn)(void *arg), void *arg)
         }
         // The lanes take the cores in turn, skipping the session's own.
         int core = (MOY_WASM_CORE + lane) % portNUM_PROCESSORS;
+        l->task = NULL;
         if (moy_wasm_spawn(&l->tid, lane_thread, l, MOY_WASM_STACK_BYTES,
                            MOY_WASM_STACK_PSRAM, core, MOY_WASM_LANE_PRIO) != 0) {
             return 1;
@@ -1258,7 +1263,7 @@ static void lanes_stop(sess_t *s)
         if (l->up) {
             l->quit = true;
             xSemaphoreGive(l->go);
-            pthread_join(l->tid, NULL);
+            moy_join(l->tid, &l->task);
             l->up = false;
         }
         if (l->go) {
@@ -1526,7 +1531,7 @@ void moy_wasm_session_close(void)
     xSemaphoreGive(s->go);
     sess_wait(s);
     MP_THREAD_GIL_EXIT();
-    pthread_join(s->tid, NULL);
+    moy_join(s->tid, (void *volatile *)&s->thread);
     MP_THREAD_GIL_ENTER();
     sess_free(s);
 }
@@ -1689,7 +1694,7 @@ static mp_obj_t mod_result(void)
     size_t psram_min = 0;
     if (r->threaded) {
         MP_THREAD_GIL_EXIT();
-        pthread_join(r->tid, NULL);
+        moy_join(r->tid, &r->task);
         MP_THREAD_GIL_ENTER();
         sram_min = heap_caps_get_minimum_free_size(SRAM_CAPS);
         psram_min = heap_caps_get_minimum_free_size(PSRAM_CAPS);
