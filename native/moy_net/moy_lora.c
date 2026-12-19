@@ -9,6 +9,8 @@
 
 #include "moy_lora.h"
 
+#ifdef MOY_LORA_STACK  // THE IMAGE (moy_lora.h)
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -1237,3 +1239,5 @@ void moy_lora_reset(void) {
     #endif
     R->src = 0;
 }
+
+#endif  // MOY_LORA_STACK
