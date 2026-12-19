@@ -52,6 +52,7 @@ INDENT = 14
 TAP = 44
 DESK_ROW = 36
 DESK_INDENT = 22
+GRIP = 24              # a movable row's drag grip at the row's end, on a desk (fs 1)
 # The number picker's cell on the desk (half that, at the font scale, on a
 # handheld).
 PICK_CELL = 64
@@ -374,6 +375,7 @@ class BlockEditorUI:
         self._kbd_gen = 0             # the prompts opened, each its number
         self._asked = 0               # the prompt the page's dialog shows (0 none)
         self._px = 0                  # the last press's x (a row's slot is found by it)
+        self._gripping = False        # a press on a row's drag grip moves its block
         self._ox = 0                  # the outline's left, as its rows were last drawn
         self._made = [None] * 14      # what the page's values were made from (`_sync`)
         self._shown = None            # what `_sync` wrote last
@@ -1757,8 +1759,75 @@ class BlockEditorUI:
             self._px = px
             if self.blk_kbd is None and ws.bar_layer.handle_bar_tap("menu", px, py):
                 return
+            if self._grip_press(px, py):
+                return
+        elif self._gripping:
+            self._grip_drag(py, ws.pointer.down)
+            return
         self._sync()
         self.page().point(px, py, click)
+
+    def _grip_w(self):
+        """A movable row's drag grip's width on a desk, 0 elsewhere."""
+        return GRIP * self.block_layout.fs if self._desk() else 0
+
+    def _row_under(self, py):
+        """The outline row the last frame drew across y `py`, else -1."""
+        pg = self.page()
+        for i in range(len(self.blocks_ed.rows)):
+            r = pg.rect_of("%d/line" % i)
+            if r is not None and r[1] <= py < r[1] + r[3]:
+                return i
+        return -1
+
+    def _grip_press(self, px, py):
+        """A press on a movable row's grip starts its MOVE (G's), the block
+        then carried under the pointer: whether it was one."""
+        be = self.blocks_ed
+        gw = self._grip_w()
+        if not gw or be is None or be.moving() or self.blk_menu is not None or self.blk_val is not None \
+                or self.blk_kbd is not None or self.s.adding:
+            return False
+        i = self._row_under(py)
+        if i < 0 or not be.movable(be.rows[i]):
+            return False
+        r = self.page().rect_of("%d/line" % i)
+        end = r[0] + r[2] - 8 * self.block_layout.fs
+        if not end - gw <= px < end:
+            return False
+        be.cur = i
+        self._blk_start_move()
+        self._gripping = be.moving()
+        self.ws.mark_dirty()
+        return self._gripping
+
+    def _grip_drag(self, py, down):
+        """The carried block's drop row follows the pointer (the drop row
+        nearest the row under it); released, it lands there (A's), or goes
+        back where a release finds none."""
+        be = self.blocks_ed
+        if be is None or not be.moving():
+            self._gripping = False
+            return
+        rows = be.rows
+        i = self._row_under(py)
+        if i < 0:                           # past the view: the next row beyond its edge
+            v = self.page().rect_of("lines")
+            i = be.cur + (-1 if v is not None and py < v[1] else 1)
+        for d in range(len(rows)):
+            k = i - d if 0 <= i - d < len(rows) and rows[i - d].drop else \
+                i + d if 0 <= i + d < len(rows) and rows[i + d].drop else -1
+            if k >= 0:
+                if k != be.cur:
+                    be.cur = k
+                break
+        if not down:
+            self._gripping = False
+            if be.at_insert():
+                self._blk_a()
+            else:
+                be.cancel_move()
+        self.ws.mark_dirty()
 
     def pointer(self):
         """The pointer, where the page's host reads whether it is held."""
@@ -2209,7 +2278,8 @@ class BlockEditorUI:
                 cv.rect(sx, y, sp, h, rl[k + 1])
             k += 3
         rx = self._row_x(row)
-        rw = x + w - 8 * fs - rx
+        gw = self._grip_w() if be.movable(row) else 0
+        rw = x + w - 8 * fs - rx - gw
         if rl[-3] >= 0:                          # the body's spine starts under the block
             sx = base + row.depth * lay.indent
             cv.rect(sx, y + h // 2, sp, h - h // 2, rl[-3])
@@ -2277,8 +2347,18 @@ class BlockEditorUI:
                 cv.print(sg[0], sx + lay.pill, ty, ink, 1)
             else:
                 cv.print(sg[0], sx, ty, ink, 1)
-        if rl[-1] and rx + tw + 4 * fs + ph <= x + w:    # an empty body: its add chip
+        if rl[-1] and rx + tw + 4 * fs + ph <= x + w - gw:    # an empty body: its add chip
             self._add_chip(cv, th, rx + tw + 4 * fs, py, ph, ph, None)
+        if gw:                                   # the drag grip: two columns of three dots
+            gx = x + w - 8 * fs - gw
+            if cursor:
+                cv.rrect(gx, py, gw, ph, 5 * fs, th.get("sunk", th["surface"]))
+            d = 2 * fs
+            dx = gx + gw // 2 - 3 * fs
+            dy = py + ph // 2 - 5 * fs
+            for c in range(2):
+                for r in range(3):
+                    cv.rect(dx + c * 4 * fs, dy + r * 4 * fs, d, d, th["ink_dim"])
         _ui_font.print_font(was)
 
     def _add_chip(self, cv, th, x, y, w, h, word):

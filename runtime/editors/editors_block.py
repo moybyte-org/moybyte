@@ -631,9 +631,7 @@ class BlockEditor(OpHistoryMixin):
         different body, which the single-step reorder can't reach). Refuses a hat /
         else divider. Returns True if the block can be moved."""
         r = self.row()
-        if r is None or r.kind != "block" or r.is_else:
-            return False
-        if self._is_hat(r.block.get("t")) or self.blocks.is_def(r.block.get("t")):
+        if not self.movable(r):
             return False
         self._move_src = r.block
         self.reflow()
@@ -642,6 +640,12 @@ class BlockEditor(OpHistoryMixin):
 
     def moving(self):
         return self._move_src is not None
+
+    def movable(self, r):
+        """Whether row `r` is a block a MOVE may take: not a hat, a define,
+        an else divider or an insert point."""
+        return (r is not None and r.kind == "block" and not r.is_else
+                and not self._is_hat(r.block.get("t")) and not self.blocks.is_def(r.block.get("t")))
 
     def cancel_move(self):
         src = self._move_src

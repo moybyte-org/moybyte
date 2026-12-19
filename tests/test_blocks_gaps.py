@@ -215,3 +215,82 @@ def test_each_objects_tab_shows_its_sprite_before_its_name(tmp_path):
              if with_icons[i:i + 2] != bare[i:i + 2]]
     assert sum(1 for p in moved if p in sprite) >= 16   # the player's pixels, only with icons
 
+
+# -- 4: a desk row's drag grip carries its block to a drop row ------------------
+
+def _coin_quest(tmp_path, desk):
+    from runtime import host_app
+    from test_editor_desk import _tap
+    root = str(tmp_path / "carts")
+    if desk:
+        ws = host_app.build_workstation(root, sys_size=(1024, 600), panel_diagonal_in=7.0,
+                                        font_scale=1, windowed=True)
+        ws.home.open_desk()
+    else:
+        ws = host_app.build_workstation(root, sys_size=(320, 240))
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Coin Quest"))
+    drv = host_app.ConsoleDriver(ws)
+    if desk:
+        _tap(drv, ord("2"), 1)                          # Blocks
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    return ws, drv
+
+
+def _on_glass(ws, r):
+    """Page rect `r` of the desk's Blocks pane on the glass: the pane's body
+    is where its page's coordinates start."""
+    d = ws.editor_desk
+    body = next(d._body(pr, d._unit(), pane) for _n, pane, pr in d._shown_panes()
+                if d.tab_of(pane) == "blocks")
+    return r[0] + body[0], r[1] + body[1], r[2], r[3]
+
+
+def _grip_at(ws, i):
+    ui = ws.block_ui
+    x, y, w, h = _on_glass(ws, ui.page().rect_of("%d/line" % i))
+    return x + w - 8 * ui.block_layout.fs - ui._grip_w() // 2, y + h // 2
+
+
+def test_a_desk_rows_grip_drags_its_block_to_a_drop_row(tmp_path):
+    ws, drv = _coin_quest(tmp_path, True)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    rows = be.rows
+    i = next(k for k in range(len(rows)) if be.movable(rows[k]) and ui.page().rect_of("%d/line" % k))
+    blk = rows[i].block
+    gx, gy = _grip_at(ws, i)
+    drv.touch(gx, gy)
+    drv.frame(1 / 30)
+    assert be.moving() and ui._gripping
+    # carried down past four rows: the cursor on the drop row nearest the pointer
+    far = next(k for k in range(len(be.rows) - 1, i, -1) if ui.page().rect_of("%d/line" % k))
+    _x, fy = _grip_at(ws, far)
+    drv.touch(gx, fy)
+    drv.frame(1 / 30)
+    assert be.rows[be.cur].drop
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert not be.moving() and not ui._gripping
+    assert ui.blk_status == "MOVED"
+    at = next(k for k in range(len(be.rows)) if be.rows[k].block is blk)
+    assert at > i
+
+
+def test_a_press_off_the_grip_or_off_a_desk_is_the_pages(tmp_path):
+    """The row's body is a tap as before (it selects), and a handheld's
+    rows carry no grip: its end takes no move."""
+    ws, drv = _coin_quest(tmp_path, True)
+    ui = ws.block_ui
+    be = ui.blocks_ed
+    i = next(k for k in range(len(be.rows)) if be.movable(be.rows[k]) and k != be.cur
+             and ui.page().rect_of("%d/line" % k))
+    r = _on_glass(ws, ui.page().rect_of("%d/line" % i))
+    drv.touch(r[0] + r[2] // 3, r[1] + r[3] // 2)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert not be.moving() and be.cur == i
+    ws, drv = _coin_quest(tmp_path / "hh", False)
+    assert ws.block_ui._grip_w() == 0
