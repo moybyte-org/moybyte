@@ -66,6 +66,11 @@ _OWNERS_OR_CODE = tuple(_OWNERS) + ("code",)
 # its pickers are up or a press draws in its grid.
 _OWN_FRAMES = ("blocks", "cards", "code", "theme_config", "map", "music", "paint")
 
+# The part panes beside an own-frame pane whose page shows what that pane's
+# edits change (`_shows`): the Blocks pane's split frame draws them with it
+# where what they show moved, the frame drawing those panes and no more.
+_BESIDE = {"blocks": ("made", "palette")}
+
 # The panes whose text view moves its rows on a frame that draws the desk
 # whole only because the buffer it paints lags outside the pane, where the
 # WM says the buffer `shift_last` reads holds the page as the last draw left
@@ -220,6 +225,8 @@ class EditorDesk(Layer):
         self._surround = None
         self._gen = 0
         self._changed = None
+        self._showed = {}               # a `_BESIDE` part pane's `_shows` as it last drew
+        self._strip_at = None           # the Editor strip's `shown_gen` the last frame drew
         self._acts = 0                  # input the desk took itself (a press, a chord)
         self._in_code = False           # this press went to the focused pane (its own frames)
         self._box = array("i", [0] * 4)
@@ -1155,7 +1162,12 @@ class EditorDesk(Layer):
             be = bu.blocks_ed
             if be is None:
                 return None
-            return (id(be), be.rev, be.target, bu.blk_graduated)
+            # an edit (`rev`) moves the panes `_BESIDE` names alone; the
+            # Scene beside it shows the sprite the outline edits and the
+            # scene's own undo steps
+            se = getattr(ws.built("scene_ui"), "sceneedit", None)
+            return (id(be), be.target, bu.blk_graduated, id(se),
+                    se._hist.gen if se is not None else -1)
         if c == "music":
             snd = ws.music_ui.sound
             me = snd.editor()
@@ -1180,6 +1192,62 @@ class EditorDesk(Layer):
             return (pe.n, pe.size, pe.sheet,
                     None if ws.paint_layer.stroking() else pe.sheet.gen)
         return None
+
+    def _shows(self, c):
+        """What part pane `c`'s page shows of what the pane `_BESIDE` names
+        it for edits: the code the blocks make, the palette's category and
+        (My Blocks' calls being the program's) its edit count."""
+        be = self.ws.block_ui.blocks_ed
+        if be is None:
+            return None
+        if c == "made":
+            return (id(be), be.rev)
+        cat = self.part_state.get("block cat", "actors")
+        return (id(be), cat, be.rev if cat == "myblocks" else 0)
+
+    def _part_body(self, c, body, dt):
+        """Part pane `c`'s page on its body; where it is a `_BESIDE` pane,
+        what it shows noted, and on a frame that says what it changed
+        (`_changed` set), its body among that where what it shows moved."""
+        self.part(c).draw(body, dt)
+        if c not in _BESIDE["blocks"]:
+            return
+        now = self._shows(c)
+        if self._showed.get(c) == now:
+            return
+        self._showed[c] = now
+        ch = self._changed
+        if ch is not None:
+            ch[0], ch[1] = min(ch[0], body[0]), min(ch[1], body[1])
+            ch[2], ch[3] = max(ch[2], body[0] + body[2]), max(ch[3], body[1] + body[3])
+
+    def _beside(self, c, u, dt):
+        """The split frame's reach past pane content `c`'s body: the part
+        panes beside it `_BESIDE` names whose page shows what moved since
+        they drew (an edit's made code), each drawn on its card's body
+        and among what the frame changed (`_changed`, set). The header
+        over each shows nothing an edit moves."""
+        for _n, pane, r in self._shown_panes():
+            p = self.tab_of(pane)
+            if p in _BESIDE[c] and self._showed.get(p) != self._shows(p):
+                pb = self._body(r, u, pane)
+                cv = self.ws.sys_canvas
+                cv.clip(*pb)
+                self._card(cv, self.ws.theme_colors, r, False, u)
+                cv.clip()
+                self._part_body(p, pb, dt)
+                cv.clip()
+
+    def _with_strip(self, draw=True):
+        """The Editor's strip drawn over the frame (`draw`; a whole frame
+        draws it itself) and among what the frame changed (`_changed`)."""
+        bar = self.ws.bar_layer
+        if draw:
+            bar.draw_status_strip("menu")
+        ch = self._changed
+        for bx, by, bw, bh in bar.bar_rects("menu"):
+            ch[0], ch[1] = min(ch[0], bx), min(ch[1], by)
+            ch[2], ch[3] = max(ch[2], bx + bw), max(ch[3], by + bh)
 
     def _split_frame(self, dt, own):
         """The frame as the split frame of the pane the keys reach, where
@@ -1210,13 +1278,21 @@ class EditorDesk(Layer):
                      or (c == "paint" and ws.paint_layer._host.tap == 2
                          and ws.paint_layer._host.tap_armed())
                      or (c != "paint" and self._sprite_owes()))
+        # the Editor's strip: a `_BESIDE` pane's edit moves its undo and
+        # redo, which the frame draws over with the strip, but while the
+        # system menu's plate hangs over the panes
+        menu = ws.bar_layer.shown_gen("menu")
+        sm = getattr(ws, "sysmenu", None)
+        strip = c in _BESIDE and (sm is None or not sm.open)
         key = (c, tab, self._acts, self.key, self._focus.get(self.key, 0), self.grown, pane,
                r, self.placed()[0], cv.w, cv.h, look.look_gen, look.effective_font_scale(),
-               look.effective_chrome_scale(), ws.bar_layer.shown_gen("menu"), data,
+               look.effective_chrome_scale(), None if strip else menu, data,
                self._flash, self.paused, ws.editor_app.playing())
         if key != self._surround:
             self._surround = key
             self._gen = (self._gen + 1) & 0x3FFFFFFF
+        moved = strip and menu != self._strip_at
+        self._strip_at = menu
         top = 0 if c == "music" else r[3] - self._body(r, u, pane)[3]
         v = host.split_frame(self._gen if still else None, known, top, lag, b)
         if v == host.SPLIT_WHOLE:
@@ -1231,9 +1307,12 @@ class EditorDesk(Layer):
             # draws as the frame before showed it -- so the buffers behind
             # catch up rather than lag whole again; a text view moves its
             # rows out of the last frame all the same
+            # (a `_BESIDE` pane the whole draw finds moved joins it)
             self._changed = [x0, y0, x1, y1]
             if c in _TEXT_PANES and self._vouch >= 2:
                 self._moves = pane
+            if moved:
+                self._with_strip(False)
             return False
         if c == "music" and not self._headless(pane):
             # its page, then the desk's verbs run whole (focus rests on the
@@ -1258,14 +1337,18 @@ class EditorDesk(Layer):
             self._tab_pane(tab, pb, dt, True)
         else:
             self._tab_pane(tab, body, dt, True)
+            if c in _BESIDE:
+                self._changed = [x0, y0, x1, y1]
+                self._beside(c, u, dt)
+                if moved:
+                    self._with_strip()
+                if self._changed != [x0, y0, x1, y1]:
+                    return True
             if c == "cards" and self._own_data(c) != data:
                 # a card's value is set by the page's draw, an undo step the
                 # Editor's strip shows: the strip drawn over this frame too
-                ws.bar_layer.draw_status_strip("menu")
-                for bx, by, bw, bh in ws.bar_layer.bar_rects("menu"):
-                    x0, y0 = min(x0, bx), min(y0, by)
-                    x1, y1 = max(x1, bx + bw), max(y1, by + bh)
                 self._changed = [x0, y0, x1, y1]
+                self._with_strip()
                 return True
             w = self._within
             if self._host.within(w):
@@ -1358,7 +1441,7 @@ class EditorDesk(Layer):
         elif c == "game":
             self._game(cv, th, body, u)
         elif c in Parts.PAGES:
-            self.part(c).draw(body, dt)
+            self._part_body(c, body, dt)
 
     def _ground(self, cv, col, lay, panes, divs, alone, u):
         """The Editor's ground where the cards leave it showing: the margin

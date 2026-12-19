@@ -986,7 +986,12 @@ input the desk took itself (a press, a chord) and no look, size, layout or
 bar key moved, is the prompt pane's split frame
 (`docs/history/ui_api_2026-10.md` §5a) and draws the prompt's rows alone; the
 stamp copies them, and the full-screen row over the band stays as the
-buffer holds it (`WindowedWM._row_over`).
+buffer holds it (`WindowedWM._row_over`). An edit in a Blocks pane is its
+split frame too, reaching past the pane to what the edit moved: the part
+panes beside it whose page shows the program (`EditorDesk._BESIDE`: the
+code the blocks make, the palette's My Blocks) and the Editor's strip where
+its undo and redo moved, each drawn and said changed; the rest (the
+palette, the Scene, the headers) stays as the buffer holds it.
 
 **This is not a second invalidation mechanism.** Whether a frame paints is
 still the gate's; the copy only says what the page already is. Pinned by

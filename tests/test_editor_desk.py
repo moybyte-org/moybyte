@@ -1829,6 +1829,62 @@ def test_a_whole_blocks_frame_makes_nothing_again_and_an_edit_compiles_once(bloc
     assert made["compile"] == 1 and made["items"] == 0, made
 
 
+def test_a_blocks_edit_draws_the_outline_and_the_made_code_alone(blocks_desk, monkeypatch):
+    """An edit in the Blocks pane is its split frame reaching the made code
+    beside it (`_BESIDE`): the frame draws the outline's body and the made
+    code's, and the Editor's strip where its undo and redo moved, the
+    palette, the Scene and every header as they were, and says it changed
+    those; the glass round the outline then holds what a whole draw of the
+    Editor makes. A cursor step draws the outline alone."""
+    ws, drv = blocks_desk
+    d = ws.editor_desk
+    be = ws.block_ui.blocks_ed
+    names = [d.tab_of(p) for p, _r, _p in d.panes()]
+    assert names == ["palette", "blocks", "scene", "made"], names
+    d.focus_pane(names.index("blocks"))
+    _painted(ws, drv, 4)
+
+    def box(*rs):
+        return [min(r[0] for r in rs), min(r[1] for r in rs),
+                max(r[0] + r[2] for r in rs), max(r[1] + r[3] for r in rs)]
+    rects = dict((d.tab_of(p), d._body(r, d._unit(), p)) for p, r, _p in d.panes())
+    out, made = rects["blocks"], rects["made"]
+    strip = list(ws.bar_layer.bar_rects("menu"))
+    drew = []
+    part, tab = d._part_body, d._tab_pane
+    monkeypatch.setattr(d, "_part_body", lambda c, *a: (drew.append(c), part(c, *a)))
+    monkeypatch.setattr(d, "_tab_pane", lambda t, *a, **k: (drew.append(t), tab(t, *a, **k)))
+
+    def insert():
+        be.cur = next(i for i, r in enumerate(be.rows) if r.kind == "insert")
+        be.insert_block("wait")
+    step = lambda: ws.block_ui._blk_move_cursor(1)
+    for act, want, shows in ((insert, box(out, made, *strip), ["blocks", "made"]),
+                             (insert, box(out, made), ["blocks", "made"]),
+                             (ws.history.undo, box(out, made, *strip), ["blocks", "made"]),
+                             (step, box(out), ["blocks"])):
+        rev = be.rev
+        act()
+        assert (be.rev != rev) is (act is not step)
+        del drew[:]
+        ws.mark_dirty()
+        drv.frame(DT)
+        assert (d.changed(), drew) == (want, shows)
+        shown = bytes(ws.glass_canvas._buf)
+        d._surround = None                          # the next frame draws whole
+        ws.mark_dirty()
+        drv.frame(DT)
+        assert d.changed() == [0, 0, ws.sys_canvas.w, ws.sys_canvas.h]
+        # the glass round the outline as that whole draw makes it (the
+        # outline's rows are its own page's frames, as they were)
+        now = bytearray(ws.glass_canvas._buf)
+        w = ws.glass_canvas.w * 2
+        for y in range(out[1], out[1] + out[3]):
+            a, b = y * w + out[0] * 2, y * w + (out[0] + out[2]) * 2
+            now[a:b] = shown[a:b]
+        assert bytes(now) == shown
+
+
 def test_a_nudged_number_shows_in_the_outline_and_the_made_code(blocks_desk):
     """The left key's nudge of a number (and every slot edit) changes the
     program without a new row or a sealed undo step: the outline's row and
