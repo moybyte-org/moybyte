@@ -4398,10 +4398,13 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
         _skip_served_off(board, "the console did not serve on a network: %r" % line)
     base, frag = url.split("#", 1)
     seen = {}
+    page_done = threading.Event()
 
+    # The board's serial is one port with one reader: this thread is its
+    # only user until the finally below has joined it.
     def board_side():
         end = time.monotonic() + 120
-        while time.monotonic() < end and "opens" not in seen:
+        while time.monotonic() < end and "opens" not in seen and not page_done.is_set():
             got = board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()
             if "carts/" + page_cart in got:
                 seen["opens"] = (time.time(), list(got))
@@ -4438,14 +4441,17 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
              {"wait": 1000},
              {"js": said % "BOARD"}],
             base.rstrip("/"), tmp_path / "chrome", boot_ms=180000)
-        t.join(60)
     finally:
-        board.pyexec("ws.home.go_home()")
-        board.drain(0.5)
-        if board.state().get("desk") is False:
-            board.pyexec("ws.home.open_desk()")
-        board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
-        board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
+        page_done.set()
+        t.join()
+        try:
+            board.pyexec("ws.home.go_home()")
+            board.drain(0.5)
+            if board.state().get("desk") is False:
+                board.pyexec("ws.home.open_desk()")
+        finally:
+            board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+            board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
     page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
     assert page["edited"].startswith("editing "), page
     assert "opens" in seen, "the board never held the page's cart: %s" % seen
