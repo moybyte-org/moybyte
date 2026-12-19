@@ -109,6 +109,12 @@ def _jaside():
     _jstore(lambda: __import__('os').rename(r + '/' + f, r + '/' + f + '.journey'))
     _jrescan()
     return f
+def _jhas(f):
+    try:
+        __import__('os').stat(str(ws.carts_root).rstrip('/') + '/' + f)
+        return True
+    except OSError:
+        return False
 def _jback(f):
     r = str(ws.carts_root).rstrip('/')
     _jstore(lambda: __import__('os').rename(r + '/' + f + '.journey', r + '/' + f))
@@ -530,7 +536,8 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
             _desk(w)
         else:
             w.sub("make", "Make a game")
-        w.until("ws.cart.get('title') == %r and ws.editor_app is not None" % COPY, "the copy",
+        w.until("(ws.cart or {}).get('title') == %r and ws.editor_app is not None" % COPY,
+                "the copy",
                 timeout=30)
         folder = board.pyval("ws.cart['path'].rstrip('/').rsplit('/', 1)[-1]", strict=True)
         assert board.pyval("ws.carts.is_own(ws.cart)", strict=True), folder
@@ -558,6 +565,8 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         if not pw_before and board.pyval("__import__('ssh_service').is_set(ws)", strict=True):
             board.pyval("__import__('ssh_service').set_password(ws, None)", timeout=30,
                         strict=True)
+        if aside and board.pyval("ws._g['_jhas'](%r)" % aside, strict=True):
+            folder = aside                # the walk's copy, made where the aside one was
         if folder and (folder == aside or folder not in (board.store_before or ())):
             pc.remove_folders(board, [folder])
         if aside:
