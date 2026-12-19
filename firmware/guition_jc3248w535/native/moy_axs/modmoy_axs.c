@@ -1534,18 +1534,21 @@ static mp_obj_t moy_axs_fault(mp_obj_t kind_in) {
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_fault_obj, moy_axs_fault);
 
 // WIDTH and HEIGHT: the console's size this start (MOY_AXS_W/H), which a
-// constant cannot be on a board whose screen turns.
-static mp_obj_t moy_axs_getattr(mp_obj_t attr) {
-    qstr q = mp_obj_str_get_qstr(attr);
-    if (q == MP_QSTR_WIDTH) {
-        return MP_OBJ_NEW_SMALL_INT(MOY_AXS_W);
+// constant cannot be on a board whose screen turns. A delegation, not a
+// module __getattr__: a probe for an attribute the module lacks
+// (mp_load_method_maybe) must find nothing, not raise.
+void moy_axs_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest);
+void moy_axs_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+    (void)self_in;
+    if (dest[0] != MP_OBJ_NULL) {
+        return;
     }
-    if (q == MP_QSTR_HEIGHT) {
-        return MP_OBJ_NEW_SMALL_INT(MOY_AXS_H);
+    if (attr == MP_QSTR_WIDTH) {
+        dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_W);
+    } else if (attr == MP_QSTR_HEIGHT) {
+        dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_H);
     }
-    mp_raise_msg_varg(&mp_type_AttributeError, MP_ERROR_TEXT("no attribute '%q'"), q);
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_getattr_obj, moy_axs_getattr);
 
 static const mp_rom_map_elem_t moy_axs_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),   MP_ROM_QSTR(MP_QSTR_moy_axs) },
@@ -1582,7 +1585,6 @@ static const mp_rom_map_elem_t moy_axs_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_FAULT_QERR), MP_ROM_INT(MOY_AXS_FAULT_QERR) },
     { MP_ROM_QSTR(MP_QSTR_FAULT_HDR),  MP_ROM_INT(MOY_AXS_FAULT_HDR) },
     { MP_ROM_QSTR(MP_QSTR_FAULT_LATE), MP_ROM_INT(MOY_AXS_FAULT_LATE) },
-    { MP_ROM_QSTR(MP_QSTR___getattr__), MP_ROM_PTR(&moy_axs_getattr_obj) },
     { MP_ROM_QSTR(MP_QSTR_BAND_ROWS),  MP_ROM_INT(MOY_AXS_BAND_ROWS) },
     { MP_ROM_QSTR(MP_QSTR_BOUNCE_SLOTS), MP_ROM_INT(MOY_AXS_BOUNCE_SLOTS) },
     // The framebuffer stores RGB565 high byte first (wire order): the shared
@@ -1597,3 +1599,4 @@ const mp_obj_module_t moy_axs_module = {
 };
 
 MP_REGISTER_MODULE(MP_QSTR_moy_axs, moy_axs_module);
+MP_REGISTER_MODULE_DELEGATION(moy_axs_module, moy_axs_attr);
