@@ -1,7 +1,7 @@
 {
  "surface": "editor_desk_panes",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "cfef5fccc",
+ "commit": "05ae7979d",
  "script": [
   "t:x",
   "key:F6",
@@ -11,7 +11,7 @@
   "pane:0",
   "key:C-A-Right",
   "key:C-0",
-  "key:C-3",
+  "key:C-4",
   "pane:1",
   "key:C-S-Enter",
   "back",
@@ -23,71 +23,71 @@
  "frames": [
   [
    "(open)",
-   "dd26dd39df6d7d521bc9633a6e38d59984b009e0d6033fbe79b3d34167e05dc4"
+   "68c3e966a34b2573af52c786f9417befee67a1864a3fef026d7b3132de36b13a"
   ],
   [
    "t:x",
-   "684f93f0206d2dfcefe3f725bf4a832ef408f1bce8e7a27972851cedb1aadbb6"
+   "525968aca8695fbcec02efd660dc0bec19dc303450cd501528fc75f046d96a4d"
   ],
   [
    "key:F6",
-   "985ac8117d709af200772e8575eade4f3358c1b8ec57aee1987f8252e30dbded"
+   "fba450147dc02d41aa044211361012a98b998346f54f2a23d2e14a1f55cdb23a"
   ],
   [
    "key:F6",
-   "8be3d0ca095da8d2f44a795d3bab70a5a6c18507e38dddecb6c4ff5c5d7da090"
+   "13a73f403bda7717c15c512ca8dbe01650bd7e4eadc6a76dab5efaed44324061"
   ],
   [
    "key:S-F6",
-   "985ac8117d709af200772e8575eade4f3358c1b8ec57aee1987f8252e30dbded"
+   "fba450147dc02d41aa044211361012a98b998346f54f2a23d2e14a1f55cdb23a"
   ],
   [
    "div:0:-100",
-   "6b522d8a45886570cfedc7b3e5433479db9a3409078cc2f1b2a0ff58245d076b"
+   "f3b1e91734cc0f3be573d7f0ee081a0fe34cd7d708dbf2b2d1317acc0cede210"
   ],
   [
    "pane:0",
-   "05eb9227a979baf913882ccccb1169d8f92beebe63e5274ab43242fcaec3c438"
+   "021c9f10823ae5c871ad2cbefef75b16accbf9e7cc22dce9e78b590ddcbf9ac9"
   ],
   [
    "key:C-A-Right",
-   "c4914c6eccd768de27c526a672854d0a784940475d70801cd21274e909f41ca3"
+   "32a100d8b03ee21c1eda059be669189ec5ebdc2e29b129892fe200fd1caa3db1"
   ],
   [
    "key:C-0",
-   "be96d306057cd2b56d439fdb8e62f12d44e50ff97177dfae01c00738674e9730"
+   "2e818d42be0385b9cd62089f5266515f9bffdfa6eb0beadd70154c535a012c5e"
   ],
   [
-   "key:C-3",
-   "d1ba584ef2f4158318107630b67f3a93e5217df48e821a6b7342f8400a49e683"
+   "key:C-4",
+   "21f27dccad01b2712367bc6fa4cd55ceb1de2804c76253c3607e71005754878a"
   ],
   [
    "pane:1",
-   "1f73f3cf5c4bd38efab7e960636f87b24b0900cc9ca5e7e81f11637b81554fcd"
+   "1eba52e2177f0869f4ba4e1efafecacfb81cf1f876a17d3878145230139e4104"
   ],
   [
    "key:C-S-Enter",
-   "07fcc56c2bdfb2b423b3beca21cf906dcee90d19b358e8006bf8355634aa647a"
+   "6701309d5bbd2facff4c9f55c23bb633264c39b066f9944758fdc1258ed7d372"
   ],
   [
    "back",
-   "1f73f3cf5c4bd38efab7e960636f87b24b0900cc9ca5e7e81f11637b81554fcd"
+   "1eba52e2177f0869f4ba4e1efafecacfb81cf1f876a17d3878145230139e4104"
   ],
   [
    "key:C-Tab",
-   "9cd3bd5c5c6ab576ca3a71f716d8def3742c4157b834c4fe1affdc83e2df3407"
+   "b62737284547188c9198053b95f319006dc765c1667c55b1ad8e0e67a2df789e"
   ],
   [
    "pane:0",
-   "527c7514576408f8714f3815c4f19ff463d1cd9f022ce862af069c527ee5f986"
+   "0118e722a945fcd78d3c40efd56c4f928e516cf156b5e916e358e6de2d2f9f76"
   ],
   [
    "cell:ws:code",
-   "be96d306057cd2b56d439fdb8e62f12d44e50ff97177dfae01c00738674e9730"
+   "2e818d42be0385b9cd62089f5266515f9bffdfa6eb0beadd70154c535a012c5e"
   ],
   [
    "t:y",
-   "fed19ba24d01316c2212b6ac8cf33b4f6dffa3d102313c1195e8a6d8399e7029"
+   "0fe009aa24a41b425deaf7bd75f0e85af2a4d9a392285bb97fc64a701a270877"
   ]
  ],
  "states": [
