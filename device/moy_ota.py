@@ -120,14 +120,14 @@ BOARD_NAMES = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": 
 #       (and the version) via a generated `_ota_build` module from MOYBYTE_OTA_CHANNEL, so
 #       the committed default stays "stable" and the channel is a build choice -- clean
 #       across merges, not a per-branch source edit.
-FIRMWARE_VERSION = 27            # v27: A redesigned Handbook with Moy as its guide, a new cut of the Moybyte Island film, and consoles that keep going, and keep updating, without their SD card.
+FIRMWARE_VERSION = 28            # v28: Code completion that works like a modern editor's, a browser console that runs in the background while you keep using the board, smoother Settings and a richer Moybyte Island.
 #   FIRMWARE_NAME -- what a HUMAN calls this release ("0.6"), and the only version anyone
 #       outside the code ever reads: the update screen, the manifest label, the git tag.
 #       Deliberately separate from FIRMWARE_VERSION above, which exists solely so the
 #       device can order two builds with `>` -- it is signed as an int, and betas stamp a
 #       build epoch into it, so it can never carry a dotted name. `make release NAME=0.7`
 #       sets this; MAJOR.MINOR, with a third component only when a release is purely a fix.
-FIRMWARE_NAME = "0.24"
+FIRMWARE_NAME = "0.25"
 FIRMWARE_CHANNEL = "stable"
 FIRMWARE_LABEL = None
 #   FIRMWARE_DEV -- a DEV BUILD: one built with no channel chosen
