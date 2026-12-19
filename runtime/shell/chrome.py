@@ -155,7 +155,7 @@ def chrome_scale_floor(w, h, diagonal_in=None):
     state it keeps chrome on the font scale exactly as before. Every silence is a
     decision, and each board.toml carries its own; the state of the lineup:
 
-      Guition S3   3.5" 480x320, DECLARED -- the board the floor exists for.
+      Guition S3   3.5" 320x480, DECLARED -- the board the floor exists for.
                    FONT_SCALE 2 was built, shipped and reverted first (#202).
                    A handheld: its floor is 2.
       Guition P4  10.1" 1280x800, DECLARED 2026-09-06 from the desk: 2.7mm icons

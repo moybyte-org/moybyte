@@ -1206,7 +1206,7 @@ class SystemMenuUI:
         # a tier with none); restarting the console is last.
         if getattr(self.ws, "idle_ladder", None) is not None:
             rows.append(_row("item", "menu.sleep", self._menu_sleep))
-        rows.append(_row("item", "menu.reboot", self._menu_reboot))
+        rows.append(_row("item", "menu.reboot", self.reboot))
         return rows
 
     def card_rows(self, home=None):
@@ -1305,9 +1305,11 @@ class SystemMenuUI:
             sl.commit_name()   # a Name still being typed is kept
         self.ws.idle_ladder.sleep()
 
-    def _menu_reboot(self):
-        # Device: the injected reboot hook (machine.reset). Host / no hook: a safe
-        # fallback to the home launcher (a hard reset would kill the sim window).
+    def reboot(self):
+        """Restart Moybyte (the menu's row, and Settings' offer after a
+        change a start takes). Device: the injected reboot hook
+        (machine.reset). Host / no hook: a safe fallback to the home
+        launcher (a hard reset would kill the sim window)."""
         self.ws.mark_dirty()
         sl = self.ws.built("settings_layer")
         if sl is not None:

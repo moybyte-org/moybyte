@@ -1693,8 +1693,8 @@ release.
 
 **Boards with one mode, and the hardware reason.** The T-Deck's one canvas IS
 the 320×240 game raster (`runtime/wm/wm.py`), so there is no system canvas to
-put a window on. The Guition S3 has a 480×320 system canvas, but at #203's
-tap floor its chrome scale is 2: a window's title strip alone is 36 of 320
+put a window on. The Guition S3 has a 320×480 system canvas, but at #203's
+tap floor its chrome scale is 2: a window's title strip alone is 36 of 480
 rows and a 16-logical icon 32 px, so a window smaller than the glass holds
 nothing worth having; its board.toml denies the windowed halves for that
 reason, and its PSRAM outside the Python heap is the cart-runtime reserve
@@ -2173,7 +2173,7 @@ WMs), and the composer is `runtime/toolkit/shell_layout.py`'s `resolve`.
 | board | glass, input | modes (default first) | WM | widgets placeable |
 |---|---|---|---|---|
 | T-Deck | 320×240, keyboard and trackball | console | `FullscreenStackWM` | all but `chips` |
-| Guition S3 | 480×320, touch | console | `FullscreenStackWM` | all but `chips` |
+| Guition S3 | 320×480 portrait, or 480×320 landscape (Settings' Screen, at the next start), touch | console | `FullscreenStackWM` | all but `chips` |
 | Waveshare P4 | 1024×600, touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode |
 | Guition P4 | 1280×800 landscape desk rotated onto 800×1280 portrait glass (`firmware/guition_jc8012p4a1c/README.md`), touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode; side bars since their on-glass check (§8.11) |
 | browser | the arrangement picked at boot | handheld arrangement: console; desktop arrangement: desktop, console | as the arrangement | as the arrangement |

@@ -37,7 +37,8 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 
 # the rows a console adds or lacks, by the row key `_settings_rows()` names them with
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
-        "update_c6", "idle_dim", "idle_blank", "offline", "password")
+        "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen")
+SCREENS = ("portrait", "landscape")
 
 s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="",
@@ -58,6 +59,7 @@ s = ui.state(
     layouts=ui.model(key="v", v="", word=""),
     layout_theme=ui.row_of("layouts"),
     home_style=ui.enum(*HOMES, init="theme"),
+    screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
     volume=0, brightness=0,
     ota_channel=ui.enum(*CHANNELS, init="stable"),
     name="", name_shown="", name_hint="", can_type=True,
@@ -71,6 +73,7 @@ s = ui.state(
 
 
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
+ui.labels("screens", {"portrait": "Portrait", "landscape": "Landscape"})
 ui.labels("channels", dict(zip(CHANNELS, _STABLE_BETA)))
 ui.labels("idle", dict((str(t), _idle_word(t)) for t in IDLE_STEPS))
 
@@ -206,6 +209,10 @@ def rows_poll():
     # Projects window draws the console home's design whatever the style),
     # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
     s.has_home_style = getattr(ws.wm, "mode", None) != "desktop" and not ws.kids_desk
+    if s.has_screen:
+        now, nxt = ws.toggles.screen()
+        s.screen = nxt
+        s.screen_moved = nxt != now
     gen = ws.system.gen()
     if kept.get("gen", -1) != gen or kept.get("system") is not ws.system:
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
@@ -299,6 +306,14 @@ def home_set():
     look.cycle_home_style(HOMES.index(s.home_style) - (0 if pick is None else HOMES.index(pick)))
 
 
+def screen_set():
+    uitree_app.env().ws.toggles.set_screen(s.screen)
+
+
+def restart():
+    uitree_app.env().ws.menu_ui.reboot()
+
+
 def channel_set():
     ws = uitree_app.env().ws
     cur = 1 if ws.toggles.ota_channel() == "unstable" else 0
@@ -371,10 +386,12 @@ def offline_press():
 
 
 ui.action("offline", "Works offline", offline_press, hint="Change")
+ui.action("restart", "Restart now", restart, hint="Restart")
 ui.hook("font_set", font_set)
 ui.hook("zoom_set", zoom_set)
 ui.hook("layout_set", layout_set)
 ui.hook("home_set", home_set)
+ui.hook("screen_set", screen_set)
 ui.hook("channel_set", channel_set)
 ui.hook("volume_set", volume_set)
 ui.hook("brightness_set", brightness_set)
@@ -391,8 +408,8 @@ for _key, _label in IDLE:
 
 # The rows a kid's desk never shows among the toggles: a lasting change.
 GROWN = ("use_card",)
-# What Use SD card says beside it: a flip is the next start's.
-CARD_NEXT_START = "Takes effect at the next start"
+# What Use SD card and Screen say beside them: a change is the next start's.
+NEXT_START = "Takes effect at the next start"
 
 
 def _toggle_row(name, label):
@@ -427,6 +444,10 @@ def rows_page():
                    shown="has_layout_theme")
             ui.seg("Home style", "home_style", labels="homes", look="cycle", on="home_set",
                    shown="has_home_style")
+            ui.seg("Screen", "screen", labels="screens", look="cycle", on="screen_set",
+                   shown="has_screen && !kids")
+            ui.info("", NEXT_START, shown="has_screen && screen_moved && !kids")
+            ui.link("restart", shown="has_screen && screen_moved && !kids")
             ui.slider("Volume", "volume", LEVELS["volume"][0], LEVELS["volume"][1], look="steps",
                       icon="{volume?:mute}", on="volume_set")
             ui.slider("Brightness", "brightness", LEVELS["brightness"][0], LEVELS["brightness"][1],
@@ -442,7 +463,7 @@ def rows_page():
                     if name == "usb_pad":
                         ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
                     if name == "use_card":
-                        ui.info("", CARD_NEXT_START, shown="has_use_card && !kids")
+                        ui.info("", NEXT_START, shown="has_use_card && !kids")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):

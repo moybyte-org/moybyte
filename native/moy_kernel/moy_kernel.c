@@ -48,6 +48,7 @@
 #include "moy_kernel_int.h"
 #include "moy_conline.h"
 #include "moy_board.h"
+#include "moy_screen.h"
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -489,7 +490,7 @@ void moy_k_scr_reserve(void) {
 }
 
 void moy_k_geom(moy_rgeom_t *g) {
-    moy_rgeom_init(g, MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H,
+    moy_rgeom_init(g, moy_kernel_screen_w(), moy_kernel_screen_h(),
                    MOY_KERNEL_PANEL_ROT, MOY_KERNEL_PANEL_SWAP);
     #if !defined(MOY_INPUT_KBD_TDECK)
     if (moy_board()->touch.kind != MOY_BOARD_NONE) {
@@ -626,6 +627,37 @@ bool moy_kernel_card_kept(void) {
 bool moy_kernel_card_keep(bool on) {
     return keep_u8(MOY_KERNEL_NVS_CARD, &s_card, 1, on ? 1 : 0);
 }
+
+static int8_t s_turn = -2;          // the kept turn, 1 turned
+static int8_t s_turned = -1;        // this start's, -1 not asked yet
+
+int moy_kernel_turn_kept(void) {
+    if (!moy_board()->turns) {
+        return -1;
+    }
+    return kept_u8("turn", &s_turn, 1) == 1;
+}
+
+bool moy_kernel_turn_keep(bool on) {
+    return moy_board()->turns && keep_u8("turn", &s_turn, 1, on ? 1 : 0);
+}
+
+bool moy_kernel_turned(void) {
+    if (s_turned < 0) {
+        s_turned = moy_kernel_turn_kept() == 1;
+    }
+    return s_turned != 0;
+}
+
+#ifdef MOY_KERNEL_PANEL
+int moy_kernel_screen_w(void) {
+    return moy_kernel_turned() ? MOY_KERNEL_PANEL_H : MOY_KERNEL_PANEL_W;
+}
+
+int moy_kernel_screen_h(void) {
+    return moy_kernel_turned() ? MOY_KERNEL_PANEL_W : MOY_KERNEL_PANEL_H;
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // The entry and the VM service: mp_task, copied (see the header)

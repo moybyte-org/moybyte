@@ -300,15 +300,20 @@ def a_drag_touches_no_storage_and_rebuilds_no_cache(board):
 @check("panel")
 def test_the_panel_is_its_declared_glass(board):
     """The system canvas is the glass the board's panel row declares
-    (`check_canvas`), over the one 320x240 game canvas; a fullscreen tier
+    (`check_canvas`, or turned: `check_viewport_turned`), over the one
+    320x240 game canvas; a fullscreen tier
     whose glass is bigger places the game at the declared viewport, and a
     desk on rotated glass is one landscape buffer the compositor turns onto
     the portrait panel at the declared angle."""
     w, h = glass.fact("panel", "canvas")
+    viewport = glass.fact("panel", "viewport")
+    screen = board.pyval("ws.toggles.screen()", strict=True)
+    if screen is not None and screen[0] != ("portrait" if h > w else "landscape"):
+        # Turned this start (board.toml [panel] orientations, Settings' Screen).
+        w, h, viewport = h, w, glass.fact("panel", "viewport_turned")
     got = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h, ws.run.canvas.w, ws.run.canvas.h)",
                       strict=True)
     assert list(got) == [w, h, 320, 240], got
-    viewport = glass.fact("panel", "viewport")
     if viewport:
         assert list(board.pyval("ws.wm.viewport()", strict=True)) == viewport
     angle = glass.fact("panel", "rotated")

@@ -22,7 +22,7 @@ from runtime import moy_input as mi
 
 ROOT = Path(__file__).resolve().parent.parent
 BOARDS = {
-    "guition_s3": ("guition_jc3248w535", "MOYBYTE_GUITION_S3", 480, 320),
+    "guition_s3": ("guition_jc3248w535", "MOYBYTE_GUITION_S3", 320, 480),
     "guition_p4": ("guition_jc8012p4a1c", "MOYBYTE_GUITION_P4", 1280, 800),
     "tdeck": ("lilygo_t_deck_plus_mainline", "MOYBYTE_TDECK", 320, 240),
     "p4": ("esp32_p4_wifi6_touch_lcd_7b", "MOYBYTE_P4", 1024, 600),
@@ -95,12 +95,23 @@ def _point(board, raw_x, raw_y, **over):
     return x, y
 
 
-# -- the Guition S3's AXS15231: swap + flip_x, landscape 480x320 -----------------
+# -- the Guition S3's AXS15231: portrait 320x480, as the panel reads ------------
 
 def test_the_guition_s3s_baked_knobs():
     k = knobs("guition_s3")
-    assert (k["SWAP"], k["FLIP_X"], k["FLIP_Y"]) == (1, 1, 0)
+    assert (k["SWAP"], k["FLIP_X"], k["FLIP_Y"]) == (0, 0, 0)
     assert k["EXTRAPOLATE"] == 1 and k["HOLD_MS"] == 90
+
+
+@pytest.mark.parametrize("raw, glass", [
+    ((0, 0), (0, 0)),              # the panel's corners are the console's
+    ((319, 0), (319, 0)),
+    ((0, 479), (0, 479)),
+    ((319, 479), (319, 479)),
+    ((160, 240), (160, 240)),      # the centre
+])
+def test_axs_maps_its_corners_and_centre(raw, glass):
+    assert _point("guition_s3", *raw) == glass
 
 
 @pytest.mark.parametrize("raw, glass", [
@@ -109,15 +120,35 @@ def test_the_guition_s3s_baked_knobs():
     ((0, 479), (0, 0)),
     ((319, 479), (0, 319)),
     ((160, 240), (239, 160)),      # the centre
+    ((4095, 4095), (0, 319)),      # a 12-bit maximum on both
 ])
-def test_axs_maps_its_corners_and_centre(raw, glass):
-    assert _point("guition_s3", *raw) == glass
+def test_axs_maps_onto_the_turned_screen(raw, glass):
+    """Settings' Screen turned to landscape (moy_touch_map_turn, at the
+    touch's bring-up when moy_kernel_turned): what the panel's portrait reads
+    at (x, y) lands at (479-y, x) on the 480x320 console -- the swap and
+    flip_x the landscape console's profile carried."""
+    k = knobs("guition_s3")
+    assert mi.map_point(*raw, 480, 320, bool(k["SWAP"]), bool(k["FLIP_X"]),
+                        bool(k["FLIP_Y"]), turned=True) == glass
+
+
+@pytest.mark.parametrize("swap, fx, fy", [(s, x, y) for s in (0, 1) for x in (0, 1)
+                                          for y in (0, 1)])
+def test_a_turn_is_a_quarter_of_any_map(swap, fx, fy):
+    """Whatever a board's knobs, the turned map puts the board's own (x, y)
+    at (w'-1-y, x): one rule, never a second set of knobs per orientation."""
+    for raw in ((3, 7), (100, 20), (250, 400)):
+        x, y = mi.map_point(*raw, 320, 480, swap, fx, fy, raw_w=300, raw_h=500, raw_x0=4,
+                            raw_y0=9)
+        got = mi.map_point(*raw, 480, 320, swap, fx, fy, raw_w=300, raw_h=500, raw_x0=4,
+                           raw_y0=9, turned=True)
+        assert got == (479 - y, x), (raw, swap, fx, fy)
 
 
 @pytest.mark.parametrize("raw, glass", [
-    ((350, 240), (239, 319)),      # past the 320 axis -> clamped on y
-    ((160, 500), (0, 160)),        # past the 480 axis -> flipped negative -> 0
-    ((4095, 4095), (0, 319)),      # a 12-bit maximum on both
+    ((350, 240), (319, 240)),      # past the 320 axis -> clamped on x
+    ((160, 500), (160, 479)),      # past the 480 axis -> clamped on y
+    ((4095, 4095), (319, 479)),    # a 12-bit maximum on both
 ])
 def test_axs_clamps_an_off_glass_press_at_both_ends(raw, glass):
     assert _point("guition_s3", *raw) == glass
