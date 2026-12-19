@@ -1,18 +1,14 @@
 -- BRICK SIEGE (Lua)
--- Drive your tank with the arrows, and
--- press A to fire. Shoot the grey tanks
--- before they blow up your eagle at the
--- bottom. Bricks crumble when shot; steel
--- never does. Clear the wave to win!
--- Lose your 3 lives, or the eagle, and
--- the game starts over.
--- Two players? A blue tank joins, and
--- you defend the eagle together.
+-- Drive your tank with the arrows, and press A to fire.
+-- Shoot the grey tanks before they blow up your eagle at
+-- the bottom. Bricks crumble when shot; steel never does.
+-- Clear the wave to win! Lose your 3 lives, or the eagle,
+-- and the game starts over. Two players? A blue tank joins,
+-- and you defend the eagle together.
 --
--- The same game as Brick Siege's
--- main.py, step for step: keep them
--- alike (experiments/lua_bridge/
--- brick_parity.py checks every frame).
+-- The same game as Brick Siege's main.py, step for step:
+-- keep them alike (experiments/lua_bridge/brick_parity.py
+-- checks every frame).
 
 CELL = 16       -- a map cell on screen
 CELLS = 15      -- the map is 15 x 15
@@ -43,10 +39,8 @@ DOWN = 1
 LEFT = 2
 RIGHT = 3
 -- the step each way takes, in x and y
-DX = {[UP] = 0, [DOWN] = 0,
-      [LEFT] = -1, [RIGHT] = 1}
-DY = {[UP] = -1, [DOWN] = 1,
-      [LEFT] = 0, [RIGHT] = 0}
+DX = {[UP] = 0, [DOWN] = 0, [LEFT] = -1, [RIGHT] = 1}
+DY = {[UP] = -1, [DOWN] = 1, [LEFT] = 0, [RIGHT] = 0}
 
 ENEMY = -1      -- an enemy's player number
 LOOK = {[0] = GREEN_TANK, [1] = BLUE_TANK,
@@ -63,8 +57,7 @@ LIVES = 3
 BASE_X = 7 * CELL   -- the eagle
 BASE_Y = 14 * CELL
 -- where players 1 and 2 start
-START_X = {[0] = 4 * CELL + INSET,
-           [1] = 10 * CELL + INSET}
+START_X = {[0] = 4 * CELL + INSET, [1] = 10 * CELL + INSET}
 START_Y = 14 * CELL + INSET
 DOORS = {1, 7, 13}  -- enemies come in
 start_map = nil     -- the map, unbroken
@@ -79,26 +72,18 @@ local function int(v)
 end
 
 function new_tank(x, y, way, player)
-    return {
-        x = x,
-        y = y,
-        facing = way,
-        player = player,  -- or ENEMY
-        alive = true,
-        reload = 0.0,  -- time to fire
-        lives = LIVES,  -- players
-        think = 0.0,    -- enemies
-    }
+    return {x = x, y = y, facing = way,
+            player = player,  -- or ENEMY
+            alive = true,
+            reload = 0.0,     -- time to fire
+            lives = LIVES,    -- players
+            think = 0.0}      -- enemies
 end
 
 function new_bullet(x, y, way, player)
-    return {
-        x = x,
-        y = y,
-        facing = way,
-        player = player,  -- who fired
-        alive = true,
-    }
+    return {x = x, y = y, facing = way,
+            player = player,  -- who fired
+            alive = true}
 end
 
 function new_boom(x, y, big)
@@ -115,8 +100,7 @@ function _init()
     -- a tank for each player, up to 2
     tanks = {}
     for p = 0, math.min(players(), 2) - 1 do
-        local tank = new_tank(START_X[p],
-                              START_Y, UP, p)
+        local tank = new_tank(START_X[p], START_Y, UP, p)
         table.insert(tanks, tank)
     end
     enemies = {}
@@ -187,9 +171,8 @@ end
 
 function _draw()
     cls(DARK_BLUE)
-    -- Shake by the clock, not rnd(): two
-    -- linked consoles draw at different
-    -- speeds, and drawing must not use up
+    -- Shake by the clock, not rnd(): two linked consoles
+    -- draw at different speeds, and drawing must not use up
     -- their shared random numbers.
     local k = int(clock * 371)
     camera(wobble(k), wobble(k // 3))
@@ -239,8 +222,7 @@ function reset_map()
         start_map = {}
         for y = 0, CELLS - 1 do
             for x = 0, CELLS - 1 do
-                table.insert(start_map,
-                             mget(x, y))
+                table.insert(start_map, mget(x, y))
             end
         end
     end
@@ -312,8 +294,7 @@ end
 -- -- players --------------------------
 
 function update_player(tank, dt)
-    tank.reload = math.max(0.0,
-                           tank.reload - dt)
+    tank.reload = math.max(0.0, tank.reload - dt)
     -- each tank reads its own pad
     local way = pressed_way(tank.player)
     local fire = btnp("a", tank.player)
@@ -404,8 +385,7 @@ function players_left()
     -- back on the field while lives last
     local left = false
     for _, tank in ipairs(tanks) do
-        if not tank.alive
-                and tank.lives > 0 then
+        if not tank.alive and tank.lives > 0 then
             tank.x = START_X[tank.player]
             tank.y = START_Y
             tank.facing = UP
@@ -456,8 +436,7 @@ function send_enemy()
 end
 
 function update_enemy(enemy, dt)
-    enemy.reload = math.max(0.0,
-                            enemy.reload - dt)
+    enemy.reload = math.max(0.0, enemy.reload - dt)
     enemy.think = enemy.think - dt
     if enemy.think <= 0 then
         turn_enemy(enemy)
@@ -518,8 +497,7 @@ function shoot(tank)
     local way = tank.facing
     local x = tank.x + HALF + DX[way] * HALF
     local y = tank.y + HALF + DY[way] * HALF
-    local b = new_bullet(x, y, way,
-                         tank.player)
+    local b = new_bullet(x, y, way, tank.player)
     table.insert(bullets, b)
     tank.reload = RELOAD
     sfx(1)
@@ -557,8 +535,7 @@ function hit_base(b)
     if not base_alive then
         return false
     end
-    if not inside(b, BASE_X, BASE_Y,
-                  CELL) then
+    if not inside(b, BASE_X, BASE_Y, CELL) then
         return false
     end
     base_alive = false
@@ -643,8 +620,7 @@ function update_menu()
     elseif btnp("b") then
         mode = "title"
         return
-    elseif tapped and tx >= 52
-            and tx <= 268 then
+    elseif tapped and tx >= 52 and tx <= 268 then
         -- tapped one of the two lines?
         if ty >= 116 and ty < 166 then
             choice = 0
@@ -680,8 +656,7 @@ function wobble(k)
 end
 
 function draw_tank(tank)
-    local tile = LOOK[tank.player]
-                 + tank.facing
+    local tile = LOOK[tank.player] + tank.facing
     spr(tile, tank.x, tank.y, 0, 2)
 end
 
@@ -735,11 +710,9 @@ function draw_menu()
     spr(BLUE_TANK, 238, 70, 0, 2)
     print("BRICK SIEGE", 116, 74, YELLOW)
     if mode == "title" then
-        print("DEFEND THE EAGLE", 96, 98,
-              LIGHT_GREY)
+        print("DEFEND THE EAGLE", 96, 98, LIGHT_GREY)
         if int(clock * 2.5) % 2 == 0 then
-            print("PRESS A TO PLAY", 100,
-                  136, WHITE)
+            print("PRESS A TO PLAY", 100, 136, WHITE)
         end
         return
     end
