@@ -253,7 +253,7 @@ cart verb `add_actor`, an actor made in code; level 7 `sfx`'s offset and
 length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 `sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
 additions the Blocks editor first used: a table's `look="peek"`, a
-button's `look="menu"`. A console
+button's `look="menu"`, a `row_of` tab row's `icons=`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -686,7 +686,10 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   `ui.pictures.put(key, render=..., clear=True)` leaves a drawn picture's
   corner colour out, the tile showing there.
 - `tabs(name, text=)` bound to a `row_of` is a tab a row of its model, each
-  worded by the row template `text=` (the Editor's Blocks objects).
+  worded by the row template `text=`, and with `icons=` (a row template too)
+  each row's icon before its word: an icon's name, or an image's text
+  (`own:KEY`) the engine draws in the icon's box, empty none (the Editor's
+  Blocks objects, each with its sprite).
 - `cells(name, ..., clear=N)` shows colour N as clear, transparency's grey
   checker under a white stroke corner to corner (the sprite editor's
   colour 0).

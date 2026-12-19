@@ -170,3 +170,48 @@ def test_the_value_card_holds_a_number_pad_beside_its_variables(tmp_path):
     assert all(boxes) and len({b[1] for b in boxes}) == 2          # two rows of six
     assert [r.name for r in ui.s.val_vars] == ["score"] and ui._host.box("val_block")
     assert not ws.osk.shown
+
+
+
+# -- 5: each object's tab carries its sprite before its name -------------------
+
+def test_each_objects_tab_shows_its_sprite_before_its_name(tmp_path):
+    """Coin Quest's player and coin each carry their scene sprite on their
+    tab, drawn by the engine in the tab's icon box (`icons=` over a
+    `row_of`), which moves their names right; the Stage has none."""
+    from runtime import host_app
+    from test_editor_desk import _tap
+    from runtime.editors import editor_blocks as EB
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Coin Quest"))
+    drv = host_app.ConsoleDriver(ws)
+    _tap(drv, ord("2"), 1)                              # Blocks
+    ui = ws.block_ui
+    for _ in range(6):                                  # the console steps the owed sprites
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert not ui.view_owed
+    objs = [(r.name, r.icon) for r in ui.s.objs]
+    assert objs[0] == ("Stage", "")
+    assert ("player", "own:obj:player") in objs and ("coin", "own:obj:coin") in objs
+    cv = ws.sys_canvas
+
+    def drop(keys):
+        for k in keys:
+            EB.ui.pictures.drop(k)
+
+    with_icons = bytes(cv._buf)
+    ui.page().run(drop, ("obj:player", "obj:coin"), action="t")     # the sprites gone, their room kept
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    bare = bytes(cv._buf)
+
+    lay = ui._tile_render(ws.run.project.sheet, ui._tag_tile("player"))(16, 16)
+    sprite = {lay._buf[i] << 8 | lay._buf[i + 1] for i in range(0, len(lay._buf), 2)} - {0xF81F}
+    moved = [with_icons[i] << 8 | with_icons[i + 1] for i in range(0, len(bare), 2)
+             if with_icons[i:i + 2] != bare[i:i + 2]]
+    assert sum(1 for p in moved if p in sprite) >= 16   # the player's pixels, only with icons
+

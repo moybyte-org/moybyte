@@ -375,13 +375,14 @@ class BlockEditorUI:
         self._asked = 0               # the prompt the page's dialog shows (0 none)
         self._px = 0                  # the last press's x (a row's slot is found by it)
         self._ox = 0                  # the outline's left, as its rows were last drawn
-        self._made = [None] * 13      # what the page's values were made from (`_sync`)
+        self._made = [None] * 14      # what the page's values were made from (`_sync`)
         self._shown = None            # what `_sync` wrote last
         self._at_shown = None         # the cursor's row and slot `_sync` wrote last
         self._slot_shown = None
         self._rows = []               # the outline's rows, made with `_made`
         self._looks = []              # each row's look, made at its first draw
         self._tags = []               # the objects' tabs after the Stage's: their tags
+        self._obj_pics = None         # the objects' pictures last put: (key, tile) each, the sheet's gen
         self._rails = []              # each row's spines, fold chevron and add chip (`_lines`)
         self._hint_rows = [None, None]    # the hints' items and the rows made of them
         self._pill = [0, 0, 0, 0]     # the cursor's slot's pill, its focus ring's rect
@@ -407,6 +408,15 @@ class BlockEditorUI:
         """The page's state."""
         self.page()._bind()
         return editor_blocks.s
+
+    @property
+    def view_owed(self):
+        """An object tab's sprite waits for its first draw (uitree_pics): the
+        console steps it before the frame paints."""
+        return self._page is not None and self._page.view_owed
+
+    def idle_step(self):
+        self._page.idle_step()
 
     def run(self, name, *args):
         """Run the page's action or hook `name` now."""
@@ -1891,14 +1901,15 @@ class BlockEditorUI:
         se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
         sg = se._hist.gen if se is not None else -1
         lg = self.ws.look.look_gen
+        pg = getattr(self.ws.run.project.sheet, "gen", 0)      # the objects' sprites
         mode = m["mode"] if m is not None else None
         if not (g[0] is be and g[1] == be.rev and g[2] == be.target and g[3] == len(be.rows)
                 and g[4] == be.moving() and g[5] is st and g[6] == self.blk_graduated
                 and g[7] is m and g[8] == mode and g[9] is se and g[10] == sg and g[11] == lg
-                and g[12] is lay):
+                and g[12] is lay and g[13] == pg):
             g[0], g[1], g[2], g[3], g[4] = be, be.rev, be.target, len(be.rows), be.moving()
             g[5], g[6], g[7], g[8], g[9] = st, self.blk_graduated, m, mode, se
-            g[10], g[11], g[12] = sg, lg, lay
+            g[10], g[11], g[12], g[13] = sg, lg, lay, pg
             status = ""
             if st:
                 status = st[:1].upper() + st[1:].lower()
@@ -1960,17 +1971,50 @@ class BlockEditorUI:
         tags = self._tags
         del tags[:]
         cur = 0
+        icons, pics, sig = [], [], []
+        sheet = self.ws.run.project.sheet
         for t in self._roster_tags():
-            tw = _ui_font.print_size(t, fs)[0] + 20 * fs
+            tile = self._tag_tile(t) if sheet is not None else None
+            tw = _ui_font.print_size(t, fs)[0] + (20 + (18 if tile is not None else 0)) * fs
             if tw > room:
                 break
             room -= tw
             tags.append(t)
+            key = "" if tile is None else "obj:" + t
+            icons.append("own:" + key if key else "")
+            if key:
+                pics.append((key, self._tile_render(sheet, tile)))
+                sig.append((key, tile))
             if t == be.target:
                 cur = len(tags)
         _ui_font.print_font(was)
-        objs = [dict(k="0", name="Stage")] + [dict(k=str(i + 1), name=t) for i, t in enumerate(tags)]
+        sig.append(getattr(sheet, "gen", 0))     # a pset since: each sprite drawn again
+        if sig != self._obj_pics:
+            self._obj_pics = sig
+            self.run("iconed", pics)
+        objs = [dict(k="0", name="Stage", icon="")] + [dict(k=str(i + 1), name=t, icon=icons[i])
+                                                        for i, t in enumerate(tags)]
         return objs, str(cur)
+
+    def _tag_tile(self, tag):
+        """The sprite tile of the first object the scene places under `tag`,
+        else None."""
+        se = getattr(self.ws.built("scene_ui"), "sceneedit", None)
+        for r in (se.rows if se is not None else ()):
+            if r.get("tag") == tag:
+                return r.get("tile", 0)
+        return None
+
+    def _tile_render(self, sheet, tile):
+        """A drawer of sprite `tile` at the largest whole zoom its picture's
+        size holds, on the colour key `clear=True` leaves out."""
+        def render(w, h):
+            lay = self.ws.sys_canvas.new_layer(w, h)
+            lay.fill565(0, 0, w, h, 0xF81F)
+            z = max(1, min(w, h) // 8)
+            lay.spr(sheet.tile_image(tile, 0), (w - 8 * z) // 2, (h - 8 * z) // 2, z)
+            return lay
+        return render
 
     def _lines(self, be):
         """The outline's rows: each its index and what it shows -- its kind,

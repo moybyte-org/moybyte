@@ -958,8 +958,10 @@ typedef struct {
                                     // there (the current pick)
     int16_t two;                    // pics: its label on a line of its own over the tiles
                                     // (moy_ui_pics_two), the row a line taller
-    moy_ui_span_t icons;            // seg: each option's icon before its word, by name,
-                                    // NUL-separated as value's (n 0: none; an empty name none)
+    moy_ui_span_t icons;            // seg, tabs: each option's icon before its word, by name,
+                                    // NUL-separated as value's (n 0: none; an empty name none;
+                                    // a name with a colon a picture its caller draws in the
+                                    // icon's box, moy_ui_vrow_icon)
     int16_t twin;                   // link: the menu button (moy_ui_twin) in its chevron's place
 } moy_ui_vrow_t;
 enum { MOY_UI_VROW_PLAIN = 0, MOY_UI_VROW_DANGER = 1 };
@@ -991,6 +993,8 @@ int moy_ui_pics_two(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t 
 // option (-1 none), a slider's value (lo..hi), -1 for another kind.
 int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const moy_ui_vrow_t *r,
                        int x);
+// A tab row's option i's icon box on row box b, 0 wide where it has no icon.
+moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r, int i);
 // A table (ui.table): its columns' x and width over box b, the picture
 // column first where its header is empty, a column the first text column's
 // room drops 0 wide; `head` 1 where any header is named.

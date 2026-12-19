@@ -951,6 +951,9 @@ typedef struct {
     // struct's tail padding.
     int8_t page_y;
     uint8_t kv, kv_next, kv_n;
+    // The tab row drawn last (moy_ui_api_choice), for its icons' boxes (moy_ui_api_tab_icon).
+    moy_ui_vrow_t tabs_r;
+    moy_ui_box_t tabs_b;
 } moy_ui_ctx_t;
 
 // A context's size, for a face that owns it as bytes; and a fresh one, of
@@ -1192,6 +1195,10 @@ int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
 // option, a tap the one tapped. Answers the new cur.
 int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_span_t label,
                           const uint8_t *opts, size_t len, int32_t cur, const moy_ui_over_t *o);
+// The icon box of option `i` of the tab row moy_ui_api_choice drew last, as out (x, y, w, h):
+// 1 where it has one, 0 where none (no icon, no tab row, a row drawn since). Asked straight
+// after that call: the row's words and icons are the caller's, read in place.
+int moy_ui_api_tab_icon(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int i, int32_t out[4]);
 // A pictures row (MOY_UI_V_PICS, moy_ui_pics_tile): its label, then `n` tiles at its right,
 // `cur` (from 0, -1 none) on the selection's plate. Left and right are its own while focused
 // and wrap; activation takes the next tile, a tap the one tapped. The caller draws each tile's

@@ -733,10 +733,20 @@ static int opt_icon(const moy_ui_vrow_t *r, int i, int *glyph) {
     return moy_ui_icon_slot(n.p, n.n);
 }
 
+// Whether option i's icon is a picture its caller draws in the icon's box (a name with a
+// colon: an image's text, `own:KEY`).
+static int opt_pic(const moy_ui_vrow_t *r, int i) {
+    if (r->icons.n == 0) {
+        return 0;
+    }
+    moy_ui_span_t n = option(r->icons, i);
+    return n.n > 0 && memchr(n.p, ':', n.n) != NULL;
+}
+
 // The room option i's icon takes before its word: the icon and a gap, 0 with none.
 static int opt_icon_w(const pd_t *d, const moy_ui_vrow_t *r, int i) {
     int g;
-    return opt_icon(r, i, &g) >= 0 || g >= 0 ? 18 * d->fs : 0;
+    return opt_icon(r, i, &g) >= 0 || g >= 0 || opt_pic(r, i) ? 18 * d->fs : 0;
 }
 
 static moy_ui_box_t seg_box(const pd_t *d, const pf_t *f, moy_ui_box_t b, const moy_ui_vrow_t *r,
@@ -767,7 +777,7 @@ static moy_ui_box_t tab_box(const pd_t *d, const pf_t *f, moy_ui_box_t b, const 
     }
     for (int j = 0; j < r->n; j++) {
         moy_ui_span_t o = option(r->value, j);
-        int ow = tw(f, o.p, o.n, scale) + g->gap;
+        int ow = tw(f, o.p, o.n, scale) + g->gap + opt_icon_w(d, r, j);
         if (j == i) {
             return (moy_ui_box_t){(int16_t)x, (int16_t)(b.y + (b.h - ph) / 2), (int16_t)ow,
                                   (int16_t)ph};
@@ -826,6 +836,21 @@ int moy_ui_pics_two(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t 
     int tx = b.x + pad_of(&d, r) + (r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d.fs + gap : 0);
     return tx + tw(&fl, r->label.p, r->label.n, tscale(s)) + gap
            > moy_ui_pics_tile(b, r->desk, r->fs, r->n, 0).x;
+}
+
+moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r, int i) {
+    pd_t d;
+    open_pd(s, &d, r->fs, r->desk);
+    vgeo_t g;
+    geo(&d, b, r, MOY_UI_V_TABS, &g);
+    pf_t f = font_of(&d, MOY_UI_FONT_UI);
+    moy_ui_box_t o = tab_box(&d, &f, b, r, &g, i, tscale(s));
+    if (o.w == 0 || !opt_icon_w(&d, r, i)) {
+        return (moy_ui_box_t){0, 0, 0, 0};
+    }
+    int side = 16 * d.fs;
+    return (moy_ui_box_t){(int16_t)(o.x + g.gap / 2), (int16_t)(b.y + (b.h - side) / 2), (int16_t)side,
+                          (int16_t)side};
 }
 
 int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const moy_ui_vrow_t *r,
@@ -1187,7 +1212,14 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                         c = mi >= 0 ? mi : c;
                     }
                 }
-                text(&d, &fl, t.p, t.n, o.x + g.gap / 2, b.y, b.h, pal(&d, c), sc);
+                int glyph, slot = opt_icon(r, i, &glyph), tx = o.x + g.gap / 2;
+                if (slot >= 0 || glyph >= 0) {
+                    // its icon before its word, as a seg's (a picture's box its caller fills)
+                    int side = 16 * d.fs;
+                    icon_d(&d, slot, glyph, (moy_ui_box_t){(int16_t)tx, (int16_t)(b.y + (b.h - side) / 2),
+                                                           (int16_t)side, (int16_t)side}, c);
+                }
+                text(&d, &fl, t.p, t.n, tx + opt_icon_w(&d, r, i), b.y, b.h, pal(&d, c), sc);
             }
             return MOY_UI_OK;
         case MOY_UI_V_SWATCH: {

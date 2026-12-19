@@ -260,7 +260,7 @@ API_LEVEL = 8
 # text view's links (links=, on=); level 6 the cart verb add_actor; level 7
 # sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
 # level 8 the UI tree's additions for the Blocks editor: a table's
-# look="peek", a button's look="menu".
+# look="peek", a button's look="menu", a row_of tab row's icons=.
 API_FROZEN = True
 # API fingerprint: level 8 sha256 770c591736937ebc4c54d9ea746c107c0d1ed12f45d76506a85419d918a94dc6
 API_LOWEST = 1

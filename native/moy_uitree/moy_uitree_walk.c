@@ -3442,7 +3442,27 @@ static void tabs_in(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, co
         moy_ui_over_put(&o, MOY_UI_OV_MARK, &zero);     // tabs the band names: no stop, so no mark
         e->page_tabs_now = (int16_t)k;
     }
+    uint32_t ilen = 0, icons = 0;
+    if (N->t_main >= 0) {
+        // icons= over a row_of: each row's icon before its word, an image's text (`own:KEY`) a
+        // picture the front end draws in the icon's box
+        int m = e->slots[N->slot].model;
+        icons = e->scratch.n;
+        for (int r = 0; r < e->slots[m].nrows; r++) {
+            uint32_t n;
+            uit_tmpl_render(e, N->t_main, m, r, &n);
+        }
+        ilen = e->scratch.n > icons ? e->scratch.n - icons - 1 : 0;
+        moy_ui_over_text(&o, MOY_UI_OV_ICONS, sspan(e, icons, ilen));
+    }
     int got = moy_ui_api_choice(c, s, 9, span_of("", 0), (const uint8_t *)e->scratch.p + items, len, at, &o);
+    for (int i = 0, p = (int)icons; ilen && e->pic_fn && i < count; i++) {
+        size_t n = strlen(e->scratch.p + p);
+        int32_t r[12] = {0, 0, 0, 0, band[0], band[1], band[2], band[3], 0, 0, 0, 0};
+        if (n && memchr(e->scratch.p + p, ':', n) && moy_ui_api_tab_icon(c, s, i, r))
+            e->pic_fn(e->pic_ud, k, e->scratch.p + p, n, r);
+        p += (int)n + 1;
+    }
     if (got >= 0 && got < count && got != at) {
         const char *v = seg_key(e, N, got);
         wrote_text(e, k, v, strlen(v), "from", N->on);

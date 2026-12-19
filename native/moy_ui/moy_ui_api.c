@@ -4648,9 +4648,10 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         r.value.p = opts;
         r.value.n = (uint16_t)(len > 0xffff ? 0xffff : len);
     }
-    if (kind == MOY_UI_V_SEG) {
+    if (kind == MOY_UI_V_SEG || kind == MOY_UI_V_TABS) {
         r.icons = o->icons;             // each option's icon before its word (o.icons)
     }
+
     if (n > 0) {
         int step = (st & MOY_UI_ST_FOCUS) ? c->step_x : 0;
         if (kind == MOY_UI_V_TABS && c->tab_step && o->disabled != 1) {
@@ -4702,7 +4703,18 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         }
     }
     mua_vrow_draw(c, s, b, stacked, kind, st, o, &r);
+    c->tabs_r = r;
+    c->tabs_b = kind == MOY_UI_V_TABS ? b : (moy_ui_box_t){0, 0, 0, 0};
     return cur;
+}
+
+int moy_ui_api_tab_icon(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int i, int32_t out[4]) {
+    if (c->tabs_b.w <= 0 || i < 0 || i >= c->tabs_r.n) {
+        return 0;
+    }
+    moy_ui_box_t ib = moy_ui_vrow_icon(s, c->tabs_b, &c->tabs_r, i);
+    out[0] = ib.x, out[1] = ib.y, out[2] = ib.w, out[3] = ib.h;
+    return ib.w > 0;
 }
 
 int32_t moy_ui_api_pics(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label, int n,

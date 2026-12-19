@@ -2290,19 +2290,26 @@ def tabs(name, labels=None, text=None, **p):
     same name, whose cases are built once and kept. `hint=` puts the tabs
     keys in the band with its words (a template), and the strip is then no
     stop: those keys or a tap switch it. Bound to a `row_of`, one tab per
-    row of its model in order, each worded by the row template `text=`."""
+    row of its model in order, each worded by the row template `text=`, and
+    with `icons=` (a row template too) each row's icon before its word: an
+    icon's name, or an image's text (`own:KEY`) whose picture the engine
+    draws in the icon's box."""
     where = _caller()
     _state_name(name, (Enum, RowOf), "ui.tabs", where)
     t = _st()._t[name]
     if isinstance(t, RowOf):
-        if labels is not None or text is None or p.get("offered") or p.get("icons"):
+        if labels is not None or text is None or p.get("offered"):
             raise UIError("N01", "ui.tabs(%r) over a row_of words each row with text=" % name, where=where,
-                          fix='text="{.FIELD}", a template over a row of %s (no labels=, icons= or offered=)'
+                          fix='text="{.FIELD}", a template over a row of %s (no labels= or offered=)'
                           % t.model)
+        icons = p.pop("icons", None)
         n = _node("tabs", name, p, where)
         n.l["model"] = t.model
         _direct_src("tabs", "text", text, "text", where)
         n.src["text"] = text
+        if icons is not None:
+            _direct_src("tabs", "icons", icons, "text", where)
+            n.src["icons"] = icons
         return n
     if text is not None:
         raise UIError("N01", "ui.tabs(%r): text= words a row_of's rows; an enum's words are a label table"

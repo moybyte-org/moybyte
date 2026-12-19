@@ -1,7 +1,8 @@
 """The Editor's Blocks tab as a placed `uitree` page, the handheld's and a
 desk Editor's Blocks pane alike (docs/media/look_2026-10/EDITOR_LAYOUT.md's
 `blocks` pictures): the objects as tabs (the Stage, then each sprite with
-scripts or on the stage, as many as the row holds) and the last edit's word
+scripts or on the stage, as many as the row holds, each with its sprite
+before its name) and the last edit's word
 at the head's end, or "You levelled up to code!" on a cart that graduated;
 the outline of the picked object's scripts as a table whose canvas draws
 each row (`look="peek"`: the rows run flat to its foot, the next one cut
@@ -47,7 +48,7 @@ import uitree_app
 
 s = ui.state(
     none=False, graduated=False, status="", moving=False, row_h=22,
-    objs=ui.model(key="k", k="", name=""),
+    objs=ui.model(key="k", k="", name="", icon=""),
     obj=ui.row_of("objs"),
     lines=ui.model(key="k", k="", sig="", on=0),
     at=ui.row_of("lines"),
@@ -98,6 +99,13 @@ def sync(vals):
         s.items = items
         if menu and items:
             ui.focus(items[sel]["label"])       # a menu opens on its host's row (its id its text)
+
+
+def iconed(pics):
+    """The objects' pictures to put, `(key, render)` each (their sprites),
+    before the tabs name them."""
+    for key, render in pics:
+        ui.pictures.put(key, render=render, clear=True)
 
 
 def marked(vals):
@@ -311,6 +319,7 @@ def _do(verb):
 
 ui.hook("sync", sync, takes="arg")
 ui.hook("marked", marked, takes="arg")
+ui.hook("iconed", iconed, takes="arg")
 ui.hook("ask", ask, takes="arg")
 ui.hook("asked", asked)
 ui.hook("hinted", hinted, takes="arg")
@@ -409,7 +418,7 @@ def blocks_page():
     with ui.page(""):
         ui.empty("No blocks", icon="blocks", lines=["This cart has no program to show"], shown="none")
         with ui.row("head", pad=4, gap=8, shown="!none && !adding"):
-            ui.tabs("obj", text="{.name}", on="chose", shown="!graduated")
+            ui.tabs("obj", text="{.name}", icons="{.icon}", on="chose", shown="!graduated")
             ui.label("You levelled up to code!", tone="value", shown="graduated")
             ui.label("{status}", tone="dim", align="end", shown="status && !graduated")
         with ui.row("body", grow=True, shown="!none && !adding"):
