@@ -68,7 +68,7 @@ def _report(kind, x, y, yx=False):
         return bytes((0, a & 0xFF, a >> 8, b & 0xFF, b >> 8, 20, 0, 0))
     if kind == mi.GSL3680:
         return bytes((1, 0, 0, 0, y & 0xFF, (y >> 8) & 0x0F, x & 0xFF, (x >> 8) & 0x0F))
-    return bytes((0, 1, (x >> 8) & 0x0F, x & 0xFF, (y >> 8) & 0x0F, y & 0xFF, 0, 0))
+    return bytes((0, 1, (x >> 8) & 0x0F, x & 0xFF, (y >> 8) & 0x0F, y & 0xFF, 0, 0)) + b"\xff" * 6
 
 
 def _point(board, raw_x, raw_y, **over):
