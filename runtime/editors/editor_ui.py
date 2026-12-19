@@ -18,7 +18,7 @@ content's own page (`EditorDesk.pane_body`). Its shape and starting sizes follow
 the cart through state its host writes (`EditorDesk._sync`): `big` (the
 1024 arrangement, a Run slot over a context pane; else one tabbed pane at
 the right), the start sizes in desk units (`col_w`, `run_h`, `art_w`,
-`set_w`, `song_h`), the cart's tabs (`has_*`), `by_blocks` and `game`;
+`set_w`, `song_h`), the cart's tabs (`has_*`) and `game`;
 the held sizes (`z_*`) are the dividers' and the board remembers them."""
 import uitree as ui
 from editor_panes import WORKSPACES, KEYS, THEME, JUNIOR, CONTENTS
@@ -45,10 +45,10 @@ s = ui.state(
     can_undo=False, can_redo=False, playing=False,
     desk=False, space=ui.enum(*KEYS, init="settings"),
     junior=False, words_on=False,
-    has_space_settings=True, has_space_code=True, has_space_art=True, has_space_world=True,
-    has_space_sound=True, restart_owed=False,
+    has_space_settings=True, has_space_blocks=True, has_space_code=True, has_space_art=True,
+    has_space_world=True, has_space_sound=True, restart_owed=False,
     # the desk's workspaces (`SPACES`): what the area and the cart make them
-    big=True, by_blocks=False, game=True, has_cards=True, grown=ui.opt(""),
+    big=True, game=True, has_cards=True, grown=ui.opt(""),
     col_w=340, run_h=282, art_w=400, set_w=360, song_h=214,
     z_cards=ui.opt(0), z_right=ui.opt(0), z_run=ui.opt(0), z_palette=ui.opt(0),
     z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0), z_song=ui.opt(0),
@@ -198,22 +198,26 @@ def settings_space():
             _one("game", grow=True, head=False)
 
 
+def blocks_space():
+    with ui.page("Editor"):
+        with ui.panes("row", "root", grown="grown"):
+            # the palette, the blocks, the run and the code they make
+            _one("palette", size="z_palette", start=200, also="big")
+            _one("blocks", grow=True)
+            with ui.panes("col", "bright", size="z_right", start="col_w", shown="big"):
+                _tabbed("run", "t_run", size="z_run", start="run_h")
+                _one("made", grow=True)
+            _tabbed("bside_n", "t_blocks_n", size="z_right", start="col_w", shown="!big")
+
+
 def code_space():
     with ui.page("Editor"):
         with ui.panes("row", "root", grown="grown"):
-            # a blocks cart's: the palette, the blocks, the run and the made code
-            _one("palette", size="z_palette", start=200, also="by_blocks && big")
-            _one("blocks", grow=True, also="by_blocks")
-            with ui.panes("col", "bright", size="z_right", start="col_w", shown="by_blocks && big"):
-                _tabbed("run", "t_run", size="z_run", start="run_h")
-                _one("made", grow=True)
-            _tabbed("bside_n", "t_blocks_n", size="z_right", start="col_w", shown="by_blocks && !big")
-            # ...the code's
-            _one("code", grow=True, also="!by_blocks")
-            with ui.panes("col", "right", size="z_right", start="col_w", shown="!by_blocks && big"):
+            _one("code", grow=True)
+            with ui.panes("col", "right", size="z_right", start="col_w", shown="big"):
                 _one("game", size="z_run", start="run_h")
                 _tabbed("side", "t_side", grow=True)
-            _tabbed("side_n", "t_side_n", size="z_right", start="col_w", shown="!by_blocks && !big")
+            _tabbed("side_n", "t_side_n", size="z_right", start="col_w", shown="!big")
 
 
 def art_space():
@@ -258,7 +262,7 @@ def junior_space():
             _one("junior", grow=True, head=False)
 
 
-SPACES = {"settings": settings_space, "code": code_space, "art": art_space,
+SPACES = {"settings": settings_space, "blocks": blocks_space, "code": code_space, "art": art_space,
           "world": world_space, "sound": sound_space, THEME: theme_space,
           JUNIOR: junior_space}
 # The pages only a desk opens: a board with no desk carries none compiled (tools/uitree_compile.py).

@@ -8,6 +8,9 @@ announces the cart, offers, and simulates each frame the match lets it. The
 page opens the cart, its Player brings the board's radio up through the live
 socket, and both sides simulate one match, a Lua cart's and a Python one's
 (the page's Python computes as a board's: tests/test_web_lockstep_floats.py).
+The page's lobby shows the console's signal as the board's radio measured
+it, and when the page goes (navigated away) the board says its goodbye for
+it: the console sees it leave the game at once.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_live_e2e.py
 """
@@ -57,7 +60,8 @@ class Console:
             E._FakeWlan(bytes.fromhex("020000000003"))
         radio.wlan = wlan
         self.link = P.EspNowLink(board="tdeck", name="Deck", radio=radio, wlan=wlan,
-                                 launch=lambda ws, title: True)
+                                 launch=lambda ws, title: True, on_end=self._ended)
+        self.ended = None                # (monotonic time, why) of the match's end
         self.ws = E._Ws()
         self.cart = cart
         self.alive = True
@@ -86,6 +90,10 @@ class Console:
                 self.frames = np.frame
             time.sleep(0.016)
 
+    def _ended(self, ws, title, why):
+        if self.ended is None:
+            self.ended = (time.monotonic(), why)
+
     def end(self):
         self.alive = False
         self.t.join(2)
@@ -103,6 +111,7 @@ def test_a_page_a_zero_serves_plays_a_console(cart, loader, live_exe, tmp_path, 
     air = L.Air()
     monkeypatch.setenv("MOY_AIR", str(air.port))
     monkeypatch.setenv("MOY_AIR_MAC", "020000000001")
+    monkeypatch.setenv("MOY_AIR_RSSI", "-58")
     root = W.tempfile.mkdtemp(prefix="moyl")
     page = None
     if loader:
@@ -134,11 +143,16 @@ def test_a_page_a_zero_serves_plays_a_console(cart, loader, live_exe, tmp_path, 
                  {"waitFor": "window.__moyState().then(s => s.link && s.link[2])",
                   "timeout": 30000},
                  {"wait": 4000},
-                 {"js": st % "PLAYED"}]
+                 {"js": st % "PLAYED"},
+                 # the page goes: its pagehide ends the worker, and the
+                 # socket with it, the browser still up
+                 {"js": "setTimeout(() => { location.href = 'about:blank'; }, 0); 1"},
+                 {"wait": 3000}]
         query = ("?dev=1&desktop=1&linkcheck=1&cart=" + cart.replace(" ", "%20")
                  + W._qr_fragment(host))
         out, js = web_e2e.run(tmp_path, "live_match", query, steps, base,
                               tmp_path / "chrome", boot_ms=30000)
+        browsed = time.monotonic()
         played = W._tagged(js, "PLAYED")
         why = "\n%s\n-- console: frames %d stalls %d peers %s\n%s" % (
             js, console.frames, console.stalls, console.link.peers,
@@ -150,6 +164,11 @@ def test_a_page_a_zero_serves_plays_a_console(cart, loader, live_exe, tmp_path, 
         assert console.frames > 60, "the console simulated the match" + why
         assert played["stats"]["world_check"], "?linkcheck=1 armed the world check" + why
         assert played["stats"]["match"]["desync"] is None, "the checkpoints agreed" + why
+        deck = [r for r in played["stats"]["peers"] if r[0] == "Deck"]
+        assert deck and deck[0][4] == -58, "the console's signal as the board measured it" + why
+        assert console.ended and console.ended[0] < browsed, \
+            "the page's leaving ended the console's match before the browser closed" + why
+        assert "left the game" in console.ended[1], console.ended[1] + why
     finally:
         console.end()
         server.terminate()

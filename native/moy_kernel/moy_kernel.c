@@ -389,14 +389,44 @@ void moy_kernel_test_restart(int test) {
     esp_restart();
 }
 
-void moy_kernel_test_crash(bool abort_not_fault) {
-    printf("KERNEL test crash (%s)\n", abort_not_fault ? "abort" : "fault");
-    fflush(stdout);
-    vTaskDelay(pdMS_TO_TICKS(50));
+static void test_crash_now(bool abort_not_fault) {
     if (abort_not_fault) {
         abort();
     }
     *(volatile uint32_t *)0 = 0xDEADu;
+}
+
+static bool s_test_abort;
+
+static void test_crash_timer(void *arg) {
+    (void)arg;
+    test_crash_now(s_test_abort);
+}
+
+void moy_kernel_test_crash(bool abort_not_fault, uint32_t after_us) {
+    printf("KERNEL test crash (%s) in %u us\n", abort_not_fault ? "abort" : "fault",
+        (unsigned)after_us);
+    fflush(stdout);
+    if (after_us == 0) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        test_crash_now(abort_not_fault);
+        return;
+    }
+    // On the esp_timer task, which preempts whatever the caller goes on to
+    // do: a crash in the middle of it (a card transfer, a flush).
+    static esp_timer_handle_t timer;
+    if (timer == NULL) {
+        esp_timer_create_args_t args = {
+            .callback = test_crash_timer,
+            .name = "test_crash",
+        };
+        if (esp_timer_create(&args, &timer) != ESP_OK) {
+            return;
+        }
+    }
+    s_test_abort = abort_not_fault;
+    esp_timer_stop(timer);
+    esp_timer_start_once(timer, after_us);
 }
 
 // The port's weak one prints and restarts; this one records first.
@@ -1724,6 +1754,8 @@ static void moy_k_app_began(void) {
 
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
+#include "moy_hot.h"
+#pragma weak moy_hot_boot
 
 void app_main(void) {
     moy_k_app_began();
@@ -1741,6 +1773,12 @@ void app_main(void) {
     // image without the module resolves to no call.
     if (moy_pages_boot != NULL) {
         moy_pages_boot();
+    }
+
+    // MOY: the frame's hot code served from PSRAM, its block taken before
+    // the heap is cut (moy_hot.c); a board without MOY_HOT_PSRAM has none.
+    if (moy_hot_boot != NULL) {
+        moy_hot_boot();
     }
 
     // MOY: the gc heap's reserve (moy_kernel_heap_reserve).

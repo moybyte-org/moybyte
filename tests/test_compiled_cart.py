@@ -231,6 +231,10 @@ def test_the_sound_ops_are_the_audio_queue_s():
     assert [int(os_h[k]) for k in ("SFX", "MUSIC", "BEEP", "MUSIC_STOP", "STOP", "VOLUME")] \
         == list(elf_run.SOUND_OPS)
     assert int(os_h["MAX"]) == elf_run.SOUND_MAX == 32
+    from runtime import elf_binding
+    aq_slots = int(re.search(r"#define AQ_SLOTS (\d+)", open(os.path.join(
+        ROOT, "native", "moycore", "moycore_run.h")).read()).group(1))
+    assert int(os_h["ROW"]) == elf_run.SOUND_ROW == elf_binding.SOUND_ROW == aq_slots
     with open(os.path.join(ROOT, "sdk", "src", "moycart.c")) as f:
         assert ("enum { SOUND_SFX, SOUND_MUSIC, SOUND_BEEP, SOUND_MUSIC_STOP, SOUND_STOP, "
                 "SOUND_VOLUME };") in f.read()

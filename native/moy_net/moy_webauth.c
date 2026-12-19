@@ -94,6 +94,17 @@ uint32_t moy_web_live_idle_ms(void);
 #pragma weak moy_web_live_cut
 #pragma weak moy_web_live_idle_ms
 
+int moy_store_on_vm(void);
+#pragma weak moy_store_on_vm
+
+// The panel feeder drained before a store op, on the VM's task alone (the
+// drain is the VM's call); any other task's op waits at its bus gate.
+static void drain(void) {
+    if (moy_flush_drain != NULL && (moy_store_on_vm == NULL || moy_store_on_vm())) {
+        moy_flush_drain();
+    }
+}
+
 #define KEYS_FILE "/webkeys"
 #define PW_FILE "/password"
 #define CLAIM_FILE "/claim"
@@ -172,6 +183,7 @@ typedef struct {
 static int s_cable;                     // moy_wa_cable: this board pairs over the cable
 
 static wa_t *A;
+static moy_mutex_t s_mu = MOY_RMUTEX_INIT;
 
 static int64_t now_s(void) {
     return moy_net_time();
@@ -224,9 +236,7 @@ static void path_of(char *out, size_t cap, const char *leaf) {
 static int read_text(const char *leaf) {
     char path[MOY_WEB_PATH_MAX + 16];
     path_of(path, sizeof path, leaf);
-    if (moy_flush_drain != NULL) {
-        moy_flush_drain();
-    }
+    drain();
     moy_vol_t v;
     const char *rest;
     moy_vol_file_t *f = NULL;
@@ -254,9 +264,7 @@ static int write_text(const char *leaf, size_t n) {
     char path[MOY_WEB_PATH_MAX + 16], tmp[MOY_WEB_PATH_MAX + 20];
     path_of(path, sizeof path, leaf);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    if (moy_flush_drain != NULL) {
-        moy_flush_drain();
-    }
+    drain();
     moy_vol_t v;
     const char *rest, *trest;
     moy_vol_file_t *f = NULL;
@@ -436,14 +444,14 @@ static uint32_t wait_of(uint32_t peer, int all) {
     return w;
 }
 
-uint32_t moy_wa_wait(uint32_t peer) {
+static uint32_t wa_wait(uint32_t peer) {
     if (A == NULL || !A->on) {
         return 0;
     }
     return wait_of(peer, 1);
 }
 
-void moy_wa_note(uint32_t peer, int ok) {
+static void wa_note(uint32_t peer, int ok) {
     if (A == NULL || !A->on) {
         return;
     }
@@ -519,7 +527,7 @@ static void claim_load(void) {
 
 // -- configuration ----------------------------------------------------------------------
 
-int moy_wa_config(const char *system_dir) {
+static int wa_config(const char *system_dir) {
     if (A == NULL) {
         A = moy_net_alloc(sizeof *A);
         if (A == NULL) {
@@ -552,7 +560,7 @@ int moy_wa_config(const char *system_dir) {
     return 0;
 }
 
-int moy_wa_open(void) {
+static int wa_open(void) {
     #if MOY_ON_BOARD
     return 0;
     #else
@@ -560,7 +568,7 @@ int moy_wa_open(void) {
     #endif
 }
 
-void moy_wa_board_id(char out[2 * MOY_SEAL_RAND + 1]) {
+static void wa_board_id(char out[2 * MOY_SEAL_RAND + 1]) {
     if (A == NULL || !A->on) {
         out[0] = '\0';
         return;
@@ -568,7 +576,7 @@ void moy_wa_board_id(char out[2 * MOY_SEAL_RAND + 1]) {
     moy_hex_encode(A->id, MOY_SEAL_RAND, out);
 }
 
-void moy_wa_token(char out[2 * MOY_SEAL_RAND + 1]) {
+static void wa_token(char out[2 * MOY_SEAL_RAND + 1]) {
     if (A == NULL || !A->on) {
         out[0] = '\0';
         return;
@@ -579,7 +587,7 @@ void moy_wa_token(char out[2 * MOY_SEAL_RAND + 1]) {
     moy_hex_encode(A->token, MOY_SEAL_RAND, out);
 }
 
-void moy_wa_claim(char out[2 * MOY_SEAL_RAND + 1]) {
+static void wa_claim(char out[2 * MOY_SEAL_RAND + 1]) {
     out[0] = '\0';
     if (A == NULL || !A->on || has_password()) {
         return;
@@ -590,7 +598,7 @@ void moy_wa_claim(char out[2 * MOY_SEAL_RAND + 1]) {
     moy_hex_encode(A->claim, MOY_SEAL_RAND, out);
 }
 
-void moy_wa_claim_new(char out[2 * MOY_SEAL_RAND + 1]) {
+static void wa_claim_new(char out[2 * MOY_SEAL_RAND + 1]) {
     out[0] = '\0';
     if (A == NULL || !A->on) {
         return;
@@ -599,11 +607,11 @@ void moy_wa_claim_new(char out[2 * MOY_SEAL_RAND + 1]) {
     moy_hex_encode(A->claim, MOY_SEAL_RAND, out);
 }
 
-void moy_wa_cable(int on) {
+static void wa_cable(int on) {
     s_cable = on != 0;
 }
 
-int moy_wa_paired(void) {
+static int wa_paired(void) {
     if (A == NULL || !A->paired) {
         return 0;
     }
@@ -611,7 +619,7 @@ int moy_wa_paired(void) {
     return 1;
 }
 
-int moy_wa_claimed(void) {
+static int wa_claimed(void) {
     if (A == NULL || !A->claimed) {
         return 0;
     }
@@ -619,7 +627,7 @@ int moy_wa_claimed(void) {
     return 1;
 }
 
-size_t moy_wa_keys(char *out, size_t cap) {
+static size_t wa_keys(char *out, size_t cap) {
     size_t n = 0;
     if (cap) {
         out[0] = '\0';
@@ -716,7 +724,7 @@ static int end_sessions(const uint8_t *kid) {
     return n;
 }
 
-int moy_wa_signout(void) {
+static int wa_signout(void) {
     if (A == NULL || !A->on) {
         return 0;
     }
@@ -726,13 +734,13 @@ int moy_wa_signout(void) {
     return end_sessions(NULL);
 }
 
-void moy_wa_poll(void) {
+static void wa_poll(void) {
     if (A != NULL && A->on) {
         sweep_sessions();
     }
 }
 
-int moy_wa_drop(const char *kid) {
+static int wa_drop(const char *kid) {
     if (A == NULL || !A->on || kid == NULL) {
         return 0;
     }
@@ -755,7 +763,7 @@ int moy_wa_drop(const char *kid) {
     return gone;
 }
 
-int moy_wa_take(int w, const moy_wa_seal_t *s) {
+static int wa_take(int w, const moy_wa_seal_t *s) {
     if (A == NULL || !A->on || w < 0 || w >= MOY_WA_STREAMS || s == NULL || !s->on
         || !A->st[w].on) {
         return 0;
@@ -765,12 +773,12 @@ int moy_wa_take(int w, const moy_wa_seal_t *s) {
     return taken;
 }
 
-int moy_wa_holds(int w, const moy_wa_seal_t *s) {
+static int wa_holds(int w, const moy_wa_seal_t *s) {
     return A != NULL && w >= 0 && w < MOY_WA_STREAMS && s != NULL && s->on && A->st[w].on
            && memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) == 0;
 }
 
-void moy_wa_stream(int w, const moy_wa_seal_t *s) {
+static void wa_stream(int w, const moy_wa_seal_t *s) {
     if (A == NULL || w < 0 || w >= MOY_WA_STREAMS) {
         return;
     }
@@ -1074,7 +1082,7 @@ static int job_start(void) {
 }
 #endif
 
-int moy_wa_later(char *doc, size_t cap) {
+static int wa_later(char *doc, size_t cap) {
     if (A == NULL || __atomic_load_n(&A->job.state, __ATOMIC_ACQUIRE) != JOB_DONE) {
         return 0;
     }
@@ -1196,7 +1204,7 @@ static int nonce_gone(char *doc, size_t cap) {
     return refuse(doc, cap, 409, "nonce");
 }
 
-int moy_wa_fresh(moy_wa_seal_t *out) {
+static int wa_fresh(moy_wa_seal_t *out) {
     memset(out, 0, sizeof *out);
     if (A == NULL || A->fresh <= 0) {
         return 0;
@@ -1214,7 +1222,7 @@ int moy_wa_fresh(moy_wa_seal_t *out) {
     return 1;
 }
 
-int moy_wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap) {
+static int wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap) {
     if (A != NULL) {
         A->fresh = 0;
     }
@@ -1376,7 +1384,7 @@ static int seq_of(const char *v, size_t n, uint64_t *out) {
     return x != 0;
 }
 
-int moy_wa_check(const char *method, size_t mn, const char *target, size_t tn, char *body,
+static int wa_check(const char *method, size_t mn, const char *target, size_t tn, char *body,
                  size_t *bn, moy_wa_seal_t *out) {
     memset(out, 0, sizeof *out);
     if (A == NULL || !A->on) {
@@ -1443,4 +1451,156 @@ int moy_wa_check(const char *method, size_t mn, const char *target, size_t tn, c
     memcpy(out->kb, s->k.kb, MOY_SEAL_KEY);
     memcpy(out->kid, s->kid, MOY_SEAL_KID);
     return MOY_WA_OK;
+}
+
+// -- THE LOCK: every call below runs whole under s_mu, whichever task asks (the
+// webhost's server, the VM, a bridge taking its stream), so the sign-in's
+// state is never worked by two at once. It is never held across a socket:
+// the store's lock is the only one taken under it.
+
+int moy_wa_config(const char *system_dir) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_config(system_dir);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_open(void) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_open();
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+uint32_t moy_wa_wait(uint32_t peer) {
+    moy_mutex_lock(&s_mu);
+    uint32_t r = wa_wait(peer);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+void moy_wa_note(uint32_t peer, int ok) {
+    moy_mutex_lock(&s_mu);
+    wa_note(peer, ok);
+    moy_mutex_unlock(&s_mu);
+}
+
+int moy_wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_auth(peer, body, n, doc, cap);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_later(char *doc, size_t cap) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_later(doc, cap);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_fresh(moy_wa_seal_t *out) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_fresh(out);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_check(const char *method, size_t mn, const char *target, size_t tn, char *body,
+                 size_t *bn, moy_wa_seal_t *out) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_check(method, mn, target, tn, body, bn, out);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+void moy_wa_token(char out[2 * MOY_SEAL_RAND + 1]) {
+    moy_mutex_lock(&s_mu);
+    wa_token(out);
+    moy_mutex_unlock(&s_mu);
+}
+
+void moy_wa_board_id(char out[2 * MOY_SEAL_RAND + 1]) {
+    moy_mutex_lock(&s_mu);
+    wa_board_id(out);
+    moy_mutex_unlock(&s_mu);
+}
+
+void moy_wa_claim(char out[2 * MOY_SEAL_RAND + 1]) {
+    moy_mutex_lock(&s_mu);
+    wa_claim(out);
+    moy_mutex_unlock(&s_mu);
+}
+
+void moy_wa_claim_new(char out[2 * MOY_SEAL_RAND + 1]) {
+    moy_mutex_lock(&s_mu);
+    wa_claim_new(out);
+    moy_mutex_unlock(&s_mu);
+}
+
+void moy_wa_cable(int on) {
+    moy_mutex_lock(&s_mu);
+    wa_cable(on);
+    moy_mutex_unlock(&s_mu);
+}
+
+size_t moy_wa_keys(char *out, size_t cap) {
+    moy_mutex_lock(&s_mu);
+    size_t r = wa_keys(out, cap);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_drop(const char *kid) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_drop(kid);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_signout(void) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_signout();
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+void moy_wa_poll(void) {
+    moy_mutex_lock(&s_mu);
+    wa_poll();
+    moy_mutex_unlock(&s_mu);
+}
+
+int moy_wa_paired(void) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_paired();
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_claimed(void) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_claimed();
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+void moy_wa_stream(int w, const moy_wa_seal_t *s) {
+    moy_mutex_lock(&s_mu);
+    wa_stream(w, s);
+    moy_mutex_unlock(&s_mu);
+}
+
+int moy_wa_take(int w, const moy_wa_seal_t *s) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_take(w, s);
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+int moy_wa_holds(int w, const moy_wa_seal_t *s) {
+    moy_mutex_lock(&s_mu);
+    int r = wa_holds(w, s);
+    moy_mutex_unlock(&s_mu);
+    return r;
 }

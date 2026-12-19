@@ -22,6 +22,9 @@
 // The main thread prints a STATS line when a figure moves. Built with
 // MOY_NET_LIVE and the host's radio (moy_link_host.c), the webhost serves
 // GET /live too, and a LIVE line follows the live socket's figures.
+// `hold PATH` and `free PATH` are the board's Editor taking and letting go
+// of PATH (moy_web_open: `HOLD <1, or 0 when the page holds it> PATH`);
+// `opens` prints `OPENS` and the paths the page's POST /open holds.
 // MOY_TTY_PAGE="<body hex> <whole hex>" names a browser console's pack, as
 // an image does (GET /sync's digests, moy_page.h).
 // FILES_DIR, when given, is the webhost's files root (/files.json, /media).
@@ -374,6 +377,24 @@ int main(int argc, char **argv) {
                     printf("LEVEL %ld %d %d\n", n, moy_net_host_level[n], moy_net_host_mode[n]);
                     fflush(stdout);
                 }
+            } else if (strncmp(line, "hold ", 5) == 0) {
+                // the board's Editor taking (or, `free`, letting go of) a path
+                printf("HOLD %d %s\n", moy_web_open(line + 5, 1), line + 5);
+                fflush(stdout);
+            } else if (strncmp(line, "free ", 5) == 0) {
+                moy_web_open(line + 5, 0);
+                printf("FREE %s\n", line + 5);
+                fflush(stdout);
+            } else if (strcmp(line, "opens") == 0) {
+                // what the page holds, as its last POST /open said
+                char names[MOY_WEB_OPENS * MOY_WEB_OPEN_MAX + 1];
+                size_t n = moy_web_opens(names, sizeof names);
+                printf("OPENS");
+                for (size_t i = 0; i < n; i += strlen(names + i) + 1u) {
+                    printf(" %s", names + i);
+                }
+                printf("\n");
+                fflush(stdout);
             } else if (strncmp(line, "skew ", 5) == 0) {
                 moy_net_ms_skew += (uint64_t)strtoll(line + 5, NULL, 10);
                 printf("SKEW %s\n", line + 5);
@@ -405,12 +426,12 @@ int main(int argc, char **argv) {
             printf("LIVE sessions=%u busy=%u up=%u down=%u air_out=%u air_in=%u refused=%u "
                    "echoes=%u live=%u radio=%u devs=%u dev_calls=%u dev_writes=%u "
                    "dev_pushes=%u hints=%u reqs=%u msgs_up=%u msgs_down=%u "
-                   "ends=%u,%u,%u,%u,%u\n", lv.sessions,
+                   "ends=%u,%u,%u,%u,%u wills=%u\n", lv.sessions,
                    lv.busy, lv.up, lv.down, lv.air_out, lv.air_in, lv.refused, lv.echoes,
                    lv.live, lv.radio, lv.devs, lv.dev_calls, lv.dev_writes, lv.dev_pushes,
                    lv.hints, lv.reqs, lv.msgs_up, lv.msgs_down, lv.ends[MOY_LIVE_END_PAGE],
                    lv.ends[MOY_LIVE_END_IDLE], lv.ends[MOY_LIVE_END_SEND],
-                   lv.ends[MOY_LIVE_END_CUT], lv.ends[MOY_LIVE_END_ERR]);
+                   lv.ends[MOY_LIVE_END_CUT], lv.ends[MOY_LIVE_END_ERR], lv.wills);
             fflush(stdout);
         }
 #endif

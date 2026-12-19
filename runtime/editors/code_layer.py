@@ -44,11 +44,27 @@ from widgets import rect_in as _in   # one hit-test
 
 def _desk():
     return _lb.metric_class() == _lb.DESK
+
+
+# The wake that warms the completion (`CodeLayer._warm`), while one runs.
+_WARM = [None]
+
+
+def _warm_tick():
+    """A slice of the Code tab's warm-up: the page's host's (code_ui's), the
+    wake gone once it has none left or there is no host."""
+    import code_ui
+    h = code_ui._host[0]
+    if h is None or h.PAGE != "code_page" or h.warm_step():
+        wid, _WARM[0] = _WARM[0], None
+        if wid is not None:
+            import moybyte as _mb
+            _mb.WAKES.cancel(wid)
 from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT,
                        SUPER as _SUPER, MODS_AT as _MODS_AT, KEY_LEFT as _KEY_LEFT,
                        KEY_RIGHT as _KEY_RIGHT, KEY_F1 as _F1)
 from editors_code import TextMouse
-from ticks import _ticks_ms
+from ticks import _ticks_ms, _ticks_diff
 
 # The console-wide editor MODE table (docs/theme_and_shell_2026-11.md §10): this tab
 # edits a cart's MAIN file, so its language and its parse gate are the `code`
@@ -203,6 +219,12 @@ class CodeLayer(Layer):
         self._px = self._py = 0       # the pointer as handle_pointer last saw it
         self.page_held = False        # a press on the page's parts holds to its release
         self._ev = 0                  # the key event the last input held (its chords' edge)
+        self._hk = [None, 0, 0]       # the text's edits, row and column the call hint is for
+        self._complete = None         # the completion engine, made at its first list
+        self.cmp = code_ui.Shown()    # what its list shows (code_ui's handlers read it)
+        self._warm_for = None         # the document it was warmed for
+        self._warm_key = None         # its edits and caret at the last slice,
+        self._warm_at = 0             # and when they last moved
         # `run`'s fresh, with no frame asked: nothing shows the page yet (the
         # desk Editor makes it on a quiet frame, warming a workspace).
         self._ctx()
@@ -242,14 +264,108 @@ class CodeLayer(Layer):
     def _symbols(self):
         return symbols_for("lua" if self._is_lua() else "python")
 
-    symbols = _symbols
+    def engine(self):
+        """This console's completion engine (code_complete.py), made at its
+        first list: the names it took rank higher here."""
+        if self._complete is None:
+            import code_complete
+            from cart_verbs import CART_VERBS
+            self._complete = code_complete.Engine(CART_VERBS)
+        return self._complete
 
-    def api_names(self):
-        """Completion's names for the open project's language (#67): the
-        cart-API verbs and the language's keywords."""
-        if self._is_lua():
-            return _HL_LUA_KEYWORDS + _HL_BUILTINS
-        return _HL_KEYWORDS + _HL_BUILTINS
+    WARM_MS = 25                  # how often the wake warms the engine
+    WARM_STEP_MS = 4              # and for how long at most each time, while the keys come
+    WARM_REST_MS = 300            # and once they have rested this long,
+    WARM_IDLE_MS = 12             # this long: a 1200-line file warms in ~2 s, not ~7
+
+    def _warm(self):
+        """The completion's first list made cheap ahead of it: while the Code
+        tab shows a document it has not warmed for, a shell wake scans its
+        lines a few milliseconds at a time (`code_complete.Engine.warm`),
+        more once the keys and the caret have rested. The wake is the module's (`_warm_tick`) and warms the page's host,
+        so it holds no console."""
+        ed = self.ws.editor
+        if ed is None or self.PAGE != "code_page":
+            return
+        if ed is self._warm_for:
+            if _WARM[0] is not None or self.engine().warmed():
+                return                  # warming, or warm: a warm cut short goes on
+        else:
+            self._warm_for = ed
+            self.engine().rewarm()
+        if _WARM[0] is None:
+            import moybyte as _mb
+            from clip_record import _as_shell
+            _WARM[0] = _as_shell(_mb.WAKES.every, self.WARM_MS, _warm_tick)
+
+    def warm_step(self):
+        """One slice of the warm-up; True once there is none left."""
+        ed = self.ws.editor
+        if ed is None or ed is not self._warm_for:
+            return True
+        now = _ticks_ms()
+        k = (ed.edits, ed.row, ed.col)
+        if k != self._warm_key:
+            self._warm_key = k
+            self._warm_at = now
+        ms = (self.WARM_IDLE_MS if _ticks_diff(now, self._warm_at) >= self.WARM_REST_MS
+              else self.WARM_STEP_MS)
+        return self.engine().warm(ed.lines, self._lang(), ms, ed.edits)
+
+    def lang(self):
+        """The language completion reads the document in (code_complete.py:
+        "python" or "lua"; another lists nothing)."""
+        return self._lang()
+
+    def hint(self):
+        """The status line's hint for the call the caret is inside: its
+        signature and the argument being typed (`code_complete.Engine.call`),
+        written where the caret or the text moved."""
+        ed = self.ws.editor
+        if ed is None or self.PAGE != "code_page":
+            return
+        st = self._ui_mod.s
+        if st.over == "complete" and st.cand != self.cmp.about:
+            self.run("about", st.cand)
+        k = self._hk
+        if k[0] == ed.edits and k[1] == ed.row and k[2] == ed.col:
+            return
+        k[0], k[1], k[2] = ed.edits, ed.row, ed.col
+        line = ed.lines[ed.row]
+        got = (self.engine().call(ed.lines, ed.row, ed.col, self._lang())
+               if "(" in line[:ed.col] else None)
+        text = ""
+        if got is not None:
+            sig, _i, name, words = got
+            text = sig if not name else "%s · %s%s" % (sig, name, (": " + words) if words else "")
+        if text != self._ui_mod.s.call_hint:
+            self.run("set_hint", text)
+
+    def _follows(self, k):
+        """Whether the completion follows key `k`: a name's character, a dot
+        (Lua's colon too), Backspace or Delete."""
+        c = chr(k) if 32 < k < 127 else ""
+        return bool(c == "_" or c == "." or c.isalpha() or c.isdigit()
+                    or (c == ":" and self._is_lua()) or k in (8, 127))
+
+    def _follow(self, k, mark):
+        """After a key: the completion follows what it did to the word at
+        the caret (`mark` the text's edits, row and column before it). A key
+        it `_follows` that edited lists (`complete_live`); a caret moved by
+        anything else ends it."""
+        ed = self.ws.editor
+        if ed is None or self.PAGE != "code_page":
+            return
+        edited = ed.edits != mark[0]
+        if not (edited or ed.row != mark[1] or ed.col != mark[2]):
+            return
+        if edited and self._follows(k):
+            self.run("complete_live")
+        elif self._ui_mod.s.over == "complete" or (self._complete is not None
+                                                   and self._complete.active()):
+            self.run("complete_end")
+
+    symbols = _symbols
 
     def wants_symbols(self):
         """Whether the Code tab shows its symbol keys: the last input was a
@@ -401,6 +517,13 @@ class CodeLayer(Layer):
         self._ctx()
         return self.page.step_rows(d)
 
+    def caret_across(self):
+        """Left or Right moves the caret: an open completion closes first
+        (its word is left)."""
+        self._ctx()
+        if self.s.over == "complete":
+            self.run("complete_end")
+
     def close_overlay(self):
         """Close whichever overlay is open (the find strip, completion, Go
         to, the scripts). True where one was open."""
@@ -424,11 +547,15 @@ class CodeLayer(Layer):
         return self.close_overlay()
 
     def dismiss(self):
-        """Esc in the code with no overlay open (`back` closes those): the
-        selection dropped, the text kept (§5.1 rule 4). False with none:
-        Esc is then the tab's back."""
+        """Esc in the code: an open completion closes (on the desk Editor's
+        Code pane too, whose Esc reaches no `back`), else with no overlay
+        open (`back` closes those) the selection is dropped, the text kept
+        (§5.1 rule 4). False with neither: Esc is then the tab's back."""
         ws = self.ws
         ed = ws.editor
+        if self.s.over == "complete":
+            self.run("complete_end")
+            return True
         if ed is None or ws.crash_popup is not None or self.s.over != "none" or self.s.finding:
             return False
         if not ed.has_selection():
@@ -443,6 +570,8 @@ class CodeLayer(Layer):
         module's handlers forget this host, so nothing keeps it. The state's
         document goes back to the declaration's own: a `ui.doc` state always
         holds one, and the module outlives this host."""
+        self._warm_for = None
+        self._complete = None         # its scans are the file's: they go with the Editor
         mod = self._ui_mod
         if mod._host[0] is self:
             mod._host[0] = None
@@ -565,6 +694,8 @@ class CodeLayer(Layer):
         if self._mouse.armed and ed is not None and v is not None:
             self._mouse.autoscroll(ed, self._px, self._py, dt, v[VIEW_LH])
         self._sync_page()
+        self.hint()
+        self._warm()
         host = self._host
         if ed is not None and v is not None:
             if ed.top != v[VIEW_TOP]:
@@ -619,6 +750,7 @@ class CodeLayer(Layer):
             ws.crash_popup = None          # Esc closes See why's popover
             ws.mark_dirty()
             return True
+        self.cmp.kept = False              # a close the last frame's key did not ask
         ev = getattr(i, "key_event", 0) or 0
         fresh = ev != self._ev
         self._ev = ev
@@ -639,6 +771,9 @@ class CodeLayer(Layer):
             self.run("complete_cur")      # Tab takes the completion, as Enter does
             ws.mark_dirty()
             return True
+        if (k == 9 or k == 13) and s.over == "none" and self._ui_mod.fill_next():
+            ws.mark_dirty()                # the next argument of a call being filled in
+            return True
         if (s.finding and k and s.over == "none" and self.page.focus_key != "find_q"
                 and (k in (8, 13) or 32 <= k < 127)):
             # the find strip has the keyboard while it is open, whatever was
@@ -649,6 +784,13 @@ class CodeLayer(Layer):
                 self.run("set_find", s.find_q[:-1] if k == 8 else s.find_q + chr(k))
                 self.run("find_live")
             return True
+        ed = ws.editor
+        mark = (ed.edits, ed.row, ed.col) if ed is not None else None
+        if s.over == "complete" and k and self._follows(k):
+            # the engine leaves an open list on a typed key (its close, run as
+            # the key goes in or at the paint): a key the list follows keeps
+            # it, its session and its rows, and `_follow` filters them
+            self.cmp.kept = True
         self.page.keys(i)
         # a held key types again at the input table's repeat (a count beside
         # the frame, never a second edge): text keys only, never into a popover
@@ -663,6 +805,8 @@ class CodeLayer(Layer):
                         self.run("find_live")
                     else:
                         self.page.type_byte(r, shift)
+        if mark is not None:
+            self._follow(k or (ws.input.repeat_key if n else 0), mark)
         return True
 
     def _chord(self, ev):

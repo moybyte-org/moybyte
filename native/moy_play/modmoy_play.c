@@ -469,7 +469,7 @@ static mp_obj_t stack_obj(uint32_t v) {
 // moy_play_fail's, -1 its error's own); None when
 // there is none. `upcalls` is a tuple by class: CONSOLE, APP, DRIVER,
 // SERVICE, REFUSED; the two stack readings are moy_play.stack()'s, taken
-// after the open and after the last frame, None off a board.
+// after the open and as of the last frame that read it (moy_play.h), None off a board.
 static mp_obj_t mod_info(size_t n_args, const mp_obj_t *a) {
     uint32_t run = n_args > 0 ? run_arg(a[0]) : moy_play_last();
     moy_play_info_t i;

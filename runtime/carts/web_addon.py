@@ -810,8 +810,9 @@ class OfficialCarts:
     the indexes (cart_index.load_indexes)."""
 
     def __init__(self, inst, index, busy=None, reserve=0, sources=None, locked=None,
-                 unlock=None, offline=None):
+                 unlock=None, offline=None, held=None):
         self.inst = inst
+        self.held = held              # (folder) -> whether the glass holds it open (open_guard)
         self.offline = offline        # the console's own copy, where it is a choice (`Offline`)
         self.locked = locked          # () -> whether this board has a password
         self.unlock = unlock          # (password) -> whether it is this board's
@@ -870,6 +871,8 @@ class OfficialCarts:
         if action != "check" and not (isinstance(folder, str) and _ci.plain_name(folder)
                                       and folder.endswith(".moy")):
             return False, "no cart folder named"
+        if action in ("install", "remove") and self.held is not None and self.held(folder):
+            return False, "%s is open on the console: close it there first" % folder
         self._listed = None
         self.error = None
         self.action = action

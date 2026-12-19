@@ -116,9 +116,10 @@ static mp_obj_t op_tuple(const uit_doc_op_t *op)
 static void drain(doc_obj_t *o)
 {
     uit_doc_op_t op;
-    int ev, told = 0;
+    int ev, told = 0, ops = 0;
     while ((ev = uit_doc_take(o->d, &op)) != 0) {
         told |= o->journal != mp_const_none;
+        ops |= ev == UIT_DOC_EV_OP;
         if (o->journal == mp_const_none) {
             if (ev == UIT_DOC_EV_OP)
                 uit_doc_op_free(&op);
@@ -135,7 +136,7 @@ static void drain(doc_obj_t *o)
             call0(o->journal, MP_QSTR_edited);
         }
     }
-    if (told)
+    if (told && uit_doc_journal_asks(o->d, ops))
         uit_doc_journal(o->d, mp_obj_is_true(call0(o->journal, MP_QSTR_can_undo)),
                         mp_obj_is_true(call0(o->journal, MP_QSTR_can_redo)));
 }
@@ -976,5 +977,43 @@ static mp_obj_t lines_iter(mp_obj_t self, mp_obj_iter_buf_t *buf)
     return mp_getiter(t, buf);
 }
 
+// lines.hashes(): a tuple of each line's hash (uit_doc_hashes), no line made a string
+static mp_obj_t lines_hashes(mp_obj_t self)
+{
+    uit_doc_t *d = D(((lines_obj_t *)MP_OBJ_TO_PTR(self))->doc);
+    size_t n = (size_t)d->nl;
+    uint32_t *h = m_new(uint32_t, n ? n : 1);
+    uit_doc_hashes(d, h);
+    mp_obj_t t = mp_obj_new_tuple(n, NULL);
+    mp_obj_tuple_t *tt = MP_OBJ_TO_PTR(t);
+    for (size_t i = 0; i < n; i++)
+        tt->items[i] = MP_OBJ_NEW_SMALL_INT(h[i]);
+    m_del(uint32_t, h, n ? n : 1);
+    return t;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(lines_hashes_obj, lines_hashes);
+
+// lines.diff(old, nold, rows): uit_doc_hash_diff over the array('I') `old`
+// (room for every line) and the array('i') `rows`
+static mp_obj_t lines_diff(size_t n_args, const mp_obj_t *args)
+{
+    uit_doc_t *d = D(((lines_obj_t *)MP_OBJ_TO_PTR(args[0]))->doc);
+    mp_buffer_info_t ob, rb;
+    mp_get_buffer_raise(args[1], &ob, MP_BUFFER_RW);
+    mp_get_buffer_raise(args[3], &rb, MP_BUFFER_RW);
+    if (ob.len < (size_t)d->nl * sizeof(uint32_t) || rb.len < 2 * sizeof(int32_t))
+        mp_raise_ValueError(MP_ERROR_TEXT("no room"));
+    return MP_OBJ_NEW_SMALL_INT(uit_doc_hash_diff(d, ob.buf, mp_obj_get_int(args[2]), rb.buf,
+                                                  (int32_t)(rb.len / sizeof(int32_t))));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(lines_diff_obj, 4, 4, lines_diff);
+
+static const mp_rom_map_elem_t lines_locals[] = {
+    { MP_ROM_QSTR(MP_QSTR_hashes), MP_ROM_PTR(&lines_hashes_obj) },
+    { MP_ROM_QSTR(MP_QSTR_diff), MP_ROM_PTR(&lines_diff_obj) },
+};
+static MP_DEFINE_CONST_DICT(lines_locals_dict, lines_locals);
+
 static MP_DEFINE_CONST_OBJ_TYPE(lines_type, MP_QSTR_Lines, MP_TYPE_FLAG_ITER_IS_GETITER, subscr, lines_subscr,
-                                unary_op, lines_unary, binary_op, lines_binary, iter, lines_iter, protocol, &lines_p);
+                                unary_op, lines_unary, binary_op, lines_binary, iter, lines_iter, protocol, &lines_p,
+                                locals_dict, &lines_locals_dict);

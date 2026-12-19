@@ -492,9 +492,20 @@ void moy_flush_kick(const uint8_t *src, int frame_rows) {
     xSemaphoreGive(moy_flush.kick_sem);
 }
 
+// THE BATON. Two tasks may wait one frame out at once: the console's loop
+// before its next kick, and a store op's gate on another task (the T-Deck's
+// card shares the panel's bus: moy_lcd's sd_gate drains). The feeder gives
+// done_sem once and the binary semaphore wakes one waiter, so the waiter
+// that took the give to a frame handed back gives it on to the next; kick
+// clears whatever credit the last one leaves (THE HANDOFF PROTOCOL).
 static void moy_flush_wait(void) {
+    bool took = false;
     for (int i = 0; moy_flush.frame_busy && i < 4; i++) {
-        xSemaphoreTake(moy_flush.done_sem, pdMS_TO_TICKS(300));
+        took |= xSemaphoreTake(moy_flush.done_sem, pdMS_TO_TICKS(300)) == pdTRUE;
+    }
+    MOY_FLUSH_HANDOFF_BARRIER();
+    if (took && !moy_flush.frame_busy) {
+        xSemaphoreGive(moy_flush.done_sem);
     }
 }
 

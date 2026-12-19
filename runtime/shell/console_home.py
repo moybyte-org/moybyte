@@ -27,6 +27,7 @@ from project import Project
 from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
+import moy_carts as _moy_carts
 from achievements import is_proc as _is_ach_proc
 from moy_store_base import needs_why as _needs_why
 from player_fit import touches as _touches
@@ -253,12 +254,20 @@ class Home:
         Config (or the gentlest editable tab when the cart has no edit schema --
         editor_app.open decides, deterministically per project). The bridge from
         playing to making: same Project, same persistence path, never a surprise
-        duplicate (COPY stays an explicit Make verb). No-op for the "+ New" card
+        duplicate (COPY stays an explicit Make verb). Moy's Jump, the starter,
+        is the exception: it is everyone's first play, so its Change opens the
+        kid's own copy (`own_starter`) and the built-in stays as it shipped
+        (docs/junior_learning_2026-12.md §3.12). No-op for the "+ New" card
         (one verb: its tap)."""
         ws = self.ws
         sel = (grid or ws.launcher).selected()
         if sel is None or sel.get("type") in PSEUDO_TILE_TYPES:
             return
+        starter = self.starter()
+        if starter is not None and sel.get("path") == starter.get("path"):
+            sel = self.own_starter()
+            if sel is None:
+                return
         ws.open_in_editor(sel)
 
     # -- the home in a window (the desk's PROJECTS) --------------------------
@@ -337,6 +346,45 @@ class Home:
         for cart in self.ws.carts.all:
             if str(cart.get("path") or "").rsplit("/", 1)[-1] == STARTER:
                 return cart
+        return None
+
+    def own_starter(self):
+        """The kid's own copy of Moy's Jump, the first make: the copy made
+        last (its folder the `starter_copy` row) while it is on the shelf,
+        else one made before the row was kept (`_made_starter`), else a new
+        copy; the one returned is remembered. None where none could be made
+        (no starter, a read-only store)."""
+        ws = self.ws
+        kept = ws.system.get("starter_copy")
+        if kept:
+            for cart in ws.carts.all:
+                if str(cart.get("path") or "").rsplit("/", 1)[-1] == kept:
+                    return cart
+        cart = self.starter()
+        if cart is None:
+            return None
+        own = self._made_starter(cart) or ws.carts.dup(cart)
+        if own is not None:
+            ws.system.set("starter_copy", own["path"].rstrip("/").rsplit("/", 1)[-1])
+        return own
+
+    def _made_starter(self, starter):
+        """A copy of `starter` the kid already owns, made before the
+        `starter_copy` row: the first own cart that carries the starter's
+        Editor Junior field (a copy keeps it, `moy_carts.duplicate`, and
+        nothing rewrites it), else the first own cart titled as a copy names
+        it ("Moy's Jump copy"). None where there is none."""
+        ws = self.ws
+        own = [c for c in ws.carts.all if ws.carts.is_own(c)]
+        field = _moy_carts.junior_of(starter["path"])
+        if field:
+            for c in own:
+                if _moy_carts.junior_of(c["path"]) == field:
+                    return c
+        title = str(starter.get("title") or "") + " copy"
+        for c in own:
+            if c.get("title") == title:
+                return c
         return None
 
     def junior_here(self):
@@ -454,14 +502,6 @@ class Home:
         ws.pause.dismiss()                 # ...and the stop card it left up
         ws.ach_ui._konami_pos = 0          # fresh Konami run on the home desktop (#21)
         ws.ach_ui._clock_taps = 0
-        # #197: while WASM MODE is on, HOME is the connection screen. Here and
-        # not at each exit site, because "return to the launcher" has many doors
-        # -- the bar's context X, the pause menu's Quit, an app's own
-        # close, a crash -- and every one of them funnels through this method. A
-        # per-door re-park is the bug class that left the T-Deck without a web
-        # console at all; this is the last line of the one door they share.
-        if ws.web_parked:
-            ws.wm.goto("webconsole")
 
     # -- the home's cards: the tabs, the search, the arrangement --------------
 
@@ -751,7 +791,8 @@ class Home:
 
     def _make_items(self, carts):
         """The Make tab's entries: the "+ New" card first (create a game + open
-        it), then every editable cart (wallpapers + built-ins included).
+        it), Moy's Jump, the first make (`STARTER`), next to it, then every
+        editable cart (wallpapers + built-ins included).
 
         SYSTEM-APP carts are the one exclusion, and it is TEMPORARY (owner call
         2026-07-31). Files/Paint/Calc/Appearance are not really
@@ -786,7 +827,8 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        return [self.new_card()] + list(carts)
+        first = [c for c in carts if str(c.get("path") or "").rsplit("/", 1)[-1] == STARTER]
+        return [self.new_card()] + first + [c for c in carts if c not in first]
 
     def leave_or_home(self, leave):
         """The B-leaves-the-sub-view / HOME-backs-out (`home_key`) shape shared by

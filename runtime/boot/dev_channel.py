@@ -413,15 +413,21 @@ def perfcnt_line(st, name=None):
     return " | ".join(out)
 
 
+def _drawn(ws):
+    """The frames drawn so far: the kernel loop's count where there is one,
+    which takes in a run in the kernel's front (a PICO-8 import on an S3)
+    that the console's own frame count never sees; the console's on the
+    host."""
+    return _loop.drawn() if _loop is not None else ws.frame_state.frames_drawn
+
+
 def cachecnt_line(counts, frames, ms):
     """The `CACHECNT` line: the cache controller's own hits and misses
     (`moy_prof.cache`), per drawn frame, over the window since `cachecnt on`.
 
     The question it answers is whether a frame waits on CODE or on DATA: the
-    `i` groups are the instruction bus, `d` the data bus, and on an S3 a data
-    miss is split into the flash (rodata, the frozen console's bytecode) and
-    PSRAM (the heaps) it went to. PERFCNT cannot say this: the cache is
-    outside the core it counts. Each name is `group.field`; a group's total
+    `i` groups are the instruction bus, `d` the data bus. PERFCNT cannot say
+    this: the cache is outside the core it counts. Each name is `group.field`; a group's total
     is its `acs`, or `hit` + `miss`, and every other field is printed per
     frame with its share of that total.
     """
@@ -1649,7 +1655,7 @@ class DevChannel:
             print("REMOTE cachecnt: this board has no cache counters")
             return
         if arg in ("1", "on"):
-            self._cc_from = (ws.frame_state.frames_drawn, _ticks_ms())
+            self._cc_from = (_drawn(ws), _ticks_ms())
             print("REMOTE cachecnt on")
             return
         if arg in ("0", "off"):
@@ -1662,7 +1668,7 @@ class DevChannel:
         if counts is None:
             print("REMOTE cachecnt: not armed (`cachecnt on` first)")
             return
-        print(cachecnt_line(counts, ws.frame_state.frames_drawn - start[0],
+        print(cachecnt_line(counts, _drawn(ws) - start[0],
                             _ticks_diff(_ticks_ms(), start[1])))
 
     def _luaprof(self, ws, parts):
@@ -2365,6 +2371,7 @@ class DevChannel:
                 print("REMOTE kcrash: no kernel on this board")
                 return
             ws.app_guard.arm(parts[1] if len(parts) > 1 else "kernel-test")
+            ws.prefs.write_now()        # the strike on the card before the fault
             moy_crash.panic(parts[2] if len(parts) > 2 else "fault")
             return
         if cmd == "khang":
@@ -2384,6 +2391,7 @@ class DevChannel:
                 print("REMOTE khang: the console's loop has not armed the watchdog")
                 return
             ws.app_guard.arm(parts[1] if len(parts) > 1 else "kernel-test")
+            ws.prefs.write_now()        # the strike on the card before the fault
             print("REMOTE khang: hanging, the watchdog fires in %ds" % (armed[1] // 1000))
             while True:
                 pass

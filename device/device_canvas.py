@@ -458,16 +458,32 @@ def _map_len(m):
     return len([k for k in m if k not in _HOST_ONLY_KEYS])
 
 
-def _room(obj):
+_ROOM_PLANS = {}
+_SLICE_PAL = [True]
+
+
+def _room(obj, key=None):
     """Leave `obj`'s attribute map at most four-fifths full: past that, add
     spare attributes until the map grows to its next size. An instance store
     looks its name up through every class first, so a class's map counts as
     much as the instance's. Counted as MicroPython counts it: CPython's own
     class entries are not in a board's map. `obj.__dict__` is read once: on
     a board it is a copy of the instance's map (py/objtype.c), a third of a
-    millisecond for a canvas's, and every layer pads its map here."""
+    millisecond for a canvas's.
+
+    `key` names how `obj` was built (its class and its compositor's, at one
+    step of its construction): every object of a key holds the same
+    attributes there, so the spares the first one took are the next one's,
+    set without reading its map. A layer is built this way at every
+    new_layer, and its map is not read again."""
+    plan = _ROOM_PLANS.get(key) if key is not None else None
+    if plan is not None:
+        for k in plan:
+            setattr(obj, k, None)
+        return
     have = obj.__dict__
     n = _map_len(have)
+    plan = []
     for s in _MAP_SIZES:
         if s >= n:
             if n * 5 > s * 4:
@@ -476,9 +492,12 @@ def _room(obj):
                     k = "_room%d" % i
                     if k not in have:
                         setattr(obj, k, None)
+                        plan.append(k)
                         need -= 1
                     i += 1
-            return
+            break
+    if key is not None:
+        _ROOM_PLANS[key] = tuple(plan)
 
 
 _PAL_IDENTITY = bytes(range(64))
@@ -793,7 +812,7 @@ class DeviceCanvas:
         self.reset_state()
         self._sync_gate_pal()
         self._install_draw_gates()
-        _room(self)
+        _room(self, (type(self), type(compositor)))
 
     def resize(self, w, h):
         """This canvas over `w` x `h` pixels from now on: its compositor's
@@ -1204,6 +1223,12 @@ class DeviceCanvas:
         pm = self._pal_map
         if pm is None:
             return
+        if not self._pal_delta and len(self._wire) == 64 and _SLICE_PAL[0]:
+            try:
+                pal[0:64] = self._wire  # the identity map: the wire table as it is
+                return
+            except (TypeError, ValueError, NotImplementedError):
+                _SLICE_PAL[0] = False   # a tier whose two tables do not copy as one
         for i in range(64):
             pal[i] = self._wire[pm[i]]
 
@@ -2952,7 +2977,7 @@ class DeviceCanvas:
         is given its room again (`_room`)."""
         self.SHIFT_COST = own
         self.LAYER_SHIFT_COST = layers
-        _room(self)
+        _room(self, (type(self), type(self._comp), "shift"))
 
     def shift_fence(self):
         """A queued shift_last has landed and the rows it wrote are this

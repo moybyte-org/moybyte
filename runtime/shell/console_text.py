@@ -15,6 +15,7 @@ input policy's (runtime/shell/input_policy.py).
 
 import ui_draw as _ui_draw
 import moy_carts as _carts
+import open_guard
 
 # The inputs that type (`can_type`).
 _TYPING_INPUTS = ("keys", "tdeck")
@@ -76,6 +77,8 @@ class Text:
     # EditorApp.open(project) -- so it forwards the open workspace.
     def open_menu(self):
         ws = self.ws
+        if open_guard.refuse(ws, ws.run.project.cart):
+            return                      # the page this console serves is editing it
         ws.editor_app.open(ws.run.project)
 
     def open_paint(self):

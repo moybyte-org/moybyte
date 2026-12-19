@@ -1287,6 +1287,31 @@ def test_a_cart_built_against_an_older_type_opens_the_update_notice(tmp_path):
     assert ws.run.player.cart_error is None and ws.run.player.notice is None
 
 
+
+SFX_LEVEL2 = os.path.join(FIXTURES, "sfx_level2.moy")
+
+
+def test_a_level_2_cart_importing_sfx_loads_and_plays_its_sound(tmp_path):
+    """Level 2 Sfx imports sfx(n, chan) as every compiled cart built before
+    sfx_part did: the console still registers that type (moy-spec SPEC.md
+    16.3), so it loads with no notice and its sound reaches the session
+    whole, offset and length 0."""
+    _binding_or_skip()
+    from runtime import audio_binding
+    a = audio_binding.get()
+    if a is None:
+        pytest.skip("no host audio library")
+    ws = host_app.build_workstation(_store(
+        tmp_path, lambda root: wasm_cart.build(SFX_LEVEL2, os.path.join(root, "sfx_level2.moy"))))
+    a.trace(True)
+    open_cart(ws, "Level 2 Sfx")
+    p = ws.run.player
+    _frames(ws, 3)
+    played = [tuple(r[2:]) for r in a.trace() if r[1] == 4]         # moy_aud.h's MOY_AUD_T_SFX
+    a.trace(False)
+    assert p.notice is None and p.cart_error is None, (p.notice, p.cart_error)
+    assert played == [(0, -1, 0, 0)], played
+
 def test_a_cart_the_table_refuses_never_reaches_the_kernels_launch(tmp_path, monkeypatch):
     """The imports are held to the table before the kernel's launch, whose
     verdict may stop the VM (native/moy_play/moy_play_stop.c): Older Wasm

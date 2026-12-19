@@ -12,7 +12,7 @@ World, Art, Code and Sound workspaces), over the editor cores the handheld
 tabs edit (`SceneEditor`, `MusicEditor`, the blocks): each a part of
 editor_part.py's page, hosted by `PartHost` on the pane's body -- the
 Actor, the Sheet, the Reference's Sprites, Sounds, Map and Log, the
-Stamps, the made code, a blocks cart's palette, and the Sound workspace's
+Stamps, the made code, the Blocks workspace's palette, and the Sound workspace's
 list and Song. A change is the core's own (its undo step), synced to the
 running game as the tab's is."""
 
@@ -171,20 +171,29 @@ def add_block(desk, item):
 
 # -- the code the blocks make ----------------------------------------------------------
 
-_made = [None, None]            # [the program's text it was made from, its lines]
+_made = [None, -1, None, ""]    # [the editor, its edit count, the lines and the text made then]
 
 
 def made_lines(be):
-    """The blocks' code as lines, made again only when the program moved."""
-    key = repr(be.program)
-    if _made[0] != key:
+    """The blocks' code as lines, made again only when the program moved
+    (its editor's `rev`)."""
+    if _made[0] is not be or _made[1] != be.rev:
         try:
             src = B.compile_blocks(be.program)
         except B.BlockError as e:
             src = "# " + str(e)
-        _made[0] = key
-        _made[1] = src.rstrip("\n").split("\n")
-    return _made[1]
+        src = src.rstrip("\n")
+        _made[0] = be
+        _made[1] = be.rev
+        _made[2] = src.split("\n")
+        _made[3] = src
+    return _made[2]
+
+
+def made_text(be):
+    """`made_lines` as one text."""
+    made_lines(be)
+    return _made[3]
 
 
 # -- the Reference (the Code workspace's context pane) ---------------------------------
@@ -257,6 +266,8 @@ class PartHost(PageHost):
         self._cv_xy = (0, 0)            # the sheet canvas's corner, as drawn
         self._map_at = None             # the map as drawn: (x0, y0, cols, rows, tile px)
         self._items = ()                # the palette's blocks: (item, label)
+        self._items_for = (None, -1, None)  # what they were made for: (editor, its rev, category)
+        self._fold = (None, 0, 0, False)  # the categories' fold: (width, scale, unit, folded)
         self._names = [None, 0, 0, ()]  # their names in lines: for the items, width, scale
         self._item_w = 0                # the width a palette row last drew
         self._cats_at = None            # the categories as drawn: (x0, y0, cell w, row h)
@@ -299,7 +310,7 @@ class PartHost(PageHost):
 
     def _sync_made(self):
         _bu, be = _blocks(self.desk)
-        return "\n".join(made_lines(be)) if be is not None else ""
+        return made_text(be) if be is not None else ""
 
     def _sync_palette(self):
         d = self.desk
@@ -307,7 +318,12 @@ class PartHost(PageHost):
         if be is None:
             return (False, "", 0, False, self._row_h(), 0, "")
         cat = d.part_state.get("block cat", "actors")
-        items = self._items = palette_items(be, cat)
+        rev = be.rev if cat == "myblocks" else 0      # My Blocks' calls are the program's
+        k = self._items_for
+        if k[0] is not be or k[1] != rev or k[2] != cat:
+            self._items = palette_items(be, cat)
+            self._items_for = (be, rev, cat)
+        items = self._items
         note = ("Every script starts with one: they head the Blocks pane" if not items
                 else "This cart is code now: its blocks only read" if bu.blk_graduated else "")
         rh = self._row_h()
@@ -338,11 +354,14 @@ class PartHost(PageHost):
         """Whether the categories fold into a cycle of them on a page `w`
         wide: where a name would not fit its half of two columns beside
         its colour (`draw_cats`)."""
-        import editor_part
         u = self.desk._unit()
         fs = self.ws.look.effective_font_scale()
-        need = 20 * u + max(_V.text_w(label, fs) for _k, label in editor_part.CATS)
-        return bool(w) and 2 * need + 16 * u > w
+        k = self._fold
+        if k[0] != w or k[1] != fs or k[2] != u:
+            import editor_part
+            need = 20 * u + max(_V.text_w(label, fs) for _k, label in editor_part.CATS)
+            k = self._fold = (w, fs, u, bool(w) and 2 * need + 16 * u > w)
+        return k[3]
 
     def _row_h(self):
         """A list's row: 28 desk units, taller where the text is (Large and

@@ -340,7 +340,9 @@ unseen) or Settings' Console password (`runtime/system/password_ui.py`); the she
 `system/`, and `/etc/dropbear` names it too, where ssh-copy-id puts a key
 for a Dropbear server. The server holds the radio (the `ssh` lease) while a
 password is set and Settings' Services has it on (its switch, the settings
-row `ssh`; `runtime/system/ssh_service.py`). Every console serves
+row `ssh`; `runtime/system/ssh_service.py`), off until turned on on a console
+and on until turned off on a Zero (owner, 2026-11-10, #256; the browser
+console's switch beside it is off until turned on too). Every console serves
 it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,
@@ -413,7 +415,7 @@ host's and the wasm's the same release vendored (`native/moy_net/mbedtls/README.
   (My consoles' "Manage by cable"), which replaces a password set before
   and signs every browser out, as `passwd` does: physical access is the
   owner's proof. A claim that sets the password starts the SSH server at
-  once, as `passwd` does (the webhost's `on_password`). The record crosses the network, guessable only at
+  once where its switch is on, as `passwd` does (the webhost's `on_password`). The record crosses the network, guessable only at
   its PBKDF2 cost; the password does not. A pairing
   mints a random 128-bit device key with an id and the browser's name, kept in
   `system/webkeys` (`/etc/webkeys`); the page keeps it per board id in its

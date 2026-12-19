@@ -1471,6 +1471,7 @@ class Player(PlayerDiag):
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
             if not ws.app_guard.arm(self._app_id, _cart_proof(cart)):
+                self._write_behind()
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
@@ -1495,7 +1496,16 @@ class Player(PlayerDiag):
         # window like any cart.)
         elif self.script:
             ws.binding.bind_app_canvas()
+        self._write_behind()
         return None
+
+    def _write_behind(self):
+        """The settings a write-behind holds, the guard's strike among them,
+        on the medium before a line of the cart runs: a launch is a way out
+        (runtime/shell/system_store.py)."""
+        prefs = getattr(self.ws, "prefs", None)
+        if prefs is not None:
+            prefs.write_now()
 
     @staticmethod
     def _wants_layout(ws, cart):
@@ -2284,8 +2294,7 @@ class Player(PlayerDiag):
                     ws.app_guard.frame()
             except Exception as exc:  # noqa: BLE001
                 _cart_text(_was)
-                if self.capture_frame_error(ws, exc):
-                    return
+                self.capture_frame_error(ws, exc)
         self._tick_tail(ws, render)
 
     def _tick_keys(self, ws):
@@ -2394,9 +2403,7 @@ class Player(PlayerDiag):
 
     def capture_frame_error(self, ws, exc):
         """A cart that raised mid-frame: capture it, stop the cart, persist
-        pmem; the stop card then opens over its last frame (`_tick_tail`).
-        Returns True when the screen left the run (a parked console goes
-        home)."""
+        pmem; the stop card then opens over its last frame (`_tick_tail`)."""
         # A cart that raises mid-frame must NOT escape the loop (the
         # device would hang silently). Capture it, stop running the
         # broken cart, and fall through to the stop card, whose See why
@@ -2433,9 +2440,6 @@ class Player(PlayerDiag):
         # paint even if SD is gone.
         self._pmem_flush()
         ws.reset_canvas_state()
-        if ws.web_parked:
-            return ws.crash_to_code()
-        return False
 
     def _pmem_flush(self):
         """Save the run's pmem now and wait out any save in flight: exit,

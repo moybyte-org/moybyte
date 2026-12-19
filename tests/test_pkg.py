@@ -852,6 +852,27 @@ def test_pkg_install_through_the_shells_door(tmp_path):
     assert _role(ws, "pkg", "frob")[0] == 2
 
 
+def test_pkg_remove_through_the_shells_door_forgets_the_carts_junior_stars(tmp_path):
+    """`pkg remove` as the serial face runs it (the shell's door, the pkg
+    role) on a console that has booted: the cart goes, its Editor Junior
+    stars with it, another cart's stay, and it answers `ID removed`."""
+    from ws_helpers import build_ws
+    from runtime import scheduler
+    from runtime.editors import junior_hints
+    ws = build_ws(tmp_path)
+    scheduler.boot(ws)
+    repo = Repo(BASE)
+    repo.add("dm", runtime="lua", modules=())
+    ci.save_sources(ws.carts_root, [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    assert _role(ws, "pkg", "install", "-y", "dm")[0] == 0
+    path = next(c["path"] for c in ws.carts.all if c.get("id") == "dm")
+    ws.system.set(junior_hints.STARS, {path: [1, 2], "/elsewhere.moy": [1]})
+    assert _role(ws, "pkg", "remove", "dm") == (0, "dm removed\n", "")
+    assert ws.system.get(junior_hints.STARS) == {"/elsewhere.moy": [1]}
+    assert path not in [c["path"] for c in ws.carts.all]
+
+
 class _Code:
     """code_area's writer as pkg reaches it, recording what it is asked."""
 

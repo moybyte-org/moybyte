@@ -1572,6 +1572,64 @@ def test_a_console_that_leaves_a_match_says_so_and_the_peer_sees_end_card():
     assert seen == [(None, 1, False)]
 
 
+def _goodbye(link):
+    """`link`'s goodbye (moy_match_goodbye) as (destination, frame) pairs."""
+    recs, out, at = link.goodbye(), [], 0
+    while at + 8 <= len(recs):
+        n = recs[at] | recs[at + 1] << 8
+        out.append((recs[at + 2:at + 8], recs[at + 8:at + 8 + n]))
+        at += 8 + n
+    assert at == len(recs), "whole records"
+    return out
+
+
+def _kinds(frames):
+    return [(f[1], f[2]) if f[1] == netplay.T_LOBBY else (f[1],) for _d, f in frames]
+
+
+def test_the_goodbye_is_what_stopping_says_and_the_peer_takes_it_as_a_leave():
+    """THE GOODBYE (a page a Zero serves leaves it with its board): what the
+    link's stop would say now, each frame BYE_SENDS times to everyone, and,
+    sent for a console that says nothing more, its peer sees it leave."""
+    sends = _match_header("BYE_SENDS")
+    air, clock, a, b = _pair()
+    wsa, wsb = _Ws(), _Ws()
+    assert a.goodbye() == b"" and b.goodbye() == b"", "outside a lobby: nothing to say"
+    _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
+    a.poll(wsa)
+    host, guest = _goodbye(a), _goodbye(b)
+    assert _kinds(host) == [(netplay.T_LOBBY, netplay.LOBBY_CLOSE)] * sends
+    assert _kinds(guest) == [(netplay.T_LOBBY, netplay.LOBBY_LEAVE)] * sends
+    assert all(d == BROADCAST for d, _f in host + guest)
+    for d, f in guest:                    # the guest's board, for a guest gone
+        air.carry(b.mac, d, f)
+    a.poll(wsa)
+    assert a.lobby_info().has_guest is False and "Bo left" in a.lobby_info().note
+    b.stop(wsb)
+    assert b.goodbye() == b"", "a stopped link says nothing more"
+
+
+def test_a_match_s_goodbye_says_bye_and_back_in_the_lobby_none():
+    sends = _match_header("BYE_SENDS")
+    ended = []
+    air, clock, a, b, wsa, wsb = _matched(ended=ended)
+    g = _goodbye(b)
+    assert _kinds(g) == [(netplay.T_LOBBY, netplay.LOBBY_LEAVE)] * sends + \
+        [(netplay.T_BYE,)] * sends
+    assert all(f[2] == wsb.netplay.session for _d, f in g if f[1] == netplay.T_BYE), \
+        "the BYE names the match's session"
+    for d, f in g:
+        air.carry(b.mac, d, f)
+    a.poll(wsa)
+    assert a.session is None and wsa.netplay is None, "the peer heard the BYE"
+    assert len(ended) == 1 and "left" in ended[0][3]
+
+    air, clock, a, b, wsa, wsb = _matched()
+    b.lobby_back(wsb)
+    assert _kinds(_goodbye(b)) == [(netplay.T_LOBBY, netplay.LOBBY_LEAVE)] * sends, \
+        "back in the lobby: no match to say BYE to"
+
+
 def test_a_bye_naming_another_session_ends_nothing():
     """A BYE carries its session: one from the peer's previous match, landing
     late, does not end the one it is playing now."""

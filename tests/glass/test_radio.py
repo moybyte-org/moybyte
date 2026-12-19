@@ -37,7 +37,8 @@ def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
     assert ident + ".moy" in folders, folders
     st, out = _sh(board, "pkg list", timeout=60)
     assert any(l.split()[:3][::2] == [ident, "installed"] for l in out), out
-    assert _sh(board, "pkg remove %s" % ident, timeout=60) == (0, [ident + " removed"])
+    st, out = _sh(board, "pkg remove %s" % ident, timeout=60)
+    assert (st, out) == (0, [ident + " removed"]), "\n".join(out)
     if not rest_holders(board):
         assert station_up(board) is not True, "the station outlived pkg's holds"
 

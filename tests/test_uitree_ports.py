@@ -361,7 +361,7 @@ FRAME_DESK_SCRIPT = ["cell:ws:art", "cell:ws:world", "cell:ws:sound", "cell:ws:s
 # keys and takes a second letter
 FRAME_PANES_SCRIPT = ["t:x", "key:F6", "key:F6", "key:S-F6", "div:0:-100", "pane:0",
                       "key:C-A-Right",
-                      "key:C-0", "key:C-3", "pane:1", "key:C-S-Enter", "back", "key:C-Tab",
+                      "key:C-0", "key:C-4", "pane:1", "key:C-S-Enter", "back", "key:C-Tab",
                       "pane:0", "cell:ws:code", "t:y"]
 
 # The System log's ring: (t_us, level, process, text) on a pinned clock, more
@@ -514,6 +514,9 @@ DIALOG_TIGHT = ("a dialog on a glass whose wash leaves its body under three rows
 THUMB_UNDER_GEN = ("the old page's scroll ran under a gen and drew no thumb; every scrolled view "
                    "draws its thumb now, gen or not, its track redrawn on a shift frame")
 
+NET_ITEM = ("the browser console serves under the page, so the bar shows SSH's and the browser "
+            "console's status item (runtime/system/net_item.py, 2026-12-18)")
+
 PAGE_THUMB = ("the old flowing page drew no thumb where its rows ran past its room; the page "
               "draws its scrollbar's thumb there now, as a scroll region does (#1)")
 
@@ -646,8 +649,10 @@ RUNS = (
      {5: DIALOG_TIGHT, 6: DIALOG_TIGHT}),
     # the web console's page: the QR its canvas draws beside the address, the
     # keys stepped over it (Turn off on a desk, where it is a button)
-    ("web_console-tdeck", "web_console", "tdeck_320x240_fs1_dark", ["f:2", "k:down"]),
-    ("web_console-desk", "web_console", "p4_1024x600_cs2_fs1_windowed", ["f:2", "k:down", "k:up"]),
+    ("web_console-tdeck", "web_console", "tdeck_320x240_fs1_dark", ["f:2", "k:down"],
+     dict.fromkeys(range(3), NET_ITEM)),
+    ("web_console-desk", "web_console", "p4_1024x600_cs2_fs1_windowed", ["f:2", "k:down", "k:up"],
+     dict.fromkeys(range(4), NET_ITEM)),
     # the task manager: a row stepped, the tab strip's next tab, its list
     # stepped, a notification cleared from the foot that shares its width
     ("tasks-tdeck", "tasks", "tdeck_320x240_fs1_dark",
@@ -669,9 +674,12 @@ RUNS = (
     # empty state stands where the code would
     ("settings_licences-p4", "settings_licences", "p4_1024x600_cs2_fs1_windowed",
      ["k:down", "k:down", "k:down", "k:a", "k:down"], dict.fromkeys(range(6), THUMB_UNDER_GEN)),
-    ("web_console_none-tdeck", "web_console_none", "tdeck_320x240_fs1_dark", ["f:2"]),
-    ("web_console_none-p4", "web_console_none", "p4_1024x600_cs2_fs1_windowed", ["f:2", "k:down"]),
-    ("web_console-p4", "web_console", "p4_1024x600_cs2_fs1_windowed", ["f:2", "k:down"]),
+    ("web_console_none-tdeck", "web_console_none", "tdeck_320x240_fs1_dark", ["f:2"],
+     dict.fromkeys(range(2), NET_ITEM)),
+    ("web_console_none-p4", "web_console_none", "p4_1024x600_cs2_fs1_windowed", ["f:2", "k:down"],
+     dict.fromkeys(range(3), NET_ITEM)),
+    ("web_console-p4", "web_console", "p4_1024x600_cs2_fs1_windowed", ["f:2", "k:down"],
+     dict.fromkeys(range(3), NET_ITEM)),
     ("settings_rows-p4", "settings_rows", "p4_1024x600_cs2_fs1_windowed",
      ["k:down", "k:down", "k:right", "k:down", "k:down", "k:down"]),
     ("settings_wifi-p4", "settings_wifi", "p4_1024x600_cs2_fs1_windowed", ["k:down", "k:a", "f:2", "k:down"],

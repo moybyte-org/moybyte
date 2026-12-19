@@ -54,9 +54,10 @@ enum {
     SNAP_LEN,
 };
 
-// The audio queue: [n, (op, a, b, c) * n], int32, at most AQ_MAX a tick.
+// The audio queue: [n, (op, a, b, c, d) * n], int32, at most AQ_MAX a tick.
+// sfx's row is all four of its arguments: n, chan, offset, length.
 enum { AQ_SFX = 0, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME };
-#define AQ_SLOTS 4
+#define AQ_SLOTS 5
 #define AQ_MAX 32
 
 typedef struct {

@@ -1,8 +1,8 @@
 """The checks every settled screen of a UI tree page answers (#272 §2):
 plain functions over what the C engine reports after a frame -- the texts
 its walk drew as the toolkit measured and fitted them (`CEngine.fits`), its
-stops and where the toolkit placed them, its focus, its dialog and its
-band's hints. None reads pixels.
+stops, that it recorded every one it drew, and where the toolkit placed
+them, its focus, its dialog and its band's hints. None reads pixels.
 
 `check(eng, content, desk)` answers the findings of the frame the engine
 drew last into `content`, each a line naming the app, the page and the
@@ -215,6 +215,23 @@ def hints(eng, desk):
     return out
 
 
+def lost(eng):
+    """The frame recorded every stop it drew (moy_ui_api.h's MOY_UI_API_STOPS)
+    and kept the state of every widget that asked (MOY_UI_API_KEEP): one
+    past them is drawn and takes no click, focus or key. `api_lost` answers a
+    frame's counts once each time they change, so the first frame that
+    drops one is the finding."""
+    import ui_draw
+    got = ui_draw._C.api_lost(ui_draw.UI_TARGET[0])
+    out = []
+    if got & 0xFFFF:
+        out.append("%d stops drawn past the %s the frame records take no input"
+                   % (got & 0xFFFF, "MOY_UI_API_STOPS"))
+    if got >> 16:
+        out.append("%d widgets drawn past the MOY_UI_API_KEEP kept ids keep no state" % (got >> 16))
+    return out
+
+
 def settled(eng):
     """Whether the frame drawn last is a settled screen: neither the engine
     nor the toolkit owes the next frame (a focus that lands there, a scroll
@@ -234,7 +251,7 @@ def check(eng, content, desk):
     mod = at.split(" ", 1)[0]
     if not mod.startswith("runtime.") or mod in EXEMPT:
         return []
-    found = fits(eng, content)
+    found = fits(eng, content) + lost(eng)
     if settled(eng):
         st = stop_boxes(eng)
         found += stops(eng, content, st) + focus(eng) + overlays(eng, st) + hints(eng, desk)

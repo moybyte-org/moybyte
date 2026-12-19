@@ -15,7 +15,7 @@
 #   -- works offline                  the add-on the page installs
 #   -- the memory cycle               each runtime started and stopped, every memory read
 #   -- the suite's heap trace         the heaps after every test
-#   -- the consoles' web console      the add-on, the served page, sync
+#   -- the consoles' web console      the add-on, the served page, sync, the two writers
 """The browser console, the live socket and SSH: the Zeros' suite (the XIAO,
 `xiao_zero`, and the C3, `c3_zero`), and the consoles' web console.
 
@@ -915,8 +915,10 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     """Booted, the console pairs with the password, makes a cart through the
     real UI (+New, and Enter on the New picker's first row: the Python game),
     and after a reload (the board's pull) the shelf it pulled holds
-    it."""
+    it, which goes after: a C3's store has no room to spare for the checks
+    after it (Moybyte Island's)."""
     _needs_password(zero)
+    made = CARTS + "/local.new_cart.moy"
     steps = sign_in(zero) + [
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},
@@ -926,8 +928,13 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
         {"js": "pzAsk(), 1"}, {"wait": 1000},
         {"js": "(window.__moyCarts || []).join(',')"},
     ]
-    out = _browse(zero, zero.url, steps, tmp_path / "sync")
-    assert "local.new_cart.moy" in out.rsplit("js ->", 1)[-1], out[-2000:]
+    try:
+        out = _browse(zero, zero.url, steps, tmp_path / "sync")
+        assert "local.new_cart.moy" in out.rsplit("js ->", 1)[-1], out[-2000:]
+    finally:
+        if made not in zero.before_tree:
+            with zero.repl() as r:
+                r.remove(made)
 
 
 # -- the claim: setup's password ----------------------------------------------------------
@@ -1234,11 +1241,14 @@ MESH_ID = "moymesh"
 MESH_SVC = ("window.__moyState().then(function (s) { return 'MESH ' + JSON.stringify("
             "{cart: s.cart, svc: s.svc, devs: s.devs}); })")
 MESH_TEXT = "hi-from-the-page"
+# The radio's owner where the board has one: an image without the LoRa stack
+# has no moy_lora module (board.toml's `lora` row, MOY_LORA_STACK).
+RADIO_OWNER = "__import__('moy_lora').owner()" if "lora" in glass.CAPS else "None"
 SVC_LOOK = ("(lambda s: (s.info(), __import__('moycore').svc_budget(), "
-            "s.prefs.rows('moymesh').get('log', None), __import__('moy_lora').owner(), "
+            "s.prefs.rows('moymesh').get('log', None), %s, "
             "__import__('moy_log').read(0, 32), __import__('moy_net').live_stats()[16:18]) "
             "if s else None)"
-            "(__import__('zero_host').SERVICES[0])")
+            "(__import__('zero_host').SERVICES[0])" % RADIO_OWNER)
 
 
 MEM_LOOK = ("(lambda e: (__import__('gc').collect(), e.idf_heap_info(%d), "
@@ -2470,8 +2480,10 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
     folder = "moybyte.moybyte_island.moy"
     src = ROOT / "system_carts" / folder
     dst = CARTS + "/" + folder
+    taken = []
     try:
         with zero.repl() as r:
+            taken = _room_for(zero, r, src)
             r.mkdirs(dst)
             for p in sorted(src.iterdir()):
                 r.write(dst + "/" + p.name, p.read_bytes())
@@ -2491,6 +2503,62 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
     finally:
         with zero.repl() as r:
             r.remove(dst)
+            _room_back(r, taken)
+
+
+def _room_for(zero, r, src):
+    """Room in the store for host folder `src` and FILL_SLACK blocks beside
+    it, made where the store as found has none: the carts the flash
+    installed (`[roster] install`), the largest first, taken off with their
+    install records, as a person makes room for a cart. The C3's store holds
+    Moybyte Island only so. -> what was taken, for `_room_back`."""
+    bs, free = r.eval("(lambda s: (s[0], s[3]))(__import__('os').statvfs(%r))" % STORE)
+    need = 1 + FILL_SLACK + sum(-(-p.stat().st_size // bs) for p in src.iterdir())
+    if free >= need:
+        return []
+    tree = r.tree(CARTS)
+    installs = board_config.load(zero.dir).get("roster", {}).get("install", ())
+    held = sorted(((sum(n for p, n in tree.items() if p.startswith(d + "/") and n > 0), d)
+                   for d in (CARTS + "/" + c + ".moy" for c in installs) if d in tree),
+                  reverse=True)
+    got = r.read(RECORD)
+    rec = json.loads(got) if got else {}
+    taken = []
+    for _size, d in held:
+        if free >= need:
+            break
+        name = d.rsplit("/", 1)[1]
+        taken.append((d, {p: r.read(p) for p, n in r.tree(d).items() if n >= 0},
+                      (rec.get("carts") or {}).pop(name, None)))
+        r.remove(d)
+        free = r.eval("__import__('os').statvfs(%r)[3]" % STORE)
+    if any(t[2] is not None for t in taken):
+        r.write(RECORD, json.dumps(rec).encode())
+    print("%s: %s needs %d blocks of the store's %d free; taken off for it: %s"
+          % (zero.name, src.name, need, free, [t[0].rsplit("/", 1)[1] for t in taken]))
+    if free < need:
+        new = sorted((p, n) for p, n in r.tree(STORE).items() if p not in zero.before_tree)
+        _room_back(r, taken)
+        pytest.fail("the store holds no room for %s with every installed cart off: %d blocks "
+                    "free, %d needed; the suite added %s" % (src.name, free, need, new))
+    return taken
+
+
+def _room_back(r, taken):
+    """The carts `_room_for` took off, written back with their records."""
+    if not taken:
+        return
+    for d, files, _entry in taken:
+        r.mkdirs(d)
+        for p, data in sorted(files.items()):
+            r.mkdirs(p.rsplit("/", 1)[0])
+            r.write(p, data)
+    got = r.read(RECORD)
+    rec = json.loads(got) if got else {}
+    for d, _files, entry in taken:
+        if entry is not None:
+            rec.setdefault("carts", {})[d.rsplit("/", 1)[1]] = entry
+    r.write(RECORD, json.dumps(rec).encode())
 
 
 FILL = STORE + "/zbench_fill.bin"
@@ -2949,8 +3017,10 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
         found = _mesh_benched(zero)
         info = _mesh_up(zero, 120)
         if not _mesh_runs(info):
-            said = _svc_look(zero)[4]
-            _mesh_unbenched(zero, found)
+            try:
+                said = _svc_look(zero)[4]
+            finally:
+                _mesh_unbenched(zero, found)
             pytest.skip("Moy Mesh's service does not run on %s: %s; its log %s"
                         % (zero.name, info, said))
     serving, _refused = zero.peek(SSH_STATE)
@@ -4180,16 +4250,15 @@ def test_the_board_serves_its_web_console(board):
         board.pyval("ws.webhost.serving and ws.web.toggle() or 1", timeout=20)
 
 
-def _skip_unparked(board, why):
-    """Skip this test -- but not with the glass left PARKED.
+def _skip_served_off(board, why):
+    """Skip this test -- but not with the browser console left serving.
 
-    `web` parks the console on the connection screen before anyone knows
-    whether the batch will land, and both of this test's early exits are taken
-    after that. A bare skip therefore ended the session with a console that
-    draws nothing, and the suite shares ONE board in file order: every later
-    test read an idle board, and `test_perf_line_is_the_one_format` failed with
-    "no PERF lines in 5s" -- a real failure, of the previous test's tidying.
-    The finally at the bottom does this for the paths that reach it."""
+    `web` turns the browser console on (and shows its connection screen)
+    before anyone knows whether the batch will land, and both of this
+    test's early exits are taken after that. A bare skip ended the session
+    with the console off its desk, and the suite shares ONE board in file
+    order: every later test read a board not where it boots. The finally at
+    the bottom does this for the paths that reach it."""
     board.cmd("py ws.web.stop(); print('WEBOFF')",
               wait_for="WEBOFF", timeout=8.0)
     # A push that reached the board leaves its handler rescanning the store,
@@ -4216,12 +4285,12 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 
     line = board.cmd("web", wait_for="WEB ", timeout=30.0)
     if line is None or "http://" not in line:
-        _skip_unparked(board,
+        _skip_served_off(board,
                        "webhost did not come up (no wifi on this bench): %r"
                        % line)
     # Since #197 the `web` line is the PAIRED url -- the pin rides ?pin= and
     # every write batch must carry it (a bare batch is the 403 the pin exists
-    # to give). The glass is parked on the connection screen while this runs.
+    # to give). The browser console serves while this runs.
     paired = "http://" + line.split("http://", 1)[1].split()[0].rstrip("/")
     pin = paired.split("pin=", 1)[1].split("&")[0] if "pin=" in paired else None
     url = paired.split("?", 1)[0].rstrip("/")
@@ -4237,7 +4306,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             headers={"Content-Type": "application/json"}), timeout=15)
         doc = _json.loads(r.read())
     except OSError as exc:
-        _skip_unparked(board,
+        _skip_served_off(board,
                        "board url unreachable from this machine: %s" % exc)
     try:
         assert doc == {"ok": 2, "err": []}, doc
@@ -4291,8 +4360,105 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             wait_for="GONE=", timeout=8.0)
         assert line is not None and "GONE=True" in line, line
     finally:
-        # Leave the board as found: unpark the glass and stop the host.
-        # stop_web_console, not toggle -- a toggle would START a host that
-        # died under the parked screen (the reason the verb exists).
+        # Leave the board as found: the host stopped and the switch off.
+        # stop, not toggle -- a toggle would START a host that died under
+        # the screen (the reason the verb exists).
         board.cmd("py ws.web.stop(); print('WEBOFF')",
                   wait_for="WEBOFF", timeout=8.0)
+
+
+# THE TWO WRITERS (runtime/system/open_guard.py): a cart open on one side is
+# read-only on the other. Carts every console seeds, the page's and the board's.
+TWO_WRITERS = ("moybyte.star_catcher.moy", "moybyte.coin_quest.moy")
+OPEN_MS = 5000                      # worker.js's: the page says its holds this often
+CART_OF = ("[c for c in ws.home.runnable_items() "
+           "if (c.get('path') or '').rstrip('/').endswith(%r)][0]")
+
+
+@needs("console", "http")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
+    """The served page, paired by the QR's token in headless Chrome, opens
+    one cart in its Editor: within OPEN_MS (and a round trip) the board's
+    table holds it, and the board's Editor refuses it, "Open in a browser".
+    The board's Editor then opens the other, and the page's Editor refuses
+    that one, "Open on the console"."""
+    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
+        pytest.skip("no browser console add-on that fits this image on the board")
+    page_cart, board_cart = TWO_WRITERS
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end:
+        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''",
+                          timeout=20) or ""
+        if "#" in url and "//0.0.0.0" not in url:
+            break
+        time.sleep(2)
+    if "#" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    base, frag = url.split("#", 1)
+    seen = {}
+    page_done = threading.Event()
+
+    # The board's serial is one port with one reader: this thread is its
+    # only user until the finally below has joined it.
+    def board_side():
+        end = time.monotonic() + 120
+        while time.monotonic() < end and "opens" not in seen and not page_done.is_set():
+            got = board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()
+            if "carts/" + page_cart in got:
+                seen["opens"] = (time.time(), list(got))
+            else:
+                time.sleep(0.5)
+        if "opens" not in seen:
+            return
+        board.pyexec("ws.open_in_editor(%s)" % (CART_OF % page_cart))
+        board.drain(0.5)
+        seen["refused"] = board.pyval("(ws.notice_up and ws.notice_up[0], "
+                                      "ws.spine.editor_holds())", timeout=20)
+        board.pyexec("ws.open_in_editor(%s)" % (CART_OF % board_cart))
+        board.drain(1.0)
+        seen["board"] = board.pyval("__import__('open_guard')._held['mine']", timeout=20)
+
+    t = threading.Thread(target=board_side, daemon=True)
+    edit = ("window.__moyEdited = null, WORKER.postMessage({t: 'edit', cart: %s}), "
+            "window.__editAt = Date.now(), 1")
+    said = ("window.__moyState().then(s => '%s ' + JSON.stringify({edited: "
+            "window.__moyEdited, at: window.__editAt, notice: s.notice_up}))")
+    try:
+        t.start()
+        _out, js = web_e2e.run(
+            tmp_path, "two_writers", "?dev=1&desktop=1#" + frag,
+            [{"waitFor": "(function () { var s = document.getElementById('s'); "
+                         "return !!(s && s.textContent == 'live'); })()", "timeout": 120000},
+             {"wait": OPEN_MS + 1000},
+             {"js": edit % json.dumps(page_cart)},
+             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+             {"js": said % "PAGE"},
+             {"wait": 30000},
+             {"js": edit % json.dumps(board_cart)},
+             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+             {"wait": 1000},
+             {"js": said % "BOARD"}],
+            base.rstrip("/"), tmp_path / "chrome", boot_ms=180000)
+    finally:
+        page_done.set()
+        t.join()
+        try:
+            board.pyexec("ws.home.go_home()")
+            board.drain(0.5)
+            if board.state().get("desk") is False:
+                board.pyexec("ws.home.open_desk()")
+        finally:
+            board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+            board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
+    page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
+    assert page["edited"].startswith("editing "), page
+    assert "opens" in seen, "the board never held the page's cart: %s" % seen
+    took = seen["opens"][0] * 1000.0 - page["at"]
+    assert took < OPEN_MS + 3000, "the board held it %.0f ms after the page opened it" % took
+    assert seen["refused"] == ("Open in a browser", False), seen
+    assert seen["board"] == ("carts/" + board_cart,), seen
+    other = next(json.loads(j[6:]) for j in js if isinstance(j, str) and j.startswith("BOARD "))
+    assert other["edited"] == "Open on the console", (other, seen)
+    assert other["notice"] and other["notice"][0] == "Open on the console", other

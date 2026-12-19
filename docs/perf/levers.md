@@ -103,6 +103,7 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #360) | `1ad07d5a1` 2026-12-05 (#360) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
 | QIO flash | the S3 boards read their flash over four data lines where DIO had two, so every instruction-cache miss (the firmware, frozen bytecode, a saved copy's native code, a compiled cart in place) refills at twice the rate; the second-stage bootloader switches the chip, so a board that took the image by OTA reads in DIO until a cable flash (the A/B is on #320) | 2026-12-09 (#320) | each S3 board's `sdkconfig.board` |
 | A lean XIP module | a compiled cart's module runs in place on the chip's own f32, i32 and i64 instructions, its fixed-size memory checked against a constant and its own functions called directly, so in place costs a few percent against a relocated module (the A/B is on #320) | `a543368b2` 2026-12-11, `8d0fcfa92` 2026-12-11 (#320) | `tools/wasm_module.py`'s `XIP_RUNTIME_OPS`, the fork's wamrc (`native/moy_wasm/README.md`) |
+| The frame's hot code packed and from PSRAM | the functions a frame runs in flash on an S3 (the sampled profile of the ledger's carts, under 100 KB, which the link order had spread over most of the text) and the read-only data it reads by name (the type objects and their method tables, the qstr pools and hashes, the VM's dispatch table, the theme, the fonts) are linked first in flash text and rodata (`--section-ordering-file`); on the T-Deck the few 64 KB pages they fill are copied into PSRAM at boot and their MMU entries pointed at the copy, since the octal PSRAM refills a cache line about twice as fast as the quad flash. The Python carts' frames are shorter, by about what all of the text in PSRAM gave, for a small part of its PSRAM; the Lua and paced carts do not move (the A/B is on #77). The other S3s pack, and serve nothing from PSRAM until each is measured | 2026-12-18 (#77) | `native/moy_kernel/moy_hot.c` and `moy_hot.ld`, written and checked by `tools/hot_code.py`; `MOY_HOT_PSRAM` in the T-Deck's `mpconfigboard.h` |
 
 What is left in `mp_map_lookup` after the map-lookup levers is the kid
 idiom's miss-before-hit, a VM question: do not re-price it as a cache size
@@ -170,6 +171,16 @@ miss; a method cache keyed by (type, name) is what would remove it.
   PSRAM, which the same instruction cache fetches. A big module runs in
   place for its PSRAM instead (`native/moy_elf/README.md`, In place on the
   S3s).
+- **The hot set in IRAM on the S3s** (declined unbuilt 2026-12-18, #77):
+  the code a frame runs in flash is under 100 KB but past what internal SRAM
+  can give beside the drivers (the S3 SRAM rule in
+  `.claude/rules/boards.md`), and no few functions carry it: a sampled
+  function's share is its run time, not its misses. Packed and served from
+  PSRAM (Shipped) it refills faster for PSRAM alone.
+- **All of the text, or all of the rodata, from PSRAM on the T-Deck**
+  (measured 2026-12-18 with `moy_prof.xip`, #77): each is several MB of the
+  8 MB PSRAM, which leaves the heap and a compiled cart too little, and the
+  packed pages give most of the text's gain for a small part of it.
 - **`-O3` for the Lua VM** (2026-08-11): null on both boards; the VM stays at
   `-O2`.
 - **The GIL round-robin divisor and the frame-spill threshold** (declined

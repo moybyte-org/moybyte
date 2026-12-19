@@ -2,11 +2,12 @@
 
 This is the label scheme for `moybyte-org/moybyte`'s GitHub issues. The goal is to tell **at a
 glance what can be worked on**: every open issue carries one or more **area** labels
-(what part of the system it touches) and one **maturity** label (how far along it is).
+(what part of the system it touches), one **maturity** label (how far along it is) and
+the **priority** label where something waits on it.
 GitHub's label filters are the source of truth; `make sync-issues` renders a convenience
 dashboard at `docs/issues/STATUS.md` (gitignored, generated — never hand-edit it).
 
-Labels are applied on four orthogonal axes plus a `tracker` marker.
+Labels are applied on five orthogonal axes plus a `tracker` marker.
 
 ## 1. `area:*` — what part of the system (one or more)
 
@@ -86,7 +87,33 @@ Filter what you can pick up today with `gh issue list --label build:host`. Color
 `build:host` `0e8a16` (green), `build:host-partial` `dbab09` (amber), `build:device`
 `b60205` (red).
 
-## 5. `tracker` — living issues (marker)
+## 5. `priority:must` — must have (marker)
+
+Answers whether anything waits on the work. The measure is the trial (#354's line,
+*"Just turn it on and make something"*: a P4 in a stand with a keyboard and a mouse,
+for households of kids and parents, with no manual) and the release.
+
+`priority:must` marks an issue the trial or a release can't go without: a stranger
+hits it in their first sessions on the trial P4, or without it a board breaks, loses
+data or gets stuck. An open issue without it is nice to have: worth doing, but
+nothing waits on it (owner, 2026-12-18: one label, the musts on the musts).
+
+- **`deferred` is the decision "not now":** a deferred issue is closed as not
+  planned, kept to reopen, and never carries `priority:must`.
+- **An issue's priority is that of the work still open in it.** When a must issue's
+  must part is done and what remains is polish, the issue closes with a comment
+  saying what landed, and the polish moves on: a small leftover becomes a line in
+  the open small-fixes checklist (the one open issue titled "Small fixes"), a real piece of work a new issue without the label
+  that names the old one. A must issue never just loses its label.
+- **A tracker that mixes both** (the current-work tracker, #354) keeps the label of
+  its open must work, and marks its nice items as such in its checklist.
+- **A must leftover** never waits in the small-fixes checklist: it gets an issue of
+  its own.
+
+`make sync-issues` names every issue with another `priority:*` label, and every
+deferred one that carries `priority:must`, on its output and at the top of `STATUS.md`.
+
+## 6. `tracker` — living issues (marker)
 
 Some issues are **persistent, continuously-updated ledgers**, not one-shot tasks to
 close: the performance story log (#66; its numbers are the generated `docs/perf/ledger.md`), the P4 port status (#58), the native-gap lever
@@ -117,8 +144,9 @@ related issues under it as sub-issues.
 
 `tools/sync_issues.py` (run via `make sync-issues`, needs the `gh` CLI, authed) mirrors
 every issue into `docs/issues/` and derives `STATUS.md` purely from these labels —
-grouped by area, sorted by maturity, with "Ready to work", **"Buildable on host"**, and
-"Living trackers" roll-ups. Every row carries an inline `build:*` marker (🟢/🟡/🔴), and
+the musts first in every table, a **"Must have"** list, the issues grouped by area and
+sorted by maturity, with "Ready to work", **"Buildable on host"**, and "Living trackers"
+roll-ups, and any label problems at the top. Every row carries an inline `build:*` marker (🟢/🟡/🔴), and
 the "Buildable on host" section lists just the 🟢/🟡 issues (host-first) — the
 pick-up-today view for a host-only box. Because it's generated from GitHub, it can't
 drift. **Re-run `make sync-issues` after any label change** (the mirror is gitignored, so
@@ -130,5 +158,5 @@ a fresh checkout rebuilds it).
   `1d76db` (blue); `maturity:*` a green gradient idea→hardened (`c2e0c6` →
   `9fd6a5` → `6cc370` → `3fb950` → `1a7f37` → `0d5424`); `status:blocked`
   `d93f0b`, `status:pending-decision` `f0871f`, `status:pending-testing`
-  `fbca04`; `tracker` `6f42c1` (purple). A new label takes its colour from this
+  `fbca04`; `tracker` `6f42c1` (purple); `priority:must` `d4006f` (deep pink, 2026-12-18); `deferred` `cccccc`. A new label takes its colour from this
   list (`gh label create area:editor --color 1d76db`).

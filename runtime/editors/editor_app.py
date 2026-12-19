@@ -890,13 +890,12 @@ class EditorApp:
 
     def workspaces(self):
         """The desk's workspaces the open cart has: Settings always, each
-        other where its home tab is offered (a blocks cart's Code is its
-        Blocks)."""
+        other where its home tab is offered, as the handheld's ladder
+        offers its tabs (Blocks on every Python cart)."""
         out = []
         for k, label, kind in _WORKSPACES:
             home = _HOME_TAB[k]
-            if (home == "cards" or self._offers(home)
-                    or (home == "code" and self._offers("blocks"))):
+            if home == "cards" or self._offers(home):
                 out.append((k, label, kind))
         return out
 

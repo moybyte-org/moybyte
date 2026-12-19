@@ -165,7 +165,7 @@ typedef struct map {
 // A game's channels (moy_os.h, A GAME'S CHANNELS), freed with its record.
 struct moycore_files;
 typedef struct {
-    int32_t sound[MOY_OS_SOUND_MAX * 3];
+    int32_t sound[MOY_OS_SOUND_MAX * MOY_OS_SOUND_ROW];
     uint32_t sounds;            // verbs queued, under the table's lock
     int32_t pmem[256];
     uint8_t pmem_moved;

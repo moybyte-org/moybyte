@@ -502,7 +502,7 @@ class Run:
 
     def editor_more(self, title):
         """The Editor past its tabs: a Code scroll, the sprite pickers' open
-        over the sheet, and on a desk Editor the five workspaces and the
+        over the sheet, and on a desk Editor its workspaces and the
         playtest Play docks beside them."""
         b = self.b
         pb = self.pb

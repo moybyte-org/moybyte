@@ -81,23 +81,27 @@ int moy_http_resp_parse(const char *buf, size_t n, moy_http_resp_t *r);
 
 #define MOY_HTTP_REQ_MAX 65536      // a request past this is cut there
 #define MOY_HTTP_BACKLOG 6          // lwip's accept mbox: past it a SYN is reset
-#define MOY_HTTP_RECV_MS 400        // a fresh connection's request is en route
+#define MOY_HTTP_RECV_MS 400        // a request's head, from its first wait to its blank line
+#define MOY_HTTP_BODY_MS 3000       // ...and the whole request, its body with it
 #define MOY_HTTP_SEND_MS 2000       // a client that takes no bytes this long is gone
 
 // A non-blocking listener on every interface: its descriptor, or -errno.
 int moy_http_listen(uint16_t port);
-// One pending connection, blocking with the two timeouts above, or -1.
+// One pending connection, blocking with MOY_HTTP_RECV_MS and MOY_HTTP_SEND_MS
+// as its waits, or -1.
 // `*peer` is its IPv4 address (network order), 0 where there is none.
 int moy_http_accept(int lfd, uint32_t *peer);
 // The port a connection's peer sends from (host order), 0 where none reads.
 uint16_t moy_http_peer_port(int fd);
 // Read one request off `fd` into `buf`: its head and as much of its body as
 // Content-Length names, up to `cap` bytes. MOY_HTTP_OK and `*got`, or
-// MOY_HTTP_BAD when no head arrived.
+// MOY_HTTP_BAD when no head arrived. A head not whole MOY_HTTP_RECV_MS after
+// the read began is no head, and a body stops where it stands
+// MOY_HTTP_BODY_MS after, however the client trickles it.
 int moy_http_recv(int fd, char *buf, size_t cap, moy_http_req_t *r,
                   size_t *got);
-// Read on into `buf`, which holds `n` bytes, until it holds `cap` or the peer
-// stops sending: the bytes it then holds.
+// Read on into `buf`, which holds `n` bytes, until it holds `cap`, the peer
+// stops sending or MOY_HTTP_BODY_MS have passed: the bytes it then holds.
 size_t moy_http_recv_more(int fd, char *buf, size_t n, size_t cap);
 // All `n` bytes, or -1 when the client stopped taking them.
 int moy_http_send(int fd, const void *p, size_t n);
@@ -272,6 +276,9 @@ typedef struct {
     size_t shelf_cap;
     const char *apps;               // NULL: no apps root
     int spend;                      // the batch's bytes are the caller's to overwrite
+    // An op whose path the other side holds open (the webhost's THE TWO
+    // WRITERS): nonzero refuses it "open on the board". NULL: none is.
+    int (*held)(int root, const char *rel, size_t n);
 } moy_sync_store_t;
 
 typedef struct {
@@ -401,9 +408,19 @@ int moy_web_start(const moy_web_cfg_t *cfg);
 // Stop. With `why`, answer every request with {"error":"closing","why":...}
 // for MOY_WEB_CLOSING_MS first; without, close now.
 void moy_web_stop(const char *why);
-// One poll: accept and serve up to MOY_WEB_POLL_MAX connections. 1 when it
-// did any work.
+// One poll. Where the caller's polls are the server's passes: accept and
+// serve up to MOY_WEB_POLL_MAX connections, 1 when it did any work. Where
+// they are the task's (moy_web_task): nothing but 1 while a parked request
+// waits for the VM to take it.
 int moy_web_poll(void);
+// THE SERVER'S TASK. `on`: every pass is a task's of its own from now
+// (moy_webhost.c, THE SERVER'S TASK), made while the host listens and ended
+// when it stops, so the caller's frame never carries a request; the VM
+// still takes and answers the parked requests (moy_web_take, moy_web_answer,
+// which copies the answer and returns). `off`: the caller's polls are the
+// passes again. 1 when the passes are the task's (0 on a build without
+// tasks).
+int moy_web_task(int on);
 void moy_web_state(moy_web_state_t *out);
 uint32_t moy_web_events(void);      // the pending events, cleared
 // The cart folders the batches since the last call changed on the shelf, as
@@ -431,6 +448,23 @@ void moy_web_cable(int on);
 size_t moy_web_keys(char *out, size_t cap);
 int moy_web_key_drop(const char *kid);
 int moy_web_signout(void);
+
+// THE TWO WRITERS (moy_webhost.c): what each side holds open, as root-
+// qualified store paths ("carts/<folder>", "files/<kind>/<name>", a cart
+// folder whole or one file), is read-only to the other. The board's are the
+// VM's (moy_web_open: 1 when held, 0 when the page holds it or one it
+// contains or one containing it, or the table is full); the page's are its
+// POST /open's, kept MOY_WEB_OPEN_MS from its last. moy_web_opens copies the
+// page's into `out`, each NUL-terminated and an empty one last: its length.
+#define MOY_WEB_OPENS 8
+#define MOY_WEB_OPEN_MAX 128
+#define MOY_WEB_OPEN_MS 15000u
+int moy_web_open(const char *path, int on);
+// 1 while a page is with the console: the host serves and a request came
+// within MOY_WEB_OPEN_MS (an open page asks every few seconds: its sync's
+// heartbeat, GET /sync every 3 s, worker.js HEARTBEAT_MS).
+int moy_web_page(void);
+size_t moy_web_opens(char *out, size_t cap);
 
 // The parked request: 1 and its spans (good until moy_web_answer), or 0.
 int moy_web_take(const char **method, size_t *method_n, const char **target,
@@ -519,8 +553,7 @@ int moy_tls_low(void);
 // brings the switch on -- SERVING once the link has an address and the bind
 // took, FAILED once MOY_WC_JOIN_MS passed without one or the bind refused. The
 // link is the kernel's WiFi driver where the image has one (moy_net_link);
-// elsewhere the caller names the address (`ip`, network order). PARKED is the
-// glass given to the connection screen; changing it is a kernel epoch.
+// elsewhere the caller names the address (`ip`, network order).
 
 #define MOY_WC_JOIN_MS MOY_NET_DIAL_MS
 
@@ -534,7 +567,6 @@ enum {
 
 typedef struct {
     uint8_t state;
-    uint8_t parked;
     uint8_t dialled;                // the kernel dialled its kept network for this join
     uint16_t port;
     uint32_t ip;                    // the address served on, network order; 0 when none
@@ -545,7 +577,6 @@ int moy_wc_on(const moy_web_cfg_t *cfg, uint32_t ip);
 void moy_wc_off(const char *why);
 int moy_wc_poll(void);              // 1 when the state moved
 void moy_wc_state(moy_wc_state_t *out);
-void moy_wc_park(int on);
 // "http://a.b.c.d[:port]/" (with "#t=TOKEN&b=ID" when `paired`: the QR's
 // link, a token minted for it, both base64url, ID the board id's first 8
 // bytes): its length, 0 with no address.

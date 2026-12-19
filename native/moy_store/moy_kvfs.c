@@ -91,6 +91,7 @@ typedef struct {
 } kvol_t;
 
 static kvol_t *s_kv;
+static uint32_t s_ceiling;              // moy_kvol_ceiling's block, 0 none
 
 #if MOY_KVFS_FLASH
 // A read through the cache where the partition is mapped (kvol_new): an
@@ -165,6 +166,9 @@ static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
 
 static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
     const kvol_t *k = c->context;
+    if (s_ceiling != 0u && b >= s_ceiling) {
+        return LFS2_ERR_CORRUPT;            // the give-back's ceiling (moy_kvol_ceiling)
+    }
     if (!kv_stack_ok()) {
         return LFS2_ERR_IO;
     }
@@ -181,17 +185,38 @@ static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, 
     return 0;
 }
 
+// THE CUT: the host's power loss at a write (moy_kvol_ram_cut). The write
+// numbered `s_cut` goes down half, and none after it does.
+static int32_t s_cut = -1;
+static uint32_t s_writes;
+
+static bool kv_cut(uint32_t *n) {
+    uint32_t at = s_writes++;
+    if (s_cut < 0 || at < (uint32_t)s_cut) {
+        return false;
+    }
+    *n = at == (uint32_t)s_cut ? *n / 2u : 0u;
+    return true;
+}
+
 static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
                    const void *buf, lfs2_size_t n) {
     const kvol_t *k = c->context;
-    memcpy(k->ram + b * c->block_size + off, buf, n);
-    return 0;
+    uint32_t m = n;
+    bool cut = kv_cut(&m);
+    memcpy(k->ram + b * c->block_size + off, buf, m);
+    return cut ? LFS2_ERR_IO : 0;
 }
 
 static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
     const kvol_t *k = c->context;
-    memset(k->ram + b * c->block_size, 0xff, c->block_size);
-    return 0;
+    if (s_ceiling != 0u && b >= s_ceiling) {
+        return LFS2_ERR_CORRUPT;            // the give-back's ceiling (moy_kvol_ceiling)
+    }
+    uint32_t m = c->block_size;
+    bool cut = kv_cut(&m);
+    memset(k->ram + b * c->block_size, 0xff, m);
+    return cut ? LFS2_ERR_IO : 0;
 }
 #endif
 
@@ -341,6 +366,9 @@ lfs2_t *moy_kvol_lfs(void) {
         s_kv->err = rc < 0 ? -rc : 0;
         #if MOY_KVFS_FLASH
         if (s_kv->err == 0) {
+            #if MOY_CODE_FLOOR_KIB > 0
+            KL((moy_code_give(&s_kv->lfs), 0));    // THE GIVE-BACK (moy_code.h)
+            #endif
             moy_vol_table_set("/", MOY_VOL_KIND_LFS2, &s_kv->lfs);
             moy_plog_board(&s_kv->lfs);     // the store's pmem log, where the table has one
         }
@@ -351,7 +379,8 @@ lfs2_t *moy_kvol_lfs(void) {
 
 #if !MOY_KVFS_FLASH
 // The host's medium: its image as bytes, a new image (formatted when `img` is
-// NULL), mounted again either way. 0, or an errno.
+// NULL), mounted again either way, an image with the boot's give-back unless
+// `count` is nonzero. 0, or an errno.
 static int ram_load(const uint8_t *img, size_t n, uint32_t count);
 
 int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count) {
@@ -381,7 +410,17 @@ static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
     moy_code_reset();
     int rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
     s_kv->err = rc < 0 ? -rc : 0;
+    if (s_kv->err == 0 && img != NULL && count == 0u) {
+        KL((moy_code_give(&s_kv->lfs), 0)); // a boot's mount (moy_code.h, THE GIVE-BACK)
+    }
     return s_kv->err;
+}
+
+int32_t moy_kvol_ram_cut(int32_t at) {
+    int32_t n = (int32_t)s_writes;
+    s_cut = at;
+    s_writes = 0;
+    return n;
 }
 
 const uint8_t *moy_kvol_ram(size_t *n) {
@@ -712,7 +751,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kvfs_ilistdir_obj, 1, 2, kvfs_ilistdi
 static mp_obj_t kvfs_remove(mp_obj_t self_in, mp_obj_t path_in) {
     kvfs_t *self = MP_OBJ_TO_PTR(self_in);
     const char *path = make_path(self, path_in);
-    int ret = KL(MOY_LFS_ROOM(self->lfs, lfs2_remove(self->lfs, path)));
+    int ret = KL(MOY_LFS_ROOM(self->lfs, moy_lfs_remove(self->lfs, path)));
     if (ret < 0) {
         raise_lfs(ret);
     }
@@ -1013,11 +1052,12 @@ int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
     moy_store_tick();
     return esp_partition_write(part, at, buf, n) == ESP_OK ? 0 : -MP_EIO;
     #else
+    bool cut = kv_cut(&n);
     uint8_t *d = part + at;                 // NOR: a program only clears bits
     for (uint32_t i = 0; i < n; i++) {
         d[i] &= ((const uint8_t *)buf)[i];
     }
-    return 0;
+    return cut ? -MP_EIO : 0;
     #endif
 }
 
@@ -1035,9 +1075,14 @@ int moy_kvol_erase(uint32_t at, uint32_t n) {
     moy_store_tick();
     return esp_partition_erase_range(part, at, n) == ESP_OK ? 0 : -MP_EIO;
     #else
+    bool cut = kv_cut(&n);
     memset(part + at, 0xff, n);
-    return 0;
+    return cut ? -MP_EIO : 0;
     #endif
+}
+
+void moy_kvol_ceiling(uint32_t block) {
+    s_ceiling = block;
 }
 
 #elif MICROPY_VFS_LFS2
@@ -1057,5 +1102,8 @@ int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
 int moy_kvol_erase(uint32_t at, uint32_t n) {
     (void)at, (void)n;
     return -5;
+}
+void moy_kvol_ceiling(uint32_t block) {
+    (void)block;
 }
 #endif

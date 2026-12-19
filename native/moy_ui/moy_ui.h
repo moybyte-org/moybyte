@@ -1116,15 +1116,21 @@ int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int ro
 // line's box (h 0: the link lies past the paragraph's lines). A prose view
 // lays its links out MOY_UI_PROSE_LINKS at a time for their boxes, and only
 // in the paragraphs its view shows and the nearest past it on each side.
+// `nc` spans of inline code, code k from code[2k] to before code[2k + 1],
+// in order, apart and apart from the links.
 #define MOY_UI_PROSE_LINKS 16
 typedef struct {
     const uint16_t *at;
     int n;
     int lit[2];
     moy_ui_box_t *box;
+    const uint16_t *code;
+    int nc;
 } moy_ui_plinks_t;
 // moy_ui_prose with links: each drawn in the accent's ink, underlined, a
-// lit one on the selection's fill.
+// lit one on the selection's fill; its inline code on the sunk token's fill.
+// A paragraph that opens with a bullet ("\u2022 ") draws it at b.x and
+// every line of the rest beside it.
 int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
                        int y0, int y1, int fs, int desk, int draw, int *pitch,
                        const moy_ui_plinks_t *links);

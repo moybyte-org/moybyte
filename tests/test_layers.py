@@ -93,6 +93,9 @@ CROSSINGS = {
     "chrome": ("the console's stateless base: the palette and the responsive layout",
                ("theme_editor", "cart_api", "web_console", "setup_ui", "code_layer",
                 "handbook_source")),
+    "handbook_book": ("the Handbook's verb pages are the verb table's words: completion shows a "
+                      "verb's signatures and first line from them, as the Handbook does",
+                      ("code_complete",)),
     "appearance_app": ("Set up's look step draws each theme's card as Appearance's cards do",
                        ("setup_ui",)),
     "cover_cache": ("Set up's last step shows Moy's Jump's cover as the home does (`image.cart`)",

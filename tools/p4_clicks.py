@@ -26,8 +26,8 @@ The Editor rows drive the desk Editor (`runtime/editors/editor_desk.py`): a proj
 opens in its window through `ws.open_in_editor`, and `ws.editor_app.set_tab`
 is what a tap on the app's row or a pane's tab does -- it shows the workspace
 holding that tab (`ws_*`) or, inside the one on show, focuses its pane
-(`pane_*`). Coin Quest is a blocks cart, so its Code workspace is the Blocks
-one (`ws_blocks`); `ws_code` opens Star Catcher, which has none, for the text
+(`pane_*`). `ws_blocks` opens Coin Quest, a blocks cart, on its Blocks
+workspace; `ws_code` opens Star Catcher, which has none, for the text
 Code pane. A row whose cart is not on the shelf fails rather than measuring
 another.
 

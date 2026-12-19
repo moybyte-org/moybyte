@@ -546,9 +546,9 @@ def _cart_seams(ws, mode, root):
     (#124), by the page's mode, which is where its carts live.
 
     BOARD: the carts this page shows are the serving console's, and that
-    console gets its own -- with its own module for its own chip, and while
-    this page is connected its glass is parked, so the two never install side
-    by side. The page fetches nothing and the app says where carts come from
+    console gets its own -- with its own module for its own chip, and never
+    over a cart its own Editor holds open (THE TWO WRITERS). The page fetches
+    nothing and the app says where carts come from
     ("board"; `update_enable` learns whether that console has a screen); one
     that answered the /official probe (`official_enable`) installs carts
     when this page asks (`carts_link.BoardCarts`).
@@ -914,7 +914,9 @@ def edit_cart(name, tab=None):
 
     Returns a small JSON state so the caller can SEE it landed rather than
     assume: an editor that silently did not open looks identical to one that
-    did until somebody screenshots it."""
+    did until somebody screenshots it. A cart the console this page is
+    served from holds open is not opened (open_guard.py): `held` says why,
+    as the notice the Editor's refusal puts up does."""
     ws = _S["ws"]
     # END any run FIRST, and before the launcher selection is moved. On the
     # windowed desk a cart plays in its own window, so an editor opened over a
@@ -925,6 +927,12 @@ def edit_cart(name, tab=None):
         _S["exit"]()              # the REAL exit (kiosk wraps ws.spine.exit_to_caller)
     ok = _select_cart(name)
     if ok:
+        import open_guard
+        held = open_guard.held_elsewhere(ws, ws.launcher.selected())
+        if held is not None:
+            # the Editor refuses it and its notice says why (open_guard.refuse)
+            ws.open_in_editor()
+            return json.dumps({"ok": False, "held": held})
         ws.open_in_editor()
         opener = _EDIT_TABS.get(tab)
         if opener is not None:
@@ -1815,6 +1823,21 @@ def sync_busy(last):
     return "1" if w.smaller() else ""
 
 
+def open_json():
+    """THE TWO WRITERS (runtime/system/open_guard.py): what this page holds
+    open, as the body of its POST /open to the board that serves it."""
+    import open_guard
+    return open_guard.page_holds(_S["ws"])
+
+
+def open_said(text):
+    """The board's answer to POST /open: what it holds open, which this
+    page's Editor opens read-only."""
+    import open_guard
+    open_guard.board_said(text)
+    return ""
+
+
 def sync_off():
     """The far end has no /sync at all (a static host, an old read-only board):
     stop sweeping for good. One failed probe, then silence -- the standalone
@@ -2134,7 +2157,10 @@ def term_state(state, n=0):
 # and its radio. The worker owns the socket: what the board sent goes into
 # the link before each frame (live_feed), so the frame's match finds it, and
 # after the frame live_pump runs the link's poll (its beacon, a START or a
-# BYE) and hands back what it queued. Nothing here waits on the socket.
+# BYE) and hands back what it queued, the link's goodbye with it whenever
+# that changed: the board says it for the page if the page goes without
+# stopping its link (moy_live.c, THE GOODBYE). Nothing here waits on the
+# socket.
 
 _LIVE_GAP_MS = 250                      # a frame gap a live match says it waited through
 
@@ -2331,6 +2357,8 @@ def live_pump(gap_ms=0, hidden=0):
     else:
         st["gap"] = st["hidden"] = False
     import moy_net
+    if lk is not None and hasattr(moy_net, "live_will"):
+        moy_net.live_will(lk.goodbye())
     out = moy_net.live_take() or b""
     served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
     budget = moy_net.live_budget(ws.app_prefs) if hasattr(moy_net, "live_budget") else None

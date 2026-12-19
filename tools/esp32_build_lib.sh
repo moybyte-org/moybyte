@@ -263,6 +263,78 @@ moybyte_mpy_usj_sof() {
   echo "== patched ports/esp32/usb_serial_jtag.c: the SOF interrupt stays off"
 }
 
+# MicroPython v1.28's USB-Serial/JTAG write waits up to 200 ms for room in
+# the 64-byte FIFO before it calls the terminal gone, spinning on the task that
+# printed. A host with the port open asks for the FIFO (an IN token on the
+# serial endpoint) every USB frame; one with the cable in and the port closed
+# asks nothing, so the first line printed after a monitor let go stalled its
+# printer 200 ms: the frame loop's own "power save" line stopped a running
+# cart's frame that long when the ladder dimmed (#66). The edit gives up once
+# no IN token has come for MOYBYTE_USJ_ASKED_US, and still waits the 200 ms
+# for a host that keeps asking. It reads the clock before the token and the
+# FIFO after both, and gives up only on a FIFO still full: the printing task
+# preempted past the bound (a compiled run's 12 ms call on its core, the Wi-Fi
+# driver's tasks) finds the room the host made meanwhile. A give-up latches
+# the terminal gone, and every later full FIFO drops the rest of its line, so
+# a bound read across a preemption cut the dev channel's long replies
+# mid-line (the Guition S3's `state` under a compiled run, 2026-12-19). Run by
+# moybyte_setup_idf for every board. A no-op on a tree already edited, a tree
+# that took the edit's first form (its marker "a closed port asks nothing")
+# takes this one in its place, and a FAILURE when the loop changed shape.
+# Reads MPY_DIR.
+MOYBYTE_USJ_ASKED_US=3000
+moybyte_mpy_usj_tx() {
+  local f="${MPY_DIR}/ports/esp32/usb_serial_jtag.c"
+  [ -f "${f}" ] || return 0
+  grep -q "Moybyte: a port no host asks" "${f}" && return 0
+  python3 - "${f}" "${MOYBYTE_USJ_ASKED_US}" <<'PY' || exit 1
+import sys
+p, us = sys.argv[1], sys.argv[2]
+s = open(p).read()
+TOKEN = "USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1"
+LOOP = "        while (!usb_serial_jtag_ll_txfifo_writable()) {\n"
+GIVE = "            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n"
+FIRST_HEAD = (
+    "        // Moybyte: a closed port asks nothing: no IN token for %s us and the\n"
+    "        // terminal is gone (tools/esp32_build_lib.sh, moybyte_mpy_usj_tx).\n"
+    "        usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "        mp_uint_t asked = mp_hal_ticks_us();\n" % (us, TOKEN))
+FIRST_WAIT = (
+    "            if (usb_serial_jtag_ll_get_intraw_mask() & %s) {\n"
+    "                usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "                asked = mp_hal_ticks_us();\n"
+    "            }\n"
+    "            if (!terminal_connected || mp_hal_ticks_us() - asked > %s\n"
+    "                || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n" % (TOKEN, TOKEN, us))
+HEAD = (
+    "        // Moybyte: a port no host asks: no IN token for %s us and the FIFO\n"
+    "        // still full, and the terminal is gone (tools/esp32_build_lib.sh,\n"
+    "        // moybyte_mpy_usj_tx).\n"
+    "        usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "        mp_uint_t asked = mp_hal_ticks_us();\n" % (us, TOKEN))
+WAIT = (
+    "            mp_uint_t now_us = mp_hal_ticks_us();\n"
+    "            if (usb_serial_jtag_ll_get_intraw_mask() & %s) {\n"
+    "                usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "                asked = now_us;\n"
+    "            }\n"
+    "            if ((!terminal_connected || now_us - asked > %s\n"
+    "                 || now_tick > (start_tick + pdMS_TO_TICKS(200)))\n"
+    "                && !usb_serial_jtag_ll_txfifo_writable()) {\n" % (TOKEN, TOKEN, us))
+if s.count(FIRST_HEAD) == 1 and s.count(FIRST_WAIT) == 1:
+    s = s.replace(FIRST_HEAD, "").replace(FIRST_WAIT, GIVE)
+if s.count(LOOP) != 1 or s.count(GIVE) != 1:
+    sys.exit("!! usb_serial_jtag.c's transmit wait changed shape")
+s = s.replace(LOOP, HEAD + LOOP).replace(GIVE, WAIT)
+open(p, "w").write(s)
+PY
+  grep -q "Moybyte: a port no host asks" "${f}" || {
+    echo "!! usb_serial_jtag.c's transmit wait did not take the edit" >&2
+    exit 1
+  }
+  echo "== patched ports/esp32/usb_serial_jtag.c: a port no host asks is not waited on"
+}
+
 # Pick the ESP-IDF checkout for this build into IDF_DIR: an explicit IDF_DIR
 # wins, then the first of the candidates $1..$n that exists (they are ~600MB
 # and one release, so a board reuses its sibling's), then a clone of
@@ -314,12 +386,71 @@ moybyte_idf_compiler() {
   esac
 }
 
+# MicroPython v1.28's py/makeqstrdefs.py writes a source's split (its qstrs,
+# its module registrations, its root pointers) only where the source has
+# some, so a source that stops having any keeps its old split, and the build
+# collects it: a module a define now compiles out (native/moy_net/moy_lora.h's
+# THE IMAGE) stays registered in a warm build, and the link fails on its
+# missing object. The edit removes the split of each source the preprocessed
+# file names that yields none in any of its stretches (a source included into
+# another is several); one that yields some is written as before. Run by
+# moybyte_setup_idf for every board. A no-op on a tree already edited, and a
+# FAILURE when the code changed shape. Reads MPY_DIR.
+moybyte_mpy_stale_split() {
+  local f="${MPY_DIR}/py/makeqstrdefs.py"
+  [ -f "${f}" ] || return 0
+  grep -q "Moybyte: a source with nothing left" "${f}" && return 0
+  python3 - "${f}" <<'PY' || exit 1
+import sys
+p = sys.argv[1]
+s = open(p).read()
+edits = (
+    ("""def write_out(fname, output):
+    if output:
+""", """_MET, _HAD = set(), set()  # Moybyte: a source with nothing left loses its split
+
+
+def _split_path(fname):
+    for m, r in [("/", "__"), ("\\\\", "__"), (":", "@"), ("..", "@@")]:
+        fname = fname.replace(m, r)
+    return args.output_dir + "/" + fname + "." + args.mode
+
+
+def write_out(fname, output):
+    if fname is not None:
+        _MET.add(fname)
+        if output:
+            _HAD.add(fname)
+    if output:
+"""),
+    ("""    if last_fname:
+        write_out(last_fname, output)
+    return ""
+""", """    if last_fname:
+        write_out(last_fname, output)
+    for fname in _MET - _HAD:
+        if os.path.exists(_split_path(fname)):
+            os.remove(_split_path(fname))
+    return ""
+"""),
+)
+for old, new in edits:
+    if s.count(old) != 1:
+        sys.exit("!! makeqstrdefs.py's split changed shape")
+    s = s.replace(old, new)
+open(p, "w").write(s)
+PY
+  echo "== patched py/makeqstrdefs.py: a source with nothing left loses its split"
+}
+
 moybyte_setup_idf() {
   local chip="$1"; shift
   moybyte_resolve_idf "$@" || exit 1
   echo "== using ESP-IDF ${MOYBYTE_IDF_VER} at ${IDF_DIR}"
   moybyte_mpy_wlan_auth_max
   moybyte_mpy_usj_sof
+  moybyte_mpy_stale_split
+  moybyte_mpy_usj_tx
   local cc
   cc="$(moybyte_idf_compiler "${chip}")"
   set +u
@@ -1450,6 +1581,8 @@ moybyte_build_and_collect() {
   moybyte_p4_clk_switch_guard "${bout}" || exit 1
   # No new 64-bit helper call (__divdi3 and kin) in the hot C (tools/hot64.py).
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/hot64.py" check "${bout}" || exit 1
+  # The frame's hot code packed at the head of an S3's flash (tools/hot_code.py).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/hot_code.py" check "${bout}" || exit 1
   echo "OK ->${DIST_DIR}/${stem}.bin (${flash_note})"
   echo "OK -> ${DIST_DIR}/${stem}_app.bin (OTA payload, app partition)"
 }

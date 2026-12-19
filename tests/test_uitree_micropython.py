@@ -297,7 +297,7 @@ def test_every_ported_page_builds_and_draws_on_the_boards_micropython(tmp_path):
     assert shown["stopped"] and shown["config"], shown
     assert shown["head"][-3:] == ["\x00undo", "\x00redo", None] and "code" in shown["head"], shown
     assert shown["head_tab"] == "paint", shown
-    assert shown["desk_head"][:3] == ["ws:settings", "ws:code", "ws:art"], shown
+    assert shown["desk_head"][:4] == ["ws:settings", "ws:blocks", "ws:code", "ws:art"], shown
     assert shown["desk_ws"] == "art", shown
     # the desk's workspaces place on the board as on the host
     spaces = shown["spaces"]

@@ -539,9 +539,11 @@ for _ in range(4):
     time.sleep_ms(2)
     s.tick(0)
 print("STRIKES", p.strikes, p.state)
-sched_proc.MOY_SERVICE_STOP_MS = 40
+STOP_MS = sched_proc.MOY_SERVICE_STOP_MS
+sched_proc.MOY_SERVICE_STOP_MS = 40     # the stop's limit alone: a start runs under it too
 t0 = time.ticks_ms()
 s.stop(pid)
+sched_proc.MOY_SERVICE_STOP_MS = STOP_MS
 print("KILLED", p.code, time.ticks_diff(time.ticks_ms(), t0) < 1000, len(moybyte.WAKES.list))
 QUIET = """
 import moybyte
@@ -555,6 +557,7 @@ q = s.procs[pid]
 for _ in range(5):
     time.sleep_ms(2)
     s.tick(0)
+a = 0                                   # bound before the count: a global's first store grows the dict
 gc.collect()
 before = gc.mem_alloc()
 deltas = []

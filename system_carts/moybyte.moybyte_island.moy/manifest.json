@@ -1,11 +1,12 @@
 {
   "format": "moy-1",
-  "version": 4,
+  "version": 9,
   "title": "Moybyte Island",
   "id": "moybyte.moybyte_island",
   "runtime": "lua",
   "main": "main.lua",
   "canvas": "320x240",
+  "fps": "free",
   "extensions": [
     "moybyte.images"
   ],
@@ -20,6 +21,6 @@
       "graphics",
       "audio"
     ],
-    "api": 2
+    "api": 7
   }
 }

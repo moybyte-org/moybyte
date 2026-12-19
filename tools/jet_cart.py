@@ -390,16 +390,17 @@ def libstdcxx(chip):
     """LIBSTDCXX's members of `chip`'s libstdc++ as one archive, built once
     per toolchain into the SDK's cache."""
     from tools import elf_cart
-    cc, ar, _strip = elf_cart.toolchain(chip)
+    cc = elf_cart.toolchain(chip)[0]
     flags = elf_cart.CHIPS[chip]["flags"]
     src = os.path.normpath(elf_cart._run([cc] + flags + ["-print-file-name=libstdc++.a"]).strip())
     h = hashlib.sha256(repr((src, os.path.getsize(src), LIBSTDCXX)).encode()).hexdigest()[:16]
-    out_dir = os.path.join(elf_cart.CACHE, chip, "libstdcxx-" + h)
-    lib = os.path.join(out_dir, "libstdcxx.a")
-    if os.path.exists(lib):
-        return lib
-    tmp = out_dir + ".%d.tmp" % os.getpid()
-    os.makedirs(tmp, exist_ok=True)
+    return elf_cart.cached(os.path.join(elf_cart.CACHE, chip, "libstdcxx-" + h), "libstdcxx.a",
+                           lambda tmp: _make_libstdcxx(chip, src, tmp))
+
+
+def _make_libstdcxx(chip, src, tmp):
+    from tools import elf_cart
+    ar = elf_cart.toolchain(chip)[1]
     subprocess.run([ar, "x", src] + list(LIBSTDCXX), cwd=tmp, check=True)
     members = [os.path.join(tmp, m) for m in LIBSTDCXX]
     needs = [line.split()[-1] for line in elf_cart._run(
@@ -407,11 +408,6 @@ def libstdcxx(chip):
     if needs:
         raise BuildError("libstdc++'s %s need %s" % (", ".join(LIBSTDCXX), ", ".join(needs)))
     _run([ar, "rcs", os.path.join(tmp, "libstdcxx.a")] + members)
-    if os.path.isdir(out_dir):
-        shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        os.replace(tmp, out_dir)
-    return lib
 
 
 def build_native(spec, chip, out, verbose=False, signed=True):

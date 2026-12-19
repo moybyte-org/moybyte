@@ -4,6 +4,7 @@ and every chapter's game runs through the cart runtime, and the Editor opens it 
 page for the tab in front -- over the Editor on a handheld, Back coming back
 to it, and docked beside the panes on the desk."""
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -756,6 +757,81 @@ def test_a_link_in_a_pages_words_is_marked_and_names_its_page_and_one_to_no_page
             handbook_source.build()
         finally:
             handbook_source._read = real
+
+
+def test_a_list_is_an_item_a_line_and_inline_code_is_marked_as_code():
+    """A page's `- item` (or `* item`) lines are a list: each item a
+    paragraph of its own under a bullet, a lazy line joining the item it
+    follows, the items a line apart; its `code` lies between the code marks."""
+    S = handbook_source
+    got = S.pages("## A\n<!-- id=a -->\n### S\nOpen:\n\n- one `x`\n- two [b](#b)\nruns on\n* three\n\n"
+                  "After `y` and *Name*.\n", "t")
+    st = got[0]["steps"][0]
+    B, O, C = S.BULLET, S.CODE_OPEN, S.CODE_CLOSE
+    assert st["p"] == ("Open:\n\n" + B + "one " + O + "x" + C + "\n" + B + "two \x01b\x02 runs on\n"
+                       + B + "three\n\nAfter " + O + "y" + C + " and Name.")
+    assert st["l"] == ["b"]
+    assert "`" not in json.dumps(BOOK.body("cheat.blocks")), "a page shows a backtick"
+    assert BOOK.find("with global inside", 40) == ["cheat.blocks"]
+
+
+def _ink_runs(cv, y, h, x_end):
+    """The runs of columns with ink on glass rows y..y+h left of x_end back
+    to the margin (a dozen columns of the ground in a row), left to right:
+    [(x0, x1)]."""
+    def px(x, yy):
+        o = 2 * (yy * cv.w + x)
+        return cv._buf[o] << 8 | cv._buf[o + 1]
+    ground, runs, x, still = px(x_end - 1, y), [], x_end - 1, 0
+    while x > 0 and still < 12:
+        if all(px(x, yy) == ground for yy in range(y, y + h)):
+            still += 1
+        else:
+            still = 0
+            if runs and runs[0][0] == x + 1:
+                runs[0] = (x, runs[0][1])
+            else:
+                runs.insert(0, (x, x + 1))
+        x -= 1
+    return runs
+
+
+@pytest.mark.parametrize("variant", ("light", "dark"))
+def test_on_the_desk_a_list_draws_an_item_a_line_and_its_code_on_the_well(tmp_path, variant):
+    """The Blocks Map's list, drawn as one paragraph with its backticks
+    showing before: each item a line below the last, its bullet in one
+    column and its words at one indent past it, and the inline `if` of
+    Control's item on the theme's sunk fill."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "cheat.blocks", variant=variant, code=False)
+    e = app.engine
+    to = [r.to for r in H.s.links]
+    firsts = ("v._init", "v.cls", "v.btn", "v.spr", "v.pal")
+    boxes = [e._ui.box("words.%d" % to.index(pid)) for pid in firsts]
+    assert all(b is not None for b in boxes), boxes
+    ys = [b[1] for b in boxes]
+    assert ys == sorted(set(ys)), ("an item a line", ys)
+    cv = ws.glass_canvas
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    heads = []
+    for b in boxes:
+        runs = _ink_runs(cv, cy + b[1] + 1, b[3] - 2, cx + b[0])
+        gaps = [r[0] - l[1] for l, r in zip(runs, runs[1:])]
+        assert runs and gaps, (b, runs)
+        heads.append((runs[0][0], runs[1][0]))           # the bullet, then the item's first word
+    assert max(h[0] for h in heads) - min(h[0] for h in heads) <= 1, ("the bullets stand in one column",
+                                                                      heads)
+    assert max(h[1] for h in heads) - min(h[1] for h in heads) <= 2, ("the items' words start at one indent",
+                                                                      heads)
+    assert heads[0][1] - heads[0][0] >= 6, heads
+    colors = json.loads((ROOT / "native" / "moy_ui" / "themes" / "moy.json")
+                        .read_text(encoding="utf-8"))["colors"][variant]
+    row = cy + (boxes[0][1] + boxes[1][1]) // 2 + 2        # Control's item, between _init's and cls'
+    seen = set()
+    for x in range(heads[0][1], heads[0][1] + 200):
+        o = 2 * (row * cv.w + x)
+        seen.add(cv._buf[o] << 8 | cv._buf[o + 1])
+    assert _565(colors["sunk"]) in seen, ("Control's `if` lies on no well", variant)
 
 
 def test_on_the_desk_a_click_on_a_link_opens_its_page_and_back_returns_to_the_step(tmp_path):

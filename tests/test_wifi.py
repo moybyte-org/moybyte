@@ -674,6 +674,34 @@ def test_the_settings_wifi_panel_holds_the_radio_while_it_is_open(tmp_path):
     assert ws.leases.holders() == [] and ws.wifi.radio is False
 
 
+def test_a_station_its_lease_powers_up_is_taken_after_the_panel_shows(tmp_path):
+    """A board's station (DeviceWifi.LEASE_AFTER_FRAME): the frame that opens
+    the panel answers the tap, Looking, and its tail takes the lease and
+    starts the scan; a panel left before that tail takes nothing and lets
+    nothing go."""
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi.LEASE_AFTER_FRAME = True
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    assert sl.showing("wifi") and ws.leases.holders() == []
+    assert sl.wifi_msg == "Looking for networks..."
+    ws.run_deferred()
+    assert "settings" in ws.leases.holders() and ws.wifi.radio is True
+    assert sl.wifi_nets
+    sl.close_page()
+    assert ws.leases.holders() == [] and ws.wifi.radio is False
+
+    offs = ws.wifi.radio_offs
+    sl.open_page("wifi")
+    sl.close_page()                       # before its frame's tail
+    ws.run_deferred()
+    assert ws.leases.holders() == [] and ws.wifi.radio is False
+    assert ws.wifi.radio_offs == offs     # nothing taken, nothing let go
+
+
 class _FakeNetwork:
     """A `network` module: one STA singleton that logs what is done to it and
     COUNTS constructions, because constructing network.WLAN is what initialises

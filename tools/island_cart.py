@@ -30,7 +30,8 @@ converter does). Rebuilding it means VERSION up by one.
 
 The cart (`build`) holds:
 
-  manifest.json      a Lua game cart, ticking at RATE
+  manifest.json      a Lua game cart, its rate RATE: it ticks and draws as
+                     often as the console can, each tick on the clock
   main.lua           PLAYER: generic, with its tables filled in: the atlases,
                      the shots (each one's place in film.bin), the atlases'
                      need (the frames each shot draws one first and last) and
@@ -109,15 +110,20 @@ could never take the bytes a decode gave back, and each decode would split a
 larger block until PSRAM's largest was under an atlas (it was, within one
 loop, at 49,153 bytes).
 
-The cart's own clock is in pmem: cell 0 the loops played, cell 1 the shot on
-screen (1-based), cell 2 the film frame shown, cells 3-5 the sound cues fired,
+The cart's own clock is in pmem, written as each loop ends (a board saves a
+cart's pmem every 10 s while it moves, and a frame that reads the store
+during the save waits for it: one save a loop): cell 0 the loops played, cell
+1 the shot on screen (1-based), cell 2 the film frame shown (written by each
+draw, with the config's frame_cell set), cells 3-5 the sound cues fired,
 the worst one's lateness (ms) and those skipped, LATE_MS late or more; and per
 shot k the STATS cells from STATS * k, of its last whole pass: the frames
 drawn, the sum and worst of their draw ms (the picture's copy and the work
 since the draw before: painting, the cut, the stream), the sum and worst of
 the period between draws, its cut's ms, the worst atlas decode and the worst
-read in its stream, how late (ms) its cut came on the clock, the film frames
-it never showed, and its worst sound cue's lateness.
+read in its stream, how late (ms) its cut came on the clock, the pictures it
+painted and never showed (a tick that paints lists a draw never showed), its
+worst sound cue's lateness, and the atlases it decoded only in the tick whose
+frame draws them (the stream behind the film).
 """
 
 import argparse
@@ -140,14 +146,14 @@ from runtime.moyimg import PACK_FILE, pack_images  # noqa: E402
 from tools import island_convert, island_sound  # noqa: E402
 
 KEY = island_convert.KEY
-RATE = 30                       # the cart's ticks a second (a game's default rate)
+RATE = "free"                   # the manifest's fps: the film follows time(), so a tick a display frame
 ATLAS_W = (381,)                # every atlas's width and rows: what one tick decodes (~25 ms on the T-Deck),
 ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's one more) are 48 KiB, a class
 SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
 CART_ID = "moybyte.moybyte_island"
 TITLE = "Moybyte Island"
-VERSION = 4                     # the manifest's: up by one with every change to the cart this builds
-API = 2                         # the console API level it needs: sspr(img, ...) (moy_store_base.API_LEVEL)
+VERSION = 9                     # the manifest's: up by one with every change to the cart this builds
+API = 7                         # the console API level it needs: sfx's offset and length (moy_store_base.API_LEVEL)
 COVER = os.path.join(ROOT, "docs", "design", "moy_island_look", "cover.png")   # the cart's, where it exists
 CART = os.path.join(ROOT, "system_carts", CART_ID + ".moy")     # the official cart, this build of the whole film
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
@@ -159,8 +165,10 @@ SPLIT = 0.75                    # an atlas holds an image's shown boxes apart wh
 # The scene's ops drawn unlike the film on purpose (`accept`) that the cart plays: the screen glass's overlay
 # (the owner's, 2026-12-08) and Shot 05's dither following the art under its shake (SCREEN_DITHER's default).
 ACCEPTED = ("glass", "dither")
-STATS = 11                      # pmem cells a shot: shot k's are STATS*k .. STATS*k+10
-AHEAD_MS = 4                    # a tick makes the film ahead ready until it has spent this (one step at least)
+STATS = 12                      # pmem cells a shot: shot k's are STATS*k .. STATS*k+11
+AHEAD_MS = 4                    # a tick makes the film ahead ready until it has spent this (one step at least
+                                # in a tick that painted nothing)
+STARVE_MS = 100                 # ...and one step in a tick that painted past it, when the last was this long ago
 HORIZON = 2.5                   # ...which is the atlases drawn within this many seconds and the next shot's lists,
 LIVE_PX = 700000                # ...while the atlases still to be drawn hold under this many pixels (the run's
                                 # decoded images are a cache of 1 MB on the T-Deck)
@@ -177,7 +185,7 @@ CLS, RECT, RECTB, LINE, CIRC, SPR = 1, 2, 3, 4, 5, 6
 K_CLS, K_RECT, K_RECTP, K_RECTB, K_LINE, K_CIRC, K_SPR, K_SSPR = 1, 2, 3, 4, 5, 6, 7, 9
 K_CLIP, K_NOCLIP = 0x80, 0x40
 CLIP = "<HBHB"
-FORMAT = {K_CLS: "<B", K_RECT: "<hBhBB", K_RECTP: "<hBhBBH", K_RECTB: "<hBhBB", K_LINE: "<hBhBB",
+FORMAT = {K_CLS: "<B", K_RECT: "<hBhBB", K_RECTP: "<hBhBBH", K_RECTB: "<hBhBB", K_LINE: "<hhhhB",
           K_CIRC: "<hBBBH", K_SPR: "<BhhHBhh", K_SPR + 1: "<BhhHBhh", K_SSPR: "<BhhHBhhHH",
           K_SSPR + 1: "<BhhHBhhHH"}
 LZ_MIN = 6                      # a draw list copies runs of at least this many bytes of the shot's lists before it,
@@ -958,7 +966,7 @@ def _segment(frames, place):
 
 PLAYER = r"""-- Moybyte Island, drawn live. tools/island_cart.py writes this file, film.bin
 -- and the atlases; the tables below are its, the rest is the same for every film.
-local FPS, STATS, AHEAD_MS, HORIZON, SOON, LIVE_PX, LATE_MS = @FPS@, @STATS@, @AHEAD_MS@, @HORIZON@, @SOON@, @LIVE_PX@, @LATE_MS@
+local FPS, STATS, AHEAD_MS, STARVE_MS, HORIZON, SOON, LIVE_PX, LATE_MS = @FPS@, @STATS@, @AHEAD_MS@, @STARVE_MS@, @HORIZON@, @SOON@, @LIVE_PX@, @LATE_MS@
 -- each atlas: its name, its pixels
 local ATLAS = {@ATLAS@}
 -- each shot: its id, its place in film.bin and its head's bytes, its frames
@@ -970,7 +978,8 @@ local SHOTS = {
 local NEED = {
 @NEED@
 }
--- each sound cue: its film ms, its sound (-1: every channel stopped), its channel
+-- each sound cue: its film ms, its sound (-1: every channel stopped), its channel, the step it
+-- plays from and how many steps it plays
 local CUES = {
 @CUES@
 }
@@ -982,14 +991,18 @@ local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
 local CX, EF, EL, NOFILM = nil, {}, {}, false
 local si, N, NE, SF, F, G, shown, work = 0, 0, 0, 0, 0, 0, 0, 0
 local T0, LOOP, loops = nil, 0, 0
-local drawn, dsum, dmax, psum, pmax, last, seen, lost = 0, 0, 0, 0, 0, nil, -1, 0
-local ni, nbase, live, NX, amax, rmax = 1, 0, {}, nil, 0, 0
+local drawn, dsum, dmax, psum, pmax, last, seen, lost, fresh = 0, 0, 0, 0, 0, nil, -1, 0, 0
+local ni, nbase, live, NX, amax, rmax, behind, stepped = 1, 0, {}, nil, 0, 0, 0, 0
 local ci, cn, clate, cskip, clmax = 1, 0, 0, 0, 0
+local M, EACH = {}, false
+
+-- the clock's cell i set to v, kept until the loop ends
+local function cell(i, v) M[i] = v end
 
 local function keep(k)
   local b = STATS * k
-  pmem(b, drawn) pmem(b + 1, dsum) pmem(b + 2, dmax) pmem(b + 3, psum) pmem(b + 4, pmax)
-  pmem(b + 6, amax) pmem(b + 7, rmax) pmem(b + 9, lost) pmem(b + 10, clmax)
+  cell(b, drawn) cell(b + 1, dsum) cell(b + 2, dmax) cell(b + 3, psum) cell(b + 4, pmax)
+  cell(b + 6, amax) cell(b + 7, rmax) cell(b + 9, lost) cell(b + 10, clmax) cell(b + 11, behind)
 end
 
 -- shot k's head read: {each list's first frame, its packed bytes, its ops
@@ -1087,13 +1100,16 @@ local function need()
   if ni > #NEED then ni, nbase = 1, nbase + LOOP end
 end
 
--- the film ahead made ready in ticks that paint nothing, until a tick has
--- spent AHEAD_MS (one step at least): each atlas drawn within HORIZON frames
--- while the live ones hold under LIVE_PX pixels (within SOON frames whatever
--- they hold), one a step, and the lists of the shot on screen not unpacked
--- yet, then the next shot's head and lists, one a step
-local function ahead()
-  local t0, t = time(), 0
+-- the film ahead made ready in each tick, until the tick (from t0, its
+-- painting too) has spent AHEAD_MS, one step at least in a tick that painted
+-- nothing or whose last step was STARVE_MS ago: each atlas drawn within HORIZON frames while the live ones hold
+-- under LIVE_PX pixels (within SOON frames whatever they hold), one a step,
+-- and the lists of the shot on screen not unpacked yet, then the next shot's
+-- head and lists, one a step
+local function ahead(t0, painted)
+  local t1, t = time(), 0
+  if painted and t1 - t0 >= AHEAD_MS and t1 - stepped < STARVE_MS then return end
+  stepped = t1
   repeat
     local s = time()
     local at = NEED[ni] + nbase
@@ -1115,7 +1131,7 @@ local function ahead()
       if t - s > rmax then rmax = t - s end
     end
   until t - t0 >= AHEAD_MS
-  work = work + time() - t0
+  work = work + time() - t1
 end
 
 -- draw list e of the shot painted into the picture P, an op at a time
@@ -1162,7 +1178,7 @@ local function paint(e)
       end
       if op == 6 then Pcirc(P, x, y, w, k) else Prect(P, x, y, w, h, k) end
     elseif op == 4 or op == 5 then
-      x, y, w, h, k, pos = sunpack("<hBhBB", S, pos)
+      x, y, w, h, k, pos = sunpack(op == 5 and "<hhhhB" or "<hBhBB", S, pos)
       if cp ~= 0 then Pfillp(P) cp = 0 end
       if op == 5 then Pline(P, x, y, w, h, k) else Prectb(P, x, y, w, h, k) end
     else
@@ -1183,7 +1199,9 @@ local function cut(k)
   if k > #SHOTS then
     k, SF, ci = 1, 0, 1
     loops = loops + 1
-    pmem(0, loops)
+    cell(0, loops)
+    for i, v in pairs(M) do pmem(i, v) end
+    M = {}
   elseif si > 0 then
     SF = SF + N
   end
@@ -1194,13 +1212,14 @@ local function cut(k)
   N = SHOTS[k][4]
   local t1 = time()
   local b = STATS * k
-  pmem(1, k) pmem(b + 5, t1 - t0)
-  pmem(b + 8, t0 - T0 - (loops * LOOP + SF) * 1000 // FPS)
-  amax, rmax, clmax, shown = 0, 0, 0, 0
+  cell(1, k) cell(b + 5, t1 - t0)
+  cell(b + 8, t0 - T0 - (loops * LOOP + SF) * 1000 // FPS)
+  amax, rmax, clmax, shown, behind = 0, 0, 0, 0, 0
   work = work + t1 - t0
 end
 
 function _init()
+  EACH = cfg("frame_cell", 0) ~= 0
   if read("film.bin", 0, 1) == "" then
     NOFILM = true
     return
@@ -1213,33 +1232,35 @@ function _init()
   repeat need() until nbase > 0 or NEED[ni] > HORIZON
 end
 
--- the sound cues the film has reached: each fired once, a cue LATE_MS late
--- or more (the film held up) skipped
+-- the sound cues the film has reached: each fired once (those of a loop's
+-- end before its cut back to the start), a cue LATE_MS late or more (the film
+-- held up) skipped
 local function cues(ms)
   while ci <= #CUES and CUES[ci] <= ms do
     local late = ms - CUES[ci]
     if late >= LATE_MS then
       cskip = cskip + 1
-      pmem(5, cskip)
+      cell(5, cskip)
     elseif CUES[ci + 1] < 0 then
       sound_stop()
     else
-      sfx(CUES[ci + 1], CUES[ci + 2])
+      sfx(CUES[ci + 1], CUES[ci + 2], CUES[ci + 3], CUES[ci + 4])
     end
     cn = cn + 1
-    pmem(3, cn)
+    cell(3, cn)
     if late > clmax then clmax = late end
     if late > clate then
       clate = late
-      pmem(4, clate)
+      cell(4, clate)
     end
-    ci = ci + 3
+    ci = ci + 5
   end
 end
 
 -- the film follows the clock: each tick shows the frame time() has reached,
--- its draw lists painted once, as the film comes to them (a late tick paints
--- every list it passed and shows only the last)
+-- its draw lists painted once, as the film comes to them (a late tick cuts
+-- past every shot it passed, paints every list of its shot it passed and
+-- shows only the last), then makes the film ahead ready
 function _update()
   if NOFILM then return end
   if not T0 then
@@ -1249,24 +1270,30 @@ function _update()
   local now = time() - T0
   G = now * FPS // 1000
   local f = G - loops * LOOP - SF
-  if f >= N then
+  cues(now - loops * LOOP * 1000 // FPS)
+  while f >= N do
     cut(si + 1)
     f = G - loops * LOOP - SF
+    cues(now - loops * LOOP * 1000 // FPS)
   end
-  cues(now - loops * LOOP * 1000 // FPS)
   F = f
-  while NEED[ni] + nbase <= G do need() end
-  if shown < NE and EF[shown + 1] <= f then
-    local t0 = time()
+  local tn = time()
+  while NEED[ni] + nbase <= G do
+    need()
+    behind = behind + 1
+  end
+  work = work + time() - tn
+  local t0, painted = time(), shown < NE and EF[shown + 1] <= f
+  if painted then
     repeat
       shown = shown + 1
       while #EL < shown do list(CX, #EL + 1) end
       paint(shown)
+      fresh = fresh + 1
     until shown >= NE or EF[shown + 1] > f
     work = work + time() - t0
-  else
-    ahead()
   end
+  ahead(t0, painted)
 end
 
 -- a draw is the picture's copy, and its ms the work since the last one too
@@ -1289,10 +1316,11 @@ function _draw()
     if p > pmax then pmax = p end
   end
   last = t0
+  if fresh > 1 then lost = lost + fresh - 1 end
+  fresh = 0
   if F ~= seen then
-    if F > seen + 1 then lost = lost + F - seen - 1 end
     seen = F
-    pmem(2, SF + F)
+    if EACH then pmem(2, SF + F) end
   end
 end
 """
@@ -1395,17 +1423,17 @@ def build(scene_dir, cart_dir, shots=None):
         part[island_sound.CHIME] = len(pcm)
     with open(os.path.join(cart_dir, "film.bin"), "wb") as f:
         f.write(blob)
-    lua = (PLAYER.replace("@LZ_MIN@", str(LZ_MIN)).replace("@READ@", str(READ)).replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS))
+    lua = (PLAYER.replace("@LZ_MIN@", str(LZ_MIN)).replace("@READ@", str(READ)).replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS)).replace("@STARVE_MS@", str(STARVE_MS))
            .replace("@ATLAS@", ", ".join('"%s", %d' % (n, w * h) for n, w, h in atlas_names)).replace("@SHOTS@", "\n".join(rows))
            .replace("@HORIZON@", str(int(HORIZON * doc["fps"]))).replace("@LATE_MS@", str(LATE_MS))
            .replace("@SOON@", str(int(SOON * doc["fps"]))).replace("@LIVE_PX@", str(LIVE_PX))
            .replace("@NEED@", "\n".join("  %d, %d, %d," % n for n in need))
-           .replace("@CUES@", "\n".join("  %d, %d, %d," % c for c in snd["cues"])))
+           .replace("@CUES@", "\n".join("  %d, %d, %d, %d, %d," % c for c in snd["cues"])))
     with open(os.path.join(cart_dir, "main.lua"), "w", encoding="utf-8") as f:
         f.write(lua)
     manifest = {
         "format": "moy-1", "version": VERSION, "title": TITLE, "id": CART_ID, "runtime": "lua", "main": "main.lua",
-        "canvas": "320x240", "extensions": ["moybyte.images"],
+        "canvas": "320x240", "fps": RATE, "extensions": ["moybyte.images"],
         "description": "Moybyte Island, a short film in 64 colours, drawn live with its sound.",
         "genre": "toy",
         "moybyte": {"type": "game", "system": True, "seed": False, "order": 136, "permissions": ["graphics", "audio"],

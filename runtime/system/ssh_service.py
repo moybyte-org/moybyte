@@ -18,8 +18,10 @@ serves its webhost, and the server rides them, holding, dialling and
 announcing nothing (`_leases`).
 
 Settings' Services turns the server off and on (`switch`): the settings
-row SWITCH, False while it is off, which a start reads, so a password set
-while it is off serves nothing until it is on again.
+row SWITCH, which a start reads, so a password set while it is off serves
+nothing until it is on. On a console it is off until a person turns it on,
+as the browser console's is (owner, 2026-11-10, #256); a Zero's is on
+until turned off.
 
 A stop asked from a session's own command (`passwd -d` over SSH) ends the
 server only after that session (moy_ssh.h, THE RUN), so the radio and the
@@ -29,7 +31,7 @@ PARK_MS. A start before then cancels the wake and keeps both.
   boot(ws)                 at the console's first frame: serve if a password is set
                            and the switch is on
   available()              whether this image carries the server
-  switched_on(ws)          Settings' switch: on unless turned off
+  switched_on(ws)          Settings' switch: off until turned on (a Zero's: on until turned off)
   switch(ws, on)           the switch kept, and the server started or stopped
   start(ws)                serve now: also when a browser's claim set the
                            password behind the VM (moy_webhost's `on_password`)
@@ -45,6 +47,9 @@ PARK_MS. A start before then cancels the wake and keeps both.
   default_name()           `moybyte-XXXX`, the name of a console with none set
   hostname(ws)             the mDNS name the console answers to
   rename(ws)               the name re-announced after Settings' Name changed
+  serving()                whether the server serves (allocates nothing)
+  in_session()             whether a connection is served now (allocates nothing)
+  announced()              the mDNS name announced now, or None
   status()                 (serving, sessions, signed in, refused) or None
   fingerprint(ws)          the host key's SHA256 fingerprint as OpenSSH prints it,
                            or None before the server first made its key
@@ -90,6 +95,7 @@ NAME_MAX = 63
 PREFIX = "moybyte"
 HOST_MAC = b"\x02\x00\x00\x00\xbe\xef"
 PARK_MS = 100
+PORT = 22                       # the port moy_ssh.start serves on
 SWITCH = "ssh"                  # system/settings: False while Settings' Services has it off
 NOT_RUN = 126                   # moy_proc_exit.h: a question asked, the line runs again
 PW_LINE = 256                   # the most of stdin a password is read from
@@ -235,9 +241,17 @@ def available():
     return _N is not None
 
 
-def switched_on(ws):
+def switched_on(ws, default=None):
+    """Settings' switch: off until turned on on a console (owner, 2026-11-10,
+    #256), on until turned off on a Zero (no lease: `_leases`), whose faces
+    SSH and its page are; `default` says which for a page reading a Zero's."""
+    if default is None:
+        default = not _leases(ws)
     system = getattr(ws, "system", None)
-    return system is None or system.get(SWITCH, True) is not False
+    if system is None:
+        return default
+    v = system.get(SWITCH, default)
+    return v is True or (v is not False and default)
 
 
 def switch(ws, on):
@@ -500,6 +514,19 @@ def passwd(d, a):
         return 2
     d.err("usage", "passwd | -S | -d | -l | -r ID|all")
     return 2
+
+
+def serving():
+    return _state["serving"]
+
+
+def in_session():
+    return _N is not None and _state["serving"] and _N.in_session()
+
+
+def announced():
+    """The name the console answers to on the network now, or None."""
+    return _state["name"]
 
 
 def status():

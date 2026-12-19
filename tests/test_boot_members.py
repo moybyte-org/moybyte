@@ -47,7 +47,7 @@ print(json.dumps({
     "resident": [m for m in %r if m in sys.modules or "runtime." + m in sys.modules],
     "editors": sorted(dirs.get("editors", ())),
     "screens": sorted(m for m in dirs.get("system", ()) if m.endswith("_ui")),
-    "tab": ws.menu_view, "parked": ws.web_parked}))
+    "tab": ws.menu_view}))
 """ % (LAZY, MODULES, RESIDENT)
 
 
@@ -57,7 +57,7 @@ def test_a_booted_desk_has_built_none_of_them(tmp_path):
     assert out.returncode == 0, out.stderr[-2000:]
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got == {"built": [], "loaded": [], "resident": list(RESIDENT),
-                   "editors": EDITORS_AT_BOOT, "screens": [], "tab": "cards", "parked": False}
+                   "editors": EDITORS_AT_BOOT, "screens": [], "tab": "cards"}
 
 
 def test_each_resident_module_says_why():

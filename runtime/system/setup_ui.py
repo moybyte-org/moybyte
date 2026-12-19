@@ -20,7 +20,7 @@ at a time:
 - Make (where Moy's Jump is on the shelf, and not on a kids desk without
   Editor Junior, which plays and does not make: `Home.makes`): the
   hand-over, Moy's Jump's cover as the home shows it, and Make a game: the
-  kid's own copy of Moy's Jump made (`CartManager.dup`) and opened to
+  kid's own copy of Moy's Jump (`Home.own_starter`) opened to
   change (`Workstation.open_in_editor`: Editor Junior where the glass holds
   it, the Editor else).
 
@@ -52,6 +52,9 @@ STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
 MODES = ("light", "dark")
 MODE_WORDS = ("Day", "Night")
 MODE_ICONS = ("sun", "moon")
+# The password step's why, in a household's words (Settings' page says SSH).
+PW_SAYS = ("A computer on your Wi-Fi asks for it before it opens this console. "
+           "%d characters or more." % _ssh.MIN_PASSWORD)
 _MOY_CLEAR = 11                     # the key round Moy's picture: a colour no Moy draws
 
 s = ui.state(
@@ -69,7 +72,6 @@ s = ui.state(
     name_hint="",
     named=False,
     pw_set=False,
-    pw_says="",
     kids=False,
     moy=ui.IMAGE,
     jump_pic=ui.IMAGE,
@@ -178,8 +180,6 @@ def _moy(sl):
 def opened():
     sl = _sl()
     s.name_hint = _ssh.default_name()
-    import password_ui
-    s.pw_says = password_ui.SAYS
     s.kids = sl.ws.kids_desk
     cart = sl.ws.home.starter()
     if cart is not None:
@@ -262,13 +262,12 @@ def name_kept():
 
 
 def make():
-    """Moy's Jump copied as the kid's own and the copy opened: the built-in
-    stays as it shipped, and a newer built-in's re-seed never replaces
-    what the kid made (moy_seed)."""
+    """The kid's own copy of Moy's Jump opened (`Home.own_starter`: the one
+    made before, else a new one): the built-in stays as it shipped, and a
+    newer built-in's re-seed never replaces what the kid made (moy_seed)."""
     sl = _sl()
     ws = sl.ws
-    cart = ws.home.starter()
-    own = None if cart is None else ws.carts.dup(cart)
+    own = ws.home.own_starter()
     sl.setup_done(None if own is None else lambda: ws.open_in_editor(own))
 
 
@@ -321,7 +320,7 @@ def hello():
 
 
 def look():
-    _head("Pick a look", "Colours for the whole console. Settings, Appearance has more.")
+    _head("Pick a look", "Colours for the whole console. Settings has more.")
     with ui.cards("themes", cur="card", current="theme", w="{@desk?112:66}",
                   h="{@desk?70:50}", flow=True):
         ui.card("use_theme", label="{.title}", image=".pic")
@@ -347,7 +346,7 @@ def name():
 
 
 def password():
-    _head("A password", "{pw_says}")
+    _head("A password", PW_SAYS)
     with ui.group("", look="card"):
         ui.info("Password", "{pw_set?Set:Not set}", icon="lock")
         ui.link("password_open")

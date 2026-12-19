@@ -11,6 +11,7 @@
       {"py": "hist(frame=SELF, top=40, phase=-1)", "hand": true},
       {"py": "phase(n=None)", "hand": true},
       {"py": "cache(on=None)", "hand": true},
+      {"py": "xip(addr=None, on=True)", "hand": true},
       {"py": "SELF", "hand": true},
       {"py": "FRAMES", "hand": true}
     ]

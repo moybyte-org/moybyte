@@ -162,15 +162,21 @@ static aud_clip_t *clip_of(uint32_t h) {
     return (aud_clip_t *)row;
 }
 
-static void trace(uint32_t h, int verb, int32_t a, int32_t b) {
+static void trace_row(uint32_t h, int verb, int32_t a, int32_t b, int32_t c, int32_t d) {
     if (!A.trace_on || A.trace == NULL || A.trace_n >= MOY_AUD_TRACE_ROWS) {
         return;
     }
-    int32_t *r = A.trace + 4u * A.trace_n++;
+    int32_t *r = A.trace + MOY_AUD_TRACE_COLS * A.trace_n++;
     r[0] = h ? (int32_t)(h & 0xffu) : -1;
     r[1] = verb;
     r[2] = a;
     r[3] = b;
+    r[4] = c;
+    r[5] = d;
+}
+
+static void trace(uint32_t h, int verb, int32_t a, int32_t b) {
+    trace_row(h, verb, a, b, 0, 0);
 }
 
 static int effective(const aud_sess_t *s) {
@@ -256,7 +262,7 @@ static void carry_quiet(moy_voice *v) {
 // The track's lane on channel `chan` taking sound `id` `pos` samples into its
 // row, where it would be had the row begun with it.
 static void carry_start(moy_audio *a, int chan, int id, int pos) {
-    moy_audio_sfx(a, id, chan);
+    moy_audio_sfx(a, id, chan, 0, 0);
     moy_voice *v = &a->v[chan];
     const moy_sfx_def *s = v->s;
     v->owner = 2;
@@ -584,10 +590,10 @@ static void trig_mark(const aud_sess_t *r) {
     }
 }
 
-int moy_aud_sfx(uint32_t s, int n, int chan) {
-    trace(s, MOY_AUD_T_SFX, n, chan);
+int moy_aud_sfx(uint32_t s, int n, int chan, int offset, int length) {
+    trace_row(s, MOY_AUD_T_SFX, n, chan, offset, length);
     VERB(s, r);
-    moy_audio_sfx(r->a, n, chan);
+    moy_audio_sfx(r->a, n, chan, offset, length);
     trig_mark(r);
     VERB_END();
 }
@@ -1106,7 +1112,7 @@ void moy_aud_stats_reset_max(void) {
 
 void moy_aud_trace_on(int on) {
     if (on && A.trace == NULL) {
-        A.trace = aud_alloc(MOY_AUD_TRACE_ROWS * 4u * sizeof(int32_t));
+        A.trace = aud_alloc(MOY_AUD_TRACE_ROWS * MOY_AUD_TRACE_COLS * sizeof(int32_t));
     }
     A.trace_on = on && A.trace != NULL;
     A.trace_n = 0;
@@ -1115,7 +1121,7 @@ void moy_aud_trace_on(int on) {
 size_t moy_aud_trace_read(int32_t *rows, size_t max) {
     size_t n = A.trace_n < max ? A.trace_n : max;
     if (n) {
-        memcpy(rows, A.trace, n * 4u * sizeof(int32_t));
+        memcpy(rows, A.trace, n * MOY_AUD_TRACE_COLS * sizeof(int32_t));
     }
     A.trace_n = 0;
     return n;

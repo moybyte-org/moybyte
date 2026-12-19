@@ -125,6 +125,14 @@ def the_event_rings_keep_their_records(board):
     assert alloc == 0, alloc
 
 
+# A test's services ended and its rows forgotten, then the scheduler given
+# back as the console's first frame leaves it (`scheduler.boot`): attached to
+# the console, its autostart services running. `reset` alone leaves it
+# detached (`SCHED.ws` None), which no console that booted is, and the
+# removal's own lookups of the console (`pkg.removed`) fail on it.
+SCHED_BACK = "S.SCHED.reset()\nS.boot(ws)"
+
+
 def the_scheduler_stops_a_runaway_service(board):
     """The cooperative scheduler (runtime/system/scheduler.py) over the real
     guard (native/moy_kernel/modmoy_guard.c) on glass: a service whose
@@ -136,7 +144,6 @@ def the_scheduler_stops_a_runaway_service(board):
     board.pyexec("import scheduler as S, sched_proc as P, sched_python as Y, moy_guard\n"
                  "ws._sq = (Y.MOY_BG_ABORT_US, P.MOY_SERVICE_STOP_MS)\n"
                  "Y.MOY_BG_ABORT_US = 50000\n"
-                 "P.MOY_SERVICE_STOP_MS = 100\n"
                  "SRC = 'import moybyte\\n"
                  "def spin():\\n    while True:\\n        pass\\n"
                  "def moy_start():\\n    moybyte.every(200, spin)\\n"
@@ -148,9 +155,10 @@ def the_scheduler_stops_a_runaway_service(board):
                  strict=True)
     try:
         time.sleep(2.5)
-        board.pyexec("import scheduler as S, moy_guard\n"
+        board.pyexec("import scheduler as S, sched_proc as P, moy_guard\n"
                      "p = S.SCHED.procs[ws._sp]\n"
                      "ws._sq2 = (p.strikes, p.state, moy_guard.can_abort())\n"
+                     "P.MOY_SERVICE_STOP_MS = 100\n"
                      "S.SCHED.stop(ws._sp)\n"
                      "ws._sq2 = ws._sq2 + (moy_guard.stats()[1] - ws._sa, p.code, "
                      "S.SCHED.wakes.count(ws._sp))",
@@ -164,8 +172,7 @@ def the_scheduler_stops_a_runaway_service(board):
         assert line is not None, "the desk did not answer after the aborts"
     finally:
         board.pyexec("import scheduler as S, sched_proc as P, sched_python as Y\n"
-                     "Y.MOY_BG_ABORT_US, P.MOY_SERVICE_STOP_MS = ws._sq\n"
-                     "S.SCHED.reset()",
+                     "Y.MOY_BG_ABORT_US, P.MOY_SERVICE_STOP_MS = ws._sq\n" + SCHED_BACK,
                      strict=True)
 
 
@@ -494,7 +501,7 @@ def a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board, board_dir):
         code, state, n = board.pyval("ws._lc", strict=True)
         assert (code, state, n) == (1, 1, 0), (code, state, n)
     finally:
-        board.pyexec("import scheduler as S\nS.SCHED.reset()", strict=True)
+        board.pyexec("import scheduler as S\n" + SCHED_BACK, strict=True)
 
 
 def stale_handle_is_refused_loudly(board):

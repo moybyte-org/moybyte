@@ -17,6 +17,7 @@
 #include "py/mperrno.h"
 #include "py/objarray.h"
 #include "py/persistentcode.h"
+#include "py/mphal.h"
 #include "py/reader.h"
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
@@ -26,6 +27,15 @@
 #include "soc/ext_mem_defs.h"
 #endif
 #include "py/runtime.h"
+
+// THE GIVE-BACK (moy_code.h) lowers LittleFS's count through lfs2_fs_grow,
+// which takes a smaller one only where littlefs is built with
+// LFS2_SHRINKNONRELOCATING, as this module's build gives every source of its
+// image (micropython.cmake, micropython.mk). MicroPython's qstr pass
+// (NO_QSTR) reads sources without a usermod's definitions.
+#if !defined(LFS2_SHRINKNONRELOCATING) && !defined(NO_QSTR)
+#error "the give-back needs littlefs's LFS2_SHRINKNONRELOCATING (native/moy_store/micropython.cmake)"
+#endif
 
 // THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
 // grows into, board.toml's [store] code_floor_kib; the unix port's medium
@@ -1430,7 +1440,13 @@ bool moy_code_room(lfs2_t *l) {
 }
 
 lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n) {
+    // where the write starts: an append's at the file's end, wherever the
+    // position stood (lfs2_file_write moves it there before it writes)
     lfs2_soff_t at = lfs2_file_tell(l, f);
+    if (at >= 0 && (f->flags & LFS2_O_APPEND)) {
+        lfs2_soff_t end = lfs2_file_size(l, f);
+        at = end > at ? end : at;
+    }
     lfs2_ssize_t r = lfs2_file_write(l, f, buf, n);
     while (r == LFS2_ERR_NOSPC && at >= 0 && moy_code_room(l)) {
         lfs2_size_t done = (lfs2_size_t)(lfs2_file_tell(l, f) - at);
@@ -1455,6 +1471,365 @@ int moy_lfs_close(lfs2_t *l, lfs2_file_t *f) {
     int r = (f->flags & LFS2_O_WRONLY) ? moy_lfs_sync(l, f) : 0;
     int c = lfs2_file_close(l, f);
     return r < 0 ? r : c;
+}
+
+// -- THE GIVE-BACK (moy_code.h) ---------------------------------------------------
+
+#define GIVE_PATH 256u                      // a path longer stays where it lies
+#define GIVE_DEPTH 8u                       // and so does a folder deeper
+
+static moy_code_given_t s_given;
+// Whether the root carries the stamp for the count the store has, and the
+// bytes this boot's removals freed since: a step of them clears it.
+static bool s_settled;
+static uint32_t s_freed;
+
+typedef struct {
+    lfs2_t *l;
+    uint32_t ceil;                          // the count to reach: a block at or past it moves
+    uint32_t want;                          // the measure: the most blocks one file to move takes
+    uint32_t files, blocks;                 // rewritten
+    uint32_t gcs;                           // the compactions of every pair
+    uint32_t n;                             // the count at the start
+    uint8_t *seen;                          // give_measure's bits, after the file's cache
+    bool move;                              // false: measure only
+    char path[GIVE_PATH];
+    struct lfs2_info info;
+    lfs2_dir_t dirs[GIVE_DEPTH];
+    lfs2_file_t f;
+    struct lfs2_file_config fcfg;
+} give_t;
+
+typedef struct {
+    uint8_t *seen;                          // a bit a block, the count's at the start
+    uint32_t n, used, top;
+} give_use_t;
+
+static int give_used(void *ctx, lfs2_block_t b) {
+    give_use_t *u = ctx;
+    if (b < u->n && !(u->seen[b / 8u] & (1u << (b % 8u)))) {
+        u->seen[b / 8u] |= (uint8_t)(1u << (b % 8u));
+        u->used++;
+    }
+    if (b + 1u > u->top) {
+        u->top = b + 1u;
+    }
+    return 0;
+}
+
+// The blocks LittleFS uses, each once (lfs2_fs_traverse reaches a folder's
+// pair from its parent too), and one past the highest of them.
+static int give_measure(give_t *g, uint32_t *used, uint32_t *top) {
+    give_use_t u = { g->seen, g->n, 0, 0 };
+    memset(g->seen, 0, (g->n + 7u) / 8u);
+    int rc = lfs2_fs_traverse(g->l, give_used, &u);
+    *used = u.used;
+    *top = u.top;
+    return rc;
+}
+
+// One past the highest block of a file's CTZ list, and its blocks: the list
+// as littlefs's lfs2_ctz_traverse walks it (its SPEC.md, "CTZ skip-lists"),
+// read through the medium's own callback.
+static int ctz_top(lfs2_t *l, lfs2_block_t head, lfs2_size_t size, uint32_t *top, uint32_t *n) {
+    *top = 0;
+    *n = 0;
+    if (size == 0) {
+        return 0;
+    }
+    uint32_t b = l->cfg->block_size - 8u;
+    uint32_t i = (size - 1u) / b;
+    if (i != 0) {
+        i = (size - 1u - 4u * ((uint32_t)__builtin_popcount(i - 1u) + 2u)) / b;
+    }
+    *n = i + 1u;
+    for (;;) {
+        if (head >= l->block_count) {
+            return LFS2_ERR_CORRUPT;
+        }
+        if (head + 1u > *top) {
+            *top = head + 1u;
+        }
+        if (i == 0) {
+            return 0;
+        }
+        uint32_t heads[2];
+        uint32_t count = 2u - (i & 1u);
+        int rc = l->cfg->read(l->cfg, head, 0, heads, count * 4u);
+        if (rc != 0) {
+            return rc;
+        }
+        if (count == 2u && heads[0] + 1u > *top) {
+            *top = heads[0] + 1u;
+        }
+        head = heads[count - 1u];
+        i -= count;
+    }
+}
+
+// The file at g->path: measured, or rewritten below the ceiling when a block
+// of it lies at or past it. A write at its offset 0 starts a new CTZ list,
+// and the close copies the rest of the old one after it and commits the new
+// one in one metadata commit (littlefs's lfs2_file_flush), so the file is
+// either all old or all new; its attributes are not touched.
+static int give_file(give_t *g) {
+    int rc = lfs2_file_opencfg(g->l, &g->f, g->path, g->move ? LFS2_O_RDWR : LFS2_O_RDONLY,
+                               &g->fcfg);
+    if (rc != 0) {
+        return rc;
+    }
+    uint32_t top = 0, n = 0;
+    if (!(g->f.flags & LFS2_F_INLINE)) {
+        rc = ctz_top(g->l, g->f.ctz.head, g->f.ctz.size, &top, &n);
+    }
+    bool high = rc == 0 && top > g->ceil;
+    if (high && !g->move) {
+        g->want = n > g->want ? n : g->want;
+    } else if (high) {
+        uint8_t c;
+        lfs2_ssize_t r = lfs2_file_read(g->l, &g->f, &c, 1);
+        if (r == 1) {
+            r = lfs2_file_seek(g->l, &g->f, 0, LFS2_SEEK_SET);
+        }
+        if (r == 0) {
+            r = lfs2_file_write(g->l, &g->f, &c, 1);
+        }
+        rc = r < 0 ? (int)r : r == 1 ? 0 : LFS2_ERR_IO;
+        moy_store_tick();
+    }
+    int c = lfs2_file_close(g->l, &g->f);
+    rc = rc != 0 ? rc : c;
+    if (rc == 0 && high && g->move) {
+        g->files++;
+        g->blocks += n;
+    }
+    return rc;
+}
+
+// Every regular file in the store, depth first, through give_file. A path
+// longer than GIVE_PATH or deeper than GIVE_DEPTH is passed over: its blocks
+// stay, and the count stops above them.
+static int give_files(give_t *g) {
+    uint32_t len[GIVE_DEPTH];
+    int depth = 0;
+    strcpy(g->path, "/");
+    len[0] = 1;
+    int rc = lfs2_dir_open(g->l, &g->dirs[0], "/");
+    if (rc != 0) {
+        return rc;
+    }
+    while (depth >= 0) {
+        rc = lfs2_dir_read(g->l, &g->dirs[depth], &g->info);
+        if (rc <= 0) {
+            if (rc < 0) {
+                break;
+            }
+            lfs2_dir_close(g->l, &g->dirs[depth--]);
+            continue;
+        }
+        rc = 0;
+        const char *nm = g->info.name;
+        size_t n = strlen(nm);
+        uint32_t at = len[depth];
+        if ((nm[0] == '.' && (n == 1 || (n == 2 && nm[1] == '.'))) || at + n + 2u > GIVE_PATH) {
+            continue;
+        }
+        memcpy(g->path + at, nm, n + 1u);
+        if (g->info.type == LFS2_TYPE_DIR) {
+            if ((uint32_t)depth + 1u >= GIVE_DEPTH) {
+                continue;
+            }
+            rc = lfs2_dir_open(g->l, &g->dirs[depth + 1], g->path);
+            if (rc != 0) {
+                break;
+            }
+            depth++;
+            g->path[at + n] = '/';
+            g->path[at + n + 1u] = '\0';
+            len[depth] = at + (uint32_t)n + 1u;
+        } else if ((rc = give_file(g)) != 0) {
+            break;
+        }
+    }
+    while (depth >= 0) {
+        lfs2_dir_close(g->l, &g->dirs[depth--]);
+    }
+    return rc;
+}
+
+static int give_stamp(lfs2_t *l, uint32_t count) {
+    int rc = lfs2_setattr(l, "/", MOY_CODE_GIVE_ATTR, &count, sizeof(count));
+    s_settled = rc == 0;
+    s_freed = 0;
+    return rc;
+}
+
+// The allocator from the bottom of the store, its checkpoint whole.
+static void give_window(lfs2_t *l) {
+    l->lookahead.start = 0;
+    drop_window(l);
+}
+
+// Moves what lies at or past g->ceil below it, the medium refusing every
+// erase there meanwhile: the files, then the metadata pairs, through
+// littlefs's garbage pass with every pair over its compaction threshold (a
+// compaction writes one block of its pair, so a pair takes two). A pass runs
+// on one allocator checkpoint, which the refused blocks spend, so its NOSPC
+// starts the next from the bottom while the passes still move something. A
+// file's NOSPC stops the moving: what it reached is kept, and the count stops
+// above what did not move.
+static int give_move(give_t *g, uint32_t *top) {
+    lfs2_t *l = g->l;
+    struct lfs2_config *cfg = (struct lfs2_config *)l->cfg;
+    lfs2_size_t thresh = cfg->compact_thresh;
+    uint32_t used, was = 0xffffffffu;
+    int rc = 0;
+    moy_kvol_ceiling(g->ceil);
+    for (int round = 0; round < 3 && rc == 0; round++) {
+        give_window(l);
+        g->move = true;
+        rc = give_files(g);
+        cfg->compact_thresh = 1;
+        for (int k = 0; k < 6 && rc == 0; k++) {
+            if ((rc = give_measure(g, &used, top)) != 0 || *top <= g->ceil
+                || (k >= 2 && *top >= was)) {
+                break;                      // done, or two passes moved nothing more
+            }
+            was = k >= 1 ? *top : was;
+            give_window(l);
+            rc = lfs2_fs_gc(l);
+            g->gcs++;
+            rc = rc == LFS2_ERR_NOSPC ? 0 : rc;
+        }
+        cfg->compact_thresh = thresh;
+        if (rc != 0 || (rc = give_measure(g, &used, top)) != 0 || *top <= g->ceil) {
+            break;
+        }
+    }
+    moy_kvol_ceiling(0);
+    drop_window(l);
+    return rc == LFS2_ERR_NOSPC ? give_measure(g, &used, top) : rc;
+}
+
+// A header the walk would take for an extent, in blocks littlefs gave back:
+// it was a file's bytes, so it is dropped.
+static void give_sweep(uint32_t from, uint32_t to) {
+    area_t a;
+    if (!area_of(&a)) {
+        return;
+    }
+    for (uint32_t at = from * MOY_CODE_SECTOR; at < to * MOY_CODE_SECTOR; at += MOY_CODE_SECTOR) {
+        if (head_at(&a, at) != NULL && live(&a, at)) {
+            moy_code_drop(at);
+        }
+    }
+}
+
+// The give-back past the warm check: measures, moves and lowers the count
+// (moy_code.h, THE GIVE-BACK). 0, or the littlefs error it stopped at.
+static int give_run(lfs2_t *l, give_t *g, moy_code_given_t *r) {
+    uint32_t top;
+    int rc = give_measure(g, &r->used, &top);
+    if (rc != 0) {
+        return rc;
+    }
+    // the count to reach: what the store uses, and room past it for a step
+    // and for the largest file to move, which is written whole before its
+    // old blocks go
+    g->ceil = r->used + MOY_CODE_STEP;
+    if (top > g->ceil) {
+        if ((rc = give_files(g)) != 0) {
+            return rc;
+        }
+        g->ceil = r->used + (g->want > MOY_CODE_STEP ? g->want : MOY_CODE_STEP);
+    }
+    r->state = 1;
+    if (g->ceil + MOY_CODE_STEP > l->block_count) {
+        return give_stamp(l, l->block_count);   // not a step to gain
+    }
+    if (top > g->ceil) {
+        rc = give_move(g, &top);
+        r->files = g->files;
+        r->blocks = g->blocks;
+        r->gcs = g->gcs;
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    uint32_t count = g->ceil > top ? g->ceil : top;
+    if (count + MOY_CODE_STEP > l->block_count) {
+        return give_stamp(l, l->block_count);   // what stayed holds the count
+    }
+    uint32_t was = l->block_count;
+    // lfs2_fs_grow takes the smaller count (LFS2_SHRINKNONRELOCATING, the
+    // guard at the top of this file), traversing for a block past it itself;
+    // this traversal is the give-back's own, and the count it measures.
+    drop_window(l);
+    rc = give_measure(g, &r->used, &top);
+    if (rc == 0 && top <= count) {
+        rc = lfs2_fs_grow(l, count);
+    }
+    drop_window(l);
+    if (rc != 0 || l->block_count != count) {
+        return rc;
+    }
+    give_sweep(count, was);
+    r->state = 2;
+    return give_stamp(l, count);
+}
+
+void moy_code_give(lfs2_t *l) {
+    moy_code_given_t r = { 0, l->block_count, l->block_count, 0, 0, 0, 0, 0 };
+    mp_uint_t t0 = mp_hal_ticks_ms();
+    area_t a;
+    uint32_t stamp = 0;
+    s_settled = false;
+    s_freed = 0;
+    // a step to gain past a step of room kept, over the first step
+    if (!area_of(&a) || a.raw.lfs != l || l->block_count <= 2u * MOY_CODE_STEP) {
+        // no area, or nothing to give
+    } else if (lfs2_getattr(l, "/", MOY_CODE_GIVE_ATTR, &stamp, sizeof(stamp))
+               == (lfs2_ssize_t)sizeof(stamp) && stamp == l->block_count) {
+        s_settled = true;
+    } else if (l->mlist != NULL) {
+        r.state = -MP_EBUSY;
+    } else {
+        size_t n = sizeof(give_t) + l->cfg->cache_size + (l->block_count + 7u) / 8u;
+        give_t *g = moy_store_alloc(n);
+        if (g == NULL) {
+            r.state = -MP_ENOMEM;
+        } else {
+            g->l = l;
+            g->n = l->block_count;
+            g->fcfg.buffer = g + 1;
+            g->seen = (uint8_t *)(g + 1) + l->cfg->cache_size;
+            int rc = give_run(l, g, &r);
+            if (rc != 0) {
+                r.state = rc;
+            }
+            moy_store_free(g, n);
+        }
+    }
+    r.after = l->block_count;
+    r.ms = (uint32_t)(mp_hal_ticks_ms() - t0);
+    s_given = r;
+}
+
+const moy_code_given_t *moy_code_given(void) {
+    return &s_given;
+}
+
+int moy_lfs_remove(lfs2_t *l, const char *path) {
+    struct lfs2_info info;
+    uint32_t size = s_settled && lfs2_stat(l, path, &info) == 0 ? info.size : 0u;
+    int rc = lfs2_remove(l, path);
+    if (rc == 0 && s_settled && (s_freed += size) >= MOY_CODE_STEP * MOY_CODE_SECTOR) {
+        area_t a;
+        if (area_of(&a) && a.raw.lfs == l && lfs2_removeattr(l, "/", MOY_CODE_GIVE_ATTR) == 0) {
+            s_settled = false;
+        }
+    }
+    return rc;
 }
 
 // -- the module -------------------------------------------------------------------
@@ -1491,6 +1866,35 @@ static mp_obj_t mod_floor(size_t n_args, const mp_obj_t *args) {
     return mp_obj_new_int_from_uint(floor);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_floor_obj, 0, 1, mod_floor);
+
+static mp_obj_t given_obj(void) {
+    const moy_code_given_t *r = moy_code_given();
+    mp_obj_t t[8] = { mp_obj_new_int(r->state), mp_obj_new_int_from_uint(r->before),
+                      mp_obj_new_int_from_uint(r->after), mp_obj_new_int_from_uint(r->used),
+                      mp_obj_new_int_from_uint(r->files), mp_obj_new_int_from_uint(r->blocks),
+                      mp_obj_new_int_from_uint(r->gcs), mp_obj_new_int_from_uint(r->ms) };
+    return mp_obj_new_tuple(8, t);
+}
+
+// given() -> (state, blocks before, blocks after, used, files, their blocks,
+// metadata compactions, ms): what the mount's give-back did (moy_code.h, THE GIVE-BACK).
+static mp_obj_t mod_given(void) {
+    return given_obj();
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_given_obj, mod_given);
+
+// give() -> given()'s tuple: the give-back run now, as the mount runs it;
+// with a file open it answers state -EBUSY.
+static mp_obj_t mod_give(void) {
+    moy_kvol_raw_t raw;
+    moy_store_lock();
+    if (moy_kvol_raw(&raw)) {
+        moy_code_give(raw.lfs);
+    }
+    moy_store_unlock();
+    return given_obj();
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_give_obj, mod_give);
 
 static int list_one(void *ctx, const moy_code_ext_t *x) {
     mp_obj_t t[7] = {
@@ -1954,6 +2358,8 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_code)},
     {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
     {MP_ROM_QSTR(MP_QSTR_floor), MP_ROM_PTR(&mod_floor_obj)},
+    {MP_ROM_QSTR(MP_QSTR_give), MP_ROM_PTR(&mod_give_obj)},
+    {MP_ROM_QSTR(MP_QSTR_given), MP_ROM_PTR(&mod_given_obj)},
     {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
     {MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&mod_stats_obj)},
     {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},

@@ -6,6 +6,8 @@
 //   MOY_AIR        the air's UDP port on 127.0.0.1 (no air: the link refuses to start)
 //   MOY_AIR_MAC    this twin's station MAC, 12 hex digits
 //   MOY_AIR_CH     the channel its station is associated on (default 1)
+//   MOY_AIR_RSSI   the signal (dBm) every frame it hears is measured at
+//                  (unset: its radio reports none)
 //
 // A twin's datagram to the air is its MAC, the destination's and the
 // payload; the air's to a twin is the sender's MAC and the payload. A start
@@ -143,8 +145,14 @@ int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap) {
 }
 
 bool moy_link_last_rssi(int8_t *out) {
-    (void)out;
-    return false;
+    const char *r = getenv("MOY_AIR_RSSI");
+    if (r == NULL) {
+        return false;
+    }
+    if (out != NULL) {
+        *out = (int8_t)atoi(r);
+    }
+    return true;
 }
 
 void moy_link_stats(moy_link_stats_t *s) {

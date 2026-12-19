@@ -1008,7 +1008,7 @@ after a visit to the full Editor.
 | a level's width | the cart's setting `screens<n>` (§6.1), read with `setting` |
 | the doors | the starter's hidden code |
 | the challenges | the manifest's Junior field (§8.3) |
-| stars | the console's settings (`junior_stars`), keyed by the cart's path, never the cart |
+| stars | the console's settings (`junior_stars`), keyed by the cart's path, never the cart; the cart's removal forgets them (`pkg.removed`) |
 | dismissed hints | Junior's session, never kept |
 
 ### 8.3 The manifest's Junior field

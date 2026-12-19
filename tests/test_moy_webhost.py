@@ -710,6 +710,18 @@ def test_the_chunked_wire_format_is_well_formed(serving):
     assert json.loads(b"".join(_chunks(got)))["hop.moy/pmem.bin"] == {"b": SAVES_B64}
 
 
+def test_a_request_makes_a_page_with_the_console_until_the_host_stops(serving):
+    """`browsing` (moy_web_page): a request served says a page is with the
+    console, which the bar's status item lights for, and a stopped host has
+    none."""
+    h = serving()
+    assert h.browsing is False
+    _exchange(h, b"GET /sync HTTP/1.1\r\n\r\n")
+    assert h.browsing is True
+    h.stop()
+    assert h.browsing is False
+
+
 def test_a_post_body_split_across_packets_is_read_whole(serving):
     h = serving()
     body = json.dumps({"v": 1, "ops": [{"p": "hop.moy/main.py",
@@ -1468,8 +1480,9 @@ def test_no_board_grows_a_private_link_wait():
 
 
 # ---------------------------------------------------------------------------
-# WASM MODE (#197): the pairing link, the parked connection screen, and
-# PLAY ON DEVICE. A SWITCH and not a session -- see runtime/system/web_console_ui.py.
+# THE BROWSER CONSOLE (#197, #256): the pairing link, the switch that serves
+# in the background while the glass stays live, the connection screen, and
+# PLAY ON DEVICE -- see runtime/system/web_console.py.
 # ---------------------------------------------------------------------------
 
 
@@ -1572,20 +1585,62 @@ def test_the_url_spells_the_port_unless_it_is_the_default(tmp_path):
 
 # -- the switch --------------------------------------------------------------
 
-def test_turning_the_row_on_parks_the_glass_and_off_returns_it(tmp_path):
-    """Wasm mode IS the toggle (owner call, 2026-08-25). No heartbeat, no
-    session object: while it is on the glass shows how to reach the browser,
-    and turning it off gives the console back."""
+def test_turning_the_switch_on_serves_and_shows_how_to_pair_and_off_stops(tmp_path):
+    """The browser console is a background service, as SSH is (owner,
+    2026-11-10, #256): the switch on serves and shows the connection screen,
+    kept across a reboot; off stops it and keeps that too."""
+    import web_console
     ws = _mode_ws(tmp_path)
-    assert ws.wm.top_kind() == "launcher"
+    assert not ws.web.switched_on(), "off until turned on"
     ws.web.toggle()
-    assert ws.wm.top_kind() == "webconsole" and ws.web.parked is True
+    assert ws.web.serving() and ws.wm.top_kind() == "webconsole"
+    assert ws.system.get(web_console.SWITCH) is True
     ws.web.toggle()
-    assert ws.wm.top_kind() == "launcher" and ws.web.parked is False
-    assert ws.web.serving() is False
+    assert not ws.web.serving() and ws.wm.top_kind() != "webconsole"
+    assert ws.system.get(web_console.SWITCH) is False
 
 
-def test_a_failed_start_does_not_park(tmp_path):
+def test_the_glass_stays_live_while_it_serves(tmp_path):
+    """Leaving the connection screen leaves the server serving, and the
+    launcher and a cart are the glass's again: nothing re-routes home to it."""
+    ws = _mode_ws(tmp_path)
+    ws.open_settings()
+    ws.web.toggle()
+    ws.web.leave()
+    assert ws.web.serving() and ws.wm.top_kind() == "settings"
+    ws.home.go_home()
+    assert ws.wm.top_kind() == "launcher" and ws.web.serving()
+    assert ws.home.launch_named("Star Catcher") == "Star Catcher"
+    ws.spine.exit_to_caller()
+    assert ws.wm.top_kind() == "launcher" and ws.web.serving()
+
+
+def test_the_switch_starts_at_boot_without_a_screen(tmp_path):
+    """A console whose switch is on serves from its first frame and shows
+    nothing: the screen is for a person who just turned it on."""
+    import web_console
+    ws = _mode_ws(tmp_path)
+    ws.system.set(web_console.SWITCH, True)
+    ws.boot_services()
+    assert ws.web.serving() and ws.wm.top_kind() != "webconsole"
+
+
+def test_the_settings_row_is_a_switch_and_services_lists_it(tmp_path):
+    """Settings' Browser console row is the switch, and Services' row the
+    same switch: either turns the server on and off."""
+    import console_services as CS
+    ws = _mode_ws(tmp_path)
+    row = [r for r in CS.listed(ws) if r["id"] == CS.WEB]
+    assert row and row[0]["on"] is False and row[0]["group"] == CS.CONSOLE
+    CS.turn(ws, CS.WEB, True)
+    assert ws.web.serving() and ws.wm.top_kind() != "webconsole", \
+        "Services turned it on and left its page"
+    assert [r["on"] for r in CS.listed(ws) if r["id"] == CS.WEB] == [True]
+    CS.turn(ws, CS.WEB, False)
+    assert not ws.web.serving() and not ws.web.switched_on()
+
+
+def test_a_failed_start_shows_no_screen(tmp_path):
     """The failure's reason is readable in exactly one place -- the Settings row
     -- so a start that could not bring WiFi up must leave the kid looking at
     it, not at a connection screen for a console nobody can reach."""
@@ -1593,7 +1648,7 @@ def test_a_failed_start_does_not_park(tmp_path):
     ws.webhost = _ModeHost(fail="no wifi")
     ws.open_settings()
     ws.web.toggle()
-    assert ws.wm.top_kind() == "settings" and ws.web.parked is False
+    assert ws.wm.top_kind() == "settings"
     assert ws.web.why() == "Can't start: no wifi"
 
 
@@ -1662,11 +1717,11 @@ def test_the_goodbye_window_keeps_the_radio_until_the_socket_closes(tmp_path):
     ws.webhost = h
     ws.spine.wifi_hold("web")
     h.start(ip="10.0.0.5")
-    ws.web.park()
+    ws.web.show()
 
     ws.web.stop()                   # the connection screen's TURN OFF
     assert h.serving is False and h.closing == "off"
-    assert not ws.web.parked
+    assert ws.wm.top_kind() != "webconsole"
     assert "web" in ws.leases.holders(), "let go before the goodbye was said"
     assert ws.wifi.radio is True
 
@@ -1691,54 +1746,9 @@ def test_every_board_wires_the_release_to_the_socket(tmp_path):
     assert ws.leases.holders() == [] and ws.wifi.radio is False
 
 
-def test_park_sets_the_flag_before_it_hands_the_glass_over(tmp_path):
-    """ORDER, not just outcome. `go_home` is what routes to the connection
-    screen and it decides by reading the flag, so a park that called it first
-    would leave the glass on the launcher with the mode on. The screen's entry
-    state is cleared here too -- nothing in the router calls a
-    Layer's `on_enter`."""
-    ws = _mode_ws(tmp_path)
-    seen = []
-    ws.web.ui.on_enter = lambda: seen.append(("on_enter", ws.web.parked))
-    ws.home.go_home = lambda: seen.append(("go_home", ws.web.parked))
-    ws.web.park()
-    assert seen == [("on_enter", True), ("go_home", True)]
-
-
-def test_go_home_re_parks_exactly_while_the_flag_is_set(tmp_path):
-    """The other half: every door back to the launcher funnels through go_home,
-    so the flag is the only thing that has to be right for a browser-launched
-    cart, the bar's X, a crash and the pause menu's Quit to all land back here."""
-    ws = _mode_ws(tmp_path)
-    ws.web.parked = True
-    ws.home.go_home()
-    assert ws.wm.top_kind() == "webconsole"
-    ws.web.parked = False
-    ws.home.go_home()
-    assert ws.wm.top_kind() == "launcher"
-
-
-def test_turn_off_stops_the_host_before_it_gives_the_glass_back(tmp_path):
-    """ORDER again, and the reason the mode exists: unparking first would put a
-    kid on a launcher over a store a browser is still free to write."""
-    ws = _mode_ws(tmp_path)
-    ws.web.toggle()
-    seen = []
-    unpark = ws.web.unpark
-
-    def _unpark():
-        seen.append(ws.web.serving())
-        unpark()
-
-    ws.web.unpark = _unpark
-    ws.web.stop()
-    assert seen == [False], "the glass came back while the host still served"
-    assert ws.web.parked is False and ws.web.serving() is False
-
-
-def test_the_parked_screen_owns_the_glass_and_claims_every_event(tmp_path):
-    """A parked surface that let events through would route them to a launcher
-    the kid cannot see."""
+def test_the_connection_screen_claims_every_event(tmp_path):
+    """A full-screen surface that let events through would route them to a
+    launcher the kid cannot see."""
     ws = _mode_ws(tmp_path)
     ws.web.toggle()
     layer = ws.content_layer()
@@ -1747,7 +1757,7 @@ def test_the_parked_screen_owns_the_glass_and_claims_every_event(tmp_path):
     assert layer in ws.wm.draw_stack()
 
 
-def test_the_parked_screen_is_static_so_the_redraw_gate_closes(tmp_path):
+def test_the_connection_screen_is_static_so_the_redraw_gate_closes(tmp_path):
     """#44: nothing here animates, so an idle connection screen costs the board
     zero painted frames -- and it may sit on a desk for an hour."""
     ws = _mode_ws(tmp_path)
@@ -1811,19 +1821,18 @@ def test_the_page_always_shows_the_address_and_how_to_sign_in(tmp_path, monkeypa
     assert not any("#t=" in t for t, _f in said if isinstance(t, str))
 
 
-def test_back_and_the_turn_off_button_turn_it_off(tmp_path):
-    """The toggle that got here lives in Settings, and Settings is behind this
-    screen -- a mode with no visible way out is a trap. Back (K on the
-    T-Deck, Esc) turns it off; a touch glass adds the button."""
+def test_back_leaves_and_the_turn_off_button_turns_it_off(tmp_path):
+    """Back (K on the T-Deck, Esc, B) goes back to Settings with the server
+    serving on; the page's Turn off button turns the switch off."""
     ws = _mode_ws(tmp_path)
+    ws.open_settings()
     ws.web.toggle()
     ws.web.ui.handle_input(_Back())
-    assert ws.web.serving() is False
-    assert ws.wm.top_kind() == "launcher"
-    ws.web.toggle()
+    assert ws.web.serving() is True and ws.wm.top_kind() == "settings"
+    ws.web.show()
     _turn_off_by_its_button(ws)
-    assert ws.web.serving() is False
-    assert ws.wm.top_kind() == "launcher"
+    assert ws.web.serving() is False and not ws.web.switched_on()
+    assert ws.wm.top_kind() == "settings"
 
 
 def test_turn_off_still_turns_OFF_when_the_host_died_underneath(tmp_path):
@@ -1831,13 +1840,15 @@ def test_turn_off_still_turns_OFF_when_the_host_died_underneath(tmp_path):
     somewhere else, `toggle_webhost` reads "not serving" and STARTS it -- a
     way out that turns it on, on the one screen whose whole job is being the
     way out."""
+    import web_console_ui
     ws = _mode_ws(tmp_path)
+    ws.open_settings()
     ws.web.toggle()
     ws.webhost.stop()                        # the host dies under the screen
-    assert ws.web.serving() is False and ws.web.parked is True
-    ws.web.ui.handle_input(_Back())
+    assert ws.web.serving() is False and ws.wm.top_kind() == "webconsole"
+    ws.web.ui.page().run(web_console_ui.turn_off, action="turn_off")
     assert ws.web.serving() is False, "turning it off restarted the host"
-    assert ws.wm.top_kind() == "launcher"
+    assert ws.wm.top_kind() == "settings"
 
 
 def test_the_qr_encodes_the_paired_url(tmp_path):
@@ -1853,23 +1864,21 @@ def test_the_qr_encodes_the_paired_url(tmp_path):
     assert ws.web.ui.matrix("http://10.0.0.9/#t=AAAAAAAAAAAAAAAAAAAAAA&b=AAAAAAAAAAA") != first
 
 
-def test_the_windowed_tier_parks_FULLSCREEN_not_in_a_window(tmp_path):
-    """Windows exist only above the desk (#105), so parking leaves the make
-    world and the play world presents this fullscreen with no special case. A
-    connection screen inside a draggable window would be a QR a kid can hide
-    behind another window."""
+def test_the_desk_stays_home_while_it_serves(tmp_path):
+    """On the windowed tier the switch leaves the desk where it is: the
+    connection screen comes and goes over it, and the desk is home."""
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
     ws.webhost = _ModeHost()
     ws.home.open_desk()
-    assert ws.wm.desk_open() is True
     ws.web.toggle()
     assert ws.wm.top_kind() == "webconsole"
-    assert ws.wm.desk_open() is False, "the connection screen became a window"
+    ws.web.leave()
+    ws.home.go_home()
+    assert ws.wm.desk_open() is True and ws.web.serving()
     ws.web.toggle()
     assert ws.wm.desk_open() is True, "the desk is home on this tier"
-    assert "webconsole" not in ws.wm.stack.kinds(), \
-        "the connection screen stayed under the desk"
+    assert "webconsole" not in ws.wm.stack.kinds()
 
 
 # -- PLAY ON DEVICE ----------------------------------------------------------
@@ -2098,30 +2107,18 @@ def test_launch_named_never_picks_a_pseudo_tile(tmp_path):
                          for c in ws.launcher.items)
 
 
-def test_a_cart_launched_from_the_browser_exits_BACK_to_the_screen(tmp_path):
-    """The other half of the switch. Every return-to-the-launcher path funnels
-    through go_home, so the exit gesture, the bar's X and a crash all land back
-    on the connection screen rather than on a shelf the browser is rewriting."""
+def test_a_cart_launched_from_the_browser_exits_to_its_caller(tmp_path):
+    """PLAY ON DEVICE runs the cart on the glass, whose exit is the glass's
+    own (the launcher), the host serving on."""
     ws = _mode_ws(tmp_path)
     ws.web.toggle()
+    ws.web.leave()
+    ws.home.go_home()
     assert ws.home.launch_named("Star Catcher") == "Star Catcher"
     assert ws.wm.top_kind() == "desktop", "the cart did not start"
     ws.spine.exit_to_caller()
-    assert ws.wm.top_kind() == "webconsole"
-    assert ws.web.serving() is True, "the exit stopped the host"
-
-
-def test_leaving_the_mode_from_inside_a_cart_gives_the_console_back(tmp_path):
-    """The switch stays authoritative mid-run: turning the row off while a
-    browser-launched cart plays must clear the mode, not leave the flag set for
-    the next exit to trip over."""
-    ws = _mode_ws(tmp_path)
-    ws.web.toggle()
-    ws.home.launch_named("Star Catcher")
-    ws.web.toggle()
-    assert ws.web.parked is False
-    ws.spine.exit_to_caller()
     assert ws.wm.top_kind() == "launcher"
+    assert ws.web.serving() is True, "the exit stopped the host"
 
 
 def test_the_dev_channel_run_uses_the_same_lookup():
@@ -2149,8 +2146,8 @@ def test_a_stop_with_a_reason_keeps_answering_to_give_it(tmp_path):
     h.stop(why="off")
     assert h.serving is False, (
         "`serving` is the console's notion of the feature being ON -- the row "
-        "reads it and web_console unparks the glass on it, so holding it true "
-        "would leave a kid staring at a parked screen for the whole window")
+        "reads it, so holding it true would show the switch on for the whole "
+        "window after it was turned off")
     assert h.closing == "off", "the socket has to outlive `serving` to say why"
     r = h.handle_http("GET", "/carts.json", b"")
     assert b"503" in r.split(b"\r\n")[0]
@@ -2329,22 +2326,21 @@ def test_turning_a_join_off_ends_it_and_lets_the_radio_go(tmp_path):
     nb._link(None)
 
 
-def test_the_console_parks_when_the_join_arrives_and_not_before(tmp_path):
+def test_the_screen_shows_when_the_join_arrives_and_not_before(tmp_path):
     ws = _ws(tmp_path)
     nb._link(None)
     ws.webhost = cw.make_webhost(ws, str(_store(tmp_path)), port=free_port())
     ws.web.toggle()
-    assert ws.webhost.joining and not ws.web.parked
+    assert ws.webhost.joining and ws.wm.top_kind() != "webconsole"
     assert ws.web.label() == "JOINING..."
     nb._link("10.2.0.4")
     ws.webhost.poll()
     try:
-        assert ws.web.parked and ws.web.serving()
-        assert nb.wc_state()[1] is True, "the park is the kernel's flag"
+        assert ws.web.serving() and ws.wm.top_kind() == "webconsole"
     finally:
         ws.web.toggle()
         nb._link(None)
-    assert not ws.web.parked and ws.web.label() == "OFF"
+    assert ws.wm.top_kind() != "webconsole" and ws.web.label() == "OFF"
 
 
 def test_the_goodbye_ends_with_the_switch_off(tmp_path):

@@ -216,6 +216,7 @@ def test_settings_appearance_row_opens_the_one_picker(tmp_path):
     drv.frame(1 / 30)          # the change shows at the frame after the pick
     assert ws.look.wallpaper_id != before
     ws.look.commit()
+    ws.prefs.write_now()       # the write-behind's write, landed
     assert moy_carts.load_system(carts_dir).get("theme") == "custom"
 
 
@@ -355,6 +356,7 @@ def test_brightness_and_name_are_stored(tmp_path):
     _type_name(ws, drv, "Kit")
     _focus_row(ws, drv, "volume")
     assert not ws.input.text_mode
+    ws.prefs.write_now()                    # the reboot's way out
     again = host_app.build_workstation(str(tmp_path / "carts"))
     assert again.system.get("brightness") == 7
     assert again.system.get("name") == "Kit"
@@ -375,8 +377,12 @@ def _type_name(ws, drv, text):
         drv.frame(1 / 30)
 
 
-def _stored_name(tmp_path):
+def _stored_name(tmp_path, ws):
+    """The Name on the card once the write a commit made due has landed
+    (system_store's write-behind: the next quiet frame, a second, or a way
+    out)."""
     from runtime import moy_carts
+    ws.prefs.write_now()
     return moy_carts.load_system(str(tmp_path / "carts")).get("name")
 
 
@@ -388,22 +394,22 @@ def test_the_name_is_stored_on_enter_not_a_keystroke_at_a_time(tmp_path):
     real = ws.system.set
     ws.system.set = lambda k, v: (writes.append(k), real(k, v))
     _type_name(ws, drv, "Kit")
-    assert "name" not in writes and _stored_name(tmp_path) is None
+    assert "name" not in writes and _stored_name(tmp_path, ws) is None
     drv.type_char(13)
     drv.frame(1 / 30)
     drv.frame(1 / 30)
     assert writes.count("name") == 1
-    assert _stored_name(tmp_path) == "Kit"
+    assert _stored_name(tmp_path, ws) == "Kit"
     assert ws.settings_layer._focused != "name", "Enter is Done: focus leaves the field"
 
 
 def test_focus_leaving_the_name_field_stores_it(tmp_path):
     ws, drv = _settings_page(tmp_path)
     _type_name(ws, drv, "Rae")
-    assert _stored_name(tmp_path) is None
+    assert _stored_name(tmp_path, ws) is None
     _focus_row(ws, drv, "volume")
     assert ws.settings_layer._focused != "name"
-    assert _stored_name(tmp_path) == "Rae"
+    assert _stored_name(tmp_path, ws) == "Rae"
     assert not ws.input.text_mode
 
 
@@ -413,7 +419,7 @@ def test_back_stores_a_name_being_typed(tmp_path):
     settings_back(ws, drv)
     drv.frame(1 / 30)
     assert ws.screen == "launcher"
-    assert _stored_name(tmp_path) == "Sam"
+    assert _stored_name(tmp_path, ws) == "Sam"
     assert not ws.input.text_mode
 
 
@@ -431,7 +437,7 @@ def test_back_into_a_cart_stores_the_name_and_hands_back_button_mode(tmp_path):
     ws.exit_settings()
     drv.frame(1 / 30)
     assert ws.screen == "desktop"
-    assert _stored_name(tmp_path) == "Kit"
+    assert _stored_name(tmp_path, ws) == "Kit"
     assert not ws.input.text_mode
 
 
@@ -439,7 +445,7 @@ def test_an_app_switch_stores_a_name_being_typed(tmp_path):
     ws, drv = _settings_page(tmp_path)
     _type_name(ws, drv, "Kit")
     assert ws.spine.open_app(ws.app("appearance"))
-    assert _stored_name(tmp_path) == "Kit"
+    assert _stored_name(tmp_path, ws) == "Kit"
     drv.frame(1 / 30)
     assert not ws.input.text_mode
 
@@ -448,7 +454,7 @@ def test_going_home_stores_a_name_being_typed(tmp_path):
     ws, drv = _settings_page(tmp_path)
     _type_name(ws, drv, "Kit")
     ws.home.go_home()
-    assert _stored_name(tmp_path) == "Kit"
+    assert _stored_name(tmp_path, ws) == "Kit"
 
 
 def test_a_reboot_stores_a_name_being_typed_first(tmp_path):
@@ -457,7 +463,9 @@ def test_a_reboot_stores_a_name_being_typed_first(tmp_path):
     ws, drv = _settings_page(tmp_path)
     _type_name(ws, drv, "Kit")
     seen = []
-    ws.reboot_hook = lambda: seen.append(_stored_name(tmp_path))
+    from runtime import moy_carts
+    ws.reboot_hook = lambda: seen.append(
+        moy_carts.load_system(str(tmp_path / "carts")).get("name"))
     ws.menu_ui._menu_reboot()
     assert seen == ["Kit"]
 

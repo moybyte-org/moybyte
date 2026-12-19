@@ -691,6 +691,10 @@ def test_stage_native_produces_the_declared_tree(tmp_path, board):
     # The ELF is the same from every checkout (tools/repro_check.py).
     assert '"-ffile-prefix-map=${MOY_TREE}=." APPEND' in cmake
     assert '"-gno-column-info" APPEND' in cmake
+    # The qstr scan sees the hardware defines the C compiles with, so a
+    # module one gates (moy_net's `lora`) is scanned as it is built.
+    for define, v in board_config.hw_defines(src):
+        assert "list(APPEND MICROPY_CPP_DEF_EXTRA %s=%d)" % (define, v) in cmake
     # A stray from an older declaration must not survive the next stage.
     (staged / "moy_stray").mkdir()
     board_config.stage_native(work, ROOT, quiet=True)

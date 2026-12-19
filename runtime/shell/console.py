@@ -4,7 +4,7 @@
 #   Workstation._init_canvases       the system and game canvases
 #   Workstation._init_components     the collaborators every surface reaches through ws
 #   -- the layer stack               the compositor and router's layer list
-#   -- WEB CONSOLE                   forwards to the web collaborator
+#   _build_web                       the browser console switch (web_console.py)
 #   -- top-bar system menu           the bar's menu groups
 #   -- open-cart workspace forwards  Project forwards
 #   -- cart-run forwards             Player forwards
@@ -196,10 +196,10 @@ from perf_hud import PerfHud
 # channel choice (ota_channel/cycle_channel) is `ws.toggles`'
 # (console_settings.py). Built at its first use (`update_ui`).
 
-# The WEB CONSOLE switch (#197, web_console.py): wasm mode's own object -- the
-# pin, the paired url, the park/unpark of the glass, and the connection screen
+# The BROWSER CONSOLE switch (#197, #256, web_console.py): the background
+# service's switch, the paired url and the connection screen
 # (web_console_ui.py) it holds. The first Workstation collaborator (#209).
-# Built at its first use (`web`); `web_parked` reads its park without it.
+# Built at its first use (`web`).
 
 # The OS's own names for a Python app (moybyte.py): its events read the rings
 # of the input this Workstation is built over.
@@ -211,6 +211,9 @@ import scheduler as _scheduler
 
 # The SSH server, served at the first frame where a password is set.
 import ssh_service as _ssh
+# SSH's and the browser console's status item, read on every frame.
+from net_item import NET as _NET
+import open_guard
 
 
 try:
@@ -984,8 +987,8 @@ class Workstation:
         # the queries + channel config above/below stay here. Built at its
         # first use (`update_ui`).
         self._update_ui = None
-        # WASM MODE (#197): the pin, the paired url, the connection screen and
-        # the parked flag, all on one object (web_console.py). The webhost above
+        # The BROWSER CONSOLE (#197, #256): the switch, the paired url and the
+        # connection screen, on one object (web_console.py). The webhost above
         # stays a flat Workstation attribute -- the kernel loop's service upcall
         # polls it at the frame tail while it serves -- and this reads it
         # through `self`. Built at its first use (`web`).
@@ -2595,13 +2598,6 @@ class Workstation:
     # Section 6 keeps these shims as tested surface, the future OS-arch capability track
     # is what finally removes them; the router still consults it as the "menu" tab key).
     @property
-    def web_parked(self):
-        """Whether wasm mode has the glass parked (`WebConsole.parked`),
-        False while there is no switch built."""
-        w = self._web
-        return w is not None and w.parked
-
-    @property
     def menu_view(self):
         ed = self._editor_app
         return ed.tab if ed is not None else EDITOR_FIRST_TAB
@@ -2695,18 +2691,10 @@ class Workstation:
         popover read them). A parked console (#197) goes home instead."""
         if self.run.project is None or self.cart is None:
             return False
-        # #197: while WASM MODE is on, the glass is PARKED and the browser owns
-        # authoring. A cart played by PLAY ON DEVICE that crashes must return to
-        # the connection screen, NOT open the Editor on the glass -- an editor
-        # here would edit the same store the browser is syncing, which is exactly
-        # the two-writer case the parked switch is designed to prevent. go_home
-        # releases the dead run and re-parks (its own tail lists "a crash" as one
-        # of the doors it funnels).
-        if self.web_parked:
-            self.cart_error = None
-            self.run.player.crash_line = None
-            self.home.go_home()
-            return True
+        # The page this console serves holds the cart (open_guard.py): the
+        # stop card stays, and the Editor opens on it once the page lets go.
+        if open_guard.refuse(self, self.cart):
+            return False
         # A compiled cart's trap has no line to open: it stays on the stop
         # card, which offers See the code instead (`see_code`).
         if _carts.is_compiled(self.cart):
@@ -2737,7 +2725,7 @@ class Workstation:
         module's trap has none. True when it navigated; False (no project, a
         parked console, a cart with no `src/`, or not a compiled one) keeps
         the card."""
-        if self.run.project is None or self.cart is None or self.web_parked:
+        if self.run.project is None or self.cart is None or open_guard.refuse(self, self.cart):
             return False
         if not _carts.is_compiled(self.cart) or not self.text.code_sources():
             return False
@@ -3251,6 +3239,8 @@ class Workstation:
         launch is: the Editor starts it."""
         if cart is None:
             cart = self.launcher.selected()
+        if open_guard.refuse(self, cart):
+            return                      # the page this console serves is editing it
         if self.notices.ask_first(cart, lambda: self.open_in_editor(cart)):
             return
         wm = self.wm
@@ -3725,8 +3715,11 @@ class Workstation:
     def boot_services(self):
         """The services that start with the console: every service cart
         holding `autostart`, those a VM stop paused (scheduler.boot), and the
-        SSH server where a password is set (ssh_service.boot), the
-        crontab's lines (cron.boot), and Music's card in the bar for every run
+        SSH server where a password is set and its switch is on
+        (ssh_service.boot), the browser console where its switch is on
+        (web_console.boot), the crontab's lines (cron.boot), the status
+        item of those two (net_item, read every frame after), and Music's
+        card in the bar for every run
         of the media service, the one a VM stop left playing first
         (dev_media.listen, music_app.follow), and every frame after for one a
         compiled program's handle starts (dev_media.frame)."""
@@ -3735,7 +3728,13 @@ class Workstation:
         except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
             print("Moybyte services: %s" % (exc,))
         _ssh.boot(self)
+        if self.webhost is not None and _lazy_module("web_console").wanted(self):
+            try:
+                self.web.boot()
+            except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
+                print("Moybyte browser console: %s" % (exc,))
         _cron.boot(self)
+        _NET.attach(self)
         media = _devices.api("media")
         if media is not None:
             media.listen(self._music_follows)
@@ -3784,6 +3783,7 @@ class Workstation:
         media = _MEDIA[0]
         if media is not None:
             media.frame()             # a stream a compiled program's handle started
+        _NET.frame()                  # SSH or the browser console moved: its status item
         if sched.mail_owed():
             sched.mail()              # messages the input sent: served before the draw
         if self._press_owed:
@@ -3889,6 +3889,7 @@ class Workstation:
         # The kernel's idle ladder is on its SAVER rung (idle_ladder.Saver): the
         # saver owns the glass until the ladder wakes, which moves the kernel
         # epoch so the gate below repaints what it covered.
+        self.prefs.tick(False)          # the settings' write-behind: its deadline
         saver = self.saver
         if saver is not None:
             if saver.frame(dt):
@@ -3956,6 +3957,8 @@ class Workstation:
                 # backstop for the unexpected one, and it says so once rather
                 # than every idle frame forever.
                 try:
+                    if self.prefs.tick(True):
+                        return                  # the write-behind's: the card is the saver's
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and

@@ -35,8 +35,9 @@ cannot survive; never hand-edit it.
   an A/B, a deep dive) is a comment on the perf tracker, never a body edit.
 - **An open issue is not evidence the problem still exists.** Grep the code
   before planning or reporting work on one.
-- Labels: one or more `area:*` and exactly one maturity rung, bumped as the
-  issue moves — `docs/issue_taxonomy.md`. Work items are linked under their
+- Labels: one or more `area:*`, exactly one maturity rung, bumped as the
+  issue moves, and `priority:must` on what the trial or a release waits on
+  (no label is nice to have; never on a `deferred` one) — `docs/issue_taxonomy.md`. Work items are linked under their
   umbrella tracker.
 - `Closes #N` in a commit message closes the issue once the commit is pushed
   to the default branch;

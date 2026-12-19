@@ -60,6 +60,7 @@ import wire_input
 import wire_links
 import moybyte
 import scheduler
+import open_guard
 from mem_census import mark as _census
 from wm import bezel as _wm_bezel
 
@@ -318,6 +319,7 @@ def make_service(ws, loop):
             if wh is not None:
                 try:
                     wh.poll()
+                    open_guard.tick(ws)
                 except Exception as exc:  # noqa: BLE001 -- never break a frame
                     print("WEB ERR %s: %s" % (type(exc).__name__, exc))
         if bits & SVC_HEALTHY:
@@ -549,13 +551,12 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                        services=_services, windowed_wm=wm)
     _census("wm")
     wire_input.start_keyboards(ws, keyboard, ble_keyboard, _census)
-    # A soft reset under a serving web console leaves the kernel's webhost up
-    # (native/moy_net/moy_webhost.c): this VM takes its radio lease and parks
-    # the glass on it, as the switch that started it did.
+    # A soft reset under a serving browser console leaves the kernel's
+    # webhost up (native/moy_net/moy_webhost.c): this VM takes its radio
+    # lease, and the console serves on behind the desk.
     wh = getattr(ws, "webhost", None)
     try:
         if wh is not None and wh.adopt(ws):
-            ws.web.park()
             log("boot", "web console still serving: adopted")
     except Exception as exc:  # noqa: BLE001 -- the console boots regardless
         log("boot", "web console adopt failed: %s" % exc)

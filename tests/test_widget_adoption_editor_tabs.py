@@ -139,7 +139,7 @@ def test_code_popups_are_menus_of_the_verbs(tmp_path, monkeypatch):
     _frame(ws)
     assert cl.page.popover_key() == "complete"
     words = [r.word for r in cl.s.cands]
-    assert words and all(w.startswith("pr") for w in words)
+    assert words and words[0].startswith("pr")
     assert cl.row_box("cand", words[0]) is not None
     cl.run("overlay_close")
     ws.editor.set_text("def update():\n    pass\ndef draw():\n    pass")

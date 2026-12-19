@@ -860,6 +860,12 @@
   {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
   {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
   {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
-  {"test": "tests/glass/test_radio.py::test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it"}
+  {"test": "tests/glass/test_radio.py::test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it"},
+  {"test": "tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other", "board": "tdeck", "target": "glass:tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other"},
+  {"test": "tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other", "board": "p4", "target": "glass:tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other"},
+  {"test": "tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other", "board": "guition_s3", "target": "glass:tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other"},
+  {"test": "tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other", "board": "guition_p4", "target": "glass:tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other"},
+  {"test": "tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other", "board": "elecrow_p4", "target": "glass:tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other"},
+  {"test": "tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other", "board": "cores3", "target": "glass:tests/glass/test_web.py::test_a_cart_open_on_one_side_is_read_only_on_the_other"}
  ]
 }

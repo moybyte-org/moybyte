@@ -110,7 +110,9 @@ class IdleLadder:
 
     def sleep(self):
         """The BLANK rung now (the system menu's Sleep): the light goes off
-        until the next input, which the ladder swallows as it wakes."""
+        until the next input, which the ladder swallows as it wakes. The
+        settings a write-behind holds are written first."""
+        self.ws.prefs.write_now()
         self.loop.power(False)
 
     def wake(self):

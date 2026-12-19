@@ -227,6 +227,7 @@ class CEngine(Engine):
                                 # own focus moved past (OWE), or actions run after it drew
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
+        self._clean = -1        # the versions' sum when the last commit had pushed every one
         self._draws, self._drawing = {}, False
         self._canvas_keys = {}          # a canvas's key -> (its keys= function, the model of the list it stands in or None)
         self._grounds = {}      # a canvas's ground= role, by its node
@@ -263,6 +264,7 @@ class CEngine(Engine):
             if self._band_extra:
                 x.band_extra(self._band_extra)
             self._slot, self._names, self._types, self._pushed = {}, [], [], {}
+            self._clean = -1
             self._docs = {}
             self._drawing = False
             self._classes_b = -1     # the size classes' bits `classes` holds (`paint`)
@@ -548,9 +550,13 @@ class CEngine(Engine):
         if self._x is None or self._shut:
             return              # pushed at the open (or the frame) that comes next
         ver, pushed = self.s._ver, self._pushed
+        total = S.ver_sum(ver)
+        if total == self._clean:
+            return              # no version moved since every one was pushed (they only grow)
         for name in self._names:
             if pushed.get(name) != ver.get(name, 0):
                 self._push(name)
+        self._clean = S.ver_sum(ver)
 
     def settle(self):
         """The removal rule runs in C, when a model is pushed (`_push`)."""

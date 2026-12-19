@@ -22,19 +22,23 @@ where no on-screen keyboard came up:
   password     where none is set: Choose a password, typed twice, back on
                the setup, Next; else Next
   kids desk    left off: Skip
-  make         Make a game: the kid's own copy of Moy's Jump, opened in
-               Editor Junior (a windowed board) or the full Editor (the
-               fullscreen ones)
-  first make   Junior: Level 2's rule, A pressed -> jump, in four taps.
-               The full Editor: Moy's page, his walk's 2 made a 4, Play.
-               Either is saved in the copy, and the built-in is as it was.
+  make         on a desk (`desktop`): Not now, and the desk with nothing
+               over it; its Projects, Moy's Jump's card, Change, which
+               opens the kid's own copy in Editor Junior. Elsewhere: Make
+               a game, the kid's own copy in the full Editor
+  first make   Junior: Level 2's rule, A pressed -> jump, in four taps,
+               and its Play. The full Editor: Moy's page, his walk's 2 made
+               a 4, Play. Either is saved in the copy, the built-in is as
+               it was, and the game runs with no error.
 
 THE STORE GOES BACK. What the walk changed is put back in a `finally`:
-the name, the `setup` row, the known networks (read and written on the
+the name, the `setup` and `starter_copy` rows, the known networks (read and written on the
 board, so no password crosses the cable), the password it set (only one
 it set: a board with a password keeps it untouched), and the copy, which
-goes the way the console removes a cart. Nothing is formatted and the
-look is never changed."""
+goes the way the console removes a cart. A copy of Moy's Jump the store
+already held is set aside for the walk, its Junior stars with it, and put
+back after it. Nothing is
+formatted and the look is never changed."""
 
 import json
 import os
@@ -71,11 +75,57 @@ def _jsum(p):
 _jjump = ws.home.starter()
 _jb = {
     'name': ws.system.get('name'), 'setup': ws.system.get('setup'),
+    'starter_copy': ws.system.get('starter_copy'),
     'theme': (ws.look.theme_name, ws.look.theme_variant),
     'pw': _jssh.is_set(ws), 'wifi': _jdocs.load_wifi(ws.carts_root),
     'jump': None if _jjump is None else _jsum(_jjump['path'] + '/blocks.json'),
     'windows': list(getattr(ws.wm, 'window_kinds', lambda: [])()),
 }
+def _jstore(fn):
+    g = getattr(ws, 'with_sd', None)
+    return fn() if g is None else g(fn)
+def _jrescan():
+    return len(ws.carts.synced() or ())
+def _jaside():
+    kept = ws.system.get('starter_copy')
+    own = None
+    for c in ws.carts.all:
+        if kept and str(c.get('path') or '').rstrip('/').rsplit('/', 1)[-1] == kept:
+            own = c
+    if own is None and _jjump is not None:
+        own = ws.home._made_starter(_jjump)
+    if own is None:
+        return None
+    r = str(ws.carts_root).rstrip('/')
+    f = str(own['path']).rstrip('/').rsplit('/', 1)[-1]
+    try:
+        jh = __import__('junior_hints')
+    except ImportError:
+        jh = None
+    stars = None if jh is None else ws.system.get(jh.STARS, None)
+    _jb['aside'] = (own['path'], stars.get(own['path']) if isinstance(stars, dict) else None)
+    if stars is not None:
+        jh.forget(ws.system, own['path'])
+    _jstore(lambda: __import__('os').rename(r + '/' + f, r + '/' + f + '.journey'))
+    _jrescan()
+    return f
+def _jhas(f):
+    try:
+        __import__('os').stat(str(ws.carts_root).rstrip('/') + '/' + f)
+        return True
+    except OSError:
+        return False
+def _jback(f):
+    r = str(ws.carts_root).rstrip('/')
+    _jstore(lambda: __import__('os').rename(r + '/' + f + '.journey', r + '/' + f))
+    path, got = _jb['aside']
+    if got is not None:
+        jh = __import__('junior_hints')
+        stars = ws.system.get(jh.STARS, None)
+        stars = dict(stars) if isinstance(stars, dict) else {}
+        stars[path] = got
+        ws.system.set(jh.STARS, stars)
+    return _jrescan()
 def _jglass(r, ox=0, oy=0):
     if r is None:
         return None
@@ -179,6 +229,28 @@ def _jtype(text):
     src = ws.input.source(_jkeys())
     for c in text:
         src.key(ord(c))
+def _jicon(label):
+    for _k, box, _lr, lab, _c in ws.wm._backdrop_layer._icon_rects():
+        if lab == label:
+            return _jglass(box)
+    return None
+def _jproj():
+    w = ws.wm.windows.get('projects')
+    return None if w is None else w.content_rect()[:2]
+def _jcard(title):
+    g = ws.projects_grid
+    o = _jproj()
+    t = [it.get('title') for it in g.items]
+    if o is None or title not in t:
+        return None
+    r = g.tile_rect(t.index(title))
+    return r and _jglass(r, o[0], o[1])
+def _jverb(verb):
+    o = _jproj()
+    for v, r, _k in ws.wm.content_for('projects')._desk_buttons():
+        if v == verb and o is not None:
+            return _jglass(r, o[0], o[1])
+    return None
 def _jmade():
     p = ws.cart.get('path')
     return None if p is None else (_jsum(p + '/blocks.json'), _jsum(_jjump['path'] + '/blocks.json'))
@@ -193,6 +265,9 @@ _AFTER = (
     " or ws.system.delete('name')",
     "ws.system.get('setup') == ws._g['_jb']['setup'] or (ws.system.delete('setup')"
     " if ws._g['_jb']['setup'] is None else ws.system.set('setup', ws._g['_jb']['setup']))",
+    "ws.system.get('starter_copy') == ws._g['_jb']['starter_copy'] or"
+    " (ws.system.delete('starter_copy') if ws._g['_jb']['starter_copy'] is None"
+    " else ws.system.set('starter_copy', ws._g['_jb']['starter_copy']))",
     "ws._g['_jdocs'].load_wifi(ws.carts_root) == ws._g['_jb']['wifi']"
     " or ws._g['_jdocs'].save_wifi(ws._g['_jb']['wifi'], ws.carts_root)",
     "[ws.wm.close_window_kind(k) for k in list(getattr(ws.wm, 'window_kinds', lambda: [])())"
@@ -370,6 +445,23 @@ def _junior(w):
     w.tap(w.val("ws._g['_jtile'](('pick', 'jump'))"), "jump")
     w.until("ws.editor_desk.junior_view().pick is None"
             " and ws.editor_desk.junior_view().restarted", "the jump kept, the level restarted")
+    w.tap(w.val("ws._g['_jtile'](('play',))"), "Junior's Play")
+    w.until("not ws.editor_app.playing() and ws.run.player.ns.get('level') == 1",
+            "the game full screen on Level 2")
+
+
+def _desk(w):
+    """Not now, the desk, and Moy's Jump changed from its Projects."""
+    w.sub("next", "Not now")
+    w.until("'settings' not in ws.wm.windows and ws.wm.desk_open()"
+            " and ws.settings_layer.page != 'setup'", "the desk, nothing over it")
+    w.tap(w.until("ws._g['_jicon']('Projects')", "the desk's Projects"), "the desk's Projects")
+    w.until("ws.projects_grid.tab == 'make' and ws._g['_jcard'](\"Moy's Jump\")",
+            "Projects on Make")
+    w.tap(w.val("ws._g['_jcard'](\"Moy's Jump\")"), "Moy's Jump's card")
+    w.until("(ws.projects_grid.selected() or {}).get('title') == \"Moy's Jump\"",
+            "Moy's Jump picked")
+    w.tap(w.until("ws._g['_jverb']('change')", "its Change"), "Change")
 
 
 def _faster(w):
@@ -407,6 +499,12 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
     assert board.pyval("ws._g['_jjump'] is not None", strict=True), "no Moy's Jump on the shelf"
     pw_before = board.pyval("ws._g['_jb']['pw']", strict=True)
     folder = None
+    # Make opens a copy of Moy's Jump the store already holds
+    # (Home.own_starter), and the walk's own copy takes its path: one there
+    # goes aside for the walk with its Editor Junior stars (kept by path), so
+    # the first make is a copy of the built-in on any store, and it comes
+    # back as it was
+    aside = board.pyval("ws._g['_jaside']()", timeout=30, strict=True)
     try:
         board.pyexec("ws.system.set('setup', 'due')\nws.setup_if_due()", strict=True)
         order = w.until("ws.settings_layer.page == 'setup' and ws.settings_layer.setup.order",
@@ -434,11 +532,16 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         w.sub("next", "Skip: the full desk")
         assert "make" in order, order
         w.until("__import__('setup_ui').s.step == 'make'", "the Make step")
-        w.sub("make", "Make a game")
-        w.until("ws.cart.get('title') == %r and ws.editor_app is not None" % COPY, "the copy",
+        if glass.has("desktop"):
+            _desk(w)
+        else:
+            w.sub("make", "Make a game")
+        w.until("(ws.cart or {}).get('title') == %r and ws.editor_app is not None" % COPY,
+                "the copy",
                 timeout=30)
         folder = board.pyval("ws.cart['path'].rstrip('/').rsplit('/', 1)[-1]", strict=True)
         assert board.pyval("ws.carts.is_own(ws.cart)", strict=True), folder
+        assert board.pyval("ws.system.get('starter_copy')", strict=True) == folder
         if board.pyval("ws.editor_app.junior", strict=True):
             _junior(w)
         else:
@@ -448,7 +551,12 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         assert built_in == board.pyval("ws._g['_jb']['jump']", strict=True), \
             "the built-in's blocks.json changed"
         assert made and made != built_in, "the first make is saved in the copy"
-        assert board.state().get("cart_error") is None
+        st = board.state()
+        board.drain(1.0)
+        now = board.state()
+        assert now.get("cart") == COPY and now.get("frames", 0) > st.get("frames", 0), \
+            "the game runs: %r then %r" % (st, now)
+        assert now.get("cart_error") is None
         print("\nthe first ten minutes on %s: %d taps, %d keys" % (glass.BOARD, w.taps, w.keys))
     finally:
         board.leave_cart()
@@ -457,7 +565,11 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         if not pw_before and board.pyval("__import__('ssh_service').is_set(ws)", strict=True):
             board.pyval("__import__('ssh_service').set_password(ws, None)", timeout=30,
                         strict=True)
-        if folder and folder not in (board.store_before or ()):
+        if aside and board.pyval("ws._g['_jhas'](%r)" % aside, strict=True):
+            folder = aside                # the walk's copy, made where the aside one was
+        if folder and (folder == aside or folder not in (board.store_before or ())):
             pc.remove_folders(board, [folder])
+        if aside:
+            board.pyval("ws._g['_jback'](%r)" % aside, timeout=30, strict=True)
         on_glass._home_desk(board)
     assert board.pyval("ws.system.get('name') == ws._g['_jb']['name']", strict=True)

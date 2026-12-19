@@ -18,6 +18,7 @@
 
 #include "moy_cold.h"
 #include "moy_platform.h"
+#include "moy_join.h"
 
 #include <string.h>
 
@@ -1771,6 +1772,36 @@ static mp_obj_t mod_save_wait(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_wait_obj, 0, 1, mod_save_wait);
 
+// save_file(path, text) hands a file's whole text (a str or a buffer) to the
+// saver, which publishes it (moy_save.h's moy_save_file) or writes it now;
+// save_busy(path) -> whether a save of `path` is queued or being written;
+// save_failed(path) -> whether the saver's last write of `path` failed.
+static mp_obj_t mod_save_file(mp_obj_t path, mp_obj_t data) {
+    const char *p = path_arg(path);
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
+    int rc = 0;
+    GUARD_BEGIN
+    table_sync(0);
+    rc = moy_save_file(p, bi.buf, bi.len);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_save_file_obj, mod_save_file);
+
+static mp_obj_t mod_save_busy(mp_obj_t path) {
+    return mp_obj_new_bool(moy_save_busy(path_arg(path)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_busy_obj, mod_save_busy);
+
+static mp_obj_t mod_save_failed(mp_obj_t path) {
+    return mp_obj_new_bool(moy_save_failed(path_arg(path)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_failed_obj, mod_save_failed);
+
 static mp_obj_t mod_save_stats(size_t n_args, const mp_obj_t *args) {
     moy_save_stats_t st;
     moy_save_stats(&st, n_args > 0 && mp_obj_is_true(args[0]));
@@ -1827,6 +1858,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pmem_log_obj, 0, 1, mod_pmem_log)
 
 typedef struct {
     pthread_t t;
+    void *volatile task;            // its thread's task, once it runs (moy_join)
     char dir[96];
     int rounds, ok, bad_at, bad_rc, refused, running;
 } task_t;
@@ -1909,6 +1941,9 @@ static void task_walk(task_t *k, int ms) {
 
 static void *task_run(void *arg) {
     task_t *k = arg;
+#ifdef MOY_ON_BOARD
+    k->task = xTaskGetCurrentTaskHandle();
+#endif
     if (k->rounds < 0) {
         task_walk(k, -k->rounds);
         return NULL;
@@ -1954,7 +1989,7 @@ static mp_obj_t mod_task_join(size_t n_args, const mp_obj_t *args) {
     task_t *k = task_slot(n_args, args, 0);
     if (k->running) {
         MP_THREAD_GIL_EXIT();
-        pthread_join(k->t, NULL);
+        moy_join(k->t, &k->task);
         MP_THREAD_GIL_ENTER();
         k->running = 0;
     }
@@ -1984,9 +2019,20 @@ extern const mp_obj_type_t moy_kvfs_type;
 #if !(defined(__has_include) && __has_include("esp_partition.h"))
 // The unix port's medium, for the host's tests: the RAM image as bytes, and a
 // new one loaded (None: formatted, its LittleFS `count` blocks when one is
-// given and short of the image: the rest is the code area, moy_code.h).
+// given and short of the image: the rest is the code area, moy_code.h). An
+// image loads as a boot mounts it, with the give-back (moy_code.h, THE
+// GIVE-BACK); kvol_load(img, False) mounts it alone.
 int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count);
 const uint8_t *moy_kvol_ram(size_t *n);
+int32_t moy_kvol_ram_cut(int32_t at);
+
+// kvol_cut(at) -> the writes the medium took since the last call: from now,
+// the write numbered `at` (from 0) goes down half and none after it does, a
+// power cut; -1 none.
+static mp_obj_t mod_kvol_cut(mp_obj_t at) {
+    return mp_obj_new_int(moy_kvol_ram_cut((int32_t)mp_obj_get_int(at)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_kvol_cut_obj, mod_kvol_cut);
 
 static mp_obj_t mod_kvol_image(void) {
     size_t n;
@@ -2004,7 +2050,7 @@ static mp_obj_t mod_kvol_load(size_t n_args, const mp_obj_t *args) {
     } else {
         mp_buffer_info_t b;
         mp_get_buffer_raise(img, &b, MP_BUFFER_READ);
-        rc = moy_kvol_ram_load(b.buf, b.len, 0);
+        rc = moy_kvol_ram_load(b.buf, b.len, n_args > 1 && !mp_obj_is_true(args[1]));
     }
     if (rc != 0) {
         mp_raise_OSError(rc);
@@ -2039,6 +2085,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     #if defined(MOY_STORE_KVOL_RAM)
     {MP_ROM_QSTR(MP_QSTR_kvol_image), MP_ROM_PTR(&mod_kvol_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_kvol_load), MP_ROM_PTR(&mod_kvol_load_obj)},
+    {MP_ROM_QSTR(MP_QSTR_kvol_cut), MP_ROM_PTR(&mod_kvol_cut_obj)},
     #endif
     #if MICROPY_VFS_FAT
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&moy_store_card_obj) },
@@ -2054,6 +2101,9 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pmem_save), MP_ROM_PTR(&mod_pmem_save_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_busy), MP_ROM_PTR(&mod_save_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_log), MP_ROM_PTR(&mod_pmem_log_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_stats), MP_ROM_PTR(&mod_save_stats_obj) },

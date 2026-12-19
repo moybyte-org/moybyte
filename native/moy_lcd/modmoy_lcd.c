@@ -177,6 +177,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"   // pulls in esp_lcd_panel_st7789.h
 #include "esp_rom_sys.h"
+#include "esp_attr.h"
 #ifndef MOY_HAS_SPI2_TFT_DC
 #include "esp_rom_gpio.h"
 #include "soc/gpio_sig_map.h"
@@ -235,6 +236,29 @@ void moy_lcd_rail_settled(void) {
     if (left > 0) {
         vTaskDelay(moy_ticks((uint32_t)((left + 999) / 1000)));
     }
+}
+
+// THE CARD'S POWER. The T-Deck's card is on the rail, but the lines into it
+// hold it up through their pads while they are driven high (its CS above
+// all), so the rail held low alone keeps the card's state for seconds; with
+// the rail and every line of the bus low, 50 ms takes it. A card that a crash
+// left answering its init but never ready (moy_sd.c, THE STUCK CARD) comes
+// back only from that power cycle, which a CPU reset never gives: the card's
+// bring-up asks for it (moy_lcd_card_power_cycle) and restarts, and the next
+// bring-up gives it before it raises the rail. Kept in RTC memory, which a
+// CPU reset leaves; the boot that took the cut asks for none, so a card the
+// cut does not bring back costs one restart, never a loop.
+#define MOY_LCD_CARD_CUT_MS 250
+#define MOY_LCD_CARD_CUT_ASKED 0x5dc4c07u
+static RTC_NOINIT_ATTR uint32_t s_card_cut;
+static bool s_card_cut_done;
+
+bool moy_lcd_card_power_cycle(void) {
+    if (moy_board_pin("power", "poweron") < 0 || s_card_cut_done) {
+        return false;
+    }
+    s_card_cut = MOY_LCD_CARD_CUT_ASKED;
+    return true;
 }
 
 // The light's driver state (moy_lcd_kbacklight).
@@ -398,6 +422,25 @@ static void moy_lcd_park_pin(int gpio, int level) {
     gpio_set_level(gpio, level);
 }
 
+// The cut, where one was asked: the rail and every output line of the bus low.
+static void card_cut(int rail) {
+    if (s_card_cut != MOY_LCD_CARD_CUT_ASKED) {
+        return;
+    }
+    s_card_cut = 0;
+    if (rail < 0) {
+        return;
+    }
+    static const char *const LINES[] = {"sck", "mosi", "tft_dc", "tft_cs", "sd_cs", "radio_cs"};
+    moy_lcd_park_pin(rail, 0);
+    for (size_t i = 0; i < sizeof(LINES) / sizeof(LINES[0]); i++) {
+        moy_lcd_park_pin(moy_board_pin("spi2", LINES[i]), 0);
+    }
+    vTaskDelay(pdMS_TO_TICKS(MOY_LCD_CARD_CUT_MS));
+    s_card_cut_done = true;
+    printf("Moybyte SD: the card's power cut for %d ms\n", MOY_LCD_CARD_CUT_MS);
+}
+
 static void moy_lcd_free_all(void) {
     for (int i = 0; i < MOY_LCD_MAX_FBS; i++) {
         if (s_fbs[i]) { moy_kfree(s_fbs[i]); s_fbs[i] = NULL; }
@@ -432,6 +475,7 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     #endif
     s_bl = moy_board_pin("backlight", "bl");
     int rail = moy_board_pin("power", "poweron");
+    card_cut(rail);
     moy_lcd_park_pin(rail, 1);
     if (rail >= 0 && s_rail_us == 0) {
         s_rail_us = moy_now_us();

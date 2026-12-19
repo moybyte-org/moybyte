@@ -1,17 +1,10 @@
-"""The WEB CONSOLE connection screen (#197) -- the glass while wasm mode is on.
+"""The BROWSER CONSOLE's connection screen (#197) -- how a browser pairs.
 
-WASM MODE IS A SWITCH, NOT A SESSION (owner call, 2026-08-25). There is no
-heartbeat, no presence detection, no timeout and no session object: while the
-WEB CONSOLE toggle is ON the board parks HERE, and turning it off returns the
-normal console. That decision is what makes the whole feature small -- the
-alternative (detect a browser, hand the store over, hand it back) is a
-distributed-state problem, and the two-writer collision it exists to prevent is
-simply designed out instead: while a browser is editing this store, nothing on
-the glass can be editing it too, because the glass is showing this screen.
-
-The screen is a `uitree` page (`web_page`: the code a canvas cell of a split,
-what to do the column beside it), hosted on the screen's own AppHost, and
-deliberately nothing else:
+A screen like the update's, opened from Settings while the console serves
+its browser console (web_console.py's `show`) and left back to it; the
+server serves on behind it and behind every other screen (#256). The
+screen is a `uitree` page (`web_page`: the code a canvas cell of a split,
+what to do the column beside it), hosted on the screen's own AppHost:
 
   * THE QR CODE, which is the feature, on its white quiet zone. The link is
     `http://<ip>/#t=TOKEN&b=ID`: the address and, after its `#`, a single-use
@@ -25,17 +18,17 @@ deliberately nothing else:
     cart (runtime/carts/web_addon.py), which a firmware update brings with
     its image. Where the one installed fits another image (a cable flash)
     or none is, the line says so, or the room it needs.
-  * Turning it off, because the toggle that got here lives in Settings and
-    Settings is behind this screen. A mode with no visible way out is a
-    trap: back (K on the T-Deck, Esc on a keyboard) turns it off, and a
-    touch or pointer glass adds Turn off as a button.
+  * Back (K on the T-Deck, Esc on a keyboard, B) leaves the screen with
+    the server serving; Turn off, a button where a finger or a pointer is,
+    turns the switch off.
 
 The screen reaches the shell through its AppContext (`NEEDS`: the surface it
 draws on, the live tokens, the damage flags) and through the `WebConsole`
 that owns it (web_console.py builds the one instance, as its `ui`, and hands
-itself in): the url and the stop. Its layer (`layers._WebConsoleLayer`) hands
-it the content rect and draws the bar's status strip over it. NAMES is
-injected at construction rather than imported back from console.py.
+itself in): the url, the stop and the way back. Its layer
+(`layers._WebConsoleLayer`) hands it the content rect and draws the bar's
+status strip over it. NAMES is injected at construction rather than
+imported back from console.py.
 """
 
 import ui_draw as _ui_draw
@@ -58,7 +51,12 @@ def turn_off():
     uitree_app.env()._web.stop()
 
 
-ui.action("turn_off", "Turn off", turn_off, keys=("role:back",))
+def leave():
+    uitree_app.env()._web.leave()
+
+
+ui.action("turn_off", "Turn off", turn_off)
+ui.action("leave", "Back", leave, keys=("role:back",))
 
 
 def draw_qr(cv, x, y, w, h):
@@ -124,13 +122,8 @@ class WebConsoleUI:
     # -- input ---------------------------------------------------------------
 
     def handle_input(self, i):
-        if i.pressed("b") or i.pressed("home") or i.pressed("stop") \
-                or getattr(i, "last_key", 0) == 27:
-            # HOME turns the mode off rather than trying to leave it. Leaving is
-            # what the mode forbids -- every other exit path re-parks here (see
-            # the Workstation's go_home) -- so a HOME that did nothing would
-            # read as a frozen console.
-            self.page().role("back")
+        if i.pressed("b") or i.pressed("stop") or getattr(i, "last_key", 0) == 27:
+            self.page().role("back")    # back to Settings, the server serving on
         elif self.host.keys(i):
             self._damage.all()
         return True

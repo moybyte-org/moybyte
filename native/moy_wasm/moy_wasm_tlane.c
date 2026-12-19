@@ -55,6 +55,7 @@ int moy_wasm_tlane_here(void) {
 #include "py/mphal.h"                   // MP_TASK_COREID
 #include "esp_heap_caps.h"
 #include "moy_kmem.h"
+#include "moy_join.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"   // pxTaskGetStackStart
@@ -343,7 +344,7 @@ static void lane_free(lane_t *l) {
         } else {
             l->quit = true;
             xTaskNotifyGive(l->task);
-            pthread_join(l->tid, NULL);
+            moy_join(l->tid, (void *volatile *)&l->task);
         }
         l->up = false;
     }
@@ -421,6 +422,7 @@ int moy_wasm_tlanes_start(moy_wasm_env env, const moy_wasm_tlane_sink_t *sink,
         if (!(mask & (1 << k))) {
             continue;
         }
+        l->task = NULL;
         if (moy_wasm_spawn(&l->tid, lane_thread, l, MOY_WASM_STACK_BYTES,
                            MOY_WASM_STACK_PSRAM, core, MOY_WASM_TLANE_PRIO) != 0) {
             snprintf(err, errlen, "lane %s: no thread", EXPORTS[k]);

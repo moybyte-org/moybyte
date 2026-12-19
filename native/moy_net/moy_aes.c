@@ -2,6 +2,9 @@
 
 #include "moy_cold.h"
 #include "moy_aes.h"
+#include "moy_lora.h"
+
+#ifdef MOY_LORA_STACK  // THE IMAGE (moy_lora.h)
 
 #include <string.h>
 
@@ -128,3 +131,5 @@ void moy_aes_cmac(const uint8_t key[16], const uint8_t *msg, size_t n, uint8_t m
     }
     memcpy(mac, x, 16);
 }
+
+#endif  // MOY_LORA_STACK

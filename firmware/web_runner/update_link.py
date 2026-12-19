@@ -41,13 +41,11 @@ THE TWO BOARD SHAPES (`screen` in the status document, moy_webhost):
   * HEADLESS (the Zero): full parity. This screen runs the whole arc -- check,
     confirm the download, confirm the install, watch both -- because the
     browser is that board's only screen.
-  * WITH GLASS: the board HANDS THE GLASS BACK instead, and this screen says
-    so and stops. It must, and the reason is hardware: a console advances the
-    flash one chunk per painted frame OF ITS UPDATE SCREEN, and while a browser
-    is driving, that board's glass is parked on the WEB CONSOLE connection
-    screen -- so an install driven from here would sit at 0% forever unless
-    the chunk work moved into the webhost's poll, which on the T-Deck is the
-    frame tail where an sdspi transaction is the documented panic.
+  * WITH GLASS: the board stops its browser console and opens its own
+    update screen instead, and this screen says so and stops. It must, and
+    the reason is hardware: a console advances the flash one chunk per
+    painted frame OF ITS UPDATE SCREEN, so the install is that screen's, on
+    the glass, where its person watches it.
 
 NO UNATTENDED INSTALL, on either shape. Every request here is a tap.
 """

@@ -514,8 +514,10 @@ def test_delete_with_no_cart_given_deletes_the_open_one(tmp_path):
 def test_the_homes_delete_is_the_installers_removal(tmp_path):
     """The home's Delete and `pkg remove` are one removal (`pkg.removed`):
     the folder, its install-record entry, the files it wrote (`apps/<id>`),
-    its consent and its keys all go, and another cart's stay."""
+    its consent, its keys and its Editor Junior stars all go, and another
+    cart's stay."""
     from runtime import app_keys, app_perms, cart_files, cart_index
+    from runtime.editors import junior_hints
     ws = build_ws(tmp_path)
     root = str(ws.carts_root)
     gone, kept = _mk(root, "Gone"), _mk(root, "Kept")
@@ -533,8 +535,10 @@ def test_the_homes_delete_is_the_installers_removal(tmp_path):
         ws.consent.record(aid, ["internet"])
         app_keys.make(root, aid, "node")
     cart_index.save_record(root, rec)
+    ws.system.set(junior_hints.STARS, {gone["path"]: [1, 2], kept["path"]: [1]})
 
     ws.carts.delete(carts["Gone"])
+    assert ws.system.get(junior_hints.STARS) == {kept["path"]: [1]}
     assert not os.path.exists(gone["path"])
     assert not os.path.exists(cart_files.folder_of(gone["path"]))
     assert list(cart_index.load_record(root)) == [kept["path"].rsplit("/", 1)[-1]]
@@ -544,6 +548,21 @@ def test_the_homes_delete_is_the_installers_removal(tmp_path):
     assert os.path.exists(cart_files.folder_of(kept["path"]) + "/save.dat")
     assert ws.consent.get(aids["Kept"]) is not None
     assert app_keys.public(root, aids["Kept"], "node") is not None
+
+
+def test_a_removal_on_an_image_without_editor_junior_removes(tmp_path, monkeypatch):
+    """An image that leaves Editor Junior out (the T-Deck's board.toml) has
+    no junior_hints to forget stars with, and keeps none: the removal goes
+    on without it."""
+    import sys
+    ws = build_ws(tmp_path)
+    gone = _mk(str(ws.carts_root), "Gone")
+    ws.carts.apply(shelf(str(ws.carts_root)))
+    cart = next(c for c in ws.carts.all if c["title"] == "Gone")
+    monkeypatch.setitem(sys.modules, "junior_hints", None)
+    ws.carts.delete(cart)
+    assert not os.path.exists(gone["path"])
+    assert gone["path"] not in [c["path"] for c in ws.carts.all]
 
 
 def test_delete_keeps_the_last_cart(tmp_path):

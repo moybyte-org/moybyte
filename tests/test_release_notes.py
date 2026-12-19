@@ -126,8 +126,9 @@ def test_the_home_page_s_section_shows_the_release_and_its_pictures():
     notes = rn.read("0.24")
     html = build.whats_new_section(notes)
     assert "What&rsquo;s new in 0.24" in html and 'datetime="2026-12-18"' in html
-    assert html.count("<img ") == 3 and 'src="whats-new/media/0.24/handbook.png"' in html
-    assert 'href="whats-new/"' in html
+    # a line and a link, not the notes: they live on whats-new/
+    assert "<img " not in html and "<li>" not in html
+    assert 'href="whats-new/#v0.24"' in html
     assert build.whats_new_section(None) == ""
     assert html in build.page(build.palette(), False, [], notes=notes)
 

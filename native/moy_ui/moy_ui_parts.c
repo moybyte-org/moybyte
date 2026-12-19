@@ -2003,37 +2003,70 @@ int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int ro
     return moy_ui_prose_links(s, b, t, role, tone, y0, y1, fs, desk, draw, pitch, NULL);
 }
 
+// The span of `sp` (n of them, in order) byte `i` lies in, -1 none; else
+// *next lowered to where the first after `i` starts.
+static int span_of(const uint16_t *sp, int n, size_t i, size_t *next) {
+    for (int k = 0; k < n; k++) {
+        if (sp[2 * k + 1] <= i) {
+            continue;
+        }
+        if (sp[2 * k] <= i) {
+            return k;
+        }
+        if (sp[2 * k] < *next) {
+            *next = sp[2 * k];
+        }
+        break;
+    }
+    return -1;
+}
+
 // A line of prose from x at row y (`lh` tall), bytes [lo, hi) of the
 // paragraph `p`, its links' parts in the link's ink and underlined, a lit
-// one on the selection's fill; each link's box where it starts on the line.
+// one on the selection's fill, its inline code's parts on the sunk token's
+// fill.
 static void prose_line(pd_t *d, const pf_t *f, const uint8_t *p, size_t lo, size_t hi, int x,
-                       int y, int lh, int room, uint16_t c, int sc, const moy_ui_plinks_t *L) {
+                       int y, int lh, uint16_t c, int sc, const moy_ui_plinks_t *L) {
     uint16_t lc = pal(d, tok(d, MOY_UI_T_INK_ACCENT, MOY_UI_T_ACCENT));
     uint16_t sel = pal(d, tok(d, MOY_UI_T_SELECTION, MOY_UI_T_ACCENT));
     uint16_t sel_ink = pal(d, tok(d, MOY_UI_T_SELECTION_INK, MOY_UI_T_SURFACE));
-    int under = y + moy_ui_fdiv(lh - f->line * sc, 2) + f->ascent * sc + sc;
+    uint16_t well = pal(d, tok(d, MOY_UI_T_SUNK, MOY_UI_T_SURFACE_ALT));
+    int glyph_y = y + moy_ui_fdiv(lh - f->line * sc, 2);
+    int under = glyph_y + f->ascent * sc + sc;
     size_t at = lo;
-    for (int k = 0; k < L->n && at < hi; k++) {
-        size_t a = L->at[2 * k], e = L->at[2 * k + 1];
-        if (e <= at || a >= hi) {
-            continue;
+    while (at < hi) {
+        size_t e = hi;
+        int k = span_of(L->at, L->n, at, &e);
+        int q = k < 0 ? span_of(L->code, L->nc, at, &e) : -1;
+        if (k >= 0) {
+            e = L->at[2 * k + 1];
+        } else if (q >= 0) {
+            e = L->code[2 * q + 1];
         }
-        a = a < at ? at : a;
         e = e > hi ? hi : e;
-        x += text(d, f, p + at, a - at, x, y, lh, c, sc);
-        int w = tw(f, p + a, e - a, sc), lit = k == L->lit[0] || k == L->lit[1];
-        if (lit) {
-            moy_target_fill(&d->t, x - sc, y, w + 2 * sc, lh, sel);
+        int w = tw(f, p + at, e - at, sc);
+        if (k >= 0) {
+            int lit = k == L->lit[0] || k == L->lit[1];
+            if (lit) {
+                moy_target_fill(&d->t, x - sc, y, w + 2 * sc, lh, sel);
+            }
+            text(d, f, p + at, e - at, x, y, lh, lit ? sel_ink : lc, sc);
+            moy_target_fill(&d->t, x, under, w, sc, lit ? sel_ink : lc);
+        } else {
+            if (q >= 0) {
+                moy_target_fill(&d->t, x - 2 * sc, glyph_y, w + 4 * sc, f->line * sc, well);
+            }
+            text(d, f, p + at, e - at, x, y, lh, c, sc);
         }
-        text(d, f, p + a, e - a, x, y, lh, lit ? sel_ink : lc, sc);
-        moy_target_fill(&d->t, x, under, w, sc, lit ? sel_ink : lc);
         x += w;
         at = e;
     }
-    if (at < hi) {
-        text(d, f, p + at, hi - at, x, y, lh, c, sc);
-    }
-    (void)room;
+}
+
+// The bytes of a list item's bullet ("\u2022 ") that `t` opens with, else 0.
+static size_t bullet_of(moy_ui_span_t t) {
+    static const uint8_t lead[] = {0xE2, 0x80, 0xA2, ' '};
+    return t.n > sizeof(lead) && memcmp(t.p, lead, sizeof(lead)) == 0 ? sizeof(lead) : 0;
 }
 
 int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
@@ -2050,11 +2083,20 @@ int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, 
     uint16_t c = draw ? pal(&d, tone_ink(&d, tone)) : 0;
     moy_text_line_t ln[TEXT_LINES];
     uint8_t buf[256];
-    size_t at = 0;
     int y = b.y;
-    int nl = links != NULL ? links->n : 0;
+    int nl = links != NULL ? links->n : 0, nc = links != NULL ? links->nc : 0;
     for (int k = 0; links != NULL && links->box != NULL && k < nl; k++) {
         links->box[k] = (moy_ui_box_t){0, 0, 0, 0};
+    }
+    // a list's item: its bullet in the margin, its words' lines beside it
+    size_t at = bullet_of(t);
+    if (at > 0) {
+        int ind = tw(&f, t.p, at, sc);
+        if (draw && y + lh > y0 && y < y1) {
+            text(&d, &f, t.p, at, b.x, y, lh, c, sc);
+        }
+        b.x = (int16_t)(b.x + ind);
+        b.w = (int16_t)(b.w - ind > sc ? b.w - ind : sc);
     }
     while (at < t.n) {
         // a window of the paragraph's lines; a full one starts the next at
@@ -2067,11 +2109,11 @@ int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, 
         int all = n <= TEXT_LINES, use = all ? n : TEXT_LINES - 1;
         for (int i = 0; i < use; i++, y += lh) {
             size_t lo = at + ln[i].off, hi = lo + ln[i].len;
-            int linked = 0;
+            int marked = 0;
             for (int k = 0; k < nl; k++) {
                 size_t a = links->at[2 * k], e = links->at[2 * k + 1];
                 if (a < hi && e > lo) {
-                    linked = 1;
+                    marked = 1;
                     if (links->box != NULL && links->box[k].h == 0) {
                         size_t from = a > lo ? a : lo, to = e < hi ? e : hi;
                         int x0 = b.x + tw(&f, t.p + lo, from - lo, sc);
@@ -2081,11 +2123,14 @@ int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, 
                     }
                 }
             }
+            for (int k = 0; k < nc && !marked; k++) {
+                marked = links->code[2 * k] < hi && links->code[2 * k + 1] > lo;
+            }
             if (!draw || y + lh <= y0 || y >= y1) {
                 continue;
             }
-            if (linked && !ln[i].collapse) {
-                prose_line(&d, &f, t.p, lo, hi, b.x, y, lh, b.w, c, sc, links);
+            if (marked && !ln[i].collapse) {
+                prose_line(&d, &f, t.p, lo, hi, b.x, y, lh, c, sc, links);
                 continue;
             }
             moy_ui_span_t part = {t.p + at + ln[i].off, ln[i].len};

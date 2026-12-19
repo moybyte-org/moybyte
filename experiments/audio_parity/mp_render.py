@@ -48,7 +48,8 @@ def main():
                 return 2
             moy_audio.focus(h)
         elif cmd == "sfx":
-            moy_audio.sfx(h, int(args[0]), int(args[1]) if len(args) > 1 else -1)
+            moy_audio.sfx(h, int(args[0]), int(args[1]) if len(args) > 1 else -1,
+                          *[int(x) for x in args[2:4]])
         elif cmd == "beep":
             moy_audio.beep(h, float(args[0]), float(args[1]))
         elif cmd == "music":

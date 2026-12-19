@@ -32,6 +32,7 @@
 
 #include "py/mpconfig.h"         // the board's MOY_HAS_<ROW>_<PIN>
 #include "moy_sd.h"
+#include "moy_sd_recover.h"
 
 #ifdef MOY_ON_BOARD
 #include "esp_heap_caps.h"
@@ -41,8 +42,10 @@
 #include "driver/spi_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <stdio.h>
 #include "sdmmc_cmd.h"
 #include "esp_private/sdmmc_common.h"
+#include "esp_system.h"
 #include "soc/soc_caps.h"
 #if SOC_SDMMC_HOST_SUPPORTED
 #include "driver/sdmmc_host.h"
@@ -127,13 +130,15 @@ __attribute__((constructor)) static void sd_axi_deadlock_check(void) {
 // A card on the SPI panel's host is reached only with the panel's gate held:
 // the bus's turn, and where the card's MISO is the panel's D/C pad (the
 // CoreS3's), the feeder drained and the pad turned to the card
-// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak, as is
-// moy_lcd_rail_settled below: a board without that panel calls nothing.
+// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak, as are
+// moy_lcd_rail_settled and moy_lcd_card_power_cycle: a board without that
+// panel calls nothing.
 #if __has_include("moy_lcd.h")
 #include "moy_lcd.h"
 #else
 void moy_lcd_card_gate(int on);
 void moy_lcd_rail_settled(void);
+bool moy_lcd_card_power_cycle(void);
 #endif
 #pragma weak moy_lcd_card_gate
 static void card_gate(int on) {
@@ -149,6 +154,7 @@ static void card_gate(int on) {
 // and fell back to the internal store. Before the gate, so the wait holds
 // no bus.
 #pragma weak moy_lcd_rail_settled
+#pragma weak moy_lcd_card_power_cycle
 static void rail_settled(void) {
     if (moy_lcd_rail_settled != NULL) {
         moy_lcd_rail_settled();
@@ -250,12 +256,32 @@ static sdmmc_card_t *card_state(void) {
     return moy_kalloc(sizeof(sdmmc_card_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
+#if defined(SD_SPI_HOST)
+static int spi_init(void *host);
+static bool spi_unstick(void *host);
+#endif
+
 static int probe(sdmmc_host_t *host, const char **what) {
     s_card = card_state();
     if (s_card == NULL) {
         return failed(ESP_ERR_NO_MEM, "card_state", what);
     }
+#if defined(SD_SPI_HOST)
+    int passes;
+    bool stuck;
+    esp_err_t err = moy_sd_init_recovering(spi_init, spi_unstick, host, &passes, &stuck);
+    if (passes > 0) {
+        printf("Moybyte SD: the card did not initialise; %s after the bus's unstick (0x%x)\n",
+            err == ESP_OK ? "up" : "still down", err);
+    }
+    if (stuck && moy_lcd_card_power_cycle != NULL && moy_lcd_card_power_cycle()) {
+        printf("Moybyte SD: the card answers but will not initialise: restarting to cut its power\n");
+        fflush(stdout);
+        esp_restart();
+    }
+#else
     esp_err_t err = sdmmc_card_init(host, s_card);
+#endif
     return err != ESP_OK ? failed(err, "card_init", what) : ESP_OK;
 }
 
@@ -280,6 +306,133 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     return err;
 }
 
+#endif
+
+#if defined(SD_SPI_HOST)
+// THE STUCK CARD. A CPU reset is no card reset: the card keeps its power, so
+// a panic in the middle of a transfer can leave it mid-transfer -- a
+// multi-block read still streaming, a write waiting for its next token or
+// still busy -- or stuck in its init: answering CMD0 and CMD8 and never leaving
+// idle on ACMD41 (card_init's 0x107) at every boot until its power goes. When
+// the stock card_init fails the bring-up first ends a transfer on the bus,
+// the SD Physical Layer spec's SPI-mode way and SdFat's: clocks with the card
+// deselected, then selected the Stop Tran token that ends a multi-block
+// write, STOP_TRANSMISSION that ends a multi-block read, each card's busy
+// waited out, and GO_IDLE_STATE until the card answers idle, clocking 0xFFF
+// bytes selected between tries to drain whatever still runs (an empty slot,
+// which reads only 0xFF, ends the pass at its first), and card_init again
+// (moy_sd_recover.h). A card that answered idle and still will not initialise
+// is the stuck one, which only a power cycle brings back: where the board's
+// rail feeds it (native/moy_lcd, THE CARD'S POWER) the bring-up asks for the
+// cut and restarts. Only a card_init that failed pays for any of it.
+//
+// The bus's bytes go through a device of its own on the card's bus at the
+// init clock, added for the pass and removed after it, its CS the card's pin
+// driven by hand as sdspi drives it; the bus is never initialised here, and
+// the caller holds the card's gate (the panel's turn) throughout.
+#define UNSTICK_HZ 400000
+#define UNSTICK_BUF 64
+#define UNSTICK_CMD0_TRIES 10
+#define UNSTICK_DRAIN 0xFFF
+#define UNSTICK_BUSY_US 500000
+#define SD_STOP_TRAN 0xFDu
+
+static int spi_init(void *host) {
+    return sdmmc_card_init((sdmmc_host_t *)host, s_card);
+}
+
+static void raw(spi_device_handle_t h, uint8_t *buf, size_t n) {
+    spi_transaction_t t = {
+        .length = n * 8,
+        .tx_buffer = buf,
+        .rx_buffer = buf,
+    };
+    spi_device_polling_transmit(h, &t);
+}
+
+// Whether the pass has read anything but 0xFF: a card that answers or still
+// streams. A slot that has only ever read high holds no card.
+static bool s_heard;
+
+// `n` bytes of 0xFF clocked: the card's input held high.
+static void clock_ff(spi_device_handle_t h, uint8_t *buf, size_t n) {
+    while (n > 0) {
+        size_t k = n < UNSTICK_BUF ? n : UNSTICK_BUF;
+        memset(buf, 0xff, k);
+        raw(h, buf, k);
+        for (size_t i = 0; i < k; i++) {
+            s_heard |= buf[i] != 0xff;
+        }
+        n -= k;
+    }
+}
+
+// The card's busy (its output held low) waited out, at most UNSTICK_BUSY_US.
+static void wait_ready(spi_device_handle_t h, uint8_t *buf) {
+    int64_t end = moy_now_us() + UNSTICK_BUSY_US;
+    do {
+        clock_ff(h, buf, 4);
+    } while (buf[3] != 0xff && moy_now_us() < end);
+}
+
+// A command with no argument and its R1 (0xFF: none).
+static uint8_t raw_cmd(spi_device_handle_t h, uint8_t *buf, uint8_t idx, uint8_t crc) {
+    memset(buf, 0xff, 16);
+    buf[0] = 0x40u | idx;
+    buf[1] = buf[2] = buf[3] = buf[4] = 0;
+    buf[5] = crc;
+    raw(h, buf, 16);
+    uint8_t r1 = moy_sd_r1(buf + 6, 10);
+    s_heard |= r1 != 0xff;
+    return r1;
+}
+
+static bool spi_unstick(void *host) {
+    (void)host;
+    int cs = moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
+    spi_device_interface_config_t cfg = {
+        .clock_speed_hz = UNSTICK_HZ,
+        .mode = 0,
+        .spics_io_num = -1,
+        .queue_size = 1,
+    };
+    spi_device_handle_t h;
+    if (spi_bus_add_device(SD_SPI_HOST, &cfg, &h) != ESP_OK) {
+        return false;
+    }
+    uint8_t *buf = moy_kalloc(UNSTICK_BUF, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    if (buf == NULL) {
+        spi_bus_remove_device(h);
+        return false;
+    }
+    s_heard = false;
+    gpio_set_level(cs, 1);
+    clock_ff(h, buf, 512);
+    gpio_set_level(cs, 0);
+    clock_ff(h, buf, 2);
+    buf[0] = SD_STOP_TRAN;
+    raw(h, buf, 1);
+    clock_ff(h, buf, 1);
+    wait_ready(h, buf);
+    raw_cmd(h, buf, 12, 0x61);
+    wait_ready(h, buf);
+    uint8_t r1 = 0xff;
+    for (int i = 0; i < UNSTICK_CMD0_TRIES && r1 != MOY_SD_R1_IDLE; i++) {
+        gpio_set_level(cs, 1);
+        clock_ff(h, buf, 10);
+        gpio_set_level(cs, 0);
+        r1 = raw_cmd(h, buf, 0, 0x95);
+        if (r1 == MOY_SD_R1_IDLE || !s_heard) {
+            break;
+        }
+        clock_ff(h, buf, UNSTICK_DRAIN);
+    }
+    gpio_set_level(cs, 1);
+    clock_ff(h, buf, 2);
+    moy_kfree(buf);
+    spi_bus_remove_device(h);
+    return r1 == MOY_SD_R1_IDLE;
+}
 #endif
 
 #if defined(SD_SPI_HOST)

@@ -459,8 +459,9 @@ typedef struct {
     uint32_t frames, ticks;
     uint32_t upcalls[MOY_PLAY_UPC];    // since the launch, frozen at the end
     // The driving task's stack high-water mark (bytes never used) after the
-    // open and after the last frame; MOY_PLAY_NO_STACK where there is no
-    // meter (off a board).
+    // open and as of the last reading, taken at the first frame and every
+    // 64th after (moy_play_frame); MOY_PLAY_NO_STACK where there is no meter
+    // (off a board).
     uint32_t stack_open, stack_frame;
     uint8_t why;                // MOY_PLAY_FREE, or the rule's clause
     uint8_t end_why;

@@ -803,7 +803,7 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     _tap(ws, drv, lambda t: t == ("off",))
     app.open_zone_tab("grow")
     path = ws.cart["path"]
-    assert not app.junior and ws.editor_desk.key == "code" and app.tab == "blocks"
+    assert not app.junior and ws.editor_desk.key == "blocks" and app.tab == "blocks"
     # the full Editor lands on the jump tile's block, inside its rule
     be = ws.block_ui.blocks_ed
     _frames(ws, drv)

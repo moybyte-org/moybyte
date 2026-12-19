@@ -286,7 +286,11 @@ that owner, never read through; every
   `ws.system.get(key, default)`, a value decoded afresh; the ONE write is
   `ws.system.set(key, value)`, which marks the store dirty and persists it, so
   there is no `persist()` to forget and no dict beside the rows to write to. A
-  write that fails stays dirty and rides on the next.
+  write that fails stays dirty and rides on the next. The file follows the rows
+  by a write-behind (`runtime/shell/system_store.py`, THE WRITE-BEHIND): the
+  next quiet frame or a second, and every way out (Sleep, reboot, update, a
+  cart's launch) writes it first; a write that must land before the next line
+  calls `ws.prefs.write_now()`.
 - **The achievement overlays are EVENT-PUSH**: an unlock writes the flat kernel
   deadlines from the arm site; `_animating` and both WMs read plain ints and never
   call into `ach`/`ach_ui`.
@@ -329,10 +333,12 @@ body and nothing executable guarded it.**
   eighteen names, which the browser's table takes too, and the simulator's first
   eight of the same order — and a mask's bit
   order is the caller's (`button_masks(order, player)`), never the vocabulary's.
-- **Storage READS take the SD gate too, not just writes.** The webhost's poll
-  runs at the frame tail after `kick()` (the kernel loop's service upcall), so
-  a frame that painted leaves the feeder shipping bands, and an sdspi
-  transaction there is the documented panic.
+- **Storage READS take the SD gate too, not just writes.** The webhost serves
+  from its own task (`moy_webhost.c`, THE SERVER'S TASK) while the frame's
+  feeder ships bands, and an sdspi transaction there is the documented
+  panic: every store op takes the store's lock and its bus gate
+  (`native/moy_store/moy_vol.h`, THE STORE'S LOCK), and the T-Deck's kick
+  takes the lock.
 - **The browser gets carts, not their history** — the undo journal crosses the wire
   in neither direction; the receiving side writes its own (`pmem` does cross).
 

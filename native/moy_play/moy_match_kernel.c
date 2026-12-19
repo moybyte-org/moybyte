@@ -48,6 +48,8 @@ static int k_peek(const uint8_t *p, size_t n, struct moy_radio_rt *out) {
     return moy_match_rt_peek(p, n, &out->session, &out->want, &out->newest, &out->wait);
 }
 
+_Static_assert(MOY_MATCH_GOODBYE_MAX <= MOY_LINK_WILL, "a page's goodbye fits its board's keep");
+
 static const moy_match_io_t K_IO = {k_send, k_recv, k_add_peer, NULL, k_channel, NULL, NULL,
                                     k_last_rssi};
 #define K_HAS_LINK 1

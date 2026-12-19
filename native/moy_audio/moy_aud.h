@@ -86,7 +86,8 @@ int moy_aud_vm_owned(uint32_t s);
 int moy_aud_close_vm(void);
 
 // SPEC.md 8.2, one entry per verb, addressed to a session.
-int moy_aud_sfx(uint32_t s, int n, int chan);          // chan < 0: libmoy's round-robin
+// sfx(n, chan, offset, length): libmoy's moy_audio_sfx, chan -1 its round-robin
+int moy_aud_sfx(uint32_t s, int n, int chan, int offset, int length);
 int moy_aud_beep(uint32_t s, float freq_hz, float dur_s);
 int moy_aud_music(uint32_t s, int track, int loop);
 int moy_aud_music_stop(uint32_t s);
@@ -197,7 +198,8 @@ void moy_aud_stats_reset_max(void);
 
 // -- the trace ------------------------------------------------------------------
 
-// While on, every session call is recorded: (slot, verb, a, b). The session
+// While on, every session call is recorded: (slot, verb, a, b, c, d), c and d
+// sfx's offset and length and 0 for every other verb. The session
 // trace in tests/test_semantic_traces.py and the drain's one-call-per-op count
 // read it. Off by default; turning it on clears it.
 enum {
@@ -207,8 +209,9 @@ enum {
     MOY_AUD_T_SAMPLE,
 };
 #define MOY_AUD_TRACE_ROWS 64u
+#define MOY_AUD_TRACE_COLS 6u
 void moy_aud_trace_on(int on);
-// Copies up to `max` rows of four int32 each into `rows`; returns the rows.
+// Copies up to `max` rows of MOY_AUD_TRACE_COLS int32 each into `rows`; returns the rows.
 size_t moy_aud_trace_read(int32_t *rows, size_t max);
 
 // -- the output (moy_aud_out.c on a board; absent elsewhere) --------------------

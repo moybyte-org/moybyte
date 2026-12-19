@@ -240,12 +240,28 @@ uint16_t moy_http_peer_port(int fd) {
     return ntohs(a.sin_port);
 }
 
+// The wait before the next recv: what is left to `end` (moy_net_ms), at most
+// MOY_HTTP_RECV_MS; 0 once it has passed.
+static uint32_t recv_wait(int fd, uint32_t end) {
+    uint32_t left = end - moy_net_ms();
+    if ((int32_t)left <= 0) {
+        return 0;
+    }
+    left = left < MOY_HTTP_RECV_MS ? left : MOY_HTTP_RECV_MS;
+    timeout(fd, SO_RCVTIMEO, left);
+    return left;
+}
+
 int moy_http_recv(int fd, char *buf, size_t cap, moy_http_req_t *r,
                   size_t *got) {
     size_t n = 0;
     int head = MOY_HTTP_PARTIAL;
     memset(r, 0, sizeof(*r));
+    uint32_t start = moy_net_ms();
     while (n < cap) {
+        if (!recv_wait(fd, start + (head == MOY_HTTP_OK ? MOY_HTTP_BODY_MS : MOY_HTTP_RECV_MS))) {
+            break;
+        }
         ssize_t k = recv(fd, buf + n, cap - n < 1460u ? cap - n : 1460u, 0);
         if (k <= 0) {
             break;                  // the peer closed, timed out or failed
@@ -269,7 +285,8 @@ int moy_http_recv(int fd, char *buf, size_t cap, moy_http_req_t *r,
 }
 
 size_t moy_http_recv_more(int fd, char *buf, size_t n, size_t cap) {
-    while (n < cap) {
+    uint32_t end = moy_net_ms() + MOY_HTTP_BODY_MS;
+    while (n < cap && recv_wait(fd, end)) {
         ssize_t k = recv(fd, buf + n, cap - n < 1460u ? cap - n : 1460u, 0);
         if (k <= 0) {
             break;                  // the peer closed, timed out or failed

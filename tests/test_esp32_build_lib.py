@@ -1474,6 +1474,168 @@ def test_a_usj_enable_that_changed_shape_FAILS(tmp_path):
     assert "Moybyte" not in f.read_text(encoding="utf-8")
 
 
+_USJ_TX = """\
+void usb_serial_jtag_tx_strn(const char *str, size_t len) {
+    while (len) {
+        size_t l = len;
+        if (l > USB_SERIAL_JTAG_PACKET_SZ_BYTES) {
+            l = USB_SERIAL_JTAG_PACKET_SZ_BYTES;
+        }
+        TickType_t start_tick = xTaskGetTickCount();
+        while (!usb_serial_jtag_ll_txfifo_writable()) {
+            TickType_t now_tick = xTaskGetTickCount();
+            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {
+                terminal_connected = false;
+                return;
+            }
+        }
+        terminal_connected = true;
+        l = usb_serial_jtag_ll_write_txfifo((const uint8_t *)str, l);
+        str += l;
+        len -= l;
+        usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+    }
+    usb_serial_jtag_ll_txfifo_flush();
+}
+"""
+
+
+def test_the_usj_write_gives_up_on_a_port_no_host_asks(tmp_path):
+    """MicroPython's write spun 200 ms on a full FIFO whose port was closed,
+    which stopped a cart's frame when the loop printed (#66): the edit gives
+    up once no IN token has asked for the FIFO in MOYBYTE_USJ_ASKED_US, and
+    keeps the 200 ms bound for a host that keeps asking."""
+    f = _usj_sof(tmp_path, _USJ_TX)
+    for _ in range(2):
+        r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
+        assert r.returncode == 0, r.stderr
+    c = f.read_text(encoding="utf-8")
+    assert c.count("Moybyte: a port no host asks") == 1
+    wait = c.split("while (!usb_serial_jtag_ll_txfifo_writable()) {", 1)[1].split("return;", 1)[0]
+    assert "USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1" in wait
+    assert "now_us - asked > 3000" in wait
+    assert "pdMS_TO_TICKS(200)" in wait
+    before = c.split("while (!usb_serial_jtag_ll_txfifo_writable()) {", 1)[0]
+    assert "mp_uint_t asked = mp_hal_ticks_us();" in before
+
+
+# The edit's first form, as a tree kept from an earlier build carries it.
+_USJ_TX_FIRST = _USJ_TX.replace(
+    "        while (!usb_serial_jtag_ll_txfifo_writable()) {\n",
+    "        // Moybyte: a closed port asks nothing: no IN token for 3000 us and the\n"
+    "        // terminal is gone (tools/esp32_build_lib.sh, moybyte_mpy_usj_tx).\n"
+    "        usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);\n"
+    "        mp_uint_t asked = mp_hal_ticks_us();\n"
+    "        while (!usb_serial_jtag_ll_txfifo_writable()) {\n").replace(
+    "            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n",
+    "            if (usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1) {\n"
+    "                usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);\n"
+    "                asked = mp_hal_ticks_us();\n"
+    "            }\n"
+    "            if (!terminal_connected || mp_hal_ticks_us() - asked > 3000\n"
+    "                || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n")
+
+
+def test_a_tree_with_the_usj_edits_first_form_takes_this_one(tmp_path):
+    assert _USJ_TX_FIRST != _USJ_TX
+    clean = _usj_sof(tmp_path / "clean", _USJ_TX)
+    first = _usj_sof(tmp_path / "first", _USJ_TX_FIRST)
+    for d in ("clean", "first"):
+        r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path / d))
+        assert r.returncode == 0, r.stderr
+    assert first.read_text(encoding="utf-8") == clean.read_text(encoding="utf-8")
+    assert "a closed port asks nothing" not in first.read_text(encoding="utf-8")
+
+
+# The edited write against a FIFO, a host and a clock the test drives: once it
+# finds the FIFO full, the printer is preempted for 5 ms where it reads the
+# clock, while the host (asking every frame, or not at all) empties it.
+_USJ_HARNESS = r"""
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint32_t TickType_t;
+typedef uint32_t mp_uint_t;
+#define USB_SERIAL_JTAG_PACKET_SZ_BYTES 64
+#define USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1 1u
+#define pdMS_TO_TICKS(ms) (ms)
+static uint32_t us, fifo, sent, token, preempt, host_asks;
+static bool terminal_connected = true;
+static void advance(uint32_t d) {
+    if (host_asks && (us + d) / 1000 > us / 1000) {   /* a USB frame went by */
+        token = 1; sent += fifo; fifo = 0;
+    }
+    us += d;
+}
+static uint32_t armed;
+static bool usb_serial_jtag_ll_txfifo_writable(void) {
+    bool w = fifo < 64;
+    armed = !w;
+    return w;
+}
+static uint32_t usb_serial_jtag_ll_write_txfifo(const uint8_t *b, uint32_t n) {
+    (void)b; uint32_t k = 64 - fifo; k = n < k ? n : k; fifo += k; return k;
+}
+static uint32_t usb_serial_jtag_ll_get_intraw_mask(void) { return token; }
+static void usb_serial_jtag_ll_clr_intsts_mask(uint32_t m) { (void)m; token = 0; }
+static void usb_serial_jtag_ll_ena_intr_mask(uint32_t m) { (void)m; }
+static void usb_serial_jtag_ll_txfifo_flush(void) { }
+static TickType_t xTaskGetTickCount(void) { advance(1); return us / 1000; }
+static mp_uint_t mp_hal_ticks_us(void) {
+    if (armed && preempt) { advance(preempt); preempt = 0; }   /* preempted at the clock */
+    return us;
+}
+#define SERIAL_IN_EMPTY 0
+#define USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY 0
+%s
+int main(int argc, char **argv) {
+    (void)argc;
+    static char line[3000];
+    host_asks = (uint32_t)(argv[1][0] - '0');
+    for (int i = 0; i < 3; i++) {
+        preempt = 5000;                          /* past the 3 ms bound */
+        usb_serial_jtag_tx_strn(line + i * 1000, 1000);
+    }
+    printf("%%u %%d\n", (unsigned)(sent + fifo), (int)terminal_connected);
+    return 0;
+}
+"""
+
+
+def test_a_printer_preempted_past_the_bound_still_writes_its_line(tmp_path):
+    """The printing task preempted past MOYBYTE_USJ_ASKED_US (a compiled run's
+    call on its core) while the host asked and emptied the FIFO writes its
+    whole line: the bound read across the preemption called the terminal
+    gone, and every later full FIFO dropped the rest of its line (the Guition
+    S3's `state` cut mid-line under a compiled run, 2026-12-19). A host that
+    asks nothing still gives the write up."""
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C compiler")
+    _usj_sof(tmp_path, _USJ_TX)
+    r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
+    assert r.returncode == 0, r.stderr
+    fn = (tmp_path / "ports" / "esp32" / "usb_serial_jtag.c").read_text(encoding="utf-8")
+    fn = fn.replace("void usb_serial_jtag_tx_strn", "static void usb_serial_jtag_tx_strn")
+    src = tmp_path / "usj.c"
+    src.write_text(_USJ_HARNESS % fn, encoding="utf-8")
+    exe = tmp_path / "usj"
+    subprocess.run([cc, "-std=c99", "-o", str(exe), str(src)], check=True)
+    asked = subprocess.run([str(exe), "1"], capture_output=True, text=True, check=True)
+    assert asked.stdout.split() == ["3000", "1"], asked.stdout
+    closed = subprocess.run([str(exe), "0"], capture_output=True, text=True, check=True)
+    wrote, connected = closed.stdout.split()
+    assert int(wrote) < 3000 and connected == "0", closed.stdout
+
+
+def test_a_usj_write_wait_that_changed_shape_FAILS(tmp_path):
+    f = _usj_sof(tmp_path, _USJ_TX.replace("pdMS_TO_TICKS(200)", "pdMS_TO_TICKS(100)"))
+    r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
+    assert r.returncode != 0 and "changed shape" in r.stderr
+    assert "Moybyte" not in f.read_text(encoding="utf-8")
+
+
 # -- the OTA identity stamp -----------------------------------------------------
 
 
@@ -3028,3 +3190,38 @@ def test_a_moved_idf_python_starts_the_configured_trees_again(tmp_path):
     assert not _guarded(tmp_path, "/opt/py_env/idf5.5_py3.11_env")
     stamp = (tmp_path / "build" / ".toolchain").read_text()
     assert "python=/opt/py_env/idf5.5_py3.11_env" in stamp
+
+
+def test_a_source_that_registers_nothing_now_loses_its_stale_split(tmp_path):
+    """A source whose registration a define compiles out (moy_lora.h's THE
+    IMAGE) kept its old split, and a warm build linked a module whose object
+    was gone: moybyte_mpy_stale_split removes the split of a source that
+    yields nothing in any of its stretches, and keeps one that yields some in
+    one stretch of several (a source another includes)."""
+    pinned = ROOT / ".build" / "unix_micropython" / "micropython" / "py" / "makeqstrdefs.py"
+    if not pinned.exists():
+        pytest.skip("no pinned MicroPython checkout (make unix-micropython)")
+    py = tmp_path / "mpy" / "py"
+    py.mkdir(parents=True)
+    (py / "makeqstrdefs.py").write_text(pinned.read_text(encoding="utf-8"))
+    for _ in range(2):          # the second run is a warm tree's no-op
+        r = sh("moybyte_mpy_stale_split", MPY_DIR=str(tmp_path / "mpy"))
+        assert r.returncode == 0, r.stderr
+    split = tmp_path / "module"
+    split.mkdir()
+    stale = split / "gone.c.module"
+    stale.write_text("MP_REGISTER_MODULE(MP_QSTR_gone, gone_module);\n")
+    pre = tmp_path / "qstr.i.last"
+    pre.write_text('# 1 "kept.c"\n'
+                   "MP_REGISTER_MODULE(MP_QSTR_kept, kept_module);\n"
+                   '# 1 "inner.c"\n'
+                   "int x;\n"
+                   '# 9 "kept.c"\n'
+                   "int y;\n"
+                   '# 1 "gone.c"\n'
+                   "int z;\n")
+    r = subprocess.run([sys.executable, str(py / "makeqstrdefs.py"), "split", "module",
+                        str(pre), str(split), "_"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert not stale.exists()
+    assert "MP_QSTR_kept" in (split / "kept.c.module").read_text()

@@ -950,14 +950,11 @@ def flash_cards(cards):
 
 def provenance():
     """(release name, commit, commit date) of the tree this script is in, for a
-    channel banner. Any of them can be "" (no git, a tarball)."""
-    name = ""
-    try:
-        src = open(os.path.join(ROOT, "device", "moy_ota.py"), encoding="utf-8").read()
-        m = re.search(r'^FIRMWARE_NAME = "([^"]*)"', src, re.M)
-        name = m.group(1) if m else ""
-    except OSError:
-        pass
+    channel banner. Any of them can be "" (no git, a tarball). The name is the
+    newest release whose notes the tree holds: a channel's FIRMWARE_NAME is
+    the last one dev took from master, since make release names master's alone."""
+    names = release_notes.names()
+    name = names[0] if names else ""
     try:
         commit, stamp = subprocess.run(
             ["git", "-C", ROOT, "log", "-1", "--format=%H %cI"], check=True,
@@ -1427,16 +1424,18 @@ def notes_body(n, media):
 
 
 def whats_new_section(n):
-    """The home page's What's new, or nothing without notes."""
+    """The home page's What's new: the release's name, date and lead, and the
+    way to its notes on whats-new/ (owner, 2026-12-18: a link and a line, not
+    the notes themselves); nothing without notes."""
     if n is None:
         return ""
     return ('<section id="new"><div class="wrap">\n'
             '  <h2>What&rsquo;s new in %s</h2>\n'
-            '  <p class="slead">%s &middot; %s</p>\n%s\n'
-            '  <p class="more"><a class="btn" href="%s/">Every release&rsquo;s notes &rarr;</a></p>\n'
+            '  <p class="slead">%s &middot; %s</p>\n'
+            '  <p class="more"><a class="btn" href="%s/#v%s">See what&rsquo;s new &rarr;</a></p>\n'
             '</div></section>\n'
             % (n["name"], notes_date(n["date"]), release_notes.inline(n["lead"]),
-               notes_body(n, WHATS_NEW + "/"), WHATS_NEW))
+               WHATS_NEW, n["name"]))
 
 
 def notes_page(pal, channel=None, notes_dir=release_notes.NOTES_DIR):

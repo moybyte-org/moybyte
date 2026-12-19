@@ -138,6 +138,11 @@ typedef struct {
     uint8_t  owner;             /* 0 free, 1 sfx verb, 2 music */
     const moy_sfx_def *s;
     int      step;
+    int      left;              /* steps still to play, sfx's `length`
+                                 * counting through a loop's repeats; 0 plays
+                                 * to the end (forever when it loops) */
+    uint8_t  noloop;            /* sfx(-2) released the loop: the sound plays
+                                 * to its end and stops */
     int      samp;              /* samples into the current step: integer so
                                  * step boundaries stay exact at any length */
     float    phase, phase2;     /* phase2: the phaser's detuned partner */
@@ -209,7 +214,11 @@ int moy_bank_clips(const moy_bank *b, const char **out, int cap);
 void moy_audio_init(moy_audio *a, const moy_bank *bank, int sample_rate);
 
 /* SPEC.md 8.2, one entry per verb. All of them safe on a NULL bank. */
-void moy_audio_sfx(moy_audio *a, int n, int chan);        /* chan < 0: round-robin */
+/* sfx(n, chan, offset, length): n from step `offset` for `length` steps
+ * (0: to the end); chan -1 round-robins, -2 stops n on every channel. n -1
+ * stops and n -2 releases the loop of what sfx plays on `chan`, or on every
+ * channel when chan < 0, and leaves music's channels playing. */
+void moy_audio_sfx(moy_audio *a, int n, int chan, int offset, int length);
 void moy_audio_beep(moy_audio *a, float freq_hz, float dur_s);
 void moy_audio_music(moy_audio *a, int track, int loop);
 void moy_audio_music_stop(moy_audio *a);

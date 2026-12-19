@@ -154,12 +154,6 @@ void moy_wc_state(moy_wc_state_t *out) {
     *out = s_wc->st;
 }
 
-void moy_wc_park(int on) {
-    if (ready() && s_wc->st.parked != (on != 0)) {
-        s_wc->st.parked = on != 0;
-    }
-}
-
 size_t moy_wc_url(char *out, size_t cap, int paired) {
     if (!ready() || s_wc->st.ip == 0) {
         if (cap > 0) {

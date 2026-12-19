@@ -184,6 +184,10 @@ def main():
                     help="0 = the interrupted function, 1 = its caller "
                          "(offset from the board's moy_prof.SELF; default 0)")
     ap.add_argument("--top", type=int, default=25, help="rows to print (default 25)")
+    ap.add_argument("--pages", action="store_true",
+                    help="also tally the samples by memory: internal RAM, ROM, and each "
+                         "64 KB page of cached code with where an S3's MMU maps it "
+                         "(flash or PSRAM) and its hottest function")
     a = ap.parse_args()
 
     bdirs = board_dirs()
@@ -221,6 +225,8 @@ def main():
                  "frame that deep." % (a.frame, idx, frames))
     try:
         tally, _taken = capture(board, a.hz, a.samples, idx, a.secs, log)
+        # read while the cart is up: its native code's pages go with it
+        targets = s3_page_targets(board, tally) if a.pages else {}
     finally:
         # Leave the board where we found it -- on the desk, and with the ring
         # released. Every other driver in this tree makes that promise
@@ -253,6 +259,65 @@ def main():
     if shown < total:
         print("  %5.1f%%  %7d  (%d further symbols)"
               % (100.0 * (total - shown) / total, total - shown, len(agg) - a.top))
+    if a.pages:
+        print_pages(tally, dict(zip(addrs, names)), targets, a.top)
+
+
+# Where a PC lies, by chip. An S3's cached code is the instruction bus's
+# 32 MB window, each 64 KB page one MMU entry that points at flash or at PSRAM
+# (a cart's native code, a module's text); a P4 has a window for each.
+_S3_IBUS = (0x42000000, 0x44000000)
+_S3_MMU_TABLE = 0x600C5000
+_REGIONS = (
+    ((0x40370000, 0x403E0000), "iram"),          # S3 internal SRAM, I-bus
+    ((0x40000000, 0x40060000), "rom"),           # S3 mask ROM
+    ((0x4FF00000, 0x4FFC0000), "l2mem"),         # P4 internal SRAM
+    ((0x4FC00000, 0x4FC20000), "rom"),           # P4 mask ROM
+    ((0x40000000, 0x44000000), "flash"),         # P4 flash window
+    ((0x48000000, 0x4C000000), "psram"),         # P4 PSRAM window
+)
+
+
+def s3_page_targets(board, tally):
+    """Each sampled S3 I-bus page's MMU target, read off the board: 'flash',
+    'psram' or 'invalid'. Empty on another chip."""
+    pages = sorted({pc >> 16 for pc in tally if _S3_IBUS[0] <= pc < _S3_IBUS[1]})
+    if not pages:
+        return {}
+    ids = [(pg << 16 & 0x1FFFFFF) >> 16 for pg in pages]
+    got = board.pyval("[__import__('machine').mem32[%d + 4 * e] for e in %r]"
+                      % (_S3_MMU_TABLE, ids), timeout=30) or []
+    out = {}
+    for pg, v in zip(pages, got):
+        out[pg] = "invalid" if v & (1 << 14) else ("psram" if v & (1 << 15) else "flash")
+    return out
+
+
+def print_pages(tally, names, targets, top):
+    total = sum(tally.values())
+    rows = {}
+    for pc, c in tally.items():
+        if _S3_IBUS[0] <= pc < _S3_IBUS[1]:
+            key = "%s 0x%08x" % (targets.get(pc >> 16, "ibus"), pc & ~0xFFFF)
+        else:
+            key = next((r for (lo, hi), r in _REGIONS if lo <= pc < hi), "other")
+            if key in ("flash", "psram"):
+                key = "%s 0x%08x" % (key, pc & ~0xFFFF)
+        row = rows.setdefault(key, [0, {}])
+        row[0] += c
+        nm = names.get(pc, "??")
+        row[1][nm] = row[1].get(nm, 0) + c
+    by_kind = {}
+    for key, (c, _) in rows.items():
+        kind = key.split()[0]
+        by_kind[kind] = by_kind.get(kind, 0) + c
+    print("\n  by memory: " + ", ".join(
+        "%s %.1f%%" % (k, 100.0 * c / total)
+        for k, c in sorted(by_kind.items(), key=lambda kv: -kv[1])))
+    print("\n  share  samples  page                 hottest function")
+    for key, (c, fns) in sorted(rows.items(), key=lambda kv: -kv[1][0])[:top]:
+        hot = max(fns.items(), key=lambda kv: kv[1])[0]
+        print("  %5.1f%%  %7d  %-19s  %s" % (100.0 * c / total, c, key, hot))
 
 
 if __name__ == "__main__":

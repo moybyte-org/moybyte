@@ -135,7 +135,7 @@ fixes; snapping dividers and size presets were not drawn). It follows
 frame, Moy Day:
 `moy-light_desktop_editor-resize-{art,code,code-drag,art-min,art-800x480}.png`.
 
-- **The five workspaces are the starting layouts** (E-01). Each opens as
+- **The workspaces are the starting layouts** (E-01). Each opens as
   `EDITOR_LAYOUT.md` draws it; the user then drags its dividers. Panels do
   not move between panes and panes do not split.
 - **A divider moves to any pixel.** Each panel draws at the largest whole
@@ -211,7 +211,7 @@ doc says the decided rule in place.
 | S7, §4.4 | the arrangement saved per project and per screen size | the Editor remembers its last state per board (E-04) | both: the window's state per board; the workspace and its dividers per project and per screen size |
 | S7 | the window stops shrinking at the layout's combined minimum | under 660 px of panes, or a restored window below its workspace's minimum, the Editor is the tab ladder | the window stops at the minimum; glass smaller than any workspace's minimum shows one pane at a time (2026-10-22, the desk's tab ladder removed) |
 | S8 | the T-Deck's bar lists every file | the handheld bar is the seven-tab ladder | the ladder stands; how a tab picks among a cart's several files is open |
-| S9, §5.5 | Blocks and Code side by side; graduation greys Blocks out | a blocks cart's Code is read only ("made by your blocks") | the read-only Code pane offers the edit that graduates, and Blocks greys out as S9 says |
+| S9, §5.5 | Blocks and Code side by side; graduation greys Blocks out | a blocks cart's Code is read only ("made by your blocks") | Blocks is a workspace of its own on every Python cart, beside Code (2026-12-19); the made code in it is read only, the Code workspace's Code pane takes the edit that graduates, and Blocks greys out as S9 says |
 | S10 | no Debug panel in the first version | the Reference has a Log tab (print and errors) | the Log is S10's console; whether it ships first is the owner's call |
 | S11, §5.3 | the Map keeps its own sheet strip, never another panel's | Art's Map shares the Sheet pane | the Map's minimum counts its own strip and draws it at the T-Deck size (`-resize-art-min`); at the desk scale, with the Sheet beside it, the strip folds into the Sheet |
 | S12, §6 | Play opens Run as a tab or splits a pane for it | the Run slot or a Game tab is always there | Play selects the workspace's Game tab or Run slot; nothing splits |

@@ -182,6 +182,9 @@ def test_a_note_draws_at_15_px_on_the_desk_alone(tmp_path):
 
 # -- two consoles, one drawing the Python's whole ------------------------------------
 
+_NEVER_MS = 1 << 28
+
+
 def _console(tmp_path, windowed):
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
@@ -191,6 +194,11 @@ def _console(tmp_path, windowed):
     else:
         ws = host_app.build_workstation(carts)
     ws.bar_layer.clock_text = lambda: "10:30"
+    # the idle autosave lands on the wall clock: a commit dims the undo icon,
+    # and on a loaded host one console passes its quiet window a frame before
+    # the other; the commit's own frame is
+    # `test_the_autosave_redraws_the_bar_in_every_buffer`'s
+    ws.history.edit_debounce_ms = ws.history.draw_debounce_ms = _NEVER_MS
     no_unlock_banner(ws)
     quiesce(ws)
     ws.pointer.visible = False
@@ -394,6 +402,24 @@ def test_the_code_tab_draws_the_pythons_pixels(tmp_path, bufs, windowed):
     p = Pair(tmp_path, bufs, windowed)
     _session(p)
     assert p.floors() >= 0.6 * len(p.kinds), p.kinds
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("windowed", (False, True))
+def test_the_autosave_redraws_the_bar_in_every_buffer(tmp_path, bufs, windowed):
+    """The idle autosave commits the typing burst and the undo icon dims:
+    the commit's frame, and the frames after it on a board's other buffers,
+    draw the Python's pixels."""
+    p = Pair(tmp_path, bufs, windowed)
+    _code(p)
+    p.key(ord("x"))
+    assert p.a.history.can_both() == (True, False)
+    for ws in (p.a, p.b):
+        ws.history.edit_debounce_ms = 0
+    p.frame(3)
+    assert p.a.history.edit_ms is None and p.b.history.edit_ms is None
+    assert not p.a.history.can_both()[0], "the commit left the undo icon lit"
+    p.type("yz")
 
 
 @pytest.mark.parametrize("windowed", (False, True))

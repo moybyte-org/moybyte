@@ -912,6 +912,16 @@ def commit(app):
         _NOW.app = was
 
 
+def ver_sum(ver):
+    """The sum of a store's versions (they only grow, so it moves when any
+    does), allocating nothing: `sum(ver.values())` makes a view and an
+    iterator on the heap, on every commit (tests/test_frame_alloc.py)."""
+    total = 0
+    for k in ver:
+        total += ver[k]
+    return total
+
+
 def derive_commit(app):
     """After a commit: each derive whose value moved is traced once, with the
     names that moved it."""
@@ -922,10 +932,7 @@ def derive_commit(app):
     if seen is None:
         _derive_seen(app, st)
         return
-    total = 0
-    for k in st._ver:
-        total += st._ver[k]
-    if total == seen["sum"] and not seen["docs"]:
+    if ver_sum(st._ver) == seen["sum"] and not seen["docs"]:
         return                          # no version moved (they only grow): no derive did
     _derive_moved(app, st, seen)
 
@@ -938,24 +945,47 @@ def _derive_seen(app, st):
                   "sum": -1,            # a derive over a document or an engine value: no version says
                   "docs": any(isinstance(st._t[d], Doc) for k in st._dsrc
                               for d in app.derive_reads(k) if d in st._t)
-                  or any("@" in st._dsrc[k][0] for k in st._dsrc)}
+                  or any("@" in st._dsrc[k][0] for k in st._dsrc),
+                  # a derive that reads declared states alone, none a document or a
+                  # derive: its reads, and their versions when it was last computed
+                  "plain": {k: tuple(app.derive_reads(k)) for k in st._derive
+                            if "@" not in st._dsrc[k][0]
+                            and all(d in st._t and d not in st._derive and not isinstance(st._t[d], Doc)
+                                    for d in app.derive_reads(k))},
+                  "rv": {}}
+
+
+def _vers(ver, names):
+    """The versions of states `names` (`_derive_moved`'s check), a list."""
+    out = []
+    for d in names:
+        out.append(ver.get(d, 0))
+    return out
 
 
 def _derive_moved(app, st, seen):
-    moved = {k for k, v in st._ver.items() if seen["ver"].get(k) != v}
+    # the names that moved serve the trace alone: a board, which keeps none,
+    # walks no version for them
+    moved = {k for k, v in st._ver.items() if seen["ver"].get(k) != v} if TRACING else None
+    plain, rv = seen["plain"], seen["rv"]
     for k, f in st._derive.items():
+        r = plain.get(k)
+        if r is not None:
+            vs = _vers(st._ver, r)
+            if rv.get(k) == vs:
+                continue                # none of its reads moved: nor did it
+            rv[k] = vs
         v = f()
         if v != seen["val"][k]:
-            why = [d for d in app.derive_reads(k) if d in moved]
-            _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
+            if moved is not None:
+                why = [d for d in app.derive_reads(k) if d in moved]
+                _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
+                moved.add(k)
             seen["val"][k] = v
             st._ver[k] += 1
-            moved.add(k)
-    seen["ver"] = dict(st._ver)
-    total = 0
-    for k in st._ver:
-        total += st._ver[k]
-    seen["sum"] = total
+    if moved is not None:
+        seen["ver"] = dict(st._ver)
+    seen["sum"] = ver_sum(st._ver)
 
 
 def _undeclared(k, names):

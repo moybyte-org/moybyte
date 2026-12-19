@@ -10,7 +10,7 @@ its sketch and play tool, over `sfx(n)` and Insert), Map (the cart's map at
 1x, a cell picked by a press or the arrows, over `mget(x, y)` and Insert)
 and Log (the run's and the code's errors, each to its line), the Stamps
 (the Sheet over the tag a stamp gives), the code the blocks make (read
-only, numbered), a blocks cart's palette (the categories in two columns by
+only, numbered), the Blocks workspace's palette (the categories in two columns by
 their colours, then the current one's blocks), and the Sound workspace's
 Sounds list (a row a sound: its number, name, wave, notes and how many
 slots play it, New sound and Record at its foot) and the Song (its four

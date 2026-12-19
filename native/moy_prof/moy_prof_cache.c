@@ -5,12 +5,14 @@
 // Xtensa declares no cache of its own and its miss events read ~0, and the
 // P4's RISC-V counts cycles and retired instructions only. The cache
 // controller counts its own traffic, and that is the reading that says whether
-// a frame misses on CODE (the instruction bus) or on DATA (the data bus), and
-// on the S3 whether a data miss went to flash (rodata, the frozen console's
-// bytecode) or to PSRAM (the heaps).
+// a frame misses on CODE (the instruction bus) or on DATA (the data bus).
 //
-//   S3  EXTMEM: ibus accesses and misses, dbus accesses, dbus misses to flash
-//       and to PSRAM. Free-running; arming clears them.
+//   S3  EXTMEM: ibus accesses and misses, dbus accesses and misses.
+//       Free-running; arming clears them. The dbus miss is the register named
+//       for PSRAM: it counts a data miss to flash too (a 1 MB scan of rodata
+//       adds one per 32-byte line), and the one named for flash stays 0
+//       (measured on a T-Deck, 2026-12-18), so the S3 cannot say which of the
+//       two a data miss went to.
 //   P4  L1: each core's ICache and the DCache's two core buses, hits and
 //       misses; L2: the same buses' hits, misses and next-level reads (the
 //       lines filled from flash or PSRAM). Counting only while enabled.
@@ -49,8 +51,7 @@ static const moy_cc_t k_cc[] = {
     { "i.acs",   { EXTMEM_IBUS_ACS_CNT_REG, 0 } },
     { "i.miss",  { EXTMEM_IBUS_ACS_MISS_CNT_REG, 0 } },
     { "d.acs",   { EXTMEM_DBUS_ACS_CNT_REG, 0 } },
-    { "d.flash", { EXTMEM_DBUS_ACS_FLASH_MISS_CNT_REG, 0 } },
-    { "d.psram", { EXTMEM_DBUS_ACS_SPIRAM_MISS_CNT_REG, 0 } },
+    { "d.miss",  { EXTMEM_DBUS_ACS_SPIRAM_MISS_CNT_REG, 0 } },
 };
 
 static void moy_cc_hw(bool on) {

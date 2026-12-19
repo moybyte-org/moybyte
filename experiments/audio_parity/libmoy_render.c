@@ -28,7 +28,8 @@
  *
  *   rate <hz>              sample rate (default 22050); before any render
  *   bank <path.json>       load a sounds.json bank
- *   sfx <n> [chan]         sfx(n, chan); chan omitted / -1 = round-robin
+ *   sfx <n> [chan [offset [length]]]  sfx(n, chan, offset, length); chan omitted / -1 =
+ *                          round-robin, offset and length omitted = 0
  *   beep <freq> <dur>      beep(freq, dur)
  *   music <track> [loop]   music(track, loop); loop defaults 1
  *   music_stop
@@ -116,9 +117,10 @@ int main(int argc, char **argv)
             moy_audio_init(&audio, &bank, rate);   /* rebind + reset */
             inited = 1;
         } else if (!strcmp(cmd, "sfx")) {
+            int c = 0, d = 0;
             b = -1;
-            if (sscanf(line, "%*s %d %d", &a, &b) >= 1)
-                moy_audio_sfx(&audio, a, b);
+            if (sscanf(line, "%*s %d %d %d %d", &a, &b, &c, &d) >= 1)
+                moy_audio_sfx(&audio, a, b, c, d);
         } else if (!strcmp(cmd, "beep")) {
             if (sscanf(line, "%*s %lf %lf", &fa, &fb) == 2)
                 moy_audio_beep(&audio, (float)fa, (float)fb);

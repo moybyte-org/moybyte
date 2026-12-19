@@ -10,9 +10,11 @@
 
 The server is the kernel's (native/moy_net/moy_webhost.c, whose header is the
 authority on the routes and the sign-in): its listener, the baked bundle, the
-capability marker, the store's pulls and the sync apply are C, polled once
-a frame and calling no Python, and it outlives a soft reset -- a Ctrl-D leaves
-it serving and the next VM adopts it. What stays here is what needs the
+capability marker, the store's pulls and the sync apply are C, calling no
+Python, on a console in a task of their own (`task`, moy_net.h's
+moy_web_task) so the frame never carries a request, on a Zero in its loop's
+poll; and it outlives a soft reset -- a Ctrl-D leaves it serving and the next
+VM adopts it. What stays here is what needs the
 console behind it:
 
     POST /run       play a cart on the BOARD's own glass (#197)         [sealed]
@@ -282,8 +284,12 @@ class WebHost:
                  on_run=None, update=None, on_stop=None, files_root=None,
                  kinds=None, dial=None, on_serving=None, on_failed=None,
                  system=None, on_paired=None, apps_root=None, official=None,
-                 on_password=None, wifi=None):
+                 on_password=None, wifi=None, task=False):
         self.port = DEFAULT_PORT if port is None else port
+        # The server's passes are a task's of their own (moy_net.h,
+        # moy_web_task) where the host has a frame to keep: a console's. A
+        # Zero's loop is its passes.
+        self.task = task
         self.carts_root = carts_root
         self.files_root = (moy_sync.files_root(carts_root)
                            if files_root is None else files_root)
@@ -324,10 +330,17 @@ class WebHost:
         return self._state() == self.JOINING
 
     @property
+    def browsing(self):
+        """Whether a page is with the console now: a request came within
+        moy_net.h's MOY_WEB_OPEN_MS (moy_web_page). No allocation: the frame
+        asks it."""
+        return moy_net.web_page()
+
+    @property
     def ip(self):
         st = moy_net.wc_state()
-        mine = st[3] == self.port and st[0] in (self.SERVING, self.CLOSING)
-        return (st[4] if mine else None) or self._given_ip
+        mine = st[2] == self.port and st[0] in (self.SERVING, self.CLOSING)
+        return (st[3] if mine else None) or self._given_ip
 
     @ip.setter
     def ip(self, ip):
@@ -376,18 +389,21 @@ class WebHost:
         self.error = None
         self._why = None
         self._with_sd(lambda: None)          # the store's volume is up
+        task = getattr(moy_net, "web_task", None)
+        if task is not None:
+            task(self.task)
         moy_net.wc_on(self.port, self.carts_root, self.files_root,
                       self.kinds if self.files_root else None,
                       self.auth or None, self._defer(), ip, self.apps_root)
         st = moy_net.wc_state()
-        if st[0] == self.JOINING and not st[2] and self._dial is not None:
+        if st[0] == self.JOINING and not st[1] and self._dial is not None:
             try:
                 self._dial()                 # no kept network: this console's own
             except Exception as exc:         # noqa: BLE001 -- the join's timeout decides
                 print("WEBHOST dial:", exc)
         self._seen = self._state()
         if self._seen == self.FAILED:
-            self.error = self._failure(st[5])
+            self.error = self._failure(st[4])
             raise OSError(self.error)
         if self._seen == self.SERVING:
             self._announce()
@@ -439,11 +455,15 @@ class WebHost:
         self._transition()
         did = moy_net.web_poll()
         ev = moy_net.web_events()
-        if ev & EV_SHELF and self.on_sync is not None:
-            try:
-                self.on_sync(moy_net.web_shelf())
-            except Exception as exc:     # noqa: BLE001
-                print("SYNC rescan failed:", exc)
+        if ev & EV_SHELF:
+            # the kernel's list is taken with its event, heard or not: a
+            # host with no `on_sync` leaves no names for the next one's
+            shelf = moy_net.web_shelf()
+            if self.on_sync is not None:
+                try:
+                    self.on_sync(shelf)
+                except Exception as exc:     # noqa: BLE001
+                    print("SYNC rescan failed:", exc)
         if ev & EV_STOPPED:
             self._stopped()
         if ev & EV_PAIRED and self.on_paired is not None:
@@ -536,7 +556,7 @@ class WebHost:
             self._announce()
             hook = self.on_serving
         elif now == self.FAILED:
-            self.error = self._failure(moy_net.wc_state()[5])
+            self.error = self._failure(moy_net.wc_state()[4])
             moy_net.wc_off()
             self._seen = self.OFF
             hook = self.on_failed

@@ -32,7 +32,7 @@ function _init() n = 0 end
 function _update()
   n = n + 1
   if btnp("left") then sfx(3) end
-  if btn("a") then sfx(5, 2) end
+  if btn("a") then sfx(5, 2, 1, 3) end
   if n == 3 then music(2) beep(440, 0.25) end
   if n == 4 then view(160, 120) end
   if n == 6 then quit() end
@@ -125,13 +125,13 @@ def test_the_player_drives_a_lua_frame_from_the_input_table(tmp_path):
     # frame, ends a run that quit), 9 raises with the cart's own text.
     assert bits[:8] == [0, 0, 0, 2, 0, 1, 0, 0], bits
     assert bits[8].startswith("ERR ") and "boom" in bits[8], bits
-    # sfx(3) on the LEFT press edge, sfx(5, 2) while A is held, then
+    # sfx(3) on the LEFT press edge, sfx(5, 2, 1, 3) while A is held, then
     # music(2) and the beep in the cart's order: the session's own trace.
     trace = eval(by["TRACE"])
     verbs = [t[0] for t in trace]
     assert verbs == [4, 4, 6, 5], trace
-    assert list(trace[0][1:]) == [3, -1] and list(trace[1][1:]) == [5, 2], trace
-    assert list(trace[2][1:]) == [2, 1], trace
+    assert list(trace[0][1:]) == [3, -1, 0, 0] and list(trace[1][1:]) == [5, 2, 1, 3], trace
+    assert list(trace[2][1:]) == [2, 1, 0, 0], trace
     assert by["TOUCH"] == "5 6 1", by["TOUCH"]
 
 

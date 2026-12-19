@@ -123,7 +123,7 @@ static void h_pset(void *u, int s, int32_t v) {
     }
 }
 
-static void aq_push(int op, int a, int b, int c) {
+static void aq_push(int op, int a, int b, int c, int d) {
     if (!CUR || !CUR->aq || CUR->aq_cap < 1 + AQ_SLOTS) {
         return;
     }
@@ -139,14 +139,18 @@ static void aq_push(int op, int a, int b, int c) {
     p[1] = a;
     p[2] = b;
     p[3] = c;
+    p[4] = d;
     CUR->aq[0] = n + 1;
 }
 
-static void h_sfx(void *u, int n, int ch) { (void)u; aq_push(AQ_SFX, n, ch, 0); }
-static void h_music(void *u, int t, int l) { (void)u; aq_push(AQ_MUSIC, t, l, 0); }
-static void h_mstop(void *u) { (void)u; aq_push(AQ_MUSIC_STOP, 0, 0, 0); }
-static void h_sstop(void *u, int ch) { (void)u; aq_push(AQ_SOUND_STOP, ch, 0, 0); }
-static void h_vol(void *u, int l) { (void)u; aq_push(AQ_VOLUME, l, 0, 0); }
+static void h_sfx(void *u, int n, int ch, int off, int len) {
+    (void)u;
+    aq_push(AQ_SFX, n, ch, off, len);
+}
+static void h_music(void *u, int t, int l) { (void)u; aq_push(AQ_MUSIC, t, l, 0, 0); }
+static void h_mstop(void *u) { (void)u; aq_push(AQ_MUSIC_STOP, 0, 0, 0, 0); }
+static void h_sstop(void *u, int ch) { (void)u; aq_push(AQ_SOUND_STOP, ch, 0, 0, 0); }
+static void h_vol(void *u, int l) { (void)u; aq_push(AQ_VOLUME, l, 0, 0, 0); }
 
 // Whole hertz and milliseconds, each clamped to 0..32000: a beep's precision
 // beyond that is inaudible, and ~32 s is longer than any beep anybody meant.
@@ -156,7 +160,7 @@ static void h_beep(void *u, float freq_hz, float dur_s) {
     int hz = (int)freq_hz;
     ms = ms < 0 ? 0 : ms > 32000 ? 32000 : ms;
     hz = hz < 0 ? 0 : hz > 32000 ? 32000 : hz;
-    aq_push(AQ_BEEP, hz, ms, 0);
+    aq_push(AQ_BEEP, hz, ms, 0, 0);
 }
 
 // A touch slot is FLAGS, not a level: it is the only word touch(i) has, and

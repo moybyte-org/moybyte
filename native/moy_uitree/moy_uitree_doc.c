@@ -316,6 +316,58 @@ int32_t uit_doc_line_chars(const uit_doc_t *d, int32_t i)
     return i >= 0 && i < d->nl ? len_of(d, i) : 0;
 }
 
+static uint32_t line_hash(const uit_line_t *l)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < l->n; i++)
+        h = (h ^ (uint8_t)l->p[i]) * 16777619u;
+    return h & 0x3fffffffu;
+}
+
+void uit_doc_hashes(const uit_doc_t *d, uint32_t *out)
+{
+    for (int32_t r = 0; r < d->nl; r++)
+        out[r] = line_hash(&d->ln[r]);
+}
+
+int32_t uit_doc_hash_diff(const uit_doc_t *d, uint32_t *old, int32_t nold, int32_t *rows, int32_t most)
+{
+    int32_t n = d->nl;
+    if (nold == n) {
+        int32_t k = 0, first = -1, last = -1;
+        for (int32_t r = 0; r < n; r++) {
+            uint32_t h = line_hash(&d->ln[r]);
+            if (h != old[r]) {
+                old[r] = h;
+                if (k < most)
+                    rows[k] = r;
+                k++;
+                if (first < 0)
+                    first = r;
+                last = r;
+            }
+        }
+        if (k <= most)
+            return k;
+        rows[0] = first;
+        rows[1] = n - 1 - last;
+        return -2;
+    }
+    int32_t m = nold < 0 ? 0 : nold, lo = n < m ? n : m;
+    int32_t p = 0, q = 0;
+    while (p < lo && line_hash(&d->ln[p]) == old[p])
+        p++;
+    while (q < lo - p && line_hash(&d->ln[n - 1 - q]) == old[m - 1 - q])
+        q++;
+    if (q)
+        memmove(old + n - q, old + m - q, (size_t)q * sizeof(uint32_t));
+    for (int32_t r = p; r < n - q; r++)
+        old[r] = line_hash(&d->ln[r]);
+    rows[0] = p;
+    rows[1] = q;
+    return -2;
+}
+
 int uit_doc_set_line(uit_doc_t *d, int32_t i, const char *s, size_t n)
 {
     if (i < 0 || i >= d->nl || d->read_only || memchr(s, '\n', n))
@@ -1497,6 +1549,11 @@ int uit_doc_seek(uit_doc_t *d, const char *q, size_t n, int forward, int here, i
     int r = uit_doc_find(d, q, n, forward, d->find_ci, here);
     d->gen++;
     return r;
+}
+
+int uit_doc_journal_asks(const uit_doc_t *d, int ops)
+{
+    return ops || !d->j_undo || d->j_redo;
 }
 
 void uit_doc_journal(uit_doc_t *d, int can_undo, int can_redo)

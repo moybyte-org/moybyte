@@ -341,7 +341,7 @@ def test_perf_drift_gc_heap(end_probe):
 def test_perf_drift_internal_sram(end_probe):
     """Internal SRAM at the end is free as at the start, in as large a
     block, and no part holds more, less what the board's allowance gives
-    (#360)."""
+    (#389)."""
     drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
         "sram %s" % p for p in perf_pass.SRAM_PARTS])
 

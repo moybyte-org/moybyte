@@ -495,8 +495,8 @@ class RecAudio:
     def __init__(self):
         self.log = []
 
-    def sfx(self, n, chan=None):
-        self.log.append(("sfx", int(n), -1 if chan is None else int(chan)))
+    def sfx(self, n, chan=None, offset=0, length=0):
+        self.log.append(("sfx", int(n), -1 if chan is None else int(chan), int(offset), int(length)))
 
     def beep(self, freq, dur=0.15):
         self.log.append(("beep", norm(float(freq)), norm(float(dur))))
@@ -1805,9 +1805,7 @@ except ValueError as e:
 # -- the web-console switch (native/moy_net/moy_webconsole.c) ------------------
 moy_net.wc_on(0, carts, None, None, ROOT + "/system", ("/run",), None)
 say("wc join", moy_net.wc_state()[0], moy_net.wc_url(True) == "")
-moy_net.wc_park(True)
-say("wc park", moy_net.wc_state()[1])
-moy_net.wc_park(False)
+say("wc dialled", moy_net.wc_state()[1])
 moy_net.wc_off()
 say("wc off", moy_net.wc_state()[0])
 
@@ -1852,7 +1850,7 @@ open ftp://x/y 22
 open http://h:0/ 22
 dl manifest has no url
 wc join 1 True
-wc park True
+wc dialled False
 wc off 0
 dns 45 133 1 True
 dns 29 133 0 False
@@ -1927,7 +1925,8 @@ say("hush", sounds())
 s = AudioSession(AudioBank.default(), "cart")
 na.trace()
 drain_audio(s, (0, 1, 2, 3, 4, 5),
-            ((0, 3, -1), (1, 0, 1), (2, 440, 250), (3, 0, 0), (4, -1, 0), (5, 6, 0)))
+            ((0, 3, -1, 0, 0), (1, 0, 1, 0, 0), (2, 440, 250, 0, 0), (3, 0, 0, 0, 0), (4, -1, 0, 0, 0),
+             (5, 6, 0, 0, 0)))
 calls()
 s.close()
 na.trace(False)
@@ -2396,6 +2395,7 @@ def roles_trace(ws):
     say("lease", i.hold() in (True, False), i.release())
     say("op", i.op(lambda: 7))
     say("wifi page", i.wifi_open(), i.wifi(), i.wifi_open())
+    ws.run_deferred()       # the frame's tail: a board's station takes its lease there
     say("consent", i.consent() is ws.consent)
     say("own", i.own() == ws.cart_own)
     say("board", i.board() is ws.cart_board)

@@ -22,9 +22,9 @@ class ConsoleUpdate:
     on the glass. A browser-driven install would be a second driver running
     while the update screen is not up, which on the T-Deck puts SD reads at
     the frame tail against a flush in flight. So the browser's part is the
-    TRIGGER: a request turns the web console off -- which unparks the glass --
-    and opens the update screen there, through the console's one funnel
-    (`ws.web.stop()`).
+    TRIGGER: a request stops the web console, its switch kept for after the
+    update's reboot, and opens the update screen on the glass
+    (`ws.web.stop(keep=True)`).
 
     THE POST ANSWERS FIRST; THE HAND-OFF HAPPENS ON THE NEXT POLL: stopping
     the web console closes the socket the request arrived on.
@@ -73,9 +73,9 @@ class ConsoleUpdate:
                 # and the board stays at its desktop), and the page is where
                 # that error is readable -- a host in its goodbye window would
                 # answer 503 to the request that was going to say so.
-                web.stop(why=None)
-            # ...and only now the screen: unparking routes home and would pop
-            # an update screen pushed before it.
+                web.stop(why=None, keep=True)
+            # ...and only now the screen: the stop leaves the connection
+            # screen, which would pop an update screen pushed before it.
             ws.update_ui.open_update_online()
         except Exception as exc:         # noqa: BLE001 -- never break a frame
             self.state = "error"
@@ -168,7 +168,7 @@ def make_webhost(ws, carts_root, autoconnect=None, with_sd=None, port=None):
                    on_paired=lambda: ws.web.on_paired(),
                    on_password=lambda: _ssh_start(ws),
                    update=ConsoleUpdate(ws), system=ConsoleSystem(ws),
-                   official=console_official(ws))
+                   official=console_official(ws), task=True)
 
 
 def console_official(ws):
@@ -176,11 +176,12 @@ def console_official(ws):
     console's shelves and asks it to install or remove a cart, which it
     does in its own store through the install role Get Carts uses
     (shell_servers.ShellInstall), as a Zero does (zero_host.make_official).
-    The glass parks while the web console serves, so the page's ask is the
-    store's one writer. Its own release's index is `ws.cart_own`, its add-on
+    A cart the glass's Editor holds open is not installed over or removed
+    (open_guard.held_here, THE TWO WRITERS). Its own release's index is `ws.cart_own`, its add-on
     step (`ws.addon`) holds a request back, and its password (ssh_service)
     gates an unreviewed Python cart. None where the image has no install."""
     try:
+        import open_guard
         import ssh_service
         import web_addon
         from shell_servers import ShellInstall
@@ -189,7 +190,8 @@ def console_official(ws):
             ShellInstall(ws), lambda: getattr(ws, "cart_own", None),
             busy=None if addon is None else addon.busy,
             locked=lambda: ssh_service.is_set(ws),
-            unlock=lambda pw: ssh_service.is_password(ws, pw))
+            unlock=lambda pw: ssh_service.is_password(ws, pw),
+            held=open_guard.held_here)
     except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
         print("official carts unavailable:", exc)
         return None

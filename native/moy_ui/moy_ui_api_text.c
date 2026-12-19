@@ -220,32 +220,41 @@ static int32_t view_pan(const moy_ui_lines_t *L, int32_t left, int32_t notches, 
 }
 
 // A paragraph of a prose view: line `i` of L, and where it marks links
-// (MOY_UI_LINK_OPEN ... MOY_UI_LINK_CLOSE) its text with the marks taken out
-// into `buf` (`cap` bytes) and every link's span after it, P->at pointing
-// there and P->n their count. A paragraph whose text and spans pass `buf`
-// shows as it is.
+// (MOY_UI_LINK_OPEN ... MOY_UI_LINK_CLOSE) or inline code (MOY_UI_CODE_OPEN
+// ... MOY_UI_CODE_CLOSE) its text with the marks taken out into `buf` (`cap`
+// bytes) and every link's span after it, then every code span's: P->at and
+// P->code pointing there, P->n and P->nc their counts. A paragraph whose
+// text and spans pass `buf` shows as it is.
+static int is_mark(uint8_t ch) {
+    return ch == MOY_UI_LINK_OPEN || ch == MOY_UI_LINK_CLOSE || ch == MOY_UI_CODE_OPEN
+           || ch == MOY_UI_CODE_CLOSE;
+}
+
 static moy_ui_span_t prose_para(const moy_ui_lines_t *L, int32_t i, uint8_t *buf, size_t cap,
                                 moy_ui_plinks_t *P) {
     size_t n = 0;
     const uint8_t *p = L->get(L->src, i, &n);
     moy_ui_span_t t = {p != NULL ? p : (const uint8_t *)"", (uint16_t)(p != NULL ? n : 0)};
-    P->n = 0;
-    if (buf == NULL || memchr(t.p, MOY_UI_LINK_OPEN, t.n) == NULL) {
+    P->n = P->nc = 0;
+    if (buf == NULL || (memchr(t.p, MOY_UI_LINK_OPEN, t.n) == NULL
+                        && memchr(t.p, MOY_UI_CODE_OPEN, t.n) == NULL)) {
         return t;
     }
-    size_t marks = 0, opens = 0;
+    size_t marks = 0, links = 0, codes = 0;
     for (size_t k = 0; k < t.n; k++) {
-        marks += t.p[k] == MOY_UI_LINK_OPEN || t.p[k] == MOY_UI_LINK_CLOSE;
-        opens += t.p[k] == MOY_UI_LINK_OPEN;
+        marks += is_mark(t.p[k]);
+        links += t.p[k] == MOY_UI_LINK_OPEN;
+        codes += t.p[k] == MOY_UI_CODE_OPEN;
     }
     size_t spans = (t.n - marks + 1) & ~(size_t)1;     // the spans' place, after the text
-    if (spans + 4 * opens > cap) {
+    if (spans + 4 * (links + codes) > cap) {
         return t;
     }
-    uint16_t *at = (uint16_t *)(void *)(buf + spans);
+    uint16_t *at = (uint16_t *)(void *)(buf + spans), *code = at + 2 * links;
     P->at = at;
+    P->code = code;
     size_t o = 0;
-    int open = -1;
+    int open = -1, copen = -1;
     for (size_t k = 0; k < t.n; k++) {
         uint8_t ch = t.p[k];
         if (ch == MOY_UI_LINK_OPEN) {
@@ -257,11 +266,33 @@ static moy_ui_span_t prose_para(const moy_ui_lines_t *L, int32_t i, uint8_t *buf
                 P->n++;
             }
             open = -1;
+        } else if (ch == MOY_UI_CODE_OPEN) {
+            copen = (int)o;
+        } else if (ch == MOY_UI_CODE_CLOSE) {
+            if (copen >= 0 && (size_t)copen < o) {
+                code[2 * P->nc] = (uint16_t)copen;
+                code[2 * P->nc + 1] = (uint16_t)o;
+                P->nc++;
+            }
+            copen = -1;
         } else {
             buf[o++] = ch;
         }
     }
     return (moy_ui_span_t){buf, (uint16_t)o};
+}
+
+// Whether a prose view's lines mark a link or inline code: its paragraphs
+// then take the marks out into the row scratch (prose_para).
+static int prose_marked(const moy_ui_lines_t *L) {
+    for (int32_t i = 0; i < L->n; i++) {
+        size_t n = 0;
+        const uint8_t *p = L->get(L->src, i, &n);
+        if (p != NULL && (memchr(p, MOY_UI_LINK_OPEN, n) != NULL || memchr(p, MOY_UI_CODE_OPEN, n) != NULL)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 // The links a prose view's lines mark.
@@ -316,7 +347,7 @@ static moy_ui_span_t link_name(moy_ui_span_t id, int32_t k, uint8_t *nm) {
 static void prose_stops(moy_ui_ctx_t *c, const moy_ui_sink_t *s, prose_stops_t *x,
                         moy_ui_box_t pb, moy_ui_span_t t, const moy_ui_plinks_t *P, int32_t nk) {
     for (int w0 = 0; w0 < P->n; w0 += MOY_UI_PROSE_LINKS) {
-        moy_ui_plinks_t W = {P->at + 2 * w0, P->n - w0, {-1, -1}, x->box};
+        moy_ui_plinks_t W = {P->at + 2 * w0, P->n - w0, {-1, -1}, x->box, NULL, 0};
         W.n = W.n > MOY_UI_PROSE_LINKS ? MOY_UI_PROSE_LINKS : W.n;
         moy_ui_prose_links(s, pb, t, MOY_UI_FONT_UI, 0, 0, 0, x->fs, x->gnd, 0, NULL, &W);
         for (int j = 0; j < W.n; j++) {
@@ -363,9 +394,9 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     moy_ui_prose(s, z, none, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, &lh);
     if (opt[MOY_UI_TXO_ROWS] < 0) {
         int32_t linked = prose_links(L);
-        uint8_t *buf = linked ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
+        uint8_t *buf = prose_marked(L) ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
         size_t cap = MOY_UI_TEXT_ROWS * sizeof(moy_ui_trow_t);
-        moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL};
+        moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL, NULL, 0};
         int pad = c->has_at ? 0
                   : ((c->grp_open && c->cls)
                          ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD) * fs
@@ -458,11 +489,12 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     if (mua_armed(c) && c->sh.in_id == mua_hash(id.p, id.n, TEXT_SALT) && c->fl.stage != 1) {
         moy_ui_api_shift_break(c);
     }
-    // its links: the marks taken out into the instance's row scratch, which prose leaves unused
+    // its links and code: the marks taken out into the instance's row scratch, which prose
+    // leaves unused
     int32_t linked = prose_links(L);
-    uint8_t *buf = linked ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
+    uint8_t *buf = prose_marked(L) ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
     size_t cap = MOY_UI_TEXT_ROWS * sizeof(moy_ui_trow_t);
-    moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL};
+    moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL, NULL, 0};
     // MOY_UI_TXO_PAPER: the view on a part's well, in from the page's sides and clear of what
     // follows it, its paragraphs one under the next, its foot fading where they run on
     int well = opt[MOY_UI_TXO_PAPER] >= 0, desk = c->cls != 0;

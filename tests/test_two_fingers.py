@@ -136,7 +136,7 @@ def _middle(d, r):
 @pytest.mark.parametrize("apart", [0, 1])
 def test_two_fingers_scroll_the_code_and_leave_the_caret(desk, apart):
     ws, drv = desk
-    _key(drv, ord("2"), 1)                       # Code
+    _key(drv, ord("3"), 1)                       # Code
     d = ws.editor_desk
     ed = ws.editor
     ed.set_text("\n".join("v%d = 1" % i for i in range(300)))
@@ -314,7 +314,7 @@ def _spread(h, x, y, frames=10, by=12, start=40):
 def test_two_fingers_zoom_and_pan_the_map(desk):
     ws, drv = desk
     d = ws.editor_desk
-    _key(drv, ord("3"), 1)                       # Art: the Map beside the Sprite
+    _key(drv, ord("4"), 1)                       # Art: the Map beside the Sprite
     x, y = _middle(d, _pane(d, "map"))
     mu = ws.map_ui
     z = mu.map_zoom
@@ -335,7 +335,7 @@ def test_two_fingers_zoom_and_pan_the_map(desk):
 def test_two_fingers_pan_the_scene_and_pinch_it_out(desk):
     ws, drv = desk
     d = ws.editor_desk
-    _key(drv, ord("4"), 1)                       # World
+    _key(drv, ord("5"), 1)                       # World
     x, y = _middle(d, _pane(d, "scene"))
     su = ws.scene_ui
     su.scene_zoom = len(su.layout.zooms) - 1     # zoomed in: room to pan
@@ -358,7 +358,7 @@ def test_two_fingers_pan_the_scene_and_pinch_it_out(desk):
 def test_two_fingers_zoom_the_sprite_grid_and_draw_nothing(desk):
     ws, drv = desk
     d = ws.editor_desk
-    _key(drv, ord("3"), 1)                       # Art: the Sprite
+    _key(drv, ord("4"), 1)                       # Art: the Sprite
     pe = ws.paint
     pe.size = pe.SIZES[-1]                       # the largest: a spread steps it down
     drv.frame(DT)
@@ -403,7 +403,7 @@ def test_a_host_whose_pointer_is_no_contact_reads_its_pointer(desk):
     finger a contact: the fingers still scroll, and where the recogniser
     left the pointer stands for a first finger that sent no news."""
     ws, drv = desk
-    _key(drv, ord("2"), 1)
+    _key(drv, ord("3"), 1)
     d = ws.editor_desk
     ed = ws.editor
     ed.set_text("\n".join("v%d = 1" % i for i in range(300)))
@@ -444,7 +444,7 @@ def test_a_pages_two_fingers_scroll_the_code(desk):
         pytest.skip("web_boot not importable on the host: %s" % exc)
     from runtime import web_input
     ws, drv = desk
-    _key(drv, ord("2"), 1)
+    _key(drv, ord("3"), 1)
     d = ws.editor_desk
     ed = ws.editor
     ed.set_text("\n".join("v%d = 1" % i for i in range(300)))

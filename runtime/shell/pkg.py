@@ -302,17 +302,40 @@ def through(steps):
                 pass
 
 
+def _console():
+    """The console the removal's settings and prefs are in: the one the
+    scheduler is attached to (`scheduler.attach`, at the console's first
+    frame), or None where no console runs (an install server over a bare
+    store, a tool's)."""
+    import scheduler
+    return scheduler.SCHED.ws
+
+
 def _forget_prefs(inst, aid):
     """App `aid`'s prefs (the console's apps' prefs, `ws.app_prefs`) gone
     with it: its store emptied and its file deleted, as its written files
     and keys are."""
     import moy_docs
-    import scheduler
-    prefs = getattr(scheduler.SCHED.ws, "app_prefs", None)
+    prefs = getattr(_console(), "app_prefs", None)
     rows = None if prefs is None else prefs.rows(aid, False)
     if rows is not None:
         rows.load("{}")
     inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
+
+
+def _forget_stars(cart):
+    """Removed app `cart`'s Editor Junior stars, kept in the console's
+    settings by its path, gone with it: a cart made later at that path
+    would open on levels it never beat. An image without Editor Junior
+    (the T-Deck's) keeps none, and neither does a removal with no console."""
+    try:
+        import junior_hints
+    except ImportError:
+        return
+    ws = _console()
+    path = cart.get("path")
+    if ws is not None and path:
+        junior_hints.forget(ws.system, path)
 
 
 def _stop_service(cart):
@@ -330,7 +353,8 @@ def removed(inst, *folders):
     off the shelf, its own service stopped first, with what it wrote
     (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
     the records, their keys and prefs deleted (app_keys.forget,
-    `_forget_prefs`), and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
+    `_forget_prefs`), its Editor Junior stars forgotten (`_forget_stars`),
+    and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
     shelf's Delete all step it for one folder, through `through`; the
@@ -342,6 +366,7 @@ def removed(inst, *folders):
         if cart is not None:
             _stop_service(cart)
             _code.forget(cart)
+            _forget_stars(cart)
         if _store.recorded(folder):
             inst.op(lambda: _store.note_removed(inst.root(), folder))
         yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))

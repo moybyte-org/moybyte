@@ -316,6 +316,10 @@ renders the owner chose from):
    text rows or a full panel are one mechanism: an item with no panel (or
    a Python item with no section) has no menu, and a tap on it opens its
    app, on a handheld its card's one Open row.
+   The console has one item of its own (owner, 2026-12-18): SSH's and the
+   browser console's (`runtime/system/net_item.py`), the terminal glyph,
+   in the bar while either serves and lit while someone is connected, its
+   rows each service's address and state with a Turn off, and Services.
 7. **The control center** (`popover.ControlCenter`, the `control`
    popover): `cc_ui`'s page, the console's group (the battery's level where
    the board reads one, Volume, Brightness where there is a panel light,

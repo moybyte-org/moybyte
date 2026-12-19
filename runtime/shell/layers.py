@@ -445,13 +445,11 @@ class _UpdateLayer(Layer):
 
 
 class _WebConsoleLayer(Layer):
-    """The WEB CONSOLE connection screen (#197): the glass while wasm mode is on.
-
-    A parked fullscreen surface in the shape of the update screen -- it owns
-    every pixel and claims every event, because while the toggle is on there is
-    nothing else for the glass to be doing. Entry state (the revealed address is
-    cleared) is reset by `WebConsole.park` (web_console.py), NOT by the Layer
-    protocol's `on_enter`: nothing in the router calls that hook today."""
+    """The browser console's connection screen (#197): the QR a browser
+    pairs by, opened from Settings in the shape of the update screen, and
+    left back to it with the server serving on (web_console.py). Its entry
+    state is reset by `WebConsole.show`, NOT by the Layer protocol's
+    `on_enter`: nothing in the router calls that hook today."""
 
     id = "webconsole"
     domain = "system"
@@ -469,6 +467,11 @@ class _WebConsoleLayer(Layer):
 
     def handle_pointer(self, px, py, click):
         return self.ws.web.ui.handle_pointer(px, py, click)
+
+    def back(self):
+        """Esc (`InputPolicy.back`) is its page's back, as B: to Settings."""
+        self.ws.web.ui.page().role("back")
+        return True
 
 
 class _MapLayer(Layer):

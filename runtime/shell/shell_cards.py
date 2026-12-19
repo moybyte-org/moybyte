@@ -253,7 +253,7 @@ class PauseMenu:
             rows = (self.UPDATES, self.HOME) if player.newer else (self.HOME,)
             if player.notice_detail:
                 rows += (self.DETAILS,)
-        elif ws.run.project is None or ws.web_parked:
+        elif ws.run.project is None:
             rows = (self.RESTART, self.HOME, self.DETAILS)
         elif _carts.is_compiled(cart):
             rows = ((self.RESTART, self.SEE_CODE, self.HOME, self.DETAILS)
@@ -1314,6 +1314,7 @@ class SystemMenuUI:
             sl.commit_name()   # a Name still being typed is kept
         hook = self.ws.reboot_hook
         if hook is not None:
+            self.ws.prefs.write_now()          # what a write-behind holds
             try:
                 hook()
                 return

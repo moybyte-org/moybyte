@@ -80,6 +80,7 @@
 #define moy_keyp moy_cart_keyp
 #define moy_textmode moy_cart_textmode
 #define moy_sfx moy_cart_sfx
+#define moy_sfx_part moy_cart_sfx_part
 #define moy_music moy_cart_music
 #define moy_music_stop moy_cart_music_stop
 #define moy_sound_stop moy_cart_sound_stop

@@ -26,6 +26,7 @@ not a gap; a row nobody chose is.
 | A Lua service's task | core 1, 12 KiB stack in PSRAM | core 0, 12 KiB stack in internal SRAM | core 0 (its only core), 8 KiB stack in internal SRAM, its state collected at a pause of 100 (`moycore_svc.h`, THE PACE) | S3 DECIDED (`5ca20087d`, `native/moy_kernel/moy_tasks.h`); P4 INHERITED from the first services build (a WASI service's stack is PSRAM on both); C3 DECIDED (2026-12-09: Moy Mesh's deepest is under 3 KB, and its state at the default pause held twice what it used) | internal SRAM per live Lua service on a P4 |
 | `malloc`'s internal/PSRAM split | `ALWAYSINTERNAL` 8 KB, `RESERVE_INTERNAL` 32 KB | 16 KB and 50 KB | no PSRAM | INHERITED: MicroPython's `sdkconfig.spiram_sx` (S3), ESP-IDF's default and MicroPython's `sdkconfig.p4` (P4) | more small blocks land internal on a P4; low |
 | Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (#276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
+| The frame's hot flash code and data | packed first in flash text and rodata (`native/moy_kernel/moy_hot.ld`, the linker's section ordering); on the T-Deck their pages are served from PSRAM (`MOY_HOT_PSRAM`, `moy_hot.c`) | not packed: the ordering is the S3's link alone, and a P4's flash MMU maps only flash, so its code reaches PSRAM only at link time (`docs/perf/levers.md`, code and rodata from PSRAM on the Guition P4) | none | T-Deck DECIDED (2026-12-18, A/B'd, #77); the Guition S3 and the CoreS3 pack and serve from flash until measured | the Guition S3's octal PSRAM is predicted to pay as the T-Deck's; the CoreS3's quad PSRAM is as slow as its flash |
 | The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#371) | none |
 | PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the #169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); L2 cache 256 KB (#159) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
 | PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #371) | the boot's bad-PSRAM detector |
@@ -68,6 +69,10 @@ Each file outside the vendored trees that branches on the chip
   crash record's exception frame (the backtrace row).
 - `native/moy_kernel/moy_cold.h`: `-Os` for cold units on either compiler.
 - `native/moy_lua/lua/luaconf.h`: `MOY_HOT` (the hot-code row).
+- `native/moy_kernel/moy_hot.c`, `native/moy_kernel/micropython.cmake`,
+  `native/moy_prof/moy_prof_xip.c`: the S3's hot pages from PSRAM, over the
+  packing `moy_hot.ld` orders (an S3 link alone), and `moy_prof.xip`'s A/B
+  of a page's placement through the S3's MMU table (None elsewhere).
 - `native/moy_prof/moy_prof_cache.c`: the `cachecnt` dev word's cache
   counters, each chip's own registers (the S3's EXTMEM access and miss
   counts, the P4's L1 and L2 counters); the C3 reports none.

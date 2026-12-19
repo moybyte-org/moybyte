@@ -7,6 +7,8 @@ built into the cart, and played by the host's Player on the boards' Lua.
     through its cuts and back round the loop, though it paints each draw list
     once, into a layer, and only where the picture changed (the first of a
     shot whole), and its atlases are a stream made ready ahead of the film;
+  * a tick held up past whole shots, or round the loop, shows the frame its
+    time is in;
   * every sound cue fires once a loop, none skipped;
   * every shot is played: the bake inserts (Shots 01, 08 and 09) as their
     frames' images, the glass's shots (an accepted overlay, their characters
@@ -34,12 +36,14 @@ import pytest
 from test_island_convert import _node
 from tools import island_cart, island_convert
 
-# A few frames of each shot (the bake inserts in frames that follow each other, the glass's shots with their
-# mirrored, keyed characters, Shot 05 shaken and at rest, the drain through its table).
-PICK = {"shot01": [10, 11, 45, 80], "shot02": [5, 30], "shot03": [20], "shot04": [30], "shot05": [20, 30, 31],
-        "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [15, 16, 30], "shot09": [5, 6, 25], "shot10": [2, 30],
-        "shot11": [10, 25], "shot12": [10, 30], "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40],
-        "shot15": [10, 40], "shot16": [0, 2, 20]}
+# A few film frames (at island_convert.FPS) of each shot (the bake inserts in pictures that follow each other:
+# Shot 09's a sample of its rate apart, the glass's shots with their mirrored, keyed characters, Shot 05 shaken
+# and at rest, the drain through its table).
+PICK = {"shot01": [50, 51, 225, 400], "shot02": [25, 150], "shot03": [100], "shot04": [150],
+        "shot05": [100, 150, 155], "shot06": [0, 50, 200], "shot07": [0, 30], "shot08": [75, 76, 150],
+        "shot09": [25, 30, 125], "shot10": [10, 150], "shot11": [50, 125], "shot12": [50, 150],
+        "shot13": [50, 95, 125, 250, 350], "shot14": [25, 100, 200], "shot15": [50, 200], "shot16": [0, 10, 100]}
+TICK = 1 / 60                   # the console's frame: the cart's rate is free, a tick a display frame
 PLAYS = tuple(sorted(PICK))
 
 
@@ -98,14 +102,14 @@ print(json.dumps({"left_out": info["left_out"], "atlases": len(info["atlases"])}
 
 def test_the_official_cart_is_the_build_of_the_whole_film(tmp_path):
     """The whole film's trace and build run in a process of their own: together they take about
-    350 MB, which this one gives back by ending."""
+    1.5 GB, which this one gives back by ending."""
     import json
     import subprocess
     import sys
     _node()
     scene, cart = str(tmp_path / "scene"), str(tmp_path / "cart.moy")
     out = subprocess.run([sys.executable, "-c", _WHOLE % (island_cart.ROOT, scene, scene, cart)],
-                         capture_output=True, text=True, timeout=600)
+                         capture_output=True, text=True, timeout=1200)
     assert out.returncode == 0, out.stderr[-2000:]
     info = json.loads(out.stdout.strip().splitlines()[-1])
     assert not info["left_out"], info["left_out"]
@@ -138,16 +142,10 @@ def test_a_wide_circle_outline_is_lines_drawing_the_film_s_circle():
     assert len(island_cart._arcs(o, (320, 240))) < len(island_cart._ring(o, (320, 240)))
 
 
-def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
-    from runtime import lua_binding
-    if not lua_binding.HostLuaRun.available():
-        pytest.skip("host lua binding not built (needs a C compiler)")
-    from ws_helpers import select_on_home
-    from runtime import host_app, moycore
-    from runtime.host_canvas import indices_of
-    scene, cart, info = built
+def _film(scene):
+    """The replay's (shot, its pixels) per film frame, in the cart's order, and the film's fps."""
     rp = island_convert.Replay(scene)
-    film = []                                   # (shot, its pixels) per film frame, in the cart's order
+    film = []
     for shot in rp.doc["shots"]:
         if shot["id"] in PLAYS:
             rp.start()
@@ -155,20 +153,49 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
                 for o in entry["ops"]:
                     rp.op(o)
                 film += [(shot["id"], bytes(rp.surf[0]))] * entry["hold"]
+    return film, rp.doc["fps"]
+
+
+def _open(cart, tmp_path):
+    """A workstation playing a copy of `cart` that writes the film frame each draw shows to its cell 2."""
+    from ws_helpers import select_on_home
+    from runtime import host_app
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
-    shutil.copytree(cart, os.path.join(carts, os.path.basename(cart)))
+    there = os.path.join(carts, os.path.basename(cart))
+    shutil.copytree(cart, there)
+    with open(os.path.join(there, "config.json"), "w") as f:
+        f.write('{"frame_cell": 1}')                # each draw writes the film frame it shows
     ws = host_app.build_workstation(carts)
     ws.ach.seed({"first_open": 20261208, "first_run": 20261208})      # no badge over the film
     assert select_on_home(ws, island_cart.TITLE) is not None
     ws.open()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws
+
+
+def _move_clock(ws, ms):
+    """The running cart's clock moved on `ms` (back, when negative), as the Player's resume moves it."""
+    import moy_play
     pl = ws.run.player
-    assert pl.cart_error is None, pl.cart_error
-    fps, rate = rp.doc["fps"], island_cart.RATE
+    moy_play.hold(pl._run_handle, -ms)
+    ws.run.cart_start_ms -= ms
+
+
+def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
+    from runtime import lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    from runtime import moycore
+    from runtime.host_canvas import indices_of
+    scene, cart, info = built
+    film, fps = _film(scene)
+    ws = _open(cart, tmp_path)
+    pl = ws.run.player
     from array import array
     seen, wrong, cells = collections.Counter(), collections.Counter(), array("i", bytes(1024))
     early, late = [], []            # per draw: the frame's start and end, less the film time of what it shows
-    t0 = [0.0]
+    t0, lag = [0.0], [0]            # lag: the ms the clock was given back
     play = pl.play
 
     def tick(n, dt, draw):
@@ -178,25 +205,82 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
         moycore.pmem_image(cells)
         g = cells[2]                            # the film frame the cart says it shows
         at = (cells[0] * len(film) + g) * 1000 / fps
-        early.append(t0[0] - at)
-        late.append(time.monotonic() * 1000 - at)
+        early.append(t0[0] - lag[0] - at)
+        late.append(time.monotonic() * 1000 - lag[0] - at)
         sid, want = film[g]
         seen[sid] += 1
         wrong[sid] += bytes(indices_of(ws.run.canvas)) != want
     pl.play = tick
     end = time.monotonic() + 30
+    mark = time.monotonic() * 1000
     while time.monotonic() < end and not (cells[0] == 1 and cells[2] > 2):     # round the loop and into it
         t0[0] = time.monotonic() * 1000
         ws.input.begin_frame()
-        ws.frame(1 / rate)
+        ws.frame(TICK)
         assert pl.cart_error is None, pl.cart_error
+        # a tick the host's load held up past half a film frame gives the clock that time back, so no tick passes
+        # a shot of this few-frame film whole (test_a_late_tick_shows_the_frame_the_clock_reached is the one that does)
+        now = time.monotonic() * 1000
+        over = int(now - mark - 500 / fps)
+        if over > 0:
+            _move_clock(ws, -over)
+            lag[0] += over
+        mark = now
     assert cells[0] == 1
     assert set(seen) == set(PLAYS) and not +wrong, dict(wrong)
-    cues = info["sound"]["cues"]                # every sound cue fired once a loop, none skipped
-    assert cues and len(cues) <= cells[3] <= len(cues) + sum(1 for c in cues if c[0] <= 250) and cells[5] == 0
+    # every sound cue the loop reaches fired once, none skipped (the cells are written as the loop ends; a cue
+    # this few-frame film's plan puts past its end is never reached)
+    cues = [c for c in info["sound"]["cues"] if c[0] < 1000 * len(film) / fps]
+    assert cues and cells[3] == len(cues) and cells[5] == 0
     # the cart's clock is the console's: a frame shows the film frame its time is in, so some one offset
     # puts every frame's span over its film frame's 1 / fps (give or take the clock's whole ms)
     assert max(early) - 1000 / fps < min(late) + 2, (max(early), min(late))
+
+
+def test_a_late_tick_shows_the_frame_the_clock_reached(built, tmp_path):
+    """A tick the console held up (a long dt, a stalled frame: the clock moved
+    on past whole shots, and round the loop) cuts past every shot it passed
+    and shows the film frame its time is in, never one past its shot's end."""
+    from runtime import lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    from runtime import moycore
+    from runtime.host_canvas import indices_of
+    from array import array
+    scene, cart, _info = built
+    film, fps = _film(scene)
+    ws = _open(cart, tmp_path)
+    pl = ws.run.player
+    cells = array("i", bytes(1024))
+    shown = []                                  # per draw: the film frame it shows, counted from the first loop's start
+
+    def tick(n, dt, draw):
+        play(n, dt, draw)
+        if n and draw:
+            moycore.pmem_image(cells)
+            g = cells[2]
+            assert 0 <= g < len(film), (g, len(film))
+            assert bytes(indices_of(ws.run.canvas)) == film[g][1], (g, film[g][0])
+            shown.append(cells[0] * len(film) + g)
+    play = pl.play
+    pl.play = tick
+
+    def frame(dt=TICK):
+        ws.input.begin_frame()
+        ws.frame(dt)
+        assert pl.cart_error is None, pl.cart_error
+
+    for _ in range(3):
+        frame()
+    shots = [len([f for f in film if f[0] == sid]) for sid in PLAYS]
+    for held in (max(shots) * 3, len(film) + max(shots) * 2, 1):    # frames past several shots, round the loop, one
+        t0 = time.monotonic()
+        frame()
+        before = shown[-1]
+        _move_clock(ws, held * 1000 // fps)            # the clock moves on while the frame is held up
+        frame(held / fps)
+        took = (time.monotonic() - t0) * fps + 1
+        assert held - 1 <= shown[-1] - before <= held + took, (held, shown[-1] - before)
 
 
 def test_a_copy_without_its_film_says_so_and_plays_nothing(built, tmp_path):
@@ -221,7 +305,7 @@ def test_a_copy_without_its_film_says_so_and_plays_nothing(built, tmp_path):
     pl = ws.run.player
     for _ in range(5):
         ws.input.begin_frame()
-        ws.frame(1 / island_cart.RATE)
+        ws.frame(TICK)
         assert pl.cart_error is None, pl.cart_error
     px = bytes(indices_of(ws.run.canvas))
     assert 0 < sum(1 for p in px if p == 7) < len(px) // 20          # its two lines of text on black

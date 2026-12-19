@@ -662,10 +662,12 @@ def test_a_lua_cart_frame_runs_entirely_in_c():
 
     # Input snapshot -> cart -> audio queue, with arguments and order intact.
     # frame 1 pressed LEFT (sfx 3, default channel), frame 2 held A (sfx 5 on 2).
+    # A row is the op and sfx's four arguments: n, chan, offset, length (0 for
+    # the whole sound).
     assert frames[0][4] == "0", "silent frame produced audio: %s" % out
-    assert frames[1][4] == "1" and frames[1][5:] == ["[0,", "3,", "-1,", "0]"], \
+    assert frames[1][4] == "1" and frames[1][5:] == ["[0,", "3,", "-1,", "0,", "0]"], \
         "btnp edge did not reach the cart as sfx(3): %s" % out
-    assert frames[2][4] == "1" and frames[2][5:] == ["[0,", "5,", "2,", "0]"], \
+    assert frames[2][4] == "1" and frames[2][5:] == ["[0,", "5,", "2,", "0,", "0]"], \
         "btn held did not reach the cart as sfx(5, 2): %s" % out
 
     # The tick's two halves, in microseconds. The loop times update() and

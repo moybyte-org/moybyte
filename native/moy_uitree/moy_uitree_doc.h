@@ -96,6 +96,15 @@ size_t uit_doc_text_len(const uit_doc_t *d);
 void uit_doc_text_copy(const uit_doc_t *d, char *out);      // uit_doc_text_len bytes
 const char *uit_doc_line(const uit_doc_t *d, int32_t i, size_t *n);
 int32_t uit_doc_line_chars(const uit_doc_t *d, int32_t i);
+// Each line's hash into out[0..nl): 30 bits of FNV-1a over its bytes, so a reader that keeps
+// what it made of each line (the Code tab's completion) finds the lines that moved without
+// making every line a string.
+void uit_doc_hashes(const uit_doc_t *d, uint32_t *out);
+// The lines that moved against `old`, the hashes of `nold` lines a reader kept (room for nl),
+// which it brings to the doc's: where the count held and at most `most` moved, their rows into
+// rows[] and their count; else -2, with the lines alike at the start in rows[0] and at the end
+// in rows[1] (`most` >= 2). No line is made a string and nothing is allocated.
+int32_t uit_doc_hash_diff(const uit_doc_t *d, uint32_t *old, int32_t nold, int32_t *rows, int32_t most);
 int uit_doc_set_line(uit_doc_t *d, int32_t i, const char *s, size_t n);
 void uit_doc_view(uit_doc_t *d, int32_t cols, int32_t rows);
 void uit_doc_reveal(uit_doc_t *d);                          // the caret into the view, a cell in
@@ -181,6 +190,9 @@ void uit_doc_count(uit_doc_t *d, int32_t *cur, int32_t *n);
 int uit_doc_field(uit_doc_t *d, const char *name, char *out, size_t cap);
 // A host's journal's undo and redo as it answers them after it was handed an op (`journal`),
 // which the engine's row of the document shows; gen moves where they did.
+// Whether a drain asks its journal's undo and redo again: where it handed an op (`ops`), or
+// where they were not (undo, no redo); an edit alone takes no undo away and brings no redo.
+int uit_doc_journal_asks(const uit_doc_t *d, int ops);
 void uit_doc_journal(uit_doc_t *d, int can_undo, int can_redo);
 // A write as a trace shows it: the caret, the selection, the lines ("L3:5 sel4 12l").
 int uit_doc_summary(const uit_doc_t *d, char *out, size_t cap);

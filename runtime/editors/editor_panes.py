@@ -72,9 +72,11 @@ CONTENTS = {
     "junior": ("Junior", "blocks", None, FLOOR),
 }
 
-# (key, label, icon) in the app's row's order; Ctrl+1 ... 5 is this order.
+# (key, label, icon) in the app's row's order, the handheld ladder's; Ctrl+1
+# ... 6 is this order among the workspaces the cart has.
 WORKSPACES = (
     ("settings", "Settings", "sliders"),
+    ("blocks", "Blocks", "blocks"),
     ("code", "Code", "code"),
     ("art", "Art", "sprite"),
     ("world", "World", "scene"),
@@ -88,7 +90,7 @@ JUNIOR = "junior"
 
 # The Editor tab each workspace stands for where one tab is asked of it
 # (the handheld ladder's, the history's): its first pane's.
-HOME_TAB = {"settings": "cards", "code": "code", "art": "paint",
+HOME_TAB = {"settings": "cards", "blocks": "blocks", "code": "code", "art": "paint",
             "world": "scene", "sound": "music"}
 
 # The panes that serve one Editor tab's work beside it, by that tab: where

@@ -202,6 +202,7 @@ def test_the_scenarios_cover_the_clauses_the_header_calls_races():
                  "feed_timeout", "tail_timeout", "drain_bounded_wait",
                  "kick_clears_a_stale_done_credit",
                  "frame_busy_clears_before_the_give",
+                 "two_waiters_both_wake_with_the_frame",
                  "stop_failure_keeps_the_bounce",
                  "failure_counters_are_positional",
                  "slot_pacing_two_slots", "isr_without_a_feeder",

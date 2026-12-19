@@ -624,8 +624,7 @@ class MoycoreRun:
         aq = self.aq
         slots = _moycore.AQ_SLOTS
         drain_audio(self.ws.run.audio, self._aq_ops,
-                    ((aq[1 + i * slots], aq[2 + i * slots], aq[3 + i * slots])
-                     for i in range(n)))
+                    (aq[1 + i * slots:1 + (i + 1) * slots] for i in range(n)))
 
     def _relayout(self, w, h, fs):
         """A responsive app's surface changed: its `_layout(w, h, fs)`, a Lua

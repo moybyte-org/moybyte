@@ -40,19 +40,20 @@ HOST = lua_binding                           # what the ctypes binding declares
 
 AUDIO_NAMES = ("sfx", "music", "beep", "music_stop", "sound_stop", "volume")
 
-# (verb, a, b) in the tier-independent spelling. Every branch of the switch,
-# plus an op code no tier claims, plus the two negative sentinels that mean
-# "omitted" in the C ABI and `None` at the session's verbs.
-SCRIPT = (("sfx", 3, -1),
-          ("sfx", 4, 2),
-          ("music", 1, 1),
-          ("music", 0, 0),
-          ("beep", 440, 250),
-          ("music_stop", 0, 0),
-          ("sound_stop", -1, 0),
-          ("sound_stop", 2, 0),
-          ("volume", 7, 0),
-          (None, 9, 9))                      # an op neither tier defines
+# (verb, a, b, c, d) in the tier-independent spelling. Every branch of the
+# switch, plus an op code no tier claims, plus sound_stop's negative sentinel
+# that means "omitted" in the C ABI and `None` at the session's verb.
+SCRIPT = (("sfx", 3, -1, 0, 0),
+          ("sfx", 4, 2, 5, 3),
+          ("sfx", 6, -2, 0, 0),
+          ("music", 1, 1, 0, 0),
+          ("music", 0, 0, 0, 0),
+          ("beep", 440, 250, 0, 0),
+          ("music_stop", 0, 0, 0, 0),
+          ("sound_stop", -1, 0, 0, 0),
+          ("sound_stop", 2, 0, 0, 0),
+          ("volume", 7, 0, 0, 0),
+          (None, 9, 9, 9, 9))                # an op neither tier defines
 
 
 def _recording_ns():
@@ -68,11 +69,10 @@ def _recording_ns():
 
 
 def _rows(mod):
-    """SCRIPT as this tier's (op, a, b) rows."""
+    """SCRIPT as this tier's (op, a, b, c, d) rows."""
     unknown = max(getattr(mod, "AQ_" + n.upper()) for n in AUDIO_NAMES) + 1
-    return [(unknown if verb is None else getattr(mod, "AQ_" + verb.upper()),
-             a, b)
-            for verb, a, b in SCRIPT]
+    return [(unknown if verb is None else getattr(mod, "AQ_" + verb.upper()),) + tuple(args)
+            for verb, *args in SCRIPT]
 
 
 class _Session:
@@ -114,12 +114,15 @@ def test_the_script_actually_exercises_every_branch():
     assert len(played) == len(SCRIPT) - 1, "the unknown op was dispatched"
 
 
-def test_the_negative_sentinels_cross_as_none_not_as_minus_one():
-    """`sfx(n, chan)` and `sound_stop(chan)` take an OMITTED channel, which the
-    queue can only carry as a negative -- so the translation back is part of the
-    seam, and it was one of the lines written twice."""
+def test_sfx_crosses_whole_and_sound_stop_s_sentinel_as_none():
+    """`sfx(n, chan, offset, length)` crosses as the queue carries it: its
+    negative channels are verbs of their own (-1 round-robins, -2 stops n
+    everywhere), so none is translated. `sound_stop(chan)` takes an OMITTED
+    channel, which the queue can only carry as a negative -- so the translation
+    back is part of the seam, and it was one of the lines written twice."""
     played = _played(HOST)
-    assert ("sfx", 3, None) in played and ("sfx", 4, 2) in played
+    assert ("sfx", 3, -1, 0, 0) in played and ("sfx", 4, 2, 5, 3) in played
+    assert ("sfx", 6, -2, 0, 0) in played
     assert ("sound_stop", None) in played and ("sound_stop", 2) in played
 
 

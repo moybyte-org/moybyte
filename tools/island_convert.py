@@ -26,8 +26,9 @@
     python3 tools/island_convert.py /tmp/island --cart /tmp/island.moy        # ...and the Lua cart (tools/island_cart.py)
 
 The film is the viewer's (docs/design/moy_island_look/index.html), run in node
-behind a stub page (_PAGE) at the 320x240 framing and the authored 12 fps
-(`plan` says which picture a frame is). The viewer's draw list (MOY_SCENE.renderTraced with
+behind a stub page (_PAGE) at the 320x240 framing, FPS frames a second as the
+viewer draws a display's frames, each shot sampled at its RATES (`plan` says
+which picture a frame is; a picture sampled below FPS is held its frames). The viewer's draw list (MOY_SCENE.renderTraced with
 {ops: true}; its comment in index.html says what it logs) gives each frame as
 the ordered things composed into each of its surfaces. This writes, into OUT:
 
@@ -105,7 +106,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-FPS = 12
+FPS = 60                        # the film's frames a second: the viewer animates its camera, light and effects
+                                # every display frame, its characters on 12 fps ticks (5 frames each here)
+# A shot sampled below FPS, at a rate that divides it: one whose own animation is new pixels every frame (a bake
+# insert's images) or long draw lists, where the console's 256 images a run, the atlases the T-Deck decodes a
+# second and the lists it reads cannot follow FPS (Shot 09's water and staves, Shot 11's rings).
+RATES = {"shot09": 12, "shot11": 30}
 KEY = 64
 LARGE = 64                      # a character frame drawn wider or taller than this is large
 VIEWER = os.path.join(ROOT, "docs", "design", "moy_island_look")
@@ -163,16 +169,22 @@ def viewer_shots():
     return [(s, Fraction(str(got["len"][s]))) for s in got["order"]]
 
 
-def plan(shots, fps):
+def plan(shots, fps, rates=None):
     """[[(shot id, seconds into it)] a shot] for the film of `shots`
     ([(id, length)]) at `fps`: the shots end to end, each as long as the
     viewer says (MOY_SCENE.shots), film frame k the picture at k / fps
-    seconds, the shot that time falls in drawn at its own time."""
+    seconds, the shot that time falls in drawn at its own time, sampled at
+    its rate in `rates` ({id: frames a second dividing fps}; fps without
+    one): the picture at the last of its rate's ticks."""
     out, start, k = [], Fraction(0), 0
     for sid, length in shots:
         out.append([])
+        rate = (rates or {}).get(sid, fps)
+        if fps % rate:
+            raise ValueError("%s's rate %d does not divide %d" % (sid, rate, fps))
         while Fraction(k, fps) < start + length:
-            out[-1].append((sid, float(Fraction(k, fps) - start)))
+            at = Fraction(k, fps) - start
+            out[-1].append((sid, float(Fraction(int(at * rate), rate))))
             k += 1
         start += length
     return [s for s in out if s]
@@ -301,17 +313,21 @@ def trace(shots=None, pick=None):
     missing = set(shots or ()) - {s[0] for s in table}
     if missing:
         raise ValueError("the viewer has no %s" % ", ".join(sorted(missing)))
-    reqs = [r for shot in plan(table, FPS) for k, r in enumerate(shot)
+    reqs = [r for shot in plan(table, FPS, RATES) for k, r in enumerate(shot)
             if pick is None or k in pick.get(r[0], ())]
+    once = list(dict.fromkeys(reqs))                # a held picture is drawn once
     with tempfile.TemporaryDirectory() as tmp:
         raw = os.path.join(tmp, "frames")
-        out = _node(_DRIVER % (json.dumps(reqs), json.dumps(FRAMING), json.dumps(TOD), json.dumps(raw)),
-                    "--max-old-space-size=4096")
+        out = _node(_DRIVER % (json.dumps(once), json.dumps(FRAMING), json.dumps(TOD), json.dumps(raw)),
+                    "--max-old-space-size=6144")
         with open(raw, "rb") as f:
             data = f.read()
     lines = out.decode("utf-8").splitlines()
-    n = len(data) // len(reqs)
-    tr = Trace(reqs, lines, [data[i * n:(i + 1) * n] for i in range(len(reqs))], _script("")[1])
+    n = len(data) // len(once)
+    tr = Trace(once, lines, [data[i * n:(i + 1) * n] for i in range(len(once))], _script("")[1])
+    at = {r: i for i, r in enumerate(once)}
+    tr.frames = [tr.frames[at[r]] for r in reqs]
+    tr.pixels = [tr.pixels[at[r]] for r in reqs]
     tr.table = table
     return tr
 
@@ -1412,6 +1428,7 @@ def verify(out, tr):
 
 
 def main(argv):
+    global SCREEN_DITHER, TINT, FPS
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out", help="the folder scene.json and images/ go into")
     ap.add_argument("--shot", action="append", default=[], help="a shot to convert (repeatable; default: all)")
@@ -1419,11 +1436,11 @@ def main(argv):
     ap.add_argument("--screen-dither", action="store_true",
                     help="keep the film's screen-anchored dither under Shot 05's shake (SCREEN_DITHER)")
     ap.add_argument("--tint", action="store_true", help="keep the film's tints, which the cart's set has not (TINT)")
+    ap.add_argument("--fps", type=int, default=FPS, help="the film's frames a second (default %(default)s)")
     ap.add_argument("--cart", metavar="OUT.moy",
                     help="write the live Lua cart of the shots that lower (tools/island_cart.py) into this folder")
     args = ap.parse_args(argv)
-    global SCREEN_DITHER, TINT
-    SCREEN_DITHER, TINT = args.screen_dither, args.tint
+    SCREEN_DITHER, TINT, FPS = args.screen_dither, args.tint, args.fps
     try:
         tr = trace(tuple(args.shot) or None)
     except NodeMissing as exc:

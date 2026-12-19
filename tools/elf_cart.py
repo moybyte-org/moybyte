@@ -265,12 +265,37 @@ def _sdk_sources():
     return srcs
 
 
+def cached(out_dir, name, make):
+    """`out_dir`/`name`, made once per content by `make(tmp)` into a private
+    directory that one rename publishes whole. Builders of one entry
+    (parallel test workers) take turns under a lock beside it, so the
+    second finds the first's."""
+    path = os.path.join(out_dir, name)
+    if os.path.exists(path):
+        return path
+    from runtime import native_build     # a quarter second: a miss's cost only
+    parent, base = os.path.split(out_dir)
+    os.makedirs(parent, exist_ok=True)
+    with native_build.build_lock(out_dir + ".lock"):
+        if os.path.exists(path):
+            return path
+        tmp = tempfile.mkdtemp(prefix=base + ".", suffix=".tmp", dir=parent)
+        try:
+            make(tmp)
+            if os.path.isdir(out_dir):      # left without its product
+                shutil.rmtree(out_dir)
+            os.replace(tmp, out_dir)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return path
+
+
 def libmoyos(chip):
     """The SDK runtime for `chip` (built once per content into .build/sdk/):
     the entry, one object per row, so a module links only what it calls,
     the SDK's C library (sdk/libc/; on RISC-V, with its libm) and libmoy's
     raster."""
-    cc, ar, _strip = toolchain(chip)
+    cc = toolchain(chip)[0]
     srcs = _sdk_sources()
     h = hashlib.sha256()
     for p in srcs:
@@ -279,12 +304,13 @@ def libmoyos(chip):
             h.update(f.read())
     flags = code_flags(chip)
     h.update(repr((cc, flags)).encode())
-    out_dir = os.path.join(CACHE, chip, h.hexdigest()[:16])
-    lib = os.path.join(out_dir, "libmoyos.a")
-    if os.path.exists(lib):
-        return lib
-    tmp = out_dir + ".%d.tmp" % os.getpid()
-    os.makedirs(tmp, exist_ok=True)
+    return cached(os.path.join(CACHE, chip, h.hexdigest()[:16]), "libmoyos.a",
+                  lambda tmp: _make_libmoyos(chip, tmp))
+
+
+def _make_libmoyos(chip, tmp):
+    cc, ar, _strip = toolchain(chip)
+    flags = code_flags(chip)
     base = [cc] + flags + includes(chip) + ["-I", SDK_SRC, "-c"]
     objs = [os.path.join(tmp, "crt.o")]
     _run(base + [os.path.join(SDK_SRC, "moyos_crt.c"), "-o", objs[0]])
@@ -307,18 +333,13 @@ def libmoyos(chip):
                 _run(base + LIBM_FLAGS + ["-I", os.path.join(SDK_LIBM, inc), src, "-o", o])
                 objs.append(o)
     _run([ar, "rcs", os.path.join(tmp, "libmoyos.a")] + objs)
-    if os.path.isdir(out_dir):
-        shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        os.replace(tmp, out_dir)
-    return lib
 
 
 def moycart(chip):
     """The adapter a compiled cart's module links for `chip` (sdk/src/moycart.c:
     its main, its verbs over libmoy's raster, the console's hand-over), one
     object built once per content into .build/sdk/."""
-    cc, _ar, _strip = toolchain(chip)
+    cc = toolchain(chip)[0]
     h = hashlib.sha256()
     for p in [CART_SRC, os.path.join(SDK_INCLUDE, "moy_cart.h")] + sorted(
             glob.glob(os.path.join(SDK_INCLUDE, "moybyte", "*.h"))) + [
@@ -328,18 +349,9 @@ def moycart(chip):
             h.update(f.read())
     flags = code_flags(chip)
     h.update(repr((cc, flags)).encode())
-    out_dir = os.path.join(CACHE, chip, "cart-" + h.hexdigest()[:16])
-    obj = os.path.join(out_dir, "moycart.o")
-    if os.path.exists(obj):
-        return obj
-    tmp = out_dir + ".%d.tmp" % os.getpid()
-    os.makedirs(tmp, exist_ok=True)
-    _run([cc] + flags + includes(chip) + ["-c", CART_SRC, "-o", os.path.join(tmp, "moycart.o")])
-    if os.path.isdir(out_dir):
-        shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        os.replace(tmp, out_dir)
-    return obj
+    return cached(os.path.join(CACHE, chip, "cart-" + h.hexdigest()[:16]), "moycart.o",
+                  lambda tmp: _run([cc] + flags + includes(chip)
+                                   + ["-c", CART_SRC, "-o", os.path.join(tmp, "moycart.o")]))
 
 
 def _tool(chip, name):
@@ -350,18 +362,18 @@ def _tool(chip, name):
 def pure_libc(chip):
     """The toolchain's PURE members of its C library for board `chip`, as
     one archive (built once per toolchain into .build/sdk/)."""
-    cc, ar, _strip = toolchain(chip)
+    cc = toolchain(chip)[0]
     flags = CHIPS[chip]["flags"]
     libc = _run([cc] + flags + ["-print-file-name=libc.a"]).strip()
     libgcc = _run([cc] + flags + ["-print-libgcc-file-name"]).strip()
     h = hashlib.sha256(repr((libc, os.path.getsize(libc), PURE)).encode()).hexdigest()[:16]
-    out_dir = os.path.join(CACHE, chip, "pure-" + h)
-    lib = os.path.join(out_dir, "libcpure.a")
-    if os.path.exists(lib):
-        return lib
+    return cached(os.path.join(CACHE, chip, "pure-" + h), "libcpure.a",
+                  lambda tmp: _make_pure_libc(chip, libc, libgcc, tmp))
+
+
+def _make_pure_libc(chip, libc, libgcc, tmp):
+    ar = toolchain(chip)[1]
     nm = _tool(chip, "nm")
-    tmp = out_dir + ".%d.tmp" % os.getpid()
-    os.makedirs(tmp, exist_ok=True)
 
     def table(archive):
         defined, undefined = {}, {}
@@ -390,11 +402,6 @@ def pure_libc(chip):
                             % (os.path.basename(libc), m, ", ".join(sorted(stray))))
     subprocess.run([ar, "x", libc] + take, cwd=tmp, check=True)
     _run([ar, "rcs", os.path.join(tmp, "libcpure.a")] + [os.path.join(tmp, m) for m in take])
-    if os.path.isdir(out_dir):
-        shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        os.replace(tmp, out_dir)
-    return lib
 
 
 def libgcc(chip):
@@ -406,19 +413,10 @@ def libgcc(chip):
     cc = toolchain(chip)[0]
     src = _run([cc] + CHIPS[chip]["flags"] + ["-print-libgcc-file-name"]).strip()
     h = hashlib.sha256(repr((src, os.path.getsize(src))).encode()).hexdigest()[:16]
-    out_dir = os.path.join(CACHE, chip, "libgcc-" + h)
-    lib = os.path.join(out_dir, "libgcc.a")
-    if os.path.exists(lib):
-        return lib
-    tmp = out_dir + ".%d.tmp" % os.getpid()
-    os.makedirs(tmp, exist_ok=True)
-    _run([_tool(chip, "objcopy"), "--remove-section=.eh_frame", "--remove-section=.rela.eh_frame",
-          src, os.path.join(tmp, "libgcc.a")])
-    if os.path.isdir(out_dir):
-        shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        os.replace(tmp, out_dir)
-    return lib
+    return cached(os.path.join(CACHE, chip, "libgcc-" + h), "libgcc.a",
+                  lambda tmp: _run([_tool(chip, "objcopy"), "--remove-section=.eh_frame",
+                                    "--remove-section=.rela.eh_frame",
+                                    src, os.path.join(tmp, "libgcc.a")]))
 
 
 def sig_scheme():

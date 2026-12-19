@@ -124,6 +124,7 @@ typedef struct {
     uint32_t msgs_up, msgs_down;        // apps' messages each way (THE APPS' MESSAGES)
     // how each socket ended, by MOY_LIVE_END_*
     uint32_t ends[5];
+    uint32_t wills;                     // goodbyes said for a page gone (moy_live.c)
 } moy_live_stats_t;
 
 // How a page's socket ended: the page closed it (a close frame, its end of
@@ -132,6 +133,9 @@ typedef struct {
 // another page took it, or anything else (a bad seal, a frame too big).
 enum { MOY_LIVE_END_PAGE, MOY_LIVE_END_IDLE, MOY_LIVE_END_SEND, MOY_LIVE_END_CUT,
        MOY_LIVE_END_ERR };
+// The close code of a page that drops its socket to open another (a
+// sign-in, a board it heard nothing from): its goodbye is not said.
+#define MOY_LIVE_AGAIN 4000
 
 void moy_live_stats(moy_live_stats_t *out);
 // The device channel's counts into its fields of *out (moy_live_dev.c).

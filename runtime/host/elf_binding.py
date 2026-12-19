@@ -37,6 +37,7 @@ TRAPPED, REFUSED = -1, -3       # moy_os.h's MOY_OS_REFUSED; a host module that 
 _C, _I, _P, _U32 = ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32
 _LIB = [None]
 NET = 1                 # moy_os.h's MOY_OS_NET
+SOUND_ROW = 5           # moy_os.h's MOY_OS_SOUND_ROW: int32 a queued audio verb
 UNSIGNED = 2            # moy_os.h's MOY_OS_UNSIGNED: the consent admits an unsigned module
 _NET_FN = ctypes.CFUNCTYPE(None, _P, _U32, _I)
 _NET = [None]           # the hook, kept alive while the library holds it
@@ -258,9 +259,9 @@ def game(path, pid, cid="", flags=0, w=0, h=0, run=None, depth=1, data=None, dir
 
 
 def game_sound(pid, out):
-    """The audio verbs game `pid` queued since the last ask, 3 int32 each into
-    the array('i') `out` (moy_os_game_sound): how many."""
-    return _lib().moy_os_game_sound(int(pid), out.buffer_info()[0], len(out) // 3)
+    """The audio verbs game `pid` queued since the last ask, SOUND_ROW int32
+    each into the array('i') `out` (moy_os_game_sound): how many."""
+    return _lib().moy_os_game_sound(int(pid), out.buffer_info()[0], len(out) // SOUND_ROW)
 
 
 def _snd_sink():

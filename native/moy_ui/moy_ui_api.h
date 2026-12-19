@@ -28,8 +28,17 @@
 #include "moy_ui.h"
 #include "moy_ui_text.h"
 
-#define MOY_UI_API_STOPS 48         // the stops one frame records: what its views show and the
-                                    // nearest past them (mua_beyond), however long a page runs
+#define MOY_UI_API_STOPS 128        // the stops one frame records: what all its views show at
+                                    // once (a desk's rail beside an entry full of links, each
+                                    // view whole) and the nearest past them (mua_beyond),
+                                    // however long a page runs; a stop past them is drawn and
+                                    // takes no input, which the host suite's UI checks fail
+#define MOY_UI_API_OWN 48           // of them, what a context's own bytes hold for its frame and
+                                    // the one before; a frame that records more takes one of its
+                                    // instance's spills for as long as its frames need it
+#define MOY_UI_API_SPILLS 4         // the spills an instance lends at once (its contexts with
+                                    // more stops than their own tables hold), the one whose
+                                    // context began least recently given up for another
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
 #define MOY_UI_API_KEEP 16          // the ids whose state is kept
@@ -412,6 +421,12 @@ struct moy_ui_inst {               // moy_ui_inst_t (moy_ui_text.h)
     // covers, kept until its body closes (moy_ui_api_pop.c), for the one
     // context drawing it.
     struct moy_ui_lent *lent;
+    // The spills its contexts' frames record their stops in past
+    // MOY_UI_API_OWN (moy_ui_ctx_t's prev and cur), each taken at its first
+    // use and kept until moy_ui_inst_free, and the begins counted for which
+    // was used least recently.
+    struct mua_spill *spill[MOY_UI_API_SPILLS];
+    uint32_t spill_used;
 };
 
 // The main instance; an instance's size, for a face that owns it as bytes; a
@@ -680,7 +695,16 @@ typedef struct {
     uint8_t tap;                    // the board's tap floor (moy_ui.h's MOY_UI_TAP)
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
     uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
-    moy_ui_stop_t prev[MOY_UI_API_STOPS], cur[MOY_UI_API_STOPS];
+    // The stops last frame recorded and this one's: the context's own tables
+    // (own[0], own[1]; room MOY_UI_API_OWN), or its spill's while its frames
+    // record more (room MOY_UI_API_STOPS), kept outside the context's bytes,
+    // which every app host holds in the Python heap. A spill given to another
+    // context before this one began again takes its stops with it, counted
+    // lost at its next begin (spill_gone).
+    moy_ui_stop_t *prev, *cur;
+    struct mua_spill *spill;
+    uint8_t room, spill_gone;
+    moy_ui_stop_t own[2][MOY_UI_API_OWN];
     moy_ui_keep_t keep[MOY_UI_API_KEEP];
     // The group captions drawn last frame and this one: where on screen, and
     // the page stop they lie on (a scroll into view keeps them whole).
@@ -1030,6 +1054,12 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // on each side, which an arrow steps onto and the reveal scrolls in.
 #define MOY_UI_LINK_OPEN 0x01
 #define MOY_UI_LINK_CLOSE 0x02
+// Its words between MOY_UI_CODE_OPEN and MOY_UI_CODE_CLOSE are inline code
+// (the marks draw nothing): drawn on the sunk token's fill, as a Markdown
+// `code` span reads. A paragraph that opens with a bullet ("\u2022 ") is a
+// list's item: the bullet in the margin, every line of its words beside it.
+#define MOY_UI_CODE_OPEN 0x06
+#define MOY_UI_CODE_CLOSE 0x07
 // MOY_UI_TXO_KEYS 1: a view whose rows run past it is a focus stop (no
 // ring): Up and Down scroll it a line while it has rows that way, then step
 // focus on as a list's ends do; PgUp and PgDn scroll it a page less a line,
