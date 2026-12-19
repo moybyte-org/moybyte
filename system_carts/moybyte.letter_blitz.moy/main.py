@@ -1,21 +1,16 @@
 # LETTER BLITZ
-# The FIND box shows a letter: pop the
-# tank that wears it! Tap the tank, or
-# press its letter on the keyboard, and
-# your turret turns, aims and fires. A
-# wrong pick only makes it reload. There
-# is no game over.
+# The FIND box shows a letter: pop the tank that wears it!
+# Tap the tank, or press its letter on the keyboard, and
+# your turret turns, aims and fires. A wrong pick only makes
+# it reload. There is no game over.
 #
-# Every 10 finds plays a fanfare. Every
-# 26th find brings a BOSS that takes 3
-# hits. Every 4th pop you draw the
-# letter with your finger. Pops in a row
-# make a streak: beat your best streak
-# to sign the record board.
+# Every 10 finds plays a fanfare. Every 26th find brings a
+# BOSS that takes 3 hits. Every 4th pop you draw the letter
+# with your finger. Pops in a row make a streak: beat your
+# best streak to sign the record board.
 #
-# Each letter has its own musical note,
-# so you learn the letters by ear too.
-# The X in the top corner quits.
+# Each letter has its own musical note, so you learn the
+# letters by ear too. The X in the top corner quits.
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -42,12 +37,10 @@ TURRET_X = 160
 TURRET_Y = 224
 # right, left, down, up
 WAYS = ((1, 0), (-1, 0), (0, 1), (0, -1))
-BODY_COLORS = ("green", "blue",
-               "orange", "indigo", "pink")
+BODY_COLORS = ("green", "blue", "orange", "indigo", "pink")
 RAINBOW = ("red", "orange", "yellow",
            "green", "blue", "pink")
-# (floor, brick) colours: each new maze
-# takes the next mood
+# (floor, brick) colours: each new maze takes the next mood
 MOODS = ((1, 9), (2, 15), (0, 12), (3, 4))
 
 # sounds, made in the Music editor
@@ -153,8 +146,7 @@ class Tank:
         x = self.x + self.dx * step
         y = self.y + self.dy * step
         nose = self.half  # to the front
-        if solid(x + self.dx * nose,
-                 y + self.dy * nose):
+        if solid(x + self.dx * nose, y + self.dy * nose):
             return True
         self.x = x
         self.y = y
@@ -233,10 +225,8 @@ def _init():
     global flight, reload, freeze, pops
     global found, streak, best_streak
     global initials, arena_dirty, mood
-    global sparks, rings, melody
-    global rising, banner
-    # a typing game: every letter key
-    # reaches keyp()
+    global sparks, rings, melody, rising, banner
+    # a typing game: every letter key reaches keyp()
     textmode(True)
     mode = "play"  # "trace", "record"
     trace = None
@@ -250,8 +240,7 @@ def _init():
     rising = Floater(30)  # popped letter
     banner = Floater(20)  # a cheer
     tanks = []
-    count = int(cfg("tank_count", 4))
-    count = max(2, min(8, count))
+    count = max(2, min(8, int(cfg("tank_count", 4))))
     for i in range(count):
         letter = new_letter(tank_letters())
         tanks.append(Tank(letter))
@@ -349,19 +338,16 @@ def pick(tank):
         return
     sfx(SFX_WRONG)
     tank.flinch = 0.25
-    if streak >= RECORD_STREAK and \
-            streak > best_streak:
+    if streak >= RECORD_STREAK and streak > best_streak:
         start_record()  # a new record!
     else:
         streak = 0
         reload = RELOAD_TIME
 
 def turn_turret(dt):
-    # turn the barrel a bit more toward
-    # the tank each frame; fire once it
-    # points at it
-    global aim_x, aim_y, aiming
-    global shot, flight
+    # turn the barrel a bit more toward the tank each frame;
+    # fire once it points at it
+    global aim_x, aim_y, aiming, shot, flight
     dx = aiming.x - TURRET_X
     dy = aiming.y - TURRET_Y
     d = (dx * dx + dy * dy) ** 0.5
@@ -407,14 +393,12 @@ def pop(tank):
     sing(letter)
     fanfare = found % FANFARE_EVERY == 0
     if fanfare:
-        cheer(found_text + "!", "yellow",
-              1.4)
+        cheer(found_text + "!", "yellow", 1.4)
         play(0.30, 392, 0.10)     # G
         play(0.42, 523.25, 0.10)  # C
         play(0.54, 659.25, 0.22)  # E
         rainbow(x, y, 3)
-    # the tank comes back somewhere else
-    # with a new letter
+    # the tank comes back somewhere else with a new letter
     others = tank_letters(tank)
     tank.letter = new_letter(others)
     tank.place()
@@ -458,8 +442,7 @@ def give_hints(dt):
 
 def ask(letter, seconds):
     # a new letter to FIND
-    global wanted, find_blink
-    global stuck, hint_wait
+    global wanted, find_blink, stuck, hint_wait
     wanted = letter
     find_blink = seconds
     stuck = 0
@@ -477,8 +460,7 @@ def write_scores():
     global found_text, best_text
     found_text = str(found) + " FOUND"
     best = str(best_streak)
-    best_text = "BEST " + best + " " \
-        + initials
+    best_text = "BEST " + best + " " + initials
 
 # ---- letters ----
 
@@ -559,9 +541,8 @@ def new_arena():
                 mset(c, r, -1)
 
 def build_maze():
-    # 14 short walls on the left half,
-    # each copied mirror-wise to the
-    # right. The outer ring stays open.
+    # 14 short walls on the left half, each copied
+    # mirror-wise to the right. The outer ring stays open.
     clear_maze()
     half = COLS // 2
     for i in range(14):
@@ -632,8 +613,7 @@ def beat_boss():
     add_ring(x, y, 3, 0.4)
     add_ring(x, y, 8, 0.55)
     add_ring(x, y, 1, 0.7)
-    rising.show(boss.letter, x, y - 14,
-                1)
+    rising.show(boss.letter, x, y - 14, 1)
     cheer("GOT IT!", "yellow", 1.4)
     # the boss's note climbs, then C E G
     n = note(boss.letter)
@@ -666,8 +646,7 @@ def update_trace(dt):
     if trace.time > CHEER_TIME:
         follow_finger()
     elif not trace.cheered:
-        # it always ends in a cheer: no
-        # drawing is wrong
+        # it always ends in a cheer: no drawing is wrong
         trace.cheered = True
         yellow = col("yellow")
         burst(W // 2, H // 2, yellow, 18)
@@ -679,8 +658,7 @@ def update_trace(dt):
 def follow_finger():
     # the crayon line follows the finger
     tap = touch()
-    down = tap is not None and \
-        (tap[2] or tap[3])
+    down = tap is not None and (tap[2] or tap[3])
     was_down = trace.held
     trace.held = down
     if not down:
@@ -693,8 +671,7 @@ def follow_finger():
     if stroke:
         # a point every 3 pixels
         last_x, last_y, on = stroke[-1]
-        far = abs(x - last_x)
-        far += abs(y - last_y)
+        far = abs(x - last_x) + abs(y - last_y)
         if far < 3:
             return
     dot = ink_dot(x, y)
@@ -724,8 +701,7 @@ def ink_dot(x, y):
 def start_record():
     # the streak ended, but it beat the
     # best: sign the board, arcade style
-    global mode, typed, record_wait
-    global record_text, reload
+    global mode, typed, record_wait, record_text, reload
     mode = "record"
     typed = initials  # last time's
     record_wait = RECORD_TIME
@@ -738,14 +714,12 @@ def update_record(dt):
     global typed, record_wait
     record_wait -= dt
     press = record_press()
-    if record_wait <= 0 or \
-            (press == "OK" and typed):
+    if record_wait <= 0 or (press == "OK" and typed):
         finish_record()
     elif press == "<" and typed:
         typed = typed[:-1]
         sfx(SFX_UNDO)
-    elif press and press in ALPHABET \
-            and len(typed) < 3:
+    elif press and press in ALPHABET and len(typed) < 3:
         typed += press
         beep(note(press), 0.1)  # sing it
 
@@ -770,8 +744,7 @@ def record_press():
     return None
 
 def finish_record():
-    global best_streak, initials
-    global streak, mode
+    global best_streak, initials, streak, mode
     best_streak = streak
     initials = typed
     pmem(1, streak)
@@ -831,8 +804,7 @@ def play_melody(dt):
 
 def cheer(text, color, life):
     # big words floating up mid-screen
-    banner.show(text, W // 2, 96, life,
-                col(color))
+    banner.show(text, W // 2, 96, life, col(color))
 
 def move_effects(dt):
     global find_blink
@@ -864,18 +836,16 @@ def draw_play():
     draw_exit()
 
 def paint_arena():
-    # The floor and bricks go into a
-    # layer, painted again only when the
-    # maze changes: one copy a frame
-    # costs less than every brick.
+    # The floor and bricks go into a layer, painted again
+    # only when the maze changes: one copy a frame costs
+    # less than every brick.
     global arena, arena_dirty
     floor, brick = MOODS[mood % 4]
     if arena is None:
         arena = make_layer(W, H)
     arena.cls(col(floor))
     arena.pal(BRICK_INK, col(brick))
-    arena.map(0, 0, COLS, ROWS, 0, TOP,
-              0, 2)
+    arena.map(0, 0, COLS, ROWS, 0, TOP, 0, 2)
     arena.pal()
     arena_dirty = False
 
@@ -886,8 +856,7 @@ def draw_tank(tank):
     color = tank.color
     if tank.flinch > 0:
         color = col("red")
-    elif tank.letter == wanted and \
-            stuck > HINT_AFTER and \
+    elif tank.letter == wanted and stuck > HINT_AFTER and \
             blink(300):
         color = col("orange")
     # the barrel first, under the body
@@ -897,13 +866,11 @@ def draw_tank(tank):
     if tank.dx > 0:
         rect(x, y - size, gun, fat, grey)
     elif tank.dx < 0:
-        rect(x - gun, y - size, gun, fat,
-             grey)
+        rect(x - gun, y - size, gun, fat, grey)
     elif tank.dy > 0:
         rect(x - size, y, fat, gun, grey)
     else:
-        rect(x - size, y - gun, fat, gun,
-             grey)
+        rect(x - size, y - gun, fat, gun, grey)
     tile = TANK_UP
     if tank.dx:
         tile = TANK_SIDE
@@ -913,9 +880,7 @@ def draw_tank(tank):
     pal()
     # the letter, 2 or 3 times bigger
     s = size + 1
-    draw_letter(tank.letter,
-                x - 5 * s // 2,
-                y - 7 * s // 2,
+    draw_letter(tank.letter, x - 5 * s // 2, y - 7 * s // 2,
                 col("white"), s)
     if tank.big:
         # a yellow dot for each hit left
@@ -951,8 +916,7 @@ def draw_turret():
         grey = col("black")
     # a fat barrel: three lines
     for dx in (-1, 0, 1):
-        line(x + dx, y, tip_x + dx, tip_y,
-             grey)
+        line(x + dx, y, tip_x + dx, tip_y, grey)
     circ(tip_x, tip_y, 2, grey)
     if reload > 0:
         pal(TURRET_INK, col("dark_grey"))
@@ -964,13 +928,11 @@ def draw_turret():
     if aiming and blink(80):
         # a blinking ring on the target
         r = 24 if aiming.big else 13
-        circb(aiming.x, aiming.y, r,
-              col("yellow"))
+        circb(aiming.x, aiming.y, r, col("yellow"))
     if reload > 0:
         # a bar that shrinks to nothing
         w = int(30 * reload / RELOAD_TIME)
-        rect(x - w // 2, TURRET_Y + 12, w, 2,
-             col("red"))
+        rect(x - w // 2, TURRET_Y + 12, w, 2, col("red"))
 
 def draw_hud():
     on = find_blink > 0 and blink(120)
@@ -981,55 +943,44 @@ def draw_hud():
         ink = col("white")
     rect(2, HUD_Y, W - 4, 28, col("black"))
     rectb(2, HUD_Y, W - 4, 28, edge)
-    print("FIND", 10, HUD_Y + 10,
-          col("white"))
+    print("FIND", 10, HUD_Y + 10, col("white"))
     draw_letter(wanted, 50, HUD_Y, ink, 4)
     # a star for each pick in a row
     for i in range(min(streak, 8)):
         spr(STAR, 84 + i * 8, HUD_Y + 11, 0)
-    print_right(found_text, HUD_Y + 4,
-                col("light_grey"))
+    print_right(found_text, HUD_Y + 4, col("light_grey"))
     if best_streak > 0:
-        print_right(best_text, HUD_Y + 16,
-                    col("dark_grey"))
+        print_right(best_text, HUD_Y + 16, col("dark_grey"))
 
 def draw_effects():
     yellow = col("yellow")
     for ring in rings:
         if ring.life > 0:
-            circb(ring.x, ring.y, ring.r,
-                  yellow)
+            circb(ring.x, ring.y, ring.r, yellow)
     for spark in sparks:
         if spark.life > 0:
-            rect(spark.x, spark.y, 2, 2,
-                 spark.color)
+            rect(spark.x, spark.y, 2, 2, spark.color)
     if rising.life > 0:
         ink = col("white")
         if blink(100):
             ink = yellow
-        draw_letter(rising.what,
-                    rising.x - 7,
+        draw_letter(rising.what, rising.x - 7,
                     rising.y - 10, ink, 3)
     if banner.life > 0:
-        print_centered(banner.what,
-                       banner.y,
-                       banner.color)
+        print_centered(banner.what, banner.y, banner.color)
 
 def draw_trace():
     cls(col("black"))
     draw_letter(trace.letter, GUIDE_X,
-                GUIDE_Y, col("dark_grey"),
-                TRACE_SCALE)
+                GUIDE_Y, col("dark_grey"), TRACE_SCALE)
     for stroke in trace.strokes:
         draw_stroke(stroke)
     if trace.time > CHEER_TIME:
-        print_centered("DRAW THE LETTER!",
-                       26, col("white"))
+        print_centered("DRAW THE LETTER!", 26, col("white"))
         # the seconds left: 9, 8, 7...
         left = trace.time - CHEER_TIME
         digit = "0123456789"[int(left) + 1]
-        print(digit, W // 2 - 4, H - 20,
-              col("light_grey"))
+        print(digit, W // 2 - 4, H - 20, col("light_grey"))
     else:
         ink = col("orange")
         if blink(150):
@@ -1048,8 +999,7 @@ def draw_stroke(stroke):
             ink = col("yellow")
         if last_x >= 0:
             line(last_x, last_y, x, y, ink)
-            line(last_x, last_y + 1,
-                 x, y + 1, ink)
+            line(last_x, last_y + 1, x, y + 1, ink)
         circ(x, y, 2, ink)
         last_x = x
         last_y = y
@@ -1061,8 +1011,7 @@ def draw_record():
     if on:
         ink = col("yellow")
     print_centered("NEW RECORD!", 26, ink)
-    print_centered(record_text, 48,
-                   col("white"))
+    print_centered(record_text, 48, col("white"))
     # three boxes for the initials
     for i in range(3):
         x = W // 2 - 42 + i * 30
@@ -1077,15 +1026,12 @@ def draw_record():
     for k in range(len(KEYS)):
         x = KEYS_X + k % 7 * KEY_W
         y = KEYS_Y + k // 7 * KEY_H
-        rectb(x + 1, y + 1, 32, 24,
-              col("dark_grey"))
+        rectb(x + 1, y + 1, 32, 24, col("dark_grey"))
         label = KEYS[k]
         if label == "<":
-            print("<", x + 13, y + 9,
-                  col("peach"))
+            print("<", x + 13, y + 9, col("peach"))
         elif label == "OK":
-            print("OK", x + 9, y + 9,
-                  col("green"))
+            print("OK", x + 9, y + 9, col("green"))
         else:
             draw_letter(label, x + 12, y + 5,
                         col("light_grey"), 2)
@@ -1096,21 +1042,17 @@ def draw_exit():
     x = EXIT_X
     y = EXIT_Y
     rect(x, y, EXIT_W, EXIT_H, col("black"))
-    rectb(x, y, EXIT_W, EXIT_H,
-          col("light_grey"))
+    rectb(x, y, EXIT_W, EXIT_H, col("light_grey"))
     white = col("white")
-    line(x + 4, y + 3, x + 11, y + 10,
-         white)
-    line(x + 11, y + 3, x + 4, y + 10,
-         white)
+    line(x + 4, y + 3, x + 11, y + 10, white)
+    line(x + 11, y + 3, x + 4, y + 10, white)
 
 def tapped_exit(tap):
     if not tap or not tap[2]:
         return False
     x = tap[0] - EXIT_X
     y = tap[1] - EXIT_Y
-    return 0 <= x < EXIT_W and \
-        0 <= y < EXIT_H
+    return 0 <= x < EXIT_W and 0 <= y < EXIT_H
 
 def blink(ms):
     # on, then off, every ms millisecs
@@ -1140,9 +1082,8 @@ def draw_letter(letter, x, y, ink, scale):
     spr(pic, x, y, scale=scale)
 
 # ---- the letters' pictures ----
-# Each letter is 5 dots wide and 7 tall:
-# "#" is ink and "." is empty. The trace
-# bonus reads these dots to see what you
+# Each letter is 5 dots wide and 7 tall: "#" is ink and "."
+# is empty. The trace bonus reads these dots to see what you
 # drew on, so they live here as text.
 
 LETTER_ART = """
