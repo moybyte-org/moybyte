@@ -1490,7 +1490,12 @@ void usb_serial_jtag_tx_strn(const char *str, size_t len) {
             }
         }
         terminal_connected = true;
+        l = usb_serial_jtag_ll_write_txfifo((const uint8_t *)str, l);
+        str += l;
+        len -= l;
+        usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
     }
+    usb_serial_jtag_ll_txfifo_flush();
 }
 """
 
@@ -1505,13 +1510,123 @@ def test_the_usj_write_gives_up_on_a_port_no_host_asks(tmp_path):
         r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
         assert r.returncode == 0, r.stderr
     c = f.read_text(encoding="utf-8")
-    assert c.count("Moybyte: a closed port asks nothing") == 1
+    assert c.count("Moybyte: a port no host asks") == 1
     wait = c.split("while (!usb_serial_jtag_ll_txfifo_writable()) {", 1)[1].split("return;", 1)[0]
     assert "USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1" in wait
-    assert "mp_hal_ticks_us() - asked > 3000" in wait
+    assert "now_us - asked > 3000" in wait
     assert "pdMS_TO_TICKS(200)" in wait
     before = c.split("while (!usb_serial_jtag_ll_txfifo_writable()) {", 1)[0]
     assert "mp_uint_t asked = mp_hal_ticks_us();" in before
+
+
+# The edit's first form, as a tree kept from an earlier build carries it.
+_USJ_TX_FIRST = _USJ_TX.replace(
+    "        while (!usb_serial_jtag_ll_txfifo_writable()) {\n",
+    "        // Moybyte: a closed port asks nothing: no IN token for 3000 us and the\n"
+    "        // terminal is gone (tools/esp32_build_lib.sh, moybyte_mpy_usj_tx).\n"
+    "        usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);\n"
+    "        mp_uint_t asked = mp_hal_ticks_us();\n"
+    "        while (!usb_serial_jtag_ll_txfifo_writable()) {\n").replace(
+    "            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n",
+    "            if (usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1) {\n"
+    "                usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);\n"
+    "                asked = mp_hal_ticks_us();\n"
+    "            }\n"
+    "            if (!terminal_connected || mp_hal_ticks_us() - asked > 3000\n"
+    "                || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n")
+
+
+def test_a_tree_with_the_usj_edits_first_form_takes_this_one(tmp_path):
+    assert _USJ_TX_FIRST != _USJ_TX
+    clean = _usj_sof(tmp_path / "clean", _USJ_TX)
+    first = _usj_sof(tmp_path / "first", _USJ_TX_FIRST)
+    for d in ("clean", "first"):
+        r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path / d))
+        assert r.returncode == 0, r.stderr
+    assert first.read_text(encoding="utf-8") == clean.read_text(encoding="utf-8")
+    assert "a closed port asks nothing" not in first.read_text(encoding="utf-8")
+
+
+# The edited write against a FIFO, a host and a clock the test drives: once it
+# finds the FIFO full, the printer is preempted for 5 ms where it reads the
+# clock, while the host (asking every frame, or not at all) empties it.
+_USJ_HARNESS = r"""
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint32_t TickType_t;
+typedef uint32_t mp_uint_t;
+#define USB_SERIAL_JTAG_PACKET_SZ_BYTES 64
+#define USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1 1u
+#define pdMS_TO_TICKS(ms) (ms)
+static uint32_t us, fifo, sent, token, preempt, host_asks;
+static bool terminal_connected = true;
+static void advance(uint32_t d) {
+    if (host_asks && (us + d) / 1000 > us / 1000) {   /* a USB frame went by */
+        token = 1; sent += fifo; fifo = 0;
+    }
+    us += d;
+}
+static uint32_t armed;
+static bool usb_serial_jtag_ll_txfifo_writable(void) {
+    bool w = fifo < 64;
+    armed = !w;
+    return w;
+}
+static uint32_t usb_serial_jtag_ll_write_txfifo(const uint8_t *b, uint32_t n) {
+    (void)b; uint32_t k = 64 - fifo; k = n < k ? n : k; fifo += k; return k;
+}
+static uint32_t usb_serial_jtag_ll_get_intraw_mask(void) { return token; }
+static void usb_serial_jtag_ll_clr_intsts_mask(uint32_t m) { (void)m; token = 0; }
+static void usb_serial_jtag_ll_ena_intr_mask(uint32_t m) { (void)m; }
+static void usb_serial_jtag_ll_txfifo_flush(void) { }
+static TickType_t xTaskGetTickCount(void) { advance(1); return us / 1000; }
+static mp_uint_t mp_hal_ticks_us(void) {
+    if (armed && preempt) { advance(preempt); preempt = 0; }   /* preempted at the clock */
+    return us;
+}
+#define SERIAL_IN_EMPTY 0
+#define USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY 0
+%s
+int main(int argc, char **argv) {
+    (void)argc;
+    static char line[3000];
+    host_asks = (uint32_t)(argv[1][0] - '0');
+    for (int i = 0; i < 3; i++) {
+        preempt = 5000;                          /* past the 3 ms bound */
+        usb_serial_jtag_tx_strn(line + i * 1000, 1000);
+    }
+    printf("%%u %%d\n", (unsigned)(sent + fifo), (int)terminal_connected);
+    return 0;
+}
+"""
+
+
+def test_a_printer_preempted_past_the_bound_still_writes_its_line(tmp_path):
+    """The printing task preempted past MOYBYTE_USJ_ASKED_US (a compiled run's
+    call on its core) while the host asked and emptied the FIFO writes its
+    whole line: the bound read across the preemption called the terminal
+    gone, and every later full FIFO dropped the rest of its line (the Guition
+    S3's `state` cut mid-line under a compiled run, 2026-12-19). A host that
+    asks nothing still gives the write up."""
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C compiler")
+    _usj_sof(tmp_path, _USJ_TX)
+    r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
+    assert r.returncode == 0, r.stderr
+    fn = (tmp_path / "ports" / "esp32" / "usb_serial_jtag.c").read_text(encoding="utf-8")
+    fn = fn.replace("void usb_serial_jtag_tx_strn", "static void usb_serial_jtag_tx_strn")
+    src = tmp_path / "usj.c"
+    src.write_text(_USJ_HARNESS % fn, encoding="utf-8")
+    exe = tmp_path / "usj"
+    subprocess.run([cc, "-std=c99", "-o", str(exe), str(src)], check=True)
+    asked = subprocess.run([str(exe), "1"], capture_output=True, text=True, check=True)
+    assert asked.stdout.split() == ["3000", "1"], asked.stdout
+    closed = subprocess.run([str(exe), "0"], capture_output=True, text=True, check=True)
+    wrote, connected = closed.stdout.split()
+    assert int(wrote) < 3000 and connected == "0", closed.stdout
 
 
 def test_a_usj_write_wait_that_changed_shape_FAILS(tmp_path):

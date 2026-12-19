@@ -271,42 +271,68 @@ moybyte_mpy_usj_sof() {
 # printer 200 ms: the frame loop's own "power save" line stopped a running
 # cart's frame that long when the ladder dimmed (#66). The edit gives up once
 # no IN token has come for MOYBYTE_USJ_ASKED_US, and still waits the 200 ms
-# for a host that keeps asking. Run by moybyte_setup_idf for every board. A
-# no-op on a tree already edited, and a FAILURE when the loop changed shape.
+# for a host that keeps asking. It reads the clock before the token and the
+# FIFO after both, and gives up only on a FIFO still full: the printing task
+# preempted past the bound (a compiled run's 12 ms call on its core, the Wi-Fi
+# driver's tasks) finds the room the host made meanwhile. A give-up latches
+# the terminal gone, and every later full FIFO drops the rest of its line, so
+# a bound read across a preemption cut the dev channel's long replies
+# mid-line (the Guition S3's `state` under a compiled run, 2026-12-19). Run by
+# moybyte_setup_idf for every board. A no-op on a tree already edited, a tree
+# that took the edit's first form (its marker "a closed port asks nothing")
+# takes this one in its place, and a FAILURE when the loop changed shape.
 # Reads MPY_DIR.
 MOYBYTE_USJ_ASKED_US=3000
 moybyte_mpy_usj_tx() {
   local f="${MPY_DIR}/ports/esp32/usb_serial_jtag.c"
   [ -f "${f}" ] || return 0
-  grep -q "Moybyte: a closed port asks nothing" "${f}" && return 0
-  local loop='        while (!usb_serial_jtag_ll_txfifo_writable()) {'
-  local give='            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {'
-  if [ "$(grep -cxF -- "${loop}" "${f}")" != "1" ] || [ "$(grep -cxF -- "${give}" "${f}")" != "1" ]; then
-    echo "!! usb_serial_jtag.c's transmit wait changed shape" >&2
-    exit 1
-  fi
-  awk -v loop="${loop}" -v give="${give}" -v us="${MOYBYTE_USJ_ASKED_US}" '
-    $0 == loop {
-      print "        // Moybyte: a closed port asks nothing: no IN token for " us " us and the"
-      print "        // terminal is gone (tools/esp32_build_lib.sh, moybyte_mpy_usj_tx)."
-      print "        usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);"
-      print "        mp_uint_t asked = mp_hal_ticks_us();"
-      print
-      next }
-    $0 == give {
-      print "            if (usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1) {"
-      print "                usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);"
-      print "                asked = mp_hal_ticks_us();"
-      print "            }"
-      print "            if (!terminal_connected || mp_hal_ticks_us() - asked > " us
-      print "                || now_tick > (start_tick + pdMS_TO_TICKS(200))) {"
-      next }
-    { print }' "${f}" > "${f}.moy" && mv "${f}.moy" "${f}"
-  grep -q "Moybyte: a closed port asks nothing" "${f}" || {
+  grep -q "Moybyte: a port no host asks" "${f}" && return 0
+  python3 - "${f}" "${MOYBYTE_USJ_ASKED_US}" <<'PY' || exit 1
+import sys
+p, us = sys.argv[1], sys.argv[2]
+s = open(p).read()
+TOKEN = "USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1"
+LOOP = "        while (!usb_serial_jtag_ll_txfifo_writable()) {\n"
+GIVE = "            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n"
+FIRST_HEAD = (
+    "        // Moybyte: a closed port asks nothing: no IN token for %s us and the\n"
+    "        // terminal is gone (tools/esp32_build_lib.sh, moybyte_mpy_usj_tx).\n"
+    "        usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "        mp_uint_t asked = mp_hal_ticks_us();\n" % (us, TOKEN))
+FIRST_WAIT = (
+    "            if (usb_serial_jtag_ll_get_intraw_mask() & %s) {\n"
+    "                usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "                asked = mp_hal_ticks_us();\n"
+    "            }\n"
+    "            if (!terminal_connected || mp_hal_ticks_us() - asked > %s\n"
+    "                || now_tick > (start_tick + pdMS_TO_TICKS(200))) {\n" % (TOKEN, TOKEN, us))
+HEAD = (
+    "        // Moybyte: a port no host asks: no IN token for %s us and the FIFO\n"
+    "        // still full, and the terminal is gone (tools/esp32_build_lib.sh,\n"
+    "        // moybyte_mpy_usj_tx).\n"
+    "        usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "        mp_uint_t asked = mp_hal_ticks_us();\n" % (us, TOKEN))
+WAIT = (
+    "            mp_uint_t now_us = mp_hal_ticks_us();\n"
+    "            if (usb_serial_jtag_ll_get_intraw_mask() & %s) {\n"
+    "                usb_serial_jtag_ll_clr_intsts_mask(%s);\n"
+    "                asked = now_us;\n"
+    "            }\n"
+    "            if ((!terminal_connected || now_us - asked > %s\n"
+    "                 || now_tick > (start_tick + pdMS_TO_TICKS(200)))\n"
+    "                && !usb_serial_jtag_ll_txfifo_writable()) {\n" % (TOKEN, TOKEN, us))
+if s.count(FIRST_HEAD) == 1 and s.count(FIRST_WAIT) == 1:
+    s = s.replace(FIRST_HEAD, "").replace(FIRST_WAIT, GIVE)
+if s.count(LOOP) != 1 or s.count(GIVE) != 1:
+    sys.exit("!! usb_serial_jtag.c's transmit wait changed shape")
+s = s.replace(LOOP, HEAD + LOOP).replace(GIVE, WAIT)
+open(p, "w").write(s)
+PY
+  grep -q "Moybyte: a port no host asks" "${f}" || {
     echo "!! usb_serial_jtag.c's transmit wait did not take the edit" >&2
     exit 1
   }
-  echo "== patched ports/esp32/usb_serial_jtag.c: a closed port is not waited on"
+  echo "== patched ports/esp32/usb_serial_jtag.c: a port no host asks is not waited on"
 }
 
 # Pick the ESP-IDF checkout for this build into IDF_DIR: an explicit IDF_DIR
