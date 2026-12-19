@@ -632,6 +632,32 @@ print("DIRS", len([n for n in os.listdir("/kv") if n.startswith("e")]))
     assert got["DIRS"] == "40"
 
 
+def test_a_file_appended_a_piece_an_open_grows_the_store_and_reads_back(tmp_path):
+    """An append (`ab`) that runs out goes on from the file's end once the
+    area gave room, whatever the position stood at when it was opened: each
+    piece written in an open of its own past the store's first step, as the
+    raw REPL writes a cart, reads back whole in a store that grew by steps,
+    never to the floor."""
+    out = _run(tmp_path, '''
+import moy_store, os, vfs
+moy_store.kvol_load(None, 64)
+vfs.mount(moy_store.KVfs(), "/kv")
+with open("/kv/big", "wb") as f:
+    f.write(bytes(4096 * 50))
+piece = bytes(range(256)) * 4
+with open("/kv/x", "wb") as f:
+    pass
+for i in range(300):
+    with open("/kv/x", "ab") as f:
+        f.write(piece)
+print("GREW", moy_store.kvol()[2])
+print("SAME", open("/kv/x", "rb").read() == piece * 300)
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert 64 < int(got["GREW"]) < 4095
+    assert got["SAME"] == "True"
+
+
 CUT = '''
 import moy_store, moy_code, os, vfs
 moy_store.kvol_load(None, 4000)

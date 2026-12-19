@@ -1440,7 +1440,13 @@ bool moy_code_room(lfs2_t *l) {
 }
 
 lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n) {
+    // where the write starts: an append's at the file's end, wherever the
+    // position stood (lfs2_file_write moves it there before it writes)
     lfs2_soff_t at = lfs2_file_tell(l, f);
+    if (at >= 0 && (f->flags & LFS2_O_APPEND)) {
+        lfs2_soff_t end = lfs2_file_size(l, f);
+        at = end > at ? end : at;
+    }
     lfs2_ssize_t r = lfs2_file_write(l, f, buf, n);
     while (r == LFS2_ERR_NOSPC && at >= 0 && moy_code_room(l)) {
         lfs2_size_t done = (lfs2_size_t)(lfs2_file_tell(l, f) - at);
