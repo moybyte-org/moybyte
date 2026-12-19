@@ -1032,9 +1032,9 @@ local function cues(ms)
 end
 
 -- the film follows the clock: each tick shows the frame time() has reached,
--- its draw lists painted once, as the film comes to them (a late tick paints
--- every list it passed and shows only the last), then makes the film ahead
--- ready
+-- its draw lists painted once, as the film comes to them (a late tick cuts
+-- past every shot it passed, paints every list of its shot it passed and
+-- shows only the last), then makes the film ahead ready
 function _update()
   if NOFILM then return end
   if not T0 then
@@ -1045,7 +1045,7 @@ function _update()
   G = now * FPS // 1000
   local f = G - loops * LOOP - SF
   cues(now - loops * LOOP * 1000 // FPS)
-  if f >= N then
+  while f >= N do
     cut(si + 1)
     f = G - loops * LOOP - SF
     cues(now - loops * LOOP * 1000 // FPS)

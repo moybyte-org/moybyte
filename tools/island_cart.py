@@ -152,7 +152,7 @@ ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's on
 SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
 CART_ID = "moybyte.moybyte_island"
 TITLE = "Moybyte Island"
-VERSION = 8                     # the manifest's: up by one with every change to the cart this builds
+VERSION = 9                     # the manifest's: up by one with every change to the cart this builds
 API = 7                         # the console API level it needs: sfx's offset and length (moy_store_base.API_LEVEL)
 COVER = os.path.join(ROOT, "docs", "design", "moy_island_look", "cover.png")   # the cart's, where it exists
 CART = os.path.join(ROOT, "system_carts", CART_ID + ".moy")     # the official cart, this build of the whole film
@@ -1258,9 +1258,9 @@ local function cues(ms)
 end
 
 -- the film follows the clock: each tick shows the frame time() has reached,
--- its draw lists painted once, as the film comes to them (a late tick paints
--- every list it passed and shows only the last), then makes the film ahead
--- ready
+-- its draw lists painted once, as the film comes to them (a late tick cuts
+-- past every shot it passed, paints every list of its shot it passed and
+-- shows only the last), then makes the film ahead ready
 function _update()
   if NOFILM then return end
   if not T0 then
@@ -1271,7 +1271,7 @@ function _update()
   G = now * FPS // 1000
   local f = G - loops * LOOP - SF
   cues(now - loops * LOOP * 1000 // FPS)
-  if f >= N then
+  while f >= N do
     cut(si + 1)
     f = G - loops * LOOP - SF
     cues(now - loops * LOOP * 1000 // FPS)
