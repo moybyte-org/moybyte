@@ -116,3 +116,26 @@ def test_the_edited_row_stays_in_view_over_its_value_card(tmp_path, desk):
     x, y, w, h = ui._cur_at
     assert ly + lh <= card_y                    # the outline gave the card its room
     assert ly <= y and y + h <= ly + lh, ((x, y, w, h), (ly, lh))     # and the row shows whole
+
+
+# -- 7: no Back inside the card: Cancel lives in the hint band -----------------
+
+@pytest.mark.parametrize("kind", ("touch", "pad", "tdeck"))
+def test_a_value_cards_cancel_is_the_hint_bands_on_every_input(tmp_path, kind):
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    ui = ws.block_ui
+    ui_draw.input_kind(kind)
+    be = ui.blocks_ed
+    be.cur = 0
+    blk = be.insert_block("move_actor_by", {"dx": 3, "dy": 0})
+    ui.blk_slot = 0
+    _frames(ws)
+    ui._blk_a()
+    _frames(ws)
+    assert ui.s.valuing and ui.page().derived("banded")         # under touch too, while the card is up
+    assert [(h["keys"], h["words"]) for h in ui.hints()] == [("back", "Cancel")]
+    ui.hint_tap("Cancel")
+    _frames(ws)
+    assert ui.blk_val is None and not ui.s.valuing and blk["p"]["dx"] == 3
+    assert ui.page().derived("banded") == (kind != "touch")         # and goes with it: the foot's tools are back
