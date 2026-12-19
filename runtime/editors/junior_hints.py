@@ -67,6 +67,17 @@ STARS = "junior_stars"          # the settings row: {cart path: [levels]}
 BADGE = "game_maker"
 MADE_S = 4.0                    # Moy jumps with the stars this long, drawn
 
+def forget(system, path):
+    """The stars of the cart at `path` gone from the settings row: its
+    removal takes them (`pkg.removed`), or a cart made later at that path
+    would open on levels it never beat."""
+    rows = system.get(STARS, None)
+    if isinstance(rows, dict) and path in rows:
+        rows = dict(rows)
+        del rows[path]
+        system.set(STARS, rows)
+
+
 IDLE, STILL, RUNAWAY_K, NOHERO, FALLING, LEVEL = (
     "idle", "still", "runaway", "nohero", "falling", "level")
 

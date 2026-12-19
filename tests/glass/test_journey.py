@@ -35,8 +35,10 @@ THE STORE GOES BACK. What the walk changed is put back in a `finally`:
 the name, the `setup` and `starter_copy` rows, the known networks (read and written on the
 board, so no password crosses the cable), the password it set (only one
 it set: a board with a password keeps it untouched), and the copy, which
-goes the way the console removes a cart. Nothing is formatted and the
-look is never changed."""
+goes the way the console removes a cart. A copy of Moy's Jump the store
+already held is set aside for the walk, its Junior stars with it, and put
+back after it. Nothing is
+formatted and the look is never changed."""
 
 import json
 import os
@@ -79,6 +81,51 @@ _jb = {
     'jump': None if _jjump is None else _jsum(_jjump['path'] + '/blocks.json'),
     'windows': list(getattr(ws.wm, 'window_kinds', lambda: [])()),
 }
+def _jstore(fn):
+    g = getattr(ws, 'with_sd', None)
+    return fn() if g is None else g(fn)
+def _jrescan():
+    return len(ws.carts.synced() or ())
+def _jaside():
+    kept = ws.system.get('starter_copy')
+    own = None
+    for c in ws.carts.all:
+        if kept and str(c.get('path') or '').rstrip('/').rsplit('/', 1)[-1] == kept:
+            own = c
+    if own is None and _jjump is not None:
+        own = ws.home._made_starter(_jjump)
+    if own is None:
+        return None
+    r = str(ws.carts_root).rstrip('/')
+    f = str(own['path']).rstrip('/').rsplit('/', 1)[-1]
+    try:
+        jh = __import__('junior_hints')
+    except ImportError:
+        jh = None
+    stars = None if jh is None else ws.system.get(jh.STARS, None)
+    _jb['aside'] = (own['path'], stars.get(own['path']) if isinstance(stars, dict) else None)
+    if stars is not None:
+        jh.forget(ws.system, own['path'])
+    _jstore(lambda: __import__('os').rename(r + '/' + f, r + '/' + f + '.journey'))
+    _jrescan()
+    return f
+def _jhas(f):
+    try:
+        __import__('os').stat(str(ws.carts_root).rstrip('/') + '/' + f)
+        return True
+    except OSError:
+        return False
+def _jback(f):
+    r = str(ws.carts_root).rstrip('/')
+    _jstore(lambda: __import__('os').rename(r + '/' + f + '.journey', r + '/' + f))
+    path, got = _jb['aside']
+    if got is not None:
+        jh = __import__('junior_hints')
+        stars = ws.system.get(jh.STARS, None)
+        stars = dict(stars) if isinstance(stars, dict) else {}
+        stars[path] = got
+        ws.system.set(jh.STARS, stars)
+    return _jrescan()
 def _jglass(r, ox=0, oy=0):
     if r is None:
         return None
@@ -452,6 +499,12 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
     assert board.pyval("ws._g['_jjump'] is not None", strict=True), "no Moy's Jump on the shelf"
     pw_before = board.pyval("ws._g['_jb']['pw']", strict=True)
     folder = None
+    # Make opens a copy of Moy's Jump the store already holds
+    # (Home.own_starter), and the walk's own copy takes its path: one there
+    # goes aside for the walk with its Editor Junior stars (kept by path), so
+    # the first make is a copy of the built-in on any store, and it comes
+    # back as it was
+    aside = board.pyval("ws._g['_jaside']()", timeout=30, strict=True)
     try:
         board.pyexec("ws.system.set('setup', 'due')\nws.setup_if_due()", strict=True)
         order = w.until("ws.settings_layer.page == 'setup' and ws.settings_layer.setup.order",
@@ -483,7 +536,8 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
             _desk(w)
         else:
             w.sub("make", "Make a game")
-        w.until("ws.cart.get('title') == %r and ws.editor_app is not None" % COPY, "the copy",
+        w.until("(ws.cart or {}).get('title') == %r and ws.editor_app is not None" % COPY,
+                "the copy",
                 timeout=30)
         folder = board.pyval("ws.cart['path'].rstrip('/').rsplit('/', 1)[-1]", strict=True)
         assert board.pyval("ws.carts.is_own(ws.cart)", strict=True), folder
@@ -511,7 +565,11 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         if not pw_before and board.pyval("__import__('ssh_service').is_set(ws)", strict=True):
             board.pyval("__import__('ssh_service').set_password(ws, None)", timeout=30,
                         strict=True)
-        if folder and folder not in (board.store_before or ()):
+        if aside and board.pyval("ws._g['_jhas'](%r)" % aside, strict=True):
+            folder = aside                # the walk's copy, made where the aside one was
+        if folder and (folder == aside or folder not in (board.store_before or ())):
             pc.remove_folders(board, [folder])
+        if aside:
+            board.pyval("ws._g['_jback'](%r)" % aside, timeout=30, strict=True)
         on_glass._home_desk(board)
     assert board.pyval("ws.system.get('name') == ws._g['_jb']['name']", strict=True)
