@@ -2477,6 +2477,17 @@ def normalize_for_roundtrip(src):
     return "\n".join(out)
 
 
+def made_digest(src):
+    """A short digest of `src` as the graduation compare sees it
+    (normalize_for_roundtrip). save_blocks keeps the one of the code it
+    made as blocks.json's "made", so the Editor that opens the cart tells
+    code an older compiler made from code changed outside the Editor."""
+    import hashlib
+    from binascii import hexlify
+    h = hashlib.sha256(normalize_for_roundtrip(src).encode())
+    return hexlify(h.digest()[:8]).decode()
+
+
 def source_roundtrips(program, src):
     """True if `src` still matches the source `program` (a blocks.json tree)
     regenerates, both normalized (normalize_for_roundtrip). This is the graduation

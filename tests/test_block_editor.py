@@ -283,12 +283,14 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     assert ws.block_ui.save_blocks() is True and ws.block_ui.blk_status is None
     # both files landed; reload restores the program AND a runnable main.py
     reloaded = moy_carts.load(cart["path"])
-    assert reloaded["blocks"] == be.program
+    mine = {k: v for k, v in be.program.items() if k != "made"}
+    assert reloaded["blocks"].pop("made") == blocks.made_digest(reloaded["src"])
+    assert reloaded["blocks"] == mine
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "score = 0" in reloaded["src"]
     # a fresh editor over the reloaded cart restores the same tree
     again = BlockEditor(blocks, moy_carts.load_blocks(cart["path"]))
-    assert again.program == be.program
+    assert {k: v for k, v in again.program.items() if k != "made"} == mine
 
 
 def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):

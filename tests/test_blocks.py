@@ -354,11 +354,15 @@ def test_save_blocks_persists_tree_and_compiled_main(tmp_path):
     assert status == moy_carts.SAVE_OK, msg
     # both files landed; main.py is the compiled, runnable source
     reloaded = moy_carts.load(cart["path"])
-    assert reloaded["blocks"] == prog                  # blocks.json round-trips
+    # blocks.json round-trips, with the digest of the code it made beside it
+    made = reloaded["blocks"].pop("made")
+    assert made == blocks.made_digest(reloaded["src"])
+    assert reloaded["blocks"] == prog
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "def _draw():" in reloaded["src"]
     # load_blocks reads the tree directly too (by path or cart)
-    assert moy_carts.load_blocks(cart["path"]) == prog
+    tree = moy_carts.load_blocks(cart["path"])
+    assert tree.pop("made") == made and tree == prog
     # the compiled main.py actually runs as a cart
     _run_cart(reloaded["src"], frames=2)
 
