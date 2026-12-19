@@ -239,16 +239,16 @@ def test_editor_play_and_in_game_title_menu_opens_os_lobby(tmp_path):
     assert ws.screen == "desktop"
     assert link.started == 0
 
-    # Brick Siege opens on its in-game title menu (menu=1: PRESS START).
-    assert ws.ns["menu"] == 1
-    # Press A -> mode choice (menu=2: SINGLE PLAYER / MULTIPLAYER).
+    # Brick Siege opens on its in-game title menu (PRESS A TO PLAY).
+    assert ws.ns["mode"] == "title"
+    # Press A -> the choice: SINGLE PLAYER / MULTIPLAYER.
     ws.input.set_held("a", True)
     ws.input.begin_frame()
     ws.frame(1 / 30)
     ws.input.set_held("a", False)
     ws.input.begin_frame()
     ws.frame(1 / 30)
-    assert ws.ns["menu"] == 2 and ws.ns["menu_sel"] == 0
+    assert ws.ns["mode"] == "pick" and ws.ns["choice"] == 0
 
     # Down -> MULTIPLAYER, A -> calls moybyte.lobby() -> fullscreen OS Multiplayer Lobby!
     ws.input.set_held("down", True)
@@ -267,7 +267,7 @@ def test_editor_play_and_in_game_title_menu_opens_os_lobby(tmp_path):
     ws.play_sheet.cancel()
     _drain(ws)
     assert ws.play_sheet.open is False
-    assert ws.ns["menu"] == 2
+    assert ws.ns["mode"] == "pick"
 
 
 def test_fullscreen_lobby_draws_on_handheld_and_desk(tmp_path):
@@ -355,7 +355,7 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     assert a.play_sheet.open is False and b.play_sheet.open is False
     assert a.netplay is not None and b.netplay is not None
     assert a.netplay.index == 0 and b.netplay.index == 1
-    assert a.ns["menu"] == 0 and b.ns["menu"] == 0
+    assert a.ns["mode"] == "play" and b.ns["mode"] == "play"
 
     # Host opens PauseMenu -> local_paused=True, peer sees peer_paused=True.
     a.pause.show()
