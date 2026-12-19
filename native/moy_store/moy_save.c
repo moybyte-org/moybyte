@@ -35,7 +35,9 @@ static moy_save_stats_t s_stats;
 // THE FILE: one file's text at a time, in two buffers kept from the first
 // file on (moy_store_keep, grown in whole KB as the text grows): `next` the
 // text queued, `cur` the one the saver writes. A queue copies into `next`; the
-// saver swaps the two under the lock and writes `cur` outside it.
+// saver swaps the two under the lock and writes `cur` outside it. The slot
+// itself is kept with the records' (`start`), never static: on the C3 every
+// static byte is one less in the one heap (its board.toml's static_dram_max).
 typedef struct {
     char path[MOY_SAVE_PATH];
     char *next;
@@ -47,7 +49,7 @@ typedef struct {
     uint8_t writing;
     uint8_t failed;         // the saver's last write of `path` failed
 } file_t;
-static file_t s_file;
+static file_t *s_file;      // the file's slot, kept with s_slots
 
 static void stat_save(uint32_t at, int rc, int now) {
     uint32_t us = (uint32_t)moy_now_us() - at;
@@ -145,7 +147,7 @@ static bool idle_end(void) {
             idle = false;
         }
     }
-    if (s_file.queued || s_file.writing) {
+    if (s_file->queued || s_file->writing) {
         idle = false;
     }
     if (idle) {
@@ -159,17 +161,17 @@ static bool idle_end(void) {
 static size_t take_file(uint32_t *at) {
     size_t n = 0;
     moy_mutex_lock(&s_mu);
-    if (s_file.queued && !s_file.writing) {
-        char *p = s_file.cur;
-        size_t cap = s_file.cur_cap;
-        s_file.cur = s_file.next;
-        s_file.cur_cap = s_file.next_cap;
-        s_file.next = p;
-        s_file.next_cap = cap;
-        n = s_file.next_n;
-        *at = s_file.at;
-        s_file.queued = 0;
-        s_file.writing = 1;
+    if (s_file->queued && !s_file->writing) {
+        char *p = s_file->cur;
+        size_t cap = s_file->cur_cap;
+        s_file->cur = s_file->next;
+        s_file->cur_cap = s_file->next_cap;
+        s_file->next = p;
+        s_file->next_cap = cap;
+        n = s_file->next_n;
+        *at = s_file->at;
+        s_file->queued = 0;
+        s_file->writing = 1;
     }
     moy_mutex_unlock(&s_mu);
     return n;
@@ -179,13 +181,13 @@ static void write_file(void) {
     uint32_t at;
     size_t n;
     while ((n = take_file(&at)) != 0) {
-        int rc = publish(s_file.path, s_file.cur, n);
+        int rc = publish(s_file->path, s_file->cur, n);
         moy_mutex_lock(&s_mu);
         stat_save(at, rc, 0);
-        s_file.failed = rc != 0;
-        s_file.writing = 0;
-        if (!s_file.queued && !s_file.failed) {
-            s_file.path[0] = 0;
+        s_file->failed = rc != 0;
+        s_file->writing = 0;
+        if (!s_file->queued && !s_file->failed) {
+            s_file->path[0] = 0;
         }
         moy_mutex_unlock(&s_mu);
     }
@@ -225,11 +227,14 @@ static int start(void) {
         return 0;
     }
     if (s_slots == NULL) {
-        s_slots = moy_store_keep((MOY_SAVE_SLOTS + 1) * sizeof(slot_t));
-        if (s_slots == NULL) {
+        size_t n = sizeof(file_t) + (MOY_SAVE_SLOTS + 1) * sizeof(slot_t);
+        file_t *f = moy_store_keep(n);
+        if (f == NULL) {
             return 0;
         }
-        memset(s_slots, 0, (MOY_SAVE_SLOTS + 1) * sizeof(slot_t));
+        memset(f, 0, n);
+        s_file = f;
+        s_slots = (slot_t *)(f + 1);
     }
     return moy_task_spawn(MOY_TASK_SAVE, saver, NULL, &s_task) && s_task != NULL;
 }
@@ -276,30 +281,30 @@ static int queue(const char *path, const int32_t *cells) {
 
 // 0: queued; else the caller writes it. Under s_mu, the task started.
 static int queue_file(const char *path, const char *data, size_t n) {
-    if (s_file.path[0] != 0 && strcmp(s_file.path, path) != 0) {
+    if (s_file->path[0] != 0 && strcmp(s_file->path, path) != 0) {
         return MOY_EBUSY;               // the slot holds another file
     }
-    if (n > s_file.next_cap) {
+    if (n > s_file->next_cap) {
         size_t cap = (n + 1023u) & ~(size_t)1023u;
         char *p = moy_store_keep(cap);
         if (p == NULL) {
             return MOY_ENOMEM;
         }
-        if (s_file.next != NULL) {
-            moy_store_free(s_file.next, s_file.next_cap);
+        if (s_file->next != NULL) {
+            moy_store_free(s_file->next, s_file->next_cap);
         }
-        s_file.next = p;
-        s_file.next_cap = cap;
+        s_file->next = p;
+        s_file->next_cap = cap;
     }
-    if (s_file.queued) {
+    if (s_file->queued) {
         s_stats.replaced++;
     }
-    memcpy(s_file.next, data, n);
-    s_file.next_n = n;
-    strcpy(s_file.path, path);
-    s_file.queued = 1;
-    s_file.failed = 0;
-    s_file.at = (uint32_t)moy_now_us();
+    memcpy(s_file->next, data, n);
+    s_file->next_n = n;
+    strcpy(s_file->path, path);
+    s_file->queued = 1;
+    s_file->failed = 0;
+    s_file->at = (uint32_t)moy_now_us();
     return 0;
 }
 
@@ -357,11 +362,11 @@ int moy_save_file(const char *path, const char *data, size_t n) {
 
 int moy_save_failed(const char *path) {
     moy_mutex_lock(&s_mu);
-    int failed = s_file.failed && strcmp(s_file.path, path) == 0;
+    int failed = s_file != NULL && s_file->failed && strcmp(s_file->path, path) == 0;
     if (failed) {
-        s_file.failed = 0;
-        if (!s_file.queued && !s_file.writing) {
-            s_file.path[0] = 0;
+        s_file->failed = 0;
+        if (!s_file->queued && !s_file->writing) {
+            s_file->path[0] = 0;
         }
     }
     moy_mutex_unlock(&s_mu);
@@ -371,8 +376,8 @@ int moy_save_failed(const char *path) {
 int moy_save_busy(const char *path) {
     int busy = 0;
     moy_mutex_lock(&s_mu);
-    busy = s_file.path[0] != 0 && (s_file.queued || s_file.writing)
-           && (path == NULL || strcmp(s_file.path, path) == 0);
+    busy = s_file != NULL && s_file->path[0] != 0 && (s_file->queued || s_file->writing)
+           && (path == NULL || strcmp(s_file->path, path) == 0);
     for (int i = 0; s_slots != NULL && i < MOY_SAVE_SLOTS && !busy; i++) {
         slot_t *s = &s_slots[i];
         busy = s->path[0] != 0 && (s->queued || s->writing)
@@ -399,7 +404,7 @@ void moy_save_stats(moy_save_stats_t *out, int reset) {
     for (int i = 0; s_slots != NULL && i < MOY_SAVE_SLOTS; i++) {
         busy += s_slots[i].path[0] != 0 && (s_slots[i].queued || s_slots[i].writing);
     }
-    busy += s_file.path[0] != 0 && (s_file.queued || s_file.writing);
+    busy += s_file != NULL && s_file->path[0] != 0 && (s_file->queued || s_file->writing);
     out->busy = busy;
     if (reset) {
         memset(&s_stats, 0, sizeof s_stats);

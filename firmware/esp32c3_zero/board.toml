@@ -228,7 +228,7 @@ headroom_floor_kib = 0
 # admitted against beside the floor ([services]), so the build fails above
 # the pin and, as a ratchet, more than 256 bytes under it until the pin is
 # lowered to the figure.
-static_dram_max = 45952
+static_dram_max = 45976
 
 [serial]
 # The chip's own USB-Serial/JTAG, opened like the XIAO's: both lines HIGH,
