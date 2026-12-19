@@ -389,10 +389,12 @@ static void pmem_save(void) {
 // -- the kernel's present -----------------------------------------------------------
 
 static int s_back;
-// The run's own canvas (S->own), centred on the panel at (OWN_X, OWN_Y).
+// The run's own canvas (S->own) on the panel at (OWN_X, OWN_Y): centred, or
+// in the top of a panel taller than wide, where the console plays a game
+// (runtime/wm/wm.py's FullscreenStackWM.viewport).
 static uint16_t *s_own;
 #define OWN_X ((MOY_KERNEL_PANEL_W - CART_W) / 2)
-#define OWN_Y ((MOY_KERNEL_PANEL_H - CART_H) / 2)
+#define OWN_Y (MOY_KERNEL_PANEL_H > MOY_KERNEL_PANEL_W ? 0 : (MOY_KERNEL_PANEL_H - CART_H) / 2)
 
 static uint16_t *k_canvas(void *ctx, int *w, int *h) {
     (void)ctx;

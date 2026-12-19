@@ -254,7 +254,7 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
     # glass floors its chrome a size above its font; the desks' glass makes
     # them desks, whose 32px icons need no floor (layout_base.class_of).
     for name, board_dir, glass, floor in (
-            ("guition-s3", GUITION, (480, 320), 2),
+            ("guition-s3", GUITION, (320, 480), 2),
             ("guition-p4", GUITION_P4, (1280, 800), 1),
             ("p4", P4, (1024, 600), 1),
             ("elecrow-p4", ELECROW_P4, (1024, 600), 1)):

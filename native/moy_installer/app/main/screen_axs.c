@@ -1,11 +1,12 @@
 // The installer's panel on the Guition S3: the AXS15231B over QSPI
 // (moy_axs_panel.h, the OS's own facts: its opcodes and the init sequence
 // proven on this glass), its pins the board profile's. The framebuffer is the
-// kernel screens' landscape one (480x320, unturned: MOY_KERNEL_PANEL_ROT 0)
-// in PSRAM, and goes out whole at each present, turned onto the portrait
-// glass a band at a time through internal memory the SPI's DMA reaches, as
-// modmoy_axs.c's rotate_band turns it at its default angle: no flush engine,
-// because the installer draws a few frames a second at most.
+// kernel screens' one (MOY_KERNEL_PANEL_W x H, unturned: MOY_KERNEL_PANEL_ROT
+// 0) in PSRAM, and goes out whole at each present a band at a time through
+// internal memory the SPI's DMA reaches: straight onto the portrait glass, or
+// a landscape one turned as modmoy_axs.c's rotate_band turns it at its
+// default angle (MOY_AXS_TURNED). No flush engine, because the installer
+// draws a few frames a second at most.
 
 #include "moy_platform.h"
 
@@ -127,12 +128,16 @@ void panel_present(void) {
     esp_err_t err = spi_device_polling_transmit(s_dev, &t);
     for (int y = 0; err == ESP_OK && y < MOY_AXS_PANEL_H; y += BAND_ROWS) {
         int rows = MOY_AXS_PANEL_H - y < BAND_ROWS ? MOY_AXS_PANEL_H - y : BAND_ROWS;
-        // Panel (px, py) is landscape (MOY_AXS_PANEL_H - 1 - py, px).
         uint16_t *d = (uint16_t *)s_band;
-        for (int px = 0; px < MOY_AXS_PANEL_W; px++) {
-            const uint16_t *srow = s_fb + (size_t)px * MOY_AXS_W + (MOY_AXS_PANEL_H - 1 - y);
-            for (int r = 0; r < rows; r++) {
-                d[r * MOY_AXS_PANEL_W + px] = srow[-r];
+        if (!MOY_AXS_TURNED) {
+            memcpy(d, s_fb + (size_t)y * MOY_AXS_W, (size_t)rows * ROW_BYTES);
+        } else {
+            // Panel (px, py) is landscape (MOY_AXS_PANEL_H - 1 - py, px).
+            for (int px = 0; px < MOY_AXS_PANEL_W; px++) {
+                const uint16_t *srow = s_fb + (size_t)px * MOY_AXS_W + (MOY_AXS_PANEL_H - 1 - y);
+                for (int r = 0; r < rows; r++) {
+                    d[r * MOY_AXS_PANEL_W + px] = srow[-r];
+                }
             }
         }
         spi_transaction_t b = {
