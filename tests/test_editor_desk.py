@@ -1649,7 +1649,8 @@ def test_see_code_opens_the_code_workspace_on_the_code(blocks_desk):
     Code workspace with the keys in its Code pane."""
     ws, drv = blocks_desk
     d = ws.editor_desk
-    ws.block_ui.act("code")
+    from runtime import block_editor_ui as B
+    ws.block_ui._blk_do_action(B._ACT_CODE)
     for _ in range(3):
         drv.frame(DT)
     assert d.key == "code" and ws.editor_app.tab == "code"
@@ -1712,12 +1713,12 @@ def test_the_palettes_categories_pick_their_blocks(blocks_desk):
     part = d.part("palette")
     bx, by, bw, bh = part.rect_of("cats")
     x0, y0, cw, rh = part._cats_at
-    _click(drv, bx + x0 + cw // 2, by + y0 + rh + rh // 2)     # the second row's first: Draw
-    assert d.part_state["block cat"] == "draw"
+    _click(drv, bx + x0 + cw // 2, by + y0 + rh + rh // 2)     # the second row's first: Sprite
+    assert d.part_state["block cat"] == "actors"
     _click(drv, bx + bw - x0 - cw // 2, by + y0 + rh // 2)     # the first row's second: Control
     assert d.part_state["block cat"] == "control"
     from runtime import editor_parts as Parts
-    assert Parts.palette_items(None, "events") == []
+    assert [t for t, _w in Parts.palette_items(None, "events")] == ["broadcast"]   # no hat
 
 
 def test_largest_text_folds_the_palettes_categories_into_a_cycle(tmp_path):
@@ -1766,11 +1767,14 @@ def test_the_palette_by_keys_alone(blocks_desk):
     _arrow(drv, "right")
     assert d.part_state["block cat"] == "control"
     _arrow(drv, "down")
-    assert d.part_state["block cat"] == "input"
+    assert d.part_state["block cat"] == "looks"
     _arrow(drv, "left")
-    assert d.part_state["block cat"] == "draw"
+    assert d.part_state["block cat"] == "actors"
+    d.part_state["block cat"] = "sound"          # the grid's last row: down leaves it
+    ws.mark_dirty()
+    drv.frame(DT)
     from runtime import editor_parts as Parts
-    first = Parts.palette_items(be, "draw")[0][0]
+    first = Parts.palette_items(be, "sound")[0][0]
     pg = d.part("palette").page
     for _ in range(8):
         if pg._focus_key().endswith("/item"):
@@ -1950,7 +1954,9 @@ def test_a_nudged_number_shows_in_the_outline_and_the_made_code(blocks_desk):
     k = bu._rows[be.cur]["k"]
     was = bu.s.lines.get(k).sig
     code = list(Parts.made_lines(be))
-    bu._blk_left()
+    blk = be.rows[be.cur].block
+    name = be.slots(blk)[bu.blk_slot]["name"]
+    be.set_slot(name, blk["p"][name] - 1, blk)
     ws.mark_dirty()
     drv.frame(DT)
     now = bu.s.lines.get(k).sig

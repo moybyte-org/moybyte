@@ -99,7 +99,10 @@ _HEAD_TOOLS = {"paint": (("rotate", "Rotate\tR", "rot"), ("flip", "Flip\tF", "fl
                        ("rotate", "Rotate\tR", "map:rot"), ("flip", "Flip\tF", "map:fliph")),
                "scene": (("search", "Zoom\tA", "scene:zoom"), ("check", "Snap", "scene:snap"),
                          ("trash", "Delete", "scene:delete"), ("to_back", "Back", "scene:back"),
-                         ("to_front", "Front", "scene:front"), ("flip", "Flip", "scene:flip"))}
+                         ("to_front", "Front", "scene:front"), ("flip", "Flip", "scene:flip")),
+               "blocks": (("more", "More\tM", "blocks:more"), ("trash", "Delete\tDel", "blocks:delete"),
+                          ("dup", "Duplicate", "blocks:dup"), ("arrow_down", "Down", "blocks:down"),
+                          ("arrow_up", "Up", "blocks:up"), ("new", "Add\tN", "blocks:add"))}
 
 # Junior's band over the full Editor's workspace (`_draw_band`), its height.
 BAND_H = 44
@@ -1906,9 +1909,12 @@ class EditorDesk(Layer):
 
     def _head_tool(self, op):
         """A tool in a pane's header: the Sprite pane's flip and rotate, the
-        Map pane's tools, eraser, zoom, and its selection's flip and rotate."""
+        Map pane's tools, eraser, zoom, and its selection's flip and rotate,
+        the Blocks pane's add, up, down, duplicate, delete and more."""
         ws = self.ws
-        if op.startswith("scene:"):
+        if op.startswith("blocks:"):
+            ws.block_ui.act(op[7:])
+        elif op.startswith("scene:"):
             su = ws.scene_ui
             se = su.sceneedit
             what = op[6:]

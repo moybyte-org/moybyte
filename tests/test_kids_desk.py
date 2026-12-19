@@ -113,7 +113,8 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     ws.home.new_cart_and_edit()
     assert ws.cart["title"] == "New Game" and ws.carts.is_own(ws.cart)
     assert ws.editor_app.junior_for(), "it opens in Editor Junior"
-    assert moy_carts.load_blocks(ws.cart) == blocks.empty_program()
+    tree = moy_carts.load_blocks(ws.cart)
+    assert tree.pop("made") and tree == blocks.empty_program()
     assert moy_carts.junior_of(ws.cart["path"]) == {}, "no challenges"
     j = ws.editor_desk.junior_view()
     assert j.hero() is None and j.mapview().count() == 0

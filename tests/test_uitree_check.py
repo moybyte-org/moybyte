@@ -32,6 +32,7 @@ PORTED = (
     "pause_ui",
     "play_sheet_ui",
     "sysmenu_ui",
+    "uitree_menu_button",
     "uitree_popover_at",
     "uitree_repeats",
     "uitree_row_kinds",

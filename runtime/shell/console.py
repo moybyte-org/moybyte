@@ -3906,22 +3906,22 @@ class Workstation:
         # overlay always reports animating, so it redraws every frame as before.
         # A picture a card in view waits for, one a frame, before the frame
         # paints: its damage paints it now, and the page is not quiet until
-        # every picture it shows has come (uitree_pics). The Config tab's
-        # pickers are the Editor's one page that shows pictures, and Set up's
-        # theme cards Settings'.
+        # every picture it shows has come (uitree_pics). The Editor's pages
+        # that show pictures are the Config tab's pickers and the Blocks
+        # tab's object tabs, and Set up's theme cards Settings'.
         try:
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
                     app.idle_step()
                     break
             else:
-                cards = self._cards_layer
+                cards, blocks, st = self._cards_layer, self._block_ui, self._settings_layer
                 if cards is not None and cards.view_owed:
                     cards.idle_step()
-                else:
-                    st = self._settings_layer
-                    if st is not None and st.view_owed:
-                        st.idle_step()
+                elif blocks is not None and blocks.view_owed:
+                    blocks.idle_step()
+                elif st is not None and st.view_owed:
+                    st.idle_step()
         except Exception as exc:  # noqa: BLE001 -- a picture never ends a session
             if not self._idle_warned:
                 self._idle_warned = True

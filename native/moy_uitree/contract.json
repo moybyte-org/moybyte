@@ -1554,7 +1554,7 @@
      "level": 2
     },
     "look": {
-     "type": "word:hero",
+     "type": "word:hero,menu",
      "level": 2
     }
    }
@@ -1739,6 +1739,10 @@
     },
     "changed": {
      "type": "hook",
+     "level": 2
+    },
+    "selected": {
+     "type": "cond",
      "level": 2
     }
    }
@@ -2045,6 +2049,10 @@
     },
     "row": {
      "type": "int",
+     "level": 2
+    },
+    "look": {
+     "type": "word:peek",
      "level": 2
     }
    }

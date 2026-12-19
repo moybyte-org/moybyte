@@ -103,12 +103,12 @@ def test_always_and_level_starts_stand_on_as_many_rows_as_a_child_makes():
     upd = [s for s in prog["objects"][0]["scripts"] if s["t"] == "on_update"][0]["c"]
     assert [b["t"] for b in upd[-3:]] == ["always", "always", "call"]
     src = blocks.compile_blocks(prog)
-    coin = src[src.index('for _self in actors("coin"):'):]
+    coin = src[src.index('def update_coin(coin):'):]
     coin = coin[:coin.index("\n\n")]
-    assert coin.count("_show(_self, False)") == 1 and coin.count("_move(_self, \"left\", 1)") == 1
-    assert coin.count("score = score + (1)") == 2
+    assert coin.count("_show(coin, False)") == 1 and coin.count("_move(coin, \"left\", 1)") == 1
+    assert coin.count("score += 1") == 2
     init = src[src.index("def _init():"):]
-    assert init[:init.index("\n\n")].count("score = score + (1)") == 2
+    assert init[:init.index("\n\n")].count("score += 1") == 2
     # an always strip turned into a rule keeps its actions, and back
     i = R.set_trigger(prog, "coin", 1, "press:a")
     assert R.strips(prog, "coin")[i].when == "press:a"
@@ -148,14 +148,14 @@ def test_an_edit_and_its_inverse_round_trip_to_the_same_program():
 
 
 def test_the_starters_strips_are_real_code():
-    """§7: "always → fall 5" is the line `fall(5)` in Moy's loop, before its
-    body, and a bump is one `if` on the bumped thing's loop."""
+    """§7: "always → fall 5" is the line `fall(5)` in Moy's script, before its
+    body, and a bump is one `if` in the bumped thing's script."""
     from runtime import blocks
     src = blocks.compile_blocks(_prog())
-    moy = src[src.index('for _self in actors("moy"):'):]
+    moy = src[src.index('def update_moy(moy):'):]
     assert moy.index("fall(5)") < moy.index("body()")
-    coin = src[src.index('for _self in actors("coin"):'):]
-    assert coin.split("\n")[1].strip() == 'if _bump(_self, "moy"):'
+    coin = src[src.index('def update_coin(coin):'):].split("\n")[1:]
+    assert [ln.strip() for ln in coin if "global" not in ln][0] == 'if _bump(coin, "moy"):'
 
 
 def test_a_statement_junior_has_no_tile_for_is_grey_and_unreadable():
@@ -430,7 +430,7 @@ def test_wait_and_again_make_a_strip_a_timeline_each_thing_in_its_place(junior):
     # a thing's timeline keeps its place on that thing
     j.edit(R.add_rule, "coin", "always", [R.make_action(j.program(), "wait")])
     from runtime import blocks as B
-    assert "_tl(_self, 1, True)" in B.compile_blocks(j.program())
+    assert "_tl(coin, 1, True)" in B.compile_blocks(j.program())
     j.tap(("tab", "rules"))
     j.tap(("page", R.LEVEL))
     _frames(ws, drv, 2)
@@ -631,11 +631,11 @@ def test_the_level_page_s_counters_row_is_edited_in_place(junior):
 def _apex(ws, drv):
     """How high "jump 3" takes Moy from where it stands, in pixels."""
     _frames(ws, drv, 20)
-    y0 = top = ws.ns["py"]
+    y0 = top = ws.ns["y"]
     ws.ns["jump"](3, "a")
     for _ in range(150):
         drv.frame(DT)
-        top = min(top, ws.ns["py"])
+        top = min(top, ws.ns["y"])
     return y0 - top
 
 
@@ -659,14 +659,14 @@ def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     assert 2.2 * h5 <= h2 <= 2.8 * h5
     _tap(ws, drv, lambda t: t == ("tile", 2, 0))
     _tap(ws, drv, lambda t: t == ("num", 0))
-    x, y = ws.ns["px"], ws.ns["py"]
-    assert _apex(ws, drv) == 0 and ws.ns["px"] == x + 24 and ws.ns["py"] == y
+    x, y = ws.ns["x"], ws.ns["y"]
+    assert _apex(ws, drv) == 0 and ws.ns["x"] == x + 24 and ws.ns["y"] == y
     # no fall rule at all is no pull too: the strip's bin
     _tap(ws, drv, lambda t: t == ("tile", 2, -1))
     _tap(ws, drv, lambda t: t == ("bin",))
     assert [s.when for s in R.strips(ws.block_ui.blocks_ed.program, "moy")] == [
         "held:lr", "press:a"]
-    assert _apex(ws, drv) == 0 and ws.ns["px"] == x + 24      # the edit restarted the level
+    assert _apex(ws, drv) == 0 and ws.ns["x"] == x + 24      # the edit restarted the level
 
 
 def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
@@ -685,9 +685,9 @@ def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
     heard = []
     ws.ns["sfx"] = lambda n, *a: heard.append(n)
     spike = ws.ns["actors"]("spikes")[0]
-    ws.ns["px"], ws.ns["py"] = spike.x, spike.y
+    ws.ns["x"], ws.ns["y"] = spike.x, spike.y
     _frames(ws, drv, 30)
-    assert heard.count(0) == 1 and ws.ns["px"] == spike.x
+    assert heard.count(0) == 1 and ws.ns["x"] == spike.x
     assert j.page == "spikes"
 
 
@@ -1158,7 +1158,7 @@ def test_the_moy_stamp_moves_the_levels_start(jmap):
     moys = [a for a in _scene_file(ws, 1) if a["tag"] == "moy"]
     assert [(a["x"], a["y"]) for a in moys] == [(32, 72)]
     _frames(ws, drv, 3)
-    assert ws.ns["px"] == 32
+    assert ws.ns["x"] == 32
 
 
 def test_a_drag_on_the_page_pans_it_and_stamps_nothing(jmap):
@@ -1254,7 +1254,7 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     assert all(tm.mget(80 + cx, 43) == 16 and tm.mget(80 + cx, 44) == 17 for cx in range(40))
     assert sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows) == [
         (tag, x + 320, y + 240) for tag, x, y in starts]
-    assert ws.ns["level"] == 1 and (ws.ns["lx"], ws.ns["ly"], ws.ns["lw"]) == (480, 240, 320)
+    assert ws.ns["level"] == 1 and (ws.ns["level_x"], ws.ns["level_y"], ws.ns["level_w"]) == (480, 240, 320)
     assert _actors(ws, "moy") == [(488, 336)]
     assert m._geo[2] == 20                          # the page shows a screen, the rest pans
     _shot(ws, "map-wider")
@@ -1266,7 +1266,7 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     assert m.screens(1) == 1 and m.origin(1) == (60, 30) and j.tab == "map"
     assert m.flash[:3] == (1, 19, 12)
     _frames(ws, drv, 3)
-    assert (ws.ns["lx"], ws.ns["lw"]) == (480, 160)
+    assert (ws.ns["level_x"], ws.ns["level_w"]) == (480, 160)
     _tap(ws, drv, lambda t: t == ("undo", True))
     assert m.screens(1) == 2
     # wider to the most, then narrower
@@ -1275,7 +1275,7 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     _tap(ws, drv, lambda t: t == ("wide", -1))
     assert m.screens(1) == 2 and m.origin(1) == (60, 30)
     _frames(ws, drv, 3)
-    assert ws.ns["lw"] == 320
+    assert ws.ns["level_w"] == 320
 
 
 def test_keys_go_from_the_page_right_onto_wider(jmap):
@@ -1312,7 +1312,7 @@ def test_each_levels_home_is_where_the_starters_program_plays_it(jmap):
     for n in range(8):
         ws.ns["level"] = n
         ws.ns["restart"]()
-        assert (ws.ns["lx"], ws.ns["ly"]) == (m.home(n)[0] * 8, m.home(n)[1] * 8), n
+        assert (ws.ns["level_x"], ws.ns["level_y"]) == (m.home(n)[0] * 8, m.home(n)[1] * 8), n
         assert m.origin(n) == m.home(n)
     assert len({m.home(n) for n in range(8)}) == 8 and max(m.home(n)[1] for n in range(8)) + 15 <= 128
 
@@ -2350,7 +2350,7 @@ def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior
     x, y, w, h = _rect(ws, lambda t: t == ("page", "moy"))
     assert at(x - 3, y + h // 2) != memoryview(ink._buf).cast("H")[0]
     door = ws.ns["actors"]("door")[0]
-    ws.ns["px"] = door.x - 8                                # against the door
+    ws.ns["x"] = door.x - 8                                # against the door
     _frames(ws, drv, 2)
     assert hn.asked() == "door" and hn.bumps == 0           # it got further: no stall
     assert _rect(ws, lambda t: t == ("goal", "coin"))       # Moy asks, beside the game
@@ -2359,9 +2359,9 @@ def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior
     assert hn.asked() is None and _rect(ws, lambda t: t == ("goal", "coin"))
     for n in range(3):
         assert hn.current() is None
-        ws.ns["px"] = door.x - 40
+        ws.ns["x"] = door.x - 40
         _frames(ws, drv, 2)
-        ws.ns["px"] = door.x - 8
+        ws.ns["x"] = door.x - 8
         _frames(ws, drv, 2)
         assert hn.bumps == n + 1
     assert hn.current() == (Hn.LEVEL, 3, 1)
@@ -2378,7 +2378,7 @@ def test_hint_one_shows_where_moy_stopped_getting_further(junior):
     j = _j(ws)
     j.play_level(1)
     _frames(ws, drv, 3)
-    ws.ns["px"] = 160 + 40                  # Moy at the gap's edge
+    ws.ns["x"] = 160 + 40                  # Moy at the gap's edge
     _frames(ws, drv, 3)
     _restart(ws, drv, 3)
     hn = j.hints
@@ -2534,7 +2534,7 @@ def test_catch_the_stars_opens_in_junior_and_its_goal_is_the_score(tmp_path):
     for n in (1, 2):
         j.play_level(n)
         _frames(ws, drv, 2)
-        ws.ns["px"] = n * 160 + 40                    # nowhere near the right edge
+        ws.ns["x"] = n * 160 + 40                    # nowhere near the right edge
         ws.ns["next_level"]()
         _frames(ws, drv, 2)
     assert hn.stars() == {1, 2} and awarded == [Hn.BADGE]
@@ -2563,7 +2563,7 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
         j.play_level(n)
         _frames(ws, drv, 2)
         # Moy in the level's right quarter as the game moves on
-        ws.ns["px"] = n * 160 + 140
+        ws.ns["x"] = n * 160 + 140
         _frames(ws, drv, 2)
         ws.ns["next_level"]()
         _frames(ws, drv, 2)
@@ -2573,7 +2573,7 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
     j.play_level(6)
     _frames(ws, drv, 2)
     assert not awarded
-    ws.ns["px"] = 140                                             # level 7: the second row of screens
+    ws.ns["x"] = 140                                             # level 7: the second row of screens
     _frames(ws, drv, 2)
     ws.ns["next_level"]()                                         # the last: YOU WIN
     _frames(ws, drv, 2)
@@ -2653,7 +2653,7 @@ def test_play_full_screen_counts_and_a_level_beaten_there_earns_its_star(junior)
     assert ws.wm.windows["desktop"].own and not ws.editor_app.playing()
     _restart(ws, drv, 3)
     assert j.hints.current() == (Hn.LEVEL, 1, 1)
-    ws.ns["px"] = 160 + 140
+    ws.ns["x"] = 160 + 140
     _frames(ws, drv, 2)
     ws.ns["next_level"]()
     _frames(ws, drv, 2)

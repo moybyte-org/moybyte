@@ -154,6 +154,9 @@ class ProjectStore:
         self._flags_seen = None       # the Editor's flags as the run last took them
         self._run_own = False         # the run's world is its own, not the Editor's copy
         self._run_reads = False       # ...which it reads from the folder in C
+        self._made_for = None         # the cart `open_made_code` last checked
+        self._made_base = None        # ...and its main.py, when that is what
+                                      # an older compiler made of its blocks
 
     @property
     def sheet(self):
@@ -558,6 +561,44 @@ class ProjectStore:
             # hasn't changed (zone_gen wouldn't otherwise bump for a plain autosave).
             ws.bar_layer.invalidate()
 
+    def open_made_code(self):
+        """What the Editor makes of a Blocks cart's main.py as it opens it,
+        writing nothing over it (spec Section 8). Code today's compiler makes
+        is the usual case. Code that is not today's compile is either what an
+        older compiler made -- blocks.json's "made" digest matches it, or the
+        cart predates that record -- and becomes the cart's BASELINE: code
+        commits that only restyle it graduate nothing, and the next blocks
+        save makes main.py again; or it was changed outside the Editor (the
+        record does not match), and the cart graduates now, journaled as a
+        code commit is, so an Undo past it gives the blocks back. A graduated
+        cart is left as it is. Checked once per cart the workspace opens."""
+        cart = self.cart
+        if cart is None or cart is self._made_for:
+            return
+        self._made_for = cart
+        self._made_base = None
+        prog = cart.get("blocks")
+        src = cart.get("src")
+        mainf = cart.get("main", "main.py")
+        if (cart.get("graduated") or prog is None or src is None
+                or mainf != "main.py"):
+            return
+        import blocks as _blocks_mod
+        if _blocks_mod.source_roundtrips(prog, src):
+            return
+        made = prog.get("made")
+        if made is None or made == _blocks_mod.made_digest(src):
+            self._made_base = src
+            return
+        self._journal_code_toward(
+            mainf, src, cart, lambda: False,
+            lambda: _blocks_mod.compile_blocks(prog))
+
+    def blocks_saved(self):
+        """main.py was made again from the blocks: the code the cart opened
+        with is no longer what they last made."""
+        self._made_base = None
+
     def _journal_code(self, src, ops=None, name=None):
         """Journal a main.py code commit, DETECTING GRADUATION for a
         block-authored cart (spec Section 8, the MakeCode model). Bound to the
@@ -584,12 +625,18 @@ class ProjectStore:
             return
         if prog is not None:
             # The block compiler (#29), imported by the block cart's commit:
-            # graduation recompiles its frozen blocks.json and compares.
+            # graduation recompiles its frozen blocks.json and compares, and
+            # compares with the code an older compiler made (open_made_code).
             import blocks as _blocks_mod
+            base = self._made_base
             self._journal_code_toward(
                 mainf, src, cart,
-                lambda: _blocks_mod.source_roundtrips(prog, src),
-                lambda: _blocks_mod.compile_blocks(prog), ops=ops)
+                lambda: (_blocks_mod.source_roundtrips(prog, src)
+                         or (base is not None
+                             and _blocks_mod.normalize_for_roundtrip(base)
+                             == _blocks_mod.normalize_for_roundtrip(src))),
+                lambda: (base if base is not None
+                         else _blocks_mod.compile_blocks(prog)), ops=ops)
             return
         self._journal(mainf, src, ops=ops)                # code-only: never graduates
 
