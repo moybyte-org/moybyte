@@ -570,7 +570,9 @@ stages 1–6 all absent. Its README is the authority; what bites:
   request and the Python heap one block of 66 KB that never grows (the
   README's SSH and No PSRAM paragraphs). A block that lives for good is made
   at start, beside the others: one made mid-session splits the free heap for
-  good, in the C side's heap and in Python's alike. A module a running host
+  good, in the C side's heap and in Python's alike, and the one the WiFi
+  driver makes at each group-key rekey lands in the hole the start cuts last
+  (`native/moy_kernel/moy_kmem.c`, THE LANDING). A module a running host
   imports goes in `zero_host.LASTING`, and `tests/test_zero_heap.py` fails a
   staged module that is in neither it nor the test's reasoned list, and
   plays a page's session at the host's twin in the heap this board has. One factory

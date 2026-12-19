@@ -384,6 +384,20 @@ def test_a_session_leaves_the_heap_as_the_start_left_it(tmp_path):
     assert _verdict(rows) is None, _table(rows)
 
 
+def test_the_start_cuts_the_landing_once_everything_it_keeps_is_made(tmp_path):
+    """Rule 4: the landing is cut once, after the SSH server and the apps'
+    services are made and before the serving line, so no block the start
+    keeps is made in it."""
+    twin = Twin(tmp_path)
+    try:
+        lines = [ln.strip() for ln in twin.log().splitlines()]
+    finally:
+        twin.end()
+    cut = [i for i, ln in enumerate(lines) if ln == "LANDING cut"]
+    serving = [i for i, ln in enumerate(lines) if ln.startswith("ZERO serving")]
+    assert len(cut) == 1 and serving and cut[0] < serving[0], "\n".join(lines[-40:])
+
+
 def test_a_heap_left_to_fill_before_it_collects_fails_the_same_session(tmp_path):
     """Rule 2 taken away (no step: the collect runs when the heap is full),
     the same session ends as the board's did: a request refused for want of
