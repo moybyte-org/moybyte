@@ -5,44 +5,44 @@
 score = 0
 level = 0
 won = 0
-tick = 0
-ready = 0
-px = 0
-py = 0
+frames = 0
+started = 0
+x = 0
+y = 0
 vx = 0
 vy = 0
-nx = 0
-ny = 0
+new_x = 0
+new_y = 0
 air = 0
-jbuf = 0
-jh = 0
-pull = 0
+want_jump = 0
+jump_height = 0
+gravity = 0
 heard = 0
-coined = 0
-door = 0
-gate = 0
-lx = 0
-ly = 0
-lw = 0
-cx = 0
-wx = 0
-wy = 0
-fx = 0
-fy = 0
-jx = 0
-jy = 0
+got_coin = 0
+door_open = 0
+gate_open = 0
+level_x = 0
+level_y = 0
+level_w = 0
+cam_x = 0
+way_x = 0
+way_y = 0
+face_x = 0
+face_y = 0
+jump_x = 0
+jump_y = 0
 push = 0
-pushx = 0
-pushy = 0
+push_x = 0
+push_y = 0
 hearts = 3
-left = 0
+stars_left = 0
 
 def _init():
     music(0)
 
 def _update(dt):
     global hearts
-    doors()
+    check_stars()
     if _reach(0, hearts, 0):
         hearts += 3
         restart()
@@ -56,14 +56,16 @@ def _update(dt):
         update_comet(comet)
 
 def _draw():
-    global cx
+    global cam_x
     palt(col("black"), True)
     cls(col("blue"))
-    cx = round(max(min(px - 76, lx + lw - 160), lx))
-    _image("backdrop", round((lx - cx) / 2), 0)
-    if lw > 160:
-        _image("backdrop", round((lx - cx) / 2) + 160, 0)
-    camera(cx, ly)
+    cam_x = min(x - 76, level_x + level_w - 160)
+    cam_x = round(max(cam_x, level_x))
+    _image("backdrop", round((level_x - cam_x) / 2), 0)
+    if level_w > 160:
+        _image("backdrop",
+               round((level_x - cam_x) / 2) + 160, 0)
+    camera(cam_x, level_y)
     map()
     draw_scene()
     camera(0, 0)
@@ -116,42 +118,42 @@ def update_comet(comet):
 
 # My Blocks
 def aim(way):
-    global wx, wy, fx, fy
-    wx = 0
-    wy = 0
+    global way_x, way_y, face_x, face_y
+    way_x = 0
+    way_y = 0
     if (way == "left"
             or (way == "left or right" and btn("left"))):
-        wx = -1
+        way_x = -1
     if (way == "right"
             or (way == "left or right" and btn("right"))):
-        wx = 1
+        way_x = 1
     if way == "up":
-        wy = -1
+        way_y = -1
     if way == "down":
-        wy = 1
-    if wx != 0 or wy != 0:
-        fx = wx
-        fy = wy
+        way_y = 1
+    if way_x != 0 or way_y != 0:
+        face_x = way_x
+        face_y = way_y
 
 def walk(speed, way):
     global vx, vy
     aim(way)
-    if wx != 0:
-        vx = wx * speed / 2
-    if wy != 0:
-        vy = wy * speed / 2
+    if way_x != 0:
+        vx = way_x * speed / 2
+    if way_y != 0:
+        vy = way_y * speed / 2
 
 def jump(height, way):
-    global jbuf, jh, jx, jy
-    jbuf = 8
-    jh = height
+    global want_jump, jump_height, jump_x, jump_y
+    want_jump = 8
+    jump_height = height
     aim(way)
-    jx = wx
-    jy = wy
+    jump_x = way_x
+    jump_y = way_y
 
 def fall(n):
-    global pull
-    pull = n
+    global gravity
+    gravity = n
 
 def sound(n):
     global heard
@@ -159,47 +161,46 @@ def sound(n):
     sfx(n)
 
 def restart():
-    global px, py, vx, vy, air, jbuf, gate, lx, ly, lw, fx
-    global fy, push
+    global x, y, vx, vy, air, want_jump, gate_open, level_x
+    global level_y, level_w, face_x, face_y, push
     for spikes in actors("spikes"):
-        if (abs(spikes.x - px) < 8
-                and abs(spikes.y - py) <= 8):
-            gate = 1
-    lw = cfg("screens" + str(level + 1), 0)
-    if lw > 0:
-        lx = level % 2 * 480
-        ly = (level - level % 2) * 60 + 240
+        if abs(spikes.x - x) < 8 and abs(spikes.y - y) <= 8:
+            gate_open = 1
+    level_w = cfg("screens" + str(level + 1), 0)
+    if level_w > 0:
+        level_x = level % 2 * 480
+        level_y = (level - level % 2) * 60 + 240
     else:
-        lw = 1
-        lx = level % 6 * 160
-        ly = (level - level % 6) * 20
-    lw = min(lw, 3) * 160
+        level_w = 1
+        level_x = level % 6 * 160
+        level_y = (level - level % 6) * 20
+    level_w = min(level_w, 3) * 160
     load_scene("level" + str(level + 1))
     for moy in actors("moy"):
-        px = moy.x
-        py = moy.y
+        x = moy.x
+        y = moy.y
     for i in range(100000):
-        if (py < ly + 1
-                or not (_solid(px + 1, py + 1)
-                        or _solid(px + 6, py + 1)
-                        or _solid(px + 1, py + 7)
-                        or _solid(px + 6, py + 7))):
+        if (y < level_y + 1
+                or not (_solid(x + 1, y + 1)
+                        or _solid(x + 6, y + 1)
+                        or _solid(x + 1, y + 7)
+                        or _solid(x + 6, y + 7))):
             break
-        py -= 8
-    py = max(ly, py)
-    if door == 1:
-        for door2 in actors("door"):
-            remove_actor(door2)
-    if gate == 1:
-        for gate2 in actors("gate"):
-            remove_actor(gate2)
+        y -= 8
+    y = max(level_y, y)
+    if door_open == 1:
+        for door in actors("door"):
+            remove_actor(door)
+    if gate_open == 1:
+        for gate in actors("gate"):
+            remove_actor(gate)
     vx = 0
     vy = 0
     air = 0
-    jbuf = 0
+    want_jump = 0
     push = 0
-    fx = 1
-    fy = 0
+    face_x = 1
+    face_y = 0
 
 def next_level():
     global level, won
@@ -211,102 +212,132 @@ def next_level():
         won = 1
         sfx(3)
 
-def doors():
-    global left
-    if ready == 1:
-        left = 0
+def check_stars():
+    global stars_left
+    if started == 1:
+        stars_left = 0
         for star in actors("star"):
-            left = 1
+            stars_left = 1
         for moon in actors("moon"):
-            left = 1
+            stars_left = 1
         for comet in actors("comet"):
-            left = 1
-        if left == 0:
+            stars_left = 1
+        if stars_left == 0:
             next_level()
 
 def body():
-    global level, tick, ready, px, py, vx, vy, nx, ny, air
-    global jbuf, pull, coined, push, pushx, pushy
-    tick += 1
-    if ready == 0:
+    global level, frames, started, vx, vy, gravity
+    frames += 1
+    if started == 0:
         level = cfg("level", 0)
         restart()
-        ready = 1
+        started = 1
+    ride()
+    find_coin()
+    keep_pushing()
+    step_across()
+    start_jump()
+    step_down()
+    show_moy()
+    vx = 0
+    if gravity == 0 and push == 0:
+        vy = 0
+    gravity = 0
+
+def ride():
+    global x, y
     for moy in actors("moy"):
-        px += _ride(moy, "x")
-        py += _ride(moy, "y")
+        x += _ride(moy, "x")
+        y += _ride(moy, "y")
+
+def find_coin():
+    global got_coin
     for coin in actors("coin"):
-        if abs(coin.x - px) < 8 and abs(coin.y - py) <= 8:
-            coined = 1
+        if abs(coin.x - x) < 8 and abs(coin.y - y) <= 8:
+            got_coin = 1
+
+def keep_pushing():
+    global vx, vy, push
     if push > 0:
         push -= 1
-        if pushx != 0:
-            vx = pushx * 2
-        if pushy != 0:
-            vy = pushy * 2
-    nx = px + vx
+        if push_x != 0:
+            vx = push_x * 2
+        if push_y != 0:
+            vy = push_y * 2
+
+def step_across():
+    global x, new_x
+    new_x = x + vx
     if (vx < 0
-            and (_solid(nx + 1, py + 1)
-                 or _solid(nx + 1, py + 7))):
-        nx = px
+            and (_solid(new_x + 1, y + 1)
+                 or _solid(new_x + 1, y + 7))):
+        new_x = x
     if (vx > 0
-            and (_solid(nx + 6, py + 1)
-                 or _solid(nx + 6, py + 7))):
-        nx = px
-    px = max(lx, nx)
-    if px > lx + lw - 8:
+            and (_solid(new_x + 6, y + 1)
+                 or _solid(new_x + 6, y + 7))):
+        new_x = x
+    x = max(level_x, new_x)
+    if x > level_x + level_w - 8:
         next_level()
-        px = min(px, lx + lw - 8)
-    if pull == 0:
+        x = min(x, level_x + level_w - 8)
+
+def start_jump():
+    global vy, air, want_jump, push, push_x, push_y
+    if gravity == 0:
         air = 0
-    if jbuf > 0 and air < 8 and push == 0:
-        pushx = jx
-        pushy = jy
-        if pushx == 0 and pushy == 0:
-            if pull > 0:
-                pushy = -1
+    if want_jump > 0 and air < 8 and push == 0:
+        push_x = jump_x
+        push_y = jump_y
+        if push_x == 0 and push_y == 0:
+            if gravity > 0:
+                push_y = -1
             else:
-                pushx = fx
-                pushy = fy
-        if pushy < 0 and pull > 0:
-            vy = 0 - (0.3 * (jh * 8 + 4)) ** 0.5
+                push_x = face_x
+                push_y = face_y
+        if push_y < 0 and gravity > 0:
+            vy = 0 - (0.3 * (jump_height * 8 + 4)) ** 0.5
             air = 8
         else:
-            push = jh * 4
-        jbuf = 0
+            push = jump_height * 4
+        want_jump = 0
         sfx(1)
-    if jbuf > 0:
-        jbuf -= 1
+    if want_jump > 0:
+        want_jump -= 1
+
+def step_down():
+    global y, vy, new_y, air
     if vy < 0:
-        vy += pull * 3 / 100
+        vy += gravity * 3 / 100
     else:
-        vy += pull / 20
+        vy += gravity / 20
     vy = min(vy, 3)
-    ny = py + vy
+    new_y = y + vy
     air += 1
     if (vy >= 0
-            and (_solid(px + 1, ny + 8)
-                 or _solid(px + 6, ny + 8))):
-        py = min(_top(px + 1, ny + 8),
-                 _top(px + 6, ny + 8)) - 8
+            and (_solid(x + 1, new_y + 8)
+                 or _solid(x + 6, new_y + 8))):
+        y = min(_top(x + 1, new_y + 8),
+                _top(x + 6, new_y + 8)) - 8
         vy = 0
         air = 0
     elif (vy < 0
-            and (_solid(px + 1, ny + 1)
-                 or _solid(px + 6, ny + 1))):
-        py = min(_top(px + 1, ny + 1),
-                 _top(px + 6, ny + 1)) + 7
+            and (_solid(x + 1, new_y + 1)
+                 or _solid(x + 6, new_y + 1))):
+        y = min(_top(x + 1, new_y + 1),
+                _top(x + 6, new_y + 1)) + 7
         vy = 0
     else:
-        py = ny
-    if py < ly:
-        py = ly
+        y = new_y
+    if y < level_y:
+        y = level_y
         vy = 0
-    if py > ly + 120:
+    if y > level_y + 120:
         sfx(2)
         restart()
+
+def show_moy():
     for moy in actors("moy"):
-        move_actor_to(moy, px, py)
+        move_actor_to(moy, x, y)
         _setrot(moy, "left-right")
         if vx < 0:
             _setdir(moy, 270)
@@ -314,15 +345,11 @@ def body():
             _setdir(moy, 90)
         if air > 2:
             moy.tile = 4
-        elif vx != 0 or (pull == 0 and vy != 0):
-            moy.tile = int(2 + tick / 6 % 2)
+        elif vx != 0 or (gravity == 0 and vy != 0):
+            moy.tile = int(2 + frames / 6 % 2)
         else:
             moy.tile = 1
         _stand(moy)
-    vx = 0
-    if pull == 0 and push == 0:
-        vy = 0
-    pull = 0
 
 # The helpers the blocks use
 
