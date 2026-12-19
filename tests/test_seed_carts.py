@@ -261,11 +261,11 @@ def test_harpoon_pop_harpoon_pops_and_splits(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
-    ns["menu"] = 0
-    ns["bubbles"][:] = [[160.0, 120.0, 0.0, 0.0, 2]]     # one size-2 bubble, centred
+    ns["mode"] = "play"
+    ns["bubbles"][:] = [ns["Bubble"](160.0, 120.0, 0.0, 0.0, 2)]     # one size-2 bubble, centred
     hu = ns["hunters"][0]
-    hu[ns["H_X"]] = 160.0 - ns["PW"] / 2                 # player directly under it
-    hu[ns["H_ROPE"]] = None
+    hu.x = 160.0 - ns["PW"] / 2                          # player directly under it
+    hu.shooting = False
     ns["score"] = 0
     ws.input.set_held("a", True)                         # fire
     ws.input.begin_frame()
@@ -278,7 +278,7 @@ def test_harpoon_pop_harpoon_pops_and_splits(tmp_path):
             break
     assert ns["score"] > 0, "harpoon never popped the bubble"
     assert len(ns["bubbles"]) == 2, "a size-2 bubble must split into two"
-    assert all(b[4] == 1 for b in ns["bubbles"]), "children must be one size smaller"
+    assert all(b.size == 1 for b in ns["bubbles"]), "children must be one size smaller"
 
 
 def test_harpoon_pop_smallest_bubble_pops_outright(tmp_path):
@@ -287,10 +287,10 @@ def test_harpoon_pop_smallest_bubble_pops_outright(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
-    ns["bubbles"][:] = [[160.0, 120.0, 0.0, 0.0, 0]]     # a size-0 bubble
+    ns["bubbles"][:] = [ns["Bubble"](160.0, 120.0, 0.0, 0.0, 0)]     # a size-0 bubble
     hu = ns["hunters"][0]
-    hu[ns["H_X"]] = 160.0 - ns["PW"] / 2
-    hu[ns["H_ROPE"]] = None
+    hu.x = 160.0 - ns["PW"] / 2
+    hu.shooting = False
     for _ in range(4):                                   # fire and let it rise
         ws.input.set_held("a", True)
         ws.input.begin_frame()
@@ -312,36 +312,34 @@ def test_harpoon_pop_contact_costs_a_life(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
-    ns["menu"] = 0
+    ns["mode"] = "play"
     hu = ns["hunters"][0]
-    hu[ns["H_LIVES"]] = 3
-    hu[ns["H_INV"]] = 0.0
-    hu[ns["H_DEAD"]] = 0.0
-    ns["over"] = 0.0
-    ns["bubbles"][:] = [[hu[ns["H_X"]] + ns["PW"] / 2, ns["PLAYER_TOP"] + 2,
-                         0.0, 10.0, 1]]
+    hu.lives = 3
+    hu.safe = 0.0
+    hu.down = 0.0
+    ns["bubbles"][:] = [ns["Bubble"](hu.x + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1)]
     ws.input.begin_frame()
     ws.frame(1 / 30)
-    assert hu[ns["H_LIVES"]] == 2, "touching a bubble must cost a life"
+    assert hu.lives == 2, "touching a bubble must cost a life"
 
     # Losing the last life stays on Game Over past the 1.6s countdown instead
     # of falling through into empty bouncing bubbles, and A restarts cleanly.
-    hu[ns["H_LIVES"]] = 1
-    hu[ns["H_INV"]] = 0.0
-    hu[ns["H_DEAD"]] = 0.0
-    ns["bubbles"][:] = [[hu[ns["H_X"]] + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1]]
+    hu.lives = 1
+    hu.safe = 0.0
+    hu.down = 0.0
+    ns["bubbles"][:] = [ns["Bubble"](hu.x + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1)]
     ws.input.begin_frame()
     ws.frame(1 / 30)
-    assert ns["over"] > 0.0
+    assert ns["mode"] == "over"
     for _ in range(90):
         ws.input.begin_frame()
         ws.frame(1 / 30)
-    assert ns["over"] > 0.0, "Game Over must stay up until a button is pressed"
+    assert ns["mode"] == "over", "Game Over must stay up until a button is pressed"
     ws.input.set_held("a", True)
     ws.input.begin_frame()
     ws.frame(1 / 30)
     ws.input.set_held("a", False)
-    assert ns["over"] == 0.0 and ns["menu"] == 1
+    assert ns["mode"] == "title"
 
 
 def test_harpoon_pop_high_score_persists(tmp_path):
@@ -351,9 +349,8 @@ def test_harpoon_pop_high_score_persists(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
-    ns["bubbles"][:] = [[160.0, 120.0, 0.0, 0.0, 0]]     # pop one -> scores -> new best
-    ns["px"] = 160.0 - ns["PW"] / 2
-    ns["harpoon"] = None
+    ns["bubbles"][:] = [ns["Bubble"](160.0, 120.0, 0.0, 0.0, 0)]     # pop one -> scores -> new best
+    ns["hunters"][0].x = 160.0 - ns["PW"] / 2
     ns["score"] = 0
     for _ in range(4):
         ws.input.set_held("a", True)
@@ -410,12 +407,11 @@ def test_harpoon_pop_is_deterministic_from_a_seed(tmp_path):
             ws.frame(1 / 30)
         ns = ws.ns
         bubbles = tuple(
-            tuple(round(v, 9) if isinstance(v, float) else v for v in b)
+            (round(b.x, 9), round(b.y, 9), round(b.vx, 9), round(b.vy, 9), b.size)
             for b in ns["bubbles"]
         )
         hunters = tuple(
-            (round(hu[ns["H_X"]], 9), hu[ns["H_LIVES"]],
-             round(hu[ns["H_INV"]], 9), round(hu[ns["H_DEAD"]], 9))
+            (round(hu.x, 9), hu.lives, round(hu.safe, 9), round(hu.down, 9))
             for hu in ns["hunters"]
         )
         return (hunters, ns["score"], ns["level"], bubbles)

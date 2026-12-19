@@ -1887,8 +1887,17 @@ def _cart_world(ws):
     """The cart's state as text: every plain global of its namespace, the
     frame-aligned world checksum the cross-architecture hunt used
     (docs/netplay_v1.md §5). A console's own high score (pmem) is local by
-    design and stays out."""
+    design and stays out. A cart's own object (Brick Siege's Tank) reads
+    as its fields."""
     import types
+
+    def plain(v):
+        if isinstance(v, (list, tuple)):
+            return "[" + ",".join(plain(x) for x in v) + "]"
+        if ws.ns.get(type(v).__name__) is type(v):
+            return type(v).__name__ + plain(sorted(vars(v).items()))
+        return repr(v)
+
     out = []
     ns = ws.ns
     for k in sorted(ns):
@@ -1896,7 +1905,7 @@ def _cart_world(ws):
         if k.startswith("_") or k == "best" or callable(v) \
                 or isinstance(v, types.ModuleType):
             continue
-        r = repr(v)
+        r = plain(v)
         if " at 0x" not in r:
             out.append("%s=%s" % (k, r))
     return "\n".join(out)

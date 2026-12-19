@@ -81,9 +81,9 @@ def test_harpoon_pop_alone_fields_one_hunter(tmp_path):
     assert ws.cart_error is None
     assert len(ws.ns["hunters"]) == 1
     hu = ws.ns["hunters"][0]
-    assert hu[ws.ns["H_I"]] == 0
+    assert hu.player == 0
     # Alone, you start in the middle -- exactly where you always did.
-    assert abs(hu[ws.ns["H_X"]] - (320 / 2 - ws.ns["PW"] / 2)) < 0.01
+    assert abs(hu.x - (320 / 2 - ws.ns["PW"] / 2)) < 0.01
 
 
 # -- a second controller joins ---------------------------------------------
@@ -151,8 +151,7 @@ def test_harpoon_pop_fields_a_second_hunter_who_starts_apart(tmp_path):
     assert ws.cart_error is None
     hunters = ws.ns["hunters"]
     assert len(hunters) == 2
-    hx = ws.ns["H_X"]
-    assert hunters[0][hx] < hunters[1][hx], "one third in from each wall"
+    assert hunters[0].x < hunters[1].x, "one third in from each wall"
     assert ws.ns["BODY"][0] != ws.ns["BODY"][1], "and told apart by colour"
 
 
@@ -162,18 +161,17 @@ def test_each_harpoon_pop_hunter_answers_only_its_own_pad(tmp_path):
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 2)
     hunters = ws.ns["hunters"]
-    hx = ws.ns["H_X"]
-    a0, b0 = hunters[0][hx], hunters[1][hx]
+    a0, b0 = hunters[0].x, hunters[1].x
 
     _hold(slot, "left")
     _run(ws, 6)
-    assert hunters[1][hx] < b0
-    assert hunters[0][hx] == a0
+    assert hunters[1].x < b0
+    assert hunters[0].x == a0
 
     _hold(slot)
     ws.input.set_held("right", True)
     _run(ws, 6)
-    assert hunters[0][hx] > a0
+    assert hunters[0].x > a0
 
 
 def test_each_harpoon_pop_hunter_has_their_own_rope(tmp_path):
@@ -182,12 +180,11 @@ def test_each_harpoon_pop_hunter_has_their_own_rope(tmp_path):
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 2)
     hunters = ws.ns["hunters"]
-    rope = ws.ns["H_ROPE"]
-    ws.ns["_fire"](hunters[0])
-    assert hunters[0][rope] is not None
-    assert hunters[1][rope] is None, "one kid firing must not spend the other's shot"
-    ws.ns["_fire"](hunters[1])
-    assert hunters[1][rope] is not None
+    ws.ns["shoot"](hunters[0])
+    assert hunters[0].shooting
+    assert not hunters[1].shooting, "one kid firing must not spend the other's shot"
+    ws.ns["shoot"](hunters[1])
+    assert hunters[1].shooting
 
 
 def test_harpoon_pop_is_co_op_and_ends_only_when_everybody_is_out(tmp_path):
@@ -196,18 +193,16 @@ def test_harpoon_pop_is_co_op_and_ends_only_when_everybody_is_out(tmp_path):
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 2)
     hunters = ws.ns["hunters"]
-    lives, dead = ws.ns["H_LIVES"], ws.ns["H_DEAD"]
 
-    hunters[0][lives] = 1
-    ws.ns["_lose_life"](hunters[0])
-    assert hunters[0][lives] == 0
-    assert ws.ns["over"] == 0.0, "one player down is not game over"
-    assert hunters[0][dead] == ws.ns["OUT"]
+    hunters[0].lives = 1
+    ws.ns["hurt"](hunters[0])
+    assert hunters[0].lives == 0
+    assert ws.ns["mode"] == "play", "one player down is not game over"
 
-    hunters[1][lives] = 1
-    ws.ns["_lose_life"](hunters[1])
+    hunters[1].lives = 1
+    ws.ns["hurt"](hunters[1])
     _run(ws, 1)
-    assert ws.ns["over"] > 0.0, "both down IS"
+    assert ws.ns["mode"] == "over", "both down IS"
 
 
 def test_the_carts_run_a_two_player_frame_without_error(tmp_path):

@@ -1,463 +1,460 @@
-# Harpoon Pop -- a bubble-popping arcade cart (#79).
-#
-# Big bubbles bounce around the arena in fixed parabolic arcs. Walk LEFT/RIGHT and
-# fire a vertical HARPOON straight up (A / UP / RUN, or TAP the screen). A hit
-# bubble SPLITS into two smaller ones; the smallest pops outright. Clear every
-# bubble to finish the level; get touched and you lose a life. Lose them all and
-# the round resets -- your best score is kept (pmem high score).
-#
-# TOUCH: hold anywhere to walk toward your finger, tap to fire.
-#
-# The arena -- the floor and the two wall columns -- is a TILEMAP, so the Map tab
-# rebuilds the room and the bubbles bounce off whatever you paint.
-#
-# TWO PLAYERS (#65) -- this cart was built for it and it is wired now: when
-# players() reports 2, a second harpooner joins the same arena. Where the second
-# player comes from is not this cart's business -- the T-Deck's own keyboard split
-# in two (Settings -> 2 PLAYERS), or another console over the radio (#7). It reads
-# btn(name, i) either way, which is the point of the unified API.
-#
-# Co-op: the arena is cleared TOGETHER and the score is shared, but each player
-# has their own lives and their own harpoon. The round ends when everybody is out.
-#
-# The physics are fully DETERMINISTIC (fixed bounce heights per size, fixed split
-# velocities, every random draw through rnd()) -- which is what lets two consoles
-# run the same arena from one seed and agree frame for frame.
-#
-# AUTOPLAY (in "Make it mine") is OFF by default -- YOU play. Flip it on to watch
-# the console play itself (attract mode / the demo GIF path).
-#
-# BADGES: the manifest declares four (docs/app_api_v1.md section 9), and
-# the game does its own counting: it tells the console when one is found
-# (moybyte.award) and how far the level badge has got (moybyte.progress, the
-# best level reached, kept in pmem(1)). Autoplay earns none.
+# HARPOON POP
+# Bubbles bounce around the room. Walk with LEFT and RIGHT,
+# and press A or UP to shoot a harpoon straight up. A bubble
+# it hits splits into two smaller ones, and the smallest
+# just pop. Pop them all to clear the level! A bubble that
+# touches you takes a life; lose them all and the game is
+# over. Touch: hold to walk to your finger, tap to shoot.
+# Two players? A second hunter joins. You clear the room
+# together and share the score, but each has their own
+# lives and their own harpoon.
+# The room is the map: paint new walls or a higher floor in
+# the Map tab, and the bubbles bounce off them.
 
-import moybyte
+import moybyte  # badges, and the lobby to find a friend
 
-# -- arena geometry ----------------------------------------------------------
-# The arena IS the tilemap -- open the Map tab and the floor and the two wall
-# columns are there to move. One 8px cell per square, so a 40x30 map covers the
-# screen exactly; the physics below is MEASURED off it by _measure_arena(), so
-# raising the floor or thickening a wall changes where bubbles bounce.
-TILE = 8
+TILE = 8            # a map cell
 MAP_W = W // TILE
 MAP_H = H // TILE
-HUD_H = 14                 # top strip: score / level / lives, drawn over the sky
-CEIL_Y = HUD_H + 2         # harpoons vanish (and the walls start) at this line
-PW = 16                    # player width
-PH = 18                    # player height
-
-# How far _measure_arena() will follow a painted wall in, and the highest row it
-# will accept as a floor -- so a map somebody filled in solid still plays.
-WALL_MAX = 5               # cells
+HUD_H = 14          # the score line on top
+CEIL_Y = HUD_H + 2  # harpoons stop here
+PW = 16             # a hunter's size
+PH = 18
+# how far in to look for a painted wall, and the highest
+# row a floor can be
+WALL_MAX = 5
 FLOOR_MIN_ROW = CEIL_Y // TILE + 4
-
-# Remeasured from the map every _init(); these are the shipped level's numbers.
-FLOOR_Y = H - 2 * TILE     # top of the floor slab
+# the room's edges, read off the map by measure_room()
+FLOOR_Y = H - 2 * TILE
 PLAYER_TOP = FLOOR_Y - PH
 WALL_L = TILE
 WALL_R = W - TILE
 
-# -- bubble tuning (indexed by size 0..3; 0 = smallest, pops outright) -------
+# Bubbles come in 4 sizes, 0 the smallest: each list has
+# one number for each size.
 RADII = (5, 9, 14, 20)
-BOUNCE = (150.0, 175.0, 200.0, 225.0)   # upward speed at a floor bounce -> fixed arc height
-HSPEED = (58.0, 50.0, 44.0, 38.0)       # base horizontal drift (scaled by cfg SPEED)
-POINTS = (30, 20, 15, 10)               # score per pop (smaller = worth more)
+# the speed up after a floor bounce, so a size always
+# bounces as high
+BOUNCE = (150.0, 175.0, 200.0, 225.0)
+HSPEED = (58.0, 50.0, 44.0, 38.0)   # sideways
+POINTS = (30, 20, 15, 10)   # smaller is worth more
 GRAVITY = 260.0
-POP_VY = 130.0             # upward leap a fresh split child gets
-INVULN = 1.3               # seconds of blinking safety after a hit
-WALK = 150.0               # walking speed (px/s)
-OUT = 1e9                  # a dead_t nobody counts down from: out for the round
+POP_VY = 130.0      # the hop of a new half
+SAFE_TIME = 1.3     # seconds of safety after a hit
+WALK = 150.0        # pixels a second
 
-# The colours that tell two kids apart at a glance -- the HUD pips and the
-# harpoon tip; the hunter sprites carry the same two liveries.
+# sprites (edit them in the Paint tab)
+HUNTER = (0, 2)             # 16x24, one per player
+BUBBLE = (5, 8, 12, 64)     # one per size
+BUBBLE_SPAN = (2, 3, 4, 6)  # its size in tiles
+# each player's colours: their lives on top, and the tip
+# of their harpoon
 BODY = ("green", "indigo")
 TRIM = ("white", "yellow")
 
-# -- sheet art (edit it in the Paint tab) ------------------------------------
-HUNTER = (0, 2)                 # one 16x24 hunter per player colour
-BUBBLE = (5, 8, 12, 64)         # one bubble per size, drawn centred on it
-BUBBLE_SPAN = (2, 3, 4, 6)      # each bubble's tile span
+LEVEL_GOAL = 5      # the High Tide badge's level
+POP_GOAL = 30       # the Pop Star badge's pops
+best = 0            # kept in pmem(0)
 
-# -- state (module globals ARE the cart namespace, so tests can poke them) ---
-bubbles = []               # each: [x, y, vx, vy, size]
-# ONE entry per player, and the whole two-player change: everything below loops
-# over this list, so the single-player game is this list with one item in it and
-# the co-op game is the same code with two.
-#   [x, harpoon, lives, invuln, dead_t, index]     harpoon: None or [x, tip_y]
-hunters = []
-score = 0                  # SHARED -- you are clearing the arena together
-best = 0
-level = 1
-clear_t = 0.0              # >0 = "level clear" banner
-over = 0.0                 # >0 = game-over banner timer (autoplay auto-restarts)
-blink = 0.0                # drives the invulnerability flicker
-popped = 0                 # bubbles popped this game (Pop Star)
-lost = 0                   # lives lost this level (Untouchable)
-LEVEL_GOAL = 5             # the level High Tide's goal names
-POP_GOAL = 30              # the pops in one game Pop Star asks for
+class Bubble:
+    def __init__(self, x, y, vx, vy, size):
+        self.x = x      # its centre
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.size = size    # 0 to 3
 
-H_X = 0                    # field names for a hunter, so the code below reads
-H_ROPE = 1                 # like prose instead of like an index puzzle
-H_LIVES = 2
-H_INV = 3
-H_DEAD = 4
-H_I = 5
-
-
-def _measure_arena():
-    # Read the level back off the map: the top of the bottom slab is the floor,
-    # and the solid cells flanking the row just above it are the walls. A wiped
-    # map falls back to the screen edges rather than to nonsense.
-    global FLOOR_Y, PLAYER_TOP, WALL_L, WALL_R
-    cx = MAP_W // 2
-    r = MAP_H
-    while r > FLOOR_MIN_ROW and mget(cx, r - 1) >= 0:
-        r -= 1
-    FLOOR_Y = r * TILE
-    PLAYER_TOP = FLOOR_Y - PH
-
-    probe = r - 1
-    lo, hi = 0, MAP_W
-    while lo < WALL_MAX and mget(lo, probe) >= 0:
-        lo += 1
-    while hi > MAP_W - WALL_MAX and mget(hi - 1, probe) >= 0:
-        hi -= 1
-    WALL_L = lo * TILE
-    WALL_R = hi * TILE
-
-
-def _speed_scale():
-    return float(cfg("bubble_speed", 100)) / 100.0
-
-
-def _spawn_x(i, n):
-    # Alone you start in the middle; together you start a third in from each
-    # wall, so nobody is standing on their friend at the whistle.
-    if n < 2:
-        return W / 2 - PW / 2
-    return (W / 3 if i == 0 else W * 2 / 3) - PW / 2
-
-
-def _spawn_level():
-    # Root bubbles for the current level: more (and a touch faster) as you climb.
-    # Deterministic -- positions and directions come through rnd() so a seeded
-    # replay matches frame-for-frame (the #65 lockstep contract).
-    global bubbles, lost
-    bubbles = []
-    lost = 0
-    for hu in hunters:
-        hu[H_ROPE] = None
-    n = int(cfg("start_bubbles", 2)) + (level - 1) // 2
-    n = max(1, min(n, 6))
-    # Bubble SIZE ramps with the level so level 1 is gentle (a medium bubble
-    # cascades to ~7 pops) and the huge size-3 bubbles arrive once you have your
-    # footing. Keeps all four sizes in play without a brutal first screen.
-    rsize = 2 if level < 3 else 3
-    span = (WALL_R - WALL_L) / (n + 1)
-    for i in range(n):
-        x = WALL_L + span * (i + 1) + (rnd(20) - 10)
-        vdir = -1.0 if rnd(1.0) < 0.5 else 1.0
-        vx = vdir * HSPEED[rsize] * _speed_scale() * (1.0 + (level - 1) * 0.06)
-        bubbles.append([x, CEIL_Y + 20 + rnd(20), vx, 0.0, rsize])
-
+class Hunter:
+    def __init__(self, player, x, lives):
+        self.player = player    # 0 or 1
+        self.x = x
+        self.lives = lives
+        self.safe = 0.0     # seconds safe from bubbles
+        self.down = 0.0     # seconds knocked down
+        self.shooting = False
+        self.harpoon_x = 0.0
+        self.harpoon_y = 0.0    # its tip
+        self.auto_walk = 0.0    # what autopilot chose
+        self.auto_shoot = False
 
 def _init():
-    background(col("dark_blue"))     # the arena sky, restored by the engine each frame
-    _measure_arena()
-    global hunters, score, best, level, clear_t, over, blink, popped, menu, menu_sel
-    # ONE hunter per connected player. players() is 1 on a console nobody has
-    # joined; when 2+ players are ready (Same Screen or Nearby lockstep) or
-    # autoplay is on, skip the title menu straight into play.
-    n = players()
-    if n > 2:
-        n = 2                        # this arena holds two
-    lives = int(cfg("lives", 3))
+    global hunters, score, best, level
+    global mode, mode_time, clock, popped, choice
+    background(col("dark_blue"))
+    measure_room()
+    # a hunter for each player, up to 2
+    count = min(players(), 2)
     hunters = []
-    for i in range(n):
-        hunters.append([_spawn_x(i, n), None, lives, 0.0, 0.0, i])
+    for p in range(count):
+        x = start_x(p, count)
+        hunters.append(Hunter(p, x, cfg("lives", 3)))
     score = 0
-    popped = 0
     best = pmem(0)
     level = 1
-    clear_t = 0.0
-    over = 0.0
-    blink = 0.0
-    menu = 0 if (n >= 2 or cfg("autoplay", 0)) else 1
-    menu_sel = 0
-    _spawn_level()
+    # title, pick, play, clear or over
+    mode = "title"
+    if count == 2 or autoplay():
+        mode = "play"
+    mode_time = 0.0     # seconds left of clear or over
+    clock = 0.0         # for blinking
+    popped = 0          # for the Pop Star badge
+    choice = 0          # 0 one player, 1 two
+    start_level()
 
+def _update(dt):
+    global clock
+    clock += dt
+    if mode == "title" or mode == "pick":
+        update_menu()
+    elif mode == "over":
+        update_over(dt)
+    elif mode == "clear":
+        update_clear(dt)
+    else:
+        update_play(dt)
 
-def _fire(hu):
-    if hu[H_ROPE] is None and hu[H_DEAD] <= 0.0 and clear_t <= 0.0 and over <= 0.0:
-        # Each hunter has their OWN rope. Sharing one between two kids would make
-        # each of them feel like their own trigger was broken.
-        hu[H_ROPE] = [hu[H_X] + PW / 2, float(FLOOR_Y)]
+def _draw():
+    map(0, 0, MAP_W, MAP_H, 0, 0, -1)  # walls and floor
+    for bubble in bubbles:
+        draw_bubble(bubble)
+    # harpoons first: a hunter stands in front of their rope
+    for hunter in hunters:
+        if hunter.shooting:
+            draw_harpoon(hunter)
+    for hunter in hunters:
+        draw_hunter(hunter)
+    draw_info()
+    if mode == "title" or mode == "pick":
+        draw_menu()
+    elif mode == "clear":
+        print("LEVEL CLEAR!", 116, 116, col("green"))
+    elif mode == "over":
+        draw_game_over()
 
+def autoplay():
+    # "Make it mine" can let the game play itself
+    return cfg("autoplay", 0)
 
-def _nearest_bubble(hu):
-    # The bubble whose column is closest to this hunter -- the autopilot lines up
-    # under it, then fires.
-    pcx = hu[H_X] + PW / 2
-    best_b = None
-    best_d = 0.0
-    for b in bubbles:
-        d = abs(b[0] - pcx)
-        if best_b is None or d < best_d:
-            best_b = b
-            best_d = d
-    return best_b
+def tapped():
+    finger = touch()
+    return finger is not None and finger[2]
 
+# -- the game ---------------------------------------------
 
-def _flee_dir(hu, from_x):
-    # Step away from x, but turn around at a wall so we never pin ourselves.
-    d = -1.0 if from_x >= hu[H_X] + PW / 2 else 1.0
-    if hu[H_X] <= WALL_L + 3:
-        d = 1.0
-    elif hu[H_X] >= WALL_R - PW - 3:
-        d = -1.0
-    return d
+def update_play(dt):
+    global mode, mode_time
+    for hunter in hunters:
+        if hunter.lives > 0:
+            update_hunter(hunter, dt)
+    for bubble in bubbles:
+        move_bubble(bubble, dt)
+    for hunter in hunters:
+        if hunter.lives > 0:
+            check_hit(hunter)
+    if not bubbles and mode == "play":
+        mode = "clear"
+        mode_time = 1.2
+        badges_on_clear()
 
+def update_over(dt):
+    global mode_time
+    mode_time -= dt
+    # anyone may press to play again; autoplay waits
+    again = btnp("a") or btnp("run") or btnp("b")
+    again = again or tapped()
+    if mode_time <= 0 and autoplay():
+        again = True
+    if again:
+        _init()
 
-def _auto_intent(hu):
-    # Attract-mode brain (survive first, then clear). Returns (move_dir, want_fire),
-    # deterministic so a two-console replay agrees frame-for-frame (#65):
-    #   1. a bubble about to land on us -> DODGE (unless we can pop it right now);
-    #   2. our harpoon is already up    -> FLEE the busy column, don't fire;
-    #   3. otherwise line up under the nearest bubble and FIRE.
-    if not bubbles:
-        return 0.0, False
-    pcx = hu[H_X] + PW / 2
-    tb = _nearest_bubble(hu)
-    g = tb[0] - pcx
-    aligned = abs(g) < 16
-    danger = None
-    for b in bubbles:
-        gg = b[0] - pcx
-        if b[3] > 0 and b[1] > PLAYER_TOP - 52 and abs(gg) < RADII[b[4]] + 12:
-            if danger is None or abs(gg) < abs(danger):
-                danger = b[0]
-    can_pop_now = aligned and hu[H_ROPE] is None
-    if danger is not None and not can_pop_now:
-        return _flee_dir(hu, danger), False          # get out from under it
-    if hu[H_ROPE] is not None:
-        return _flee_dir(hu, hu[H_ROPE][0]), False   # rope busy: keep clear
-    d = 0.0 if aligned else (1.0 if g > 0 else -1.0)
-    return d, aligned
+def update_clear(dt):
+    global mode, mode_time, level
+    mode_time -= dt
+    if mode_time <= 0:
+        level += 1
+        start_level()
+        mode = "play"
 
+def start_level():
+    # More bubbles as you climb, and a little faster. Every
+    # random number comes from rnd(), so two linked consoles
+    # make the same level.
+    global bubbles, lost
+    bubbles = []
+    lost = 0            # lives lost this level
+    for hunter in hunters:
+        hunter.shooting = False
+    n = cfg("start_bubbles", 2) + (level - 1) // 2
+    n = max(1, min(n, 6))
+    # medium bubbles first; the huge ones wait for level 3
+    size = 2
+    if level >= 3:
+        size = 3
+    gap = (WALL_R - WALL_L) / (n + 1)
+    speed = HSPEED[size] * speed_scale()
+    speed *= 1.0 + (level - 1) * 0.06
+    for i in range(n):
+        x = WALL_L + gap * (i + 1) + (rnd(20) - 10)
+        way = 1.0       # right or left
+        if rnd(1) < 0.5:
+            way = -1.0
+        y = CEIL_Y + 20 + rnd(20)
+        bubbles.append(Bubble(x, y, way * speed, 0.0, size))
 
-def _hits_hunter(hu, x, y, r):
-    # circle (bubble) vs this hunter's rectangle
-    cx = max(hu[H_X], min(x, hu[H_X] + PW))
-    cy = max(PLAYER_TOP, min(y, PLAYER_TOP + PH))
-    dx = x - cx
-    dy = y - cy
+def speed_scale():
+    return cfg("bubble_speed", 100) / 100
+
+def measure_room():
+    # Read the room off the map: the top of the floor slab
+    # is the floor, and the solid cells beside the row just
+    # above it are the walls. An empty map uses the edges.
+    global FLOOR_Y, PLAYER_TOP, WALL_L, WALL_R
+    mid = MAP_W // 2
+    row = MAP_H
+    while row > FLOOR_MIN_ROW and solid(mid, row - 1):
+        row -= 1
+    FLOOR_Y = row * TILE
+    PLAYER_TOP = FLOOR_Y - PH
+    left = 0
+    while left < WALL_MAX and solid(left, row - 1):
+        left += 1
+    right = MAP_W
+    edge = MAP_W - WALL_MAX
+    while right > edge and solid(right - 1, row - 1):
+        right -= 1
+    WALL_L = left * TILE
+    WALL_R = right * TILE
+
+def solid(cx, cy):
+    return mget(cx, cy) >= 0    # -1 is an empty cell
+
+# -- hunters ----------------------------------------------
+
+def start_x(player, count):
+    # Alone you start in the middle; two start a third in
+    # from each wall.
+    if count < 2:
+        return W / 2 - PW / 2
+    if player == 0:
+        return W / 3 - PW / 2
+    return W * 2 / 3 - PW / 2
+
+def update_hunter(hunter, dt):
+    if hunter.down > 0:
+        # knocked down: then back at the start
+        hunter.down -= dt
+        if hunter.down <= 0:
+            hunter.x = start_x(hunter.player, len(hunters))
+        return
+    hunter.safe = max(0.0, hunter.safe - dt)
+    if autoplay():
+        autopilot(hunter)
+    walk(hunter, dt)
+    if wants_to_shoot(hunter):
+        shoot(hunter)
+    # stay between the walls
+    hunter.x = max(WALL_L, min(WALL_R - PW, hunter.x))
+    if hunter.shooting:
+        move_harpoon(hunter, dt)
+
+def walk(hunter, dt):
+    # Each hunter reads its own pad. The finger steers
+    # player 1: there is only one screen to touch.
+    p = hunter.player
+    step = WALK * dt
+    finger = touch()
+    if btn("left", p) or btn("b", p):
+        hunter.x -= step
+    elif btn("right", p):
+        hunter.x += step
+    elif p == 0 and finger and finger[3]:
+        # walk toward the held finger
+        gap = finger[0] - PW / 2 - hunter.x
+        hunter.x += max(-step, min(step, gap))
+    elif autoplay():
+        hunter.x += hunter.auto_walk * step
+
+def wants_to_shoot(hunter):
+    p = hunter.player
+    if btnp("a", p) or btnp("up", p) or btnp("run", p):
+        return True
+    if p == 0 and tapped():
+        return True
+    return autoplay() and hunter.auto_shoot
+
+def shoot(hunter):
+    # One harpoon each, so one player never spends the
+    # other's shot.
+    if not hunter.shooting:
+        hunter.shooting = True
+        hunter.harpoon_x = hunter.x + PW / 2
+        hunter.harpoon_y = FLOOR_Y
+
+def move_harpoon(hunter, dt):
+    # It climbs from the floor and pops the first bubble it
+    # reaches.
+    hunter.harpoon_y -= cfg("harpoon_speed", 300) * dt
+    if hunter.harpoon_y <= CEIL_Y:
+        hunter.shooting = False
+        return
+    for bubble in bubbles:
+        if harpoon_hits(hunter, bubble):
+            pop(bubble)
+            hunter.shooting = False
+            return
+
+def harpoon_hits(hunter, bubble):
+    r = RADII[bubble.size]
+    near = abs(bubble.x - hunter.harpoon_x) <= r
+    return near and bubble.y + r >= hunter.harpoon_y
+
+def check_hit(hunter):
+    # a bubble touching a hunter who is up
+    if hunter.down > 0:
+        return
+    for bubble in bubbles:
+        if touches(hunter, bubble):
+            hurt(hunter)
+            return
+
+def touches(hunter, bubble):
+    # Is the point of the hunter's box nearest the bubble's
+    # centre inside the bubble?
+    x = max(hunter.x, min(bubble.x, hunter.x + PW))
+    y = max(PLAYER_TOP, min(bubble.y, PLAYER_TOP + PH))
+    dx = bubble.x - x
+    dy = bubble.y - y
+    r = RADII[bubble.size]
     return dx * dx + dy * dy <= r * r
 
+def hurt(hunter):
+    global lost, mode, mode_time
+    if hunter.safe > 0 or mode != "play":
+        return
+    hunter.lives -= 1
+    lost += 1
+    hunter.shooting = False
+    sfx(1)
+    if hunter.lives > 0:
+        hunter.down = 0.7
+        hunter.safe = SAFE_TIME
+    elif players_left() == 0:
+        # the game is over when everybody is out
+        mode = "over"
+        mode_time = 1.6
 
-def _pop(i):
-    # Pop bubble i: score it, and (unless it is the smallest) split it into two
-    # smaller bubbles that leap apart in fixed arcs. The score is SHARED.
-    global score, best, popped
-    b = bubbles[i]
-    x, y, size = b[0], b[1], b[4]
-    score += POINTS[size]
-    popped += 1
-    if popped == POP_GOAL and not cfg("autoplay", 0):
-        moybyte.award("pop_star")
-    if score > best:
-        best = score
-        pmem(0, best)
-    sfx(0)
-    del bubbles[i]
-    if size > 0:
-        cs = size - 1
-        sp = HSPEED[cs] * _speed_scale()
-        bubbles.append([x, y, -sp, -POP_VY, cs])
-        bubbles.append([x, y, sp, -POP_VY, cs])
-
-
-def _playing():
+def players_left():
     n = 0
-    for hu in hunters:
-        if hu[H_LIVES] > 0:
+    for hunter in hunters:
+        if hunter.lives > 0:
             n += 1
     return n
 
-
-def _lose_life(hu):
-    global over, lost
-    if hu[H_INV] > 0.0 or hu[H_DEAD] > 0.0 or over > 0.0:
+def autopilot(hunter):
+    # The demo player: get out from under a falling bubble,
+    # keep clear of its own harpoon, else line up and shoot.
+    hunter.auto_walk = 0.0
+    hunter.auto_shoot = False
+    if not bubbles:
         return
-    hu[H_LIVES] -= 1
-    lost += 1
-    hu[H_ROPE] = None
-    sfx(1)
-    if hu[H_LIVES] <= 0:
-        hu[H_DEAD] = OUT              # out for the round
-        if _playing() == 0:           # ...and the round ends when EVERYBODY is
-            over = 1.6
+    mid = hunter.x + PW / 2
+    gap = nearest_bubble(mid).x - mid
+    lined_up = abs(gap) < 16
+    ready = lined_up and not hunter.shooting
+    danger = falling_on(mid)
+    if danger is not None and not ready:
+        hunter.auto_walk = away(hunter, danger)
+    elif hunter.shooting:
+        hunter.auto_walk = away(hunter, hunter.harpoon_x)
+    elif lined_up:
+        hunter.auto_shoot = True
+    elif gap > 0:
+        hunter.auto_walk = 1.0
     else:
-        hu[H_DEAD] = 0.7
-        hu[H_INV] = INVULN
+        hunter.auto_walk = -1.0
 
+def nearest_bubble(x):
+    nearest = bubbles[0]
+    for bubble in bubbles:
+        if abs(bubble.x - x) < abs(nearest.x - x):
+            nearest = bubble
+    return nearest
 
-def _update(dt):
-    global clear_t, over, blink, level, menu, menu_sel
-    blink += dt
-
-    if menu:
-        if cfg("autoplay", 0) or players() >= 2:
-            menu = 0
-            return
-        tp = touch()
-        tapped = tp is not None and tp[2]
-        if menu == 1:
-            if btnp("a") or btnp("run") or tapped:
-                sfx(0)
-                menu = 2
-                menu_sel = 0
-            return
-        if btnp("up") or btnp("down"):
-            menu_sel = 1 - menu_sel
-            sfx(0)
-        elif btnp("b"):
-            menu = 1
-            return
-        elif tapped and 52 <= tp[0] <= 268:
-            if 116 <= tp[1] < 140:
-                menu_sel = 0
-                sfx(0)
-                menu = 0
-                return
-            elif 140 <= tp[1] < 166:
-                menu_sel = 1
-                sfx(0)
-                moybyte.lobby()
-                return
-        if btnp("a") or btnp("run"):
-            sfx(0)
-            if menu_sel == 0:
-                menu = 0
-            else:
-                moybyte.lobby()
-        return
-
-    # -- transient states: game-over / level-clear -------------------------
-    if over > 0.0:
-        over -= dt
-        # A press or a tap restarts immediately; autoplay restarts on its own.
-        # EITHER player may restart -- btn with no player is the union of every
-        # controller, which is exactly the "anyone can press it" meaning.
-        if (btnp("a") or btnp("run") or btnp("b")
-                or (touch() is not None and touch()[2])
-                or (over <= 0.0 and cfg("autoplay", 0))):
-            _init()
-            return
-        if over <= 0.0:
-            over = 0.01       # stay on Game Over until a player presses a button
-        return
-    if clear_t > 0.0:
-        clear_t -= dt
-        if clear_t <= 0.0:
-            level += 1
-            _spawn_level()
-        return
-
-    tp = touch()
-    auto = cfg("autoplay", 0)
-    n = len(hunters)
-
-    for hu in hunters:
-        if hu[H_LIVES] <= 0:
-            continue
-        if hu[H_DEAD] > 0.0:
-            hu[H_DEAD] -= dt
-            if hu[H_DEAD] <= 0.0:
-                hu[H_X] = _spawn_x(hu[H_I], n)
-            continue
-        if hu[H_INV] > 0.0:
-            hu[H_INV] = max(0.0, hu[H_INV] - dt)
-
-        # -- input: walk + fire. EACH hunter reads ITS OWN pad, so this one
-        # loop drives one kid or two and the cart never learns whether the
-        # second pad is half a keyboard or another console. Touch steers
-        # player one only -- there is one finger and one screen.
-        i = hu[H_I]
-        auto_dir, auto_fire = _auto_intent(hu) if auto else (0.0, False)
-        if btn("left", i) or btn("b", i):
-            hu[H_X] -= WALK * dt
-        elif btn("right", i):
-            hu[H_X] += WALK * dt
-        elif i == 0 and tp is not None and tp[3]:   # held -> walk to the finger
-            want = tp[0] - PW / 2
-            hu[H_X] += max(-WALK * dt, min(WALK * dt, want - hu[H_X]))
-        elif auto:
-            hu[H_X] += auto_dir * WALK * dt
-
-        if btnp("a", i) or btnp("up", i) or btnp("run", i):
-            _fire(hu)
-        elif i == 0 and tp is not None and tp[2]:   # a tap fires
-            _fire(hu)
-        elif auto and auto_fire:
-            _fire(hu)
-
-        hu[H_X] = max(WALL_L, min(WALL_R - PW, hu[H_X]))
-
-        # -- harpoon: rises from the floor; pops the first bubble it reaches --
-        rope = hu[H_ROPE]
-        if rope is not None:
-            rope[1] -= float(cfg("harpoon_speed", 300)) * dt
-            if rope[1] <= CEIL_Y:
-                hu[H_ROPE] = None
-            else:
-                hx, tip = rope[0], rope[1]
-                for bi in range(len(bubbles)):
-                    b = bubbles[bi]
-                    r = RADII[b[4]]
-                    if abs(b[0] - hx) <= r and b[1] + r >= tip:
-                        _pop(bi)
-                        hu[H_ROPE] = None
-                        break
-
-    # -- bubble physics: fixed parabolic arcs, wall + floor bounces ---------
+def falling_on(x):
+    # The x of the nearest bubble about to land on a hunter
+    # whose middle is at x, or None.
+    found = None
     for b in bubbles:
-        b[3] += GRAVITY * dt
-        b[0] += b[2] * dt
-        b[1] += b[3] * dt
-        r = RADII[b[4]]
-        if b[0] - r < WALL_L:
-            b[0] = WALL_L + r
-            b[2] = abs(b[2])
-        elif b[0] + r > WALL_R:
-            b[0] = WALL_R - r
-            b[2] = -abs(b[2])
-        if b[1] + r >= FLOOR_Y:
-            b[1] = FLOOR_Y - r
-            b[3] = -BOUNCE[b[4]]                    # fixed upward speed -> same arc height
-        if b[4] == 0 and b[1] - r < CEIL_Y:         # tiny fast ones can reach the top: reflect
-            b[1] = CEIL_Y + r
-            b[3] = abs(b[3])
+        gap = abs(b.x - x)
+        near = gap < RADII[b.size] + 12
+        low = b.y > PLAYER_TOP - 52
+        if b.vy > 0 and low and near:
+            if found is None or gap < abs(found - x):
+                found = b.x
+    return found
 
-    # -- lose a life on contact --------------------------------------------
-    for hu in hunters:
-        if hu[H_LIVES] <= 0 or hu[H_DEAD] > 0.0:
-            continue
-        for b in bubbles:
-            if _hits_hunter(hu, b[0], b[1], RADII[b[4]]):
-                _lose_life(hu)
-                break
+def away(hunter, x):
+    # a step away from x, but back from a wall, so we never
+    # get stuck against it
+    if hunter.x <= WALL_L + 3:
+        return 1.0
+    if hunter.x >= WALL_R - PW - 3:
+        return -1.0
+    if x >= hunter.x + PW / 2:
+        return -1.0
+    return 1.0
 
-    # -- level cleared ------------------------------------------------------
-    if not bubbles and clear_t <= 0.0 and over <= 0.0:
-        clear_t = 1.2
-        _badges_on_clear()
+# -- bubbles ----------------------------------------------
 
+def move_bubble(b, dt):
+    # Gravity pulls; walls and the floor bounce it back.
+    b.vy += GRAVITY * dt
+    b.x += b.vx * dt
+    b.y += b.vy * dt
+    r = RADII[b.size]
+    if b.x - r < WALL_L:
+        b.x = WALL_L + r
+        b.vx = abs(b.vx)
+    elif b.x + r > WALL_R:
+        b.x = WALL_R - r
+        b.vx = -abs(b.vx)
+    if b.y + r >= FLOOR_Y:
+        b.y = FLOOR_Y - r
+        b.vy = -BOUNCE[b.size]  # as fast, so as high
+    # the smallest can reach the top
+    if b.size == 0 and b.y - r < CEIL_Y:
+        b.y = CEIL_Y + r
+        b.vy = abs(b.vy)
 
-def _badges_on_clear():
-    # A level just cleared: what the console is told. The best level reached
-    # is the game's to keep; the console stores the last value it hears.
-    if cfg("autoplay", 0):
+def pop(bubble):
+    # Score it (the score is shared), then split it, if it
+    # isn't the smallest.
+    global score, best, popped
+    score += POINTS[bubble.size]
+    popped += 1
+    if popped == POP_GOAL and not autoplay():
+        moybyte.award("pop_star")
+    if score > best:
+        best = score
+        pmem(0, best)   # kept for next time
+    sfx(0)
+    bubbles.remove(bubble)
+    if bubble.size > 0:
+        split(bubble)
+
+def split(bubble):
+    # two halves hop apart, one each way
+    size = bubble.size - 1
+    speed = HSPEED[size] * speed_scale()
+    for way in (-1, 1):
+        half = Bubble(bubble.x, bubble.y, way * speed,
+                      -POP_VY, size)
+        bubbles.append(half)
+
+def badges_on_clear():
+    # Tell the console what was earned. It keeps the last
+    # High Tide value it hears; pmem(1) keeps our best.
+    if autoplay():
         return
     if level == 1:
         moybyte.award("first_clear")
@@ -466,84 +463,121 @@ def _badges_on_clear():
     reached = level + 1
     if reached > pmem(1):
         pmem(1, reached)
-        moybyte.progress("high_tide", min(reached, LEVEL_GOAL))
+        reached = min(reached, LEVEL_GOAL)
+        moybyte.progress("high_tide", reached)
 
+# -- the menu ---------------------------------------------
 
-def _bubble(b):
-    size = b[4]
-    r = RADII[size]
-    span = BUBBLE_SPAN[size]
-    spr(BUBBLE[size], int(b[0]) - r, int(b[1]) - r, 0, 1, 0, span, span)
-
-
-def _hunter(hu):
-    # blink while invulnerable; a hunter who is out for the round is not drawn
-    if hu[H_LIVES] <= 0 or hu[H_DEAD] > 0.0:
+def update_menu():
+    global mode, choice
+    # a friend joined, or autoplay is on
+    if autoplay() or players() >= 2:
+        mode = "play"
         return
-    if hu[H_INV] > 0.0 and int(blink * 12) % 2:
+    finger = touch()
+    tap = tapped()
+    a = btnp("a") or btnp("run")
+    if mode == "title":
+        if a or tap:
+            sfx(0)
+            mode = "pick"
+            choice = 0
         return
-    spr(HUNTER[hu[H_I]], int(hu[H_X]), PLAYER_TOP, 0, 1, 0, 2, 3)
+    if btnp("up") or btnp("down"):
+        choice = 1 - choice
+        sfx(0)
+    elif btnp("b"):
+        mode = "title"
+        return
+    elif tap and 52 <= finger[0] <= 268:
+        # tapped one of the two lines?
+        if 116 <= finger[1] < 166:
+            choice = 0
+            if finger[1] >= 140:
+                choice = 1
+            pick()
+            return
+    if a:
+        pick()
 
+def pick():
+    global mode
+    sfx(0)
+    if choice == 0:
+        mode = "play"
+    else:
+        moybyte.lobby()     # find a friend to play with
 
-def _draw():
-    map(0, 0, MAP_W, MAP_H, 0, 0, -1, 1)     # walls + floor over the sky backdrop
+# -- drawing ----------------------------------------------
 
-    for b in bubbles:
-        _bubble(b)
+def blink_on():
+    # on and off, 2.5 times a second
+    return int(clock * 2.5) % 2 == 0
 
-    # ropes first, so a hunter is drawn over their own line
-    for hu in hunters:
-        rope = hu[H_ROPE]
-        if rope is not None:
-            hx, tip = int(rope[0]), int(rope[1])
-            rect(hx - 1, tip, 2, FLOOR_Y - tip, col("light_grey"))
-            rect(hx - 2, tip, 4, 3, col(TRIM[hu[H_I]]))     # the harpoon tip
-    for hu in hunters:
-        _hunter(hu)
+def draw_bubble(b):
+    r = RADII[b.size]
+    span = BUBBLE_SPAN[b.size]
+    x = int(b.x) - r
+    y = int(b.y) - r
+    spr(BUBBLE[b.size], x, y, 0, w=span, h=span)
 
-    # HUD: score (left), level (centre), each player's lives (right) in their
-    # own colour, so two kids can find their own hearts at a glance.
+def draw_harpoon(hunter):
+    x = int(hunter.harpoon_x)
+    tip = int(hunter.harpoon_y)
+    rect(x - 1, tip, 2, FLOOR_Y - tip, col("light_grey"))
+    rect(x - 2, tip, 4, 3, col(TRIM[hunter.player]))
+
+def draw_hunter(hunter):
+    if hunter.lives <= 0 or hunter.down > 0:
+        return
+    # blink while safe
+    if hunter.safe > 0 and int(clock * 12) % 2:
+        return
+    look = HUNTER[hunter.player]
+    spr(look, int(hunter.x), PLAYER_TOP, 0, w=2, h=3)
+
+def draw_info():
     print("SCORE " + str(score), 6, 3, col("white"))
-    print("LV " + str(level), W // 2 - 16, 3, col("yellow"))
+    print("LV " + str(level), 144, 3, col("yellow"))
+    # each player's lives in their colour, from the right
     x = W - 9
-    for hu in hunters:
-        c = col(BODY[hu[H_I]])
-        i = 0
-        while i < hu[H_LIVES] and i < 5:
+    for hunter in hunters:
+        c = col(BODY[hunter.player])
+        shown = min(hunter.lives, 5)
+        for i in range(shown):
             rect(x - i * 7, 4, 5, 7, c)
-            i += 1
-        x -= (i if i else 1) * 7 + 5
+        x -= max(shown, 1) * 7 + 5
 
-    if menu:
-        # Arcade title & mode menu over the live arena
-        rect(52, 56, 216, 124, col("black"))
-        rect(52, 56, 216, 2, col("yellow"))
-        rect(52, 178, 216, 2, col("yellow"))
-        rect(52, 56, 2, 124, col("yellow"))
-        rect(266, 56, 2, 124, col("yellow"))
-        spr(HUNTER[0], 64, 68, 0, 1, 0, 2, 3)
-        spr(HUNTER[1], 240, 68, 0, 1, 0, 2, 3)
-        print("HARPOON POP", 116, 76, col("yellow"), 1)
-        if menu == 1:
-            print("POP EVERY BUBBLE", 96, 102, col("light_grey"), 1)
-            if int(blink * 2.5) % 2 == 0:
-                print("PRESS A TO PLAY", 100, 138, col("white"), 1)
-        else:
-            if menu_sel == 0:
-                rect(68, 118, 184, 20, col("dark_blue"))
-            else:
-                rect(68, 142, 184, 20, col("dark_blue"))
-            p0 = "> SINGLE PLAYER" if menu_sel == 0 else "  SINGLE PLAYER"
-            p1 = "> MULTIPLAYER" if menu_sel == 1 else "  MULTIPLAYER"
-            print(p0, 92, 124, col("yellow") if menu_sel == 0 else col("white"), 1)
-            print(p1, 92, 148, col("yellow") if menu_sel == 1 else col("white"), 1)
+def draw_menu():
+    # a box with a thick frame, over the bouncing bubbles
+    rect(52, 56, 216, 124, col("black"))
+    rectb(52, 56, 216, 124, col("yellow"))
+    rectb(53, 57, 214, 122, col("yellow"))
+    spr(HUNTER[0], 64, 68, 0, w=2, h=3)
+    spr(HUNTER[1], 240, 68, 0, w=2, h=3)
+    print("HARPOON POP", 116, 76, col("yellow"))
+    if mode == "title":
+        grey = col("light_grey")
+        print("POP EVERY BUBBLE", 96, 102, grey)
+        if blink_on():
+            print("PRESS A TO PLAY", 100, 138, col("white"))
         return
+    y = 118 + choice * 24
+    rect(68, y, 184, 20, col("dark_blue"))
+    draw_choice(0, "SINGLE PLAYER", 124)
+    draw_choice(1, "MULTIPLAYER", 148)
 
-    if clear_t > 0.0:
-        print("LEVEL CLEAR!", W // 2 - 44, H // 2 - 4, col("green"))
-    if over > 0.0:
-        print("GAME OVER", W // 2 - 36, H // 2 - 12, col("red"))
-        print("SCORE " + str(score), W // 2 - 40, H // 2 + 2, col("white"))
-        print("BEST " + str(best), W // 2 - 32, H // 2 + 14, col("yellow"))
-        if int(blink * 2.5) % 2 == 0:
-            print("PRESS A TO RETRY", W // 2 - 64, H // 2 + 30, col("light_grey"))
+def draw_choice(n, label, y):
+    c = col("white")
+    if choice == n:
+        c = col("yellow")
+        print(">", 92, y, c)
+    print(label, 108, y, c)
+
+def draw_game_over():
+    print("GAME OVER", 124, 108, col("red"))
+    print("SCORE " + str(score), 120, 122, col("white"))
+    print("BEST " + str(best), 128, 134, col("yellow"))
+    if blink_on():
+        grey = col("light_grey")
+        print("PRESS A TO RETRY", 96, 150, grey)

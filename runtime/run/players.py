@@ -458,28 +458,35 @@ class _SendIo:
         pass
 
 
-def _plain(v, depth):
+def _plain(v, depth, kinds=()):
     if v is None or isinstance(v, (bool, int, float, str)):
         return repr(v)
     if depth > 0 and isinstance(v, (list, tuple)):
-        return "[" + ",".join(_plain(x, depth - 1) or "?" for x in v) + "]"
+        return "[" + ",".join(_plain(x, depth - 1, kinds) or "?" for x in v) + "]"
     if depth > 0 and isinstance(v, dict):
         ks = [k for k in v if isinstance(k, (int, str))]
         ks.sort(key=repr)
-        return "{" + ",".join("%r:%s" % (k, _plain(v[k], depth - 1) or "?") for k in ks) + "}"
+        return "{" + ",".join("%r:%s" % (k, _plain(v[k], depth - 1, kinds) or "?")
+                              for k in ks) + "}"
+    if depth > 0 and type(v) in kinds:
+        # A cart's own object is the container of its fields.
+        return _plain(v.__dict__, depth, kinds)
     return None
 
 
-def world_text(ns):
+def world_text(ns, api=()):
     """A Python cart's world as text, for the desync check's world digest:
     every global that is data (names with a leading underscore are the
-    console's), three containers deep. Objects and functions are not the
-    world."""
+    console's), three containers deep, an object of a class the cart wrote
+    counting as the container of its fields. `api` names what the console
+    put in the namespace before the cart ran: its classes are not the cart's,
+    and nor are its objects and functions."""
+    kinds = tuple(v for k, v in ns.items() if isinstance(v, type) and k not in api)
     out = []
     for k in sorted(ns):
         if k[:1] == "_":
             continue
-        t = _plain(ns[k], 3)
+        t = _plain(ns[k], 3, kinds)
         if t is not None:
             out.append(k + "=" + t)
     return "\n".join(out)
