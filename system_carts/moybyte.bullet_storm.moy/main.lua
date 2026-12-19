@@ -1,15 +1,11 @@
 -- BULLET STORM
--- The storm core at the top fires waves
--- of bullets. Fly your ship with the
--- arrows, or drag a finger, and dodge
--- them as long as you can. Only the
--- white dot in the middle of the ship
--- can be hit! Flying close past a
--- bullet is a GRAZE: brave, and worth
--- 5 points. Lose every heart and the
--- storm wins; tap or press A to fly
--- again. The cards set the STORM, your
--- SPEED, your LIVES and the PATTERN.
+-- The storm core at the top fires waves of bullets. Fly
+-- your ship with the arrows, or drag a finger, and dodge
+-- them as long as you can. Only the white dot in the middle
+-- of the ship can be hit! Flying close past a bullet is a
+-- GRAZE: brave, and worth 5 points. Lose every heart and
+-- the storm wins; tap or press A to fly again. The cards
+-- set the STORM, your SPEED, your LIVES and the PATTERN.
 
 -- tiles on the sprite sheet
 SHIP, FLAME_A, FLAME_B = 1, 2, 3
@@ -23,17 +19,14 @@ DOT_A, DOT_B, HEART = 12, 13, 14
 MAX_BULLETS = 500
 MAX_SPARKS = 60
 
--- Bullets and sparks are tables made
--- once and used again: a bullet that
--- goes is swapped with the last one
--- and the count goes down. Playing
--- makes no new tables.
+-- Bullets and sparks are tables made once and used again: a
+-- bullet that goes is swapped with the last one and the
+-- count goes down. Playing makes no new tables.
 bullets, bullet_count = {}, 0
 sparks, spark_count = {}, 0
 
 -- safe: seconds it can't be hit
-ship = {x = 160, y = 200, lives = 3,
-        safe = 0}
+ship = {x = 160, y = 200, lives = 3, safe = 0}
 core = {x = 160, y = 55}   -- the storm
 
 function _init()
@@ -71,8 +64,7 @@ function _update(dt)
   next_wave()
   move_ship(dt)
   -- the storm core wanders about
-  core.x = W / 2
-           + math.sin(t * 0.5) * 90
+  core.x = W / 2 + math.sin(t * 0.5) * 90
   core.y = 55 + math.sin(t * 0.83) * 22
   fire(dt)
   move_bullets(dt)
@@ -87,8 +79,7 @@ function _draw()
     look = CORE_B
   end
   -- scale 2: twice the size
-  spr(look, core.x - 8, core.y - 8,
-      0, 2)
+  spr(look, core.x - 8, core.y - 8, 0, 2)
   for i = 1, bullet_count do
     local b = bullets[i]
     spr(b.tile, b.x - 4, b.y - 4, 0)
@@ -107,10 +98,8 @@ function _draw()
     rectb(0, 0, W, H, 7)
     rectb(1, 1, W - 2, H - 2, 7)
   end
-  print("SCORE " .. score(), 6, 4,
-        col("white"))
-  print("GRAZE " .. grazes, 6, 14,
-        col("light_grey"))
+  print("SCORE " .. score(), 6, 4, col("white"))
+  print("GRAZE " .. grazes, 6, 14, col("light_grey"))
   if message_time > 0 then
     local x = W // 2 - #message * 4
     print(message, x, 60, col("yellow"))
@@ -147,8 +136,7 @@ function score()
   return math.floor(points) + grazes * 5
 end
 
--- a few words in the middle for a
--- while
+-- a few words in the middle for a while
 function show(words, seconds)
   message = words
   message_time = seconds
@@ -210,9 +198,8 @@ function hit_ship()
   end
 end
 
--- A shockwave clears the bullets near
--- the ship (70 pixels), so flying on
--- after a hit is fair.
+-- A shockwave clears the bullets near the ship (70 pixels),
+-- so flying on after a hit is fair.
 function clear_around_ship()
   local i = 1
   while i <= bullet_count do
@@ -256,16 +243,13 @@ end
 -- The core shoots a bullet at an angle
 -- (in radians: 6.28 is a full turn).
 function shoot(angle, speed, tile)
-  add_bullet(core.x, core.y,
-             math.cos(angle) * speed,
-             math.sin(angle) * speed,
-             tile)
+  add_bullet(core.x, core.y, math.cos(angle) * speed,
+             math.sin(angle) * speed, tile)
 end
 
--- Move every bullet. One off the
--- screen is gone; one that touches
--- the ship hits it, and one that
--- flies close is a graze.
+-- Move every bullet. One off the screen is gone; one that
+-- touches the ship hits it, and one that flies close is a
+-- graze.
 function move_bullets(dt)
   local i = 1
   while i <= bullet_count do
@@ -278,11 +262,9 @@ function move_bullets(dt)
     -- square root needed to compare
     local d2 = dx * dx + dy * dy
     -- within 6 pixels: a hit
-    local hit = d2 < 36
-                and ship.safe <= 0
+    local hit = d2 < 36 and ship.safe <= 0
     -- within 12 pixels: a graze
-    local graze = d2 < 144
-                  and not b.grazed
+    local graze = d2 < 144 and not b.grazed
     if b.x < -8 or b.x > W + 8
        or b.y < -8 or b.y > H + 8 then
       remove_bullet(i)
@@ -298,9 +280,7 @@ function move_bullets(dt)
       b.grazed = true
       grazes = grazes + 1
       -- halfway between the two
-      add_spark(ship.x + dx / 2,
-                ship.y + dy / 2,
-                SPARKLE)
+      add_spark(ship.x + dx / 2, ship.y + dy / 2, SPARKLE)
       i = i + 1
     else
       i = i + 1
@@ -310,9 +290,8 @@ end
 
 -- ------------------- the patterns
 
--- How hard the storm blows: the STORM
--- card, more each wave, gentle for
--- the first few seconds, 14 at most.
+-- How hard the storm blows: the STORM card, more each wave,
+-- gentle for the first few seconds, 14 at most.
 function strength()
   local s = storm + (wave - 1) * 0.6
   local warm = 0.35 + t * 0.11
@@ -349,21 +328,18 @@ end
 -- arms of orbs turning round and round
 function fire_spiral(dt)
   local s = strength()
-  spiral_due = spiral_due
-               + dt * (6 + s * 2.2)
+  spiral_due = spiral_due + dt * (6 + s * 2.2)
   local arms = 1 + math.floor(s / 4)
   local speed = 45 + s * 3
   while spiral_due >= 1 do
     spiral_due = spiral_due - 1
     for arm = 0, arms - 1 do
-      local a = spiral_angle
-                + arm * (6.28 / arms)
+      local a = spiral_angle + arm * (6.28 / arms)
       shoot(a, speed, ORB)
     end
     -- the golden angle: the spiral
     -- never lines up the same twice
-    spiral_angle = spiral_angle
-                   + 2.39996
+    spiral_angle = spiral_angle + 2.39996
   end
 end
 
@@ -450,12 +426,10 @@ end
 
 -- ---------------------- the drawing
 
--- The starfield is drawn once into a
--- layer twice as tall as the screen,
--- each star twice, H apart: a window
--- H tall anywhere in it shows the
--- same sky, so it scrolls round and
--- round without a seam.
+-- The starfield is drawn once into a layer twice as tall as
+-- the screen, each star twice, H apart: a window H tall
+-- anywhere in it shows the same sky, so it scrolls round
+-- and round without a seam.
 function make_starfield()
   stars = make_layer(W, H * 2)
   stars:cls(0)
@@ -490,16 +464,11 @@ end
 function draw_game_over()
   rect(62, 86, 196, 74, 0)
   rectb(62, 86, 196, 74, 8)
-  print("THE STORM WINS", 104, 96,
-        col("red"))
-  print("SCORE " .. score(), 104, 112,
-        col("white"))
-  print("BEST  " .. best, 104, 122,
-        col("yellow"))
-  print("TAP TO FLY AGAIN", 96, 138,
-        col("green"))
-  print("MENU KEY TO LEAVE", 92, 148,
-        col("dark_grey"))
+  print("THE STORM WINS", 104, 96, col("red"))
+  print("SCORE " .. score(), 104, 112, col("white"))
+  print("BEST  " .. best, 104, 122, col("yellow"))
+  print("TAP TO FLY AGAIN", 96, 138, col("green"))
+  print("MENU KEY TO LEAVE", 92, 148, col("dark_grey"))
 end
 
 -- ------------------------- helpers
