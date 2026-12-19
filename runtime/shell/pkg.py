@@ -302,13 +302,21 @@ def through(steps):
                 pass
 
 
+def _console():
+    """The console the removal's settings and prefs are in: the one the
+    scheduler is attached to (`scheduler.attach`, at the console's first
+    frame), or None where no console runs (an install server over a bare
+    store, a tool's)."""
+    import scheduler
+    return scheduler.SCHED.ws
+
+
 def _forget_prefs(inst, aid):
     """App `aid`'s prefs (the console's apps' prefs, `ws.app_prefs`) gone
     with it: its store emptied and its file deleted, as its written files
     and keys are."""
     import moy_docs
-    import scheduler
-    prefs = getattr(scheduler.SCHED.ws, "app_prefs", None)
+    prefs = getattr(_console(), "app_prefs", None)
     rows = None if prefs is None else prefs.rows(aid, False)
     if rows is not None:
         rows.load("{}")
@@ -319,15 +327,15 @@ def _forget_stars(cart):
     """Removed app `cart`'s Editor Junior stars, kept in the console's
     settings by its path, gone with it: a cart made later at that path
     would open on levels it never beat. An image without Editor Junior
-    (the T-Deck's) keeps none."""
+    (the T-Deck's) keeps none, and neither does a removal with no console."""
     try:
         import junior_hints
     except ImportError:
         return
-    import scheduler
+    ws = _console()
     path = cart.get("path")
-    if path:
-        junior_hints.forget(scheduler.SCHED.ws.system, path)
+    if ws is not None and path:
+        junior_hints.forget(ws.system, path)
 
 
 def _stop_service(cart):
