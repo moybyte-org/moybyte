@@ -15,7 +15,7 @@
 #   -- works offline                  the add-on the page installs
 #   -- the memory cycle               each runtime started and stopped, every memory read
 #   -- the suite's heap trace         the heaps after every test
-#   -- the consoles' web console      the add-on, the served page, sync
+#   -- the consoles' web console      the add-on, the served page, sync, the two writers
 """The browser console, the live socket and SSH: the Zeros' suite (the XIAO,
 `xiao_zero`, and the C3, `c3_zero`), and the consoles' web console.
 
@@ -4295,3 +4295,94 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
         # the screen (the reason the verb exists).
         board.cmd("py ws.web.stop(); print('WEBOFF')",
                   wait_for="WEBOFF", timeout=8.0)
+
+
+# THE TWO WRITERS (runtime/system/open_guard.py): a cart open on one side is
+# read-only on the other. Carts every console seeds, the page's and the board's.
+TWO_WRITERS = ("moybyte.star_catcher.moy", "moybyte.coin_quest.moy")
+OPEN_MS = 5000                      # worker.js's: the page says its holds this often
+CART_OF = ("[c for c in ws.home.runnable_items() "
+           "if (c.get('path') or '').rstrip('/').endswith(%r)][0]")
+
+
+@needs("console", "http")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
+    """The served page, paired by the QR's token in headless Chrome, opens
+    one cart in its Editor: within OPEN_MS (and a round trip) the board's
+    table holds it, and the board's Editor refuses it, "Open in a browser".
+    The board's Editor then opens the other, and the page's Editor refuses
+    that one, "Open on the console"."""
+    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
+        pytest.skip("no browser console add-on that fits this image on the board")
+    page_cart, board_cart = TWO_WRITERS
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end:
+        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''",
+                          timeout=20) or ""
+        if "#" in url and "//0.0.0.0" not in url:
+            break
+        time.sleep(2)
+    if "#" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    base, frag = url.split("#", 1)
+    seen = {}
+
+    def board_side():
+        end = time.monotonic() + 120
+        while time.monotonic() < end and "opens" not in seen:
+            got = board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()
+            if "carts/" + page_cart in got:
+                seen["opens"] = (time.time(), list(got))
+            else:
+                time.sleep(0.5)
+        if "opens" not in seen:
+            return
+        board.pyexec("ws.open_in_editor(%s)" % (CART_OF % page_cart))
+        board.drain(0.5)
+        seen["refused"] = board.pyval("(ws.notice_up and ws.notice_up[0], "
+                                      "ws.spine.editor_holds())", timeout=20)
+        board.pyexec("ws.open_in_editor(%s)" % (CART_OF % board_cart))
+        board.drain(1.0)
+        seen["board"] = board.pyval("__import__('open_guard')._held['mine']", timeout=20)
+
+    t = threading.Thread(target=board_side, daemon=True)
+    edit = ("window.__moyEdited = null, WORKER.postMessage({t: 'edit', cart: %s}), "
+            "window.__editAt = Date.now(), 1")
+    said = ("window.__moyState().then(s => '%s ' + JSON.stringify({edited: "
+            "window.__moyEdited, at: window.__editAt, notice: s.notice_up}))")
+    try:
+        t.start()
+        _out, js = web_e2e.run(
+            tmp_path, "two_writers", "?dev=1&desktop=1#" + frag,
+            [{"waitFor": "(function () { var s = document.getElementById('s'); "
+                         "return !!(s && s.textContent == 'live'); })()", "timeout": 120000},
+             {"wait": OPEN_MS + 1000},
+             {"js": edit % json.dumps(page_cart)},
+             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+             {"js": said % "PAGE"},
+             {"wait": 30000},
+             {"js": edit % json.dumps(board_cart)},
+             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+             {"wait": 1000},
+             {"js": said % "BOARD"}],
+            base.rstrip("/"), tmp_path / "chrome", boot_ms=180000)
+        t.join(60)
+    finally:
+        board.pyexec("ws.home.go_home()")
+        board.drain(0.5)
+        if board.state().get("desk") is False:
+            board.pyexec("ws.home.open_desk()")
+        board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+        board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
+    page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
+    assert page["edited"].startswith("editing "), page
+    assert "opens" in seen, "the board never held the page's cart: %s" % seen
+    took = seen["opens"][0] * 1000.0 - page["at"]
+    assert took < OPEN_MS + 3000, "the board held it %.0f ms after the page opened it" % took
+    assert seen["refused"] == ("Open in a browser", False), seen
+    assert seen["board"] == ("carts/" + board_cart,), seen
+    other = next(json.loads(j[6:]) for j in js if isinstance(j, str) and j.startswith("BOARD "))
+    assert other["edited"] == "Open on the console", (other, seen)
+    assert other["notice"] and other["notice"][0] == "Open on the console", other

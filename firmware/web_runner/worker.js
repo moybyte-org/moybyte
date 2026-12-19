@@ -1895,6 +1895,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
         + "sync_poll_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
+        + "open_json, open_said, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
         + "wifi_poll_json, wifi_wants_poll, wifi_ack_json, wifi_moved, "
@@ -3839,12 +3840,16 @@ self.onmessage = async (ev) => {
             try {
                 if (!editCart) throw new Error("no editor on this console");
                 const st = JSON.parse(editCart(m.cart, m.tab || null));
-                self.postMessage({ t: "edited", ok: !!st.ok,
-                    s: st.ok ? ("editing " + (st.title || m.cart)
-                                + " (" + (st.screen || "?") + "/"
-                                + (st.tab || "?") + ")")
-                             : ("no cart called " + m.cart) });
-                if (assets) self.postMessage({ t: "assets", json: assets() });
+                if (st.held) {          // the other side's to edit: its notice is up
+                    self.postMessage({ t: "edited", ok: false, held: true, s: st.held });
+                } else {
+                    self.postMessage({ t: "edited", ok: !!st.ok,
+                        s: st.ok ? ("editing " + (st.title || m.cart)
+                                    + " (" + (st.screen || "?") + "/"
+                                    + (st.tab || "?") + ")")
+                                 : ("no cart called " + m.cart) });
+                    if (assets) self.postMessage({ t: "assets", json: assets() });
+                }
             } catch (e) {
                 self.postMessage({ t: "edited", ok: false,
                     s: "could not open the editor: " + ((e && e.message) || e) });

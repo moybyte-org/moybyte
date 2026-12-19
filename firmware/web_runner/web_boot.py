@@ -914,7 +914,9 @@ def edit_cart(name, tab=None):
 
     Returns a small JSON state so the caller can SEE it landed rather than
     assume: an editor that silently did not open looks identical to one that
-    did until somebody screenshots it."""
+    did until somebody screenshots it. A cart the console this page is
+    served from holds open is not opened (open_guard.py): `held` says why,
+    as the notice the Editor's refusal puts up does."""
     ws = _S["ws"]
     # END any run FIRST, and before the launcher selection is moved. On the
     # windowed desk a cart plays in its own window, so an editor opened over a
@@ -925,6 +927,12 @@ def edit_cart(name, tab=None):
         _S["exit"]()              # the REAL exit (kiosk wraps ws.spine.exit_to_caller)
     ok = _select_cart(name)
     if ok:
+        import open_guard
+        held = open_guard.held_elsewhere(ws, ws.launcher.selected())
+        if held is not None:
+            # the Editor refuses it and its notice says why (open_guard.refuse)
+            ws.open_in_editor()
+            return json.dumps({"ok": False, "held": held})
         ws.open_in_editor()
         opener = _EDIT_TABS.get(tab)
         if opener is not None:
