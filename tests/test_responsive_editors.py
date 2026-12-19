@@ -259,6 +259,9 @@ def test_block_editor_add_tool_tap_opens_menu(tmp_path):
     ws = _ws(tmp_path, sys_size=(960, 600))
     drv = host_app.ConsoleDriver(ws)
     _enter(ws, "blocks")
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")                   # touch alone: the foot's tools
+    drv.frame(1 / 30)
     drv.frame(1 / 30)
     bx, by, bw, bh = ws.block_ui.page().rect_of("add")
     drv.click(bx + bw // 2, by + bh // 2)

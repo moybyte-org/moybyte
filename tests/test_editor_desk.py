@@ -1607,7 +1607,8 @@ def test_see_code_opens_the_code_workspace_on_the_code(blocks_desk):
     Code workspace with the keys in its Code pane."""
     ws, drv = blocks_desk
     d = ws.editor_desk
-    ws.block_ui.act("code")
+    from runtime import block_editor_ui as B
+    ws.block_ui._blk_do_action(B._ACT_CODE)
     for _ in range(3):
         drv.frame(DT)
     assert d.key == "code" and ws.editor_app.tab == "code"
@@ -1908,7 +1909,8 @@ def test_a_nudged_number_shows_in_the_outline_and_the_made_code(blocks_desk):
     k = bu._rows[be.cur]["k"]
     was = bu.s.lines.get(k).sig
     code = list(Parts.made_lines(be))
-    bu._blk_left()
+    blk = be.rows[be.cur].block
+    bu._blk_bump_number(blk, be.slots(blk)[bu.blk_slot]["name"], -1)
     ws.mark_dirty()
     drv.frame(DT)
     now = bu.s.lines.get(k).sig

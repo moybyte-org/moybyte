@@ -4,24 +4,30 @@ desk Editor's Blocks pane alike (docs/media/look_2026-10/EDITOR_LAYOUT.md's
 scripts or on the stage, as many as the row holds) and the last edit's word
 at the head's end, or "You levelled up to code!" on a cart that graduated;
 the outline of the picked object's scripts as a table whose canvas draws
-each row -- a hat in its category's colour, a statement on a plate with its
-category's bar, indented by depth, the cursor's slot underlined and its
-insert point as "add block"; a rule and the foot's tools (add, delete, up,
-down, more, marked while a block moves) and See code, the door to the Code
-tab. The insert menu, the block actions and the pickers are a popover's
-menu; a number slot with a small range (its catalogue `pick`) opens the
-number picker, a popover hung under the edited row (over it where there is
-no room under): its pad, which the host draws (`draw_pad`), the number big,
-a cell a value, ten at most in two rows of five, and Type a number, the
-keypad; a number, a text or a name is typed into a dialog's field, with Use
-a block where the slot takes one.
+each row, the blocks stacked with no row between them: a hat in its
+category's colour, a statement on a plate with its category's bar,
+indented by depth, a body's spine down its blocks to a foot on its last,
+its fold chevron where it has blocks and its add chip where it has none,
+each slot's value on a pill (the cursor's ringed where keys move it), a
+script's "+ add block" under its last block, and while a block moves a
+drop row at each place it can land. Under the outline, touch alone has the
+foot's tools (add, up, down, move, delete, more) and every other input the
+hints of its own keys. The insert menu, the block actions and the pickers
+are a popover's menu; a number slot with a small range (its catalogue
+`pick`) opens the number picker, a popover hung under the edited row (over
+it where there is no room under): its pad, which the host draws
+(`draw_pad`), the number big, a cell a value, ten at most in two rows of
+five, and Type a number, the keypad; a number, a text or a name is typed
+into a dialog's field, with Use a block where the slot takes one.
 
 `BlockEditorUI` (block_editor_ui.py) is the host, which the handlers and the
 rows' draw reach through `uitree_app.env()`: it writes the core's state into
-the page's (`sync`), draws the outline's rows (`draw_row`), filters what is
-typed (`typed`) and does what the handlers ask over the core
-(`BlockEditor`). The keys are the host's (up and down the cursor, right the
-slot, left a number's nudge, A acts) but while the menu or a dialog is up."""
+the page's (`sync`), draws the outline's rows (`draw_row`), makes the hints
+(`hinted`), filters what is typed (`typed`) and does what the page's
+handlers ask over the core (`BlockEditor`). The keys are the host's (up and
+down the cursor, left and right the slot, A acts, and the letters and the
+pad's chords of `block_editor_ui._HINTS`) but while the menu or a dialog is
+up."""
 import uitree as ui
 import uitree_app
 
@@ -36,14 +42,16 @@ s = ui.state(
     asking=False, ask_title="", ask_rule=False, ask_cap="", ask_hint="", to_block=False,
     entry="",
     picking=False, pick_at="", pick_w=0, pad_w=0, pad_h=0,
+    hints=ui.model(key="k", k="", keys="", words="", tail=False, spare=False), touch=False,
 )
 
 # The number picker's cells: two rows of five.
 PICK_CELLS = 10
 
-# The foot's tools: (action, its word, icon).
-TOOLS = (("add", "Add", "new"), ("delete", "Delete", "del"), ("up", "Up", "arrow_up"),
-         ("down", "Down", "arrow_down"), ("more", "More", "more"))
+# The foot's tools under a finger: (action, its word, icon, its word shown).
+TOOLS = (("add", "Add", "new", True), ("up", "Up", "arrow_up", False),
+         ("down", "Down", "arrow_down", False), ("move", "Move", "pan", True),
+         ("delete", "Delete", "del", False), ("more", "More", "more", False))
 
 
 def sync(vals):
@@ -93,6 +101,13 @@ def ask(vals):
 def asked():
     """The dialog let go by its host."""
     s.asking = False
+
+
+def hinted(vals):
+    """The keys' hints the host made for the input in use and what the
+    outline is doing (one row a hint), and whether that input is touch
+    alone, which has the foot's tools instead."""
+    s.hints, s.touch = vals
 
 
 def picker(vals):
@@ -176,6 +191,7 @@ ui.hook("sync", sync, takes="arg")
 ui.hook("marked", marked, takes="arg")
 ui.hook("ask", ask, takes="arg")
 ui.hook("asked", asked)
+ui.hook("hinted", hinted, takes="arg")
 ui.hook("typed", typed)
 ui.hook("picker", picker, takes="arg")
 ui.hook("unpicked", unpicked)
@@ -189,9 +205,8 @@ ui.action("menu_back", "Back", menu_back)
 ui.action("ok", "OK", ok)
 ui.action("cancel", "Cancel", cancel)
 ui.action("use_block", "Use a block", use_block)
-for _a, _w, _i in TOOLS:
+for _a, _w, _i, _l in TOOLS:
     ui.action(_a, _w, (lambda v: lambda: _do(v))(_a), when="!graduated", off="grey")
-ui.action("code", "See code", lambda: _do("code"))
 
 
 def _draw_row(cv, x, y, w, h, row):
@@ -209,14 +224,16 @@ def blocks_page():
             with ui.table("lines", cur="at", row="{row_h}", changed="picked", on="opened"):
                 ui.canvas("line", _draw_row)
         ui.rule(shown="!none")
-        with ui.row("foot", pad=4, gap=2, shown="!none"):
-            for a, _w, icon in TOOLS:
-                if a == "more":
-                    ui.button(a, icon=icon, kind="bar", alone=True, w="{@desk?36:24}", marked="moving")
+        with ui.row("foot", pad=4, gap=4, shown="!none && touch"):
+            for a, _w, icon, worded in TOOLS:
+                if a == "move":
+                    ui.button(a, kind="bar", grow=True, marked="moving")
+                elif worded:
+                    ui.button(a, icon=icon, kind="bar", grow=True)
                 else:
-                    ui.button(a, icon=icon, kind="bar", alone=True, w="{@desk?36:24}")
-            ui.label("")
-            ui.button("code", icon="code")
+                    ui.button(a, icon=icon, kind="bar", alone=True, grow=True)
+        with ui.row("keys", pad=4, shown="!none && !touch"):
+            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare")
         with ui.popover("menu_pop", anchor="lines", w=220, close="menu_back", shown="menu"):
             with ui.menu("{menu_title}"):
                 with ui.rows("items"):

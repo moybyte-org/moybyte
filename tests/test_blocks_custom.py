@@ -359,13 +359,13 @@ def test_editor_current_params_only_inside_body():
     be.add_param(pd, "px")
     # cursor parks on the define-hat after creation -> not "inside" the body
     assert be.current_params() == []
-    # move to the trailing insert inside the proc body
-    ins = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == 1]
-    be.cur = ins[-1]
+    # put a block inside the proc body: the cursor stands in it
+    be.cur = [i for i, r in enumerate(be.rows) if r.block is pd][0]
+    be.insert_block("cls")
     assert be.enclosing_proc() is pd
     assert be.current_params() == ["px"]
     # a top-level script body is outside any proc
-    be.cur = ins[0]
+    go_to_insert(be, 1, 0)
     assert be.current_params() == []
 
 
@@ -376,19 +376,12 @@ def test_editor_param_used_as_variable_compiles_and_runs():
     be.add_var("out")
     pd = be.new_proc("store")
     be.add_param(pd, "v")
-    # put `set out = v` inside the PROC body (the insert whose enclosing proc is pd)
-    for i, r in enumerate(be.rows):
-        if r.kind == "insert" and r.depth == 1:
-            be.cur = i
-            if be.enclosing_proc() is pd:
-                break
+    # put `set out = v` inside the PROC body (an add on its define-hat)
+    be.cur = [i for i, r in enumerate(be.rows) if r.block is pd][0]
     be.insert_block("set_var", {"var": "out", "value": mk("var", {"var": "v"})})
     # call store(7) from a top-level script body (enclosing proc is None there)
-    for i, r in enumerate(be.rows):
-        if r.kind == "insert" and r.depth == 1:
-            be.cur = i
-            if be.enclosing_proc() is None:
-                break
+    go_to_insert(be, 1, 0)
+    assert be.enclosing_proc() is None
     call = be.insert_call("store")
     be.set_slot("arg0", 7, call)
     src = blocks.compile_blocks(be.program)

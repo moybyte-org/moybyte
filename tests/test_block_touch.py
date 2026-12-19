@@ -97,7 +97,7 @@ def test_a_frozen_image_carries_the_pictures():
 def test_desk_rows_are_a_finger_tall_and_the_handheld_keeps_its_pitch(tmp_path):
     ws = _ws(tmp_path, desk=True)
     lay = ws.block_ui.block_layout
-    assert ws.block_ui.row_h() >= 44 and lay.hit >= 44
+    assert ws.block_ui.row_h() >= 36 and lay.hit >= 44
     assert lay.pic == 2                       # the 16-pixel pictures at 32
     hh = _ws(tmp_path / "hh", desk=False)
     assert hh.block_ui.row_h() == 22 and hh.block_ui.block_layout.pic == 1

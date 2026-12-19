@@ -559,8 +559,17 @@ def test_the_objects_tabs_pick_whose_scripts_show(hh):
     assert bu.blocks_ed.target == tags[0]
 
 
+def _by_finger(drv):
+    """Touch alone: the foot's tools stand where the keys' hints were."""
+    ui_draw.input_kind("touch")
+    for _ in range(2):
+        drv.ws.mark_dirty()
+        drv.frame(DT)
+
+
 def test_add_opens_the_menu_and_a_pick_inserts_the_block(hh):
     ws, drv, bu, page = _blocks(hh)
+    _by_finger(drv)
     be = bu.blocks_ed
     be.cur = next(i for i, r in enumerate(be.rows) if r.kind == "insert")
     n = len(be.rows)
@@ -576,7 +585,7 @@ def test_add_opens_the_menu_and_a_pick_inserts_the_block(hh):
 
 def test_the_menus_keys_are_the_engines_and_b_steps_back(hh):
     ws, drv, bu, page = _blocks(hh)
-    _tap(drv, page.rect_of("add"))
+    bu.act("add")
     drv.press("down")
     drv.frame(DT)
     drv.press("a")
@@ -594,14 +603,16 @@ def test_the_menus_keys_are_the_engines_and_b_steps_back(hh):
     assert ws.menu_view == "blocks"
 
 
-def test_delete_and_see_code_from_the_foot(hh):
+def test_delete_from_the_foot_and_see_code_from_the_menu(hh):
     ws, drv, bu, page = _blocks(hh)
+    _by_finger(drv)
     be = bu.blocks_ed
     be.cur = next(i for i, r in enumerate(be.rows) if r.kind == "block" and r.depth > 0)
     n = len(be.rows)
     _tap(drv, page.rect_of("delete"))
     assert len(be.rows) < n
-    _tap(drv, page.rect_of("code"))
+    _tap(drv, page.rect_of("more"))
+    _tap(drv, _item(bu, page, "See code"))
     assert ws.menu_view == "code"
 
 
@@ -619,6 +630,7 @@ def test_a_tap_on_a_row_picks_it(hh):
 
 def test_a_settled_blocks_tab_paints_nothing(hh):
     ws, drv, bu, page = _blocks(hh)
+    _by_finger(drv)
     assert _settles(ws, drv)
     _tap(drv, page.rect_of("add"))
     assert _settles(ws, drv)

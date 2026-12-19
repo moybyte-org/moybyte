@@ -44,12 +44,14 @@ import layout_base as _layout_base
 
 # An outline row's pitch and a depth's indent, at the font scale: the page's
 # table rows are ROW tall on a handheld (`BlockLayout.row`, at its chrome
-# scale where a tap floor raised it), or the text's height. On the desk a
-# row is at least TAP tall, a finger's target, its plate drawn shorter
-# inside it.
+# scale where a tap floor raised it), or the text's height; DESK_ROW and
+# DESK_INDENT on the desk, its plates as tall as a 32 pixel picture. A
+# slot's tap target is at least TAP wide where a finger is the pointer.
 ROW = 22
 INDENT = 14
 TAP = 44
+DESK_ROW = 36
+DESK_INDENT = 22
 # The number picker's cell on the desk (half that, at the font scale, on a
 # handheld).
 PICK_CELL = 64
@@ -123,12 +125,35 @@ _ACT_COPY = "\x00act_copy"
 _ACT_DUP = "\x00act_dup"
 _ACT_PASTE = "\x00act_paste"
 _ACT_MOVE = "\x00act_move"
+_ACT_ADD = "\x00act_add"
+_ACT_FOLD = "\x00act_fold"
+_ACT_DEL = "\x00act_del"
+_ACT_CODE = "\x00act_code"
 _ACT_LABELS = {
+    _ACT_ADD: "Add a block",
     _ACT_COPY: "Copy",
     _ACT_DUP: "Duplicate",
     _ACT_PASTE: "Paste here",
-    _ACT_MOVE: "Move to...",
+    _ACT_MOVE: "Move...",
+    _ACT_DEL: "Delete",
+    _ACT_CODE: "See code",
 }
+
+# The outline's letter keys on a keyboard (the T-Deck's and a desk's): add,
+# move (grab), copy and paste; its menu is M, every keyboard's menu key
+# (the hint action `options`), and Delete deletes.
+_K_ADD, _K_MOVE, _K_MENU, _K_COPY, _K_PASTE = "n", "g", "m", "c", "v"
+_K_DEL = 127
+
+# The hints under the outline: (key or hint action, its word), by the input
+# in use, and while a block moves.
+_HINTS = {
+    "tdeck": (("N", "Add"), ("G", "Move"), ("options", "Menu"), ("back", "Back")),
+    "keys": (("change", "Slot"), ("N", "Add"), ("G", "Move"), ("options", "Menu"),
+             ("Del", "Delete")),
+    "pad": (("more", "Add"), ("options", "Menu"), ("back", "Back")),
+}
+_HINTS_MOVING = (("scroll", "Spot"), ("confirm", "Drop"), ("back", "Cancel"))
 
 
 def _blk_plain_label(label):
@@ -184,7 +209,10 @@ class BlockLayout(LayoutBase):
     height (`plate`), both taller where the text is (`BlockEditorUI.row_h`),
     the picture's scale (`pic`, its 16 pixels each that square) and the
     least width a slot's tap target is (`hit`, bleeding past the value it
-    stands on); the number picker's cell and gap (`pick_*`)."""
+    stands on); a depth's indent (`indent`), a body's spine's width
+    (`spine`), the pad either side of a slot's value on its pill (`pill`)
+    and a fold chevron's width (`chev`); the number picker's cell and gap
+    (`pick_*`)."""
 
     def __init__(self, w=_BASE_W, h=_BASE_H, font_scale=1,
                  chrome_scale=None):
@@ -193,11 +221,15 @@ class BlockLayout(LayoutBase):
         fs = self.fs
         desk = _layout_base.metric_class() == _layout_base.DESK
         self.pic = (2 if desk else 1) * fs
-        self.plate = _pictures.SIZE * self.pic + (4 if desk else 2) * fs
+        self.plate = _pictures.SIZE * self.pic + (0 if desk else 2) * fs
         # a board's tap floor (a chrome scale over the font scale) grows the
         # rows and the slots' targets as it grows the rest of the chrome
-        self.row = max(self.plate + 2 * fs, TAP if desk else ROW * self.cs)
+        self.row = max(self.plate + 2 * fs, DESK_ROW if desk else ROW * self.cs)
         self.hit = TAP if desk or self.cs > fs else 0
+        self.indent = (DESK_INDENT if desk else INDENT) * fs
+        self.spine = (4 if desk else 3) * fs
+        self.pill = (4 if desk else 3) * fs
+        self.chev = (12 if desk else 8) * fs
         # the number picker's pad: two rows of five cells, the number big
         # beside them (`BlockEditorUI._pick_geo`)
         self.pick_cell = PICK_CELL if desk else PICK_CELL // 2 * fs
@@ -274,7 +306,14 @@ class BlockEditorUI:
         self._rows = []               # the outline's rows, made with `_made`
         self._looks = []              # each row's look, made at its first draw
         self._tags = []               # the objects' tabs after the Stage's: their tags
-        self._caret = [None, 0, 0, 0]     # (block, slot) -> its x off and width
+        self._rails = []              # each row's spines, fold chevron and add chip (`_lines`)
+        self._hint_rows = [None, None]    # the hints' items and the rows made of them
+        self._pill = [0, 0, 0, 0]     # the cursor's slot's pill, its focus ring's rect
+        self._chip = [0, 0, 0, 0]     # an add chip's or "add block"'s rect, drawn in place
+        self._add_w = 0               # "add block"'s width (`_lines`)
+        self._looks_lh = 0            # a label's height (`_lines`)
+        self._hint_kind = None        # the input the page's hints are for...
+        self._hint_moving = False     # ...and whether a block moved as they were made
         self._cur_at = [0, 0, 0, 0]   # the cursor's row's rect, as it was last drawn
 
     def page(self):
@@ -476,11 +515,9 @@ class BlockEditorUI:
                 else:
                     self.blk_status = "CAN'T MOVE THERE"
             return
-        if be.at_insert():
-            self._blk_open_categories()
-            return
         b = be.selected_block()
-        if b is None:
+        if b is None:                       # an insert row, an else: add there
+            self._blk_open_categories()
             return
         if b.get("t") == _blocks_mod.PROC_DEF:
             # A define-hat (#48): A opens the PROC ACTIONS menu (add/remove input,
@@ -488,17 +525,20 @@ class BlockEditorUI:
             self._blk_open_proc_menu(b)
             return
         slots = be.slots(b)
-        if slots:
+        if slots and not self._is_hat_block(b):
             self._blk_edit_slot(b, slots[self.blk_slot % len(slots)])
+        elif be.has_body(b):                # a hat, a forever: add inside it
+            self._blk_open_categories()
 
-    def _blk_next_slot(self):
-        """Step the slot highlight to the selected block's next slot (wraps)."""
+    def _blk_next_slot(self, d=1):
+        """Step the slot highlight to the selected block's next slot (d 1)
+        or the one before (d -1), wrapping."""
         be = self.blocks_ed
         if be is None:
             return
         slots = be.slots()
         if slots:
-            self.blk_slot = (self.blk_slot + 1) % len(slots)
+            self.blk_slot = (self.blk_slot + d) % len(slots)
 
     # -- the insert menu (category -> block, plus slot pickers) --------------
     def _blk_open_categories(self):
@@ -508,26 +548,32 @@ class BlockEditorUI:
 
     # -- copy / paste / duplicate / move + undo (#93) ------------------------
     def _blk_open_actions(self):
-        """Open the modal BLOCK ACTIONS menu (copy / duplicate / paste here / move
-        to...). Context-sensitive: a selected block offers Copy/Duplicate/Move; an
-        insert point with a filled clipboard offers Paste here. Reuses the shared
-        modal-menu machinery (up/down + A, B backs out, tap-outside dismisses)."""
+        """Open the BLOCK ACTIONS menu over the cursor's row: on a block,
+        Duplicate, Copy, Move..., its body's Collapse or Expand and Delete;
+        on a hat Add a block and Collapse or Expand; Paste here where the
+        clipboard holds a block and the row has a place; See code last. The
+        shared modal-menu machinery (up/down + A, B backs out, tap-outside
+        dismisses)."""
         be = self.blocks_ed
         if be is None:
             return
         items = []
-        if be.selected_block() is not None:
-            items.append(_ACT_COPY)
+        b = be.selected_block()
+        r = be.row()
+        stmt = b is not None and r.owner is not None
+        if b is None or be.has_body(b):
+            items.append(_ACT_ADD)
+        if stmt:
             items.append(_ACT_DUP)
+            items.append(_ACT_COPY)
             items.append(_ACT_MOVE)
-        if be.at_insert() and be.has_clipboard():
+        if be.has_clipboard() and be.place() is not None:
             items.append(_ACT_PASTE)
-        if not items:
-            # nothing applies here -- point the kid at what to do rather than open
-            # an empty menu (an insert point with nothing copied, say).
-            self.blk_status = "COPY A BLOCK FIRST" if be.at_insert() \
-                else "SELECT A BLOCK"
-            return
+        if b is not None and be.has_body(b) and b.get("c"):
+            items.append(_ACT_FOLD)
+        if stmt:
+            items.append(_ACT_DEL)
+        items.append(_ACT_CODE)
         self.blk_menu = {"mode": "actions", "sel": 0, "top": 0, "items": items}
 
     def _blk_do_action(self, item):
@@ -536,21 +582,43 @@ class BlockEditorUI:
         self.blk_menu = None
         if be is None:
             return
-        if item == _ACT_COPY:
+        if item == _ACT_ADD:
+            self._blk_open_categories()
+        elif item == _ACT_COPY:
             self.blk_status = "COPIED" if be.copy_block() else "CAN'T COPY THAT"
         elif item == _ACT_DUP:
             if be.duplicate() is not None:
                 self.blk_slot = 0
                 self.blk_status = "DUPLICATED"
         elif item == _ACT_PASTE:
-            if be.paste() is not None:
-                self.blk_slot = 0
-                self.blk_status = "PASTED"
-            else:
-                self.blk_status = "CAN'T PASTE HERE"
+            self._blk_paste()
         elif item == _ACT_MOVE:
-            if be.start_move():
-                self.blk_status = "TAP A + SPOT"
+            self._blk_start_move()
+        elif item == _ACT_FOLD:
+            be.fold()
+        elif item == _ACT_DEL:
+            self._blk_delete()
+        elif item == _ACT_CODE:
+            self.ws.defer(self.graduate_to_code)
+
+    def _blk_paste(self):
+        be = self.blocks_ed
+        if be.paste() is not None:
+            self.blk_slot = 0
+            self.blk_status = "PASTED"
+        else:
+            self.blk_status = "CAN'T PASTE HERE" if be.has_clipboard() else "COPY A BLOCK FIRST"
+
+    def _blk_start_move(self):
+        if self.blocks_ed.start_move():
+            self.blk_slot = 0
+            self.blk_status = "PICK A SPOT"
+
+    def _blk_delete(self):
+        be = self.blocks_ed
+        if be.delete():
+            self.blk_slot = 0
+            self.blk_status = "DELETED"
 
     def _blk_open_blocks(self, category):
         ids = _blocks_mod.blocks_in_category(category)
@@ -590,6 +658,9 @@ class BlockEditorUI:
             return _NEW_PROC_LABEL
         if item[:len(_CALL_PREFIX)] == _CALL_PREFIX:      # a "call NAME" palette row
             return "call " + item[len(_CALL_PREFIX):]
+        if item == _ACT_FOLD:
+            b = self.blocks_ed.selected_block() if self.blocks_ed is not None else None
+            return "Expand" if b is not None and self.blocks_ed.folded_at(b) else "Collapse"
         if item in _ACT_LABELS:
             return _ACT_LABELS[item]
         if item in _PROC_LABELS:
@@ -1255,11 +1326,15 @@ class BlockEditorUI:
 
     # -- block-editor input / pointer ----------------------------------------
     def _blocks_input(self):
-        """The outline's keys: up and down the cursor, right the slot, left a
-        number's nudge, A acts, Enter saves; while a block moves, A drops it
-        and B cancels. While the menu or a prompt is up the keys are the
-        page's (the engine's), B backing the menu out a level and the
-        console's cancel key closing a prompt."""
+        """The outline's keys: up and down the cursor, left and right the
+        slot, A (Enter) acts; a keyboard's N adds, M opens the block's menu,
+        G moves it, C and V copy and paste and Delete deletes; a pad's Y
+        (the CoreS3's Select+B) adds, its X (Select+A) opens the menu and
+        Select with up or down moves the block on a handheld. While a block
+        moves, up and down step its drop rows, A (or G again) drops it and
+        B cancels. While the menu or a prompt is up the keys are the page's
+        (the engine's), B backing the menu out a level and the console's
+        cancel key closing a prompt."""
         ws = self.ws
         i = ws.input
         if self.blk_pick is not None and self.blk_kbd is None:
@@ -1282,56 +1357,65 @@ class BlockEditorUI:
             self.page().keys(i)
             return
         be = self.blocks_ed
+        key = i.last_key or 0
         if be is not None and be.moving():
-            # MOVE mode (#93) is modal: nav to a destination, A drops it at an insert
-            # point, B cancels. (A/complete + the cancel are the only exits, so
-            # BACKSPACE/B doesn't leave the editor mid-move.)
-            if i.steps("up"):
-                self._blk_move_cursor(-1)
-            if i.steps("down"):
-                self._blk_move_cursor(1)
-            if i.pressed("a"):
+            # A move is modal: up and down step the drop rows, A (Enter, G
+            # again) drops it on the one the cursor is on, B cancels.
+            d = i.steps("down") - i.steps("up")
+            if d:
+                self._blk_drop_step(d)
+            if i.pressed("a") or i.pressed("run") or key in (ord(_K_MOVE), ord(_K_MOVE.upper())):
                 self._blk_a()
             elif i.pressed("b"):
                 be.cancel_move()
                 self.blk_status = "MOVE OFF"
+            return
+        if i.held("select") and not self._desk():
+            # a pad's Select with up or down moves the block (Select with
+            # left and right is the Editor's tabs)
+            d = i.steps("down") - i.steps("up")
+            if d and be is not None:
+                be.move_across(d)
+                self.blk_slot = 0
             return
         if i.steps("up"):
             self._blk_move_cursor(-1)
         if i.steps("down"):
             self._blk_move_cursor(1)
         if i.steps("right"):
-            self._blk_next_slot()                # step the highlighted slot
+            self._blk_next_slot(1)
         if i.steps("left"):
-            # left on a number slot decrements it (a quick tweak without the menu)
-            self._blk_left()
-        if i.pressed("a"):
+            self._blk_next_slot(-1)
+        ch = chr(key).lower() if 0x20 < key < 0x7F else ""
+        if i.pressed("a") or i.pressed("run"):
             self._blk_a()
-        elif i.pressed("run"):
-            self.save_blocks()
+        elif i.pressed("y") or ch == _K_ADD:
+            self.act("add")
+        elif i.pressed("x") or ch == _K_MENU:
+            self.act("more")
+        elif ch == _K_MOVE:
+            self.act("move")
+        elif ch == _K_COPY and be is not None:
+            self.blk_status = "COPIED" if be.copy_block() else "CAN'T COPY THAT"
+        elif ch == _K_PASTE and be is not None:
+            self._blk_paste()
+        elif key == _K_DEL and be is not None:
+            self._blk_delete()
         else:
             ws.home.leave_or_home(ws.spine.exit)
 
-    def _blk_left(self):
+    def _desk(self):
+        return _layout_base.metric_class() == _layout_base.DESK
+
+    def _blk_drop_step(self, d):
+        """The cursor to the next drop row up (d<0) or down (d>0)."""
         be = self.blocks_ed
-        if be is None:
-            return
-        b = be.selected_block()
-        slots = be.slots(b)
-        if not slots:
-            return
-        slot = slots[self.blk_slot % len(slots)]
-        if slot["type"] == _blocks_mod.SLOT_NUMBER:
-            self._blk_bump_number(b, slot["name"], -1)
-        elif slot["type"] == _blocks_mod.SLOT_DROPDOWN:
-            be.cycle_dropdown(slot["name"], -1, b)
-        elif slot["type"] == _blocks_mod.SLOT_EXPR:
-            # quick -1 nudge on an expr slot holding a numeric literal (a block in the
-            # slot is left alone -- you can't decrement an expression).
-            cur = (b.get("p", {}) or {}).get(slot["name"])
-            if _blocks_mod.is_literal_value(cur) and isinstance(cur, (int, float)) \
-                    and not isinstance(cur, bool):
-                self._blk_bump_number(b, slot["name"], -1)
+        k = be.cur + (1 if d > 0 else -1)
+        while 0 <= k < len(be.rows):
+            if be.rows[k].drop:
+                be.cur = k
+                return
+            k += 1 if d > 0 else -1
 
     def _blocks_pointer(self, px, py, click):
         """A pointer sample on the tab, in SYSTEM coords: the bar's first,
@@ -1352,8 +1436,10 @@ class BlockEditorUI:
         """A tap on outline row `ridx` at x `px` (the page's table answers
         it): a first selects the row and the slot tapped, so the next tap
         edits that argument; `again`, a tap on the selected row, acts on it
-        (insert / edit) -- the A action. While a block moves, a tap re-homes
-        the cursor, and on an insert point drops the block there."""
+        (insert / edit) -- the A action. A tap on a body's fold chevron folds
+        or opens it, and on an empty body's add chip adds in it, either tap.
+        While a block moves, a tap re-homes the cursor, and on a drop row
+        drops the block there."""
         be = self.blocks_ed
         if be is None or not 0 <= ridx < len(be.rows):
             return
@@ -1367,13 +1453,44 @@ class BlockEditorUI:
         if not again:
             be.cur = ridx
             self.blk_slot = 0
+        part = self._row_part(ridx, px)
+        if part == "chev":
+            be.cur = ridx
+            be.fold(row.block)
+            self.ws.mark_dirty()
+            return
+        if part == "add":
+            be.cur = ridx
+            self._blk_open_categories()
+            self.ws.mark_dirty()
+            return
         if row.kind == "block" and not row.is_else:
-            si = self._blk_slot_at_x(row.block, self._row_x(row), px)
+            si = self._blk_slot_at_x(row.block, self._row_x(row), px, self._rails[ridx][-2])
             if si is not None:
                 self.blk_slot = si
         if again:
             self._blk_a()
         self.ws.mark_dirty()
+
+    def _row_part(self, ridx, px):
+        """What of outline row `ridx` x `px` is on: "chev" its fold chevron,
+        "add" its empty body's add chip, or None."""
+        rl = self._rails[ridx] if ridx < len(self._rails) else None
+        look = self._looks[ridx] if ridx < len(self._looks) else None
+        if rl is None or look is None:
+            return None
+        lay = self.block_layout
+        fs = lay.fs
+        rx = self._row_x(self.blocks_ed.rows[ridx])
+        if rl[-2]:
+            cx = rx + (6 if look[3] else 8) * fs
+            if cx - 2 * fs <= px < cx + lay.chev:
+                return "chev"
+        if rl[-1]:
+            ax = rx + look[0] + 4 * fs
+            if ax <= px < ax + max(lay.row, lay.hit):
+                return "add"
+        return None
 
     def _blk_num_to_block(self):
         """From the number pad, switch to dropping a reporter BLOCK into the slot
@@ -1466,6 +1583,12 @@ class BlockEditorUI:
                 self.run("sync", tuple(None if i in (3, 5, 10) and vals[i] == was[i] else vals[i]
                                        for i in range(13)))
                 self._at_shown = None           # the rows made again: the cursor's marked anew
+        kind = _ui_draw.input_kind()
+        mv = be.moving()
+        if kind is not self._hint_kind or mv != self._hint_moving:
+            self._hint_kind = kind
+            self._hint_moving = mv
+            self.run("hinted", (self.hints(), kind == "touch"))
         # a move of the cursor or its slot alone: the rows it left and it is on
         at = self._at(be)
         if at is not self._at_shown or self.blk_slot != self._slot_shown:
@@ -1525,48 +1648,145 @@ class BlockEditorUI:
 
     def _lines(self, be):
         """The outline's rows: each its index and what it shows -- its kind,
-        depth and label -- so a frame draws the rows that changed."""
+        depth, label and the spines that pass it -- so a frame draws the
+        rows that changed. Each row's spines are made here (`_rails`): a
+        body's spine runs down its rows from under its block (or else) at
+        that block's depth, in its colour, and ends in a foot on the body's
+        last row."""
         rows = []
-        for i in range(len(be.rows)):
+        n = len(be.rows)
+        rails = self._rails = [None] * n
+        cols = []                                  # the spine's colour at each depth above
+        for i in range(n):
             row = be.rows[i]
-            if row.kind == "insert":
-                sig = "+%d" % row.depth
+            d = row.depth
+            nxt = be.rows[i + 1].depth if i + 1 < n else -1
+            rl = []
+            for lv in range(min(d, len(cols))):
+                rl.append(lv)
+                rl.append(cols[lv])
+                rl.append(1 if nxt <= lv else 0)
+            if row.kind == "block":
+                del cols[d:]
+                cols.append(self._cat_color("control" if row.is_else
+                                            else self._blk_block_cat(row.block)))
+                fold = (not row.is_else and be.folded_at(row.block))
+                open_ = nxt > d
+                body = row.is_else or be.has_body(row.block)
+                # the spine's start under the block, its fold chevron, its add chip
+                rl.append(cols[d] if open_ else -1)
+                rl.append(0 if row.is_else else 2 if fold else 1 if open_ else 0)
+                rl.append(1 if body and not open_ and not fold else 0)
+                sig = "%s|%d %d %s" % (rl, d, row.is_else, self._blk_row_text(row.block, row.is_else))
             else:
-                sig = "%d %d %s" % (row.depth, row.is_else, self._blk_row_text(row.block, row.is_else))
+                rl.append(-1)
+                rl.append(0)
+                rl.append(0)
+                sig = "%s%d|%s" % ("v" if row.drop else "+", d, rl)
+            rails[i] = rl
             rows.append(dict(k=str(i), sig=sig, on=0))
         self._rows = rows
-        self._looks = [None] * len(rows)
+        # every row's look made now, with the rows, so a frame that scrolls a
+        # row into view makes nothing
+        was = _ui_font.print_face("ui")
+        self._add_w = _ui_font.print_size("add block", self.block_layout.fs)[0] + 28 * self.block_layout.fs
+        self._looks_lh = _ui_font.print_size("Ag", self.block_layout.fs)[1]
+        self._looks = [None] * n
+        for i in range(n):
+            self._look(i, be.rows[i])
+        _ui_font.print_font(was)
         return rows
 
     def _row_x(self, row):
         """Outline row `row`'s left edge on the canvas, by its depth."""
+        lay = self.block_layout
+        return self._ox + 8 * lay.fs + row.depth * lay.indent
+
+    def _segs(self, b, is_else=False):
+        """Block `b`'s label in runs: (text, slot index or -1, a reporter
+        block in it), each slot's value its own run."""
+        out = []
+        if is_else or b.get("t") == _blocks_mod.ELSE_MARKER:
+            out.append(("else", -1, False))
+            return out
+        d = _blocks_mod.block_def(b.get("t"))
+        if d is None:
+            out.append((str(b.get("t")), -1, False))
+            return out
+        prog = self.blocks_ed.program if self.blocks_ed is not None else {}
+        slots = _blocks_mod.block_slots(prog, b)
+        tmpl = _blocks_mod.block_label(prog, b)
+        i = 0
+        n = len(tmpl)
+        run = ""
+        while i < n:
+            ch = tmpl[i]
+            j = tmpl.find("}", i) if ch == "{" else -1
+            if j < 0:
+                run += ch
+                i += 1
+                continue
+            name = tmpl[i + 1:j]
+            si = -1
+            for k in range(len(slots)):
+                if slots[k]["name"] == name:
+                    si = k
+            if si < 0:
+                run += name
+            else:
+                if run:
+                    out.append((run, -1, False))
+                    run = ""
+                out.append((self._blk_slot_display(b, slots[si]), si,
+                            isinstance(_slot_value(b, name), dict)))
+            i = j + 1
+        if run:
+            out.append((run, -1, False))
+        return out
+
+    def _seg_layout(self, b, is_else=False):
+        """Block `b`'s runs laid out from its label's left: [text, slot
+        index, reporter, x off, width], a slot's value on a pill `pill`
+        wider each side; and the label's whole width."""
         fs = self.block_layout.fs
-        return self._ox + 8 * fs + row.depth * INDENT * fs
+        pad = self.block_layout.pill
+        out = []
+        x = 0
+        for text, si, rep in self._segs(b, is_else):
+            tw = _ui_font.print_size(text, fs)[0]
+            if si >= 0:
+                tw = max(tw, 4 * fs) + 2 * pad
+            out.append([text, si, rep, x, tw])
+            x += tw
+        return out, x
 
     def _look(self, i, row):
-        """Row `i`'s look, made at its first draw: [label, plate width,
-        fill, ink, hat, label height, picture, the label's x off the
-        plate's left] (None for an insert point)."""
+        """Row `i`'s look, made with the rows (`_lines`): [plate width, fill, ink,
+        hat, label height, picture, the label's x off the plate's left,
+        its runs (`_seg_layout`), its slots' count] (None for an insert
+        point)."""
         lk = self._looks[i]
         if lk is None and row.kind != "insert":
             b = row.block
             fs = self.block_layout.fs
-            label = self._blk_row_text(b, row.is_else)
             fill = self._cat_color("control" if row.is_else else self._blk_block_cat(b))
             hat = not row.is_else and self._is_hat_block(b)
-            tw, lh = _ui_font.print_size(label, fs)
-            tx = self._text_off(hat)
-            lk = self._looks[i] = [label, tx + tw + 10 * fs, fill,
-                                   self._blk_ink(fill) if hat else None, hat, lh,
-                                   "if_else" if row.is_else else str(b.get("t")), tx]
+            segs, tw = self._seg_layout(b, row.is_else)
+            lh = _ui_font.print_size("Ag", fs)[1]
+            tx = self._text_off(hat, self._rails[i][-2])
+            n = 0 if row.is_else else len(self.blocks_ed.slots(b))
+            lk = self._looks[i] = [tx + tw + 8 * fs, fill, self._blk_ink(fill) if hat else None,
+                                   hat, lh, "if_else" if row.is_else else str(b.get("t")), tx, segs, n]
         return lk
 
-    def _text_off(self, hat):
+    def _text_off(self, hat, chev=False):
         """A block's label's x off its plate's left: the picture's pad
-        (past a statement's bar), the picture and the gap after it."""
+        (past a statement's bar), its fold chevron, the picture and the gap
+        after it."""
         lay = self.block_layout
         fs = lay.fs
-        return (6 if hat else 8) * fs + _pictures.SIZE * lay.pic + 2 * lay.pic + 2 * fs
+        return ((6 if hat else 8) * fs + (lay.chev if chev else 0)
+                + _pictures.SIZE * lay.pic + 2 * lay.pic + 2 * fs)
 
     def _plate_h(self, h, lh):
         """The height of a row's plate in a row `h` tall, its label `lh`
@@ -1576,10 +1796,13 @@ class BlockEditorUI:
         return min(h - 2 * fs, max(self.block_layout.plate, lh + 4 * fs))
 
     def draw_row(self, cv, i, x, y, w, h):
-        """Outline row `i` in its part: a hat on its category's colour, a
-        statement on a plate with its category's bar, each with its
-        block's picture before its label (the cursor's slot underlined),
-        or an insert point (the cursor's as "add block")."""
+        """Outline row `i` in its part: the spines of the bodies it stands
+        in, then a hat on its category's colour or a statement on a plate
+        with its category's bar, each with its fold chevron where its body
+        has blocks, its block's picture and its label, each slot's value on
+        a sunk pill (a reporter block's raised), the cursor's slot ringed
+        where keys move it; an empty body's add chip after it; or an insert
+        point: "add block", or a drop row while a block moves."""
         be = self.blocks_ed
         if be is None or not 0 <= i < len(be.rows) or i >= len(self._looks):
             return
@@ -1599,69 +1822,107 @@ class BlockEditorUI:
                 if self.blk_pick is not None:
                     self._picked = 0            # the picker hangs from where the row is now
                     self.ws.mark_dirty()
+        rl = self._rails[i]
+        sp = lay.spine
+        base = x + 8 * fs + (lay.indent - sp) // 2 - 2 * fs
+        foot_y = y + h * 2 // 3
+        k = 0
+        while k + 3 <= len(rl) - 3:
+            sx = base + rl[k] * lay.indent
+            if rl[k + 2]:
+                cv.rect(sx, y, sp, foot_y - y + sp, rl[k + 1])
+                cv.rect(sx, foot_y, x + 8 * fs + (rl[k] + 1) * lay.indent + 4 * fs - sx, sp, rl[k + 1])
+            else:
+                cv.rect(sx, y, sp, h, rl[k + 1])
+            k += 3
         rx = self._row_x(row)
         rw = x + w - 8 * fs - rx
+        if rl[-3] >= 0:                          # the body's spine starts under the block
+            sx = base + row.depth * lay.indent
+            cv.rect(sx, y + h // 2, sp, h - h // 2, rl[-3])
         was = _ui_font.print_face("ui")
         look = self._look(i, row)
         if look is None:
-            if cursor:
-                aw = _ui_font.print_size("add block", fs)[0] + 40 * fs
-                ph = self._plate_h(h, 0)
-                py = y + (h - ph) // 2
-                _ui_draw.button(cv, th, (rx, py, min(rw, aw), ph), "add block",
-                                "tonal", glyph="plus", glyph_draw=self._add_icon)
+            ph = self._plate_h(h, 0)
+            py = y + (h - ph) // 2
+            if row.drop:
+                cv.rect(rx, y + h // 2 - fs, min(rw, 40 * fs), 2 * fs, th["value"])
+                _ui_draw.label(cv, (rx + 44 * fs, y, rw - 44 * fs, h), "drop here", th["ink_dim"])
             else:
-                cv.rect(rx + 2 * fs, y + h // 2 - fs, 10 * fs, 2 * fs, th["border"])
+                self._add_chip(cv, th, rx, py, min(rw, self._add_w), ph, "add block")
             _ui_font.print_font(was)
             return
-        label, fill = look[0], look[2]
-        tw = min(rw, look[1])
-        ph = self._plate_h(h, look[5])
+        fill = look[1]
+        tw = min(rw, look[0])
+        ph = self._plate_h(h, look[4])
         py = y + (h - ph) // 2
-        if look[4]:
+        chev = rl[-2]
+        if look[3]:
             cv.rrect(rx, py, tw, ph, 6 * fs, fill)
-            ink = look[3]
+            ink = look[2]
             pic_ink = ink
             px = rx + 6 * fs
         else:
             cv.rrect(rx, py, tw, ph, 5 * fs, th["surface_alt"])
-            cv.rrect(rx, py, 3 * fs, ph, fs, fill)
+            cv.rrect(rx, py, sp, ph, fs, fill)
             ink = th["ink"]
             pic_ink = fill
             px = rx + 8 * fs
+        if chev:
+            cy = py + ph // 2
+            if chev == 2:
+                cv.tri(px, cy - 3 * fs, px, cy + 3 * fs, px + 3 * fs, cy, pic_ink)
+            else:
+                cv.tri(px - fs, cy - 2 * fs, px + 5 * fs, cy - 2 * fs, px + 2 * fs, cy + 2 * fs, pic_ink)
+            px += lay.chev
         side = _pictures.SIZE * lay.pic
-        _pictures.draw(cv, look[6], px, py + (ph - side) // 2, pic_ink, lay.pic)
-        tx = rx + look[7]
-        ty = py + (ph - look[5]) // 2
-        cv.print(label, tx, ty, ink, 1)
-        if cursor and not row.is_else:
-            self._draw_caret(cv, th, row.block, label, tx, ty + look[5])
+        _pictures.draw(cv, look[5], px, py + (ph - side) // 2, pic_ink, lay.pic)
+        tx = rx + look[6]
+        ty = py + (ph - look[4]) // 2
+        keyed = cursor and _ui_draw.input_kind() != "touch"
+        segs = look[7]
+        slots = 0
+        for n in range(len(segs)):
+            sg = segs[n]
+            sx = tx + sg[3]
+            if sx >= rx + tw:
+                break
+            if sg[1] >= 0:
+                slots += 1
+                pw = min(sg[4], rx + tw - sx)
+                if sg[2]:
+                    cv.rrect(sx, py + 2 * fs, pw, ph - 4 * fs, 4 * fs, th["surface"])
+                elif not look[3]:
+                    cv.rrect(sx, py + 2 * fs, pw, ph - 4 * fs, 4 * fs, th.get("sunk", th["surface"]))
+                if keyed and look[8] and sg[1] == self.blk_slot % look[8]:
+                    pill = self._pill
+                    pill[0] = sx
+                    pill[1] = py + 2 * fs
+                    pill[2] = pw
+                    pill[3] = ph - 4 * fs
+                    _ui_draw.focus(cv, th, pill, "cell", 4 * fs, False, None, True)
+                cv.print(sg[0], sx + lay.pill, ty, ink, 1)
+            else:
+                cv.print(sg[0], sx, ty, ink, 1)
+        if rl[-1] and rx + tw + 4 * fs + ph <= x + w:    # an empty body: its add chip
+            self._add_chip(cv, th, rx + tw + 4 * fs, py, ph, ph, None)
         _ui_font.print_font(was)
 
-    def _add_icon(self, kind, rect, ink, cv):
-        """"add block"'s icon: the theme's icon set's `new`, else the plus glyph."""
-        if not self.ws.draw_icon("new", rect, ink, cv):
-            _ui_draw.glyph(cv, kind, rect, ink)
-
-    def _draw_caret(self, cv, th, b, label, tx, y):
-        """The selected slot's value underlined, what A and left and right
-        change."""
-        c = self._caret
-        if c[0] is not b or c[1] != self.blk_slot:
-            c[0] = b
-            c[1] = self.blk_slot
-            c[2] = None
-            slots = self.blocks_ed.slots(b)
-            if slots:
-                si = self.blk_slot % len(slots)
-                col = self._blk_slot_text_col(b, si)
-                if col is not None:
-                    val = self._blk_slot_display(b, slots[si])
-                    fs = self.block_layout.fs
-                    c[2] = _ui_font.print_size(label[:col], fs)[0]
-                    c[3] = max(4 * fs, _ui_font.print_size(val, fs)[0])
-        if c[2] is not None:
-            cv.rect(tx + c[2], y, c[3], 2 * self.block_layout.fs, th["value"])
+    def _add_chip(self, cv, th, x, y, w, h, word):
+        """An add chip in the tonal button's colours: the plus, and `word`
+        after it where one is given."""
+        fill, ink, _edge = _ui_draw.state_colors(th, "button_tonal", _ui_draw.REST)
+        fs = self.block_layout.fs
+        if fill is not None:
+            cv.rrect(x, y, w, h, h // 2, fill)
+        r = self._chip
+        r[0] = x + (4 * fs if word else 0)
+        r[1] = y
+        r[2] = 12 * fs if word else w
+        r[3] = h
+        _ui_draw.glyph(cv, "plus", r, ink)
+        if word:
+            cv.print(word, x + 20 * fs, y + (h - self._looks_lh) // 2, ink, 1)
 
     def menu_word(self, k):
         """The menu's row `k` as it reads: the item's label, a category's in
@@ -1729,23 +1990,39 @@ class BlockEditorUI:
         self.ws.mark_dirty()
 
     def act(self, verb):
-        """A foot tool's verb: add, delete, up, down, more, or code (See
-        code)."""
+        """A foot tool's verb, the keys' too: add, up, down, move, delete or
+        more (the block's menu)."""
         be = self.blocks_ed
         if be is None:
             return
         if verb == "add":
             self._blk_open_categories()
         elif verb == "delete":
-            be.delete()
-            self.blk_slot = 0
+            self._blk_delete()
         elif verb in ("up", "down"):
-            be.move_block(-1 if verb == "up" else 1)
+            be.move_across(-1 if verb == "up" else 1)
+            self.blk_slot = 0
+        elif verb == "move":
+            if be.moving():
+                be.cancel_move()
+            else:
+                self._blk_start_move()
         elif verb == "more":
             self._blk_open_actions()
-        elif verb == "code":
-            self.ws.defer(self.graduate_to_code)
         self.ws.mark_dirty()
+
+    def hints(self):
+        """The hint rows under the outline for the input in use (none under
+        touch, which has the foot's tools), and while a block moves its own."""
+        kind = _ui_draw.input_kind()
+        be = self.blocks_ed
+        items = _HINTS_MOVING if be is not None and be.moving() else _HINTS.get(kind, _HINTS["keys"])
+        if self._hint_rows[0] is not items:
+            self._hint_rows[0] = items
+            self._hint_rows[1] = [dict(k=str(n), keys=items[n][0], words=items[n][1],
+                                       tail=items[n][1] in ("Back", "Cancel"), spare=False)
+                                  for n in range(len(items))]
+        return self._hint_rows[1]
 
     def _blk_ink(self, fill_idx):
         """Black or white text, whichever reads on the fill colour (luminance)."""
@@ -1843,21 +2120,22 @@ class BlockEditorUI:
                 i += 1
         return None
 
-    def _blk_slot_at_x(self, b, row_x, px):
+    def _blk_slot_at_x(self, b, row_x, px, chev=False):
         """Which slot of block `b` the tap `px` falls on, or None where it
         missed every slot: each slot's target is its value's run in the
         drawn label, widened to `BlockLayout.hit` where the run is
         narrower (bleeding past the plate), and never past the midpoint to
         its neighbour's. Lets a kid tap the SECOND argument (or any)
         directly, Scratch-style, instead of stepping with the right-arrow.
-        `row_x` is the row's plate's left."""
+        `row_x` is the row's plate's left, `chev` whether its fold chevron
+        stands before its picture."""
         be = self.blocks_ed
         if be is None:
             return None
         slots = be.slots(b)
         if not slots:
             return None
-        spans = self._slot_spans(b, slots, row_x + self._text_off(self._is_hat_block(b)))
+        spans = self._slot_spans(b, slots, row_x + self._text_off(self._is_hat_block(b), chev))
         half = self.block_layout.hit // 2
         for si in range(len(spans)):
             sp = spans[si]
@@ -1879,28 +2157,22 @@ class BlockEditorUI:
         return None
 
     def _slot_spans(self, b, slots, tx):
-        """Each of block `b`'s slots' value as drawn in its label printed
-        at x `tx`: [x0, x1) in pixels, None for a slot the label lacks."""
-        fs = self.block_layout.fs
-        label = self._blk_row_text(b)
+        """Each of block `b`'s slots' pill as drawn in its label at x `tx`:
+        [x0, x1) in pixels, None for a slot the label lacks."""
         was = _ui_font.print_face("ui")
-        out = []
-        for si in range(len(slots)):
-            c0 = self._blk_slot_text_col(b, si)
-            if c0 is None:
-                out.append(None)
-                continue
-            disp = self._blk_slot_display(b, slots[si])
-            x0 = tx + _ui_font.print_size(label[:c0], fs)[0]
-            out.append((x0, x0 + max(4 * fs, _ui_font.print_size(disp, fs)[0])))
+        segs = self._seg_layout(b)[0]
         _ui_font.print_font(was)
+        out = [None] * len(slots)
+        for sg in segs:
+            if 0 <= sg[1] < len(slots):
+                out[sg[1]] = (tx + sg[3], tx + sg[3] + sg[4])
         return out
 
     def _blk_slot_display(self, b, slot):
         """A compact string for one slot's current value (for the inline row)."""
         val = _slot_value(b, slot["name"])
         t = slot["type"]
-        if t == _blocks_mod.SLOT_EXPR:
+        if t == _blocks_mod.SLOT_EXPR or isinstance(val, dict):
             return self._blk_expr_display(val)
         if t == _blocks_mod.SLOT_TEXT:
             return '"' + str(val) + '"'

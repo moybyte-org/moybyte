@@ -61,7 +61,9 @@ def run_cart(src, frames=1, fake=None):
 
 
 def go_to_insert(be, depth=1, which=-1):
-    """Park the cursor on an insert row at `depth` (the last one by default)."""
-    found = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == depth]
-    assert found, "no insert row at depth %d" % depth
-    be.cur = found[which]
+    """Aim the cursor where an add lands at a place at `depth` (the last one
+    by default): before a block of a body or at its end (`insert_points`)."""
+    found = [p for p in be.insert_points() if p[2] == depth]
+    assert found, "no place to add at depth %d" % depth
+    parent, index, _ = found[which]
+    assert be.aim(parent, index), "no row reaches %r" % ((depth, which),)

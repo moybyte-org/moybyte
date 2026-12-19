@@ -57,14 +57,19 @@ def _select_type(be, tid):
 # BlockEditor core: flatten + cursor
 # ----------------------------------------------------------------------------
 
-def test_empty_program_flattens_to_three_hats_with_inserts():
+def test_empty_program_flattens_to_three_hats_densely():
     be = _be()
     kinds = [(r.kind, (r.block or {}).get("t")) for r in be.rows]
-    # the three lifecycle hats, each with a trailing insert point under it
-    assert ("block", "on_start") in kinds
-    assert ("block", "on_update") in kinds
-    assert ("block", "on_draw") in kinds
-    assert any(r.kind == "insert" and r.depth == 1 for r in be.rows)
+    # the three lifecycle hats, one row each: an empty body stands no row
+    assert kinds == [("block", "on_start"), ("block", "on_update"), ("block", "on_draw")]
+    # a hat's place is inside it
+    assert [(w, b["t"]) for w, b, _p, _i in be.places()] == [("in", "on_start")]
+    # a body with blocks stacks them with no row between, and ends in one add row
+    be.insert_block("cls", {"color": "black"})
+    be.insert_block("cls", {"color": "red"})
+    kinds = [(r.kind, r.depth) for r in be.rows]
+    assert kinds[:4] == [("block", 0), ("block", 1), ("block", 1), ("insert", 1)]
+    assert not any(r.drop for r in be.rows)
 
 
 def test_cursor_moves_and_clamps():
@@ -138,19 +143,17 @@ def test_if_else_divider_and_branches():
     be = _be()
     go_to_insert(be, 1)
     be.insert_block("if_else", {"cond": mk("btnp", {"dir": "a"})})
-    assert be.insert_else() is True
-    assert be.insert_else() is False             # only one else
-    # else divider shows as a non-deletable label row
+    assert be.insert_else() is False             # it comes with its one else
+    # else divider shows as a non-deletable label row, at its if's depth
     else_rows = [r for r in be.rows if r.is_else]
     assert len(else_rows) == 1
+    assert else_rows[0].depth == 1
     be.cur = be.rows.index(else_rows[0])
     assert be.delete() is False                  # can't delete the divider
-    # put a block in each branch
-    inserts2 = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == 2]
-    be.cur = inserts2[0]                          # if-body
+    # put a block in each branch: the if's place is its then-branch, the else's its own
+    assert _select_type(be, "if_else")
     be.insert_block("cls", {"color": "green"})
-    inserts2 = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == 2]
-    be.cur = inserts2[-1]                          # else-body (after the divider)
+    be.cur = be.rows.index([r for r in be.rows if r.is_else][0])
     be.insert_block("cls", {"color": "red"})
     src = blocks.compile_blocks(be.program)
     assert "    else:" in src
@@ -403,6 +406,8 @@ def test_pointer_taps_insert_and_action_bar(tmp_path):
     ws, _, _ = _ws_with_block_cart(tmp_path)
     ws.text.open_blocks()
     drv = _driver(ws)
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")                   # touch alone: the foot's tools
     drv.frame(1 / 30)
     # tap Add -> the category menu opens
     _tap_stop(ws, drv, "add")
@@ -891,26 +896,6 @@ def test_number_prompt_survives_the_opening_keypress(tmp_path):
     drv.frame(1 / 30)
 
 
-def test_left_nudges_an_expr_literal_slot(tmp_path):
-    """The quick -1 nudge (left) works on an expr slot holding a numeric literal,
-    not just plain number slots -- but leaves a slot holding a block alone."""
-    ws, _, _ = _ws_with_block_cart(tmp_path)
-    ws.text.open_blocks()
-    be = ws.block_ui.blocks_ed
-    be.new_var("x")
-    go_to_insert(be, 1)
-    blk = be.insert_block("set_var", {"var": "x", "value": 5})  # value is an expr-literal
-    # cursor on the block, slot index pointing at "value"
-    assert _select_type(be, "set_var")
-    ws.block_ui.blk_slot = [s["name"] for s in be.slots(blk)].index("value")
-    ws.block_ui._blk_left()
-    assert blk["p"]["value"] == 4
-    # now put a block in the slot -> left must NOT touch it
-    be.set_slot("value", mk("op_add", {"a": 1, "b": 2}), blk)
-    ws.block_ui._blk_left()
-    assert isinstance(blk["p"]["value"], dict)
-
-
 # ----------------------------------------------------------------------------
 # #48: Lists -- the list-slot picker + "+ new list" mirror the variable flow.
 # ----------------------------------------------------------------------------
@@ -998,12 +983,9 @@ def test_copy_paste_subtree_keeps_structure_and_deep_copies():
     be = _be()
     go_to_insert(be, 1)                                  # under on_draw
     be.insert_block("if_else", {"cond": mk("btnp", {"dir": "a"})})
-    assert be.insert_else() is True
-    ins2 = _inserts_at(be, 2)
-    be.cur = ins2[0]                                      # if-body
+    go_to_insert(be, 2, 0)                                # if-body
     be.insert_block("cls", {"color": "green"})
-    ins2 = _inserts_at(be, 2)
-    be.cur = ins2[-1]                                     # else-body (after divider)
+    go_to_insert(be, 2)                                   # else-body (after divider)
     be.insert_block("cls", {"color": "red"})
     # copy the whole if_else (subtree: both arms + the else divider)
     assert _select_type(be, "if_else")
@@ -1013,7 +995,7 @@ def test_copy_paste_subtree_keeps_structure_and_deep_copies():
     kinds = [c.get("t") for c in subtree.get("c", [])]
     assert "cls" in kinds and blocks.ELSE_MARKER in kinds
     # paste it under on_draw (a second, independent copy)
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     pasted = be.paste()
     assert pasted is not None
     # deep-copy: distinct objects, distinct nested param/children containers
@@ -1061,19 +1043,20 @@ def test_duplicate_in_place_inserts_a_sibling_copy():
     _run(blocks.compile_blocks(be.program))
 
 
-def test_paste_only_at_insert_point_and_needs_clipboard():
+def test_paste_lands_where_an_add_goes_and_needs_clipboard():
     be = _be()
-    # nothing copied yet -> paste is a no-op even at an insert point
+    # nothing copied yet -> paste is a no-op
     go_to_insert(be, 1)
     assert be.paste() is None
-    # copy a block, then try to paste while the cursor is ON A BLOCK (not an insert)
+    # copy a block; with the cursor ON it, a paste lands right after it
     be.insert_block("cls", {"color": "black"})
     assert _select_type(be, "cls")
     assert be.copy_block() is True
-    assert be.paste() is None                             # cursor is on a block
-    # at an insert it works
-    be.cur = _inserts_at(be, 1)[-1]
-    assert be.paste() is not None
+    body = be.program["scripts"][2]["c"]
+    assert be.paste() is body[1] and body[1] is not body[0]
+    # on an empty hat it lands inside it
+    assert _select_type(be, "on_start")
+    assert be.paste() is be.program["scripts"][0]["c"][0]
 
 
 def test_compile_after_paste_is_correct():
@@ -1081,11 +1064,11 @@ def test_compile_after_paste_is_correct():
     be.add_var("x")
     go_to_insert(be, 1)                                  # under on_draw
     be.insert_block("if", {"cond": mk("op_gt", {"a": mk("var", {"var": "x"}), "b": 5})})
-    be.cur = _inserts_at(be, 2)[0]
+    go_to_insert(be, 2, 0)
     be.insert_block("spr", {"id": 0, "x": 1, "y": 2})
     assert _select_type(be, "if")
     assert be.copy_block() is True
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     be.paste()
     src = blocks.compile_blocks(be.program)
     assert src.count("if (x > 5):") == 2                 # the whole guarded block, twice
@@ -1101,8 +1084,7 @@ def test_move_across_the_if_else_divider():
     be = _be()
     go_to_insert(be, 1)
     be.insert_block("if_else", {"cond": mk("btnp", {"dir": "a"})})
-    be.insert_else()
-    be.cur = _inserts_at(be, 2)[0]                        # if-body
+    go_to_insert(be, 2, 0)                                # if-body
     be.insert_block("cls", {"color": "green"})
     assert _select_type(be, "cls")
     assert be.start_move() is True and be.moving() is True
@@ -1134,8 +1116,12 @@ def test_move_rejects_dropping_a_block_inside_itself():
     be.insert_block("if", {"cond": mk("btn", {"dir": "left"})})
     assert _select_type(be, "if")
     assert be.start_move() is True
-    be.cur = _inserts_at(be, 2)[0]                        # the if's OWN body
-    assert be.complete_move() is False                   # can't orphan itself
+    src = be.program["scripts"][2]["c"][0]
+    # no drop row stands in the if's OWN body: it can't orphan itself
+    assert not any(r.drop and r.owner is src for r in be.rows)
+    assert all(r.drop for r in be.rows if r.kind == "insert")
+    _select_type(be, "if")
+    assert be.complete_move() is False                   # a block row is no drop
     assert be.moving() is True                            # still armed
     be.cancel_move()
     assert be.moving() is False
@@ -1200,7 +1186,7 @@ def test_undo_redo_over_paste():
     assert _select_type(be, "cls")
     be.copy_block()
     s = _snap(be)
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     be.paste()
     assert be.program != s
     assert be.undo() is True and be.program == s
@@ -1236,7 +1222,7 @@ def test_actions_menu_copy_then_paste_ui(tmp_path):
     bu._blk_menu_select()
     assert bu.blk_menu is None and be.has_clipboard()
     # move to an insert point and paste through the menu
-    be.cur = _inserts_at(be, 1)[-1]
+    go_to_insert(be, 1)
     bu._blk_open_actions()
     assert B._ACT_PASTE in bu.blk_menu["items"]
     bu.blk_menu["sel"] = bu.blk_menu["items"].index(B._ACT_PASTE)
