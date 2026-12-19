@@ -375,6 +375,7 @@ class TouchPad:
         pm = self.per_mm()
         m = self._gap = max(2, int(GAP_MM * pm))
         tap = int(MIN_TAP_MM * pm + 0.999)
+        under = False
         if where == ROW:
             lx, ly, lw, lh = ax, ay, ah, ah
             rw = min(aw - ah - m, int((PAUSE_MM + 2 * BTN_MM + 4 * GAP_MM) * pm))
@@ -385,6 +386,7 @@ class TouchPad:
             # the buttons in the rest
             lx, ly, lw, lh = ax, gy + gh, min(aw // 2, int(STICK_MM * pm) + 2 * m), ay + ah - gy - gh
             rx, ry, rw, rh = lx + lw, ly, aw - lw, lh
+            under = True
         else:
             lx, ly, lw, lh = ax, ay, gx - ax, ah
             rx, ry = gx + gw, ay
@@ -398,10 +400,17 @@ class TouchPad:
         bd = min(int(BTN_MM * pm), rh - 2 * m, rw - 2 * m)
         pd = max(tap, int(PAUSE_MM * pm))
         if not self.full:
-            # pause alone, at the right band's top or the row's right end
+            # pause alone, at the right band's top, the row's right end, or
+            # the middle of the room under the game
             self.fits = rw >= pd + 2 * m and rh >= pd + 2 * m
             y = ry + (rh - pd) // 2 if where == ROW else ry + m
-            self.pause = (rx + rw - m - pd if where == ROW else rx + (rw - pd) // 2, y, pd, pd)
+            if where == ROW:
+                x = rx + rw - m - pd
+            elif under:
+                x = ax + (aw - pd) // 2
+            else:
+                x = rx + (rw - pd) // 2
+            self.pause = (x, y, pd, pd)
             return
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= pd + 2 * m)
