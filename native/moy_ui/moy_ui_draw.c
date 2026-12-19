@@ -1306,7 +1306,7 @@ int moy_ui_stepper(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t value, 
     for (int i = 0; i < 2; i++) {
         moy_ui_button_t bt = {none, (int16_t)glyph[i], (int16_t)fs,
                               {MOY_UI_FROM_STYLE, (int16_t)(mi >= 0 ? mi : MOY_UI_FROM_STYLE),
-                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i]};
+                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i], 0};
         moy_ui_box_t ab = {(int16_t)(i ? b.x + b.w - aw[1] : b.x), b.y, (int16_t)aw[i], b.h};
         moy_ui_bar_item(s, ab, MOY_UI_F_ICON | ((can >> i) & 1 ? 0 : MOY_UI_F_DISABLED), &bt);
     }
