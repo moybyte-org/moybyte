@@ -98,7 +98,7 @@ def test_the_lua_twin_sheds_from_the_same_scene(tmp_path):
     assert ws.run.player.lua is not None
     rows = json.loads(open(os.path.join(
         CARTS, "moybyte.sakura_lua.moy", "scenes", "blossoms.moyscene")).read())
-    assert ws.run.player.lua.get_global_len("EMIT") == len(rows)
+    assert ws.run.player.lua.get_global_len("flowers") == len(rows)
     for _ in range(30):
         ws.frame(1 / 30)
     assert ws.run.player.cart_error is None

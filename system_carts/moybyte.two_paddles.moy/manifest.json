@@ -1,6 +1,6 @@
 {
   "format": "moy-2",
-  "version": 1,
+  "version": 2,
   "title": "Two Paddles",
   "id": "moybyte.two_paddles",
   "runtime": "lua",

@@ -251,7 +251,7 @@ def test_bullet_storm_runs_on_moycore(tmp_path):
         ws.frame(1 / 60)
         assert ws.run.player.cart_error is None
     # The swarm is live, read through the runtime-agnostic global reader.
-    assert ws.run.player.lua.get_global("nb") > 30
+    assert ws.run.player.lua.get_global("bullet_count") > 30
 
 
 def test_missing_runtime_opens_the_panel_not_a_hang(tmp_path):

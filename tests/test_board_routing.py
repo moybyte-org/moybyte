@@ -594,9 +594,9 @@ def test_seed_carts_model_the_fast_draw_habits():
     assert 'rect(0, 0, FIELD, FIELD' not in battle      # no double-paint backdrop
     blitz = (Path("system_carts") / "moybyte.letter_blitz.moy" / "main.py").read_text(
         encoding="utf-8")
-    assert "def _redraw_bg():" in blitz
-    assert "_bg.map(0, 0, GRID_COLS, GRID_ROWS" in blitz    # the arena rendered once
-    assert "draw_layer(_bg, 0, 0)" in blitz             # stamped per frame
+    assert "def paint_arena():" in blitz
+    assert "arena.map(0, 0, COLS, ROWS" in blitz        # the arena rendered once
+    assert "draw_layer(arena, 0, 0)" in blitz           # stamped per frame
     api_doc = (Path("docs") / "moy_cart_api.md").read_text(encoding="utf-8")
     assert "## Make it fast" in api_doc                 # the habits are documented
 
