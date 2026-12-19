@@ -44,7 +44,10 @@ to whoever called it.
     graduation detection.
   - **All seven Editor tabs lay out through their `*Layout` formulas on every
     canvas, the T-Deck's 320×240 included**, so the Editor reflows to any panel
-    or window size — **only a RUNNING CART is fixed at 320×240**.
+    or window size — **only a RUNNING GAME is fixed at its canvas (320×240
+    unless it declares one)**; an app that lays out (`_layout`, a UI tree)
+    takes the surface it runs on: the glass, its desk window, or the desk
+    Editor's Run slot.
   - **`ws.screen` is a read-only PROJECTION of the WM back-stack top**, not state.
     The visible/draw stack is memoized (zero per-frame list churn, #66).
   - **`WindowedWM` is host/P4 only and deliberately NOT staged to the S3.**

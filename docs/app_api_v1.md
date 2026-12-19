@@ -785,7 +785,9 @@ before `_init` and again whenever the size or font scale changes, and gets
 the responsive bar; a cart that also declares a small `canvas` keeps the
 fixed raster and is told so through `_layout`'s arguments. On the desk the
 cart gets a window surface of its own, `_layout` and `content_rect()` being
-the window's content (`Workstation.app_window_canvas`). A UI tree app is
+the window's content (`Workstation.app_window_canvas`), and played from the
+desk Editor that window is the Run slot's, so it lays out at the slot
+(`EditorDesk._game`). A UI tree app is
 responsive by its extension (`player_tree.wants`, `lua_ext.wants_layout`).
 Each tier defines the callback its own way, and the console finds it before
 the cart runs (`Player._wants_layout`):
