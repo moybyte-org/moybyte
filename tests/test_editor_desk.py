@@ -1746,6 +1746,69 @@ def test_a_settled_blocks_workspace_paints_nothing(blocks_desk):
     assert ws.frame_state.frames_drawn == drawn
 
 
+def test_a_whole_blocks_frame_makes_nothing_again_and_an_edit_compiles_once(blocks_desk, monkeypatch):
+    """A frame that draws the whole Blocks workspace draws what its panes
+    keep: the palette's items and their wrapped names and the code the
+    blocks make are made again only when the program or what they are
+    laid out on moves (`BlockEditor.rev`), and an edit compiles the
+    program once."""
+    from runtime import editor_parts as Parts, blocks as B
+    ws, drv = blocks_desk
+    d = ws.editor_desk
+    _painted(ws, drv, 4)
+    made = {"compile": 0, "items": 0, "wrap": 0}
+    for name, mod, key in (("compile_blocks", B, "compile"), ("palette_items", Parts, "items"),
+                           ("_lines_of", Parts, "wrap")):
+        real = getattr(mod, name)
+        monkeypatch.setattr(mod, name, (lambda real, key: lambda *a: (
+            made.__setitem__(key, made[key] + 1), real(*a))[1])(real, key))
+    drawn = ws.frame_state.frames_drawn
+    for _ in range(6):
+        d._surround = None                       # the frame draws every pane
+        ws.mark_dirty()
+        drv.frame(DT)
+    assert ws.frame_state.frames_drawn - drawn == 6
+    assert made == {"compile": 0, "items": 0, "wrap": 0}, made
+    be = ws.block_ui.blocks_ed
+    be.cur = next(i for i, r in enumerate(be.rows) if r.kind == "insert")
+    be.insert_block("wait")
+    ws.mark_dirty()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert made["compile"] == 1 and made["items"] == 0, made
+
+
+def test_a_nudged_number_shows_in_the_outline_and_the_made_code(blocks_desk):
+    """The left key's nudge of a number (and every slot edit) changes the
+    program without a new row or a sealed undo step: the outline's row and
+    the code the blocks make follow it on the next frame (`BlockEditor.rev`)."""
+    from runtime import editor_parts as Parts, blocks as B
+    ws, drv = blocks_desk
+    bu = ws.block_ui
+    be = bu.blocks_ed
+    d = ws.editor_desk
+    d.focus_pane(next(i for i, p in enumerate(d.panes()) if p[0] == ("blocks",)))
+    for i, r in enumerate(be.rows):
+        if r.kind == "insert":
+            continue
+        hit = [k for k, sl in enumerate(be.slots(r.block))
+               if sl["type"] in (B.SLOT_NUMBER, B.SLOT_EXPR)
+               and isinstance((r.block.get("p") or {}).get(sl["name"]), int)]
+        if hit:
+            be.cur, bu.blk_slot = i, hit[0]
+            break
+    _painted(ws, drv, 3)
+    k = bu._rows[be.cur]["k"]
+    was = bu.s.lines.get(k).sig
+    code = list(Parts.made_lines(be))
+    bu._blk_left()
+    ws.mark_dirty()
+    drv.frame(DT)
+    now = bu.s.lines.get(k).sig
+    assert now != was and now.endswith(bu._blk_row_text(be.rows[be.cur].block)), (was, now)
+    assert Parts.made_lines(be) != code
+
+
 def test_an_actor_picked_in_the_scene_pane_opens_its_scripts(blocks_desk):
     """A blocks cart's Scene pane: a tap on an actor points the Blocks pane
     at its scripts (EDITOR_LAYOUT.md's Scene · Game), and the scene edited

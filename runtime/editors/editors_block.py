@@ -114,6 +114,11 @@ class BlockEditor(OpHistoryMixin):
         # like the editor handle's typing burst and Map's open batch. So an
         # edit is one op.
         self._pending_pre = None
+        # The program's edit count: moves with every edit (`_record`, which
+        # each one calls before it changes the tree), undo and redo -- what a
+        # view of the program (the outline's rows, the code it makes) is
+        # made again on. `_hist.gen` moves only as an edit is sealed.
+        self.rev = 0
         self.reflow()
 
     # -- flattening ----------------------------------------------------------
@@ -165,6 +170,7 @@ class BlockEditor(OpHistoryMixin):
         for t in self._OBJECT_HATS:
             if t not in have:
                 scripts.append(self.blocks.make_block(t))
+                self.rev += 1
         return o
 
     def object_entry(self, tag, create=False):
@@ -270,6 +276,7 @@ class BlockEditor(OpHistoryMixin):
         guarded no-op records nothing (#111 phase 4)."""
         self._seal_pending()
         self._pending_pre = _clone_tree(self.program)
+        self.rev += 1
 
     def _seal_pending(self):
         """Close the open pending op into ONE History op = the net before/after
@@ -310,6 +317,7 @@ class BlockEditor(OpHistoryMixin):
         move source is stale -- drop it -- and the outline must re-flatten."""
         self._move_src = None
         self.dirty = True
+        self.rev += 1
         self.reflow()
 
     # -- structural edits ----------------------------------------------------

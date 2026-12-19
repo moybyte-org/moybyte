@@ -1443,11 +1443,11 @@ class BlockEditorUI:
         sg = se._hist.gen if se is not None else -1
         lg = self.ws.look.look_gen
         mode = m["mode"] if m is not None else None
-        if not (g[0] is be and g[1] == be._hist.gen and g[2] == be.target and g[3] == len(be.rows)
+        if not (g[0] is be and g[1] == be.rev and g[2] == be.target and g[3] == len(be.rows)
                 and g[4] == be.moving() and g[5] is st and g[6] == self.blk_graduated
                 and g[7] is m and g[8] == mode and g[9] is se and g[10] == sg and g[11] == lg
                 and g[12] is lay):
-            g[0], g[1], g[2], g[3], g[4] = be, be._hist.gen, be.target, len(be.rows), be.moving()
+            g[0], g[1], g[2], g[3], g[4] = be, be.rev, be.target, len(be.rows), be.moving()
             g[5], g[6], g[7], g[8], g[9] = st, self.blk_graduated, m, mode, se
             g[10], g[11], g[12] = sg, lg, lay
             status = ""

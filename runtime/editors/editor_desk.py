@@ -1155,7 +1155,7 @@ class EditorDesk(Layer):
             be = bu.blocks_ed
             if be is None:
                 return None
-            return (id(be), be._hist.gen, be.target, bu.blk_graduated)
+            return (id(be), be.rev, be.target, bu.blk_graduated)
         if c == "music":
             snd = ws.music_ui.sound
             me = snd.editor()

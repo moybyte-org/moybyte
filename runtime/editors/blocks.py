@@ -1170,6 +1170,26 @@ def _uses(trees, needle):
     return found[0]
 
 
+def _types_in(trees):
+    """The block type ids `trees` hold, every one, in one walk: what the
+    compiler asks of a program feature by feature (`_uses` walks the trees
+    for one)."""
+    out = set()
+
+    def visit(node):
+        out.add(node.get("t"))
+
+    walk_tree(trees, visit)
+    return out
+
+
+def _any_in(used, needles):
+    for n in needles:
+        if n in used:
+            return True
+    return False
+
+
 def _counter_starts(trees):
     """var -> the start of its first counter block in `trees` (a number)."""
     out = {}
@@ -1587,11 +1607,12 @@ def compile_blocks(program):
     # Helper detection + `global` hoisting must see proc and per-object bodies too
     # (a helper may be used only there), so scan every root together.
     use_trees = all_roots(program, procs, objects)
+    used = _types_in(use_trees)
 
     out = [BLOCK_MARKER + " Edit in the block editor (or graduate to code)."]
 
     # `move N steps` needs trig; import it once at the top (portable-subset allowed).
-    if _uses(use_trees, "move_steps"):
+    if "move_steps" in used:
         out.append("")
         out.append("import math")
 
@@ -1606,107 +1627,107 @@ def compile_blocks(program):
             out.append(lst + " = []")
 
     # helper functions, emitted only when used (keeps the cart minimal + readable).
-    if _uses(use_trees, "draw_image"):
+    if "draw_image" in used:
         out.append("")
         out.append(_HELPER_IMAGE.rstrip("\n"))
-    if _uses(use_trees, "touched"):
+    if "touched" in used:
         out.append("")
         out.append(_HELPER_TOUCHED.rstrip("\n"))
-    if _uses(use_trees, "touch_x"):
+    if "touch_x" in used:
         out.append("")
         out.append(_HELPER_TOUCH_X.rstrip("\n"))
-    if _uses(use_trees, "touch_y"):
+    if "touch_y" in used:
         out.append("")
         out.append(_HELPER_TOUCH_Y.rstrip("\n"))
     # Editor Junior's solid things, bumps, riding and move, each only where used
     solids = ("solid_at", "solid_top", "ride_step", "stand", "actor_move")
-    if _uses_any(use_trees, solids + ("actor_bumps",)):
+    if _any_in(used, solids + ("actor_bumps",)):
         out.append("")
         out.append(_HELPER_PIC.rstrip("\n"))
-    if _uses_any(use_trees, solids):
+    if _any_in(used, solids):
         out.append("")
         out.append(_HELPER_SOLID.rstrip("\n"))
-    if _uses(use_trees, "actor_bumps"):
+    if "actor_bumps" in used:
         out.append("")
         out.append(_HELPER_BUMP.rstrip("\n"))
-    if _uses_any(use_trees, ("ride_step", "stand")):
+    if _any_in(used, ("ride_step", "stand")):
         out.append("")
         out.append(_HELPER_RIDE.rstrip("\n"))
-    if _uses(use_trees, "actor_move"):
+    if "actor_move" in used:
         out.append("")
         out.append(_HELPER_MOVE.rstrip("\n"))
-    if _uses(use_trees, "ground_bumps"):
+    if "ground_bumps" in used:
         out.append("")
         out.append(_HELPER_GBUMP.rstrip("\n"))
-    if _uses(use_trees, "actor_home"):
+    if "actor_home" in used:
         out.append("")
         out.append(_HELPER_HOME.rstrip("\n"))
-    if _uses_any(use_trees, _TL):
+    if _any_in(used, _TL):
         out.append("")
         out.append(_HELPER_TL.rstrip("\n"))
-    if _uses(use_trees, "counter"):
+    if "counter" in used:
         out.append("")
         out.append(_HELPER_COUNTER.rstrip("\n"))
-    if _uses(use_trees, "counter_reaches"):
+    if "counter_reaches" in used:
         out.append("")
         out.append(_HELPER_REACH.rstrip("\n"))
-    if _uses(use_trees, "list_get"):
+    if "list_get" in used:
         out.append("")
         out.append(_HELPER_LGET.rstrip("\n"))
-    if _uses(use_trees, "list_remove_at"):
+    if "list_remove_at" in used:
         out.append("")
         out.append(_HELPER_LREMOVE.rstrip("\n"))
-    if _uses(use_trees, "list_set_at"):
+    if "list_set_at" in used:
         out.append("")
         out.append(_HELPER_LSET.rstrip("\n"))
-    if _uses(use_trees, "op_letter"):
+    if "op_letter" in used:
         out.append("")
         out.append(_HELPER_LETTER.rstrip("\n"))
     # sprite self-motion / sensing helpers (#85/#93), each only when its block is used.
-    if _uses(use_trees, "my_x"):
+    if "my_x" in used:
         out.append("")
         out.append(_HELPER_AX.rstrip("\n"))
-    if _uses(use_trees, "my_y"):
+    if "my_y" in used:
         out.append("")
         out.append(_HELPER_AY.rstrip("\n"))
-    if _uses(use_trees, "set_my_x"):
+    if "set_my_x" in used:
         out.append("")
         out.append(_HELPER_SETAX.rstrip("\n"))
-    if _uses(use_trees, "set_my_y"):
+    if "set_my_y" in used:
         out.append("")
         out.append(_HELPER_SETAY.rstrip("\n"))
-    if _uses(use_trees, "change_my_x"):
+    if "change_my_x" in used:
         out.append("")
         out.append(_HELPER_CHAX.rstrip("\n"))
-    if _uses(use_trees, "change_my_y"):
+    if "change_my_y" in used:
         out.append("")
         out.append(_HELPER_CHAY.rstrip("\n"))
-    if _uses(use_trees, "touching_edge"):
+    if "touching_edge" in used:
         out.append("")
         out.append(_HELPER_ATEDGE.rstrip("\n"))
-    if _uses(use_trees, "on_tap"):
+    if "on_tap" in used:
         out.append("")
         out.append(_HELPER_TAPHIT.rstrip("\n"))
-    if _uses_any(use_trees, ("point_dir", "turn_deg", "move_steps",
+    if _any_in(used, ("point_dir", "turn_deg", "move_steps",
                              "my_dir", "bounce_edge")):
         out.append("")
         out.append(_HELPER_MOTION.rstrip("\n"))
-    if _uses(use_trees, "set_rot_style"):
+    if "set_rot_style" in used:
         out.append("")
         out.append(_HELPER_SETROT.rstrip("\n"))
-    if _uses_any(use_trees, ("show", "hide")):
+    if _any_in(used, ("show", "hide")):
         out.append("")
         out.append(_HELPER_SHOW.rstrip("\n"))
-    if _uses_any(use_trees, ("set_size", "change_size", "my_size")):
+    if _any_in(used, ("set_size", "change_size", "my_size")):
         out.append("")
         out.append(_HELPER_SIZE.rstrip("\n"))
-    if _uses_any(use_trees, ("switch_costume", "next_costume", "my_costume")):
+    if _any_in(used, ("switch_costume", "next_costume", "my_costume")):
         out.append("")
         out.append(_HELPER_COSTUME.rstrip("\n"))
-    if _uses(use_trees, "say"):
+    if "say" in used:
         out.append("")
         out.append(_HELPER_SAY.rstrip("\n"))
-    if _uses_any(use_trees, ("broadcast", "on_receive")):
+    if _any_in(used, ("broadcast", "on_receive")):
         out.append("")
         out.append(_HELPER_MSGS.rstrip("\n"))
 
@@ -1765,7 +1786,7 @@ def compile_blocks(program):
     # unless the kid already placed a `draw scene` block (never double-draw). Gated on
     # object loops existing, so an objects-less program's _draw is byte-identical.
     any_obj = any(obj_loops[fn] for fn in order)
-    auto_draw_scene = any_obj and not _uses(use_trees, "draw_scene")
+    auto_draw_scene = any_obj and "draw_scene" not in used
 
     # The threads (_TIMED): each script that lets frames pass is a generator
     # `_t<k>`, its actor's `_self` for an object's. A thread of the program's
@@ -1819,7 +1840,7 @@ def compile_blocks(program):
         ctx = _Ctx(known_vars, known_lists, {}, pinfo=pinfo, timed=timed)
         # Message delivery (broadcast/receive): swap the mailbox ONCE per frame, before
         # any hat runs, so every "when I hear" hat this frame sees the same delivery.
-        if fn == "_update" and _uses_any(use_trees, ("broadcast", "on_receive")):
+        if fn == "_update" and _any_in(used, ("broadcast", "on_receive")):
             body_lines.append(_INDENT + "_pump_msgs()")
         own = []                # the program's threads this function assigns
         for k, tag in steps:

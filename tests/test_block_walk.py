@@ -16,6 +16,7 @@ puts the target in every container position, driven through all four consumers.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -227,3 +228,22 @@ def test_only_blocks_py_knows_the_container_keys():
         if 'get("c", [])' in src and 'get("p", {})' in src:
             hits.append(path.name)
     assert hits == ["blocks.py"], hits
+
+
+def test_a_compile_walks_the_program_once_for_every_feature_it_asks_of(monkeypatch):
+    """The compiler asks of a program which of its forty-odd helpers it uses;
+    every answer comes from one walk (`_types_in`), not one walk each, so a
+    compile costs a few walks whatever it asks, and each answer is the one
+    a walk for that question (`_uses`) gives."""
+    program = json.loads((Path(__file__).resolve().parent.parent / "system_carts"
+                          / "moybyte.coin_quest.moy" / "blocks.json").read_text())
+    walks = []
+    real = blocks.walk_tree
+    monkeypatch.setattr(blocks, "walk_tree", lambda roots, visit: (walks.append(1), real(roots, visit)))
+    blocks.compile_blocks(program)
+    assert len(walks) <= 8, len(walks)
+    roots = blocks.all_roots(program)
+    used = blocks._types_in(roots)
+    monkeypatch.setattr(blocks, "walk_tree", real)
+    for t in ("move_steps", "say", "on_tap", "counter", "draw_scene", "nothing_uses_this"):
+        assert (t in used) == blocks._uses(roots, t), t
