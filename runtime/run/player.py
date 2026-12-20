@@ -1047,6 +1047,12 @@ class Player(PlayerDiag):
         err = self._gate_spec(ws, cart)
         if err is not None:
             return self._refuse(err)
+        # The root's fold snapshot for a game raster, taken before the cart's
+        # VM grows (DeviceCanvas.take_fold); a canvas without one has none.
+        gc = ws.run.canvas
+        tf = getattr(ws.sys_canvas, "take_fold", None)
+        if tf is not None and gc is not ws.sys_canvas:
+            tf(gc.w, gc.h)
         # The tier the cart runs on here (app_perms.tier_of): a native cart's
         # is "elf" whatever its runtime field says, and a compiled cart that
         # carries both modules runs the one this console and its consent pick.
