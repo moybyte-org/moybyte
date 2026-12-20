@@ -17,3 +17,6 @@ mkdir -p roms
     https://raw.githubusercontent.com/mattcurrie/cgb-acid2/master/img/reference.png
 [ -f roms/ucity.gbc ] || curl -sSL -o roms/ucity.gbc \
     https://github.com/AntonioND/ucity/releases/download/v1.3/ucity.gbc
+# Thwaite (GPL-3.0), a homebrew NES game, for the NES core.
+[ -f roms/thwaite.nes ] || curl -sSL -o roms/thwaite.nes \
+    https://github.com/pinobatch/thwaite-nes/releases/download/v0.04/thwaite.nes

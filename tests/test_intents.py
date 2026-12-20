@@ -464,3 +464,27 @@ def test_files_open_with_says_so_where_no_app_opens_it(tmp_path):
     app._act("WITH")
     _frames(drv)
     assert not ws.confirm.open and app.status == "No app opens it"
+
+
+def test_a_rom_runs_the_module_its_type_names(tmp_path):
+    """A compiled cart's `modules` (runtime/system/cart_modules.py): a file
+    of a type one opens runs that module as the cart's main, on the chips it
+    names, the file its `opened`; a type none opens runs nothing."""
+    from runtime import cart_modules
+    assert I.mime_of("Roms/x.gbc") == "application/x-gameboy-color-rom"
+    assert I.mime_of("Roms/x.gb") == "application/x-gameboy-rom"
+    assert I.mime_of("Roms/x.nes") == "application/x-nes-rom"
+    cart = tmp_path / "emu.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
+        "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
+                "native": ["esp32s3"]},
+        "nes": {"types": ["application/x-nes-rom"]}}}}))
+    c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
+    run = cart_modules.run_of(c, "application/x-gameboy-color-rom", "/f/Roms/x.gbc")
+    assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc")
+    assert c["main"] == "main.wasm", "the catalogue's cart changed"
+    assert cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")["native"] == []
+    assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
+    assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
+                               "/f/x.nes") is None

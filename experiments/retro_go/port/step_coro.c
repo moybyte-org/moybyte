@@ -156,11 +156,15 @@ int SDL_UnlockMutex(SDL_mutex *mutex) {
     return 0;
 }
 
+// A delay yields until the console's clock has passed it, at least once.
 void SDL_Delay(Uint32 ms) {
-    (void)ms;
-    if (g_cur >= 0) {
-        yield();
+    if (g_cur < 0) {
+        return;
     }
+    Uint64 until = SDL_GetPerformanceCounter() + (Uint64)ms * 1000u;
+    do {
+        yield();
+    } while (SDL_GetPerformanceCounter() < until);
 }
 
 // The emulator's frame boundary: parked until the next update. Another

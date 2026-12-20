@@ -1,0 +1,47 @@
+"""A compiled cart's modules: one cart, a module for each type it opens.
+
+A cart's manifest names them (`"moybyte": {"modules": {"gbc": {"types":
+["application/x-gameboy-color-rom"], "native": ["esp32s3"]}}}`), each a
+`<stem>.wasm` and its `<stem>.<chip>.elf` beside the cart's main, and lists
+their types in its `handles`, so the console routes a file of one to it
+(runtime/system/intents.py). Opened with such a file, the cart runs that
+module as its main, on the chips the module names, the file reading as its
+own `open.<ext>` (moy_store_base.run_writable, native/moy_store/moy_files.h's
+A FOLDER GRANT). The cart's own main is what runs from the launcher: a
+library, say, which opens a file with `moybyte.open_with`.
+"""
+
+import json
+
+
+def modules(cart):
+    """The cart's modules, {stem: {"types": [...], "native": [...]}}, from its
+    manifest; {} for none."""
+    path = (cart or {}).get("path")
+    if not path:
+        return {}
+    try:
+        with open(path + "/manifest.json") as f:
+            man = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    got = (man.get("moybyte") or {}).get("modules")
+    return got if isinstance(got, dict) else {}
+
+
+def run_of(cart, mime, path):
+    """`cart` as it runs opened with the file at `path` of type `mime`: a
+    copy whose main is the module that opens the type, or None where none
+    does."""
+    from intents import matches
+    for stem, m in modules(cart).items():
+        if not isinstance(m, dict):
+            continue
+        for t in m.get("types") or ():
+            if matches(t, mime):
+                run = dict(cart)
+                run["main"] = stem + ".wasm"
+                run["native"] = list(m.get("native") or ())
+                run["opened"] = path
+                return run
+    return None

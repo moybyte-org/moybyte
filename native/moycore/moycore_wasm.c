@@ -712,6 +712,8 @@ int moycore_wasm_begin(const char *path, const char *sha, const char *dir,
             return 1;
         }
         memcpy(WR->writable, writable, writable_len);
+        // A folder grant rides the list (moy_files.h, A FOLDER GRANT).
+        if (dir) moy_files_mounts_take(dir, WR->writable, writable_len);
         WR->w.writable = WR->writable;
     }
     WR->w.written = hw_written;

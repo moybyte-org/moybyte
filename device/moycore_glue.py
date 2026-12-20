@@ -69,7 +69,7 @@ from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
                      drain_audio, wants_layout)
 from moy_input import pointer_state
-from moy_store_base import SPRITES_NAME
+from moy_store_base import SPRITES_NAME, run_writable
 
 try:
     import moycore as _moycore
@@ -1283,7 +1283,7 @@ class WasmRun(MoycoreRun):
         # MemoryError when it cannot hold the module file, and a run left
         # open here would refuse every later cart's run_begin.
         unsigned_ok = admits_unsigned(_granted(ws.run))
-        writable = cart.get("writable") or ()
+        writable = run_writable(cart)
         joined = "\0".join(writable) if writable else None
         ring = cart.get("audio_ring") or 0
         # The app's run (the Player's, moy_app's `run()`): its imports from

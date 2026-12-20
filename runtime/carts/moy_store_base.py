@@ -166,18 +166,44 @@ def _sibling_path(root, name):
 # lower case. tests/test_userfiles_parity.py holds these to the C.
 FILES_DIR = "files"
 FILE_KIND_NAMES = ("drawings", "docs", "sprites", "music", "recordings", "stories",
-                   "downloads")
+                   "downloads", "roms")
 FILE_KIND_DIRS = {
     "drawings": "Pictures", "docs": "Documents", "sprites": "Pictures/Sprites",
     "music": "Music", "recordings": "Recordings", "stories": "Documents/Stories",
-    "downloads": "Downloads",
+    "downloads": "Downloads", "roms": "Roms",
 }
-SHARED_FOLDERS = ("Documents", "Pictures", "Music", "Recordings", "Downloads")
+SHARED_FOLDERS = ("Documents", "Pictures", "Music", "Recordings", "Downloads", "Roms")
 
 
 def files_root(root):
     """The user-files root, beside the carts folder."""
     return _sibling_path(root, FILES_DIR)
+
+
+# A FOLDER GRANT a compiled run reads as its own files (native/moy_store/
+# moy_files.h): the permission, the folder and the prefix its paths take.
+FOLDER_GRANTS = (("files:roms", "Roms"),)
+
+
+def run_writable(cart):
+    """A compiled run's "writable" entries as its open takes them: the
+    manifest's, the file it was opened with (`"opened"`, its path, which
+    runtime/system/cart_modules.py sets) as `open.<ext>`, then one
+    `<prefix>>/<folder>` entry for each folder grant its permissions name;
+    the C takes the last two out (moy_files_mounts_take)."""
+    out = list(cart.get("writable") or ())
+    path = cart.get("path")
+    perms = cart.get("permissions") or ()
+    opened = cart.get("opened")
+    if opened:
+        dot = opened.rfind(".")
+        out.append("open%s>%s" % (opened[dot:] if dot > opened.rfind("/") else "", opened))
+    if path:
+        for perm, folder in FOLDER_GRANTS:
+            if perm in perms:
+                out.append("%s/>%s/%s" % (folder, files_root(path.rstrip("/").rsplit("/", 1)[0]),
+                                          folder))
+    return out
 
 
 # The apps' private folders, `apps/<id>/`, beside the carts folder too: what a

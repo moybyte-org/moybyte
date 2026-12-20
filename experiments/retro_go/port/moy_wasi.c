@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "moybyte/app.h"
 #include "moybyte/cart.h"
 
 #define WASI(name) __imported_wasi_snapshot_preview1_##name
@@ -127,14 +128,30 @@ int32_t WASI(fd_read)(int32_t fd, const iovec_t *iovs, int32_t n, uint32_t *nrea
 }
 
 // The last LOG bytes written to stdout and stderr, which the halt screen
-// shows (moy_sdl.c's moy_rg_halt).
+// shows (moy_sdl.c's moy_rg_halt); each line goes to the console's log too
+// (moybyte.log), its colour codes dropped.
 #define LOG 2048
 static char g_log[LOG];
 static uint32_t g_log_n;
+static char g_line[160];
+static uint32_t g_line_n, g_esc;
 
 const char *moy_rg_log(uint32_t *n) {
     *n = g_log_n < LOG ? g_log_n : LOG;
-    return g_log_n < LOG ? g_log : g_log + (g_log_n % LOG);
+    return g_log;
+}
+
+static void line_put(char c) {
+    if (c == '\n') {
+        if (g_line_n) moybyte_log(6, g_line, g_line_n);
+        g_line_n = 0;
+    } else if (c == 27) {
+        g_esc = 1;
+    } else if (g_esc) {
+        g_esc = c != 'm';
+    } else if (g_line_n < sizeof g_line) {
+        g_line[g_line_n++] = c;
+    }
 }
 
 int32_t WASI(fd_write)(int32_t fd, const iovec_t *iovs, int32_t n, uint32_t *nwritten) {
@@ -145,6 +162,7 @@ int32_t WASI(fd_write)(int32_t fd, const iovec_t *iovs, int32_t n, uint32_t *nwr
     for (int32_t i = 0; i < n; i++) {
         const char *p = (const char *)(uintptr_t)iovs[i].buf;
         for (uint32_t k = 0; k < iovs[i].len; k++) {
+            line_put(p[k]);
             if (g_log_n >= LOG) {
                 memmove(g_log, g_log + 1, LOG - 1);
                 g_log[LOG - 1] = p[k];
@@ -271,3 +289,6 @@ _Noreturn void WASI(proc_exit)(int32_t code) {
     moy_rg_halt(code);
     __builtin_unreachable();
 }
+
+// abort() halts as an exit does, its log on screen, instead of trapping.
+_Noreturn void abort(void) { moy_rg_halt(134); }

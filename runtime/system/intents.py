@@ -62,6 +62,9 @@ TYPES = {
     ".moygfx": "image/x-moygfx",
     ".moysong": "audio/x-moysong",
     ".png": "image/png",
+    ".gb": "application/x-gameboy-rom",
+    ".gbc": "application/x-gameboy-color-rom",
+    ".nes": "application/x-nes-rom",
 }
 OCTET = "application/octet-stream"
 SCHEME = "x-scheme-handler/"

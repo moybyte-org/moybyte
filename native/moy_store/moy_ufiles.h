@@ -8,7 +8,7 @@
 //                    drawings `Pictures/`, sprites `Pictures/Sprites/`, docs
 //                    `Documents/`, stories `Documents/Stories/`, music
 //                    `Music/`, recordings `Recordings/`, downloads
-//                    `Downloads/`. A kind's name is what every verb and every
+//                    `Downloads/`, roms `Roms/`. A kind's name is what every verb and every
 //                    caller takes; its folder is where it lives on disk
 //                    (moy_store_base.FILE_KIND_DIRS restates it).
 //   the kinds        drawings (.moyimg), docs (.md), sprites (.moygfx), music
@@ -18,7 +18,7 @@
 //                    loads, saves (its item made on need) and deletes (unkept)
 //                    by that name, and the item lists, renames, duplicates and
 //                    goes to the trash whole.
-//   a whole kind     downloads holds any file under its own WHOLE name, any
+//   a whole kind     downloads and roms hold any file under its own WHOLE name, any
 //                    extension: a name is kept as it is given, never slugged,
 //                    and refused where it is no one file's (a `/` or `\`, a
 //                    leading dot, a control character, a `.tmp` the store
@@ -88,7 +88,7 @@
 #define MOY_UF_NONE (-1)
 #define MOY_UF_BAD (-2)
 #define MOY_UF_NAME_MAX 255u        // a stored name's bytes
-#define MOY_UF_KINDS 7
+#define MOY_UF_KINDS 8
 #define MOY_UF_TRASH_KEEP 50u
 #define MOY_UF_HISTORY_KEEP 32u
 // The layout's names: the default root, and the folders and suffixes under it.

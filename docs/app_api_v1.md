@@ -1441,7 +1441,7 @@ user's folders below.
 
 **Files** (`files` / `files:<folder>`): one of the user's shared folders,
 the ones the Files app shows: `files:documents` (the default),
-`files:pictures`, `files:music`, `files:recordings`; asking for two is a
+`files:pictures`, `files:music`, `files:recordings`, `files:roms`; asking for two is a
 manifest error, and one the console has none of refuses the launch. The
 verbs are `files.list`, `load_text`/`save_text`, `load`/`save`, `rename`,
 `delete` (to the trash, answering the name the trash holds it as;

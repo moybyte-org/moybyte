@@ -1,14 +1,15 @@
-"""Play a built Retro-Go cart on the host console, headless, and save frames.
+"""Play the built Retro-Go cart on the host console, headless, and save frames.
 
-    python3 experiments/retro_go/run_host.py gbc ROM [--frames N] [--every K]
-        [--press FRAME:BUTTON ...] [--out DIR]
+    python3 experiments/retro_go/run_host.py ROM... [--frames N] [--every K]
+        [--press FRAME:BUTTON ...] [--wasm] [--fast] [--out DIR]
 
-Copies <core>.moy with ROM as its rom file into a fresh carts folder, opens
-it in the host Player as the native module (its full access consented) or,
-with --wasm, as the wasm module,
-steps N frames of 1/60 s in real time (--fast: unpaced) and writes every K-th frame as DIR/frame_<n>.png,
-the console's own canvas read as RGB565. A press holds BUTTON (left, right,
-up, down, a, b, run) for the twelve frames from FRAME.
+Puts retro_go.moy in a fresh carts folder and the ROMs in its console's Roms
+folder, opens the cart (its library) in the host Player, its full access
+consented, and steps N frames of 1/60 s in real time (--fast: unpaced),
+writing every K-th frame as DIR/frame_<n>.png, the console's own canvas read
+as RGB565. A press holds BUTTON (left, right, up, down, a, b, run) for the
+twelve frames from FRAME: A on a ROM opens it, which runs its system's module,
+native, or its wasm one with --wasm.
 """
 
 import argparse
@@ -42,8 +43,7 @@ def png(canvas, path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("core")
-    ap.add_argument("rom")
+    ap.add_argument("roms", nargs="+")
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--every", type=int, default=0)
     ap.add_argument("--press", action="append", default=[])
@@ -59,17 +59,21 @@ def main():
     tmp = tempfile.mkdtemp(prefix="retro_go_")
     root = os.path.join(tmp, "carts")
     host_app.moy_carts.ensure_dirs(root)
-    dst = os.path.join(root, args.core + ".moy")
-    shutil.copytree(os.path.join(HERE, args.core + ".moy"), dst)
-    shutil.copy(args.rom, os.path.join(dst, "rom." + args.core))
+    dst = os.path.join(root, "retro_go.moy")
+    shutil.copytree(os.path.join(HERE, "retro_go.moy"), dst)
+    from moy_store_base import files_root
+    roms = os.path.join(files_root(root), "Roms")
+    os.makedirs(roms, exist_ok=True)
+    for rom in args.roms:
+        shutil.copy(rom, roms)
+    with open(os.path.join(dst, "manifest.json")) as f:
+        man = json.load(f)
     if args.wasm:
         for f in os.listdir(dst):
             if f.endswith(".elf"):
                 os.remove(os.path.join(dst, f))
-    with open(os.path.join(dst, "manifest.json")) as f:
-        man = json.load(f)
-    if args.wasm:
-        man["moybyte"]["native"] = [c for c in man["moybyte"]["native"] if c != "host"]
+        for m in man["moybyte"]["modules"].values():
+            m["native"] = [c for c in m["native"] if c != "host"]
         with open(os.path.join(dst, "manifest.json"), "w") as f:
             json.dump(man, f)
     os.makedirs(args.out, exist_ok=True)
@@ -84,7 +88,6 @@ def main():
         ws.consent.opt(app_perms.app_id(man), "full_access", True)
         quiesce(ws)
         open_cart(ws, man["title"])
-        player = ws.run.player
         drv = make_drv(ws)
         t0 = time.monotonic()
         for n in range(args.frames):
@@ -96,6 +99,7 @@ def main():
                 wait = t0 + (n + 1) / 60.0 - time.monotonic()
                 if wait > 0:
                     time.sleep(wait)
+            player = ws.run.player
             if player.cart_error is not None:
                 sys.exit("cart error: %s" % player.cart_error)
             if args.every and (n + 1) % args.every == 0:

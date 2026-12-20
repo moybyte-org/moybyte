@@ -164,6 +164,10 @@ moycore_files_t *moycore_files_open(const char *dir, const char *writable, size_
         memcpy(s->writable, writable, n);
         s->writable[n] = 0;
         s->writable[n + 1] = 0;
+        // A folder grant rides the list (moy_files.h, A FOLDER GRANT).
+        n = moy_files_mounts_take(dir, s->writable, n);
+        s->writable[n] = 0;
+        s->writable[n + 1] = 0;
     }
     fop_t q = { OP_OPEN, s, NULL, NULL, 0, 0, NULL, 0, 0 };
     fop(&q);

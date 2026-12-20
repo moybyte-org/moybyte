@@ -448,6 +448,8 @@ def _files_lib():
                 ("moy_files_name", [_P, _C, _S, _U32, _C, _U32], ctypes.c_int32),
                 ("moy_files_read", [_P, _C, _U32, _C, _U32], ctypes.c_int32),
                 ("moy_files_read_written", [_P, _C, _S, _U32, _C, _U32], ctypes.c_int32),
+                ("moy_files_mount", [_C, _C, _C], ctypes.c_int),
+                ("moy_files_mounts_take", [_C, _C, _S], _S),
                 ("moy_store_host_live", [], ctypes.c_long)):
             f = getattr(d, name)
             f.argtypes = args

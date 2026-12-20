@@ -34,6 +34,7 @@ static const struct {
     { "recordings", "", "recording", "Recordings", 1, 0 },
     { "stories", "", "story", "Documents/Stories", 1, 0 },
     { "downloads", "", "download", "Downloads", 0, 1 },
+    { "roms", "", "rom", "Roms", 0, 1 },
 };
 #define DOCS 1
 

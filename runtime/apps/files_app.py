@@ -54,6 +54,7 @@ DOCUMENTS = "documents"
 PICTURES = "pictures"
 MUSIC = "music"
 DOWNLOADS = "downloads"
+ROMS = "roms"
 TRASH = "trash"
 
 # The places, in the side's order: key, label, icon, and the store kinds a
@@ -66,6 +67,7 @@ PLACES = (
     (PICTURES, "Pictures", "paint", ("drawings", "sprites")),
     (MUSIC, "Music", "music", ("music", "recordings")),
     (DOWNLOADS, "Downloads", "arrow_down", ("downloads",)),
+    (ROMS, "Roms", "game", ("roms",)),
     (THEMES, "Themes", "wallpaper", ()),
     (TRASH, "Trash", "trash", ()),
 )
@@ -78,6 +80,7 @@ KIND_OF = {
     "music": ("Song", "music"),
     "recordings": ("Recording", "music"),
     "downloads": ("File", "doc"),
+    "roms": ("ROM", "game"),
 }
 # A download's, by its extension: our formats and the vault's by name, any
 # other by its extension in capitals (KIND_OF's "File" where it has none).
@@ -122,7 +125,7 @@ def _cap(word):
 def kind_of(kind, name):
     """What a `kind` file named `name` is called as its kind, and its icon:
     a download's by its extension."""
-    if kind == DOWNLOADS:
+    if kind == DOWNLOADS or kind == ROMS:
         ext = _modes.ext_of(name)
         got = DOWNLOAD_KIND.get(ext)
         if got is not None:
@@ -678,7 +681,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             return self.THEME_ACTIONS
         if place == TRASH:
             return self.TRASH_ACTIONS
-        if kind == DOWNLOADS:
+        if kind == DOWNLOADS or kind == ROMS:
             return self.DOWNLOAD_ACTIONS
         if kind == "drawings":
             return self.PICTURE_ACTIONS

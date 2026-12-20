@@ -12,6 +12,91 @@
 #define DONE "~done"
 #define SUFFIX 5                        // strlen(PART), strlen(DONE)
 #define FULL 512                        // the longest full path a session composes
+#define MOUNT_PREFIX 24
+
+// -- the folder grants ---------------------------------------------------------
+
+#define CART_MOUNTS 2                   // the grants one session reads
+
+static struct {
+    char cart[FULL], prefix[MOUNT_PREFIX], dir[FULL];
+} s_mounts[MOY_FILES_MOUNTS];
+
+static size_t cart_len(const char *cart_path) {
+    size_t n = strlen(cart_path);
+    while (n > 0 && cart_path[n - 1] == '/') {
+        n--;
+    }
+    return n;
+}
+
+static int is_cart(int i, const char *cart_path, size_t n) {
+    return s_mounts[i].cart[0] && strlen(s_mounts[i].cart) == n
+           && memcmp(s_mounts[i].cart, cart_path, n) == 0;
+}
+
+int moy_files_mount(const char *cart_path, const char *prefix, const char *dir) {
+    size_t n = cart_len(cart_path);
+    if (dir == NULL) {
+        for (int i = 0; i < MOY_FILES_MOUNTS; i++) {
+            if (is_cart(i, cart_path, n)) {
+                s_mounts[i].cart[0] = 0;
+            }
+        }
+        return 0;
+    }
+    if (n >= FULL || !*prefix || strlen(prefix) >= MOUNT_PREFIX || strlen(dir) >= FULL) {
+        return -1;
+    }
+    int i = 0;
+    while (i < MOY_FILES_MOUNTS && s_mounts[i].cart[0]) {
+        i++;
+    }
+    if (i == MOY_FILES_MOUNTS) {
+        memmove(&s_mounts[0], &s_mounts[1], sizeof(s_mounts[0]) * (MOY_FILES_MOUNTS - 1));
+        i = MOY_FILES_MOUNTS - 1;
+    }
+    memcpy(s_mounts[i].cart, cart_path, n);
+    s_mounts[i].cart[n] = 0;
+    strcpy(s_mounts[i].prefix, prefix);
+    strcpy(s_mounts[i].dir, dir);
+    return 0;
+}
+
+size_t moy_files_mounts_take(const char *cart_path, char *list, size_t n) {
+    size_t o = 0, i = 0;
+    moy_files_mount(cart_path, "", NULL);
+    while (i < n) {
+        size_t e = i;
+        while (e < n && list[e]) {
+            e++;
+        }
+        char *sep = memchr(list + i, MOY_FILES_MOUNT_SEP, e - i);
+        if (sep != NULL && sep > list + i && (size_t)(sep - list - i) < MOUNT_PREFIX
+            && e - (size_t)(sep + 1 - list) < FULL) {
+            char prefix[MOUNT_PREFIX], dir[FULL];
+            memcpy(prefix, list + i, (size_t)(sep - list - i));
+            prefix[sep - list - i] = 0;
+            memcpy(dir, sep + 1, e - (size_t)(sep + 1 - list));
+            dir[e - (size_t)(sep + 1 - list)] = 0;
+            moy_files_mount(cart_path, prefix, dir);
+        } else if (sep == NULL) {
+            if (o != i) {
+                memmove(list + o, list + i, e - i);
+            }
+            o += e - i;
+            if (e < n) {
+                list[o++] = 0;
+            }
+        }
+        i = e + 1;
+    }
+    while (o > 0 && list[o - 1] == 0) {
+        o--;
+    }
+    memset(list + o, 0, n - o);
+    return o;
+}
 
 // -- the key -------------------------------------------------------------------
 
@@ -227,6 +312,10 @@ static void bset_free(bset_t *s) {
 struct moy_files {
     char cart[FULL];
     char dir[FULL];
+    struct {
+        char prefix[MOUNT_PREFIX];      // a grant's (moy_files_mount), "" for none
+        char dir[FULL];
+    } m[CART_MOUNTS];
     bset_t written;
     bset_t shipped;                     // the cart folder's own, walked once
     bset_t names;                       // shipped and written, built on demand
@@ -377,6 +466,13 @@ moy_files_t *moy_files_open(const char *cart_path) {
     }
     memcpy(f->cart, cart_path, n);
     f->cart[n] = 0;
+    for (int i = 0, k = 0; i < MOY_FILES_MOUNTS && k < CART_MOUNTS; i++) {
+        if (is_cart(i, f->cart, n)) {
+            strcpy(f->m[k].prefix, s_mounts[i].prefix);
+            strcpy(f->m[k].dir, s_mounts[i].dir);
+            k++;
+        }
+    }
     recover(f);
     return f;
 }
@@ -452,7 +548,22 @@ static int32_t held_read(moy_files_t *f, const char *full, uint32_t offset, uint
 int32_t moy_files_read(moy_files_t *f, const char *name, uint32_t offset, uint8_t *dst,
                        uint32_t len) {
     char full[FULL];
-    int w = snprintf(full, sizeof(full), "%s/%s", f->cart, name);
+    int w = -1;
+    for (int i = 0; i < CART_MOUNTS && w < 0; i++) {
+        const char *p = f->m[i].prefix;
+        size_t pn = strlen(p);
+        if (pn == 0) {
+            continue;
+        }
+        if (p[pn - 1] != '/' && strcmp(name, p) == 0) {
+            w = snprintf(full, sizeof(full), "%s", f->m[i].dir);      // one file
+        } else if (p[pn - 1] == '/' && strncmp(name, p, pn) == 0) {
+            w = snprintf(full, sizeof(full), "%s/%s", f->m[i].dir, name + pn);
+        }
+    }
+    if (w < 0) {
+        w = snprintf(full, sizeof(full), "%s/%s", f->cart, name);
+    }
     if (w < 0 || (size_t)w >= sizeof(full)) {
         return 0;
     }
@@ -602,6 +713,15 @@ int32_t moy_files_name(moy_files_t *f, const uint8_t *prefix, size_t pn, uint32_
                        uint8_t *dst, uint32_t cap) {
     if (!f->walked) {
         walk(f, f->cart, (const uint8_t *)"", 0, 0);
+        for (int i = 0; i < CART_MOUNTS; i++) {
+            const char *p = f->m[i].prefix;
+            size_t pn = strlen(p);
+            if (pn && p[pn - 1] == '/') {
+                walk(f, f->m[i].dir, (const uint8_t *)p, pn, 0);
+            } else if (pn) {
+                bset_add(&f->shipped, (const uint8_t *)p, pn);
+            }
+        }
         f->walked = 1;
     }
     if (!f->listed) {

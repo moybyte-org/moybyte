@@ -1,0 +1,25 @@
+{
+  "format": "moy-1",
+  "title": "Retro-Go",
+  "id": "local.retro_go",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 96,
+  "canvas": "320x240",
+  "fps": 60,
+  "input": ["buttons"],
+  "extensions": ["moybyte.app"],
+  "description": "Retro-Go's emulators: a library of the ROMs in Roms, each played by its system's module.",
+  "moybyte": {
+    "type": "game",
+    "permissions": ["files:roms", "full_access"],
+    "handles": ["application/x-gameboy-rom", "application/x-gameboy-color-rom",
+                "application/x-nes-rom"],
+    "modules": {
+      "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
+              "native": ["host", "esp32s3", "esp32p4"]},
+      "nes": {"types": ["application/x-nes-rom"],
+              "native": ["host", "esp32s3", "esp32p4"]}
+    }
+  }
+}
