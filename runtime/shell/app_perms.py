@@ -95,9 +95,8 @@ asks for `full_access` too where its native module runs (`perms_of`,
 `tier_of`); where that is the user's choice (`native_choice`), the record's
 `full_access`, consented and on, is the choice (`native_opted`)."""
 
-import json as _json
-
 import moy_app as _moy_app
+from moy_spine import Settings as _Rows
 from moy_store_base import is_builtin, id_in_folder, vendor, api_of, api_above, API_LEVEL
 from moy_seed import is_addon as _is_addon
 
@@ -771,12 +770,13 @@ class Consent:
     read once and written on every change, and the checks of this console:
     `services()` answers the services it holds.
 
-    What it keeps in RAM is the records' JSON text, one string, which each
-    read parses for the moment it needs them: kept as a dict, a record a
+    What it keeps in RAM is a row of the spine's own (`moy_spine.Settings`,
+    never saved), made with it: the records live in C, and each read makes
+    the dict it needs for that moment. Kept as a Python dict, a record a
     cart's install or first run made was a dict, a list and strings on the
-    gc heap for the rest of the boot, wherever the heap had room then
-    (#456's gc walk found them splitting the P4's top area). A write makes
-    the text again."""
+    gc heap for the rest of the boot, wherever the heap had room then; kept
+    as one string, that string was made again at each write (#456's gc walk
+    found both splitting the P4's top area)."""
 
     def __init__(self, store, services=None, key=KEY, saving=None, changed=None):
         self._store = store
@@ -784,7 +784,7 @@ class Consent:
         self._key = key
         self._saving = saving         # () -> the store's stepped save (SystemStore.save_steps)
         self._changed = changed       # (aid) -> None: an app's permissions changed (`regrant`)
-        self._text = None             # the records as JSON, or None before the first read
+        self._ram = _Rows(None)       # the records read last, in its row `key`
 
     def check(self, cart, install=False):
         """`check` for `cart` on this console: at launch under its record
@@ -817,28 +817,31 @@ class Consent:
 
     def _all(self):
         """The records, a dict made for the caller: changing it changes
-        nothing until `_keep` (`_put`, `_put_steps`)."""
-        if self._text is None:
-            try:
-                d = self._store.get(self._key)
-            except Exception:  # noqa: BLE001 -- an unreadable slot is no record
-                d = None
-            d = d if isinstance(d, dict) else {}
-            gone = [aid for aid in d if _is_addon(aid)]
-            for aid in gone:
-                del d[aid]
-            self._text = _json.dumps(d)
-            if gone:
-                self._put(d)
+        nothing until `_put` or `_put_steps`."""
+        d = self._ram.get(self._key)
+        if d is not None:
             return d
-        return _json.loads(self._text)
+        try:
+            d = self._store.get(self._key)
+        except Exception:  # noqa: BLE001 -- an unreadable slot is no record
+            d = None
+        d = d if isinstance(d, dict) else {}
+        gone = [aid for aid in d if _is_addon(aid)]
+        for aid in gone:
+            del d[aid]
+        self._ram.set(self._key, d, False)
+        if gone:
+            self._put(d)
+        return d
 
     def load(self):
-        """The records read now (a console's start, before its desk is idle)."""
+        """The records read again from the store now: a console's start,
+        once the store's rows are loaded and before its desk is idle."""
+        self._ram.delete(self._key)
         self._all()
 
     def _put(self, d):
-        self._text = _json.dumps(d)
+        self._ram.set(self._key, d, False)
         self._store.set(self._key, d)
 
     def _put_steps(self, d):
@@ -847,7 +850,7 @@ class Consent:
         if self._saving is None:
             self._put(d)
             return
-        self._text = _json.dumps(d)
+        self._ram.set(self._key, d, False)
         self._store.set(self._key, d, False)
         yield from self._saving()
 
@@ -874,7 +877,7 @@ class Consent:
         `push_cart.consent_give_back`). Each app whose record moved is
         regranted; returns their ids."""
         old = self.records()
-        self._text = None
+        self._ram.delete(self._key)
         new = self.records()
         moved = sorted(a for a in set(old) | set(new) if old.get(a) != new.get(a))
         if self._changed is not None:

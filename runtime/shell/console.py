@@ -1174,7 +1174,6 @@ class Workstation:
         self.consent = _app_perms.Consent(self.system, lambda: have,
                                           saving=self.prefs.save_steps,
                                           changed=lambda aid: _app_perms.regrant(self, aid))
-        self.consent.load()
         self.wallpaper_guard = CrashGuard(self.system, key=WALLPAPER_KEY)
         # Desktop wallpaper (#28): a chosen wallpaper-type cart compiled into its
         # own namespace and run (its _draw, optionally _update) as the BACKDROP each

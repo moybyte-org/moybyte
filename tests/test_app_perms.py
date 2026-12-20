@@ -274,7 +274,7 @@ def _held(c):
     """The objects the records hold in RAM: everything reachable from the
     Consent but its store and callbacks."""
     import gc as _gc
-    skip = {id(c._store), id(c._services), id(c._saving), id(c._changed)}
+    skip = {id(c._store), id(c._services), id(c._saving), id(c._changed), id(c._ram)}
     seen, todo = set(), [c.__dict__]
     while todo:
         o = todo.pop()
@@ -288,7 +288,7 @@ def _held(c):
 
 def test_the_records_keep_no_object_for_each_app():
     """Each cart installed or made here adds a record, and what the records
-    keep in RAM is one string, made again at each write: a dict, a list and
+    keep in RAM is a row in C (`moy_spine.Settings`): a dict, a list and
     strings per app, kept for the boot wherever the gc heap had room, split
     its free space (#456). Reads answer the same."""
     sizes = {}
@@ -299,11 +299,24 @@ def test_the_records_keep_no_object_for_each_app():
             c.record("a.app%d" % i, ["graphics", "prefs"])
             c.made("m.app%d" % i)
             c.turn("a.app%d" % i, "prefs", False)
-        assert isinstance(c._text, str)
         assert c.get("a.app0") == {"perms": ["graphics", "prefs"], "off": ["prefs"]}
         assert len(c.ids()) == 2 * n
         sizes[n] = _held(c)
     assert sizes[40] == sizes[1], sizes
+
+
+def test_the_records_a_start_loads_are_the_rows_it_read():
+    """The console makes its Consent before the store's rows are read, and
+    loads the records once they are (`console_spine`): a write after it keeps
+    every record the rows held."""
+    store = _Store()
+    c = P.Consent(store)
+    c.get("x.y")                                         # a read before the rows
+    store["consent"] = {"a.b": {"perms": ["prefs"], "off": ["prefs"]}}
+    c.load()
+    c.made("c.d")
+    assert store["consent"] == {"a.b": {"perms": ["prefs"], "off": ["prefs"]},
+                                "c.d": {"perms": None, "off": []}}
 
 
 def test_a_row_written_beside_the_records_is_read_again_and_its_apps_regranted():
