@@ -891,6 +891,10 @@ class Player(PlayerDiag):
         self.ns = None
         self.update = None
         self.draw = None
+        # ...and the run's other bound methods, which hold the dead run (a
+        # Lua run's whole object graph) until the next launch replaces them.
+        self._flag_put = None
+        self._pmem_read = None
         self._restore_bg = None
         # ...and the run's verbs, which its next launch points anew, let go
         # of this one's world (cart_api.release_api).
@@ -1181,8 +1185,10 @@ class Player(PlayerDiag):
             code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
         if self.netplay is not None:
             # The desync check's world digest, when the link has it armed:
-            # the cart's globals entering a checkpoint frame.
-            self.netplay.world = lambda: _world_text(ns)
+            # the cart's globals entering a checkpoint frame. The names here
+            # before the cart runs are the console's.
+            api = set(ns)
+            self.netplay.world = lambda: _world_text(ns, api)
         try:
             t4 = _ticks_ms()
             if code is None and not mpy:

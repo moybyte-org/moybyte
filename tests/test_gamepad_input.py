@@ -809,11 +809,11 @@ def test_a_usb_pad_steps_the_home_and_plays_star_catcher_with_btn(tmp_path, monk
         assert select_on_home(ws, "Star Catcher") is not None
         frame(ds4(buttons=1 << 1))                              # Cross: a
         frame(ds4(), n=10)
-        assert ws.run.player.ns is not None and "bx" in ws.run.player.ns
+        assert ws.run.player.ns is not None and "basket_x" in ws.run.player.ns
         assert ws.cart_error is None, ws.cart_error
-        bx = ws.run.player.ns["bx"]
+        x = ws.run.player.ns["basket_x"]
         frame(ds4(hat=6), n=10)                                 # left, held
-        assert ws.run.player.ns["bx"] < bx, "btn('left') from the pad's d-pad"
+        assert ws.run.player.ns["basket_x"] < x, "btn('left') from the pad's d-pad"
         frame(ds4(), n=2)
     finally:
         N.console(False)

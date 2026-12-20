@@ -344,6 +344,46 @@ uint32_t moy_kmem_sram_free(void) {
     return (uint32_t)heap_caps_get_free_size(SRAM_DMA_CAPS);
 }
 
+// THE LANDING. A board without PSRAM has one internal heap, whose largest free
+// run is what a page, a Terminal or a service is admitted against. ESP-IDF's
+// heap (TLSF) gives a block from the smallest free block that holds it, and
+// once start has made everything it keeps, no free block between a few
+// hundred bytes and the run is left: a small block that lasts, made later, is
+// cut from the run. When a request's buffers hold the run's foot at that
+// moment, the block stays in the middle of the run when they go. The WiFi
+// driver makes one at a time no code chooses: each group-key rekey the access
+// point sends makes the new key's block (ppInstallKey, 184 bytes), and on the
+// C3 one split the run until the next reset (2026-12-19). The
+// landing is a free hole of MOY_KMEM_LANDING to MOY_KMEM_LANDING + LANDING_ALIGN
+// bytes cut from the run's foot, with a block of a few bytes above it that is
+// never freed, so the hole never joins the run again: the smallest free block
+// a late small block finds is then the hole. It is cut by taking the hole's
+// bytes, then a block on the next LANDING_ALIGN boundary above them (the only
+// free block with room for that alignment is the run, whose foot the hole is,
+// so it lands right above the hole; the bytes between join the hole), then
+// giving the hole's bytes back. Where the fence lands anywhere else, nothing is
+// kept and the answer is 0.
+#define LANDING_ALIGN 1024u
+
+uint32_t moy_kmem_landing(void) {
+#ifdef MOY_HAS_PSRAM
+    return 0;
+#else
+    uint8_t *hole = heap_caps_malloc(MOY_KMEM_LANDING, SRAM_DMA_CAPS);
+    uint8_t *fence = hole != NULL ? heap_caps_aligned_alloc(LANDING_ALIGN, 4u, SRAM_DMA_CAPS)
+                                  : NULL;
+    uint32_t cut = fence != NULL && fence > hole
+                   && fence <= hole + MOY_KMEM_LANDING + LANDING_ALIGN + 64u
+                       ? (uint32_t)(fence - hole) : 0u;
+    heap_caps_free(hole);
+    if (cut == 0u) {
+        heap_caps_free(fence);
+    }
+    return cut;
+#endif
+}
+
+
 // The pieces' table is a block made at the lever's first use, so an image
 // whose tests never pull it holds no static DRAM for it (the C3's pin,
 // firmware/esp32c3_zero/board.toml).

@@ -318,7 +318,12 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
         if (ink >= 0)
             moy_ui_over_put(o, MOY_UI_OV_INK, &ink);
     }
-    if (N->t_icon >= 0) {
+    if (N->kind == UIT_BUTTON && (N->btn & BT_MENU)) {
+        // look="menu": a down chevron after its label, the menu it opens
+        int32_t one = 1;
+        moy_ui_over_put(o, MOY_UI_OV_TRAIL, &one);
+        moy_ui_api_icon(c, span_of("down", 4));
+    } else if (N->t_icon >= 0) {
         uint32_t n, at = uit_tmpl_render(e, N->t_icon, model, row, &n);
         if (n)
             moy_ui_api_icon(c, sspan(e, at, n));
@@ -1415,6 +1420,8 @@ static void draw_field(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
         moy_ui_over_put(&o, MOY_UI_OV_NAME, &one);      // keys="name"
     if (N->lit & NL_NUMBER)
         moy_ui_over_put(&o, MOY_UI_OV_NUMBER, &one);    // keys="number"
+    if (N->cur >= 0 && uit_cond_eval(e, N->cur, model, row))
+        moy_ui_over_put(&o, MOY_UI_OV_PICKED, &one);    // selected=
     if (N->t_aux >= 0)
         moy_ui_over_text(&o, MOY_UI_OV_HINT, sspan(e, ha, hn));
     int32_t r = moy_ui_api_field(c, s, sspan(e, la, ln), (uint8_t *)D->buf, max, len, &o);
@@ -3437,7 +3444,27 @@ static void tabs_in(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, co
         moy_ui_over_put(&o, MOY_UI_OV_MARK, &zero);     // tabs the band names: no stop, so no mark
         e->page_tabs_now = (int16_t)k;
     }
+    uint32_t ilen = 0, icons = 0;
+    if (N->t_main >= 0) {
+        // icons= over a row_of: each row's icon before its word, an image's text (`own:KEY`) a
+        // picture the front end draws in the icon's box
+        int m = e->slots[N->slot].model;
+        icons = e->scratch.n;
+        for (int r = 0; r < e->slots[m].nrows; r++) {
+            uint32_t n;
+            uit_tmpl_render(e, N->t_main, m, r, &n);
+        }
+        ilen = e->scratch.n > icons ? e->scratch.n - icons - 1 : 0;
+        moy_ui_over_text(&o, MOY_UI_OV_ICONS, sspan(e, icons, ilen));
+    }
     int got = moy_ui_api_choice(c, s, 9, span_of("", 0), (const uint8_t *)e->scratch.p + items, len, at, &o);
+    for (int i = 0, p = (int)icons; ilen && e->pic_fn && i < count; i++) {
+        size_t n = strlen(e->scratch.p + p);
+        int32_t r[12] = {0, 0, 0, 0, band[0], band[1], band[2], band[3], 0, 0, 0, 0};
+        if (n && memchr(e->scratch.p + p, ':', n) && moy_ui_api_tab_icon(c, s, i, r))
+            e->pic_fn(e->pic_ud, k, e->scratch.p + p, n, r);
+        p += (int)n + 1;
+    }
     if (got >= 0 && got < count && got != at) {
         const char *v = seg_key(e, N, got);
         wrote_text(e, k, v, strlen(v), "from", N->on);
@@ -3548,6 +3575,10 @@ static UIT_OWN_FRAME void draw_table(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         int32_t part[2] = {0, rh > 0 ? rh : 1}, one = 1;
         moy_ui_over_put(&o, MOY_UI_OV_PART, part);
         moy_ui_over_put(&o, MOY_UI_OV_BAR, &one);
+    }
+    if (N->lit & TB_PEEK) {
+        int32_t one = 1;
+        moy_ui_over_put(&o, MOY_UI_OV_PEEK, &one);      // look="peek": its cut row flat
     }
     int32_t out[2] = {at, 0};
     moy_ui_api_table(c, s, span_of("", 0), (const uint8_t *)B->p, cols_n, (const uint8_t *)B->p + cols_n,
@@ -3683,6 +3714,8 @@ static int button_kind(uit_t *e, int k, int model, int row)
 static int btn_icon(uit_t *e, int k, int model, int row)
 {
     const uit_node_t *N = NODE(k);
+    if (N->btn & BT_MENU)
+        return 1;                   // look="menu": its chevron
     if (N->t_icon < 0)
         return N->act >= 0 && uit_str(e, e->acts[N->act].icon)[0];
     uint32_t ni, mark = e->scratch.n;
@@ -3847,7 +3880,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
 // row of the stack, as tall as its tallest. A button takes its natural width (unless grow=), a
 // picture its side and its margin, a rule a line down the row between its neighbours, a label
 // after the row's filler its text's width; the filler
-// (a grow= button, else the first other child) takes the width left. A row whose children all
+// (a grow= button, else the first other child but a size="text" label) takes the width left. A row whose children all
 // take their own widths centres them; pad= sets it in from either side. A group in it is a
 // column, its children one under the next from its cell's top (a button its natural width);
 // every other child is centred down the row.
@@ -3947,6 +3980,18 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         return out[3];
     case UIT_GROUP:
         return col_h_at(e, c, s, g, model, row, x, y, w);
+    case UIT_GRID: {                    // a grid: its h=, else its rows a row tall, its gaps and pads
+        if (G->t_aux >= 0)
+            return len_of(e, G->t_aux, model, row, 0);
+        int32_t rows = G->lit >> 4;
+        return rows * h_row(e) + (rows > 1 ? (rows - 1) * gap_px(e, G->nbtn) : 0) + 2 * gap_px(e, G->btn);
+    }
+    case UIT_CELLS: {                   // a palette's cells: its rows of side= squares
+        int32_t count = prop_int(e, g, "count", model, row), cols = prop_int(e, g, "cols", model, row);
+        int32_t side = prop_int(e, g, "side", model, row) * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
+        count = count ? count : 64, cols = cols ? cols : 8;
+        return (count + cols - 1) / cols * (side ? side : 12 * ((e->flags & UIT_F_DESK) ? 1 : e->fs));
+    }
     case UIT_ROW:                       // a row in a column: its cells' height in the cell
         moy_ui_api_at(c, x, y, w, 0);
         return flow_row(e, c, s, g, model, row, 1);
@@ -4085,6 +4130,14 @@ static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         draw_canvas_at(e, c, s, g, model, row);
         return;
     }
+    if (kind == UIT_GRID) {
+        int32_t was[4];                 // a grid lays its cells out in its rect
+        memcpy(was, e->rect, sizeof was);
+        memcpy(e->rect, r, sizeof was);
+        draw_grid(e, c, s, g, model, row);
+        memcpy(e->rect, was, sizeof was);
+        return;
+    }
     if (kind == UIT_PICTURE) {
         int32_t m = pic_margin(e);
         moy_ui_api_at(c, r[0] - m, r[1], r[2] + m, r[3]);
@@ -4211,7 +4264,8 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     }
     for (int i = 0; i < n && fill < 0; i++)
         if (NODE(kids[i])->kind != UIT_BUTTON && NODE(kids[i])->kind != UIT_PICTURE &&
-            NODE(kids[i])->kind != UIT_RULE && NODE(kids[i])->kind != UIT_STEPPER)
+            NODE(kids[i])->kind != UIT_RULE && NODE(kids[i])->kind != UIT_STEPPER &&
+            !(NODE(kids[i])->kind == UIT_LABEL && (NODE(kids[i])->nbtn & LT_TEXT)))
             fill = i;
     for (int i = 0; i < n; i++) {
         int g = kids[i], kind = NODE(g)->kind;
@@ -5934,7 +5988,9 @@ static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int 
             continue;
         }
         kids[n] = (int16_t)g, km[n] = (int16_t)model, kr[n] = (int16_t)row;
-        hs[n] = fixed_h(e, g);
+        // a card (a group of look="card") as tall as its rows on it, a column down the stack
+        hs[n] = kind == UIT_GROUP && NODE(g)->lit == 1 ? col_h_at(e, c, s, g, model, row, r[0], r[1], r[2])
+                                                       : fixed_h(e, g);
         if (kind == UIT_ROW && (NODE(g)->lit & RW_WRAP) && hs[n] > 0)
             hs[n] *= row_lines(e, g, model, row, r[2], hs[n]);     // a wrap= row: a line each
         if (hs[n] > 0)
@@ -5968,7 +6024,13 @@ static void stack(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int 
             }
             put_cell(e, kids[i], km[i], kr[i], cell);   // a column's cell: its row's (`uit_rect`)
         }
-        place_at(e, c, s, kids[i], km[i], kr[i], cell);
+        if (NODE(kids[i])->kind == UIT_GROUP && NODE(kids[i])->lit == 1) {
+            put_rect(e, kids[i], cell);
+            if (!e->placing)
+                col_draw(e, c, s, kids[i], km[i], kr[i], cell);     // a card: its rows on it
+        } else {
+            place_at(e, c, s, kids[i], km[i], kr[i], cell);
+        }
         y += kh;
     }
     if (e->placing)

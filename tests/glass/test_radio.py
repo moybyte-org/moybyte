@@ -325,3 +325,8 @@ def test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it(board):
     for free, largest in seen[1:]:
         assert free >= first[0] - LOBBY_CYCLE_SRAM_DRIFT, seen
         assert largest >= first[1] - LOBBY_CYCLE_SRAM_DRIFT, seen
+    # The link's own tasks end with it: the P4's ESP-NOW TX task (modmoy_c6.c)
+    # kept for the boot sat wherever internal SRAM had room at the first
+    # link, parting its largest block for good.
+    tasks = (board.cmd("sram", wait_for="SRAM", timeout=20) or "").partition("tasks=")[2]
+    assert "moyc6_tx:" not in tasks, tasks

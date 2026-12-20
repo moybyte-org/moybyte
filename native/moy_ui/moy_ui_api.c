@@ -197,6 +197,15 @@ void moy_ui_over_put(moy_ui_over_t *o, int k, const int32_t *v) {
         case MOY_UI_OV_NUMBER:
             o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_NUMBER : o->flags2 & ~MOY_UI_O2_NUMBER;
             break;
+        case MOY_UI_OV_PEEK:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PEEK : o->flags2 & ~MOY_UI_O2_PEEK;
+            break;
+        case MOY_UI_OV_TRAIL:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_TRAIL : o->flags2 & ~MOY_UI_O2_TRAIL;
+            break;
+        case MOY_UI_OV_PICKED:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PICKED : o->flags2 & ~MOY_UI_O2_PICKED;
+            break;
         default: break;
     }
 }
@@ -4281,6 +4290,7 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         colours(s, o, bt.colors);
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
+        bt.trail = (int16_t)((o->flags2 & MOY_UI_O2_TRAIL) != 0);
         int fl = mua_mark_flags(st, o) | (disabled ? MOY_UI_F_DISABLED : 0);
         if (c->row_slot >= 0 || c->row_glyph >= 0) {
             fl |= MOY_UI_F_ICON;
@@ -4641,9 +4651,10 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         r.value.p = opts;
         r.value.n = (uint16_t)(len > 0xffff ? 0xffff : len);
     }
-    if (kind == MOY_UI_V_SEG) {
+    if (kind == MOY_UI_V_SEG || kind == MOY_UI_V_TABS) {
         r.icons = o->icons;             // each option's icon before its word (o.icons)
     }
+
     if (n > 0) {
         int step = (st & MOY_UI_ST_FOCUS) ? c->step_x : 0;
         if (kind == MOY_UI_V_TABS && c->tab_step && o->disabled != 1) {
@@ -4695,7 +4706,18 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         }
     }
     mua_vrow_draw(c, s, b, stacked, kind, st, o, &r);
+    c->tabs_r = r;
+    c->tabs_b = kind == MOY_UI_V_TABS ? b : (moy_ui_box_t){0, 0, 0, 0};
     return cur;
+}
+
+int moy_ui_api_tab_icon(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int i, int32_t out[4]) {
+    if (c->tabs_b.w <= 0 || i < 0 || i >= c->tabs_r.n) {
+        return 0;
+    }
+    moy_ui_box_t ib = moy_ui_vrow_icon(s, c->tabs_b, &c->tabs_r, i);
+    out[0] = ib.x, out[1] = ib.y, out[2] = ib.w, out[3] = ib.h;
+    return ib.w > 0;
 }
 
 int32_t moy_ui_api_pics(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label, int n,

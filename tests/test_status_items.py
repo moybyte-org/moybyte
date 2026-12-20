@@ -83,6 +83,14 @@ def test_a_change_moves_the_generation_and_allocates_no_record():
     assert it2 in slots, "the records are the preallocated ones"
 
 
+def test_the_post_hook_is_bound_when_moybyte_loads():
+    """The hook is bound with the boot's objects: its bound method lives as
+    long as the console, and made at the first process's end it sat at the
+    top of the P4's gc heap, parting its longest free run for good."""
+    assert moybyte._STATUS is ITEMS
+    assert ITEMS.post == moybyte.WAKES.post
+
+
 def test_the_section_draws_as_its_process(tmp_path):
     ws = build_ws(tmp_path)
     sec = Section()

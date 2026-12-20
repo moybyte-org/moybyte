@@ -215,9 +215,12 @@ def is_unseeded(man):
     """Whether the seed cart whose manifest is `man` is an official cart no
     store is seeded with (`"moybyte": {"seed": false}`,
     moy_store_base.unseeded, which the store's seed reads too): its
-    release's index lists it (tools/web_pack.py) and a cable flash keeps a
-    store's copy current (tools/board_flash.py), but no console image,
-    browser bundle or host store is seeded with it."""
+    release's index lists it (tools/web_pack.py) and Get Carts updates a
+    store's copy from it; a Zero's cable flash brings its store's copy to
+    the tree's (tools/board_flash.py install_carts), a console board's
+    leaves it as it is (a tool that runs one pushes it, push_cart.
+    push_fixtures); no console image, browser bundle or host store is seeded
+    with it."""
     return unseeded(man)
 
 

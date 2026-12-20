@@ -133,7 +133,7 @@ def test_the_start_option_opens_the_editor_on_code(tmp_path, base):
     assert home["tab"] != "code", "a plain visit must boot to the home: %r" % home["tab"]
     got, out = _load(tmp_path, base, tmp_path / "chrome_edit", EDIT, "dark", "edit")
     assert got["tab"] == "code", out[-2000:]
-    assert got["code"][0].startswith("# Star Catcher"), got["code"]
+    assert got["code"][0].startswith("# STAR CATCHER"), got["code"]
 
 
 def test_the_start_option_works_on_the_handheld_and_leaves_to_the_home(tmp_path, base):
@@ -173,9 +173,9 @@ def test_the_start_option_opens_the_visitors_edits(tmp_path, base):
         {"js": "document.getElementById('cv').focus(), 'focused'"},
         {"key": "q"}, {"key": "q"}, {"wait": 400},
         {"key": "s", "mods": ["ctrl"]}, {"wait": 6000}])
-    assert typed["code"][0].startswith("qq# Star Catcher"), typed["code"]
+    assert typed["code"][0].startswith("qq# STAR CATCHER"), typed["code"]
     back, out = _load(tmp_path, base, profile, EDIT, "dark", "kept")
-    assert back["code"][0].startswith("qq# Star Catcher"), \
+    assert back["code"][0].startswith("qq# STAR CATCHER"), \
         "the visitor's edit was replaced by the seed:\n" + out[-2000:]
 
 

@@ -156,6 +156,7 @@ class Osk:
         self._src = None            # the input source its keys type through
         self._ctx = None            # the page context Show revealed
         self._field = None          # (surface, context, id) of the field typed into
+        self._number = False        # ...and whether its keys were a number's as it opened
         self._held = None           # (kind, label) of the key held in the source, None
         self._owe_up = False        # ...lifted before a merge saw it: it comes up a frame on
         self._owe_focus = False     # the field's page shows its focus once laid out above it
@@ -216,13 +217,17 @@ class Osk:
             return
         field, bits = self._typed()
         self.secret = bool(bits & _ui_draw.TYPED_SECRET)
+        number = bool(bits & _ui_draw.TYPED_NUMBER)
         if not self.shown:
             self._field = field
+            self._number = number
             self._show(bits)
-        elif field[2] is not None and not _same(field, self._field):
-            # focus moved on to another field: its keys open as the
-            # keyboard's do, Show off
+        elif field[2] is not None and (not _same(field, self._field) or number != self._number):
+            # focus moved on to another field, or the field's keys came to
+            # be a number's after its first frame (an edit opened as focus
+            # came onto it): its keys open as the keyboard's do, Show off
             self._field = field
+            self._number = number
             self._reveal(False)
             self._open(bits)
             self.ws.mark_dirty()

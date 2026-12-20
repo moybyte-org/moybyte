@@ -21,6 +21,7 @@ import music_view as MV
 import ui_font as _ui_font
 from ticks import _ticks_ms
 import blocks as B
+import block_editor_ui as BUI
 import block_pictures as _pictures
 import view_host as _V
 
@@ -99,9 +100,6 @@ def new_sound(desk):
 
 # -- the block palette ---------------------------------------------------------------
 
-_NEW = {"variables": ("\x00new_var", "+ new variable"),
-        "lists": ("\x00new_list", "+ new list"),
-        "myblocks": ("\x00new_proc", "+ new block")}
 _CALL = "\x00call:"
 
 
@@ -112,60 +110,42 @@ def _blocks(desk):
     return bu, bu.blocks_ed
 
 
-def palette_items(be, cat):
-    """(item, label) for the blocks category `cat` offers: the catalog's,
-    headed by its make-one row; My Blocks' calls; none for the events,
-    which head every script already."""
-    if cat == "events":
-        return []
-    out = []
-    if cat in _NEW:
-        out.append(_NEW[cat])
-    if cat == "myblocks":
-        for n in (be.proc_names() if be is not None else []):
-            out.append((_CALL + n, "call " + n))
-        return out
-    for t in B.blocks_in_category(cat):
-        d = B.block_def(t)
-        out.append((t, _filled(d) if d else t))
-    return out
+def palette_cats(values):
+    """The categories the palette offers: those with a statement, or with
+    a reporter (`values`)."""
+    if not values:
+        return BUI.palette_cats()
+    return [c for c in B.categories() if _reporters(c)]
 
 
-def _filled(d):
-    """A catalog block's label as a new block reads: each slot its default,
-    one with none its name ("move by {dx} {dy}" reads "move by 2 0")."""
-    label = d["label"]
-    for slot in d.get("slots", ()):
-        v = slot.get("default")
-        if v is not None:
-            label = label.replace("{%s}" % slot["name"], str(v))
-    label = label.replace("{", "").replace("}", "")
-    while "  " in label:
-        label = label.replace("  ", " ")
-    return label.strip()
+def _reporters(cat):
+    return [t for t in B.blocks_in_category(cat) if B.block_def(t)["shape"] == B.SHAPE_EXPR]
 
 
-def add_block(desk, item):
-    """A palette row activated: the block at the Blocks pane's cursor (on a
-    block, the next "+ add block" after it), or the category's make-one row."""
+def palette_items(be, cat, values=False, find=""):
+    """(item, label) for the blocks category `cat` offers: its statements
+    (`block_editor_ui.palette_items`), or its reporters (`values`); with
+    `find`, every category's whose words hold it."""
+    if find:
+        want = find.strip().lower()
+        return [it for c in palette_cats(values) for it in palette_items(be, c, values)
+                if want in it[1].lower() and not it[0].startswith("\x00new")]
+    if values:
+        return [(t, BUI.palette_filled(B.block_def(t))) for t in _reporters(cat)]
+    return BUI.palette_items(be, cat)
+
+
+def add_block(desk, item, values=False):
+    """A palette row activated: a statement at the Blocks pane's cursor's
+    place (`BlockEditorUI._pal_add`), a make-one row's new one, or a
+    reporter into the slot its cursor is on (`values`)."""
     bu, be = _blocks(desk)
     if be is None or bu.blk_graduated:
         return
-    if not item.startswith("\x00new") and not be.at_insert():
-        for k in range(be.cur + 1, len(be.rows)):
-            if be.rows[k].kind == "insert":
-                be.cur = k
-                break
-    if item == _NEW["variables"][0]:
-        bu._blk_new_variable()
-    elif item == _NEW["lists"][0]:
-        bu._blk_new_list()
-    elif item == _NEW["myblocks"][0]:
-        bu._blk_new_proc()
-    elif item.startswith(_CALL):
-        bu._blk_insert_call(item[len(_CALL):])
+    if values:
+        bu.value_into_slot(item)
     else:
-        bu._blk_insert_chosen(item)
+        bu._pal_add(item)
     desk.ws.mark_dirty()
 
 
@@ -266,7 +246,9 @@ class PartHost(PageHost):
         self._cv_xy = (0, 0)            # the sheet canvas's corner, as drawn
         self._map_at = None             # the map as drawn: (x0, y0, cols, rows, tile px)
         self._items = ()                # the palette's blocks: (item, label)
-        self._items_for = (None, -1, None)  # what they were made for: (editor, its rev, category)
+        self._items_for = (None, -1, None, None, None)  # what they were made for: (editor, its rev,
+                                        # category, Blocks or Values, the filter's words)
+        self._cats_shown = None         # the categories the page was handed last
         self._fold = (None, 0, 0, False)  # the categories' fold: (width, scale, unit, folded)
         self._names = [None, 0, 0, ()]  # their names in lines: for the items, width, scale
         self._item_w = 0                # the width a palette row last drew
@@ -312,19 +294,32 @@ class PartHost(PageHost):
         _bu, be = _blocks(self.desk)
         return made_text(be) if be is not None else ""
 
+    def _pal_mode(self):
+        """Blocks or Values, the categories it offers and the current one
+        among them."""
+        st = self.desk.part_state
+        mode = st.get("block mode", "blocks")
+        cats = palette_cats(mode == "values")
+        cat = st.get("block cat", "actors")
+        if cat not in cats:
+            cat = st["block cat"] = cats[0]
+        return mode, cats, cat
+
     def _sync_palette(self):
         d = self.desk
         bu, be = _blocks(d)
+        mode, cats, cat = self._pal_mode()
         if be is None:
-            return (False, "", 0, False, self._row_h(), 0, "")
-        cat = d.part_state.get("block cat", "actors")
+            return (False, "", 0, False, self._row_h(), 0, "", mode, "", None)
+        find = d.part_state.get("block find", "")
         rev = be.rev if cat == "myblocks" else 0      # My Blocks' calls are the program's
         k = self._items_for
-        if k[0] is not be or k[1] != rev or k[2] != cat:
-            self._items = palette_items(be, cat)
-            self._items_for = (be, rev, cat)
+        if k[0] is not be or k[1] != rev or k[2] != cat or k[3] != mode or k[4] != find:
+            self._items = palette_items(be, cat, mode == "values", find)
+            self._items_for = (be, rev, cat, mode, find)
         items = self._items
-        note = ("Every script starts with one: they head the Blocks pane" if not items
+        note = ("No blocks hold those words" if not items and find
+                else "Nothing to add here" if not items
                 else "This cart is code now: its blocks only read" if bu.blk_graduated else "")
         rh = self._row_h()
         fold = self._cats_fold(self._rect[2] if self._rect is not None else 0)
@@ -332,7 +327,13 @@ class PartHost(PageHost):
         w = self._item_w or ((self._rect[2] if self._rect is not None else 0) - 16 * u)
         lines = max([len(n) for n in self._names_in(w - self._item_inset() - 8 * u)] or [1])
         ih = rh if lines < 2 else max(rh, lines * self._line_h() + 8 * u)
-        return (True, cat, 6 * rh + 12 * u, fold, ih, 0 if note else len(items), note)
+        shown = None
+        if self._cats_shown != cats:
+            self._cats_shown = cats
+            shown = [(c, BUI.cat_word(c)) for c in cats]
+        rows = (len(cats) + 1) // 2
+        return (True, cat, rows * rh + 12 * u, fold, ih, 0 if note else len(items), note, mode,
+                bu._pal_where(), shown)
 
     def _line_h(self):
         """A wrapped palette name's line pitch: the UI face's ascent at the
@@ -358,8 +359,7 @@ class PartHost(PageHost):
         fs = self.ws.look.effective_font_scale()
         k = self._fold
         if k[0] != w or k[1] != fs or k[2] != u:
-            import editor_part
-            need = 20 * u + max(_V.text_w(label, fs) for _k, label in editor_part.CATS)
+            need = 20 * u + max(_V.text_w(BUI.cat_word(c), fs) for c in B.categories())
             k = self._fold = (w, fs, u, bool(w) and 2 * need + 16 * u > w)
         return k[3]
 
@@ -470,9 +470,19 @@ class PartHost(PageHost):
             d.part_state["block cat"] = args[0]
             ws.mark_dirty()
             return
+        if verb in ("mode", "find"):
+            d.part_state["block " + verb] = args[0]
+            ws.mark_dirty()
+            return
+        if verb == "where":
+            _bu, be = _blocks(d)
+            if be is not None:
+                be.next_scope()
+                ws.mark_dirty()
+            return
         if verb == "block":
             if args[0].isdigit() and int(args[0]) < len(self._items):
-                add_block(d, self._items[int(args[0])][0])
+                add_block(d, self._items[int(args[0])][0], self._pal_mode()[0] == "values")
             return
         if verb == "goto":
             rows = log_rows(d)
@@ -626,9 +636,8 @@ class PartHost(PageHost):
         return 20 * u + _pictures.SIZE * self.ws.block_ui.block_layout.pic
 
     def draw_cats(self, cv, x, y, w, h):
-        """The eleven categories in two columns, each by its colour, the
+        """The palette's categories in two columns, each by its colour, the
         current one marked."""
-        import editor_part
         th = self.ws.theme_colors
         u = self.desk._unit()
         cols = self.ws.look.content_colors()
@@ -637,7 +646,8 @@ class PartHost(PageHost):
         cw = (w - 2 * pad - 4 * u) // 2
         rh = self._row_h()
         self._cats_at = (pad, pad, cw, rh)
-        for n, (k, label) in enumerate(editor_part.CATS):
+        for n, k in enumerate(self._pal_mode()[1]):
+            label = BUI.cat_word(k)
             cx = x + pad + (n % 2) * (cw + 4 * u)
             cy = y + pad + (n // 2) * rh
             ink = th["ink"]
@@ -649,8 +659,7 @@ class PartHost(PageHost):
             _V.label(cv, (cx + 18 * u, cy, cw - 20 * u, rh), label, ink)
 
     def _cat(self, n):
-        import editor_part
-        k = editor_part.CATS[n][0]
+        k = self._pal_mode()[1][n]
         st = self.desk.part_state
         if st.get("block cat") != k:
             st["block cat"] = k
@@ -663,18 +672,17 @@ class PartHost(PageHost):
             return
         x0, y0, cw, rh = g
         col, row = (x - x0) // (cw + 4 * self.desk._unit()), (y - y0) // rh
-        if x >= x0 and y >= y0 and col < 2 and 0 <= row * 2 + col < 11:
+        if x >= x0 and y >= y0 and col < 2 and 0 <= row * 2 + col < len(self._pal_mode()[1]):
             self._cat(row * 2 + col)
 
     def cats_keys(self, i):
         """The arrows across the two columns open the next category; one
         past the grid's edge is not taken."""
-        import editor_part
         dx = i.steps("right") - i.steps("left")
         dy = i.steps("down") - i.steps("up")
         if not (dx or dy):
             return False
-        keys = [k for k, _l in editor_part.CATS]
+        keys = self._pal_mode()[1]
         cur = self.desk.part_state.get("block cat", "actors")
         n = keys.index(cur) if cur in keys else 0
         m = n + dx + 2 * dy

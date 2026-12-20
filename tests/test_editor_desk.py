@@ -682,6 +682,48 @@ def test_play_runs_the_game_in_the_run_slot_and_stop_ends_it(desk):
     assert "desktop" not in ws.wm.windows
 
 
+@pytest.mark.parametrize("title", ["Notes", "Calc"])
+def test_an_app_played_in_the_run_slot_lays_out_at_the_slot(desk, title):
+    """An app cart has no raster to scale: Play docks its window in the
+    Run slot and the app lays out at that window's content, inside the
+    pane, its canvas past it shown nowhere, and the pane names no scale.
+    Its window once took the whole work area and drew across the Code
+    pane and past the Editor's edge."""
+    ws, drv = desk
+    d = ws.editor_desk
+    quiesce(no_unlock_banner(ws))                # no badge's banner over the Code pane
+    cart = next(c for c in ws.carts.all if c.get("title") == title)
+    ws.open_in_editor(cart)
+    for _ in range(3):
+        drv.frame(DT)
+    _tap(drv, ord("3"), 1)                       # Code: the Run slot beside it
+    x, y, w, h = _pane(d, "game")
+    gv = ws.glass_canvas
+    left = _pane(d, "code")
+
+    def code_pane():                             # its body, inside its focus ring
+        buf, st = bytes(gv._buf), 2 * gv.w
+        x0, x1 = left[0] + 8, left[0] + left[2] - 8
+        return [buf[yy * st + 2 * x0:yy * st + 2 * x1]
+                for yy in range(left[1] + P.HEADER, left[1] + left[3] - 8)]
+
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.editor_app.playing() and ws.run.app_window_canvas
+    win = ws.wm.windows["desktop"]
+    gx, gy, gw, gh = win.docked
+    assert x <= gx and gx + gw <= x + w and y + P.HEADER <= gy and gy + gh <= y + h
+    assert ws.app_window_size() == (gw, gh)      # what the app's _layout is told
+    assert d._status("game") == ""
+    playing = code_pane()
+    _tap(drv, ord("."), 1)                       # Ctrl+.: Stop
+    for _ in range(3):
+        drv.frame(DT)
+    assert "desktop" not in ws.wm.windows
+    assert code_pane() == playing                # the app drew nothing over the Code pane
+
+
 def test_a_docked_game_moves_with_its_editor_window(desk):
     """The Editor's content is stamped, not drawn, while its window is
     dragged, so the docked playtest follows its host in the WM: it stands
@@ -1607,7 +1649,8 @@ def test_see_code_opens_the_code_workspace_on_the_code(blocks_desk):
     Code workspace with the keys in its Code pane."""
     ws, drv = blocks_desk
     d = ws.editor_desk
-    ws.block_ui.act("code")
+    from runtime import block_editor_ui as B
+    ws.block_ui._blk_do_action(B._ACT_CODE)
     for _ in range(3):
         drv.frame(DT)
     assert d.key == "code" and ws.editor_app.tab == "code"
@@ -1670,12 +1713,12 @@ def test_the_palettes_categories_pick_their_blocks(blocks_desk):
     part = d.part("palette")
     bx, by, bw, bh = part.rect_of("cats")
     x0, y0, cw, rh = part._cats_at
-    _click(drv, bx + x0 + cw // 2, by + y0 + rh + rh // 2)     # the second row's first: Draw
-    assert d.part_state["block cat"] == "draw"
+    _click(drv, bx + x0 + cw // 2, by + y0 + rh + rh // 2)     # the second row's first: Sprite
+    assert d.part_state["block cat"] == "actors"
     _click(drv, bx + bw - x0 - cw // 2, by + y0 + rh // 2)     # the first row's second: Control
     assert d.part_state["block cat"] == "control"
     from runtime import editor_parts as Parts
-    assert Parts.palette_items(None, "events") == []
+    assert [t for t, _w in Parts.palette_items(None, "events")] == ["broadcast"]   # no hat
 
 
 def test_largest_text_folds_the_palettes_categories_into_a_cycle(tmp_path):
@@ -1724,11 +1767,14 @@ def test_the_palette_by_keys_alone(blocks_desk):
     _arrow(drv, "right")
     assert d.part_state["block cat"] == "control"
     _arrow(drv, "down")
-    assert d.part_state["block cat"] == "input"
+    assert d.part_state["block cat"] == "looks"
     _arrow(drv, "left")
-    assert d.part_state["block cat"] == "draw"
+    assert d.part_state["block cat"] == "actors"
+    d.part_state["block cat"] = "sound"          # the grid's last row: down leaves it
+    ws.mark_dirty()
+    drv.frame(DT)
     from runtime import editor_parts as Parts
-    first = Parts.palette_items(be, "draw")[0][0]
+    first = Parts.palette_items(be, "sound")[0][0]
     pg = d.part("palette").page
     for _ in range(8):
         if pg._focus_key().endswith("/item"):
@@ -1908,7 +1954,9 @@ def test_a_nudged_number_shows_in_the_outline_and_the_made_code(blocks_desk):
     k = bu._rows[be.cur]["k"]
     was = bu.s.lines.get(k).sig
     code = list(Parts.made_lines(be))
-    bu._blk_left()
+    blk = be.rows[be.cur].block
+    name = be.slots(blk)[bu.blk_slot]["name"]
+    be.set_slot(name, blk["p"][name] - 1, blk)
     ws.mark_dirty()
     drv.frame(DT)
     now = bu.s.lines.get(k).sig
