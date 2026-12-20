@@ -49,19 +49,13 @@
 
 // -- the allocator -------------------------------------------------------------
 
-// The kernel's small-block pool first (moy_kernel.h), then PSRAM, zeroed. A
-// board with no PSRAM at all takes the default heap; one whose PSRAM is
-// merely full refuses, rather than spend internal SRAM.
+// The kernel's pool first (moy_kernel.h, THE LASTING TABLES: the components'
+// tables are the console's), then PSRAM, zeroed. A board with no PSRAM at
+// all takes the default heap; one whose PSRAM is merely full refuses, rather
+// than spend internal SRAM.
 static void *spine_alloc(size_t n) {
     return moy_kalloc(n ? n : 1u,
-                      MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
-}
-
-// A block the console keeps from its first use (a file view): the kernel's
-// pool first (moy_kernel.h, THE LASTING TABLES), then as spine_alloc.
-static void *spine_alloc_lasting(size_t n) {
-    return moy_kalloc(n ? n : 1u, MOY_KMEM_LASTING | MOY_KMEM_PSRAM
-                                  | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+                      MOY_KMEM_LASTING | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void spine_release(void *p, size_t n) {
@@ -1090,7 +1084,7 @@ static mp_obj_t file_view_locked(void *ctx) {
     settings_obj_t *o = ctx;
     size_t n = moy_settings_file(o->s, NULL, 0);
     if (o->file == NULL || n + 1u > o->file_cap) {
-        char *buf = spine_alloc_lasting(n + 1u);
+        char *buf = spine_alloc(n + 1u);
         if (buf == NULL) {
             no_memory();
         }

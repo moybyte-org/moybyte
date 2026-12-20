@@ -12,7 +12,11 @@
 
 #include "moy_kmem.h"
 
-#define KEPT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+// An instance's tables, kept until the instance ends; the main instance's
+// for the console's life, in the kernel's pool first (moy_kernel.h, THE
+// LASTING TABLES).
+#define KEPT_ALLOC(I, n) moy_kalloc((n), ((I) == moy_ui_inst_main() ? MOY_KMEM_LASTING : 0u) \
+                                         | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 #define KEPT_FREE(p) moy_kfree(p)
 
 #include "moy_ui_api.h"

@@ -76,14 +76,17 @@ typedef struct blk {
 static blk_t *scratch;
 static size_t mem_now, mem_high;
 
-// The kernel's small-block pool first (moy_kernel.h).
-static void *raw_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+// The kernel's small-block pool first (moy_kernel.h); a block kept past the
+// call that made it (`keep`: a held file, a root, the log), of any size, as
+// the pool's lasting tables are.
+static void *raw_alloc(size_t n, int keep) {
+    return moy_kalloc(n, (keep ? MOY_KMEM_LASTING : MOY_KMEM_SMALL) | MOY_KMEM_PSRAM
+                         | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 // A block outside the gc heap that is never freed: the owned card volume's.
 void *moy_store_raw_alloc(size_t n) {
-    return raw_alloc(n);
+    return raw_alloc(n, 0);
 }
 
 static void raw_free(void *p) {
@@ -91,7 +94,7 @@ static void raw_free(void *p) {
 }
 
 static void *alloc_blk(size_t n, int keep) {
-    blk_t *b = raw_alloc(sizeof(blk_t) + (n ? n : 1u));
+    blk_t *b = raw_alloc(sizeof(blk_t) + (n ? n : 1u), keep);
     if (b == NULL) {
         return NULL;
     }

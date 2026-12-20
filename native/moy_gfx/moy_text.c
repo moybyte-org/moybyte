@@ -12,7 +12,10 @@
 
 #include "moy_kmem.h"
 
-#define FONT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+// A loaded font is kept until it is let go or the VM stops, and loaded
+// again after: the kernel's pool first (moy_kernel.h, THE LASTING TABLES),
+// so a reload never lands where the grown VM left a hole.
+#define FONT_ALLOC(n) moy_kalloc((n), MOY_KMEM_LASTING | MOY_KMEM_PSRAM)
 #define FONT_FREE(p) moy_kfree(p)
 
 #define FONT_GLYPHS 96

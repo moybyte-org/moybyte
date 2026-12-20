@@ -72,6 +72,12 @@
 // (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #386).
 #define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
+// The kernel's lasting tables (native/moy_kernel/moy_kernel.h, THE LASTING
+// TABLES): the pool's high water over a whole on-glass session, landscape,
+// was 338 KB (moy_kernel.kpool(), 2026-12-20); with the pool's own 128 KB
+// share this leaves 14 KB of slack.
+#define MOY_KPOOL_LASTING                   (224u * 1024u)
+
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --
 // ONE format, the compressed one (runtime/carts/moy_image.py). The esp32 port sits at
 // MICROPY_CONFIG_ROM_LEVEL_EXTRA_FEATURES, which builds `deflate` READ-ONLY:
