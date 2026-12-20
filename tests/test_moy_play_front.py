@@ -189,6 +189,21 @@ def test_the_frame_a_front_run_ends_in_composites_no_game(front):
     assert composites == [], composites
 
 
+def test_a_run_takes_the_folds_snapshot_at_its_start(front):
+    """The root's fold snapshot is taken at the run's start, before the cart
+    runs (DeviceCanvas.take_fold), sized to the run's game raster."""
+    from runtime.host_canvas import make_system_canvas
+    ws, buf, presents = front
+    ws.bound_sys_canvas = make_system_canvas(320, 240, font_scale=1)  # the glass
+    ws.relayout()
+    taken = []
+    ws.sys_canvas.take_fold = lambda w, h: taken.append((w, h, ws.run.player.play))
+    open_cart(ws, "Bullet Storm")
+    gc = ws.run.canvas
+    assert [t[:2] for t in taken] == [(gc.w, gc.h)], taken
+    assert taken[0][2] is None, "taken before the cart's world was made"
+
+
 def test_a_canvas_the_run_does_not_draw_at_keeps_the_console_front(tmp_path):
     try:
         mp._play()
