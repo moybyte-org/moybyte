@@ -229,6 +229,7 @@ optional piece; one fixed budget for every board is a spec question.
 | the kpool | stays; it is the region, one size define per board |
 | `MOY_KMEM_SMALL` | deleted in 1b; `BOARD` routes there |
 | #449's `MOY_KMEM_LASTING` and its `*_lasting` allocators | `MOY_LIFE_BOARD` on the same sites |
+| THE LANDING (`moy_kmem_landing`, a board without PSRAM) | stays; a Zero cuts it right after the mark's table is made |
 | the pads | stay; the one top mechanism |
 | THE HIGH END | deleted in phase 2, with `heapwalk run` |
 | the glass pool | stays, a bounded cache |
