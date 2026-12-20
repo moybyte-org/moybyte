@@ -372,6 +372,7 @@ class Player(PlayerDiag):
         self._responsive = False      # the app defines `_layout` (Player._wants_layout)
         self.ui = None               # a Python app's frame of ui verbs: [context, input, canvas]
         self.tree = None             # a Python app's UI tree engine (player_tree.CartTree)
+        self.game_ui = None          # a Python game's pages (player_tree.GameTree)
         self._run_handle = 0          # the kernel Player's handle on this run, or 0
         self.app_ctx = None          # a user app's, script's or game's context: its run grant
         self._grant_perms = None     # a game's grant's permissions (_game_perms)
@@ -1225,9 +1226,15 @@ class Player(PlayerDiag):
                         self._app_wh = self._layout_args()
                         self._hook = "_layout"
                         self._app_layout(*self._app_wh)
+                gt = self.game_ui
+                if gt is not None:
+                    gt.start(ns)
                 if ns.get("_init"):
                     self._hook = "_init"
-                    ns["_init"]()
+                    if gt is not None:
+                        gt.run(ns["_init"])
+                    else:
+                        ns["_init"]()
                 self._hook = None
                 if self.ui is not None and _tree.wants(cart):
                     self.tree = _tree.CartTree(self, ns)
@@ -1265,6 +1272,8 @@ class Player(PlayerDiag):
         self.ns = ns
         tree = self.tree
         self.update = ns.get("_update") if tree is None else tree.update
+        if self.game_ui is not None and self.update is not None:
+            self.update = self.game_ui.tick_with(self.update)
         self.draw = ns.get("_draw") if tree is None else tree.draw
         # Declared background (#63): the api's frame-start restore hook. Cached here so
         # tick() pays one attribute read; it early-outs when the cart declared nothing.
@@ -1355,13 +1364,14 @@ class Player(PlayerDiag):
         return False
 
     def _close_tree(self):
-        """The run's UI tree engine (`player_tree.CartTree`) closed and let go."""
-        tree, self.tree = self.tree, None
-        if tree is not None:
-            try:
-                tree.close()
-            except Exception:  # noqa: BLE001 -- teardown must never raise
-                pass
+        """The run's UI tree engine (`player_tree.CartTree`, a game's `GameTree`) closed and let go."""
+        for tree in (self.tree, self.game_ui):
+            if tree is not None:
+                try:
+                    tree.close()
+                except Exception:  # noqa: BLE001 -- teardown must never raise
+                    pass
+        self.tree = self.game_ui = None
 
     def _begin_run(self, ws, project, t0):
         """Reset the previous run's world and stamp this run's per-run flags.
@@ -1687,6 +1697,9 @@ class Player(PlayerDiag):
             self._grant_perms = perms
             if rt == "python":
                 ns["prefs"] = ctx.prefs
+                if _tree.wants_game(cart):
+                    self.game_ui = _tree.GameTree(self)
+                    self.game_ui.namespace(ns, cart)
         if console is not None:
             ns.update(console.api())
         # A permission the manifest lists that Settings turned off reads None
@@ -2220,8 +2233,10 @@ class Player(PlayerDiag):
                     if t:
                         _ui_draw.paste(_ui_draw.RUN_UI, t)
                 _tb = _ticks_us() if _perf else 0
+                gt = self.game_ui
+                held = gt is not None and gt.holds()     # a page pauses the game: its frame is held
                 rb = self._restore_bg
-                if render and rb is not None:
+                if render and rb is not None and not held:
                     rb()
                 bg = _ticks_diff(_ticks_us(), _tb) if _perf else 0
                 # Multiplayer (#65): deliver any inbound net.* messages to the cart's
@@ -2241,19 +2256,25 @@ class Player(PlayerDiag):
                 # error. ws._pf_* are microsecond ints; _frame_perf_end divides
                 # once, at the EMA, so every public number stays in ms.
                 _ts = _ticks_us() if _perf else 0
-                if np is not None:
+                if held:
+                    pass
+                elif np is not None:
                     self._run_ticks(0 if stalled else 1, dt, render)
                 elif self.tick_ms:
                     self._run_ticks(self.n_ticks, self._tick_dt, render)
                 else:
                     self._run_ticks(1, self._loop_dt(dt), render)
                 _tm = _ticks_us()
-                if render and self.draw:
+                if held:
+                    gt.held_frame(ws, self.run.canvas, dt, render)
+                elif render and self.draw:
                     self._hook = "_draw"
                     self.draw()
                     self._hook = None
                     if self.ui is not None and getattr(self, "lua", None) is None:
                         self._ui_close()
+                    if gt is not None:
+                        gt.drawn(ws, self.run.canvas, dt)
                 _cart_text(_was)
                 _td = _ticks_us()
                 self.us_draw += _ticks_diff(_td, _tm)
