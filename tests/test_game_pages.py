@@ -197,3 +197,117 @@ def test_the_running_page_paints_its_band_only_when_its_state_moves(tmp_path):
     assert len(painted) <= len(seen) + 2        # a paint a change, not a frame
     _check(ws, "hud", (0, 0, 320, 16))
 
+
+# -- Tiny Bag (tests/fixtures/game_ui/inventory.moy, spike S2): `ui.items` ------
+
+GOLDEN.update({"bag_lifted": "0096d0448ff3d760"})
+
+
+def _bag(tmp_path):
+    random.seed(7)
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    shutil.copytree(FIXTURES / "inventory.moy", Path(ws.carts_root) / "inventory.moy")
+    ws.carts.rescan()
+    open_cart(ws, "Tiny Bag")
+    drv = make_drv(ws)
+    quiesce(ws)
+    _frames(drv, 4)
+    _press(drv, "a")                            # A opens the bag
+    return ws, drv
+
+
+def _cells(ws, name):
+    return [(r._f["tile"], r._f["count"]) for r in _gt(ws).decl.state._v[name]]
+
+
+def test_the_bag_opens_over_the_held_game_and_b_closes_it(tmp_path):
+    ws, drv = _bag(tmp_path)
+    assert _top(ws) == "bag" and _gt(ws).holds()
+    assert _gt(ws).host.focused() == "bag"
+    x = ws.ns["x"]
+    _press(drv, "right")
+    assert ws.ns["x"] == x                      # the d-pad is the bag's: the game is paused
+    _press(drv, "b")
+    assert _top(ws) is None
+    _press(drv, "right")
+    assert ws.ns["x"] > x
+
+
+def test_the_keys_lift_carry_and_drop_an_item_from_the_bag_into_the_chest(tmp_path):
+    ws, drv = _bag(tmp_path)
+    bag, chest = _cells(ws, "bag"), _cells(ws, "chest")
+    _key(drv, 0x0D)                             # Enter lifts the sword
+    assert _gt(ws).lift is not None
+    _key(drv, _mi.KEY_DOWN)
+    _key(drv, _mi.KEY_DOWN)                     # past the bag's last row: into the chest
+    assert _gt(ws).host.focused() == "chest"
+    _key(drv, 0x0D)                             # dropped on the key: they trade cells
+    assert _gt(ws).lift is None
+    assert _cells(ws, "bag")[0] == chest[0] and _cells(ws, "chest")[0] == bag[0]
+
+
+def test_b_puts_a_lifted_item_back_and_leaves_the_bag_open(tmp_path):
+    ws, drv = _bag(tmp_path)
+    bag = _cells(ws, "bag")
+    _press(drv, "a")
+    _press(drv, "right")
+    _press(drv, "b")
+    assert _gt(ws).lift is None and _top(ws) == "bag"
+    assert _cells(ws, "bag") == bag
+
+
+def test_a_finger_drags_an_item_to_another_cell(tmp_path):
+    ws, drv = _bag(tmp_path)
+    g = _gt(ws)._grids["bag"]
+    x, y = g.at
+    bag = _cells(ws, "bag")
+    drv.touch(x + 24 + 12, y + 12)              # the potions
+    _frames(drv, 2)
+    drv.touch_drag(x + 2 * 24 + 12, y + 30)
+    _frames(drv, 2)
+    drv.touch_drag(x + 2 * 24 + 12, y + 24 + 12)
+    _frames(drv, 2)
+    drv.touch_up()
+    _frames(drv, 2)
+    got = _cells(ws, "bag")
+    assert got[6] == bag[1] and got[1] == bag[6]
+
+
+def test_the_bag_as_pixels_an_item_lifted(tmp_path):
+    ws, drv = _bag(tmp_path)
+    _press(drv, "a")
+    _press(drv, "right")
+    _check(ws, "bag_lifted")
+
+
+def test_a_step_on_a_frame_that_draws_nothing_still_moves_the_focus(tmp_path):
+    """A paced game's frame may draw nothing (render=False, #217): a key the
+    page took on one acts all the same, in the pass that paints it."""
+    ws, drv = _bag(tmp_path)
+    pl = ws.run.player
+    real = pl.tick
+
+    def tick(dt, render=True):
+        real(dt, False)
+    pl.tick = tick
+    _press(drv, "down")
+    _press(drv, "down")                         # past the bag's last row
+    pl.tick = real
+    _frames(drv, 1)
+    assert _gt(ws).host.focused() == "chest"
+
+
+def test_a_press_the_page_took_is_not_the_game_s_when_it_resumes(tmp_path):
+    """Tiny Bag ticks at 30 Hz: a frame that runs no tick keeps its press
+    edges for the next tick (#217). A press a page took is spent, so the
+    game resuming under it never sees the A that lifted an item (and
+    opens the bag again on it)."""
+    ws, drv = _bag(tmp_path)
+    for name in ("a", "b", "b"):            # lift, put back, close
+        drv.press(name)
+        for _ in range(4):
+            drv.frame(1 / 120)
+    for _ in range(8):
+        drv.frame(1 / 120)
+    assert _top(ws) is None
