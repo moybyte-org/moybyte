@@ -520,7 +520,7 @@ def test_console_runs_wallpaper_and_config_drives_content(tmp_path):
 def test_console_runs_game_cart_and_scores(tmp_path):
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
-    _open_cart(ws, "Star Catcher")
+    _open_cart(ws, "Harpoon Pop")                       # a game that keeps an attract mode
     assert ws.cart["type"] == "game"
     ws.run.project.config["autoplay"] = 1               # opt into attract mode, then re-run
     ws.saves.apply()
@@ -623,15 +623,15 @@ def test_brick_siege_runs_with_tilemap_and_autoplay_progresses(tmp_path):
     random.seed(1234)                       # deterministic attract run (spawns + auto-pilot use rnd())
     ws.run.project.config["autoplay"] = 1
     ws.saves.apply()
-    assert ws.ns["spawn_q"] + ws.ns["_alive_enemies"]() == ws.run.project.config["enemies"]
+    assert ws.ns["waiting"] + len(ws.ns["enemies"]) == ws.run.project.config["enemies"]
     best_score, states = 0, set()
     for _ in range(2400):                   # attract-mode auto-play hunts enemies (headroom to end a round)
         ws.frame(1 / 30)
         assert ws.cart_error is None        # never crash a frame
         best_score = max(best_score, ws.ns["score"])
-        states.add(ws.ns["state"])
+        states.add(ws.ns["mode"])
     assert best_score > 0                   # destroyed at least one enemy (scored)
-    assert states != {0}                    # reached a win or game-over (round ended)
+    assert states & {"won", "lost"}         # reached a win or game-over (round ended)
     assert probe.distinct_pixels(ws.run.canvas) > 3   # the map()/sprites drew the battlefield
 
 
@@ -643,8 +643,8 @@ def test_brick_siege_brick_crumbles_steel_stops(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Brick Siege")
     ns = ws.ns
-    ns["menu"] = 0                              # past the title menu, into play
-    TS = ns["TS"]
+    ns["mode"] = "play"                         # past the title menu, into play
+    TS = ns["CELL"]
     tm = ws.run.project.play_map                # the run's own map (E-02)
     # find a brick and a steel cell in the loaded field
     brick = steel = None
@@ -658,7 +658,8 @@ def test_brick_siege_brick_crumbles_steel_stops(tmp_path):
     assert brick and steel
     # fire a bullet directly at the brick cell's center (owner 0 = player) and step
     bx, by = brick
-    ns["bullets"].append([bx * TS + TS // 2, by * TS + TS // 2 - TS, 1, 0])  # heading down
+    Bullet, DOWN = ns["Bullet"], ns["DOWN"]
+    ns["bullets"].append(Bullet(bx * TS + TS // 2, by * TS + TS // 2 - TS, DOWN, 0))
     for _ in range(20):
         ws.frame(1 / 30)
         if tm.mget(bx, by) < 0:
@@ -666,7 +667,7 @@ def test_brick_siege_brick_crumbles_steel_stops(tmp_path):
     assert tm.mget(bx, by) < 0           # brick crumbled to empty
     # a bullet into steel leaves it intact
     sx, sy = steel
-    ns["bullets"].append([sx * TS + TS // 2, sy * TS + TS // 2 - TS, 1, 0])
+    ns["bullets"].append(Bullet(sx * TS + TS // 2, sy * TS + TS // 2 - TS, DOWN, 0))
     for _ in range(20):
         ws.frame(1 / 30)
     assert tm.mget(sx, sy) == 9          # steel never destroyed

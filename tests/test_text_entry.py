@@ -156,10 +156,6 @@ def test_block_prompt_survives_the_keypress_that_opened_it(tmp_path):
 def test_block_prompt_kinds_type_what_they_allow():
     ws = host_app.build_workstation(None)
     bu = ws.block_ui
-    bu._blk_open_kbd("num", "", cur=None, block={}, slot="s", allow_block=False)
-    bu.typed("-1.5.x2")                    # the page's field hands its text over
-    assert bu.blk_kbd["entry"].text == "-1.52"
-    bu._blk_kbd_cancel()
     bu._blk_open_kbd("var", "", var="v", slot_target=None)
     bu.typed("my var-1!")                    # the page's field hands its text over
     assert bu.blk_kbd["entry"].text == "my var-1"

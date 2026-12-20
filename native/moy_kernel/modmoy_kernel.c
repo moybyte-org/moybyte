@@ -376,6 +376,13 @@ static mp_obj_t mod_kpool(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
+// landing() -> the bytes of the hole cut at the internal heap's free run's
+// foot, or 0 (moy_kmem.h, THE LANDING).
+static mp_obj_t mod_landing(void) {
+    return mp_obj_new_int_from_uint(moy_kmem_landing());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_landing_obj, mod_landing);
+
 // svc_pool() -> (high, misses), or None: the Lua services' pool
 // (native/moycore/moycore_svc.h, THE POOL), its bytes in use at the high
 // water and the blocks it could not take.
@@ -530,6 +537,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
+    { MP_ROM_QSTR(MP_QSTR_landing), MP_ROM_PTR(&mod_landing_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_pool), MP_ROM_PTR(&mod_svc_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },

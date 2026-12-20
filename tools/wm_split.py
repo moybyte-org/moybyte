@@ -874,7 +874,14 @@ def main():
     run = Run(b, a.board)
     data = {"board": a.board, "image": a.image, "date": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "screens": {}, "opens": {}}
+    import push_cart
+    pushed = []
     try:
+        # a cart no image carries (Brick Siege Lua, a test fixture) is pushed
+        # from this tree for the run and removed after it
+        pushed = push_cart.push_fixtures(b, board_dirs()[a.board],
+                                         [t for k, t in CARTS.items()
+                                          if not only or k in only])
         run.setup()
         data["cal"] = run.cal
         data["usb"] = run.usb
@@ -898,6 +905,7 @@ def main():
         try:
             run.ex("_ws_close_all()", 0.5)
             run.cleanup()
+            push_cart.drop_folders(b, pushed)
         finally:
             b.close()
     print("\n" + report(path))

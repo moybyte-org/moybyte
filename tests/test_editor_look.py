@@ -12,9 +12,9 @@ THEMES = [("moy", "dark"), ("moy", "light"), ("blocks", "light"),
           ("contrast", "dark"), ("contrast", "light")]
 HANDHELD = "tdeck_320x240_fs1_dark"
 DESK = "p4_1024x600_cs2_fs1_windowed"
-# The Code tab's caret, the targets' (tools/look_shots.py's `_code`): line 42,
-# column 13, line 34 the first shown.
-CODE_TOP, CODE_ROW, CODE_COL = 33, 41, 12
+# The Code tab's caret, tools/look_shots.py's `_code`: before a "b" (line 56,
+# column 5), line 48 the first shown.
+CODE_TOP, CODE_ROW, CODE_COL = 47, 55, 4
 
 
 @pytest.fixture(autouse=True)
@@ -144,7 +144,7 @@ def test_the_code_tab_keeps_one_left_inset(tmp_path, theme, mode):
 
 @pytest.mark.parametrize("theme,mode", THEMES)
 def test_the_caret_stands_a_column_off_the_next_stem(tmp_path, theme, mode):
-    """The caret before "b" (the targets' caret, line 42 column 13) is one
+    """The caret before "b" (look_shots' caret, line 56 column 5) is one
     column wide and a ground column stands between it and the stem, so the
     stem does not read as bold (design review R3-24)."""
     ws = _ws(tmp_path, HANDHELD, theme, mode)

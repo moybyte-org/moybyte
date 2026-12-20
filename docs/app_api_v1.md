@@ -251,7 +251,10 @@ its own memory; level 4 adds the text editor's `look="ring"`; level 5 a
 prose text view's links (`text_view`'s `links=` and `on=`); level 6 the
 cart verb `add_actor`, an actor made in code; level 7 `sfx`'s offset and
 length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
-`sfx_part` import and the OS row `moy_game_sfx`. A console
+`sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
+additions the Blocks editor first used: a table's `look="peek"`, a
+button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
+`selected=`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -513,11 +516,11 @@ pane's right or bottom divider 8 desk units.
 
 | kind | is | key props |
 |---|---|---|
-| `button(action)` | a button | `kind=` (`normal`, `primary`, `danger`, `tonal`, `bar`), `label=`, `icon=`, `alone=` icon only, `arg=`, `marked=`, `look="hero"`, `w=` |
+| `button(action)` | a button | `kind=` (`normal`, `primary`, `danger`, `tonal`, `bar`), `label=`, `icon=`, `alone=` icon only, `arg=`, `marked=`, `look="hero"` or `"menu"`, `w=` |
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
 | `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
-| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#239; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
+| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#239; what the field takes is as without it) and its text stands at its box's end, `selected=` a condition: while it holds and the field is not being edited its whole text is drawn selected (the app's word that the next key replaces it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
 | `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
 | `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
 | `stepper(value, prev, next)` | "‹ value ›", its chevrons two actions | `tone="dim"`, `grow=` |
@@ -529,7 +532,7 @@ pane's right or bottom divider 8 desk units.
 |---|---|---|
 | `rows(model)` | a model's rows, each drawing the body (Python `with`, Lua the function) | `cur=` the `row_of` focus writes, `changed=` run with the row where the user moves it from one row to another (focus arriving from elsewhere writes `cur=` alone), `current=` the row marked, `check=`, `empty=`, `by=` with cases, `filter=`, `group=` |
 | `cards(model)`, `card(action)` | rows as cards; `card` is the body | `cur=`, `current=`, `w=`, `h=`, `cols=`, `flow=`, `look=` (`carousel`, `shelf`, `icons`, `column`), `cols=` (icons); a card's `label=`, `sub=`, `image=`, `badge=`, `fill=` |
-| `table(model)`, `col(text)` | rows as a table, one `col` a column | `cols=` the header, `cur=`, `changed=` (as a rows' list's), `on=`, `empty=`; `row=` (a height, or an int state holding one) with one canvas child that draws each row and, with `pointer=`, takes the press on its row (`ev.row`) |
+| `table(model)`, `col(text)` | rows as a table, one `col` a column | `cols=` the header, `cur=`, `changed=` (as a rows' list's), `on=`, `empty=`; `row=` (a height, or an int state holding one) with one canvas child that draws each row and, with `pointer=`, takes the press on its row (`ev.row`); `look="peek"` on a placed page: its rows run flat to the view's edge, the row the edge cuts drawn cut with no fade, so the next one peeks in |
 
 **Over the page**
 
@@ -561,8 +564,10 @@ path of its own (owner, 2026-10-29). A long document is a `text_view` or a
 
 - a button at its natural width unless `grow=True`, a field growing, a
   picture beside a `group` column of labels, a `rule()` a line down the row
-  between its neighbours, a label after the row's filler at its end;
-  children all at their own widths are centred; what they draw ends at
+  between its neighbours, a label after the row's filler at its end; the
+  filler is a `grow=True` button, else the first other child but a
+  `size="text"` label, which keeps its text's width (Blocks' "Add:" before
+  its scope chip); children all at their own widths are centred; what they draw ends at
   the page's view, as a stacked row's does;
 - `wrap=True` packs its children from its start at their natural widths (a
   group as wide as its widest child), one that does not fit starting a line
@@ -650,7 +655,9 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   page's scale, centred in its cell), and a button's `kind=` may be a
   template;
   `look="hero"` is the page's lead verb (the desk home's), half again a
-  row's height with twice the pads, on a flowing page. On the desk a
+  row's height with twice the pads, on a flowing page; `look="menu"` is a
+  button that opens a choice (Blocks' "Inside if"): a down chevron after
+  its label, in its icon's place. On the desk a
   popover anchored at a button or a link hangs under it.
 - A link with `sub=` is a list's two-line row (a conversation, a contact):
   its `icon=` leads it (`"@NAME"`: the name's initials on a disc), its value
@@ -680,7 +687,10 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   `ui.pictures.put(key, render=..., clear=True)` leaves a drawn picture's
   corner colour out, the tile showing there.
 - `tabs(name, text=)` bound to a `row_of` is a tab a row of its model, each
-  worded by the row template `text=` (the Editor's Blocks objects).
+  worded by the row template `text=`, and with `icons=` (a row template too)
+  each row's icon before its word: an icon's name, or an image's text
+  (`own:KEY`) the engine draws in the icon's box, empty none (the Editor's
+  Blocks objects, each with its sprite).
 - `cells(name, ..., clear=N)` shows colour N as clear, transparency's grey
   checker under a white stroke corner to corner (the sprite editor's
   colour 0).
@@ -785,7 +795,9 @@ before `_init` and again whenever the size or font scale changes, and gets
 the responsive bar; a cart that also declares a small `canvas` keeps the
 fixed raster and is told so through `_layout`'s arguments. On the desk the
 cart gets a window surface of its own, `_layout` and `content_rect()` being
-the window's content (`Workstation.app_window_canvas`). A UI tree app is
+the window's content (`Workstation.app_window_canvas`), and played from the
+desk Editor that window is the Run slot's, so it lays out at the slot
+(`EditorDesk._game`). A UI tree app is
 responsive by its extension (`player_tree.wants`, `lua_ext.wants_layout`).
 Each tier defines the callback its own way, and the console finds it before
 the cart runs (`Player._wants_layout`):
@@ -1188,18 +1200,18 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `progress` | 2 | state | `max` int, `label` tpl, `look` `"count"` |
 | `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"`, `links` name, `on` action |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
-| `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
+| `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` `"menu"` |
 | `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
 | `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
 | `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"`, `icon` tpl |
-| `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook |
+| `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook, `selected` cond |
 | `seg` | 2 | state | `label` tpl, `labels` table, `on` action or hook, `focus` cond, `look` `"seg"` `"cycle"` `"swatches"` `"pictures"`, `text` tpl, `icons` tpl |
 | `tabs` | 2 | state | `labels` table, `icons` table, `text` tpl, `on` action or hook, `focus` cond, `offered` conds, `hint` tpl |
 | `cells` | 2 | state | `clear` int, `count` int, `first` int, `cols` int, `side` int, `gap` int, `edge` bool, `on` action or hook, `pick` action or hook, `focus` cond |
 | `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"`, `pick` bool |
 | `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl, `pick` bool |
 | `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl, `acts` cond |
-| `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int |
+| `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int, `look` `"peek"` |
 | `col` | 2 | tpl | none |
 | `dialog` | 1 | tpl | `buttons` list of action, `kind` `"primary"` `"danger"`, `look` `"keys"`, `labels` list of tpl |
 | `popover` | 1 | key | `anchor` tpl, `w` int, `close` action or hook, `wash` `"page"` `"view"` `"none"`, `at` tpl |

@@ -56,18 +56,26 @@ class BlockRow:
     Two flavors share this struct so the cursor is a single index over both:
       kind == "block"  -- an existing block; `block` is its dict, `parent` is the
                           list it lives in, `index` its position in that list.
-      kind == "insert" -- an empty insert point (a `+` slot) where a NEW statement
-                          can be added; `parent`/`index` say where it would land.
+      kind == "insert" -- a place a NEW statement can go; `parent`/`index` say
+                          where it would land: a script's trailing "+ add block"
+                          row, the one row of an empty program, and, while a
+                          block moves, a drop row (`drop`) at every place it can
+                          land.
     `depth` is the indent level (for the renderer); `is_else` marks the synthetic
-    "else" divider row of an if_else (a block row the kid can't delete directly)."""
+    "else" divider row of an if_else (a block row the kid can't delete
+    directly), at its if's depth; `owner` is the block whose body `parent` is
+    (None for a script's top level)."""
 
-    def __init__(self, kind, depth, parent, index, block=None, is_else=False):
+    def __init__(self, kind, depth, parent, index, block=None, is_else=False, owner=None,
+                 drop=False):
         self.kind = kind          # "block" | "insert"
         self.depth = depth
         self.parent = parent      # the children list this row belongs to
         self.index = index        # position of the block (or the insert point) in it
         self.block = block        # the block dict for a "block" row, else None
         self.is_else = is_else    # the if_else divider (a non-deletable label row)
+        self.owner = owner        # the block whose body `parent` is
+        self.drop = drop          # a drop row of a move
 
 
 class BlockEditor(OpHistoryMixin):
@@ -119,23 +127,37 @@ class BlockEditor(OpHistoryMixin):
         # view of the program (the outline's rows, the code it makes) is
         # made again on. `_hist.gen` moves only as an edit is sealed.
         self.rev = 0
+        # The outline's folded bodies: their blocks' ids. The outline's own
+        # (never the program's), so an undo or redo, which makes a fresh
+        # tree, opens them all.
+        self.folded = set()
+        self._owners = {}         # each body's list's id -> the block it is the body of
+        self._scope = 0           # which of the cursor's places an add takes...
+        self._scope_row = None    # ...while the cursor stays on this row
         self.reflow()
 
     # -- flattening ----------------------------------------------------------
     def reflow(self):
         """Rebuild the flat row list from the tree, then clamp the cursor. Called
-        after every structural edit so rows/cursor stay in sync with the program."""
+        after every structural edit so rows/cursor stay in sync with the program.
+
+        The rows stack densely: a block's row, then its body's (but where it is
+        folded), and a script with a body ends in one "+ add block" row. Where
+        a block goes is the cursor's `places`, so no row stands between two
+        blocks -- but while a block moves, when a drop row stands at every
+        place it can land (`insert_points`)."""
         rows = []
+        self._owners = {}
         scripts = self.active_scripts()           # Stage or the target object's scripts
         for si in range(len(scripts)):
-            self._flatten_block(rows, scripts, si, 0)
+            self._flatten_block(rows, scripts, si, 0, None)
         # custom-block definitions (#48) render after the event scripts: each proc's
         # define-hat + its indented body, using the same flatten machinery as a hat.
         # Procs are GLOBAL, so they only show on the Stage -- not inside an object.
         if self.target is None:
             procs = self.program.get("procs", []) or []
             for pi in range(len(procs)):
-                self._flatten_block(rows, procs, pi, 0)
+                self._flatten_block(rows, procs, pi, 0, None)
         if not rows:                              # an empty program still needs a row
             rows.append(BlockRow("insert", 0, scripts, 0))
         self.rows = rows
@@ -213,25 +235,166 @@ class BlockEditor(OpHistoryMixin):
         raise or drop a root mid-edit."""
         return self.blocks.all_roots(self.program)
 
-    def _flatten_block(self, rows, parent, index, depth):
+    def has_body(self, b):
+        """Whether block `b` holds a body of statements: a hat, a c-block or a
+        custom block's definition."""
+        tid = b.get("t")
+        return self.blocks.is_cblock(tid) or self._is_hat(tid) or self.blocks.is_def(tid)
+
+    def _flatten_block(self, rows, parent, index, depth, owner, drops=True):
         b = parent[index]
         tid = b.get("t")
-        if tid == self.blocks.ELSE_MARKER:        # the if_else divider, drawn as a label
-            rows.append(BlockRow("block", depth, parent, index, b, is_else=True))
+        if tid == self.blocks.ELSE_MARKER:        # the if_else divider, at its if's depth
+            rows.append(BlockRow("block", depth - 1, parent, index, b, is_else=True, owner=owner))
             return
-        rows.append(BlockRow("block", depth, parent, index, b))
-        if self.blocks.is_cblock(tid) or self._is_hat(tid) or self.blocks.is_def(tid):
-            # A block with a body (hat / c-block / proc definition) shows its children
-            # indented, with
-            # an insert point before each child and one trailing insert point so the
-            # body can always be appended to even when empty. Ensure the body list
-            # exists (make_block omits "c" on hats), so inserts have a real target.
-            children = b.setdefault("c", [])
-            cdepth = depth + 1
-            for ci in range(len(children)):
-                rows.append(BlockRow("insert", cdepth, children, ci))
-                self._flatten_block(rows, children, ci, cdepth)
-            rows.append(BlockRow("insert", cdepth, children, len(children)))
+        rows.append(BlockRow("block", depth, parent, index, b, owner=owner))
+        if not self.has_body(b):
+            return
+        # Ensure the body list exists (make_block omits "c" on hats), so inserts
+        # have a real target.
+        children = b.setdefault("c", [])
+        self._owners[id(children)] = b
+        if children and id(b) in self.folded:
+            return
+        cdepth = depth + 1
+        moving = self._move_src is not None
+        drops = drops and b is not self._move_src    # never a drop inside the moving block
+        for ci in range(len(children)):
+            if moving and drops:
+                rows.append(BlockRow("insert", cdepth, children, ci, owner=b, drop=True))
+            self._flatten_block(rows, children, ci, cdepth, b, drops)
+        if moving:
+            if drops:
+                rows.append(BlockRow("insert", cdepth, children, len(children), owner=b, drop=True))
+        elif children and (self._is_hat(tid) or self.blocks.is_def(tid)):
+            rows.append(BlockRow("insert", cdepth, children, len(children), owner=b))
+
+    # -- folding -------------------------------------------------------------
+    def folded_at(self, b):
+        """Whether block `b`'s body is folded away (and has one to fold)."""
+        return id(b) in self.folded and bool(b.get("c"))
+
+    def fold(self, b=None, on=None):
+        """Fold block `b`'s body away, or open it again (`on` False; None
+        flips it); the selection by default. Folding is the outline's, not
+        the program's: it is no edit and the cart's file never holds it.
+        True where it changed."""
+        if b is None:
+            b = self.selected_block()
+        if b is None or not self.has_body(b) or not b.get("c"):
+            return False
+        now = id(b) in self.folded
+        want = (not now) if on is None else bool(on)
+        if want == now:
+            return False
+        if want:
+            self.folded.add(id(b))
+        else:
+            self.folded.discard(id(b))
+        self.reflow()
+        self._select_block(b)
+        return True
+
+    # -- where an added block goes -------------------------------------------
+    def places(self):
+        """The places a block added at the cursor can go, nearest first, each
+        (where, block, parent, index): "in" the body of `block` (the cursor's
+        own, at its start, or the one the cursor stands in, after it) or
+        "after" `block`, an enclosing c-block the cursor ends; `parent` and
+        `index` are where it lands. An insert row is its own one place."""
+        r = self.row()
+        if r is None:
+            return []
+        if r.kind == "insert":
+            return [("in", r.owner, r.parent, r.index)]
+        b = r.block
+        out = []
+        if r.is_else:
+            return [("in", b, r.parent, r.index + 1)]
+        if self.has_body(b):
+            out.append(("in", b, b.setdefault("c", []), 0))
+        if r.owner is None:                        # a script's hat or a definition
+            return out
+        if self.has_body(b):
+            out.append(("after", b, r.parent, r.index + 1))
+        else:
+            out.append(("in", r.owner, r.parent, r.index + 1))
+        lst, i = r.parent, r.index
+        while self._ends(lst, i):
+            o = self._owners.get(id(lst))
+            if o is None or not self.blocks.is_cblock(o.get("t")):
+                break
+            loc = self._locate(o)
+            if loc is None:
+                break
+            lst, i = loc
+            out.append(("after", o, lst, i + 1))
+        return out
+
+    def _ends(self, lst, i):
+        """Whether the block at `lst[i]` is the last of its body (an if's
+        then-branch ends at its else)."""
+        return i + 1 >= len(lst) or lst[i + 1].get("t") == self.blocks.ELSE_MARKER
+
+    def scope(self):
+        """Which of `places` an add at the cursor takes: the one `next_scope`
+        stepped to on this row, else the nearest."""
+        return self._scope if self._scope_row is self.row() else 0
+
+    def next_scope(self, d=1):
+        """Step where an add at the cursor goes to the next of its places
+        (wrapping); the target it now is, or None where there is none."""
+        ts = self.places()
+        if not ts:
+            return None
+        self._scope = (self.scope() + d) % len(ts)
+        self._scope_row = self.row()
+        return ts[self._scope]
+
+    def place(self):
+        """The place an add at the cursor goes (`places`' `scope`th), or None."""
+        ts = self.places()
+        if not ts:
+            return None
+        return ts[min(self.scope(), len(ts) - 1)]
+
+    def aim(self, parent, index):
+        """Park the cursor, and its scope, where an add lands at `index` of
+        body `parent`. False where no row reaches there."""
+        for i in range(len(self.rows)):
+            self.cur = i
+            ts = self.places()
+            for j in range(len(ts)):
+                if ts[j][2] is parent and ts[j][3] == index:
+                    self._scope = j
+                    self._scope_row = self.rows[i]
+                    return True
+        return False
+
+    def insert_points(self, src=None, root=None):
+        """Every place a statement can go, in the outline's order, each
+        (parent, index, depth): before each block of each body and at its
+        end; none inside block `src` or a folded body, and only in the
+        script `root` where one is given."""
+        out = []
+        roots = self.active_scripts()
+        if self.target is None:
+            roots = roots + (self.program.get("procs", []) or [])
+        for b in roots:
+            if root is None or b is root:
+                self._points_in(b, 1, src, out)
+        return out
+
+    def _points_in(self, b, depth, src, out):
+        if b is src or not self.has_body(b):
+            return
+        kids = b.setdefault("c", [])
+        if kids and id(b) in self.folded:
+            return
+        for i in range(len(kids)):
+            out.append((kids, i, depth))
+            self._points_in(kids[i], depth + 1, src, out)
+        out.append((kids, len(kids), depth))
 
     def _is_hat(self, tid):
         d = self.blocks.block_def(tid)
@@ -244,6 +407,7 @@ class BlockEditor(OpHistoryMixin):
         if n == 0:
             return
         self.cur = max(0, min(n - 1, self.cur + d))
+        self._scope_row = None
 
     def row(self):
         """The row under the cursor (or None for an empty editor)."""
@@ -316,22 +480,26 @@ class BlockEditor(OpHistoryMixin):
         """Shared undo/redo tail: a restored program is a fresh tree, so any marked
         move source is stale -- drop it -- and the outline must re-flatten."""
         self._move_src = None
+        self.folded = set()
         self.dirty = True
         self.rev += 1
         self.reflow()
 
     # -- structural edits ----------------------------------------------------
     def insert_block(self, type_id, params=None, children=None):
-        """Insert a freshly-built block (make_block) at the cursor's insert point.
-        No-op (returns None) if the cursor isn't on an insert point. The new block
-        becomes the selection so editing/nesting flows continue on it. Returns the
-        new block dict on success."""
-        r = self.row()
-        if r is None or r.kind != "insert":
+        """Insert a freshly-built block (make_block) where an add at the cursor
+        goes (`place`). An if/else comes with its else, so both its branches
+        stand open. The new block becomes the selection so editing/nesting flows
+        continue on it. Returns the new block dict, or None where the cursor has
+        no place to add at."""
+        t = self.place()
+        if t is None:
             return None
+        if type_id == "if_else" and children is None:
+            children = [self.blocks.make_block(self.blocks.ELSE_MARKER)]
         blk = self.blocks.make_block(type_id, params, children)
         self._record()
-        r.parent.insert(r.index, blk)
+        t[2].insert(t[3], blk)
         self.dirty = True
         self.reflow()
         self._select_block(blk)
@@ -436,22 +604,22 @@ class BlockEditor(OpHistoryMixin):
         return clone
 
     def paste(self):
-        """Paste a deep copy of the clipboard at the cursor's insert point. Only at
-        an insert point, only when the clipboard holds a paste-able block (never a
-        hat / else divider -- copy already refuses those). Each paste is an
-        independent deep copy, so repeated pastes never alias. Returns the new block,
-        or None. Undoable."""
+        """Paste a deep copy of the clipboard where an add at the cursor goes
+        (`place`), when the clipboard holds a paste-able block (never a hat /
+        else divider -- copy already refuses those). Each paste is an
+        independent deep copy, so repeated pastes never alias. Returns the new
+        block, or None. Undoable."""
         if self.clipboard is None:
             return None
-        r = self.row()
-        if r is None or r.kind != "insert":
+        t = self.place()
+        if t is None:
             return None
         tid = self.clipboard.get("t")
         if self._is_hat(tid) or self.blocks.is_def(tid) or tid == self.blocks.ELSE_MARKER:
             return None
         clone = _clone_tree(self.clipboard)
         self._record()
-        r.parent.insert(r.index, clone)
+        t[2].insert(t[3], clone)
         self.dirty = True
         self.reflow()
         self._select_block(clone)
@@ -463,18 +631,79 @@ class BlockEditor(OpHistoryMixin):
         different body, which the single-step reorder can't reach). Refuses a hat /
         else divider. Returns True if the block can be moved."""
         r = self.row()
-        if r is None or r.kind != "block" or r.is_else:
-            return False
-        if self._is_hat(r.block.get("t")) or self.blocks.is_def(r.block.get("t")):
+        if not self.movable(r):
             return False
         self._move_src = r.block
+        self.reflow()
+        self._drop_near(r.block)
         return True
 
     def moving(self):
         return self._move_src is not None
 
+    def movable(self, r):
+        """Whether row `r` is a block a MOVE may take: not a hat, a define,
+        an else divider or an insert point."""
+        return (r is not None and r.kind == "block" and not r.is_else
+                and not self._is_hat(r.block.get("t")) and not self.blocks.is_def(r.block.get("t")))
+
     def cancel_move(self):
+        src = self._move_src
         self._move_src = None
+        self.reflow()
+        if src is not None:
+            self._select_block(src)
+
+    def _drop_near(self, blk):
+        """Park the cursor on the drop row just under block `blk`'s rows."""
+        for i in range(len(self.rows)):
+            if self.rows[i].block is blk:
+                for k in range(i + 1, len(self.rows)):
+                    if self.rows[k].drop:
+                        self.cur = k
+                        return
+
+    def move_across(self, d):
+        """Move the selected block one place up (d<0) or down (d>0) in its
+        script, across the ends of the bodies it passes: out of a c-block at
+        its end, into one it meets, over an if's else. One undoable edit per
+        step. Never a hat or the else divider, never out of its script.
+        True where it moved."""
+        r = self.row()
+        if r is None or r.kind != "block" or r.is_else or r.owner is None:
+            return False
+        src = r.block
+        root = self._root_of(src)
+        pts = self.insert_points(src, root)
+        here = -1
+        for k in range(len(pts)):
+            if pts[k][0] is r.parent and pts[k][1] == r.index:
+                here = k
+        if here < 0:
+            return False
+        k = here - 1 if d < 0 else here + 2
+        if not 0 <= k < len(pts):
+            return False
+        dest, di = pts[k][0], pts[k][1]
+        self._record()
+        del r.parent[r.index]
+        if dest is r.parent and di > r.index:
+            di -= 1
+        dest.insert(di, src)
+        self.dirty = True
+        self.reflow()
+        self._select_block(src)
+        return True
+
+    def _root_of(self, blk):
+        """The script (its hat or definition) block `blk` stands in."""
+        roots = self.active_scripts()
+        if self.target is None:
+            roots = roots + (self.program.get("procs", []) or [])
+        for b in roots:
+            if b is blk or self._within(b, None, blk):
+                return b
+        return None
 
     def complete_move(self):
         """Move the marked block to the cursor's insert point (across parents / the
@@ -526,15 +755,18 @@ class BlockEditor(OpHistoryMixin):
                     return found
         return None
 
-    def _within(self, block, target_list):
+    def _within(self, block, target_list, found=None):
         """True if `target_list` is `block`'s own children list or any body nested
-        under it (so a MOVE can't drop a block into itself)."""
+        under it (so a MOVE can't drop a block into itself); with `found`, if
+        block `found` stands anywhere under it."""
         kids = block.get("c")
-        if kids is target_list:
+        if kids is not None and kids is target_list:
             return True
         if kids:
             for c in kids:
-                if isinstance(c, dict) and self._within(c, target_list):
+                if c is found:
+                    return True
+                if isinstance(c, dict) and self._within(c, target_list, found):
                     return True
         return False
 

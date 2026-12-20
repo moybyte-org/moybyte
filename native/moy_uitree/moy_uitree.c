@@ -1443,6 +1443,12 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             return uit_fail(e, UIT_E_ARG, UIT_MSG("seg icons=%s: a seg over a row_of, after it", "seg %s"), src);
         model = e->slots[N->slot].model;
         tslot = &N->t_aux;
+    } else if (kind == UIT_TABS && !strcmp(name, "icons") && N->slot >= 0 &&
+               e->slots[N->slot].type == UIT_ROWOF) {
+        // tabs over a row_of: each row's icon before its word (an image's text a picture), a
+        // template over its model's rows
+        model = e->slots[N->slot].model;
+        tslot = &N->t_main;
     } else if ((kind == UIT_SEG || kind == UIT_TABS) && !strcmp(name, "text")) {
         // a seg or tabs over a row_of: each row's word, a template over its model's rows; a
         // seg bound to a row's field: its items, one a line, a template over that row
@@ -1544,7 +1550,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
                 return uit_check_fail(e, "T03", UIT_MSG("%s %s=%s is a %s, not an int", "%s %s %s %s"), uit_kind_names[kind], name, src,
                                       uit_type_name(T->type));
         } else if (!((kind == UIT_SEG || kind == UIT_TABS) && !strcmp(name, "text")) &&
-                   !(kind == UIT_SEG && !strcmp(name, "icons"))) {      // row words: any type
+                   !((kind == UIT_SEG || kind == UIT_TABS) && !strcmp(name, "icons"))) {   // row words: any type
             if (T->type == UIT_BOOL || T->type == UIT_MODEL)
                 return uit_check_fail(e, "T03", UIT_MSG("%s %s=%s is a %s, not a text", "%s %s %s %s"), uit_kind_names[kind], name, src,
                                       uit_type_name(T->type));
@@ -1777,10 +1783,19 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_BUTTON) {
         // look="hero" (BT_HERO): the page's lead verb, half again a row's height, twice the pads, a
-        // wider least width
-        if (strcmp(src, "hero"))
-            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\"", "button look=%s"), src);
-        N->btn |= BT_HERO;
+        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens
+        if (strcmp(src, "hero") && strcmp(src, "menu"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\" or \"menu\"", "button look=%s"),
+                            src);
+        N->btn |= src[0] == 'h' ? BT_HERO : BT_MENU;
+        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : 2);
+    }
+    if (!strcmp(name, "look") && kind == UIT_TABLE) {
+        // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts
+        // drawn cut, no fade over it
+        if (strcmp(src, "peek"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("table look=%s: \"peek\"", "table look=%s"), src);
+        N->lit |= TB_PEEK;
         return add_prop(e, node, name, src, repr, PK_LIT, 1);
     }
     if (kind == UIT_STEPPER && (!strcmp(name, "grow") || !strcmp(name, "tone"))) {
@@ -1972,6 +1987,14 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         else if (!strcmp(src, "True"))
             N->lit |= name[0] == 'c' ? NL_COMMIT : NL_SECRET;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
+    }
+    if (kind == UIT_FIELD && !strcmp(name, "selected")) {
+        // its whole text drawn selected while the condition holds: the next key replaces it
+        int c = uit_cond_compile(e, src, model);
+        if (c < 0)
+            return c;
+        N->cur = (int16_t)c;
+        return add_prop(e, node, name, src, repr, PK_COND, c);
     }
     if (kind == UIT_FIELD && (!strcmp(name, "edit") || !strcmp(name, "keys"))) {
         // edit="open": focus coming onto it begins its edit; keys="number": the on-screen

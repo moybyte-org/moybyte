@@ -1590,6 +1590,10 @@ window is the Projects window's **Play**, a Make card's third button, which
 runs the cart in a window from the start. The Editor's playtest stands
 docked in its Run slot and is the Editor's: closing the Editor ends it, as
 the pause card's Quit does, and it never stands on the desk alone (#354).
+A game stands there at the largest whole scale the slot holds; an app cart,
+which has no raster to scale, lays out at the slot, the playtest's window
+being the slot's rect, and the slot names no scale (`EditorDesk._game`).
+Nothing the slot runs stands past it: the dock is held to the slot's rect.
 While the Editor is off the glass (its chip, HOME, another screen) the
 playtest waits hidden in it, its run held by the Player's pause, and goes on
 in its slot when the Editor comes back, as it does when a workspace with no

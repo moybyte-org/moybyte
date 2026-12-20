@@ -213,3 +213,38 @@ def test_a_boot_whose_first_sign_in_meets_no_answer_asks_again(tmp_path):
     assert seen and seen[-1][0] == "live", seen
     assert any(s[1] == "Loading your carts" for s in seen), seen
     assert not [s for s in seen if "does not answer" in s[1]], seen
+
+
+def test_a_boot_whose_carts_do_not_come_whole_asks_again(tmp_path):
+    """A pull of the carts that answers but does not come whole (a sealed
+    record that does not open, a body cut short) is asked again: the console
+    starts on its carts and edits one, never on an empty shelf that knows no
+    cart (the T-Deck's two-writers check, 2026-12-19)."""
+    web_e2e.require()
+    from playwright.sync_api import sync_playwright
+    cut, asked = [], []
+    with _serve() as base, sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            ctx = browser.new_context(viewport={"width": 390, "height": 844})
+
+            def half(route):
+                asked.append(route.request.url)
+                if not cut:
+                    cut.append(route.request.url)
+                    route.fulfill(status=200, content_type="application/json", body="{")
+                else:
+                    route.continue_()
+            ctx.route("**/carts.json*", half)
+            page = ctx.new_page()
+            page.goto(base + "/index.html?dev=1", wait_until="commit")
+            page.wait_for_function("window.__moyShown && window.__moyShown.console > 0",
+                                   timeout=60000)
+            page.evaluate("window.__moyEdited = null, "
+                          "WORKER.postMessage({t: 'edit', cart: 'moybyte.coin_quest.moy'})")
+            page.wait_for_function("window.__moyEdited != null", timeout=30000)
+            edited = page.evaluate("window.__moyEdited")
+        finally:
+            browser.close()
+    assert len(cut) == 1 and len(asked) >= 2, ("the carts were not asked again", asked)
+    assert edited.startswith("editing "), edited

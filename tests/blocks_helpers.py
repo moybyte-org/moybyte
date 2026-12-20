@@ -61,7 +61,34 @@ def run_cart(src, frames=1, fake=None):
 
 
 def go_to_insert(be, depth=1, which=-1):
-    """Park the cursor on an insert row at `depth` (the last one by default)."""
-    found = [i for i, r in enumerate(be.rows) if r.kind == "insert" and r.depth == depth]
-    assert found, "no insert row at depth %d" % depth
-    be.cur = found[which]
+    """Aim the cursor where an add lands at a place at `depth` (the last one
+    by default): before a block of a body or at its end (`insert_points`)."""
+    found = [p for p in be.insert_points() if p[2] == depth]
+    assert found, "no place to add at depth %d" % depth
+    parent, index, _ = found[which]
+    assert be.aim(parent, index), "no row reaches %r" % ((depth, which),)
+
+
+def pal_items(ui, cat):
+    """The palette's items (block ids and make-one rows) for category `cat`,
+    which it shows from here on."""
+    assert ui.blk_pal is not None, "the palette is not open"
+    ui.pal("cat", cat)
+    return [it[0] for it in ui.blk_pal["items"]]
+
+
+def pal_add(ui, cat, item):
+    """`item` of the palette's category `cat` added at the cursor's place."""
+    ui.pal("add", pal_items(ui, cat).index(item))
+
+
+def pal_row_at(ui, pane, i):
+    """(x, y) inside row `i` of the palette's `pane` ("cats" or "items"), as
+    its split lays them out: the head's height, then the rail 84 units wide
+    beside the list."""
+    lay = ui.block_layout
+    pu = ui._page_unit()
+    head = int(ui.s.pal_sizes.split()[0]) * pu
+    rh = ui.row_h()
+    x = lay.cx + (20 * lay.fs if pane == "cats" else 84 * pu + 40 * lay.fs)
+    return x, lay.cy + head + i * rh + rh // 2

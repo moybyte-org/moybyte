@@ -1800,17 +1800,18 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
                 liveOpen();
             }
         }
-        pulled = await Promise.all(store.roots().map((r) => r.id === "carts"
-            ? gated("/" + r.endpoint) : gated("/" + r.endpoint).catch(none)));
+        pulled = await Promise.all(store.roots().map((r) => gated("/" + r.endpoint).catch(none)));
         fetched = {};
         store.roots().forEach((r, i) => { fetched[r.id] = pulled[i].json; });
         cartsRes = pulled[store.roots().indexOf(store.rootById("carts"))];
-        if (signedIn || authOpen) break;
-        if (authNeed && authNeed.gone) {
-            // NO ANSWER AT ALL (a fetch that failed, a 5xx): a slow phone's
-            // first requests can meet a link or a host still busy with the
-            // boot's downloads, so the boot asks again, saying what it does,
-            // before it says the console does not answer.
+        if ((signedIn || authOpen) && cartsRes.json !== null) break;
+        if (signedIn || authOpen || (authNeed && authNeed.gone)) {
+            // NO ANSWER AT ALL (a fetch that failed, a 5xx), or the carts'
+            // answer did not come whole (a sealed record that does not
+            // open): a slow phone's first requests can meet a link or a
+            // host still busy with the boot's downloads, so the boot asks
+            // again, saying what it does, before it says the console does
+            // not answer. A shelf is never seeded from no carts.
             if (tries >= GONE_TRIES) break;
             say("Loading your carts");
             await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
@@ -1829,9 +1830,9 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         await new Promise((ok) => { pairWait = ok; });
         say("Loading your carts");
     }
-    if (!signedIn && !authOpen && cartsRes.json === null) {
-        // The board went away between the page and its pulls: no shelf to
-        // seed, and nothing to sign in to.
+    if (cartsRes.json === null) {
+        // The board went away between the page and its pulls, or never sent
+        // its carts whole: no shelf to seed.
         say("the console does not answer");
         console.log("[moy] sign-in: the console does not answer");
         return;

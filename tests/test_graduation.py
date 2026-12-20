@@ -331,3 +331,124 @@ def test_non_graduated_block_cart_stays_editable(tmp_path):
     assert ws.block_ui.blk_graduated is False
     assert ws.block_ui.blk_protect is False
     assert ws.block_ui.save_blocks() is True
+
+
+# ----------------------------------------------------------------------------
+# Layer 5: a main.py that is not today's compile of its blocks is never written
+# on open. Code an older compiler made is the baseline a code commit is measured
+# against; code changed outside the Editor graduates as the Editor opens it.
+# ----------------------------------------------------------------------------
+
+# What the compiler before the 2026-12 readable-code pass made of _old_prog().
+_OLD_MADE = (
+    "# Made with Moybyte blocks. Edit in the block editor (or graduate to code).\n"
+    "\n"
+    "score = 0\n"
+    "\n"
+    "\n"
+    "def _draw():\n"
+    "    global score\n"
+    "    cls(col(\"black\"))\n"
+    "    score = score + (1)\n")
+
+
+def _old_prog():
+    return {
+        "vars": ["score"],
+        "scripts": [
+            blocks.make_block("on_draw", children=[
+                blocks.make_block("cls", {"color": "black"}),
+                blocks.make_block("change_var", {"var": "score", "value": 1}),
+            ]),
+        ],
+    }
+
+
+def _stale_cart(tmp_path, src=_OLD_MADE, graduated=False, record=False):
+    """A Blocks cart whose main.py on disk is `src`, not today's compile of its
+    blocks.json, opened in the Editor. `record` keeps the "made" digest
+    save_blocks writes; without it blocks.json is as the older compiler left
+    it, with no record."""
+    import json
+    from runtime import host_app
+    root = str(tmp_path / "carts")
+    ws = host_app.build_workstation(root)
+    cart = moy_carts.create("Old Cart", root, type="game")
+    assert moy_carts.save_blocks(cart, _old_prog())[0] == moy_carts.SAVE_OK
+    folder = Path(cart["path"])
+    if not record:
+        prog = json.loads((folder / "blocks.json").read_text())
+        del prog["made"]
+        (folder / "blocks.json").write_text(json.dumps(prog))
+    (folder / "main.py").write_text(src)
+    if graduated:
+        assert moy_carts.set_graduated(cart, True) is True
+    ws.launcher.items = shelf(root)
+    _select(ws, "Old Cart")
+    ws.open_in_editor()
+    assert ws.cart["path"] == cart["path"]
+    return ws
+
+
+def test_save_blocks_records_the_code_it_made(tmp_path):
+    import json
+    root = str(tmp_path / "carts")
+    moy_carts.ensure_dirs(root)
+    cart = moy_carts.create("Rec", root, type="game")
+    assert moy_carts.save_blocks(cart, _old_prog())[0] == moy_carts.SAVE_OK
+    rec = json.loads((Path(cart["path"]) / "blocks.json").read_text())
+    made = (Path(cart["path"]) / "main.py").read_text()
+    assert rec["made"] == blocks.made_digest(made)
+    assert rec["made"] == blocks.made_digest(made + "# a note\n")
+
+
+def test_old_compiler_code_opens_untouched_and_stays_blocks(tmp_path):
+    assert not blocks.source_roundtrips(_old_prog(), _OLD_MADE)
+    ws = _stale_cart(tmp_path)
+    main = Path(ws.cart["path"]) / "main.py"
+    assert main.read_text() == _OLD_MADE and ws.cart["src"] == _OLD_MADE
+    assert not ws.cart.get("graduated")
+    assert moy_carts.load(ws.cart["path"])["graduated"] is False
+    assert ws.menu_view == "blocks"
+    # The next blocks edit makes main.py again, as it always does.
+    assert ws.block_ui.save_blocks() is True
+    assert main.read_text() == blocks.compile_blocks(_old_prog())
+
+
+def test_a_restyle_of_old_code_stays_blocks_and_a_real_edit_graduates(tmp_path):
+    ws = _stale_cart(tmp_path)
+    path = ws.cart["path"]
+    restyled = _OLD_MADE.replace("\n\n\n", "\n\n") + "# my note\n"
+    assert _commit_code(ws, restyled) is True
+    assert not ws.cart.get("graduated")
+    mine = _OLD_MADE.replace("score + (1)", "score + (5)")
+    assert _commit_code(ws, mine) is True
+    assert ws.cart["graduated"] is True
+    assert moy_carts.load(path)["graduated"] is True
+    # Undo past the graduating commit gives back the code it opened with.
+    assert ws.history.undo() is True
+    assert "score + (5)" not in (Path(path) / "main.py").read_text()
+    assert ws.cart["graduated"] is False
+
+
+def test_code_changed_outside_survives_the_open_and_graduates(tmp_path):
+    # An SSH-style write: the file changed with no Editor in between.
+    made = blocks.compile_blocks(_old_prog())
+    mine = made.replace("score += 1", "score += 2") + "print(score)\n"
+    ws = _stale_cart(tmp_path, src=mine, record=True)
+    path = ws.cart["path"]
+    assert (Path(path) / "main.py").read_text() == mine
+    assert ws.cart["src"] == mine
+    assert ws.cart["graduated"] is True
+    assert moy_carts.load(path)["graduated"] is True
+    assert ws.menu_view == "code"
+    ws.text.open_blocks()
+    assert ws.block_ui.save_blocks() is False            # blocks never write over it
+    assert (Path(path) / "main.py").read_text() == mine
+
+
+def test_a_graduated_cart_is_left_as_it_is(tmp_path):
+    mine = _OLD_MADE.replace("score + (1)", "score + (3)")
+    ws = _stale_cart(tmp_path, src=mine, graduated=True)
+    assert (Path(ws.cart["path"]) / "main.py").read_text() == mine
+    assert ws.cart["src"] == mine and ws.cart["graduated"] is True

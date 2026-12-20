@@ -916,7 +916,6 @@ class CodeLayer(Layer):
             page.point(px, py, click)
             if not ws.pointer.down:
                 self.page_held = False
-            ws.mark_dirty()
             return True
         self._px, self._py = px, py
         if ed is None:
