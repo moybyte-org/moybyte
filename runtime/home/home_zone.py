@@ -19,8 +19,26 @@ frame through the row, stays on the class.
 from home_grid import NEW_TILE_TYPE, PSEUDO_TILE_TYPES
 
 
+def _changes_on_apps(ws):
+    """The paths of the cards Apps offers Change on: the user's own, and
+    the shipped carts that open as their own copy (`Home.copies_own`). Its
+    own function: a comprehension in `zone_verbs` would close over its
+    locals, a cell made at every call."""
+    out = set()
+    home = ws.home
+    carts = ws.carts
+    for c in carts.all:
+        if carts.is_own(c) or home.copies_own(c):
+            out.add(c.get("path"))
+    return out
+
+
 class HomeZone:
     """The home's part of the bar of `LauncherHomeLayer`: its tabs and its verbs."""
+
+    # (the roster's gen, the paths of the cards Apps offers Change on): read
+    # every frame, so a card stepped to allocates nothing
+    _changes = None
 
     def zone_verbs(self):
         """The active tab's verbs on the selected card (§12's table): Games
@@ -41,9 +59,14 @@ class HomeZone:
             and sel.get("type") not in PSEUDO_TILE_TYPES
         change = bool(real) and bool(getattr(ws, "can_manage", True))
         if tab == "apps":
-            if change and (ws.carts.is_own(sel) or ws.home.copies_own(sel)):
-                return ("open", "change")        # the user's own app, or one made theirs
-            return ("open",) if real else ()
+            if not change:
+                return ("open",) if real else ()
+            carts = ws.carts
+            at = self._changes
+            if at is None or at[0] != carts.gen:
+                at = self._changes = (carts.gen, _changes_on_apps(ws))
+            # the user's own app, or one made theirs
+            return ("open", "change") if sel.get("path") in at[1] else ("open",)
         if tab == "make":
             if not getattr(ws, "can_manage", True):
                 return ()                        # a read-only store makes nothing
