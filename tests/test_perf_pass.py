@@ -1174,3 +1174,63 @@ def test_a_zero_s_look_reads_the_region():
     said = "CODE None\nLUA 0\nKMEM ((4096, 0), [(1, 4096, 1)], 8388608, [0, 0, 0])\n"
     assert Z.owned(said)["kmem"] == ((4096, 0), [(1, 4096, 1)], 8388608, [0, 0, 0])
     assert Z.owned("KMEM (None, None, 0, None)\n")["kmem"] == (None, None, 0, None)
+
+
+class _LedgerBoard:
+    """A board's ledger counts (moy_mem.stats()) and uptime, read the way
+    tests/glass/perf.py's forcing and subtract_forced read them."""
+
+    def __init__(self):
+        self.drops, self.up_ms, self.t = 0, 60_000, 1_000_000.0
+
+    def pyval(self, expr, strict=False, timeout=None):
+        if "ticks_ms" in expr:
+            return self.up_ms % (1 << 30)
+        st = [0] * 21
+        st[10] = self.drops
+        return tuple(st[i] for i in (7, 9, 10)) if "lambda s" in expr else tuple(st)
+
+    def wait(self, secs):
+        self.t += secs
+        self.up_ms += int(secs * 1000)
+
+    def reboot(self):
+        self.drops, self.up_ms = 0, 0
+        self.wait(20)
+
+
+def _session_drops(board, monkeypatch, end_drops):
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    with perf.forcing(board):
+        board.drops += 3
+        board.wait(5)
+    return perf
+
+
+def test_forced_counts_of_a_boot_the_board_left_are_not_subtracted(monkeypatch):
+    """A check's forced drops (perf.forcing) come out of the session's count
+    only while the board is still in the boot they were made in: a reboot
+    after them (test_compiled's in-place loader reboots after the posted
+    shortfall) starts the ledger's counts again, and subtracting them then
+    read every full suite's `session ledger drops` as -3."""
+    board = _LedgerBoard()
+    perf = _session_drops(board, monkeypatch, 3)
+    board.wait(600)
+    metrics = {"session ledger drops": pp.metric(3, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert metrics["session ledger drops"]["value"] == 0
+
+    board = _LedgerBoard()
+    perf = _session_drops(board, monkeypatch, 3)
+    board.reboot()
+    board.wait(600)
+    metrics = {"session ledger drops": pp.metric(0, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert metrics["session ledger drops"]["value"] == 0
+    assert perf.RUN.conditions["forced"] == {"refused": 0, "cache_refused": 0, "drops": 3}
+    period = (1 << 30) / 1000.0
+    assert perf.same_boot(1000.0, 1000.0 + period + 1.0)     # the uptime wrapped
+    assert not perf.same_boot(1000.0, 1030.0)                 # a reset
