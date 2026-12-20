@@ -346,7 +346,7 @@ static void xip_unload(void *loaded) {
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
-    heap_caps_free(r);
+    moy_kfree(r);
 }
 
 // A module's text and pool written into PSRAM by the CPU: written back, and
@@ -471,7 +471,7 @@ static void xip_unload(void *loaded) {
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
-    heap_caps_free(r);
+    moy_kfree(r);
 }
 
 // A module's text written into PSRAM by the CPU: written back, the

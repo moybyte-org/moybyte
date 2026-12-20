@@ -65,7 +65,7 @@ NOT_IMAGE = re.compile(r"(_host\.c|/fuzz_[^/]*\.c|/test_apps/)")
 
 DIRECT = {
     "moy_alloc/modmoy_alloc.c": 7,
-    "moy_elf/modmoy_elf.c": 11,
+    "moy_elf/modmoy_elf.c": 9,
     "moy_flush/moy_flush.c": 4,
     "moy_kernel/moy_devbus.c": 3,
     "moy_net/moy_lora.c": 4,
@@ -206,6 +206,40 @@ def test_a_file_that_takes_from_moy_kalloc_frees_through_moy_kfree():
         "free() in a file that takes from moy_kalloc (file: count): %s, pinned %s. A "
         "block moy_kalloc made goes back through moy_kfree, which unbooks it from "
         "the PSRAM ledger; free() leaves its entry stale." % (dict(got), pinned))
+
+
+# A block moy_kalloc made, named where it is made (`p = moy_kalloc(`, `*r =
+# moy_kalloc(`, `s->q = moy_kalloc(`), and handed to heap_caps' own free,
+# realloc or size in the same file: the kernel's pool (moy_kernel.h) is a
+# private heap inside PSRAM's, so heap_caps would cut its blocks as the PSRAM
+# heap's own.
+KALLOC_NAMED = re.compile(r"([A-Za-z_][\w>.\-\[\]]*)\s*=\s*(?:\([^()]*\)\s*)?moy_k(?:re)?alloc\(")
+HEAP_CAPS_ON = r"\bheap_caps_(?:free|realloc|get_allocated_size)\(\s*%s\s*[,)]"
+
+
+def heap_caps_on_kalloc(code):
+    """The names `code` makes with moy_kalloc and hands to heap_caps."""
+    names = {m.group(1) for m in KALLOC_NAMED.finditer(code)}
+    return sorted(n for n in names if re.search(HEAP_CAPS_ON % re.escape(n), code))
+
+
+def test_a_block_moy_kalloc_made_never_goes_to_heap_caps():
+    assert heap_caps_on_kalloc("xip_run_t *r = moy_kalloc(sizeof *r, MOY_LIFE_KEPT, F);\n"
+                               "heap_caps_free(r);") == ["r"]
+    assert heap_caps_on_kalloc("s->q = (char *)moy_kalloc(8, L, F);\n"
+                               "memset(s->q, 0, heap_caps_get_allocated_size(s->q));") == ["s->q"]
+    assert heap_caps_on_kalloc("p = moy_kalloc(8, L, F);\nmoy_kfree(p);\n"
+                               "q = heap_caps_malloc(8, C);\nheap_caps_free(q);") == []
+    got = {}
+    for rel, path in _native_files((".c", ".h")):
+        if rel.startswith(ALLOCATOR):
+            continue
+        found = heap_caps_on_kalloc(_code(path))
+        if found:
+            got[rel] = found
+    assert not got, ("blocks moy_kalloc made, handed to heap_caps' free, realloc or "
+                     "size (file: names): %s. moy_kfree and moy_krealloc take them; "
+                     "a block of the region is not heap_caps'" % got)
 
 
 # -- THE LIFETIMES (docs/memory_lifetimes_2026-12.md, THE GUARDS: G2) ----------
