@@ -32,10 +32,13 @@ site:
 What is missing is the rule that joins them:
 
 1. Every `moy_kalloc` states its lifetime (a required argument).
-2. A block that lasts stays out of the general heap: board-life blocks, of
-   any size, go to the kernel's region, and nothing else does, so the region
-   never churns and its size is what the board's tables add up to (2026-12-20,
-   #456: a full suite filled a region that small kept blocks also took).
+2. A block that lasts stays out of the general heap: board-life blocks of
+   any size, and kept blocks of 1 KiB or less, go to the kernel's region,
+   sized per board from a full suite's high water plus a fifth. Small kept
+   blocks are in it because, left in the general heap, they scattered among
+   the VM heap's areas and split PSRAM's free space: with board-life blocks
+   alone in it (2026-12-20) the S3s' and the T-Deck's end psram room fell
+   below their floors (#456).
 3. Only one mechanism places at the top: the pads, for gc areas. Runs do not
    take the high end, because the two fought (section 5).
 4. Three exact on-glass assertions name a block that breaks the rules, by call
@@ -74,7 +77,7 @@ a service is `KEPT`.
 | | PSRAM boards | internal SRAM on those boards | C3 (one internal heap) |
 |---|---|---|---|
 | `BOARD` | the region, any size | the internal heap | the heap; a call after the mark is counted |
-| `KEPT` | the general heap; one that really lasts, made after boot, is a residue site by name and is retagged `BOARD` | the internal heap | the heap |
+| `KEPT` | 1 KiB or less: the region; bigger: the general heap, where one that really lasts, made after boot, is a residue site by name and is retagged `BOARD` | the internal heap | the heap |
 | `RUN` | the general heap (TLSF's low end) | the internal heap | the heap |
 | `BRIEF` | the general heap | the internal heap | the heap |
 | gc areas | the top, by the pads | none | the fixed gc heap |
@@ -254,11 +257,11 @@ once with `tools/perf_accept.py` and its reason. #456 carries the checklist.
 - **1a. The lifetime argument.** Routing unchanged: the signature, G1, G2.
   Every board builds; every on-glass result and phase 0's assertions are
   unchanged, because nothing routes differently.
-- **1b. The routing and the region's size.** `BOARD` alone to the region
-  (section 1); `MOY_KMEM_SMALL` deleted; `moy_kmem_mark()` on every board and
+- **1b. The routing and the region's size.** `BOARD` and small `KEPT` to
+  the region (section 1); `MOY_KMEM_SMALL` deleted; `moy_kmem_mark()` on every board and
   its table of the `RUN`, `BRIEF` and `BOARD` blocks made after it on every
   PSRAM board; G4; each measured board's region define (`MOY_KPOOL_REGION`:
-  high water plus its largest table plus headroom). Done when, on every PSRAM board, the region misses nothing, no `RUN`
+  a full suite's high water plus a fifth). Done when, on every PSRAM board, the region misses nothing, no `RUN`
   or `BRIEF` block is alive at the quiescent desk, the residue list is no
   longer than phase 0's and `memory_cycle` holds; on the C3, the suite is green
   and its static DRAM pin unchanged.

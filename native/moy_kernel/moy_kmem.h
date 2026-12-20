@@ -16,14 +16,17 @@
 // tests/test_mem_ratchet.py holds every call to a literal (or its own
 // function's `life`) and pins each file's BRIEF and RUN claims.
 //
-// THE REGION. A block that lives until reboot stays out of the general heap:
-// a BOARD block of any size whose flags ask PSRAM (not DMA, not pages) comes
-// from the kernel's small-block pool (moy_kernel.h), made at the start below
-// every VM heap area, so the region never churns and its size is what the
-// board's tables add up to; a block the full pool cannot take (a miss,
-// moy_kernel.kpool()) comes from the heaps its flags name. Every other block
-// goes where its flags say: a KEPT block that really lasts, made late, is a
-// residue site by name (THE GUARDS) and is retagged BOARD. A PSRAM ledger
+// THE REGION. A block that lasts stays out of the general heap: a BOARD block
+// of any size, and a KEPT one of MOY_KMEM_SMALL_MAX bytes or fewer, whose
+// flags ask PSRAM (not DMA, not pages) comes from the kernel's small-block
+// pool (moy_kernel.h), made at the start below every VM heap area; its size
+// is each board's, measured over a full suite. A block the full pool cannot
+// take (a miss, moy_kernel.kpool()) comes from the heaps its flags name.
+// Small kept blocks are in it because, scattered among the VM heap's areas,
+// they split PSRAM's free space (#456: with BOARD alone in it the S3s' and
+// the T-Deck's end psram room fell below their floors). Every other block
+// goes where its flags say: a big KEPT block that really lasts, made late, is
+// a residue site by name (THE GUARDS) and is retagged BOARD. A PSRAM ledger
 // take (moy_mem.h) never comes from the region. moy_kmem_route says which
 // (portable, so the host's tests hold it).
 //
@@ -91,12 +94,13 @@ typedef enum {
 #define MOY_KMEM_SPILL 0x100u
 
 // Where THE REGION's rule sends a block: true for the region.
+#define MOY_KMEM_SMALL_MAX 1024u
+
 static inline bool moy_kmem_route(size_t n, moy_life_t life, unsigned flags) {
     if ((flags & (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_PAGES)) != MOY_KMEM_PSRAM) {
         return false;
     }
-    (void)n;
-    return life == MOY_LIFE_BOARD;
+    return life == MOY_LIFE_BOARD || (life == MOY_LIFE_KEPT && n <= MOY_KMEM_SMALL_MAX);
 }
 
 // MOY_KMEM_SRAM_CAPS: the heap caps of the internal SRAM a latency-bound block

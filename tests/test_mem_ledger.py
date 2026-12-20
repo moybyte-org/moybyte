@@ -797,7 +797,9 @@ def test_a_need_the_caches_cannot_make_is_refused_naming_the_run_and_the_fix(s3_
 
 @pytest.mark.parametrize("n,life,flags,region", [
     (64 * KIB, mm.LIFE_BOARD, mm.KMEM_PSRAM, True),       # a lasting table, any size
-    (16, mm.LIFE_KEPT, mm.KMEM_PSRAM, False),             # a kept block of any size: the heap
+    (16, mm.LIFE_KEPT, mm.KMEM_PSRAM, True),              # a small kept block
+    (1024, mm.LIFE_KEPT, mm.KMEM_PSRAM, True),
+    (1025, mm.LIFE_KEPT, mm.KMEM_PSRAM, False),           # a bigger one: the heap
     (64 * KIB, mm.LIFE_KEPT, mm.KMEM_PSRAM, False),
     (64, mm.LIFE_RUN, mm.KMEM_PSRAM, False),              # a run's: the heap's low end
     (64, mm.LIFE_BRIEF, mm.KMEM_PSRAM, False),
@@ -808,9 +810,9 @@ def test_a_need_the_caches_cannot_make_is_refused_naming_the_run_and_the_fix(s3_
     (64, 0, mm.KMEM_PSRAM, False),                        # no lifetime: refused anyway
 ])
 def test_the_region_takes_what_lasts_and_nothing_else(n, life, flags, region):
-    """A BOARD block of any size that asks PSRAM goes to the region; a kept
-    one, a run's, a brief one and every other placement go where their
-    flags say, so the region holds only what lives until reboot."""
+    """A BOARD block of any size and a KEPT one of 1 KiB or less that ask
+    PSRAM go to the region; a bigger kept one, a run's, a brief one and every
+    other placement go where their flags say."""
     assert mm.route(n, life, flags) == region
 
 

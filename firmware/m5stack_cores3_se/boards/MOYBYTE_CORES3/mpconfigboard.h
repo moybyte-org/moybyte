@@ -133,6 +133,6 @@
 #endif
 
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
-// its high water over a full suite plus its largest table plus 16 KiB, in
+// its high water over a full suite plus a fifth, in
 // whole 16 KiB (the readings: #456).
-#define MOY_KPOOL_REGION                    (224u * 1024u)
+#define MOY_KPOOL_REGION                    (352u * 1024u)
