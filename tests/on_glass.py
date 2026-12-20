@@ -125,6 +125,13 @@ def at_the_start(board):
     assert st.get("desk") is not False and not st.get("order"), \
         "not at the desk as it boots (tools/board.py BOARD desk): %r" % (
             {k: st.get(k) for k in ("stack", "desk", "order")},)
+    # The dev channel's `web` keeps the browser console's switch on until its
+    # test turns it off; a session killed in between leaves a console that
+    # serves, and holds the radio, from every later boot, and the radio's
+    # checks (the station after `pkg`, WiFi off at rest) fail for it.
+    if board.pyval("getattr(ws, 'web', None) is not None and ws.system.get('web') is True"):
+        board.pyval("ws.web.turn(False) or 1", timeout=20, strict=True)
+        print("on_glass: the browser console was left switched on; turned off")
 
 
 # A suite pushes fixtures (the compiled wasm carts, the stuck pair, the jet,
