@@ -94,7 +94,7 @@ def _open_own_cart(ws, tmp_path):
     moy_carts.create("Extra", str(tmp_path / "carts"), src="def _draw():\n    cls(1)\n",
                      type="app")
     ws.carts.apply(shelf(str(tmp_path / "carts")))   # refresh both grids + carts.all
-    ws.home.set_home_tab("mine")                           # a cart of the kid's own
+    ws.home.set_home_tab("apps")                           # an app of the kid's own
     titles = [it.get("title") for it in ws.launcher.items]
     ws.launcher.sel = titles.index("Extra")
     ws.open()
