@@ -95,6 +95,8 @@ asks for `full_access` too where its native module runs (`perms_of`,
 `tier_of`); where that is the user's choice (`native_choice`), the record's
 `full_access`, consented and on, is the choice (`native_opted`)."""
 
+import json as _json
+
 import moy_app as _moy_app
 from moy_store_base import is_builtin, id_in_folder, vendor, api_of, api_above, API_LEVEL
 from moy_seed import is_addon as _is_addon
@@ -706,9 +708,9 @@ _ENTRY_KEYS = ("perms", "off", "unreviewed", "revoked")
 
 def _entry(v):
     """A stored entry, read strictly: None unless it is the record's shape.
-    A stored dict that is that shape already is the answer itself (a
-    launch reads it, allocating nothing); every writer here makes a new
-    dict rather than changing one it read."""
+    A stored dict that is that shape already is the answer itself, no
+    copy; every writer here makes a new dict rather than changing one it
+    read."""
     if not isinstance(v, dict):
         return None
     perms = v.get("perms")
@@ -767,7 +769,14 @@ def regrant(ws, aid):
 class Consent:
     """The consent records over the console's system store (`Settings`),
     read once and written on every change, and the checks of this console:
-    `services()` answers the services it holds."""
+    `services()` answers the services it holds.
+
+    What it keeps in RAM is the records' JSON text, one string, which each
+    read parses for the moment it needs them: kept as a dict, a record a
+    cart's install or first run made was a dict, a list and strings on the
+    gc heap for the rest of the boot, wherever the heap had room then
+    (#456's gc walk found them splitting the P4's top area). A write makes
+    the text again."""
 
     def __init__(self, store, services=None, key=KEY, saving=None, changed=None):
         self._store = store
@@ -775,7 +784,7 @@ class Consent:
         self._key = key
         self._saving = saving         # () -> the store's stepped save (SystemStore.save_steps)
         self._changed = changed       # (aid) -> None: an app's permissions changed (`regrant`)
-        self._d = None
+        self._text = None             # the records as JSON, or None before the first read
 
     def check(self, cart, install=False):
         """`check` for `cart` on this console: at launch under its record
@@ -807,29 +816,39 @@ class Consent:
         return UNASKED if asks_first(cart, rec) else rec
 
     def _all(self):
-        if self._d is None:
+        """The records, a dict made for the caller: changing it changes
+        nothing until `_keep` (`_put`, `_put_steps`)."""
+        if self._text is None:
             try:
                 d = self._store.get(self._key)
             except Exception:  # noqa: BLE001 -- an unreadable slot is no record
                 d = None
-            self._d = d if isinstance(d, dict) else {}
-            gone = [aid for aid in self._d if _is_addon(aid)]
+            d = d if isinstance(d, dict) else {}
+            gone = [aid for aid in d if _is_addon(aid)]
             for aid in gone:
-                del self._d[aid]
+                del d[aid]
+            self._text = _json.dumps(d)
             if gone:
-                self._put()
-        return self._d
+                self._put(d)
+            return d
+        return _json.loads(self._text)
 
-    def _put(self):
-        self._store.set(self._key, self._d)
+    def load(self):
+        """The records read now (a console's start, before its desk is idle)."""
+        self._all()
 
-    def _put_steps(self):
+    def _put(self, d):
+        self._text = _json.dumps(d)
+        self._store.set(self._key, d)
+
+    def _put_steps(self, d):
         """`yield from` it: the records written a store op a frame where the
         store steps its save, else at once."""
         if self._saving is None:
-            self._put()
+            self._put(d)
             return
-        self._store.set(self._key, self._d, False)
+        self._text = _json.dumps(d)
+        self._store.set(self._key, d, False)
         yield from self._saving()
 
     def get(self, aid):
@@ -837,11 +856,16 @@ class Consent:
         return _entry(self._all().get(aid))
 
     def ids(self):
-        return sorted(k for k in self._all() if self.get(k) is not None)
+        return sorted(self.records())
 
     def records(self):
         """Every record, by app id."""
-        return {aid: self.get(aid) for aid in self.ids()}
+        out = {}
+        for aid, v in self._all().items():
+            rec = _entry(v)
+            if rec is not None:
+                out[aid] = rec
+        return out
 
     def reload(self):
         """The records read again from the store: a tool that wrote the row
@@ -850,7 +874,7 @@ class Consent:
         `push_cart.consent_give_back`). Each app whose record moved is
         regranted; returns their ids."""
         old = self.records()
-        self._d = None
+        self._text = None
         new = self.records()
         moved = sorted(a for a in set(old) | set(new) if old.get(a) != new.get(a))
         if self._changed is not None:
@@ -877,8 +901,9 @@ class Consent:
         rec = {"perms": perms, "off": off}
         if unreviewed:
             rec["unreviewed"] = unreviewed
-        self._all()[aid] = rec
-        yield from self._put_steps()
+        d = self._all()
+        d[aid] = rec
+        yield from self._put_steps(d)
 
     def revoke(self, aid, on):
         """Mark app `aid` revoked (`on`) or not: a revoked app's every launch
@@ -892,8 +917,9 @@ class Consent:
             rec["revoked"] = True
         else:
             rec.pop("revoked", None)
-        self._all()[aid] = rec
-        self._put()
+        d = self._all()
+        d[aid] = rec
+        self._put(d)
         return True
 
     def made(self, *aids):
@@ -901,11 +927,12 @@ class Consent:
         consenting to nothing in particular (`perms` None), so it runs on its
         manifest as written and is never asked. A record one has already
         stays, an add-on gets none; the records are written once."""
-        new = [aid for aid in aids if self.get(aid) is None and not _is_addon(aid)]
+        d = self._all()
+        new = [aid for aid in aids if _entry(d.get(aid)) is None and not _is_addon(aid)]
         for aid in new:
-            self._all()[aid] = {"perms": None, "off": []}
+            d[aid] = {"perms": None, "off": []}
         if new:
-            self._put()
+            self._put(d)
 
     def forget(self, aid):
         for _ in self.forget_steps(aid):
@@ -916,7 +943,7 @@ class Consent:
         that write stepped (`yield from` it)."""
         d = self._all()
         if [aid for aid in aids if d.pop(aid, None) is not None]:
-            yield from self._put_steps()
+            yield from self._put_steps(d)
 
     def turn(self, aid, perm, on):
         """Settings' switch for one permission of app `aid`."""
@@ -924,10 +951,11 @@ class Consent:
         off = [p for p in rec["off"] if p != perm]
         if not on:
             off.append(perm)
-        if off == rec["off"] and aid in self._all():
+        d = self._all()
+        if off == rec["off"] and aid in d:
             return
-        self._all()[aid] = dict(rec, off=off)
-        self._put()
+        d[aid] = dict(rec, off=off)
+        self._put(d)
         if self._changed is not None:
             self._changed(aid)
 
@@ -944,8 +972,9 @@ class Consent:
             perms.append(perm)
         if not on:
             off.append(perm)
-        self._all()[aid] = dict(rec, perms=perms, off=off)
-        self._put()
+        d = self._all()
+        d[aid] = dict(rec, perms=perms, off=off)
+        self._put(d)
         if self._changed is not None:
             self._changed(aid)
 
