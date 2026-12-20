@@ -1085,8 +1085,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_obj, settings_file);
 // file_view() -> file()'s text as a read-only memoryview over this object's
 // own C buffer (spine_alloc's: PSRAM on a board), never the Python heap: what
 // a save hook writes, so a write needs no free run of the file's length in a
-// heap that may have none. The view holds until this object's next
-// file_view(), which empties it (it then reads as b"").
+// heap that may have none. It is the rows' one view, made at the first call
+// and pointed at the text again at each one after, so a save late in a boot
+// makes no block that lasts (#456's gc walk found the one each save left).
 static mp_obj_t file_view_locked(void *ctx) {
     settings_obj_t *o = ctx;
     size_t n = moy_settings_file(o->s, NULL, 0);
@@ -1109,9 +1110,14 @@ static mp_obj_t file_view_locked(void *ctx) {
 static mp_obj_t settings_file_view(mp_obj_t self_in) {
     settings_obj_t *o = MP_OBJ_TO_PTR(self_in);
     c_view_end(o->file_view);
-    o->file_view = MP_OBJ_NULL;
     size_t n = mp_obj_get_int(settings_locked(file_view_locked, o));
-    o->file_view = c_view(o->file, n);
+    if (o->file_view == MP_OBJ_NULL) {
+        o->file_view = c_view(o->file, n);
+    } else {
+        mp_obj_array_t *v = MP_OBJ_TO_PTR(o->file_view);
+        v->items = o->file;
+        v->len = n;
+    }
     return o->file_view;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_view_obj, settings_file_view);
