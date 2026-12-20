@@ -38,6 +38,7 @@ def sources(core):
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     files += [os.path.join(HERE, "port", "moy_sdl.c"),
               os.path.join(HERE, "port", "moy_files.c"),
+              os.path.join(HERE, "port", "moy_time.c"),
               os.path.join(HERE, "port", "main_%s.c" % core)]
     return files
 
@@ -47,7 +48,7 @@ def flags(core):
         os.path.join(RG, "libs", lib) for lib in ("cJSON", "lodepng", "miniz")] + [
         os.path.join(CORE, d) for d in CORES[core][1]]
     return ["-DRG_TARGET_SDL2", "-DRETRO_GO", "-DCJSON_HIDE_SYMBOLS",
-            '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen",
+            '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME", "-include", "stdlib.h",
             "-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close", "-Wno-error", "-w"] + ["-I" + d for d in inc]
 
 

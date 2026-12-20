@@ -24,7 +24,8 @@
 
 #define W 320
 #define H 240
-#define STEP_WAIT_NS 100000000L         // update()'s bound on one emulated frame
+#define STEP_WAIT_US 100000u           // update()'s bound on one emulated frame
+#define STEP_POLL_US 200u
 #define SND_RATE 22050
 #define SND_RING 8192                   // mono frames between two updates' drains
 
@@ -106,10 +107,14 @@ int SDL_UnlockMutex(SDL_mutex *mutex) {
 
 // -- time, and the step ------------------------------------------------------
 
+// The step's state is under g_lock. The SDK has no condition variables; its
+// mutex is a binary semaphore any thread may give (moycart.c's par lanes), so
+// g_go, held empty, is the emulator's wait for its next frame.
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_emu;
 static int g_emu_up;
+static int g_emu_waiting;               // the emulator waits on g_go
 static uint32_t g_tick;                 // updates given
 static uint32_t g_done;                 // the tick the emulator last finished
 
@@ -146,27 +151,17 @@ void SDL_Delay(Uint32 ms) {
     usleep(ms * 1000u);
 }
 
-static void deadline(struct timespec *ts, long ns) {
-    clock_gettime(CLOCK_REALTIME, ts);
-    ts->tv_nsec += ns;
-    ts->tv_sec += ts->tv_nsec / 1000000000L;
-    ts->tv_nsec %= 1000000000L;
-}
-
 // The emulator thread's frame boundary: the frame it ran is done, and the
 // next waits for an update. Another thread's call returns at once.
 void SDL_PumpEvents(void) {
-    if (!g_emu_up || !pthread_equal(pthread_self(), g_emu)) {
+    if (!g_emu_up || pthread_self() != g_emu) {
         return;
     }
     pthread_mutex_lock(&g_lock);
-    uint32_t seen = g_tick;
-    g_done = seen;
-    pthread_cond_broadcast(&g_cond);
-    while (g_tick == seen) {
-        pthread_cond_wait(&g_cond, &g_lock);
-    }
+    g_done = g_tick;
+    g_emu_waiting = 1;
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_lock(&g_go);
 }
 
 // -- the keyboard: the console's buttons ------------------------------------
@@ -340,28 +335,38 @@ static void *emu_main(void *arg) {
 }
 
 void init(void) {
+    pthread_mutex_lock(&g_go);
     pthread_mutex_lock(&g_lock);
     g_emu_up = pthread_create(&g_emu, NULL, emu_main, NULL) == 0;
     pthread_mutex_unlock(&g_lock);
 }
 
+// One emulated frame: the emulator let go if it waits (one still busy with
+// the last keeps running, and takes this tick as its own), then waited for,
+// polled, up to STEP_WAIT_US.
 void update(float dt) {
     (void)dt;
     read_buttons();
     if (!g_emu_up) {
         return;
     }
-    struct timespec until;
-    deadline(&until, STEP_WAIT_NS);
     pthread_mutex_lock(&g_lock);
     uint32_t want = ++g_tick;
-    pthread_cond_broadcast(&g_cond);
-    while (g_done != want) {
-        if (pthread_cond_timedwait(&g_cond, &g_lock, &until) != 0) {
+    int give = g_emu_waiting;
+    g_emu_waiting = 0;
+    pthread_mutex_unlock(&g_lock);
+    if (give) {
+        pthread_mutex_unlock(&g_go);
+    }
+    for (uint32_t waited = 0; waited < STEP_WAIT_US; waited += STEP_POLL_US) {
+        pthread_mutex_lock(&g_lock);
+        int done = g_done == want;
+        pthread_mutex_unlock(&g_lock);
+        if (done) {
             break;
         }
+        usleep(STEP_POLL_US);
     }
-    pthread_mutex_unlock(&g_lock);
     drain_sound();
 }
 
