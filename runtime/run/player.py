@@ -891,6 +891,10 @@ class Player(PlayerDiag):
         self.ns = None
         self.update = None
         self.draw = None
+        # ...and the run's other bound methods, which hold the dead run (a
+        # Lua run's whole object graph) until the next launch replaces them.
+        self._flag_put = None
+        self._pmem_read = None
         self._restore_bg = None
         # ...and the run's verbs, which its next launch points anew, let go
         # of this one's world (cart_api.release_api).
