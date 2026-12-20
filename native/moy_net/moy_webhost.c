@@ -791,6 +791,17 @@ static void rawz(out_t *o, const char *s) {
     raw(o, s, strlen(s));
 }
 
+// One record of a sealed answer, sealed in place. A seal that fails ends
+// the answer there: the page finds no last record and asks again, where a
+// record sent unsealed would read as one that does not open.
+static void seal_rec(out_t *o, int status, int last, uint8_t head[MOY_SEAL_HEAD], uint8_t *p,
+                     size_t n, uint8_t tag[MOY_SEAL_TAG]) {
+    if (moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, status, last, head, p, n, tag)
+        != MOY_SEAL_OK) {
+        o->err = 1;
+    }
+}
+
 // One HTTP chunk of what W->chunk holds: a sealed record of it when the
 // answer is sealed, its head and tag around the bytes in place.
 static void frame(out_t *o) {
@@ -798,8 +809,7 @@ static void frame(out_t *o) {
     size_t n = o->cn;
     if (o->seal != NULL) {
         uint8_t *d = (uint8_t *)start;
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 0, d - MOY_SEAL_HEAD,
-                     d, n, d + n);
+        seal_rec(o, o->status, 0, d - MOY_SEAL_HEAD, d, n, d + n);
         start -= MOY_SEAL_HEAD;
         n += MOY_SEAL_HEAD + MOY_SEAL_TAG;
     }
@@ -825,15 +835,14 @@ static void sealed_records(out_t *o, const char *p, size_t n) {
     while (n > 0 && !o->err) {
         size_t k = n < SEAL_PIECE ? n : SEAL_PIECE;
         memcpy(W->io, p, k);
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 0, head,
-                     (uint8_t *)W->io, k, tag);
+        seal_rec(o, o->status, 0, head, (uint8_t *)W->io, k, tag);
         raw(o, head, sizeof head);
         raw(o, W->io, k);
         raw(o, tag, sizeof tag);
         p += k;
         n -= k;
     }
-    moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 1, head, NULL, 0, tag);
+    seal_rec(o, o->status, 1, head, NULL, 0, tag);
     raw(o, head, sizeof head);
     raw(o, tag, sizeof tag);
 }
@@ -913,8 +922,7 @@ static void chunked_end(out_t *o) {
         char last[4 + MOY_SEAL_HEAD + MOY_SEAL_TAG + 2];
         uint8_t *r = (uint8_t *)last + 4;
         memcpy(last, "14\r\n", 4);
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 1, r, NULL, 0,
-                     r + MOY_SEAL_HEAD);
+        seal_rec(o, o->status, 1, r, NULL, 0, r + MOY_SEAL_HEAD);
         memcpy(last + 4 + MOY_SEAL_HEAD + MOY_SEAL_TAG, "\r\n", 2);
         if (o->lv != NULL) {
             raw(o, last + 4, MOY_SEAL_HEAD + MOY_SEAL_TAG);
@@ -1869,8 +1877,7 @@ static void song_bytes(out_t *o, moy_vol_file_t *f, uint32_t n) {
             return;
         }
         if (o->seal != NULL) {
-            moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, 200, 0, rh, (uint8_t *)W->io,
-                         want, tag);
+            seal_rec(o, 200, 0, rh, (uint8_t *)W->io, want, tag);
             raw(o, rh, sizeof rh);
             raw(o, W->io, want);
             raw(o, tag, sizeof tag);
@@ -1880,7 +1887,7 @@ static void song_bytes(out_t *o, moy_vol_file_t *f, uint32_t n) {
         n -= (uint32_t)want;
     }
     if (o->seal != NULL) {
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, 200, 1, rh, NULL, 0, tag);
+        seal_rec(o, 200, 1, rh, NULL, 0, tag);
         raw(o, rh, sizeof rh);
         raw(o, tag, sizeof tag);
     }
