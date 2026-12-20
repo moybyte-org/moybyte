@@ -776,13 +776,16 @@ def cmd_psram(b, a):
 # keys, a list's or tuple's places). It walks after a collect and reads only;
 # the lines it answers are made after the walk. An address crosses as its
 # sixteenth (`at`, a small int), so no answer holds one; id() is a small int
-# with the address's top bit dropped, which no RAM address sets.
+# with the address's top bit dropped, which no RAM address sets. A big int
+# left anywhere the collector scans (the VM's stack among it) holds an
+# address in its digits, so the walk makes none.
 GCWALK = """
 def _gw(min_free, per, depth):
     import sys, moy_kernel as K
     areas, isl = K.gc_islands(min_free)
     def adr(o):
-        return (id(o) & 0x7fffffff) >> 4
+        # shifted first, so no step is a big int
+        return (id(o) >> 4) & 0x7ffffff
     named = {}
     for n, m in sys.modules.items():
         named[adr(m)] = (n, m)
@@ -798,17 +801,25 @@ def _gw(min_free, per, depth):
         if isinstance(o, (list, tuple)):
             for i, v in enumerate(o):
                 yield '[%d]' % i, v
+    def digits(r):
+        # a big int's digits: data that only reads as an address
+        if r[2] == 'int':
+            return True
+        if r[2] is not None:
+            return False
+        hs = K.gc_refs(r[0], 2) or ()
+        return bool(hs) and all(h[2] == 'int' for h in hs)
     def chain(at):
         c, seen = [], {at}
         cur = at
         for _ in range(depth):
-            rs = K.gc_refs(cur, 4) or ()
+            rs = K.gc_refs(cur, 8) or ()
             up = None
             for r in rs:
                 if r[0] == 0:
                     c.append(r)
                     return c
-                if r[0] not in seen:
+                if r[0] not in seen and not digits(r):
                     up = r
                     break
             if up is None:
@@ -838,7 +849,10 @@ def _gw(min_free, per, depth):
                 return p + ' > ' + ' > '.join(x[2] for x in steps[s:])
         return p
     def name(o_at, o_n, o_t):
-        return '  %x %6d B %-12s %s' % (o_at << 4, o_n, o_t or '-', path(o_at, o_t, chain(o_at)))
+        # the path first: the address the line prints is a big int, whose
+        # digits the climb would find as one more holder
+        p = path(o_at, o_t, chain(o_at))
+        return '  %x %6d B %-12s %s' % (o_at << 4, o_n, o_t or '-', p)
     out = []
     for i, a in enumerate(areas):
         out.append('area %d at %x: %d KiB, largest free %d KiB' % (i, a[0] << 4, a[1] // 1024, a[2] // 1024))

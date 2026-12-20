@@ -1239,7 +1239,7 @@ def test_the_gc_walk_names_a_block_by_the_path_that_holds_it(monkeypatch):
     storage = 0x10
 
     def at(o):
-        return (id(o) & 0x7fffffff) >> 4
+        return (id(o) >> 4) & 0x7ffffff
     up = {at(thing): (at(holder.items), 16, "list"),
           at(holder.items): (at(holder), 32, "Holder"),
           at(holder): (at(mod.__dict__), 64, "dict"),
