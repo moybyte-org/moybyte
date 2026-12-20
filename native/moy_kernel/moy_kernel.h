@@ -176,9 +176,6 @@ void moy_kernel_heaps(const char *tag, const char *when, const char *extra);
 void moy_kernel_heapwalk(const char *tag);
 void moy_kernel_heapwalk_int(const char *tag);
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
-// The last compiled run's window and a margin round it, every used block;
-// false: no run has taken a window.
-bool moy_kernel_heapwalk_run(const char *tag);
 // THE GAPS (moy_kernel.c): PSRAM's free blocks that can hold a page, and the
 // used blocks that part them.
 void moy_kernel_heapwalk_gaps(const char *tag);

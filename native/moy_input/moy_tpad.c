@@ -112,14 +112,7 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     if (need > P.cap) {
         moy_kfree(P.block);
         P.cap = 0;
-        // Made at a game's start and given back at its end, game after
-        // game: cut from the high end of PSRAM's largest free block (THE
-        // HIGH END, moy_kmem.h), or a hole that holds it, never the low end
-        // the session's lasting blocks grow from after it, where its free
-        // would leave a hole under them each game.
-        void *hold = moy_kmem_high_hold(need);
         P.block = moy_kalloc(need, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
-        moy_kmem_high_release(hold);
         if (P.block == NULL) {
             return -1;
         }
