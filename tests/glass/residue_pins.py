@@ -13,7 +13,7 @@ its list and skips.
 
 # From the full pass of 856e0c4b3 (2026-12-20, #456).
 PINS = {
-    "tdeck": {"gc_try_add_heap", "mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
+    "tdeck": {"gc_try_add_heap", "moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
               "raw_alloc", "ring_new", "spine_alloc"},
     "cores3": {"gc_try_add_heap", "mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
                "ring_new", "spine_alloc"},
