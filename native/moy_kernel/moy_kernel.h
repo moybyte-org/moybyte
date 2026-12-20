@@ -202,8 +202,7 @@ void moy_kernel_stamp(int part);
 const uint32_t *moy_kernel_stamps(void);
 
 // THE KERNEL'S SMALL-BLOCK POOL (moy_kernel.c) is THE REGION (moy_kmem.h):
-// the blocks a lifetime says last, a BOARD table of any size and a KEPT block
-// of at most MOY_KPOOL_MAX bytes, made at the start below every area a VM
+// the BOARD blocks, of any size, made at the start below every area a VM
 // holds, so a lasting block made while a VM is up does not split the free
 // run a VM's stop gives the next cart (#224, docs/memory_lifetimes_2026-12.md).
 // A board that measured its region's use (moy_kernel.kpool()'s high water

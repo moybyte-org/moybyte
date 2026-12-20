@@ -264,6 +264,10 @@ LIFE_CLAIMS = {
     "moy_net/moy_wifi.c": (1, 0),
     "moy_play/moy_play_stop.c": (1, 0),
     "moy_sd/moy_sd.c": (1, 0),
+    "moy_sh/moy_sh_board.c": (0, 1),     # a shell session's: a run
+    "moy_sh/moy_sh_store.c": (0, 1),     # a store command's: a run
+    "moy_ssh/moy_ssh.c": (0, 2),         # an ssh session's: a run
+    "moy_tty/moy_tty_sys.c": (0, 2),     # a terminal session's: a run
     "moy_ui/moy_ui_depth.c": (1, 0),
     "moy_usb/moy_usb_host.c": (1, 0),
     "moy_wasm/modmoy_wasm.c": (1, 5),

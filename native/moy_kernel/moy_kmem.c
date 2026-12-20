@@ -114,9 +114,7 @@ static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
         }
     }
     if (align <= 4u) {
-        // a row's block outlives the take: KEPT (moy_kmem.h, THE REGION)
-        void *p = moy_kmem_route(n, MOY_LIFE_KEPT, flags) ? moy_kpool_alloc(n) : NULL;
-        return p != NULL ? p : kalloc(n, flags);
+        return kalloc(n, flags);
     }
     uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
     uint32_t caps = (flags & MOY_KMEM_PSRAM) ? PSRAM_CAPS | dma
@@ -153,21 +151,15 @@ static void ledger_free(void *p) {
     if (moy_pages_free != NULL && moy_pages_free(p)) {
         return;
     }
-    if (!moy_kpool_free(p)) {
-        heap_caps_free(p);
-    }
+    heap_caps_free(p);
 }
 
 // Pages are cut or grown where they stand; a heap block only shrinks, which
 // TLSF does in place (tlsf_realloc's block_trim_used), except under
-// comprehensive poisoning, which moves every block it reallocates. A block of
-// the region stays as it is: heap_caps would cut it as the PSRAM heap's.
+// comprehensive poisoning, which moves every block it reallocates.
 static void *ledger_resize(void *p, size_t n) {
     if (moy_pages_owns != NULL && moy_pages_owns(p)) {
         return moy_pages_cut(p, n) || moy_pages_grow(p, n) ? p : NULL;
-    }
-    if (moy_kpool_size(p) != 0u) {
-        return NULL;
     }
 #if CONFIG_HEAP_POISONING_COMPREHENSIVE
     (void)n;
@@ -325,7 +317,7 @@ void moy_kfree(void *p) {
 // there is none; a board where it cannot be made keeps none (moy_kmem_late
 // says -1, as before the mark).
 #ifdef MOY_HAS_PSRAM
-#define LATE_SLOTS 256u
+#define LATE_SLOTS 1024u
 #else
 #define LATE_SLOTS 32u
 #endif

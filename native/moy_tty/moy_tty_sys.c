@@ -59,7 +59,11 @@ uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack,
 }
 
 void *moy_tty_calloc(size_t n, size_t size) {
-    return moy_kalloc(n * size, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n * size, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+}
+
+static void *state_calloc(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 void moy_tty_free(void *p) {
@@ -136,7 +140,11 @@ uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack,
 }
 
 void *moy_tty_calloc(size_t n, size_t size) {
-    return moy_kalloc(n * size, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
+    return moy_kalloc(n * size, MOY_LIFE_RUN, MOY_KMEM_ZERO);
+}
+
+static void *state_calloc(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_ZERO);
 }
 
 void moy_tty_free(void *p) {
@@ -165,7 +173,7 @@ moy_tty_state_t *moy_tty_state(void) {
 
 int moy_tty_setup(void) {
     if (s_t == NULL) {
-        s_t = moy_tty_calloc(1, sizeof *s_t);
+        s_t = state_calloc(sizeof *s_t);       // the console's, until reboot
         if (s_t == NULL) {
             return MOY_TTY_ENOMEM;
         }

@@ -27,8 +27,9 @@
 // -- memory ------------------------------------------------------------------------
 
 // Zeroed and 8-aligned, as the rows' allocator promises: PSRAM on a board.
+// A command's, a run's (moy_kmem.h, THE MARK).
 static void *m_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void m_release(void *p, size_t n) {

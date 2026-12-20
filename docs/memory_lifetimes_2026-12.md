@@ -32,8 +32,10 @@ site:
 What is missing is the rule that joins them:
 
 1. Every `moy_kalloc` states its lifetime (a required argument).
-2. A block that lasts stays out of the general heap: board-life blocks of any
-   size, and every kept block up to `MOY_KPOOL_MAX`, go to the kernel's region.
+2. A block that lasts stays out of the general heap: board-life blocks, of
+   any size, go to the kernel's region, and nothing else does, so the region
+   never churns and its size is what the board's tables add up to (2026-12-20,
+   #456: a full suite filled a region that small kept blocks also took).
 3. Only one mechanism places at the top: the pads, for gc areas. Runs stop
    taking the high end (THE HIGH END, `native/moy_kernel/moy_kmem.h`),
    because the two fight (section 4).
@@ -53,7 +55,7 @@ Four lifetimes, all written at the call:
 |---|---|---|
 | `MOY_LIFE_BOARD` | from first use until reboot | a sync table, the theme's slot, the serial ring, a settings file's view |
 | `MOY_LIFE_KEPT` | outlives the call; ends at a later event that is not a run's end | a device's state from open to close, a store marker |
-| `MOY_LIFE_RUN` | from a run's start to its end | a Lua run's state, a run's files table, a wasm run's blocks |
+| `MOY_LIFE_RUN` | from a run's start to its end; an ssh, terminal or shell session is a run | a Lua run's state, a run's files table, a wasm run's blocks, dropbear's blocks |
 | `MOY_LIFE_BRIEF` | freed before the function that made it returns | a parse buffer, a decode scratch |
 
 **`KEPT` is what a site is unless someone shows otherwise.** About a third of
@@ -73,7 +75,7 @@ a service is `KEPT`.
 | | PSRAM boards | internal SRAM on those boards | C3 (one internal heap) |
 |---|---|---|---|
 | `BOARD` | the region, any size | the internal heap | the heap; a call after the mark is counted |
-| `KEPT` | up to `MOY_KPOOL_MAX`: the region; larger: the general heap, a residue site if made after boot | the internal heap | the heap |
+| `KEPT` | the general heap; one that really lasts, made after boot, is a residue site by name and is retagged `BOARD` | the internal heap | the heap |
 | `RUN` | the general heap (TLSF's low end) | the internal heap | the heap |
 | `BRIEF` | the general heap | the internal heap | the heap |
 | gc areas | the top, by the pads | none | the fixed gc heap |
@@ -137,7 +139,7 @@ What splits the heap around a run, and the answer:
 |---|---|
 | a gc area grown while a run holds the high end lands just under the run, which leaves a hole above it when it ends | runs stop taking the high end (phase 2) |
 | a kernel table first made during a run | `BOARD`: the region |
-| a small kept block made during a run | `KEPT` up to `MOY_KPOOL_MAX`: the region |
+| a kept block made during a run | the residue list names it; one that lasts is retagged `BOARD` |
 | the fold's snapshot, made fresh after the VM grew | no fixed home; measured again after phase 2 |
 | glass layers the pool keeps where they stand | unchanged until the residue list names them |
 | WAMR's and the ELF loader's own blocks | the fork's platform hook books them (phase 3b) |

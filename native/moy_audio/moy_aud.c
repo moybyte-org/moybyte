@@ -115,9 +115,15 @@ static aud_t A = {.rate = 22050, .console = 7};
 
 // -- memory: PSRAM on a board, the C heap elsewhere ----------------------------
 
-// PSRAM, the region first where the block is small (moy_kmem.h, THE REGION).
+// PSRAM, zeroed.
 static void *aud_alloc(size_t n) {
     return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
+// The mixer's trace and the render-ahead ring, kept from their first use:
+// the region (moy_kmem.h).
+static void *aud_alloc_lasting(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void aud_release(void *p, size_t n) {
@@ -1112,7 +1118,7 @@ void moy_aud_stats_reset_max(void) {
 
 void moy_aud_trace_on(int on) {
     if (on && A.trace == NULL) {
-        A.trace = aud_alloc(MOY_AUD_TRACE_ROWS * MOY_AUD_TRACE_COLS * sizeof(int32_t));
+        A.trace = aud_alloc_lasting(MOY_AUD_TRACE_ROWS * MOY_AUD_TRACE_COLS * sizeof(int32_t));
     }
     A.trace_on = on && A.trace != NULL;
     A.trace_n = 0;
@@ -1134,7 +1140,7 @@ size_t moy_aud_trace_read(int32_t *rows, size_t max) {
 // the free run the stop gave it).
 void moy_aud_reserve(void) {
     if (A.pcm_ring == NULL) {
-        A.pcm_ring = aud_alloc(MOY_AUDIO_SND_DEPTH * sizeof(int16_t));
+        A.pcm_ring = aud_alloc_lasting(MOY_AUDIO_SND_DEPTH * sizeof(int16_t));
     }
 }
 

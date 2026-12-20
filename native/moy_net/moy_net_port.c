@@ -40,7 +40,7 @@ void moy_net_sleep_ms(uint32_t ms) {
     vTaskDelay(moy_ticks_by(ms ? ms : 1));
 }
 
-// PSRAM, the region first where the block is small (moy_kmem.h, THE REGION).
+// PSRAM.
 void *moy_net_alloc(size_t n) {
     return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }

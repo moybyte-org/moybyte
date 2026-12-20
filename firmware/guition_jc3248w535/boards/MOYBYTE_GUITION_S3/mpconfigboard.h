@@ -202,6 +202,6 @@
 #endif
 
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
-// the T-Deck's size (the same chip and shell), until this board's own reading
-// (#456).
-#define MOY_KPOOL_REGION                    (240u * 1024u)
+// its high water over a full suite plus its largest table plus 16 KiB, in
+// whole 16 KiB (the readings: #456).
+#define MOY_KPOOL_REGION                    (256u * 1024u)

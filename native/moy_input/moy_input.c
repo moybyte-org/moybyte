@@ -169,7 +169,7 @@ static uint32_t vocab(const moy_input_t *t) {
     return (1u << t->nbuttons) - 1u;
 }
 
-// PSRAM, the region first where the block is small (moy_kmem.h, THE REGION).
+// PSRAM.
 static void *tab_alloc(size_t n) {
     return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }

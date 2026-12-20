@@ -49,9 +49,8 @@
 
 // -- the allocator -------------------------------------------------------------
 
-// PSRAM, zeroed, the region first where the block is small (moy_kmem.h, THE
-// REGION). A board with no PSRAM at all takes the default heap; one whose
-// PSRAM is merely full refuses, rather than spend internal SRAM.
+// PSRAM, zeroed. A board with no PSRAM at all takes the default heap; one
+// whose PSRAM is merely full refuses, rather than spend internal SRAM.
 static void *spine_alloc(size_t n) {
     return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT,
                       MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);

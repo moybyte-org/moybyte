@@ -86,11 +86,18 @@ typedef union {
     max_align_t align;
 } moy_head_t;
 
+// A session's: an ssh session is a run, so nothing of it outlives its end
+// (moy_kmem.h, THE MARK). The server's own state, made while s_lasting is set
+// (moy_ssh_globals, moy_ssh_setup), lasts until reboot.
+static int s_lasting;
+
 static void *raw_alloc(size_t n) {
 #ifdef ESP_PLATFORM
-    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return s_lasting ? moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_ZERO)
+                     : moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 #else
-    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
+    return s_lasting ? moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_ZERO)
+                     : moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_ZERO);
 #endif
 }
 
@@ -152,7 +159,17 @@ void *moy_ssh_realloc(void *p, size_t n) {
 
 // -- the globals in PSRAM (port/moy_ssh_port.h) ----------------------------------
 
+static int globals(void);
+
 int moy_ssh_globals(void) {
+    int was = s_lasting;
+    s_lasting = 1;
+    int rc = globals();
+    s_lasting = was;
+    return rc;
+}
+
+static int globals(void) {
     if (g != NULL) {
         return 0;
     }
@@ -404,7 +421,16 @@ char *moy_ssh_crypt(const char *key, const char *stored) {
 
 // -- the server -------------------------------------------------------------------
 
+static int setup(const char *system_dir);
+
 int moy_ssh_setup(const char *system_dir) {
+    s_lasting = 1;
+    int rc = setup(system_dir);
+    s_lasting = 0;
+    return rc;
+}
+
+static int setup(const char *system_dir) {
     if (strlen(system_dir) >= SYS_PATH) {
         printf("SSH the system folder's path is too long\n");
         return -1;
