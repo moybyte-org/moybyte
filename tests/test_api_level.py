@@ -188,15 +188,18 @@ def test_the_tables_are_the_ones_the_level_names():
 
 
 def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
-    """The world's manifest field and PICO-8's menuitem are kept for the
-    level that binds them (docs/future/world2d_2026-12.md, #414's marks):
-    neither is a field or a verb now, a custom block may not take the verb,
+    """The world's extension and manifest field and PICO-8's menuitem are
+    kept for the level that binds them (docs/future/world2d_2026-12.md,
+    #414's marks, SPEC.md 9 and 10): none is supported, a field or a verb
+    now, a custom block may not take the verb,
     and dropping or adding a reservation moves the fingerprint."""
     from runtime import blocks
     from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS
     table = api_level.reserved_table()
-    assert table == {"manifest": ["world"], "verbs": ["menuitem"]}
+    assert table == {"manifest": ["world"], "extensions": ["moybyte.world"], "verbs": ["menuitem"]}
     assert not set(table["manifest"]) & set(moy_store_base.VENDOR_FIELDS)
+    from runtime.player import SUPPORTED_EXTENSIONS
+    assert not set(table["extensions"]) & set(SUPPORTED_EXTENSIONS)
     assert not set(table["verbs"]) & set(CART_VERBS)
     assert all(blocks.is_reserved_name(n) for n in RESERVED_VERBS)
     fewer = dict(table, verbs=[])

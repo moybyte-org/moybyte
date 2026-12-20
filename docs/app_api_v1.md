@@ -222,10 +222,12 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `api` | the console API level the cart needs (an integer); none is the lowest | "The API level", below |
 | `system`, `order`, `targets`, `app`, `fixture`, `seed` | the seed carts' (`system_carts/`): a system cart, its place, the targets it ships to, a shipped app's declaration, `true` for a test fixture, which only the host seeds: no console image or browser bundle carries it and no release publishes it as an official cart; and `seed: false` for an official cart no store is seeded with: the release publishes it, Get Carts installs it, and no image, browser bundle or host store carries it | §13 |
 
-One name is reserved in the object and is no field yet: `world`, the
-declaration of the 2D event world (`docs/future/world2d_2026-12.md`,
-`moy_store_base.RESERVED_FIELDS`). No console reads it, and nothing else
-may take it.
+One name is reserved in the object and is no field yet: `world`, the 2D
+event world's settings (`docs/future/world2d_2026-12.md`,
+`moy_store_base.RESERVED_FIELDS`). A world cart requires the extension
+`moybyte.world` (`RESERVED_EXTENSIONS`, reserved in SPEC.md §10), which no
+build supports yet, so a cart that lists it is refused at start. No console
+reads either name, and nothing else may take them.
 
 ### The API level
 
@@ -260,8 +262,9 @@ length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 `sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
 additions the Blocks editor first used: a table's `look="peek"`, a
 button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
-`selected=`; level 9 the reserved names: the manifest field `world` and the
-cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS`,
+`selected=`; level 9 the reserved names: the manifest field `world`, the
+extension `moybyte.world` and the cart verb `menuitem`
+(`moy_store_base.RESERVED_FIELDS` and `RESERVED_EXTENSIONS`,
 `cart_verbs.RESERVED_VERBS`), which a later level binds. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 

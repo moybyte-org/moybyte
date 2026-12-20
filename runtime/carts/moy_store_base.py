@@ -251,6 +251,10 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # read, declared or documented as a field; it joins VENDOR_FIELDS at the API
 # level that binds it, and nothing else may take it.
 RESERVED_FIELDS = ("world",)
+# The extension a world cart requires (SPEC.md 10 reserves it): no build
+# supports it yet, so a cart that lists it is refused at start
+# (player.SUPPORTED_EXTENSIONS), as any unknown extension is.
+RESERVED_EXTENSIONS = ("moybyte.world",)
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -267,9 +271,10 @@ API_LEVEL = 9
 # sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
-# selected=; level 9 the reserved names (RESERVED_FIELDS, cart_verbs.RESERVED_VERBS).
+# selected=; level 9 the reserved names (RESERVED_FIELDS, RESERVED_EXTENSIONS,
+# cart_verbs.RESERVED_VERBS).
 API_FROZEN = True
-# API fingerprint: level 9 sha256 a99e69f6ed1a16a9f61914f2189961f6662e1de92d8ec71e9e052fcd04b03bb6
+# API fingerprint: level 9 sha256 1fd45bbf9c0ef379be887853f6b2d3d7ef1dc053b0327aee19ec8d26e2c1d8bc
 API_LOWEST = 1
 
 
