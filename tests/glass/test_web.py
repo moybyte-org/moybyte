@@ -138,6 +138,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 import zlib
 
 import pytest
@@ -4210,9 +4211,10 @@ def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
     trace, exact, no band: after every test the kernel's small-block pool
     has missed no block since the boot, and the PSRAM ledger's kinds only a
     run holds (PROCS, ELF, LANES) hold nothing; the functions whose PSRAM
-    census grew from a stretch's first look to its last are the board's
-    pinned residue (tests/glass/residue_pins.py), both ways. A board with
-    no pool, ledger or census (the C3) reads None and skips."""
+    census grew from a stretch's first look to its last are on the board's
+    pinned residue (tests/glass/residue_pins.py): one not on it fails, a
+    pinned one not found warns. A board with no pool, ledger or census (the
+    C3) reads None and skips."""
     from glass import residue_pins
     import prof_sample
     looks = [(t, n, k["kmem"]) for t, n, k in zero.trace if k is not None and k.get("kmem")]
@@ -4250,9 +4252,10 @@ def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
     if pinned is None:
         pytest.skip("no residue pin for %s yet; this suite's: %s" % (zero.name, sorted(found)))
     new, gone = perf_pass.residue_verdict(found, pinned)
-    assert not new and not gone, (
-        "residue sites not pinned (a block a stretch made and kept): %s; pinned "
-        "sites no longer residue (remove their pins): %s" % (new, gone))
+    if gone:
+        warnings.warn("%s: pinned residue sites this suite did not find (remove their "
+                      "pins from tests/glass/residue_pins.py once fixed): %s" % (zero.name, gone))
+    assert not new, "residue sites not pinned (a block a stretch made and kept): %s" % new
 
 
 # -- given back -------------------------------------------------------------------------------

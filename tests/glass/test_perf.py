@@ -421,10 +421,11 @@ def test_perf_drift_no_run_leaves_memory(end_probe):
 @needs("console")
 def test_perf_drift_residue_sites_only_shrink(end_probe):
     """The functions whose PSRAM census grew from the start probe to the
-    end probe (the residue: blocks a session made and kept) are the board's
-    pinned list (tests/glass/residue_pins.py), both ways: a site not on it
-    is a new residue, a pinned one no longer found is a pin to remove. A
-    board with no census skips; one with no pin yet records its list."""
+    end probe (the residue: blocks a session made and kept) are on the
+    board's pinned list (tests/glass/residue_pins.py): a site not on it
+    fails, a new residue; a pinned one this session did not find warns,
+    naming itself, so its pin is removed by hand. A board with no census
+    skips; one with no pin yet records its list."""
     from glass import residue_pins
     if "start" not in perf.RUN.sites or "end" not in perf.RUN.sites:
         pytest.skip("the board keeps no PSRAM census")
@@ -439,6 +440,8 @@ def test_perf_drift_residue_sites_only_shrink(end_probe):
     if pinned is None:
         pytest.skip("no residue pin for %s yet; this session's: %s" % (glass.BOARD, found))
     new, gone = perf_pass.residue_verdict(found, pinned)
-    assert not new and not gone, (
-        "residue sites not pinned (a block a session made and kept): %s; pinned "
-        "sites no longer residue (remove their pins): %s" % (new, gone))
+    if gone:
+        warnings.warn("%s: pinned residue sites this session did not find (remove "
+                      "their pins from tests/glass/residue_pins.py once fixed): %s"
+                      % (glass.BOARD, gone))
+    assert not new, "residue sites not pinned (a block a session made and kept): %s" % new

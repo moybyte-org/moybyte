@@ -173,8 +173,10 @@ the Zeros' in `tests/glass/test_web.py`):
 3. **The residue sites only shrink**: the PSRAM census by call site at the
    start probe, taken again at the end probe; a site that grew is residue,
    compared with a pinned list per board (`tests/glass/residue_pins.py`). A
-   site not on the list fails; a listed site that no longer appears fails
-   until its pin is removed.
+   site not on the list fails; a listed site that no longer appears warns,
+   naming itself, and its pin is removed by hand, so a list only shrinks by
+   an edit (owner, 2026-12-20). The pins are written from a landing pass's
+   whole suite, never a `-k` run's session.
 
 The census sees blocks of `MOY_MEM_ROW_MIN` and up, and an unowned block has
 no site. Phase 1b books region blocks of `MOY_MEM_ROW_MIN` or more so the
