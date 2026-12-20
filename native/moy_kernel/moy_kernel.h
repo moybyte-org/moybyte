@@ -214,11 +214,30 @@ const uint32_t *moy_kernel_stamps(void);
 // without PSRAM keeps no pool (moy_platform.h): there its 64 KB would be a
 // fifth of the one internal heap WiFi shares, and the free run it keeps is a
 // VM stop's, a lever (MOY_VM_STOP) such a board does not take.
+//
+// THE LASTING TABLES. A kernel table kept for the board's life from its first
+// use -- the theme's install slot and scratch, the UI run's context, the main
+// text scratch, a sync table, the loop's match, the serial ring, the web
+// sign-in's state -- is often first wanted while a VM is up, and made then it
+// lands in the middle of the free run the VM's stop gives back and parts it
+// for good. moy_kalloc serves MOY_KMEM_LASTING from the pool whatever the
+// block's size, and the pool is MOY_KPOOL_LASTING bytes bigger for them: the
+// two share its room, so the small blocks' slack at the idle desk holds
+// lasting tables too. MOY_KPOOL_LASTING is a board's define (mpconfigboard.h)
+// where its tables' high water (moy_kernel.kpool(), with the pool's own)
+// asks for more; a lasting block the full pool cannot take comes from the
+// heaps its flags name.
 #define MOY_KPOOL_BYTES (64u * 1024u)
 #define MOY_KPOOL_SHARE 64u
 #define MOY_KPOOL_MAX 1024u
+#ifndef MOY_KPOOL_LASTING
+#define MOY_KPOOL_LASTING (128u * 1024u)
+#endif
 // A zeroed block from the pool, or NULL: too big, the pool full, or no pool.
 void *moy_kpool_alloc(size_t n);
+// A zeroed lasting table from the pool, of any size, or NULL: the pool full,
+// or no pool.
+void *moy_kpool_alloc_lasting(size_t n);
 // Frees `p` when it is the pool's: false when it is not.
 bool moy_kpool_free(void *p);
 // The bytes a block of the pool holds, or 0 for a block the pool did not give.

@@ -13,6 +13,10 @@
 #include "moy_kmem.h"
 
 #define THEME_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+// The scratch packages and the install's slot, the kernel's pool first
+// (moy_kernel.h, THE LASTING TABLES): each is kept from its first use, often
+// while a VM runs.
+#define THEME_LASTING(n) moy_kalloc((n), MOY_KMEM_LASTING | MOY_KMEM_PSRAM)
 
 #define JSON_DEPTH 8          // the deepest nesting the reader follows
 #define UNSET_ROW INT32_MIN
@@ -2122,7 +2126,7 @@ static moy_theme_pkg_t *s_scratch[3];   // a chain's walk, an install's parse, i
 
 static moy_theme_pkg_t *scratch(int i) {
     if (s_scratch[i] == NULL) {
-        s_scratch[i] = THEME_ALLOC(sizeof(moy_theme_pkg_t));
+        s_scratch[i] = THEME_LASTING(sizeof(moy_theme_pkg_t));
     }
     return s_scratch[i];
 }
@@ -2672,7 +2676,7 @@ int moy_theme_install(const uint8_t *src, size_t n, uint8_t *notes) {
         return MOY_THEME_TAKEN;
     }
     if (s_slot == NULL) {
-        s_slot = THEME_ALLOC(sizeof(*s_slot));
+        s_slot = THEME_LASTING(sizeof(*s_slot));
         if (s_slot == NULL) {
             return MOY_THEME_NOMEM;
         }

@@ -49,7 +49,8 @@
 // whole window lets the USB ISR take it during the write. Only a board whose
 // RX ISR is never needed during a flash operation may define it: an ISR that
 // runs with the cache off (the Waveshare P4's UART, whose ring is in TCM)
-// must not write PSRAM.
+// must not write PSRAM. The ring is kept for the board's life: the kernel's
+// pool first (moy_kernel.h, THE LASTING TABLES).
 static void moy_serial_grow(void) {
     static bool done = false;
     if (done) {
@@ -59,7 +60,7 @@ static void moy_serial_grow(void) {
     if (stdin_ringbuf.size >= MOY_SERIAL_RING_BYTES) {
         return;
     }
-    uint8_t *ring = moy_kalloc(MOY_SERIAL_RING_BYTES, MOY_KMEM_PSRAM);
+    uint8_t *ring = moy_kalloc(MOY_SERIAL_RING_BYTES, MOY_KMEM_LASTING | MOY_KMEM_PSRAM);
     if (ring == NULL) {
         return;
     }

@@ -101,6 +101,13 @@ size_t moy_pages_room(void);
 // The table is sized for PSRAM over MOY_MEM_ROW_MIN.
 static void *kalloc(size_t n, unsigned flags);
 
+// The kernel's small-block pool (moy_kernel.h): a lasting table of any size,
+// a small block up to MOY_KPOOL_MAX. NULL: not asked, or no room.
+static void *kpool(size_t n, unsigned flags) {
+    return (flags & MOY_KMEM_LASTING) ? moy_kpool_alloc_lasting(n)
+           : (flags & MOY_KMEM_SMALL) ? moy_kpool_alloc(n) : NULL;
+}
+
 static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
     if ((flags & MOY_KMEM_PAGES) && moy_pages_alloc != NULL) {
         void *p = moy_pages_alloc(n);
@@ -112,7 +119,7 @@ static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
         }
     }
     if (align <= 4u) {
-        void *p = (flags & MOY_KMEM_SMALL) ? moy_kpool_alloc(n) : NULL;
+        void *p = kpool(n, flags);
         return p != NULL ? p : kalloc(n, flags);
     }
     uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
@@ -198,15 +205,15 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 }
 
 
+// The caller's address is read first: GCC may split the body after the pool
+// into a part of its own, where the return address is this function's.
 void *moy_kalloc(size_t n, unsigned flags) {
-    if (flags & MOY_KMEM_SMALL) {
-        void *p = moy_kpool_alloc(n);
-        if (p != NULL) {
-            return p;
-        }
+    void *ra = __builtin_return_address(0);
+    void *p = kpool(n, flags);
+    if (p == NULL) {
+        p = kalloc(n, flags);
+        book(p, n, ra);
     }
-    void *p = kalloc(n, flags);
-    book(p, n, __builtin_return_address(0));
     return p;
 }
 
@@ -234,8 +241,8 @@ static void *kalloc(size_t n, unsigned flags) {
 
 // A block keeps its row through a move; one the ledger never booked is
 // booked as moy_kalloc books a new one. A block of the small-block pool
-// moves: to the pool again where MOY_KMEM_SMALL asks and it fits there, else
-// to the heaps the flags name.
+// moves: to the pool again where MOY_KMEM_LASTING or MOY_KMEM_SMALL asks and
+// it fits there, else to the heaps the flags name.
 void *moy_krealloc(void *p, size_t n, unsigned flags) {
     size_t pooled = p != NULL ? moy_kpool_size(p) : 0u;
     if (pooled != 0u) {

@@ -150,9 +150,10 @@ static int close_run(run_t *r, int rc) {
 //
 // One run at a time, so one context: begun lazily by the first frame of each
 // tick, over the run's snapshot, and reset when a new run opens. The first
-// frame any run draws allocates it (CTX_ALLOC: PSRAM where the board has it)
-// and it is kept: a static would hold its size in internal SRAM from boot on
-// a console that never runs an app on the UI tree. NULL: none could be had.
+// frame any run draws allocates it (the kernel's pool, else PSRAM where the
+// board has it) and it is kept: a static would hold its size in internal
+// SRAM from boot on a console that never runs an app on the UI tree. NULL:
+// none could be had.
 
 static moy_ui_ctx_t *s_ctx;
 static uint32_t s_tick, s_serial;
@@ -192,7 +193,9 @@ static int32_t role_key_of(int32_t ev) {
 static moy_ui_ctx_t *run_ctx(const void *target) {
     const moy_canvas *c = (const moy_canvas *)target;
     uint32_t tick = 0, serial = 0;
-    if (s_ctx == NULL && (s_ctx = CTX_ALLOC(sizeof(*s_ctx))) == NULL) {
+    if (s_ctx == NULL
+        && (s_ctx = moy_kalloc(sizeof(*s_ctx), MOY_KMEM_LASTING | MOY_KMEM_PSRAM
+                               | MOY_KMEM_INTERNAL_OK)) == NULL) {
         return NULL;
     }
     const int32_t *snap = moycore_ui_snap(&tick, &serial);

@@ -77,9 +77,14 @@ void moy_net_sha256(const void *p, size_t n, uint8_t out[32]) {
 
 // The allocator is the kernel's (native/moy_kernel/moy_kmem.c, its blocks
 // booked in the PSRAM ledger, moy_mem.c), which asks the kernel's
-// small-object pool first for MOY_KMEM_SMALL; the installer
-// keeps no pool, so that ask always goes to the heap.
+// small-object pool first for MOY_KMEM_SMALL and MOY_KMEM_LASTING; the
+// installer keeps no pool, so that ask always goes to the heap.
 void *moy_kpool_alloc(size_t n) {
+    (void)n;
+    return NULL;
+}
+
+void *moy_kpool_alloc_lasting(size_t n) {
     (void)n;
     return NULL;
 }

@@ -2,7 +2,10 @@
 // placement written in the call's flags (moy_kernel.h, KERNEL DATA IS PSRAM).
 //
 // moy_kalloc(n, flags) tries, in order:
-//   MOY_KMEM_SMALL       the kernel's small-block pool (moy_kernel.h), for a
+//   MOY_KMEM_LASTING     the kernel's small-block pool (moy_kernel.h, THE
+//                        LASTING TABLES), for a block of any size kept for
+//                        the board's life from its first use;
+//   MOY_KMEM_SMALL       the same pool, for a
 //                        block of at most MOY_KPOOL_MAX bytes that outlives
 //                        the call while a VM may be up;
 //   MOY_KMEM_PSRAM       PSRAM;
@@ -26,7 +29,8 @@
 // moy_kfree takes any block moy_kalloc gave, NULL included. moy_krealloc
 // grows or shrinks a block in the heaps its flags name (PSRAM or INTERNAL;
 // neither: the C library's), unzeroed; a block of the small-block pool moves,
-// to the pool again where the flags say MOY_KMEM_SMALL and it fits there.
+// to the pool again where the flags say MOY_KMEM_LASTING or MOY_KMEM_SMALL
+// and it fits there.
 
 #ifndef MOY_KMEM_H
 #define MOY_KMEM_H
@@ -47,6 +51,7 @@
 #define MOY_KMEM_ZERO 0x40u
 #define MOY_KMEM_PAGES 0x80u
 #define MOY_KMEM_SPILL 0x100u
+#define MOY_KMEM_LASTING 0x200u
 
 // MOY_KMEM_SRAM_CAPS: the heap caps of the internal SRAM a latency-bound block
 // lives in, which MOY_KMEM_INTERNAL asks and every placement or meter of

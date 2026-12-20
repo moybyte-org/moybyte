@@ -97,8 +97,9 @@ static inline void moy_sync_wake(volatile uint32_t *word, moy_sync_who_t who) {
 
 // THE TABLE. Kernel data is PSRAM (moy_kernel.h), so a table a task fills is
 // one block made at its first use, never .bss the idle desk pays for: *t made
-// now if it is not yet, zeroed, PSRAM first (calloc where there is none), and
-// never freed, so its rows' generations outlive their ends. Tasks may race to
+// now if it is not yet, zeroed, the kernel's pool first (moy_kernel.h, THE
+// LASTING TABLES), then PSRAM (calloc where there is none), and never freed,
+// so its rows' generations outlive their ends. Tasks may race to
 // make it; the first to publish wins and the others give theirs back. NULL
 // when there is no memory. Never under THE LOCK: it allocates.
 static inline void *moy_sync_table(void **t, size_t n) {
@@ -106,7 +107,8 @@ static inline void *moy_sync_table(void **t, size_t n) {
     if (p != NULL) {
         return p;
     }
-    if ((p = moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO)) == NULL) {
+    if ((p = moy_kalloc(n, MOY_KMEM_LASTING | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK
+                           | MOY_KMEM_ZERO)) == NULL) {
         return NULL;
     }
     void *none = NULL;
