@@ -49,18 +49,12 @@
 
 // -- the allocator -------------------------------------------------------------
 
-// PSRAM, zeroed. A board with no PSRAM at all takes the default heap; one
-// whose PSRAM is merely full refuses, rather than spend internal SRAM.
+// The region (moy_kmem.h) whatever the size, zeroed: the components' tables,
+// the settings rows and their file view are the console's for the boot, and
+// made at any time in it (a row's table grows when a cart's install adds a
+// record). A board with no PSRAM at all takes the default heap; one whose
+// PSRAM is merely full refuses, rather than spend internal SRAM.
 static void *spine_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT,
-                      MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
-}
-
-// A block the console keeps from its first use, made whenever that is (a
-// settings file's view, made at its first save): the region whatever its
-// size. Its capacity grows by whole KiB, so a file that grows by a row does
-// not make it again.
-static void *spine_alloc_lasting(size_t n) {
     return moy_kalloc(n ? n : 1u, MOY_LIFE_BOARD,
                       MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
@@ -1093,7 +1087,7 @@ static mp_obj_t file_view_locked(void *ctx) {
     size_t n = moy_settings_file(o->s, NULL, 0);
     if (o->file == NULL || n + 1u > o->file_cap) {
         size_t cap = (n + 1u + 1023u) & ~(size_t)1023u;
-        char *buf = spine_alloc_lasting(cap);
+        char *buf = spine_alloc(cap);
         if (buf == NULL) {
             no_memory();
         }

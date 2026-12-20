@@ -76,15 +76,19 @@ typedef struct blk {
 static blk_t *scratch;
 static size_t mem_now, mem_high;
 
-// PSRAM.
-static void *raw_alloc(size_t n) {
+// PSRAM. A block kept past the call that made it (`keep`: a held file, a
+// root, the files table, the log) lasts the boot, made whenever that is: the
+// region (moy_kmem.h), whatever its size.
+static void *raw_alloc(size_t n, int keep) {
+    if (keep) {
+        return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    }
     return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
-// A block outside the gc heap that is never freed: the owned card volume's,
-// in the region (moy_kmem.h).
+// A block outside the gc heap that is never freed: the owned card volume's.
 void *moy_store_raw_alloc(size_t n) {
-    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return raw_alloc(n, 1);
 }
 
 static void raw_free(void *p) {
@@ -92,7 +96,7 @@ static void raw_free(void *p) {
 }
 
 static void *alloc_blk(size_t n, int keep) {
-    blk_t *b = raw_alloc(sizeof(blk_t) + (n ? n : 1u));
+    blk_t *b = raw_alloc(sizeof(blk_t) + (n ? n : 1u), keep);
     if (b == NULL) {
         return NULL;
     }
