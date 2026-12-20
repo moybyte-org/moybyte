@@ -172,7 +172,7 @@ the Zeros' in `tests/glass/test_web.py`):
    made after the mark is alive either, listed by site.
 3. **The residue sites only shrink**: the PSRAM census by call site at the
    start probe, taken again at the end probe; a site that grew is residue,
-   compared with a pinned list per board (`+tests/glass/residue_pins.py`). A
+   compared with a pinned list per board (`tests/glass/residue_pins.py`). A
    site not on the list fails; a listed site that no longer appears fails
    until its pin is removed.
 

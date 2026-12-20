@@ -503,6 +503,7 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
         def code(self): pass
         def owners(self): pass
         def ledger(self): pass
+        def kmem(self): pass
         def desk_loop(self): pass
         def cart(self, name): pass
 
@@ -1120,3 +1121,56 @@ def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path
     assert not ws.sysmenu.open and ws._modal_us is None
     ws.frame(1 / 30)
     assert ws._modal_us is not None and "frame" not in vars(ws)
+
+
+# -- THE REGION (docs/memory_lifetimes_2026-12.md, THE GUARDS) ------------------
+
+
+def test_kpool_size_is_the_kernel_s():
+    """The pool is a MOY_KPOOL_SHARE'th of PSRAM in whole 4 KiB pages, and
+    at least MOY_KPOOL_BYTES, as moy_kernel_reserve sizes it."""
+    assert pp.kpool_size(8 << 20) == 128 << 10
+    assert pp.kpool_size(32 << 20) == 512 << 10
+    assert pp.kpool_size(2 << 20) == 64 << 10
+    assert pp.kpool_size((8 << 20) - 3 * 1024) == ((8 << 20) - 3 * 1024) // 64 & ~4095
+
+
+def test_kmem_metrics_read_the_pool_and_none_without_one():
+    got = pp.kmem_metrics(((200 * 1024, 3), [(0x42000010, 8192, 1)], 8 << 20))
+    assert got["kpool size"]["value"] == 128.0
+    assert got["kpool high"]["value"] == 200.0
+    assert got["kpool misses"]["value"] == 3
+    assert not any(pp.gated(m) for m in got.values())
+    c3 = pp.kmem_metrics((None, None, 0))
+    assert all(m["value"] is None for m in c3.values())
+    assert all(m["value"] is None for m in pp.kmem_metrics(None).values())
+
+
+def test_census_names_and_sums_a_function_s_sites():
+    rows = [(0x10, 4096, 1), (0x14, 8192, 2), (0x20, 5000, 1), (0x30, 4096, 1)]
+    names = {0x10: "font_load", 0x14: "font_load", 0x20: "??"}
+    assert pp.census(rows, names) == {"font_load": [12288, 3], "20": [5000, 1],
+                                      "30": [4096, 1]}
+
+
+def test_residue_is_what_grew_and_what_appeared():
+    start = {"a": [4096, 1], "b": [8192, 1], "c": [4096, 1]}
+    end = {"a": [8192, 2], "b": [8192, 1], "d": [4096, 1]}
+    assert pp.residue(start, end) == ["a", "d"]
+    assert pp.residue(start, start) == []
+
+
+def test_residue_verdict_fails_both_ways():
+    assert pp.residue_verdict(["a", "d"], ("a", "d")) == ([], [])
+    assert pp.residue_verdict(["a", "d"], ("a", "e")) == (["d"], ["e"])
+
+
+def test_a_zero_s_look_reads_the_region():
+    """The Zero's look (zero_glass.OWNED) prints the pool, the census, PSRAM's
+    total and the run kinds in one line; a C3's reads None."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import zero_glass as Z
+    assert pp.KMEM_READ in Z.OWNED
+    said = "CODE None\nLUA 0\nKMEM ((4096, 0), [(1, 4096, 1)], 8388608, [0, 0, 0])\n"
+    assert Z.owned(said)["kmem"] == ((4096, 0), [(1, 4096, 1)], 8388608, [0, 0, 0])
+    assert Z.owned("KMEM (None, None, 0, None)\n")["kmem"] == (None, None, 0, None)

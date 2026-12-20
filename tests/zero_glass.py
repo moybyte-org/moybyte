@@ -41,6 +41,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "device"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+import perf_pass  # noqa: E402
 import zero_improv  # noqa: E402 -- the board's side of the protocol
 
 # The Python heap a Zero's store host leaves free once it is up, at the
@@ -536,18 +537,28 @@ def drift(samples, band):
 OWNED = ("try:\n import moy_code\n print('CODE', repr(moy_code.stats()))\n"
          "except (ImportError, AttributeError):\n print('CODE None')\n"
          "try:\n import moycore\n print('LUA', repr(moycore.svc_budget()[1]))\n"
-         "except (ImportError, AttributeError):\n print('LUA None')\n")
+         "except (ImportError, AttributeError):\n print('LUA None')\n"
+         # THE REGION (docs/memory_lifetimes_2026-12.md, THE GUARDS): the
+         # kernel's pool and PSRAM census (perf_pass.KMEM_READ), and the
+         # PSRAM the kinds only a run holds hold (perf_pass.RUN_KINDS)
+         "try:\n import moy_mem\n _h = [moy_mem.held(getattr(moy_mem, k)) "
+         "for k in ('PROCS', 'ELF', 'LANES')]\n"
+         "except (ImportError, AttributeError):\n _h = None\n"
+         "print('KMEM', repr(%s + (_h,)))\n" % perf_pass.KMEM_READ)
 
 
 def owned(said):
     """{"code": moy_code.stats() or None, "lua": the services' Lua bytes or
-    None} of what OWNED printed."""
+    None, "kmem": (kpool, census rows, PSRAM total, the run kinds' bytes),
+    each None the board lacks} of what OWNED printed."""
     import ast
     import re
     code = re.search(r"^CODE (.*)$", said, re.M)
     lua = re.search(r"^LUA (.*)$", said, re.M)
+    kmem = re.search(r"^KMEM (.*)$", said, re.M)
     return {"code": ast.literal_eval(code.group(1)) if code else None,
-            "lua": ast.literal_eval(lua.group(1)) if lua else None}
+            "lua": ast.literal_eval(lua.group(1)) if lua else None,
+            "kmem": ast.literal_eval(kmem.group(1)) if kmem else None}
 
 
 def take_owned(zero, got, when):

@@ -746,19 +746,10 @@ def _print_sites(a, sites):
     """Rows (ra, bytes, blocks), largest first, each site named from the
     board's built image (the one this tree built for it: the names are true
     only of the image it runs)."""
-    names = {}
-    try:
-        import prof_sample
-        elf = prof_sample.board_elf(boards()[a.board])
-        a2l = prof_sample.addr2line_for(elf)
-        addrs = [r[0] for r in sites if r[0]]
-        pcs = addrs
-        if "xtensa" in os.path.basename(a2l):
-            # the windowed ABI keeps the call's size in a return address's top bits
-            pcs = [(ra & 0x3fffffff) | 0x40000000 for ra in addrs]
-        names = dict(zip(addrs, prof_sample.symbolize(elf, a2l, pcs)))
-    except (SystemExit, OSError) as exc:
-        print("  (no symbols: %s)" % exc)
+    import prof_sample
+    names, why = prof_sample.site_names(boards()[a.board], [r[0] for r in sites])
+    if why:
+        print("  (no symbols: %s)" % why)
     for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
         print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or "%x" % ra))
 

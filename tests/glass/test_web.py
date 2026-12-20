@@ -174,6 +174,7 @@ LIVE_LOG = re.compile(r"LIVE|live|WEBHOST|WEBAUTH|alloc|refus|busy|ssh", re.I)
 sys.path.insert(0, str(ROOT / "tools"))
 import board_config  # noqa: E402
 import gen_web_blob  # noqa: E402
+import perf_pass  # noqa: E402
 from p4_autotest import P4Board  # noqa: E402
 
 
@@ -4201,6 +4202,57 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
             drop, past = Z.drift(figures, band)
             assert not past, "internal RAM's %s kept falling from %s on: %s" % (
                 what, worked[0][0], [(t, k["idf"][i]) for t, k in worked])
+
+
+@needs("headless")
+def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
+    """THE GUARDS (docs/memory_lifetimes_2026-12.md) over the suite's heap
+    trace, exact, no band: after every test the kernel's small-block pool
+    has missed no block since the boot, and the PSRAM ledger's kinds only a
+    run holds (PROCS, ELF, LANES) hold nothing; the functions whose PSRAM
+    census grew from a stretch's first look to its last are the board's
+    pinned residue (tests/glass/residue_pins.py), both ways. A board with
+    no pool, ledger or census (the C3) reads None and skips."""
+    from glass import residue_pins
+    import prof_sample
+    looks = [(t, n, k["kmem"]) for t, n, k in zero.trace if k is not None and k.get("kmem")]
+    if not looks or all(km[0] is None and km[1] is None for _t, _n, km in looks):
+        pytest.skip("the board keeps no small-block pool and no PSRAM census")
+    pool = [(t, km[0]) for t, _n, km in looks if km[0] is not None]
+    if pool:
+        t, (high, misses) = pool[-1]
+        zero.conditions["kmem"] = {
+            "kpool size": perf_pass.kpool_size(looks[-1][2][2]), "kpool high": high,
+            "kpool misses": misses}
+        print("%s after %s: kpool %s" % (zero.name, t, zero.conditions["kmem"]))
+    missed = [(t, km[0][1]) for t, _n, km in looks if km[0] is not None and km[0][1]]
+    held = [(t, km[3]) for t, _n, km in looks if km[3] is not None and any(km[3])]
+    stretches = {}
+    for t, n, km in looks:
+        if km[1] is not None:
+            stretches.setdefault(n, []).append((t, km[1]))
+    ras = sorted({r[0] for run in stretches.values() for _t, rows in run for r in rows})
+    names, why = prof_sample.site_names(str(zero.dir), ras)
+    found = set()
+    for run in stretches.values():
+        if len(run) > 1:
+            found.update(perf_pass.residue(perf_pass.census(run[0][1], names),
+                                           perf_pass.census(run[-1][1], names)))
+    zero.conditions["residue"] = sorted(found)
+    print("%s residue: %s" % (zero.name, sorted(found)))
+    assert not missed, "the kernel's pool refused blocks, after: %s" % missed
+    assert not held, "PROCS, ELF, LANES held bytes with no run alive, after: %s" % held
+    if not stretches:
+        return
+    if why:
+        pytest.skip("no symbols for this board's image: %s" % why)
+    pinned = residue_pins.PINS.get(zero.name)
+    if pinned is None:
+        pytest.skip("no residue pin for %s yet; this suite's: %s" % (zero.name, sorted(found)))
+    new, gone = perf_pass.residue_verdict(found, pinned)
+    assert not new and not gone, (
+        "residue sites not pinned (a block a stretch made and kept): %s; pinned "
+        "sites no longer residue (remove their pins): %s" % (new, gone))
 
 
 # -- given back -------------------------------------------------------------------------------

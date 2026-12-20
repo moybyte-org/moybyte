@@ -66,6 +66,7 @@ class Run:
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
+        self.sites = {}           # "start", "end": each probe's PSRAM census by function
 
 
 RUN = Run()
@@ -143,6 +144,7 @@ def probe(st, taken, past=None):
     taken.phase("code", st.code)
     taken.phase("owners", st.owners)
     taken.phase("ledger", st.ledger)
+    taken.phase("kmem", st.kmem)
     taken.phase("desk idle loop", st.desk_loop)
     if past is not None:
         taken.retake(past(st.metrics))

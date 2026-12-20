@@ -128,6 +128,24 @@ def symbolize(elf, a2l, addrs, rom=None):
     return names
 
 
+def site_names(board_dir, ras):
+    """({ra: function}, None) of the return addresses a board's allocator
+    sites carry (moy_kernel.kalloc_sites), named from the board's built
+    image (true only of the image it runs), or ({}, why) where this tree has
+    no built ELF or no toolchain for it."""
+    try:
+        elf = board_elf(board_dir)
+        a2l = addr2line_for(elf)
+    except (SystemExit, OSError) as exc:
+        return {}, str(exc)
+    addrs = [ra for ra in ras if ra]
+    pcs = addrs
+    if "xtensa" in os.path.basename(a2l):
+        # the windowed ABI keeps the call's size in a return address's top bits
+        pcs = [(ra & 0x3fffffff) | 0x40000000 for ra in addrs]
+    return dict(zip(addrs, symbolize(elf, a2l, pcs))), None
+
+
 def capture(board, hz, samples, frame, secs, log):
     """Run windows back to back and accumulate. One window is ring/hz long;
     the ring is freed between them so a cart keeps its internal SRAM."""
