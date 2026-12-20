@@ -34,7 +34,6 @@ from achievements import is_proc as _is_ach_proc
 import moy_app as _moy_app
 import moy_store_base as _store_base
 from app_slot import AppSlot
-from player_tree import EXT as _UITREE
 import sys
 
 # Where the console is its process's one (MicroPython: a board, the browser),
@@ -84,16 +83,6 @@ class Spine:
         its `main.py` is only the older-shell fallback body."""
         return (cart is not None and cart.get("type") == "app"
                 and not self.is_system_app(cart))
-
-    def is_window_app(self, cart):
-        """Whether `cart`'s run takes a window canvas of its own on a desk,
-        read from its manifest before it runs: a user app (`is_user_app`)
-        on the UI tree API (`moybyte.uitree`), whose tree layer is the
-        responsive opt-in on every runtime (`Player._wants_layout`). Notes
-        and the user's copy of Calc are; a made game, a `type: app` cart
-        with no UI tree, is not."""
-        return (self.is_user_app(cart)
-                and _UITREE in (cart.get("extensions") or ()))
 
     _broken = None                  # (the settings rows' gen, the guard's broken ids)
 

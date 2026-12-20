@@ -162,7 +162,6 @@ class EditorDesk(Layer):
         self._host = host("editor")
         self.key = "settings"           # the workspace shown
         self._focus = {}                # workspace -> the focused pane's index
-        self._app_at = [None, False]    # (the cart, whether it is a window app) `shows_game` read
         self._tabs = {}                 # pane -> its open tab's index
         self.grown = None               # the pane grown over the workspace
         self.book = None                # the Handbook page docked beside the panes (`open_book`)
@@ -534,19 +533,9 @@ class EditorDesk(Layer):
         """Whether the workspaces hold the Game tab: not while the game
         plays in a desk window of its own (the pause card's Play in a
         window, owner 2026-10-31), when the panes left take its room; it
-        comes back when that window closes. Never for an app cart on the
-        UI tree API (`Spine.is_window_app`), whose Play opens it in a
-        window of its own."""
-        ws = self.ws
-        win = getattr(ws.wm, "windows", {}).get("desktop")
-        if win is not None and win.own:
-            return False
-        cart = ws.cart
-        at = self._app_at
-        if at[0] is not cart:
-            at[0] = cart
-            at[1] = ws.spine.is_window_app(cart)
-        return not at[1]
+        comes back when that window closes."""
+        win = getattr(self.ws.wm, "windows", {}).get("desktop")
+        return win is None or not win.own
 
     def _warm_sig(self, key, area, u):
         cart = self.ws.cart or {}
