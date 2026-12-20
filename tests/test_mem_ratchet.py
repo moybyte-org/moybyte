@@ -78,8 +78,8 @@ DIRECT = {
 
 # The trees we carry, each fixed where it is made and vendored again.
 VENDORED = {
-    "moy_wasm/wamr/": (3, "WAMR's esp-idf platform, until the fork's platform hook "
-                          "books its blocks (native/moy_wasm/README.md)"),
+    "moy_wasm/wamr/": (3, "WAMR's esp-idf platform for an image without the fork's "
+                          "allocator hook; ours books them (moy_wasm_mem.c)"),
     "moy_elf/elf_loader/": (2, "the ELF loader's adapter: a loaded image's text and data"),
 }
 
@@ -271,6 +271,7 @@ LIFE_CLAIMS = {
     "moy_ui/moy_ui_depth.c": (1, 0),
     "moy_usb/moy_usb_host.c": (1, 0),
     "moy_wasm/modmoy_wasm.c": (1, 5),
+    "moy_wasm/moy_wasm_mem.c": (0, 2),   # the runtime platform's blocks: a run
     "moy_wasm/moy_wasm_tlane.c": (0, 1),
     "moy_wasm_web/modmoy_wasm_web.c": (1, 0),
     "moycore/modmoycore.c": (1, 0),

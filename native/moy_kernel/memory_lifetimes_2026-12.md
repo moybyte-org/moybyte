@@ -141,7 +141,8 @@ What splits the heap around a run, and the answer:
 | a kept block made during a run | the residue list names it; one that lasts is retagged `BOARD` |
 | the fold's snapshot, made fresh after the VM grew | no fixed home; measured again after phase 2 |
 | glass layers the pool keeps where they stand | unchanged until the residue list names them |
-| WAMR's and the ELF loader's own blocks | the fork's platform hook books them (phase 3b) |
+| WAMR's own blocks | the fork's allocator hook takes them from `moy_kalloc` as `RUN` (phase 3b, `native/moy_wasm/moy_wasm_mem.c`) |
+| the ELF loader's own blocks | unbooked (its adapter's two `heap_caps` calls, `tests/test_mem_ratchet.py`'s `VENDORED`); the residue list names one that outlives its run |
 | unowned blocks made during a run (Wi-Fi, lwIP) | not solved; phase 2 is tested with Wi-Fi up for this reason |
 
 Per-run rows are worth building only if the Editor's memory meter needs one

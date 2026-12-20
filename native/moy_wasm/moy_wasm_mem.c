@@ -17,6 +17,16 @@
 // cannot serve is pages where it is MOY_PAGES_MIN or more; everything else,
 // the loader's text and data included, is the platform's own.
 //
+// Every block the platform makes for itself -- the loader's text and data,
+// a linear memory's mapping, the exec env's guard page, os_malloc's -- comes
+// from moy_kalloc through the fork's allocator hook (os_espidf_alloc,
+// platform_internal.h), as a run's: the runtime makes them for a module and
+// gives them back when it unloads it, so the kernel books them and its check
+// that no run's block outlives the run covers them
+// (native/moy_kernel/memory_lifetimes_2026-12.md, section 6). Every board that
+// takes this module has PSRAM, where text maps from PSRAM too; an internal
+// executable block is refused (heap caps no kernel flag names).
+//
 // A linear memory past what the run reserved -- a memory.grow past its
 // declared memory, or the memory of a run that declares none -- is growth
 // nobody declared: where neither the heap nor the pages can give it, its
@@ -27,8 +37,38 @@
 
 #include "platform_api_vmcore.h"
 
+#include "esp_heap_caps.h"
+
+#include "moy_kmem.h"
 #include "moy_mem.h"
 #include "moy_pages.h"
+
+static bool platform_flags(uint32_t caps, unsigned *flags)
+{
+    if (caps & MALLOC_CAP_SPIRAM) {
+        *flags = MOY_KMEM_PSRAM;
+        return true;
+    }
+    *flags = MOY_KMEM_LIBC;
+    return (caps & MALLOC_CAP_EXEC) == 0u;
+}
+
+void *os_espidf_alloc(size_t size, uint32_t caps)
+{
+    unsigned flags;
+    return platform_flags(caps, &flags) ? moy_kalloc(size, MOY_LIFE_RUN, flags) : NULL;
+}
+
+void *os_espidf_realloc(void *ptr, size_t size, uint32_t caps)
+{
+    unsigned flags;
+    return platform_flags(caps, &flags) ? moy_krealloc(ptr, size, MOY_LIFE_RUN, flags) : NULL;
+}
+
+void os_espidf_free(void *ptr)
+{
+    moy_kfree(ptr);
+}
 
 void *__real_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file);
 void __real_os_munmap(void *addr, size_t size);
