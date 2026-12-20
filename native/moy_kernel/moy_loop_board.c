@@ -337,10 +337,10 @@ static void b_point(int32_t x, int32_t y, bool down, bool edge) {
     }
 }
 
-// The kernel's small-block pool first (moy_kernel.h): the loop's tables live
-// for the board's life, made whenever they are first wanted.
+// The loop's tables live for the board's life, made whenever they are first
+// wanted (moy_loop_alloc has no free): the region (moy_kmem.h).
 static void *b_alloc(size_t n) {
-    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
 // The webhost wants its Python half while it joins, serves or says goodbye,

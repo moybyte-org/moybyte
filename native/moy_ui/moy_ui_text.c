@@ -15,6 +15,9 @@
 #include "moy_kmem.h"
 
 #define TEXT_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+// The word table and the main instance's scratch, which the console keeps
+// from their first use: the region (moy_kmem.h).
+#define TEXT_LASTING(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 // -- the words a syntax colours ----------------------------------------------------
 //
@@ -57,7 +60,7 @@ static words_t *s_words;
 
 static words_t *words_mem(void) {
     if (s_words == NULL) {
-        s_words = (words_t *)TEXT_ALLOC(sizeof(words_t));
+        s_words = (words_t *)TEXT_LASTING(sizeof(words_t));
         if (s_words != NULL) {
             memset(s_words, 0, sizeof(*s_words));
         }
@@ -67,7 +70,8 @@ static words_t *words_mem(void) {
 
 static text_mem_t *mem(moy_ui_inst_t *I) {
     if (I->text == NULL) {
-        I->text = (text_mem_t *)TEXT_ALLOC(sizeof(text_mem_t));
+        I->text = (text_mem_t *)(I == moy_ui_inst_main() ? TEXT_LASTING(sizeof(text_mem_t))
+                                                         : TEXT_ALLOC(sizeof(text_mem_t)));
         if (I->text != NULL) {
             memset(I->text, 0, sizeof(text_mem_t));
         }

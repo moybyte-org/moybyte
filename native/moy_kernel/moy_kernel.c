@@ -355,6 +355,7 @@ int moy_kernel_mode(void) {
 }
 
 void moy_kernel_boot_ok(void) {
+    moy_kmem_mark();
     moy_kernel_stamp(MOY_STAMP_FRAME);
     s_proven = true;
     moy_boot_proven(&moy_k_kst);
@@ -869,7 +870,7 @@ static portMUX_TYPE s_kpool_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_kpool_misses;
 
 void *moy_kpool_alloc(size_t n) {
-    if (s_kpool_heap == NULL || n > MOY_KPOOL_MAX) {
+    if (s_kpool_heap == NULL) {
         return NULL;
     }
     void *p = multi_heap_malloc(s_kpool_heap, n ? n : 1u);
@@ -897,7 +898,8 @@ size_t moy_kpool_size(const void *p) {
     return multi_heap_get_allocated_size(s_kpool_heap, (void *)p);
 }
 
-bool moy_kpool_stats(size_t *high, uint32_t *misses) {
+bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses) {
+    *size = s_kpool_bytes;
     *high = 0;
     *misses = s_kpool_misses;
     if (s_kpool_heap == NULL) {
@@ -928,9 +930,13 @@ static void moy_kernel_reserve(void) {
     }
     #ifdef MOY_HAS_PSRAM
     if (s_kpool == NULL) {
+        #ifdef MOY_KPOOL_REGION
+        s_kpool_bytes = MOY_KPOOL_REGION;
+        #else
         size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
         s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
-        s_kpool = moy_kalloc(s_kpool_bytes, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+        #endif
+        s_kpool = moy_kalloc(s_kpool_bytes, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
         s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;
         if (s_kpool_heap != NULL) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);

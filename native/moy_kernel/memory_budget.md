@@ -48,7 +48,10 @@ outside any ledger: section 3.)
    `moy_kmem.c` gives a board and `moy_mem_host.c` the host and the browser).
    `moy_kalloc`'s sites table is the ledger's block table, and every PSRAM
    block of `MOY_MEM_ROW_MIN` (4 KiB) or more is an entry of it, so nothing
-   bypasses it. The glass's cache and pool rows are
+   bypasses it. The kernel's region (`native/moy_kernel/moy_kmem.h`, THE
+   REGION) is one such entry: the blocks it gives are its own, not the
+   table's, so a residue census (`moy_kernel.kalloc_sites(2)`) reads PSRAM
+   outside it. The glass's cache and pool rows are
    its view of ledger entries, THE SHARES' lines are its caps, and the split
    reserve is its rule for the heap. Section 4.5 lists what each loses. Every
    app, WM and editor stays Python (`native/moy_kernel/README.md`): Python asks

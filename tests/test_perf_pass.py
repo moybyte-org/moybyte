@@ -1171,9 +1171,16 @@ def test_a_zero_s_look_reads_the_region():
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import zero_glass as Z
     assert pp.KMEM_READ in Z.OWNED
-    said = "CODE None\nLUA 0\nKMEM ((4096, 0), [(1, 4096, 1)], 8388608, [0, 0, 0])\n"
-    assert Z.owned(said)["kmem"] == ((4096, 0), [(1, 4096, 1)], 8388608, [0, 0, 0])
-    assert Z.owned("KMEM (None, None, 0, None)\n")["kmem"] == (None, None, 0, None)
+    said = ("CODE None\nLUA 0\nKMEM ((4096, 0, 65536), [(1, 4096, 1)], 8388608, "
+            "(0, [(2, 64, 3)]), [0, 0, 0])\n")
+    km = Z.owned(said)["kmem"]
+    assert km == ((4096, 0, 65536), [(1, 4096, 1)], 8388608, (0, [(2, 64, 3)]), [0, 0, 0])
+    assert pp.late(km, {2: "run_alloc"}) == (0, [("run_alloc", 64, "RUN")])
+    assert pp.ended_alive(pp.late(km, {})[1]) == [("2", 64, "RUN")]
+    assert pp.kmem_metrics(km)["kpool size"]["value"] == 64.0
+    c3 = Z.owned("KMEM (None, None, 0, (0, []), None)\n")["kmem"]
+    assert c3 == (None, None, 0, (0, []), None)
+    assert pp.late(c3, {}) == (0, []) and pp.late((None, None, 0, None), {}) is None
 
 
 class _LedgerBoard:

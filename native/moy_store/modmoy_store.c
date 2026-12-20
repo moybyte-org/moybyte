@@ -76,14 +76,15 @@ typedef struct blk {
 static blk_t *scratch;
 static size_t mem_now, mem_high;
 
-// The kernel's small-block pool first (moy_kernel.h).
+// PSRAM, the region first where the block is small (moy_kmem.h, THE REGION).
 static void *raw_alloc(size_t n) {
-    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
-// A block outside the gc heap that is never freed: the owned card volume's.
+// A block outside the gc heap that is never freed: the owned card volume's,
+// in the region whatever its size.
 void *moy_store_raw_alloc(size_t n) {
-    return raw_alloc(n);
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void raw_free(void *p) {

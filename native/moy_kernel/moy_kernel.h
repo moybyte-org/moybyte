@@ -201,31 +201,27 @@ enum {
 void moy_kernel_stamp(int part);
 const uint32_t *moy_kernel_stamps(void);
 
-// THE KERNEL'S SMALL-BLOCK POOL (moy_kernel.c). A kernel table or string that
-// outlives the call that made it -- a store marker, a glass or audio table's
-// rows, a spine table's growth -- made while a VM is up would land among the
-// VM's heap areas, and a VM stop would find it splitting the free run it gives
-// the next cart (#224). The store, the glass, the audio mixer and the spine
-// take every block of at most MOY_KPOOL_MAX bytes from this pool, made before
-// the VM's first area and below every area a VM holds; a larger block, or one
-// the full pool cannot take, comes from PSRAM as before; the uitree engine's
-// small blocks come from it too (moy_uitree.c). The pool is a MOY_KPOOL_SHARE'th
-// of PSRAM and at least MOY_KPOOL_BYTES: a P4's pages hold five times a
-// T-Deck's tree, whose 64 KB pool a P4's soak filled (#389). A board built
-// without PSRAM keeps no pool (moy_platform.h): there its 64 KB would be a
-// fifth of the one internal heap WiFi shares, and the free run it keeps is a
-// VM stop's, a lever (MOY_VM_STOP) such a board does not take.
+// THE KERNEL'S SMALL-BLOCK POOL (moy_kernel.c) is THE REGION (moy_kmem.h):
+// the blocks a lifetime says last, a BOARD table of any size and a KEPT block
+// of at most MOY_KPOOL_MAX bytes, made at the start below every area a VM
+// holds, so a lasting block made while a VM is up does not split the free
+// run a VM's stop gives the next cart (#224, docs/memory_lifetimes_2026-12.md).
+// A board that measured its region's use (moy_kernel.kpool()'s high water
+// beside its largest table) sizes it with MOY_KPOOL_REGION in its
+// mpconfigboard.h; another takes a MOY_KPOOL_SHARE'th of PSRAM and at least
+// MOY_KPOOL_BYTES. A board built without PSRAM keeps no region
+// (moy_platform.h): its 64 KB would be a fifth of the one internal heap WiFi
+// shares.
 #define MOY_KPOOL_BYTES (64u * 1024u)
 #define MOY_KPOOL_SHARE 64u
-#define MOY_KPOOL_MAX 1024u
-// A zeroed block from the pool, or NULL: too big, the pool full, or no pool.
+// A zeroed block from the pool, or NULL: the pool full (a miss), or no pool.
 void *moy_kpool_alloc(size_t n);
 // Frees `p` when it is the pool's: false when it is not.
 bool moy_kpool_free(void *p);
 // The bytes a block of the pool holds, or 0 for a block the pool did not give.
 size_t moy_kpool_size(const void *p);
-// (bytes in use at the high water, allocations the pool could not take);
-// false, the high water 0, when there is no pool.
-bool moy_kpool_stats(size_t *high, uint32_t *misses);
+// (its bytes, bytes in use at the high water, allocations the pool could not
+// take); false, the size and high water 0, when there is no pool.
+bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses);
 
 #endif // MOY_KERNEL_H

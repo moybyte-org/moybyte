@@ -4209,26 +4209,46 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
 def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
     """THE GUARDS (docs/memory_lifetimes_2026-12.md) over the suite's heap
     trace, exact, no band: after every test the kernel's small-block pool
-    has missed no block since the boot, and the PSRAM ledger's kinds only a
-    run holds (PROCS, ELF, LANES) hold nothing; the functions whose PSRAM
-    census grew from a stretch's first look to its last are on the board's
-    pinned residue (tests/glass/residue_pins.py): one not on it fails, a
-    pinned one not found warns. A board with no pool, ledger or census (the
-    C3) reads None and skips."""
+    has missed no block since the boot, the PSRAM ledger's kinds only a run
+    holds (PROCS, ELF, LANES) hold nothing, and no block made after the
+    start whose lifetime says it ends (RUN, BRIEF: THE MARK,
+    native/moy_kernel/moy_kmem.h) is alive; the functions whose PSRAM census
+    grew from a stretch's first look to its last are on the board's pinned
+    residue (tests/glass/residue_pins.py): one not on it fails, a pinned one
+    not found warns. The C3 keeps no pool, ledger or census: its mark's
+    table is its one check, and an image with none of them skips."""
     from glass import residue_pins
     import prof_sample
-    looks = [(t, n, k["kmem"]) for t, n, k in zero.trace if k is not None and k.get("kmem")]
-    if not looks or all(km[0] is None and km[1] is None for _t, _n, km in looks):
-        pytest.skip("the board keeps no small-block pool and no PSRAM census")
-    pool = [(t, km[0]) for t, _n, km in looks if km[0] is not None]
+    # a look's KMEM: (pool, census, PSRAM total, the mark's table, the run
+    # kinds); an image from before the mark printed no table
+    looks = [(t, n, k["kmem"] if len(k["kmem"]) == 5 else k["kmem"][:3] + (None,) + k["kmem"][3:])
+             for t, n, k in zero.trace if k is not None and k.get("kmem")]
+    if not looks or all(km[0] is None and km[1] is None and km[3] is None
+                        for _t, _n, km in looks):
+        pytest.skip("the board keeps no small-block pool, no PSRAM census and no mark")
+    pool = [(t, km[0], km[2]) for t, _n, km in looks if km[0] is not None]
     if pool:
-        t, (high, misses) = pool[-1]
+        t, got, total = pool[-1]
         zero.conditions["kmem"] = {
-            "kpool size": perf_pass.kpool_size(looks[-1][2][2]), "kpool high": high,
-            "kpool misses": misses}
+            "kpool size": got[2] if len(got) > 2 else perf_pass.kpool_size(total),
+            "kpool high": got[0], "kpool misses": got[1]}
         print("%s after %s: kpool %s" % (zero.name, t, zero.conditions["kmem"]))
     missed = [(t, km[0][1]) for t, _n, km in looks if km[0] is not None and km[0][1]]
-    held = [(t, km[3]) for t, _n, km in looks if km[3] is not None and any(km[3])]
+    held = [(t, km[4]) for t, _n, km in looks if km[4] is not None and any(km[4])]
+    late_ras = sorted({r[0] for _t, _n, km in looks if km[3] for r in km[3][1]})
+    late_names, _why = prof_sample.site_names(str(zero.dir), late_ras)
+    ended, made_late = [], set()
+    for t, _n, km in looks:
+        got = perf_pass.late(km, late_names)
+        if got is not None:
+            ended += [(t,) + r for r in perf_pass.ended_alive(got[1])]
+            made_late.update(r[0] for r in got[1] if r[2] == "BOARD")
+    zero.conditions["kmem late board"] = sorted(made_late)
+    print("%s lasting blocks made after the mark: %s" % (zero.name, sorted(made_late)))
+    assert not missed, "the kernel's pool refused blocks, after: %s" % missed
+    assert not held, "PROCS, ELF, LANES held bytes with no run alive, after: %s" % held
+    assert not ended, "RUN or BRIEF blocks alive between tests (after, function, bytes, " \
+        "lifetime): %s" % ended
     stretches = {}
     for t, n, km in looks:
         if km[1] is not None:

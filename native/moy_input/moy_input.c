@@ -169,9 +169,9 @@ static uint32_t vocab(const moy_input_t *t) {
     return (1u << t->nbuttons) - 1u;
 }
 
-// The kernel's small-block pool first (moy_kernel.h), then PSRAM.
+// PSRAM, the region first where the block is small (moy_kmem.h, THE REGION).
 static void *tab_alloc(size_t n) {
-    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 static void tab_free(void *p) {
     moy_kfree(p);
@@ -253,7 +253,7 @@ static moy_input_ring_t *ring_new(uint8_t prov, uint32_t depth, uint16_t src) {
     uint32_t n = ring_bytes(depth);
     moy_input_ring_t *g;
     if (!internal && moy_mem_take) {
-        g = moy_mem_take(moy_mem_kind_row(RINGS_KIND), n, 0u, MOY_KMEM_SMALL | MOY_KMEM_PSRAM
+        g = moy_mem_take(moy_mem_kind_row(RINGS_KIND), n, 0u, MOY_KMEM_PSRAM
                          | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     } else {
         g = ring_alloc(n, internal);

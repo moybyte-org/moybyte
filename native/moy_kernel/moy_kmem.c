@@ -9,6 +9,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "moy_kernel.h"
+#include "moy_kmem_late.h"
 #include "moy_mem.h"
 
 #ifdef MOY_HAS_PSRAM
@@ -49,7 +50,8 @@ typedef struct {
 
 static void site_add(const moy_mem_block_t *b, void *ctx) {
     sites_t *s = ctx;
-    if (esp_ptr_internal((const void *)b->addr) == (s->psram != 0)) {
+    if (esp_ptr_internal((const void *)b->addr) == (s->psram != 0)
+        || (s->psram == 2 && moy_kpool_size((const void *)b->addr) != 0u)) {
         return;
     }
     int j = 0;
@@ -112,7 +114,8 @@ static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
         }
     }
     if (align <= 4u) {
-        void *p = (flags & MOY_KMEM_SMALL) ? moy_kpool_alloc(n) : NULL;
+        // a row's block outlives the take: KEPT (moy_kmem.h, THE REGION)
+        void *p = moy_kmem_route(n, MOY_LIFE_KEPT, flags) ? moy_kpool_alloc(n) : NULL;
         return p != NULL ? p : kalloc(n, flags);
     }
     uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
@@ -157,10 +160,14 @@ static void ledger_free(void *p) {
 
 // Pages are cut or grown where they stand; a heap block only shrinks, which
 // TLSF does in place (tlsf_realloc's block_trim_used), except under
-// comprehensive poisoning, which moves every block it reallocates.
+// comprehensive poisoning, which moves every block it reallocates. A block of
+// the region stays as it is: heap_caps would cut it as the PSRAM heap's.
 static void *ledger_resize(void *p, size_t n) {
     if (moy_pages_owns != NULL && moy_pages_owns(p)) {
         return moy_pages_cut(p, n) || moy_pages_grow(p, n) ? p : NULL;
+    }
+    if (moy_kpool_size(p) != 0u) {
+        return NULL;
     }
 #if CONFIG_HEAP_POISONING_COMPREHENSIVE
     (void)n;
@@ -198,20 +205,28 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 }
 
 
+// THE MARK's table (moy_kmem_late.h), made by moy_kmem_mark: NULL before it.
+static late_table_t *s_late;
+
+// The block of `n` for `life` (moy_kmem.h, THE REGION), booked and, after the
+// mark, kept in its table under `ra`.
+static void *take(size_t n, moy_life_t life, unsigned flags, void *ra) {
+    void *p = moy_kmem_route(n, life, flags) ? moy_kpool_alloc(n) : NULL;
+    if (p == NULL) {
+        p = kalloc(n, flags);
+        book(p, n, ra);
+    }
+    if (s_late != NULL && p != NULL && late_kept(life)) {
+        late_add(s_late, p, (uint32_t)(uintptr_t)ra, n, life);
+    }
+    return p;
+}
+
+// The caller's address is read first: GCC may split the body into a part of
+// its own, where the return address is this function's.
 void *moy_kalloc(size_t n, moy_life_t life, unsigned flags) {
     void *ra = __builtin_return_address(0);
-    if (life == 0) {
-        return NULL;
-    }
-    if (flags & MOY_KMEM_SMALL) {
-        void *p = moy_kpool_alloc(n);
-        if (p != NULL) {
-            return p;
-        }
-    }
-    void *p = kalloc(n, flags);
-    book(p, n, ra);
-    return p;
+    return life != 0 ? take(n, life, flags, ra) : NULL;
 }
 
 static void *kalloc(size_t n, unsigned flags) {
@@ -237,19 +252,25 @@ static void *kalloc(size_t n, unsigned flags) {
 }
 
 // A block keeps its row through a move; one the ledger never booked is
-// booked as moy_kalloc books a new one. A block of the small-block pool
-// moves: to the pool again where MOY_KMEM_SMALL asks and it fits there, else
-// to the heaps the flags name.
+// booked as moy_kalloc books a new one. A block of the region moves: to the
+// region again where THE REGION's rule sends its new size there, else to the
+// heaps the flags name. NULL is a new block, as moy_kalloc makes it.
 void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags) {
     void *at = __builtin_return_address(0);
     if (life == 0) {
         return NULL;
     }
-    size_t pooled = p != NULL ? moy_kpool_size(p) : 0u;
+    if (p == NULL) {
+        return take(n, life, flags, at);
+    }
+    size_t pooled = moy_kpool_size(p);
     if (pooled != 0u) {
-        void *q = moy_kalloc(n, life, flags & ~MOY_KMEM_ZERO);
+        void *q = take(n, life, flags & ~MOY_KMEM_ZERO, at);
         if (q != NULL) {
             memcpy(q, p, pooled < n ? pooled : n);
+            if (s_late != NULL) {
+                late_del(s_late, p);
+            }
             (void)moy_kpool_free(p);
         }
         return q;
@@ -277,15 +298,52 @@ void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags) {
     } else {
         book(q, n, at);
     }
+    if (s_late != NULL) {
+        late_del(s_late, p);
+        if (late_kept(life)) {
+            late_add(s_late, q, (uint32_t)(uintptr_t)at, n, life);
+        }
+    }
     return q;
 }
 
 void moy_kfree(void *p) {
-    if (p == NULL || moy_kpool_free(p)) {
+    if (p == NULL) {
+        return;
+    }
+    if (s_late != NULL) {
+        late_del(s_late, p);
+    }
+    if (moy_kpool_free(p)) {
         return;
     }
     (void)moy_mem_unbook(p);
     heap_caps_free(p);
+}
+
+// THE MARK (moy_kmem.h): its table in PSRAM, or the one internal heap where
+// there is none; a board where it cannot be made keeps none (moy_kmem_late
+// says -1, as before the mark).
+#ifdef MOY_HAS_PSRAM
+#define LATE_SLOTS 256u
+#else
+#define LATE_SLOTS 32u
+#endif
+
+void moy_kmem_mark(void) {
+    if (s_late != NULL) {
+        return;
+    }
+    late_table_t *t = kalloc(late_bytes(LATE_SLOTS), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+    if (t != NULL) {
+        late_init(t, LATE_SLOTS);
+        s_late = t;
+    }
+}
+
+int moy_kmem_late(moy_kmem_late_row_t *out, int max, uint32_t *lost) {
+    *lost = 0u;
+    return s_late != NULL ? late_list(s_late, out, max, lost) : -1;
 }
 
 // THE HIGH END (#386). TLSF cuts a block from the low end of the free block
@@ -441,10 +499,20 @@ uint32_t moy_kmem_sram_free(void) {
     return (uint32_t)heap_caps_get_free_size(SRAM_DMA_CAPS);
 }
 
+// The pieces' table is a block made at the lever's first use, so an image
+// whose tests never pull it holds no static DRAM for it (the C3's pin,
+// firmware/esp32c3_zero/board.toml).
 #define HOLD_PIECES 16
-static void *s_hold[HOLD_PIECES];
+static void **s_hold;
 
 uint32_t moy_kmem_sram_hold(uint32_t n) {
+    if (s_hold == NULL) {
+        s_hold = kalloc(HOLD_PIECES * sizeof(void *), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE
+                                                      | MOY_KMEM_ZERO);
+        if (s_hold == NULL) {
+            return 0u;
+        }
+    }
     for (int i = 0; i < HOLD_PIECES; i++) {
         moy_kfree(s_hold[i]);
         s_hold[i] = NULL;

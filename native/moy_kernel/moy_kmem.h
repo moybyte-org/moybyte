@@ -16,10 +16,26 @@
 // tests/test_mem_ratchet.py holds every call to a literal (or its own
 // function's `life`) and pins each file's BRIEF and RUN claims.
 //
+// THE REGION. A block whose lifetime says it lasts stays out of the general
+// heap: a BOARD block of any size, and a KEPT block of at most MOY_KPOOL_MAX
+// bytes, whose flags ask PSRAM (not DMA, not pages), comes from the kernel's
+// small-block pool (moy_kernel.h), made at the start below every VM heap
+// area; a block the full pool cannot take (a miss, moy_kernel.kpool()) comes
+// from the heaps its flags name. A RUN or BRIEF block, a larger KEPT one, and
+// every block of another placement go where the flags say. A PSRAM ledger
+// take (moy_mem.h) is KEPT: a row's block outlives the call that took it.
+// moy_kmem_route says which (portable, so the host's tests hold it).
+//
+// THE MARK. moy_kmem_mark(), at the end of every board's start (the console's
+// first frame, moy_kernel_boot_ok; a Zero's serving line), makes a table of
+// the RUN, BRIEF and BOARD blocks made after it that are alive, each by the
+// address of the call that made it (moy_kmem_late.h). At a quiescent desk no
+// RUN or BRIEF block is alive (docs/memory_lifetimes_2026-12.md, THE
+// GUARDS); a BOARD block made late is listed, as information. It is the C3's
+// one view of what a session made, where no ledger table keeps blocks.
+//
 // moy_kalloc(n, life, flags) tries, in order:
-//   MOY_KMEM_SMALL       the kernel's small-block pool (moy_kernel.h), for a
-//                        block of at most MOY_KPOOL_MAX bytes that outlives
-//                        the call while a VM may be up;
+//   the region           for a block moy_kmem_route sends there;
 //   MOY_KMEM_PSRAM       PSRAM;
 //   MOY_KMEM_INTERNAL    internal SRAM (alone: a latency-bound block);
 // then, when PSRAM gave nothing,
@@ -31,23 +47,26 @@
 // the board has a window and the block is big enough, one heap block where
 // the window has no room; MOY_KMEM_SPILL makes it one heap block first and
 // pages only where the heap has no block that size, so a buffer whose reads
-// are hot pays the window's mapping only when the heap is cut. With none of SMALL, PSRAM or INTERNAL (MOY_KMEM_LIBC) it is the C
+// are hot pays the window's mapping only when the heap is cut. With neither PSRAM nor INTERNAL (MOY_KMEM_LIBC) it is the C
 // library's malloc, placed by ESP-IDF's own rule.
 //
 // On a board built without PSRAM (moy_platform.h's MOY_HAS_PSRAM) MOY_KMEM_PSRAM
 // asks the one internal heap, so a call's flags still name the placement a
 // PSRAM board gives its block. Off a board every block is the C library's,
 // whatever the flags say.
-// moy_kfree takes any block moy_kalloc gave, NULL included. moy_krealloc
+// moy_kfree takes any block moy_kalloc gave, NULL included, and nothing else
+// does: a block of the region is not heap_caps' (tests/test_mem_ratchet.py).
+// moy_krealloc
 // (p, n, life, flags) grows or shrinks a block in the heaps its flags name (PSRAM or INTERNAL;
-// neither: the C library's), unzeroed; a block of the small-block pool moves,
-// to the pool again where the flags say MOY_KMEM_SMALL and it fits there.
+// neither: the C library's), unzeroed; a block of the region moves, to the
+// region again where moy_kmem_route sends its new size there.
 
 #ifndef MOY_KMEM_H
 #define MOY_KMEM_H
 
 #include "moy_platform.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -60,7 +79,6 @@ typedef enum {
 } moy_life_t;
 
 #define MOY_KMEM_LIBC 0x00u
-#define MOY_KMEM_SMALL 0x01u
 #define MOY_KMEM_PSRAM 0x02u
 #define MOY_KMEM_INTERNAL 0x04u
 #define MOY_KMEM_INTERNAL_OK 0x08u
@@ -69,6 +87,17 @@ typedef enum {
 #define MOY_KMEM_ZERO 0x40u
 #define MOY_KMEM_PAGES 0x80u
 #define MOY_KMEM_SPILL 0x100u
+
+// The largest KEPT block the region takes (THE REGION).
+#define MOY_KPOOL_MAX 1024u
+
+// Where THE REGION's rule sends a block: true for the region.
+static inline bool moy_kmem_route(size_t n, moy_life_t life, unsigned flags) {
+    if ((flags & (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_PAGES)) != MOY_KMEM_PSRAM) {
+        return false;
+    }
+    return life == MOY_LIFE_BOARD || (life == MOY_LIFE_KEPT && n <= MOY_KPOOL_MAX);
+}
 
 // MOY_KMEM_SRAM_CAPS: the heap caps of the internal SRAM a latency-bound block
 // lives in, which MOY_KMEM_INTERNAL asks and every placement or meter of
@@ -93,12 +122,25 @@ typedef struct {
     uint32_t ra, bytes, blocks;
 } moy_kmem_site_t;
 
+// One block THE MARK's table keeps: the return address of its call, its
+// bytes and its lifetime.
+typedef struct {
+    uint32_t ra, bytes, life;
+} moy_kmem_late_row_t;
+
 #ifdef MOY_ON_BOARD
-// The internal SRAM moy_kalloc's blocks hold now (`psram` 0), or every PSRAM
-// block the ledger booked (`psram` 1), by the site that asked (moy_kmem.c,
-// THE SITES): up to `max` rows written, their count; -1 on a board that keeps
-// no table (no PSRAM).
+// The internal SRAM moy_kalloc's blocks hold now (`psram` 0), every PSRAM
+// block the ledger booked (`psram` 1), or those of them outside the region
+// (`psram` 2), by the site that asked (moy_kmem.c, THE SITES): up to `max`
+// rows written, their count; -1 on a board that keeps no table (no PSRAM).
 int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram);
+// THE MARK: the table of blocks made after it, made once (a second call does
+// nothing).
+void moy_kmem_mark(void);
+// The mark's alive blocks, up to `max` rows written (moy_kmem_late.h); their
+// count, -1 before the mark (or with no table). `*lost`: the blocks the full
+// table could not keep, since the mark.
+int moy_kmem_late(moy_kmem_late_row_t *out, int max, uint32_t *lost);
 // The return address of the call that made block `p`, 0 for one the table
 // does not hold.
 uint32_t moy_kmem_site_of(const void *p);

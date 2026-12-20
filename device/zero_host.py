@@ -1532,6 +1532,11 @@ def start():
     # password the setup form set; with none, only the browser the cable's
     # Improv claim reaches can set one (zero_improv), so the line says so.
     has_pw = _has_password()
+    # THE MARK (native/moy_kernel/moy_kmem.h): the start ends here, so what
+    # the kernel's allocator makes from now on is a session's
+    mark = getattr(moy_kernel, "kmem_mark", None)
+    if mark is not None:
+        mark()
     print("ZERO serving %s  (mDNS %s.local)%s"
           % (host.url(), name,
              "" if has_pw else "  [no password: the first browser Improv's claim "

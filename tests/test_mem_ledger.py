@@ -789,3 +789,83 @@ def test_a_need_the_caches_cannot_make_is_refused_naming_the_run_and_the_fix(s3_
     assert mm.need_row(r, 64, 0) == mm.STALE and "no live row" in mm.why()
     mm.give(a)
     mm.give(filler)
+
+
+# -- THE REGION and THE MARK (native/moy_kernel/moy_kmem.h; G4 of
+# docs/memory_lifetimes_2026-12.md) -----------------------------------------
+
+
+@pytest.mark.parametrize("n,life,flags,region", [
+    (64 * KIB, mm.LIFE_BOARD, mm.KMEM_PSRAM, True),       # a lasting table, any size
+    (1024, mm.LIFE_KEPT, mm.KMEM_PSRAM, True),            # a small kept block
+    (1025, mm.LIFE_KEPT, mm.KMEM_PSRAM, False),           # a larger one: the heap
+    (64, mm.LIFE_RUN, mm.KMEM_PSRAM, False),              # a run's: the heap's low end
+    (64, mm.LIFE_BRIEF, mm.KMEM_PSRAM, False),
+    (64, mm.LIFE_BOARD, mm.KMEM_INTERNAL, False),         # internal SRAM has no region
+    (64, mm.LIFE_KEPT, 0, False),                         # the C library's rule
+    (64, mm.LIFE_BOARD, mm.KMEM_PSRAM | mm.KMEM_DMA, False),
+    (64, mm.LIFE_KEPT, mm.KMEM_PSRAM | mm.KMEM_PAGES, False),
+    (64, 0, mm.KMEM_PSRAM, False),                        # no lifetime: refused anyway
+])
+def test_the_region_takes_what_lasts_and_nothing_else(n, life, flags, region):
+    """A BOARD block of any size and a KEPT one of at most MOY_KPOOL_MAX bytes
+    that ask PSRAM go to the region; a run's, a brief one, a larger kept
+    one and every other placement go where their flags say."""
+    assert mm.route(n, life, flags) == region
+
+
+def test_the_mark_keeps_the_alive_blocks_that_end_or_last_by_their_call():
+    """THE MARK's table keeps RUN, BRIEF and BOARD blocks made after it
+    (KEPT ones are not its), forgets each at its free, holds a run past a
+    hole a free left, and counts what it has no room for."""
+    mm.late(0)
+    assert mm.late_list() is None
+    mm.late(16)
+    try:
+        for i in range(8):
+            mm.late_add(0x1000 + 8 * i, 0x42000000 + i, 100 + i, mm.LIFE_RUN)
+        mm.late_add(0x9000, 0x42001000, 50, mm.LIFE_KEPT)
+        mm.late_add(0x9008, 0x42002000, 70, mm.LIFE_BOARD)
+        n, lost, rows = mm.late_list()
+        assert n == 9 and lost == 0
+        assert sorted(rows)[-1] == (0x42002000, 70, mm.LIFE_BOARD)
+        for i in range(0, 8, 2):
+            mm.late_del(0x1000 + 8 * i)
+        n, lost, rows = mm.late_list()
+        assert n == 5
+        assert sorted(r[0] for r in rows) == [0x42000001, 0x42000003, 0x42000005,
+                                              0x42000007, 0x42002000]
+        mm.late_del(0xdead0)                        # a block it never kept
+        for i in range(1, 8, 2):
+            mm.late_del(0x1000 + 8 * i)
+        mm.late_del(0x9008)
+        assert mm.late_list() == (0, 0, [])
+        for i in range(13):                         # three quarters of 16 fit
+            mm.late_add(0x2000 + 8 * i, 1, 1, mm.LIFE_BRIEF)
+        n, lost, _rows = mm.late_list()
+        assert (n, lost) == (12, 1)
+    finally:
+        mm.late(0)
+
+
+def test_the_mark_s_table_agrees_with_a_set_over_random_churn():
+    import random
+    rng = random.Random(7)
+    mm.late(64)
+    alive = {}
+    try:
+        for step in range(4000):
+            if alive and rng.random() < 0.5:
+                a = rng.choice(sorted(alive))
+                mm.late_del(a)
+                del alive[a]
+            elif len(alive) < 48:
+                a = 8 * rng.randrange(1, 400)
+                if a not in alive:
+                    alive[a] = step
+                    mm.late_add(a, step, 1, mm.LIFE_RUN)
+            n, lost, rows = mm.late_list(max_rows=64)
+            assert lost == 0 and n == len(alive)
+            assert sorted(r[0] for r in rows) == sorted(alive.values())
+    finally:
+        mm.late(0)

@@ -257,3 +257,8 @@
 // a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
 // stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
 #define MICROPY_TASK_STACK_SIZE             (20 * 1024)
+
+// THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
+// its high water plus its largest table plus 16 KiB, in whole 16 KiB
+// (the readings: #456).
+#define MOY_KPOOL_REGION                    (240u * 1024u)

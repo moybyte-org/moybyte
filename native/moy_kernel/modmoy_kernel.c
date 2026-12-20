@@ -20,9 +20,15 @@
 //   moy_kernel.stamps()            the start's six stamps, ms after the app's start
 //                                  (None: not reached): exit, vm, imports, ws,
 //                                  wired, frame
-//   moy_kernel.kpool()             (high-water bytes, misses) of the kernel's
-//                                  small-block pool (moy_kernel.h), None
-//                                  on a board that keeps none
+//   moy_kernel.kpool()             (high-water bytes, misses, bytes) of the
+//                                  kernel's small-block pool, THE REGION
+//                                  (moy_kmem.h), None on a board that keeps none
+//   moy_kernel.kmem_mark()         THE MARK (moy_kmem.h): a board's start ends
+//                                  here (the consoles' first frame marks it)
+//   moy_kernel.kalloc_late()       (lost, [(ra, bytes, life), ...]): the RUN,
+//                                  BRIEF and BOARD blocks made after the mark
+//                                  that are alive (life moy_life_t's number),
+//                                  None before it
 //   moy_kernel.tasks()             ((name, stack bytes, internal bytes, in a
 //                                  heap, stack never used), ...): every
 //                                  FreeRTOS task, the internal SRAM its stack
@@ -366,13 +372,14 @@ static mp_obj_t mod_time_imports(mp_obj_t rows) {
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_time_imports_obj, mod_time_imports);
 
 static mp_obj_t mod_kpool(void) {
-    size_t high;
+    size_t size, high;
     uint32_t misses;
-    if (!moy_kpool_stats(&high, &misses)) {
+    if (!moy_kpool_stats(&size, &high, &misses)) {
         return mp_const_none;
     }
-    mp_obj_t t[2] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses) };
-    return mp_obj_new_tuple(2, t);
+    mp_obj_t t[3] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
+                      mp_obj_new_int_from_uint(size) };
+    return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
@@ -501,14 +508,16 @@ static mp_obj_t mod_bands(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
 // kalloc_sites(psram=False) -> [(ra, bytes, blocks)], the internal SRAM
-// moy_kalloc's blocks hold now (with `psram`, every PSRAM block the ledger
-// booked) by the code that asked (moy_kmem.h, moy_kmem_sites), or None on a
-// board that keeps no table.
+// moy_kalloc's blocks hold now (`psram` True or 1: every PSRAM block the
+// ledger booked; 2: those outside the region) by the code that asked
+// (moy_kmem.h, moy_kmem_sites), or None on a board that keeps no table.
 #include "moy_kmem.h"
 #define KALLOC_ROWS 48
 static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {
     moy_kmem_site_t rows[KALLOC_ROWS];
-    int n = moy_kmem_sites(rows, KALLOC_ROWS, n_args > 0 && mp_obj_is_true(args[0]));
+    int psram = n_args == 0 ? 0 : mp_obj_is_int(args[0]) ? (int)mp_obj_get_int(args[0])
+                                : mp_obj_is_true(args[0]);
+    int n = moy_kmem_sites(rows, KALLOC_ROWS, psram);
     if (n < 0) {
         return mp_const_none;
     }
@@ -523,8 +532,35 @@ static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_kalloc_sites_obj, 0, 1, mod_kalloc_sites);
 
+static mp_obj_t mod_kmem_mark(void) {
+    moy_kmem_mark();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kmem_mark_obj, mod_kmem_mark);
+
+static mp_obj_t mod_kalloc_late(void) {
+    moy_kmem_late_row_t rows[KALLOC_ROWS];
+    uint32_t lost;
+    int n = moy_kmem_late(rows, KALLOC_ROWS, &lost);
+    if (n < 0) {
+        return mp_const_none;
+    }
+    mp_obj_t l = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < n && i < KALLOC_ROWS; i++) {
+        mp_obj_t t[3] = { mp_obj_new_int_from_uint(rows[i].ra),
+                          mp_obj_new_int_from_uint(rows[i].bytes),
+                          mp_obj_new_int_from_uint(rows[i].life) };
+        mp_obj_list_append(l, mp_obj_new_tuple(3, t));
+    }
+    mp_obj_t t[2] = { mp_obj_new_int_from_uint(lost), l };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kalloc_late_obj, mod_kalloc_late);
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_kalloc_sites), MP_ROM_PTR(&mod_kalloc_sites_obj) },
+    { MP_ROM_QSTR(MP_QSTR_kalloc_late), MP_ROM_PTR(&mod_kalloc_late_obj) },
+    { MP_ROM_QSTR(MP_QSTR_kmem_mark), MP_ROM_PTR(&mod_kmem_mark_obj) },
     { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
     { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },

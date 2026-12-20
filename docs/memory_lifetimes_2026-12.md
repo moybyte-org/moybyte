@@ -51,8 +51,8 @@ Four lifetimes, all written at the call:
 
 | lifetime | means | example |
 |---|---|---|
-| `MOY_LIFE_BOARD` | from first use until reboot | a sync table, the theme's slot, a loaded font |
-| `MOY_LIFE_KEPT` | outlives the call; ends at a later event that is not a run's end | a device's state from open to close, a store marker, the serial ring |
+| `MOY_LIFE_BOARD` | from first use until reboot | a sync table, the theme's slot, the serial ring, a settings file's view |
+| `MOY_LIFE_KEPT` | outlives the call; ends at a later event that is not a run's end | a device's state from open to close, a store marker |
 | `MOY_LIFE_RUN` | from a run's start to its end | a Lua run's state, a run's files table, a wasm run's blocks |
 | `MOY_LIFE_BRIEF` | freed before the function that made it returns | a parse buffer, a decode scratch |
 
@@ -73,7 +73,7 @@ a service is `KEPT`.
 | | PSRAM boards | internal SRAM on those boards | C3 (one internal heap) |
 |---|---|---|---|
 | `BOARD` | the region, any size | the internal heap | the heap; a call after the mark is counted |
-| `KEPT` | up to `MOY_KPOOL_MAX`: the region; larger: the general heap, a residue site if made after boot | the internal heap | the heap; unowned small blocks fall in THE LANDING |
+| `KEPT` | up to `MOY_KPOOL_MAX`: the region; larger: the general heap, a residue site if made after boot | the internal heap | the heap |
 | `RUN` | the general heap (TLSF's low end) | the internal heap | the heap |
 | `BRIEF` | the general heap | the internal heap | the heap |
 | gc areas | the top, by the pads | none | the fixed gc heap |
@@ -97,16 +97,22 @@ void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned place);
 ```
 
 - A two-argument call does not compile. A lifetime of 0 is refused (NULL).
-- `place` is today's flags. `MOY_KMEM_SMALL` and `MOY_KMEM_LASTING` go in
-  phase 1b, when the region follows from the lifetime and the size.
+- `place` is the flags, less `MOY_KMEM_SMALL`: the region follows from the
+  lifetime and the size (`moy_kmem_route`, `native/moy_kernel/moy_kmem.h`'s
+  THE REGION). #449's `MOY_KMEM_LASTING` is the same thing as `MOY_LIFE_BOARD`
+  and converts to it.
 - `MOY_KMEM_LIBC` stays; its sites take the lifetime like any other.
 - Ledger takes are unchanged: `moy_mem_take(row, ...)` keeps its signature,
-  and a row's kind is its owner, not a lifetime.
+  and a row's kind is its owner, not a lifetime. A take is `KEPT` to the
+  region's rule: a row's block outlives the call that took it.
 - The installer app and the host and web builds take the argument and ignore
   it.
-- The boot mark is `moy_kmem_mark()`: today's `moy_kmem_landing()`, renamed
-  and called at the end of every board's start; on the C3 it also cuts the
-  landing. It arrives in phase 1b.
+- The boot mark is `moy_kmem_mark()`, called at the end of every board's
+  start: a console's first frame (`moy_kernel_boot_ok`), a Zero's serving
+  line (`device/zero_host.py`). It makes THE MARK's table
+  (`native/moy_kernel/moy_kmem_late.h`): the `RUN`, `BRIEF` and `BOARD`
+  blocks made after it that are alive, by call, read as
+  `moy_kernel.kalloc_late()`.
 
 ## 4. A run's memory
 
@@ -179,10 +185,12 @@ the Zeros' in `tests/glass/test_web.py`):
    whole suite, never a `-k` run's session.
 
 The census sees blocks of `MOY_MEM_ROW_MIN` and up, and an unowned block has
-no site. Phase 1b books region blocks of `MOY_MEM_ROW_MIN` or more so the
-census keeps naming them (`memory_budget.md` decision 1). The C3 keeps no
-block table: a ring of (address, return address) for calls after the mark,
-made at the mark, read by the end probe.
+no site. The region is one ledger entry and its blocks are its own: the
+residue census reads PSRAM outside it (`moy_kernel.kalloc_sites(2)`,
+`memory_budget.md` decision 1), since a lasting block in the region is where
+it belongs. Assertion 2's lifetimes half reads THE MARK's table, which the C3
+keeps too (a smaller one, in its one heap, at no static DRAM): it is the C3's
+one view of what a session made, where no ledger table keeps blocks.
 
 **G4, host.** `tests/test_mem_ledger.py` over the fake heap: the routing of
 section 2.
@@ -218,8 +226,8 @@ optional piece; one fixed budget for every board is a spec question.
 | mechanism | fate |
 |---|---|
 | the kpool | stays; it is the region, one size define per board |
-| `MOY_KMEM_SMALL`, `MOY_KMEM_LASTING` and the per-site `*_lasting` allocators | deleted in 1b; `BOARD` and small `KEPT` route there |
-| THE LANDING | stays, C3 only, for unowned small blocks; cut by `moy_kmem_mark()` |
+| `MOY_KMEM_SMALL` | deleted in 1b; `BOARD` and small `KEPT` route there |
+| #449's `MOY_KMEM_LASTING` and its `*_lasting` allocators | `MOY_LIFE_BOARD` on the same sites |
 | the pads | stay; the one top mechanism |
 | THE HIGH END | phase 2 tests runs without it; phase 3c deletes it if that holds |
 | the glass pool | stays, a bounded cache |
@@ -239,10 +247,10 @@ once with `tools/perf_accept.py` and its reason. #456 carries the checklist.
   Every board builds; every on-glass result and phase 0's assertions are
   unchanged, because nothing routes differently.
 - **1b. The routing and the region's size.** `BOARD` and small `KEPT` to the
-  region; the two flags deleted; region blocks booked; `moy_kmem_mark()` on
-  every board; `RUN` and `BRIEF` blocks booked after the mark; the C3's ring;
-  G4; each board's region define from phase 0 (high water plus its largest
-  table). Done when, on every PSRAM board, the region misses nothing, no `RUN`
+  region; `MOY_KMEM_SMALL` deleted; `moy_kmem_mark()` on every board and
+  its table of the `RUN`, `BRIEF` and `BOARD` blocks made after it, the C3's
+  included; G4; each measured board's region define (`MOY_KPOOL_REGION`:
+  high water plus its largest table plus headroom). Done when, on every PSRAM board, the region misses nothing, no `RUN`
   or `BRIEF` block is alive at the quiescent desk, the residue list is no
   longer than phase 0's and `memory_cycle` holds; on the C3, the suite is green
   and its static DRAM pin unchanged.

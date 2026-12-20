@@ -270,7 +270,10 @@ def end_probe(board):
 
 def keep_sites(when, st):
     """The probe's PSRAM census by function (perf_pass.Stage.kmem) kept for
-    the residue, and in the record's conditions."""
+    the residue, and in the record's conditions with THE MARK's table."""
+    if st.late is not None:
+        perf.RUN.late[when] = st.late
+        perf.RUN.conditions["kmem late " + when] = {"lost": st.late[0], "rows": st.late[1]}
     if st.sites is not None:
         perf.RUN.sites[when] = (st.sites, st.sites_named)
         perf.RUN.conditions["kmem sites " + when] = st.sites
@@ -409,13 +412,25 @@ def test_perf_drift_region_takes_every_block(end_probe):
 @needs("console")
 def test_perf_drift_no_run_leaves_memory(end_probe):
     """At the session's end, no run alive, the PSRAM ledger's kinds only a
-    run holds (perf_pass.RUN_KINDS: PROCS, ELF, LANES) hold nothing: a run's
-    owners gave back all it took. A board with no ledger reads None."""
+    run holds (perf_pass.RUN_KINDS: PROCS, ELF, LANES) hold nothing, and no
+    block made after the start whose lifetime says it ends (RUN, BRIEF:
+    THE MARK, native/moy_kernel/moy_kmem.h) is alive, each named by its
+    call: a run's owners gave back all it took. A board with no ledger and
+    no mark reads None."""
     held = {k: end_probe["psram " + k]["value"] for k in perf_pass.RUN_KINDS}
-    if all(v is None for v in held.values()):
-        pytest.skip("the board keeps no PSRAM ledger")
+    late = perf.RUN.late.get("end")
+    if all(v is None for v in held.values()) and late is None:
+        pytest.skip("the board keeps no PSRAM ledger and no mark")
     left = {k: v for k, v in held.items() if v}
     assert not left, "held at the idle desk with no run alive, KiB: %s" % left
+    if late is not None:
+        lost, rows = late
+        alive = perf_pass.ended_alive(rows)
+        assert not alive, "RUN or BRIEF blocks alive at the idle desk (function, " \
+            "bytes, lifetime): %s" % alive
+        if lost:
+            warnings.warn("%s: the mark's table had no room for %d blocks: the check "
+                          "saw the rest" % (glass.BOARD, lost))
 
 
 @needs("console")

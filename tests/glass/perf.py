@@ -68,6 +68,7 @@ class Run:
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
         self.forced_at = []       # [(boot, {key: n})]: each `forcing` block's, by its boot
         self.sites = {}           # "start", "end": each probe's PSRAM census by function
+        self.late = {}            # "start", "end": THE MARK's (lost, rows) at each probe
 
 
 RUN = Run()

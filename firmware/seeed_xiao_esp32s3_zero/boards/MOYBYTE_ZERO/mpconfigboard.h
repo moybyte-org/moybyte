@@ -163,3 +163,8 @@
 // block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
 // the one 32 MB table the image's flash mappings and the PSRAM heap share.
 #define MOY_PAGES_WINDOW_KIB                (8 * 1024)
+
+// THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
+// its high water plus its largest table plus 16 KiB, in whole 16 KiB
+// (the readings: #456).
+#define MOY_KPOOL_REGION                    (48u * 1024u)

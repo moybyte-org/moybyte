@@ -11,14 +11,15 @@
 
 // -- the engine's memory ---------------------------------------------------------
 // A block carries the size it was asked for in front of it, which is what
-// uit_mem counts. The kernel's small-block pool first (moy_kernel.h): a
+// uit_mem counts. The region first (moy_kmem.h, THE REGION: a KEPT block
+// of at most MOY_KPOOL_MAX bytes): a
 // node's text or a short list lives as long as its page, and cut from PSRAM's
 // one heap it landed at the start of the free run, after whatever was just
 // made there, and parted the run when that went (a Guition S3's soak, #389).
 // PSRAM next; internal SRAM only when PSRAM has none.
 
 #define UIT_HEAD 8u
-#define UIT_PLACE (MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define UIT_PLACE (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t mem_live, mem_peak, mem_blocks;
 

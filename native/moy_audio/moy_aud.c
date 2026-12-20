@@ -115,9 +115,9 @@ static aud_t A = {.rate = 22050, .console = 7};
 
 // -- memory: PSRAM on a board, the C heap elsewhere ----------------------------
 
-// The kernel's small-block pool first (moy_kernel.h).
+// PSRAM, the region first where the block is small (moy_kmem.h, THE REGION).
 static void *aud_alloc(size_t n) {
-    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void aud_release(void *p, size_t n) {

@@ -74,7 +74,46 @@ _HAND = (
     ("moy_mem_post", [_Z, _Z], ctypes.c_bool),
     ("moy_mem_post_pages", [_Z], ctypes.c_bool),
     ("moy_mem_host_poster", [ctypes.c_bool], None),
+    ("moy_mem_host_route", [_U32, _U32, _U32], ctypes.c_bool),
+    ("moy_mem_host_late", [_U32], None),
+    ("moy_mem_host_late_add", [ctypes.c_size_t, _U32, _U32, _U32], None),
+    ("moy_mem_host_late_del", [ctypes.c_size_t], None),
+    ("moy_mem_host_late_list", [ctypes.c_void_p, _I, ctypes.POINTER(_U32)], _I),
 )
+
+
+# THE REGION's rule and THE MARK's table (native/moy_kernel/moy_kmem.h), host
+# only: moy_kmem_route's verdict, and a table of `slots` made (0: none) that
+# add, drop and list ((ra, bytes, life) rows, the count alive, the lost).
+LIFE_BOARD, LIFE_KEPT, LIFE_RUN, LIFE_BRIEF = 1, 2, 3, 4
+KMEM_PSRAM, KMEM_INTERNAL, KMEM_DMA, KMEM_PAGES = 0x02, 0x04, 0x20, 0x80
+
+
+def route(n, life, flags):
+    return bool(_hand().moy_mem_host_route(int(n), int(life), int(flags)))
+
+
+def late(slots):
+    _hand().moy_mem_host_late(int(slots))
+
+
+def late_add(addr, ra, n, life):
+    _hand().moy_mem_host_late_add(int(addr), int(ra), int(n), int(life))
+
+
+def late_del(addr):
+    _hand().moy_mem_host_late_del(int(addr))
+
+
+def late_list(max_rows=64):
+    rows = (_U32 * (3 * max_rows))()
+    lost = _U32(0)
+    n = _hand().moy_mem_host_late_list(ctypes.cast(rows, ctypes.c_void_p), max_rows,
+                                      ctypes.byref(lost))
+    if n < 0:
+        return None
+    k = min(n, max_rows)
+    return n, lost.value, [tuple(rows[3 * i:3 * i + 3]) for i in range(k)]
 
 
 def _hand():
