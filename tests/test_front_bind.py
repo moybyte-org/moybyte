@@ -144,6 +144,9 @@ def _console(shape, tmp_path, mp):
     ws = build_ws(tmp_path, font_scale=1, **kw)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
+    # a badge's banner slides in over the bottom of the glass, which on the
+    # upright S3 is the stick's square: no badges, so the pad is all it holds
+    ws.ach.award = lambda *a, **k: None
     sc = ws.sys_canvas
     # the fold's fence (moy_fold.h) the scratch is taken after: the host's
     # compositor has no fold, so nothing reads the scratch
