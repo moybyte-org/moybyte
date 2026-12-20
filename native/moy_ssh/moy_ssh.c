@@ -64,6 +64,7 @@ typedef struct {
     char *keys;                 // the connection's authorized keys, or NULL
     size_t keys_n;
     int set_up;
+    int lasting;                // what raw_alloc makes now is the server's own
     // the session globals a second connection takes (THE TAKEOVER'S PAIR),
     // and the two pairs' sessions as moy_ssh_globals made them
     struct sshsession *spare_ses;
@@ -87,17 +88,17 @@ typedef union {
 } moy_head_t;
 
 // A session's: an ssh session is a run, so nothing of it outlives its end
-// (moy_kmem.h, THE MARK). The server's own state, made while s_lasting is set
-// (moy_ssh_globals, moy_ssh_setup), lasts until reboot.
-static int s_lasting;
-
+// (moy_kmem.h, THE MARK). The server's own state (the globals before they
+// exist, and what moy_ssh_globals and moy_ssh_setup make: `lasting`) lasts
+// until reboot. Its flag is in the globals, so the C3 pays no static byte.
 static void *raw_alloc(size_t n) {
+    int lasting = g == NULL || g->lasting;
 #ifdef ESP_PLATFORM
-    return s_lasting ? moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_ZERO)
-                     : moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return lasting ? moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_ZERO)
+                   : moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 #else
-    return s_lasting ? moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_ZERO)
-                     : moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_ZERO);
+    return lasting ? moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_ZERO)
+                   : moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_ZERO);
 #endif
 }
 
@@ -159,17 +160,7 @@ void *moy_ssh_realloc(void *p, size_t n) {
 
 // -- the globals in PSRAM (port/moy_ssh_port.h) ----------------------------------
 
-static int globals(void);
-
 int moy_ssh_globals(void) {
-    int was = s_lasting;
-    s_lasting = 1;
-    int rc = globals();
-    s_lasting = was;
-    return rc;
-}
-
-static int globals(void) {
     if (g != NULL) {
         return 0;
     }
@@ -177,6 +168,7 @@ static int globals(void) {
     if (g == NULL) {
         return -1;
     }
+    g->lasting = 1;
     s_stats.heap_now = s_stats.heap_peak = sizeof *g;
     g->lfd = g->next.fd = -1;
     moy_ssh_g_ses = moy_ssh_calloc(1, sizeof(struct sshsession));
@@ -189,9 +181,11 @@ static int globals(void) {
     moy_ssh_g_svr_opts = moy_ssh_calloc(1, sizeof(svr_runopts));
     moy_ssh_g_ciphers = moy_ssh_calloc(TAB_SIZE, sizeof(struct ltc_cipher_descriptor));
     moy_ssh_g_hashes = moy_ssh_calloc(TAB_SIZE, sizeof(struct ltc_hash_descriptor));
-    return moy_ssh_algos() == 0 && g && moy_ssh_g_ses && moy_ssh_g_svr_ses && g->spare_ses
-           && g->spare_svr && moy_ssh_g_opts && moy_ssh_g_svr_opts
-           && moy_ssh_g_ciphers && moy_ssh_g_hashes ? 0 : -1;
+    int rc = moy_ssh_algos() == 0 && g && moy_ssh_g_ses && moy_ssh_g_svr_ses && g->spare_ses
+             && g->spare_svr && moy_ssh_g_opts && moy_ssh_g_svr_opts
+             && moy_ssh_g_ciphers && moy_ssh_g_hashes ? 0 : -1;
+    g->lasting = 0;
+    return rc;
 }
 
 // -- THE LOCK (moy_ssh.h) ---------------------------------------------------------
@@ -424,9 +418,13 @@ char *moy_ssh_crypt(const char *key, const char *stored) {
 static int setup(const char *system_dir);
 
 int moy_ssh_setup(const char *system_dir) {
-    s_lasting = 1;
+    if (moy_ssh_globals() != 0) {
+        printf("SSH no memory\n");
+        return -1;
+    }
+    g->lasting = 1;
     int rc = setup(system_dir);
-    s_lasting = 0;
+    g->lasting = 0;
     return rc;
 }
 
