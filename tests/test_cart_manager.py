@@ -41,6 +41,7 @@ from new_picker import new_rows, pick_new  # noqa: E402
 
 def _mk(root, title, **kw):
     kw.setdefault("src", "def _draw():\n    cls(1)\n")
+    kw.setdefault("type", "game")        # a made game: Mine's (an app is Apps')
     return moy_carts.create(title, root, **kw)
 
 

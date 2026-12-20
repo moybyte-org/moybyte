@@ -93,7 +93,7 @@ def _jaside():
         if kept and str(c.get('path') or '').rstrip('/').rsplit('/', 1)[-1] == kept:
             own = c
     if own is None and _jjump is not None:
-        own = ws.home._made_starter(_jjump)
+        own = ws.home._made_copy(_jjump)
     if own is None:
         return None
     r = str(ws.carts_root).rstrip('/')

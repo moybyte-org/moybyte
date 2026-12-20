@@ -676,6 +676,7 @@ SYSTEM_KEYS = {
     "pointer_large": (LOCAL, None),
     "kids_desk": (LOCAL, None),
     "starter_copy": (LOCAL, None),  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
+    "own_copies": (LOCAL, None),    # shipped folder -> the user's own copy's (`Home.own_copy`)
     "crisp_pixels": (LOCAL, None),
     "diag_live": (LOCAL, None),
     "diag_sd": (LOCAL, None),

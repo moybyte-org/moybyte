@@ -2280,12 +2280,16 @@ carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 | tab | source | tap (console mode, every board) | verbs (the hint strip; on the desk its buttons, and the strip naming them, add COPY beside CHANGE; Make's buttons on a real card are its own, CHANGE first, NEW kept on the + tile and the strip's N) |
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
-| Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13) | the app fullscreen, pushed | OPEN |
+| Mine | the kid's own carts but their apps (Apps lists those, but on the kids desk) | run | PLAY, CHANGE |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13), then the app carts no app claims, the user's own among them | the app fullscreen, pushed | OPEN, and CHANGE on the user's own app or on one that opens as their own copy (`console_home.OWN_COPY`, #452) |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
-is Mine's, not Games'. **The selected card's verbs beyond its tap are one
+is Mine's, not Games'. Nor do Mine and Apps: the user's own app (a copy of
+Calc) is an app, beside the shipped one on Apps and the desk's column. CHANGE
+on a cart `OWN_COPY` names (Moy's Jump, Calc) opens the user's own copy of it,
+made on the first and remembered (`Home.own_copy`); the shipped cart stays as
+it shipped, and the Make tab's tap on it does the same. **The selected card's verbs beyond its tap are one
 list** (`LauncherHomeLayer.card_verbs`): its favourite star (#105), CHANGE
 with COPY beside it, and Make's DEL. Every input reaches the whole list
 (`tests/test_home_card_verbs.py`): the system menu over the home opens on it,

@@ -24,7 +24,9 @@ class HomeZone:
 
     def zone_verbs(self):
         """The active tab's verbs on the selected card (§12's table): Games
-        PLAY, CHANGE, SEARCH; Mine PLAY, CHANGE; Apps OPEN; Make NEW, CHANGE,
+        PLAY, CHANGE, SEARCH; Mine PLAY, CHANGE; Apps OPEN, and CHANGE on the
+        user's own app or one that opens as their own copy (`Home.copies_own`);
+        Make NEW, CHANGE,
         COPY, DEL. CHANGE, COPY and DEL need a real cart and a store that
         manages projects, and DEL one a Delete takes (`CartManager.deletable`,
         the open-cart menu's own test: a core built-in is copied, never
@@ -39,6 +41,8 @@ class HomeZone:
             and sel.get("type") not in PSEUDO_TILE_TYPES
         change = bool(real) and bool(getattr(ws, "can_manage", True))
         if tab == "apps":
+            if change and (ws.carts.is_own(sel) or ws.home.copies_own(sel)):
+                return ("open", "change")        # the user's own app, or one made theirs
             return ("open",) if real else ()
         if tab == "make":
             if not getattr(ws, "can_manage", True):
