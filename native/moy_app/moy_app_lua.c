@@ -964,7 +964,7 @@ static int file_reserve(file_t *f, size_t need) {
     while (c < need) {
         c *= 2u;
     }
-    char *q = moy_krealloc(f->p, c, MOY_KMEM_LIBC);
+    char *q = moy_krealloc(f->p, c, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (q == NULL) {
         return 0;
     }

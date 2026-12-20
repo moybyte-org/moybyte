@@ -12,7 +12,7 @@
 
 #include "moy_kmem.h"
 
-#define FONT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+#define FONT_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM)
 #define FONT_FREE(p) moy_kfree(p)
 
 #define FONT_GLYPHS 96

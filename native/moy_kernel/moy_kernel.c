@@ -216,7 +216,7 @@ static bool moy_kernel_unclean(esp_reset_reason_t rr) {
 
 static moy_crash_rec_t *moy_kernel_rec_buf(void) {
     if (s_last == NULL) {
-        s_last = moy_kalloc(sizeof(moy_crash_rec_t), MOY_KMEM_PSRAM);
+        s_last = moy_kalloc(sizeof(moy_crash_rec_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     }
     return s_last;
 }
@@ -484,7 +484,7 @@ static uint8_t *s_scr_mem;
 
 void moy_k_scr_reserve(void) {
     if (s_scr_mem == NULL) {
-        s_scr_mem = moy_kalloc(K_SCRATCH + K_BAND, MOY_KMEM_PSRAM);
+        s_scr_mem = moy_kalloc(K_SCRATCH + K_BAND, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     }
 }
 
@@ -856,7 +856,7 @@ const uint32_t *moy_kernel_stamps(void) {
 }
 
 static void *kernel_psram(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 // The small-block pool (moy_kernel.h).
@@ -930,7 +930,7 @@ static void moy_kernel_reserve(void) {
     if (s_kpool == NULL) {
         size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
         s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
-        s_kpool = moy_kalloc(s_kpool_bytes, MOY_KMEM_PSRAM);
+        s_kpool = moy_kalloc(s_kpool_bytes, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;
         if (s_kpool_heap != NULL) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);
@@ -1119,7 +1119,7 @@ static heap_trace_record_t *s_trace;
 
 static bool trace_start(void) {
     if (s_trace == NULL) {
-        s_trace = moy_kalloc(TRACE_MAX * sizeof(heap_trace_record_t),
+        s_trace = moy_kalloc(TRACE_MAX * sizeof(heap_trace_record_t), MOY_LIFE_KEPT,
                              MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (s_trace == NULL || heap_trace_init_standalone(s_trace, TRACE_MAX) != ESP_OK) {
             return false;
@@ -1173,7 +1173,7 @@ static void trace_print(const char *tag, const walk_t *w) {
 static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintptr_t lo,
                         uintptr_t hi) {
     if (s_walk == NULL) {
-        s_walk = moy_kalloc(sizeof(walk_t), MOY_KMEM_PSRAM);
+        s_walk = moy_kalloc(sizeof(walk_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_walk == NULL) {
             printf("HEAPWALK %s: no memory\n", tag);
             return;
@@ -1294,7 +1294,7 @@ static const char *gap_owner(const void *p) {
 }
 
 void moy_kernel_heapwalk_gaps(const char *tag) {
-    gaps_t *w = moy_kalloc(sizeof(gaps_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    gaps_t *w = moy_kalloc(sizeof(gaps_t), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (w == NULL) {
         printf("HEAPWALK %s: no memory\n", tag);
         return;

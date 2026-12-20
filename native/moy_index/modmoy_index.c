@@ -33,7 +33,7 @@ static size_t mem_now, mem_high;
 // PSRAM is merely full refuses, rather than spend internal SRAM.
 void *moy_index_host_alloc(size_t n) {
     n = n ? n : 1u;
-    void *p = moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    void *p = moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
     if (p != NULL) {
         mem_now += n;
         if (mem_now > mem_high) {

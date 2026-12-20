@@ -7,7 +7,7 @@
 
 #include "moy_kmem.h"
 
-#define CTX_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define CTX_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "moy.h"
 #include "moy_canvas.h"

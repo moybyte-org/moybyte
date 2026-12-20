@@ -119,7 +119,7 @@ void *moy_loop_alloc(size_t n) {
     if (L.ops != NULL && L.ops->alloc != NULL) {
         return L.ops->alloc(n);
     }
-    return moy_kalloc(n, MOY_KMEM_LIBC);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
 }
 
 void moy_loop_say(const char *fmt, ...) {

@@ -220,7 +220,7 @@ static void pg_forget(uintptr_t va, size_t bytes) {
 }
 
 static void *pg_meta_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
 static void pg_meta_free(void *p) {

@@ -259,7 +259,7 @@ static int relay(int i) {
         size_t at = 4 + an + MOY_EVQ_NAME;
         int rc = moy_evq_take(S.pid[i], &ev, (char *)o + at, cap - at);
         if (rc == MOY_EVQ_RANGE) {
-            char *big = moy_kalloc(ev.n + 1, MOY_KMEM_LIBC);
+            char *big = moy_kalloc(ev.n + 1, MOY_LIFE_BRIEF, MOY_KMEM_LIBC);
             if (big == NULL || moy_evq_take(S.pid[i], &ev, big, ev.n + 1) != MOY_EVQ_OK) {
                 moy_kfree(big);
                 return 0;

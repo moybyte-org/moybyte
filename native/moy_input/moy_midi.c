@@ -79,7 +79,7 @@ static int open_(uint32_t owner) {
         return -MOY_MIDI_EBADF;
     }
     if (M == NULL) {
-        M = moy_kalloc(sizeof(*M), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        M = moy_kalloc(sizeof(*M), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (M == NULL) {
             return -MOY_MIDI_ENODEV;
         }

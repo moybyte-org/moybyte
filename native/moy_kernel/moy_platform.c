@@ -15,7 +15,7 @@ static SemaphoreHandle_t made(moy_mutex_t *m) {
     if (h != NULL) {
         return h;
     }
-    StaticSemaphore_t *buf = moy_kalloc(sizeof *buf, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    StaticSemaphore_t *buf = moy_kalloc(sizeof *buf, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (buf == NULL) {
         abort();
     }

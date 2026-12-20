@@ -117,7 +117,7 @@ static aud_t A = {.rate = 22050, .console = 7};
 
 // The kernel's small-block pool first (moy_kernel.h).
 static void *aud_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void aud_release(void *p, size_t n) {
@@ -1161,7 +1161,7 @@ static int16_t *ring_take(size_t bytes) {
         return moy_mem_take(moy_mem_kind_row(AUD_RINGS_KIND), bytes, 0u,
                             MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     }
-    return moy_kalloc(bytes, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(bytes, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static void ring_give(int16_t *ring) {

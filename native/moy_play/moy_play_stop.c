@@ -436,7 +436,7 @@ static bool k_map(void *ctx, int32_t *x, int32_t *y) {
 
 // The run's own canvas, and the panel's buffers black around it.
 static bool own_open(void) {
-    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t),
+    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t), MOY_LIFE_KEPT,
                        MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (s_own == NULL) {
         return false;
@@ -530,7 +530,7 @@ static __attribute__((noinline)) bool sh_release(char **cwd) {
         return false;
     }
     size_t n = strlen(at) + 1;
-    *cwd = moy_kalloc(n, MOY_KMEM_PSRAM);
+    *cwd = moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     if (*cwd != NULL) {
         memcpy(*cwd, at, n);
     }
@@ -565,7 +565,7 @@ void moy_play_stopped_run(void) {
     bool sh_kept = sh_release(&sh_cwd);
     // The gate's reading: PSRAM after the stop, before the load.
     moy_kernel_heaps("STOP", "down", "");
-    S = moy_kalloc(sizeof(stop_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    S = moy_kalloc(sizeof(stop_t), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (S == NULL) {
         moy_play_end(run, MOY_PLAY_END_CRASH);
         sh_restore(sh_kept, sh_cwd);

@@ -198,7 +198,11 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 }
 
 
-void *moy_kalloc(size_t n, unsigned flags) {
+void *moy_kalloc(size_t n, moy_life_t life, unsigned flags) {
+    void *ra = __builtin_return_address(0);
+    if (life == 0) {
+        return NULL;
+    }
     if (flags & MOY_KMEM_SMALL) {
         void *p = moy_kpool_alloc(n);
         if (p != NULL) {
@@ -206,7 +210,7 @@ void *moy_kalloc(size_t n, unsigned flags) {
         }
     }
     void *p = kalloc(n, flags);
-    book(p, n, __builtin_return_address(0));
+    book(p, n, ra);
     return p;
 }
 
@@ -236,10 +240,14 @@ static void *kalloc(size_t n, unsigned flags) {
 // booked as moy_kalloc books a new one. A block of the small-block pool
 // moves: to the pool again where MOY_KMEM_SMALL asks and it fits there, else
 // to the heaps the flags name.
-void *moy_krealloc(void *p, size_t n, unsigned flags) {
+void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags) {
+    void *at = __builtin_return_address(0);
+    if (life == 0) {
+        return NULL;
+    }
     size_t pooled = p != NULL ? moy_kpool_size(p) : 0u;
     if (pooled != 0u) {
-        void *q = moy_kalloc(n, flags & ~MOY_KMEM_ZERO);
+        void *q = moy_kalloc(n, life, flags & ~MOY_KMEM_ZERO);
         if (q != NULL) {
             memcpy(q, p, pooled < n ? pooled : n);
             (void)moy_kpool_free(p);
@@ -267,7 +275,7 @@ void *moy_krealloc(void *p, size_t n, unsigned flags) {
     if (row != 0u) {
         (void)moy_mem_book(row, q, n, ra);
     } else {
-        book(q, n, __builtin_return_address(0));
+        book(q, n, at);
     }
     return q;
 }
@@ -446,7 +454,7 @@ uint32_t moy_kmem_sram_hold(uint32_t n) {
         size_t big = heap_caps_get_largest_free_block(SRAM_DMA_CAPS);
         size_t want = n - held < big ? n - held : big;
         if (want < 64u
-            || (s_hold[i] = moy_kalloc(want, MOY_KMEM_INTERNAL | MOY_KMEM_DMA)) == NULL) {
+            || (s_hold[i] = moy_kalloc(want, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA)) == NULL) {
             break;
         }
         held += (uint32_t)want;

@@ -11,7 +11,7 @@
 
 #include "moy_kmem.h"
 
-#define UI_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+#define UI_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM)
 
 typedef struct {
     int32_t tok[MOY_UI_TOKENS];

@@ -148,7 +148,7 @@ void moycore_files_close(moycore_files_t *s) {
 
 moycore_files_t *moycore_files_open(const char *dir, const char *writable, size_t n) {
     size_t dn = strlen(dir);
-    moycore_files_t *s = moy_kalloc(sizeof(*s), MOY_KMEM_PSRAM);
+    moycore_files_t *s = moy_kalloc(sizeof(*s), MOY_LIFE_RUN, MOY_KMEM_PSRAM);
     if (s == NULL || dn >= sizeof(s->dir)) {
         moy_kfree(s);
         return NULL;
@@ -157,7 +157,7 @@ moycore_files_t *moycore_files_open(const char *dir, const char *writable, size_
     memcpy(s->dir, dir, dn + 1);
     if (writable != NULL && n > 0) {
         // Two NULs end libmoy's list, whatever the joined form ended with.
-        if ((s->writable = moy_kalloc(n + 2u, MOY_KMEM_PSRAM)) == NULL) {
+        if ((s->writable = moy_kalloc(n + 2u, MOY_LIFE_RUN, MOY_KMEM_PSRAM)) == NULL) {
             moy_kfree(s);
             return NULL;
         }
@@ -260,7 +260,7 @@ static void sheet_body(sheet_op_t *q) {
     if (moy_vol_at(q->path, &v, &rest) != 0 || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
         return;
     }
-    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM) : NULL;
+    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     size_t got = 0;
     if (text != NULL && moy_vol_read(f, text, n, &got) == 0) {
         q->rows = moy_sheet_hex(q->pix, q->cap, MOY_SHEET_W, MOY_SHEET_H, text, got, 0);
@@ -305,7 +305,7 @@ static void slurp_body(slurp_op_t *q) {
         return;
     }
     uint32_t n = 0;
-    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM) : NULL;
+    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     size_t got = 0;
     if (text != NULL && moy_vol_read(f, text, n, &got) == 0) {
         q->text = text;

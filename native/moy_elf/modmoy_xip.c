@@ -139,7 +139,7 @@ static bool state_make(void) {
     if (S != NULL) {
         return true;
     }
-    S = moy_kalloc(sizeof *S, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    S = moy_kalloc(sizeof *S, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
     if (S == NULL) {
         return false;
     }
@@ -210,7 +210,7 @@ static mp_obj_t mod_start(mp_obj_t at_in) {
     int64_t t1 = moy_now_us();
     if (refused == 0) {
         m->bytes = moy_xip_block(&m->x, &m->got);
-        m->raw = moy_kalloc(m->bytes + m->x.align, MOY_KMEM_INTERNAL);
+        m->raw = moy_kalloc(m->bytes + m->x.align, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL);
         refused = m->raw == NULL ? MP_ENOMEM : 0;
     }
     if (refused != 0) {

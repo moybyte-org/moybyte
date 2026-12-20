@@ -79,7 +79,7 @@ static void *b_alloc(void *ctx, size_t n) {
         return NULL;
     }
 #endif
-    return moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
 }
 
 static void b_free(void *ctx, void *p) {

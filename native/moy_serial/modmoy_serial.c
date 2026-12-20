@@ -59,7 +59,7 @@ static void moy_serial_grow(void) {
     if (stdin_ringbuf.size >= MOY_SERIAL_RING_BYTES) {
         return;
     }
-    uint8_t *ring = moy_kalloc(MOY_SERIAL_RING_BYTES, MOY_KMEM_PSRAM);
+    uint8_t *ring = moy_kalloc(MOY_SERIAL_RING_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     if (ring == NULL) {
         return;
     }

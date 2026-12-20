@@ -437,7 +437,7 @@ int moycore_mb_serve(lua_State *L, moycore_mb_t *mb, char *err, size_t errn) {
         moy_evq_ev_t ev;
         int rc = moy_evq_take(mb->pid, &ev, small, sizeof small);
         if (rc == MOY_EVQ_RANGE) {
-            big = (char *)moy_kalloc(ev.n + 1u, MOY_KMEM_PSRAM);
+            big = (char *)moy_kalloc(ev.n + 1u, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
             if (big == NULL || moy_evq_take(mb->pid, &ev, big, ev.n + 1u) != MOY_EVQ_OK) {
                 moy_kfree(big);
                 return ran;

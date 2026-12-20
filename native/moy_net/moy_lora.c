@@ -97,7 +97,7 @@ static lora_t *R;
 // never drive the SX1262 or its queue at once. The first verb makes the state.
 static int radio_lock(void) {
     if (R == NULL) {
-        R = moy_kalloc(sizeof(*R), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        R = moy_kalloc(sizeof(*R), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (R == NULL) {
             return -1;
         }
@@ -697,7 +697,7 @@ static int radio_event(uint8_t *buf, size_t *n, int16_t *rssi, int8_t *snr) {
 
 void moy_lora_sim(int on) {
     if (on && S == NULL) {
-        S = moy_kalloc(sizeof(*S), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+        S = moy_kalloc(sizeof(*S), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     }
     s_sim_on = on && S != NULL;
     if (S != NULL) {
@@ -925,7 +925,7 @@ static int open_(uint32_t owner) {
         return 0;
     }
     if (R->q == NULL) {
-        R->q = moy_kalloc(sizeof(pkt_t) * MOY_LORA_QUEUE, MOY_KMEM_PSRAM);
+        R->q = moy_kalloc(sizeof(pkt_t) * MOY_LORA_QUEUE, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (R->q == NULL) {
             moy_lease_let(owner, MOY_LEASE_LORA);
             return -MOY_LORA_ENOMEM;

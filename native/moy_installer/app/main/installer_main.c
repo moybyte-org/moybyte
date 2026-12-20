@@ -63,7 +63,7 @@ static uint32_t ms(void) {
 // moy_ota.c's three from its net layer, which a board with a network source
 // links whole (native/moy_net/moy_net_port.c).
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {

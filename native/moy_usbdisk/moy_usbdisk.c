@@ -355,7 +355,7 @@ static int start_(void) {
     }
     xSemaphoreTake(s_done, 0);              // a drive that ended by itself gave it
     if (W == NULL) {
-        W = moy_kalloc(sizeof(work_t), MOY_KMEM_PSRAM);
+        W = moy_kalloc(sizeof(work_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (W == NULL) {
             return MP_ENOMEM;
         }

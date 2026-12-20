@@ -14,7 +14,7 @@
 
 #include "moy_kmem.h"
 
-#define TEXT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define TEXT_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 // -- the words a syntax colours ----------------------------------------------------
 //

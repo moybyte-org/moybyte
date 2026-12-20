@@ -18,7 +18,12 @@ the ledger and moy_kfree unbooks them; a free() leaves the entry behind, which
 the ledger counts as `stale` when the address is made again.
 
 A count that went down fails too, until its pin is lowered to it: that is
-what makes it a ratchet."""
+what makes it a ratchet.
+
+Every moy_kalloc states its block's lifetime (docs/memory_lifetimes_2026-12.md,
+THE GUARDS, G2): the argument is written at each call, the BRIEF and RUN
+claims are pinned per file, and the C library's own allocations only go
+down."""
 
 import ast
 import os
@@ -201,3 +206,131 @@ def test_a_file_that_takes_from_moy_kalloc_frees_through_moy_kfree():
         "free() in a file that takes from moy_kalloc (file: count): %s, pinned %s. A "
         "block moy_kalloc made goes back through moy_kfree, which unbooks it from "
         "the PSRAM ledger; free() leaves its entry stale." % (dict(got), pinned))
+
+
+# -- THE LIFETIMES (docs/memory_lifetimes_2026-12.md, THE GUARDS: G2) ----------
+
+LIVES = ("MOY_LIFE_BOARD", "MOY_LIFE_KEPT", "MOY_LIFE_RUN", "MOY_LIFE_BRIEF")
+# Never ours to edit: vendored trees and the stager's copies.
+NOT_OURS = re.compile(r"(^|/)(\.staged|wamr)/")
+CALL = re.compile(r"\bmoy_k(re)?alloc\s*\(")
+HEADER = re.compile(r"^[A-Za-z_][^;{}#]*\(([^;{}]*)\)\s*\{?\s*$", re.M)
+
+# Each file's claims that a block dies with its call (BRIEF) or its run
+# (RUN), pinned: a new claim is a reviewed line, since one wrong is the one
+# harmful mis-tag (a block really kept), which the on-glass guard catches.
+LIFE_CLAIMS = {
+    "moy_elf/modmoy_elf.c": (0, 1),
+    "moy_gfx/modmoy_gfx.c": (7, 0),
+    "moy_input/moy_input_task.c": (1, 0),
+    "moy_installer/app/main/installer_screen.c": (1, 0),
+    "moy_kernel/moy_kernel.c": (1, 0),
+    "moy_net/moy_live_svc.c": (1, 0),
+    "moy_net/moy_svc_web.c": (1, 0),
+    "moy_net/moy_wifi.c": (1, 0),
+    "moy_play/moy_play_stop.c": (1, 0),
+    "moy_sd/moy_sd.c": (1, 0),
+    "moy_ui/moy_ui_depth.c": (1, 0),
+    "moy_usb/moy_usb_host.c": (1, 0),
+    "moy_wasm/modmoy_wasm.c": (1, 5),
+    "moy_wasm/moy_wasm_tlane.c": (0, 1),
+    "moy_wasm_web/modmoy_wasm_web.c": (1, 0),
+    "moycore/modmoycore.c": (1, 0),
+    "moycore/moycore_files.c": (0, 2),
+    "moycore/moycore_lua.c": (0, 1),
+    "moycore/moycore_moybyte.c": (1, 0),
+    "moycore/moycore_run.c": (0, 3),
+}
+
+# The C library's allocator in native files, outside the allocator, the
+# vendored trees (Lua, Dropbear, a panel vendor's driver) and what no image
+# carries (a host build's main): each is a block the PSRAM ledger never
+# sees. The count only goes down.
+LIBC = re.compile(r"(?<![\w.>])(malloc|calloc|realloc|strdup)\s*\(")
+LIBC_NOT_OURS = re.compile(r"(^|/)(host|lua|dropbear|vendor[^/]*)/")
+LIBC_ALLOCS = {
+    "moycore/moycore_lua.c": 2,     # LIBC_FREES's: Lua's big-block allocator
+}
+
+
+def _native_files(exts=(".c", ".h")):
+    native = os.path.join(ROOT, "native")
+    for dp, _dn, fn in os.walk(native):
+        for f in fn:
+            if f.endswith(exts):
+                path = os.path.join(dp, f)
+                rel = os.path.relpath(path, native).replace(os.sep, "/")
+                if not NOT_OURS.search(rel):
+                    yield rel, path
+
+
+def _args(code, at):
+    """The top-level arguments of the call whose `(` is at `at`."""
+    depth, start, out = 0, at + 1, []
+    for i in range(at, len(code)):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                out.append(code[start:i].strip())
+                return out
+        elif c == "," and depth == 1:
+            out.append(code[start:i].strip())
+            start = i + 1
+    return out
+
+
+def lifetimes():
+    """[(file, line, lifetime argument, enclosing parameters)] of every
+    moy_kalloc and moy_krealloc call in native/, its definitions and
+    declarations left out."""
+    out = []
+    for rel, path in _native_files():
+        code = _code(path)
+        heads = [(m.start(), m.group(1)) for m in HEADER.finditer(code)]
+        for m in CALL.finditer(code):
+            line = code[:m.start()].count("\n") + 1
+            text = code.splitlines()[line - 1]
+            if re.search(r"\bvoid\s*\*\s*moy_k(re)?alloc\s*\(", text) or "#define moy_k" in text:
+                continue
+            args = _args(code, m.end() - 1)
+            life = args[2 if m.group(1) else 1] if len(args) > (2 if m.group(1) else 1) else None
+            params = ([p for s, p in heads if s < m.start()] or [""])[-1]
+            out.append((rel, line, life, params))
+    return out
+
+
+def test_every_moy_kalloc_states_its_lifetime():
+    """Every moy_kalloc and moy_krealloc names its block's lifetime: a
+    literal MOY_LIFE_*, or the `life` its own function was given (G1 is the
+    compiler; this is the call written out)."""
+    bad = ["%s:%d %s" % (rel, line, life) for rel, line, life, params in lifetimes()
+           if life not in LIVES and not (life == "life" and "moy_life_t life" in params)]
+    assert not bad, "moy_kalloc calls with no lifetime of their own: %s" % bad
+
+
+def test_brief_and_run_claims_are_pinned_per_file():
+    got = Counter()
+    for rel, _line, life, _p in lifetimes():
+        if life in ("MOY_LIFE_BRIEF", "MOY_LIFE_RUN"):
+            got[(rel, life)] += 1
+    claims = {rel: (got[(rel, "MOY_LIFE_BRIEF")], got[(rel, "MOY_LIFE_RUN")])
+              for rel, _l in got}
+    assert claims == LIFE_CLAIMS, (
+        "BRIEF and RUN claims (file: (brief, run)) now %s, pinned %s. A BRIEF block "
+        "is freed before its function returns on every path, a RUN block when its run "
+        "ends; pin a new claim here once it is checked." % (claims, LIFE_CLAIMS))
+
+
+def test_the_c_library_s_allocations_only_go_down():
+    got = Counter()
+    for rel, path in _native_files(".c"):
+        if rel.startswith(ALLOCATOR) or NOT_IMAGE.search("/" + rel) or LIBC_NOT_OURS.search(rel) \
+                or rel.startswith(tuple(VENDORED)) or rel.startswith("moy_wasm/core/"):
+            continue
+        n = len(LIBC.findall(_code(path)))
+        if n:
+            got[rel] = n
+    _ratchet(got, LIBC_ALLOCS, "the C library's allocations in native/")

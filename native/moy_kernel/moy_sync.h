@@ -106,7 +106,7 @@ static inline void *moy_sync_table(void **t, size_t n) {
     if (p != NULL) {
         return p;
     }
-    if ((p = moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO)) == NULL) {
+    if ((p = moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO)) == NULL) {
         return NULL;
     }
     void *none = NULL;

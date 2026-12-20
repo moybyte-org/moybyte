@@ -154,8 +154,8 @@ void moy_lcd_card_gate(int on) {
 int panel_up(uint16_t **fb, const char **what) {
     _Static_assert(MOY_LCD_W == MOY_KERNEL_PANEL_W && MOY_LCD_H == MOY_KERNEL_PANEL_H,
                    "the kernel's screen is this panel's");
-    s_fb = moy_kalloc(FB_BYTES, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
-    s_band = moy_kalloc(BAND_BYTES, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    s_fb = moy_kalloc(FB_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    s_band = moy_kalloc(BAND_BYTES, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (s_fb == NULL || s_band == NULL) {
         *what = "no framebuffer";
         return -1;

@@ -200,8 +200,8 @@ int moy_wasi_web_load(const uint8_t *bytes, uint32_t len, moy_wasi_web_module_t 
         lines += *p == '\n';
     }
     m->text = text;
-    m->imports = moy_kalloc((lines ? lines : 1) * sizeof *m->imports, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
-    m->exports = moy_kalloc((lines ? lines : 1) * sizeof *m->exports, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    m->imports = moy_kalloc((lines ? lines : 1) * sizeof *m->imports, MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    m->exports = moy_kalloc((lines ? lines : 1) * sizeof *m->exports, MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     if (m->imports == NULL || m->exports == NULL) {
         moy_wasi_web_close(m);
         snprintf(err, errlen, "out of memory");

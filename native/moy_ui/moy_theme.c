@@ -12,7 +12,7 @@
 
 #include "moy_kmem.h"
 
-#define THEME_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+#define THEME_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM)
 
 #define JSON_DEPTH 8          // the deepest nesting the reader follows
 #define UNSET_ROW INT32_MIN

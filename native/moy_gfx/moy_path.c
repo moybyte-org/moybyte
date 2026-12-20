@@ -21,7 +21,7 @@
 // board has it, as moy_shape's caches are: kept, grown on need.
 #include "moy_kmem.h"
 
-#define PATH_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define PATH_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 #define PATH_FREE(p) moy_kfree(p)
 
 #define ONE 64                  // 26.6: a pixel

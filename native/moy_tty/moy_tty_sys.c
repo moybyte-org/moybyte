@@ -59,7 +59,7 @@ uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack,
 }
 
 void *moy_tty_calloc(size_t n, size_t size) {
-    return moy_kalloc(n * size, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n * size, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 void moy_tty_free(void *p) {
@@ -136,7 +136,7 @@ uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack,
 }
 
 void *moy_tty_calloc(size_t n, size_t size) {
-    return moy_kalloc(n * size, MOY_KMEM_ZERO);
+    return moy_kalloc(n * size, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
 }
 
 void moy_tty_free(void *p) {

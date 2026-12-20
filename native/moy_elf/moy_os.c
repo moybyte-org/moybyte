@@ -4,7 +4,7 @@
 // -- the platform: memory, clocks, semaphores, tasks, timers -------------------------
 
 void *moy_os_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 void moy_os_free(void *p) {

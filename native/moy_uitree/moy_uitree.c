@@ -41,7 +41,7 @@ static size_t mem_size(void *p)
 
 void *uit_malloc(size_t n)
 {
-    char *b = moy_kalloc(n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_kalloc(n + UIT_HEAD, MOY_LIFE_KEPT, UIT_PLACE);
     return b ? mem_took(b, n) : NULL;
 }
 
@@ -50,7 +50,7 @@ void *uit_realloc(void *p, size_t n)
     if (!p)
         return uit_malloc(n);
     size_t was = mem_size(p);
-    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, MOY_LIFE_KEPT, UIT_PLACE);
     if (!b)
         return NULL;
     mem_live -= (uint32_t)was;

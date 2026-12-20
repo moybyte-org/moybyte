@@ -192,7 +192,7 @@ static const char KEY_TAIL[] = "format " MOY_WASM_FORMAT_VERSION "\n" KEY_TARGET
 // needs one piece (moy_wasm_footprint.h's `pages_from`).
 static void *big_alloc(size_t n)
 {
-    void *p = moy_kalloc(n, MOY_KMEM_PSRAM);
+    void *p = moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
     return p != NULL ? p : moy_pages_alloc(n);
 }
 
@@ -214,10 +214,10 @@ static uint8_t *file_alloc(uint32_t hold, uint32_t size)
     }
     if (hold != 0 && moy_wasm_piece(hold, moy_pages_from()) == 0) {
         void *p = moy_pages_alloc(size);
-        return p != NULL ? p : moy_kalloc(size, MOY_KMEM_PSRAM);
+        return p != NULL ? p : moy_kalloc(size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
     }
-    uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, size), MOY_KMEM_PSRAM);
-    return buf != NULL ? buf : moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
+    uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, size), MOY_LIFE_RUN, MOY_KMEM_PSRAM);
+    return buf != NULL ? buf : moy_kalloc((size_t)size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
 }
 
 // WAMR's text for a load or an instantiation that could not allocate.
@@ -437,7 +437,7 @@ out:
 static void run_passes(run_t *r)
 {
     r->pool = r->pool_asked ? r->pool_asked : pool_bytes(r->file_len);
-    uint8_t *pool = moy_kalloc(r->pool, MOY_KMEM_PSRAM);
+    uint8_t *pool = moy_kalloc(r->pool, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     if (!pool) {
         fail(r, OUT_OF_MEMORY, "no PSRAM for the runtime pool");
         return;
@@ -830,7 +830,7 @@ static mp_obj_t mod_start(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_
     mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, a);
 
     if (g_run == NULL) {
-        g_run = moy_kalloc(sizeof(run_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        g_run = moy_kalloc(sizeof(run_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (g_run == NULL) {
             mp_raise_type(&mp_type_MemoryError);
         }
@@ -1054,7 +1054,7 @@ static void *rt_malloc(unsigned int n)
     if (s != NULL && s->alloc != NULL && !s->rt_heap) {
         return mem_allocator_malloc(s->alloc, n);
     }
-    return moy_kalloc(n, MOY_KMEM_PSRAM);
+    return moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
 }
 
 static void *rt_realloc(void *p, unsigned int n)
@@ -1063,7 +1063,7 @@ static void *rt_realloc(void *p, unsigned int n)
         return rt_malloc(n);
     }
     sess_t *s = pool_of(p);
-    return s != NULL ? mem_allocator_realloc(s->alloc, p, n) : moy_krealloc(p, n, MOY_KMEM_PSRAM);
+    return s != NULL ? mem_allocator_realloc(s->alloc, p, n) : moy_krealloc(p, n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
 }
 
 static void rt_free(void *p)
@@ -1548,7 +1548,7 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         snprintf(err, errlen, "a wasm run is already live");
         return 1;
     }
-    sess_t *s = moy_kalloc(sizeof(sess_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    sess_t *s = moy_kalloc(sizeof(sess_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (!s) {
         snprintf(err, errlen, OUT_OF_MEMORY ": no PSRAM for the cart's session");
         return 1;
@@ -2120,7 +2120,7 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
     for (size_t i = 0; i < argc; i++) {
         argv[i] = mp_obj_str_get_str(items[i]);
     }
-    cmd_t *c = moy_kalloc(sizeof(cmd_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    cmd_t *c = moy_kalloc(sizeof(cmd_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (c == NULL) {
         mp_raise_type(&mp_type_MemoryError);
     }
@@ -2376,7 +2376,7 @@ static mp_obj_t mod_service_start(size_t n_args, const mp_obj_t *args)
     if (moy_loop_job != NULL && !moy_loop_job(svc_watch_job, NULL)) {
         return mp_obj_new_str("no room for its watchdog", 24);
     }
-    wsvc_t *v = moy_kalloc(sizeof(wsvc_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    wsvc_t *v = moy_kalloc(sizeof(wsvc_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (v == NULL) {
         mp_raise_type(&mp_type_MemoryError);
     }

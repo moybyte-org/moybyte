@@ -28,7 +28,8 @@
 // the S3's internal budget is shared with WiFi, BLE and the panel's DMA), so
 // kernel data is placed in PSRAM unless it is latency-bound (on a board built
 // without PSRAM that placement is the one internal heap: moy_platform.h). Every block is
-// one moy_kalloc call whose flags name its placement (moy_kmem.h);
+// one moy_kalloc call that states its lifetime and whose flags name its
+// placement (moy_kmem.h);
 // tests/test_native_platform.py holds every native allocation to it. The
 // kernel's share is configuration (native/moy_play/moy_play.h, "the shares").
 //

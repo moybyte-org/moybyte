@@ -210,7 +210,7 @@ static moy_mutex_t s_life = MOY_MUTEX_INIT;
 #define STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
 
 static void *block_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static void block_free(void *p) {
@@ -2227,7 +2227,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
     m->keys_r = -1;
     moy_mutex_init(&m->mtx, false);
 #ifdef MOY_ON_BOARD
-    m->stack = moy_kalloc(MOY_MEDIA_STACK, MOY_KMEM_PSRAM);
+    m->stack = moy_kalloc(MOY_MEDIA_STACK, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
 #endif
     m->dec = block_alloc(sizeof(mp3dec_t));
     if (m->dec == NULL) {
@@ -2249,7 +2249,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
         return moy_loop_job == NULL ? -MOY_MEDIA_ENODEV : -MOY_MEDIA_EBUSY;
     }
 #ifdef MOY_ON_BOARD
-    m->tcb = moy_kalloc(sizeof(StaticTask_t), MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    m->tcb = moy_kalloc(sizeof(StaticTask_t), MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
     if (m->tcb != NULL && m->stack != NULL) {
         m->task = moy_task_spawn_static(MOY_TASK_MEDIA, task, m, m->stack, m->tcb);
     }

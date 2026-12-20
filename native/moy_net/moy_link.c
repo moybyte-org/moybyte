@@ -234,7 +234,7 @@ int moy_link_start(uint32_t rxbuf) {
         return ESP_ERR_NO_MEM;
     }
     if (s_lb == NULL) {
-        lane_block_t *lb = moy_kalloc(sizeof(lane_block_t), MOY_KMEM_PSRAM);
+        lane_block_t *lb = moy_kalloc(sizeof(lane_block_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (lb == NULL) {
             return ESP_ERR_NO_MEM;
         }
@@ -244,7 +244,7 @@ int moy_link_start(uint32_t rxbuf) {
         portEXIT_CRITICAL(&s_latch);
     }
     if (s_ring.buf == NULL || s_ring.cap != rxbuf) {
-        uint8_t *buf = moy_kalloc(rxbuf, MOY_KMEM_PSRAM);
+        uint8_t *buf = moy_kalloc(rxbuf, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (buf == NULL) {
             return ESP_ERR_NO_MEM;
         }

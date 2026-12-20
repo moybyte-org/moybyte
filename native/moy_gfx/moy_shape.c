@@ -22,7 +22,7 @@
 // the idle desk would hold them there for good.
 #include "moy_kmem.h"
 
-#define SHAPE_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define SHAPE_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t s_st[MOY_SHAPE_STATS];
 

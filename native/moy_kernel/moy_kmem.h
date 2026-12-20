@@ -1,7 +1,22 @@
 // moy_kmem: the one allocator for native state outside the VM's heap, its
-// placement written in the call's flags (moy_kernel.h, KERNEL DATA IS PSRAM).
+// block's lifetime and its placement written at the call (moy_kernel.h,
+// KERNEL DATA IS PSRAM).
 //
-// moy_kalloc(n, flags) tries, in order:
+// THE LIFETIMES (docs/memory_lifetimes_2026-12.md): every call states how
+// long its block lives, a moy_life_t, required and never 0 (a 0 is refused,
+// NULL):
+//   MOY_LIFE_BOARD  from its first use until the board restarts;
+//   MOY_LIFE_KEPT   outlives the call and ends at a later event that is not a
+//                   run's end (a device from open to close, a store marker);
+//                   what a site is unless it is shown to be another, and what
+//                   a generic allocator (a wrapper, an *_ALLOC macro) passes;
+//   MOY_LIFE_RUN    from a run's start to its end;
+//   MOY_LIFE_BRIEF  freed before the function that made it returns, on every
+//                   path.
+// tests/test_mem_ratchet.py holds every call to a literal (or its own
+// function's `life`) and pins each file's BRIEF and RUN claims.
+//
+// moy_kalloc(n, life, flags) tries, in order:
 //   MOY_KMEM_SMALL       the kernel's small-block pool (moy_kernel.h), for a
 //                        block of at most MOY_KPOOL_MAX bytes that outlives
 //                        the call while a VM may be up;
@@ -24,7 +39,7 @@
 // PSRAM board gives its block. Off a board every block is the C library's,
 // whatever the flags say.
 // moy_kfree takes any block moy_kalloc gave, NULL included. moy_krealloc
-// grows or shrinks a block in the heaps its flags name (PSRAM or INTERNAL;
+// (p, n, life, flags) grows or shrinks a block in the heaps its flags name (PSRAM or INTERNAL;
 // neither: the C library's), unzeroed; a block of the small-block pool moves,
 // to the pool again where the flags say MOY_KMEM_SMALL and it fits there.
 
@@ -36,6 +51,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+
+typedef enum {
+    MOY_LIFE_BOARD = 1,
+    MOY_LIFE_KEPT,
+    MOY_LIFE_RUN,
+    MOY_LIFE_BRIEF,
+} moy_life_t;
 
 #define MOY_KMEM_LIBC 0x00u
 #define MOY_KMEM_SMALL 0x01u
@@ -80,8 +102,8 @@ int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram);
 // The return address of the call that made block `p`, 0 for one the table
 // does not hold.
 uint32_t moy_kmem_site_of(const void *p);
-void *moy_kalloc(size_t n, unsigned flags);
-void *moy_krealloc(void *p, size_t n, unsigned flags);
+void *moy_kalloc(size_t n, moy_life_t life, unsigned flags);
+void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags);
 void moy_kfree(void *p);
 // THE SRAM BUDGET's reading (native/moy_play/moy_play.h): the internal
 // DMA-capable heap's free bytes now, the tightest internal figure on every
@@ -120,13 +142,16 @@ static inline void moy_kmem_high_release(void *cap) {
     (void)cap;
 }
 
-static inline void *moy_kalloc(size_t n, unsigned flags) {
+static inline void *moy_kalloc(size_t n, moy_life_t life, unsigned flags) {
+    if (life == 0) {
+        return NULL;
+    }
     return (flags & MOY_KMEM_ZERO) ? calloc(1, n) : malloc(n);
 }
 
-static inline void *moy_krealloc(void *p, size_t n, unsigned flags) {
+static inline void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags) {
     (void)flags;
-    return realloc(p, n);
+    return life != 0 ? realloc(p, n) : NULL;
 }
 
 static inline void moy_kfree(void *p) {

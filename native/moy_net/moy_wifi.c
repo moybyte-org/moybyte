@@ -195,7 +195,7 @@ int moy_clock_server(const char *name) {
         return 0;
     }
     if (s_server == NULL) {
-        s_server = moy_kalloc(MOY_CLOCK_SERVER_MAX + 1, MOY_KMEM_PSRAM);
+        s_server = moy_kalloc(MOY_CLOCK_SERVER_MAX + 1, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_server == NULL) {
             return -1;
         }
@@ -935,7 +935,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
     }
     s_scan = SCAN_IDLE;
     uint16_t n = (uint16_t)max;
-    wifi_ap_record_t *recs = moy_kalloc(sizeof(*recs) * (size_t)max, MOY_KMEM_PSRAM);
+    wifi_ap_record_t *recs = moy_kalloc(sizeof(*recs) * (size_t)max, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     if (recs == NULL) {
         esp_wifi_clear_ap_list();
         return -1;

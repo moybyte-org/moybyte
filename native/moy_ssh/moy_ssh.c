@@ -88,9 +88,9 @@ typedef union {
 
 static void *raw_alloc(size_t n) {
 #ifdef ESP_PLATFORM
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 #else
-    return moy_kalloc(n, MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
 #endif
 }
 

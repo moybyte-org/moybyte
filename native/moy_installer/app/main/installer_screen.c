@@ -65,8 +65,8 @@ static char s_status[96];
 static int s_permille = -2;
 
 int screen_up(const char **what) {
-    s_scratch = moy_kalloc(SCRATCH, MOY_KMEM_LIBC);
-    s_band = moy_kalloc((size_t)W * BAND_ROWS * 2, MOY_KMEM_INTERNAL);
+    s_scratch = moy_kalloc(SCRATCH, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
+    s_band = moy_kalloc((size_t)W * BAND_ROWS * 2, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL);
     if (s_scratch == NULL || s_band == NULL) {
         *what = "no memory";
         return -1;
@@ -94,7 +94,7 @@ void screen_shot(void) {
     }
     const int k = 8, w = FB_W / k, h = FB_H / k;
     inst_log("shot %d %d swap=%d", w, h, MOY_KERNEL_PANEL_SWAP);
-    char *line = moy_kalloc((size_t)w * 4 + 2, MOY_KMEM_LIBC);
+    char *line = moy_kalloc((size_t)w * 4 + 2, MOY_LIFE_BRIEF, MOY_KMEM_LIBC);
     if (line == NULL) {
         return;
     }
