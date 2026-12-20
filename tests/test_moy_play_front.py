@@ -172,6 +172,23 @@ def test_the_dev_channels_end_closes_a_run_in_front(front):
     assert ws.screen == "launcher", ws.screen
 
 
+def test_the_frame_a_front_run_ends_in_composites_no_game(front):
+    """The console's frame that takes a run's end from the front pops to the
+    launcher inside its game layer; the rest of its stack draws over a game
+    that is gone, and a composite of it would make again the fold's snapshot
+    the run's end gave back (DeviceCanvas.release_fold)."""
+    ws, buf, presents = front
+    open_cart(ws, "Bullet Storm")
+    assert mp.front_frame(100, 33333) == 1
+    composites = []
+    wm_composite = ws.wm.composite_game
+    ws.wm.composite_game = lambda: composites.append(ws.run.player.pid) or wm_composite()
+    assert mp.front_end(mp.END_MENU) is True
+    ws.frame(1 / 30)
+    assert ws.screen == "launcher", ws.screen
+    assert composites == [], composites
+
+
 def test_a_run_takes_the_folds_snapshot_at_its_start(front):
     """The root's fold snapshot is taken at the run's start, before the cart
     runs (DeviceCanvas.take_fold), sized to the run's game raster."""

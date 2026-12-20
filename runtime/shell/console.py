@@ -4044,6 +4044,13 @@ class Workstation:
         # it); the chrome/overlays + cursor then draw on top on the system canvas. The
         # cursor is always the top system layer, so a game-domain content is always
         # composited before it -- reproducing the pre-refactor single composite step.
+        # A run that ends inside this frame's game layer (its exit from the
+        # kernel's front, quit() in its draw) leaves the rest of this stack to
+        # draw over a game that is gone: its canvas is no run's any more, and
+        # compositing it would make again the fold's snapshot its end gave back
+        # (DeviceCanvas.release_fold), a whole game canvas kept at the desk until
+        # the next run.
+        _run_pid = self.run.player.pid
         _prev_domain = None
         # The canvas probes below are re-taken only when a canvas object
         # changes (#66 lever 1): a probe answers for the object, so keying on
@@ -4143,13 +4150,14 @@ class Workstation:
                 if _game_open:                      # close the placement span
                     _view()
                     _game_open = False
-                self._composite_game()
-                _fold_live = True
-                if self.run.player.is_app() and self.bar_layer.tool_band() is not None:
-                    _dsf = self._disarm_fn()        # #190: the band paints the root
-                    if _dsf is not None:
-                        _dsf()
-                    self._draw_tool_band()
+                if _run_pid is None or self.run.player.pid == _run_pid:
+                    self._composite_game()
+                    _fold_live = True
+                    if self.run.player.is_app() and self.bar_layer.tool_band() is not None:
+                        _dsf = self._disarm_fn()    # #190: the band paints the root
+                        if _dsf is not None:
+                            _dsf()
+                        self._draw_tool_band()
             if _fold_live and (layer is not self.cursor_layer or self.pointer_owes()):
                 _dsf = self._disarm_fn()
                 if _dsf is not None:
