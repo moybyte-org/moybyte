@@ -187,6 +187,8 @@ moybyte_patch_gc_ledger
 # in its build.
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- its card is SDMMC (native/moy_sd), not sdspi.
+# DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA path; a P4's
+#    AES DMA takes ESP-IDF's cache-line path, which the patch leaves alone.
 
 # DECLINED moybyte_patch_stdin_ring -- the Waveshare's 4 KB stdin ring and its
 # UART RX wake. Its serial is a UART; this board's is the SoC's

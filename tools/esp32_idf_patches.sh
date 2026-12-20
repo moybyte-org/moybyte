@@ -218,6 +218,27 @@ moybyte_patch_sdspi_stack_bounce() {
   fi
 }
 
+# The ESP32-S3's AES DMA off PSRAM (patches/esp_aes_dma_psram_bounce.patch):
+# ESP-IDF runs AES (every GCM, CTR and CCM of mbedTLS: the webhost's seals,
+# TLS, the apps' crypto rows) through the AES unit's DMA, which on the S3 it
+# lets read and write PSRAM directly. The patch moves a PSRAM buffer through
+# one 512-byte internal block the CPU copies through the cache, a piece at a
+# time, under the AES unit's lock: no allocation per operation, where ESP-IDF's
+# own bounce for a misaligned buffer allocates its pieces (one such allocation
+# failed under the browser console's load and ended a sealed answer on the
+# T-Deck, 2026-12-20). The T-Deck's sealed /carts.json carried
+# records whose tags did not verify, in bursts under load, made on the
+# webhost's PSRAM stack (2026-12-19). Only an S3 with PSRAM compiles the
+# patched branch: a P4's AES DMA takes the cache-line path above it, and a
+# board without PSRAM leaves CONFIG_SPIRAM off. Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_aes_dma_psram_bounce() {
+  local f="${IDF_DIR}/components/mbedtls/port/aes/dma/esp_aes_dma_core.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte (patches/esp_aes_dma_psram_bounce.patch)" "${f}"; then
+    echo "== applying AES DMA PSRAM bounce patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_aes_dma_psram_bounce.patch" || exit 1
+  fi
+}
+
 # esp_lcd's SPI colour write without the bus acquire (#66,
 # patches/esp_lcd_tx_color_noacquire.patch): a continuation write (lcd_cmd < 0)
 # is queue-only, but esp_lcd still calls spi_device_acquire_bus first, which
@@ -243,6 +264,7 @@ moybyte_idf_patches() {
   moybyte_patch_esp_lcd_tx_color
   moybyte_patch_psram_retune
   moybyte_patch_sdspi_stack_bounce
+  moybyte_patch_aes_dma_psram_bounce
   moybyte_patch_p4_dsi_underrun
   moybyte_patch_p4_ppa_srm_mb_order
   moybyte_patch_p4_ppa_trans_context

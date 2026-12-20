@@ -206,6 +206,11 @@ moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
 
+# The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
+# memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM
+# stack opens.
+moybyte_patch_aes_dma_psram_bounce
+
 # DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
 # speed. This board is an ESP32-S3, with no USB host.
 #
