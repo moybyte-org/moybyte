@@ -1070,10 +1070,7 @@ static void moy_kernel_kstop_line(const char *when) {
 // block moy_kalloc made names the code that asked (moy_kmem_site_of; 0 for
 // one it did not make or does not keep). Gathered
 // under the heap's lock into a table in PSRAM, printed after it; past
-// WALK_MAX rows the rest are counted as small. `heapwalk run` walks only
-// the last compiled run's window (moy_kmem_high_window) and WALK_PAD on
-// each side of it, every used block: what outlives a run and parts the free
-// space it gives back.
+// WALK_MAX rows the rest are counted as small.
 //
 // THE TRACE, in a debug image only (native/moy_kernel/sdkconfig.heaptrace,
 // built with MOYBYTE_SDKCONFIG_EXTRA naming it): `heapwalk trace` records
@@ -1086,10 +1083,8 @@ static void moy_kernel_kstop_line(const char *when) {
 #define WALK_FREE (128u * 1024u)
 #define WALK_INT_USED 512u
 #define WALK_INT_FREE 4096u
-#define WALK_PAD (64u * 1024u)
 typedef struct {
     uint32_t n, skipped_used, skipped_bytes, used_min, free_min;
-    uintptr_t lo, hi;           // the window walked; hi 0: the whole heap
     struct { uintptr_t at; uint32_t size, w0; bool used; } b[WALK_MAX];
 } walk_t;
 static walk_t *s_walk;
@@ -1099,9 +1094,6 @@ static uint32_t s_walk_used = WALK_USED;
 static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *user) {
     (void)heap;
     walk_t *w = user;
-    if (w->hi != 0u && ((uintptr_t)blk.ptr < w->lo || (uintptr_t)blk.ptr >= w->hi)) {
-        return true;
-    }
     if ((blk.used && blk.size < w->used_min) || (!blk.used && blk.size < w->free_min)
         || w->n >= WALK_MAX) {
         if (blk.used) {
@@ -1176,8 +1168,7 @@ static void trace_print(const char *tag, const walk_t *w) {
 }
 #endif
 
-static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintptr_t lo,
-                        uintptr_t hi) {
+static void heapwalk(const char *tag, bool internal) {
     if (s_walk == NULL) {
         s_walk = moy_kalloc(sizeof(walk_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_walk == NULL) {
@@ -1186,10 +1177,8 @@ static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintp
         }
     }
     memset(s_walk, 0, sizeof(walk_t));
-    s_walk->used_min = used_min;
+    s_walk->used_min = internal ? WALK_INT_USED : s_walk_used;
     s_walk->free_min = internal ? WALK_INT_FREE : WALK_FREE;
-    s_walk->lo = lo;
-    s_walk->hi = hi;
     heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, s_walk);
     for (uint32_t k = 0; k < s_walk->n; k++) {
         printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
@@ -1205,27 +1194,12 @@ static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintp
     fflush(stdout);
 }
 
-static void heapwalk(const char *tag, bool internal) {
-    heapwalk_in(tag, internal, internal ? WALK_INT_USED : s_walk_used, 0u, 0u);
-}
-
 void moy_kernel_heapwalk(const char *tag) {
     heapwalk(tag, false);
 }
 
 void moy_kernel_heapwalk_int(const char *tag) {
     heapwalk(tag, true);
-}
-
-bool moy_kernel_heapwalk_run(const char *tag) {
-    uintptr_t lo, hi;
-    moy_kmem_high_window(&lo, &hi);
-    if (hi == 0u) {
-        return false;
-    }
-    printf("HEAPWALK %s window 0x%08x 0x%08x\n", tag, (unsigned)lo, (unsigned)hi);
-    heapwalk_in(tag, false, 1u, lo - WALK_PAD, hi + WALK_PAD);
-    return true;
 }
 
 // THE GAPS (#389): what parts PSRAM's free space. Each free block of

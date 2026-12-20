@@ -970,7 +970,6 @@ typedef struct sess {
     // handed to the thread, freed by it once the load is done
     uint8_t *file;
     uint32_t file_len;
-    void *high_cap;                 // what is left above its blocks (moy_kmem.h, THE HIGH END)
     bool in_place;                  // `file` is the module's extent in the code area
     bool keep_file;                 // the text runs from `file`: kept until the close
     // the handshake: `go` wakes the thread for a request, `back` wakes the
@@ -1483,7 +1482,6 @@ int moy_wasm_session_live(void)
 
 static void sess_free(sess_t *s)
 {
-    moy_kmem_high_release(s->high_cap);
     if (s->file && !s->in_place) {
         big_free(s->file);
     }
@@ -1537,9 +1535,7 @@ void moy_wasm_session_close(void)
     sess_free(s);
 }
 
-// moy_wasm_session_open with the session's thread on `core` at `prio`, its
-// blocks from PSRAM's high end where it declares its `memory` (THE HIGH END
-// below).
+// moy_wasm_session_open with the session's thread on `core` at `prio`.
 static int sess_open(const char *path, const char *want_sha, uint32_t memory,
                      int allow_unsigned, int interp, const moy_wasm_ops *ops,
                      int core, int prio, char *err, size_t errlen)
@@ -1615,32 +1611,15 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         }
     }
     s->waiting = true;
-    // The run's blocks -- its thread's stack, the runtime pool, the text the
-    // loader maps and the linear memory -- from PSRAM's high end, capped above,
-    // so its end gives their bytes back to the free space below them whole
-    // (moy_kmem.h, THE HIGH END). The window is the load's footprint, the
-    // reservation the Player made for the run (moy_mem.h, THE RUNS), so
-    // everything the load makes fits in it. A run whose linear memory only its
-    // module declares (`memory` 0: a WASI command or service) reserves nothing
-    // and is made the plain way: its memory is undeclared growth.
-    uint64_t run_total = 0, run_block = 0;
-    if (memory != 0u) {
-        moy_wasm_shape_footprint(memory, s->file_len, shape, moy_pages_from(), &run_total,
-                                 &run_block);
-    }
-    size_t run_n = (size_t)run_total;
-    void *high = run_n != 0u ? moy_kmem_high_hold(run_n) : NULL;
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {
-        moy_kmem_high_release(high);
         sess_free(s);
         snprintf(err, errlen, "could not start the cart's thread");
         return 1;
     }
     s->live = true;
     sess_wait(s);
-    s->high_cap = moy_kmem_high_cap(high, run_n);
     if (s->rc != 0) {
         snprintf(err, errlen, "%s", s->err);
         moy_wasm_session_close();

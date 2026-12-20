@@ -36,9 +36,8 @@ What is missing is the rule that joins them:
    any size, go to the kernel's region, and nothing else does, so the region
    never churns and its size is what the board's tables add up to (2026-12-20,
    #456: a full suite filled a region that small kept blocks also took).
-3. Only one mechanism places at the top: the pads, for gc areas. Runs stop
-   taking the high end (THE HIGH END, `native/moy_kernel/moy_kmem.h`),
-   because the two fight (section 4).
+3. Only one mechanism places at the top: the pads, for gc areas. Runs do not
+   take the high end, because the two fought (section 5).
 4. Three exact on-glass assertions name a block that breaks the rules, by call
    site (section 6).
 
@@ -150,12 +149,12 @@ run's exact bytes; that is a phase of its own.
 
 ## 5. Placing at the top
 
-The pads lift every paged gc area to the top of PSRAM's largest free block;
-THE HIGH END cuts a compiled run's blocks from the same top. Each is right
-alone, and together a gc area grown during a run lands under it. Phase 2
-removes THE HIGH END for an experiment (with Wi-Fi up and a service running,
-since it is today's one shield against unowned blocks) and phase 3c deletes it
-where that held. A patch to ESP-IDF's heap (a high-end cut built on TLSF's
+The pads lift every paged gc area to the top of PSRAM's largest free block. A
+compiled run's blocks are made the plain way. THE HIGH END, which cut them
+from the same top, went in phase 2 (2026-12-20): together the two left a gc
+area grown during a run just under the run, and a hole above it at the run's
+end. Phase 2 was judged with Wi-Fi up and a service running, since the high
+end was the one shield against unowned blocks made during a run. A patch to ESP-IDF's heap (a high-end cut built on TLSF's
 `block_trim_free_leading`, in `components/heap/multi_heap.c`) is a
 contingency taken only if the pads' window is shown to fail, never a phase.
 
@@ -228,10 +227,10 @@ optional piece; one fixed budget for every board is a spec question.
 | mechanism | fate |
 |---|---|
 | the kpool | stays; it is the region, one size define per board |
-| `MOY_KMEM_SMALL` | deleted in 1b; `BOARD` and small `KEPT` route there |
+| `MOY_KMEM_SMALL` | deleted in 1b; `BOARD` routes there |
 | #449's `MOY_KMEM_LASTING` and its `*_lasting` allocators | `MOY_LIFE_BOARD` on the same sites |
 | the pads | stay; the one top mechanism |
-| THE HIGH END | phase 2 tests runs without it; phase 3c deletes it if that holds |
+| THE HIGH END | deleted in phase 2, with `heapwalk run` |
 | the glass pool | stays, a bounded cache |
 | `MOY_PAGES_MIN`, `MOY_KMEM_PAGES`, `MOY_KMEM_SPILL` | unchanged |
 | `zero_host.LASTING` | stays |
@@ -262,6 +261,5 @@ once with `tools/perf_accept.py` and its reason. #456 carries the checklist.
   retry.
 - **3a.** The snapshot and pad faces, if phase 2 leaves them as residue sites.
   **3b.** The WAMR fork's hook books its blocks (`make vendor-wamr`).
-  **3c.** THE HIGH END deleted where phase 2 held.
 - **4. The gc heap** (section 7), on `runtime/`, gated by the P4s' `end heap
   gc largest`.

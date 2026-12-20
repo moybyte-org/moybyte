@@ -526,19 +526,13 @@ static bool w_vmstop(int argc, char **argv, const char *line) {
     return true;
 }
 
-// heapwalk [int|gaps|run|trace|stop [all]|off]: DEV. PSRAM's large used and
+// heapwalk [int|gaps|trace|stop [all]|off]: DEV. PSRAM's large used and
 // free blocks by address, now; `int` internal SRAM's; `gaps` the used blocks
-// that part PSRAM's free space (moy_kernel_heapwalk_gaps); `run` the last compiled
-// run's window, every used block; `trace` starts naming each new block's
+// that part PSRAM's free space (moy_kernel_heapwalk_gaps); `trace` starts naming each new block's
 // maker (a debug image's); `stop` walks PSRAM again at each stop's down point
 // and its run's end, `all` with every used block (moy_kernel_heapwalk).
 static bool w_heapwalk(int argc, char **argv, const char *line) {
     (void)line;
-    if (argc > 1 && strcmp(argv[1], "run") == 0) {
-        moy_loop_say("REMOTE heapwalk run %s",
-                     moy_kernel_heapwalk_run("run") ? "ok" : "no window");
-        return true;
-    }
     if (argc > 1 && strcmp(argv[1], "trace") == 0) {
         int t = moy_kernel_heapwalk_trace();
         moy_loop_say("REMOTE heapwalk trace %s",
