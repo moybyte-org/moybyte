@@ -1042,6 +1042,7 @@ def test_the_editor_plays_an_app_in_a_window_of_its_own(tmp_path):
     calc = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.calc.moy"))
     ws.home.edit(calc)
     _frames(drv, 30)
+    assert not ws.built_editor_desk.shows_game()     # no Game pane, before Play too
     wm = ws.wm
     starts = []
     start = ws.start
@@ -1067,6 +1068,24 @@ def test_the_editor_plays_an_app_in_a_window_of_its_own(tmp_path):
     ws.editor_app.open_zone_tab("play")
     _frames(drv, 40)
     assert wm.playtest() is not None and ws.editor_app.playing()
+    assert ws.built_editor_desk.shows_game()
+
+
+def test_a_window_app_is_known_from_its_manifest(tmp_path):
+    """Whether a cart's run takes a desk window of its own is read from its
+    manifest before it runs (`Spine.is_window_app`): a user app on the UI
+    tree API (Notes, Calc and its copy) is; a made game, a shell app's cart
+    and a `type: app` cart with no UI tree are not."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    by = {os.path.basename(c["path"].rstrip("/")): c for c in ws.carts.all}
+    sp = ws.spine
+    calc = by["moybyte.calc.moy"]
+    assert sp.is_window_app(calc) and sp.is_window_app(by["moybyte.notes.moy"])
+    assert sp.is_window_app(ws.home.own_copy(calc))
+    assert not sp.is_window_app(by["moybyte.files.moy"])
+    assert not sp.is_window_app(by["moybyte.star_catcher.moy"])
+    assert not sp.is_window_app(dict(calc, extensions=[]))
 
 
 def test_an_app_the_editor_plays_on_a_handheld_runs_full_screen(tmp_path):
