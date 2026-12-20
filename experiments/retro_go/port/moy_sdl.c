@@ -1,16 +1,9 @@
-// Retro-Go on a Moybyte compiled cart: SDL2 (port/SDL2/SDL.h) over the
-// cart's hooks, and the hooks themselves.
-//
-// The emulator runs Retro-Go's own loop on a thread of its own. The cart's
-// update() lets it run one frame: every SDL_PumpEvents the emulator thread
-// makes (rg_input_read_gamepad at the top of each core's loop, and its
-// delays) waits for the next update, so the console paces the emulator and
-// a paused cart pauses it. update() waits for the frame, bounded, so the
-// console never waits on a stuck emulator. draw() shows the last frame
+// Retro-Go on a Moybyte compiled cart: SDL2's window, keyboard and audio
+// (port/SDL2/SDL.h) over the cart, and the cart's hooks. update() runs one
+// emulated frame through the step (moy_rg.h); draw() shows the last frame
 // Retro-Go's display task finished (SDL_UpdateWindowSurface), and the sound
-// the frame queued goes to the cart's stream, mixed to mono and resampled
-// to the stream's 22050 Hz.
-#include <pthread.h>
+// the frame queued goes to the cart's stream, mixed to mono and resampled to
+// the stream's 22050 Hz.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,102 +14,12 @@
 #include "moybyte/cart.h"
 #include "rg_system.h"
 #include "rg_audio.h"
+#include "moy_rg.h"
 
 #define W 320
 #define H 240
-#define STEP_WAIT_US 100000u           // update()'s bound on one emulated frame
-#define STEP_POLL_US 200u
 #define SND_RATE 22050
 #define SND_RING 8192                   // mono frames between two updates' drains
-
-void moy_rg_main(void);                 // the core's entry (port/main_<core>.c)
-
-// -- threads and mutexes ----------------------------------------------------
-
-struct SDL_Thread {
-    pthread_t t;
-};
-
-struct SDL_mutex {
-    pthread_mutex_t m;
-};
-
-typedef struct {
-    SDL_ThreadFunction fn;
-    void *data;
-} start_t;
-
-static void *thread_start(void *arg) {
-    start_t s = *(start_t *)arg;
-    free(arg);
-    s.fn(s.data);
-    return NULL;
-}
-
-SDL_Thread *SDL_CreateThread(SDL_ThreadFunction fn, const char *name, void *data) {
-    (void)name;
-    SDL_Thread *t = malloc(sizeof(*t));
-    start_t *s = malloc(sizeof(*s));
-    if (t == NULL || s == NULL) {
-        free(t);
-        free(s);
-        return NULL;
-    }
-    *s = (start_t){fn, data};
-    if (pthread_create(&t->t, NULL, thread_start, s) != 0) {
-        free(t);
-        free(s);
-        return NULL;
-    }
-    return t;
-}
-
-void SDL_DetachThread(SDL_Thread *thread) {
-    if (thread != NULL) {
-        pthread_detach(thread->t);
-        free(thread);
-    }
-}
-
-SDL_threadID SDL_ThreadID(void) {
-    return (SDL_threadID)pthread_self();
-}
-
-SDL_mutex *SDL_CreateMutex(void) {
-    SDL_mutex *m = malloc(sizeof(*m));
-    if (m != NULL) {
-        pthread_mutex_init(&m->m, NULL);
-    }
-    return m;
-}
-
-void SDL_DestroyMutex(SDL_mutex *mutex) {
-    if (mutex != NULL) {
-        pthread_mutex_destroy(&mutex->m);
-        free(mutex);
-    }
-}
-
-int SDL_LockMutex(SDL_mutex *mutex) {
-    return pthread_mutex_lock(&mutex->m);
-}
-
-int SDL_UnlockMutex(SDL_mutex *mutex) {
-    return pthread_mutex_unlock(&mutex->m);
-}
-
-// -- time, and the step ------------------------------------------------------
-
-// The step's state is under g_lock. The SDK has no condition variables; its
-// mutex is a binary semaphore any thread may give (moycart.c's par lanes), so
-// g_go, held empty, is the emulator's wait for its next frame.
-static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER;
-static pthread_t g_emu;
-static int g_emu_up;
-static int g_emu_waiting;               // the emulator waits on g_go
-static uint32_t g_tick;                 // updates given
-static uint32_t g_done;                 // the tick the emulator last finished
 
 int SDL_Init(Uint32 flags) {
     (void)flags;
@@ -145,23 +48,6 @@ Uint64 SDL_GetPerformanceCounter(void) {
 
 Uint64 SDL_GetPerformanceFrequency(void) {
     return 1000000u;
-}
-
-void SDL_Delay(Uint32 ms) {
-    usleep(ms * 1000u);
-}
-
-// The emulator thread's frame boundary: the frame it ran is done, and the
-// next waits for an update. Another thread's call returns at once.
-void SDL_PumpEvents(void) {
-    if (!g_emu_up || pthread_self() != g_emu) {
-        return;
-    }
-    pthread_mutex_lock(&g_lock);
-    g_done = g_tick;
-    g_emu_waiting = 1;
-    pthread_mutex_unlock(&g_lock);
-    pthread_mutex_lock(&g_go);
 }
 
 // -- the keyboard: the console's buttons ------------------------------------
@@ -203,7 +89,6 @@ static SDL_PixelFormat g_fmt565 = {2};
 static SDL_Window g_window;
 static uint16_t g_back[W * H];          // the window surface Retro-Go draws
 static uint16_t g_front[W * H];         // the last frame it finished
-static pthread_mutex_t g_front_lock = PTHREAD_MUTEX_INITIALIZER;
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags) {
     (void)title, (void)x, (void)y, (void)w, (void)h, (void)flags;
@@ -237,9 +122,9 @@ int SDL_BlitSurface(SDL_Surface *src, const void *srcrect, SDL_Surface *dst, voi
 
 int SDL_UpdateWindowSurface(SDL_Window *window) {
     (void)window;
-    pthread_mutex_lock(&g_front_lock);
+    step_lock();
     memcpy(g_front, g_back, sizeof(g_front));
-    pthread_mutex_unlock(&g_front_lock);
+    step_unlock();
     return 0;
 }
 
@@ -270,7 +155,7 @@ static bool audio_submit(const rg_audio_frame_t *frames, size_t count) {
         return true;
     }
     uint32_t step = (uint32_t)(((uint64_t)g_snd_rate << 16) / SND_RATE);
-    pthread_mutex_lock(&g_lock);
+    step_lock();
     while ((g_snd_phase >> 16) < count) {
         const rg_audio_frame_t *f = &frames[g_snd_phase >> 16];
         if (g_snd_head - g_snd_tail < SND_RING) {
@@ -279,7 +164,7 @@ static bool audio_submit(const rg_audio_frame_t *frames, size_t count) {
         g_snd_phase += step;
     }
     g_snd_phase -= (uint32_t)count << 16;
-    pthread_mutex_unlock(&g_lock);
+    step_unlock();
     return true;
 }
 
@@ -315,12 +200,12 @@ const rg_audio_driver_t rg_audio_driver_sdl2 = {
 
 static void drain_sound(void) {
     static int16_t out[SND_RING];
-    pthread_mutex_lock(&g_lock);
+    step_lock();
     uint32_t n = 0;
     while (g_snd_tail != g_snd_head) {
         out[n++] = g_snd[g_snd_tail++ % SND_RING];
     }
-    pthread_mutex_unlock(&g_lock);
+    step_unlock();
     if (n > 0) {
         moy_snd(out, (int32_t)n);
     }
@@ -328,53 +213,71 @@ static void drain_sound(void) {
 
 // -- the cart's hooks ----------------------------------------------------------
 
-static void *emu_main(void *arg) {
-    (void)arg;
-    moy_rg_main();
-    return NULL;
-}
-
 void init(void) {
-    pthread_mutex_lock(&g_go);
-    pthread_mutex_lock(&g_lock);
-    g_emu_up = pthread_create(&g_emu, NULL, emu_main, NULL) == 0;
-    pthread_mutex_unlock(&g_lock);
+    step_start();
 }
 
-// One emulated frame: the emulator let go if it waits (one still busy with
-// the last keeps running, and takes this tick as its own), then waited for,
-// polled, up to STEP_WAIT_US.
 void update(float dt) {
     (void)dt;
     read_buttons();
-    if (!g_emu_up) {
-        return;
-    }
-    pthread_mutex_lock(&g_lock);
-    uint32_t want = ++g_tick;
-    int give = g_emu_waiting;
-    g_emu_waiting = 0;
-    pthread_mutex_unlock(&g_lock);
-    if (give) {
-        pthread_mutex_unlock(&g_go);
-    }
-    for (uint32_t waited = 0; waited < STEP_WAIT_US; waited += STEP_POLL_US) {
-        pthread_mutex_lock(&g_lock);
-        int done = g_done == want;
-        pthread_mutex_unlock(&g_lock);
-        if (done) {
-            break;
-        }
-        usleep(STEP_POLL_US);
-    }
+    step_frame();
     drain_sound();
 }
 
+// Retro-Go's end (its exit, a panic's included), where the module has no
+// log a person can read: the emulator's thread parks for good, and the
+// screen shows the end of what it wrote (moy_wasi.c's moy_rg_log).
+#ifdef __wasm__
+const char *moy_rg_log(uint32_t *n);
+static int32_t g_halted = -1;
+
+_Noreturn void moy_rg_halt(int32_t code) {
+    g_halted = code;
+    for (;;) {
+        SDL_Delay(1000);
+    }
+}
+
+static int draw_halt(void) {
+    if (g_halted < 0) {
+        return 0;
+    }
+    uint32_t n;
+    const char *log = moy_rg_log(&n);
+    moy_cls(0);
+    char line[54];
+    int y = 232, len = 0;
+    for (int32_t i = (int32_t)n - 1; i >= -1 && y >= 0; i--) {
+        if (i < 0 || log[i] == '\n') {
+            if (len > 0) {
+                char out[54];
+                for (int k = 0; k < len; k++) {
+                    out[k] = line[len - 1 - k];
+                }
+                moy_print(out, len, 2, y, 7);
+                y -= 8;
+            }
+            len = 0;
+        } else if (len < 53 && log[i] >= 32 && log[i] < 127) {
+            line[len++] = log[i];
+        }
+    }
+    return 1;
+}
+#else
+static int draw_halt(void) {
+    return 0;
+}
+#endif
+
 void draw(void) {
+    if (draw_halt()) {
+        return;
+    }
     static uint16_t shown[W * H];       // held by the console until draw returns
-    pthread_mutex_lock(&g_front_lock);
+    step_lock();
     memcpy(shown, g_front, sizeof(shown));
-    pthread_mutex_unlock(&g_front_lock);
+    step_unlock();
     moy_blit565(shown);
 }
 

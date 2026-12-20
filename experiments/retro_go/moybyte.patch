@@ -1,3 +1,16 @@
+diff --git a/components/retro-go/rg_display.c b/components/retro-go/rg_display.c
+index d1b6eac..f051e47 100644
+--- a/components/retro-go/rg_display.c
++++ b/components/retro-go/rg_display.c
+@@ -512,7 +512,7 @@ void rg_display_submit(const rg_surface_t *update, uint32_t flags)
+ bool rg_display_sync(bool block)
+ {
+     while (block && rg_task_messages_waiting(display_task_queue))
+-        continue; // We should probably yield?
++        rg_task_yield();
+     return !rg_task_messages_waiting(display_task_queue);
+ }
+ 
 diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
 index 9f077a6..9730332 100644
 --- a/components/retro-go/rg_system.c

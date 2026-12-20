@@ -4,7 +4,8 @@
         [--press FRAME:BUTTON ...] [--out DIR]
 
 Copies <core>.moy with ROM as its rom file into a fresh carts folder, opens
-it in the host Player as the native module (its full access consented),
+it in the host Player as the native module (its full access consented) or,
+with --wasm, as the wasm module,
 steps N frames of 1/60 s in real time (--fast: unpaced) and writes every K-th frame as DIR/frame_<n>.png,
 the console's own canvas read as RGB565. A press holds BUTTON (left, right,
 up, down, a, b, run) for the twelve frames from FRAME.
@@ -46,6 +47,7 @@ def main():
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--every", type=int, default=0)
     ap.add_argument("--press", action="append", default=[])
+    ap.add_argument("--wasm", action="store_true", help="the wasm module, not the native one")
     ap.add_argument("--fast", action="store_true", help="unpaced, as fast as the host runs")
     ap.add_argument("--out", default=os.path.join(HERE, "build", "frames"))
     args = ap.parse_args()
@@ -60,8 +62,16 @@ def main():
     dst = os.path.join(root, args.core + ".moy")
     shutil.copytree(os.path.join(HERE, args.core + ".moy"), dst)
     shutil.copy(args.rom, os.path.join(dst, "rom." + args.core))
+    if args.wasm:
+        for f in os.listdir(dst):
+            if f.endswith(".elf"):
+                os.remove(os.path.join(dst, f))
     with open(os.path.join(dst, "manifest.json")) as f:
         man = json.load(f)
+    if args.wasm:
+        man["moybyte"]["native"] = [c for c in man["moybyte"]["native"] if c != "host"]
+        with open(os.path.join(dst, "manifest.json"), "w") as f:
+            json.dump(man, f)
     os.makedirs(args.out, exist_ok=True)
 
     ws = no_unlock_banner(host_app.build_workstation(root))

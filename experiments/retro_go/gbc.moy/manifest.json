@@ -4,7 +4,7 @@
   "id": "local.retro_go_gbc",
   "runtime": "wasm",
   "main": "main.wasm",
-  "memory": 2,
+  "memory": 64,
   "canvas": "320x240",
   "fps": 60,
   "input": ["buttons"],
