@@ -9,7 +9,7 @@ The shell, the Editor and every app run with the VM up, and the P4s have no
 stop at all (`MOY_PLAY_KEEP_LEVER`, `native/moy_play/moy_play.h`). This
 document is the design; #386 holds the readings and the phases' state.
 How long each `moy_kalloc` block lives, and where that sends it, is
-`docs/memory_lifetimes_2026-12.md` (#456).
+`native/moy_kernel/memory_lifetimes_2026-12.md` (#456).
 
 ## 1. The problem
 
@@ -386,7 +386,7 @@ frame's drop meets would take several covers (#386 has the readings).
 | holder | today | in the ledger |
 |---|---|---|
 | gc heap areas | `MP_PLAT_ALLOC_HEAP` under the split reserve | HEAP blocks, pages (section 9) |
-| a compiled run's blocks, window, frame scratch and AOT load | `moy_kalloc`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the frame scratch is made inside the reserved room. The run's blocks are made the plain way: a run cut from the high end of PSRAM's largest free block left the Python heap's areas grown under it mid-heap at its end (the high end went in phase 2 of `docs/memory_lifetimes_2026-12.md`, #456) |
+| a compiled run's blocks, window, frame scratch and AOT load | `moy_kalloc`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the frame scratch is made inside the reserved room. The run's blocks are made the plain way: a run cut from the high end of PSRAM's largest free block left the Python heap's areas grown under it mid-heap at its end (the high end went in phase 2 of `native/moy_kernel/memory_lifetimes_2026-12.md`, #456) |
 | a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; its text the ELF loader's |
 | a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the PROCS row's blocks, the chunks adding bytes; a chunk or big block PSRAM refuses posts its shortfall |
 | a Lua service's heap | the same, on its own task | the same, posted from its own task |

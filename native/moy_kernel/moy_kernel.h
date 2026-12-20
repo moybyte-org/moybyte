@@ -201,7 +201,7 @@ const uint32_t *moy_kernel_stamps(void);
 // THE KERNEL'S SMALL-BLOCK POOL (moy_kernel.c) is THE REGION (moy_kmem.h):
 // the BOARD blocks, of any size, made at the start below every area a VM
 // holds, so a lasting block made while a VM is up does not split the free
-// run a VM's stop gives the next cart (#224, docs/memory_lifetimes_2026-12.md).
+// run a VM's stop gives the next cart (#224, native/moy_kernel/memory_lifetimes_2026-12.md).
 // A board that measured its region's use (moy_kernel.kpool()'s high water
 // beside its largest table) sizes it with MOY_KPOOL_REGION in its
 // mpconfigboard.h; another takes a MOY_KPOOL_SHARE'th of PSRAM and at least

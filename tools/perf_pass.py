@@ -69,7 +69,7 @@ and a P4's suite runs under the diag):
                     session is the residue; and THE MARK's alive RUN, BRIEF
                     and BOARD blocks made after the start (kalloc_late),
                     of which none that ends may outlive the session's runs
-                    (docs/memory_lifetimes_2026-12.md, THE GUARDS)
+                    (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS)
     ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
                     ledger's refusals, cache refusals, drops and strays
                     since the boot, the gc's growth stall and its longest
@@ -1031,7 +1031,7 @@ def owners_metrics(line):
     return out
 
 
-# THE REGION (docs/memory_lifetimes_2026-12.md, THE GUARDS): the kernel's
+# THE REGION (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): the kernel's
 # small-block pool (native/moy_kernel/moy_kmem.h), read with the PSRAM census
 # by call site outside it (kalloc_sites(2); an image from before the region
 # reads every booked block), PSRAM's total and THE MARK's alive blocks

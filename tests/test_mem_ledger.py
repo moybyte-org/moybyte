@@ -792,7 +792,7 @@ def test_a_need_the_caches_cannot_make_is_refused_naming_the_run_and_the_fix(s3_
 
 
 # -- THE REGION and THE MARK (native/moy_kernel/moy_kmem.h; G4 of
-# docs/memory_lifetimes_2026-12.md) -----------------------------------------
+# native/moy_kernel/memory_lifetimes_2026-12.md) -----------------------------------------
 
 
 @pytest.mark.parametrize("n,life,flags,region", [

@@ -4207,7 +4207,7 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
 
 @needs("headless")
 def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
-    """THE GUARDS (docs/memory_lifetimes_2026-12.md) over the suite's heap
+    """THE GUARDS (native/moy_kernel/memory_lifetimes_2026-12.md) over the suite's heap
     trace, exact, no band: after every test the kernel's small-block pool
     has missed no block since the boot, the PSRAM ledger's kinds only a run
     holds (PROCS, ELF, LANES) hold nothing, and no block made after the

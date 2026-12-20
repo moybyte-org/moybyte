@@ -20,7 +20,7 @@ the ledger counts as `stale` when the address is made again.
 A count that went down fails too, until its pin is lowered to it: that is
 what makes it a ratchet.
 
-Every moy_kalloc states its block's lifetime (docs/memory_lifetimes_2026-12.md,
+Every moy_kalloc states its block's lifetime (native/moy_kernel/memory_lifetimes_2026-12.md,
 THE GUARDS, G2): the argument is written at each call, the BRIEF and RUN
 claims are pinned per file, and the C library's own allocations only go
 down."""
@@ -242,7 +242,7 @@ def test_a_block_moy_kalloc_made_never_goes_to_heap_caps():
                      "a block of the region is not heap_caps'" % got)
 
 
-# -- THE LIFETIMES (docs/memory_lifetimes_2026-12.md, THE GUARDS: G2) ----------
+# -- THE LIFETIMES (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS: G2) ----------
 
 LIVES = ("MOY_LIFE_BOARD", "MOY_LIFE_KEPT", "MOY_LIFE_RUN", "MOY_LIFE_BRIEF")
 # Never ours to edit: vendored trees and the stager's copies.

@@ -1123,7 +1123,7 @@ def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path
     assert ws._modal_us is not None and "frame" not in vars(ws)
 
 
-# -- THE REGION (docs/memory_lifetimes_2026-12.md, THE GUARDS) ------------------
+# -- THE REGION (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS) ------------------
 
 
 def test_kpool_size_is_the_kernel_s():

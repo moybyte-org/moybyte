@@ -1,7 +1,7 @@
 """Each board's residue sites: the functions whose PSRAM census grows from a
 suite's start probe to its end probe (test_perf_drift_residue_sites_only_shrink;
 the Zeros', test_zy_the_kernel_region_and_the_runs_keep_nothing), pinned by
-hand from a whole suite's log, the landing pass's (docs/memory_lifetimes_2026-12.md,
+hand from a whole suite's log, the landing pass's (native/moy_kernel/memory_lifetimes_2026-12.md,
 THE GUARDS): a `-k` run's session is another session, with another residue.
 
 A site not on its board's list fails: a block a session makes and keeps,

@@ -2,7 +2,7 @@
 // block's lifetime and its placement written at the call (moy_kernel.h,
 // KERNEL DATA IS PSRAM).
 //
-// THE LIFETIMES (docs/memory_lifetimes_2026-12.md): every call states how
+// THE LIFETIMES (native/moy_kernel/memory_lifetimes_2026-12.md): every call states how
 // long its block lives, a moy_life_t, required and never 0 (a 0 is refused,
 // NULL):
 //   MOY_LIFE_BOARD  from its first use until the board restarts;
@@ -31,7 +31,7 @@
 // first frame, moy_kernel_boot_ok; a Zero's serving line), makes a table of
 // the RUN, BRIEF and BOARD blocks made after it that are alive, each by the
 // address of the call that made it (moy_kmem_late.h). At a quiescent desk no
-// RUN or BRIEF block is alive (docs/memory_lifetimes_2026-12.md, THE
+// RUN or BRIEF block is alive (native/moy_kernel/memory_lifetimes_2026-12.md, THE
 // GUARDS); a BOARD block made late is listed, as information. It is the C3's
 // one view of what a session made, where no ledger table keeps blocks.
 //

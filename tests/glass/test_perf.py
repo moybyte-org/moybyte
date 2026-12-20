@@ -309,7 +309,7 @@ LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 FELT = ("modal open frame", "modal close frame", "window drag fps", "window drag frame")
 
 # The region's figures the end probe records again as `end <name>`
-# (docs/memory_lifetimes_2026-12.md, THE GUARDS): what the session made it
+# (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): what the session made it
 # take and miss.
 KMEM_END = ("kpool high", "kpool misses")
 
@@ -393,7 +393,7 @@ def test_perf_drift_felt(end_probe):
     assert not worse, perf.worse_text(worse)
 
 
-# -- THE GUARDS (docs/memory_lifetimes_2026-12.md): exact, no band ------------------
+# -- THE GUARDS (native/moy_kernel/memory_lifetimes_2026-12.md): exact, no band ------------------
 
 
 @needs("console")

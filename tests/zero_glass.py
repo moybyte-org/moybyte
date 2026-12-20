@@ -538,7 +538,7 @@ OWNED = ("try:\n import moy_code\n print('CODE', repr(moy_code.stats()))\n"
          "except (ImportError, AttributeError):\n print('CODE None')\n"
          "try:\n import moycore\n print('LUA', repr(moycore.svc_budget()[1]))\n"
          "except (ImportError, AttributeError):\n print('LUA None')\n"
-         # THE REGION (docs/memory_lifetimes_2026-12.md, THE GUARDS): the
+         # THE REGION (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): the
          # kernel's pool and PSRAM census (perf_pass.KMEM_READ), and the
          # PSRAM the kinds only a run holds hold (perf_pass.RUN_KINDS)
          "try:\n import moy_mem\n _h = [moy_mem.held(getattr(moy_mem, k)) "
