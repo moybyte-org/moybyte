@@ -469,7 +469,7 @@ def a_lua_run_folds_to_the_glass_in_front(board, title="Brick Siege Lua", second
 
 @needs("console")
 def test_a_cart_runs_and_exits(board):
-    cart_runs_and_exits(board, "star", title="Star Catcher", **_door())
+    cart_runs_and_exits(board, "Star Catcher", title="Star Catcher", **_door())
 
 
 @needs("console", "lua")
