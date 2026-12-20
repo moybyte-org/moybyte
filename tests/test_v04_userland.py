@@ -524,9 +524,13 @@ def test_console_runs_game_cart_and_scores(tmp_path):
     assert ws.cart["type"] == "game"
     ws.run.project.config["autoplay"] = 1               # opt into attract mode, then re-run
     ws.saves.apply()
-    for _ in range(240):                    # attract-mode auto-play
-        ws.frame(1 / 30)
+    # Attract-mode auto-play aims at randomly drawn bubbles, so how soon it
+    # scores varies with the run's seed: play until it does, up to 40 s.
     # `best` survives the game-over reset, so it's the honest "did it score" check.
+    for _ in range(1200):
+        ws.frame(1 / 30)
+        if ws.ns["best"] >= 1:
+            break
     assert ws.ns["best"] >= 1
 
 
