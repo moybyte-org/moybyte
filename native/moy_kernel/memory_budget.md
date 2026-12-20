@@ -8,6 +8,8 @@ stop undoes such work, which is true only while a compiled game runs in front.
 The shell, the Editor and every app run with the VM up, and the P4s have no
 stop at all (`MOY_PLAY_KEEP_LEVER`, `native/moy_play/moy_play.h`). This
 document is the design; #386 holds the readings and the phases' state.
+How long each `moy_kalloc` block lives, and where that sends it, is
+`docs/memory_lifetimes_2026-12.md` (#456).
 
 ## 1. The problem
 

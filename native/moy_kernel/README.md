@@ -179,6 +179,10 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   `native/moy_kernel/memory_budget.md`).** It reverses 2026-09-27's "no interim
   memory mechanism": the VM stop undoes such work only while a compiled game
   runs in front, and the shell and the Editor run with the VM up.
+- **Every kernel block states how long it lives (2026-12-20, #456,
+  `docs/memory_lifetimes_2026-12.md`).** `moy_kalloc` takes a lifetime beside
+  its placement; a block that lasts stays out of the general heap, and the
+  on-glass suite names by call site a block that breaks the rule.
 - **Not built, by decision (2026-09-27):** a retained widget tree, in any
   language (`docs/surface_model_v1.md` L7); a soft-reset backstop; raising
   the gc heap's reserve (declined 2026-09-26, #158; `MOYBYTE_GC_SPLIT_KEEP`). A fixed region for
