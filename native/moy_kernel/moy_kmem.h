@@ -32,8 +32,9 @@
 // the RUN, BRIEF and BOARD blocks made after it that are alive, each by the
 // address of the call that made it (moy_kmem_late.h). At a quiescent desk no
 // RUN or BRIEF block is alive (native/moy_kernel/memory_lifetimes_2026-12.md, THE
-// GUARDS); a BOARD block made late is listed, as information. It is the C3's
-// one view of what a session made, where no ledger table keeps blocks.
+// GUARDS); a BOARD block made late is listed, as information. A board without
+// PSRAM keeps no table: the C3's one internal heap has no bytes to spare for
+// it (a 32-row table cost 1.7 KB at a claim, which then refused SSH).
 //
 // moy_kalloc(n, life, flags) tries, in order:
 //   the region           for a block moy_kmem_route sends there;

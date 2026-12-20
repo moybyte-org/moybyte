@@ -4215,8 +4215,8 @@ def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
     native/moy_kernel/moy_kmem.h) is alive; the functions whose PSRAM census
     grew from a stretch's first look to its last are on the board's pinned
     residue (tests/glass/residue_pins.py): one not on it fails, a pinned one
-    not found warns. The C3 keeps no pool, ledger or census: its mark's
-    table is its one check, and an image with none of them skips."""
+    not found warns. The C3 keeps no pool, ledger, census or mark's table,
+    and an image with none of them skips."""
     from glass import residue_pins
     import prof_sample
     # a look's KMEM: (pool, census, PSRAM total, the mark's table, the run

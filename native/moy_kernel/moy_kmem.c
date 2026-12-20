@@ -313,24 +313,22 @@ void moy_kfree(void *p) {
     heap_caps_free(p);
 }
 
-// THE MARK (moy_kmem.h): its table in PSRAM, or the one internal heap where
-// there is none; a board where it cannot be made keeps none (moy_kmem_late
-// says -1, as before the mark).
-#ifdef MOY_HAS_PSRAM
+// THE MARK (moy_kmem.h): its table in PSRAM. A board without PSRAM keeps
+// none, as a board where it cannot be made: moy_kmem_late says -1, as before
+// the mark.
 #define LATE_SLOTS 1024u
-#else
-#define LATE_SLOTS 32u
-#endif
 
 void moy_kmem_mark(void) {
+    #ifdef MOY_HAS_PSRAM
     if (s_late != NULL) {
         return;
     }
-    late_table_t *t = kalloc(late_bytes(LATE_SLOTS), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+    late_table_t *t = kalloc(late_bytes(LATE_SLOTS), MOY_KMEM_PSRAM);
     if (t != NULL) {
         late_init(t, LATE_SLOTS);
         s_late = t;
     }
+    #endif
 }
 
 int moy_kmem_late(moy_kmem_late_row_t *out, int max, uint32_t *lost) {

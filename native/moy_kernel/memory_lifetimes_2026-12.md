@@ -190,9 +190,10 @@ The census sees blocks of `MOY_MEM_ROW_MIN` and up, and an unowned block has
 no site. The region is one ledger entry and its blocks are its own: the
 residue census reads PSRAM outside it (`moy_kernel.kalloc_sites(2)`,
 `memory_budget.md` decision 1), since a lasting block in the region is where
-it belongs. Assertion 2's lifetimes half reads THE MARK's table, which the C3
-keeps too (a smaller one, in its one heap, at no static DRAM): it is the C3's
-one view of what a session made, where no ledger table keeps blocks.
+it belongs. Assertion 2's lifetimes half reads THE MARK's table, which a board
+without PSRAM does not keep: the C3's one internal heap had no room for even
+a 32-row one (it cost 1.7 KB at a claim, and SSH was refused for want of it),
+so the C3 has no view of what a session made.
 
 **G4, host.** `tests/test_mem_ledger.py` over the fake heap: the routing of
 section 2.
@@ -255,8 +256,8 @@ once with `tools/perf_accept.py` and its reason. #456 carries the checklist.
   unchanged, because nothing routes differently.
 - **1b. The routing and the region's size.** `BOARD` alone to the region
   (section 1); `MOY_KMEM_SMALL` deleted; `moy_kmem_mark()` on every board and
-  its table of the `RUN`, `BRIEF` and `BOARD` blocks made after it, the C3's
-  included; G4; each measured board's region define (`MOY_KPOOL_REGION`:
+  its table of the `RUN`, `BRIEF` and `BOARD` blocks made after it on every
+  PSRAM board; G4; each measured board's region define (`MOY_KPOOL_REGION`:
   high water plus its largest table plus headroom). Done when, on every PSRAM board, the region misses nothing, no `RUN`
   or `BRIEF` block is alive at the quiescent desk, the residue list is no
   longer than phase 0's and `memory_cycle` holds; on the C3, the suite is green
