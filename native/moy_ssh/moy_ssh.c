@@ -135,6 +135,18 @@ void *moy_ssh_calloc(size_t n, size_t size) {
     return h + 1;
 }
 
+void *moy_ssh_keep(size_t n) {
+    int was = g != NULL ? g->lasting : 1;
+    if (g != NULL) {
+        g->lasting = 1;
+    }
+    void *p = moy_ssh_calloc(1, n);
+    if (g != NULL) {
+        g->lasting = was;
+    }
+    return p;
+}
+
 void moy_ssh_free(void *p) {
     if (p == NULL) {
         return;

@@ -134,5 +134,8 @@ void moy_ssh_cli_stop(void);
 
 void *moy_ssh_calloc(size_t n, size_t size);
 void moy_ssh_free(void *p);
+// A zeroed block kept until reboot (a role's state, made once): the server's
+// own, not a session's (native/moy_kernel/moy_kmem.h, THE MARK).
+void *moy_ssh_keep(size_t n);
 
 #endif // MOY_SSH_H
