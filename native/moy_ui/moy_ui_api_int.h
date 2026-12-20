@@ -12,7 +12,11 @@
 
 #include "moy_kmem.h"
 
-#define KEPT_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+// An instance's tables, kept from their first use: the main instance's for
+// the board's life (nothing frees it), in the region (moy_kmem.h).
+#define KEPT_ALLOC(I, n) ((I) == moy_ui_inst_main()                                   \
+    ? moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)           \
+    : moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK))
 #define KEPT_FREE(p) moy_kfree(p)
 
 #include "moy_ui_api.h"

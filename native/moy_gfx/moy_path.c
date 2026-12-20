@@ -18,10 +18,11 @@
 #include "moy_path_faces.h"
 
 // The scratch (a row's coverage and a glyph's edges) is PSRAM where the
-// board has it, as moy_shape's caches are: kept, grown on need.
+// board has it, as moy_shape's caches are: kept, grown on need, in the region
+// (moy_kmem.h), since its first use and each growth come while a VM runs.
 #include "moy_kmem.h"
 
-#define PATH_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define PATH_ALLOC(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 #define PATH_FREE(p) moy_kfree(p)
 
 #define ONE 64                  // 26.6: a pixel
