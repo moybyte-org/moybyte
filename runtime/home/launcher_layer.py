@@ -80,7 +80,7 @@ from home_details import HomeDetails
 from home_search import HomeSearch
 from layers import Layer
 from home_carousel import Carousel
-from home_grid import PSEUDO_TILE_TYPES
+from home_grid import PSEUDO_TILE_TYPES, CHANGES
 
 
 # The home layer's own words: the chevron's tooltip.
@@ -1336,7 +1336,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         ws = self.ws
         if verb in ("play", "open"):
             ws.defer(self._launch)   # #184: start behind the paint
-        elif verb == "change":
+        elif verb in CHANGES:
             ws.defer(self._change)
         elif verb == "new":
             ws.defer(self._new)
@@ -1403,7 +1403,7 @@ class HomeWindowLayer(LauncherHomeLayer):
         2026-10-31): the game in a desk window, where a desk play is full
         screen."""
         out = LauncherHomeLayer._desk_verbs(self)
-        if self.grid.tab == "make" and "change" in out:
+        if self.grid.tab == "make" and ("change" in out or "inside" in out):
             out = list(out)
             out.insert(min(2, len(out)), "window")
         return out

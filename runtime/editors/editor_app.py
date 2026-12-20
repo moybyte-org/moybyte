@@ -5,6 +5,8 @@
 #   EditorApp.bar_zone   the head row lent to the bar: tabs or workspaces, UNDO/REDO, PLAY
 #   EditorApp._activate_zone_tab  what a cell of the head row asks
 #   EditorApp.save_tab   route one tab's commit to its owner
+#   EditorApp.edited     whether the open project changed in RAM (a read-only one's test)
+#   EditorApp.refuse_edit  a read-only project's edit taken back, Make my own offered (`offer_own`)
 #   EditorApp.open_theme  the theme mode: a theme package's Config
 """The EDITOR app (Stage 3 of docs/history/shell_ux_technical_plan_v1.md).
 
@@ -112,6 +114,11 @@ _TAB_LAYOUT_UI = {
 # (ELF) run is handed none of them (docs/os_2026-11/tiers.md section 1).
 # "mine" is the Config tab's Make it mine cards.
 _UNREAD = {"wasm": ("scene",), "elf": ("paint", "map", "scene", "music", "mine")}
+# What the Editor says over a read-only project's edit (`refuse_edit`): a
+# shipped cart its manifest flags is looked inside, and changed only as the
+# user's own copy.
+SHIPPED_TITLE = "This is a Moybyte cart"
+SHIPPED_LINE = "Make your own copy to change it."
 
 
 def _tier(cart):
@@ -336,7 +343,8 @@ class EditorApp:
         return self._editor[1]
 
     def _set_editor(self, path, field):
-        self.ws.with_sd(lambda: _carts.set_editor(path, field))
+        if not self.project.read_only:
+            self.ws.with_sd(lambda: _carts.set_editor(path, field))
         self._editor = (path, field)
 
     def enter_junior(self):
@@ -1248,6 +1256,47 @@ class EditorApp:
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
 
+    def edited(self):
+        """Whether the open project changed in RAM since its files were read or
+        written: an editor core's `dirty` (the flag each core sets where it
+        mutates its document, `_tab_is_clean`), a tile flag toggled, or
+        Config's values apart from the cart's. What a read-only project
+        (`ProjectStore.read_only`) asks after each input (`HistoryRouter.idle_tick`)."""
+        ws = self.ws
+        proj = self.project
+        if proj is None or not proj.cart:
+            return False
+        if getattr(ws.editor, "dirty", False) or proj.flags_dirty:
+            return True
+        if proj.config is not None and proj.config != (proj.cart.get("cfg") or {}):
+            return True
+        # the sheet and the map as built, never built here by a read
+        if getattr(proj._sheet, "dirty", False) or getattr(proj._tilemap, "dirty", False):
+            return True
+        for ui, core in (("block_ui", "blocks_ed"), ("scene_ui", "sceneedit"),
+                         ("music_ui", "musicedit")):
+            if getattr(getattr(ws.built(ui), core, None), "dirty", False):
+                return True
+        return False
+
+    def refuse_edit(self):
+        """A read-only project's edit (`edited`), taken back: the cart's files
+        adopted again over it (`HistoryRouter.reload_files`), and the card
+        saying it is a Moybyte cart, whose Make my own opens the user's own
+        copy (`Home.make_own`)."""
+        self._pending = []
+        self.ws.history.reload_files()
+        self.offer_own()
+
+    def offer_own(self):
+        """The card a read-only project answers an edit with: it is a Moybyte
+        cart, Not now and Make my own (`Home.make_own`), which opens the
+        user's own copy of it to change."""
+        ws = self.ws
+        cart = ws.cart
+        ws.confirm.ask_close(SHIPPED_TITLE, SHIPPED_LINE, lambda: ws.home.make_own(cart),
+                             verb="make_own")
+
     def _code_is_src(self, ed, src):
         """Whether the Code tab's lines are `src`, the persisted source: the
         compare a switch and every commit path ask, kept while the editor's
@@ -1350,6 +1399,8 @@ class EditorApp:
         ws = self.ws
         if tab in THEME_TABS:
             return self.theme is not None and self.theme.save()
+        if self.project is not None and self.project.read_only:
+            return False             # a shipped app looked inside writes nothing
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
         if tab == "code":

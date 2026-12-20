@@ -76,10 +76,10 @@ def _with_cron(rec, json):
 KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
 # The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
 STARTER = "moybyte.moys_jump.moy"
-# The shipped carts (their folders) that open in the Editor as the user's own
-# copy (`Home.own_copy`), never in place: the starter, and Calc, the pilot of
-# shipped apps a user makes their own (#452).
-OWN_COPY = (STARTER, "moybyte.calc.moy")
+# The shipped apps (their folders) Apps offers Look inside on, as it offers
+# Change on the user's own: Calc, the pilot of shipped apps a user makes
+# their own (#452).
+INSIDE_APPS = ("moybyte.calc.moy",)
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
 
@@ -258,16 +258,18 @@ class Home:
         self.go_home()
 
     def change_selected(self, grid=None):
-        """CHANGE (visual identity v1 Sections 1.2-1.3): open `grid`'s (the home's
-        by default) selected cartridge IN PLACE in the Studio/Editor, landing on
-        Config (or the gentlest editable tab when the cart has no edit schema --
-        editor_app.open decides, deterministically per project). The bridge from
-        playing to making: same Project, same persistence path, never a surprise
-        duplicate (COPY stays an explicit Make verb). The carts `OWN_COPY`
-        names are the exception (`edit`): Moy's Jump, everyone's first play,
-        and Calc, the pilot of shipped apps (#452), open as the user's own copy
-        and the built-in stays as it shipped (docs/junior_learning_2026-12.md
-        §3.12). No-op for the "+ New" card (one verb: its tap)."""
+        """CHANGE, and a flagged cart's LOOK INSIDE (visual identity v1
+        Sections 1.2-1.3): open `grid`'s (the home's by default) selected
+        cartridge in the Editor (`edit`), landing on Config (or the gentlest
+        editable tab when the cart has no edit schema -- editor_app.open
+        decides, deterministically per project). The user's own opens IN
+        PLACE: same Project, same persistence path, never a surprise
+        duplicate (COPY stays an explicit verb); so does every shipped cart
+        but two kinds: Moy's Jump, which opens as the user's own copy
+        (`edit`, docs/junior_learning_2026-12.md §3.12), and one its
+        manifest flags `read_only` (the shell's apps), which opens
+        read-only, its Make my own the one way to change it (owner,
+        2026-12-20, #452). No-op for the "+ New" card (one verb: its tap)."""
         ws = self.ws
         sel = (grid or ws.launcher).selected()
         if sel is None or sel.get("type") in PSEUDO_TILE_TYPES:
@@ -275,9 +277,13 @@ class Home:
         self.edit(sel)
 
     def edit(self, cart):
-        """Open `cart` in the Editor: in place, or, for a cart `OWN_COPY`
-        names, the user's own copy of it (`own_copy`); nothing where that
-        copy cannot be made."""
+        """Open `cart` in the Editor: to change in place, Moy's Jump
+        (`STARTER`) as the user's own copy of it (`own_copy`, made once and
+        remembered), and a shipped cart its manifest flags (the shell's
+        apps) read-only (`Workstation.looks_inside`): an edit there is taken
+        back and offers Make my own (`make_own`), so a look leaves no copy
+        behind and the shipped app stays as it shipped, its updates still
+        its own."""
         if self.copies_own(cart):
             cart = self.own_copy(cart)
             if cart is None:
@@ -285,9 +291,22 @@ class Home:
         self.ws.open_in_editor(cart)
 
     def copies_own(self, cart):
-        """Whether `cart` is a shipped cart the Editor opens only as the
-        user's own copy (`OWN_COPY`)."""
-        return _folder(cart) in OWN_COPY
+        """Whether `cart` is Moy's Jump, whose Change opens the user's own
+        copy (`STARTER`, docs/junior_learning_2026-12.md §3.12)."""
+        return _folder(cart) == STARTER
+
+    def make_own(self, cart):
+        """Make my own: the user's own copy of the shipped `cart`
+        (`own_copy`), opened in the Editor to change; nothing where none
+        could be made."""
+        own = self.own_copy(cart)
+        if own is not None:
+            self.ws.open_in_editor(own)
+
+    def inside_app(self, cart):
+        """Whether `cart` is a shipped app Apps offers Look inside on
+        (`INSIDE_APPS`)."""
+        return _folder(cart) in INSIDE_APPS
 
     # -- the home in a window (the desk's PROJECTS) --------------------------
 
