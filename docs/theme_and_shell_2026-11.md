@@ -1590,6 +1590,11 @@ window is the Projects window's **Play**, a Make card's third button, which
 runs the cart in a window from the start. The Editor's playtest stands
 docked in its Run slot and is the Editor's: closing the Editor ends it, as
 the pause card's Quit does, and it never stands on the desk alone (#354).
+An app cart (Notes, the user's copy of Calc) is no playtest: its Play opens
+it in a desk window of its own, as the desk's tile does, at the size its
+original was designed for, the Editor left standing, and Play again runs it
+again there (`Spine.play`, intent "own"); a handheld runs it full
+screen, as it runs a game.
 While the Editor is off the glass (its chip, HOME, another screen) the
 playtest waits hidden in it, its run held by the Player's pause, and goes on
 in its slot when the Editor comes back, as it does when a workspace with no

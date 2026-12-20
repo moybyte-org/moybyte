@@ -110,8 +110,9 @@ class _Win:
         self.dock_off = None          # docked: its corner from its host's
                                       # content corner, which it follows
         self.own = False              # a game moved out by the pause card's
-                                      # Play in a window: never docked, and
-                                      # no Editor's playtest (it outlives one)
+                                      # Play in a window, or an app cart the
+                                      # Editor played: never docked, and no
+                                      # Editor's playtest (it outlives one)
         self.corner = 0               # full screen: where its controls start
         self.dimmed = False           # its content's surface dims under a modal
                                       # (`WindowedWM.install_window`)

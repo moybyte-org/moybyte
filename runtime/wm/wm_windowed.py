@@ -218,8 +218,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # entry point already carries that meaning, so the caller stamps it here
         # rather than the kid choosing a scale: Editor PLAY -> "dev", everything
         # else -> "play". Read ONCE, when the player window is created; a window
-        # the kid has since resized is never re-sized under them.
+        # the kid has since resized is never re-sized under them. An app cart
+        # the Editor plays opens as a desk play does, in a window of its own
+        # (`play_own`, the window's `own`).
         self.play_intent = "play"
+        self.play_own = False
         self._drag = None             # (kind, grab_dx, grab_dy) while dragging
         self._rest = None             # a released drag's tuple, and the painted
         self._rest_end = 0            # frame it ends before (`_gesture`)
@@ -991,12 +994,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def set_play_intent(self, intent):
         """Record WHY the next cart run is starting -- "dev" (a playtest launched
-        from the Editor) or "play" (the desk/home). Only the player window's
-        DEFAULT size reads it; see _win_size."""
+        from the Editor), "play" (the desk/home) or "own" (an app cart the
+        Editor plays: a desk play's window, of its own, never docked in the
+        Editor). Only the player window's DEFAULT size reads the first two;
+        see _win_size."""
         self.play_intent = intent if intent == "dev" else "play"
+        self.play_own = intent == "own"
         win = self.windows.get("desktop")
         if win is not None:
-            win.own = False               # a new run is its caller's again
+            win.own = self.play_own       # a new run is its caller's again
 
     def _win_size(self, key, full, fs):
         """Default window OUTER size per window slot: on a desk, the apps the
@@ -1062,7 +1068,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if kind in self._refused:
             return None
         try:
-            return self._make_window(kind, kind, depth, warm)
+            win = self._make_window(kind, kind, depth, warm)
+            if kind == "desktop":
+                win.own = self.play_own
+            return win
         except MemoryError as exc:
             print("Moybyte window refused:", kind, _err_text(exc))
         self._refused.append(kind)

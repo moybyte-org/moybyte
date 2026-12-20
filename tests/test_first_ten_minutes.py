@@ -1021,6 +1021,73 @@ def test_calc_opens_in_the_editor_as_the_users_own_app(tmp_path):
     assert opened[-1] == own["path"] and len(opened) == 3, opened
 
 
+def _frames(drv, n):
+    for _ in range(n):
+        drv.frame(1 / 30)
+
+
+def test_the_editor_plays_an_app_in_a_window_of_its_own(tmp_path):
+    """Play on the user's copy of Calc, an app, on a desk: the app opens in
+    a desk window of its own at Calc's size, as the desk opens it, never in
+    the Editor's Game pane, and the Editor stays open with Play, not Stop;
+    Play again runs it again in that window, in front. A game the Editor
+    plays stays its playtest, in the Game pane."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ship_shelf(ws, "device")
+    drv = host_app.ConsoleDriver(ws)
+    _frames(drv, 20)
+    ws.home.open_desk()
+    _frames(drv, 10)
+    calc = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.calc.moy"))
+    ws.home.edit(calc)
+    _frames(drv, 30)
+    wm = ws.wm
+    starts = []
+    start = ws.start
+    ws.start = lambda *a, **k: starts.append(1) or start(*a, **k)
+    ws.editor_app.open_zone_tab("play")
+    _frames(drv, 40)
+    win = wm.windows["desktop"]
+    assert win.own and win.docked is None and "menu" in wm.windows
+    assert wm.playtest() is None and not ws.editor_app.playing()
+    assert (win.w, win.h) == wm._open_size("calc", 1), (win.w, win.h)
+    assert wm.focus_key == "desktop" and starts
+    wm.move_focus("menu")
+    n = len(starts)
+    ws.editor_app.open_zone_tab("play")
+    _frames(drv, 20)
+    assert len(starts) > n and wm.windows["desktop"] is win and win.own
+    assert wm.focus_key == "desktop" and wm.z_order[-1] == "desktop"
+    ws.spine.exit_to_caller()
+    _frames(drv, 10)
+    assert "desktop" not in wm.windows and wm.focus_key == "menu"
+    ws.open_in_editor(ws.home.own_starter())
+    _frames(drv, 30)
+    ws.editor_app.open_zone_tab("play")
+    _frames(drv, 40)
+    assert wm.playtest() is not None and ws.editor_app.playing()
+
+
+def test_an_app_the_editor_plays_on_a_handheld_runs_full_screen(tmp_path):
+    """Where there is no desk (the T-Deck's 320x240), Play runs the user's
+    copy of Calc as it runs a game there: full screen, the Editor its
+    caller."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ship_shelf(ws, "device")
+    drv = host_app.ConsoleDriver(ws)
+    _frames(drv, 20)
+    calc = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.calc.moy"))
+    ws.home.edit(calc)
+    _frames(drv, 20)
+    ws.editor_app.open_zone_tab("play")
+    _frames(drv, 30)
+    assert ws.wm.top_kind() == "desktop" and ws.run.player.is_app()
+    ws.spine.exit_to_caller()
+    _frames(drv, 10)
+    assert ws.wm.top_kind() == "menu"
+
+
 def test_the_users_copy_wears_the_icon_of_the_app_it_copies(tmp_path):
     """The desk's tile for the user's copy of Calc wears Calc's icon, by
     the row that keeps the copy (`Home.original_id`); a cart of the user's
