@@ -770,13 +770,12 @@ class Consent:
     read once and written on every change, and the checks of this console:
     `services()` answers the services it holds.
 
-    What it keeps in RAM is a row of the spine's own (`moy_spine.Settings`,
-    never saved), made with it: the records live in C, and each read makes
-    the dict it needs for that moment. Kept as a Python dict, a record a
-    cart's install or first run made was a dict, a list and strings on the
-    gc heap for the rest of the boot, wherever the heap had room then; kept
-    as one string, that string was made again at each write (#456's gc walk
-    found both splitting the P4's top area)."""
+    What it keeps in RAM is rows of the spine's own (`moy_spine.Settings`,
+    never saved), one per app, made with it: the records live in C, and a
+    read makes the one record it asks for. Kept as a Python dict, a record
+    a cart's install or first run made was a dict, a list and strings on
+    the gc heap for the rest of the boot, wherever the heap had room then
+    (#456's gc walk found them splitting the P4's top area)."""
 
     def __init__(self, store, services=None, key=KEY, saving=None, changed=None):
         self._store = store
@@ -784,7 +783,8 @@ class Consent:
         self._key = key
         self._saving = saving         # () -> the store's stepped save (SystemStore.save_steps)
         self._changed = changed       # (aid) -> None: an app's permissions changed (`regrant`)
-        self._ram = _Rows(None)       # the records read last, in its row `key`
+        self._ram = _Rows(None)       # each app's record, by app id
+        self._read = False            # whether `_ram` holds the store's records
 
     def check(self, cart, install=False):
         """`check` for `cart` on this console: at launch under its record
@@ -815,33 +815,45 @@ class Consent:
         rec = self.get(app_id(cart))
         return UNASKED if asks_first(cart, rec) else rec
 
+    def _rows(self):
+        """`_ram`, holding the store's records: read from it at the first ask."""
+        if not self._read:
+            try:
+                d = self._store.get(self._key)
+            except Exception:  # noqa: BLE001 -- an unreadable slot is no record
+                d = None
+            d = d if isinstance(d, dict) else {}
+            gone = [aid for aid in d if _is_addon(aid)]
+            for aid in gone:
+                del d[aid]
+            self._keep(d)
+            if gone:
+                self._store.set(self._key, d)
+        return self._ram
+
+    def _keep(self, d):
+        ram = self._ram
+        for aid in ram.keys():
+            if aid not in d:
+                ram.delete(aid)
+        for aid, rec in d.items():
+            ram.set(aid, rec, False)
+        self._read = True
+
     def _all(self):
         """The records, a dict made for the caller: changing it changes
         nothing until `_put` or `_put_steps`."""
-        d = self._ram.get(self._key)
-        if d is not None:
-            return d
-        try:
-            d = self._store.get(self._key)
-        except Exception:  # noqa: BLE001 -- an unreadable slot is no record
-            d = None
-        d = d if isinstance(d, dict) else {}
-        gone = [aid for aid in d if _is_addon(aid)]
-        for aid in gone:
-            del d[aid]
-        self._ram.set(self._key, d, False)
-        if gone:
-            self._put(d)
-        return d
+        ram = self._rows()
+        return {aid: ram.get(aid) for aid in ram.keys()}
 
     def load(self):
         """The records read again from the store now: a console's start,
         once the store's rows are loaded and before its desk is idle."""
-        self._ram.delete(self._key)
-        self._all()
+        self._read = False
+        self._rows()
 
     def _put(self, d):
-        self._ram.set(self._key, d, False)
+        self._keep(d)
         self._store.set(self._key, d)
 
     def _put_steps(self, d):
@@ -850,22 +862,23 @@ class Consent:
         if self._saving is None:
             self._put(d)
             return
-        self._ram.set(self._key, d, False)
+        self._keep(d)
         self._store.set(self._key, d, False)
         yield from self._saving()
 
     def get(self, aid):
         """The record for app id `aid`, or None."""
-        return _entry(self._all().get(aid))
+        return _entry(self._rows().get(aid)) if aid else None
 
     def ids(self):
         return sorted(self.records())
 
     def records(self):
         """Every record, by app id."""
+        ram = self._rows()
         out = {}
-        for aid, v in self._all().items():
-            rec = _entry(v)
+        for aid in ram.keys():
+            rec = _entry(ram.get(aid))
             if rec is not None:
                 out[aid] = rec
         return out
@@ -877,7 +890,7 @@ class Consent:
         `push_cart.consent_give_back`). Each app whose record moved is
         regranted; returns their ids."""
         old = self.records()
-        self._ram.delete(self._key)
+        self._read = False
         new = self.records()
         moved = sorted(a for a in set(old) | set(new) if old.get(a) != new.get(a))
         if self._changed is not None:

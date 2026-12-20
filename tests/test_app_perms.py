@@ -288,7 +288,7 @@ def _held(c):
 
 def test_the_records_keep_no_object_for_each_app():
     """Each cart installed or made here adds a record, and what the records
-    keep in RAM is a row in C (`moy_spine.Settings`): a dict, a list and
+    keep in RAM is rows in C (`moy_spine.Settings`): a dict, a list and
     strings per app, kept for the boot wherever the gc heap had room, split
     its free space (#456). Reads answer the same."""
     sizes = {}
