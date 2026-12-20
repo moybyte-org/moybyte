@@ -1021,6 +1021,25 @@ def test_calc_opens_in_the_editor_as_the_users_own_app(tmp_path):
     assert opened[-1] == own["path"] and len(opened) == 3, opened
 
 
+def test_the_users_copy_wears_the_icon_of_the_app_it_copies(tmp_path):
+    """The desk's tile for the user's copy of Calc wears Calc's icon, by
+    the row that keeps the copy (`Home.original_id`); a cart of the user's
+    own that copies nothing keeps its own id."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ship_shelf(ws, "device")
+    calc = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.calc.moy"))
+    own = ws.home.own_copy(calc)
+    assert ws.home.original_id(own) == "moybyte.calc"
+    assert ws.home.original_id(calc) == "moybyte.calc"
+    desk = ws.wm._backdrop_layer
+    key = next(k for k, _l, c in desk._icon_catalog() if c is not None and c["path"] == own["path"])
+    assert key == own["id"] and desk._icon_of(key, own) == "calc"
+    other = ws.carts.dup(calc)
+    assert ws.home.original_id(other) == other["id"]
+    assert desk._icon_of(other["id"], other) == other["id"]
+
+
 @pytest.mark.parametrize("renamed", [False, True])
 def test_a_copy_made_before_the_row_is_adopted(tmp_path, renamed):
     """A console set up before `starter_copy` was kept has the kid's copy of

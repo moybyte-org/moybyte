@@ -1006,8 +1006,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return _desk_size(key, fs)
         if key == "desktop" and self.ws.run.app_window_canvas:
             # a window-bound app cart (Notes): its designed size, by the
-            # last part of its id, else the default panel below
-            cid = str((self.ws.cart or {}).get("id") or "")
+            # last part of its id (its original's, for the user's copy of
+            # a shipped app: `Home.original_id`), else the default panel below
+            cid = self.ws.home.original_id(self.ws.cart)
             key = cid[cid.rfind(".") + 1:] or key
             if _layout_base.metric_class() == _layout_base.DESK and key in DESK_SIZES:
                 return _desk_size(key, fs)

@@ -2288,7 +2288,8 @@ Games and Mine do not overlap: a cart the kid made or took to make their own
 is Mine's, not Games'. Nor do Mine and Apps: the user's own app (a copy of
 Calc) is an app, beside the shipped one on Apps and the desk's column. CHANGE
 on a cart `OWN_COPY` names (Moy's Jump, Calc) opens the user's own copy of it,
-made on the first and remembered (`Home.own_copy`); the shipped cart stays as
+made on the first and remembered (`Home.own_copy`), and its desk tile wears
+its original's icon (`Home.original_id`); the shipped cart stays as
 it shipped, and the Make tab's tap on it does the same. **The selected card's verbs beyond its tap are one
 list** (`LauncherHomeLayer.card_verbs`): its favourite star (#105), CHANGE
 with COPY beside it, and Make's DEL. Every input reaches the whole list

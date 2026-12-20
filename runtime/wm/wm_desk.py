@@ -643,14 +643,24 @@ class _BackdropLayer(Layer):
         ix = {}
         for key, label, cart in self._catalog:
             pic = desk_ui.ui.image.own(key)
-            ix[repr(pic)] = (key, cart)
-            v = _tile_fill(tiles, key)
+            icon = self._icon_of(key, cart)
+            ix[repr(pic)] = (icon, cart)
+            v = _tile_fill(tiles, icon)
             rows.append(dict(k=key, label=label, fill="" if v is None else _hex(v), pic=pic))
         s.tiles = rows
         s.tone = "#FFFFFF" if ws.look.wallpaper_id is not None else ""
         s.side = _layout_base.metric("tile", fs)
         s.pitch = _layout_base.metric("tile_cell", fs)
         self._pic_ix = ix
+
+    def _icon_of(self, key, cart):
+        """The icon tile `key` wears: its key's, else, for an app cart
+        keyed by its whole id, the slot its original's id's last part names
+        (`Home.original_id`: the user's copy of Calc wears Calc's)."""
+        if cart is None or _iconsets.slot_of(key) is not None:
+            return key
+        tail = self.ws.home.original_id(cart).rsplit(".", 1)[-1]
+        return tail if tail in _iconsets.SLOT else key
 
     def _tile_picture(self, node, pic, r):
         """A tile's icon (the engine's picture call, `r` its square -- 24 of

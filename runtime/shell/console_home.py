@@ -412,6 +412,24 @@ class Home:
         kept[folder] = own
         rows.set("own_copies", kept)
 
+    def original_id(self, cart):
+        """The id of the shipped cart `cart` is the user's own copy of, as
+        `own_copy`'s rows keep it, else `cart`'s own: the id whose last part
+        names the icon its desk tile wears and the size its window opens at
+        (a copy of Calc wears Calc's)."""
+        folder = _folder(cart)
+        rows = self.ws.system
+        shipped = STARTER if folder and rows.get("starter_copy") == folder else None
+        kept = rows.get("own_copies")
+        if folder and shipped is None and isinstance(kept, dict):
+            for k, v in kept.items():
+                if v == folder:
+                    shipped = k
+                    break
+        if shipped:
+            return shipped[:-len(_moy_carts.CART_EXT)]
+        return str((cart or {}).get("id") or "")
+
     def _made_copy(self, shipped):
         """A copy of `shipped` the user already owns, made before its row
         was kept: the first own cart that carries the shipped cart's Editor
