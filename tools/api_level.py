@@ -135,6 +135,15 @@ def game_table(header=None):
             "image_draws": sorted(IMAGE_DRAWS), "extensions": exts}
 
 
+def reserved_table():
+    """The names the API keeps for what a later level binds, so nothing else
+    takes them: the manifest fields (moy_store_base.RESERVED_FIELDS) and the
+    cart verbs (cart_verbs.RESERVED_VERBS)."""
+    from runtime.moy_store_base import RESERVED_FIELDS
+    from runtime.cart_verbs import RESERVED_VERBS
+    return {"manifest": sorted(RESERVED_FIELDS), "verbs": sorted(RESERVED_VERBS)}
+
+
 # The public tables, by name, in the fingerprint's order. A new app-facing
 # table joins here.
 TABLES = (
@@ -143,6 +152,7 @@ TABLES = (
     ("format", format_table),
     ("uitree", uitree_table),
     ("game", game_table),
+    ("reserved", reserved_table),
 )
 
 

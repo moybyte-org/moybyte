@@ -245,6 +245,12 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib")
+# Names the "moybyte" object keeps for a designed field that no console reads
+# yet: `world`, the declaration of the 2D event world
+# (docs/future/world2d_2026-12.md, #414's marks). A reserved name is never
+# read, declared or documented as a field; it joins VENDOR_FIELDS at the API
+# level that binds it, and nothing else may take it.
+RESERVED_FIELDS = ("world",)
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -252,7 +258,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 8
+API_LEVEL = 9
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -261,9 +267,9 @@ API_LEVEL = 8
 # sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
-# selected=.
+# selected=; level 9 the reserved names (RESERVED_FIELDS, cart_verbs.RESERVED_VERBS).
 API_FROZEN = True
-# API fingerprint: level 8 sha256 e4b93487209beca198c0a618c1ee11d3597a907b3e103a7b1fe9b5fe690e7fb6
+# API fingerprint: level 9 sha256 a99e69f6ed1a16a9f61914f2189961f6662e1de92d8ec71e9e052fcd04b03bb6
 API_LOWEST = 1
 
 

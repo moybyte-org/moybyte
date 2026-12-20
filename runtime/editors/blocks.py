@@ -113,9 +113,9 @@ try:
 except ImportError:  # pragma: no cover
     json = None
 
-# The cart API's names, once (see runtime/run/cart_verbs.py) -- _RESERVED_NAMES
-# below is derived from them.
-from cart_verbs import CART_VERBS as _CART_VERBS
+# The cart API's names, once (see runtime/run/cart_verbs.py), and the names it
+# keeps for verbs to come -- _RESERVED_NAMES below is derived from them.
+from cart_verbs import CART_VERBS as _CART_VERBS, RESERVED_VERBS as _RESERVED_VERBS
 
 
 # The vocabulary and its queries (blocks_catalog), this module's names too.
@@ -1705,7 +1705,7 @@ _KEYWORDS = {
 # generated code calls, a compiler helper, or a lifecycle function would SHADOW it
 # and break the cart. The editor gates proc names through this too, so a BlockError
 # here only ever fires on a hand-corrupted blocks.json.
-_RESERVED_NAMES = set(_CART_VERBS) | {
+_RESERVED_NAMES = set(_CART_VERBS) | set(_RESERVED_VERBS) | {
     # (The cart API verbs are DERIVED, from runtime/run/cart_verbs.CART_VERBS --
     # they used to be retyped here under a comment reading "keep in sync if
     # that grows", and by 2026-08-15 the copy was missing sspr/tline/tri/trib/
