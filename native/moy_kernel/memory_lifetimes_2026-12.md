@@ -83,7 +83,7 @@ a service is `KEPT`.
 
 Internal SRAM gets no region: it is the tightest heap and no gate fails for
 want of one. Its residue is recorded the same way, as information. One model
-on every board; the region's size is each board's, measured in phase 0. The
+on every board; the region's size is each board's, measured over a full suite in phase 1b. The
 C3 has no region and reports `None`.
 
 ## 3. The API
@@ -249,8 +249,8 @@ once with `tools/perf_accept.py` and its reason. #456 carries the checklist.
 - **1a. The lifetime argument.** Routing unchanged: the signature, G1, G2.
   Every board builds; every on-glass result and phase 0's assertions are
   unchanged, because nothing routes differently.
-- **1b. The routing and the region's size.** `BOARD` and small `KEPT` to the
-  region; `MOY_KMEM_SMALL` deleted; `moy_kmem_mark()` on every board and
+- **1b. The routing and the region's size.** `BOARD` alone to the region
+  (section 1); `MOY_KMEM_SMALL` deleted; `moy_kmem_mark()` on every board and
   its table of the `RUN`, `BRIEF` and `BOARD` blocks made after it, the C3's
   included; G4; each measured board's region define (`MOY_KPOOL_REGION`:
   high water plus its largest table plus headroom). Done when, on every PSRAM board, the region misses nothing, no `RUN`
