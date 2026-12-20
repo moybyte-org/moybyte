@@ -356,6 +356,24 @@ static mp_obj_t ui_sheet_clear(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_sheet_clear_obj, ui_sheet_clear);
 
+// skin_set(pix, w, h, cells, key) -> rc: a game's skin (moy_ui_skin_set),
+// `cells` an array('h') of each block's x and y; pix None: no skin. `pix` is
+// a sheet's Buf, off the heap, which the caller keeps while the skin is set.
+static mp_obj_t ui_skin_set(size_t n_args, const mp_obj_t *args) {
+    if (args[0] == mp_const_none) {
+        return MP_OBJ_NEW_SMALL_INT(moy_ui_skin_set(NULL, 0, 0, NULL, 0));
+    }
+    mp_buffer_info_t px, cl;
+    mp_get_buffer_raise(args[0], &px, MP_BUFFER_READ);
+    mp_get_buffer_raise(args[3], &cl, MP_BUFFER_READ);
+    int w = mp_obj_get_int(args[1]), h = mp_obj_get_int(args[2]);
+    if (cl.len < 2 * MOY_UI_SKINS * sizeof(int16_t) || w <= 0 || h <= 0 || px.len < (size_t)w * h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("skin_set: bad sheet or cells"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(moy_ui_skin_set(px.buf, w, h, cl.buf, mp_obj_get_int(args[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_skin_set_obj, 5, 5, ui_skin_set);
+
 // sheet_cells() -> ((part, state, button, x, y, w, h, nine), ...): the role
 // sheet's cells in pixels (style.json's theme.sprite_cells; button is a
 // title button's index of frame_button_names, else 0), and whether each is
@@ -2967,6 +2985,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sheet_check), MP_ROM_PTR(&ui_sheet_check_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_load), MP_ROM_PTR(&ui_sheet_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_clear), MP_ROM_PTR(&ui_sheet_clear_obj) },
+    { MP_ROM_QSTR(MP_QSTR_skin_set), MP_ROM_PTR(&ui_skin_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_cells), MP_ROM_PTR(&ui_sheet_cells_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_set), MP_ROM_PTR(&ui_sheet_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_caps), MP_ROM_PTR(&ui_sheet_caps_obj) },

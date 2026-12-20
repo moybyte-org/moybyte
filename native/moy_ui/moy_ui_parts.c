@@ -963,7 +963,14 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             rowfill = moy_ui_mark_colour(s, MOY_UI_ITEM_ROW, MOY_UI_MS_ON);
         }
     }
-    if (flags & MOY_UI_F_DISABLED) {
+    if (!(flags & MOY_UI_F_DISABLED) && kind != MOY_UI_V_TABS
+        && moy_ui_skin_paint(s, mb, (flags & MOY_UI_F_FOCUS) ? MOY_UI_SKIN_FOCUS : MOY_UI_SKIN_BUTTON,
+                             d.fs)) {
+        // a game's skin: its button, or its focused one, the focus's ink
+        if (flags & MOY_UI_F_FOCUS) {
+            lab = ink = dim = tok(&d, MOY_UI_T_SELECTION_INK, MOY_UI_T_INK);
+        }
+    } else if (flags & MOY_UI_F_DISABLED) {
         lab = ink = dim = moy_ui_disabled() >= 0 ? moy_ui_disabled() : dim;
     } else if ((flags & MOY_UI_F_FOCUS) && kind == MOY_UI_V_TABS) {
         // a tab strip is a row of cells: its focus is the cell's mark on its
@@ -4734,10 +4741,11 @@ int moy_ui_modal(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
     // flat: no soft shadow blended over what still reads under it, but a
     // hard drop MOY_UI_DROP pixels at the scale in an opaque shade of the
     // ground, then the surface and its edge (Contrast's: no drop, the ink's
-    // ring two pixels at the scale)
+    // ring two pixels at the scale); a game's skin: its panel
     uint16_t edge = pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
     uint16_t surf = pal(&d, tok(&d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL));
-    if (solid_marks()) {
+    if (moy_ui_skin_paint(s, b, MOY_UI_SKIN_PANEL, d.fs)) {
+    } else if (solid_marks()) {
         rrect(&d, b.x, b.y, b.w, b.h, r, 1, surf, 2 * d.fs,
               pal(&d, tok(&d, MOY_UI_T_INK, MOY_UI_T_INK)));
     } else {

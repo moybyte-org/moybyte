@@ -737,6 +737,20 @@ int moy_ui_panel(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
 // when the role sheet sets its cell, else its surface, as a primitive paints
 // its frame. *painted: 0 when the part has neither there (nothing drawn).
 int moy_ui_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int part, int state, int *painted);
+
+// A game's skin (docs/future/world2d_2026-12.md §B3; runtime/run/player_tree.py's
+// GameTree): the 9-slices its pages' panel (a popover's or a dialog's card),
+// button (a link's row), focused button and item cell draw from, each a 3x3
+// block of 8-pixel tiles of the game's own sheet at (x, y) in `cells` (-1: the
+// theme's part as ever), `pix` its `w` by `h` palette indices, `key` the
+// index that leaves the target as it is. The caller keeps `pix` alive while it
+// is set; NULL `pix`: no skin. A skin draws only inside the app-cart
+// boundary (a sink's `cart`). 0, or MOY_UI_BAD for a block off the sheet.
+enum { MOY_UI_SKIN_PANEL, MOY_UI_SKIN_BUTTON, MOY_UI_SKIN_FOCUS, MOY_UI_SKIN_ITEM, MOY_UI_SKINS };
+int moy_ui_skin_set(const uint8_t *pix, int w, int h, const int16_t cells[2 * MOY_UI_SKINS], int key);
+// Skin cell `which` stretched over `b` on sink `s` at scale `fs`: 1, or 0
+// (nothing drawn) where no skin names it or the sink is no cart's.
+int moy_ui_skin_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int which, int fs);
 // A theme part's id by name, or -1.
 int moy_ui_part(const char *name, size_t n);
 

@@ -425,6 +425,76 @@ static int sprite(draw_t *d, moy_ui_box_t b, int cell, int scale) {
     return 1;
 }
 
+// -- a game's skin (moy_ui.h) ---------------------------------------------------------
+
+static struct {
+    const uint8_t *pix;
+    int w, h, key;
+    int16_t cell[2 * MOY_UI_SKINS];
+} s_skin;
+
+int moy_ui_skin_set(const uint8_t *pix, int w, int h, const int16_t cells[2 * MOY_UI_SKINS], int key) {
+    s_skin.pix = NULL;
+    if (pix == NULL) {
+        return MOY_UI_OK;
+    }
+    for (int i = 0; i < MOY_UI_SKINS; i++) {
+        int x = cells[2 * i], y = cells[2 * i + 1];
+        if (x >= 0 && (x + 24 > w || y < 0 || y + 24 > h)) {
+            return MOY_UI_BAD;
+        }
+        s_skin.cell[2 * i] = (int16_t)x;
+        s_skin.cell[2 * i + 1] = (int16_t)y;
+    }
+    s_skin.w = w;
+    s_skin.h = h;
+    s_skin.key = key;
+    s_skin.pix = pix;
+    return MOY_UI_OK;
+}
+
+int moy_ui_skin_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int which, int fs) {
+    if (s_skin.pix == NULL || !s->cart || which < 0 || which >= MOY_UI_SKINS
+        || s_skin.cell[2 * which] < 0) {
+        return 0;
+    }
+    draw_t d;
+    open_draw(s, &d);
+    int scale = fs < 1 ? 1 : fs;
+    const uint8_t *src = s_skin.pix + (size_t)s_skin.cell[2 * which + 1] * s_skin.w
+                         + s_skin.cell[2 * which];
+    // the target's clip, in the box's own coordinates
+    int x0 = d.t.cx0 + d.t.cam_x - b.x, x1 = d.t.cx1 + d.t.cam_x - b.x;
+    int y0 = d.t.cy0 + d.t.cam_y - b.y, y1 = d.t.cy1 + d.t.cam_y - b.y;
+    x0 = x0 > 0 ? x0 : 0;
+    y0 = y0 > 0 ? y0 : 0;
+    x1 = x1 < b.w ? x1 : b.w;
+    y1 = y1 < b.h ? y1 : b.h;
+    d.row->st[MOY_ST_N_FILL]++;
+    for (int y = y0; y < y1;) {
+        int sy = nine_at(y, b.h, 24, scale);
+        int y2 = y + 1;
+        while (y2 < y1 && nine_at(y2, b.h, 24, scale) == sy) {
+            y2++;
+        }
+        const uint8_t *row = src + (size_t)sy * s_skin.w;
+        for (int x = x0; x < x1;) {
+            int ci = row[nine_at(x, b.w, 24, scale)];
+            int x2 = x + 1;
+            while (x2 < x1 && row[nine_at(x2, b.w, 24, scale)] == ci) {
+                x2++;
+            }
+            if (ci != s_skin.key) {
+                moy_target_fill(&d.t, b.x + x, b.y + y, x2 - x, y2 - y,
+                                d.row->pal[moy_ui_pidx(1, ci)]);
+            }
+            x = x2;
+        }
+        y = y2;
+    }
+    return 1;
+}
+
 // The part's surface in `state`, painted in place of its field and edge when
 // the theme gives it one: 1, or 0 for "draw the field and edge as ever". A
 // part with a sprite in the sheet draws the sprite instead (the title
