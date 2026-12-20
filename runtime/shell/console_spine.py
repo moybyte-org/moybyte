@@ -258,12 +258,8 @@ class Spine:
         # #178: the caller already says WHY this run is starting, so the windowed
         # tier can size the playtest window for the job -- an Editor PLAY is a dev
         # action (small, beside the code), a desk/Library run is play (as big as
-        # fits). An app cart the Editor plays on a desk (its run bound to a
-        # window canvas) is no playtest: it opens in a window of its own, as
-        # the desk opens it, the Editor left standing. Stamped BEFORE the push
-        # that creates the window.
-        ws.wm.set_play_intent("play" if kind != EDITOR
-                              else "own" if ws.run.app_window_canvas else "dev")
+        # fits). Stamped BEFORE the push that creates the window.
+        ws.wm.set_play_intent("dev" if kind == EDITOR else "play")
         if keys or not ws.wm.stack.has("desktop"):
             ws.wm.goto("desktop")    # Stage 6e: push the Player process onto the back-stack
 
