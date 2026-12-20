@@ -1,0 +1,6 @@
+.src/
+roms/
+build/
+*.moy/main.*.elf
+*.moy/roms/
+gbc.moy/main.wasm
