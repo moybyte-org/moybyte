@@ -67,7 +67,7 @@ DIRECT = {
     "moy_sd/moy_sd.c": 2,
     "moy_wasm/moy_wasm_thread.c": 1,
     "moycore/moycore_lua.c": 2,
-    "p4/moy_c6/modmoy_c6.c": 3,
+    "p4/moy_c6/modmoy_c6.c": 2,
     "p4/moy_ppa/modmoy_ppa.c": 6,
 }
 
