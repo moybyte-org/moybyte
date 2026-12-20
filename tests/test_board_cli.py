@@ -1218,3 +1218,42 @@ def test_sh_interrupt_sends_the_channels_line_not_a_raw_ctrl_c(clock):
                                           timeout=5.0, verbose=False))
     assert wire.sent == ["sh sleep 9", "sh ^C"]
     assert wire.pending == b"" and code == 130
+
+
+def test_the_gc_walk_names_a_block_by_the_path_that_holds_it(monkeypatch):
+    """`board.py BOARD gcwalk`'s console half climbs a splitter's holders to a
+    module (moy_kernel.gc_refs) and names it from there by attribute and
+    place; a block that is no object is its owner's storage."""
+    class Thing:
+        pass
+
+    class Holder:
+        pass
+
+    thing = Thing()
+    holder = Holder()
+    holder.items = [1, 2, thing]
+    mod = types.ModuleType("_gwtest")
+    mod.holder = holder
+    monkeypatch.setitem(sys.modules, "_gwtest", mod)
+    storage = 0x10
+
+    def at(o):
+        return (id(o) & 0x7fffffff) >> 4
+    up = {at(thing): (at(holder.items), 16, "list"),
+          at(holder.items): (at(holder), 32, "Holder"),
+          at(holder): (at(mod.__dict__), 64, "dict"),
+          storage: (at(thing), 32, "Thing")}
+    kernel = types.ModuleType("moy_kernel")
+    kernel.gc_islands = lambda m: (((0x100, 1 << 20, 4096),),
+                                   ((0, 0x200, 48, 8192, 8192),))
+    kernel.gc_objs = lambda a, n: ((at(thing), 32, "Thing"), (storage, 16, None))
+    kernel.gc_refs = lambda a, most=8: (up[a],) if a in up else ()
+    monkeypatch.setitem(sys.modules, "moy_kernel", kernel)
+    ws = types.SimpleNamespace(_g={})
+    exec(board.GCWALK, {"ws": ws})
+    out = ws._g["_gw"](4096, 6, 12)
+    assert out[0] == "area 0 at 1000: 1024 KiB, largest free 4 KiB"
+    assert out[1].startswith("island area 0 at 2000: 48 B between 8 KiB and 8 KiB free")
+    assert out[2].endswith("Thing        _gwtest.holder.items[2]"), out[2]
+    assert out[3].endswith("_gwtest.holder.items[2] > block"), out[3]

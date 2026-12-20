@@ -203,7 +203,11 @@ A diagnosis track, not a mechanism. The lifetimes are the same, but nothing
 in section 2 reaches inside MicroPython's first fit.
 
 1. A heap walk that names roots by path becomes a board tool; its named
-   splitters are the input to step 2. No gc patch.
+   splitters are the input to step 2. No gc patch. It is
+   `tools/board.py BOARD gcwalk`: each live run with free space on both
+   sides, its blocks, and each block's holders climbed to a module (named by
+   attribute, key and place) or a VM root (`moy_kernel.gc_islands`,
+   `gc_objs`, `gc_refs`).
 2. Lasting Python state is made before the desk is idle, the C3's rule
    (`zero_host.LASTING`, `tests/test_zero_heap.py`), applied per finding and
    measured: it costs boot time and idle heap.
