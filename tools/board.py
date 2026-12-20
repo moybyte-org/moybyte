@@ -837,14 +837,20 @@ def _gw(min_free, per, depth):
             else:
                 return p + ' > ' + ' > '.join(x[2] for x in steps[s:])
         return p
-    out = ['area %d at %x: %d KiB, largest free %d KiB' % (i, a[0] << 4, a[1] // 1024, a[2] // 1024)
-           for i, a in enumerate(areas)]
+    def name(o_at, o_n, o_t):
+        return '  %x %6d B %-12s %s' % (o_at << 4, o_n, o_t or '-', path(o_at, o_t, chain(o_at)))
+    out = []
+    for i, a in enumerate(areas):
+        out.append('area %d at %x: %d KiB, largest free %d KiB' % (i, a[0] << 4, a[1] // 1024, a[2] // 1024))
+        if a[2] >= min_free:
+            for side, b in (('below', a[3]), ('above', a[4])):
+                for o in K.gc_objs(b, 16)[:1] if b else ():
+                    out.append('  ' + side + name(*o))
     for ar, at, n, lo, hi in sorted(isl, key=lambda r: -(r[3] + r[4])):
         out.append('island area %d at %x: %d B between %d KiB and %d KiB free' % (ar, at << 4, n, lo // 1024, hi // 1024))
         objs = K.gc_objs(at, n)
-        for o_at, o_n, o_t in objs[:per]:
-            c = chain(o_at)
-            out.append('  %x %6d B %-12s %s' % (o_at << 4, o_n, o_t or '-', path(o_at, o_t, c)))
+        for o in objs[:per]:
+            out.append(name(*o))
         if len(objs) > per:
             out.append('  ... %d more blocks' % (len(objs) - per))
     return out

@@ -31,7 +31,8 @@
 //                                  None before it
 //   moy_kernel.gc_islands(min_free=4096)   THE GC WALK (below; an address
 //                                  is `at`, its sixteenth): each gc
-//                                  area (at, bytes, largest free run) and
+//                                  area (at, bytes, largest free run, the
+//                                  blocks below and above that run) and
 //                                  the live runs with min_free free bytes on
 //                                  both sides, (area, at, bytes, below, above)
 //   moy_kernel.gc_objs(at, bytes)  the blocks starting in that range: (at,
@@ -655,7 +656,8 @@ typedef struct {
     uint32_t bytes, below, above, area;
 } gw_island_t;
 
-// gc_islands(min_free) -> (((start, bytes, largest free), ...),
+// gc_islands(min_free) -> (((at, bytes, largest free, the block below it,
+// the block above it), ...),
 // ((area, at, bytes, free below, free above), ...)): each area, and the runs
 // of live blocks with at least `min_free` free bytes on both sides, the
 // GW_MAX that split the most free bytes.
@@ -663,11 +665,11 @@ static mp_obj_t mod_gc_islands(size_t n_args, const mp_obj_t *args) {
     size_t min_free = n_args > 0 ? (size_t)mp_obj_get_int(args[0]) : 4096u;
     gc_collect();
     gw_island_t keep[GW_MAX];
-    uint32_t areas[GW_AREAS][3];
+    uint32_t areas[GW_AREAS][5];
     int kept = 0, na = 0;
     uint32_t ai = 0;
     for (const mp_state_mem_area_t *a = &MP_STATE_MEM(area); a != NULL; a = gw_next(a), ai++) {
-        size_t n = gw_count(a), b = 0, below = 0, largest = 0;
+        size_t n = gw_count(a), b = 0, below = 0, largest = 0, lo = 0, hi = 0;
         while (b < n) {
             size_t s = b;
             if (gw_kind(a, b) == 0u) {
@@ -675,7 +677,11 @@ static mp_obj_t mod_gc_islands(size_t n_args, const mp_obj_t *args) {
                     b++;
                 }
                 below = (b - s) * GW_BLOCK;
-                largest = below > largest ? below : largest;
+                if (below > largest) {
+                    largest = below;
+                    lo = s;
+                    hi = b;
+                }
                 continue;
             }
             while (b < n && gw_kind(a, b) != 0u) {
@@ -714,15 +720,24 @@ static mp_obj_t mod_gc_islands(size_t n_args, const mp_obj_t *args) {
             areas[na][0] = (uint32_t)(uintptr_t)a->gc_pool_start;
             areas[na][1] = (uint32_t)(n * GW_BLOCK);
             areas[na][2] = (uint32_t)largest;
+            // the blocks either side of the largest free run (0: none)
+            size_t h = lo;
+            while (h > 0u && gw_kind(a, h - 1u) == 2u) {
+                h--;
+            }
+            areas[na][3] = lo > 0u ? (uint32_t)(uintptr_t)(a->gc_pool_start + (h - 1u) * GW_BLOCK) : 0u;
+            areas[na][4] = hi < n ? (uint32_t)(uintptr_t)(a->gc_pool_start + hi * GW_BLOCK) : 0u;
             na++;
         }
     }
     mp_obj_t al = mp_obj_new_tuple(na, NULL);
     for (int i = 0; i < na; i++) {
-        mp_obj_t t[3] = { MP_OBJ_NEW_SMALL_INT(areas[i][0] >> 4),
+        mp_obj_t t[5] = { MP_OBJ_NEW_SMALL_INT(areas[i][0] >> 4),
                           mp_obj_new_int_from_uint(areas[i][1]),
-                          mp_obj_new_int_from_uint(areas[i][2]) };
-        ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(al))->items[i] = mp_obj_new_tuple(3, t);
+                          mp_obj_new_int_from_uint(areas[i][2]),
+                          MP_OBJ_NEW_SMALL_INT(areas[i][3] >> 4),
+                          MP_OBJ_NEW_SMALL_INT(areas[i][4] >> 4) };
+        ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(al))->items[i] = mp_obj_new_tuple(5, t);
     }
     mp_obj_t il = mp_obj_new_tuple(kept, NULL);
     for (int i = 0; i < kept; i++) {

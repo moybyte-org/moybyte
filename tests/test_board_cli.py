@@ -1245,7 +1245,7 @@ def test_the_gc_walk_names_a_block_by_the_path_that_holds_it(monkeypatch):
           at(holder): (at(mod.__dict__), 64, "dict"),
           storage: (at(thing), 32, "Thing")}
     kernel = types.ModuleType("moy_kernel")
-    kernel.gc_islands = lambda m: (((0x100, 1 << 20, 4096),),
+    kernel.gc_islands = lambda m: (((0x100, 1 << 20, 4096, at(thing), 0),),
                                    ((0, 0x200, 48, 8192, 8192),))
     kernel.gc_objs = lambda a, n: ((at(thing), 32, "Thing"), (storage, 16, None))
     kernel.gc_refs = lambda a, most=8: (up[a],) if a in up else ()
@@ -1254,6 +1254,7 @@ def test_the_gc_walk_names_a_block_by_the_path_that_holds_it(monkeypatch):
     exec(board.GCWALK, {"ws": ws})
     out = ws._g["_gw"](4096, 6, 12)
     assert out[0] == "area 0 at 1000: 1024 KiB, largest free 4 KiB"
-    assert out[1].startswith("island area 0 at 2000: 48 B between 8 KiB and 8 KiB free")
-    assert out[2].endswith("Thing        _gwtest.holder.items[2]"), out[2]
-    assert out[3].endswith("_gwtest.holder.items[2] > block"), out[3]
+    assert out[1].startswith("  below") and out[1].endswith(" _gwtest.holder.items[2]"), out[1]
+    assert out[2].startswith("island area 0 at 2000: 48 B between 8 KiB and 8 KiB free")
+    assert out[3].endswith("Thing        _gwtest.holder.items[2]"), out[3]
+    assert out[4].endswith("_gwtest.holder.items[2] > block"), out[4]
