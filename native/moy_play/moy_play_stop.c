@@ -479,6 +479,14 @@ static int load(uint32_t run, const char *path, bool *notice) {
     size_t free_ = usable_free(&S->m);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     if (total > free_ || block > largest) {
+        // What the usable figure was made of: the heap's free bytes, the
+        // whole pages its free blocks hold and the window's longest free run.
+        moy_pages_stats_t ps;
+        moy_pages_stats(&ps);
+        printf("STOP fit: need=%u/%u usable=%u free=%u room=%u window=%u/%u largest=%u\n",
+               (unsigned)total, (unsigned)block, (unsigned)free_,
+               (unsigned)heap_caps_get_free_size(PSRAM_CAPS), (unsigned)moy_pages_room(),
+               (unsigned)ps.used, (unsigned)ps.longest, (unsigned)largest);
         moy_chrome_fit_text(S->err, sizeof(S->err), S->title, (uint32_t)total, (uint32_t)block,
                             (uint32_t)free_, (uint32_t)largest);
         *notice = true;
@@ -563,8 +571,14 @@ void moy_play_stopped_run(void) {
     snprintf(cart, sizeof(cart), "%s", path);
     char *sh_cwd;
     bool sh_kept = sh_release(&sh_cwd);
-    // The gate's reading: PSRAM after the stop, before the load.
-    moy_kernel_heaps("STOP", "down", "");
+    // The gate's reading: PSRAM after the stop, before the load, with the
+    // whole pages its free blocks hold and the page window's longest free run.
+    moy_pages_stats_t ps;
+    moy_pages_stats(&ps);
+    char pages[64];
+    snprintf(pages, sizeof(pages), "room=%u window=%u/%u", (unsigned)moy_pages_room(),
+             (unsigned)ps.used, (unsigned)ps.longest);
+    moy_kernel_heaps("STOP", "down", pages);
     S = moy_kalloc(sizeof(stop_t), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (S == NULL) {
         moy_play_end(run, MOY_PLAY_END_CRASH);
