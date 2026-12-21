@@ -1,6 +1,6 @@
 # Map (grep -n a name to jump there):
 #   ProjectStore                   the open cart's data, builders and commit verbs
-#   ProjectStore.read_only         a shipped app looked inside: nothing writes
+#   ProjectStore.__init__          the cart's fields, read_only among them (Look inside)
 #   ProjectStore._journal          append a durable undo-journal entry
 #   ProjectStore.commit_config     persist the config cards
 #   ProjectStore.commit_manifest   persist edited metadata
