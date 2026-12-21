@@ -6,7 +6,7 @@
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
 #   -- a cart that runs out of native stack  wasm_deep_recursion_traps_with_its_numbers
-#   -- Doom, built by the recipe      doom_push, doom_frames_match_the_host
+#   -- Doom, the published cart       doom_frames_match_the_host
 #   -- the engine's guards, while the desk is still fresh  the tests start here
 #   -- the Player path                the floors, the frames on the glass, the refusals
 #   -- the showcase, Jet Teapot       the half- and full-width floors
@@ -30,7 +30,8 @@ from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
                       _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
-                      a_vm_free_frame_makes_no_crossing, app_tree_host_page, jet_push,
+                      a_vm_free_frame_makes_no_crossing, app_tree_host_page, published_cart,
+                      jet_push,
                       known_look, perf_diag, remove_carts, rest_holders, wasm_app_push,
                       wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
 
@@ -1806,28 +1807,22 @@ def wasm_init_trap_is_the_carts_own_error(board, board_dir, stopped=False):
     return err
 
 
-# -- Doom, built by the recipe (experiments/wasm_aot/doom/build_cart.py) --------
+# -- Doom, the published cart (on_glass.published) -------------------------------
 #
-# Opt-in by construction: the cart links GPL code and carries the shareware
-# WAD, so it is never in the repository or in CI, and these skip, saying so,
-# until the developer has built it. What they hold: the cart runs from the
-# launcher, the frame Doom renders at each named gametic is the frame the
-# host renders there (frames.py; the attract loop's transitions excluded by
-# name), and the run's median drawn fps holds the floor a suite pins.
+# What they hold: the cart runs from the launcher, the frame Doom renders at
+# each named gametic is the frame the host renders there (frames.py; the
+# attract loop's transitions excluded by name), and the run's median drawn
+# fps holds the floor a suite pins.
 
 DOOM_TICS = 3000
 
 
-def _doom():
+def _frames():
     import importlib.util
     path = ROOT / "experiments" / "wasm_aot" / "doom" / "frames.py"
     spec = importlib.util.spec_from_file_location("doom_frames", str(path))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    if not os.path.isfile(os.path.join(mod.CART, "main.wasm")):
-        pytest.skip("the recipe's Doom cart is not built (python3 experiments/"
-                    "wasm_aot/doom/build_cart.py): doomgeneric and the WAD are "
-                    "never in the repository or CI")
     return mod
 
 
@@ -1835,62 +1830,10 @@ _DOOM_HOST = {}
 
 
 def doom_host_crcs(tics=DOOM_TICS):
-    """The host run's frame CRCs, once per session."""
-    frames = _doom()
+    """The host run's frame CRCs of the published cart, once per session."""
     if tics not in _DOOM_HOST:
-        _DOOM_HOST[tics] = frames.host_crcs(tics=tics)[0]
+        _DOOM_HOST[tics] = _frames().host_crcs(cart=published_cart("doom"), tics=tics)[0]
     return _DOOM_HOST[tics]
-
-
-def doom_push(board, board_dir):
-    """The recipe's cart into the store as doom.moy with one module: this
-    chip's, for this tree's format and the cart's own main.wasm -- the
-    recipe's when it is that, else one compiled and signed here. Whatever
-    else doom.moy held (a Get Carts install's module, say) is gone after
-    the push (`push_cart.push_files`). `_push_folder` -> `push_file_raw`
-    reads the already-current hash in pieces (`push_cart.HELPERS`), so the
-    4 MB WAD is left out when it is current the same way any other file is
-    -- no second copy of that check here."""
-    import shutil
-    import tempfile
-    from tools import wasm_cart, wasm_module
-    frames = _doom()
-    key = wasm_signing_key()
-    chip = _wasm_chip(board_dir)
-    tmp = tempfile.mkdtemp(prefix="moy_doom_")
-    local = os.path.join(tmp, "doom.moy")
-    shutil.copytree(frames.CART, local)
-    keep = wasm_cart.aot_name("main.wasm", chip)
-    for name in os.listdir(local):
-        if name.endswith(".aot") and name != keep:
-            os.remove(os.path.join(local, name))
-    with open(os.path.join(local, "main.wasm"), "rb") as f:
-        wasm = f.read()
-    module = os.path.join(local, keep)
-    current = False
-    if os.path.isfile(module):
-        with open(module, "rb") as f:
-            current = wasm_module.key_matches(f.read(), wasm, chip)
-    if not current:
-        wasm_module.build(wasm, chip, module, sign_with=key)
-    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
-    dest = root.rstrip("/") + "/doom.moy"
-    # A store without the room is the board's storage, not the cart's fault:
-    # the plan leaves an SD card for the P4 boards to the owner.
-    have = board.pyval("(lambda o, d: {n: o.stat(d + '/' + n)[6] for n in o.listdir(d)})"
-                       "(__import__('os'), %r) if %r.rstrip('/').split('/')[-1] in "
-                       "__import__('os').listdir(%r) else {}" % (dest, dest, root),
-                       timeout=30) or {}
-    need = sum(os.path.getsize(os.path.join(local, n)) - (have.get(n) or 0)
-               for n in os.listdir(local))
-    st = board.pyval("__import__('os').statvfs(%r)" % root, timeout=30, strict=True)
-    free = st[0] * st[3]
-    if need > free:
-        pytest.skip("the cart store at %s has %d bytes free and the Doom cart "
-                    "needs %d more: the store cannot hold it" % (root, free, need))
-    _push_folder(board, board_dir, local, dest)
-    board.pyval(RESCAN, timeout=90)
-    return frames
 
 
 # A file doom1.wad's size (4196020 bytes): what regressed "the board did not
@@ -1971,21 +1914,19 @@ except Exception: pass
     return send_s, skip_s
 
 
-def doom_frames_match_the_host(board, board_dir, tics=DOOM_TICS, short=None,
-                               pushed=None, floor=None):
+def doom_frames_match_the_host(board, board_dir, tics=DOOM_TICS, short=None, floor=None):
     """Doom from the launcher, WiFi off, until gametic `tics`: every frame CRC
     the board records at a named gametic is the host's, outside the named
     transitions, and the median drawn fps over the run is at least `floor`
     when one is given. Returns (median drawn fps, compared, excluded).
     `short` is the reason a board's cart-runtime reserve cannot hold the
     cart, which skips it -- the floor verdict, stated where the board's suite
-    calls this. `pushed` is doom_push's answer when the caller has already
-    pushed."""
+    calls this. The caller has Doom on the store (the `doom` fixture)."""
     import time
     from runtime.perf_line import parse_perf
     if short:
         pytest.skip(short)
-    frames = pushed or doom_push(board, board_dir)
+    frames = _frames()
     need, have = wasm_fit(board, "Doom")
     print("\nDOOM fit: footprint %r, free %r" % (need, have))
     host = doom_host_crcs(tics)
@@ -2535,13 +2476,11 @@ def doom_runs_or_opens_the_notice(board, board_dir, floor=None):
     (doom_frames_match_the_host); where it does not, launching it opens the
     fit notice -- never an error panel or a crash -- and a compiled cart runs
     after it. Returns ("runs", fps, compared, excluded) or ("notice", notice,
-    need, have)."""
-    frames = doom_push(board, board_dir)
+    need, have). The caller has Doom on the store (the `doom` fixture)."""
     need, have = wasm_fit(board, "Doom")
     print("\nDOOM fit: footprint %r, free %r" % (need, have))
     if need[0] <= have[0] and need[1] <= have[1]:
-        return ("runs",) + doom_frames_match_the_host(board, board_dir,
-                                                     pushed=frames, floor=floor)
+        return ("runs",) + doom_frames_match_the_host(board, board_dir, floor=floor)
     notice = _notice_on_launch(board, "Doom")
     print("\nDOOM fit notice: %r" % notice)
     _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
@@ -2820,13 +2759,13 @@ def test_the_jet_showcase_holds_its_floor_at_full_width(board):
     _jet(board, "JET_FULL_FPS_FLOOR", shading="phong")
 
 
-# Doom, built by the recipe (experiments/wasm_aot/doom/): the fit check
+# Doom, the published cart (on_glass.published): the fit check
 # decides and the board does what it said. Where the board's floors say it
 # fits (DOOM_MUST_RUN) it must run, its frames the host's.
 
 
 @needs("console", "wasm")
-def test_doom_runs_or_opens_the_notice(board, wasm_carts):
+def test_doom_runs_or_opens_the_notice(board, wasm_carts, doom):
     got = doom_runs_or_opens_the_notice(board, glass.BOARD_DIR,
                                         floor=glass.floor("DOOM_FPS_FLOOR"))
     if glass.floor("DOOM_MUST_RUN"):

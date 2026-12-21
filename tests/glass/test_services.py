@@ -5,7 +5,6 @@ driver, and a stale handle."""
 
 import sys
 
-import pytest
 
 import glass
 from glass import check, needs
@@ -48,9 +47,6 @@ def the_shell_answers_with_the_vm_down(board, title="Doom"):
     -- the console stopped, the run in front its own row -- the console's
     commands say "needs the console", and `kill` of the run ends it and the
     VM comes back."""
-    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
-    if title not in titles:
-        pytest.skip("%s is not in this board's store" % title)
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     try:
@@ -523,9 +519,9 @@ def stale_handle_is_refused_loudly(board):
     assert board.pyval("ws.apps.title(%d)" % live, strict=True)
 
 
-@needs("console", "vm_stop")
-def test_the_shell_answers_with_the_vm_down(board):
-    the_shell_answers_with_the_vm_down(board)
+@needs("console", "wasm", "vm_stop")
+def test_the_shell_answers_with_the_vm_down(board, doom):
+    the_shell_answers_with_the_vm_down(board, doom)
 
 
 @needs("console")
