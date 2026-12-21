@@ -1224,12 +1224,16 @@ def achievements(loop, info):
     gc.collect()
     gc.disable()
     idle = []
+    reads = []
     for _ in range(60):
+        at = rows._read_at
         m = mem_alloc()
         loop.step()
         idle.append(mem_alloc() - m)
+        reads.append(rows._read_at != at)
     gc.enable()
     info["settings_idle"] = idle
+    info["settings_idle_reads"] = reads
     info["settings_idle_calls"] = sum(rows.engine.frame_calls) + rows.engine.calls - calls
     drag = []
     for rep in range(4):
@@ -2074,9 +2078,12 @@ def test_an_idle_settings_page_runs_no_handler_and_allocates_nothing(result):
     nothing but the read of the sources that keep no gen, once a second
     (`RowsPage.poll`)."""
     info, text = result
-    idle = info["settings_idle"]
+    idle, reads = info["settings_idle"], info["settings_idle_reads"]
     assert info["settings_idle_calls"] == 0
-    assert len([b for b in idle if b]) <= 2, idle
+    # the once-a-second read runs on the wall clock, so a loaded machine's
+    # 60 frames can hold several: a frame allocates only where one ran
+    assert all(not b or r for b, r in zip(idle, reads)), (idle, reads)
+    assert sum(reads) < len(idle) // 2, reads
 
 
 def test_a_settings_drag_shifts_and_allocates_nothing(result):
