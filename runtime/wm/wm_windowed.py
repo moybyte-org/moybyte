@@ -931,6 +931,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             for g in list(self.windows):
                 if g not in alive:
                     self._drop_win(self.windows.pop(g))
+                    # the answers kept for its app's view go with it: each
+                    # was made in the run, wherever the gc heap then stood
+                    self._app_wc.pop(g, None)
+                    self._app_src.pop(g, None)
                     self.ws.procs.dropped(g)    # a running set's game ends with it
             # The z-order keeps its windows where they were; a new one opens
             # on top. The gone ones leave it before a new window is made,

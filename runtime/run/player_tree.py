@@ -58,7 +58,11 @@ class UI:
 _UI = [None]
 
 
-def _ui():
+def cart_api():
+    """The one UI tree API carts are handed. A console makes it at its boot
+    (`desktop_spine.build_desktop`), with what else lasts: made at the first
+    tree cart's start instead, it lands wherever the gc heap's free space
+    then starts, and splits it for good."""
     if _UI[0] is None:
         import uitree
         api = UI()
@@ -76,7 +80,7 @@ def namespace(ns, cart):
     """Give the cart's namespace the UI tree API as its `ui`, and the module
     name its declarations are made under."""
     import uitree
-    ns["ui"] = _ui()
+    ns["ui"] = cart_api()
     ns["__name__"] = name = "cart:" + str(cart.get("id") or cart.get("title") or "")
     uitree.named(name)          # a board's frames name no module: its declarations, made under it
 
@@ -585,7 +589,7 @@ class GameTree:
         """The game's `ui` and the module name its declarations are made under."""
         import uitree
         api = GameUI()
-        base = _ui()
+        base = cart_api()
         for k in dir(base):
             if k[:1] != "_":
                 setattr(api, k, getattr(base, k))

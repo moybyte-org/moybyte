@@ -47,11 +47,11 @@ def _land_cover(ws, cart, div=BASE, frames=300):
 def _clear_ram_caches(ws):
     # mirror the store re-scan clear
     ws.covers._cache = {}
-    ws.covers._order = []
+    ws.covers._used = {}
     ws.covers._bytes = 0
     ws.covers._jobs = {}
     ws.covers._src = {}
-    ws.covers._src_order = []
+    ws.covers._src_used = {}
     ws.covers._src_bytes = 0
 
 
@@ -165,7 +165,7 @@ def test_the_file_cache_is_bounded(tmp_path, monkeypatch):
     for c in carts:
         _land_cover(ws, c, frames=2000)
     assert ws.covers._src_bytes <= cap
-    assert len(ws.covers._src) == len(ws.covers._src_order)
+    assert len(ws.covers._src) == len(ws.covers._src_used)
 
 
 def test_the_picture_cache_is_bounded(tmp_path, monkeypatch):
@@ -182,7 +182,7 @@ def test_the_picture_cache_is_bounded(tmp_path, monkeypatch):
     for c in carts:
         _land_cover(ws, c)
     assert ws.covers._bytes <= 3 * 128 * 128 * 2
-    assert len(ws.covers._cache) == len(ws.covers._order) <= 3
+    assert len(ws.covers._cache) == len(ws.covers._used) <= 3
 
 
 # -- idle prefetch (#155, P4 glass 2026-07-26) ----------------------------------

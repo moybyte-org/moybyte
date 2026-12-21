@@ -201,7 +201,7 @@ def test_the_reversed_order_leaks_the_blob(tmp_path, monkeypatch):
     for entry in list(covers._src.values()):       # <- the mutant: frees FIRST
         covers._free_src(entry)
     covers._src = {}
-    covers._src_order = []
+    covers._src_used = {}
     covers._jobs = {}                              # ...jobs after
 
     assert id(blob) in tr.live      # leaked, silently -- exactly the #186 defect
@@ -425,7 +425,7 @@ def test_a_second_build_past_the_budget_defers_and_re_arms_the_gate(tmp_path):
     _land(ws, a)                          # warm the files so a build is cheap
     _land(ws, b)
     covers._cache = {}
-    covers._order = []
+    covers._used = {}
     covers._bytes = 0
 
     covers.begin_frame()
@@ -853,3 +853,24 @@ def test_a_refused_cover_is_not_asked_for_again_until_a_layer_is_released(tmp_pa
         if got is not None:
             break
     assert got is not None and got.w == cover_cache.SIDE
+
+
+def test_the_lru_stamps_keep_their_order_when_numbered_again(tmp_path, monkeypatch):
+    """A hit writes a stamp into the LRU's dict; past _TICK_MAX both LRUs
+    are numbered again in the order they had, so the oldest stays oldest."""
+    monkeypatch.setattr(cover_cache, "_TICK_MAX", 6)
+    ws = build_ws(tmp_path)
+    covers = ws.covers
+    covers._used = {}
+    covers._src_used = {}
+    covers._tick = 0
+    for k in ("a", "b", "c"):
+        covers._touch(covers._used, k)
+    covers._touch(covers._src_used, "s")
+    covers._touch(covers._used, "a")              # a is newest, b oldest
+    assert cover_cache._oldest(covers._used) == "b"
+    covers._touch(covers._used, "b")              # past the cap: renumbered
+    assert covers._tick <= 6
+    assert sorted(covers._used, key=covers._used.get) == ["c", "a", "b"]
+    assert cover_cache._oldest(covers._used) == "c"
+    assert covers._src_used["s"] < covers._tick

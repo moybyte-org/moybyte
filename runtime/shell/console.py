@@ -43,6 +43,7 @@ try:
 except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
 import moy_mem as _mem
+import gc as _collector
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
@@ -3018,6 +3019,14 @@ class Workstation:
         # home's Make tab or CHANGE, not a tap-mode on the played tabs.
         if self.usb_drive_refuses():
             return
+        # One collect as a launch begins, off the play path as a run's end
+        # is (Player.release_world): what the shell and the run keep from it
+        # (the play record, the run's world and hosts, the bar's and the
+        # window's answers for it) is then made at the foot of the gc heap's
+        # free space, not wherever the desk's garbage had brought first fit,
+        # where it splits the largest free run for as long as it lives
+        # (native/moy_kernel/memory_lifetimes_2026-12.md, section 7).
+        _collector.collect()
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
         self.carts.note_recent(selected)   # every launcher-tap run counts
