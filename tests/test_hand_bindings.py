@@ -89,6 +89,9 @@ HAND_WRITTEN = {
     # -- small board-only rows, not yet converted -----------------------------
     "moy_kernel": "the boot verdict, watchdog and VM rows, answering dicts and "
                   "tuples; board only; not yet converted",
+    "moy_gcwalk": "reads the VM's own gc heap block by block under a collect and "
+                  "answers tuples of its blocks, objects and types; the desktop "
+                  "MicroPython's only, a board's rows are moy_kernel's",
     "moy_crash": "the crash record kept across a reset, registered from "
                  "modmoy_kernel.c; board only; not yet converted",
     "moy_png": "two rows over moy_png.h; board only; not yet converted",

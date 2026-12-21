@@ -246,9 +246,6 @@ def doom_runs_with_the_vm_down(board, title="Doom", cycles=1, ctrl_c=False,
     lets it go. Returns each cycle's PSRAM (free, largest) after the stop and
     before the load."""
     import time
-    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
-    if title not in titles:
-        pytest.skip("%s is not in this board's store" % title)
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     psram = []
@@ -311,9 +308,6 @@ def a_run_off_the_shelf_keeps_the_vm_for_its_place(board, title="Doom"):
     a run whose caller is a live Python surface), keeps the VM, and the run
     names the reason "place"."""
     import time
-    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
-    if title not in titles:
-        pytest.skip("%s is not in this board's store" % title)
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     try:
@@ -588,18 +582,18 @@ def test_vm_stops_leave_psram_flat_and_the_routes_read_back(board):
 
 
 @needs("console", "wasm", "vm_stop")
-def test_doom_runs_with_the_vm_down(board):
-    doom_runs_with_the_vm_down(board, hold_link=True)
+def test_doom_runs_with_the_vm_down(board, doom):
+    doom_runs_with_the_vm_down(board, doom, hold_link=True)
 
 
 @needs("console", "wasm", "vm_stop")
-def test_a_ctrl_c_during_a_stopped_run_reaches_a_vm(board):
-    doom_runs_with_the_vm_down(board, ctrl_c=True)
+def test_a_ctrl_c_during_a_stopped_run_reaches_a_vm(board, doom):
+    doom_runs_with_the_vm_down(board, doom, ctrl_c=True)
 
 
 @needs("console", "wasm", "vm_stop")
-def test_a_run_off_the_shelf_keeps_the_vm_for_its_place(board):
-    a_run_off_the_shelf_keeps_the_vm_for_its_place(board)
+def test_a_run_off_the_shelf_keeps_the_vm_for_its_place(board, doom):
+    a_run_off_the_shelf_keeps_the_vm_for_its_place(board, doom)
 
 
 @needs("console", "wasm", "vm_stop")

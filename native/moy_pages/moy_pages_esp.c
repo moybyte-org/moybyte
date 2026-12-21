@@ -100,40 +100,65 @@ static size_t pg_step(size_t n) {
     return top >= 32u ? top / 32u : 1u;
 }
 
-// THE RUN'S BLOCK. A run is a heap block asked plainly, a page more than its
-// bytes, its tail and PG_HEAD: its pages start at the first page boundary at
-// least PG_HEAD into the block, the block's own address is kept in the word
-// under that boundary (run_free and run_trim reach the block through it), and
-// what lies past the run's tail is given back at once. A plain block needs a
-// page more than the run; the heap's aligned allocation (tlsf_memalign_offs)
-// would ask for the request, the alignment and a header rounded up to the
-// alignment, two pages more, a page of every free block's lost. The front,
-// under a page, stays the run's until it goes: no small block settles
-// against the run there, to part the free space when the run is given back.
+// THE RUN'S BLOCK. A run is ALIGNED or PLAIN. An aligned run is the heap's
+// aligned allocation (tlsf_memalign_offs), which looks for the request, the
+// alignment and a header rounded up to the alignment, two pages more than the
+// run, and gives the gap in front back: its block is its pages and its tail.
+// A plain run is a heap block a page more than its bytes, its tail and
+// PG_HEAD, its pages from the first page boundary at least PG_HEAD into the
+// block, the block's own address in the word under that boundary, and what
+// lies past the run's tail given back at once. A free block gives a plain run
+// a page more than an aligned one (the room counts so, pg_room_block), but the
+// heap gives back no block's front, so a plain run holds its front, up to a
+// page, until it goes. So a run the pads lift is aligned, its gap joining the
+// free space the pads leave under it, or plain where they lift it only so.
+// One no pad lifts is plain, and asked again aligned where its front is at
+// least PG_PAD_LEAST, a gap worth having back; the aligned run is kept only
+// where it lies in the plain block's place, since the aligned search, two
+// pages longer, may cut a bigger free block than the plain one took. A
+// smaller front stays the run's: no small block settles in a gap of its own
+// against the run, to part the free space when the run is given back. Every
+// run plain held the fronts of an idle desk's gc areas and of a paused game's
+// covers (#456). The core keeps a run's handle: its address, bit 0 set for a
+// plain run (a run starts on a page).
 #define PG_HEAD 16u
+#define PG_PLAIN 1u
 
-static void **pg_base(void *run) {
-    return (void **)((uint8_t *)run - sizeof(void *));
+static uint8_t *pg_run(void *handle) {
+    return (uint8_t *)((uintptr_t)handle & ~(uintptr_t)PG_PLAIN);
 }
 
-// The plain request for `want` bytes on a page boundary.
-static size_t pg_ask(size_t want) {
-    return want + MOY_PAGE + PG_HEAD;
+// The heap block a run's handle stands for.
+static uint8_t *pg_block(void *handle) {
+    uint8_t *run = pg_run(handle);
+    return ((uintptr_t)handle & PG_PLAIN) ? *(uint8_t **)(run - sizeof(void *)) : run;
 }
 
-// The free block the heap needs for `want` bytes on a page boundary: the
-// plain request, up to its size class's step.
-static size_t pg_fit(size_t want) {
-    size_t n = pg_ask(want);
+// A plain run's front: from its block to its first page.
+static size_t pg_front(const uint8_t *block) {
+    return (((uintptr_t)block + PG_HEAD + MOY_PAGE - 1u) & ~(uintptr_t)(MOY_PAGE - 1u))
+           - (uintptr_t)block;
+}
+
+// The request for `want` bytes on a page boundary: aligned, the size the
+// heap looks for; plain, the block asked.
+static size_t pg_ask(size_t want, bool aligned) {
+    return aligned ? (want + 2u * MOY_PAGE + 32u - 1u) / MOY_PAGE * MOY_PAGE
+                   : want + MOY_PAGE + PG_HEAD;
+}
+
+// The free block the heap needs for that request: up to its size class's
+// step.
+static size_t pg_fit(size_t want, bool aligned) {
+    size_t n = pg_ask(want, aligned);
     size_t st = pg_step(n);
     return (n + st - 1u) / st * st;
 }
 
-static void *pg_run_alloc(size_t bytes) {
-    size_t want = bytes + PG_TAIL;
-    void *pad[PG_PADS];
+// Pads under a run whose block needs `fit` bytes, into `pad`: how many.
+static int pg_pad(void **pad, size_t fit) {
+    size_t floor = moy_mem_heap_floor();
     int np = 0;
-    size_t fit = pg_fit(want), floor = moy_mem_heap_floor();
     while (np < PG_PADS) {
         size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
         size_t free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
@@ -148,27 +173,49 @@ static void *pg_run_alloc(size_t bytes) {
         }
         np++;
     }
-    uint8_t *block = heap_caps_malloc(pg_ask(want), MALLOC_CAP_SPIRAM);
+    return np;
+}
+
+static void *pg_run_alloc(size_t bytes) {
+    size_t want = bytes + PG_TAIL;
+    void *pad[PG_PADS];
+    int np = pg_pad(pad, pg_fit(want, true));
+    bool aligned = np > 0;
+    if (!aligned) {
+        np = pg_pad(pad, pg_fit(want, false));
+    }
+    void *handle = aligned ? heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM) : NULL;
+    uint8_t *block = handle ? NULL : heap_caps_malloc(pg_ask(want, false), MALLOC_CAP_SPIRAM);
+    if (np == 0 && block != NULL && pg_front(block) >= PG_PAD_LEAST) {
+        uint8_t *at = block;
+        heap_caps_free(block);
+        handle = heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM);
+        if (handle != NULL
+            && (pg_run(handle) < at || pg_run(handle) + want > at + pg_ask(want, false))) {
+            heap_caps_free(handle);
+            handle = NULL;
+        }
+        block = handle ? NULL : heap_caps_malloc(pg_ask(want, false), MALLOC_CAP_SPIRAM);
+    }
     while (np > 0) {
         heap_caps_free(pad[--np]);
     }
     if (block == NULL) {
-        return NULL;
+        return handle;
     }
-    uint8_t *run = (uint8_t *)(((uintptr_t)block + PG_HEAD + MOY_PAGE - 1u)
-                               & ~(uintptr_t)(MOY_PAGE - 1u));
-    *pg_base(run) = block;
+    uint8_t *run = block + pg_front(block);
+    *(uint8_t **)(run - sizeof(void *)) = block;
     #if !CONFIG_HEAP_POISONING_COMPREHENSIVE
     // TLSF trims a shrinking block in place (pg_run_trim's note).
     void *kept = heap_caps_realloc(block, (size_t)(run - block) + want, MALLOC_CAP_SPIRAM);
     assert(kept == block);
     (void)kept;
     #endif
-    return run;
+    return (void *)((uintptr_t)run | PG_PLAIN);
 }
 
-static void pg_run_free(void *run) {
-    heap_caps_free(*pg_base(run));
+static void pg_run_free(void *handle) {
+    heap_caps_free(pg_block(handle));
 }
 
 static size_t pg_largest(void) {
@@ -177,7 +224,8 @@ static size_t pg_largest(void) {
 
 // A free block's whole pages a run could take: the heap rounds a request
 // up to its size class's step before it looks (pg_step), and the run's block
-// is a page more than its pages, its tail and PG_HEAD (THE RUN'S BLOCK).
+// is at most a page more than its pages, its tail and PG_HEAD (THE RUN'S
+// BLOCK: a plain run's).
 typedef struct {
     uint32_t n;
     size_t top[MOY_PAGES_RUNS];         // the most a block gives, most first
@@ -186,7 +234,7 @@ typedef struct {
 static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *user) {
     (void)heap;
     pg_room_t *r = user;
-    size_t lost = pg_step(b.size) + pg_ask(PG_TAIL);
+    size_t lost = pg_step(b.size) + pg_ask(PG_TAIL, false);
     if (!b.used && b.size > lost) {
         size_t give = (b.size - lost) / MOY_PAGE * MOY_PAGE;
         for (uint32_t k = 0; k < r->n; k++) {
@@ -210,7 +258,8 @@ static size_t pg_room(uint32_t pieces) {
     return n;
 }
 
-static void pg_take(void *run, size_t bytes, uint32_t *phys) {
+static void pg_take(void *handle, size_t bytes, uint32_t *phys) {
+    uint8_t *run = pg_run(handle);
     uint32_t n = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
     uint32_t id = mmu_ll_get_entry_id(PG_MMU, (uint32_t)(uintptr_t)run);
     for (uint32_t i = 0; i < n; i += PG_HOLD) {
@@ -256,9 +305,9 @@ static void pg_unmap(uintptr_t va, uint32_t n) {
 // TLSF trims a shrinking block in place (tlsf_realloc's block_trim_used);
 // comprehensive poisoning moves every block it reallocates, so there no run
 // is trimmed (s_ops' run_trim is NULL).
-static void pg_run_trim(void *run, size_t bytes) {
-    uint8_t *block = *pg_base(run);
-    void *kept = heap_caps_realloc(block, (size_t)((uint8_t *)run - block) + bytes + PG_TAIL,
+static void pg_run_trim(void *handle, size_t bytes) {
+    uint8_t *block = pg_block(handle);
+    void *kept = heap_caps_realloc(block, (size_t)(pg_run(handle) - block) + bytes + PG_TAIL,
                                    MALLOC_CAP_SPIRAM);
     assert(kept == block);
     (void)kept;

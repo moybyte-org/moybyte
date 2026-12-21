@@ -204,6 +204,14 @@ def store_room(request):
         on_glass.store_room(request.getfixturevalue("board"), STORE_ROOM)
 
 
+@pytest.fixture
+def doom(board):
+    """The published Doom on the store for the check, and taken off after
+    (`on_glass.published`): no check depends on a store that holds it."""
+    with on_glass.published(board, glass.BOARD_DIR, "doom") as titles:
+        yield titles[0]
+
+
 @pytest.fixture(scope=_push_scope)
 def cart_errors(board):
     on_glass.cart_errors_push(board, glass.BOARD_DIR)
