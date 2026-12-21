@@ -18,6 +18,7 @@ modules/ tree, as it does player.py. The engine is imported at a tree
 cart's start, never at the Player's.
 """
 
+from array import array
 import layout_base as _lb
 import ui_draw as _ui_draw
 
@@ -361,6 +362,26 @@ class _GamePageProps:
         self.run = world == "run"
         self.back = back
         self.rect = rect
+        self.node = None            # the page's node, its kids complete once its build is done
+        self.fits = False           # a running page's rows checked against its rect
+
+
+# The kinds a page lays out a row tall (the engine's h_row: 22 pixels at a
+# game page's scale), which a running page's rect must hold whole: it does
+# not scroll, so a row cut at its foot would never show.
+_ROW_TALL = ("row", "rows", "link", "button", "toggle", "field", "slider", "seg", "cards",
+             "table", "info", "menu", "choice")
+_ROW_H = 22
+
+
+def _row_tall(node):
+    for k in node.kids:
+        if k.kind in _ROW_TALL:
+            return k
+        got = _row_tall(k)
+        if got is not None:
+            return got
+    return None
 
 
 _PAUSE = _GamePageProps("pause", True, None)
@@ -385,6 +406,8 @@ class _Items:
         self.move = move
         self.cur = 0                # the cell the keys are on
         self.at = (0, 0)            # where the page last drew the grid
+        self.tiles = array("h", [-1] * self.n)      # what the cells hold, as the C draws them
+        self.counts = array("h", [0] * self.n)
 
     def row(self, k):
         """(tile, count) of cell `k`, or None where it holds no item."""
@@ -402,29 +425,27 @@ class _Items:
 
     def draw(self, cv, x, y, w, h):
         gt = self.gt
-        spr, prt = gt._verbs
-        key = gt._skin_key()
-        sk = gt._skin[0] if gt._skin is not None else (None,) * 4
         self.at = (x, y)
-        focused = gt.host.focused() == self.key
-        lift = gt.lift
+        rows = gt.decl.state._v[self.model]
+        tiles, counts = self.tiles, self.counts
+        m = len(rows)
         for k in range(self.n):
-            cx, cy = x + (k % self.cols) * _CELL, y + (k // self.cols) * _CELL
-            here = focused and k == self.cur
-            cell = sk[2] if here else sk[3]
-            if cell is not None:
-                spr(cell, cx, cy, key, 1, 0, 3, 3)
-            t = self.row(k)
-            if t is None or (lift is not None and lift[0] is self and lift[1] == k):
-                continue
-            spr(t[0], cx + 4, cy + 4, key, 2)
-            if t[1] > 1:
-                prt(str(t[1]), cx + 15, cy + 16, gt._ink)
+            if k < m:
+                f = rows[k]._f
+                tiles[k] = f["tile"]
+                counts[k] = f["count"]
+            else:
+                tiles[k] = -1
+        lift = gt.lift
+        focused = gt.host.focused() == self.key
+        carry = -1
         if focused and lift is not None and not gt._drag:
             t = lift[0].row(lift[1])
-            if t is not None:       # the item carried, raised over the cell the keys are on
-                cx, cy = x + (self.cur % self.cols) * _CELL, y + (self.cur // self.cols) * _CELL
-                spr(t[0], cx + 4, cy - 2, key, 2)
+            if t is not None:
+                carry = t[0]
+        _ui_draw.items_paint(cv, x, y, self.cols, tiles, counts, self.cur if focused else -1,
+                             lift[1] if lift is not None and lift[0] is self else -1, carry,
+                             gt._ink)
 
     def keys(self, i):
         gt = self.gt
@@ -568,7 +589,10 @@ class GameTree:
             if world == "run" and rect is None:
                 raise _S.UIError("N01", 'a world="run" page names no rect=', expected="rect=(x, y, w, h)",
                                  fix="rect=(0, 0, 320, 16): the band it paints in")
-            self.props[app.pages[-1]] = _GamePageProps(world, back, rect)
+            props = self.props[app.pages[-1]] = _GamePageProps(world, back, rect)
+            node = _S.page(title, **p)
+            props.node = node
+            return node
         return _S.page(title, **p)
 
     def push(self, build, row=None):
@@ -776,6 +800,8 @@ class GameTree:
         if p is None or not p.run:
             return
         x, y, w, h = p.rect
+        if not p.fits:
+            self._fits(p)
         lay = self._hud
         if lay is None or lay.w != w or lay.h != h:
             if lay is not None:
@@ -787,6 +813,22 @@ class GameTree:
             lay.rect(0, 0, w, h, self._ground)
             self._paint(ws, lay, self._band, dt)
         cv.blit_strip(lay, x, y)
+
+    def _fits(self, p):
+        """A running page shorter than a row holds no row (N01): it does
+        not scroll, so what its rect cuts would never show."""
+        import uitree as _S
+        node = p.node
+        if node is not None and p.rect[3] < _ROW_H:
+            k = _row_tall(node)
+            if k is not None:
+                raise _S.UIError(
+                    "N01", 'a world="run" page %d pixels tall holds a %s, which is %d tall'
+                    % (p.rect[3], k.kind, _ROW_H), where=k.where,
+                    expected="a rect at least %d tall, or labels alone" % _ROW_H,
+                    fix="rect=(x, y, w, %d), or ui.label lines in place of the %s" % (_ROW_H, k.kind))
+        p.fits = True
+        p.node = None
 
     def _keep(self, ws, cv):
         lay = self._held
@@ -831,10 +873,17 @@ class GameTree:
         the d-pad walks the cells, A lifts the item in one and A again drops
         it in another, of this grid or another on the page, B puts it back;
         a finger presses, drags and lets go. The drop runs action `move`
-        handed ((grid key, index), (grid key, index)). A canvas the page lays
-        out, 24 pixels a cell (the skin's item 9-slice). `move` takes="arg":
-        it is handed the two cells as one argument."""
+        handed the two cells, from and to, each (grid key, index): it takes
+        "cells". A canvas the page lays out, 24 pixels a cell (the skin's
+        item 9-slice), its cells drawn in C (moy_ui_items_paint) from the
+        sheet `ui.skin` names, or the sheet alone where the game names no
+        skin."""
         import uitree as _S
+        if move is not None:
+            _S._action(move, "cells", "ui.items %s move=" % key, _S._caller(), seen=False)
+        if self._skin is None:
+            self._skin = ((None, None, None, None), 0)
+            self._skin_on = False
         g = self._grids.get(key)
         if g is None:
             g = self._grids[key] = _Items(self, key, model, cols, rows, move)
@@ -854,7 +903,7 @@ class GameTree:
         eng = self.eng
         act = eng.actions.get(g.move or src[0].move)
         if act is not None:
-            eng.run_action(act, (((src[0].key, src[1]), (g.key, k)),), "items")
+            eng.run_action(act, ((src[0].key, src[1]), (g.key, k)), "items")
 
     def _point(self, px, py, click, down):
         """A finger on a grid: a press lifts the item under it, a drag

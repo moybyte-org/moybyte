@@ -11,6 +11,7 @@ pausing page stops the game's ticks and draws only when what it shows moves;
 its state moves; and the title over the held frame, and the band, as pixels.
 """
 
+import json
 import hashlib
 import random
 import shutil
@@ -30,8 +31,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "game_ui"
 # What the frames draw (sha256, first 16 hex digits): look at the PNG a
 # moved one writes before taking it (pixel_goldens).
 GOLDEN = {
-    "title": "5ea36491f9f8f9f4",
-    "pick_down": "689c87f58b06265b",
+    "title": "fa043927d0b4b254",
+    "pick_down": "897856dbe2734356",
     "hud": "774d9fc5609cdbaa",
 }
 
@@ -200,7 +201,7 @@ def test_the_running_page_paints_its_band_only_when_its_state_moves(tmp_path):
 
 # -- Tiny Bag (tests/fixtures/game_ui/inventory.moy, spike S2): `ui.items` ------
 
-GOLDEN.update({"bag_lifted": "0096d0448ff3d760"})
+GOLDEN.update({"bag_lifted": "0096d0448ff3d760", "skinned": "4b41957c1adac3c2"})
 
 
 def _bag(tmp_path):
@@ -311,3 +312,84 @@ def test_a_press_the_page_took_is_not_the_game_s_when_it_resumes(tmp_path):
     for _ in range(8):
         drv.frame(1 / 120)
     assert _top(ws) is None
+
+
+def test_a_running_page_shorter_than_a_row_refuses_its_row(tmp_path):
+    """Harpoon UI's score band is 16 pixels tall: a label line fits it, a
+    row (22) would be cut at its foot, and a running page never scrolls."""
+    src = (FIXTURES / "harpoon_ui.moy" / "main.py").read_text()
+    row = src.replace('''        ui.label("SCORE {score}  LV {level}  LIVES {lives}")''',
+                      '''        with ui.row("hudrow"):
+            ui.label("SCORE {score}")
+            ui.label("LV {level}")''', 1)
+    assert row != src
+    random.seed(7)
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    dst = Path(ws.carts_root) / "harpoon_ui.moy"
+    shutil.copytree(FIXTURES / "harpoon_ui.moy", dst)
+    (dst / "main.py").write_text(row)
+    m = json.loads((dst / "manifest.json").read_text())
+    m["moybyte"]["config"]["hud_layer"] = 1
+    (dst / "manifest.json").write_text(json.dumps(m))
+    ws.carts.rescan()
+    open_cart(ws, "Harpoon UI")
+    drv = make_drv(ws)
+    for name in ("a", "a", "a"):            # Play, Single player: the game runs under its band
+        _press(drv, name)
+    _frames(drv, 4)
+    assert "N01" in str(ws.cart_error) and "row" in str(ws.cart_error)
+
+
+SKINNED = '''
+s = ui.state(sound=True)
+ui.skin(panel=32, focus=35, item=38, button=41, ink=7, dim=6, focus_ink=10, key=14)
+
+def play():
+    ui.pop()
+
+ui.action("play", "Play", play)
+ui.action("quit", "Quit", play)
+
+def menu():
+    with ui.page("", back=False):
+        with ui.popover("card", w=150):
+            ui.label("MENU")
+            ui.button("play")
+            ui.toggle("Sound", "sound")
+            ui.link("quit")
+
+def _init():
+    pass
+
+def _update(dt):
+    if btnp("a"):
+        ui.push(menu)
+
+def _draw():
+    cls(3)
+'''
+
+
+def test_a_skinned_page_draws_every_part_from_the_skin_alone(tmp_path):
+    """Under ui.skin a page's every part draws the skin's blocks, and no
+    theme glyph decorates them (the link's chevron): a button, a toggle
+    and a link on a popover's card, Tiny Bag's sheet as the skin."""
+    random.seed(7)
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    dst = Path(ws.carts_root) / "skinned.moy"
+    shutil.copytree(FIXTURES / "inventory.moy", dst)
+    (dst / "main.py").write_text(SKINNED)
+    m = json.loads((dst / "manifest.json").read_text())
+    m["title"], m["id"] = "Skinned", "moybyte.skinned"
+    (dst / "manifest.json").write_text(json.dumps(m))
+    ws.carts.rescan()
+    open_cart(ws, "Skinned")
+    drv = make_drv(ws)
+    quiesce(ws)
+    _frames(drv, 4)
+    _press(drv, "a")
+    _press(drv, "down")                         # the focus on the toggle
+    assert ws.cart_error is None
+    _check(ws, "skinned")

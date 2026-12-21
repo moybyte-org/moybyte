@@ -25,9 +25,9 @@ def fill(name, items):
     return rows
 
 
-def move(cells):
+def move(a, b):
     # the two cells trade what they hold: (grid, index) each
-    (ga, ia), (gb, ib) = cells
+    (ga, ia), (gb, ib) = a, b
     ma = getattr(s, ga)
     mb = getattr(s, gb)
     ra = ma[ia]
@@ -37,7 +37,7 @@ def move(cells):
     mb.update(rb.id, tile=ta, count=ca)
 
 
-ui.action("move", "Move", move, takes="arg")
+ui.action("move", "Move", move, takes="cells")
 
 
 def bag():
