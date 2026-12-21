@@ -268,6 +268,11 @@
     "host": null,
     "c": "modmoy_boot.c"
   },
+  "moy_gcwalk": {
+    "about": "the gc walk's reads off a board (the desktop MicroPython's own heap, tests/test_lasting_state.py); a board's are moy_kernel's",
+    "host": null,
+    "c": "moy_gcwalk.c"
+  },
   "moy_kernel": {
     "about": "the kernel's small bindings: the boot's verdict, the watchdog, the VM's stop",
     "host": null,
