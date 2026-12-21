@@ -7,7 +7,8 @@ their types in its `handles`, so the console routes a file of one to it
 (runtime/system/intents.py). Opened with such a file, the cart runs that
 module as its main, on the chips the module names, the file reading as its
 own `open.<ext>` (moy_store_base.run_writable, native/moy_store/moy_files.h's
-A FOLDER GRANT). The cart's own main is what runs from the launcher: a
+A FOLDER GRANT), its wasm module's memory its own `memory` where it names
+one, else the cart's. The cart's own main is what runs from the launcher: a
 library, say, which opens a file with `moybyte.open_with`.
 """
 
@@ -43,5 +44,7 @@ def run_of(cart, mime, path):
                 run["main"] = stem + ".wasm"
                 run["native"] = list(m.get("native") or ())
                 run["opened"] = path
+                if m.get("memory"):
+                    run["memory"] = int(m["memory"])
                 return run
     return None

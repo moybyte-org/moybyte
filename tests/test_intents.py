@@ -478,13 +478,15 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     cart.mkdir()
     (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
         "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
-                "native": ["esp32s3"]},
+                "native": ["esp32s3"], "memory": 64},
         "nes": {"types": ["application/x-nes-rom"]}}}}))
     c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
     run = cart_modules.run_of(c, "application/x-gameboy-color-rom", "/f/Roms/x.gbc")
-    assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc")
+    assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc",
+                       memory=64)
     assert c["main"] == "main.wasm", "the catalogue's cart changed"
-    assert cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")["native"] == []
+    nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")
+    assert nes["native"] == [] and "memory" not in nes
     assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
     assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
                                "/f/x.nes") is None

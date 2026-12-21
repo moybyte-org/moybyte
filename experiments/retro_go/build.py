@@ -79,11 +79,15 @@ def build_native(core, chip, out):
     return subprocess.call(cmd, cwd=ROOT)
 
 
-def clang(out, more):
+def clang(out, more, module=None):
+    """wasi-sdk's clang into `out`, the memory the manifest gives `module`
+    (its `modules` entry's, else the cart's)."""
     from tools import jet_cart
     sdk = jet_cart.wasi_sdk()
     with open(os.path.join(CART, "manifest.json")) as f:
-        mem = "%d" % (int(json.load(f)["memory"]) * 65536)
+        man = json.load(f)
+    pages = (man["moybyte"]["modules"].get(module) or {}).get("memory") or man["memory"]
+    mem = "%d" % (int(pages) * 65536)
     cmd = [os.path.join(sdk, "bin", "clang"), "--target=wasm32-wasip1",
            "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"), "-O2",
            "-mexec-model=reactor", "-Wl,--initial-memory=" + mem, "-Wl,--max-memory=" + mem,
@@ -108,7 +112,8 @@ def build_library(out):
 
 def build_wasm(core, out):
     raw = out + ".raw"
-    if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)]) != 0:
+    if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)],
+             core) != 0:
         return 1
     # The scheduler stays as it is (port/step_coro.c): an unwind stops at it.
     keep = "asyncify-removelist@moy_rg_resume,step_frame,update,step_start,init,draw"
