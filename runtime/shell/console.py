@@ -358,6 +358,7 @@ _SYSMENU_LAYERS = ("sysmenu", "popover_over")
 NO_KEYBOARD_TEXT = "Pair a keyboard to type"
 
 import ui_draw as _ui_draw
+_SELECT_INPUTS = ("pad", "touch")      # the inputs with a Select (ui_draw.INPUTS)
 
 # The loading pill's icon by the kind of cart being opened (GAPS 51).
 _LOADING_ICON = {"game": "game", "app": "app", "tool": "app", "wallpaper": "wallpaper",
@@ -2335,19 +2336,21 @@ class Workstation:
 
     def game_takes_start(self):
         """A game in play whose "buttons" lists start (SPEC.md 7.3), with no
-        pause menu over it: Start's tap is the game's, and Start with Select
-        opens the pause menu (`console_input`)."""
+        pause menu over it, played on an input that has a Select (a pad, the
+        touch pad): Start's tap is the game's, and Start with Select opens
+        the pause menu (`console_input`). On the T-Deck's keys and a desk
+        keyboard, which have none, Start (Mic, Super) stays the console's."""
         b = self.run.buttons
         return (b is not None and b[-1] == "start" and not self.pause.open
+                and _ui_draw.input_kind() in _SELECT_INPUTS
                 and (self.plays_fullscreen() or self.game_pauses()))
 
     def say_start_select(self):
         """Start became the game's (a game whose "buttons" lists start began,
         or came back from the pause menu): a short notice of the way to the
-        menu, where the input in use is a pad's or the touch pad's. A desk
-        keyboard's Esc and the T-Deck's keys pause as ever, and have no Select."""
+        menu, where the input in use has a Select (`game_takes_start`)."""
         b = self.run.buttons
-        if b is not None and b[-1] == "start" and _ui_draw.input_kind() in ("pad", "touch"):
+        if b is not None and b[-1] == "start" and _ui_draw.input_kind() in _SELECT_INPUTS:
             self.notices.notice("Start + Select: menu", "", "ok", 2500)
 
     def game_pauses(self):
