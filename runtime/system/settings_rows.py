@@ -137,6 +137,11 @@ def _words(sl, kept, got):
     got["svc_word"] = sl._svc_word
 
 
+def _page_gen(ws):
+    page = ws.page
+    return page.gen if page is not None else 0
+
+
 _HAS = tuple(("has_" + k, k) for k in CAPS + GATED)     # (the state, the row key it asks for)
 _SCALE_WORD = dict((f, str(f)) for f in _SIZES)
 _STEP_WORD = dict((t, str(t)) for t in IDLE_STEPS)
@@ -491,8 +496,8 @@ class RowsPage:
     the page's own press, its hold, its release or its glide (#352), and
     otherwise when a value may have moved: the frame after an answer (the
     page's damage, `all`) and the one back on the rows from one of their
-    pages (`due`), a frame where the console's settings rows, look or text
-    size moved (`_gens_moved`), and once a second for the sources that keep
+    pages (`due`), a frame where the console's settings rows, look, text
+    size or the browser page's words moved (`_gens_moved`), and once a second for the sources that keep
     no gen (the radios, the battery, the toggles), from the console's
     animation gate too (`moved`), so a value that moves on an idle console
     draws a frame."""
@@ -513,6 +518,7 @@ class RowsPage:
         self._sys_gen = -1              # the settings rows' gen, the look's and the text size
         self._look_gen = -1             # the last read saw
         self._scale = -1
+        self._page_gen = -1             # the browser page's words' (`ws.page`, PageLink.gen)
 
     def all(self):
         """The page's damage: Settings draws another frame, which reads the
@@ -532,6 +538,7 @@ class RowsPage:
         self._sys_gen = ws.system.gen()
         self._look_gen = ws.look.look_gen
         self._scale = ws.look.font_scale
+        self._page_gen = _page_gen(ws)
         self._read_at = _ticks_ms()
         self.due = False
         return self.engine.offer(self.got) > 0
@@ -540,7 +547,7 @@ class RowsPage:
         ws = self._ws
         look = ws.look
         return (ws.system.gen() != self._sys_gen or look.look_gen != self._look_gen
-                or look.font_scale != self._scale)
+                or look.font_scale != self._scale or _page_gen(ws) != self._page_gen)
 
     def _ticked(self):
         return _ticks_diff(_ticks_ms(), self._read_at) >= self.TICK_MS

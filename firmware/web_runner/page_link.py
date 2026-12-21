@@ -89,6 +89,7 @@ class PageLink:
         self.host = ""              # the host it was opened at
         self.fast = 0               # 1 its board has the fast console (https), 2 this page is it
         self.kept = ""              # where the page keeps the carts, its sentence
+        self.gen = 0                # moves with each word above: Settings reads them again
         self._asks = []
         self.mic = MicLink(self._ask) if _MIC is not None else None
 
@@ -204,6 +205,8 @@ class PageLink:
             self.fast = int(ev["fast"] or 0)
         if "kept" in ev:
             self.kept = str(ev["kept"] or "")
+        if _WORDS.intersection(ev):
+            self.gen += 1
         if self.mic is not None and ("mic" in ev or "pcm" in ev):
             self.mic.heard(ev)
             if "pcm" in ev and len(ev) == 2:
@@ -234,6 +237,9 @@ class PageLink:
             rows = tuple((str(r[0]), str(r[1]) if len(r) > 1 else "plain") for r in offer[2:])
             ws.confirm.offer(str(offer[0]), rows, lambda: self._play(folder))
         ws.mark_dirty()
+
+
+_WORDS = frozenset(("fs", "canfs", "app", "ios", "host", "fast", "kept"))
 
 
 def _is_number(host):
