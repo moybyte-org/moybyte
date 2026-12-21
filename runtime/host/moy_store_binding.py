@@ -242,7 +242,7 @@ def _entry(at, e):
          "edit": _json(e.edit, []), "permissions": _json(e.permissions, []),
          "required": _json(e.required, []), "handles": _json(e.handles, []),
          "receives": _json(e.receives, None), "entries": _json(e.entries, None),
-         "achievements": _json(e.achievements, None)}
+         "achievements": _json(e.achievements, None), "buttons": e.buttons}
     if e.input_n == c.c_size_t(-1).value:
         d["input"] = None
     else:

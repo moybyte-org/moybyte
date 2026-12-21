@@ -54,16 +54,17 @@ static void copy_str(char *dst, size_t cap, const char *src, size_t n) {
 
 // -- the session's tapes ---------------------------------------------------------
 //
-// A ring of one-byte masks by frame: each slot keeps the frame it holds, so a
-// stale slot reads as ABSENT, never as a plausible old input.
+// A ring of masks by frame, a cart's thirteen buttons in SPEC.md 7.3's order:
+// each slot keeps the frame it holds, so a stale slot reads as ABSENT, never
+// as a plausible old input.
 
-static void tape_put(int32_t *fr, uint8_t *mk, int32_t f, uint8_t mask) {
+static void tape_put(int32_t *fr, uint16_t *mk, int32_t f, uint16_t mask) {
     unsigned i = (unsigned)f & (MOY_MATCH_TAPE - 1u);
     fr[i] = f;
     mk[i] = mask;
 }
 
-static int tape_get(const int32_t *fr, const uint8_t *mk, int32_t f) {
+static int tape_get(const int32_t *fr, const uint16_t *mk, int32_t f) {
     unsigned i = (unsigned)f & (MOY_MATCH_TAPE - 1u);
     return fr[i] == f ? mk[i] : -1;
 }
@@ -401,9 +402,10 @@ static void checkpoint(moy_match_t *m) {
 }
 
 static void fold(moy_lockstep_t *s) {
-    uint8_t b[7] = {(uint8_t)s->frame, (uint8_t)(s->frame >> 8), (uint8_t)(s->frame >> 16),
-                    (uint8_t)(s->frame >> 24), s->held[0], s->held[1], 0};
-    s->hist = moy_lockstep_hash(s->hist, b, 6);
+    uint8_t b[8] = {(uint8_t)s->frame, (uint8_t)(s->frame >> 8), (uint8_t)(s->frame >> 16),
+                    (uint8_t)(s->frame >> 24), (uint8_t)s->held[0], (uint8_t)(s->held[0] >> 8),
+                    (uint8_t)s->held[1], (uint8_t)(s->held[1] >> 8)};
+    s->hist = moy_lockstep_hash(s->hist, b, 8);
 }
 
 static void put16(uint8_t *p, uint32_t v) {
@@ -437,7 +439,7 @@ static void emit(moy_match_t *m, int32_t newest) {
     if (n < 1) {
         n = 1;
     }
-    uint8_t p[MOY_MATCH_IN_HDR + MOY_MATCH_MAX_SPAN];
+    uint8_t p[MOY_MATCH_IN_HDR + 2 * MOY_MATCH_MAX_SPAN];
     p[0] = MOY_MATCH_PROTO;
     p[1] = MOY_MATCH_T_INPUT;
     p[2] = s->session;
@@ -463,10 +465,10 @@ static void emit(moy_match_t *m, int32_t newest) {
                       | (tape_get(s->theirs_f, s->theirs_m, s->frame) < 0 ? MOY_MATCH_IN_WANT : 0u));
     for (int32_t i = 0; i < n; i++) {
         int v = tape_get(s->mine_f, s->mine_m, newest - i);
-        p[MOY_MATCH_IN_HDR + i] = v < 0 ? 0 : (uint8_t)v;
+        put16(p + MOY_MATCH_IN_HDR + 2 * i, v < 0 ? 0u : (uint32_t)v);
     }
     s->packets_out++;
-    broadcast(m, p, (size_t)(MOY_MATCH_IN_HDR + n));
+    broadcast(m, p, (size_t)(MOY_MATCH_IN_HDR + 2 * n));
 }
 
 void moy_lockstep_pause(moy_match_t *m, bool on) {
@@ -487,13 +489,13 @@ void moy_lockstep_pause(moy_match_t *m, bool on) {
     emit(m, s->has_sent ? s->last_sent : s->frame);
 }
 
-static void apply(moy_lockstep_t *s, int player, uint8_t mask) {
+static void apply(moy_lockstep_t *s, int player, uint16_t mask) {
     s->held[player] = mask;
-    s->pressed[player] = (uint8_t)(mask & ~s->prev[player]);
+    s->pressed[player] = (uint16_t)(mask & ~s->prev[player]);
     s->prev[player] = mask;
 }
 
-int moy_lockstep_advance(moy_match_t *m, uint8_t held, uint32_t now, bool timed) {
+int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed) {
     moy_lockstep_t *s = &m->s;
     if (!s->live) {
         return -1;
@@ -611,8 +613,8 @@ int moy_lockstep_advance(moy_match_t *m, uint8_t held, uint32_t now, bool timed)
         }
     }
     int mine = tape_get(s->mine_f, s->mine_m, s->frame);
-    apply(s, s->index, mine < 0 ? 0 : (uint8_t)mine);   // frames before the delay: nobody moved
-    apply(s, s->peer, (uint8_t)theirs);
+    apply(s, s->index, mine < 0 ? 0 : (uint16_t)mine);   // frames before the delay: nobody moved
+    apply(s, s->peer, (uint16_t)theirs);
     fold(s);
     s->waiting = false;
     s->frame++;
@@ -687,14 +689,15 @@ int moy_lockstep_packet(moy_match_t *m, const uint8_t *data, size_t n, uint32_t 
             check_peer(m);
         }
     }
-    size_t k = n - (size_t)MOY_MATCH_IN_HDR;
+    size_t k = (n - (size_t)MOY_MATCH_IN_HDR) / 2u;
     if (k > MOY_MATCH_MAX_SPAN) {
         k = MOY_MATCH_MAX_SPAN;
     }
     for (size_t i = 0; i < k; i++) {
         int32_t f = newest - (int32_t)i;
         if (f >= 0 && tape_get(s->theirs_f, s->theirs_m, f) < 0) {
-            tape_put(s->theirs_f, s->theirs_m, f, data[MOY_MATCH_IN_HDR + i]);
+            const uint8_t *v = data + MOY_MATCH_IN_HDR + 2 * i;
+            tape_put(s->theirs_f, s->theirs_m, f, (uint16_t)(v[0] | (v[1] << 8)));
             if (timed) {
                 unsigned j = (unsigned)f & 63u;
                 s->arr_f[j] = f;

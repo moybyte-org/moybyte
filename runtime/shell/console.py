@@ -2333,6 +2333,14 @@ class Workstation:
                 and not self.run.player.is_app()
                 and (not self.wm.desk_open() or self.wm.game_full()))
 
+    def game_takes_start(self):
+        """A game in play whose "buttons" lists start (SPEC.md 7.3), with no
+        pause menu over it: Start's tap is the game's, and holding it opens
+        the pause menu (`console_input`)."""
+        b = self.run.buttons
+        return (b is not None and b[-1] == "start" and not self.pause.open
+                and (self.plays_fullscreen() or self.game_pauses()))
+
     def game_pauses(self):
         """The desk's other play Super pauses: the game docked in the
         Editor's Run slot, holding the keys (`WindowedWM.game_pauses`)."""

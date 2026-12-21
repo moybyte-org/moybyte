@@ -40,15 +40,29 @@ from ticks import _since_ms
 from moy_input import pointer_state, P_NONE, P_HELD, P_CLICK
 
 
-# The logical buttons a CART may read (moy SPEC.md 7.3): four directions, a/b,
-# and the optional `run`. The InputState button sets are deliberately wider --
-# the host carries "home" and the device adds x/y/select/start/save/... -- but
-# those belong to the console, not to carts. "home" especially: 7.3 gives exit
-# to the HOST ("no cart is required to provide one... the cart never sees it"),
-# so a cart that polled btn("home") could watch the player reaching for the
-# exit. Anything outside this set reads as not-pressed on every tier, which is
-# also what a conforming console with different hardware would report.
-CART_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
+# The logical buttons a CART may read (moy SPEC.md 7.3), in its order, which is
+# the bit order of every mask a cart's tier reads and a match sends: four
+# directions, a/b, the optional `run`, then a pad's other buttons. The
+# InputState button sets are wider -- "home", "stop", "save", "share", "full"
+# -- and those belong to the console, not to carts. "home" especially: 7.3
+# gives exit to the HOST ("no cart is required to provide one... the cart never
+# sees it"), so a cart that polled btn("home") could watch the player reaching
+# for the exit. Anything outside this set reads as not-pressed on every tier.
+CART_BUTTONS = ("left", "right", "up", "down", "a", "b", "run",
+                "x", "y", "l", "r", "select", "start")
+# `start` is the console's key (the pause menu), so a cart reads it only when
+# its manifest's "buttons" lists it (SPEC.md 7.3: a host whose exit is Start
+# gives it to a cart that lists it); every other cart's order has no name in
+# its place, so no mask carries it (`cart_buttons`).
+START_BIT = 12
+NO_START = CART_BUTTONS[:START_BIT] + ("",)
+
+
+def cart_buttons(cart):
+    """The order a run of `cart` reads its buttons in: CART_BUTTONS for a cart
+    whose "buttons" lists start (the catalogue's mask, `moy_cat.c`), else
+    NO_START."""
+    return CART_BUTTONS if (cart.get("buttons") or 0) >> START_BIT & 1 else NO_START
 
 _color = None
 
@@ -566,8 +580,10 @@ def _verbs():
     # addresses that slot, 0 included; with nothing assigned the two answers
     # are the same set, so this only starts to differ once a source is given a
     # player of its own.
+    _names = getattr(run, "buttons", None) or NO_START
+
     def btn(name, player=None):
-        if name not in CART_BUTTONS:
+        if not name or name not in _names:
             return False
         if player is None:
             return _held(name)
@@ -576,7 +592,7 @@ def _verbs():
         return _prouter.held(name, player)
 
     def btnp(name, player=None):
-        if name not in CART_BUTTONS:
+        if not name or name not in _names:
             return False
         if player is None:
             return _pressed(name)

@@ -176,7 +176,7 @@ def test_port_0_is_the_wire_net_send_always_spoke():
     assert sent == [bytes([P.PROTO, P.T_MSG]) + b'{"x": 1}']
     assert a.open_port(3) == 0 and a.port_send(3, b"hey") == 0
     # THE PORT WIRE (moy_match.h): a port's frame says protocol 3
-    assert sent[1] == bytes([P.PROTO_OLD, P.T_PORT, 3, 0]) + b"hey"
+    assert sent[1] == bytes([P.PORT_PROTO, P.T_PORT, 3, 0]) + b"hey"
     assert a.port_send(0, b"x") == P.PORT_BAD, "port 0 is net.send's"
 
 
@@ -395,8 +395,8 @@ def test_a_console_whose_port_hears_company_probes_no_channel(two):
 def test_a_port_talks_with_a_console_a_protocol_apart(two):
     """A port is a datagram socket between programs, not a match: its frames
     say protocol 3, which a console a protocol older hears (a Zero's page
-    running the page an older image names), and a frame saying 3 or 4 is
-    heard, as Moy Party Pack between them needs (THE PORT WIRE,
+    running the page an older image names), and a frame saying 3 or 5 is
+    heard (the port wire's or the match's), as Moy Party Pack between them needs (THE PORT WIRE,
     moy_match.h)."""
     air, clock, a, b = two
     h = _open(41, "port=42")
@@ -408,7 +408,7 @@ def test_a_port_talks_with_a_console_a_protocol_apart(two):
             payload = bytes([says[0]]) + payload[1:]
         real(src, dst, payload)
     air.carry = as_of
-    for proto in (P.PROTO_OLD, P.PROTO):
+    for proto in (P.PORT_PROTO, P.PROTO):
         says[:] = [proto]
         assert b.port_send(42, b"MPJ\x04WEB") == 0
         _hear(a)
@@ -417,7 +417,7 @@ def test_a_port_talks_with_a_console_a_protocol_apart(two):
     b.radio.inbox.clear()
     assert _as(41, lambda: H.write(41, h, b"MPH\x00\x00HOST")) == 9
     sent = [p for _m, p in b.radio.inbox if p[1:2] == bytes([P.T_PORT])]
-    assert [p[0] for p in sent] == [P.PROTO_OLD], "a port frame says 3"
+    assert [p[0] for p in sent] == [P.PORT_PROTO], "a port frame says 3"
     _hear(b)
     assert b.port_take(42) == (A_MAC, b"MPH\x00\x00HOST")
 

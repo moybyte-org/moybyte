@@ -93,7 +93,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     calls["roles"][0] = dict(calls["roles"][0], grant="floor")
     assert api_level.fingerprint(_tables_with("os_calls", calls)) != base
     assert api_level.fingerprint(_tables_with("manifest", ["type"])) != base
-    assert api_level.fingerprint(_tables_with("format", 4)) != base
+    assert api_level.fingerprint(_tables_with("format", 5)) != base
     with open(api_level.OS_CALLS, encoding="utf-8") as f:
         doc = json.load(f)
     doc["about"] = "other words"
@@ -103,16 +103,17 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_9_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_10_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
     level 5 a prose text view's links (links=, on=); level 6 add_actor;
     level 7 sfx's offset and length (format level 3, the OS row
     moy_game_sfx); level 8 the UI tree's additions for the Blocks editor;
-    level 9 the manifest's "modules"."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (9, True)
-    assert api_level.format_table() == 3
+    level 9 the manifest's "modules"; level 10 a pad's other buttons
+    (format level 4: x y l r select start, and the manifest's "buttons")."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (10, True)
+    assert api_level.format_table() == 4
     game = api_level.game_table()
     assert "add_actor" in game["verbs"]
     assert game["image_draws"] == ["spr", "sspr"]

@@ -18,7 +18,8 @@ tree, as it does player.py.
 
 from array import array as _array
 
-from cart_api import CART_BUTTONS as _NET_BUTTONS
+from cart_api import CART_BUTTONS
+_NET_BUTTONS = CART_BUTTONS[:7]       # an app's UI reads the seven its engine knows (moy_ui)
 from moy_input import pointer_state as _pointer_state
 from system_api import look_app as _look_app
 import layout_base as _layout_base

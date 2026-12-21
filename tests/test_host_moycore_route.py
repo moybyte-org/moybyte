@@ -138,7 +138,8 @@ def test_button_masks_agree_with_the_per_name_walk():
     boards both sides moved together and this stayed green.
     """
     from runtime.input import InputState
-    from runtime.lua_ext import MOY_BUTTONS as names
+    from runtime.lua_ext import MOY_BUTTONS
+    names = MOY_BUTTONS[:7]                       # the simulator's table has no pad's others
 
     for combo in range(1 << len(names)):          # all 128 held-sets
         inp = InputState()

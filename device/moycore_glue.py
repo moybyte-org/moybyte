@@ -61,7 +61,7 @@ split it justified.
 
 from array import array
 
-from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
+from lua_ext import (run_prelude, NO_START, cart_chunks,
                      LIBMOY_VERBS, NOT_REGISTRABLE, NATIVE_NAMES, ROLE_NAMES,
                      install_handles, end_handles, put_scenes, put_wasm_media,
                      wasm_exts, layer_restore,
@@ -575,6 +575,7 @@ class MoycoreRun:
         on the module object a dozen times a frame."""
         s = self.snap
         inp = self.ws.input
+        order = getattr(self.ws.run, "buttons", None) or NO_START
         if inp is not self._mask_inp:
             # Asked once per input object: a getattr that finds the method
             # hands back a new bound method, and this runs every frame.
@@ -588,24 +589,24 @@ class MoycoreRun:
             # with `no attribute button_masks`. One getattr per input object is
             # cheap insurance.
             #
-            # The fallback walks MOY_BUTTONS too. It used to carry its own copy
+            # The fallback walks the run's order too. It used to carry its own copy
             # of the order, which made it the fourth in the tree and -- because
             # it was the copy that happened to be RIGHT -- meant the slow path
             # and the fast path disagreed about which button the kid pressed.
             held = pressed = 0
-            for i, name in enumerate(MOY_BUTTONS):
+            for i, name in enumerate(order):
                 if inp.held(name):
                     held |= 1 << i
                 if inp.pressed(name):
                     pressed |= 1 << i
         else:
-            held, pressed = inp.button_masks(MOY_BUTTONS, None, self._masks)
+            held, pressed = inp.button_masks(order, None, self._masks)
         s[self._I_BTN] = held
         s[self._I_BTNP] = pressed
         snap_shared(s, inp, self.ws.run.cart_start_ms, self._I_SNAP, pointer_state,
                     self._touch_out, _since_ms,
                     run_face(self.ws),
-                    run_room(self.ws.run), getattr(self.ws.run, "slots", None))
+                    run_room(self.ws.run), getattr(self.ws.run, "slots", None), order)
         s[self._I_KEY] = int(getattr(inp, "last_key", 0) or 0)
 
     def _sync_view(self):

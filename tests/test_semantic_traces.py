@@ -903,7 +903,7 @@ seed Seed One=5.1/2 Seed Two=6.1/1
 seed warm Seed One=5.1/2 Seed Two=6.1/1
 seed bump Seed One=5.1/3 Seed Two=6.1/1
 load Seed One 3 [('speed', 9)] 1024 True [] [] None {}
-loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'mpy', 'mpy_flags', 'mpy_layout', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
+loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'buttons', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'mpy', 'mpy_flags', 'mpy_layout', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
 publish True
 recover True True
 journal 1 None False False
@@ -1404,8 +1404,8 @@ frame 3 moy 52/32 16/0 36/32 all 180/160 key 27 players 2 ptr 12 22 1 0 0
 frame 4 moy 32/0 0/0 32/0 all 160/0 key 0 players 2 ptr 12 22 0 0 1
 frame 5 moy 96/64 64/64 32/0 all 224/64 key 0 players 2 ptr 12 22 0 0 0
 frame 6 moy 0/0 0/0 0/0 all 0/0 key 0 players 2 ptr 12 22 0 0 0
-frame 7 moy 0/0 0/0 0/0 all 24576/24576 key 13 players 2 ptr 300 239 1 1 1
-frame 8 moy 0/0 0/0 0/0 all 24576/0 key 0 players 2 ptr 300 239 1 0 0
+frame 7 moy 6144/6144 2048/2048 4096/4096 all 24576/24576 key 13 players 2 ptr 300 239 1 1 1
+frame 8 moy 6144/0 2048/0 4096/0 all 24576/0 key 0 players 2 ptr 300 239 1 0 0
 frame 9 moy 0/0 0/0 0/0 all 0/0 key 0 players 2 ptr 300 239 1 0 0
 release_all 0/0
 """

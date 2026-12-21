@@ -415,8 +415,21 @@ const char *moy_play_stop_name(uint8_t why) {
     return why < MOY_PLAY_STOP_WHYS ? STOP_NAMES[why] : "?";
 }
 
+uint32_t moy_play_cart_mask(uint32_t bits, int buttons) {
+    static const uint8_t FROM[6] = {8, 9, 16, 17, 13, 14};     // x y l r select start
+    uint32_t out = bits & MOY_PLAY_BUTTON_MASK;
+    for (int i = 0; i < 6; i++) {
+        out |= ((bits >> FROM[i]) & 1u) << (7 + i);
+    }
+    if (!((buttons >> MOY_PLAY_CART_START) & 1)) {
+        out &= ~(1u << MOY_PLAY_CART_START);
+    }
+    return out;
+}
+
 static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     launch_ctx_t *c = ctx;
+    c->info->buttons = at->buttons;
     moy_cat_entry_t m = *at;
     if (c->main != NULL) {
         m.main = c->main;
@@ -655,10 +668,10 @@ static void refresh(run_t *r, int32_t *s) {
     if (m != NULL && m->s.live) {
         // A match: the session's two global players, as its last advance
         // applied them -- the same truth on both consoles.
-        s[SNAP_BTN] = m->s.held[0] & MOY_PLAY_BUTTON_MASK;
-        s[SNAP_BTNP] = m->s.pressed[0] & MOY_PLAY_BUTTON_MASK;
-        s[SNAP_BTN_P1] = m->s.held[1] & MOY_PLAY_BUTTON_MASK;
-        s[SNAP_BTNP_P1] = m->s.pressed[1] & MOY_PLAY_BUTTON_MASK;
+        s[SNAP_BTN] = m->s.held[0];
+        s[SNAP_BTNP] = m->s.pressed[0];
+        s[SNAP_BTN_P1] = m->s.held[1];
+        s[SNAP_BTNP_P1] = m->s.pressed[1];
         s[SNAP_PLAYERS] = 2;
         s[SNAP_KEY] = 0;
         refresh_keys(s, 0, 0);
@@ -682,8 +695,8 @@ static void refresh(run_t *r, int32_t *s) {
         if (n > 1) {
             uint32_t h1 = 0, p1 = 0;
             moy_input_masks(r->in, 1, &h1, &p1);
-            s[SNAP_BTN_P1] = (int32_t)(h1 & MOY_PLAY_BUTTON_MASK);
-            s[SNAP_BTNP_P1] = (int32_t)(p1 & MOY_PLAY_BUTTON_MASK);
+            s[SNAP_BTN_P1] = (int32_t)moy_play_cart_mask(h1, r->info.buttons);
+            s[SNAP_BTNP_P1] = (int32_t)moy_play_cart_mask(p1, r->info.buttons);
         }
         s[SNAP_KEY] = moy_input_last_key(r->in);
         ev = moy_input_key_event(r->in);
@@ -693,8 +706,8 @@ static void refresh(run_t *r, int32_t *s) {
     refresh_keys(s, ev, mods);
     s[SNAP_WHEEL_X] = wx;
     s[SNAP_WHEEL_Y] = wy;
-    s[SNAP_BTN] = (int32_t)(held & MOY_PLAY_BUTTON_MASK);
-    s[SNAP_BTNP] = (int32_t)(pressed & MOY_PLAY_BUTTON_MASK);
+    s[SNAP_BTN] = (int32_t)moy_play_cart_mask(held, r->info.buttons);
+    s[SNAP_BTNP] = (int32_t)moy_play_cart_mask(pressed, r->info.buttons);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;
     s[SNAP_TOUCH_X] = r->muted ? 0 : r->ptr[0];
     s[SNAP_TOUCH_Y] = r->muted ? 0 : r->ptr[1];
@@ -977,7 +990,8 @@ bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
         if (moy_lockstep_world_due(m)) {
             moy_lockstep_world(m, m->s.frame, moycore_lua_digest());
         }
-        if (moy_lockstep_advance(m, (uint8_t)(held & MOY_PLAY_BUTTON_MASK), now, true) == 1) {
+        if (moy_lockstep_advance(m, (uint16_t)moy_play_cart_mask(held, r->info.buttons), now,
+                                 true) == 1) {
             *ticks = 1;
             r->reseed = true;
         }

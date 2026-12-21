@@ -57,7 +57,7 @@ import chrome_ops as _ch
 # #65 Phase 2: the lockstep frame's local-input packer. The BUTTON ORDER comes
 # from cart_api (its one author) and is handed to the session.
 from players import mask_of as _netplay_mask, world_text as _world_text
-from cart_api import CART_BUTTONS as _NET_BUTTONS
+from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
 import os_log as _os_log
 import devices as _devices
@@ -1029,6 +1029,7 @@ class Player(PlayerDiag):
         _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
+        self.run.buttons = _cart_buttons(cart)
         self._log_begin(cart)
         self.verdict = _verdict(cart)
         newer = _format_newer(cart) or _api_newer(cart)
@@ -2393,7 +2394,7 @@ class Player(PlayerDiag):
                 # 34ms (wait_med, on glass 2026-08-24). due() still
                 # owns the cadence of healthy ticks.
                 stalled = not np.advance(
-                    _netplay_mask(ws.input, _NET_BUTTONS), _nowp)
+                    _netplay_mask(ws.input, self.run.buttons), _nowp)
             else:
                 # Between ticks: do not simulate, but KEEP SENDING. The
                 # frame loop is faster than the lockstep clock, so these

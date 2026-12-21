@@ -137,6 +137,9 @@ class InputRouter:
         # The on-screen keyboard's grid takes a gamepad's buttons while it
         # shows, Select (its Hide) included; Start's tap is its Enter, on
         # the release, so Start held is the task manager there too.
+        # A game whose "buttons" lists start (`Workstation.game_takes_start`)
+        # has Start's tap for its own: there Start held is the pause menu,
+        # and its tap does nothing here.
         if ws.osk.handle_keys(i):
             self._start_down = 0            # a key under Start held: a chord
             return
@@ -166,11 +169,14 @@ class InputRouter:
                     self._start_down = 0        # a chord: the key does nothing
                 elif _ticks_diff(_ticks_ms(), self._start_down) >= START_HOLD_MS:
                     self._start_down = 0
-                    ws.open_tasks()
+                    if ws.game_takes_start():
+                        ws.system_key()
+                    else:
+                        ws.open_tasks()
                     return
             else:
                 self._start_down = 0
-                if not ws.osk.start_enter():
+                if not ws.osk.start_enter() and not ws.game_takes_start():
                     ws.system_key()
                 return
         if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._super_ctrl(i)

@@ -585,7 +585,13 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 ## Input
 
-Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`.
+Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`,
+then a pad's other buttons `x, y, l, r, select, start` (moy-spec SPEC.md 7.3, format level
+4), which a cart lists in its manifest's `"buttons"`: a touch pad draws a control for each
+it lists (the browser page's pills), and `start` reaches only a cart that lists it,
+because it is the console's key. For such a cart Start's tap is the game's and holding it
+(`START_HOLD_MS`, `runtime/shell/console_input.py`) opens the pause menu. A match carries
+all thirteen (`docs/netplay_v1.md`).
 
 **Which key is which.** The buttons are the same everywhere; the *keys* differ, because
 a thumb keyboard and a desktop keyboard are not the same instrument:

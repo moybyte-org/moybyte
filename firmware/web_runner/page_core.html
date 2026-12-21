@@ -115,6 +115,11 @@ font-size:min(16px,4vw)}
 #mid{flex:1 1 0;min-width:0;display:flex;justify-content:center;align-items:center}
 #mid .b{margin:0 min(9px,1.5vw)}
 #ab{flex:0 0 auto;display:flex;align-items:center}
+/* A cart's buttons past A and B (its manifest's "buttons", SPEC.md 7.3), each a
+   pill in the middle cluster; in landscape a row at the bottom's centre. */
+#xb{display:flex;align-items:center;gap:min(6px,1vw)}
+#xb .b{width:auto;min-width:var(--sb);height:var(--sb);border-radius:999px;padding:0 min(10px,2vw);
+box-sizing:border-box;margin:0;font-size:min(13px,3.4vw);background:var(--s-bg);color:var(--s-ink)}
 /* #kbin is the real input that gets focused -- pinned 1x1px at the viewport origin so it
    never occludes the canvas or pushes the page around; font-size 16px so iOS doesn't zoom
    the page in on focus. */
@@ -140,6 +145,8 @@ html.phl .b{position:absolute;margin:0;pointer-events:auto}
 html.phl #joy{pointer-events:auto}
 html.phl #ba{right:0;top:0}html.phl #bb{left:0;bottom:0}
 html.phl #kb{left:6px;bottom:6px}html.phl #bh{right:6px;bottom:6px}
+html.phl #xb{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);pointer-events:none}
+html.phl #xb .b{position:static;pointer-events:auto}
 /* The crash itself, ON the page: a phone has no devtools to "see". Above the
    play splash (z-index 20), which a console that crashed while booting has
    left standing. */
@@ -190,7 +197,7 @@ console's password.</p>
 <div id=pinr><input id=pinf type=password autocomplete=current-password
 autocorrect=off spellcheck=false aria-label="the console's password"><button id=pinb>pair</button></div></div></div>
 <div id=ctl><div id=joy><div id=th></div></div>
-<div id=mid><span class=b id=kb title="keyboard">&#9000;</span><span class=b id=bh>&#9776;</span></div>
+<div id=mid><span class=b id=kb title="keyboard">&#9000;</span><span id=xb></span><span class=b id=bh>&#9776;</span></div>
 <div id=ab><span class=b id=bb>B</span><span class=b id=ba>A</span></div></div>
 <script>
 // The page's colour scheme: the url's ?scheme=dark|light (the project site
@@ -691,7 +698,8 @@ jE.addEventListener("pointermove",function(e){if(!jA||e.pointerId!=jP)return;jT(
 function jEnd(e){if(!jA||(e&&e.pointerId!=jP))return;jA=false;jP=null;jAp({});
 tE.style.transform="translate(0,0)";if(e)e.preventDefault();}
 jE.addEventListener("pointerup",jEnd);jE.addEventListener("pointercancel",jEnd);
-function wb(id,nm){var el=document.getElementById(id),dn=false;
+function wb(id,nm){wbe(document.getElementById(id),nm);}
+function wbe(el,nm){var dn=false;
 function pr(e){if(dn)return;dn=true;el.classList.add("pr");send({type:"hold",name:nm,down:true,src:"pad"});if(e)e.preventDefault();}
 function rl(e){if(!dn)return;dn=false;el.classList.remove("pr");send({type:"hold",name:nm,down:false,src:"pad"});if(e)e.preventDefault();}
 el.addEventListener("pointerdown",function(e){el.setPointerCapture(e.pointerId);pr(e);});
@@ -960,7 +968,13 @@ var abEl=document.getElementById("ab");
 // (a touch-only cart still needs an exit affordance -- the bar itself is only ever
 // hidden by the desktop media query).
 function syncCtl(){var pad=(padWanted&&document.activeElement!==kbInp)?"":"none";
-  jE.style.display=pad;abEl.style.display=pad;kbBtn.style.display=kbWanted?"":"none";}
+  jE.style.display=pad;abEl.style.display=pad;if(xbEl)xbEl.style.display=pad;kbBtn.style.display=kbWanted?"":"none";}
+// The cart's buttons past A and B (the frame's `buttons`), a pill each, held as A is.
+var xbEl=document.getElementById("xb"),XBTN="";
+var XLABEL={x:"X",y:"Y",l:"L",r:"R",select:"SELECT",start:"START"};
+function applyButtons(){xbEl.textContent="";XBTN.split(" ").forEach(function(n){if(!n)return;
+  var el=document.createElement("span");el.className="b";el.textContent=XLABEL[n]||n;
+  xbEl.appendChild(el);wbe(el,n);});}
 function applyInputHint(){padWanted=!INPUT||INPUT.indexOf("buttons")>=0;
   kbWanted=!INPUT||INPUT.indexOf("keyboard")>=0;syncCtl();}
 // THE CONSOLE STAYS IN VIEW above the keyboard. The keyboard shrinks the visual viewport,
@@ -1063,6 +1077,7 @@ glassFrame(f);
 // back the moment PLAY exits to the Editor.
 var fi=f.input||null;
 if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
+var fx=(f.buttons||[]).join(" ");if(fx!==XBTN){XBTN=fx;applyButtons();}
 if(fb){if(START.holds)startHold(fb);else{blit(fb);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}

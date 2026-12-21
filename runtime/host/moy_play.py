@@ -1070,7 +1070,7 @@ _MSIGS = (
     ("moy_lockstep_close", [ctypes.c_void_p], None),
     ("moy_lockstep_pending", [ctypes.c_void_p, _U32], _B),
     ("moy_lockstep_due", [ctypes.c_void_p, _U32], _B),
-    ("moy_lockstep_advance", [ctypes.c_void_p, _U8, _U32, _B], ctypes.c_int),
+    ("moy_lockstep_advance", [ctypes.c_void_p, _U16, _U32, _B], ctypes.c_int),
     ("moy_lockstep_resend", [ctypes.c_void_p], None),
     ("moy_lockstep_packet", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, _U32, _B],
      ctypes.c_int),
@@ -1503,7 +1503,7 @@ class Match:
         return bool(self._d.moy_lockstep_due(self._p, int(now) & 0xFFFFFFFF))
 
     def advance(self, held, now=None):
-        return self._d.moy_lockstep_advance(self._p, int(held) & 0xFF,
+        return self._d.moy_lockstep_advance(self._p, int(held) & 0xFFFF,
                                             0 if now is None else int(now) & 0xFFFFFFFF,
                                             now is not None)
 

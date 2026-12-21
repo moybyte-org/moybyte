@@ -315,7 +315,7 @@ class _Refused(Exception):
 # before any of its code runs, whatever its runtime, on the notice a compiled
 # cart missing an import gets. A `format` that names no level -- Moybyte's own
 # "moybyte-cart-v1", or none -- is a Moybyte cart and runs.
-FORMAT_LEVEL = 3
+FORMAT_LEVEL = 4
 
 
 def _format_newer(cart):
