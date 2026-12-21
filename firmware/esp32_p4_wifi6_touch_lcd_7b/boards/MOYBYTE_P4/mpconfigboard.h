@@ -194,6 +194,6 @@
 #endif
 
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
-// above the 512 KiB a full suite filled on the Waveshare P4, where the share
-// formula's size refused blocks (#456).
-#define MOY_KPOOL_REGION                    (1024u * 1024u)
+// its high water over a full suite plus a fifth, in whole 16 KiB (the
+// readings: #456).
+#define MOY_KPOOL_REGION                    (608u * 1024u)
