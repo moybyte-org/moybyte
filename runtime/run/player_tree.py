@@ -1,3 +1,21 @@
+# Map (grep -n a name to jump there):
+#   wants                    whether a Python cart is on the UI tree API
+#   UI                       the `ui` an app cart's declarations are made through
+#   namespace                the names a tree cart's module starts with
+#   CartTree                 an app cart's pages on the engine, hosted by the Player
+#   CartTree.input           the run's input into the engine's pass
+#   CartTree.draw            the page painted into the app's content rect
+#   -- a game's pages        a game cart's pages over its own frame
+#   wants_game               whether a game declares the extension
+#   GameUI                   the `ui` a game's pages are declared through
+#   GameTree                 a game's page stack, opened over its frame
+#   GameTree.page            declare a page
+#   GameTree.push            open a page over the game
+#   GameTree.pop             close the top page
+#   GameTree.skin            the game's own look for its pages
+#   GameTree.tick            the pages' turn of a frame
+#   GameTree.run_frame       one frame with a page shown
+#   GameTree.items           a grid of the game's items on a page
 """A Python app cart's pages on the UI tree engine: the cart that declares
 the extension `moybyte.uitree` gets `uitree` as its `ui` and the name
 `cart:<id>` its declarations are made under, and its pages run on the
