@@ -111,6 +111,7 @@ class AppHost:
         self._keys = False              # the frame begun last took the keys
         self.shifting = False           # the frame begun last draws its pages' floor alone
         self._began = -1                # the painted frame it began last
+        self._fresh = False             # `reset` waits for the next begin
         self._console = None            # ...and the console that painted it
         self._dy = 0                    # the frame begun last moved its page by this
         self._sf = array("i", [0] * 8)  # split_frame's words
@@ -130,8 +131,14 @@ class AppHost:
         h[_HP_HOST] = (h[_HP_HOST] & ~_HH_HELD) | (_HH_HELD if fn is not None else 0)
 
     def reset(self):
-        """A fresh context: focus, kept state and input forgotten."""
-        ui_context_reset(self.ctx)
+        """A fresh context: focus, kept state and input forgotten. Where a
+        frame began on it in the frame being painted (a page opened between
+        its host's begin and its paint), that frame draws on as it began and
+        the context is made fresh at its next begin."""
+        if self._began == _PAINT[0]:
+            self._fresh = True
+        else:
+            ui_context_reset(self.ctx)
         self.clear()
 
     def clear(self):
@@ -386,6 +393,9 @@ class AppHost:
         tap state (`begin`'s), 0 none; `deaf`: the keys are another window's,
         so the frame does not take them (`steps_dead` asks the one that does)."""
         ctx = self.ctx
+        if self._fresh:
+            self._fresh = False
+            ui_context_reset(ctx)
         u = UI_TARGET
         u[0] = ctx
         u[1] = cv
