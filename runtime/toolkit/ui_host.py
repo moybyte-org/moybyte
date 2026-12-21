@@ -131,7 +131,7 @@ class AppHost:
 
     def reset(self):
         """A fresh context: focus, kept state and input forgotten."""
-        self.ctx = ui_context()
+        ui_context_reset(self.ctx)
         self.clear()
 
     def clear(self):
@@ -1093,5 +1093,6 @@ from ui_draw import (
     _PAINT, _PANEL, _PB_MIDDLE, _PF, _PF_WIN, _P_MIDDLE, _ROWS, _SHIFT, _TAP, _TAP_FLOOR,
     _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER, TAKEN,
     _app_row, _drew_last, _fs, _look, _rep_dirs, paste_text, rows_drawn, ui_context,
+    ui_context_reset,
     window_frame, within)
 from ui_scroll import PaintRing

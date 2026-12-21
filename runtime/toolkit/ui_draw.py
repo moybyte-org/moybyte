@@ -1984,7 +1984,18 @@ def ui_context():
     return bytearray(UI_SIZE)
 
 
-_PASSIVE = [None]               # the passive passes' one context (`passive_frame`)
+def ui_context_reset(ctx):
+    """`ctx` made fresh where it lies: its first word is moy_ui_ctx_t's
+    magic, and a context without it is reset at its next use
+    (moy_ui_api_ctx_in), which gives back what its last frames kept. A host
+    keeps one context for its life: one made again per visit lands wherever
+    the gc heap's free space then starts, and splits it for good."""
+    ctx[0] = ctx[1] = ctx[2] = ctx[3] = 0
+
+
+# The passive passes' one context (`passive_frame`), made with the module,
+# at boot, with what else lasts.
+_PASSIVE = [ui_context()]
 
 
 def passive_frame(cv, th, rect, desk):
@@ -1993,10 +2004,7 @@ def passive_frame(cv, th, rect, desk):
     begin keeps no stop, focus or kept state of a pass before it for the
     next: a page that needs any (the bar's focus walk, a field's edit, a
     host's buffers) holds a context of its own."""
-    ctx = _PASSIVE[0]
-    if ctx is None:
-        ctx = _PASSIVE[0] = ui_context()
-    return ui_frame(ctx, cv, th, rect=rect, desk=desk, elsewhere=True)
+    return ui_frame(_PASSIVE[0], cv, th, rect=rect, desk=desk, elsewhere=True)
 
 
 def ui_frame(ctx, cv, th, rect=None, inp=None, desk=False, window=False, app=None,
