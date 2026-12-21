@@ -270,7 +270,7 @@ VENDOR_KEY = "moybyte"
 VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles", "receives",
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
-                 "entries", "wasi", "fixture", "seed", "api", "service_kib")
+                 "entries", "wasi", "fixture", "seed", "api", "service_kib", "modules")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -278,7 +278,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 8
+API_LEVEL = 9
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -287,9 +287,10 @@ API_LEVEL = 8
 # sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
-# selected=.
+# selected=; level 9 the manifest's "modules" (a cart's module for the file
+# types it opens, runtime/system/cart_modules.py).
 API_FROZEN = True
-# API fingerprint: level 8 sha256 e4b93487209beca198c0a618c1ee11d3597a907b3e103a7b1fe9b5fe690e7fb6
+# API fingerprint: level 9 sha256 789b9954f7486317a266490813004e476d63f3c29d5735a0ba85166cacfb826a
 API_LOWEST = 1
 
 

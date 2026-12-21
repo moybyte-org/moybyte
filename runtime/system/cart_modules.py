@@ -26,7 +26,8 @@ def modules(cart):
             man = json.load(f)
     except (OSError, ValueError):
         return {}
-    got = (man.get("moybyte") or {}).get("modules")
+    ven = man.get("moybyte") or {}
+    got = ven.get("modules")
     return got if isinstance(got, dict) else {}
 
 
