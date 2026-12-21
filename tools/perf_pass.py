@@ -1098,6 +1098,11 @@ KMEM_READ = ("(lambda k, e: (k.kpool(), k.kalloc_sites(2), "
              "sum(r[0] for r in (e.idf_heap_info(0x400) or ())), "
              "getattr(k, 'kalloc_late', lambda: None)()))"
              "(__import__('moy_kernel'), __import__('esp32'))")
+# Whether the desk still warms its covers (runtime/shell/cover_cache.py,
+# prefetch_tick: armed at boot and by a store rescan, latched off once every
+# cart is known), and how long the census waits for it.
+COVERS_WARM = "bool(getattr(getattr(ws, 'covers', None), '_seen', False))"
+WARM_SECS = 60.0
 # moy_life_t's numbers (native/moy_kernel/moy_kmem.h).
 LIVES = {1: "BOARD", 2: "KEPT", 3: "RUN", 4: "BRIEF"}
 # kalloc_sites' row limit (modmoy_kernel.c, KALLOC_ROWS): a census that long
@@ -1483,9 +1488,19 @@ class Stage:
     def kmem(self):
         """THE REGION: the pool's figures (kmem_metrics), and the PSRAM
         census by function as `sites` (None where the board keeps no table),
-        `sites_named` whether the board's built image named them."""
+        `sites_named` whether the board's built image named them. Read once
+        the desk has warmed its covers (COVERS_WARM): the cover cache's files
+        are BUFS blocks (mem_buf), and a census taken while the boot's or a
+        rescan's warm still runs lacks the files it loads next, which the
+        next census then names as a session's residue."""
         import prof_sample
-        got = self.b.pyval(KMEM_READ, timeout=30.0, strict=True)
+        b = self.b
+        end = time.monotonic() + WARM_SECS
+        while b.pyval(COVERS_WARM, timeout=10.0, strict=True):
+            if time.monotonic() > end:
+                raise RuntimeError("the desk never finished warming its covers")
+            b.drain(0.5)
+        got = b.pyval(KMEM_READ, timeout=30.0, strict=True)
         self.metrics.update(kmem_metrics(got))
         rows = got[1] if got else None
         lates = (got[3][1] if got and len(got) > 3 and got[3] else [])
