@@ -165,5 +165,6 @@
 #define MOY_PAGES_WINDOW_KIB                (8 * 1024)
 
 // THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
-// 256 KiB, the size its full suite passes at (#456).
-#define MOY_KPOOL_REGION                    (256u * 1024u)
+// its high water over a full suite plus a fifth, in
+// whole 16 KiB (the readings: #456).
+#define MOY_KPOOL_REGION                    (96u * 1024u)
