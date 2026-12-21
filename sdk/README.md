@@ -210,6 +210,19 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
   code" for the cart (`full_access`, remembered in its consent record); the
   wasm one in the browser; the other where the wanted one is missing. The
   install prompt asks `full_access` only where the native module runs.
+- **The kernel's front draws a game with no Python a frame**: a compiled
+  or native game that full screen takes the console loop's foreground
+  (`native/moy_play/moy_play.h`, THE NATIVE GAME IN FRONT), where its
+  frames, input and sound are C, and every other run plays through the
+  console's Python frame, which costs it frame time on a board. The rule is
+  `moy_play.h`'s, and what keeps a game out is what it declares: a
+  `"type"` other than `"game"`; a permission outside `graphics`, `input`,
+  `audio`, `multiplayer`, `full_access` and `"files:<folder>"`; an
+  extension the Python console serves (`moybyte.scenes`, `moybyte.images`,
+  `moybyte.prefs`); or, for a game declaring `moybyte.app`, a row it
+  imports that the Python console serves. `check` runs the console's own
+  rule over each module the cart runs and warns where one misses the front,
+  naming the clause.
 - An official compiled cart carries its source alone: the release builds it
   (`tools/web_pack.py`'s `built_seed`, the same source and pinned toolchains
   building the same bytes). `system_carts/moybyte.sakura_c.moy` is one.
