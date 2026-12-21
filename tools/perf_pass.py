@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, ledger, the cycle, window drag, modal open, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, ledger, the cycle, window drag, modal open, the tree pages, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -82,6 +82,14 @@ and a P4's suite runs under the diag):
     window drag     on a windowed tier, the dev channel's `drag` (the top
                     window's title strip oscillated, a window opened for it
                     when none is) under PERF DIAG: drawn fps and frame ms
+    tree pages      the UI tree's targets (#352): Settings opened over the
+                    idle desk TREE_OPENS times, the median ms of its first
+                    frame; its rows dragged and coasting, the median ms of
+                    their painted frames; a press on its Time zone row, the ms
+                    from the frame that takes it to the end of the frame that
+                    first shows that page; Long List's thousand rows (a
+                    test app, pushed and removed) scrolled the same way, their
+                    frames' median ms and the handler runs the scroll made
     modal open      the system menu opened over the idle desk MODAL_OPENS
                     times: the median ms of the frame that first draws it
                     (its caches made and its page painted whole), and of
@@ -255,6 +263,53 @@ _MODAL_ARM = ("import time\n"
               "    return r\n"
               "ws.frame = _modal_once\n"
               "ws.toggle_sysmenu()")
+# The tree pages' phase (`tree_pages`): each painted frame's wall time and
+# end, the pointer's press, and Settings' page, from the next frame on
+# (`_tp_on`), and the rect of a window's content or the console's.
+_TREE = (
+    "import time\n"
+    "def _tp_on():\n"
+    "    ws._tp = []\n"
+    "    ws._tp_down = None\n"
+    "    def f(dt, _f=ws.frame):\n"
+    "        n = ws.frame_state.frames_drawn\n"
+    "        t = time.ticks_us()\n"
+    "        if ws._tp_down is None and ws.pointer.down:\n"
+    "            ws._tp_down = t\n"
+    "        r = _f(dt)\n"
+    "        if ws.frame_state.frames_drawn != n:\n"
+    "            e = time.ticks_us()\n"
+    "            ws._tp.append((time.ticks_diff(e, t), e, ws.settings_layer.page))\n"
+    "        return r\n"
+    "    ws.frame = f\n"
+    "def _tp_off():\n"
+    "    try:\n"
+    "        del ws.frame\n"
+    "    except AttributeError:\n"
+    "        pass\n"
+    "def _tp_rect(kind):\n"
+    "    for w in getattr(ws.wm, 'windows', {}).values():\n"
+    "        if w.kind == kind:\n"
+    "            return tuple(w.content_rect())\n"
+    "    lay = ws.layout\n"
+    "    return (lay.cx, lay.cy, lay.cw, lay.ch)\n"
+    "def _tp_close():\n"
+    "    if 'settings' in getattr(ws.wm, 'windows', {}):\n"
+    "        ws.wm.close_window_kind('settings')\n"
+    "    elif ws.wm.top_kind() == 'settings':\n"
+    "        ws.settings_layer.leave()\n"
+    "def _tp_calls(e):\n"
+    "    ws._tp_n = [0]\n"
+    "    def run(*a, _r=e.run, **k):\n"
+    "        ws._tp_n[0] += 1\n"
+    "        return _r(*a, **k)\n"
+    "    e.run = run\n")
+TREE_OPENS = 5              # Settings opened over the idle desk, the median of their first frames
+TREE_SWIPE = 20             # the frames a scroll's drag takes
+LONG_LIST = "Long List"     # the app of a thousand rows the long list's scroll measures, pushed for it
+LONG_LIST_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "tests", "fixtures", "apps", "long_list.moy")
+
 # Loop frames per drawn frame past which a loop spins rather than paces.
 SPIN_RATIO = 4.0
 
@@ -1513,6 +1568,101 @@ class Stage:
                                                   opens)
         self.metrics["modal close frame"] = metric(statistics.median(closes), "ms", LOWER,
                                                    closes)
+
+    def tree_pages(self):
+        """The UI tree's targets (#352): `tree page open`, the median ms of
+        the first frame of Settings opened over the idle desk; `tree page
+        scroll frame`, the median ms of the painted frames of its rows
+        dragged and coasting; `press to glass`, from the frame that takes a
+        press on its Time zone row to the end of the frame that first shows
+        that page; and Long List's thousand rows scrolled the same way,
+        `long list scroll frame` and `long list handler runs` (none is
+        owed: its frames are the engine's)."""
+        b = self.b
+        self._gx(_TREE, strict=True)
+        opens = []
+        try:
+            for _ in range(TREE_OPENS):
+                self._gx("_tp_on()\nws.open_settings()", strict=True)
+                b.drain(1.5)
+                got = self._gv("ws._tp[:1]")
+                self._gx("_tp_off()\n_tp_close()")
+                b.drain(1.0)
+                if got:
+                    opens.append(got[0][0] / 1000.0)
+            self.metrics["tree page open"] = metric(statistics.median(opens) if opens else None, "ms",
+                                                    LOWER, opens)
+            self._gx("ws.open_settings()", strict=True)
+            b.drain(2.0)
+            frames = self._tree_scroll("settings")
+            self.metrics["tree page scroll frame"] = metric(
+                statistics.median(frames) if frames else None, "ms", LOWER, frames)
+            self.metrics["press to glass"] = metric(self._press_to_glass(), "ms", LOWER)
+        finally:
+            self._gx("_tp_off()\n_tp_close()")
+            b.drain(1.0)
+        import push_cart
+        folder = os.path.basename(LONG_LIST_DIR)
+        pushed = push_cart.push_folder(b, self.board_dir, LONG_LIST_DIR, folder)
+        try:
+            self._long_list()
+        finally:
+            self._gx("_tp_off()")
+            if b.state().get("cart"):
+                b.leave_cart()
+            if pushed:
+                push_cart.drop_folders(b, [folder])
+
+    def _tree_scroll(self, kind):
+        """The page in window `kind` (the console's content where none is)
+        dragged up half its height and left to coast: each painted frame's ms."""
+        b = self.b
+        x, y, w, h = self._gv("_tp_rect(%r)" % kind, strict=True)
+        self._gx("_tp_on()", strict=True)
+        b.swipe(x + w // 2, y + h * 4 // 5, x + w // 2, y + h * 3 // 10, frames=TREE_SWIPE)
+        b.drain(2.0)
+        got = self._gv("ws._tp[:]") or []
+        self._gx("_tp_off()")
+        return [t[0] / 1000.0 for t in got]
+
+    def _press_to_glass(self):
+        b = self.b
+        self._gx("_tp_close()\nws.open_settings()", strict=True)
+        b.drain(2.0)
+        box = self._gv("ws.settings_layer._host.box('tz')")
+        x, y, _w, _h = self._gv("_tp_rect('settings')", strict=True)
+        if not box or box[3] <= 0:
+            raise RuntimeError("Settings drew no Time zone row to press")
+        self._gx("_tp_on()", strict=True)
+        b.tap(x + box[0] + box[2] // 3, y + box[1] + box[3] // 2, settle=1.5)
+        got = self._gv("(ws._tp_down, [t[1] for t in ws._tp if t[2] == 'tz'][:1])")
+        self._gx("_tp_off()\nws.settings_layer.back()")
+        b.drain(1.0)
+        if not got or got[0] is None or not got[1]:
+            raise RuntimeError("the press on Time zone never showed its page: %r" % (got,))
+        return (got[1][0] - got[0]) / 1000.0
+
+    def _long_list(self):
+        b = self.b
+        if not self._gv("bool([c for c in ws.carts.all if c.get('title') == %r])" % LONG_LIST):
+            raise RuntimeError("%s is not on the board" % LONG_LIST)
+        self._gx("ws.open([c for c in ws.carts.all if c.get('title') == %r][0])" % LONG_LIST, strict=True)
+        b.drain(3.0)
+        self._gx("_tp_calls(ws.run.player.tree.engine)", strict=True)
+        kind = "desktop" if self.windowed else None
+        frames = self._tree_scroll(kind)
+        runs = self._gv("ws._tp_n[0]")
+        self.metrics["long list scroll frame"] = metric(
+            statistics.median(frames) if frames else None, "ms", LOWER, frames)
+        self.metrics["long list handler runs"] = metric(runs, "count", LOWER)
+
+    def _gx(self, code, strict=False):
+        """Statements run on the console in its shared namespace (ws._g)."""
+        return self.b.pyexec("exec(%r, ws._g)" % code, timeout=20, strict=strict)
+
+    def _gv(self, expr, strict=False):
+        """An expression's value on the console, read in ws._g."""
+        return self.b.pyval("eval(%r, ws._g)" % expr, timeout=20, strict=strict)
 
     def _modal_frame(self):
         """The system menu toggled (`_MODAL_ARM`): the ms of the next frame."""

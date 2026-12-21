@@ -124,8 +124,9 @@ def test_perf_start_probe(board):
 @needs("console")
 def test_perf_roster(board):
     """The #66 roster's drawn fps and frame ms (but the probe's cart), the
-    window drag where windows are and Jet Teapot uncapped where the compiled
-    tier is, each within its history band."""
+    window drag where windows are, the UI tree's pages (#352: a page's open,
+    its scroll, press to glass, a long list's scroll) and Jet Teapot
+    uncapped where the compiled tier is, each within its history band."""
     import p4_perf
     st = perf.stage(board)
     taken = perf.Taken(st)
@@ -135,6 +136,7 @@ def test_perf_roster(board):
     try:
         if st.windowed:
             taken.phase("window drag", st.drag)
+        taken.phase("tree pages", st.tree_pages)
         st.put_back(roster)
         pushed = st.push_fixtures(roster)
         tiles = st.tiles()

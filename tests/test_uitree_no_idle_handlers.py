@@ -212,6 +212,38 @@ def test_a_kinetic_scroll_runs_no_handler(tmp_path, size, page):
         assert frames == [[]] * len(frames), "%s on %s ran handlers: %r" % (what, page, frames)
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_a_thousand_row_list_scrolls_running_no_handler(tmp_path, size):
+    """Long List (tests/fixtures/apps, the perf pass's): a fling down its thousand rows,
+    the touch and the glide, runs no handler, and the list moved."""
+    import shutil
+    from pathlib import Path
+    g = Glass(tmp_path, size)
+    src = Path(__file__).parent / "fixtures" / "apps" / "long_list.moy"
+    shutil.copytree(src, Path(g.ws.carts_root) / "long_list.moy")
+    g.ws.carts.rescan()
+    assert select_on_home(g.ws, "Long List") is not None
+    g.ws.open()
+    g.ws.pointer.hovers = False
+    g.settle()
+    e = g.ws.run.player.tree.engine
+    assert len(_value(e, "items")) == 1000
+    x, y, w, h = g.rect("desktop")
+    cx, y0, dy = x + w // 2, y + h * 4 // 5, -(h // 2)
+    ran = []
+    g.drv.touch(cx, y0)
+    ran.append(g.frame())
+    for i in range(1, 4):
+        g.drv.touch_drag(cx, y0 + dy * i // 3)
+        ran.append(g.frame())
+    g.drv.touch_up()
+    painted = 0
+    for _ in range(60):
+        ran.append(g.frame())
+        painted += g.painted
+    assert painted and ran == [[]] * len(ran), ran
+
+
 # -- a key step ------------------------------------------------------------------
 
 STEPS = ("settings", "appearance", "notes", "config")
