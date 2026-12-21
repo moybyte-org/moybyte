@@ -57,6 +57,16 @@ static inline uint64_t moy_wasm_pool_bytes(uint64_t module_len)
 // `pool_peak` (moy_wasm.start(path, "_init", pool=<big>), a T-Deck and a
 // Waveshare P4, 2026-10-01) with 1.4-2.5x margin; the peaks themselves are
 // #158's, not restated here.
+// The wasm stack of an interpreted session's exec env: WAMR's classic
+// interpreter keeps every frame's locals and operands on it, where an AOT
+// module runs on the native stack, so C compiled to wasm (Retro-Go's cores)
+// overflows the AOT session's 8 KB. The host's interpreter takes the same
+// (runtime/host/moyhost_wasm.c's HW_STACK). The pool carries it twice: the
+// instance's stack and the exec env's.
+#ifndef MOY_WASM_INTERP_STACK
+#define MOY_WASM_INTERP_STACK (64 * 1024)
+#endif
+
 #ifndef MOY_WASM_INTERP_POOL_BYTES
 #define MOY_WASM_INTERP_POOL_BYTES (32 * 1024)
 #endif
@@ -78,7 +88,8 @@ static inline uint64_t moy_wasm_interp_pool_bytes(uint64_t module_len)
 {
     uint64_t lanes = MOY_WASM_TIMED_LANES
         ? 2u * (MOY_WASM_TLANE_POOL + module_len / MOY_WASM_INTERP_POOL_SHARE) : 0u;
-    return MOY_WASM_INTERP_POOL_BYTES + module_len / MOY_WASM_INTERP_POOL_SHARE + lanes;
+    return MOY_WASM_INTERP_POOL_BYTES + 2u * MOY_WASM_INTERP_STACK
+           + module_len / MOY_WASM_INTERP_POOL_SHARE + lanes;
 }
 
 // The free block the heap needs to serve an allocation of `n` bytes: TLSF

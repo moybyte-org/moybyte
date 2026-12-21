@@ -1403,13 +1403,14 @@ static void *sess_thread(void *arg)
         rc = sess_fail(s, "refused", err);
         goto opened;
     }
-    inst = wasm_runtime_instantiate(module, MOY_WASM_EXEC_STACK, 0, err, sizeof(err));
+    uint32_t stack = s->interp ? MOY_WASM_INTERP_STACK : MOY_WASM_EXEC_STACK;
+    inst = wasm_runtime_instantiate(module, stack, 0, err, sizeof(err));
     if (!inst) {
         rc = sess_fail(s, alloc_failed(err) ? OUT_OF_MEMORY : "instantiate", err);
         goto opened;
     }
     s->inst = inst;
-    env = wasm_runtime_create_exec_env(inst, MOY_WASM_EXEC_STACK);
+    env = wasm_runtime_create_exec_env(inst, stack);
     if (!env) {
         rc = sess_fail(s, OUT_OF_MEMORY, "no pool for the exec env");
         goto opened;

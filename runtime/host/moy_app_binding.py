@@ -47,7 +47,7 @@ from moy_app_face import (
     moy_app_policy_t as _Policy, moy_app_run_t as _Run, moy_app_surface_t as _Surf,
     moy_grant_t as _Grant)
 from moy_store_face import moy_buf_t as _Buf
-KINDS_N, TOKENS_N = 4, 38
+KINDS_N, TOKENS_N = 5, 38
 UF_NAME_MAX = 255        # moy_ufiles.h's MOY_UF_NAME_MAX
 NONE_UF, BAD_UF = -1, -2
 DOC_MAX = 255

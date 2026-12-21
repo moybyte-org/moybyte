@@ -845,7 +845,7 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     assert (total, block) == (call(lib.fp, *small, 0)[0], heap(heap(2 * 65536)))
     total, block = call(lib.ifp, *doom, paged)
     assert total == call(lib.ifp, *doom, 0)[0]
-    assert block == heap(32 * 1024 + 737565 // 6)  # file and memory pages, the pool not
+    assert block == 0       # file, memory and pool pages: the pool, with its two stacks, is past a page
 
 
     # What of the peak is pages, and the free a load can count on: a heap
@@ -853,7 +853,8 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     pool = 256 * 1024 + 737565 // 4
     assert lib.paged(*doom, 0, paged) == pool + 30 * 65536     # the memory outlasts the file
     assert lib.paged(*doom, 0, 0) == 0
-    assert lib.paged(*doom, 1, paged) == 737565 + 30 * 65536   # file and memory; pool one piece
+    assert lib.paged(*doom, 1, paged) == (737565 + 30 * 65536  # file, memory and the pool,
+                                          + 32 * 1024 + 2 * 64 * 1024 + 737565 // 6)  # past a page with its stacks
     total, block = call(lib.fp, *doom, paged)
     p = lib.paged(*doom, 0, paged)
     mb = 1024 * 1024
@@ -915,7 +916,7 @@ def test_a_cart_bigger_than_the_console_opens_the_notice_not_an_error(tmp_path):
     # The host always interprets (there is no AOT tier on it), so this is the
     # interpreted rule's number: the module file is never reused for the
     # linear memory, so a 40 MB declaration holds two ~41 MB blocks at once.
-    assert p.notice == ("Huge Wasm needs 82.6 MB of memory to run. This console has "
+    assert p.notice == ("Huge Wasm needs 82.7 MB of memory to run. This console has "
                         "32.0 MB free. Restarting the console might free "
                         "enough."), p.notice
     assert p.lua is None and p.update is None and p.draw is None
@@ -941,7 +942,7 @@ def test_the_hosts_configured_limit_is_what_it_refuses_by(tmp_path, monkeypatch)
     ws = host_app.build_workstation(_store(tmp_path, _hello))
     monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 300 * 1024)
     open_cart(ws, "Hello Wasm")
-    assert ws.run.player.notice == ("Hello Wasm needs 0.5 MB of memory to run. This "
+    assert ws.run.player.notice == ("Hello Wasm needs 0.6 MB of memory to run. This "
                                 "console has 0.2 MB free. Restarting the console "
                                 "might free enough."), ws.run.player.notice
     ws.spine.exit_to_caller()
@@ -977,7 +978,7 @@ def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path
     assert rt.fit(cart)[0] < rt.memory()[0], "the plain free total would pass it"
     open_cart(ws, "Huge Wasm")
     p = ws.run.player
-    assert p.notice == ("Huge Wasm needs 82.6 MB of memory to run. This console has "
+    assert p.notice == ("Huge Wasm needs 82.7 MB of memory to run. This console has "
                         "50.3 MB free. Restarting the console might free "
                         "enough."), p.notice
     assert p.notice_title == "Too big for this console." and loads == []
@@ -1018,7 +1019,7 @@ def test_a_load_that_still_runs_out_of_memory_gets_the_same_notice(tmp_path):
     _binding_or_skip()
     ws = host_app.build_workstation(_store(tmp_path, _hello))
     real = ws.runtimes["wasm"]
-    want = ("Hello Wasm needs 0.5 MB of memory to run. This console has 32.0 MB "
+    want = ("Hello Wasm needs 0.6 MB of memory to run. This console has 32.0 MB "
             "free, but not in pieces it can use. Restarting the console might free "
             "enough.")
     for exc in (RuntimeError("out of memory: AOT module instantiate failed: "

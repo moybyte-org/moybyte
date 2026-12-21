@@ -318,7 +318,8 @@ static mp_obj_t mod_launch(size_t n_args, const mp_obj_t *a) {
         flags |= (uint32_t)mp_obj_get_int(a[2])
                  & (MOY_PLAY_HOME | MOY_PLAY_UNSIGNED | MOY_PLAY_WASM | MOY_PLAY_ELF);
     }
-    int rc = moy_play_launch(mp_obj_str_get_str(a[0]), NULL, flags, &run);
+    const char *main = n_args > 3 && a[3] != mp_const_none ? mp_obj_str_get_str(a[3]) : NULL;
+    int rc = moy_play_launch(mp_obj_str_get_str(a[0]), main, NULL, flags, &run);
     if (rc != MOY_PLAY_OK) {
         raise_rc(rc);
     }
@@ -326,7 +327,7 @@ static mp_obj_t mod_launch(size_t n_args, const mp_obj_t *a) {
     MP_STATE_VM(moy_play_tick_obj) = MP_OBJ_NULL;
     return mp_obj_new_int_from_uint(run);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_launch_obj, 2, 3, mod_launch);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_launch_obj, 2, 4, mod_launch);
 
 // bind(run, input, audio, tick) -- the run's input table (an InputTable or a
 // HostInputTable), its audio session's handle (0: silent) and the Tick a

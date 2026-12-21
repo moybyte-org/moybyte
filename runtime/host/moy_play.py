@@ -156,6 +156,8 @@ def _lib(real="float"):
                 ("hl_play_rows", [ctypes.c_int], None),
                 ("moy_play_census", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t],
                  ctypes.c_int),
+                ("moy_play_census_as", [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p,
+                                        ctypes.c_size_t], ctypes.c_int),
                 ("moy_play_tick_size", [], ctypes.c_size_t),
                 ("moy_tick_start", [P, ctypes.c_int, _B], None),
                 ("moy_tick_mode", [P, _B, _B], None),
@@ -229,15 +231,22 @@ class Tick:
         return getattr(self._t, name)
 
 
-def census(path, lua=True, wasm=True):
+def census(path, lua=True, wasm=True, tier=None):
     """(runtime, vm_free, why) of the cart folder at `path` as the Player
     decides it, on an image whose runtime map has the rows named; None when
-    the folder is no cart."""
+    the folder is no cart. `tier` ("elf" or "wasm") judges a run of that
+    module, as the launch of a cart that names native chips does; a native
+    module's run that the kernel's front may take answers why "native"."""
     d = _lib()
     d.moy_play_host_runtimes(int(lua), int(wasm))
     out = ctypes.create_string_buffer(96)
+    flags = {"elf": ELF, "wasm": WASM}.get(tier, 0)
     try:
-        if d.moy_play_census(os.path.abspath(path).encode(), out, len(out)) != 0:
+        if flags:
+            rc = d.moy_play_census_as(os.path.abspath(path).encode(), flags, out, len(out))
+        else:
+            rc = d.moy_play_census(os.path.abspath(path).encode(), out, len(out))
+        if rc != 0:
             return None
     finally:
         # The rows the question named are put back as the image's own: the
@@ -448,6 +457,8 @@ def _files_lib():
                 ("moy_files_name", [_P, _C, _S, _U32, _C, _U32], ctypes.c_int32),
                 ("moy_files_read", [_P, _C, _U32, _C, _U32], ctypes.c_int32),
                 ("moy_files_read_written", [_P, _C, _S, _U32, _C, _U32], ctypes.c_int32),
+                ("moy_files_mount", [_C, _C, _C], ctypes.c_int),
+                ("moy_files_mounts_take", [_C, _C, _S], _S),
                 ("moy_store_host_live", [], ctypes.c_long)):
             f = getattr(d, name)
             f.argtypes = args
@@ -571,11 +582,11 @@ WASM = 8
 ELF = 16
 
 
-def launch(path, paced, flags=0):
+def launch(path, paced, flags=0, main=None):
     d, _ = _play()
     run = _U32(0)
-    _rc(d.hl_play_launch(str(path).encode(), (1 if paced else 0) | int(flags),
-                         ctypes.byref(run)))
+    _rc(d.hl_play_launch(str(path).encode(), main.encode() if main else None,
+                         (1 if paced else 0) | int(flags), ctypes.byref(run)))
     return run.value
 
 

@@ -211,6 +211,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
 | `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`) | §10 |
+| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`) | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
@@ -267,7 +268,8 @@ button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
 names: the manifest field `world`, the extension `moybyte.world` and the
 cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 `RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
-binds; level 11 a UI tree handler's `takes="cells"`. A console
+binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
+`modules`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1454,7 +1456,7 @@ user's folders below.
 
 **Files** (`files` / `files:<folder>`): one of the user's shared folders,
 the ones the Files app shows: `files:documents` (the default),
-`files:pictures`, `files:music`, `files:recordings`; asking for two is a
+`files:pictures`, `files:music`, `files:recordings`, `files:roms`; asking for two is a
 manifest error, and one the console has none of refuses the launch. The
 verbs are `files.list`, `load_text`/`save_text`, `load`/`save`, `rename`,
 `delete` (to the trash, answering the name the trash holds it as;

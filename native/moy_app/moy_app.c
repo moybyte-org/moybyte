@@ -179,14 +179,14 @@ static const char *const TOKEN_NAMES[MOY_APP_TOKENS] = {
 // none, so a grant made for a folder never reaches it
 // (tests/test_files_app.py, test_no_folder_grant_reaches_downloads).
 static const char *const FOLDER_NAMES[MOY_APP_KINDS] = {
-    "documents", "pictures", "music", "recordings",
+    "documents", "pictures", "music", "recordings", "roms",
 };
 static const char *const KIND_NAMES[MOY_APP_KINDS] = {
-    "docs", "drawings", "music", "recordings",
+    "docs", "drawings", "music", "recordings", "roms",
 };
 static const struct { const char *kind; int8_t folder; } KIND_FOLDERS[] = {
     { "docs", 0 }, { "stories", 0 }, { "drawings", 1 }, { "sprites", 1 },
-    { "music", 2 }, { "recordings", 3 },
+    { "music", 2 }, { "recordings", 3 }, { "roms", 4 },
 };
 
 // The allowlist: a role absent here is never granted.

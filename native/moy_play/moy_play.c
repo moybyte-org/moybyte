@@ -404,6 +404,7 @@ typedef struct {
     bool seen;
     const char *path;
     uint32_t flags;
+    const char *main;           // the module the run loads, NULL: the manifest's
 } launch_ctx_t;
 
 static const char *const STOP_NAMES[MOY_PLAY_STOP_WHYS] = {
@@ -414,8 +415,14 @@ const char *moy_play_stop_name(uint8_t why) {
     return why < MOY_PLAY_STOP_WHYS ? STOP_NAMES[why] : "?";
 }
 
-static int entry_seen(void *ctx, const moy_cat_entry_t *e) {
+static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     launch_ctx_t *c = ctx;
+    moy_cat_entry_t m = *at;
+    if (c->main != NULL) {
+        m.main = c->main;
+        m.main_n = strlen(c->main);
+    }
+    const moy_cat_entry_t *e = &m;
     char line[48];
     moy_play_census_line(e, line, sizeof(line));
     char *sp = strchr(line, ' ');
@@ -469,7 +476,8 @@ static int entry_seen(void *ctx, const moy_cat_entry_t *e) {
     return 0;
 }
 
-int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32_t *run) {
+int moy_play_launch(const char *cart, const char *main, const char *caller, uint32_t flags,
+                    uint32_t *run) {
     (void)caller;
     if (!runs_make(moy_loop_alloc)) {
         return MOY_PLAY_NOMEM;
@@ -496,7 +504,7 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     memset(&R.info, 0, sizeof(R.info));
     R.info.say = -1;
     R.mc = NULL;
-    launch_ctx_t c = { &R.info, false, cart, flags };
+    launch_ctx_t c = { &R.info, false, cart, flags, main };
     if (moy_cat_entry(cart, entry_seen, NULL, &c) != 0 || !c.seen) {
         return MOY_PLAY_NOCART;
     }
