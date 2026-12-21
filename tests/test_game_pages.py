@@ -424,3 +424,29 @@ def test_a_skinned_page_draws_every_part_from_the_skin_alone(tmp_path):
     _press(drv, "down")                         # the focus on the toggle
     assert ws.cart_error is None
     _check(ws, "skinned")
+
+
+def test_a_cell_steps_paint_runs_only_the_grids_its_box_shows(tmp_path):
+    """A canvas whose rect the paint's clip leaves out whole is not run: a
+    step in the bag runs the bag's draw alone, the chest's when the box is
+    on it, and a whole paint runs both."""
+    ws, drv = _bag(tmp_path)
+    gt = _gt(ws)
+    eng, ran = gt.eng, []
+    real = eng._draw
+
+    def draw(node, *a):
+        ran.append(eng._draws[node].__self__.key)
+        return real(node, *a)
+    eng._x.on_draw(draw)
+    _press(drv, "right")
+    assert ran == ["bag"], ran
+    for k in ("down", "down"):
+        _press(drv, k)
+    del ran[:]
+    _press(drv, "right")
+    assert gt.host.focused() == "chest" and ran == ["chest"], ran
+    del ran[:]
+    gt.dirty = True
+    _frames(drv, 1)
+    assert sorted(ran) == ["bag", "chest"], ran
