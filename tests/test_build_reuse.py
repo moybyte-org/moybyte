@@ -120,6 +120,32 @@ def test_restaging_an_unchanged_board_rewrites_nothing(tmp_path):
     assert moved == []
 
 
+def test_a_header_that_appears_redates_every_unit_that_probes_for_one(tmp_path):
+    """A `__has_include` that answered no left no dependency behind, so the
+    unit it compiled to nothing would outlive its header's return: two
+    builds in one tree once pulled lua.h out from under a compile, and the
+    console's moy_app_lua.c stayed empty in every build after (#456). A
+    header the mirror writes where there was none dates every probing unit
+    NOW; a restage that writes no new header dates nothing."""
+    src, dest = tmp_path / "src", tmp_path / "dest"
+    probe = '#if __has_include("lua.h")\nint lua;\n#endif\n'
+    _tree(src, {"app/app_lua.c": probe, "app/plain.c": "int x;\n",
+                "lua/lua.h": "int y;\n"})
+    born = board_config.mirror(src, dest)
+    assert born == [dest / "lua" / "lua.h"]
+    (dest / "lua" / "lua.h").unlink()
+    for p in dest.rglob("*"):
+        _age(p)
+    assert board_config.main(["board_config.py", "mirror", str(src), str(dest)]) == 0
+    assert (dest / "app" / "app_lua.c").stat().st_mtime > OLD
+    assert (dest / "app" / "plain.c").stat().st_mtime == OLD
+    for p in dest.rglob("*"):
+        _age(p)
+    assert board_config.mirror(src, dest) == []
+    assert board_config.main(["board_config.py", "mirror", str(src), str(dest)]) == 0
+    assert (dest / "app" / "app_lua.c").stat().st_mtime == OLD
+
+
 def test_the_mirror_verb_copies_a_tree_or_one_file(tmp_path):
     src = tmp_path / "src"
     _tree(src, {"a.h": "a", "x.pyc": "junk"})
