@@ -41,7 +41,7 @@ CART = os.path.join(HERE, "retro_go.moy")
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
-NATIVE = ["step_pthread.c", "moy_files.c", "moy_time.c"]
+NATIVE = ["step_pthread.c", "moy_task.c", "moy_rg_system.c", "moy_files.c", "moy_time.c"]
 WASM = ["step_coro.c", "sp.s", "moy_wasi.c"]
 
 # Binaryen's wasm-opt: WASM_OPT, else the browser build's emsdk.
@@ -56,6 +56,9 @@ def sources(core, wasm):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
     files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
+    # On a chip, rg_system.c comes in through port/moy_rg_system.c.
+    if not wasm:
+        files.remove(os.path.join(RG, "rg_system.c"))
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     own = ["moy_sdl.c", "main_core.c"] + (WASM if wasm else NATIVE)
