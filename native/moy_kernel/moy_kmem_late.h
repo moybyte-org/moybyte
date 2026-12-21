@@ -126,4 +126,48 @@ static inline int late_list(late_table_t *t, moy_kmem_late_row_t *out, int max,
     return n;
 }
 
+#ifndef MOY_ON_BOARD
+// THE LATE SITES (moy_kmem.h, THE LATE CHECK): the functions that make a
+// MOY_LIFE_BOARD block after the mark, "file:function", each with why it
+// may. A board puts such a block in the region, where it splits nothing; a
+// site not listed here is a lasting block made mid-session by mistake (a
+// KEPT or RUN block mis-tagged, or a table that should be made at the start).
+static const char *const MOY_KMEM_LATE_SITES[] = {
+    // the loop's tables, made when first wanted, never freed
+    "moy_loop_board.c:b_alloc",
+    // a task's table made at its first use, never freed
+    "moy_sync.h:moy_sync_table",
+    // the net's decoded keys and the web sign-in's state, from first use
+    "moy_net_port.c:moy_net_alloc_lasting",
+    // the editor's word table and the main text view's scratch, from first use
+    "moy_ui_text.c:mem",
+    // the theme's three package scratches (a chain's walk, an install's parse,
+    // its undo), each made at its first use
+    "moy_theme.c:scratch",
+    // the installed theme's one slot, made at the first install
+    "moy_theme.c:moy_theme_install",
+    // a ui instance's kept-paint rings, made at its first context that keeps
+    "moy_ui_api_kept.c:kept_mem",
+    // the spine's tables and settings rows: a row's table grows when an
+    // install adds a record, at any time
+    "modmoy_spine.c:spine_alloc",
+    // a lasting uitree engine's store (a page its host keeps from its first
+    // open): its nodes are made and freed as the page changes, in the region
+    "moy_uitree.c:mem_alloc",
+    "moy_uitree.c:mem_realloc",
+    NULL,
+};
+
+static inline bool late_site_listed(const char *file, const char *func) {
+    size_t fl = strlen(file);
+    for (const char *const *p = MOY_KMEM_LATE_SITES; *p != NULL; p++) {
+        const char *s = *p;
+        if (strncmp(s, file, fl) == 0 && s[fl] == ':' && strcmp(s + fl + 1, func) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 #endif // MOY_KMEM_LATE_H

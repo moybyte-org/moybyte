@@ -79,6 +79,9 @@ _HAND = (
     ("moy_mem_host_late_add", [ctypes.c_size_t, _U32, _U32, _U32], None),
     ("moy_mem_host_late_del", [ctypes.c_size_t], None),
     ("moy_mem_host_late_list", [ctypes.c_void_p, _I, ctypes.POINTER(_U32)], _I),
+    ("moy_mem_host_mark", [ctypes.c_bool], None),
+    ("moy_mem_host_board_take", [_U32], None),
+    ("moy_mem_host_late_listed", [ctypes.c_char_p, ctypes.c_char_p], ctypes.c_bool),
 )
 
 
@@ -114,6 +117,22 @@ def late_list(max_rows=64):
         return None
     k = min(n, max_rows)
     return n, lost.value, [tuple(rows[3 * i:3 * i + 3]) for i in range(k)]
+
+
+# THE LATE CHECK (moy_kmem.h), host only: the mark set or taken back, a
+# BOARD block made from a site THE LATE SITES never name, and whether they
+# name "file:func". The CPython process never marks on its own: its tests
+# share one process across many consoles' starts.
+def host_mark(on):
+    _hand().moy_mem_host_mark(bool(on))
+
+
+def board_take(n):
+    _hand().moy_mem_host_board_take(int(n))
+
+
+def late_listed(file, func):
+    return bool(_hand().moy_mem_host_late_listed(file.encode(), func.encode()))
 
 
 def _hand():
