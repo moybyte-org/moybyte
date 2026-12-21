@@ -1030,6 +1030,8 @@ class Player(PlayerDiag):
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
         self.run.buttons = _cart_buttons(cart)
+        if self.run.buttons[-1]:
+            ws.say_start_select()
         self._log_begin(cart)
         self.verdict = _verdict(cart)
         newer = _format_newer(cart) or _api_newer(cart)

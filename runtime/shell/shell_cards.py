@@ -505,6 +505,7 @@ class PauseMenu:
             self.ws.netplay.pause(False)
         self.ws.run.player.pace.resume()
         self.ws.pause_touch()
+        self.ws.say_start_select()
 
     def _release(self):
         """The page lets go of what it holds: the card holds nothing while

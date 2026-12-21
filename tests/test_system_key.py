@@ -282,18 +282,55 @@ def _start_held(ws, ms, clock):
         ws.input = was
 
 
-def test_a_game_that_takes_start_reads_it_and_a_hold_pauses(tmp_path, monkeypatch):
+def _chord(ws, first, then):
+    """`first` down, then `then` with it, then both up."""
+    was = ws.input
+    i = InputTable()
+    src = i.source("kbd")
+    ws.input = i
+    try:
+        for down in ((first,), (first, then), ()):
+            for n in (first, then):
+                src.set_button(n, n in down)
+            i.begin_frame()
+            ws.router.handle_input()
+    finally:
+        ws.input = was
+
+
+def test_a_game_that_takes_start_reads_it_and_start_select_pauses(tmp_path, monkeypatch):
     """SPEC.md 7.3: a host whose exit is Start gives it to a cart whose
-    "buttons" lists it. Its tap is the game's, never the pause menu; held
-    START_HOLD_MS it is the pause menu, never the task manager."""
+    "buttons" lists it. Its tap is the game's, never the pause menu; Start
+    with Select, either first, is the pause menu, as an emulator's; held,
+    it is the task manager, as everywhere."""
     from runtime import console_input
     ws, _drv, clock = _start_game(tmp_path, monkeypatch)
     assert ws.run.buttons[-1] == "start" and ws.game_takes_start()
+    said = []
+    monkeypatch.setattr(ws.notices, "notice", lambda t, *a, **k: said.append(t))
+    from runtime import ui_draw
+    was = ui_draw.input_kind()
+    ui_draw.input_kind("pad")
+    try:
+        ws.say_start_select()
+    finally:
+        ui_draw.input_kind(was)
+    assert said == ["Start + Select: menu"], "a pad is told the way to the menu"
+    ws.say_start_select()
+    assert said == ["Start + Select: menu"], "a desk keyboard is not: its Esc pauses"
     _start_held(ws, 50, clock)
     assert not ws.pause.open and not ws.sysmenu.open, "a tap is the game's Start"
-    _start_held(ws, console_input.START_HOLD_MS, clock)
-    assert ws.pause.open, "held, it opens the pause menu"
+    _chord(ws, "start", "select")
+    assert ws.pause.open, "Start, then Select: the pause menu"
     assert not ws.game_takes_start(), "over the pause menu Start is the console's again"
+    ws.pause.close()
+    _chord(ws, "select", "start")
+    assert ws.pause.open, "Select, then Start: the pause menu"
+    ws.pause.close()
+    opened = []
+    monkeypatch.setattr(ws, "open_tasks", lambda: opened.append(1))
+    _start_held(ws, console_input.START_HOLD_MS, clock)
+    assert opened and not ws.pause.open, "held, Start is the task manager"
 
 
 # -- the hold ------------------------------------------------------------------------

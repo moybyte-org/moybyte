@@ -2335,11 +2335,20 @@ class Workstation:
 
     def game_takes_start(self):
         """A game in play whose "buttons" lists start (SPEC.md 7.3), with no
-        pause menu over it: Start's tap is the game's, and holding it opens
-        the pause menu (`console_input`)."""
+        pause menu over it: Start's tap is the game's, and Start with Select
+        opens the pause menu (`console_input`)."""
         b = self.run.buttons
         return (b is not None and b[-1] == "start" and not self.pause.open
                 and (self.plays_fullscreen() or self.game_pauses()))
+
+    def say_start_select(self):
+        """Start became the game's (a game whose "buttons" lists start began,
+        or came back from the pause menu): a short notice of the way to the
+        menu, where the input in use is a pad's or the touch pad's. A desk
+        keyboard's Esc and the T-Deck's keys pause as ever, and have no Select."""
+        b = self.run.buttons
+        if b is not None and b[-1] == "start" and _ui_draw.input_kind() in ("pad", "touch"):
+            self.notices.notice("Start + Select: menu", "", "ok", 2500)
 
     def game_pauses(self):
         """The desk's other play Super pauses: the game docked in the

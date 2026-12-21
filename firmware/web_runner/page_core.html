@@ -115,11 +115,17 @@ font-size:min(16px,4vw)}
 #mid{flex:1 1 0;min-width:0;display:flex;justify-content:center;align-items:center}
 #mid .b{margin:0 min(9px,1.5vw)}
 #ab{flex:0 0 auto;display:flex;align-items:center}
-/* A cart's buttons past A and B (its manifest's "buttons", SPEC.md 7.3), each a
-   pill in the middle cluster; in landscape a row at the bottom's centre. */
-#xb{display:flex;align-items:center;gap:min(6px,1vw)}
-#xb .b{width:auto;min-width:var(--sb);height:var(--sb);border-radius:999px;padding:0 min(10px,2vw);
-box-sizing:border-box;margin:0;font-size:min(13px,3.4vw);background:var(--s-bg);color:var(--s-ink)}
+/* A cart's buttons past A and B (its manifest's "buttons", SPEC.md 7.3), as on
+   a pad: L and Select under the stick (#xl), Start, R, X and Y under A and B
+   (#xr), a row of their own below the controls; in landscape each group
+   under its side's controls in its margin (padPlace). */
+#ctl{flex-wrap:wrap}
+#xb{flex:0 0 100%;display:flex;justify-content:space-between;align-items:flex-start;padding-top:6px}
+#xl,#xr{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}
+#xl{width:var(--joy)}#xr{width:calc(var(--bb)*2 + min(18px,2vw))}
+#xb .b{width:auto;min-width:calc(var(--sb)*0.7);height:calc(var(--sb)*0.7);border-radius:999px;
+padding:0 9px;box-sizing:border-box;margin:0;font-size:min(11px,3vw);border-width:1px;
+background:var(--s-bg);color:var(--s-ink)}
 /* #kbin is the real input that gets focused -- pinned 1x1px at the viewport origin so it
    never occludes the canvas or pushes the page around; font-size 16px so iOS doesn't zoom
    the page in on focus. */
@@ -145,7 +151,9 @@ html.phl .b{position:absolute;margin:0;pointer-events:auto}
 html.phl #joy{pointer-events:auto}
 html.phl #ba{right:0;top:0}html.phl #bb{left:0;bottom:0}
 html.phl #kb{left:6px;bottom:6px}html.phl #bh{right:6px;bottom:6px}
-html.phl #xb{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);pointer-events:none}
+html.phl #xb{display:contents}
+html.phl #xl,html.phl #xr{position:absolute;width:var(--xw);justify-content:center;pointer-events:none}
+html.phl #xl{left:8px;top:var(--xly)}html.phl #xr{right:8px;top:var(--xry)}
 html.phl #xb .b{position:static;pointer-events:auto}
 /* The crash itself, ON the page: a phone has no devtools to "see". Above the
    play splash (z-index 20), which a console that crashed while booting has
@@ -197,8 +205,9 @@ console's password.</p>
 <div id=pinr><input id=pinf type=password autocomplete=current-password
 autocorrect=off spellcheck=false aria-label="the console's password"><button id=pinb>pair</button></div></div></div>
 <div id=ctl><div id=joy><div id=th></div></div>
-<div id=mid><span class=b id=kb title="keyboard">&#9000;</span><span id=xb></span><span class=b id=bh>&#9776;</span></div>
-<div id=ab><span class=b id=bb>B</span><span class=b id=ba>A</span></div></div>
+<div id=mid><span class=b id=kb title="keyboard">&#9000;</span><span class=b id=bh>&#9776;</span></div>
+<div id=ab><span class=b id=bb>B</span><span class=b id=ba>A</span></div>
+<div id=xb><span id=xl></span><span id=xr></span></div></div>
 <script>
 // The page's colour scheme: the url's ?scheme=dark|light (the project site
 // passes its visitor's, and restarts the console on a flip of its switch),
@@ -362,13 +371,18 @@ function uiKeep(z){try{localStorage.setItem(UIKEY,String(z));}catch(e){}}
 var TOUCH=window.matchMedia?matchMedia("(pointer:coarse)"):null,
 PAD_MIN=104,PAD_MAX=180,SB=36;
 function padPlace(iw,ih,m){var c=document.getElementById("ctl").style,top=SB+12;
-var j=Math.floor(Math.min(m-16,ih-2*top,160)),b=Math.floor(Math.min((m-16)*0.58,(ih-top-16)/2,84));
+c.setProperty("--sb",SB+"px");c.setProperty("--xw",Math.round(m-16)+"px");
+var xl=document.getElementById("xl"),xr=document.getElementById("xr");
+var hl=xl&&xl.firstChild?xl.offsetHeight+10:0,hr=xr&&xr.firstChild?xr.offsetHeight+10:0;
+var j=Math.floor(Math.min(m-16,ih-2*top-hl,160)),b=Math.floor(Math.min((m-16)*0.58,(ih-top-16-hr)/2,84));
 var hab=2*b+8,mid=ih*0.55;
 function at(h){return Math.round(Math.max(top,Math.min(mid-h/2,ih-12-SB-h)));}
-c.setProperty("--joy",j+"px");c.setProperty("--bb",b+"px");c.setProperty("--sb",SB+"px");
-c.setProperty("--jx",Math.round((m-j)/2)+"px");c.setProperty("--jy",at(j)+"px");
+var jy=at(j+hl),aby=at(hab+hr);
+c.setProperty("--joy",j+"px");c.setProperty("--bb",b+"px");
+c.setProperty("--jx",Math.round((m-j)/2)+"px");c.setProperty("--jy",jy+"px");
 c.setProperty("--abx","8px");c.setProperty("--abw",Math.round(m-16)+"px");
-c.setProperty("--aby",at(hab)+"px");}
+c.setProperty("--aby",aby+"px");c.setProperty("--xly",(jy+j+10)+"px");
+c.setProperty("--xry",(aby+hab+10)+"px");}
 function insets(){var c=getComputedStyle(document.body);
 return [parseFloat(c.paddingTop)||0,parseFloat(c.paddingRight)||0,
 parseFloat(c.paddingBottom)||0,parseFloat(c.paddingLeft)||0];}
@@ -968,13 +982,16 @@ var abEl=document.getElementById("ab");
 // (a touch-only cart still needs an exit affordance -- the bar itself is only ever
 // hidden by the desktop media query).
 function syncCtl(){var pad=(padWanted&&document.activeElement!==kbInp)?"":"none";
-  jE.style.display=pad;abEl.style.display=pad;if(xbEl)xbEl.style.display=pad;kbBtn.style.display=kbWanted?"":"none";}
+  jE.style.display=pad;abEl.style.display=pad;if(xbEl)xbEl.style.display=XBTN?pad:"none";kbBtn.style.display=kbWanted?"":"none";}
 // The cart's buttons past A and B (the frame's `buttons`), a pill each, held as A is.
 var xbEl=document.getElementById("xb"),XBTN="";
-var XLABEL={x:"X",y:"Y",l:"L",r:"R",select:"SELECT",start:"START"};
-function applyButtons(){xbEl.textContent="";XBTN.split(" ").forEach(function(n){if(!n)return;
+var XLABEL={x:"X",y:"Y",l:"L",r:"R",select:"SELECT",start:"START"},XLEFT={l:1,select:1};
+function applyButtons(){var xl=document.getElementById("xl"),xr=document.getElementById("xr");
+  xl.textContent="";xr.textContent="";syncCtl();
+  XBTN.split(" ").forEach(function(n){if(!n)return;
   var el=document.createElement("span");el.className="b";el.textContent=XLABEL[n]||n;
-  xbEl.appendChild(el);wbe(el,n);});}
+  (XLEFT[n]?xl:xr).appendChild(el);wbe(el,n);});
+  fit();}
 function applyInputHint(){padWanted=!INPUT||INPUT.indexOf("buttons")>=0;
   kbWanted=!INPUT||INPUT.indexOf("keyboard")>=0;syncCtl();}
 // THE CONSOLE STAYS IN VIEW above the keyboard. The keyboard shrinks the visual viewport,
