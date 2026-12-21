@@ -35,7 +35,7 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 64
+        "memory": 32
       },
       "nes": {
         "types": [
@@ -46,7 +46,7 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 64
+        "memory": 40
       }
     }
   }
