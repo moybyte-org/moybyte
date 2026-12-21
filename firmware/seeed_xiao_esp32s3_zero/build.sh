@@ -176,6 +176,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap, for
 #    a console whose canvas and layers share PSRAM with the heap; headless, this
 #    board has neither.
+# DECLINED moybyte_patch_gc_solo -- a big request's own area, given back to
+#    a C side whose canvas and layers share PSRAM with the heap; headless,
+#    this board has neither.
 # DECLINED moybyte_patch_gc_ledger -- the gc heap's areas as the PSRAM ledger's
 #    HEAP rows, as pages, held to a reserve: for a console whose canvas and
 #    layers share PSRAM with the heap; headless, this board has neither, and

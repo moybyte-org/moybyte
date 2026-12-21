@@ -216,6 +216,9 @@ moybyte_patch_gc_grow_step
 moybyte_patch_gc_ledger
 # DECLINED moybyte_patch_gc_split_reserve -- the reserve for a board without
 #    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
+# A request of MOYBYTE_GC_SOLO_MIN or more grows an area of its own, which
+# the sweep frees once it dies (mpconfigboard.h, #389).
+moybyte_patch_gc_solo
 
 # DECLINED moybyte_patch_mdns_psram -- measured on the two S3s, whose internal
 # SRAM is the squeeze (#246); this board's mDNS keeps the component's statics.
