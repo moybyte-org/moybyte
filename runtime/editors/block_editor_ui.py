@@ -378,7 +378,7 @@ class BlockEditorUI:
         self._picked = 0              # the picker the page shows (0 none)
         self.block_layout = BlockLayout()
         self._page = None             # the page's engine (editor_blocks.py), made at its first use
-        self._host = _ui_draw.AppHost("editor_blocks", self)
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_blocks", "editor_blocks", self)
         self._rect = None               # the page's rect, as the layout last placed it
         self._kbd_gen = 0             # the prompts opened, each its number
         self._asked = 0               # the prompt the page's dialog shows (0 none)
