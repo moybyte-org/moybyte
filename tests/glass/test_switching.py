@@ -173,6 +173,7 @@ def test_switching_under_music_mesh_and_doom(board):
 
 
 def _switching(board):
+    n0 = len(board.lines)
     st = board.state(keys=("cart",))
     assert not st.get("cart") and board.pyval("len(ws.procs.list)", strict=True) == 0, (
         "the check starts at the home with nothing running: %r" % st)
@@ -249,6 +250,10 @@ def _switching(board):
                 assert board.pyval("(__import__('dev_media').now() or {}).get('state')") \
                     == "playing", "%s: the station stopped" % label
     finally:
+        # the kernel's verdict on a launch that stopped the VM: its shape and need
+        for line in board.lines[n0:]:
+            if "STOP " in line:
+                print(line.strip())
         for r in rows:
             print("SWITCH %-22s free %6d largest %6d low %6d  pid %s  %s%s" % (
                 r["step"], r["free"], r["largest"], r["low"], r["pid"], r["cart"],

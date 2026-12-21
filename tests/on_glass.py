@@ -1494,9 +1494,13 @@ def published(board, board_dir, *cids):
 
 def doom_push(board, board_dir):
     """The published Doom (`published_cart`) into the store as doom.moy with one
-    module: this chip's, for this tree's format and the cart's main.wasm --
-    the release's where it is that, else one compiled and signed here. What
-    else doom.moy held is gone after the push (`push_cart.push_files`), and a
+    module: this chip's, as this tree's tools build it for the cart's
+    main.wasm (`wasm_module.key_built`: this format, and `xip 1`, which runs
+    in place) -- the release's where it is that, else one compiled and signed
+    here -- then the install's module step (`code_area.install_module`, as
+    `pkg.landed` takes it), so the first launch on every path runs it from
+    the code area where the board keeps one, never from PSRAM. What else
+    doom.moy held is gone after the push (`push_cart.push_files`), and a
     doom.moy the store did not hold is taken off with the session's store
     (`published` takes it off at once). Skips where the board's cart store
     cannot hold the cart. Returns the local cart folder."""
@@ -1518,7 +1522,7 @@ def doom_push(board, board_dir):
     current = False
     if os.path.isfile(module):
         with open(module, "rb") as f:
-            current = wasm_module.key_matches(f.read(), wasm, chip)
+            current = wasm_module.key_built(f.read(), wasm, chip)
     if not current:
         wasm_module.build(wasm, chip, module, sign_with=key)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
@@ -1540,6 +1544,15 @@ def doom_push(board, board_dir):
     board.pyval(RESCAN, timeout=90)
     titles = board.pyval("[c['title'] for c in ws.carts.all]", timeout=20, strict=True)
     assert DOOM in titles, "%s is not on the shelf after the push" % DOOM
+    # In place where the store keeps a code area (one made before the area
+    # keeps none), else from its file: never relocated into PSRAM.
+    shape, want = board.pyval(
+        "(lambda w, a, cs: (a.install_module(cs[0]) if cs else None, w.SHAPE_IN_PLACE "
+        "if a._code is not None and a._code.area() is not None else w.SHAPE_XIP))"
+        "(__import__('moy_wasm'), __import__('code_area'), "
+        "[c for c in ws.carts.all if (c.get('path') or '').rstrip('/') == %r])" % dest,
+        timeout=120, strict=True)
+    assert shape == want, "Doom's module installs in shape %r, not %r" % (shape, want)
     return local
 
 

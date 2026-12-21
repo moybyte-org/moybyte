@@ -483,8 +483,8 @@ static int load(uint32_t run, const char *path, bool *notice) {
         // whole pages its free blocks hold and the window's longest free run.
         moy_pages_stats_t ps;
         moy_pages_stats(&ps);
-        printf("STOP fit: need=%u/%u usable=%u free=%u room=%u window=%u/%u largest=%u\n",
-               (unsigned)total, (unsigned)block, (unsigned)free_,
+        printf("STOP fit: shape=%d need=%u/%u usable=%u free=%u room=%u window=%u/%u "
+               "largest=%u\n", S->m.shape, (unsigned)total, (unsigned)block, (unsigned)free_,
                (unsigned)heap_caps_get_free_size(PSRAM_CAPS), (unsigned)moy_pages_room(),
                (unsigned)ps.used, (unsigned)ps.longest, (unsigned)largest);
         moy_chrome_fit_text(S->err, sizeof(S->err), S->title, (uint32_t)total, (uint32_t)block,
@@ -492,8 +492,8 @@ static int load(uint32_t run, const char *path, bool *notice) {
         *notice = true;
         return 1;
     }
-    printf("STOP load: %s interp=%d size=%u pages=%u need=%u/%u\n", S->m.f.module,
-           (int)S->m.f.interp, (unsigned)S->m.f.size, (unsigned)S->m.pages, (unsigned)total,
+    printf("STOP load: %s shape=%d size=%u pages=%u need=%u/%u\n", S->m.f.module,
+           S->m.shape, (unsigned)S->m.f.size, (unsigned)S->m.pages, (unsigned)total,
            (unsigned)block);
     if (S->own && !own_open()) {
         snprintf(S->err, sizeof(S->err), "%s", moy_chrome_say_text(MOY_SAY_NOLOAD));
