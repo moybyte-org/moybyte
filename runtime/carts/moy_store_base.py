@@ -245,6 +245,16 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only")
+# Names the "moybyte" object keeps for a designed field that no console reads
+# yet: `world`, the declaration of the 2D event world
+# (docs/future/world2d_2026-12.md, #414's marks). A reserved name is never
+# read, declared or documented as a field; it joins VENDOR_FIELDS at the API
+# level that binds it, and nothing else may take it.
+RESERVED_FIELDS = ("world",)
+# The extension a world cart requires (SPEC.md 10 reserves it): no build
+# supports it yet, so a cart that lists it is refused at start
+# (player.SUPPORTED_EXTENSIONS), as any unknown extension is.
+RESERVED_EXTENSIONS = ("moybyte.world",)
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -252,7 +262,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 9
+API_LEVEL = 10
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -261,9 +271,10 @@ API_LEVEL = 9
 # sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
-# selected=; level 9 the manifest's read_only.
+# selected=; level 9 the manifest's read_only; level 10 the reserved names
+# (RESERVED_FIELDS, RESERVED_EXTENSIONS, cart_verbs.RESERVED_VERBS).
 API_FROZEN = True
-# API fingerprint: level 9 sha256 a5fe2c71844a7c68871c0cd4827f9784c11009af3726da8b87c747ec0989b832
+# API fingerprint: level 10 sha256 bf8ce6aeb81f22474a57c2fca9736a4eee3d36d3cc7b51e80a570f012e1077f5
 API_LOWEST = 1
 
 

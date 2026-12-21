@@ -74,3 +74,10 @@ CART_VERBS = (
 # flip)`), on the screen and on a layer: console API level 2
 # (tools/api_level.py's game table).
 IMAGE_DRAWS = ("spr", "sspr")
+
+# Names the cart verb table keeps for a verb no tier binds yet: `menuitem`,
+# PICO-8's rows on the pause card (docs/future/world2d_2026-12.md section B3,
+# #414's marks). A reserved name is no verb on any tier, a custom block may
+# not take it (blocks._RESERVED_NAMES), and it joins CART_VERBS at the API
+# level that binds it (tools/api_level.py's reserved table).
+RESERVED_VERBS = ("menuitem",)
