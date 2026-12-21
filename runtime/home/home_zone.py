@@ -28,11 +28,15 @@ def _change_verbs(ws):
     comprehension in `zone_verbs` would close over its locals, a cell made
     at every call."""
     out = {}
-    home = ws.home
     for c in ws.carts.all:
-        out[c.get("path")] = ("change" if not ws.looks_inside(c) else
-                              "app" if home.inside_app(c) else "inside")
+        out[c.get("path")] = _change_verb(ws, c)
     return out
+
+
+def _change_verb(ws, c):
+    """`_change_verbs`'s answer for one cart."""
+    return ("change" if not ws.looks_inside(c) else
+            "app" if ws.home.inside_app(c) else "inside")
 
 
 class HomeZone:
@@ -68,6 +72,8 @@ class HomeZone:
             if at is None or at[0] != carts.gen:
                 at = self._changes = (carts.gen, _change_verbs(ws))
             v = at[1].get(sel.get("path"))
+            if v is None:                # a card the roster has not scanned yet
+                v = _change_verb(ws, sel)
         if tab == "apps":
             # the user's own app, or a shipped one to look inside
             return (("open", "change") if v == "change" else
