@@ -210,6 +210,14 @@ def key_matches(data, wasm, chip):
     return any(key_text(wasm, chip, override={"xip": x}).encode() in data for x in "01")
 
 
+def key_built(data, wasm, chip):
+    """True when the module file `data` carries the key this tree's tools
+    build for `wasm` on `chip`: key_matches's, its `xip` this build's own
+    (`xip 1`), so its text can run in place from the code area. A module
+    built `xip 0` loads, relocated into PSRAM (moy_wasm_key.h, XIP)."""
+    return key_text(wasm, chip).encode() in data
+
+
 # -- the signature ----------------------------------------------------------------
 
 
