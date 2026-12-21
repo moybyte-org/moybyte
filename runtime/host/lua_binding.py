@@ -214,7 +214,7 @@ _SIGS = (
     ("hl_split", [ctypes.POINTER(_U32), ctypes.POINTER(_U32)], None),
     ("hl_free", [_P], None),
     ("hl_play_rows", [_I], None),
-    ("hl_play_launch", [_C, _I, ctypes.POINTER(_U32)], _I),
+    ("hl_play_launch", [_C, _C, _I, ctypes.POINTER(_U32)], _I),
     ("hl_play_bind", [_U32, _P, _U32, _P], _I),
     ("hl_play_open", [_U32], _I),
     ("hl_play_frame", [_U32, _I, _F, _I, _I, _I, _I, _I, _I, _I, _I, _I,
