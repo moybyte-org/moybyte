@@ -19,14 +19,12 @@ them. The heaps and the console are held at every step; internal SRAM is
 held once the run is over, so a board under the margin still runs every
 switch and the record names each step's figures.
 
-Doom is the store's own (experiments/wasm_aot/doom/build_cart.py builds it,
-never committed or pushed to a store): the check skips where it is not
-there, and where Moy Mesh is not installed."""
+Doom and Moy Mesh are the published carts (on_glass.published): the check
+pushes them for itself and takes off again each the store did not hold."""
 
 import json
 import time
 
-import pytest
 
 import glass
 from glass import needs
@@ -168,10 +166,13 @@ def _measure(board, label, crash0, up, want):
 
 @needs("console", "handheld", "media", "wasm", "lora", "elf", "net")
 def test_switching_under_music_mesh_and_doom(board):
-    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
-    for t in (DOOM, MESH):
-        if t not in titles:
-            pytest.skip("%s is not in this board's store" % t)
+    from on_glass import published
+    with published(board, glass.BOARD_DIR, "doom", "moymesh") as titles:
+        assert titles == [DOOM, MESH], titles
+        _switching(board)
+
+
+def _switching(board):
     st = board.state(keys=("cart",))
     assert not st.get("cart") and board.pyval("len(ws.procs.list)", strict=True) == 0, (
         "the check starts at the home with nothing running: %r" % st)
