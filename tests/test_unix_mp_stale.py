@@ -61,3 +61,32 @@ def test_finding_a_stale_build_names_the_make(tmp_path, monkeypatch):
     monkeypatch.setenv("MOYBYTE_MICROPYTHON", exe)
     with pytest.raises(unix_mp.StaleBuild, match="make unix-micropython"):
         unix_mp.find_unix_mp()
+
+
+def _rewrite(p, exe, text):
+    p.write_text(text)
+    t = os.stat(exe).st_mtime
+    os.utime(p, (t + 10, t + 10))
+
+
+def test_a_source_rewritten_with_the_same_bytes_after_the_stamp_is_fresh(tmp_path):
+    exe, src, _hdr = _build(tmp_path)
+    unix_mp.write_stamp(os.path.dirname(exe))
+    _rewrite(src, exe, "")
+    assert unix_mp.stale_sources(exe) == []
+
+
+def test_a_source_rewritten_with_other_bytes_after_the_stamp_is_stale(tmp_path):
+    exe, src, _hdr = _build(tmp_path)
+    unix_mp.write_stamp(os.path.dirname(exe))
+    _rewrite(src, exe, "int x;")
+    assert unix_mp.stale_sources(exe) == [str(src)]
+
+
+def test_a_stamp_of_another_link_vouches_for_nothing(tmp_path):
+    exe, src, _hdr = _build(tmp_path)
+    unix_mp.write_stamp(os.path.dirname(exe))
+    t = os.stat(exe).st_mtime
+    os.utime(exe, (t + 5, t + 5))             # linked again after the stamp
+    _rewrite(src, exe, "")
+    assert unix_mp.stale_sources(exe) == [str(src)]

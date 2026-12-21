@@ -233,18 +233,13 @@ class StaleBuild(RuntimeError):
     bindings as they were, and fail as if the change under test broke them."""
 
 
-def stale_sources(exe):
-    """The sources the build at `exe` compiled (its objects' dependency
-    files, `*.P` beside it) that changed or went away after it was linked,
-    or what `make unix-micropython` would rebuild. Empty for a binary with
-    no dependency files beside it (a MOYBYTE_MICROPYTHON built elsewhere).
-    Cached per binary."""
-    key = ("stale", exe)
-    if key in _PROBED:
-        return _PROBED[key]
-    build = os.path.dirname(exe)
+STAMP = "moy_deps.json"
+
+
+def _deps(build):
+    """Every source the build in `build` compiled (its objects' dependency
+    files, `*.P`), as paths, and each usermod's micropython.mk."""
     port = os.path.dirname(build)       # the make's directory: relative deps start here
-    linked = os.stat(exe).st_mtime
     deps = set()
     for top, _dirs, files in os.walk(build):
         for f in files:
@@ -252,17 +247,76 @@ def stale_sources(exe):
                 with open(os.path.join(top, f)) as fh:
                     for tok in fh.read().split():
                         if tok != "\\" and not tok.endswith(":") and not tok.startswith("/usr/"):
-                            deps.add(os.path.join(port, tok))
-    mods = ROOT / ".build" / "unix_micropython" / "usermods"
+                            deps.add(os.path.normpath(os.path.join(port, tok)))
     if build.startswith(str(ROOT / ".build" / "unix_micropython")):
+        mods = ROOT / ".build" / "unix_micropython" / "usermods"
         deps.update(str(p) for p in mods.glob("*/micropython.mk"))
-    out = []
-    for p in sorted(deps):
+    return sorted(deps)
+
+
+def _sha(path):
+    import hashlib
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def write_stamp(build):
+    """What `make unix-micropython` writes beside each build it made: the
+    binary's link time and the sha256 of every source it compiled, so a
+    source rewritten with the same bytes after the link (a generator run in
+    write mode, a checkout) is not read as a change. Kept while the link is
+    the one it names."""
+    import json
+    exe = os.path.join(build, "micropython")
+    path = os.path.join(build, STAMP)
+    linked = os.stat(exe).st_mtime
+    try:
+        with open(path) as f:
+            if json.load(f).get("linked") == linked:
+                return
+    except (OSError, ValueError):
+        pass
+    sums = {}
+    for p in _deps(build):
         try:
-            if os.stat(p).st_mtime > linked:
-                out.append(os.path.normpath(p))
+            sums[p] = _sha(p)
         except OSError:
-            out.append(os.path.normpath(p) + " (gone)")
+            pass
+    with open(path + ".tmp", "w") as f:
+        json.dump({"linked": linked, "deps": sums}, f)
+    os.replace(path + ".tmp", path)
+
+
+def stale_sources(exe):
+    """The sources the build at `exe` compiled that changed or went away
+    after it was linked: newer than the link, and, where the build's stamp
+    (`write_stamp`) is of this link, with other bytes than it compiled.
+    Empty for a binary with no dependency files beside it (a
+    MOYBYTE_MICROPYTHON built elsewhere). Cached per binary."""
+    import json
+    key = ("stale", exe)
+    if key in _PROBED:
+        return _PROBED[key]
+    build = os.path.dirname(exe)
+    linked = os.stat(exe).st_mtime
+    sums = None
+    try:
+        with open(os.path.join(build, STAMP)) as f:
+            stamp = json.load(f)
+        if stamp.get("linked") == linked:
+            sums = stamp["deps"]
+    except (OSError, ValueError, KeyError):
+        pass
+    out = []
+    for p in _deps(build):
+        try:
+            if os.stat(p).st_mtime <= linked:
+                continue
+            if sums is not None and sums.get(p) == _sha(p):
+                continue
+            out.append(p)
+        except OSError:
+            out.append(p + " (gone)")
     _PROBED[key] = out
     return out
 
@@ -343,3 +397,10 @@ def require_unix_mp(*modules, **kw):
     warnings.warn(UserWarning(text), stacklevel=2)
     pytest.skip("no desktop MicroPython with %s (see the warning above)"
                 % (", ".join(modules) or "the native usermods"))
+
+
+if __name__ == "__main__":
+    # `make unix-micropython`, after each build: unix_mp.py --stamp BUILD_DIR
+    assert sys.argv[1:2] == ["--stamp"], sys.argv
+    for b in sys.argv[2:]:
+        write_stamp(os.path.abspath(b))
