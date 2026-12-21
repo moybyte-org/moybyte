@@ -190,6 +190,10 @@ int uit_command(uit_t *e, int op, const char *name);
 int uit_set_int(uit_t *e, int slot, int32_t v);
 int uit_set_num(uit_t *e, int slot, double v);
 int uit_set_text(uit_t *e, int slot, const char *s, size_t n);
+// A host's write outside a handler (`CEngine.offer`): the value written and the
+// store moved only where it differs from the slot's; 1 it moved, 0 it held it, or an error.
+int uit_offer_int(uit_t *e, int slot, int32_t v);
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n);
 // An optional state (ui.opt) absent: it draws as nothing and is false in a
 // condition until a value is set again.
 int uit_set_absent(uit_t *e, int slot);

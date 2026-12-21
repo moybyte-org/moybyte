@@ -83,6 +83,8 @@ _SIGS = (
     ("uit_set_num", [_P, _I, c.c_double], _I),
     ("uit_set_absent", [_P, _I], _I),
     ("uit_set_text", [_P, _I, _S, _Z], _I),
+    ("uit_offer_int", [_P, _I, c.c_int32], _I),
+    ("uit_offer_text", [_P, _I, _S, _Z], _I),
     ("uit_set_model", [_P, _I, _I, _S, _Z], _I),
     ("uit_get_int", [_P, _I], c.c_int32),
     ("uit_get_text", [_P, _I, c.POINTER(_Z)], c.POINTER(c.c_char)),
@@ -416,6 +418,21 @@ class Engine:
     def set_text(self, slot, v):
         raw = b(v)
         return self._L.uit_set_text(self._e, slot, raw, len(raw))
+
+    def offer(self, slots, keys, got, moved):
+        L, e, n = self._L, self._e, 0
+        for i in range(len(slots)):
+            v = got[keys[i]]
+            if isinstance(v, str):
+                raw = b(v)
+                r = L.uit_offer_text(e, slots[i], raw, len(raw))
+            else:
+                r = L.uit_offer_int(e, slots[i], int(v))
+            if r < 0:
+                return r
+            moved[i] = r
+            n += r
+        return n
 
     def set_model(self, slot, n, raw):
         return self._L.uit_set_model(self._e, slot, n, raw, len(raw))

@@ -416,6 +416,34 @@ def test_a_commit_pushes_only_when_a_version_moved(tmp_path):
     assert pushed == ["got"]
 
 
+def test_an_offer_moves_what_differs_and_runs_no_handler(tmp_path):
+    """`offer`: a host's values diffed against the store in C, outside a
+    handler. An equal value moves nothing (no version, no push); a value
+    that differs is written to the store and the mirror; a model's rows
+    are compared by value, so the rows it holds offered again move
+    nothing; no handler is counted."""
+    seen = {}
+    _long(tmp_path, "offer", 5, ["k:down"], seen=seen)
+    e = seen["app"].engine
+    x, st = e._made(), e.s
+    calls, ver = e.calls, dict(st._ver)
+    got = {"got": st._v["got"], "items": [dict(r._f) for r in st._v["items"]]}
+    assert e.offer(got) == 0
+    assert st._ver == ver and e.calls == calls
+    got["got"] = "r4"
+    assert e.offer(got) == 1
+    assert st._v["got"] == "r4" and st._ver["got"] == ver["got"] + 1
+    assert x.get_text(e._slot["got"]) == "r4" and e._pushed["got"] == st._ver["got"]
+    assert e.offer(got) == 0
+    got["items"] = got["items"][:2]
+    assert e.offer(got) == 1
+    assert [r._f["k"] for r in st._v["items"]] == ["r0", "r1"]
+    assert x.get_cell(e._slot["items"], 1, 0) == "r1" and x.get_cell(e._slot["items"], 2, 0) is None
+    assert e.calls == calls
+    with pytest.raises(Exception):
+        e.offer({"got": 3})
+
+
 SCROLLED = LONG.replace('''        with ui.group("Items"):
             with ui.rows''', '''        with ui.scroll("items_view"):
             with ui.rows''')

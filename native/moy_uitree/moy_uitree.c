@@ -849,6 +849,28 @@ int uit_set_text(uit_t *e, int slot, const char *s, size_t n)
     return r;
 }
 
+int uit_offer_int(uit_t *e, int slot, int32_t v)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->i == v && S->f == (double)v)
+        return 0;
+    int r = uit_set_int(e, slot, v);
+    return r < 0 ? r : 1;
+}
+
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->sn == n && (n == 0 || !memcmp(S->s, s, n)))
+        return 0;
+    int r = uit_set_text(e, slot, s, n);
+    return r < 0 ? r : 1;
+}
+
 int uit_absent(const uit_t *e, int slot)
 {
     return slot >= 0 && slot < e->nslots && e->slots[slot].absent;

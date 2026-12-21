@@ -7,8 +7,8 @@ tap opens the tab. Where the zone holds every tab named each is a chip;
 where it does not, the open one is named and the rest are icons.
 
 The host is the home layer (`home_zone.HomeZone`: the fullscreen home's
-and the desk's Projects window's): it writes the open tab and Make's
-offer into the state
+and the desk's Projects window's): it offers the open tab and whether
+Make is offered to the state (`Engine.offer`)
 (`head_sync`) and opens the tab the row takes (`zone_open_tab`)."""
 
 import uitree as ui

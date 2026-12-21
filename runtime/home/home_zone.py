@@ -2,7 +2,7 @@
 #   HomeZone                    the mixin the home's part of the bar lives on
 #   HomeZone.zone_verbs         the active tab's verbs on the selected card
 #   HomeZone.bar_zone           the tabs' row lent to the bar (home_bar_ui.head)
-#   HomeZone.head_sync          the open tab written into the row's state
+#   HomeZone.head_sync          the open tab offered to the row's state
 #   HomeZone.zone_open_tab      a tab the row took, opened
 #   HomeZone.tab_box            where a tab's cell is on the glass
 """The home's part of the bar (Stage 4, #46 zoned bar): its tabs, a row
@@ -83,6 +83,7 @@ class HomeZone:
         return ("play", "change") if change else (("play",) if real else ())
 
     _zone = None         # the tabs' row (`bar_zone`), made on first ask
+    _head_got = None     # what `head_sync` last offered the row
 
     @property
     def bar_zone(self):
@@ -101,18 +102,14 @@ class HomeZone:
         return z
 
     def head_sync(self):
-        """The open tab and whether Make is offered, written into the row's state (before each of its
-        passes: a strip drawn, a tap, the bar's keys)."""
-        self._zone.engine.run(self._head_write)
-
-    def _head_write(self):
-        import home_bar_ui
-        tab = self.grid.tab
-        if home_bar_ui.s.tab != tab:
-            home_bar_ui.s.tab = tab
-        makes = self.ws.home.makes()
-        if home_bar_ui.s.has_make != makes:
-            home_bar_ui.s.has_make = makes
+        """The open tab and whether Make is offered, offered to the row's state (before each of its
+        passes: a strip drawn, a tap, the bar's keys), no handler run."""
+        got = self._head_got
+        if got is None:
+            got = self._head_got = {}
+        got["tab"] = self.grid.tab
+        got["has_make"] = self.ws.home.makes()
+        self._zone.engine.offer(got)
 
     def zone_open_tab(self, tab):
         """A tab the row took (a tap, confirm on the bar's keys): opened,

@@ -1218,6 +1218,19 @@ def achievements(loop, info):
     W, H = ws.sys_canvas.w, ws.sys_canvas.h
     for _ in range(60):
         loop.step()
+    # the rows page idle: what each frame allocates, and the handlers its engine ran
+    rows = ws.settings_layer.rows
+    calls = sum(rows.engine.frame_calls) + rows.engine.calls
+    gc.collect()
+    gc.disable()
+    idle = []
+    for _ in range(60):
+        m = mem_alloc()
+        loop.step()
+        idle.append(mem_alloc() - m)
+    gc.enable()
+    info["settings_idle"] = idle
+    info["settings_idle_calls"] = sum(rows.engine.frame_calls) + rows.engine.calls - calls
     drag = []
     for rep in range(4):
         y0, y1 = (H * 3 // 4, H // 4) if rep % 2 == 0 else (H // 4, H * 3 // 4)
@@ -2054,6 +2067,16 @@ def test_an_app_drag_is_shift_frames(result, app):
     drawn = [d for d in info[app + "_drag"] if d[1]]
     shifted = [d for d in drawn if d[2]]
     assert len(shifted) > len(drawn) // 2, (app, len(shifted), len(drawn))
+
+
+def test_an_idle_settings_page_runs_no_handler_and_allocates_nothing(result):
+    """Settings' rows page idle: no handler runs, and a frame allocates
+    nothing but the read of the sources that keep no gen, once a second
+    (`RowsPage.poll`)."""
+    info, text = result
+    idle = info["settings_idle"]
+    assert info["settings_idle_calls"] == 0
+    assert len([b for b in idle if b]) <= 2, idle
 
 
 def test_a_settings_drag_shifts_and_allocates_nothing(result):

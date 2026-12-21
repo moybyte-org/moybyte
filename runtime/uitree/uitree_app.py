@@ -89,6 +89,7 @@ class Engine(S.Builder):
         # this engine's own values: two consoles in one process each hold theirs,
         # put by (`_bind`) only when another engine takes the module's state
         self._own = [None, None]
+        self._offer_rows = {}           # a model's rows as `offer` last wrote them
 
     def _bind(self):
         """The module's state holds this engine's values: at every way in (a
@@ -122,6 +123,36 @@ class Engine(S.Builder):
         if action != "setup":
             self.calls += 1
         return S.Builder.run(self, fn, *args, action=action)
+
+    def offer(self, got):
+        """A host's values for its page's state, written outside a handler: no
+        handler runs and none is counted (`calls`). `got` maps a state's name
+        to its value, a model's to its rows (compared when they are another
+        list than the last offered); a host keeps one `got` a page, its names
+        only joining. A value equal to the one held moves
+        nothing. Answers how many values moved; the page's commit follows
+        when any did."""
+        self._bind()
+        st, done, n = self.s, self._offer_rows, 0
+        for k in got:
+            v, t = got[k], st._t[k]
+            if isinstance(t, S.Model):
+                if done.get(k) is v:
+                    continue
+                done[k] = v
+                new = S._check(t, v, "s." + k)
+                if new == st._v[k]:
+                    continue
+            elif type(v) is type(st._v[k]) and v == st._v[k]:
+                continue
+            else:
+                new = S._check(t, v, "s." + k)
+            st._v[k] = new
+            st._ver[k] += 1
+            n += 1
+        if n:
+            S.commit(self)
+        return n
 
     def args_for(self, act, row=None, arg=None):
         """An action's arguments; a row= action's current row read as this

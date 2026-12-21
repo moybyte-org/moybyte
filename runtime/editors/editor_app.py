@@ -80,6 +80,7 @@ _ZONE_REDO = "\x00redo"          # sentinel: REDO -> ws.history.redo() (#88)
 _ZONE_STOP = "\x00stop"          # sentinel: Stop, while a playtest runs (D-23)
 _ZONE_RESTART = "\x00restart"    # sentinel: Restart, beside it
 _OPENS = ("cards", "blocks", "code", "paint", "map", "scene", "music")   # the tabs
+_HAS_OPENS = tuple((t, "has_" + t) for t in _OPENS[1:])     # (a tab, the state that offers it)
 
 # The tabs save_tab() can route a commit to -- and the only ones commit_later
 # will owe. The theme mode's tab commits through its ThemeDoc
@@ -992,6 +993,7 @@ class EditorApp:
     # -- the head row: a `uitree` page lent to the bar (editor_ui.py) -----------
 
     _head_zone = None    # the head row's zone (`bar_zone`), made on first ask
+    _head_got = None     # what `head_sync` last offered the head row
     _HEAD_TAB = {"undo": _ZONE_UNDO, "redo": _ZONE_REDO, "play": None,
                  "restart": _ZONE_RESTART, "stop": _ZONE_STOP}
 
@@ -1073,53 +1075,36 @@ class EditorApp:
         return self._activate_zone_tab(self._HEAD_TAB.get(name, name))
 
     def head_sync(self):
-        """The console's values the head row shows, written into its state
-        (before each of its passes: a strip drawn, a tap, the bar's keys)."""
-        self._head().engine.run(self._head_write)
-
-    def _head_write(self):
+        """The console's values the head row shows, offered to its state
+        (before each of its passes: a strip drawn, a tap, the bar's keys),
+        no handler run."""
         import editor_ui
-        hs = editor_ui.s
-        ws = self.ws
+        got, ws = self._head_got, self.ws
+        if got is None:
+            got = self._head_got = {}
         theme = self.theme is not None
-        if hs.theme != theme:
-            hs.theme = theme
+        got["theme"] = theme
         if theme:
-            name = self.theme.name
-            if hs.theme_name != name:
-                hs.theme_name = name
-        elif self.tab in _OPENS and hs.tab != self.tab:
-            hs.tab = self.tab
-        for t in _OPENS[1:]:
-            on = self._offers(t)
-            if getattr(hs, "has_" + t) != on:
-                setattr(hs, "has_" + t, on)
-        u, r = ws.history.can_both()
-        if hs.can_undo != u:
-            hs.can_undo = u
-        if hs.can_redo != r:
-            hs.can_redo = r
-        p = bool(self.playing())
-        if hs.playing != p:
-            hs.playing = p
-        if hs.restart_owed != self.restart_owed:
-            hs.restart_owed = self.restart_owed
+            got["theme_name"] = self.theme.name
+        elif self.tab in _OPENS:
+            got["tab"] = self.tab
+        for t, name in _HAS_OPENS:
+            got[name] = self._offers(t)
+        got["can_undo"], got["can_redo"] = ws.history.can_both()
+        got["playing"] = bool(self.playing())
+        got["restart_owed"] = self.restart_owed
         desk = self._desk()
-        if hs.desk != (desk is not None):
-            hs.desk = desk is not None
-        if desk is None:
-            return
-        junior = self.junior and desk.junior is not None
-        if hs.junior != self.junior:
-            hs.junior = self.junior
-        if hs.words_on != (junior and desk.junior.words):
-            hs.words_on = junior and desk.junior.words
-        if desk.key in editor_ui.KEYS and hs.space != desk.key:
-            hs.space = desk.key
-        have = [k for k, _l, _i in self.workspaces()]
-        for k in editor_ui.KEYS:
-            if getattr(hs, "has_space_" + k) != (k in have):
-                setattr(hs, "has_space_" + k, k in have)
+        got["desk"] = desk is not None
+        if desk is not None:
+            junior = self.junior and desk.junior is not None
+            got["junior"] = self.junior
+            got["words_on"] = junior and desk.junior.words
+            if desk.key in editor_ui.KEYS:
+                got["space"] = desk.key
+            have = [k for k, _l, _i in self.workspaces()]
+            for k, name in editor_ui.HAS_SPACE:
+                got[name] = k in have
+        self._head().engine.offer(got)
 
     def playing(self):
         """Whether a playtest runs beside the Editor (the desk): Play then

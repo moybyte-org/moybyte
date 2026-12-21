@@ -2,6 +2,7 @@
 #   CEngine            uitree_app.Engine with its frame, focus and hints in C
 #   CEngine.lower      the checked tree into the C store, one build call a node and a prop
 #   CEngine.committed  the commit's writes pushed to C's slots
+#   CEngine.offer      a host's values outside a handler, diffed against C's slots
 #   CEngine.paint      one frame: one call into C, then the events it queued
 #   EngineGap          a kind, prop or form the C engine does not draw yet
 #   CPage              a hosted page (uitree_app.Page) on the C engine
@@ -14,7 +15,8 @@ store, whose compiler takes every template and condition and refuses a
 mistake with the contract's code, and each frame is one call into C that
 walks it through the toolkit's verbs. The engine computes the derives, a
 work's due= and an action's when=. Python runs for handlers only: the
-commit's writes are pushed to C's slots at its end, and the engine's own
+commit's writes are pushed to C's slots at its end, a host's values are
+diffed against them (`offer`), and the engine's own
 writes (a toggle, a list's cursor) are pulled back before any handler
 runs."""
 
@@ -233,6 +235,7 @@ class CEngine(Engine):
         self._grounds = {}      # a canvas's ground= role, by its node
         self._row_clip = array("i", [0, 0, 0, 0])     # a list row's canvas's clip (`_draw`)
         self._docs = {}         # a document's state -> the document the store holds (`_push`)
+        self._offer = None      # (the dict, its size, its keys, their slots, moved, its models) `offer` last looked up
         self._pn = {}           # a panes or pane node -> its stand-in (`_pane_node`)
         self._pn_roots = None   # ...the outermost panes' nodes, found at the first frame
         self._pointers = []     # (key, its pointer= action, the model of the list it stands in or None,
@@ -266,6 +269,7 @@ class CEngine(Engine):
             self._slot, self._names, self._types, self._pushed = {}, [], [], {}
             self._clean = -1
             self._docs = {}
+            self._offer = None
             self._drawing = False
             self._classes_b = -1     # the size classes' bits `classes` holds (`paint`)
             self._bind()            # the module's state holds this engine's values before any is pushed
@@ -544,6 +548,45 @@ class CEngine(Engine):
         for name in self._docs:
             if self._docs[name] is not st._v[name]:
                 self._hold_doc(name, st._v[name])
+
+    def offer(self, got):
+        """`Engine.offer` with the store's diff in C (`uit_offer_*`): each
+        value compared with its slot's, written and the frame damaged where
+        they differ, the mirror moved for those alone. A model's rows are
+        Python's (`Engine.offer`), pushed by the commit that follows."""
+        x = self._x
+        if x is None or self._shut:
+            return Engine.offer(self, got)          # the store takes them at the next open
+        self._bind()
+        st = self.s
+        o = self._offer
+        if o is None or o[0] is not got or o[1] != len(got):    # another dict, or a name joined
+            keys = tuple(k for k in got if not isinstance(st._t[k], S.Model))
+            for k in keys:
+                t = self._types[self._slot[k]]
+                if not (t is S.BOOL or t is S.INT or t is S.TEXT or isinstance(t, (S.Enum, S.RowOf))):
+                    raise S.UIError("S03", "offer: s.%s is a %s; a host offers a bool, an int, a text or a model" % (k, t),
+                                    fix="write it in a handler")
+            models = dict((k, got[k]) for k in got if isinstance(st._t[k], S.Model))
+            o = self._offer = (got, len(got), keys, tuple(self._slot[k] for k in keys), bytearray(len(keys)), models)
+        _g, _n, keys, slots, moved, models = o
+        n = self._ck(x.offer(slots, keys, got, moved), "offer")
+        if n:
+            ver, pushed = st._ver, self._pushed
+            for i in range(len(keys)):
+                if moved[i]:
+                    k = keys[i]
+                    st._v[k] = S._check(st._t[k], got[k], "s." + k)
+                    ver[k] += 1
+                    pushed[k] = ver[k]
+        m = 0
+        if models:
+            for k in models:
+                models[k] = got[k]
+            m = Engine.offer(self, models)          # its commit, when a model moved
+        if n and not m:
+            S.commit(self)
+        return n + m
 
     def committed(self):
         """The end of a commit: each slot whose version moved, pushed."""

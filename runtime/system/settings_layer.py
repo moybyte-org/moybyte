@@ -429,8 +429,10 @@ class SettingsLayer(Layer):
 
     def moved(self):
         """The Bluetooth picker's scan or pairing moves, a record came to the
-        System log page, or the USB drive's state moved under its page."""
-        return self.bluetooth_animating() or self.log_moved() or self.usb_moved()
+        System log page, the USB drive's state moved under its page, or a
+        value the rows show moved (`RowsPage.moved`)."""
+        return (self.bluetooth_animating() or self.log_moved() or self.usb_moved()
+                or self.page is None and self._rows is not None and self._rows.moved())
 
     def is_app(self, cart):
         """No cart is Settings: it opens from the bar's gear and the menu."""
