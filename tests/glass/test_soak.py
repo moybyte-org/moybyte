@@ -18,13 +18,17 @@ a figure ends the last round past its allowance of the first round's reading
 once, whose own cost over the boot's reading is the pass's drift checks'
 (perf_drift.ALLOWANCE). It fails too where a compiled cart that fit beside
 the VM after the boot no longer does (the launch verdict would stop the VM
-for it: native/moy_play/moy_play_stop.c).
+for it: native/moy_play/moy_play_stop.c). After the rounds, the store fills
+over the code area and empties, and the give-back the mount runs
+(`moy_code.give`) returns the area to within a step of where it was.
 """
 
 import os
 import shutil
 import tempfile
 import time
+
+import pytest
 
 import glass
 import on_glass
@@ -196,3 +200,59 @@ def test_every_heaps_room_comes_back_round_after_round(board, wasm_carts):
     assert not lost, ("a compiled cart that fit beside the VM after the boot no longer "
                       "does: " + "; ".join(lost))
     assert not over, perf_drift.soak_text(over)
+
+
+# The store grown over the code area and emptied, then the give-back run as
+# the mount runs it (moy_code.give, native/moy_store/code_area.md section 1):
+# files of 256 KiB under one folder until LittleFS has taken two steps of the
+# area or `cap` files are written, all removed, then given back. (area's low
+# end before, after the filling, files written, given()'s tuple, low end
+# after); None where the store has no area.
+GIVE = '''
+import moy_code, os
+def _give_check(cap=24):
+    if moy_code.area() is None:
+        return None
+    step = 64 * 4096
+    lo0 = moy_code.area()[0]
+    buf = bytes(4096)
+    os.mkdir("/glass_give")
+    n = 0
+    try:
+        while moy_code.area()[0] < lo0 + 2 * step and n < cap:
+            with open("/glass_give/%d" % n, "wb") as f:
+                for _ in range(64):
+                    f.write(buf)
+            n += 1
+        grown = moy_code.area()[0]
+    finally:
+        for name in os.listdir("/glass_give"):
+            os.remove("/glass_give/" + name)
+        os.rmdir("/glass_give")
+    return (lo0, grown, n, moy_code.give(), moy_code.area()[0])
+ws._g["_give_check"] = _give_check
+'''
+
+
+@needs("console", "code_area")
+def test_an_emptied_store_gives_the_code_area_back(board):
+    """After the rounds, the store fills over the code area and empties, and
+    the give-back returns the area to within a step of where it was, with no
+    reformat (#389)."""
+    board.pyexec(GIVE, strict=True)
+    try:
+        got = board.pyval("ws._g['_give_check']()", strict=True, timeout=600)
+    finally:
+        board.pyexec("del ws._g['_give_check']", strict=True)
+    if got is None:
+        pytest.skip("this board's store predates the code area (an older image formatted it)")
+    lo0, grown, n, given, lo = got
+    step = 64 * 4096
+    print("\nGIVE %s: area from %d KiB, %d KiB after %d files, %d KiB after the give-back; "
+          "given %r" % (glass.BOARD, lo0 // 1024, grown // 1024, n, lo // 1024, given))
+    assert grown >= lo0 + 2 * step, (
+        "%d files of 256 KiB did not grow the store two steps over the area" % n)
+    assert given[0] == 2, "the give-back gave nothing back: given() %r" % (given,)
+    assert lo <= lo0 + step, (
+        "the area came back to %d KiB from %d KiB, more than a step short of the %d KiB "
+        "it started at" % (lo // 1024, grown // 1024, lo0 // 1024))
