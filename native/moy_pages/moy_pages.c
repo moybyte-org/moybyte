@@ -331,7 +331,7 @@ size_t moy_pages_room(void) {
     if (P.pages == 0) {
         return 0;
     }
-    size_t heap = P.ops->room();
+    size_t heap = P.ops->room(MOY_PAGES_RUNS);
     P.ops->lock();
     size_t window = (size_t)longest_free() * MOY_PAGE;
     P.ops->unlock();

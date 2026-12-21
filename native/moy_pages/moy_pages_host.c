@@ -57,17 +57,29 @@ static size_t h_largest(void) {
 }
 
 // A free run of r pages counts r - 1: what a run takes from it, its tail in
-// the last page.
-static size_t h_room(void) {
-    size_t pages = 0;
+// the last page; only the `pieces` runs that give the most count.
+static size_t h_room(uint32_t pieces) {
+    uint32_t top[MOY_PAGES_RUNS] = {0};
+    uint32_t n = pieces < MOY_PAGES_RUNS ? pieces : MOY_PAGES_RUNS;
     uint32_t run = 0;
     for (uint32_t i = 0; i <= s_npages; i++) {
         if (i < s_npages && s_heap[i] == 0) {
             run++;
             continue;
         }
-        pages += run > 1u ? run - 1u : 0u;
+        uint32_t give = run > 1u ? run - 1u : 0u;
+        for (uint32_t k = 0; k < n; k++) {
+            if (give > top[k]) {
+                uint32_t t = top[k];
+                top[k] = give;
+                give = t;
+            }
+        }
         run = 0;
+    }
+    size_t pages = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        pages += top[k];
     }
     return pages * MOY_PAGE;
 }

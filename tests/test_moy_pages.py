@@ -285,10 +285,23 @@ def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s
     for page in range(0, 256, 6):                         # pieces of five pages
         lib.moy_pages_host_pin(page)
     room = lib.moy_pages_room()
-    assert room == 42 * 4 * PAGE + 2 * PAGE               # four of each; the last piece is three
-    p = lib.moy_pages_alloc(16 * 4 * PAGE)                # sixteen pieces, as the room counts them
+    assert room == 16 * 4 * PAGE                          # four of each of the sixteen a block takes
+    p = lib.moy_pages_alloc(room)                         # sixteen pieces, as the room counts them
     assert p
-    assert lib.moy_pages_room() == room - 16 * 4 * PAGE
+    assert lib.moy_pages_room() == room                   # twenty-six pieces of four are left
+    lib.moy_pages_free(p)
+    assert lib.moy_pages_host_errors() == 0
+
+
+def test_the_room_counts_only_the_pieces_one_block_may_have(lib):
+    lib.moy_pages_host_reset(256, 256)
+    for page in range(0, 256, 3):                         # 85 pieces of two pages: a page each
+        lib.moy_pages_host_pin(page)
+    room = lib.moy_pages_room()
+    assert room == 16 * PAGE                              # sixteen of them, not 85
+    assert lib.moy_pages_alloc(room + PAGE) is None       # what the room does not promise
+    p = lib.moy_pages_alloc(room)
+    assert p
     lib.moy_pages_free(p)
     assert lib.moy_pages_host_errors() == 0
 

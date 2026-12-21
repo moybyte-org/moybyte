@@ -178,18 +178,35 @@ static size_t pg_largest(void) {
 // A free block's whole pages a run could take: the heap rounds a request
 // up to its size class's step before it looks (pg_step), and the run's block
 // is a page more than its pages, its tail and PG_HEAD (THE RUN'S BLOCK).
+typedef struct {
+    uint32_t n;
+    size_t top[MOY_PAGES_RUNS];         // the most a block gives, most first
+} pg_room_t;
+
 static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *user) {
     (void)heap;
+    pg_room_t *r = user;
     size_t lost = pg_step(b.size) + pg_ask(PG_TAIL);
     if (!b.used && b.size > lost) {
-        *(size_t *)user += (b.size - lost) / MOY_PAGE * MOY_PAGE;
+        size_t give = (b.size - lost) / MOY_PAGE * MOY_PAGE;
+        for (uint32_t k = 0; k < r->n; k++) {
+            if (give > r->top[k]) {
+                size_t t = r->top[k];
+                r->top[k] = give;
+                give = t;
+            }
+        }
     }
     return true;
 }
 
-static size_t pg_room(void) {
+static size_t pg_room(uint32_t pieces) {
+    pg_room_t r = { pieces < MOY_PAGES_RUNS ? pieces : MOY_PAGES_RUNS, { 0 } };
+    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &r);
     size_t n = 0;
-    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &n);
+    for (uint32_t k = 0; k < r.n; k++) {
+        n += r.top[k];
+    }
     return n;
 }
 
