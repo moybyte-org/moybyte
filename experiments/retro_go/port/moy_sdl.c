@@ -87,6 +87,14 @@ static void read_buttons(void) {
         down[map[i].code] = (uint8_t)(moy_btn(map[i].btn, 0) != 0);
     }
     down[SDL_SCANCODE_0] = (uint8_t)(moy_key(KEY_SELECT) != 0);
+    // A touch screen's pad has no Start or Select: a finger held on the
+    // picture's left half is Select, on its right half Start.
+    for (int32_t i = 0; i <= 4; i++) {
+        int32_t t[4];
+        if (moy_touch(i, t) && t[3]) {
+            down[t[0] < 160 ? SDL_SCANCODE_0 : SDL_SCANCODE_SPACE] = 1;
+        }
+    }
     for (int c = 0; c < SDL_NUM_SCANCODES; c++) {
         stale[c] &= down[c];
         g_keys[c] = (Uint8)(down[c] && !stale[c]);
