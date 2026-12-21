@@ -1085,7 +1085,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 moy_ui_twin_box(b, d.fs, 0, &tb);
                 twin_d(&d, tb);
                 x = tb.x - gap;
-            } else if (kind != MOY_UI_V_INFO) {
+            } else if (kind != MOY_UI_V_INFO && !moy_ui_skin_on(s)) {
                 x -= chev;
                 chevron(&d, x, cy, chev, 1, cdim);
                 x -= kind == MOY_UI_V_CYCLE ? gap + d.fs : gap;
@@ -1302,13 +1302,17 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             if (flags & MOY_UI_F_DISABLED) {
                 track = mix(track, pal(&d, tok(&d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL)), 128);
             }
-            if (hollow) {
+            if (moy_ui_skin_on(s)) {
+                x = right + gap;    // a game's skin: the word alone says the state
+            } else if (hollow) {
                 rrect(&d, x, y, sw, sh, sh / 2, 0, 0, d.fs, track);
             } else {
                 rrect(&d, x, y, sw, sh, sh / 2, 1, track, 0, 0);
             }
-            rrect(&d, r->cur ? x + sw - d.fs - kn : x + d.fs, y + d.fs, kn, kn, kn / 2, 1, knob,
-                  0, 0);
+            if (!moy_ui_skin_on(s)) {
+                rrect(&d, r->cur ? x + sw - d.fs - kn : x + d.fs, y + d.fs, kn, kn, kn / 2, 1, knob,
+                      0, 0);
+            }
             const uint8_t *word = (const uint8_t *)moy_str(r->cur ? MOY_S_UI_ON : MOY_S_UI_OFF);
             size_t wn = strlen((const char *)word);
             int ww = tw(&fv, word, wn, sc);

@@ -256,12 +256,22 @@ def sheet_clear():
     _C.sheet_clear()
 
 
+def items_paint(cv, x, y, cols, tiles, counts, focus, lift, carry, ink):
+    """A game's item grid on `cv` (`player_tree`'s `ui.items`, moy_ui.h's
+    moy_ui_items_paint): a cell a tile of `tiles` (array('h'), -1 empty) with
+    its count, `cols` to a row from (x, y), cell `focus` the focus block, cell
+    `lift` empty and tile `carry` raised over `focus` (-1 none of each), the
+    counts in `ink`; drawn from the sheet `skin_set` named."""
+    _C.items_paint(cv, x, y, cols, tiles, counts, focus, lift, carry, ink)
+
+
 def skin_set(sheet, cells, key=0):
     """A game's skin (`player_tree.GameTree.skin`, moy_ui.h's
     moy_ui_skin_set): the 9-slices its pages' panel, button, focused button
     and item cell draw from on `sheet` (a cart's sprite sheet: `pix`, `w`,
-    `h`), `cells` the top-left tile of each 3x3 block (None: the theme's
-    part), `key` the sheet's transparent index; None `sheet`: no skin.
+    `h`), `cells` the top-left tile of each 3x3 block (None: none; none
+    at all: the sheet alone, which `items_paint` draws from), `key` the
+    sheet's transparent index; None `sheet`: no skin.
     Whether one is set."""
     if sheet is None:
         _C.skin_set(None, 0, 0, None, 0)

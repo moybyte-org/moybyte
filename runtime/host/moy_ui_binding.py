@@ -67,6 +67,8 @@ _SIGS = (
     ("moy_theme_sheet_load", [_P, _Z], _I),
     ("moy_theme_sheet_clear", [], None),
     ("moy_ui_skin_set", [c.c_void_p, _I, _I, c.c_void_p, _I], _I),
+    ("moy_ui_items_paint", [c.POINTER(_Sink), _I, _I, _I, _I, c.c_void_p, c.c_void_p, _I, _I, _I,
+                            _I, _I], _I),
     ("moy_theme_sheet_cell", [_I, _I, _I], _I),
     ("moy_theme_uninstall", [], None),
     ("moy_theme_custom", [_P, _Z, _I, _I, c.c_void_p, c.c_void_p, _Z, c.POINTER(_Z)], _I),
