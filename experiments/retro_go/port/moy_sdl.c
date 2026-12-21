@@ -87,12 +87,19 @@ struct SDL_Window {
 
 static SDL_PixelFormat g_fmt565 = {2};
 static SDL_Window g_window;
-static uint16_t g_back[W * H];          // the window surface Retro-Go draws
-static uint16_t g_front[W * H];         // the last frame it finished
+
+// Three frames that change hands by pointer under the step's lock, so no
+// thread waits on another's copy: Retro-Go draws the window surface (back),
+// SDL_UpdateWindowSurface hands it over as the newest finished frame
+// (ready), and draw() takes that to show (shown), which the console holds
+// until draw returns.
+static uint16_t g_frames[3][W * H];
+static uint16_t *g_ready = g_frames[1], *g_shown = g_frames[2];
+static int g_fresh;                     // g_ready is newer than g_shown
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags) {
     (void)title, (void)x, (void)y, (void)w, (void)h, (void)flags;
-    g_window.surface = (SDL_Surface){&g_fmt565, W, H, W * 2, g_back};
+    g_window.surface = (SDL_Surface){&g_fmt565, W, H, W * 2, g_frames[0]};
     return &g_window;
 }
 
@@ -121,9 +128,11 @@ int SDL_BlitSurface(SDL_Surface *src, const void *srcrect, SDL_Surface *dst, voi
 }
 
 int SDL_UpdateWindowSurface(SDL_Window *window) {
-    (void)window;
     step_lock();
-    memcpy(g_front, g_back, sizeof(g_front));
+    uint16_t *done = window->surface.pixels;
+    window->surface.pixels = g_ready;
+    g_ready = done;
+    g_fresh = 1;
     step_unlock();
     return 0;
 }
@@ -274,11 +283,15 @@ void draw(void) {
     if (draw_halt()) {
         return;
     }
-    static uint16_t shown[W * H];       // held by the console until draw returns
     step_lock();
-    memcpy(shown, g_front, sizeof(shown));
+    if (g_fresh) {
+        uint16_t *t = g_shown;
+        g_shown = g_ready;
+        g_ready = t;
+        g_fresh = 0;
+    }
     step_unlock();
-    moy_blit565(shown);
+    moy_blit565(g_shown);
 }
 
 // Retro-Go's SDL2 target sends its log to stdout.txt and stderr.txt in the
