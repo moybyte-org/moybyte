@@ -18,9 +18,12 @@
 
 #define CART_MOUNTS 2                   // the grants one session reads
 
-static struct {
+// The table is made at the first grant, from the store's lasting blocks (in
+// PSRAM on a board): a static one held 8 KB of an S3's internal SRAM.
+typedef struct {
     char cart[FULL], prefix[MOUNT_PREFIX], dir[FULL];
-} s_mounts[MOY_FILES_MOUNTS];
+} mount_t;
+static mount_t *s_mounts;
 
 static size_t cart_len(const char *cart_path) {
     size_t n = strlen(cart_path);
@@ -31,7 +34,7 @@ static size_t cart_len(const char *cart_path) {
 }
 
 static int is_cart(int i, const char *cart_path, size_t n) {
-    return s_mounts[i].cart[0] && strlen(s_mounts[i].cart) == n
+    return s_mounts != NULL && s_mounts[i].cart[0] && strlen(s_mounts[i].cart) == n
            && memcmp(s_mounts[i].cart, cart_path, n) == 0;
 }
 
@@ -47,6 +50,13 @@ int moy_files_mount(const char *cart_path, const char *prefix, const char *dir) 
     }
     if (n >= FULL || !*prefix || strlen(prefix) >= MOUNT_PREFIX || strlen(dir) >= FULL) {
         return -1;
+    }
+    if (s_mounts == NULL) {
+        s_mounts = moy_store_keep(sizeof(mount_t) * MOY_FILES_MOUNTS);
+        if (s_mounts == NULL) {
+            return -1;
+        }
+        memset(s_mounts, 0, sizeof(mount_t) * MOY_FILES_MOUNTS);
     }
     int i = 0;
     while (i < MOY_FILES_MOUNTS && s_mounts[i].cart[0]) {
