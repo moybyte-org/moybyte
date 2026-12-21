@@ -2303,10 +2303,10 @@ def test_a_join_that_never_gets_a_link_fails_and_says_so(tmp_path):
     h = wh.WebHost(str(_store(tmp_path)), port=free_port(),
                    on_failed=lambda: failed.append(h.error))
     h.start()
-    nb._skew_clock(WC_JOIN_MS - 1)
+    nb._skew_clock(WC_JOIN_MS - 1000)        # a second short: the test's own time is real
     h.poll()
     assert failed == [] and h.joining
-    nb._skew_clock(2)
+    nb._skew_clock(1000)
     h.poll()
     assert failed == ["no wifi"]
     assert not h.joining and not h.serving
