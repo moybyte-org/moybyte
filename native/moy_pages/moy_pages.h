@@ -43,8 +43,8 @@
 #define MOY_PAGES_BLOCKS (48u)          // blocks held at once
 
 typedef struct {
-    // A 64 KB-aligned heap block with room for `bytes` (whole cache lines)
-    // and the tail; NULL where the heap has none.
+    // A run: 64 KB-aligned memory for `bytes` (whole cache lines) and the
+    // tail, in a heap block of its own; NULL where the heap has none.
     void *(*run_alloc)(size_t bytes);
     void (*run_free)(void *run);
     // The heap's largest free block.

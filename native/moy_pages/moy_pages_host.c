@@ -56,8 +56,8 @@ static size_t h_largest(void) {
     return (size_t)best * MOY_PAGE;
 }
 
-// A free run of r pages counts r - 2: the core asks for two fewer pages than
-// the largest block holds (an aligned run's front and its tail).
+// A free run of r pages counts r - 1: what a run takes from it, its tail in
+// the last page.
 static size_t h_room(void) {
     size_t pages = 0;
     uint32_t run = 0;
@@ -66,7 +66,7 @@ static size_t h_room(void) {
             run++;
             continue;
         }
-        pages += run > 2u ? run - 2u : 0u;
+        pages += run > 1u ? run - 1u : 0u;
         run = 0;
     }
     return pages * MOY_PAGE;

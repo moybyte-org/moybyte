@@ -115,14 +115,17 @@ static bool gather(block_t *b, size_t bytes, uint32_t *phys) {
         size_t ask = left;
         void *r = o->run_alloc(ask);
         if (r == NULL) {
-            // An aligned run of k pages needs up to k + 2 pages of block (the
-            // alignment in front, the tail behind), so the largest block says
-            // where to start; the heap's answer is the one that counts.
+            // A run of k pages needs a block of k + 1 pages and a few bytes
+            // (the alignment in front, the tail behind), so the largest block
+            // says where to start, a page less where the bytes do not fit;
+            // the heap's answer is the one that counts.
             size_t big = o->largest() / MOY_PAGE;
-            size_t k = big > 3u ? big - 2u : 1u;
+            size_t k = big > 2u ? big - 1u : 1u;
             ask = k * MOY_PAGE < left ? k * MOY_PAGE : left;
-            while ((r = o->run_alloc(ask)) == NULL && ask > MOY_PAGE) {
-                ask = (ask / MOY_PAGE + 1u) / 2u * MOY_PAGE;
+            for (bool first = true; (r = o->run_alloc(ask)) == NULL && ask > MOY_PAGE;
+                 first = false) {
+                ask = first ? (ask - 1u) / MOY_PAGE * MOY_PAGE
+                            : (ask / MOY_PAGE + 1u) / 2u * MOY_PAGE;
             }
             if (r == NULL) {
                 break;
