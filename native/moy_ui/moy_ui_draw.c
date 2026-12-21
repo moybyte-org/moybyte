@@ -490,7 +490,12 @@ int moy_ui_skin_of(int part, int state) {
 }
 
 // Skin block `which` stretched over `b` on an open draw: a 9-slice of 8-pixel
-// tiles at scale `fs`, run-length fills, the key colour left as it is.
+// tiles at scale `fs`, run-length fills, the key colour left as it is. Each
+// column's source is found once per box, and the rows whose source rows hold
+// the same pixels (a block's plain middle) are filled as one: a box costs its
+// runs, never its pixels.
+#define SKIN_MAX_W 1280
+
 static void skin_box(draw_t *d, moy_ui_box_t b, int which, int fs) {
     int scale = fs < 1 ? 1 : fs;
     const uint8_t *src = s_skin.pix + (size_t)s_skin.cell[2 * which + 1] * s_skin.w
@@ -502,18 +507,39 @@ static void skin_box(draw_t *d, moy_ui_box_t b, int which, int fs) {
     y0 = y0 > 0 ? y0 : 0;
     x1 = x1 < b.w ? x1 : b.w;
     y1 = y1 < b.h ? y1 : b.h;
+    if (x1 - x0 > SKIN_MAX_W) {
+        x1 = x0 + SKIN_MAX_W;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    uint8_t xm[SKIN_MAX_W];
+    for (int x = x0; x < x1; x++) {
+        xm[x - x0] = (uint8_t)nine_at(x, b.w, 24, scale);
+    }
+    // each source row's first twin: rows alike draw as one
+    uint8_t same[24];
+    for (int r = 0; r < 24; r++) {
+        same[r] = (uint8_t)r;
+        for (int q = 0; q < r; q++) {
+            if (!memcmp(src + (size_t)q * s_skin.w, src + (size_t)r * s_skin.w, 24)) {
+                same[r] = (uint8_t)q;
+                break;
+            }
+        }
+    }
     d->row->st[MOY_ST_N_FILL]++;
     for (int y = y0; y < y1;) {
-        int sy = nine_at(y, b.h, 24, scale);
+        int sy = same[nine_at(y, b.h, 24, scale)];
         int y2 = y + 1;
-        while (y2 < y1 && nine_at(y2, b.h, 24, scale) == sy) {
+        while (y2 < y1 && same[nine_at(y2, b.h, 24, scale)] == sy) {
             y2++;
         }
         const uint8_t *row = src + (size_t)sy * s_skin.w;
         for (int x = x0; x < x1;) {
-            int ci = row[nine_at(x, b.w, 24, scale)];
+            int ci = row[xm[x - x0]];
             int x2 = x + 1;
-            while (x2 < x1 && row[nine_at(x2, b.w, 24, scale)] == ci) {
+            while (x2 < x1 && row[xm[x2 - x0]] == ci) {
                 x2++;
             }
             if (ci != s_skin.key) {

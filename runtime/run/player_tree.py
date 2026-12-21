@@ -408,6 +408,7 @@ class _Items:
         self.at = (0, 0)            # where the page last drew the grid
         self.tiles = array("h", [-1] * self.n)      # what the cells hold, as the C draws them
         self.counts = array("h", [0] * self.n)
+        self.ver = -1               # the model's version the cells were read at
 
     def row(self, k):
         """(tile, count) of cell `k`, or None where it holds no item."""
@@ -426,16 +427,20 @@ class _Items:
     def draw(self, cv, x, y, w, h):
         gt = self.gt
         self.at = (x, y)
-        rows = gt.decl.state._v[self.model]
+        st = gt.decl.state
+        v = st._ver[self.model]
         tiles, counts = self.tiles, self.counts
-        m = len(rows)
-        for k in range(self.n):
-            if k < m:
-                f = rows[k]._f
-                tiles[k] = f["tile"]
-                counts[k] = f["count"]
-            else:
-                tiles[k] = -1
+        if v != self.ver:           # the cells read again only where the model moved
+            self.ver = v
+            rows = st._v[self.model]
+            m = len(rows)
+            for k in range(self.n):
+                if k < m:
+                    f = rows[k]._f
+                    tiles[k] = f["tile"]
+                    counts[k] = f["count"]
+                else:
+                    tiles[k] = -1
         lift = gt.lift
         focused = gt.host.focused() == self.key
         carry = -1
