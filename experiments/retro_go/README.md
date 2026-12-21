@@ -25,8 +25,8 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with` |
 | `moybyte.patch` | three fixes to Retro-Go's SDL2 target: its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run) |
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
-| `port/moy_rg.h` | the step: Retro-Go's threads, and one emulated frame an update |
-| `port/step_pthread.c` | the step on a chip: pthreads, the lockstep on the SDK's mutexes |
+| `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
+| `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes |
 | `port/moy_task.c`, `port/moy_rg_system.c` | on a chip, Retro-Go's task messages blocking on the SDK's mutexes, in place of its SDL2 target's, which poll with `SDL_Delay(1)`: a board's sleep is whole scheduler ticks, and the polls held each frame tens of milliseconds |
 | `port/step_coro.c`, `port/sp.s` | the step in wasm: coroutines under Binaryen's Asyncify, each on a C stack of its own |
 | `port/moy_files.c` | on a chip, the cart's own files as read-only POSIX files over `moy_read`, linked with `--wrap` (a compiled game has no file root) |
@@ -45,13 +45,19 @@ python3 experiments/retro_go/run_host.py experiments/retro_go/roms/{thwaite.nes,
     --frames 600 --every 150 --press 30:a --press 200:run
 ```
 
-**The lockstep.** The core runs Retro-Go's own loop on a thread; the cart's
-`update()` lets it run one frame, every `SDL_PumpEvents` of the emulator
-thread (the gamepad read at the top of each core's loop) waiting for the next
-update, so the console paces the emulator and a paused cart pauses it. The
-SDK has no condition variables, so the wait is a mutex held empty, which the
-kernel's binary semaphore lets any thread give (as `sdk/src/moycart.c`'s par
-lanes do).
+**The step.** The core runs Retro-Go's own loop on a thread. The cart is
+paced free (`"fps": "free"`), so `update(dt)` comes once a drawn frame and
+lets the emulator run the frames `dt` is worth at 60 a second (a few at
+most), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
+Retro-Go's frameskip renders only the last of them. A board that draws 30
+emulates 60 and renders 30, and the game keeps its speed. Every
+`SDL_PumpEvents` of the emulator thread (the gamepad read at the top of each
+core's loop) ends a frame, the batch's last waiting for the next update, so
+the console paces the emulator and a paused cart pauses it. On a chip the
+batch runs ahead: an update takes the batch that ended and lets the next one
+run while the console draws. The SDK has no condition variables, so each wait
+is a mutex held empty, which the kernel's binary semaphore lets any thread
+give (as `sdk/src/moycart.c`'s par lanes do).
 `draw()` blits the last frame Retro-Go's display task finished.
 
 **In wasm** a cart has one thread (moy-spec's profile makes none), so the

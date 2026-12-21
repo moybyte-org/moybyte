@@ -1,8 +1,8 @@
 // The step on a chip (moy_rg.h): Retro-Go's threads are pthreads, and the
-// emulator's thread runs one frame an update, a frame ahead: every
+// emulator's thread runs an update's frames a batch ahead: every
 // SDL_PumpEvents it makes (rg_input_read_gamepad at the top of each core's
-// loop, and its delays) ends a frame and waits for the next update, and an
-// update takes the frame that ended and lets the next one run. So the console
+// loop, and its delays) ends a frame, the batch's last waiting for the next
+// update, and an update takes the batch that ended and lets the next run. So the console
 // paces the emulator and a paused cart pauses it, and the next frame is
 // emulated (on a lane, the other core) while the console draws and flushes
 // this one, where a lockstep had the console wait out each frame.
@@ -101,6 +101,7 @@ static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_done = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_emu;
 static int g_emu_up;
+static int g_batch;                     // frames the emulator runs before it waits again
 
 void step_lock(void) {
     pthread_mutex_lock(&g_lock);
@@ -114,6 +115,12 @@ void step_unlock(void) {
 // next waits for an update. Another thread's call returns at once.
 void SDL_PumpEvents(void) {
     if (!g_emu_up || pthread_self() != g_emu) {
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    int more = --g_batch > 0;
+    pthread_mutex_unlock(&g_lock);
+    if (more) {
         return;
     }
     pthread_mutex_unlock(&g_done);
@@ -132,12 +139,15 @@ void step_start(void) {
     g_emu_up = pthread_create(&g_emu, NULL, emu_main, NULL) == 0;
 }
 
-// The frame before waited for (the first update's waits for the emulator to
-// start), then the next one let go.
-void step_frame(void) {
-    if (!g_emu_up) {
+// The batch before waited for (the first update's waits for the emulator to
+// start), then the next `n` frames let go.
+void step_frames(int n) {
+    if (!g_emu_up || n < 1) {
         return;
     }
     pthread_mutex_lock(&g_done);
+    pthread_mutex_lock(&g_lock);
+    g_batch = n;
+    pthread_mutex_unlock(&g_lock);
     pthread_mutex_unlock(&g_go);
 }

@@ -226,10 +226,25 @@ void init(void) {
     step_start();
 }
 
+// The cart is paced free (manifest.json's "fps"), so an update comes once a
+// drawn frame with the time since the last: the emulator runs the frames that
+// time is worth, as Doom's port runs the tics due, and Retro-Go's frameskip
+// renders only the last of them, the one this frame shows. A board that
+// draws 30 a second emulates 60 and renders 30.
+#define RATE 60
+#define BATCH_MAX 4
+
 void update(float dt) {
-    (void)dt;
+    static float due;
     read_buttons();
-    step_frame();
+    due += dt * RATE;
+    int n = (int)due;
+    n = n > BATCH_MAX ? BATCH_MAX : n;
+    due = n == BATCH_MAX ? 0 : due - (float)n;
+    if (n > 0) {
+        rg_system_get_app()->frameskip = n - 1;
+        step_frames(n);
+    }
     drain_sound();
 }
 

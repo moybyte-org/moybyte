@@ -8,11 +8,11 @@
 
 void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulator's thread
 
-// The emulator's thread made (not run yet); then one frame of it an update
-// (a frame ahead on a chip, step_pthread.c),
-// Retro-Go's other threads running meanwhile.
+// The emulator's thread made (not run yet); then `n` frames of it an update
+// (a batch ahead on a chip, step_pthread.c), Retro-Go's other threads
+// running meanwhile.
 void step_start(void);
-void step_frame(void);
+void step_frames(int n);
 
 // Guards what the emulator's thread hands the cart's hooks (the frame, the
 // sound): a mutex natively, nothing between coroutines.

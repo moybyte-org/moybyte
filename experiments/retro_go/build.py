@@ -119,7 +119,7 @@ def build_wasm(core, out):
              core) != 0:
         return 1
     # The scheduler stays as it is (port/step_coro.c): an unwind stops at it.
-    keep = "asyncify-removelist@moy_rg_resume,step_frame,update,step_start,init,draw"
+    keep = "asyncify-removelist@moy_rg_resume,step_frame,step_frames,update,step_start,init,draw"
     if subprocess.call([WASM_OPT, raw, "--asyncify", "--pass-arg=" + keep, "-O2",
                         "-o", out]) != 0:
         return 1

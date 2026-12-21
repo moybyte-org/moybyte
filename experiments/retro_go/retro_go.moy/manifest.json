@@ -6,7 +6,7 @@
   "main": "main.wasm",
   "memory": 4,
   "canvas": "320x240",
-  "fps": 60,
+  "fps": "free",
   "input": [
     "buttons"
   ],

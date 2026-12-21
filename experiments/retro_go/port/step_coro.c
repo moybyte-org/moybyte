@@ -200,7 +200,7 @@ void step_start(void) {
     g_emu_up = make(emu_main, NULL, EMU_STACK) == &g_th[EMU];
 }
 
-void step_frame(void) {
+__attribute__((noinline)) static void step_frame(void) {
     if (!g_emu_up) {
         return;
     }
@@ -216,5 +216,11 @@ void step_frame(void) {
         if (after >= 0 || (g_parked == g_tick && g_th[EMU].started)) {
             after++;
         }
+    }
+}
+
+void step_frames(int n) {
+    for (int i = 0; i < n; i++) {
+        step_frame();
     }
 }
