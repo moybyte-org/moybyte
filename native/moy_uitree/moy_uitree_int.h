@@ -557,6 +557,9 @@ void uit_run_forget(uit_t *e);
 // Whether slot `s` is a document's state: a row_of over its "#doc" model.
 int uit_doc_slot(const uit_t *e, int s);
 void uit_after_removal(uit_t *e, int node);
+// Rows from `from` on appended to node `node`'s model (its version moved once): the order its removal
+// rule compares with grown by their keys alone, nothing gone (cur stays); else the whole rule.
+void uit_after_append(uit_t *e, int node, int from);
 const char *uit_label_word(const uit_t *e, int table, const char *key, size_t n);
 
 // moy_uitree_walk.c

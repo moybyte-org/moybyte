@@ -107,6 +107,26 @@ def _role_key(ev):
     return code
 
 
+def _cells(t, rows):
+    """Model `t`'s `rows` as the engine takes them (uit_set_model): each
+    cell's text, NUL-terminated, row by row."""
+    cells = []
+    add = cells.append
+    for r in rows:
+        d = r._f
+        for f, k in t.wire:
+            c = d[f]
+            if k == 0:
+                add(c)
+            elif k == 2:
+                add("1" if c else "0")
+            elif k == 3 or k == 5:
+                add(repr(c) if c is not None else "")
+            else:
+                add(str(c))
+    return ("\0".join(cells) + "\0").encode("utf-8") if cells else b""
+
+
 class _NoDamage:
     def all(self):
         pass
@@ -229,6 +249,7 @@ class CEngine(Engine):
                                 # own focus moved past (OWE), or actions run after it drew
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
+        self._rows_pushed = {}  # a model's rows as the engine holds them (`_push`)
         self._clean = -1        # the versions' sum when the last commit had pushed every one
         self._draws, self._drawing = {}, False
         self._canvas_keys = {}          # a canvas's key -> (its keys= function, the model of the list it stands in or None)
@@ -267,6 +288,7 @@ class CEngine(Engine):
             if self._band_extra:
                 x.band_extra(self._band_extra)
             self._slot, self._names, self._types, self._pushed = {}, [], [], {}
+            self._rows_pushed = {}  # a model's rows as the engine holds them (`_push`)
             self._clean = -1
             self._docs = {}
             self._offer = None
@@ -511,22 +533,16 @@ class CEngine(Engine):
                 return
             t = t.base
         if isinstance(t, S.Model):
-            cells = []
-            add = cells.append
-            for r in v:
-                d = r._f
-                for f, k in t.wire:
-                    c = d[f]
-                    if k == 0:
-                        add(c)
-                    elif k == 2:
-                        add("1" if c else "0")
-                    elif k == 3 or k == 5:
-                        add(repr(c) if c is not None else "")
-                    else:
-                        add(str(c))
-            raw = ("\0".join(cells) + "\0").encode("utf-8") if cells else b""
-            self._ck(x.set_model(slot, len(v), raw), "model " + name)
+            was, n = self._rows_pushed.get(name), len(v)
+            h = self._offer_held.get(name)      # where an offer moved them (`S._offered`)
+            at = h[4] if h is not None and h[0] is v and h[3] is was and was is not None else None
+            if at is None:
+                self._ck(x.set_model(slot, n, _cells(t, v)), "model " + name)
+            elif n > len(was):      # rows after the engine's own: theirs alone encoded
+                self._ck(x.model_append(slot, n - at, _cells(t, v[at:])), "model " + name)
+            else:                   # one row in place of its own
+                self._ck(x.model_row(slot, at, _cells(t, v[at:at + 1])), "model " + name)
+            self._rows_pushed[name] = v
             self._drain()
         elif t is S.BOOL or t is S.INT:
             x.set_int(slot, int(bool(v)) if t is S.BOOL else int(v))
@@ -636,7 +652,7 @@ class CEngine(Engine):
         d = dict(old._f)
         d[f] = v
         new = S.Row(old._m, d)
-        st._v[name] = tuple(new if r is old else r for r in rows)
+        st._v[name] = self._rows_pushed[name] = tuple(new if r is old else r for r in rows)
         st._ver[name] += 1
         self._pushed[name] = st._ver[name]
 

@@ -310,6 +310,27 @@ static mp_obj_t eng_set_model(size_t n, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_set_model_obj, 4, 4, eng_set_model);
 
+// model_append(slot, n, raw): n rows after the model's own; model_row(slot, row, raw): one row again.
+static mp_obj_t eng_model_append(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    size_t rn;
+    const char *raw = str_or_null(a[3], &rn);
+    return MP_OBJ_NEW_SMALL_INT(uit_model_append(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                                 raw ? raw : "", rn));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_model_append_obj, 4, 4, eng_model_append);
+
+static mp_obj_t eng_model_row(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    size_t rn;
+    const char *raw = str_or_null(a[3], &rn);
+    return MP_OBJ_NEW_SMALL_INT(uit_model_row(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                              raw ? raw : "", rn));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_model_row_obj, 4, 4, eng_model_row);
+
 // offer(slots, keys, got, moved): a host's values outside a handler, got[keys[i]] for
 // slots[i] (an int or a bool, else a text), each written where it differs from the store's;
 // moved[i] 1 where it did. Answers how many moved, or the first error.
@@ -1462,6 +1483,8 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_text), MP_ROM_PTR(&eng_set_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_offer), MP_ROM_PTR(&eng_offer_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_model), MP_ROM_PTR(&eng_set_model_obj) },
+    { MP_ROM_QSTR(MP_QSTR_model_append), MP_ROM_PTR(&eng_model_append_obj) },
+    { MP_ROM_QSTR(MP_QSTR_model_row), MP_ROM_PTR(&eng_model_row_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_int), MP_ROM_PTR(&eng_get_int_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_text), MP_ROM_PTR(&eng_get_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_cell), MP_ROM_PTR(&eng_get_cell_obj) },

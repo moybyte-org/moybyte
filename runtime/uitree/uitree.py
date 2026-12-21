@@ -508,8 +508,7 @@ def _check(t, v, what):
                 r = _row(t, r, what)
                 k = r._f[t.key]
                 if k in keys:
-                    raise UIError("S05", "two rows of %s keyed %r" % (what, k),
-                                  fix="a model's key field is unique: give each row its own %s" % t.key)
+                    raise _two_keyed(t, k, what)
                 keys.add(k)
                 rows.append(r)
             return tuple(rows)
@@ -522,6 +521,67 @@ def _check(t, v, what):
         fix = "did you mean %s?" % n if n else fix
     raise UIError("S02", "write of %s to %s" % (_pyt(v), what), expected=repr(t),
                   found="%r (%s)" % (v, _pyt(v)), fix=fix)
+
+
+def _two_keyed(t, k, what):
+    return UIError("S05", "two rows of %s keyed %r" % (what, k),
+                   fix="a model's key field is unique: give each row its own %s" % t.key)
+
+
+def _offered(t, v, old, held, what):
+    """A host's rows `v` for model `t` over the rows it holds, `old`, as
+    `_check` makes them: `old` itself where v holds the same rows, `old` and
+    v's rows after them where v adds rows at its end, `old` with v's row in
+    place of one where v changes one, each new row checked alone; else v
+    checked whole. `held` is (old, each row's fields, their keys, ...) as the
+    last call left it, or None: v's rows are compared to those fields by
+    value, in C (a dict's ==), so a row the host changed in place is seen.
+    Answers the rows and their `held`: (rows, fields, keys, the rows they
+    were made from, where they moved), where they moved the first row added
+    or the one row changed, None where they were checked whole."""
+    kf = t.key
+    if held is None or held[0] is not old:
+        held = (old, [r._f for r in old], set(r._f[kf] for r in old), None, None)
+    fs, ks = held[1], held[2]
+    if type(v) is not list:
+        v = list(v)
+    n0, n = len(fs), len(v)
+    if n >= n0 and (n0 == 0 or fs == v[:n0]):
+        if n == n0:
+            return old, held
+        rows, new = [], set()
+        for d in v[n0:]:
+            r = _row(t, d, what)
+            k = r._f[kf]
+            if k in ks or k in new:
+                raise _two_keyed(t, k, what)
+            new.add(k)
+            rows.append(r)
+        for r in rows:
+            fs.append(r._f)
+        ks.update(new)
+        rows = old + tuple(rows)
+        return rows, (rows, fs, ks, old, n0)
+    if n == n0:
+        if fs[-1] != v[-1]:
+            i = n0 - 1 if fs[:-1] == v[:-1] else -1
+        else:
+            i = 0
+            while fs[i] == v[i]:
+                i += 1
+            if fs[i + 1:] != v[i + 1:]:
+                i = -1
+        if i >= 0:
+            r = _row(t, v[i], what)
+            k, was = r._f[kf], fs[i][kf]
+            if k != was and k in ks:
+                raise _two_keyed(t, k, what)
+            fs[i] = r._f
+            ks.discard(was)
+            ks.add(k)
+            rows = old[:i] + (r,) + old[i + 1:]
+            return rows, (rows, fs, ks, old, i)
+    return _check(t, v, what), None
 
 
 class Row:

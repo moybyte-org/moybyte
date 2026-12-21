@@ -557,6 +557,38 @@ void uit_after_removal(uit_t *e, int node)
     UIT_FREE(old);
 }
 
+void uit_after_append(uit_t *e, int node, int from)
+{
+    const uit_node_t *N = NODE(node);
+    int m = N->slot;
+    const uit_slot_t *M = &e->slots[m];
+    const char *lkey = uit_str(e, N->key);
+    uit_order_t *O = NULL;
+    for (int i = 0; i < e->norders; i++)
+        if (!strcmp(e->orders[i].key, lkey))
+            O = &e->orders[i];
+    if (!O || !O->has || O->slot != m || O->ver != (uint16_t)(M->ver - 1)) {
+        uit_after_removal(e, node);     // its order is not the rows before these: taken whole
+        return;
+    }
+    uint32_t more = 0;
+    for (int r = from; r < M->nrows; r++)
+        more += (uint32_t)strlen(uit_cell(e, m, r, M->key)) + 1;
+    char *keys = UIT_REALLOC(O->keys, (size_t)O->n + more + 1);
+    if (!keys) {
+        uit_after_removal(e, node);
+        return;
+    }
+    for (int r = from; r < M->nrows; r++) {
+        const char *k = uit_cell(e, m, r, M->key);
+        size_t kn = strlen(k) + 1;
+        memcpy(keys + O->n, k, kn);
+        O->n += (uint32_t)kn;
+    }
+    O->keys = keys;
+    O->ver = M->ver;
+}
+
 // -- two-way controls: the engine's writes ------------------------------------------
 
 // The repr of text `s` into `b`, its characters starred for a secret field.

@@ -86,6 +86,8 @@ _SIGS = (
     ("uit_offer_int", [_P, _I, c.c_int32], _I),
     ("uit_offer_text", [_P, _I, _S, _Z], _I),
     ("uit_set_model", [_P, _I, _I, _S, _Z], _I),
+    ("uit_model_append", [_P, _I, _I, _S, _Z], _I),
+    ("uit_model_row", [_P, _I, _I, _S, _Z], _I),
     ("uit_get_int", [_P, _I], c.c_int32),
     ("uit_get_text", [_P, _I, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_get_cell", [_P, _I, _I, _I], c.c_char_p),
@@ -436,6 +438,12 @@ class Engine:
 
     def set_model(self, slot, n, raw):
         return self._L.uit_set_model(self._e, slot, n, raw, len(raw))
+
+    def model_append(self, slot, n, raw):
+        return self._L.uit_model_append(self._e, slot, n, raw, len(raw))
+
+    def model_row(self, slot, row, raw):
+        return self._L.uit_model_row(self._e, slot, row, raw, len(raw))
 
     def get_int(self, slot):
         return self._L.uit_get_int(self._e, slot)
