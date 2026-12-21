@@ -73,7 +73,12 @@ class LogPage:
             self.engine.open()
 
     def close(self):
+        """The visit is over: the lines go with it (the next open reads the
+        ring again whole), so a closed page holds none of them on the heap."""
+        self.lines = []
+        self.got = {}
         if self.engine is not None:
+            self.engine.offer({"lines": []})
             self.engine.close()
 
     def title(self):
