@@ -86,8 +86,8 @@ A COMPILED CART GETS ONLY ITS OWN BOARD'S MODULE HERE. A cart may carry any
 number of compiled modules (SPEC.md 16: one per chip and compiled-code format
 version, `main.<chip>.f<format>.aot` beside `main.wasm`,
 native/moy_wasm/README.md, "A cart survives its firmware") so it stays
-portable off a console, but this push copies `main.wasm` plus ONLY the one
-this board's chip and this tree's format would take -- every OTHER module
+portable off a console, but this push copies `main.wasm` (and each of its `modules`' wasm) plus
+ONLY the one this board's chip and this tree's format would take -- every OTHER module
 already sitting in the cart folder is left there, unpushed, exactly as a
 `.gitignore`d build artifact would be. A cart made with moy-spec's `moy build`
 carries none at all. So when the cart has no module for this board's chip --
@@ -772,27 +772,42 @@ def asks_full_access(cart):
 
 
 def compiled_module(cart, chip, work, log=print):
-    """For a compiled cart, (its module's file name for `chip`, the local path
-    of the module to push under it, whether that module is signed); None for a
-    cart that is not compiled. The cart's own module when it carries the key
-    this board wants for its main.wasm; otherwise one compiled now, unsigned,
-    into `work`."""
+    """For a compiled cart, (its main's compiled file name for `chip`, the
+    local path of the module to push under it, whether that module is signed);
+    None for a cart that is not compiled. The cart's own module when it
+    carries the key this board wants for its main.wasm; otherwise one compiled
+    now, unsigned, into `work`."""
+    got = compiled_modules(cart, chip, work, log)
+    return got[0] if got else None
+
+
+def compiled_modules(cart, chip, work, log=print):
+    """`compiled_module` for every wasm module a compiled cart runs: its main
+    first, then each of its `modules` (runtime/system/cart_modules.py) whose
+    `<stem>.wasm` the cart carries. [] for a cart that is not compiled."""
     try:
         with open(os.path.join(cart, "manifest.json"), encoding="utf-8") as f:
             man = json.load(f)
     except (OSError, ValueError):
-        return None             # not a cart this can read; pushed as it is
+        return []               # not a cart this can read; pushed as it is
     if not isinstance(man, dict) or man.get("runtime") != "wasm":
-        return None
-    sys.path.insert(0, ROOT)
-    from tools import wasm_cart, wasm_module
+        return []
     main = man.get("main") or "main.wasm"
-    try:
-        with open(os.path.join(cart, main), "rb") as f:
-            wasm = f.read()
-    except OSError:
+    if not os.path.isfile(os.path.join(cart, main)):
         sys.exit("%s is a compiled cart with no %s: build it first (moy build %s)"
                  % (cart, main, cart))
+    ven = man.get("moybyte") if isinstance(man.get("moybyte"), dict) else {}
+    mods = ven.get("modules") if isinstance(ven.get("modules"), dict) else {}
+    wasms = [main] + [s + ".wasm" for s in sorted(mods)
+                      if os.path.isfile(os.path.join(cart, s + ".wasm"))]
+    return [_compiled_one(cart, w, chip, work, log) for w in wasms]
+
+
+def _compiled_one(cart, main, chip, work, log):
+    sys.path.insert(0, ROOT)
+    from tools import wasm_cart, wasm_module
+    with open(os.path.join(cart, main), "rb") as f:
+        wasm = f.read()
     name = wasm_cart.aot_name(main, chip)
     have = os.path.join(cart, name)
     if os.path.isfile(have):
@@ -800,11 +815,11 @@ def compiled_module(cart, chip, work, log=print):
             data = f.read()
         if wasm_module.key_matches(data, wasm, chip):
             return name, have, bool(wasm_module.split(data)[1])
-        log("%s was built for another main.wasm or another runtime; compiling "
-            "a fresh one for %s, unsigned" % (name, chip))
+        log("%s was built for another %s or another runtime; compiling "
+            "a fresh one for %s, unsigned" % (name, main, chip))
     else:
-        log("%s has no module for this board's chip (%s); compiling one, unsigned"
-            % (os.path.basename(cart), chip))
+        log("%s has no %s module for this board's chip (%s); compiling one, unsigned"
+            % (os.path.basename(cart), main, chip))
     out = os.path.join(work, name)
     try:
         wasm_module.build(wasm, chip, out, signed=False)
@@ -815,12 +830,12 @@ def compiled_module(cart, chip, work, log=print):
 
 def other_compiled_modules(names, keep):
     """This cart's OTHER compiled modules among `names` -- every `.aot` file
-    besides `keep`, the one a push selected for this board. A cart may carry
+    not in `keep`, the ones a push selected for this board. A cart may carry
     any number of them (one per chip and compiled-code format version, "A
     cart survives its firmware"), and a push leaves every one it does not
     need exactly where it was, unpushed -- portable, but not this board's
     business."""
-    return [n for n in names if n.endswith(".aot") and n != keep]
+    return [n for n in names if n.endswith(".aot") and n not in keep]
 
 
 def compiled_main(local):
@@ -1066,13 +1081,15 @@ def connect(board, port, verbose=False):
 
 def _push(a, cart, names, local, work):
     chip = board_chip(a.board)
-    module = compiled_module(cart, chip, work) if chip else None
-    if module is not None:
-        name, path, _signed = module
-        local[name] = path
-        if name not in names:
-            names = sorted(names + [name])
-        skip = other_compiled_modules(names, name)
+    modules = compiled_modules(cart, chip, work) if chip else []  # (name, path, signed)
+    if modules:
+        keep = []
+        for name, path, _signed in modules:
+            local[name] = path
+            keep.append(name)
+            if name not in names:
+                names = sorted(names + [name])
+        skip = other_compiled_modules(names, keep)
         if skip:
             names = [n for n in names if n not in skip]
             print("not pushing %s (another chip/format's module, unneeded here)"
@@ -1110,7 +1127,7 @@ def _push(a, cart, names, local, work):
                  ", %d baud" % link.rate if link.rate else ""))
         if not install(b, HELPERS):
             sys.exit("could not install the upload helpers")
-        if (module is not None and not module[2] and module[0] in names
+        if (any(not m[2] and m[0] in names for m in modules)
                 and not asks_full_access(cart)):
             print("NOTE: %s's module is unsigned and the cart does not ask for "
                   "\"full_access\", so the console runs it on the interpreter. Add "
