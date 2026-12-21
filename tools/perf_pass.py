@@ -263,9 +263,10 @@ _MODAL_ARM = ("import time\n"
               "    return r\n"
               "ws.frame = _modal_once\n"
               "ws.toggle_sysmenu()")
-# The tree pages' phase (`tree_pages`): each painted frame's wall time and
-# end, the pointer's press, and Settings' page, from the next frame on
-# (`_tp_on`), and the rect of a window's content or the console's.
+# The tree pages' phase (`tree_pages`): from the next frame on (`_tp_on`),
+# each painted frame's wall time and end and the Settings page it drew
+# (`SettingsLayer._view`), and the frame the pointer's press was first seen; and
+# the rect of a window's content or the console's.
 _TREE = (
     "import time\n"
     "def _tp_on():\n"
@@ -279,7 +280,7 @@ _TREE = (
     "        r = _f(dt)\n"
     "        if ws.frame_state.frames_drawn != n:\n"
     "            e = time.ticks_us()\n"
-    "            ws._tp.append((time.ticks_diff(e, t), e, ws.settings_layer.page))\n"
+    "            ws._tp.append((time.ticks_diff(e, t), e, ws.settings_layer._view))\n"
     "        return r\n"
     "    ws.frame = f\n"
     "def _tp_off():\n"

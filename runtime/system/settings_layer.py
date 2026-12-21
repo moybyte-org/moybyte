@@ -1558,7 +1558,7 @@ class SettingsLayer(Layer):
             r = self._rect = (x, y, w, h)
         return r
 
-    def _draw_page(self):
+    def _draw_page(self, again=False):
         """The page the open panel is, else the rows, filling the content
         rect."""
         ws = self.ws
@@ -1595,6 +1595,13 @@ class SettingsLayer(Layer):
             _PAGES[view][3](self)
             self._sub_focused = host.focused()
         host.end()                    # the fade where the rows run on below
+        if view is None and self.page is not None and not again:
+            # a row's answer opened a page: this frame draws it, a frame
+            # sooner on the glass than the frame after
+            ws.frame_state.dirty = was or ws.frame_state.dirty
+            _lb.ground_round(ws.sys_canvas, self._content(), ws.theme_colors["panel"])
+            self._draw_page(again=True)
+            return
         if ws.frame_state.dirty or self.page != view or host.owed or host.owes() or host.tap == 2:
             ws.request_frame()        # an answer changed what the page shows
         ws.frame_state.dirty = was or ws.frame_state.dirty
