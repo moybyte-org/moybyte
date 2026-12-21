@@ -21,9 +21,10 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | file | what it is |
 |---|---|
 | `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0) |
-| `retro_go.moy/manifest.json` | the cart: its library, its modules and the ROM types each opens |
+| `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens |
+| `retro_go.moy/SOURCE.txt` | the cart's GPL-2.0 notice and where its modules' source is |
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with` |
-| `moybyte.patch` | three fixes to Retro-Go's SDL2 target: its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run) |
+| `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, the preload stops while the heap keeps 256 KB, and an eviction draws from the whole ROM, never bank 0 or the bank being loaded |
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
 | `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
 | `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes |

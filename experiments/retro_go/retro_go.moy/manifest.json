@@ -1,7 +1,7 @@
 {
   "format": "moy-1",
-  "title": "Retro-Go",
-  "id": "local.retro_go",
+  "title": "Retro",
+  "id": "local.retro",
   "runtime": "wasm",
   "main": "main.wasm",
   "memory": 4,
@@ -13,7 +13,7 @@
   "extensions": [
     "moybyte.app"
   ],
-  "description": "Retro-Go's emulators: a library of the ROMs in Roms, each played by its system's module.",
+  "description": "Game Boy, Game Boy Color and NES games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0); this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
     "permissions": [

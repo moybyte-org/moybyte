@@ -1,0 +1,10 @@
+Retro, a Moybyte cart
+
+Its emulators are Retro-Go's (https://github.com/ducalex/retro-go), by
+ducalex and its contributors, under the GNU General Public License,
+version 2 (https://www.gnu.org/licenses/old-licenses/gpl-2.0.html). This
+cart is a work based on it, under the same licence.
+
+The source of every module in this cart is the folder this cart is built
+in: Retro-Go at the commit its fetch.sh pins, with its moybyte.patch
+applied, and the port in its port/ folder, built by its build.py.
