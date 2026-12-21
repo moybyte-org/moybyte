@@ -10,7 +10,10 @@
 //      with the runtime "wasm" where the image carries native/moy_app (a
 //      compiled game declaring the app extension is read as such an app);
 //   3. every permission is in the native set: graphics, input, audio,
-//      multiplayer -- or, for a compiled app, a role's permission or a
+//      multiplayer -- or, for a native module's game, a folder grant
+//      (`files:<folder>`), which its process reads through its files in C
+//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a compiled
+//      app, a role's permission or a
 //      `lease:<row>`, which pass when every row the module imports from the
 //      app extension is C-served (moy_play_vm_free_at): the kernel's device
 //      table takes a compiled program's leases without MOY_LEASE_VM, and a
@@ -31,7 +34,8 @@
 // a native cart with no wasm module is the same run.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
-// `network`, `console`, `pins`, `files` and every `files:<folder>`, `prefs`, and
+// `network`, `console`, `pins`, `files` and every `files:<folder>` but a native
+// game's, `prefs`, and
 // every role permission runtime/shell/system_api.py grants. The census pins the
 // verdict against every seed cart's and PICO-8 import's real manifest.
 //

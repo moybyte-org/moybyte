@@ -19,6 +19,8 @@ tests/fixtures/wasm/dual.moy.
 """
 
 import ctypes
+import json
+import os
 
 import pytest
 
@@ -146,3 +148,21 @@ def test_a_game_that_ends_in_front_is_not_taken_again(tmp_path, front_of):
     # front takes the run no more, or nothing ever would
     assert ws.run.player.pace.take_front() is False
     assert mp.front(ws.run.player._run_handle) is False
+
+
+def test_a_native_game_with_a_folder_grant_still_takes_the_front(tmp_path, front_of):
+    """A folder grant ("files:<folder>") is served by the game's process
+    files in C (native/moy_store/moy_files.h, A FOLDER GRANT), so the rule
+    keeps a native game that holds one VM-free (moy_play_rule.c's clause 3)."""
+    import app_perms
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    mp_path = os.path.join(str(tmp_path / "carts"), "dual_n.moy", "manifest.json")
+    with open(mp_path) as f:
+        man = json.load(f)
+    man["moybyte"]["permissions"] = ["files:roms"]
+    with open(mp_path, "w") as f:
+        json.dump(man, f)
+    ws.carts.rescan()
+    ws.consent.opt(app_perms.app_id(man), "files:roms", True)
+    _start(ws, buf, presents, frames)
+    assert _shown(frames) is not None, "the frame op showed nothing"
