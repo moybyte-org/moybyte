@@ -177,7 +177,8 @@ uint32_t moy_kmem_landing(void);
 #if defined(__EMSCRIPTEN__)
 #define MOY_KMEM_LATE_CHECK(file, func, n) ((void)(file), (void)(func), (void)(n))
 #else
-void moy_kmem_host_board(const char *file, const char *func, size_t n) __attribute__((weak));
+void moy_kmem_host_board(const char *file, const char *func, size_t n);
+#pragma weak moy_kmem_host_board
 #define MOY_KMEM_LATE_CHECK(file, func, n)                                                        \
     (moy_kmem_host_board != NULL ? moy_kmem_host_board((file), (func), (n)) : (void)0)
 #endif
