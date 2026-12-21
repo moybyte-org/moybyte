@@ -109,8 +109,9 @@ void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned place);
 - Ledger takes are unchanged: `moy_mem_take(row, ...)` keeps its signature,
   and a row's kind is its owner, not a lifetime. A take is `KEPT` to the
   region's rule: a row's block outlives the call that took it.
-- The installer app and the host and web builds take the argument and ignore
-  it.
+- The installer app and the web build take the argument and ignore it; the
+  host build places every block in the C library's heap and holds a late
+  `BOARD` block to THE LATE CHECK (G5, section 6).
 - The boot mark is `moy_kmem_mark()`, called at the end of every board's
   start: a console's first frame (`moy_kernel_boot_ok`), a Zero's serving
   line (`device/zero_host.py`). It makes THE MARK's table
@@ -200,6 +201,23 @@ so the C3 has no view of what a session made.
 
 **G4, host.** `tests/test_mem_ledger.py` over the fake heap: the routing of
 section 2.
+
+**G5, host: THE LATE CHECK** (`native/moy_kernel/moy_kmem.h`). In a host
+build, after the mark (a console's first frame: `device_boot.boot_ok` calls
+`moy_mem.mark()` where no kernel module is), a `MOY_LIFE_BOARD` block from a
+function that THE LATE SITES (`native/moy_kernel/moy_kmem_late.h`) do not list
+stops the process, naming its file and function. Every console the host
+suite boots on the desktop MicroPython runs under it;
+`tests/test_mem_ledger.py` holds the check itself.
+
+**G6, host: the lasting-state test** (`tests/test_lasting_state.py`, section
+7's guard). A scripted session on the boards' object model, rounds of every
+app, Settings page, popover and a cart of each tier, read after each round by
+the gc walk built into the host (`native/moy_kernel/moy_gcwalk.c`): from the
+second round to the last the live blocks and bytes do not grow, the largest
+free run does not shrink, and what the later rounds make again and keep stays
+within a pinned, reasoned list that only shrinks. A failure names each new
+survivor by type and the path that holds it.
 
 ## 7. The Python gc heap
 
