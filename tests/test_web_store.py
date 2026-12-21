@@ -301,8 +301,9 @@ def test_which_roots_a_page_seeds_is_the_registrys():
 
 def test_a_dropped_file_is_named_by_the_vm():
     """What the page does with a dropped file is web_boot.drop_kind's call: a
-    song Music keeps, a PICO-8 cart by its name or a PNG's signature, else a
-    `.moy` archive."""
+    song Music keeps, a PICO-8 cart by its name or a PNG's signature, a
+    `.moy` archive or a zip, else a user file, which drop_file_json places
+    in its shared folder by its type."""
     import json
     wb = _web_boot()
     png = json.dumps(list(b"\x89PNG\r\n\x1a\n"))
@@ -314,6 +315,16 @@ def test_a_dropped_file_is_named_by_the_vm():
     assert wb.drop_kind("download (3)", png) == "p8"
     assert wb.drop_kind("hop.moy", zip_) == "archive"
     assert wb.drop_kind("hop.zip", "[]") == "archive"
+    assert wb.drop_kind("download (4)", zip_) == "archive"
+    assert wb.drop_kind("ucity.gbc", "[]") == "file"
+    assert wb.drop_kind("notes.txt", "[]") == "file"
+    where = {n: json.loads(wb.drop_file_json(n)) for n in
+             ("ucity.gbc", "thwaite.NES", "notes.txt", "data.json", "blob")}
+    assert {n: w["folder"] for n, w in where.items()} == {
+        "ucity.gbc": "Roms", "thwaite.NES": "Roms", "notes.txt": "Documents",
+        "data.json": "Documents", "blob": "Downloads"}
+    assert where["ucity.gbc"]["path"].endswith("/files/Roms/ucity.gbc")
+    assert "error" in json.loads(wb.drop_file_json("x/"))
 
 
 def test_a_site_pages_shelves_are_its_sources(tmp_path):
