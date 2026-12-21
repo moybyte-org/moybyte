@@ -365,7 +365,7 @@ static void conn_open(void) {
     socklen_t an = sizeof a;
     memset(&a, 0, sizeof a);
     int fd = accept(D->lfd, (struct sockaddr *)&a, &an);
-    conn_t *c = fd >= 0 && i < MOY_TLS_CONNS ? moy_kalloc(sizeof(conn_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO)
+    conn_t *c = fd >= 0 && i < MOY_TLS_CONNS ? moy_kalloc(sizeof(conn_t), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO)
                                               : NULL;
     if (c == NULL) {
         if (fd >= 0) {
@@ -534,8 +534,8 @@ int moy_tls_open(uint16_t back) {
     if (s_system[0] == '\0') {
         return -MOY_EINVAL;
     }
-    D = moy_kalloc(sizeof(door_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
-    unsigned char *buf = moy_kalloc(PUMP, MOY_KMEM_LIBC);
+    D = moy_kalloc(sizeof(door_t), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    unsigned char *buf = moy_kalloc(PUMP, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (D == NULL || buf == NULL) {
         moy_kfree(D);
         moy_kfree(buf);

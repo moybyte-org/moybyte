@@ -384,7 +384,7 @@ int moy_wasm_tlanes_start(moy_wasm_env env, const moy_wasm_tlane_sink_t *sink,
     if (g_tl != NULL) {
         moy_wasm_tlanes_stop();
     }
-    tls_t *t = moy_kalloc(sizeof(tls_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    tls_t *t = moy_kalloc(sizeof(tls_t), MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (t == NULL) {
         snprintf(err, errlen, "out of memory: no PSRAM for the lanes");
         return -1;

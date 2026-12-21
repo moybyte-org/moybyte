@@ -43,7 +43,7 @@ static const char *const LEVELS[MOY_LOG_LEVELS] = {
 };
 
 static void *log_psram(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void log_free(void *p) {

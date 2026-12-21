@@ -333,7 +333,7 @@ static mp_obj_t mod_card_ram(size_t n_args, const mp_obj_t *args) {
     }
     if (s_ram == NULL || s_ram_sectors != sectors) {
         moy_kfree(s_ram);
-        s_ram = moy_kalloc(sectors * SECTOR, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+        s_ram = moy_kalloc(sectors * SECTOR, MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
         s_ram_sectors = s_ram != NULL ? sectors : 0;
         if (s_ram == NULL) {
             mp_raise_type(&mp_type_MemoryError);

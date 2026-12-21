@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "moy_kmem.h"
+#include "moy_kmem_late.h"
 #include "moy_mem.h"
 
 void moy_mem_host_remake(const moy_mem_ops_t *ops, uint32_t entries);
@@ -161,6 +162,39 @@ void moy_mem_host_fake_read(uint32_t out[5]) {
     out[2] = F.frees;
     out[3] = F.locked;
     out[4] = F.pages;
+}
+
+// THE REGION's rule and THE MARK's table (moy_kmem.h, moy_kmem_late.h), as
+// a board keeps them, for the host's tests (test_mem_ledger.py).
+bool moy_mem_host_route(uint32_t n, uint32_t life, uint32_t flags) {
+    return moy_kmem_route(n, (moy_life_t)life, flags);
+}
+
+static late_table_t *s_late;
+
+void moy_mem_host_late(uint32_t slots) {
+    free(s_late);
+    s_late = NULL;
+    if (slots != 0u && (s_late = malloc(late_bytes(slots))) != NULL) {
+        late_init(s_late, slots);
+    }
+}
+
+void moy_mem_host_late_add(uintptr_t addr, uint32_t ra, uint32_t bytes, uint32_t life) {
+    if (s_late != NULL && late_kept((moy_life_t)life)) {
+        late_add(s_late, (const void *)addr, ra, bytes, (moy_life_t)life);
+    }
+}
+
+void moy_mem_host_late_del(uintptr_t addr) {
+    if (s_late != NULL) {
+        late_del(s_late, (const void *)addr);
+    }
+}
+
+int moy_mem_host_late_list(moy_kmem_late_row_t *out, int max, uint32_t *lost) {
+    *lost = 0u;
+    return s_late != NULL ? late_list(s_late, out, max, lost) : -1;
 }
 
 #endif

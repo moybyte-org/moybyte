@@ -1523,6 +1523,26 @@ class DeviceCanvas:
         self._snap_live = True
         return scr.framebuffer()
 
+    def take_fold(self, gw, gh):
+        """A run's start (Player.start, before a line of the cart runs): the
+        fold's snapshot scratch for its `gw` x `gh` game, made while the heap
+        is the desk's. Made at the first game frame instead, it came after the
+        cart's VM had grown and took whatever hole that left, mid-heap. Kept
+        for the run; blit_game and front_scratch take it as theirs (a view's
+        crop snapshots fewer rows into it), release_fold gives it back."""
+        if not self._snap_probed:
+            self._snap_probed = True
+            self._snap_fn = getattr(self._comp, "snap_scale_fold", None)
+        if self._snap_fn is None or self._gfx is None:
+            return
+        scr = self._snap_scratch
+        if scr is not None and scr._w == gw and scr._h == gh:
+            return
+        self._comp.fold_fence()
+        if scr is not None:
+            scr.release()
+        self._snap_scratch = _LayerComp(gw, gh, self._gfx, 0, _ROLE_SCRATCH)
+
     def release_fold(self):
         """A run's end (Player.release_world): give back the fold's snapshot
         and the view crop's scratch, which only a game frame uses -- a
@@ -1613,7 +1633,7 @@ class DeviceCanvas:
             comp.fold_fence()
             self.bezel_wire()             # the fed bands are done with the last
             scr = self._snap_scratch
-            if scr is None or scr._w != gw or scr._h != vh:
+            if scr is None or scr._w != gw or scr._h < vh:
                 # A new geometry: give the old scratch back (off-heap, no
                 # collector). The fence above means no feed reads it and its
                 # snapshot has landed, and every arm is consumed by the

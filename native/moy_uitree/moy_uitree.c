@@ -11,14 +11,11 @@
 
 // -- the engine's memory ---------------------------------------------------------
 // A block carries the size it was asked for in front of it, which is what
-// uit_mem counts. The kernel's small-block pool first (moy_kernel.h): a
-// node's text or a short list lives as long as its page, and cut from PSRAM's
-// one heap it landed at the start of the free run, after whatever was just
-// made there, and parted the run when that went (a Guition S3's soak, #389).
-// PSRAM next; internal SRAM only when PSRAM has none.
+// uit_mem counts. A node's text or a short list lives as long as its page:
+// PSRAM, internal SRAM only when PSRAM has none.
 
 #define UIT_HEAD 8u
-#define UIT_PLACE (MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define UIT_PLACE (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t mem_live, mem_peak, mem_blocks;
 
@@ -41,7 +38,7 @@ static size_t mem_size(void *p)
 
 void *uit_malloc(size_t n)
 {
-    char *b = moy_kalloc(n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_kalloc(n + UIT_HEAD, MOY_LIFE_KEPT, UIT_PLACE);
     return b ? mem_took(b, n) : NULL;
 }
 
@@ -50,7 +47,7 @@ void *uit_realloc(void *p, size_t n)
     if (!p)
         return uit_malloc(n);
     size_t was = mem_size(p);
-    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, MOY_LIFE_KEPT, UIT_PLACE);
     if (!b)
         return NULL;
     mem_live -= (uint32_t)was;

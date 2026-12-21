@@ -529,7 +529,7 @@ static void claim_load(void) {
 
 static int wa_config(const char *system_dir) {
     if (A == NULL) {
-        A = moy_net_alloc(sizeof *A);
+        A = moy_net_alloc_lasting(sizeof *A);
         if (A == NULL) {
             return MOY_ENOMEM;
         }

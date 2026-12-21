@@ -10,7 +10,7 @@
 
 #include "moy_kmem.h"
 
-#define MARKS_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define MARKS_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "moy_canvas.h"
 #include "moy_shape.h"
@@ -224,7 +224,7 @@ static void moy_ui_depth_use_w(const char *name, size_t n, int light) {
         name = moy_theme_seed_names[0];
         n = strlen(name);
     }
-    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t),
+    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t), MOY_LIFE_BRIEF,
                                         MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (look != NULL) {
         depth_of(d, look, name, n, light);

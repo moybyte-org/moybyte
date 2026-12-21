@@ -43,7 +43,7 @@ static link_t *L;
 
 static link_t *link_of(void) {
     if (L == NULL) {
-        L = moy_kalloc(sizeof *L, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+        L = moy_kalloc(sizeof *L, MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
         if (L != NULL) {
             L->state = MOY_SH_LINK_IDLE;
         }
@@ -98,7 +98,7 @@ static void keep(link_t *l) {
     }
     int cols, rows;
     moy_term_size(t, &cols, &rows);
-    l->kept = moy_kalloc((size_t)rows * ROW_CAP, MOY_KMEM_LIBC);
+    l->kept = moy_kalloc((size_t)rows * ROW_CAP, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (l->kept == NULL) {
         return;
     }
@@ -337,7 +337,7 @@ struct moy_sh_screen {
 
 static void *h_alloc(void *ctx, size_t n) {
     (void)ctx;
-    return moy_kalloc(n ? n : 1u, MOY_KMEM_LIBC);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
 }
 
 static void h_free(void *ctx, void *p) {
@@ -366,7 +366,7 @@ static void open_remote(moy_sh_screen_t *f) {
 
 moy_sh_screen_t *moy_sh_screen_new(int cols, int rows, const char *root) {
     (void)root;
-    moy_sh_screen_t *f = moy_kalloc(sizeof *f, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    moy_sh_screen_t *f = moy_kalloc(sizeof *f, MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     if (f == NULL) {
         return NULL;
     }

@@ -8,6 +8,8 @@ stop undoes such work, which is true only while a compiled game runs in front.
 The shell, the Editor and every app run with the VM up, and the P4s have no
 stop at all (`MOY_PLAY_KEEP_LEVER`, `native/moy_play/moy_play.h`). This
 document is the design; #386 holds the readings and the phases' state.
+How long each `moy_kalloc` block lives, and where that sends it, is
+`native/moy_kernel/memory_lifetimes_2026-12.md` (#456).
 
 ## 1. The problem
 
@@ -19,7 +21,7 @@ answers a shortage its own way:
 | the split reserve (`moybyte_patch_gc_split_reserve`, `tools/esp32_build_lib.sh`) and its loan (`native/moy_wasm/modmoy_wasm.c`, THE LOAN) | PSRAM free and the largest block against a figure a boolean lowers | the heap does not grow; Python raises MemoryError |
 | THE SHARES (`native/moy_play/moy_play.h`, `native/moy_play/moy_shares.c`) | a cap and a count per kind, lockless, VM task only | the taker refuses; the count is kept apart from the allocation |
 | the glass's buffer table (`native/moy_glass/moy_buf.h`) | every off-heap pixel buffer, its role, owner and liveness, and the pool | the pool is evicted and the allocation tried once more; then a gc-heap buffer |
-| `moy_kmem` (`native/moy_kernel/moy_kmem.h`) | placement, the sites table of large blocks, THE HIGH END | NULL |
+| `moy_kmem` (`native/moy_kernel/moy_kmem.h`) | placement, the sites table of large blocks | NULL |
 | the `moybuf` registry (`native/moy_alloc/`, the Python `moybuf` over it until phase 3) | Python's off-heap payloads | a `bytearray` on the gc heap instead |
 | the WMs (`release_cache` in `runtime/wm/wm.py` and `runtime/wm/wm_windowed.py`) | their caches, in a fixed order | released by whichever caller caught the error |
 
@@ -46,7 +48,10 @@ outside any ledger: section 3.)
    `moy_kmem.c` gives a board and `moy_mem_host.c` the host and the browser).
    `moy_kalloc`'s sites table is the ledger's block table, and every PSRAM
    block of `MOY_MEM_ROW_MIN` (4 KiB) or more is an entry of it, so nothing
-   bypasses it. The glass's cache and pool rows are
+   bypasses it. The kernel's region (`native/moy_kernel/moy_kmem.h`, THE
+   REGION) is one such entry: the blocks it gives are its own, not the
+   table's, so a residue census (`moy_kernel.kalloc_sites(2)`) reads PSRAM
+   outside it. The glass's cache and pool rows are
    its view of ledger entries, THE SHARES' lines are its caps, and the split
    reserve is its rule for the heap. Section 4.5 lists what each loses. Every
    app, WM and editor stays Python (`native/moy_kernel/README.md`): Python asks
@@ -381,7 +386,7 @@ frame's drop meets would take several covers (#386 has the readings).
 | holder | today | in the ledger |
 |---|---|---|
 | gc heap areas | `MP_PLAT_ALLOC_HEAP` under the split reserve | HEAP blocks, pages (section 9) |
-| a compiled run's blocks, window, frame scratch and AOT load | `moy_kmem_high_hold`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the high hold, sized to that footprint, places the blocks, and the frame scratch is made inside the reserved room |
+| a compiled run's blocks, window, frame scratch and AOT load | `moy_kalloc`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the frame scratch is made inside the reserved room. The run's blocks are made the plain way: a run cut from the high end of PSRAM's largest free block left the Python heap's areas grown under it mid-heap at its end (the high end went in phase 2 of `native/moy_kernel/memory_lifetimes_2026-12.md`, #456) |
 | a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; its text the ELF loader's |
 | a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the PROCS row's blocks, the chunks adding bytes; a chunk or big block PSRAM refuses posts its shortfall |
 | a Lua service's heap | the same, on its own task | the same, posted from its own task |

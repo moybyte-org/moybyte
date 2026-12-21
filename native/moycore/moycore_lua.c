@@ -960,7 +960,7 @@ static size_t g_img_cache;                    // 0: image_budget() at the first 
 
 static void *media_alloc(size_t n)
 {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void media_free(void *p)
@@ -991,7 +991,7 @@ static uint32_t g_owner_next;
 // on the S3s), held only while its run is, so the idle desk pays nothing.
 static void *row_alloc(void)
 {
-    void *p = moy_kalloc(sizeof(moycore_run), MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    void *p = moy_kalloc(sizeof(moycore_run), MOY_LIFE_RUN, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
     if (p) return p;
     return media_alloc(sizeof(moycore_run));
 }

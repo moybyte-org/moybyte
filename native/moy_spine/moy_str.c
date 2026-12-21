@@ -9,7 +9,7 @@
 
 #include "moy_kmem.h"
 
-#define STR_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+#define STR_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM)
 #define STR_FREE(p) moy_kfree(p)
 
 // The pack's entries, NULL where English reads; the array itself is

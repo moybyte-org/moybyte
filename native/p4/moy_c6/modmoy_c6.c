@@ -108,6 +108,16 @@ static uint16_t s_frame = MOYC6_FRAME_V1;
 // With SEND_BATCH the queue is what a batch is made of, so it is deeper and
 // its items v2-long, in PSRAM; below shim 4 it is the 12 v1 items it always
 // was.
+//
+// The queue, the batch and the task live as long as the link: esp_now_init
+// makes them and esp_now_deinit ends them. The task's stack is internal SRAM,
+// and one kept for the boot sat wherever the heap had room at the link's
+// first start: under a grown Lua heap, the middle of the largest free block,
+// split for good. The end is an item the task takes after every send queued
+// before it (MOYC6_TX_END), so a send in flight finishes first; the task says
+// it is gone (s_tx_gone) and deletes itself, and only then are the queue and
+// the batch freed. A task still inside an RPC when the wait runs out keeps
+// them until a later init or deinit finds it gone (moyc6_tx_reap).
 
 #define MOYC6_TX_QUEUE_LEN  (12)
 #define MOYC6_TX_QUEUE_V2   (32)
@@ -123,6 +133,13 @@ typedef struct {
 
 static QueueHandle_t s_tx_queue;
 static uint8_t *s_batch;            // MOYC6_BATCH_BYTES, the TX task's own
+
+#define MOYC6_TX_END     (0xFFFFu)  // payload_len of the item that ends the task
+#define MOYC6_TX_END_MS  (2000)     // an RPC in flight; a stock slave never answers
+
+static bool s_tx_ending;            // the end is queued; the task has not said gone
+static StaticSemaphore_t s_tx_gone_buf;
+static SemaphoreHandle_t s_tx_gone; // given by the task as it ends (static: no heap)
 
 static int moyc6_shim(void);
 
@@ -183,6 +200,7 @@ static void moyc6_tx_batch(moyc6_tx_item_t *item) {
         frames++;
         if (frames >= MOYC6_BATCH_FRAMES
                 || xQueuePeek(s_tx_queue, item, 0) != pdTRUE
+                || item->payload_len == MOYC6_TX_END
                 || !moyc6_batch_fits(used, item->payload_len)) {
             break;
         }
@@ -201,6 +219,9 @@ static void moyc6_tx_task(void *arg) {
         if (xQueueReceive(s_tx_queue, &item, portMAX_DELAY) != pdTRUE) {
             continue;
         }
+        if (item.payload_len == MOYC6_TX_END) {
+            break;
+        }
         if (s_batch != NULL) {
             moyc6_tx_batch(&item);
         } else {
@@ -208,6 +229,47 @@ static void moyc6_tx_task(void *arg) {
                 item.payload, item.payload_len), 1);
         }
     }
+    xSemaphoreGive(s_tx_gone);
+    vTaskDelete(NULL);
+}
+
+// The queue and the batch freed, whichever kind init made of them.
+static void moyc6_tx_free(void) {
+    if (s_batch != NULL) {
+        if (s_tx_queue != NULL) {
+            vQueueDeleteWithCaps(s_tx_queue);
+        }
+        heap_caps_free(s_batch);
+        s_batch = NULL;
+    } else if (s_tx_queue != NULL) {
+        vQueueDelete(s_tx_queue);
+    }
+    s_tx_queue = NULL;
+    s_frame = MOYC6_FRAME_V1;
+}
+
+// The queue and the batch freed once the ended task has said it is gone,
+// waiting up to `wait`; false while it is still inside an RPC.
+static bool moyc6_tx_reap(TickType_t wait) {
+    if (!s_tx_ending) {
+        return true;
+    }
+    if (xSemaphoreTake(s_tx_gone, wait) != pdTRUE) {
+        return false;
+    }
+    s_tx_ending = false;
+    moyc6_tx_free();
+    return true;
+}
+
+// Queued sends dropped, then the end queued behind the one in flight.
+static void moyc6_tx_end(void) {
+    static moyc6_tx_item_t end;     // the queue copies it; off the VM's stack
+    xQueueReset(s_tx_queue);        // queued sends die with the session
+    end.payload_len = MOYC6_TX_END;
+    xQueueSend(s_tx_queue, &end, 0);  // just emptied: room for one
+    s_tx_ending = true;
+    moyc6_tx_reap(pdMS_TO_TICKS(MOYC6_TX_END_MS));
 }
 
 static bool s_s2h_registered;
@@ -381,20 +443,23 @@ esp_err_t esp_now_init(void) {
     if (s_inited) {
         return ESP_OK;
     }
+    if (!moyc6_tx_reap(pdMS_TO_TICKS(MOYC6_TX_END_MS))) {
+        return ESP_ERR_TIMEOUT;     // the last link's task is still in an RPC
+    }
+    if (s_tx_gone == NULL) {
+        s_tx_gone = xSemaphoreCreateBinaryStatic(&s_tx_gone_buf);
+    }
     esp_err_t err = moyc6_handshake(MOYC6_V_INIT);
     if (err != ESP_OK) {
         return err;
     }
     if (s_tx_queue == NULL) {
-        // Once a boot: the slave's version changes only with a C6 update,
-        // which reboots the console.
         if (moyc6_shim() >= MOYC6_SHIM_BATCH) {
             s_batch = heap_caps_malloc(MOYC6_BATCH_BYTES, MALLOC_CAP_SPIRAM);
             s_tx_queue = s_batch == NULL ? NULL : xQueueCreateWithCaps(
                 MOYC6_TX_QUEUE_V2, MOYC6_TX_ITEM(MOYC6_FRAME_V2), MALLOC_CAP_SPIRAM);
             if (s_tx_queue == NULL) {
-                heap_caps_free(s_batch);
-                s_batch = NULL;
+                moyc6_tx_free();
             } else {
                 s_frame = MOYC6_FRAME_V2;
             }
@@ -407,15 +472,7 @@ esp_err_t esp_now_init(void) {
             return ESP_ERR_NO_MEM;
         }
         if (xTaskCreate(moyc6_tx_task, "moyc6_tx", 3072, NULL, 5, NULL) != pdPASS) {
-            if (s_batch != NULL) {
-                vQueueDeleteWithCaps(s_tx_queue);
-                heap_caps_free(s_batch);
-                s_batch = NULL;
-            } else {
-                vQueueDelete(s_tx_queue);
-            }
-            s_tx_queue = NULL;
-            s_frame = MOYC6_FRAME_V1;
+            moyc6_tx_free();
             return ESP_ERR_NO_MEM;
         }
     }
@@ -430,8 +487,8 @@ esp_err_t esp_now_deinit(void) {
         return ESP_OK;
     }
     s_inited = false;
-    if (s_tx_queue != NULL) {
-        xQueueReset(s_tx_queue);    // queued sends die with the session
+    if (s_tx_queue != NULL && !s_tx_ending) {
+        moyc6_tx_end();
     }
     // Best-effort: the slave tears its side down or times out; either way
     // this host is done listening.

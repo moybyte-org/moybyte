@@ -60,6 +60,16 @@ and a P4's suite runs under the diag):
                     other kind of the ledger's rows holds (PSRAM_KINDS,
                     information at the idle desk), each None where the
                     build lacks the meter
+    the region      the kernel's small-block pool (moy_kernel.kpool()): its
+                    size, the bytes in use at its high water and the blocks
+                    it could not take since the boot, None where the board
+                    keeps no pool; the PSRAM census by call site outside
+                    it (moy_kernel.kalloc_sites, named from the board's
+                    built image), information whose growth across the
+                    session is the residue; and THE MARK's alive RUN, BRIEF
+                    and BOARD blocks made after the start (kalloc_late),
+                    of which none that ends may outlive the session's runs
+                    (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS)
     ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
                     ledger's refusals, cache refusals, drops and strays
                     since the boot, the gc's growth stall and its longest
@@ -1021,6 +1031,103 @@ def owners_metrics(line):
     return out
 
 
+# THE REGION (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): the kernel's
+# small-block pool (native/moy_kernel/moy_kmem.h), read with the PSRAM census
+# by call site outside it (kalloc_sites(2); an image from before the region
+# reads every booked block), PSRAM's total and THE MARK's alive blocks
+# (kalloc_late: (lost, [(ra, bytes, life)])) in one call. A board with no
+# PSRAM keeps no pool and no census: kpool() and kalloc_sites() are None
+# there; kalloc_late is None before the mark and on an image without it.
+KMEM_READ = ("(lambda k, e: (k.kpool(), k.kalloc_sites(2), "
+             "sum(r[0] for r in (e.idf_heap_info(0x400) or ())), "
+             "getattr(k, 'kalloc_late', lambda: None)()))"
+             "(__import__('moy_kernel'), __import__('esp32'))")
+# moy_life_t's numbers (native/moy_kernel/moy_kmem.h).
+LIVES = {1: "BOARD", 2: "KEPT", 3: "RUN", 4: "BRIEF"}
+# kalloc_sites' row limit (modmoy_kernel.c, KALLOC_ROWS): a census that long
+# may have left sites out.
+KMEM_ROWS = 48
+# The kinds of PSRAM row only a run holds: each is 0 at a quiescent desk.
+RUN_KINDS = ("procs", "elf", "lanes")
+
+
+def _kpool_define(name):
+    with open(os.path.join(ROOT, "native", "moy_kernel", "moy_kernel.h")) as f:
+        expr = re.search(r"^#define %s \(?([\du *]+)\)?$" % name, f.read(), re.M).group(1)
+    return eval(expr.replace("u", ""))  # digits and `*` alone
+
+
+def kpool_size(psram_total):
+    """The pool's bytes on a board with `psram_total` bytes of PSRAM, as
+    moy_kernel_reserve sizes it."""
+    share = psram_total // _kpool_define("MOY_KPOOL_SHARE")
+    least = _kpool_define("MOY_KPOOL_BYTES")
+    return share & ~4095 if share > least else least
+
+
+def kmem_metrics(read):
+    """{name: metric} of a KMEM_READ reply, KiB and counts, information
+    only; each None where the board keeps no pool."""
+    pool = read[0] if read else None
+    size = (pool[2] if len(pool) > 2 else kpool_size(read[2]) if read[2] else None) \
+        if pool is not None else None
+    return {"kpool size": metric(None if size is None else size / 1024.0, "KiB",
+                                 LOWER, n=1, gated=False),
+            "kpool high": metric(None if pool is None else pool[0] / 1024.0, "KiB",
+                                 LOWER, n=1, gated=False),
+            "kpool misses": metric(None if pool is None else pool[1], "count",
+                                   LOWER, n=1, gated=False)}
+
+
+def census(sites, names):
+    """{function: [bytes, blocks]} of kalloc_sites rows, each site named by
+    `names` ({ra: function}; the address in hex where it names none), the
+    sites of one function summed."""
+    out = {}
+    for ra, n, blocks in sites:
+        name = names.get(ra)
+        key = name if name and name != "??" else "%x" % ra
+        row = out.setdefault(key, [0, 0])
+        row[0] += n
+        row[1] += blocks
+    return out
+
+
+def late(read, names):
+    """(lost, [(function, bytes, lifetime)]) of a KMEM_READ reply's mark
+    table, each block named by `names` ({ra: function}), or None where the
+    board has no mark."""
+    got = read[3] if read and len(read) > 3 else None
+    if got is None:
+        return None
+    lost, rows = got
+    out = []
+    for ra, n, life in rows:
+        name = names.get(ra)
+        out.append((name if name and name != "??" else "%x" % ra, n,
+                    LIVES.get(life, str(life))))
+    return lost, sorted(out)
+
+
+def ended_alive(late_rows):
+    """The blocks of a mark table's rows whose lifetime says they end (RUN,
+    BRIEF): alive at a quiescent desk, each is a run's block that outlived
+    it."""
+    return [r for r in late_rows if r[2] in ("RUN", "BRIEF")]
+
+
+def residue(start, end):
+    """The functions whose census bytes grew from `start` to `end` (a site
+    the start lacks grew from nothing), sorted."""
+    return sorted(k for k, (n, _b) in end.items() if n > (start.get(k) or (0, 0))[0])
+
+
+def residue_verdict(found, pinned):
+    """(new, gone): the residue sites `found` the pin lacks, and the pinned
+    ones it no longer finds, each sorted."""
+    return sorted(set(found) - set(pinned)), sorted(set(pinned) - set(found))
+
+
 # The LEDGER line's figures (dev_channel.ledger_line) the record keeps:
 # metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals,
 # drops, strays and stale entries (a booked block freed past moy_kfree, its
@@ -1189,6 +1296,8 @@ class Stage:
         self.errors = {}
         self.phases = {}
         self.conditions = {}
+        self.sites, self.sites_named = None, False
+        self.late = None
 
     def _phase(self, label, fn):
         """`fn` run as phase `label`: its failure is the phase's error (one
@@ -1306,6 +1415,26 @@ class Stage:
         """The OWNERS line: the Lua heap and the buffers."""
         self.metrics.update(owners_metrics(
             self.b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
+
+    def kmem(self):
+        """THE REGION: the pool's figures (kmem_metrics), and the PSRAM
+        census by function as `sites` (None where the board keeps no table),
+        `sites_named` whether the board's built image named them."""
+        import prof_sample
+        got = self.b.pyval(KMEM_READ, timeout=30.0, strict=True)
+        self.metrics.update(kmem_metrics(got))
+        rows = got[1] if got else None
+        lates = (got[3][1] if got and len(got) > 3 and got[3] else [])
+        names, why = prof_sample.site_names(self.board_dir,
+                                            [r[0] for r in (rows or [])] + [r[0] for r in lates])
+        self.late = late(got, names)
+        if rows is None:
+            self.sites, self.sites_named = None, False
+            return
+        self.sites, self.sites_named = census(rows, names), not why
+        self.conditions["kmem rows"] = len(rows)
+        if why:
+            self.conditions["kmem symbols"] = why
 
     def ledger(self):
         """The LEDGER line: the PSRAM ledger's counts and the growth stall."""

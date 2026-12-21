@@ -174,7 +174,7 @@ int mua_lend(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t t, int kind) 
         h = H - y;
     }
     struct moy_ui_lent *l = (struct moy_ui_lent *)moy_kalloc(
-        sizeof(*l) + (size_t)t.w * (size_t)h * sizeof(uint16_t),
+        sizeof(*l) + (size_t)t.w * (size_t)h * sizeof(uint16_t), MOY_LIFE_KEPT,
         MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (l == NULL) {
         return 0;

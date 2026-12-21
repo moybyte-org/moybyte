@@ -8,7 +8,7 @@
 
 #include "moy_kmem.h"
 
-#define JOINED_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define JOINED_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "py/obj.h"
 #include "py/runtime.h"

@@ -891,6 +891,10 @@ class Player(PlayerDiag):
         self.ns = None
         self.update = None
         self.draw = None
+        # ...and the run's other bound methods, which hold the dead run (a
+        # Lua run's whole object graph) until the next launch replaces them.
+        self._flag_put = None
+        self._pmem_read = None
         self._restore_bg = None
         # ...and the run's verbs, which its next launch points anew, let go
         # of this one's world (cart_api.release_api).
@@ -1043,6 +1047,12 @@ class Player(PlayerDiag):
         err = self._gate_spec(ws, cart)
         if err is not None:
             return self._refuse(err)
+        # The root's fold snapshot for a game raster, taken before the cart's
+        # VM grows (DeviceCanvas.take_fold); a canvas without one has none.
+        gc = ws.run.canvas
+        tf = getattr(ws.sys_canvas, "take_fold", None)
+        if tf is not None and gc is not ws.sys_canvas:
+            tf(gc.w, gc.h)
         # The tier the cart runs on here (app_perms.tier_of): a native cart's
         # is "elf" whatever its runtime field says, and a compiled cart that
         # carries both modules runs the one this console and its consent pick.
