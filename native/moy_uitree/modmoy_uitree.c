@@ -310,6 +310,65 @@ static mp_obj_t eng_set_model(size_t n, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_set_model_obj, 4, 4, eng_set_model);
 
+// model_append(slot, n, raw): n rows after the model's own; model_row(slot, row, raw): one row again.
+static mp_obj_t eng_model_append(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    size_t rn;
+    const char *raw = str_or_null(a[3], &rn);
+    return MP_OBJ_NEW_SMALL_INT(uit_model_append(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                                 raw ? raw : "", rn));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_model_append_obj, 4, 4, eng_model_append);
+
+static mp_obj_t eng_model_row(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    size_t rn;
+    const char *raw = str_or_null(a[3], &rn);
+    return MP_OBJ_NEW_SMALL_INT(uit_model_row(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                              raw ? raw : "", rn));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_model_row_obj, 4, 4, eng_model_row);
+
+// offer(slots, keys, got, moved): a host's values outside a handler, got[keys[i]] for
+// slots[i] (an int or a bool, else a text), each written where it differs from the store's;
+// moved[i] 1 where it did. Answers how many moved, or the first error.
+static mp_obj_t eng_offer(size_t n_args, const mp_obj_t *a)
+{
+    (void)n_args;
+    uit_t *e = eng(a[0]);
+    size_t ns, nk;
+    mp_obj_t *sl, *kl;
+    mp_obj_get_array(a[1], &ns, &sl);
+    mp_obj_get_array(a[2], &nk, &kl);
+    if (!mp_obj_is_type(a[3], &mp_type_dict))
+        mp_raise_TypeError(MP_ERROR_TEXT("offer: a dict"));
+    mp_buffer_info_t mb;
+    mp_get_buffer_raise(a[4], &mb, MP_BUFFER_WRITE);
+    if (nk < ns || mb.len < ns)
+        return MP_OBJ_NEW_SMALL_INT(UIT_E_ARG);
+    uint8_t *moved = mb.buf;
+    int n = 0;
+    for (size_t i = 0; i < ns; i++) {
+        mp_obj_t v = mp_obj_dict_get(a[3], kl[i]);
+        int slot = mp_obj_get_int(sl[i]), r;
+        if (mp_obj_is_str(v)) {
+            size_t vn;
+            const char *t = mp_obj_str_get_data(v, &vn);
+            r = uit_offer_text(e, slot, t, vn);
+        } else {
+            r = uit_offer_int(e, slot, mp_obj_get_int(v));
+        }
+        if (r < 0)
+            return MP_OBJ_NEW_SMALL_INT(r);
+        moved[i] = (uint8_t)r;
+        n += r;
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_offer_obj, 5, 5, eng_offer);
+
 static mp_obj_t eng_get_int(mp_obj_t self, mp_obj_t slot)
 {
     return mp_obj_new_int(uit_get_int(eng(self), mp_obj_get_int(slot)));
@@ -1422,7 +1481,10 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_int), MP_ROM_PTR(&eng_set_int_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_num), MP_ROM_PTR(&eng_set_num_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_text), MP_ROM_PTR(&eng_set_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_offer), MP_ROM_PTR(&eng_offer_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_model), MP_ROM_PTR(&eng_set_model_obj) },
+    { MP_ROM_QSTR(MP_QSTR_model_append), MP_ROM_PTR(&eng_model_append_obj) },
+    { MP_ROM_QSTR(MP_QSTR_model_row), MP_ROM_PTR(&eng_model_row_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_int), MP_ROM_PTR(&eng_get_int_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_text), MP_ROM_PTR(&eng_get_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_cell), MP_ROM_PTR(&eng_get_cell_obj) },

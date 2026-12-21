@@ -190,12 +190,21 @@ int uit_command(uit_t *e, int op, const char *name);
 int uit_set_int(uit_t *e, int slot, int32_t v);
 int uit_set_num(uit_t *e, int slot, double v);
 int uit_set_text(uit_t *e, int slot, const char *s, size_t n);
+// A host's write outside a handler (`CEngine.offer`): the value written and the
+// store moved only where it differs from the slot's; 1 it moved, 0 it held it, or an error.
+int uit_offer_int(uit_t *e, int slot, int32_t v);
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n);
 // An optional state (ui.opt) absent: it draws as nothing and is false in a
 // condition until a value is set again.
 int uit_set_absent(uit_t *e, int slot);
 // A model's rows: `n` rows of nf cells, each cell's text NUL-terminated in
 // order (an int field's text its decimal digits).
 int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len);
+// `n` rows after a model's own, their cells as uit_set_model's: the rows before them kept as
+// they are (a host's list that grew, CEngine._push).
+int uit_model_append(uit_t *e, int slot, int n, const char *cells, size_t len);
+// Row `row` of a model written again, its nf cells as uit_set_model's: the others kept.
+int uit_model_row(uit_t *e, int slot, int row, const char *cells, size_t len);
 int32_t uit_get_int(const uit_t *e, int slot);
 // A text slot's bytes (n out), NULL for another type.
 const char *uit_get_text(const uit_t *e, int slot, size_t *n);

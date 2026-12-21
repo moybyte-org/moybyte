@@ -425,6 +425,18 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
     m.sheet_check = sheet_check
     m.sheet_load = sheet_load
     m.sheet_clear = lib.moy_theme_sheet_clear
+    skin_held = []                  # the sheet the skin draws from, kept while it is set
+
+    def skin_set(pix, w, h, cells, key):
+        skin_held[:] = ()
+        if pix is None:
+            return lib.moy_ui_skin_set(None, 0, 0, None, 0)
+        buf = pix if isinstance(pix, bytearray) else bytearray(pix)
+        p = (c.c_char * len(buf)).from_buffer(buf)
+        cl = (c.c_int16 * len(cells))(*cells)
+        skin_held[:] = (buf, p, cl)
+        return lib.moy_ui_skin_set(c.addressof(p), w, h, c.addressof(cl), key)
+    m.skin_set = skin_set
     m.sheet_cells = lambda: cells
     m.sheet_set = sheet_set
     m.sheet_caps = lambda: (w_, sr, ir, sr * (w_ + 2), ir * (w_ + 2))

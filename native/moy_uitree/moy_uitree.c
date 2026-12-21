@@ -846,6 +846,28 @@ int uit_set_text(uit_t *e, int slot, const char *s, size_t n)
     return r;
 }
 
+int uit_offer_int(uit_t *e, int slot, int32_t v)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->i == v && S->f == (double)v)
+        return 0;
+    int r = uit_set_int(e, slot, v);
+    return r < 0 ? r : 1;
+}
+
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->sn == n && (n == 0 || !memcmp(S->s, s, n)))
+        return 0;
+    int r = uit_set_text(e, slot, s, n);
+    return r < 0 ? r : 1;
+}
+
 int uit_absent(const uit_t *e, int slot)
 {
     return slot >= 0 && slot < e->nslots && e->slots[slot].absent;
@@ -863,6 +885,21 @@ int uit_set_absent(uit_t *e, int slot)
     S->ver++;
     e->dmoved = 1;
     return 0;
+}
+
+// A model's rows moved: its version, the frame's damage, and the removal rule for each list over it
+// with a cur= (settle); `from` >= 0 where they are the rows before it and rows appended from it.
+static void model_moved(uit_t *e, int slot, int from)
+{
+    e->dmoved = 1;
+    e->slots[slot].ver++;
+    for (int k = 0; k < e->nnodes; k++)
+        if (UIT_IS_LIST(e->nodes[k].kind) && e->nodes[k].slot == slot && e->nodes[k].cur >= 0) {
+            if (from >= 0)
+                uit_after_append(e, k, from);
+            else
+                uit_after_removal(e, k);
+        }
 }
 
 int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
@@ -896,11 +933,76 @@ int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
     S->at = at;
     S->cells_n = (uint32_t)len;
     S->nrows = n;
-    S->ver++;
-    // the removal rule, for each list over this model with a cur= (settle)
-    for (int k = 0; k < e->nnodes; k++)
-        if (UIT_IS_LIST(e->nodes[k].kind) && e->nodes[k].slot == slot && e->nodes[k].cur >= 0)
-            uit_after_removal(e, k);
+    model_moved(e, slot, -1);
+    return 0;
+}
+
+int uit_model_append(uit_t *e, int slot, int n, const char *cells, size_t len)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || n < 0)
+        return UIT_E_ARG;
+    if (n == 0)
+        return 0;
+    uit_slot_t *S = &e->slots[slot];
+    uint32_t base = S->cells ? S->cells_n : 0;
+    int was = S->nrows * S->nf, now = was + n * S->nf;
+    char *c = UIT_REALLOC(S->cells, (size_t)base + len + 1);
+    if (!c)
+        return UIT_E_NOMEM;
+    S->cells = c;
+    c[base] = 0;
+    uint32_t *at = UIT_REALLOC(S->at, sizeof(uint32_t) * (size_t)(now + 1));
+    if (!at)
+        return UIT_E_NOMEM;
+    S->at = at;
+    memcpy(c + base, cells, len);
+    c[base + len] = 0;
+    size_t p = 0;
+    for (int i = was; i < now; i++) {
+        if (p > len) {
+            c[base] = 0;
+            return uit_fail(e, UIT_E_ARG, UIT_MSG("model: %d cells short", "model %d"), now - i);
+        }
+        at[i] = base + (uint32_t)p;
+        p += text_len(c + base + p, len - p) + 1;
+    }
+    S->cells_n = base + (uint32_t)len;
+    S->nrows += n;
+    model_moved(e, slot, S->nrows - n);
+    return 0;
+}
+
+int uit_model_row(uit_t *e, int slot, int row, const char *cells, size_t len)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || row < 0 || row >= e->slots[slot].nrows)
+        return UIT_E_ARG;
+    uit_slot_t *S = &e->slots[slot];
+    int nf = S->nf, i0 = row * nf;
+    size_t L = 0;
+    for (int f = 0; f < nf; f++) {
+        if (L >= len)
+            return uit_fail(e, UIT_E_ARG, UIT_MSG("model: %d cells short", "model %d"), nf - f);
+        L += text_len(cells + L, len - L) + 1;
+    }
+    uint32_t a = S->at[i0], b = row + 1 < S->nrows ? S->at[i0 + nf] : S->cells_n;
+    uint32_t n = S->cells_n - (b - a) + (uint32_t)L;
+    if (n > S->cells_n) {
+        char *c = UIT_REALLOC(S->cells, (size_t)n + 1);
+        if (!c)
+            return UIT_E_NOMEM;
+        S->cells = c;
+    }
+    memmove(S->cells + a + L, S->cells + b, S->cells_n + 1 - b);
+    memcpy(S->cells + a, cells, L);
+    for (int j = i0 + nf; j < S->nrows * nf; j++)
+        S->at[j] = S->at[j] + (uint32_t)L - (b - a);
+    size_t p = 0;
+    for (int f = 0; f < nf; f++) {
+        S->at[i0 + f] = a + (uint32_t)p;
+        p += strlen(S->cells + a + p) + 1;
+    }
+    S->cells_n = n;
+    model_moved(e, slot, -1);
     return 0;
 }
 

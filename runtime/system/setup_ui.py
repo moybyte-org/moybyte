@@ -194,7 +194,8 @@ def reread():
     s.pw_set = _ssh.is_set(_sl().ws)
 
 
-def poll(sl):
+def poll(sl, got):
+    """The radio's answer, into `got` (`SetupPage.draw` offers it)."""
     w = sl._wifi.station()
     c, ssid = False, ""
     if w is not None:
@@ -202,8 +203,8 @@ def poll(sl):
             c, ssid, _ip = w.status()
         except Exception:  # noqa: BLE001 -- a radio that cannot say is not connected
             c = False
-    s.connected = bool(c)
-    s.ssid = str(ssid) if c and ssid else ""
+    got["connected"] = bool(c)
+    got["ssid"] = str(ssid) if c and ssid else ""
 
 
 def next_():
@@ -281,7 +282,6 @@ def kids_set():
 
 
 ui.hook("opened", opened)
-ui.hook("setup_poll", poll, takes="arg")
 ui.hook("mode_set", mode_set)
 ui.hook("name_typed", name_typed)
 ui.hook("name_kept", name_kept)
@@ -388,6 +388,7 @@ class SetupPage:
         self.order = ["hello"]
         self.pics = {}
         self.engine = uitree_app.hosted_page(setup_page, host, damage, env=sl)
+        self.got = {}                   # what `poll` offered the page last
         from cover_cache import CoverPictures
         self.engine.covers = CoverPictures(sl.ws.covers)    # Moy's Jump's cover (`image.cart`)
 
@@ -410,8 +411,8 @@ class SetupPage:
         return took[0]
 
     def draw(self, cv, th, rect, desk, dt):
-        self.engine.run(poll, self.sl, action="setup_poll")
-        ui.commit(self.engine)
+        poll(self.sl, self.got)
+        self.engine.offer(self.got)
         self.engine.paint(dt, cv, th, rect, desk)
 
     def returned(self):

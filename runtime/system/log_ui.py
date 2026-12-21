@@ -5,7 +5,8 @@ newest record at the foot, each record a line `seconds level process: text`
 
 The page follows the ring: a record written while it is open shows on the next
 frame (`moved`, which the console's animation gate asks): the page reads
-them as the frame's first hook (`log_poll`), and a view at its foot moves to
+them before the frame and offers them to its lines (`log_poll`, `Engine.offer`:
+no handler runs), and a view at its foot moves to
 the new foot. Opened on one process (`open(pid)`) it
 shows that process's records alone: what a task manager's "this app crashed:
 details" and a crash notification open.
@@ -22,10 +23,11 @@ s = ui.state(lines=ui.model(key="n", n=0, line=""))
 
 
 def log_poll(page):
-    """The records that came since the page last read the ring, onto its
-    lines (a view at its foot follows them)."""
+    """The records that came since the page last read the ring, offered to
+    its lines (a view at its foot follows them)."""
     if page._read():
-        s.lines = [{"n": n, "line": line} for n, line in enumerate(page.lines, page._first)]
+        page.got["lines"] = [{"n": n, "line": line} for n, line in enumerate(page.lines, page._first)]
+        page.engine.offer(page.got)
 
 
 # Lines are cut at the view's edge, where they fade, not wrapped: a wrapped
@@ -59,6 +61,7 @@ class LogPage:
         self.lines = []
         self._first = 0               # the running number of lines[0], each line's key
         self._seen = 0                # the seq the next read starts at
+        self.got = {}                 # what `log_poll` offered the page last
         self.engine = None if host is None else uitree_app.hosted_page(log_page, host, damage, gen=True, env=env)
 
     def open(self, pid=None):
@@ -104,6 +107,5 @@ class LogPage:
         return True
 
     def draw(self, cv, th, rect, desk, dt):
-        self.engine.run(log_poll, self, action="log_poll")
-        ui.commit(self.engine)
+        log_poll(self)
         self.engine.paint(dt, cv, th, rect, desk)

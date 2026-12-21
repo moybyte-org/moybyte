@@ -737,6 +737,40 @@ int moy_ui_panel(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
 // when the role sheet sets its cell, else its surface, as a primitive paints
 // its frame. *painted: 0 when the part has neither there (nothing drawn).
 int moy_ui_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int part, int state, int *painted);
+
+// A game's skin (#461; runtime/run/player_tree.py's GameTree): the 9-slices
+// its pages draw from, each a 3x3 block of 8-pixel tiles of the game's own
+// sheet at (x, y) in `cells` (-1: none), `pix` its `w` by `h` palette indices,
+// `key` the index that leaves the target as it is. Under a skin a page draws
+// the skin ONLY: every part's surface is its block (a panel's, a dialog's or a
+// popover's card the panel; a button, a row, a cell, a field the button, the
+// button again while pressed or on; a part with no block draws no surface),
+// the focus mark is the focus block under the selection's ink, and the
+// theme's glyphs that only decorate (a link's chevron) are not drawn. The
+// caller keeps `pix` alive while it is set; NULL `pix`: no skin. A skin draws
+// only inside the app-cart boundary (a sink's `cart`). 0, or MOY_UI_BAD for a
+// block off the sheet.
+enum { MOY_UI_SKIN_PANEL, MOY_UI_SKIN_BUTTON, MOY_UI_SKIN_FOCUS, MOY_UI_SKIN_ITEM, MOY_UI_SKINS };
+int moy_ui_skin_set(const uint8_t *pix, int w, int h, const int16_t cells[2 * MOY_UI_SKINS], int key);
+// Whether sink `s` draws under a skin.
+int moy_ui_skin_on(const moy_ui_sink_t *s);
+// A grid of items (a game's `ui.items`, #461): `n` cells of 24 pixels at
+// scale `fs` from (x, y), `cols` to a row, each the skin's item block (the
+// focus block on cell `focus`, -1 none) under sheet tile `tile[k]` (-1: an
+// empty cell) drawn at twice the scale, its `count[k]` in petme128 in colour
+// `ink` where more than one. Cell `lift` (-1 none) shows empty, its item
+// lifted off it, and tile `carry` (-1 none) is drawn raised over cell
+// `focus`: the item the keys carry. Drawn from the sheet moy_ui_skin_set
+// names: 0, or MOY_UI_BAD with no sheet set.
+int moy_ui_items_paint(const moy_ui_sink_t *s, int x, int y, int cols, int n,
+                       const int16_t *tile, const int16_t *count, int focus, int lift,
+                       int carry, int ink, int fs);
+// Skin cell `which` stretched over `b` on sink `s` at scale `fs`: 1, or 0
+// (nothing drawn) where no skin names it or the sink is no cart's.
+int moy_ui_skin_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int which, int fs);
+// The skin's block for theme part `part` (a MOY_UI_K_* kind) in `state`:
+// a MOY_UI_SKIN_*, or -1 for a part that draws no surface under a skin.
+int moy_ui_skin_of(int part, int state);
 // A theme part's id by name, or -1.
 int moy_ui_part(const char *name, size_t n);
 
