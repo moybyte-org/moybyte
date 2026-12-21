@@ -11,18 +11,14 @@ shrinks by an edit (owner's rule, 2026-12-20). A board absent here records
 its list and skips.
 """
 
-# From the full pass of 856e0c4b3 (2026-12-20, #456). `uit_malloc` on the S3s
-# is Settings' rows engine's slot table (71 slots of 72 B, one 5 KiB block),
-# which the Settings layer keeps from its first open, the session's tree pages,
-# for the board's life (uitree_c.CEngine: a closed store keeps its lowered
-# page); from the full pass of 6dedd6004 (2026-12-21).
+# From the full pass of 856e0c4b3 (2026-12-20, #456).
 PINS = {
     "tdeck": {"gc_try_add_heap", "moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
-              "raw_alloc", "ring_new", "spine_alloc", "uit_malloc"},
+              "raw_alloc", "ring_new", "spine_alloc"},
     "cores3": {"gc_try_add_heap", "mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
-               "ring_new", "spine_alloc", "uit_malloc"},
+               "ring_new", "spine_alloc"},
     "guition_s3": {"gc_try_add_heap", "mem_buf", "moy_kernel_vm_down", "moy_net_alloc",
-                   "px_alloc", "raw_alloc", "ring_new", "spine_alloc", "uit_malloc"},
+                   "px_alloc", "raw_alloc", "ring_new", "spine_alloc"},
     "elecrow_p4": {"ensure", "grow", "mem_buf", "mem_cache", "moy_buf_cache", "moy_buf_new",
                    "moy_font_load", "ring_new", "uit_malloc"},
 }

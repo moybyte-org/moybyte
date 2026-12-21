@@ -95,7 +95,12 @@ enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 
 
 typedef struct uit uit_t;
 
-uit_t *uit_new(void);
+// `lasting`: the store lasts the board's life (a page its host keeps from its
+// first open), so its blocks are MOY_LIFE_BOARD's; else MOY_LIFE_KEPT's.
+uit_t *uit_new(int lasting);
+// The engine whose calls follow: the blocks they make take its lifetime
+// (NULL: MOY_LIFE_KEPT, a document's or a compiled run's).
+void uit_use(const uit_t *e);
 void uit_free(uit_t *e);
 // The visit is over: what it made (ids, orders, drafts, the lists' cursor
 // syncs, events, the trace, the scratch) is freed, and the declarations, the

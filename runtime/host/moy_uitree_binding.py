@@ -47,7 +47,7 @@ def _addr(words, n):
     return words.buffer_info()[0]
 
 _SIGS = (
-    ("uit_new", [], _P),
+    ("uit_new", [c.c_int], _P),
     ("uit_free", [_P], None),
     ("uit_error", [_P], _S),
     ("uit_error_code", [_P], _S),
@@ -280,7 +280,7 @@ class Engine:
     `moy_uitree.Engine` has, name for name: the front end
     (runtime/uitree/uitree_c.py) drives either."""
 
-    def __init__(self):
+    def __init__(self, lasting=False):
         from runtime.moy_ui_face import moy_ui_sink_t
         self._L = L = lib()
         if not getattr(L, "_uit_sink", False):
@@ -288,7 +288,7 @@ class Engine:
             L.moy_ui_sink_row.restype = c.c_int
             L._uit_sink = True
         self._Sink = moy_ui_sink_t
-        self._e = L.uit_new()
+        self._e = L.uit_new(1 if lasting else 0)
         self._ev = (c.c_int32 * 3)()
         self._buf = c.create_string_buffer(512)
         self._lent = None

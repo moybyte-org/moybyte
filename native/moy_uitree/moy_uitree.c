@@ -12,12 +12,20 @@
 // -- the engine's memory ---------------------------------------------------------
 // A block carries the size it was asked for in front of it, which is what
 // uit_mem counts. A node's text or a short list lives as long as its page:
-// PSRAM, internal SRAM only when PSRAM has none.
+// PSRAM, internal SRAM only when PSRAM has none. Its lifetime is the engine's
+// that uit_use named: the binding names an engine at each of its calls and
+// again after each callback into Python, a document and a compiled run none.
 
 #define UIT_HEAD 8u
 #define UIT_PLACE (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t mem_live, mem_peak, mem_blocks;
+static moy_life_t mem_life = MOY_LIFE_KEPT;
+
+void uit_use(const uit_t *e)
+{
+    mem_life = e != NULL && e->lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
+}
 
 static void *mem_took(char *b, size_t n)
 {
@@ -36,23 +44,31 @@ static size_t mem_size(void *p)
     return n;
 }
 
-void *uit_malloc(size_t n)
+static void *mem_alloc(size_t n, moy_life_t life)
 {
-    char *b = moy_kalloc(n + UIT_HEAD, MOY_LIFE_KEPT, UIT_PLACE);
+    char *b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
     return b ? mem_took(b, n) : NULL;
 }
 
-void *uit_realloc(void *p, size_t n)
+void *uit_malloc(size_t n)
 {
-    if (!p)
-        return uit_malloc(n);
+    return mem_alloc(n, mem_life);
+}
+
+static void *mem_realloc(void *p, size_t n, moy_life_t life)
+{
     size_t was = mem_size(p);
-    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, MOY_LIFE_KEPT, UIT_PLACE);
+    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, life, UIT_PLACE);
     if (!b)
         return NULL;
     mem_live -= (uint32_t)was;
     mem_blocks--;
     return mem_took(b, n);
+}
+
+void *uit_realloc(void *p, size_t n)
+{
+    return p ? mem_realloc(p, n, mem_life) : uit_malloc(n);
 }
 
 void uit_mfree(void *p)
@@ -291,12 +307,14 @@ static int pool_puts(uit_t *e, const char *s)
 
 // -- the engine -----------------------------------------------------------------
 
-uit_t *uit_new(void)
+uit_t *uit_new(int lasting)
 {
+    mem_life = lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
     uit_t *e = UIT_MALLOC(sizeof *e);
     if (!e)
         return NULL;
     memset(e, 0, sizeof *e);
+    e->lasting = lasting != 0;
     uit_buf_put(&e->pool, "", 0);       // offset 0 is the empty text
     e->ccur = -1;
     e->pane_cur = -1;

@@ -506,6 +506,7 @@ class RowsPage:
 
     def __init__(self, layer, host):
         self.engine = uitree_app.hosted_page(rows_page, host, self, gen=True, env=layer)
+        self.engine.lasting = True      # the layer keeps this page for the board's life
         self._layer = layer
         self._ws = layer.ws
         self._host = host

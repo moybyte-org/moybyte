@@ -41,6 +41,7 @@ static uit_t *eng(mp_obj_t self)
     eng_obj_t *o = MP_OBJ_TO_PTR(self);
     if (o->e == NULL)
         mp_raise_ValueError(MP_ERROR_TEXT("moy_uitree: engine freed"));
+    uit_use(o->e);
     return o->e;
 }
 
@@ -70,10 +71,11 @@ static const char *str_or_null(mp_obj_t v, size_t *n)
 
 static mp_obj_t eng_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args)
 {
-    mp_arg_check_num(n_args, n_kw, 0, 0, false);
-    (void)args;
+    // Engine(lasting=False): a store its host keeps for the board's life (uit_new)
+    mp_arg_check_num(n_args, n_kw, 0, 1, false);
+    int lasting = n_args > 0 && mp_obj_is_true(args[0]);
     eng_obj_t *o = mp_obj_malloc_with_finaliser(eng_obj_t, type);
-    o->e = uit_new();
+    o->e = uit_new(lasting);
     o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = o->ev = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
@@ -803,6 +805,7 @@ static void draw_tramp(void *ud, int node, int model, int row, int x, int y, int
     } else {
         o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
     }
+    uit_use(o->e);              // the callback may have driven another engine
 }
 
 static mp_obj_t eng_on_draw(mp_obj_t self, mp_obj_t fn)
@@ -865,6 +868,7 @@ static int pic_tramp(void *ud, int node, const char *pic, size_t n, const int32_
     } else {
         o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
     }
+    uit_use(o->e);
     return held;
 }
 
@@ -925,6 +929,7 @@ static void src_tramp(void *ud, const char *pic, size_t n, int w, int h, int len
         o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
         out->form = UIT_PIC_NONE;
     }
+    uit_use(o->e);
 }
 
 static void raise_kept(eng_obj_t *o)

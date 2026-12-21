@@ -8,7 +8,8 @@
 // count it (uit_mem) and take it from native/moy_kernel's allocator: PSRAM on
 // a board, the C library's malloc on the host. ESP-IDF's own malloc serves a
 // block under the always-internal threshold (8 KB on an S3) from internal
-// SRAM, and an engine's store is many small blocks.
+// SRAM, and an engine's store is many small blocks. A block takes the lifetime
+// of the engine uit_use named last (uit_new's `lasting`).
 void *uit_malloc(size_t n);
 void *uit_realloc(void *p, size_t n);
 void uit_mfree(void *p);
@@ -329,6 +330,7 @@ typedef struct {
 } uit_vrows_t;
 
 struct uit {
+    int lasting;                // uit_new's: the store's blocks are MOY_LIFE_BOARD's
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
     char code[4];               // the contract's code of a UIT_E_CHECK error
     int ccur;                   // while a prop compiles: its list's current= slot, or -1

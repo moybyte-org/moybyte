@@ -235,6 +235,9 @@ class CEngine(Engine):
     # A host's own pictures: fn(node, pic, r), `_pic`'s contract, in place of the engine's
     # decoded ones (the console's home draws its covers so); set before the page opens.
     pictures = None
+    # A page its host keeps from its first open for the board's life (Settings' rows):
+    # its store's blocks are MOY_LIFE_BOARD's (uit_new); set before the page opens.
+    lasting = False
 
     def __init__(self, *a, **k):
         Engine.__init__(self, *a, **k)
@@ -280,7 +283,7 @@ class CEngine(Engine):
         """The store, made and declared at the first way in that needs it."""
         x = self._x
         if x is None:
-            self._x = x = _New()
+            self._x = x = _New(self.lasting)
             x.run(S.RUN_HANDLER, -1)    # an engine that acts runs the app's code: a handler's, a hook's
             x.set_app(S._is_cart(self.decl.module))
             if self.PLACED:
