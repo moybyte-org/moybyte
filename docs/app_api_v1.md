@@ -335,7 +335,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 
 | prop | does |
 |---|---|
-| `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event) |
+| `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event), `"cells"` (two cells, from and to: a game's `ui.items` drop, `runtime/run/player_tree.py`) |
 | `when=`, `off=` | a condition under which the action is available; `off="hide"` removes its nodes meanwhile, `off="grey"` dims them and takes them out of focus |
 | `row=` | the `row_of` whose row the handler gets wherever it is taken (a list's verbs in a band or a menu) |
 | `keys=` | key shortcuts: a letter, `","` or `"."`, `"ctrl+d"`, or a role, `"role:search"` (§4) |
@@ -1227,7 +1227,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
-- **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`. **`off=`:** `hide`, `grey`.
+- **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`, `cells`. **`off=`:** `hide`, `grey`.
 - **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.

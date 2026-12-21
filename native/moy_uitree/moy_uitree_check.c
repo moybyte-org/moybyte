@@ -722,7 +722,7 @@ static const char *takes_bad(const dargs_t *A, int takes, const char *kind, cons
                     "drop takes=, and read the state in the handler");
     }
     W_("the %s '%s' takes %s", kind, name, D_(takes));
-    return say4(out, n, "A09", M->what, strcmp(kind, "hook") ? "none, row, arg, char or pointer" : "none, row, arg or pointer",
+    return say4(out, n, "A09", M->what, strcmp(kind, "hook") ? "none, row, arg, char, pointer or cells" : "none, row, arg or pointer",
                 D_(takes), "takes=\"none\" (the default) or the one thing every site hands it");
 }
 
