@@ -1370,8 +1370,8 @@ PUBLISHED_CACHE = Path.home() / ".cache" / "moybyte" / "carts"
 PUBLISHED = {
     "doom": {
         "title": "Doom",
-        "zip": ("https://os.moybyte.com/releases/carts/doom-v7/doom.moy.zip",
-                "976b46e09920cb72024b766880db6de224a4def8f4013a7a9d7b4feab8213ff0"),
+        "zip": ("https://os.moybyte.com/releases/carts/doom-v8/doom.moy.zip",
+                "9ea669dd6934498c49e14e59e4586dddbf2e9b4816e660975ae5084226057750"),
         "external": {
             "doom1.wad": (
                 "1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771",
