@@ -798,6 +798,7 @@ static void seal_rec(out_t *o, int status, int last, uint8_t head[MOY_SEAL_HEAD]
                      size_t n, uint8_t tag[MOY_SEAL_TAG]) {
     if (moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, status, last, head, p, n, tag)
         != MOY_SEAL_OK) {
+        printf("WEBSEAL record %u did not seal: the answer ends there\n", (unsigned)(o->ri - 1u));
         o->err = 1;
     }
 }

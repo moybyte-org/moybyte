@@ -222,6 +222,8 @@ moybyte_patch_tinyusb_msc_psram
 # entirely (200MHz or the DSI scan-out underruns -- see this dir's README).
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- its card is SDMMC (native/moy_sd), not sdspi.
+# DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA path; a P4's
+#    AES DMA takes ESP-IDF's cache-line path, which the patch leaves alone.
 
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared] -- the
