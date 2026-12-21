@@ -41,6 +41,7 @@ def _lr_on(n, per_s):
     e.offer(G['lr'])
     G['lr_n'] = [0]
     G['lr_fr'] = []
+    G['lr_in'] = []
     G['lr_due'] = [time.ticks_ms(), n]
     def run(*a, _r=e.run, **k):
         G['lr_n'][0] += 1
@@ -51,9 +52,11 @@ def _lr_on(n, per_s):
         now = time.ticks_ms()
         if per_s and time.ticks_diff(now, due[0]) >= 1000 // per_s:
             due[0] = now
+            t = time.ticks_us()
             G['lr']['items'] = G['lr']['items'] + _lr_rows(1, due[1])
             due[1] += 1
             e.offer(G['lr'])
+            G['lr_in'].append(time.ticks_diff(time.ticks_us(), t))
         d = ws.frame_state.frames_drawn
         t = time.ticks_us()
         r = _f(dt)
@@ -134,16 +137,18 @@ def main():
             held = _mem(b)
             for i in range(a.swipes):
                 y0, y1 = (y + h * 4 // 5, y + h // 5) if i % 2 == 0 else (y + h // 5, y + h * 4 // 5)
-                b.swipe(x + w // 2, y0, x + w // 2, y1, frames=15)
+                b.swipe(x + w // 2, y0, x + w // 2, y1, frames=15, timeout=120.0)
                 b.drain(1.0)
             fr = sorted(gv("ws._g['lr_fr']") or [0])
             runs = gv("ws._g['lr_n'][0]")
+            arr = sorted(gv("ws._g['lr_in']") or [0])
             rows = gv("len(ws._g['lr']['items'])")
             gx("_lr_off()")
             after = _mem(b)
             print("%d rows (%d at the end, %d a second arriving): %d painted frames, median %.1f ms, p90 %.1f ms, "
-                  "handler runs %d" % (n, rows, a.arrive, len(fr), fr[len(fr) // 2] / 1000.0,
-                                       fr[len(fr) * 9 // 10] / 1000.0, runs), flush=True)
+                  "handler runs %d; an arrival's offer median %.1f ms" % (
+                      n, rows, a.arrive, len(fr), fr[len(fr) // 2] / 1000.0, fr[len(fr) * 9 // 10] / 1000.0,
+                      runs, arr[len(arr) // 2] / 1000.0), flush=True)
             for label, m in (("before", before), ("held", held), ("after", after)):
                 print("  memory %-6s %s" % (label, m), flush=True)
     finally:
