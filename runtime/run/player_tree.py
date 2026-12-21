@@ -392,6 +392,7 @@ _FOCUS_INKS = ("selection_ink", "focus")
 
 
 _CELL = 24                  # an item cell's side: the skin's 9-slice block, whole
+_RAISED = 2                 # how far a carried item stands over its cell's top
 
 
 class _Items:
@@ -481,8 +482,8 @@ class _Items:
             return True
         else:
             return False
+        gt.cell_moved(self, self.cur, c)
         self.cur = c
-        gt.dirty = True
         return True
 
 
@@ -540,6 +541,10 @@ class GameTree:
         self._hud = None            # the layer a running page paints into
         self._band = None           # ...its rect, as the engine paints it
         self._rect = (0, 0, 0, 0)   # the held frame's rect, as the engine paints a page over it
+        self._box = array("i", [0, 0, 0, 0])    # what a step changed since the last paint: x0, y0, x1, y1
+        self._boxed = False         # ...a paint owed there alone (`_draw_held`)
+        self._buf_at = None         # the buffer the last paint drew into
+        self._lag = False           # ...the paint owed next is owed only to another buffer, which lags it
         self._sig = -1              # the state's version sum the last paint drew
         self._csig = -1             # ...the last commit after the game's code
         self._upd = None            # the game's code its tick runs
@@ -789,14 +794,51 @@ class GameTree:
             else:                   # the game drew nothing since: the frame kept stands
                 self._held_on = True
                 self.dirty = True
-        if self._owes():
-            lay = self._held
+        lay = self._held
+        r = self._rect
+        if r[2] != cv.w or r[3] != cv.h:
+            self._rect = r = (0, 0, cv.w, cv.h)
+        buf = getattr(cv, "_buf", None)
+        same = buf is not None and buf is self._buf_at       # it holds the last paint
+        if self._lag and same:
+            self.dirty = False      # the paint a lagging buffer was owed: this one lags nothing
+        self._lag = False
+        box = self._boxed and same and lay is not None and not self._owes()
+        if box:
+            b = self._box
+            x0, y0, x1, y1 = b[0], b[1], b[2], b[3]
+            cv.blit_strip_rect(lay, 0, 0, x0, y0, x1 - x0, y1 - y0)
+            cv.clip(x0, y0, x1 - x0, y1 - y0)
+            try:
+                self._paint(ws, cv, r, dt)
+            finally:
+                cv.clip()
+        elif self._owes() or self._boxed:
             if lay is not None:
                 cv.blit_strip_rect(lay, 0, 0, 0, 0, lay.w, lay.h)
-            r = self._rect
-            if r[2] != cv.w or r[3] != cv.h:
-                self._rect = r = (0, 0, cv.w, cv.h)
             self._paint(ws, cv, r, dt)
+        else:
+            return
+        self._boxed = False
+        self._buf_at = buf
+
+    def cell_moved(self, g, was, now):
+        """Grid `g`'s cursor stepped from cell `was` to `now`: the next paint
+        owes those two cells alone (`_draw_held`), each with the item a
+        lift carries raised over its top (moy_ui_items_paint)."""
+        self._cell(g, was)
+        self._cell(g, now)
+
+    def _cell(self, g, k):
+        b = self._box
+        x, y = g.at
+        cx, cy = x + (k % g.cols) * _CELL, y + (k // g.cols) * _CELL - _RAISED
+        if not self._boxed:
+            b[0], b[1], b[2], b[3] = cx, cy, cx + _CELL, cy + _CELL + _RAISED
+            self._boxed = True
+        else:
+            b[0], b[1] = min(b[0], cx), min(b[1], cy)
+            b[2], b[3] = max(b[2], cx + _CELL), max(b[3], cy + _CELL + _RAISED)
 
     def run_frame(self, ws, cv, dt):
         """After a drawn `_draw` under a running page: its layer painted
@@ -863,7 +905,9 @@ class GameTree:
         host.whole()                # its ground was put back whole: every node draws
         host.begin(cv, th, rect, False)
         eng.paint(dt, cv, th, rect, False)
-        self.dirty = bool(host.due() or eng.owes)
+        owed = host.owed or host.owes() or eng.owes
+        self.dirty = bool(owed or host.due())
+        self._lag = self.dirty and not owed         # due only for a buffer that lags (`_draw_held`)
         if self._drag and self.lift is not None:
             g, k = self.lift
             t = g.row(k)

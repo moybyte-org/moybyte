@@ -282,6 +282,37 @@ def test_the_bag_as_pixels_an_item_lifted(tmp_path):
     _check(ws, "bag_lifted")
 
 
+def test_a_cell_step_paints_its_two_cells_alone_and_the_pixels_of_a_whole_paint(tmp_path):
+    """A step of the bag's cursor paints the page clipped to the two cells
+    it moved between (and the carried item raised over them), the held
+    frame put back under them alone; the
+    canvas is then what a whole paint of the page draws, step after step,
+    a lift and a drop between."""
+    ws, drv = _bag(tmp_path)
+    gt, cv = _gt(ws), ws.run.canvas
+    clips = []
+    real = gt._paint
+
+    def paint(*a):
+        clips.append((cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy, cv._clip_x1 - cv._clip_x0,
+                      cv._clip_y1 - cv._clip_y0))
+        return real(*a)
+    gt._paint = paint
+    for k in ("a", "right", "right", "down", "left", "a", "up", "right", "a", "left"):
+        del clips[:]
+        _press(drv, k)
+        boxed = bytes(cv._buf)
+        if k != "a":
+            g = gt._grids["bag"]
+            x, y = g.at
+            assert len(clips) == 1 and clips[0][2:] in ((2 * 24, 26), (24, 2 * 24 + 2)), (k, clips)
+            assert x <= clips[0][0] and y - 2 <= clips[0][1], (k, clips, g.at)
+        gt.dirty = True
+        _frames(drv, 1)
+        assert clips[-1] == (0, 0, cv.w, cv.h), (k, clips)     # it painted whole
+        assert bytes(cv._buf) == boxed, k
+
+
 def test_a_step_on_a_frame_that_draws_nothing_still_moves_the_focus(tmp_path):
     """A paced game's frame may draw nothing (render=False, #217): a key the
     page took on one acts all the same, in the pass that paints it."""
