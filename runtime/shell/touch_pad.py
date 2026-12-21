@@ -133,6 +133,14 @@ def _one():
     return 1
 
 
+
+def _put(r, x, y, w, h):
+    """Rect `r` ([x, y, w, h]) written where it lies."""
+    r[0] = x
+    r[1] = y
+    r[2] = w
+    r[3] = h
+
 class TouchPad:
 
     def __init__(self, ws):
@@ -165,8 +173,12 @@ class TouchPad:
         self.cx = self.cy = self.ring = self.knob = 0
         self._ox = self._oy = 0
         self.kx = self.ky = 0
-        # A, B and pause: (x, y, w, h) each, kept until the place moves.
-        self.a = self.b = self.pause = (0, 0, 0, 0)
+        # A, B and pause: [x, y, w, h] each, kept until the place moves and
+        # written in place: a rect made per layout is made wherever the gc
+        # heap's free space then starts, and the last one lives on.
+        self.a = [0, 0, 0, 0]
+        self.b = [0, 0, 0, 0]
+        self.pause = [0, 0, 0, 0]
         self._gap = 0
         self._retained = None       # the WM's retained_n, bound at the first paint
         self._letters = [None, 0, 0, 0, 0]    # look_gen, scale, B's and A's widths, height
@@ -393,7 +405,7 @@ class TouchPad:
             # pause alone, at the right band's top or the row's right end
             self.fits = rw >= pd + 2 * m and rh >= pd + 2 * m
             y = ry + (rh - pd) // 2 if where == ROW else ry + m
-            self.pause = (rx + rw - m - pd if where == ROW else rx + (rw - pd) // 2, y, pd, pd)
+            _put(self.pause, rx + rw - m - pd if where == ROW else rx + (rw - pd) // 2, y, pd, pd)
             return
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= pd + 2 * m)
@@ -407,25 +419,25 @@ class TouchPad:
             # pause, B, A across the row's right end, centred on its middle
             y = ry + rh // 2
             x = rx + rw - m - bd
-            self.a = (x, y - bd // 2, bd, bd)
+            _put(self.a, x, y - bd // 2, bd, bd)
             x -= m + bd
-            self.b = (x, y - bd // 2, bd, bd)
+            _put(self.b, x, y - bd // 2, bd, bd)
             x -= m + pd
-            self.pause = (x, y - pd // 2, pd, pd)
+            _put(self.pause, x, y - pd // 2, pd, pd)
             return
         # beside: the stick a little under the middle, where a thumb rests
         self.cy = min(max(ly + lh * 3 // 5, ly + m + self.ring), ly + lh - m - self.ring)
         cx = rx + rw // 2
         cy = min(max(ry + rh * 3 // 5, ry + m + pd + 2 * m + bd), ry + rh - m - bd)
-        self.pause = (cx - pd // 2, ry + m, pd, pd)
+        _put(self.pause, cx - pd // 2, ry + m, pd, pd)
         off = bd * 5 // 8
         if rw >= 2 * off + bd + 2 * m:
             # B up and left, A down and right, as on a pad
-            self.b = (cx - off - bd // 2, cy - bd // 3 - bd // 2, bd, bd)
-            self.a = (cx + off - bd // 2, cy + bd // 3 - bd // 2, bd, bd)
+            _put(self.b, cx - off - bd // 2, cy - bd // 3 - bd // 2, bd, bd)
+            _put(self.a, cx + off - bd // 2, cy + bd // 3 - bd // 2, bd, bd)
         else:
-            self.b = (cx - bd // 2, cy - off - bd // 2, bd, bd)
-            self.a = (cx - bd // 2, cy + off - bd // 2, bd, bd)
+            _put(self.b, cx - bd // 2, cy - off - bd // 2, bd, bd)
+            _put(self.a, cx - bd // 2, cy + off - bd // 2, bd, bd)
 
     # -- the finger --------------------------------------------------------
 
