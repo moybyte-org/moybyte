@@ -358,7 +358,6 @@ _SYSMENU_LAYERS = ("sysmenu", "popover_over")
 NO_KEYBOARD_TEXT = "Pair a keyboard to type"
 
 import ui_draw as _ui_draw
-_SELECT_INPUTS = ("pad", "touch")      # the inputs with a Select (ui_draw.INPUTS)
 
 # The loading pill's icon by the kind of cart being opened (GAPS 51).
 _LOADING_ICON = {"game": "game", "app": "app", "tool": "app", "wallpaper": "wallpaper",
@@ -2213,9 +2212,17 @@ class Workstation:
         self.input_kinds = None if kinds is None else dict(kinds)
         self._news = None if kinds is None else getattr(self.input, "news", None)
         if kinds:
-            _ui_draw.input_kind(kinds[0][1])
+            self._input_kind(kinds[0][1])
             self.frame_state.dirty = True
         self.tpad.sync()
+
+    def _input_kind(self, kind):
+        """The input in use becomes `kind` (`ui_draw.input_kind`), and a game's
+        button order follows it (`Player.follow_buttons`)."""
+        _ui_draw.input_kind(kind)
+        p = self.run.player
+        if p is not None and self.run.buttons is not None:
+            p.follow_buttons()
 
     def input_joined(self, source, kind):
         """An input that comes and goes (a gamepad at the browser) arrived:
@@ -2241,7 +2248,7 @@ class Workstation:
         if back is not None:
             kinds[source] = back
         if kind == _ui_draw.input_kind() and kinds:
-            _ui_draw.input_kind(next(iter(kinds.values())))
+            self._input_kind(next(iter(kinds.values())))
             self.frame_state.dirty = True
         self.tpad.sync()
 
@@ -2261,7 +2268,7 @@ class Workstation:
             self.osk.keys_used()
         if kind is not None and kind != _ui_draw.input_kind():
             keys = _ui_draw.hint_kind()
-            _ui_draw.input_kind(kind)
+            self._input_kind(kind)
             if kind == "touch":
                 _ui_draw.hint_kind(keys)
                 if self.bar_layer.focus is not None:
@@ -2337,12 +2344,13 @@ class Workstation:
     def game_takes_start(self):
         """A game in play whose "buttons" lists start (SPEC.md 7.3), with no
         pause menu over it, played on an input that has a Select (a pad, the
-        touch pad): Start's tap is the game's, and Start with Select opens
-        the pause menu (`console_input`). On the T-Deck's keys and a desk
-        keyboard, which have none, Start (Mic, Super) stays the console's."""
+        touch pad; the run's order follows the input, `Player.follow_buttons`):
+        Start's tap is the game's, and Start with Select opens the pause menu
+        (`console_input`). On the T-Deck's keys and a desk keyboard, which
+        have none, Start (Mic, Super) stays the console's and the game's
+        Start is Enter."""
         b = self.run.buttons
         return (b is not None and b[-1] == "start" and not self.pause.open
-                and _ui_draw.input_kind() in _SELECT_INPUTS
                 and (self.plays_fullscreen() or self.game_pauses()))
 
     def say_start_select(self):
@@ -2350,7 +2358,7 @@ class Workstation:
         or came back from the pause menu): a short notice of the way to the
         menu, where the input in use has a Select (`game_takes_start`)."""
         b = self.run.buttons
-        if b is not None and b[-1] == "start" and _ui_draw.input_kind() in _SELECT_INPUTS:
+        if b is not None and b[-1] == "start":
             self.notices.notice("Start + Select: menu", "", "ok", 2500)
 
     def game_pauses(self):

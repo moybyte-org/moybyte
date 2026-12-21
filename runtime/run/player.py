@@ -821,6 +821,7 @@ class Player(PlayerDiag):
         # The dead run's `view(w, h)` must not outlive it: every fullscreen
         # surface shares viewport(), and a lingering view would crop chrome.
         self.run.view = None
+        self.run.buttons = None         # nor its button order: no game reads one
         # Nor its per-run cart canvas (SPEC.md 1/3.1) -- whoever ran us draws
         # on the boot raster, so the small canvas dies with the run. (Also the
         # RESPONSIVE app-cart bind, #181: same field, same release.)
@@ -1029,9 +1030,9 @@ class Player(PlayerDiag):
         _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
-        self.run.buttons = _cart_buttons(cart)
-        if self.run.buttons[-1]:
-            ws.say_start_select()
+        self.run.cart_buttons = cart.get("buttons") or 0
+        self.follow_buttons()
+        ws.say_start_select()
         self._log_begin(cart)
         self.verdict = _verdict(cart)
         newer = _format_newer(cart) or _api_newer(cart)
@@ -1280,6 +1281,19 @@ class Player(PlayerDiag):
         self._print_run_diag("RUNSTART")
         return True
 
+
+    def follow_buttons(self):
+        """The run's button order for the input in use (`cart_api.cart_buttons`),
+        and the kernel's front told which console button the cart's Start reads
+        now (`moy_play.cart_start`): the start, and every change of the input
+        in use while it plays (`Workstation.input_used`)."""
+        run = self.run
+        order = _cart_buttons(run.cart_buttons, _ui_draw.input_kind() in _ui_draw.SELECT_INPUTS)
+        if order is run.buttons:
+            return
+        run.buttons = order
+        src = order[-1]
+        _moy_play.cart_start(_mi.NAMES.index(src) if src else -1)
 
     def _log_begin(self, cart):
         """This run is a process of the running set (moy_play.begin): a pid

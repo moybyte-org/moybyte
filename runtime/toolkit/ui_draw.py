@@ -1203,6 +1203,7 @@ def _tab_label(tabs, tid):
 # keyboard, the T-Deck's keyboard, a gamepad, and touch alone, which shows no
 # keycaps.
 INPUTS = ("keys", "tdeck", "pad", "touch")
+SELECT_INPUTS = ("pad", "touch")    # the inputs with a Select: a game's Start is its own there
 
 
 def input_kind(name=None):

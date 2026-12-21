@@ -592,8 +592,9 @@ it lists (the browser page's pills), and `start` reaches only a cart that lists 
 because it is the console's key. For such a cart, played on an input that has a Select (a
 pad, the touch pad), Start's tap is the game's and Start with Select opens the pause menu,
 as an emulator's does (`Workstation.game_takes_start`); on the T-Deck's keys and a desk
-keyboard Start (Mic, Super) stays the console's, and the game's Start is its `run`. The
-console's own pause button (the page's menu button, the touch pad's pause) is never the
+keyboard Start (Mic, Super) stays the console's, and the game's Start is ENTER, where the
+cart does not read `run` itself (`cart_api.cart_buttons`, which follows the input in use).
+The console's own pause button (the page's menu button, the touch pad's pause) is never the
 game's. A match carries
 all thirteen (`docs/netplay_v1.md`).
 
@@ -606,6 +607,10 @@ a thumb keyboard and a desktop keyboard are not the same instrument:
 | `a` | **L** or **SPACE** | **Z** or **SPACE** |
 | `b` | **K** | **X** |
 | `run` | **ENTER** | **ENTER** |
+| `x` `y` | **O** **I** (above L and K) | **C** **V** |
+| `l` `r` | **Q** **E** (beside W) | **Q** **E** |
+| `select` | **$** (left of ENTER) | **TAB** |
+| `start` | **ENTER**, for a cart that lists it and not `run` | **ENTER**, the same |
 | `stop` | — | **ESC** |
 
 On the T-Deck the left thumb steers and the right thumb fires, both on the home row.
@@ -615,8 +620,9 @@ and comfortable `Z`/`X`, which is PICO-8's layout and every emulator's, so it ge
 those. `SPACE` is jump and `ENTER` is `run` on both.
 
 `run` is also the launcher's **open this cart**, so Enter confirms in menus.
-On a desktop keyboard (the simulator's, the browser's, a BLE one) the letters
-and `SPACE` are buttons only while a game owns the keys; in the shell, the
+On a desktop keyboard (the simulator's, the browser's, a BLE one) the letters,
+`TAB` and `SPACE` are buttons only while a game owns the keys, and the T-Deck's
+pad keys (O I Q E $) the same; in the shell, the
 Editor and the apps they are keys and nothing else, and the arrows, `ENTER` and
 `ESC` navigate. The T-Deck, with no arrows, keeps `WASD` everywhere: on every
 surface where letters do not type they are its directions and no letter, a

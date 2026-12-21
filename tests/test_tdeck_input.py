@@ -127,19 +127,25 @@ def test_tdeck_keyboard_reads_raw_matrix_for_real_holds():
 def test_tdeck_raw_backspace_is_a_plain_key():
     # BACKSPACE (matrix [4][3] -> d4 bit 3) is no button: it reports last_key
     # 0x08 and nothing is held, so a game reads it with key() like any letter
-    # and there is no hold gesture to watch. q, e and x are plain letters too;
-    # K is B and L is A (tests/test_tdeck_keymap.py pins the scheme).
-    def poll_frame(frame):
-        table, drv, _fake = _keyboard(frame, raw=True)
+    # and there is no hold gesture to watch. x is a plain letter too; K is B
+    # and L is A, and q and e a game's shoulders as well as their letters
+    # (tests/test_tdeck_keymap.py pins the scheme).
+    def poll_frame(frame, cart=True):
+        table, drv, _fake = _keyboard(frame, raw=True, cart=cart)
         _frame(drv, table)
         return table
 
     st = poll_frame(bytes([0, 0, 0, 0, 0x08]))
     assert not st.any_held() and st.last_key == 0x08
-    st = poll_frame(bytes([0x01, 0, 0, 0, 0]))       # q: a letter, not a button
-    assert not st.any_held() and st.last_key == ord("q")
-    st = poll_frame(bytes([0, 0x01, 0, 0, 0]))       # e: a letter, not a button
-    assert not st.any_held() and st.last_key == ord("e")
+    st = poll_frame(bytes([0x01, 0, 0, 0, 0]))       # q: the l shoulder, and its letter
+    assert st.held("l") and st.last_key == ord("q")
+    st = poll_frame(bytes([0, 0x01, 0, 0, 0]))       # e: the r shoulder, and its letter
+    assert st.held("r") and st.last_key == ord("e")
+    st = poll_frame(bytes([0x01, 0, 0, 0, 0]), cart=False)
+    assert not st.any_held() and st.last_key == ord("q"), "on the desk q is a letter alone"
+    assert poll_frame(bytes([0, 0, 0, 0, 0x01])).held("x")      # o
+    assert poll_frame(bytes([0, 0, 0, 0, 0x04])).held("y")      # i
+    assert poll_frame(bytes([0, 0, 0, 0, 0x10])).held("select")  # $
     assert poll_frame(bytes([0, 0, 0, 0, 0x40])).held("b")      # k
     assert poll_frame(bytes([0, 0, 0, 0, 0x02])).held("a")      # l
     st = poll_frame(bytes([0, 0x10, 0, 0, 0]))       # x is a plain letter now

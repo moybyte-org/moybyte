@@ -309,13 +309,14 @@ def test_a_game_that_takes_start_reads_it_and_start_select_pauses(tmp_path, monk
     ws, _drv, clock = _start_game(tmp_path, monkeypatch)
     said = []
     monkeypatch.setattr(ws.notices, "notice", lambda t, *a, **k: said.append(t))
-    assert ws.run.buttons[-1] == "start"
-    assert not ws.game_takes_start(), "on keys Start stays the console's"
+    assert ws.run.buttons[-1] == "run", "on keys the game's Start is Enter"
+    assert not ws.game_takes_start(), "and Start stays the console's"
     ws.say_start_select()
     assert said == [], "and nothing is said of a Select they lack"
     was = ui_draw.input_kind()
-    ui_draw.input_kind("pad")
+    ws._input_kind("pad")
     try:
+        assert ws.run.buttons[-1] == "start", "the order follows the input in use"
         assert ws.game_takes_start()
         ws.say_start_select()
         assert said == ["Start + Select: menu"], "a pad is told the way to the menu"
@@ -334,7 +335,7 @@ def test_a_game_that_takes_start_reads_it_and_start_select_pauses(tmp_path, monk
         _start_held(ws, console_input.START_HOLD_MS, clock)
         assert opened and not ws.pause.open, "held, Start is the task manager"
     finally:
-        ui_draw.input_kind(was)
+        ws._input_kind(was)
 
 
 # -- the hold ------------------------------------------------------------------------

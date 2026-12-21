@@ -50,19 +50,30 @@ from moy_input import pointer_state, P_NONE, P_HELD, P_CLICK
 # for the exit. Anything outside this set reads as not-pressed on every tier.
 CART_BUTTONS = ("left", "right", "up", "down", "a", "b", "run",
                 "x", "y", "l", "r", "select", "start")
-# `start` is the console's key (the pause menu), so a cart reads it only when
-# its manifest's "buttons" lists it (SPEC.md 7.3: a host whose exit is Start
-# gives it to a cart that lists it); every other cart's order has no name in
-# its place, so no mask carries it (`cart_buttons`).
+# A run's ORDER names, slot by slot, the console button each of these reads
+# (the input table's names, `moy_input.NAMES`), and "" for none. Only the
+# start slot differs from CART_BUTTONS: `start` is the console's key (the
+# pause menu), so a cart reads it only when its manifest's "buttons" lists it
+# (SPEC.md 7.3: a host whose exit is Start gives it to a cart that lists it),
+# and then from the input in use: a pad's or the touch pad's Start, where
+# Start with Select is the pause menu; on keys, which have no Select and keep
+# their console key, Enter (`run`), for a cart that does not read run itself.
 START_BIT = 12
+RUN_BIT = 6
 NO_START = CART_BUTTONS[:START_BIT] + ("",)
+RUN_START = CART_BUTTONS[:START_BIT] + ("run",)
+_KNOWN = frozenset(CART_BUTTONS)
 
 
-def cart_buttons(cart):
-    """The order a run of `cart` reads its buttons in: CART_BUTTONS for a cart
-    whose "buttons" lists start (the catalogue's mask, `moy_cat.c`), else
-    NO_START."""
-    return CART_BUTTONS if (cart.get("buttons") or 0) >> START_BIT & 1 else NO_START
+def cart_buttons(mask, has_select):
+    """The order a run reads its buttons in: `mask` the cart's "buttons" (the
+    catalogue's mask, `moy_cat.c`), `has_select` whether the input in use has a
+    Select (a pad, the touch pad)."""
+    if not mask >> START_BIT & 1:
+        return NO_START
+    if has_select:
+        return CART_BUTTONS
+    return NO_START if mask >> RUN_BIT & 1 else RUN_START
 
 _color = None
 
@@ -580,10 +591,19 @@ def _verbs():
     # addresses that slot, 0 included; with nothing assigned the two answers
     # are the same set, so this only starts to differ once a source is given a
     # player of its own.
-    _names = getattr(run, "buttons", None) or NO_START
+    def _source(name):
+        # the console button cart button `name` reads in this run's order
+        # (CART_BUTTONS' comment): only start's changes with the input in use
+        if name != "start":
+            return name
+        order = getattr(run, "buttons", None)
+        return order[START_BIT] if order else ""
 
     def btn(name, player=None):
-        if not name or name not in _names:
+        if name not in _KNOWN:
+            return False
+        name = _source(name)
+        if not name:
             return False
         if player is None:
             return _held(name)
@@ -592,7 +612,10 @@ def _verbs():
         return _prouter.held(name, player)
 
     def btnp(name, player=None):
-        if not name or name not in _names:
+        if name not in _KNOWN:
+            return False
+        name = _source(name)
+        if not name:
             return False
         if player is None:
             return _pressed(name)

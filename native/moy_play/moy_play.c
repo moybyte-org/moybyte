@@ -415,14 +415,20 @@ const char *moy_play_stop_name(uint8_t why) {
     return why < MOY_PLAY_STOP_WHYS ? STOP_NAMES[why] : "?";
 }
 
+static int s_cart_start = -1;           // the table bit a cart's start reads, -1 none
+
+void moy_play_cart_start(int bit) {
+    s_cart_start = bit >= 0 && bit < 32 ? bit : -1;
+}
+
 uint32_t moy_play_cart_mask(uint32_t bits, int buttons) {
-    static const uint8_t FROM[6] = {8, 9, 16, 17, 13, 14};     // x y l r select start
+    static const uint8_t FROM[5] = {8, 9, 16, 17, 13};     // x y l r select
     uint32_t out = bits & MOY_PLAY_BUTTON_MASK;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 5; i++) {
         out |= ((bits >> FROM[i]) & 1u) << (7 + i);
     }
-    if (!((buttons >> MOY_PLAY_CART_START) & 1)) {
-        out &= ~(1u << MOY_PLAY_CART_START);
+    if (((buttons >> MOY_PLAY_CART_START) & 1) && s_cart_start >= 0) {
+        out |= ((bits >> s_cart_start) & 1u) << MOY_PLAY_CART_START;
     }
     return out;
 }

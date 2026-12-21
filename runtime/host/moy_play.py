@@ -779,6 +779,23 @@ def spine_reset():
     _set().moy_play_set_reset()
 
 
+def cart_start(bit):
+    """The input table's bit a cart's start reads, -1 none (moy_play.h)."""
+    d, _ = _play()
+    d.moy_play_cart_start.argtypes = [ctypes.c_int]
+    d.moy_play_cart_start.restype = None
+    d.moy_play_cart_start(int(bit))
+
+
+def cart_mask(bits, buttons):
+    """The input table's `bits` as a cart with "buttons" mask `buttons` reads
+    them (moy_play_cart_mask): for the host's tests."""
+    d, _ = _play()
+    d.moy_play_cart_mask.argtypes = [_U32, ctypes.c_int]
+    d.moy_play_cart_mask.restype = _U32
+    return d.moy_play_cart_mask(int(bits), int(buttons))
+
+
 def mute(run, on):
     """A run held aside reads no input while `on` (moy_play.h)."""
     d, _ = _play()

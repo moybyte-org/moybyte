@@ -148,10 +148,39 @@ def test_a_cart_reads_its_buttons_in_the_one_order():
     """A Python cart's names and the Lua and compiled tiers' order are one
     tuple's, and a run's order is that tuple, start blank but for a cart
     whose "buttons" lists it (the console's key is its own otherwise)."""
-    from runtime.cart_api import CART_BUTTONS, NO_START, cart_buttons
+    from runtime.cart_api import CART_BUTTONS, NO_START, RUN_START, cart_buttons
     from runtime.lua_ext import MOY_BUTTONS, NO_START as LUA_NO_START
     assert CART_BUTTONS == MOY_BUTTONS
     assert NO_START == LUA_NO_START == MOY_BUTTONS[:12] + ("",)
-    assert cart_buttons({}) is NO_START
-    assert cart_buttons({"buttons": 1 << 11}) is NO_START     # select alone
-    assert cart_buttons({"buttons": 1 << 12}) is CART_BUTTONS
+    for pad in (True, False):
+        assert cart_buttons(0, pad) is NO_START
+        assert cart_buttons(1 << 11, pad) is NO_START        # select alone
+    assert cart_buttons(1 << 12, True) is CART_BUTTONS       # a pad's Start is the game's
+    assert cart_buttons(1 << 12, False) is RUN_START         # on keys Enter is
+    assert RUN_START[-1] == "run"
+    assert cart_buttons(1 << 12 | 1 << 6, False) is NO_START  # a cart that reads run itself
+
+
+def test_the_kernels_front_reads_a_carts_start_from_the_input_in_use():
+    """moy_play_cart_mask, the front's twin of the run's order: x y l r select
+    at SPEC.md 7.3's indices always, and start only for a cart whose
+    "buttons" lists it, from the table bit the console names as the input in
+    use changes (`Player.follow_buttons`): a pad's start, Enter on keys."""
+    from runtime import moy_play as mp
+    from runtime.moy_input import NAMES
+    bit = {n: 1 << NAMES.index(n) for n in NAMES}
+    listed = 1 << 12 | 1 << 11
+    try:
+        mp.cart_start(NAMES.index("start"))
+        for n, i in (("x", 7), ("y", 8), ("l", 9), ("r", 10), ("select", 11)):
+            assert mp.cart_mask(bit[n], 0) == 1 << i, n
+        assert mp.cart_mask(bit["start"], listed) == 1 << 12
+        assert mp.cart_mask(bit["start"], 1 << 11) == 0, "unlisted: the console's key"
+        assert mp.cart_mask(bit["run"], listed) == 1 << 6
+        mp.cart_start(NAMES.index("run"))
+        assert mp.cart_mask(bit["run"], listed) == 1 << 6 | 1 << 12, "on keys Enter is Start"
+        assert mp.cart_mask(bit["start"], listed) == 0, "and Super stays the console's"
+        mp.cart_start(-1)
+        assert mp.cart_mask(bit["start"] | bit["run"], listed) == 1 << 6
+    finally:
+        mp.cart_start(-1)

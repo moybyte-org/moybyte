@@ -576,6 +576,13 @@ static mp_obj_t mod_current(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_current_obj, mod_current);
 
+// cart_start(bit) -- the input table's bit a cart's start reads, -1 none.
+static mp_obj_t mod_cart_start(mp_obj_t bit) {
+    moy_play_cart_start(mp_obj_get_int(bit));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_cart_start_obj, mod_cart_start);
+
 // mute(run, on) -- a run held aside reads no input.
 static mp_obj_t mod_mute(mp_obj_t run_obj, mp_obj_t on) {
     int rc = moy_play_mute(run_arg(run_obj), mp_obj_is_true(on));
@@ -814,6 +821,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_current), MP_ROM_PTR(&mod_current_obj) },
     { MP_ROM_QSTR(MP_QSTR_runs), MP_ROM_PTR(&mod_runs_obj) },
     { MP_ROM_QSTR(MP_QSTR_mute), MP_ROM_PTR(&mod_mute_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cart_start), MP_ROM_PTR(&mod_cart_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_proc_row), MP_ROM_PTR(&mod_proc_obj) },
     { MP_ROM_QSTR(MP_QSTR_lockstep), MP_ROM_PTR(&mod_lockstep_obj) },
     { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&mod_front_obj) },

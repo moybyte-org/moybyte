@@ -445,11 +445,15 @@ enum {                                          // why a run ended
 // (SPEC.md 7.3: x y l r select start, at 7 to 12) are the table's x 8, y 9,
 // l 16, r 17, select 13 and start 14, which moy_play_cart_mask moves to
 // theirs. A cart reads start only when its "buttons" lists it (the info's
-// `buttons`): it is the console's key otherwise.
+// `buttons`): it is the console's key otherwise. Which table bit its start
+// reads is the console's, set as the input in use changes
+// (`moy_play_cart_start`, runtime/run/cart_api.py's orders): a pad's start,
+// or on keys `run` (Enter), or none (-1, as at boot).
 #define MOY_PLAY_BUTTON_MASK 0x7Fu
 #define MOY_PLAY_START_BIT 14           // moy_input's `start`: Super, the pause menu
 #define MOY_PLAY_CART_START 12          // start's SPEC.md 7.3 index
 uint32_t moy_play_cart_mask(uint32_t bits, int buttons);
+void moy_play_cart_start(int bit);
 // A run handle: its launch's number << 10 | its row << 8 | this.
 #define MOY_PLAY_TAG 0x5Au
 #define MOY_PLAY_RUNS 4u        // the runs at once: a power of two, the owner tags' count
