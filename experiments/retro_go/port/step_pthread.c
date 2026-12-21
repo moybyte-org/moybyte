@@ -2,8 +2,8 @@
 // emulator's thread runs one frame an update. Every SDL_PumpEvents it makes
 // (rg_input_read_gamepad at the top of each core's loop, and its delays)
 // waits for the next update, so the console paces the emulator and a paused
-// cart pauses it; update() waits for the frame, bounded, so the console never
-// waits on a stuck emulator.
+// cart pauses it; update() waits for the frame, and the console waits on the
+// game's frame only to its own deadline.
 #include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -11,8 +11,6 @@
 #include "SDL2/SDL.h"
 #include "moy_rg.h"
 
-#define STEP_WAIT_US 100000u            // update()'s bound on one emulated frame
-#define STEP_POLL_US 200u
 
 struct SDL_Thread {
     pthread_t t;
@@ -92,14 +90,17 @@ void SDL_Delay(Uint32 ms) {
 
 // The step's state is under g_lock. The SDK has no condition variables; its
 // mutex is a binary semaphore any thread may give (moycart.c's par lanes), so
-// g_go, held empty, is the emulator's wait for its next frame.
+// g_go, held empty, is the emulator's wait for its next frame, and g_done,
+// held empty, the update's wait for the emulator to finish one. Both block:
+// a board's sleep is whole scheduler ticks (moy_os.c's moy_os_doze), so a
+// poll cost a frame milliseconds, and the console waits on a game's frame
+// only to its own deadline.
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_done = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_emu;
 static int g_emu_up;
 static int g_emu_waiting;               // the emulator waits on g_go
-static uint32_t g_tick;                 // updates given
-static uint32_t g_done;                 // the tick the emulator last finished
 
 void step_lock(void) {
     pthread_mutex_lock(&g_lock);
@@ -116,9 +117,9 @@ void SDL_PumpEvents(void) {
         return;
     }
     pthread_mutex_lock(&g_lock);
-    g_done = g_tick;
     g_emu_waiting = 1;
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_done);
     pthread_mutex_lock(&g_go);
 }
 
@@ -130,33 +131,25 @@ static void *emu_main(void *arg) {
 
 void step_start(void) {
     pthread_mutex_lock(&g_go);
+    pthread_mutex_lock(&g_done);
     pthread_mutex_lock(&g_lock);
     g_emu_up = pthread_create(&g_emu, NULL, emu_main, NULL) == 0;
     pthread_mutex_unlock(&g_lock);
 }
 
-// One emulated frame: the emulator let go if it waits (one still busy with
-// the last keeps running, and takes this tick as its own), then waited for,
-// polled, up to STEP_WAIT_US.
+// One emulated frame: the emulator let go if it waits (the first update's
+// finds it still starting, and waits for that), then waited for until it
+// parks again.
 void step_frame(void) {
     if (!g_emu_up) {
         return;
     }
     pthread_mutex_lock(&g_lock);
-    uint32_t want = ++g_tick;
     int give = g_emu_waiting;
     g_emu_waiting = 0;
     pthread_mutex_unlock(&g_lock);
     if (give) {
         pthread_mutex_unlock(&g_go);
     }
-    for (uint32_t waited = 0; waited < STEP_WAIT_US; waited += STEP_POLL_US) {
-        pthread_mutex_lock(&g_lock);
-        int done = g_done == want;
-        pthread_mutex_unlock(&g_lock);
-        if (done) {
-            break;
-        }
-        usleep(STEP_POLL_US);
-    }
+    pthread_mutex_lock(&g_done);
 }
