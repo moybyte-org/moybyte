@@ -64,7 +64,16 @@ const Uint8 *SDL_GetKeyboardState(int *numkeys) {
 // The Game Boy's Select has no console button: it is a typed key.
 #define KEY_SELECT '\t'
 
+// A button counts for Retro-Go only once it has been seen up since the core
+// started, so the library's A that opened the ROM, still held, is not taken
+// as the call for Retro-Go's recovery menu (any button held while it starts).
 static void read_buttons(void) {
+    static uint8_t stale[SDL_NUM_SCANCODES];
+    static int armed;
+    if (!armed) {
+        memset(stale, 1, sizeof(stale));
+        armed = 1;
+    }
     static const struct {
         int btn, code;
     } map[] = {
@@ -73,10 +82,15 @@ static void read_buttons(void) {
         {MOY_A, SDL_SCANCODE_X},       {MOY_B, SDL_SCANCODE_Z},
         {MOY_RUN, SDL_SCANCODE_SPACE},
     };
+    uint8_t down[SDL_NUM_SCANCODES] = {0};
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
-        g_keys[map[i].code] = (Uint8)(moy_btn(map[i].btn, 0) != 0);
+        down[map[i].code] = (uint8_t)(moy_btn(map[i].btn, 0) != 0);
     }
-    g_keys[SDL_SCANCODE_0] = (Uint8)(moy_key(KEY_SELECT) != 0);
+    down[SDL_SCANCODE_0] = (uint8_t)(moy_key(KEY_SELECT) != 0);
+    for (int c = 0; c < SDL_NUM_SCANCODES; c++) {
+        stale[c] &= down[c];
+        g_keys[c] = (Uint8)(down[c] && !stale[c]);
+    }
 }
 
 // -- the window: the cart's frame --------------------------------------------
