@@ -61,7 +61,7 @@ const Uint8 *SDL_GetKeyboardState(int *numkeys) {
     return g_keys;
 }
 
-// The Game Boy's Select has no console button: it is a typed key.
+// A desk keyboard has no Select: there it is a typed key, beside a pad's.
 #define KEY_SELECT '\t'
 
 // A button counts for Retro-Go only once it has been seen up since the core
@@ -80,21 +80,14 @@ static void read_buttons(void) {
         {MOY_UP, SDL_SCANCODE_UP},     {MOY_DOWN, SDL_SCANCODE_DOWN},
         {MOY_LEFT, SDL_SCANCODE_LEFT}, {MOY_RIGHT, SDL_SCANCODE_RIGHT},
         {MOY_A, SDL_SCANCODE_X},       {MOY_B, SDL_SCANCODE_Z},
-        {MOY_RUN, SDL_SCANCODE_SPACE},
+        {MOY_RUN, SDL_SCANCODE_SPACE},    {MOY_START, SDL_SCANCODE_SPACE},
+        {MOY_SELECT, SDL_SCANCODE_0},
     };
     uint8_t down[SDL_NUM_SCANCODES] = {0};
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
-        down[map[i].code] = (uint8_t)(moy_btn(map[i].btn, 0) != 0);
+        down[map[i].code] |= (uint8_t)(moy_btn(map[i].btn, 0) != 0);
     }
-    down[SDL_SCANCODE_0] = (uint8_t)(moy_key(KEY_SELECT) != 0);
-    // A touch screen's pad has no Start or Select: a finger held on the
-    // picture's left half is Select, on its right half Start.
-    for (int32_t i = 0; i <= 4; i++) {
-        int32_t t[4];
-        if (moy_touch(i, t) && t[3]) {
-            down[t[0] < 160 ? SDL_SCANCODE_0 : SDL_SCANCODE_SPACE] = 1;
-        }
-    }
+    down[SDL_SCANCODE_0] |= (uint8_t)(moy_key(KEY_SELECT) != 0);
     for (int c = 0; c < SDL_NUM_SCANCODES; c++) {
         stale[c] &= down[c];
         g_keys[c] = (Uint8)(down[c] && !stale[c]);
@@ -157,6 +150,21 @@ int SDL_UpdateWindowSurface(SDL_Window *window) {
     g_fresh = 1;
     step_unlock();
     return 0;
+}
+
+// The console's player 2 as the NES's second controller (main_nes.c, the
+// patch): NES_PAD_* of nofrendo's input.h, A 1 to RIGHT 0x80.
+int moy_nes_pad2(void) {
+    static const int32_t BTN[8] = {MOY_A, MOY_B, MOY_SELECT, MOY_START,
+                                   MOY_UP, MOY_DOWN, MOY_LEFT, MOY_RIGHT};
+    int pad = 0;
+    for (int i = 0; i < 8; i++) {
+        pad |= (moy_btn(BTN[i], 1) != 0) << i;
+    }
+    if (moy_btn(MOY_RUN, 1)) {
+        pad |= 0x08;
+    }
+    return pad;
 }
 
 // -- the audio driver: the cart's stream --------------------------------------
