@@ -168,17 +168,47 @@ uint32_t moy_kmem_sram_hold(uint32_t n);
 #define MOY_KMEM_LANDING 1024u
 uint32_t moy_kmem_landing(void);
 #else
-static inline void *moy_kalloc(size_t n, moy_life_t life, unsigned flags) {
+// THE LATE CHECK, off a board (memory_lifetimes_2026-12.md, THE GUARDS):
+// after the host's mark (moy_mem_host_mark: a console's first frame, as on a
+// board), a MOY_LIFE_BOARD block comes only from a function THE LATE SITES
+// list (moy_kmem_late.h); any other stops the process, naming its file and
+// function. A build without the ledger's host half (moy_mem_host.c: a test's
+// own harness) and a browser's build check nothing.
+#if defined(__EMSCRIPTEN__)
+#define MOY_KMEM_LATE_CHECK(file, func, n) ((void)(file), (void)(func), (void)(n))
+#else
+void moy_kmem_host_board(const char *file, const char *func, size_t n) __attribute__((weak));
+#define MOY_KMEM_LATE_CHECK(file, func, n)                                                        \
+    (moy_kmem_host_board != NULL ? moy_kmem_host_board((file), (func), (n)) : (void)0)
+#endif
+void moy_mem_host_mark(bool on);
+
+static inline void *moy_kalloc_at(size_t n, moy_life_t life, unsigned flags, const char *file,
+                                  const char *func) {
     if (life == 0) {
         return NULL;
+    }
+    if (life == MOY_LIFE_BOARD) {
+        MOY_KMEM_LATE_CHECK(file, func, n);
     }
     return (flags & MOY_KMEM_ZERO) ? calloc(1, n) : malloc(n);
 }
 
-static inline void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags) {
+static inline void *moy_krealloc_at(void *p, size_t n, moy_life_t life, unsigned flags,
+                                    const char *file, const char *func) {
     (void)flags;
-    return life != 0 ? realloc(p, n) : NULL;
+    if (life == 0) {
+        return NULL;
+    }
+    if (life == MOY_LIFE_BOARD) {
+        MOY_KMEM_LATE_CHECK(file, func, n);
+    }
+    return realloc(p, n);
 }
+
+#define moy_kalloc(n, life, flags) moy_kalloc_at((n), (life), (flags), __FILE__, __func__)
+#define moy_krealloc(p, n, life, flags) \
+    moy_krealloc_at((p), (n), (life), (flags), __FILE__, __func__)
 
 static inline void moy_kfree(void *p) {
     free(p);

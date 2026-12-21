@@ -7,6 +7,7 @@
 
 #define _POSIX_C_SOURCE 200112L       // posix_memalign
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -190,6 +191,45 @@ void moy_mem_host_late_del(uintptr_t addr) {
     if (s_late != NULL) {
         late_del(s_late, (const void *)addr);
     }
+}
+
+// THE LATE CHECK (moy_kmem.h): the mark set (a console's first frame) or
+// taken back (a test's own), and the check every MOY_LIFE_BOARD call makes.
+static bool s_marked;
+
+void moy_mem_host_mark(bool on) {
+    s_marked = on;
+}
+
+#ifndef __EMSCRIPTEN__
+void moy_kmem_host_board(const char *file, const char *func, size_t n) {
+    if (!s_marked) {
+        return;
+    }
+    const char *base = strrchr(file, '/');
+    base = base != NULL ? base + 1 : file;
+    if (late_site_listed(base, func)) {
+        return;
+    }
+    fprintf(stderr,
+            "THE LATE CHECK: a MOY_LIFE_BOARD block of %zu B made after the mark by %s:%s, "
+            "a site moy_kmem_late.h's MOY_KMEM_LATE_SITES does not list. A block that "
+            "lasts is made at the start; one made later is KEPT or RUN, or listed with "
+            "why (native/moy_kernel/memory_lifetimes_2026-12.md).\n",
+            n, base, func);
+    fflush(stderr);
+    abort();
+}
+#endif
+
+// A MOY_LIFE_BOARD block of `n` bytes made here and given back: the check's
+// own test (test_mem_ledger.py), from a site the list never names.
+void moy_mem_host_board_take(uint32_t n) {
+    moy_kfree(moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM));
+}
+
+bool moy_mem_host_late_listed(const char *file, const char *func) {
+    return late_site_listed(file, func);
 }
 
 int moy_mem_host_late_list(moy_kmem_late_row_t *out, int max, uint32_t *lost) {

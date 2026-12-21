@@ -871,3 +871,45 @@ def test_the_mark_s_table_agrees_with_a_set_over_random_churn():
             assert sorted(r[0] for r in rows) == sorted(alive.values())
     finally:
         mm.late(0)
+
+
+# -- THE LATE CHECK (native/moy_kernel/moy_kmem.h, THE GUARDS) ---------------
+
+
+LATE_CHILD = """
+import sys
+sys.path.insert(0, %r)
+from runtime import moy_mem as mm
+mm.board_take(64)
+print("before the mark: made", flush=True)
+mm.host_mark(True)
+mm.board_take(64)
+print("after the mark: made", flush=True)
+"""
+
+
+def test_a_board_block_made_after_the_mark_stops_the_host_naming_its_site():
+    """Before the mark a MOY_LIFE_BOARD block is the start's; after it, one
+    from a site THE LATE SITES do not list stops the process and says which
+    file and function made it. Run in a process of its own: the check
+    aborts."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = str(Path(__file__).resolve().parent.parent)
+    done = subprocess.run([sys.executable, "-c", LATE_CHILD % root], capture_output=True,
+                          text=True, timeout=300, cwd=root)
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "before the mark: made" in done.stdout
+    assert "after the mark: made" not in done.stdout
+    assert "moy_mem_host.c:moy_mem_host_board_take" in done.stderr, done.stderr
+
+
+def test_the_late_sites_name_a_file_and_its_function_exactly():
+    """A listed "file:func" passes; the same function in another file, a
+    prefix of its name, or the file alone does not."""
+    assert mm.late_listed("modmoy_spine.c", "spine_alloc")
+    assert not mm.late_listed("moy_spine.c", "spine_alloc")
+    assert not mm.late_listed("modmoy_spine.c", "spine_all")
+    assert not mm.late_listed("modmoy_spine.c", "")
+    assert not mm.late_listed("moy_mem_host.c", "moy_mem_host_board_take")
