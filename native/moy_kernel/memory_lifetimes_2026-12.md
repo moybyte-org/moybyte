@@ -191,7 +191,9 @@ the Zeros' in `tests/glass/test_web.py`):
    whole suite, never a `-k` run's session.
 
 The census sees blocks of `MOY_MEM_ROW_MIN` and up, and an unowned block has
-no site. The region is one ledger entry and its blocks are its own: the
+no site. The gc heap's areas are no residue: the gc grows, frees and grows them
+again by its own rule, and their drift is `heap gc held`'s (`tools/perf_drift.py`;
+`tools/perf_pass.py`'s `RESIDUE_RULED`). The region is one ledger entry and its blocks are its own: the
 residue census reads PSRAM outside it (`moy_kernel.kalloc_sites(2)`,
 `memory_budget.md` decision 1), since a lasting block in the region is where
 it belongs. Assertion 2's lifetimes half reads THE MARK's table, which a board

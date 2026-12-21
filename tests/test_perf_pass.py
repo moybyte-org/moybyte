@@ -1160,6 +1160,14 @@ def test_residue_is_what_grew_and_what_appeared():
     assert pp.residue(start, start) == []
 
 
+def test_residue_leaves_the_gc_heaps_areas_to_their_drift():
+    """The gc heap's areas grow by the gc's rule, which `heap gc held`'s
+    drift holds: no residue."""
+    start = {"gc_try_add_heap": [2030352, 7]}
+    end = {"gc_try_add_heap": [2031312, 7], "a": [4096, 1]}
+    assert pp.residue(start, end) == ["a"]
+
+
 def test_residue_verdict_fails_both_ways():
     assert pp.residue_verdict(["a", "d"], ("a", "d")) == ([], [])
     assert pp.residue_verdict(["a", "d"], ("a", "e")) == (["d"], ["e"])

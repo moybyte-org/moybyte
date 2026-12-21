@@ -1172,10 +1172,18 @@ def ended_alive(late_rows):
     return [r for r in late_rows if r[2] in ("RUN", "BRIEF")]
 
 
+# The census sites a residue leaves out, each a growth another rule holds:
+# the gc heap's areas are its HEAP row's blocks (tools/patch_gc_ledger.py),
+# grown, freed and grown again by the gc's own rule, and their bytes are
+# `heap gc held`, whose drift tools/perf_drift.py gates against its allowance.
+RESIDUE_RULED = {"gc_try_add_heap": "heap gc held (tools/perf_drift.py)"}
+
+
 def residue(start, end):
     """The functions whose census bytes grew from `start` to `end` (a site
-    the start lacks grew from nothing), sorted."""
-    return sorted(k for k, (n, _b) in end.items() if n > (start.get(k) or (0, 0))[0])
+    the start lacks grew from nothing), sorted, less RESIDUE_RULED's."""
+    return sorted(k for k, (n, _b) in end.items()
+                  if k not in RESIDUE_RULED and n > (start.get(k) or (0, 0))[0])
 
 
 def residue_verdict(found, pinned):
