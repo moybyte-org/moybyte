@@ -243,6 +243,10 @@ class Layer:
         """It is let go (`Spine.release_closed`): what outside it refers
         back to it lets go of it, so nothing keeps it."""
 
+    def put_away(self):
+        """Nothing shows it now, and it stays built (an app with a declared
+        service, `Spine.release_closed`): what only a visit reads goes."""
+
 
 class AppLayer(Layer):
     """A registered app's surface (docs/app_api_v1.md): its pages draw through
