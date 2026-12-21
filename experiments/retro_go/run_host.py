@@ -43,7 +43,8 @@ def png(canvas, path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("roms", nargs="+")
+    ap.add_argument("roms", nargs="+",
+                    help="a ROM, or FOLDER/=ROM for one in a folder of Roms")
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--every", type=int, default=0)
     ap.add_argument("--press", action="append", default=[])
@@ -65,7 +66,9 @@ def main():
     roms = os.path.join(files_root(root), "Roms")
     os.makedirs(roms, exist_ok=True)
     for rom in args.roms:
-        shutil.copy(rom, roms)
+        sub, _, path = rom.rpartition("/=")
+        os.makedirs(os.path.join(roms, sub), exist_ok=True)
+        shutil.copy(path, os.path.join(roms, sub))
     with open(os.path.join(dst, "manifest.json")) as f:
         man = json.load(f)
     if args.wasm:

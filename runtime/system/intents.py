@@ -106,10 +106,28 @@ def item_of(kind, name):
     return None if d is None else d + "/" + _file_name(kind, name)
 
 
+def _granted(item):
+    """A file below a folder a cart's grant reads (moy_store_base.FOLDER_GRANTS:
+    Roms), in subfolders of its own as a collection keeps them a folder per
+    system: (kind, its path inside the folder), else None. No segment is
+    empty, hidden, `.` or `..`."""
+    from moy_store_base import FOLDER_GRANTS
+    top, _, rest = item.partition("/")
+    if top not in [f for _p, f in FOLDER_GRANTS] or "\\" in rest:
+        return None
+    if any(not s or s[0] == "." for s in rest.split("/")):
+        return None
+    for kind, d in _dirs().items():
+        if d == top:
+            return kind, rest
+    return None
+
+
 def split(item):
     """A user file's item as the layer's (kind, name): its folder one kind's
     and its file one that kind keeps (a note's `.md` dropped, a vault file's
-    whole name kept, a folder item's name as it is), else None."""
+    whole name kept, a folder item's name as it is), or a file in subfolders
+    of a granted folder (`_granted`), else None."""
     if not isinstance(item, str) or "://" in item:
         return None
     k = item.rfind("/")
@@ -120,7 +138,10 @@ def split(item):
         if d == folder:
             break
     else:
-        return None
+        nested = _granted(item)
+        if nested is None:
+            return None
+        return nested
     modes = _modes()
     if kind == "docs" and modes.is_whole_name(f):
         return kind, f
@@ -130,6 +151,22 @@ def split(item):
     if len(f) > len(ext) and f[-len(ext):] == ext:
         return kind, f[:-len(ext)]
     return None
+
+
+def folder_for(name):
+    """The shared folder (moy_store_base.SHARED_FOLDERS) a user file named
+    `name` belongs in, by its type: a ROM in Roms, an image in Pictures, a
+    sound in Music, text in Documents, anything else in Downloads."""
+    mime = TYPES.get(_ext(name), OCTET)
+    if mime.startswith("application/x-") and mime.endswith("-rom"):
+        return "Roms"
+    if mime.startswith("image/"):
+        return "Pictures"
+    if mime.startswith("audio/"):
+        return "Music"
+    if mime.startswith("text/") or mime == "application/json":
+        return "Documents"
+    return "Downloads"
 
 
 def mime_of(item):

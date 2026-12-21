@@ -8,8 +8,8 @@
 #include "moybyte/app.h"
 #include "moybyte/cart.h"
 
-#define MAX 128
-#define NAME 64
+#define MAX 256
+#define NAME 96
 #define ROWS 24
 #define PREFIX "Roms/"
 
@@ -20,11 +20,20 @@ static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
 };
 
+static int ends_with(const char *s, size_t n, const char *ext) {
+    size_t e = strlen(ext);
+    if (n <= e) return 0;
+    for (size_t i = 0; i < e; i++) {
+        char c = s[n - e + i];
+        if ((c >= 'A' && c <= 'Z' ? c + 32 : c) != ext[i]) return 0;
+    }
+    return 1;
+}
+
 static int system_of(const char *name) {
     size_t n = strlen(name);
     for (int i = 0; i < (int)(sizeof SYSTEMS / sizeof SYSTEMS[0]); i++) {
-        size_t e = strlen(SYSTEMS[i].ext);
-        if (n > e && strcmp(name + n - e, SYSTEMS[i].ext) == 0) return i;
+        if (ends_with(name, n, SYSTEMS[i].ext)) return i;
     }
     return -1;
 }
@@ -38,7 +47,9 @@ static void scan(void) {
         if (n >= (int32_t)sizeof path) continue;
         path[n] = 0;
         const char *name = path + sizeof PREFIX - 1;
-        if (strchr(name, '/') || system_of(name) < 0) continue;
+        // Anywhere under Roms: a collection kept a folder per system lists
+        // as it is, grouped, the listing being in order.
+        if (strlen(name) >= NAME || system_of(name) < 0) continue;
         strcpy(names[count++], name);
     }
 }
@@ -70,7 +81,7 @@ static void text(const char *s, int x, int y, int c) { moy_print(s, strlen(s), x
 MOY_EXPORT("_draw") void draw(void) {
     moy_cls(0);
     moy_rect(0, 0, 320, 12, 1);
-    text("RETRO-GO", 4, 2, 7);
+    text("RETRO", 4, 2, 7);
     if (count == 0) {
         text("No ROMs yet.", 4, 24, 7);
         text("Put .gb, .gbc and .nes files in", 4, 40, 6);
@@ -81,6 +92,15 @@ MOY_EXPORT("_draw") void draw(void) {
         int y = 16 + (i - top) * 9, s = system_of(names[i]);
         if (i == sel) moy_rect(0, y - 1, 320, 9, 2);
         text(SYSTEMS[s].system, 4, y, SYSTEMS[s].colour);
-        text(names[i], 36, y, i == sel ? 7 : 6);
+        const char *base = strrchr(names[i], '/');
+        int x = 36;
+        if (base) {                         // its folder, dim, before its name
+            moy_print(names[i], (int32_t)(base + 1 - names[i]), x, y, 5);
+            x += 8 * (int)(base + 1 - names[i]);
+            base++;
+        } else {
+            base = names[i];
+        }
+        text(base, x, y, i == sel ? 7 : 6);
     }
 }
