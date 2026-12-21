@@ -218,9 +218,13 @@ in section 2 reaches inside MicroPython's first fit.
    keeps but makes at a first use is made by `desktop_spine._lasting`; what
    a host, a canvas or a run keeps is written in place where it stands (a
    ui host's context, the touch pad's rects, a canvas's stock palette), and
-   what a run bound goes at its end. Collecting more often is no lever: a
-   collect stalls the frame it falls in, and a `gc.threshold` step cost
-   the P4's Python carts and window drag their rate (#456).
+   what a run bound goes at its end. A launch and a run's end each
+   collect once, off the play path (`Workstation.open`,
+   `Player.release_world`), so what the run and the shell keep from it is
+   made at the foot of the free space.
+   Collecting more often is no lever: a collect stalls the frame it falls
+   in, and a `gc.threshold` step cost the P4's Python carts and window drag
+   their rate (#456).
 3. `memory_budget.md` decision 8 moves big buffers off the gc heap; each lands
    in PSRAM as BUFS, so each move is checked against assertion 3.
 
