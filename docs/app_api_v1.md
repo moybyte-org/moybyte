@@ -267,7 +267,7 @@ button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
 names: the manifest field `world`, the extension `moybyte.world` and the
 cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 `RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
-binds. A console
+binds; level 11 a UI tree handler's `takes="cells"`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
