@@ -289,8 +289,8 @@ MP_DEFINE_CONST_FUN_OBJ_2(moy_gcwalk_objs_obj, moy_gcwalk_objs);
 
 // gc_refs(at, most=8) -> ((at, bytes, type name or None), ...): the live
 // blocks holding a word that points into the block at `at`, `at` 0 for the
-// VM's roots (mp_state_ctx's, as the collector scans them); None where `at`
-// is in no live block.
+// VM's roots (mp_state_ctx's, as the collector scans them; `bytes` is then
+// the root's offset in it); None where `at` is in no live block.
 static mp_obj_t moy_gcwalk_refs(size_t n_args, const mp_obj_t *args) {
     uintptr_t p = (uintptr_t)mp_obj_get_int(args[0]) << 4;
     int most = n_args > 1 ? mp_obj_get_int(args[1]) : 8;
