@@ -111,13 +111,16 @@ static size_t pg_step(size_t n) {
 // a page more than an aligned one (the room counts so, pg_room_block), but the
 // heap gives back no block's front, so a plain run holds its front, up to a
 // page, until it goes. So a run the pads lift is aligned, its gap joining the
-// free space the pads leave under it, or plain where they lift it only so;
-// one no pad lifts is plain, and asked again aligned where its front is at
-// least PG_PAD_LEAST, a gap worth having back. A smaller front stays the run's: no small block settles in a gap of
-// its own against the run, to part the free space when the run is given back.
-// Every run plain held the fronts of an idle desk's gc areas and of a paused
-// game's covers (#456). The core keeps a run's handle: its address, bit 0 set
-// for a plain run (a run starts on a page).
+// free space the pads leave under it, or plain where they lift it only so.
+// One no pad lifts is plain, and asked again aligned where its front is at
+// least PG_PAD_LEAST, a gap worth having back; the aligned run is kept only
+// where it lies in the plain block's place, since the aligned search, two
+// pages longer, may cut a bigger free block than the plain one took. A
+// smaller front stays the run's: no small block settles in a gap of its own
+// against the run, to part the free space when the run is given back. Every
+// run plain held the fronts of an idle desk's gc areas and of a paused game's
+// covers (#456). The core keeps a run's handle: its address, bit 0 set for a
+// plain run (a run starts on a page).
 #define PG_HEAD 16u
 #define PG_PLAIN 1u
 
@@ -184,8 +187,14 @@ static void *pg_run_alloc(size_t bytes) {
     void *handle = aligned ? heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM) : NULL;
     uint8_t *block = handle ? NULL : heap_caps_malloc(pg_ask(want, false), MALLOC_CAP_SPIRAM);
     if (np == 0 && block != NULL && pg_front(block) >= PG_PAD_LEAST) {
+        uint8_t *at = block;
         heap_caps_free(block);
         handle = heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM);
+        if (handle != NULL
+            && (pg_run(handle) < at || pg_run(handle) + want > at + pg_ask(want, false))) {
+            heap_caps_free(handle);
+            handle = NULL;
+        }
         block = handle ? NULL : heap_caps_malloc(pg_ask(want, false), MALLOC_CAP_SPIRAM);
     }
     while (np > 0) {

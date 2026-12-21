@@ -330,7 +330,9 @@ def test_a_board_run_holds_a_front_only_where_it_is_too_small_to_give_back():
     """A board's run the pads lift is the heap's aligned allocation, whose gap
     in front goes back to the free space the pads leave under it. One no pad
     lifts is a plain block a page longer, asked again aligned where its front
-    is at least PG_PAD_LEAST, so a run holds a front, up to a page, only where
+    is at least PG_PAD_LEAST and kept only in the plain block's place (the
+    aligned search, two pages longer, may cut a bigger free block: Doom's fit
+    on a T-Deck failed so), so a run holds a front, up to a page, only where
     it is too small to be worth having back and no small block settles in a
     gap of its own beside it. Every run plain held each gc area's front at an
     idle desk (#456). A plain run's handle carries bit 0, so its free and its
@@ -342,5 +344,6 @@ def test_a_board_run_holds_a_front_only_where_it_is_too_small_to_give_back():
     assert body.index("heap_caps_aligned_alloc(") < body.index("heap_caps_malloc(pg_ask(want, false)")
     assert "handle ? NULL :" in body, "the plain block is asked only where no aligned run is"
     assert "if (np == 0 && block != NULL && pg_front(block) >= PG_PAD_LEAST) {" in body
+    assert "pg_run(handle) < at || pg_run(handle) + want > at + pg_ask(want, false)" in body
     for fn in ("static void pg_run_free(void *handle) {", "static void pg_run_trim(void *handle,"):
         assert "pg_block(handle)" in src.split(fn, 1)[1].split("\n}\n", 1)[0], fn
