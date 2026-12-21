@@ -1709,6 +1709,10 @@ class Stage:
         `long list scroll frame` and `long list handler runs` (none is
         owed: its frames are the engine's)."""
         b = self.b
+        # the phase's functions live in the console's namespace for the rest
+        # of the session: made after a collect, they land at the foot of the
+        # gc heap's free space, not inside the run the end probe reads
+        b.pyval("__import__('gc').collect() or 1")
         self._gx(_TREE, strict=True)
         opens = []
         try:

@@ -305,6 +305,10 @@ def install(b, src):
     key = hashlib.sha256(src.encode()).hexdigest()[:12]
     if b.pyval("%r in ws._g.get('_pc_ran', ())" % key) is True:
         return True
+    # The functions live as long as the console: made after a collect, they
+    # land at the foot of the gc heap's free space, not inside the free run
+    # the board's own figures read (its heap's largest block).
+    b.pyval("__import__('gc').collect() or 1")
     if not b.pyexec(src):
         return False
     b.pyval("ws._g.setdefault('_pc_ran', []).append(%r) or 1" % key)
