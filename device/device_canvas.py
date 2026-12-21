@@ -350,6 +350,10 @@ MOY64_RGB = bytes.fromhex(
     "e6a1a1e6b9a1e6d2a1aee6a1a1e6d1a1d1e6a1b4e6b7a1e6d8a1e6e6a1cae6a1b1a1e6e68c6b4da88d7966502eccbf9f"
     "50734757382b857a6d9e936ae0582de0992dd2e02d30e02d2de08a2de0e02d8ae0512de0a72de0e02dc4e02d7871e02d"
     "dae1f2afb6c7828899585d6be6dcd38c857e393d47292929662e2e66492e2e66552e55662e3e66402e66662e60662e45")
+# The stock table as `palette` answers it: one list every canvas shares, made
+# with the module. Read-only: a caller sets a palette by assigning one.
+MOY64_TABLE = [(MOY64_RGB[i * 3], MOY64_RGB[i * 3 + 1], MOY64_RGB[i * 3 + 2])
+               for i in range(64)]
 
 
 def _rgb565(rgb):
@@ -1254,13 +1258,11 @@ class DeviceCanvas:
 
         SPEC.md 3.1 lets a cart ship its own; runtime/run/player.py reads this to
         save the current one before applying the cart's, and assigns it back on
-        exit. Built lazily from MOY64_RGB so the stock case costs nothing.
+        exit. The stock table is MOY64_TABLE, which every canvas shares;
+        assigning it back puts the canvas on the shared wire buffer again.
         """
-        if self._palette is None:
-            m = MOY64_RGB
-            self._palette = [(m[i * 3], m[i * 3 + 1], m[i * 3 + 2])
-                             for i in range(64)]
-        return self._palette
+        p = self._palette
+        return MOY64_TABLE if p is None else p
 
     @palette.setter
     def palette(self, table):
@@ -1282,6 +1284,16 @@ class DeviceCanvas:
         """
         if not table or len(table) != 64:
             return
+        if table is MOY64_TABLE:
+            # the stock table back (a run's exit): the shared buffers, so a
+            # restore makes nothing that outlives it where the gc heap stands
+            self._wire_base = _PAL565_WIRE_BUF
+            sp = self._spal
+            self._wire = (_PAL565_WIRE_BUF if sp is None
+                          else array("H", [_PAL565_WIRE_BUF[sp[i]] for i in range(64)]))
+            self._palette = None
+            self._palette_swapped()
+            return
         wire = array("H", bytearray(2 * 64))
         canonical = PAL565_WIRE is PAL565
         for i in range(64):
@@ -1296,6 +1308,9 @@ class DeviceCanvas:
         else:
             self._wire = array("H", [wire[sp[i]] for i in range(64)])
         self._palette = [tuple(c) for c in table]
+        self._palette_swapped()
+
+    def _palette_swapped(self):
         # A new table means every pal-state id learned under the old one is a
         # different colour now. Retire them and move the epoch forward so no id
         # can alias across the swap.
