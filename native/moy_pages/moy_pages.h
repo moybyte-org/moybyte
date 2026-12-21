@@ -44,7 +44,9 @@
 
 typedef struct {
     // A run: 64 KB-aligned memory for `bytes` (whole cache lines) and the
-    // tail, in a heap block of its own; NULL where the heap has none.
+    // tail, in a heap block of its own; NULL where the heap has none. What
+    // it returns is the run's handle, which every other op takes: the
+    // platform's word, never dereferenced here.
     void *(*run_alloc)(size_t bytes);
     void (*run_free)(void *run);
     // The heap's largest free block.
