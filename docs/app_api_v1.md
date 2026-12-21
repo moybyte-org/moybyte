@@ -220,6 +220,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior on a desk; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
 | `junior` | Editor Junior's field: the hero (the thing the player steers), the first open's card picture and the cart's challenges, a level each, which pick Moy's hints and earn the stars | `docs/junior_learning_2026-12.md` §8.3 |
 | `api` | the console API level the cart needs (an integer); none is the lowest | "The API level", below |
+| `read_only` | `true`: a shipped cart the Editor opens read-only, from every door (the home's Look inside, See why, a project file's return): an edit is taken back and offers Make my own, the user's own copy, which carries no flag (owner, 2026-12-20, #452). The shell's apps carry it, the games do not | `Workstation.looks_inside` |
 | `system`, `order`, `targets`, `app`, `fixture`, `seed` | the seed carts' (`system_carts/`): a system cart, its place, the targets it ships to, a shipped app's declaration, `true` for a test fixture, which only the host seeds: no console image or browser bundle carries it and no release publishes it as an official cart; and `seed: false` for an official cart no store is seeded with: the release publishes it, Get Carts installs it, and no image, browser bundle or host store carries it | §13 |
 
 ### The API level
@@ -254,7 +255,7 @@ length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 `sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
 additions the Blocks editor first used: a table's `look="peek"`, a
 button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
-`selected=`. A console
+`selected=`; level 9 the manifest's `read_only`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level

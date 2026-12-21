@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 3,
+  "version": 4,
   "title": "Music",
   "id": "moybyte.music",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Listen to internet radio stations, or to the MP3s in your Music folder.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 305,
     "app": {

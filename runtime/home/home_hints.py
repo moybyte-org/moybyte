@@ -24,7 +24,7 @@ with nothing made.
 import ui_draw as _ui_draw
 import ui_host as _ui_host
 import layout_base as _lb
-from home_grid import _VERB_HINT, PSEUDO_TILE_TYPES, VR_HINTS, VR_HINTS_DESK
+from home_grid import _VERB_HINT, PSEUDO_TILE_TYPES, VR_HINTS, VR_HINTS_DESK, CHANGES
 from widgets import rect_in as _in   # one hit-test
 
 # The strip's words and keys: the star's, the verbs' letters, the strips'
@@ -117,10 +117,12 @@ class HomeHints:
 
     def _confirm_verb(self, zone):
         """Which of the verbs `zone` the selected card's confirm does: the
-        "+ New" card's NEW, a Make card's CHANGE (it opens in the Editor),
-        else PLAY or OPEN; "" for none."""
-        if self.grid.tab == "make" and "change" in zone:
-            return "change"
+        "+ New" card's NEW, a Make card's CHANGE or LOOK INSIDE (it opens in
+        the Editor), else PLAY or OPEN; "" for none."""
+        if self.grid.tab == "make":
+            for v in CHANGES:
+                if v in zone:
+                    return v
         return zone[0] if zone[:1] in (("play",), ("open",), ("new",)) else ""
 
     def _hint_rows(self):
@@ -389,6 +391,8 @@ class HomeHints:
         if ch == _FAVOURITE_KEY:
             return self.toggle_favourite()
         v = _VERB_KEY.get(ch)
+        if v == "change" and "inside" in self.zone_verbs():
+            v = "inside"                 # C is Look inside on a shipped card
         if v == "options":
             if not self.card_verbs():
                 return False

@@ -980,12 +980,13 @@ def test_the_starter_is_made_once(tmp_path):
     assert again is not None and ws.carts.is_own(again) and os.path.isdir(again["path"])
 
 
-def test_calc_opens_in_the_editor_as_the_users_own_app(tmp_path):
+def test_calc_opens_read_only_and_make_my_own_makes_the_users_app(tmp_path):
     """Calc, the pilot of shipped apps the user makes their own (#452): the
-    Apps tab offers Change on it, and Change -- or Make's tap -- opens one
+    Apps tab offers Look inside on it, and Look inside -- or Make's tap --
+    opens Calc itself read-only, copying nothing. Make my own makes one
     copy, the user's own, however often; the shipped Calc stays as it
     shipped, and the copy is an app beside it on Apps and the desk's column,
-    not a game on Mine."""
+    not a game on Mine, with Change on it."""
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     font_scale=1, windowed=True, panel_diagonal_in=7.0)
     ship_shelf(ws, "device")
@@ -993,17 +994,23 @@ def test_calc_opens_in_the_editor_as_the_users_own_app(tmp_path):
     with open(os.path.join(calc["path"], "main.py"), "rb") as f:
         shipped = f.read()
     opened = []
-    ws.open_in_editor = lambda cart, *a, **k: opened.append(cart["path"])
+    ws.open_in_editor = lambda cart, read_only=None: opened.append(
+        (cart["path"], ws.looks_inside(cart) if read_only is None else read_only))
     g = ws.launcher
     ws.home.set_home_tab("apps")
     g.sel = [it.get("path") for it in g.items].index(calc["path"])
-    assert ws.launcher_layer.zone_verbs() == ("open", "change")
+    assert ws.launcher_layer.zone_verbs() == ("open", "inside")
     ws.home.change_selected(g)
     ws.home.set_home_tab("make")
     g.sel = [it.get("path") for it in g.items].index(calc["path"])
     ws.home.launch_selected(g)
-    assert len(opened) == 2 and len(set(opened)) == 1 and opened[0] != calc["path"], opened
-    own = next(c for c in ws.carts.all if c["path"] == opened[0])
+    assert opened == [(calc["path"], True)] * 2, opened
+    assert not any(ws.carts.is_own(c) for c in ws.carts.all)
+    ws.home.make_own(calc)
+    ws.home.make_own(calc)
+    assert len(opened) == 4 and opened[2] == opened[3] and opened[2][0] != calc["path"], opened
+    assert opened[2][1] is False
+    own = next(c for c in ws.carts.all if c["path"] == opened[2][0])
     assert ws.carts.is_own(own) and own.get("type") == "app"
     assert ws.system.get("own_copies") == {
         "moybyte.calc.moy": own["path"].rstrip("/").rsplit("/", 1)[-1]}
@@ -1018,7 +1025,7 @@ def test_calc_opens_in_the_editor_as_the_users_own_app(tmp_path):
     g.sel = [it.get("path") for it in g.items].index(own["path"])
     assert ws.launcher_layer.zone_verbs() == ("open", "change")
     ws.home.change_selected(g)
-    assert opened[-1] == own["path"] and len(opened) == 3, opened
+    assert opened[-1] == (own["path"], False) and len(opened) == 5, opened
 
 
 def test_the_users_copy_wears_the_icon_of_the_app_it_copies(tmp_path):

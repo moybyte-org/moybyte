@@ -1557,8 +1557,8 @@ class BlockEditorUI:
         A non-SD/embedded cart just validates + applies in RAM."""
         ws = self.ws
         be = self.blocks_ed
-        if not (be and ws.run.project.cart):
-            return False
+        if not (be and ws.run.project.cart) or ws.run.project.read_only:
+            return False                  # a shipped app looked inside writes nothing
         if not ws.text.takes_blocks():
             # Blocks compile to Python: a Lua or compiled cart's code is never
             # theirs to write (moy_carts.is_python).

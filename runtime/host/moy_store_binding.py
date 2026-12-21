@@ -257,6 +257,8 @@ def _entry(at, e):
     d["tags"] = [e.tags[i].value.decode("utf-8", "surrogateescape") for i in range(e.tags_n)]
     if e.animates:
         d["animates"] = True
+    if e.read_only:
+        d["read_only"] = True
     if e.broken is not None:
         d["broken"] = e.broken.decode("utf-8", "surrogateescape")
     names, lens = c.cast(e.scenes, _PV), c.cast(e.scene_n, _PS)

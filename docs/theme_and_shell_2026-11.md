@@ -2285,16 +2285,22 @@ carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
 | Mine | the kid's own carts but their apps (Apps lists those, but on the kids desk) | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13), then the app carts no app claims, the user's own among them | the app fullscreen, pushed | OPEN, and CHANGE on the user's own app or on one that opens as their own copy (`console_home.OWN_COPY`, #452) |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13), then the app carts no app claims, the user's own among them | the app fullscreen, pushed | OPEN, and CHANGE on the user's own app, LOOK INSIDE on a shipped one `console_home.INSIDE_APPS` names (Calc, #452) |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
 is Mine's, not Games'. Nor do Mine and Apps: the user's own app (a copy of
 Calc) is an app, beside the shipped one on Apps and the desk's column. CHANGE
-on a cart `OWN_COPY` names (Moy's Jump, Calc) opens the user's own copy of it,
-made on the first and remembered (`Home.own_copy`), and its desk tile wears
-its original's icon (`Home.original_id`); the shipped cart stays as
-it shipped, and the Make tab's tap on it does the same. **The selected card's verbs beyond its tap are one
+opens a cart in the Editor to change, but two kinds. On Moy's Jump it opens
+the user's own copy, made on the first and remembered (`Home.own_copy`). A
+shipped cart whose manifest says `"read_only": true` (the shell's apps, never
+the games; owner, 2026-12-20, #452) wears LOOK INSIDE instead and opens
+read-only from every door (`Workstation.looks_inside`): an edit is taken back
+on its frame, and a card says it is a Moybyte cart, with Not now and Make my
+own (`EditorApp.refuse_edit`), so a look leaves no copy behind and the
+shipped cart keeps its updates; Make my own opens the user's own copy
+(`Home.make_own`). A copy's desk tile wears its original's icon
+(`Home.original_id`), and the Make tab's tap does as CHANGE does. **The selected card's verbs beyond its tap are one
 list** (`LauncherHomeLayer.card_verbs`): its favourite star (#105), CHANGE
 with COPY beside it, and Make's DEL. Every input reaches the whole list
 (`tests/test_home_card_verbs.py`): the system menu over the home opens on it,

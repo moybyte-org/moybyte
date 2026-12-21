@@ -360,6 +360,9 @@ class CardsLayer(Layer):
     def commit_meta(self, title, author):
         """Cart info's Save: "" where it saved, else why it stays open."""
         title = title.strip()
+        if self.ws.run.project.read_only:
+            self.ws.editor_app.offer_own()
+            return ""
         if not title:
             return "Give it a title."     # never persist a blank title
         if not self.ws.run.project.commit_manifest(title=title, author=author.strip()):
@@ -371,6 +374,9 @@ class CardsLayer(Layer):
         opened on it, else why it stays open."""
         ws = self.ws
         cart = ws.run.project.cart
+        if ws.run.project.read_only:
+            ws.editor_app.offer_own()
+            return ""
         name = self._newf_filename(typed)
         if name is None:
             return "Start its name with a letter."
@@ -611,6 +617,9 @@ class CardsLayer(Layer):
             return
         if "/" in name and not _modes.is_image(name):
             self.s.files_msg = "Nothing on this console opens that file."
+            return
+        if ws.run.project.read_only:
+            ws.editor_app.offer_own()     # another app would write the file in place
             return
         # a picture and a text file open another app: at the frame's tail,
         # never inside the page's handler

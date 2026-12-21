@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 21,
+  "version": 22,
   "title": "Notes",
   "id": "moybyte.notes",
   "runtime": "python",
@@ -12,6 +12,7 @@
   ],
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 350,
     "targets": [

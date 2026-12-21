@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 4,
+  "version": 5,
   "title": "Terminal",
   "id": "moybyte.terminal",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Type commands to look around the console's files and carts, like a computer's command line.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 355,
     "app": {

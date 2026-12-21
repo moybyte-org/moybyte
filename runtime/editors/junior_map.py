@@ -282,10 +282,7 @@ class JuniorMap:
         if fl is None or not (0 <= tile < len(fl)) or fl[tile] & SOLID:
             return
         fl[tile] |= SOLID
-        cart = p.cart
-        ws = self.ws
-        if cart is not None and cart.get("path"):
-            ws.with_sd(lambda: ws.carts_store.save_flags(cart, fl))
+        p.commit_flags()
 
     # -- editing ----------------------------------------------------------------
 

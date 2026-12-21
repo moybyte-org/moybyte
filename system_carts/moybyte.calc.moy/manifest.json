@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 9,
+  "version": 10,
   "title": "Calc",
   "id": "moybyte.calc",
   "runtime": "python",
@@ -12,6 +12,7 @@
   "description": "A calculator for whole numbers. It keeps a list of your sums while it is open.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 300,
     "permissions": [

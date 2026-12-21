@@ -2745,6 +2745,7 @@ class Workstation:
         _cp = getattr(self.wm, "close_player", None)
         if _cp is not None and self.wm.desk_open():
             _cp()
+        self.run.project.read_only = self.looks_inside(self.cart)
         self.editor_app.open(self.run.project)
         self.editor = None            # rebuild over the file that raised
         self.text.set_menu_view("code")
@@ -3225,7 +3226,7 @@ class Workstation:
         self._project_return = into_project
         return True
 
-    def open_in_editor(self, cart=None):
+    def open_in_editor(self, cart=None, read_only=None):
         """Open `cart` (default: the launcher selection) in the Editor,
         landing on Config (spec Section 6). The cart is started (ready for
         PLAY) but not shown; the Editor owns its screen until PLAY runs it.
@@ -3236,12 +3237,16 @@ class Workstation:
         from the desk's Projects full screen, the Editor takes its screen
         and its back gives it back (`WindowedWM.hand_screen`). A cart
         that arrived as files is asked first (`Notices.ask_first`), as its
-        launch is: the Editor starts it."""
+        launch is: the Editor starts it. `read_only`: the project writes
+        nothing and an edit is taken back (`ProjectStore.read_only`); None,
+        every door's default, is `looks_inside`'s answer."""
         if cart is None:
             cart = self.launcher.selected()
+        if read_only is None:
+            read_only = self.looks_inside(cart)
         if open_guard.refuse(self, cart):
             return                      # the page this console serves is editing it
-        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart)):
+        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart, read_only)):
             return
         wm = self.wm
         back = None
@@ -3256,6 +3261,7 @@ class Workstation:
             # cart lands on rather than opening the Editor over an empty project.
             self.spine.play(self.launcher_layer)
             return
+        self.run.project.read_only = read_only
         self.editor_app.open(self.run.project)
         if projects:
             # A full-screen Projects hands its screen to the Editor (owner,
@@ -3263,6 +3269,18 @@ class Workstation:
             wm.hand_screen("projects", "menu", self.home.open_projects)
         if back is not None:
             self._editor_from = back + (frozenset(wm.window_kinds()),)
+
+    def looks_inside(self, cart):
+        """Whether the Editor opens `cart` read-only (`ProjectStore.read_only`):
+        a cart whose manifest says so (`"moybyte": {"read_only": true}`, the
+        shell's apps), not the user's own (`CartManager.is_own`: a copy
+        never carries the flag), on a store that manages projects, whatever
+        door opens it -- Look inside, See why after a crash, a project
+        file's return (owner, 2026-12-20, #452). The games are there to be
+        changed and carry no flag."""
+        return (bool(getattr(self, "can_manage", True))
+                and (cart or {}).get("read_only") is True
+                and not self.carts.is_own(cart))
 
     def editor_closed(self):
         """The Editor's window closed (its X): an Editor the console-mode
