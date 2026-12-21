@@ -1426,6 +1426,10 @@ def stage_native(board_dir, root=ROOT, quiet=False):
         lines.append("list(APPEND MICROPY_CPP_DEF_EXTRA %s=%d)" % (define, v))
     for define, v in lease_defines(board_dir):
         lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
+    if any(m == "moy_lua" for m, _src in mods):
+        # A unit that probes for the VM's headers fails where they are
+        # missing (native/moy_app/moy_app_lua.c).
+        lines.append("target_compile_definitions(usermod INTERFACE MOY_HAS_LUA=1)")
     pub = lua_pub_define()
     if pub is not None:
         lines.append('target_compile_definitions(usermod INTERFACE "MOY_CODE_LUA_PUB=%s")' % pub)
