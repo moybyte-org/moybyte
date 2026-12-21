@@ -490,3 +490,19 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
     assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
                                "/f/x.nes") is None
+
+
+def test_a_rom_in_a_folder_of_its_own_names_its_file():
+    """A collection kept a folder per system opens as it is: a file in
+    subfolders of a folder a cart's grant reads (Roms) names its path
+    there, and nowhere else does a path go below a kind's folder."""
+    assert I.split("Roms/Game Boy Color/ZELDA.GBC") == ("roms", "Game Boy Color/ZELDA.GBC")
+    assert I.split("Roms/nes/a/thwaite.nes") == ("roms", "nes/a/thwaite.nes")
+    assert I.split("Roms/x.gbc") == ("roms", "x.gbc")
+    for bad in ("Roms/a/../b.gb", "Roms/.hidden/x.gb", "Roms//x.gb", "Documents/a/b.md"):
+        assert I.split(bad) is None, bad
+
+
+def test_a_file_goes_to_the_folder_of_its_type():
+    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f")] == [
+        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads"]

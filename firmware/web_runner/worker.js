@@ -37,8 +37,9 @@
 //   {t:"kept", state}    the page's answer to {t:"keep"}: "granted" | "denied"
 //   {t:"carts"}          list the cart folders (the export picker)
 //   {t:"export", cart}   zip one cart out of the VFS
-//   {t:"import", name, buf}  a dropped file into the store: an MP3 (Music), a .moy zip, or a
-//                        PICO-8 .p8 / .p8.png, which is CONVERTED first (#194)
+//   {t:"import", name, buf}  a dropped file into the store: an MP3 (Music), a .moy zip, a
+//                        PICO-8 .p8 / .p8.png, which is CONVERTED first (#194), or
+//                        any other file, into its shared folder (a ROM into Roms)
 //   {t:"edit", cart, tab}  open a cart in the Editor (the import report's
 //                        action); `tab` optionally lands on paint/map/music
 //   {t:"open", cart}     play a cart the console holds, as ?cart= does at boot
@@ -133,6 +134,7 @@ let mp = null, step = null, applyEvents = null, assets = null, reload = null;
 // The drop's and the export's Python entry points (#194), bound at boot like
 // the rest.
 let importP8Json = null, p8Target = null, importArchiveJson = null, exportCart = null, dropKind = null;
+let dropFile = null;
 let editCart = null, openCart = null, stateJson = null;
 let wantAssets = false;   // an assets request that arrived before the VM was up
 let idleCollect = null;
@@ -1175,6 +1177,25 @@ async function importSong(name, buf) {
     return "added " + kept + " to your music";
 }
 
+// A user file into its shared folder, as the VM names it (web_boot.drop_file_json):
+// kept in the files store, which the sweep cannot carry a binary file to, and
+// written into the VFS, so the console has it now. A page a board serves
+// keeps no files of its own.
+async function importFile(name, buf) {
+    if (mode === "board") throw new Error("a file goes onto the console from the console");
+    if (!dropFile) throw new Error("this console cannot import files yet");
+    const s = opfsStores.files;
+    if (!s) throw new Error("this browser keeps no files");
+    const t = JSON.parse(dropFile(String(name || "")));
+    if (t.error) throw new Error(t.error);
+    const bytes = new Uint8Array(buf);
+    const kept = await opfsSerial(() => store.keepFile(s, t.folder, t.name, bytes));
+    if (!kept) throw new Error("a file cannot be named " + t.name);
+    mkdirs(dirOf(t.path));
+    mp.FS.writeFile(t.path, bytes);
+    return "added " + kept + " to " + t.folder;
+}
+
 // Which importer a dropped file goes to: the VM's call, from its name and
 // its first bytes (web_boot.drop_kind).
 function dropped(name, buf) {
@@ -1901,7 +1922,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
         + "wifi_poll_json, wifi_wants_poll, wifi_ack_json, wifi_moved, "
         + "services_json, carts_poll_json, carts_event_json, "
-        + "import_p8_json, p8_target_json, import_archive_json, export_cart, drop_kind, "
+        + "import_p8_json, p8_target_json, import_archive_json, export_cart, drop_kind, drop_file_json, "
         + "edit_cart, open_cart, state_json, pcm_addr, "
         + "term_enable, term_poll_json, term_feed, term_state, "
         + "live_pump, live_feed, live_state, live_hints, official_hint, store_pulled");
@@ -1929,6 +1950,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     importArchiveJson = mp.globals.get("import_archive_json");
     exportCart = mp.globals.get("export_cart");
     dropKind = mp.globals.get("drop_kind");
+    dropFile = mp.globals.get("drop_file_json");
     editCart = mp.globals.get("edit_cart");
     openCart = mp.globals.get("open_cart");
     stateJson = mp.globals.get("state_json");
@@ -3806,6 +3828,9 @@ self.onmessage = async (ev) => {
                 const kind = dropped(m.name, m.buf);
                 if (kind === "song") {
                     const s = await importSong(m.name, m.buf);
+                    self.postMessage({ t: "imported", ok: true, s: s });
+                } else if (kind === "file") {
+                    const s = await importFile(m.name, m.buf);
                     self.postMessage({ t: "imported", ok: true, s: s });
                 } else if (kind === "p8") {
                     const r = await importP8(m.name, m.buf);

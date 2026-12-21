@@ -42,7 +42,7 @@ EXPORTS = (
     "probeMode", "requestPersistence", "storageNote", "CHANNEL_DIR_PREFIX", "channelNav",
     # the stores
     "openStore", "applyOps", "readAll", "seed", "removeFile",
-    "songs", "songFile", "keepSong",
+    "songs", "songFile", "keepSong", "keepFile",
     "commitInstall", "recoverInstalls", "writeRecord", "readRecord",
     "commitWritten", "dropWritten", "readWritten",
 )

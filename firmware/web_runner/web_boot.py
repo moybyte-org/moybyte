@@ -982,10 +982,10 @@ def start_edit(name, tab=None, play=False):
 def drop_kind(name, head_json):
     """What a file dropped on the page is, from its name and its first bytes
     (`head_json`, a JSON list of them): "song" for one Music keeps
-    (moy_sync.local_song), "p8" for a PICO-8 cart, else "archive" (a `.moy`
-    export, a zip). A text cart is known by its name, a `.p8.png` by its
-    bytes too: a BBS cart saved by a person is named anything, and the only
-    other thing the page imports is a zip, so a PNG is a cart attempt and
+    (moy_sync.local_song), "p8" for a PICO-8 cart, "archive" for a `.moy`
+    export or a zip, else "file", a user file `drop_file_json` places. A
+    text cart is known by its name, a `.p8.png` by its bytes too: a BBS cart
+    saved by a person is named anything, so a PNG is a cart attempt and
     `png_problem` says so kindly when it is a holiday photo."""
     import moy_sync
     base = name.rsplit("/", 1)[-1]
@@ -994,8 +994,28 @@ def drop_kind(name, head_json):
     low = base.lower()
     if low.endswith(".p8") or low.endswith(".p8.png"):
         return "p8"
+    head = bytes(json.loads(head_json))
     import p8_writer
-    return "p8" if p8_writer.looks_like_png(bytes(json.loads(head_json))) else "archive"
+    if p8_writer.looks_like_png(head):
+        return "p8"
+    if low.endswith(".moy") or low.endswith(".zip") or head[:4] == b"PK\x03\x04":
+        return "archive"
+    return "file"
+
+
+def drop_file_json(name):
+    """Where a user file dropped as `name` goes: {"folder": its shared folder
+    (intents.folder_for), "name": the file's, "path": its path in the VFS},
+    or {"error": why} for a name the files store keeps no file under."""
+    import moy_sync
+    from intents import folder_for
+    from moy_store_base import files_root
+    base = name.rsplit("/", 1)[-1]
+    folder = folder_for(base)
+    if moy_sync.local_segs(moy_sync.FILES_ROOT_ID, folder + "/" + base) != 2:
+        return json.dumps({"error": "a file cannot be named " + base})
+    return json.dumps({"folder": folder, "name": base,
+                       "path": files_root(web_vfs.CARTS) + "/" + folder + "/" + base})
 
 
 def p8_target_json(name, root):
