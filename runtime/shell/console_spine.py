@@ -523,6 +523,7 @@ class Spine:
         ws._apps_by_id[k] = slot
         ws._content_layers.pop(k, None)
         ws._app_hosts.pop(k, None)
+        ws.bar_layer.forget_app(k)
         rc = getattr(ws.wm, "root_ctx", None)
         if rc is not None:
             rc.app_layouts.pop(k, None)
