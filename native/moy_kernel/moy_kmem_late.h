@@ -148,6 +148,9 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     "moy_theme.c:moy_theme_install",
     // a ui instance's kept-paint rings, made at its first context that keeps
     "moy_ui_api_kept.c:kept_mem",
+    // the main ui instance's text-edit table (each field's undo and dropped
+    // typing), made at the first focus on a text field, once, in the region
+    "moy_ui_api_table.c:edit_of",
     // the spine's tables and settings rows: a row's table grows when an
     // install adds a record, at any time
     "modmoy_spine.c:spine_alloc",
