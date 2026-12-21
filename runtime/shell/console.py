@@ -3585,8 +3585,10 @@ class Workstation:
         # A surface that follows an async state draws again when it moved
         # (`Layer.moved`): Settings' Bluetooth scan, System log and USB drive,
         # the task manager's rows. A static wallpaper would otherwise close the
-        # redraw gate after the first frame and hide what moved.
-        if top is not None and top.moved():
+        # redraw gate after the first frame and hide what moved. Only where
+        # the glass shows it: a minimised or covered window is not drawn, so
+        # the frame it owes would never come and the gate would never close.
+        if top is not None and top.moved() and self.wm.glass_shows(kind):
             return True
         # A verbs page the last painted frame drew coasts on a fling or eases
         # on a glide (`api_moving`): its next frame is due with nothing dirty.

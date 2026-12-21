@@ -549,6 +549,11 @@ class FullscreenStackWM:
         self._ensure_stack()
         return self._cache_overlay
 
+    def glass_shows(self, kind):
+        """Whether the glass shows surface `kind` where it is the stack's top:
+        a full-screen stack draws its top."""
+        return True
+
     def visible_stack(self):
         """The full z-ordered stack, bottom -> top: content, overlays, cursor. Memoized."""
         self._ensure_stack()
