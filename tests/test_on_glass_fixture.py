@@ -96,10 +96,13 @@ class _FakeBoard:
     def pyval(self, expr, timeout=30.0, strict=False):
         """The store helpers `session()` calls (push_cart.STORE), answered from
         a list of folders: `_folders` lists them with their marks, `_remove`
-        removes the ones it names, `_mark` marks one."""
+        removes the ones it names, `_mark` marks one; and push_cart.install's
+        own asks."""
         self.calls.append(("pyval", timeout))
         if "_pc_ran" in expr:                 # push_cart.install's ask and note
             return 1 if "append" in expr else False
+        if expr == "__import__('gc').collect() or 1":   # ...and its collect first
+            return 1
         if expr == push_cart.CONSENT_READ:
             text = None if self.row is None else json.dumps(self.row)
             return (text, json.loads(json.dumps(self.ram)),
