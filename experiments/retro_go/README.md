@@ -27,6 +27,7 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
 | `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
 | `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes |
+| `port/moy_rg_display.c` | Retro-Go's `rg_display.c` with its frame submit replaced: the frame scaled to fit (nearest, aspect kept) and converted to RGB565 in one pass on the emulator's thread, straight into the window surface, in place of its display task's pixel-at-a-time path through the SDL2 driver and a whole-canvas copy |
 | `port/moy_task.c`, `port/moy_rg_system.c` | on a chip, Retro-Go's task messages blocking on the SDK's mutexes, in place of its SDL2 target's, which poll with `SDL_Delay(1)`: a board's sleep is whole scheduler ticks, and the polls held each frame tens of milliseconds |
 | `port/step_coro.c`, `port/sp.s` | the step in wasm: coroutines under Binaryen's Asyncify, each on a C stack of its own |
 | `port/moy_files.c` | on a chip, the cart's own files as read-only POSIX files over `moy_read`, linked with `--wrap` (a compiled game has no file root) |

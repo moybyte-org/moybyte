@@ -56,12 +56,14 @@ def sources(core, wasm):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
     files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
-    # On a chip, rg_system.c comes in through port/moy_rg_system.c.
+    # rg_display.c comes in through port/moy_rg_display.c, and on a chip
+    # rg_system.c through port/moy_rg_system.c.
+    files.remove(os.path.join(RG, "rg_display.c"))
     if not wasm:
         files.remove(os.path.join(RG, "rg_system.c"))
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
-    own = ["moy_sdl.c", "main_core.c"] + (WASM if wasm else NATIVE)
+    own = ["moy_sdl.c", "moy_rg_display.c", "main_core.c"] + (WASM if wasm else NATIVE)
     return files + [os.path.join(PORT, f) for f in own]
 
 
