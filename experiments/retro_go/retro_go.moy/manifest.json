@@ -17,8 +17,7 @@
   "moybyte": {
     "type": "game",
     "permissions": [
-      "files:roms",
-      "full_access"
+      "files:roms"
     ],
     "handles": [
       "application/x-gameboy-rom",
