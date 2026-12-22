@@ -75,7 +75,7 @@
           "host",
           "esp32p4"
         ],
-        "memory": 256,
+        "memory": 128,
         "wasm": "browser"
       }
     },

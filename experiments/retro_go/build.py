@@ -177,8 +177,16 @@ def build_gba(chip, out):
     return subprocess.call(cmd, cwd=ROOT)
 
 
+# The RV32 recompiler in the interpreter's interface's place, on the P4; its
+# platform half (rv32rec_esp.c) is port/ps1.c's, over the console's code
+# mappings.
+PCSX_REC = ["rv32rec/" + f for f in (
+    "rv32rec.c", "rv32rec_gen.c", "rv32rec_decode.c", "rv32rec_rvc.c", "rv32rec_gte.c")]
+
+
 def ps1_sources(chip):
-    files = [os.path.join(PCSX, f) for f in PCSX_CORE + PCSX_INTERP]
+    files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
+        PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
     own = ["ps1.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     return files + [os.path.join(PORT, f) for f in own]
 
@@ -204,19 +212,26 @@ def ps1_flags(chip):
     return ["-DHAVE_LIBRETRO", "-DHAVE_NO_LANGEXTRA", "-DNO_FRONTEND", "-DNO_DYLIB",
             "-DGPU_UNAI", "-DGPU_UNAI_NO_OLD", "-DUSE_GPULIB=1", "-DGPULIB_USE_MMAP=1",
             "-DREARMED", "-DBUILTIN_GPU=unai", "-DUSE_MINIZ", "-DP_HAVE_MMAP=0",
-            "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0", "-DDRC_DISABLE",
+            "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
-            "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL",
+            "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
             "-fno-exceptions", "-fno-rtti", "-include", "stdio.h", "-w"] + [
-                "-I" + d for d in inc]
+                "-I" + d for d in inc] + (
+        [P4_ISA, "-DRV32REC", "-DRV32REC_CODE_KB=8192", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+         "-Dstrcasestr=ps1_strcasestr"]
+        if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
+        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
 
 
 def build_ps1(chip, out):
-    """The PlayStation module (its interpreter for now)."""
+    """The PlayStation module: the RV32 recompiler on a P4, relocated as
+    GBA's is, the interpreter elsewhere."""
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    if chip == "esp32p4":
+        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
     return subprocess.call(cmd, cwd=ROOT)
 
 
@@ -268,6 +283,14 @@ def build_gba_wasm(out):
     return 0
 
 
+def build_ps1_wasm(out):
+    """The PlayStation module in wasm: the core's interpreter."""
+    if clang(out, ps1_flags("wasm") + ps1_sources("wasm"), "ps1") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
 def build_wasm(core, out):
     raw = out + ".raw"
     if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)],
@@ -295,7 +318,14 @@ def main():
         if name == "library":
             r = build_library(os.path.join(CART, "main.wasm"))
         elif name == "ps1":
-            r = build_ps1(args.chip, os.path.join(CART, "ps1.%s.elf" % args.chip))
+            if not os.path.isdir(PCSX):
+                sys.exit("no pcsx-esp32: run fetch.sh first")
+            if args.chip == "wasm":
+                r = build_ps1_wasm(os.path.join(CART, "ps1.wasm"))
+            elif args.chip == "esp32s3":
+                continue                # no PlayStation on an S3 (README.md)
+            else:
+                r = build_ps1(args.chip, os.path.join(CART, "ps1.%s.elf" % args.chip))
         elif name == "gba":
             if not os.path.isdir(GPSP):
                 sys.exit("no gpSP: run fetch.sh first")

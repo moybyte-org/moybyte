@@ -32,7 +32,7 @@ The library (main.wasm) and the port's own files in port/ are Moybyte's,
 under the GNU General Public License, version 2 or any later version, so
 each module may take them under its own licence.
 
-The source of every module is the folder this cart is built in: Retro-Go
-gpSP and pcsx-esp32 at the commits its fetch.sh pins, with its moybyte.patch and
-gpsp.patch applied, and the port in its port/ folder, built by its
+The source of every module is the folder this cart is built in: Retro-Go,
+gpSP and pcsx-esp32 at the commits its fetch.sh pins, with its
+moybyte.patch and gpsp.patch applied, and the port in its port/ folder, built by its
 build.py.

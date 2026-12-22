@@ -43,6 +43,66 @@ static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
     free(ptr);
 }
 
+// -- the recompiler's code: one code mapping (moy_umode.h, THE CODE) ----------
+#ifdef RV32REC
+#include <strings.h>
+#include <sys/mman.h>
+#include <time.h>
+
+#include "moybyte/os.h"
+
+static void *g_code_map;
+static size_t g_code_len;
+
+// The recompiler's one code cache, 256-aligned for its cache-line work.
+void *rv32rec_exec_alloc(size_t size) {
+    g_code_len = size + 256u;
+    void *m = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m == MAP_FAILED) {
+        return NULL;
+    }
+    g_code_map = m;
+    return (void *)(((uintptr_t)m + 255u) & ~(uintptr_t)255u);
+}
+
+void rv32rec_exec_free(void *code) {
+    (void)code;
+    if (g_code_map != NULL) {
+        munmap(g_code_map, g_code_len);
+        g_code_map = NULL;
+    }
+}
+
+int rv32rec_exec_publish(void *code, size_t size) {
+    return moy_code_publish(code, size) == 0;
+}
+
+// The core looks game names up with strcasestr, which the chip's libc lacks
+// (build.py names it this on the P4).
+char *ps1_strcasestr(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; *hay; hay++) {
+        if (strncasecmp(hay, needle, n) == 0) {
+            return (char *)hay;
+        }
+    }
+    return n == 0 ? (char *)hay : NULL;
+}
+
+// libgcc's own takes a table by an absolute address, which a module (a
+// shared object) cannot hold; Zbb's clz makes it two instructions.
+__attribute__((used)) int __clrsbsi2(int a) {
+    unsigned u = (unsigned)(a < 0 ? ~a : a);
+    return u == 0 ? 31 : __builtin_clz(u) - 1;
+}
+
+int64_t rv32rec_now_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+#endif
+
 // -- the core's environment ----------------------------------------------------
 
 static void core_log(enum retro_log_level level, const char *fmt, ...) {
