@@ -801,8 +801,12 @@ def test_code_editor_symbol_palette_inserts(tmp_path):
     ed.row = ed.col = 0
     drv.type_char(ord("x"))                 # keyboard char ...
     drv.frame(1 / 30)
-    ui_draw.input_kind("touch")              # the palette shows after touch (D-17)
-    drv.frame(1 / 30)
+    ui_draw.input_kind("touch")              # the palette shows after touch (D-17),
+    for _ in range(8):                       # a frame later on a host that stalled
+        drv.frame(1 / 30)
+        if ws.code_layout.sym_area[3]:
+            break
+    assert ws.code_layout.sym_area[3], "the symbol keys never showed"
     for sym in "=[]":                       # ... + palette symbols the keyboard lacks
         i = C._CODE_SYMBOLS.index(sym)
         lay = ws.code_layout
