@@ -16,6 +16,14 @@ says it holds it. Its START names the file by its hash's first bytes, and a
 guest without those bytes does not launch, so the match ends rather than
 playing two games.
 
+A disc's sheet (`.cue`) is its tracks too (`parts`): the lobby names the
+sheet, and its size and hash are those of the sheet and every track file it
+names beside it, in its order, so two consoles never start on different
+tracks under one sheet. A guest without them is sent the sheet and then
+each track it lacks, one beam a file, asked once; each track lands under
+the name the sheet gives it, and a guest holding a different file of a
+track's name cannot take the disc.
+
 Only a file in a folder a cart's grant reads (moy_store_base.FOLDER_GRANTS:
 Roms), at most one folder down (`Roms/<system>/<name>`), is a lobby's file,
 so a host cannot name, or land, a guest's file anywhere else.
@@ -34,6 +42,8 @@ HASH = 32                   # moy_match.h's MOY_MATCH_FILE_HASH: a SHA-256
 START_HASH = 8              # ...and MOY_MATCH_START_HASH, its prefix START carries
 ITEM_MAX = 64               # ...its MOY_MATCH_FILE
 RETRY_MS = 3000             # a beam that ended without the file is tried again after this
+CUE_MAX = 16384             # a disc's sheet, at most
+NAME_MAX = 96               # ...and a track's name in it
 
 
 def _since(now, then):
@@ -81,20 +91,78 @@ def item_of(root, path):
     return item if ok_item(item) else None
 
 
-def digest(path):
-    """The file's SHA-256, None where it cannot be read."""
-    import moy_play
+def cue_files(text):
+    """The file names a disc's sheet names, in its order, each once: None
+    where one is no plain name beside the sheet."""
+    out = []
+    for line in text.split("\n"):
+        line = line.strip()
+        if line[:5].upper() != "FILE ":
+            continue
+        rest = line[5:].strip()
+        if rest[:1] == '"':
+            k = rest.find('"', 1)
+            name = rest[1:k] if k > 0 else ""
+        else:
+            k = rest.rfind(" ")
+            name = rest[:k].strip() if k > 0 else rest
+        if not name or name[:1] == "." or "/" in name or "\\" in name or len(name) > NAME_MAX:
+            return None
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def parts(path):
+    """The files the lobby's file at `path` is: itself, and after a disc's
+    sheet the tracks it names beside it. None for a sheet that cannot be
+    read, names none, or names a file anywhere else."""
+    if path[-4:].lower() != ".cue":
+        return [path]
     try:
-        return unhexlify(moy_play.sha(path))
+        with open(path, "rb") as f:
+            text = f.read(CUE_MAX + 1)
+    except OSError:
+        return None
+    names = cue_files(str(text, "utf-8", "replace")) if len(text) <= CUE_MAX else None
+    if not names:
+        return None
+    folder = path[:path.rfind("/") + 1]
+    return [path] + [folder + n for n in names]
+
+
+def digest(path):
+    """The SHA-256 of the lobby's file at `path`: the file's own, or for a
+    disc's sheet that of its parts' hashes in their order. None where one
+    cannot be read."""
+    import moy_play
+    ps = parts(path)
+    if not ps:
+        return None
+    try:
+        ds = [unhexlify(moy_play.sha(p)) for p in ps]
     except (OSError, ValueError):
         return None
+    if len(ds) == 1:
+        return ds[0]
+    import hashlib
+    return hashlib.sha256(b"".join(ds)).digest()
 
 
-def _size(path):
+def _stat(path):
     try:
         return os.stat(path)[6]
     except OSError:
         return None
+
+
+def _size(path):
+    """The bytes of the lobby's file at `path`, its parts together."""
+    ps = parts(path)
+    if not ps:
+        return None
+    sizes = [_stat(p) for p in ps]
+    return None if None in sizes else sum(sizes)
 
 
 def find(root, item, size, want):
@@ -130,6 +198,9 @@ class LobbyFile:
         self.checked = None         # GUEST: (item, size, hash) last looked for
         self.beam_at = None         # the tick a beam for it last ended, or None
         self.beaming = False        # ...a beam for it is under way
+        self.parts = None           # HOST: the files it is (a disc's sheet, then its tracks)
+        self.at = 0                 # ...the one its next beam sends
+        self.sheet = None           # GUEST: a disc's sheet as it landed, its tracks to come
 
     def host(self, ws, cart):
         """The host's lobby named for `cart`'s file (`opened`), where it was
@@ -145,6 +216,7 @@ class LobbyFile:
             m.lobby_file(None, 0, None)
             return False
         self.path, self.hash = path, h
+        self.parts = _op(ws, lambda: parts(path))
         m.lobby_file(item, size, h)
         return True
 
@@ -177,8 +249,11 @@ class LobbyFile:
                 or beam.role() is not None
                 or _since(self.link._ticks_ms(), self.beam_at) < RETRY_MS):
             return
-        self.beaming = beam.lobby_send(ws, self.path, lob.guest_mac)
-        if not self.beaming:
+        ps = self.parts or [self.path]
+        self.beaming = beam.lobby_send(ws, ps[self.at % len(ps)], lob.guest_mac)
+        if self.beaming:
+            self.at += 1                # a disc: the next beam sends the part after
+        else:
             self.beam_at = self.link._ticks_ms()
 
     def _guest(self, ws, lob, beam):
@@ -190,7 +265,7 @@ class LobbyFile:
         if want != self.checked:
             # A file named (or named again): this console's copy looked for.
             self.checked = want
-            self.path, self.hash = None, None
+            self.path, self.hash, self.sheet = None, None, None
             root = files_root(ws.carts_root) if getattr(ws, "carts_root", None) else None
             got = None
             if root is not None and ok_item(lob.file):
@@ -203,6 +278,17 @@ class LobbyFile:
         if self.path is not None or self.beaming or beam.role() is not None or into is None \
                 or _since(self.link._ticks_ms(), self.beam_at) < RETRY_MS:
             return
+        # A disc whose sheet landed: the tracks it names that this console
+        # lacks, each under its own name beside the sheet. With none left to
+        # take and the hash still another, this console holds a different
+        # file of a track's name, and takes no more.
+        names = None
+        if self.sheet is not None:
+            names = _op(ws, lambda: [p[p.rfind("/") + 1:] for p in (parts(self.sheet) or ())[1:]
+                                     if _stat(p) is None])
+            if not names:
+                return
+            into = self.sheet[len(files_root(ws.carts_root)) + 1:]
 
         def landed(item):
             self.beaming = False
@@ -217,10 +303,12 @@ class LobbyFile:
             if item is None:
                 return
             root = files_root(ws.carts_root)
-            path = root + "/" + item
+            path = self.sheet or root + "/" + item
             if _op(ws, lambda: digest(path)) == want[2]:
                 self.path, self.hash = path, want[2]
                 m.lobby_has(True)
-        self.beaming = beam.lobby_receive(ws, lob.host_mac, into, landed)
+            elif path[-4:].lower() == ".cue":
+                self.sheet = path
+        self.beaming = beam.lobby_receive(ws, lob.host_mac, into, landed, names)
         if not self.beaming:
             self.beam_at = self.link._ticks_ms()

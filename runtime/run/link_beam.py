@@ -345,6 +345,7 @@ class Beam:
         self.t0 = self.d0 = None    # the progress's first look: tick and bytes
         self.into = None            # a lobby's file: its item, where it lands
         self.landed = None          # ...told the item it landed as, or None
+        self.names = None           # ...a disc's tracks: the names it takes, each as itself
         self.said_at = None
         self.line = None            # the progress last said
         self.bps = None             # the measured rate, bytes/s
@@ -498,13 +499,16 @@ class Beam:
         where it could not start, said."""
         return self.send_file(ws, path, to=mac)
 
-    def lobby_receive(self, ws, mac, item, landed):
+    def lobby_receive(self, ws, mac, item, landed, names=None):
         """Take the lobby's file from its host `mac` alone, without asking
         once its person says yes, into `item` of the person's files (beside
         it as `name_2.ext` where that name is taken): `landed(item)` with the
         item it landed as, `landed(False)` where the person said no, or
-        `landed(None)` where it did not land. False where it could not
-        start, said."""
+        `landed(None)` where it did not land. With `names` (a disc's tracks
+        this console lacks, link_file.py) the file offered is taken only
+        where its name is one of them, unasked, its person having said yes
+        to the sheet, and lands under that name in `item`'s folder. False
+        where it could not start, said."""
         if self._start(ws, "RECEIVE", lobby=True) is not None:
             return False
         self._sweep(ws)
@@ -513,14 +517,16 @@ class Beam:
             self._let_go(ws)
             _say(ws, "Can't receive", "This console has no radio link", "warn")
             return False
-        self.into, self.landed = item, landed
+        self.into, self.landed, self.names = item, landed, names
+        if names is not None:
+            self.answer = True
         return True
 
     def _told(self, item):
         """A lobby's file told where it landed (None: nowhere; False: its
         person said no), once."""
         landed, self.landed = self.landed, None
-        self.into = None
+        self.into = self.names = None
         if landed is not None:
             landed(item)
 
@@ -576,6 +582,9 @@ class Beam:
                     self._end(ws)
                     _say(ws, "No room", "%s needs %s" % (short, size_text(need)), "warn")
                     return
+            if self.names is not None and safe_name(title) not in self.names:
+                self._end(ws)           # a part of the disc this console holds
+                return
             self._ask(ws, short, peer, size, what)
             return
         self._close_question(ws)
@@ -879,6 +888,8 @@ class Beam:
         else:
             into = self.into
             k = into.rfind("/") if into else -1
+            if into and self.names is not None:
+                into = into[:k + 1] + safe_name(title)
             sub, want = (into[:k], safe_name(into[k + 1:])) if into else (ARRIVALS, safe_name(title))
 
             def _keep():

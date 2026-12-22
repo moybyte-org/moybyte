@@ -115,7 +115,8 @@ screen) reads its ROM and no other file (no save, state, settings or BIOS
 a console happens to hold) and its wall clock stands at
 `MOY_RG_MATCH_TIME`, which pins the Game Boy Color's RTC. The match starts
 on the host's ROM: the console's lobby names it, the guest finds its own
-copy of the same bytes or is beamed them (`runtime/run/link_file.py`), and
+copy of the same bytes or is beamed them (`runtime/run/link_file.py`; a
+disc's `.cue` is hashed and beamed with every track it names), and
 START re-runs the cart's module on both from a fresh boot.
 
 **Multiplayer.** The library's first row turns its list to a match's: Join a

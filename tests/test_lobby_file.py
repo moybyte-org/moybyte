@@ -157,6 +157,75 @@ def test_a_copy_whose_whole_hash_differs_is_not_the_host_s(tmp_path, monkeypatch
     assert b.lobby_info().file_want and not a.lobby_info().guest_ready
 
 
+CUE = "Roms/ps1/disc.cue"
+SHEET = ('FILE "disc (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n'
+         'FILE "disc (Track 2).bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n')
+
+
+def _disc(ws, seeds=(11, 12), sheet=SHEET):
+    """A disc under `ws`'s Roms/ps1: its sheet and the two tracks it names."""
+    folder = os.path.dirname(ws.carts_root) + "/files/Roms/ps1"
+    os.makedirs(folder, exist_ok=True)
+    with open(folder + "/disc.cue", "w") as f:
+        f.write(sheet)
+    for k, seed in enumerate(seeds):
+        if seed is not None:
+            with open(folder + "/disc (Track %d).bin" % (k + 1), "wb") as f:
+                f.write(random.Random(seed).randbytes(30000 + 5000 * k))
+    return folder + "/disc.cue"
+
+
+def test_a_disc_is_its_sheet_and_its_tracks(tmp_path):
+    """A PlayStation disc's `.cue` names its tracks beside it: the lobby's
+    file is all of them, so a guest holding the same sheet over a different
+    track is not ready, and its own track is left as it was."""
+    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
+    sheet = _disc(wsa)
+    theirs = _disc(wsb, seeds=(11, 99))
+    track2 = os.path.dirname(theirs) + "/disc (Track 2).bin"
+    before = _bytes(track2)
+    assert link_file.parts(sheet) == [sheet, os.path.dirname(sheet) + "/disc (Track 1).bin",
+                                      os.path.dirname(sheet) + "/disc (Track 2).bin"]
+    assert link_file._size(sheet) == len(SHEET) + 30000 + 35000
+    assert link_file.digest(sheet) != link_file.digest(theirs)
+    _host(a, b, clock, wsa, wsb, sheet)
+    assert a.lobby_info().file == CUE and a.lobby_info().file_size == len(SHEET) + 65000
+    assert tlb._run(a, b, wsa, wsb, clock, 500, until=lambda: b.lobby_info().file_want)
+    assert tlb._run(a, b, wsa, wsb, clock, 5000, until=lambda: wsb.confirm.open)
+    wsb.confirm.yes()
+    assert not tlb._run(a, b, wsa, wsb, clock, 40000, until=_ready(a)), \
+        "a guest with another track 2 said it holds the disc"
+    assert _bytes(track2) == before
+    assert len(wsb.confirm.asked) == 1
+    assert sorted(os.listdir(os.path.dirname(theirs))) == [
+        "disc (Track 1).bin", "disc (Track 2).bin", "disc.cue", "disc_2.cue"]
+
+
+def test_a_guest_without_the_disc_is_beamed_its_sheet_and_every_track(tmp_path):
+    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
+    sheet = _disc(wsa)
+    _host(a, b, clock, wsa, wsb, sheet)
+    assert tlb._run(a, b, wsa, wsb, clock, 5000, until=lambda: wsb.confirm.open)
+    assert wsb.confirm.title == "Get disc.cue?"
+    wsb.confirm.yes()
+    assert tlb._run(a, b, wsa, wsb, clock, 90000, until=_ready(a))
+    assert len(wsb.confirm.asked) == 1, "asked again for a track"
+    there = os.path.dirname(wsb.carts_root) + "/files/Roms/ps1"
+    for name in ("disc.cue", "disc (Track 1).bin", "disc (Track 2).bin"):
+        assert _bytes(there + "/" + name) == _bytes(os.path.dirname(sheet) + "/" + name), name
+    assert a.lobby_start(wsa)
+    tlb._run(a, b, wsa, wsb, clock, 3000, until=lambda: launched)
+    assert [p for _ws, _t, p in launched] == [there + "/disc.cue"]
+
+
+def test_a_sheet_naming_a_file_elsewhere_hosts_no_file(tmp_path):
+    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
+    sheet = _disc(wsa, sheet='FILE "../gbc/ucity.gbc" BINARY\n')
+    assert link_file.parts(sheet) is None and link_file.digest(sheet) is None
+    _host(a, b, clock, wsa, wsb, sheet)
+    assert not a.lobby_info().file
+
+
 def test_a_received_rom_lands_in_its_system_folder_under_a_safe_name():
     assert link_file.land_item("Roms/gbc/ucity.gbc") == "Roms/gbc/ucity.gbc"
     assert link_file.land_item("Roms/nes/a:b?c.nes") == "Roms/nes/" + link_beam.safe_name("a:b?c.nes")
