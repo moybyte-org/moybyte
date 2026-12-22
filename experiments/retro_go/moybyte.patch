@@ -87,6 +87,24 @@ index 5e9bc73..7c08ccb 100644
  		gnuboy_load_bank(i);
  	}
  
+diff --git a/retro-core/components/smsplus/shared.h b/retro-core/components/smsplus/shared.h
+index 499fadd..cd425b4 100644
+--- a/retro-core/components/smsplus/shared.h
++++ b/retro-core/components/smsplus/shared.h
+@@ -3,11 +3,11 @@
+ 
+ typedef unsigned char uint8;
+ typedef unsigned short int uint16;
+-typedef unsigned long int uint32;
++typedef unsigned int uint32;            // Moybyte: 32 bits on a 64-bit host too
+ 
+ typedef signed char int8;
+ typedef signed short int int16;
+-typedef signed long int int32;
++typedef signed int int32;
+ 
+ #include <assert.h>
+ #include <stdio.h>
 diff --git a/retro-core/main/main_nes.c b/retro-core/main/main_nes.c
 index 4ea1c6c..f4eaf14 100644
 --- a/retro-core/main/main_nes.c
@@ -118,3 +136,29 @@ index 4ea1c6c..f4eaf14 100644
          nes_emulate(drawFrame);
  
          // Tick before submitting audio/syncing
+diff --git a/retro-core/main/main_pce.c b/retro-core/main/main_pce.c
+index ccdd737..c9ce02f 100644
+--- a/retro-core/main/main_pce.c
++++ b/retro-core/main/main_pce.c
+@@ -52,6 +52,12 @@ uint8_t *osd_gfx_framebuffer(int width, int height)
+ 
+ void osd_vsync(void)
+ {
++    // Moybyte: a frame's sound, made on the emulator's thread. The sound
++    // task made it as fast as the sink took it, which on an ESP32 is its
++    // I2S and on a cart nothing paces, and read the PSG beside the frame.
++    static rg_audio_sample_t samples[AUDIO_SAMPLE_RATE / 60 + 1];
++    psg_update((int16_t *)samples, AUDIO_SAMPLE_RATE / 60, 0xFF);
++    rg_audio_submit(samples, AUDIO_SAMPLE_RATE / 60);
+     static int64_t lasttime, prevtime;
+ 
+     if (drawFrame)
+@@ -220,7 +226,7 @@ void pce_main(void)
+     free(palette);
+ 
+     emulationPaused = true;
+-    rg_task_create("pce_sound", &audioTask, NULL, 2 * 1024, RG_TASK_PRIORITY_2, 1);
++    (void)audioTask;                    // Moybyte: its sound is osd_vsync's
+ 
+     InitPCE(app->sampleRate, true);
+ 

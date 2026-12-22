@@ -25,6 +25,7 @@ static int multi;                       // the list is a match's (MULTIPLAYER)
 
 static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
+    { ".sms", "SMS", 12 }, { ".gg", "GG", 14 }, { ".pce", "PCE", 8 },
 };
 
 static int ends_with(const char *s, size_t n, const char *ext) {

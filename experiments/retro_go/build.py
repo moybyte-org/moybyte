@@ -36,6 +36,10 @@ CORES = {
     "nes": (["components/nofrendo/*.c", "components/nofrendo/nes/*.c",
              "components/nofrendo/mappers/*.c", "main/main_nes.c"],
             ["components/nofrendo", "main"]),
+    "sms": (["components/smsplus/*.c", "components/smsplus/cpu/*.c",
+             "components/smsplus/sound/*.c", "main/main_sms.c"],
+            ["components/smsplus", "components/smsplus/cpu", "components/smsplus/sound", "main"]),
+    "pce": (["components/pce-go/*.c", "main/main_pce.c"], ["components/pce-go", "main"]),
 }
 CART = os.path.join(HERE, "retro_go.moy")
 
@@ -56,14 +60,15 @@ def sources(core, wasm):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
     files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
-    # rg_display.c, rg_input.c and rg_system.c come in through the port's
-    # moy_rg_display.c, moy_rg_input.c and moy_rg_system.c.
-    for f in ("rg_display.c", "rg_input.c", "rg_system.c"):
+    # rg_display.c, rg_input.c, rg_system.c and rg_utils.c come in through
+    # the port's moy_rg_display.c, moy_rg_input.c, moy_rg_system.c and
+    # moy_rg_utils.c.
+    for f in ("rg_display.c", "rg_input.c", "rg_system.c", "rg_utils.c"):
         files.remove(os.path.join(RG, f))
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
-           "moy_rg_state.c", "main_core.c"] + (
+           "moy_rg_utils.c", "moy_rg_state.c", "main_core.c"] + (
         WASM if wasm else NATIVE)
     return files + [os.path.join(PORT, f) for f in own]
 

@@ -23,7 +23,10 @@
     "handles": [
       "application/x-gameboy-rom",
       "application/x-gameboy-color-rom",
-      "application/x-nes-rom"
+      "application/x-nes-rom",
+      "application/x-sms-rom",
+      "application/x-gamegear-rom",
+      "application/x-pc-engine-rom"
     ],
     "modules": {
       "gbc": {
@@ -41,6 +44,29 @@
       "nes": {
         "types": [
           "application/x-nes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 40
+      },
+      "sms": {
+        "types": [
+          "application/x-sms-rom",
+          "application/x-gamegear-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 32
+      },
+      "pce": {
+        "types": [
+          "application/x-pc-engine-rom"
         ],
         "native": [
           "host",

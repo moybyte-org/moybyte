@@ -62,6 +62,39 @@ uint32_t moy_rg_state(void) {
     h = fnv(h, &n->cycles, sizeof n->cycles);
     return h;
 }
+#elif defined(MOY_RG_CORE_SMS)
+#include "shared.h"
+
+uint32_t moy_rg_state(void) {
+    uint32_t h = 2166136261u;
+    if (sms.wram != NULL) {
+        h = fnv(h, sms.wram, 0x2000);
+    }
+    if (vdp.vram != NULL) {
+        h = fnv(h, vdp.vram, 0x4000);
+    }
+    h = fnv(h, vdp.cram, sizeof vdp.cram);
+    h = fnv(h, vdp.reg, sizeof vdp.reg);
+    h = fnv(h, &Z80, offsetof(Z80_Regs, daisy));
+    return h;
+}
+#elif defined(MOY_RG_CORE_PCE)
+#include "pce.h"
+
+uint32_t moy_rg_state(void) {
+    uint32_t h = 2166136261u;
+    if (PCE.RAM != NULL) {
+        h = fnv(h, PCE.RAM, 0x2000);
+    }
+    if (PCE.VRAM != NULL) {
+        h = fnv(h, PCE.VRAM, 0x8000 * 2);
+    }
+    h = fnv(h, PCE.SPRAM, sizeof PCE.SPRAM);
+    h = fnv(h, PCE.Palette, sizeof PCE.Palette);
+    h = fnv(h, &CPU, 7);                // pce.h: CPU is PCE.CPU
+    h = fnv(h, &PCE.Cycles, sizeof PCE.Cycles);
+    return h;
+}
 #else
 uint32_t moy_rg_state(void) {
     return 0;
