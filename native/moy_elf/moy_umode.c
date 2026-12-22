@@ -204,7 +204,7 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
 static IRAM_ATTR int code_wait_for(const moy_u_proc_t *p) {
 #if !CONFIG_FREERTOS_UNICORE
     int other = !esp_cpu_get_core_id();
-    return moy_u_in[other] == p ? other : -1;
+    return moy_u_in_read(&moy_u_in[other], p) ? other : -1;
 #else
     (void)p;
     return -1;
@@ -438,10 +438,8 @@ IRAM_ATTR void moy_u_return(uint32_t *f) {
         moy_os_u_park(s);
     }
     int core = esp_cpu_get_core_id();
-    portENTER_CRITICAL_SAFE(&s_mux);
-    int behind = moy_u_in_enter(&moy_u_in[core], s->proc, s_gen[core]);
-    portEXIT_CRITICAL_SAFE(&s_mux);
-    if (behind || s_id[core] != s->id) {
+    moy_u_in_mark(&moy_u_in[core], s->proc);
+    if (moy_u_behind(s->proc, s_gen[core]) || s_id[core] != s->id) {
         windows_load(s, core);
     }
     assist_debug_ll_sp_spill_monitor_disable((uint32_t)core);

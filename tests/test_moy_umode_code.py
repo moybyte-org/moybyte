@@ -150,8 +150,8 @@ def test_the_other_extents_never_turn(run):
 # access decided by the header's moy_u_access. A core's step is what the
 # other can come between: an access against its loaded window (a trap where
 # the window forbids it), the trap's decision (one hold of the lock), and the
-# way back to U-mode (its mark set and the generation looked at in one hold,
-# its windows reloaded where that moved). A turn or a publish reads the other
+# way back to U-mode (its mark set, then the generation looked at, a step
+# each, its windows reloaded where that moved). A turn or a publish reads the other
 # core's mark in its own hold and waits by IPC only where it is set: the IPC
 # goes on once that core is not in a trap with interrupts off, and takes it
 # out of U-mode and back in.
@@ -166,7 +166,7 @@ RACE = r"""
 #define LO 0x40000u
 #define TRAPS_MAX 100
 
-enum { USER, TRAP, BACK, IPC, LATE };
+enum { USER, TRAP, BACK, IPC, IN };
 
 typedef struct {
     const char *at;             // the program left: S store, P publish, F fetch
@@ -188,10 +188,8 @@ static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most, 
 // The way into U-mode: the header's own, the mark over a name that outlives
 // the world's copies.
 static void reload(world_t *w, core_t *c) {
-    const moy_u_proc_t *mark;
-    int behind = moy_u_in_enter(&mark, &w->p, c->seen);
     c->in = &g_me;
-    if (behind) {
+    if (moy_u_behind(&w->p, c->seen)) {
         c->slot = c->perm = 0;
         c->seen = w->p.gen;
     }
@@ -213,7 +211,7 @@ static void step(world_t w, int i) {
             moy_u_code_set(&w.p, LO, 1);
             c->publishing = 1;
             c->in = NULL;
-            c->wait = o->in == &g_me;
+            c->wait = moy_u_in_read(&o->in, &g_me);
             c->state = IPC;
             break;
         }
@@ -255,7 +253,7 @@ static void step(world_t w, int i) {
             c->slot = got.lo;
             c->perm = got.perm;
         }
-        c->wait = r == MOY_U_TURN && o->in == &g_me;
+        c->wait = r == MOY_U_TURN && moy_u_in_read(&o->in, &g_me);
         c->state = r == MOY_U_TURN ? IPC : BACK;
         break;
     }
@@ -270,21 +268,23 @@ static void step(world_t w, int i) {
         }
         c->state = BACK;
         break;
-    case BACK:
+    case BACK:                  // the first of the way in's two steps
         if (g_late) {
-            const moy_u_proc_t *mark;
-            c->behind = moy_u_in_enter(&mark, &w.p, c->seen);
-            c->state = LATE;
-            break;
+            c->behind = moy_u_behind(&w.p, c->seen);
+        } else {
+            moy_u_in_mark(&c->in, &g_me);
         }
-        reload(&w, c);
-        c->state = USER;
+        c->state = IN;
         break;
-    case LATE:
+    case IN:
+        if (!g_late) {
+            c->behind = moy_u_behind(&w.p, c->seen);
+        }
         if (c->behind) {
             c->slot = c->perm = 0;
             c->seen = w.p.gen;
         }
+        c->behind = 0;
         c->in = &g_me;
         c->state = USER;
         break;
@@ -340,7 +340,7 @@ static void go(world_t w) {
         // an IPC waits out the other core's trap, whose interrupts are off
         if (done(&w.c[i])
             || (w.c[i].state == IPC && w.c[i].wait
-                && (w.c[!i].state == TRAP || w.c[!i].state == BACK || w.c[!i].state == LATE))) {
+                && (w.c[!i].state == TRAP || w.c[!i].state == BACK || w.c[!i].state == IN))) {
             continue;
         }
         ran = 1;
