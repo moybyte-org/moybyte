@@ -3,7 +3,7 @@
 #   tokens                        one line's identifiers and marks, strings and comments skipped
 #   scan_python                   a line's definitions and uses: the language's only part
 #   scan_lua                      the same for Lua
-#   match                         fuzzy matching: prefix, word starts, then any order-kept chars
+#   walk                          fuzzy matching: prefix, word starts, then any order-kept chars
 #   Engine                        a session's candidates, their ranking, the call under the caret
 """The Code tab's completion (#263): one engine for Python and Lua carts.
 
@@ -1592,6 +1592,15 @@ class Engine:
             if b is not None:
                 return b, None
         return None, None
+
+
+def short_sig(sig):
+    """`sig` with "..." for its optional parameters: what fits a handheld's
+    one line. The hint inside the call still names them all."""
+    if "=" not in sig:
+        return sig
+    must = [p for p in _split_params(sig) if "=" not in p]
+    return sig[:sig.find("(") + 1] + ", ".join(must + ["..."]) + sig[sig.rfind(")"):]
 
 
 def _split_params(sig):

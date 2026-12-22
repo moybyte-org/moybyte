@@ -326,7 +326,7 @@ def test_the_trackball_pressed_opens_the_tools_at_the_caret_and_takes_a_listed_r
     m = ws.sysmenu
     assert m.open and [r[4] for r in m.items] == [
         "Complete", "Find", "Go to", "Select", "Copy", "Cut", "Paste", "Duplicate line", "Indent",
-        "Outdent", "Hide line numbers"]
+        "Outdent", "Hide numbers"]
     _menu_pick(ws, drv, "find")
     assert cl.s.finding
     cl.run("find_close")
@@ -374,7 +374,7 @@ def test_the_touch_row_is_six_tools_and_more_holds_the_rest(tmp_path):
     drv.frame(DT)
     drv.frame(DT)
     assert [r[4] for r in ws.sysmenu.items] == [
-        "Go to", "Cut", "Duplicate line", "Indent", "Outdent", "Hide line numbers"]
+        "Go to", "Cut", "Duplicate line", "Indent", "Outdent", "Hide numbers"]
     b = boxes[0]
     ws.sysmenu.close()
     drv.frame(DT)
