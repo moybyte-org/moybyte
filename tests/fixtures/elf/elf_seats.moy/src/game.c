@@ -30,6 +30,10 @@ static void hang(void) {
     }
 }
 
+// Its state is the module's data, so two loads of it are two games only
+// where each maps its own (runtime/host/moyhost_elf.c).
+static uint32_t h = 2166136261u, frames;
+
 static uint32_t fold(uint32_t h, uint32_t v) {
     for (int i = 0; i < 4; i++) {
         h = (h ^ ((v >> (8 * i)) & 0xFFu)) * 16777619u;
@@ -45,7 +49,6 @@ int main(int argc, char **argv) {
     }
     int slow = argc > 0 && ends(argv[0], ".slow");
     int hangs = argc > 0 && ends(argv[0], ".hang");
-    uint32_t h = 2166136261u, frames = 0;
     moy_frame_t f;
     while (moy_game_frame(&f, NULL)) {
         int32_t players = moy_frame_players(&f);

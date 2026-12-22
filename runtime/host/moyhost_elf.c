@@ -11,7 +11,10 @@
 // A host module links its C library dynamically (memcpy and the like come from
 // the host's), so its verdict lets it import symbols; the table's rows it calls
 // are its own hidden stubs, bound inside it at its link. Each load maps its
-// own copy (a memfd), so two processes of one module do not share its data.
+// own copy (a memfd), so two processes of one module do not share its data:
+// the memfd stays open while the module is loaded, because the dynamic
+// loader takes a path it has loaded before (/proc/self/fd/N, N reused once
+// closed) for the object already mapped there.
 
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -40,8 +43,16 @@ static void put(char *err, int errlen, const char *a, const char *b) {
     snprintf(err, (size_t)errlen, "%s%s%s", a, b != NULL && *b ? ": " : "", b != NULL ? b : "");
 }
 
-static void unload(void *h) {
-    dlclose(h);
+typedef struct {
+    void *h;
+    int fd;
+} loaded_t;
+
+static void unload(void *p) {
+    loaded_t *l = p;
+    dlclose(l->h);
+    close(l->fd);
+    free(l);
 }
 
 // The module at `path` admitted, checked and mapped into *m: 0, or -3 with
@@ -94,19 +105,27 @@ static int load(const char *path, uint32_t flags, moy_os_module_t *m, char *err,
     free(b);
     snprintf(where, sizeof where, "/proc/self/fd/%d", fd);
     void *h = dlopen(where, RTLD_NOW | RTLD_LOCAL);
-    close(fd);
-    if (h == NULL) {
-        put(err, errlen, "load", dlerror());
+    loaded_t *l = h != NULL ? malloc(sizeof *l) : NULL;
+    if (l == NULL) {
+        if (h != NULL) {
+            dlclose(h);
+        }
+        close(fd);
+        put(err, errlen, "load", h == NULL ? dlerror() : "out of memory");
         return -3;
     }
     struct link_map *lm = NULL;
     if (dlinfo(h, RTLD_DI_LINKMAP, &lm) != 0 || lm == NULL) {
         dlclose(h);
+        close(fd);
+        free(l);
         put(err, errlen, "load", "no base");
         return -3;
     }
+    l->h = h;
+    l->fd = fd;
     m->entry = (moy_elf_entry_fn)(uintptr_t)(lm->l_addr + entry);
-    m->loaded = h;
+    m->loaded = l;
     m->unload = unload;
     return 0;
 }
@@ -158,7 +177,7 @@ int hl_elf_check(const char *path, uint32_t flags, char *err, int errlen) {
     if (load(path, flags, &m, err, errlen) != 0) {
         return -3;
     }
-    dlclose(m.loaded);
+    unload(m.loaded);
     return 0;
 }
 

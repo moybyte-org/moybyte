@@ -202,6 +202,22 @@ def test_outside_a_match_a_busy_game_s_ticks_still_merge(tmp_path, monkeypatch, 
     assert 0 < frames < 60, "the busy game read fewer messages than ticks (%d)" % frames
 
 
+def test_two_consoles_running_one_module_run_two_games(tmp_path, built):
+    """Two live loads of one module are two instances, each with its own
+    data (runtime/host/moyhost_elf.c): the seats game keeps its frame count
+    in a global, and each console's counts only its own frames."""
+    wss = [_console(tmp_path / ("c%d" % i)) for i in (0, 1)]
+    for ws in wss:
+        _install(ws, built["elf_seats"])
+        open_cart(ws, "Seats Native")
+    for _ in range(20):
+        for ws in wss:
+            ws.input.begin_frame()
+            ws.frame(1 / 30)
+    counts = [_state(ws)[0] for ws in wss]
+    assert all(0 < k <= 20 for k in counts), counts
+
+
 def test_a_module_built_before_the_seats_takes_its_buttons_beside_them(tmp_path, built):
     """elf_game16 parses sixteen input words: a frame carrying two players'
     seats after them moves its square as any frame does."""
