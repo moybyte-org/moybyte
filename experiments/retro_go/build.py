@@ -157,6 +157,9 @@ def gba_sources(chip):
     files = [os.path.join(GPSP, f) for f in core + (GPSP_JIT if jit else [])]
     if chip == "wasm":
         files.append(bios_c())
+    else:
+        # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
+        files.append(os.path.join(GPSP, "video_second.cc"))
     own = ["gba.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     return files + [os.path.join(PORT, f) for f in own]
 
