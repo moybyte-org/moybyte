@@ -1397,15 +1397,24 @@ def _pcm_buf(au):
 def _wifi_panel(ws):
     """The Wi-Fi panel as a harness drives it: the networks listed, the
     saved ones, its line, the focused stop, whether a join runs, and the
-    console's question or card over it (its verb and title)."""
+    console's question or card over it (its verb and title) once a key
+    can answer it (`_card`)."""
     sl = getattr(ws, "settings_layer", None)
     if sl is None:
         return None
-    c = ws.confirm
+    c = _card(ws)
     return {"nets": [n[0] for n in sl.wifi_nets], "known": list(sl.wifi_known),
             "msg": sl.wifi_msg, "focus": sl._sub_focused, "pick": sl.wifi_pick,
             "joining": sl.wifi_joining is not None,
-            "card": [c.verb, c.title] if c.open else None}
+            "card": [c.verb, c.title] if c is not None else None}
+
+
+def _card(ws):
+    """The console's question once a key can answer it: a harness that
+    presses on first sight of a card presses after the card's first frame,
+    never into the frame that has no button yet (`ConfirmCard.drawn`)."""
+    c = ws.confirm
+    return c if c.open and c.drawn else None
 
 
 def _edit_state(ws):
@@ -1599,9 +1608,9 @@ def state_json():
                      "holder": face.holder() if face is not None else 0}
     else:
         st["mic"] = None
-    cf = _S["ws"].confirm
+    cf = _card(_S["ws"])
     st["card"] = {"verb": cf.verb, "title": cf.title,
-                  "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None
+                  "lines": [t for t, _tone in cf.line_rows()]} if cf is not None else None
     st["input"] = _input_state(_S["ws"])
     st["clock"] = _S["ws"].bar_layer.clock_text()
     st["wifi_panel"] = _wifi_panel(_S["ws"])
