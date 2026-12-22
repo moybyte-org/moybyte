@@ -74,9 +74,11 @@ def os_calls_table(text=None):
 
 
 def manifest_table():
-    """The manifest's Moybyte fields (moy_store_base.VENDOR_FIELDS)."""
+    """The manifest's Moybyte fields (moy_store_base.VENDOR_FIELDS), and a
+    module's under `modules` (cart_modules.FIELDS) as `modules.<field>`."""
     from runtime.moy_store_base import VENDOR_FIELDS
-    return sorted(VENDOR_FIELDS)
+    from runtime.cart_modules import FIELDS
+    return sorted(list(VENDOR_FIELDS) + ["modules." + f for f in FIELDS])
 
 
 def format_table(text=None):

@@ -61,7 +61,7 @@
         "wasm": "browser"
       }
     },
-    "api": 14
+    "api": 15
   },
   "buttons": [
     "l",

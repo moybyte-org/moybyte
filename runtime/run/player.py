@@ -1044,6 +1044,9 @@ class Player(PlayerDiag):
         if newer is not None:
             return self._refuse_notice(newer_notice([newer]),
                                        _ch.say_title(_ch.SAY_NEWER))
+        if not _perms.plays_here(cart):
+            return self._refuse_notice(_ui_draw.s("say.faster_text"), _ui_draw.s("say.faster"),
+                                       "its wasm module is the browser's alone")
         short = needs_notice(cart, touches(ws))
         if short is not None:
             if not playtest:
