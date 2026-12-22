@@ -383,9 +383,6 @@ THE CODE is the authority; what it rests on:
   A command's threads all run on one core, a game's lanes on either: the
   glass check that both cores turn one mapping at once is a game's
   (`tests/fixtures/elf/elf_code_race.moy`).
-- **A process that holds code reads `cycle`** in U-mode (mcounteren.CY,
-  loaded with its windows): gpSP's RV32 JIT times its translations by it
-  outside its benchmarks. Every other process traps on it as before.
 
 ## Signing
 

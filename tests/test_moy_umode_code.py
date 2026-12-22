@@ -54,8 +54,7 @@ int main(int argc, char **argv) {
         for (uint32_t k = 0; k < p.n; k++) {
             printf(" %u", (unsigned)p.ext[k].perm);
         }
-        printf(" %u %u %u %u\n", (unsigned)p.gen, (unsigned)p.code,
-               (unsigned)p.turns[0], (unsigned)p.turns[1]);
+        printf(" %u %u %u\n", (unsigned)p.gen, (unsigned)p.turns[0], (unsigned)p.turns[1]);
     }
     return 0;
 }
@@ -80,7 +79,7 @@ def run(tmp_path_factory):
         for line in out.splitlines():
             v = [int(x) for x in line.split()]
             rows.append({"r": v[0], "stack": v[1], "data": v[2], "code": v[3],
-                         "gen": v[4], "has_code": v[5], "turns": (v[6], v[7])})
+                         "gen": v[4], "turns": (v[5], v[6])})
         return rows
     return go
 
@@ -95,7 +94,7 @@ def test_a_publish_makes_the_mapping_executable_and_not_writable(run):
     assert s["r"] == 0
     assert s["code"] == CODE | R | X
     assert wx(s["code"]) == (False, True)
-    assert s["has_code"] == 1 and s["gen"] == 1
+    assert s["gen"] == 1
 
 
 def test_a_store_into_published_code_turns_it_writable_and_not_executable(run):
@@ -128,7 +127,7 @@ def test_a_store_outside_published_code_is_no_turn(run):
     rows = run(("store", DATA[0] + 8), ("store", STACK[0]), ("store", CODE_MAP[0]),
                ("store", CODE_MAP[1]), ("store", 0x90000))
     assert [s["r"] for s in rows] == [0] * 5
-    assert rows[-1]["gen"] == 0 and rows[-1]["has_code"] == 0
+    assert rows[-1]["gen"] == 0
     assert rows[-1]["data"] == R | W and rows[-1]["stack"] == R | W
 
 

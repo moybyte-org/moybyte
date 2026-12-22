@@ -39,11 +39,6 @@
 // call or store goes on: every way back into U-mode reloads the windows of a
 // moved gen, so neither core keeps the old permission past the turn.
 //
-// THE CYCLE COUNTER. A process that holds code reads `cycle` in U-mode
-// (mcounteren.CY, set as its windows load): a JIT times its translations by
-// it. Every other process, and `time` and `instret` for all, stay the
-// kernel's.
-//
 // THE TRAPS are moy_umode.S's: an interrupt in U-mode reaches ESP-IDF's
 // handler as one of M-mode code on the thread's kernel stack (its FreeRTOS
 // stack), so a context switch never sees U-mode; an ecall is a table row,
@@ -84,7 +79,6 @@ typedef struct {
     uint32_t s11;               // in place: its data's register
     uint32_t vbase;             // the address of the module's vaddr 0
     volatile uint32_t gen;      // bumped when an extent goes or turns
-    uint32_t code;              // it has published code (THE CODE)
     uint32_t turns[3];          // THE CODE's turns since it started: to RX, to RW,
                                 // and those that waited on the other core
     uint32_t n;
@@ -130,7 +124,6 @@ static inline int moy_u_code_set(moy_u_proc_t *p, uint32_t lo, int rx) {
     for (uint32_t i = 0; i < p->n; i++) {
         if (p->ext[i].lo == lo) {
             p->ext[i].perm = MOY_U_CODE | MOY_U_R | (rx ? MOY_U_X : MOY_U_W);
-            p->code = 1;
             p->turns[rx ? 0 : 1]++;
             p->gen++;
             return 0;

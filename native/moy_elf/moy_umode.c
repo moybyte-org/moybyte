@@ -183,7 +183,7 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
     RV_WRITE_CSR(pmpcfg0, (uint32_t)(PMP_TOR | PMP_R | PMP_X) << 8
                  | (uint32_t)(PMP_TOR | PMP_R | PMP_W) << 16);
     RV_WRITE_CSR(pmpcfg1, (uint32_t)(PMP_TOR | PMP_R | PMP_W));
-    RV_WRITE_CSR(mcounteren, p->code ? 1u : 0u);   // CY (moy_umode.h, THE CYCLE COUNTER)
+    RV_WRITE_CSR(mcounteren, 0);        // no counter is a module's to read
     if (p->thi != 0) {
         addr_set(TEXT_ENTRY, p->tlo >> 2);
         addr_set(TEXT_ENTRY + 1, p->thi >> 2);
