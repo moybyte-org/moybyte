@@ -700,15 +700,17 @@ def elf_publishes_code(board, board_dir):
     race = elf_code_race(board, board_dir, chip, signed)
     _elf_healthy(board, "the code runs")
     print("\nELF %s code: %d rounds of store, publish and call in %.2f s (shell included);"
-          " the race's turns to RX, to RW, and waits on the other core: %s"
+          " the race's turns to RX, to RW, and waits on the other core, and a store's and a publish's ns alone and beside a thread: %s"
           % (chip, n, took, race))
 
 
 def elf_code_race(board, board_dir, chip, signed):
     """The Code Race game (a command's threads share one core, a game's lanes
-    take either): its two lanes store into one mapping and publish it at
+    take either): it times a turn alone and beside a
+    spinning thread, then its two lanes store into one mapping and publish it at
     once for 2000 rounds, each call answering its round's value, and some of
-    their turns wait on the other core. Its (to_rx, to_rw, cross)."""
+    their turns wait on the other core. Its (to_rx, to_rw, cross) and
+    the four times in ns (store and publish, alone then beside the thread)."""
     import shutil
     import tempfile
     from tools import elf_cart, wasm_cart
@@ -724,7 +726,7 @@ def elf_code_race(board, board_dir, chip, signed):
     board.pyval(RESCAN, timeout=60)
     # a native game's cells are the project's (moycore.pmem_image is a wasm
     # or Lua run's), which `board.py pmem` reads
-    pm = "list(%s)[:2]" % PMEM
+    pm = "list(%s)[:6]" % PMEM
     got = []
 
     def _probe(b):
@@ -738,9 +740,9 @@ def elf_code_race(board, board_dir, chip, signed):
         got.append(cells)
         got.append(b.pyval("__import__('moy_elf').info(ws.run.player.pid)[6:9]", strict=True))
     _runs_clean(board, "Code Race", check=_probe)
-    assert got[0] == [1, 2000], got
+    assert got[0][:2] == [1, 2000], got
     assert got[1][2] > 0, ("no turn waited on the other core", got)
-    return tuple(got[1])
+    return tuple(got[1]) + tuple(got[0][2:])
 
 
 def elf_runs_in_place(board, board_dir):
