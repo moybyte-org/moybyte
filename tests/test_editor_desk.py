@@ -2344,6 +2344,11 @@ def test_typing_on_a_root_of_two_buffers_draws_the_pane_alone_after_a_whole_fram
     b, db = _desk_at(tmp_path / "b")
     d, pane = _code_ready(a, da)
     _code_ready(b, db)
+    for ws in (a, b):
+        # the completion warms on the wall clock: a list opened before its
+        # end names fewer words, and the two consoles reach it apart
+        while not ws.code_layer.warm_step():
+            pass
     for ws, drv in ((a, da), (b, db)):
         _tap(drv, ord("a"))
     root = a.wm.root_canvas
