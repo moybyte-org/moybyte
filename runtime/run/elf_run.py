@@ -121,7 +121,7 @@ WORDS = 18 + 2 * (PLAYERS_MAX - 1)
 
 # The data a compiled cart's native module reads at its start (moy_game_data;
 # its layout is sdk/src/moycart.c's): an entry's kind.
-D_SHEET, D_FLAGS, D_MAP, D_CFG, D_PMEM, D_SCENE, D_IMAGE, D_WIRE = range(1, 9)
+D_SHEET, D_FLAGS, D_MAP, D_CFG, D_PMEM, D_SCENE, D_IMAGE, D_WIRE, D_SEATS = range(1, 10)
 ACTOR_TAG = 16          # moycore_lua.h's MOYCORE_ACTOR_TAG
 
 
@@ -181,13 +181,25 @@ def scene_rows(text):
     return out
 
 
+def start_players(ws):
+    """The players a run starts with: a match's two, else the router's."""
+    run = getattr(ws, "run", None)
+    if getattr(getattr(run, "player", None), "netplay", None) is not None:
+        return 2
+    pr = getattr(getattr(ws, "input", None), "players", None)
+    n = pr.count() if pr is not None else 1
+    return 1 if n < 1 else PLAYERS_MAX if n > PLAYERS_MAX else n
+
+
 def game_data(ws, cart, ns):
     """What a compiled cart's native module reads at its start (moy_game_data,
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
     scenes and paint images of the extensions its manifest declares, as the
     console hands a wasm run of the same cart (device/moycore_glue.py's
-    WasmRun, on every tier), and the canvas's words for the
-    palette, which a direct-colour frame's drawn pixels become."""
+    WasmRun, on every tier), the canvas's words for the
+    palette, which a direct-colour frame's drawn pixels become, and the
+    players the run starts with, which `players()` answers in its `_init`,
+    before its first frame message brings the seats."""
     import struct
     project = getattr(getattr(ws, "run", None), "project", None)
     parts = []
@@ -228,6 +240,7 @@ def game_data(ws, cart, ns):
     wire = getattr(getattr(getattr(ws, "run", None), "canvas", None), "_wire", None)
     if wire is not None and len(wire) >= 64:
         put(D_WIRE, "", struct.pack("<64H", *[int(wire[i]) for i in range(64)]))
+    put(D_SEATS, "", struct.pack("<I", start_players(ws)))
     total = 12 + sum(len(p) for p in parts)
     out = bytearray(b"MOYG" + struct.pack("<II", total, len(parts) // 2))
     for p in parts:

@@ -28,6 +28,19 @@ void *__wrap_malloc(size_t n) {
 #endif
 
 #ifdef MOY_RG_STATE
+#include <stdio.h>
+
+// The tick last: a reader that sees it finds its hash there.
+void moy_rg_state_put(uint32_t state) {
+    static int32_t ticks;
+    moy_pmem(STATE_MATCH, moy_rg_match(), 1);
+    moy_pmem(STATE_HASH, (int32_t)state, 1);
+    moy_pmem(STATE_TICK, ++ticks, 1);
+    if (ticks % STATE_LINE == 0) {
+        printf("RGS %d %d %08x\n", moy_rg_match(), (int)ticks, (unsigned)state);
+    }
+}
+
 void *retro_get_memory_data(unsigned id);
 size_t retro_get_memory_size(unsigned id);
 #define SYSTEM_RAM 2                    // RETRO_MEMORY_SYSTEM_RAM
@@ -44,14 +57,12 @@ __attribute__((weak)) size_t retro_get_memory_size(unsigned id) {
 
 // FNV-1a over the RAM the updates before left, a word at a time.
 void moy_rg_ram_state(void) {
-    static int32_t ticks;
     const uint32_t *ram = retro_get_memory_data(SYSTEM_RAM);
     size_t n = ram != NULL ? retro_get_memory_size(SYSTEM_RAM) / 4u : 0;
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++) {
         h = (h ^ ram[i]) * 16777619u;
     }
-    moy_pmem(STATE_HASH, (int32_t)h, 1);
-    moy_pmem(STATE_TICK, ++ticks, 1);
+    moy_rg_state_put(h);
 }
 #endif

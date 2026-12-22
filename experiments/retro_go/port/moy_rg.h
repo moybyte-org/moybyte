@@ -29,8 +29,14 @@ void moy_rg_sample(void);
 // build (build.py) puts it each update.
 uint32_t moy_rg_state(void);
 void moy_rg_ram_state(void);     // a libretro core's, its system RAM (moy_rg_match.c)
+// An update's state into the cells, with whether the module took the run for
+// a match's, and every STATE_LINE updates as a line of the run's log
+// ("RGS <match> <update> <state>"), which a board's `dmesg` shows.
+void moy_rg_state_put(uint32_t state);
+#define STATE_MATCH 253
 #define STATE_TICK 254
 #define STATE_HASH 255
+#define STATE_LINE 32
 void moy_rg_frame(void);
 int moy_rg_draws(void);         // whether the frame the emulator runs next is its batch's last,
                                 // the one shown: a core draws that one alone (the patch)

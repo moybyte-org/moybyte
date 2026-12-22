@@ -16,8 +16,9 @@
 // rows are native/moycore/moycore_wasm_ext.h's). Built for a chip they are
 // the SDK's adapter, sdk/src/moycart.c, linked into the module: libmoy's
 // raster over the game's screen (native/moy_elf/moy_os.h, A GAME), its frame
-// loop calling the hooks, and the sprites, map, flags, config, scenes and
-// paint images the console hands the game at its start (moy_game_data). A
+// loop calling the hooks, and the sprites, map, flags, config, scenes,
+// paint images and players the console hands the game at its start
+// (moy_game_data). A
 // name or a buffer is a pointer and its length, never NUL-terminated; an
 // answer longer than its buffer is cut, and its whole length still answered.
 //

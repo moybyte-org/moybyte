@@ -120,6 +120,7 @@ def main():
         shown = ([], [])
         seen = [0, 0]
         states = ({}, {})
+        match = [None, None]            # a --state module's word: it took the run for a match's
         cells = array("i", bytes(4 * 256))
         t0 = time.monotonic()
         for n in range(args.frames):
@@ -142,6 +143,7 @@ def main():
                     shown[i].append(hashlib.sha256(bytes(lua._px)).hexdigest()[:12])
                 if lua is not None and lua._e.game_pmem(lua.pid, cells) >= 0 and cells[254]:
                     states[i].setdefault(cells[254], cells[255])
+                    match[i] = cells[253]
             wait = t0 + (n + 1) * step / 1000 - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
@@ -161,9 +163,11 @@ def main():
             [np.frame if np is not None else None for np in nps], len(shown[0]), len(shown[1]),
             len(set(shown[0][:k])), [np.stall_ticks if np is not None else None for np in nps],
             type(a.run.player.lua).__name__))
+        if both and match != [1, 1]:
+            print("NOT A MATCH to the module: host %r, guest %r" % tuple(match))
         for ws in (a, b):
             ws.spine.exit()
-        sys.exit(0 if not parted and both else 1)
+        sys.exit(0 if not parted and both and match == [1, 1] else 1)
     finally:
         import moy_log
         for e in moy_log.read(0, 64):

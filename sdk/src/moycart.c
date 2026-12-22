@@ -251,6 +251,13 @@ static void load_data(void) {
                 g_has_wire = 1;
             }
             break;
+        case 9:
+            // the players the run starts with: `players()` in `_init`,
+            // before the first frame message's seats
+            if (n >= 4) {
+                g_f.in[MOY_FRAME_PLAYERS] = (int32_t)u32_at(v);
+            }
+            break;
         default:
             break;
         }
