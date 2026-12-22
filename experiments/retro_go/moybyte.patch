@@ -57,10 +57,43 @@ index 9f077a6..9730332 100644
      // task->blocked = false;
      return success;
 diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnuboy/gnuboy.c
-index 5e9bc73..28d4e89 100644
+index 5e9bc73..1ef4634 100644
 --- a/retro-core/components/gnuboy/gnuboy.c
 +++ b/retro-core/components/gnuboy/gnuboy.c
-@@ -187,8 +187,8 @@ void gnuboy_load_bank(int bank)
+@@ -174,11 +174,32 @@ int gnuboy_load_bios_file(const char *file)
+ }
+ 
+ 
++// Whether the heap gives a bank and keeps BANK_ROOM free. In wasm the heap
++// is the module's fixed memory, which the preload leaves that much of for
++// the banks a game asks for later. On a chip it is the console's own, whose
++// radio and whose screens over the game take theirs from what a game
++// leaves: a bank past the room takes another bank's place.
++#ifdef __wasm__
++#define BANK_ROOM (256 * 1024)
++#else
++#define BANK_ROOM (1024 * 1024)
++#endif
++static bool bank_room(void)
++{
++	void *room = realloc(NULL, BANK_SIZE + BANK_ROOM); // the port zeroes a malloc
++	free(room);
++	return room != NULL;
++}
++
+ void gnuboy_load_bank(int bank)
+ {
+ 	const size_t OFFSET = bank * BANK_SIZE;
+ 
++#ifdef __wasm__
+ 	if (!cart.rombanks[bank])
++#else
++	if (!cart.rombanks[bank] && (bank < 2 || bank_room()))
++#endif
+ 		cart.rombanks[bank] = malloc(BANK_SIZE);
+ 
+ 	if (!cart.romFile)
+@@ -187,8 +208,8 @@ void gnuboy_load_bank(int bank)
  	MESSAGE_INFO("loading bank %d.\n", bank);
  	while (!cart.rombanks[bank])
  	{
@@ -71,19 +104,17 @@ index 5e9bc73..28d4e89 100644
  		{
  			MESSAGE_INFO("reclaiming bank %d.\n", i);
  			cart.rombanks[bank] = cart.rombanks[i];
-@@ -447,6 +447,15 @@ int gnuboy_load_rom_file(const char *file)
+@@ -447,6 +468,13 @@ int gnuboy_load_rom_file(const char *file)
  	MESSAGE_INFO("Preloading the first %d banks\n", preload);
  	for (int i = 0; i < preload; i++)
  	{
-+		// Stop where the heap would keep less than 256 KB free: a bank past
-+		// that would only evict one just read (a fixed-size wasm memory).
-+		void *room = realloc(NULL, BANK_SIZE + 256 * 1024); // the port zeroes a malloc
-+		if (!room)
++		// Stop where the heap would keep less than BANK_ROOM free: a bank
++		// past that would only evict one just read.
++		if (!bank_room())
 +		{
 +			MESSAGE_INFO("Preloaded %d banks: the heap is full\n", i);
 +			break;
 +		}
-+		free(room);
  		gnuboy_load_bank(i);
  	}
  
