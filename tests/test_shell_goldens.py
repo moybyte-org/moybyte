@@ -1046,6 +1046,7 @@ def _surface_plan(ws, cfg):
     from runtime import ui_draw
     kind = ui_draw.input_kind(), ui_draw.hint_kind()
     plan += _terminal_plan(ws, cfg)
+    plan += _code_plan(ws, cfg, cart)
     plan.append(("open_with", lambda: (_input_as_built(kind), _open_with(ws, home))))
     plan.append(("pick", lambda: _pick(ws, home)))
     plan.append(("app_files_document", lambda: _files_document(ws)))
@@ -1057,6 +1058,52 @@ def _surface_plan(ws, cfg):
     if cfg.get("card"):
         plan += [("card_" + kind, _card_trouble(ws, kind, desktop)) for kind in CARD_TROUBLE]
     return plan
+
+
+CODE_SURFACES = ("editor_code_complete", "editor_code_fill", "editor_code_menu", "editor_code_tools")
+
+
+def _code_plan(ws, cfg, cart):
+    """The Code tab's completion and tools on a handheld under its own
+    keys (#263): the list with the words about its row, a call's fill-in
+    with the status naming its argument, the tools as the menu a key
+    opens, and a touch's tool row."""
+    if not cfg.get("appearance") or cfg["windowed"]:
+        return []
+    from runtime import ui_draw
+
+    def code(text, kind="tdeck", menu=False):
+        ws.sysmenu.close()
+        ws._golden_popover = menu
+        ws._golden_toast = False
+        settle_badges(ws)
+        ws.toast_until = 0
+        ui_draw.input_kind(kind)
+        ui_draw.hint_kind(kind)
+        ws.open_in_editor(cart)
+        ws.text.set_menu_view("code")
+        ed = ws.editor
+        ed.set_text(text)
+        ed.row, ed.col = len(ed.lines) - 1, len(ed.lines[-1])
+        for _ in range(3):              # the Editor's opening settles: it closes any menu
+            ws.frame(1 / 30)
+        return ws.code_layer
+
+    def complete():
+        code("def _draw():\n    cls(1)\n    sp").run("complete_open")
+
+    def fill():
+        cl = code("def _draw():\n    cls(1)\n    sp")
+        cl.run("complete_open")
+        cl.run("complete_cur")
+
+    def menu():
+        code("def _draw():\n    cls(1)\n    spr(1, 8, 8)", menu=True).tools_menu()
+
+    def tools():
+        code("def _draw():\n    cls(1)\n    spr(1, 8, 8)", "touch").run("tools")
+
+    return list(zip(CODE_SURFACES, (complete, fill, menu, tools)))
 
 
 # The store's verdicts the desk is told at boot (`Notices.card_trouble`),
@@ -3113,6 +3160,8 @@ def surface_names(config_name):
             names.append("app_terminal_touch")
         names += ["app_terminal_edit", "app_terminal_top", "app_terminal_neofetch",
                   "app_terminal_colours", "app_terminal_ansi"]
+        if not cfg["windowed"]:
+            names += list(CODE_SURFACES)
     names += ["open_with", "pick", "app_files_document", "app_moymesh"]
     names += [name for name, _lua in MESH_PAGES]
     if cfg["windowed"] and not cfg.get("console"):

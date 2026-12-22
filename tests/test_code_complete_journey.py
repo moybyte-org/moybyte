@@ -57,11 +57,12 @@ def test_enter_writes_a_verb_as_a_call_and_the_status_names_its_argument(tmp_pat
     kb.tap(0x0D)
     kb.frame()
     assert ed.lines[1] == "spr(n, x, y)" and ed.selected_text() == "n"   # its arguments to fill in
-    assert s.call_hint.startswith("spr(n, x, y") and s.call_hint.endswith("· n")
+    # the argument and its words lead, the signature after them
+    assert s.call_hint.startswith("n: the sheet tile's number · spr(n, x, y")
     _type(kb, "1")
     kb.tap(0x09)
     kb.frame()
-    assert ed.selected_text() == "x" and s.call_hint.endswith("· x")
+    assert ed.selected_text() == "x" and s.call_hint.startswith("x: its left edge · spr(")
     kb.tap(mi.KEY_END)
     kb.frame()
     assert s.call_hint == ""
@@ -249,3 +250,137 @@ def test_an_accepted_call_fills_in_its_arguments_and_tab_steps_through_them(tmp_
     assert ed.sel is None
     kb.tap(0x0D)
     assert ed.row == 3                      # past the fill-in, Enter is a new line again
+
+
+def test_typing_the_closing_bracket_steps_over_the_one_the_fill_in_wrote(tmp_path, where):
+    """`)` typed at the end of the last argument is the bracket already
+    there: the caret passes it and the fill-in is over."""
+    ws, kb, ed = _open(tmp_path, "host", where, "def blit(img, x):\n    pass\n")
+    _type(kb, "bli")
+    kb.tap(0x0D)
+    _type(kb, "hero")
+    kb.tap(0x09)
+    _type(kb, "3)")
+    kb.frame()
+    assert ed.lines[2] == "blit(hero, 3)" and ed.col == len(ed.lines[2])
+    _type(kb, ")")
+    assert ed.lines[2] == "blit(hero, 3))"          # past the fill-in, a bracket is a bracket
+    kb.tap(0x0D)
+    assert ed.row == 3
+
+
+def test_a_lua_call_names_its_argument_in_the_same_words(tmp_path):
+    ws, kb, ed = _code(tmp_path, "host", "x = 0\n")
+    ws.code_layer._lang = lambda: "lua"
+    ed.row, ed.col = 1, 0
+    kb.frame()
+    _type(kb, "rect(1, ")
+    kb.frame()
+    assert ws.code_layer.s.call_hint.startswith("y: the top edge · rect(x, y, w, h, c)")
+
+
+def _handheld(tmp_path, text, row):
+    ws = _ws(tmp_path)
+    drv = _enter_code(ws)
+    ws.editor.set_text(text)
+    ui_draw.input_kind("keys")
+    ed = ws.editor
+    ed.row, ed.col = row, len(ed.lines[row])
+    drv.frame(DT)
+    drv.frame(DT)
+    return ws, drv, ed
+
+
+@pytest.mark.parametrize("row", range(0, 13))
+def test_a_handhelds_list_stands_whole_and_off_the_line_being_typed(tmp_path, row):
+    """The 320x240 glass: wherever the caret's line is, the list is drawn
+    whole inside the code's rows, over or under the line and never on it,
+    and the words about its row stand on their own line under the code."""
+    text = "\n".join(["a%d = 0" % i for i in range(row)] + ["pr"] + ["b%d = 1" % i for i in range(16 - row)])
+    ws, drv, ed = _handheld(tmp_path, text, row)
+    cl = ws.code_layer
+    cl.run("complete_open")
+    for _ in range(4):
+        drv.frame(DT)
+    assert cl.s.over == "complete" and len(cl.s.cands) == 3
+    assert cl.s.cand_about.startswith(cl.s.cand_doc) and cl.s.cand_doc
+    rect, top, _cell, lh, _x0 = cl.view()
+    b = cl._pop
+    line = rect[1] + (ed.row - top) * lh
+    assert rect[1] <= b[1] and b[1] + b[3] <= rect[1] + rect[3], (b, rect)
+    assert b[1] + b[3] <= line or b[1] >= line + lh, (b, line)
+    about = cl.page.rect_of("about_row")
+    assert about is not None and about[1] >= rect[1] + rect[3]
+
+
+def test_the_trackball_pressed_opens_the_tools_at_the_caret_and_takes_a_listed_row(tmp_path):
+    """A T-Deck with no touch: the trackball's press over the bare code
+    opens every tool as a menu hung at the caret, its keys pick one, and
+    with the list open the press takes the row, as Enter does."""
+    from test_code_editor_gaps import _menu_pick
+    ws, drv, ed = _handheld(tmp_path, "alpha = 1\nbeta = alpha\nal", 2)
+    cl = ws.code_layer
+    drv.ball_click()
+    drv.frame(DT)
+    drv.frame(DT)
+    m = ws.sysmenu
+    assert m.open and [r[4] for r in m.items] == [
+        "Complete", "Find", "Go to", "Select", "Copy", "Cut", "Paste", "Duplicate line", "Indent",
+        "Outdent", "Hide line numbers"]
+    _menu_pick(ws, drv, "find")
+    assert cl.s.finding
+    cl.run("find_close")
+    drv.frame(DT)
+    cl.run("complete_open")
+    drv.frame(DT)
+    assert _words(ws)[0] == "alpha"
+    drv.ball_click()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ed.lines[2] == "alpha" and cl.s.over == "none" and not m.open
+
+
+def test_the_system_menu_offers_the_tools_and_a_letter_still_types(tmp_path):
+    """The console's key reaches the tools too (its menu's Tools row), and
+    M, every keyboard's menu key outside text, types an m in the code."""
+    ws, drv, ed = _handheld(tmp_path, "x = 1\n", 1)
+    cl = ws.code_layer
+    assert [w for w, _run in cl.pad_roles()] == ["Tools"]
+    assert "Tools" in [r[4] for r in ws.menu_ui._sysmenu_items() if r[0] == "item"]
+    drv.type_char(ord("m"))
+    drv.frame(DT)
+    assert ed.lines[1] == "m" and not ws.sysmenu.open
+    cl.run("complete_end")
+    cl.run("tools_menu")
+    drv.frame(DT)
+    assert ws.sysmenu.open
+
+
+def test_the_touch_row_is_six_tools_and_more_holds_the_rest(tmp_path):
+    ws, drv, ed = _touch_code(tmp_path, "x = 0\nsp")
+    cl = ws.code_layer
+    cl.run("tools")
+    drv.frame(DT)
+    drv.frame(DT)
+    row = cl.page.rect_of("tool_row")
+    boxes = [cl.box(a) for a in ("complete_open", "select_mode", "copy", "paste", "find", "tools_menu")]
+    assert all(b is not None and row[0] <= b[0] and b[0] + b[2] <= row[0] + row[2] for b in boxes)
+    assert boxes == sorted(boxes) and all(a[0] + a[2] <= b[0] for a, b in zip(boxes, boxes[1:]))
+    assert all(cl.box(a) is None for a in ("cut", "indent", "outdent", "gutter", "goto_open", "undo"))
+    b = boxes[-1]
+    drv.touch(b[0] + b[2] // 2, b[1] + b[3] // 2)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert [r[4] for r in ws.sysmenu.items] == [
+        "Go to", "Cut", "Duplicate line", "Indent", "Outdent", "Hide line numbers"]
+    b = boxes[0]
+    ws.sysmenu.close()
+    drv.frame(DT)
+    drv.touch(b[0] + b[2] // 2, b[1] + b[3] // 2)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert cl.s.over == "complete" and _words(ws)[0] == "spr"

@@ -212,6 +212,12 @@ class Layer:
         ending untapped where one opened: True where one opened."""
         return False
 
+    def ball_click(self):
+        """The trackball pressed on a surface whose caret takes its roll
+        (`InputRouter.ball`): True where the surface took the press, else
+        it is the pointer's."""
+        return False
+
     def pad_roles(self):
         """What only a pad's X and Y (as its band names them) or its
         shoulders reach on it now: ((words, run), ...), `run` doing what

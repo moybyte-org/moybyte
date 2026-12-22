@@ -27,7 +27,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`); on a text editor
   that is the word there and Cut, Copy and Paste (`text_menu`).
-- THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
+- THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`),
+  and where a caret takes its roll, its press (`ball_click`).
 - SOUND (`sound`): the front run is heard, but for Editor Junior's live
   game: docked in Junior's frame, it plays on muted while the editor
   beside it holds the keys, and is heard again once a tap gives them to
@@ -419,6 +420,17 @@ class InputPolicy:
             ws.defer(s.context_menu, toast=False)
         ws.mark_dirty()
         return True
+
+    def ball_click(self):
+        """The trackball pressed where its roll is no step (`ball_steps`):
+        the surface holding the keys takes it where it has a use for it
+        (`Layer.ball_click`: the Code tab's tools at the caret). True
+        where it did."""
+        ws = self.ws
+        if ws.windowed_chrome or ws.sysmenu.open:
+            return False
+        s = self.holder()
+        return s is not None and bool(s.ball_click())
 
     def text_menu(self, act, has):
         """Cut, Copy and Paste hung at the pointer in the console's menu, as

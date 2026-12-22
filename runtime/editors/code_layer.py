@@ -165,10 +165,31 @@ class _Damage:
             self.ws.mark_dirty()
 
 
-# a tool of the touch row (and the desk pane's `_CODE_MORE`) -> its action
+# a tool of the touch row, the tools menu and the desk pane's `_CODE_MORE` -> its action
 _TOOL_ACTION = {"sel": "select_mode", "copy": "copy", "cut": "cut", "paste": "paste",
                 "find": "find", "indent": "indent", "outdent": "outdent", "gutter": "gutter",
                 "auto": "complete_open", "goto": "goto_open", "undo": "undo", "redo": "redo"}
+
+
+# The tools a handheld's menu lists (`CodeLayer.tools_menu`): (the tool, its
+# words, its icon, whether a touch glass's row holds it)
+_MENU_TOOLS = (("auto", "Complete", "code", True), ("find", "Find", "search", True),
+               ("goto", "Go to", "forward", False), ("sel", "Select", "select", True),
+               ("copy", "Copy", "copy", True), ("cut", "Cut", "cut", False),
+               ("paste", "Paste", "paste", True), ("duplicate", "Duplicate line", "dup", False),
+               ("indent", "Indent", "align_r", False), ("outdent", "Outdent", "align_l", False),
+               ("gutter", "Line numbers", "text", False))
+
+
+class _Tool:
+    """A row of the tools menu: the tool, run on its layer."""
+
+    def __init__(self, layer, name):
+        self.layer = layer
+        self.name = name
+
+    def __call__(self):
+        self.layer._run_tool(self.name, self.layer.ws.editor)
 
 
 class CodeLayer(Layer):
@@ -318,9 +339,11 @@ class CodeLayer(Layer):
         return self._lang()
 
     def hint(self):
-        """The status line's hint for the call the caret is inside: its
-        signature and the argument being typed (`code_complete.Engine.call`),
-        written where the caret or the text moved."""
+        """The status line's hint for the call the caret is inside: the
+        argument being typed and its words, then the call's signature
+        (`code_complete.Engine.call`), the argument first so a narrow glass
+        cuts the signature's tail; written where the caret or the text
+        moved."""
         ed = self.ws.editor
         if ed is None or self.PAGE != "code_page":
             return
@@ -337,7 +360,7 @@ class CodeLayer(Layer):
         text = ""
         if got is not None:
             sig, _i, name, words = got
-            text = sig if not name else "%s · %s%s" % (sig, name, (": " + words) if words else "")
+            text = sig if not name else "%s%s · %s" % (name, (": " + words) if words else "", sig)
         if text != self._ui_mod.s.call_hint:
             self.run("set_hint", text)
 
@@ -374,7 +397,8 @@ class CodeLayer(Layer):
 
     def wants_tools(self):
         """Whether the Code tab shows its tools toggle and row: a touch
-        glass's; a keyboard reaches each tool by its key (D-17)."""
+        glass's; a keyboard reaches each tool by its key (D-17), and a
+        handheld's every tool in the menu its keys open (`tools_menu`)."""
         return _ui_draw.input_kind() == "touch"
 
     def can_add_script(self):
@@ -477,6 +501,70 @@ class CodeLayer(Layer):
         menu row with no tool of the row its action's own name)."""
         if ed is not None:
             self.run(_TOOL_ACTION.get(name, name))
+
+    def tools_menu(self):
+        """A handheld's tools as the console's menu: every tool hung at the
+        caret (a pad's X, a keyboard's Menu key, the T-Deck's trackball
+        pressed, the system menu's Tools), or under a touch the ones its row
+        leaves out, hung from the row's More. True where it opened."""
+        ws = self.ws
+        ed = ws.editor
+        if ed is None or self.PAGE != "code_page" or _desk():
+            return False
+        self._ctx()
+        touch = _ui_draw.input_kind() == "touch"
+        s = self.s
+        if s.over != "none":
+            return False
+        rows = []
+        for tool, word, icon, in_row in _MENU_TOOLS:
+            if touch and in_row:
+                continue
+            if tool == "sel" and s.select:
+                word = "Stop selecting"
+            elif tool == "gutter":
+                word = "Hide line numbers" if s.gutter_on else "Show line numbers"
+            rows.append(("item", word.upper(), _Tool(self, tool), icon, word))
+        at = self.box("tools_menu") if touch else None
+        if at is not None:
+            at = (at[0] + at[2] // 2, at[1])
+        else:
+            v = self.view()
+            if v is None:
+                return False
+            rect, top, cell, lh, x0 = v
+            at = (min(rect[0] + rect[2], max(rect[0], x0 + (ed.col - ed.left) * cell)),
+                  min(rect[1] + rect[3], max(rect[1], rect[1] + (ed.row - top + 1) * lh)))
+        ws.menu_ui.open_at(rows, at)
+        ws.mark_dirty()
+        return True
+
+    def ball_click(self):
+        """The T-Deck's trackball pressed, its roll the caret's arrows: an
+        open completion's row is taken and Go to's definition gone to, as
+        Enter does, and over the bare code the tools open as a menu at the
+        caret. False where something else is over the code (the press is
+        the pointer's)."""
+        ws = self.ws
+        self._ctx()
+        s = self.s
+        if ws.crash_popup is not None or s.finding or ws.editor is None:
+            return False
+        if s.over == "complete":
+            self.run("complete_cur")
+        elif s.over == "goto":
+            self.run("goto_pick")
+        elif s.over != "none" or not self.tools_menu():
+            return False
+        ws.mark_dirty()
+        return True
+
+    def pad_roles(self):
+        """The tools menu, which a pad's X opens: the system menu's row for
+        a console with no X (the T-Deck's Mic reaches it)."""
+        if self.PAGE != "code_page" or _desk() or self.s.over != "none":
+            return ()
+        return (("Tools", self.tools_menu),)
 
     def open_scripts(self):
         """The scripts menu (the bar's Code tab tapped again); a second tap
@@ -728,6 +816,7 @@ class CodeLayer(Layer):
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
             _ui_draw.text_cover(host, "code", b[1] - pad, b[1] + b[3] + pad)
+            self._clear_list(ed, v, b)
         if not host.still() or (ed is not None and ed.left != self._left):
             # (an action the paint ran -- a paste, a completion -- scrolled
             # the columns: the next frame draws whole)
@@ -740,6 +829,23 @@ class CodeLayer(Layer):
         # the zoned bar, drawn last (chrome over the text): the tab ladder,
         # undo, redo and PLAY, as on every Editor tab
         ws.bar_layer.draw_status_strip("menu")
+
+    def _clear_list(self, ed, v, b):
+        """A handheld's completion drawn at `b`, hung under the caret's
+        line and past the code's last row (the line too low for it under,
+        too high for it over): the code scrolls up the lines the list
+        lacks, so it stands whole, off the line being typed and the words
+        under the code."""
+        if _desk() or ed is None or v is None or self.s.over != "complete":
+            return
+        lh = v[VIEW_LH]
+        line = v[VIEW_Y] + (ed.row - v[VIEW_TOP]) * lh
+        over = b[1] + b[3] - (v[VIEW_Y] + v[VIEW_H])
+        if over > 0 and b[1] >= line + lh // 2:
+            n = min((over + lh - 1) // lh, ed.row - ed.top)
+            if n > 0:
+                ed.top += n
+                self.ws.request_frame()
 
     # -- input --------------------------------------------------------------------
 
@@ -773,6 +879,9 @@ class CodeLayer(Layer):
             return True
         if (k == 9 or k == 13) and s.over == "none" and self._ui_mod.fill_next():
             ws.mark_dirty()                # the next argument of a call being filled in
+            return True
+        if k == 0x29 and s.over == "none" and self._ui_mod.fill_close():
+            ws.mark_dirty()                # typed past the bracket the fill-in wrote
             return True
         if (s.finding and k and s.over == "none" and self.page.focus_key != "find_q"
                 and (k in (8, 13) or 32 <= k < 127)):
