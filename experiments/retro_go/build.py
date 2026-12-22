@@ -83,6 +83,10 @@ PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
 P4_ISA = "-march=rv32imafc_zicsr_zifencei_zcb"
+# An emulator's module is built for speed: a P4 module's default is size
+# (tools/elf_cart.py's chip table, for the modules that run in place), and
+# these two are relocated.
+P4_OPT = "-O2"
 JIT_EXT = {"ZBA": 0, "ZBB": 0, "ZBS": 0, "RVC": 1, "ZCB": 1}
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
@@ -158,7 +162,7 @@ def gba_flags(chip):
         # module's memory is the manifest's, which a phone can give.
         out += ["-DROM_BUFFER_SIZE=4"]
     if chip == "esp32p4":
-        out += [P4_ISA, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
+        out += [P4_ISA, P4_OPT, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
     return out
 
 
@@ -242,7 +246,7 @@ def ps1_flags(chip):
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
             "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + [
                 "-I" + d for d in inc] + (
-        [P4_ISA, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])

@@ -23,6 +23,9 @@
 #define SND_RING 8192
 #define RATE 60
 #define BATCH_MAX 4
+#ifndef STATS_FRAMES
+#define STATS_FRAMES 3600
+#endif
 
 static uint16_t g_screen[W * H];
 static char g_disc[160] = "rom.cue";
@@ -116,15 +119,22 @@ static void core_log(enum retro_log_level level, const char *fmt, ...) {
     va_end(ap);
 }
 
-// The answers a frontend's settings would give: the HLE BIOS, RGB565, and
-// each other option's default.
+// THE BATCH, as port/gba.c has it: the core's frameskip is libretro's, asked
+// for before every frame of a batch but the last, three in a row at most.
+static retro_audio_buffer_status_callback_t g_behind;
+static uint32_t g_emulated, g_shown;    // frames run, and pictures the core handed over
+static float g_secs;                    // and over how long
+
+// The answers a frontend's settings would give: the HLE BIOS, RGB565, the
+// frameskip the batch asks for, and each other option's default.
 static const char *option(const char *key) {
     static const struct {
         const char *key, *value;
     } OPTIONS[] = {
         {"pcsx_rearmed_bios", "HLE"},
         {"pcsx_rearmed_rgb32_output", "disabled"},
-        {"pcsx_rearmed_frameskip_type", "disabled"},
+        {"pcsx_rearmed_frameskip_type", "auto"},
+        {"pcsx_rearmed_frameskip_interval", "3"},
         {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
     };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
@@ -161,6 +171,11 @@ static bool environment(unsigned cmd, void *data) {
         return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
         return *(const enum retro_pixel_format *)data == RETRO_PIXEL_FORMAT_RGB565;
+    case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK:
+        g_behind = data != NULL ? ((const struct retro_audio_buffer_status_callback *)data)->callback : NULL;
+        return true;
+    case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+        return true;
     case RETRO_ENVIRONMENT_GET_LANGUAGE:
         *(unsigned *)data = RETRO_LANGUAGE_ENGLISH;
         return true;
@@ -170,18 +185,51 @@ static bool environment(unsigned cmd, void *data) {
 }
 
 // -- the picture: the frame stretched to the canvas, nearest -------------------
+//
+// The core hands over a picture a frame; the one an update ends with is
+// stretched, once, after its batch: each canvas column's source column from
+// a table made when the game changes its width, a row that repeats copied.
+
+static const uint8_t *g_frame;          // the core's last picture, its own buffer
+static unsigned g_fw, g_fh;
+static size_t g_pitch;
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data == NULL || w == 0 || h == 0) {
         return;
     }
-    for (int y = 0; y < H; y++) {
-        const uint16_t *src = (const uint16_t *)((const uint8_t *)data + (size_t)(y * h / H) * pitch);
-        uint16_t *dst = g_screen + (size_t)y * W;
-        for (int x = 0; x < W; x++) {
-            dst[x] = src[x * w / W];
+    g_frame = data;
+    g_fw = w;
+    g_fh = h;
+    g_pitch = pitch;
+    g_shown++;
+}
+
+static void stretch(void) {
+    static uint16_t xs[W];
+    static unsigned xs_w;
+    if (xs_w != g_fw) {
+        for (unsigned x = 0; x < W; x++) {
+            xs[x] = (uint16_t)(x * g_fw / W);
         }
+        xs_w = g_fw;
     }
+    const uint16_t *last = NULL;
+    for (unsigned y = 0; y < H; y++) {
+        const uint16_t *src = (const uint16_t *)(g_frame + (size_t)(y * g_fh / H) * g_pitch);
+        uint16_t *dst = g_screen + (size_t)y * W;
+        if (src == last) {
+            memcpy(dst, dst - W, W * sizeof *dst);
+        } else if (g_fw == W) {
+            memcpy(dst, src, W * sizeof *dst);
+        } else {
+            for (unsigned x = 0; x < W; x++) {
+                dst[x] = src[xs[x]];
+            }
+        }
+        last = src;
+    }
+    g_frame = NULL;
 }
 
 // -- the sound: stereo at the core's rate in, mono at the stream's out ---------
@@ -408,6 +456,9 @@ static int g_due;                       // the frames this update runs
 
 static void frames(void) {
     for (int i = 0; i < g_due; i++) {
+        if (g_behind != NULL) {
+            g_behind(true, 50, i + 1 < g_due);
+        }
         retro_run();
     }
 }
@@ -424,6 +475,18 @@ void update(float dt) {
     due = n == BATCH_MAX ? 0 : due - (float)n;
     g_due = n;
     core_call(frames);
+    if (g_frame != NULL) {
+        stretch();
+    }
+    // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
+    g_emulated += (uint32_t)n;
+    g_secs += dt;
+    if (g_emulated >= STATS_FRAMES) {
+        fprintf(stderr, "ps1: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+                (unsigned)(g_secs * 1000.0f));
+        g_emulated = g_shown = 0;
+        g_secs = 0;
+    }
     if (g_snd_n > 0) {
         moy_snd(g_snd, (int32_t)g_snd_n);
         g_snd_n = 0;
