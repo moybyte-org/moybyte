@@ -74,10 +74,9 @@ moybyte_patch_native_lines
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the long-name buffer on the stack, for a
-# re-entrant oofatfs: the Zero runs no program on a task of its own, so its
-# FatFS stays the port's, unlocked.
-# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
-moybyte_patch_fatfs_close
+# re-entrant oofatfs: no card and no drive mounts here, so the image carries
+# no FAT (mpconfigboard.h).
+# DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
