@@ -359,6 +359,106 @@ def test_a_file_seeks_and_a_stream_does_not(media, server, tmp_path):
     assert _as(pid, lambda: moybyte.media.seek(1)) is False
 
 
+# Twelve seconds made for these checks (ffmpeg's lavfi and libmp3lame, mono):
+# six of a quiet 440 Hz sine, then six of a 3 kHz sine under noise, so a
+# varying bitrate's frames are small, then large. HALVES is VBR at 44.1 kHz
+# with a Xing header and its table; BARE the same sound at 48 kHz with no
+# header (-write_xing 0); CBR 48 kbit/s at 48 kHz with an Info header.
+_MEDIA = Path(__file__).resolve().parent / "fixtures" / "media"
+HALVES = (_MEDIA / "halves_vbr_44k.mp3").read_bytes()
+BARE = (_MEDIA / "halves_vbr_48k_bare.mp3").read_bytes()
+CBR = (_MEDIA / "halves_cbr_48k.mp3").read_bytes()
+
+
+def _covered(body, cover=300000):
+    """`body` behind an ID3v2.3 tag that carries a title and a picture of
+    `cover` bytes, as a song with its sleeve in it."""
+    pic = b"\0image/png\0\x03\0" + bytes(range(256)) * (cover // 256)
+    frames = (b"TIT2" + (6).to_bytes(4, "big") + b"\0\0" + b"\0Song\0"
+              + b"APIC" + len(pic).to_bytes(4, "big") + b"\0\0" + pic)
+    n = len(frames)
+    return (b"ID3\x03\0\0" + bytes([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f,
+                                      n & 0x7f]) + frames + body)
+
+
+def _untabled(body):
+    """`body` with its Xing or Info header's table flag cleared: the frames
+    and the bytes stay where they are, the table is not one."""
+    k = max(body.find(b"Xing"), body.find(b"Info"))
+    flags = int.from_bytes(body[k + 4:k + 8], "big") & ~4
+    return body[:k + 4] + flags.to_bytes(4, "big") + body[k + 8:]
+
+
+def _headless(body):
+    """`body` from its second frame: no header frame at all."""
+    return body[body.index(body[:2], 4):]
+
+
+def _heard_after_seek(pid, sec):
+    """seek(sec), then (the place it reports, the loudness of the next
+    quarter second, the seconds played from there to the end)."""
+    assert _as(pid, lambda: moybyte.media.seek(sec)) is True
+    at = moybyte.media.now()["at"]
+    pcm = array("h")
+    assert _drive(lambda: _state() == "ended", out=pcm)
+    rate = AUDIO.rate()
+    heard = [v for v in pcm if v]
+    return at, _rms(heard[rate // 8:rate // 8 + rate // 4]), len(heard) / rate
+
+
+_COUNTED = {"a table": (HALVES, 0.7), "no table": (_untabled(HALVES), 1.5),
+            "constant": (CBR, 0.7), "constant, no table": (_untabled(CBR), 0.7)}
+
+
+@pytest.mark.parametrize("name", sorted(_COUNTED))
+@pytest.mark.parametrize("sleeve", [False, True], ids=["bare", "sleeve"])
+def test_a_file_with_its_own_count_has_its_length_at_once_and_seeks_by_it(
+        media, tmp_path, name, sleeve):
+    """A FILE'S LENGTH (moy_media.h): the Xing or Info header's frames are
+    the length probe() answers and the playing file shows from its first
+    frame, with a tag and a large picture ahead of it or none; a seek lands
+    where it says (the quiet half, the loud half, a second from the end),
+    to the share of the bytes where a varying file has no table."""
+    body, near = _COUNTED[name]
+    song = tmp_path / "song.mp3"
+    song.write_bytes(_covered(body) if sleeve else body)
+    assert moybyte.media.probe(str(song))[0] == 12
+    pid = L.spawn("t.count")
+    quiet = loud = None
+    for sec in (3, 9, 11):
+        _as(pid, lambda: moybyte.media.play(str(song)))
+        assert _drive(lambda: moybyte.media.now()["len"] > 0)
+        assert moybyte.media.now()["len"] == 12, name
+        at, rms, left = _heard_after_seek(pid, sec)
+        assert sec - 1 <= at <= sec, (name, sec, at)
+        assert abs(left - (12 - sec)) < near, (name, sec, left)
+        if sec == 3:
+            quiet = rms
+        elif sec == 9:
+            loud = rms
+    assert loud > 8 * quiet, (name, quiet, loud)
+
+
+@pytest.mark.parametrize("name, exact", [("varying", False), ("constant", True)])
+def test_a_file_with_no_count_has_its_length_from_the_bytes_after_its_tag(
+        media, tmp_path, name, exact):
+    """With no header the length is what the bytes after the tag come to at
+    the rate decoded so far: a picture in the tag adds nothing to it, a
+    constant bitrate has it at once, a varying one by the time it has
+    played through its change, and a seek near the end lands near the end."""
+    song = tmp_path / "song.mp3"
+    song.write_bytes(_covered(_headless(CBR) if exact else BARE))
+    pid = L.spawn("t.bare")
+    _as(pid, lambda: moybyte.media.play(str(song)))
+    assert _drive(lambda: moybyte.media.now()["len"] > 0)
+    first = moybyte.media.now()["len"]
+    assert first == 12 if exact else 12 <= first < 40, (name, first)
+    assert _drive(lambda: moybyte.media.now()["at"] >= 10)
+    assert 11 <= moybyte.media.now()["len"] <= 13, name
+    at, _rms_, left = _heard_after_seek(pid, 11)
+    assert 10 <= at <= 11 and 0.3 < left < 2.5, (name, at, left)
+
+
 def test_a_files_place_and_length_and_a_streams_none(media, server):
     """now()'s `at` and `len` for a file (#110: Now playing's bar): its
     length from its size at the bytes its frames take, its place what the
