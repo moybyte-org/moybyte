@@ -283,6 +283,8 @@ def test_the_homes_keys_are_the_consoles(tmp_path):
     for v, (k, _w) in home_grid._VERB_HINT.items():
         if k == "confirm":
             continue                          # the tap's
+        if v in home_grid.CHANGES:
+            v = "change"                      # C is Change, Look inside on a shipped card
         assert caps.setdefault(k, v) == v, "%s names %s and %s" % (k, caps[k], v)
         assert k.lower() not in "wasdlk"
 

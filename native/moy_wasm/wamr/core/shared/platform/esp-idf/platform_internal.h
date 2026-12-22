@@ -63,6 +63,20 @@ typedef unsigned int korp_sem;
 #define WASM_ESPIDF_PSRAM_THRESHOLD 1024
 #endif
 
+/* The embedder's allocator, optional: an image that defines os_espidf_alloc,
+ * os_espidf_realloc and os_espidf_free gets the platform's own blocks
+ * (os_malloc's, os_realloc's and os_mmap's) from it, so it can account for
+ * them. Each request names the heap caps the platform would have given
+ * heap_caps_malloc, MALLOC_CAP_DEFAULT where it would have called malloc;
+ * os_espidf_free takes back every block the other two gave. An image that
+ * defines none of them gets the blocks from heap_caps. */
+void *
+os_espidf_alloc(size_t size, uint32_t caps) __attribute__((weak));
+void *
+os_espidf_realloc(void *ptr, size_t size, uint32_t caps) __attribute__((weak));
+void
+os_espidf_free(void *ptr) __attribute__((weak));
+
 /* Default thread priority */
 #define BH_THREAD_DEFAULT_PRIORITY 5
 

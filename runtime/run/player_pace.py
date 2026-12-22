@@ -108,7 +108,13 @@ class Pace:
             flags |= getattr(_moy_play, "UNSIGNED", 0)
         if cart.get("native"):
             flags |= getattr(_moy_play, {"elf": "ELF", "wasm": "WASM"}.get(tier, ""), 0)
+        # The module the run loads, where it is not the manifest's own (a
+        # cart's module for the file it was opened with: the rule reads its
+        # imports, runtime/system/cart_modules.py).
+        main = cart.get("main") if cart.get("opened") else None
         try:
+            if main:
+                return launch(path, paced, flags, main)
             return launch(path, paced, flags) if flags else launch(path, paced)
         except RuntimeError as exc:
             print("PLAY launch:", exc)

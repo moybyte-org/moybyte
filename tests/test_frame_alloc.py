@@ -1218,6 +1218,23 @@ def achievements(loop, info):
     W, H = ws.sys_canvas.w, ws.sys_canvas.h
     for _ in range(60):
         loop.step()
+    # the rows page idle: what each frame allocates, and the handlers its engine ran
+    rows = ws.settings_layer.rows
+    calls = sum(rows.engine.frame_calls) + rows.engine.calls
+    gc.collect()
+    gc.disable()
+    idle = []
+    reads = []
+    for _ in range(60):
+        at = rows._read_at
+        m = mem_alloc()
+        loop.step()
+        idle.append(mem_alloc() - m)
+        reads.append(rows._read_at != at)
+    gc.enable()
+    info["settings_idle"] = idle
+    info["settings_idle_reads"] = reads
+    info["settings_idle_calls"] = sum(rows.engine.frame_calls) + rows.engine.calls - calls
     drag = []
     for rep in range(4):
         y0, y1 = (H * 3 // 4, H // 4) if rep % 2 == 0 else (H // 4, H * 3 // 4)
@@ -1474,6 +1491,17 @@ def main():
         moy_runtime.BusStore.load = _load
         import desktop_spine
         desktop_spine.POWER_SAVE_MS = 0
+        if @DESK@:
+            # the windowed tier on the desk-sized panel (_stage's `desk`)
+            from wm_windowed import WindowedWM
+            build = moy_runtime.build_desktop
+
+            def _windowed(*a, **k):
+                k["wm"] = WindowedWM
+                k["game_wh"] = (320, 240)
+                return build(*a, **k)
+
+            moy_runtime.build_desktop = _windowed
         @ENTRY@(_Loop(moy_runtime.run_desktop()))
     except BaseException as exc:             # noqa -- say it, then end the run
         sys.print_exception(exc)
@@ -1649,11 +1677,13 @@ def _stage_app_data(dest):
                             moy_carts.encode_moyimg(w, h, bytes(px)), root)
 
 
-def _run(tmp_path, entry="measure", more="", why=None, stage=None):
+def _run(tmp_path, entry="measure", more="", why=None, stage=None, desk=False):
     """Boot the T-Deck's console on the boards' model and hand its loop to
     the driver's `entry`: `measure` by default, or a function `more` (driver
-    source) defines. `stage(dest)` adds to the staged card before the boot.
-    Returns the RESULT line's dict and the run's output."""
+    source) defines. `stage(dest)` adds to the staged card before the boot;
+    `desk`: the windowed tier on a desk-sized panel instead (DESK_W x
+    DESK_H, the Waveshare P4's). Returns the RESULT line's dict and the
+    run's output."""
     exe = require_unix_mp(
         "moycore", "moy_gfx", "moy_audio", board_model=True,
         why=why or (
@@ -1661,7 +1691,7 @@ def _run(tmp_path, entry="measure", more="", why=None, stage=None):
             "the boards' Python heap. A board pays for garbage in whole-heap "
             "collections that stop the frame and starve a compiled cart's "
             "sound; nothing else in the suite measures a frame's allocation."))
-    _stage(tmp_path, exe, apps=True)
+    _stage(tmp_path, exe, apps=True, desk=desk)
     if stage is not None:
         stage(tmp_path)
     script = tmp_path / "driver.py"
@@ -1671,6 +1701,7 @@ def _run(tmp_path, entry="measure", more="", why=None, stage=None):
                       .replace("@BAND_MOVES@", str(BAND_MOVES))
                       .replace("@BAND_STEPS@", str(BAND_STEPS))
                       .replace("@FLING_STEPS@", str(FLING_STEPS))
+                      .replace("@DESK@", repr(bool(desk)))
                       .replace("@ENTRY@", entry).replace("@MORE@", more))
     out_path = tmp_path / "out.txt"
     # stdin stays OPEN and silent, as a board's serial does between commands:
@@ -2054,6 +2085,19 @@ def test_an_app_drag_is_shift_frames(result, app):
     drawn = [d for d in info[app + "_drag"] if d[1]]
     shifted = [d for d in drawn if d[2]]
     assert len(shifted) > len(drawn) // 2, (app, len(shifted), len(drawn))
+
+
+def test_an_idle_settings_page_runs_no_handler_and_allocates_nothing(result):
+    """Settings' rows page idle: no handler runs, and a frame allocates
+    nothing but the read of the sources that keep no gen, once a second
+    (`RowsPage.poll`)."""
+    info, text = result
+    idle, reads = info["settings_idle"], info["settings_idle_reads"]
+    assert info["settings_idle_calls"] == 0
+    # the once-a-second read runs on the wall clock, so a loaded machine's
+    # 60 frames can hold several: a frame allocates only where one ran
+    assert all(not b or r for b, r in zip(idle, reads)), (idle, reads)
+    assert sum(reads) < len(idle) // 2, reads
 
 
 def test_a_settings_drag_shifts_and_allocates_nothing(result):
@@ -2573,3 +2617,159 @@ def test_an_open_bar_popover_steps_allocating_no_more_than_on_todays_verbs(resul
     assert len(got) == 60, len(got)
     assert sum(got) <= POPOVER_STEPS[widget] + 15 * POPOVER_STEP_SLACK, (
         widget, sum(got), [d for d in got if d][:20])
+
+
+# -- a game's pages (docs/future/world2d_2026-12.md §B3, spike S1) ------------
+
+GAME_PAGES = r'''
+def _pressing(loop, ms, least, keys):
+    """What each frame allocates while the buttons `keys` are pressed in
+    turn (`set_held`, as an on-glass check presses them), each held three
+    frames of every eight."""
+    from gc import mem_alloc
+    inp = loop.ws.input
+    out = []
+    n = 0
+    t0 = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t0) < ms or n < least:
+        k = keys[(n // 8) % len(keys)]
+        if n % 8 == 0:
+            inp.set_held(k, True)
+        elif n % 8 == 3:
+            inp.set_held(k, False)
+        n += 1
+        a = mem_alloc()
+        loop.step()
+        out.append(mem_alloc() - a)
+    for k in keys:
+        inp.set_held(k, False)
+    return out
+
+
+def _game_open(loop, title):
+    ws = loop.ws
+    if ws.run.player.ns is not None:
+        ws.spine.exit()
+    for _ in range(30):
+        loop.step()
+    got = ws.home.launch_named(title)
+    for _ in range(60):
+        loop.step()
+    t0 = time.ticks_ms()
+    while ws.toast_until and time.ticks_diff(ws.toast_until, time.ticks_ms()) > 0:
+        loop.step()
+        if time.ticks_diff(time.ticks_ms(), t0) > 10000:
+            break
+    return got
+
+
+def _gt_focus(ws):
+    gt = ws.run.player.game_ui
+    return gt.host.focused() if gt is not None and gt.host is not None else None
+
+
+def _top(ws):
+    gt = ws.run.player.game_ui
+    eng = gt.eng if gt is not None else None
+    return None if eng is None or eng._shut else eng.pages[-1].__name__
+
+
+def game_pages(loop):
+    ws = loop.ws
+    for _ in range(30):
+        loop.step()
+    info = {"title": _game_open(loop, "Harpoon UI")}
+    info["error"] = str(ws.cart_error)
+    info["top"] = _top(ws)
+    gc.collect()
+    gc.disable()
+    d0 = ws.frame_state.frames_drawn
+    info["title_idle"] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
+    info["title_drawn"] = ws.frame_state.frames_drawn - d0
+    gc.enable()
+    _pressing(loop, 0, 8, ("run",))               # Enter: Play
+    info["pick_top"] = _top(ws)
+    _pressing(loop, 0, 32, ("down", "up"))      # the steps' first edges, settled
+    gc.collect()
+    gc.disable()
+    info["pick_steps"] = _pressing(loop, @WINDOW_MS@, @MIN_FRAMES@, ("down", "up"))
+    gc.enable()
+    info["pick_focus"] = [_gt_focus(ws)]
+    for k in ("down", "up"):
+        _pressing(loop, 0, 8, (k,))
+        info["pick_focus"].append(_gt_focus(ws))
+    gc.enable()
+    for hud in (0, 1):
+        info["play_title_%d" % hud] = _game_open(loop, "Harpoon HUD %d" % hud)
+        info["play_top_%d" % hud] = _top(ws)
+        ws.ns["srand"](7)                   # both runs play the one game
+        ws.run.player.game_ui.run(ws.ns["new_game"])
+        for _ in range(60):
+            loop.step()
+        gc.collect()
+        gc.disable()
+        info["play_%d" % hud] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
+        gc.enable()
+        info["play_error_%d" % hud] = str(ws.cart_error)
+    print("RESULT " + json.dumps(info))
+'''
+
+
+def _stage_game_pages(dest):
+    """Harpoon UI, and two copies of it in autoplay, its score printed (HUD
+    0) and on a running page (HUD 1), staged as the card's built-ins."""
+    src = ROOT / "tests" / "fixtures" / "game_ui" / "harpoon_ui.moy"
+    for name, title, config in (("harpoon_ui", "Harpoon UI", {}),
+                                ("harpoon_hud_0", "Harpoon HUD 0", {"autoplay": 1, "hud_layer": 0}),
+                                ("harpoon_hud_1", "Harpoon HUD 1", {"autoplay": 1, "hud_layer": 1})):
+        d = dest / "carts" / ("moybyte.%s.moy" % name)
+        shutil.copytree(src, d)
+        man = json.loads((d / "manifest.json").read_text())
+        man["title"] = title
+        man["id"] = "moybyte." + name
+        man["moybyte"]["system"] = True
+        man["moybyte"]["config"].update(config)
+        (d / "manifest.json").write_text(json.dumps(man))
+
+
+@pytest.fixture(scope="module")
+def game_result(tmp_path_factory, once):
+    return once("frame_alloc_game_pages", lambda: _run(
+        tmp_path_factory.mktemp("frame_alloc_game_pages"), entry="game_pages",
+        more=GAME_PAGES.replace("@WINDOW_MS@", str(WINDOW_MS)).replace("@MIN_FRAMES@", str(MIN_FRAMES)),
+        stage=_stage_game_pages,
+        why="This is the only check that a game's pages allocate nothing on a frame."))
+
+
+def test_a_game_page_over_its_held_frame_idles_allocating_nothing(game_result):
+    """Harpoon UI's title, a page that pauses the game: its idle frames draw
+    nothing and allocate nothing."""
+    info, text = game_result
+    assert info["title"] == "Harpoon UI" and info["error"] == "None", text[-3000:]
+    assert info["top"] == "title", text[-3000:]
+    _assert_quiet(info["title_idle"], "a game's title page idle", text)
+
+
+def test_a_game_page_steps_its_focus_allocating_nothing(game_result):
+    """The player pick, its focus stepped down and up by the keys: a step
+    repaints the page over the held frame and allocates nothing."""
+    info, text = game_result
+    assert info["pick_top"] == "pick", text[-3000:]
+    assert info["pick_focus"][1:] == ["multi", "single"], text[-3000:]
+    _assert_quiet(info["pick_steps"], "a game's page stepped", text)
+
+
+def test_a_running_page_costs_a_play_frame_nothing_more(game_result):
+    """Harpoon UI in autoplay, its score line printed by `_draw` (HUD 0) and
+    a `world="run"` page painted into a layer on change (HUD 1). The game's
+    own Python allocates on every frame either way (its `print` strings,
+    its lists); the band's paints and the layer's copy add nothing to it."""
+    info, text = game_result
+    for hud in (0, 1):
+        assert info["play_error_%d" % hud] == "None", text[-3000:]
+    assert info["play_top_0"] is None and info["play_top_1"] == "hud", text[-3000:]
+    printed, paged = info["play_0"], info["play_1"]
+    per = sum(printed) / len(printed)
+    assert sum(paged) / len(paged) <= per + SLACK / len(paged), (
+        "a play frame under a running page: %d bytes a frame, %d with the score printed"
+        % (sum(paged) / len(paged), per), [d for d in paged if d][:40])

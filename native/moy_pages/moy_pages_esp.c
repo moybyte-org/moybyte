@@ -100,11 +100,31 @@ static size_t pg_step(size_t n) {
     return top >= 32u ? top / 32u : 1u;
 }
 
-// The free block the heap needs for `want` bytes aligned to a page: the
-// request, the alignment and a block header, rounded to the alignment, then
-// up to its size class's step.
+// THE RUN'S BLOCK. A run is a heap block asked plainly, a page more than its
+// bytes, its tail and PG_HEAD: its pages start at the first page boundary at
+// least PG_HEAD into the block, the block's own address is kept in the word
+// under that boundary (run_free and run_trim reach the block through it), and
+// what lies past the run's tail is given back at once. A plain block needs a
+// page more than the run; the heap's aligned allocation (tlsf_memalign_offs)
+// would ask for the request, the alignment and a header rounded up to the
+// alignment, two pages more, a page of every free block's lost. The front,
+// under a page, stays the run's until it goes: no small block settles
+// against the run there, to part the free space when the run is given back.
+#define PG_HEAD 16u
+
+static void **pg_base(void *run) {
+    return (void **)((uint8_t *)run - sizeof(void *));
+}
+
+// The plain request for `want` bytes on a page boundary.
+static size_t pg_ask(size_t want) {
+    return want + MOY_PAGE + PG_HEAD;
+}
+
+// The free block the heap needs for `want` bytes on a page boundary: the
+// plain request, up to its size class's step.
 static size_t pg_fit(size_t want) {
-    size_t n = (want + 2u * MOY_PAGE + 32u - 1u) / MOY_PAGE * MOY_PAGE;
+    size_t n = pg_ask(want);
     size_t st = pg_step(n);
     return (n + st - 1u) / st * st;
 }
@@ -128,15 +148,27 @@ static void *pg_run_alloc(size_t bytes) {
         }
         np++;
     }
-    void *run = heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM);
+    uint8_t *block = heap_caps_malloc(pg_ask(want), MALLOC_CAP_SPIRAM);
     while (np > 0) {
         heap_caps_free(pad[--np]);
     }
+    if (block == NULL) {
+        return NULL;
+    }
+    uint8_t *run = (uint8_t *)(((uintptr_t)block + PG_HEAD + MOY_PAGE - 1u)
+                               & ~(uintptr_t)(MOY_PAGE - 1u));
+    *pg_base(run) = block;
+    #if !CONFIG_HEAP_POISONING_COMPREHENSIVE
+    // TLSF trims a shrinking block in place (pg_run_trim's note).
+    void *kept = heap_caps_realloc(block, (size_t)(run - block) + want, MALLOC_CAP_SPIRAM);
+    assert(kept == block);
+    (void)kept;
+    #endif
     return run;
 }
 
 static void pg_run_free(void *run) {
-    heap_caps_free(run);
+    heap_caps_free(*pg_base(run));
 }
 
 static size_t pg_largest(void) {
@@ -144,21 +176,37 @@ static size_t pg_largest(void) {
 }
 
 // A free block's whole pages a run could take: the heap rounds a request
-// up to its size class's step before it looks (pg_step), the run is aligned
-// to a page (up to one lost in front) and carries a tail and a header (one
-// more behind).
+// up to its size class's step before it looks (pg_step), and the run's block
+// is a page more than its pages, its tail and PG_HEAD (THE RUN'S BLOCK).
+typedef struct {
+    uint32_t n;
+    size_t top[MOY_PAGES_RUNS];         // the most a block gives, most first
+} pg_room_t;
+
 static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *user) {
     (void)heap;
-    size_t lost = pg_step(b.size) + 2u * MOY_PAGE;
+    pg_room_t *r = user;
+    size_t lost = pg_step(b.size) + pg_ask(PG_TAIL);
     if (!b.used && b.size > lost) {
-        *(size_t *)user += (b.size - lost) / MOY_PAGE * MOY_PAGE;
+        size_t give = (b.size - lost) / MOY_PAGE * MOY_PAGE;
+        for (uint32_t k = 0; k < r->n; k++) {
+            if (give > r->top[k]) {
+                size_t t = r->top[k];
+                r->top[k] = give;
+                give = t;
+            }
+        }
     }
     return true;
 }
 
-static size_t pg_room(void) {
+static size_t pg_room(uint32_t pieces) {
+    pg_room_t r = { pieces < MOY_PAGES_RUNS ? pieces : MOY_PAGES_RUNS, { 0 } };
+    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &r);
     size_t n = 0;
-    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &n);
+    for (uint32_t k = 0; k < r.n; k++) {
+        n += r.top[k];
+    }
     return n;
 }
 
@@ -209,8 +257,10 @@ static void pg_unmap(uintptr_t va, uint32_t n) {
 // comprehensive poisoning moves every block it reallocates, so there no run
 // is trimmed (s_ops' run_trim is NULL).
 static void pg_run_trim(void *run, size_t bytes) {
-    void *kept = heap_caps_realloc(run, bytes + PG_TAIL, MALLOC_CAP_SPIRAM);
-    assert(kept == run);
+    uint8_t *block = *pg_base(run);
+    void *kept = heap_caps_realloc(block, (size_t)((uint8_t *)run - block) + bytes + PG_TAIL,
+                                   MALLOC_CAP_SPIRAM);
+    assert(kept == block);
     (void)kept;
 }
 #endif
@@ -220,7 +270,7 @@ static void pg_forget(uintptr_t va, size_t bytes) {
 }
 
 static void *pg_meta_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
 static void pg_meta_free(void *p) {

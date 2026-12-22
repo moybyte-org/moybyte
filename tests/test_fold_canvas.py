@@ -123,30 +123,47 @@ def test_an_overlay_disarms_and_paints_over_the_composite():
     assert bytes(comp.glass) == bytes(plain._buf)
 
 
-def test_a_new_view_reshapes_the_snapshot_and_a_runs_end_gives_it_back():
+def test_a_view_snapshots_into_the_runs_scratch_and_a_runs_end_gives_it_back():
     comp, cv = _folding()
     gc = _game(128, 128, owner="fold_view")
-    cv.blit_game(gc, 40, 10, 1)
+    cv.take_fold(128, 128)                   # the run's start
     first = cv._snap_scratch
     assert (first._w, first._h) == (128, 128)
+    cv.blit_game(gc, 40, 10, 1)
+    assert cv._snap_scratch is first, "the first frame takes the start's"
     cv.sync_back()
     comp.flush()
     cv.blit_game(gc, 40, 10, 1, src=(8, 4, 100, 110))
     scr = cv._snap_scratch
-    assert scr is not first and first._buf is None, "the old shape went back"
-    assert (scr._w, scr._h) == (128, 110), "the canvas's stride, the view's rows"
+    assert scr is first, "a view's fewer rows snapshot into the same scratch"
     cv.sync_back()
     comp.flush()
     assert comp.folded == 2 and comp.fold.h_dma_installed()
+    assert bytes(comp.glass) == _plain(gc, 40, 10, 1, src=(8, 4, 100, 110))
+    wide = _game(160, 120, owner="fold_wide")
+    cv.blit_game(wide, 0, 0, 2)
+    assert cv._snap_scratch is not first and first._buf is None, \
+        "another stride's shape: the old one went back"
+    assert (cv._snap_scratch._w, cv._snap_scratch._h) == (160, 120)
+    cv.sync_back()
+    comp.flush()
+    dc._owner_done("fold_wide")
+    scr = cv._snap_scratch
     cv.release_fold()
     assert cv._snap_scratch is None and scr._buf is None
     assert not comp.fold.h_dma_installed(), "the engine goes with the run"
     cv.blit_game(gc, 40, 10, 1)              # the next run makes them again
     cv.sync_back()
     comp.flush()
-    assert comp.folded == 3
+    assert comp.folded == 4
     assert bytes(comp.glass) == _plain(gc, 40, 10, 1)
     dc._owner_done("fold_view")
+
+
+def test_a_canvas_without_the_fold_takes_no_snapshot():
+    cv = dc.DeviceCanvas(host_canvas.HostCompositor(W, H))
+    cv.take_fold(128, 128)
+    assert cv._snap_scratch is None
 
 
 def test_the_fronts_scratch_is_blit_games_own():

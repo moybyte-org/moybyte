@@ -182,6 +182,12 @@ static uint32_t hw_read(void *user, const char *name, uint32_t offset,
     FILE *f;
     long size;
     uint32_t got = 0;
+    if (r->files) {
+        /* The store's read, a board's (moycore_wasm.c's files_now): the
+         * cart's folder and its grants (moy_files.h, A FOLDER GRANT). */
+        int32_t n = moy_files_read(r->files, name, offset, dst, len);
+        return n < 0 ? 0u : (uint32_t)n;
+    }
     snprintf(path, sizeof path, "%s/%s", r->dir, name);
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
     f = fopen(path, "rb");
@@ -476,11 +482,14 @@ static int32_t hw_list(void *u, const char *prefix, uint32_t index, uint8_t *dst
 int hw_set_files(host_wasm *r, const char *cart_path, const char *writable, int len)
 {
     if (r->files) moy_files_close(r->files);
-    r->files = moy_files_open(cart_path);
     free(r->writable);
     r->writable = NULL;
-    if (writable && len > 0 && (r->writable = (char *)calloc((size_t)len + 2, 1)) != NULL)
+    if (writable && len > 0 && (r->writable = (char *)calloc((size_t)len + 2, 1)) != NULL) {
         memcpy(r->writable, writable, (size_t)len);
+        /* A folder grant rides the list (moy_files.h, A FOLDER GRANT). */
+        moy_files_mounts_take(cart_path, r->writable, (size_t)len);
+    }
+    r->files = moy_files_open(cart_path);
     r->w.writable = r->writable;
     r->w.written = hw_written;
     r->w.write = hw_write;

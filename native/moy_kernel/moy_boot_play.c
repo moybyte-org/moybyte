@@ -744,7 +744,7 @@ static void *slot_take(size_t n) {
 
 bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
     if (s_play == NULL) {
-        s_play = moy_kalloc(sizeof(play_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+        s_play = moy_kalloc(sizeof(play_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
         if (s_play == NULL) {
             return false;
         }
@@ -759,12 +759,12 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
     // screen's PPA reads internal SRAM four times as fast (modmoy_ppa.c's
     // rotate_bounce has the numbers).
     size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t) + BAND_ALIGN - 1u;
-    P.band = moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    P.band = moy_kalloc(bn, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (P.band != NULL) {
         P.g.band = BAND_AT(P.band);
         P.g.band_rows = BAND_ROWS;
     }
-    P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
+    P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
     if (P.band2 == NULL) {
         bufs_give();
         return false;

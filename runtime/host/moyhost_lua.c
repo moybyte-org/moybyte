@@ -614,8 +614,8 @@ uint32_t hl_handle(host_lua *r)
 void hl_play_rows(int wasm) { moy_play_rows(true, wasm != 0, true); }
 
 /* `flags`: bit 0 paced, then moy_play.h's MOY_PLAY_HOME, _UNSIGNED, _WASM and _ELF. */
-int hl_play_launch(const char *cart, int flags, uint32_t *run)
-{ return moy_play_launch(cart, NULL, (uint32_t)flags, run); }
+int hl_play_launch(const char *cart, const char *main, int flags, uint32_t *run)
+{ return moy_play_launch(cart, main, NULL, (uint32_t)flags, run); }
 
 int hl_play_bind(uint32_t run, moy_input_t *in, uint32_t audio, moy_tick_t *tick)
 { return moy_play_bind(run, in, audio, tick); }

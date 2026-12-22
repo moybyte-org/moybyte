@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 5,
+  "version": 6,
   "title": "Get Carts",
   "id": "moybyte.get_carts",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Find carts other people have made and install them over WiFi.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 320,
     "targets": [

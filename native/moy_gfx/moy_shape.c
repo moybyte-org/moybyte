@@ -22,7 +22,10 @@
 // the idle desk would hold them there for good.
 #include "moy_kmem.h"
 
-#define SHAPE_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define SHAPE_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+// The coverage slots and the shadow table, made at their first use (often
+// while a VM runs) and kept: the region (moy_kmem.h).
+#define SHAPE_LASTING(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t s_st[MOY_SHAPE_STATS];
 
@@ -157,7 +160,7 @@ static int run(const tgt_t *g, int Y, int X0, int X1, uint16_t w) {
 // A slot is its radius's coverage, then each row's extents (cov_rows), smooth
 // and stepped.
 #define COV_SLOT (COV_BYTES + 4 * MOY_SHAPE_RMAX)
-// The slots are one allocation, made at the first corner (SHAPE_ALLOC);
+// The slots are one allocation, made at the first corner (SHAPE_LASTING);
 // without it a corner's coverage is computed as it draws -- the same values.
 static uint8_t *s_cov;
 static uint8_t s_cov_r[COV_SLOTS];
@@ -184,7 +187,7 @@ static const uint8_t *cov_table(int r) {
         return NULL;
     }
     if (s_cov == NULL) {
-        s_cov = (uint8_t *)SHAPE_ALLOC((size_t)COV_SLOTS * COV_SLOT);
+        s_cov = (uint8_t *)SHAPE_LASTING((size_t)COV_SLOTS * COV_SLOT);
         if (s_cov == NULL) {
             return NULL;
         }
@@ -950,7 +953,7 @@ static struct {
 
 static const uint16_t *lut_get(uint16_t col, int alpha, const int wt[16]) {
     if (s_lut.t == NULL) {
-        s_lut.t = (uint16_t *)SHAPE_ALLOC((size_t)16 * LUT_N * sizeof(uint16_t));
+        s_lut.t = (uint16_t *)SHAPE_LASTING((size_t)16 * LUT_N * sizeof(uint16_t));
         if (s_lut.t == NULL) {
             return NULL;
         }

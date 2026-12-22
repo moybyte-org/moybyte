@@ -84,7 +84,7 @@ static mbedtls_hmac_drbg_context *s_drbg;
 
 #ifdef MOY_ON_BOARD
 static void *seal_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void seal_free(void *p) {
@@ -125,7 +125,7 @@ static void rng_lock(void) {
 #define RNG_UNLOCK() xSemaphoreGive(s_lock)
 #else
 static void *seal_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
 }
 
 static void seal_free(void *p) {

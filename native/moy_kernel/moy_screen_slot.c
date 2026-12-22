@@ -14,7 +14,7 @@
 #include "moy_sync.h"
 #include "moy_vmq.h"
 
-#define SLOT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define SLOT_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 // A present waits in slices this long, so a closed slot answers it soon.
 #define SLICE_MS 20u

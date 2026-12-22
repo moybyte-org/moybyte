@@ -158,6 +158,11 @@ moybyte_patch_psram_retune
 # command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
 moybyte_patch_sdspi_stack_bounce
 
+# The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
+# memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM
+# stack opens.
+moybyte_patch_aes_dma_psram_bounce
+
 # The mDNS responder's scratch and its task's stack are PSRAM while it runs
 # (the SSH server's `<name>.local`), not internal SRAM
 # (tools/patch_mdns_psram.py).

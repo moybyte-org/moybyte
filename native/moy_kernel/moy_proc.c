@@ -11,7 +11,7 @@
 
 // PSRAM on a board: the table keeps out of internal RAM.
 static void *mem_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void mem_release(void *p, size_t n) {

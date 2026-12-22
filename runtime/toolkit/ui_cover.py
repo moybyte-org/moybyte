@@ -137,6 +137,14 @@ def initial_cover(cv, rect, r, title, stepped=False):
         cv.fill_rects(got[4], got[5], x, y, ink)
 
 
+def forget(titles):
+    """The kept entries of `titles` let go (carts that left the shelf): kept,
+    each would outlive its cart wherever the gc heap stood when it was
+    first drawn."""
+    for t in titles:
+        _initial_of.pop(t, None)
+
+
 def _initial_got(title):
     """`title`'s kept entry (`_initial_of`)."""
     got = _initial_of.get(title)

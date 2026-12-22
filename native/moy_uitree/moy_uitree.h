@@ -95,7 +95,12 @@ enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 
 
 typedef struct uit uit_t;
 
-uit_t *uit_new(void);
+// `lasting`: the store lasts the board's life (a page its host keeps from its
+// first open), so its blocks are MOY_LIFE_BOARD's; else MOY_LIFE_KEPT's.
+uit_t *uit_new(int lasting);
+// The engine whose calls follow: the blocks they make take its lifetime
+// (NULL: MOY_LIFE_KEPT, a document's or a compiled run's).
+void uit_use(const uit_t *e);
 void uit_free(uit_t *e);
 // The visit is over: what it made (ids, orders, drafts, the lists' cursor
 // syncs, events, the trace, the scratch) is freed, and the declarations, the
@@ -190,12 +195,21 @@ int uit_command(uit_t *e, int op, const char *name);
 int uit_set_int(uit_t *e, int slot, int32_t v);
 int uit_set_num(uit_t *e, int slot, double v);
 int uit_set_text(uit_t *e, int slot, const char *s, size_t n);
+// A host's write outside a handler (`CEngine.offer`): the value written and the
+// store moved only where it differs from the slot's; 1 it moved, 0 it held it, or an error.
+int uit_offer_int(uit_t *e, int slot, int32_t v);
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n);
 // An optional state (ui.opt) absent: it draws as nothing and is false in a
 // condition until a value is set again.
 int uit_set_absent(uit_t *e, int slot);
 // A model's rows: `n` rows of nf cells, each cell's text NUL-terminated in
 // order (an int field's text its decimal digits).
 int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len);
+// `n` rows after a model's own, their cells as uit_set_model's: the rows before them kept as
+// they are (a host's list that grew, CEngine._push).
+int uit_model_append(uit_t *e, int slot, int n, const char *cells, size_t len);
+// Row `row` of a model written again, its nf cells as uit_set_model's: the others kept.
+int uit_model_row(uit_t *e, int slot, int row, const char *cells, size_t len);
 int32_t uit_get_int(const uit_t *e, int slot);
 // A text slot's bytes (n out), NULL for another type.
 const char *uit_get_text(const uit_t *e, int slot, size_t *n);

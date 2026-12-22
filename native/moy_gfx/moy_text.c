@@ -12,7 +12,10 @@
 
 #include "moy_kmem.h"
 
-#define FONT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+// The shell's fonts, loaded at its start and again after a VM stop, which
+// frees them: lasting, so in the region (moy_kmem.h), where the reload after
+// a stop takes the room the stop gave back.
+#define FONT_ALLOC(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
 #define FONT_FREE(p) moy_kfree(p)
 
 #define FONT_GLYPHS 96

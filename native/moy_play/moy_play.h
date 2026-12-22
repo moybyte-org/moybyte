@@ -10,7 +10,11 @@
 //      with the runtime "wasm" where the image carries native/moy_app (a
 //      compiled game declaring the app extension is read as such an app);
 //   3. every permission is in the native set: graphics, input, audio,
-//      multiplayer -- or, for a compiled app, a role's permission or a
+//      multiplayer -- or, for a native or compiled game, `full_access`, which
+//      decides only whether an unsigned module loads, and a folder grant
+//      (`files:<folder>`), which the run reads through its files in C
+//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a compiled
+//      app, a role's permission or a
 //      `lease:<row>`, which pass when every row the module imports from the
 //      app extension is C-served (moy_play_vm_free_at): the kernel's device
 //      table takes a compiled program's leases without MOY_LEASE_VM, and a
@@ -31,7 +35,8 @@
 // a native cart with no wasm module is the same run.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
-// `network`, `console`, `pins`, `files` and every `files:<folder>`, `prefs`, and
+// `network`, `console`, `pins`, `files` and every `files:<folder>` but a native
+// or compiled game's, `prefs`, and
 // every role permission runtime/shell/system_api.py grants. The census pins the
 // verdict against every seed cart's and PICO-8 import's real manifest.
 //
@@ -490,7 +495,11 @@ typedef struct {
 // outlives it inside the free run a stop leaves. Otherwise the first launch
 // and the first front make them.
 void moy_play_reserve(void *(*alloc)(size_t n));
-int  moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32_t *run);
+// `main`, where not NULL, is the module the run loads in place of the
+// manifest's own (a cart's module for the file it was opened with,
+// runtime/system/cart_modules.py): the rule reads its imports.
+int  moy_play_launch(const char *cart, const char *main, const char *caller, uint32_t flags,
+                     uint32_t *run);
 int  moy_play_bind(uint32_t run, struct moy_input *in, uint32_t audio, moy_tick_t *tick);
 int  moy_play_open(uint32_t run);
 int  moy_play_input(uint32_t run, const moy_play_in_t *in);

@@ -40,10 +40,15 @@ void moy_net_sleep_ms(uint32_t ms) {
     vTaskDelay(moy_ticks_by(ms ? ms : 1));
 }
 
-// The kernel's small-block pool first (moy_kernel.h): the decoded keys live
-// for the board's life, made at the first check.
+// PSRAM.
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
+// A table kept for the board's life from its first use (the decoded keys,
+// the web sign-in's state): the region whatever its size.
+void *moy_net_alloc_lasting(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {
@@ -73,7 +78,11 @@ void moy_net_sleep_ms(uint32_t ms) {
 }
 
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1, MOY_KMEM_ZERO);
+    return moy_kalloc(n ? n : 1, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
+}
+
+void *moy_net_alloc_lasting(size_t n) {
+    return moy_kalloc(n ? n : 1, MOY_LIFE_BOARD, MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {
@@ -1298,7 +1307,7 @@ static int s_open, s_closed;
 int moy_slot_open(uint32_t size, uint32_t *cap) {
     *cap = moy_slot_host_cap;
     moy_kfree(moy_slot_host_data);
-    moy_slot_host_data = moy_kalloc(moy_slot_host_cap ? moy_slot_host_cap : 1, MOY_KMEM_LIBC);
+    moy_slot_host_data = moy_kalloc(moy_slot_host_cap ? moy_slot_host_cap : 1, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     moy_slot_host_n = 0;
     s_open = 1;
     s_closed = 0;
@@ -1385,7 +1394,7 @@ int moy_inst_open(uint32_t size, uint32_t *cap) {
         return -EFBIG;
     }
     moy_kfree(moy_inst_host_data);
-    moy_inst_host_data = moy_kalloc(*cap, MOY_KMEM_LIBC);
+    moy_inst_host_data = moy_kalloc(*cap, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (moy_inst_host_data == NULL) {
         return -ENOMEM;
     }

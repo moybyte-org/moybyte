@@ -963,7 +963,8 @@ class MusicEditorUI(_Music):
         self.musicedit = None         # MusicEditor while menu_view == "music"
         self.music_preview = None     # ("sfx", n) | ("row", r) | ("song", t) | None (preview)
         self.page = None              # the handheld page's engine (editor_music.py), made at its first use
-        self._host = _ui_draw.AppHost("editor_music", _Surface(ws))
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_music", "editor_music",
+                                        _Surface(ws))
         self._shown = None            # what `_sync` wrote last
         self._sound = None            # the desk's Music pane, made at its first use
         self.view = MusicView(ws, self.hear_note)

@@ -8,8 +8,8 @@ theme's name, undo and redo. On the desk: the cart's workspaces in their
 place, Help, Restart marked while an edit waits for it; in theme mode, undo and redo (the desk's Done is its
 window's).
 
-`EditorApp` (editor_app.py) is the host: it writes the console's values
-this row shows into the state (`head_sync`) and does what each action
+`EditorApp` (editor_app.py) is the host: it offers the console's values
+this row shows to the state (`head_sync`, `Engine.offer`) and does what each action
 asks (`_activate_zone_tab`, `close_theme`).
 
 On the desk each workspace is a page of its own (`SPACES`): its panes
@@ -54,6 +54,7 @@ s = ui.state(
     z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0), z_song=ui.opt(0),
     **dict((k, ui.enum(*v, init=v[0])) for k, v in TAB_SETS.items())
 )
+HAS_SPACE = tuple((k, "has_space_" + k) for k in KEYS)     # (a workspace, the state that offers it)
 ui.labels("TABS", {"cards": "Config", "blocks": "Blocks", "code": "Code", "paint": "Sprites",
                    "map": "Map", "scene": "Scene", "music": "Music"})
 ui.labels("TAB_ICONS", {"cards": "edit", "blocks": "blocks", "code": "code", "paint": "paint",

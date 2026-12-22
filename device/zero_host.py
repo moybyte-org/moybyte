@@ -1534,6 +1534,12 @@ def start():
     if improv is not None:
         improv.serving = True
         improv.finish()              # a join from the setup AP, answered now it serves
+    # THE MARK (native/moy_kernel/moy_kmem.h): the start ends here, so what
+    # the kernel's allocator makes from now on is a session's; its table is
+    # the start's last lasting block, made before the landing is cut.
+    mark = getattr(moy_kernel, "kmem_mark", None)
+    if mark is not None:
+        mark()
     # Rule 4: everything the start keeps is made, so the landing is cut now.
     landing = getattr(moy_kernel, "landing", None)
     if landing is not None:

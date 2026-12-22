@@ -160,6 +160,7 @@ void moy_uitree_wasm_end(void) {
 
 // The run's app: made by the run's first row, dropped when another run opens.
 static app_t *app(void) {
+    uit_use(NULL);              // a run's app is MOY_LIFE_KEPT's
     if (s_app == NULL) {
         s_app = UIT_MALLOC(sizeof *s_app);
         if (s_app == NULL) {
@@ -176,7 +177,7 @@ static app_t *app(void) {
         app_drop(a);
     }
     if (!a->live) {
-        a->e = uit_new();
+        a->e = uit_new(0);
         if (a->e == NULL) {
             return NULL;
         }

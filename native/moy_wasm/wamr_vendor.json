@@ -55,12 +55,12 @@
     "native/moy_wasm/wamr/core/shared/platform/common/libc-util/libc_errno.h": "171d87927bb80a3991901afb16f098afb7520182631dbf25c3efe9750084c7e6",
     "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_clock.c": "65d924f720db9cd8da5f4d2437044b4e9487d5b6eb3c6905704ab0c0d12d057c",
     "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_file.c": "5796aa0c23f51610eef8f985166792eb0493afe19ed9651d6c38b9d33a33202d",
-    "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_malloc.c": "7cf3b15389831ef174cde33efb3e79a9cd170c4ace57f46c7ebef5159e379a18",
-    "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_memmap.c": "db87bcdbdc51b79ddb4be5039cc76261ad1f558e340c9e4c9a8d7a8301df6fb6",
+    "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_malloc.c": "1af474309e28dfebb29685b5e9b0acd812b29e6eb7f40b4961156f0871f4bd9c",
+    "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_memmap.c": "e4d55c04e55e0e23b7884ce1e64c6c18bc86c0e839b68342003a87873c299d98",
     "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_platform.c": "2c864ce304370d34486fd2c438205a0bf5f096055599e74339d54cca1be8d6da",
     "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_socket.c": "efb1b981da5f6c11014489cb200803be4681b86f465e2674cdec75145e66462e",
     "native/moy_wasm/wamr/core/shared/platform/esp-idf/espidf_thread.c": "5340de51a2bd1bae913803b8449e1e06fb93a0937e8136b6ddc536814e6ef1e9",
-    "native/moy_wasm/wamr/core/shared/platform/esp-idf/platform_internal.h": "a5d1fe8cc36bb71822e22573d8a4a57ff7c816fce110697a5d372af7ff01366b",
+    "native/moy_wasm/wamr/core/shared/platform/esp-idf/platform_internal.h": "b3a5a824a8fb89b40f96808e5bb31c9f8e64d0e9e1ae22a206a95a6f0cfd614d",
     "native/moy_wasm/wamr/core/shared/platform/include/platform_api_extension.h": "5e060942fee31335df406039f87f4b829d7f97f94aebe7dceb69fd4a86d70655",
     "native/moy_wasm/wamr/core/shared/platform/include/platform_api_vmcore.h": "feab96a325d7c189e376a0b222fa246ce60a0be9711d908bad35434eb934a695",
     "native/moy_wasm/wamr/core/shared/platform/include/platform_common.h": "c1804e24b09f26d934949ff4ab76bc9e56b234167ad679f84ecb8dfb908a137d",
@@ -92,8 +92,8 @@
   },
   "upstream": {
     "branch": "moybyte-2.4.5",
-    "commit": "cdc8d6829f5f4eadeb5f914b38e6cb2e601c7014",
-    "date": "2026-12-11",
+    "commit": "8fc4a2c160e6e17eedb91a7e9a1a86e44a8e5ffc",
+    "date": "2026-12-20",
     "repo": "moybyte-org/wasm-micro-runtime"
   }
 }

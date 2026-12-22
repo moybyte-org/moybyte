@@ -202,3 +202,32 @@ def test_the_glass_census_judges_verdict_and_crossings():
     assert judge(("python", False, "runtime"),
                  {"runtime": "python", "vm_free": False, "why": "runtime"},
                  None, True, False) == []
+
+
+def test_a_compiled_game_holding_full_access_or_a_folder_runs_with_no_vm(tmp_path):
+    """`full_access` decides only whether an unsigned module loads, and a
+    folder grant is the run's files in C (moy_play_rule.c's clause 3): a
+    compiled game holding them keeps no VM, where a Lua cart holding a folder
+    grant still does."""
+    man = {"format": "moy-1", "title": "T", "runtime": "wasm", "main": "main.wasm",
+           "moybyte": {"type": "game", "permissions": ["files:roms", "full_access"]}}
+    assert moy_play.census(_cart(tmp_path, "g.moy", man, main="main.wasm")) \
+        == ("wasm", True, "free")
+    lua = {"format": "moy-1", "title": "T", "runtime": "lua", "main": "main.lua",
+           "moybyte": {"type": "game", "permissions": ["files:roms"]}}
+    assert moy_play.census(_cart(tmp_path, "l.moy", lua)) == ("lua", False, "permission")
+
+
+def test_a_native_run_is_judged_as_the_launch_judges_it(tmp_path):
+    """`census(tier=...)` is the launch's verdict for the module the console
+    picked: a native game the front may take answers "native", and one
+    holding a permission outside the set keeps the VM by its name."""
+    man = {"format": "moy-1", "title": "T", "runtime": "wasm", "main": "main.wasm",
+           "moybyte": {"type": "game", "native": ["esp32p4"],
+                       "permissions": ["files:roms", "full_access"]}}
+    d = _cart(tmp_path, "n.moy", man, main="main.wasm")
+    assert moy_play.census(d, tier="elf") == ("elf", False, "native")
+    assert moy_play.census(d, tier="wasm") == ("wasm", True, "free")
+    man["moybyte"]["permissions"] = ["network"]
+    d = _cart(tmp_path, "m.moy", man, main="main.wasm")
+    assert moy_play.census(d, tier="elf") == ("elf", False, "permission")

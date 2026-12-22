@@ -213,7 +213,7 @@ void moy_svc_web_pump(void) {
             moy_evq_ev_t ev;
             int rc = moy_evq_take(W.pid[i], &ev, args, sizeof args);
             if (rc == MOY_EVQ_RANGE) {
-                char *big = moy_kalloc(ev.n + 1, MOY_KMEM_LIBC);
+                char *big = moy_kalloc(ev.n + 1, MOY_LIFE_BRIEF, MOY_KMEM_LIBC);
                 int got = big != NULL ? moy_evq_take(W.pid[i], &ev, big, ev.n + 1) : rc;
                 moy_kfree(big);
                 W.dropped++;

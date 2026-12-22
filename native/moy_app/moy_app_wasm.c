@@ -138,7 +138,7 @@ static int32_t run(void *e, int how, int row, const span_t *f, int nf, uint8_t *
     for (int i = 0; i < nf; i++) {
         n += 4u + f[i].n;
     }
-    uint8_t *buf = n <= sizeof stack ? stack : moy_kalloc(n, MOY_KMEM_LIBC);
+    uint8_t *buf = n <= sizeof stack ? stack : moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (buf == NULL) {
         return -MOY_APP_NOMEM;
     }

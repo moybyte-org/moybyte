@@ -57,6 +57,10 @@ check says so (`CartManager.put_back`). The suite writes one record of the
 machine's history (`~/.cache/moybyte-perf/<board>.jsonl`), and a pass
 without it only reads that history.
 
+Two UI tree probes run outside the pass: `tools/idle_paint.py` soaks a
+board to find a page that keeps painting with nothing changed, and
+`tools/long_rows.py` measures a long list while rows arrive (#352).
+
 **Perf is a gate** (owner, 2026-11-27). Each metric is held to the median of
 the board's last ten `pass` runs at other commits, within a band of the
 largest of its unit's floor, four relative MADs of those runs and three of

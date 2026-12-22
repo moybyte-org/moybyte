@@ -74,7 +74,8 @@ class Intents:
     def _intent_handlers(self):
         ws = self.ws
         return [c for c in ws.carts.all
-                if c.get("type") == "app" and c.get("handles") and not c.get("broken")]
+                if c.get("type") in ("app", "game") and c.get("handles")
+                and not c.get("broken")]
 
     def _intent_app(self, cart):
         """The registered app whose identity `cart` is, else None."""
@@ -184,6 +185,19 @@ class Intents:
             return None
         return kind, name
 
+    def _intent_module(self, cart, g):
+        """`cart` as it runs opened with user file `g` where one of its
+        modules opens its type (runtime/system/cart_modules.py), else None."""
+        if g.file is None or g.kind is None or not cart.get("path"):
+            return None
+        import cart_modules
+        from moy_store_base import FILE_KIND_DIRS, files_root
+        folder = FILE_KIND_DIRS.get(g.kind)
+        if folder is None:
+            return None
+        root = files_root(cart["path"].rstrip("/").rsplit("/", 1)[0])
+        return cart_modules.run_of(cart, g.mime, "%s/%s/%s" % (root, folder, g.name))
+
     def _intent_deliver(self, cart, g):
         """Hand `g` to `cart`'s app: Paint and the text app through their
         doors (the shell opens the one file for them), any other app cart
@@ -209,6 +223,14 @@ class Intents:
             return _intents.SHELL if ok else None
         if app is not None:
             return None
+        run = self._intent_module(cart, g)
+        if run is not None:
+            # A file one of the cart's modules opens: the cart re-runs with
+            # that module as its main, the file its own (cart_modules.py).
+            ws.open(run)
+            pl = ws.run.player
+            ok = pl is not None and pl.cart_error is None and ws.run.project.cart is not None
+            return _intents.SHELL if ok else None
         ws.open(cart)
         pl = ws.run.player
         if pl is None or ws.run.project.cart is None or pl.cart_error is not None \

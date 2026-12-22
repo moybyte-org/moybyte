@@ -2658,8 +2658,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "643d2b21d2e6c56c2fef2a8f4d590297b769186082c7f4464edb5da3bbf35c2d",
-    "99d4e813963d8f1eb23c1ea07736b16b724bdcf7d8d533d3d8f481d42f7b13f1",
+    "cb39801b0d66234b6b23490dc83c2eed940fc1d1b8e6bd98689d62a74aaae076",
+    "c86bc0f46bfe01d4b59e16c835dfd76ccd34c62693afde22c5b26f4f0ec4802d",
 )
 
 
@@ -5574,3 +5574,41 @@ def test_a_window_with_no_room_at_either_size_closes_and_the_frames_run(tmp_path
     ws.open_settings()
     drv.frame(1 / 30)
     assert "settings" in ws.wm.windows
+
+
+def test_a_window_the_glass_does_not_show_keeps_no_frame_going(tmp_path):
+    """A window's surface that owes a frame (`Layer.moved`: a page whose
+    actions ran after it drew) keeps the console drawing only while the
+    glass shows the window: minimised, or under a full-screen window, it is
+    not drawn, so its owed frame would never come and the desk would repaint
+    its chrome every frame for nothing. It draws the frame once it shows."""
+    from ws_helpers import no_unlock_banner, quiesce
+    ws = _ws(tmp_path)
+    no_unlock_banner(ws)
+    drv = _drv(ws)
+    ws.spine.open_app(ws.app("appearance"))
+    quiesce(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    wm = ws.wm
+    app = wm.windows["appearance"]
+    lay = ws.layer_of("appearance")
+    assert not ws.animating(1 / 30)
+    lay.engine.owes = True
+    assert ws.animating(1 / 30) and wm.glass_shows("appearance")
+    wm.minimize(app, True)
+    drv.frame(1 / 30)
+    lay.engine.owes = True
+    assert not wm.glass_shows("appearance")
+    assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)
+    wm.minimize(app, False)
+    assert ws.animating(1 / 30)
+    drv.frame(1 / 30)
+    assert not lay.engine.owes and not ws.animating(1 / 30)
+    ws.open_settings()
+    drv.frame(1 / 30)
+    wm.toggle_max(wm.windows["settings"])
+    drv.frame(1 / 30)
+    lay.engine.owes = True
+    assert not wm.glass_shows("appearance")
+    assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)

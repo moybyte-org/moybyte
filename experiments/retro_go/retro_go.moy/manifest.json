@@ -1,0 +1,53 @@
+{
+  "format": "moy-1",
+  "title": "Retro",
+  "id": "local.retro",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "320x240",
+  "fps": "free",
+  "input": [
+    "buttons"
+  ],
+  "extensions": [
+    "moybyte.app"
+  ],
+  "description": "Game Boy, Game Boy Color and NES games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0); this port's source and patch: SOURCE.txt.",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "files:roms"
+    ],
+    "handles": [
+      "application/x-gameboy-rom",
+      "application/x-gameboy-color-rom",
+      "application/x-nes-rom"
+    ],
+    "modules": {
+      "gbc": {
+        "types": [
+          "application/x-gameboy-rom",
+          "application/x-gameboy-color-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 32
+      },
+      "nes": {
+        "types": [
+          "application/x-nes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 40
+      }
+    }
+  }
+}

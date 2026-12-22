@@ -10,28 +10,51 @@
 /* The runtime's own allocations when it runs on the system allocator: from
  * WASM_ESPIDF_PSRAM_THRESHOLD bytes up they are PSRAM only on a board with
  * PSRAM, and a request PSRAM cannot serve fails rather than landing in the
- * internal SRAM the radios and the display's DMA share. */
-static void *
-data_alloc(size_t size)
+ * internal SRAM the radios and the display's DMA share. They come from the
+ * embedder's allocator where the image has one (platform_internal.h). */
+static uint32_t
+data_caps(size_t size)
 {
 #if CONFIG_SPIRAM
     if (size >= WASM_ESPIDF_PSRAM_THRESHOLD) {
-        return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        return MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     }
 #endif
-    return malloc(size);
+    (void)size;
+    return MALLOC_CAP_DEFAULT;
+}
+
+static void *
+data_alloc(size_t size)
+{
+    uint32_t caps = data_caps(size);
+    if (os_espidf_alloc != NULL) {
+        return os_espidf_alloc(size, caps);
+    }
+    return caps == MALLOC_CAP_DEFAULT ? malloc(size)
+                                      : heap_caps_malloc(size, caps);
 }
 
 static void *
 data_realloc(void *ptr, size_t size)
 {
-#if CONFIG_SPIRAM
-    if (size >= WASM_ESPIDF_PSRAM_THRESHOLD) {
-        return heap_caps_realloc(ptr, size,
-                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint32_t caps = data_caps(size);
+    if (os_espidf_realloc != NULL) {
+        return os_espidf_realloc(ptr, size, caps);
     }
-#endif
-    return realloc(ptr, size);
+    return caps == MALLOC_CAP_DEFAULT ? realloc(ptr, size)
+                                      : heap_caps_realloc(ptr, size, caps);
+}
+
+static void
+os_espidf_block_free(void *origin)
+{
+    if (os_espidf_free != NULL) {
+        os_espidf_free(origin);
+    }
+    else {
+        free(origin);
+    }
 }
 
 void *
@@ -101,7 +124,7 @@ os_free(void *ptr)
         addr_field = ptr - sizeof(uintptr_t);
         mem_origin = (void *)(*addr_field);
 
-        free(mem_origin);
+        os_espidf_block_free(mem_origin);
     }
 }
 

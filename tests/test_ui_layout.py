@@ -105,8 +105,8 @@ def run_combo(combo, cfg, carts_dir, shots=None):
 
     new = uitree_c._New
 
-    def armed():
-        x = new()                       # every store records its texts from its first frame
+    def armed(*args):
+        x = new(*args)                       # every store records its texts from its first frame
         x.fits_on(True)
         x.fits_armed = True
         return x

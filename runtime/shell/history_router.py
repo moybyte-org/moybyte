@@ -7,7 +7,8 @@
 #   HistoryRouter.can_both            the two dims of one journal read
 #   HistoryRouter.active_tab_files    the journal files a tab walks
 #   HistoryRouter._journal_walk       a journal undo or redo, reloaded
-#   HistoryRouter.idle_tick           the typing-idle autosave
+#   HistoryRouter.reload_files        the open cart's files adopted again
+#   HistoryRouter.idle_tick           the typing-idle autosave (a read-only project's refusal)
 """The #111 UNDO ROUTER (#209 landing E) -- `Workstation.history`.
 
 One bar pair -- UNDO and REDO in the Editor's lent top-bar zone -- has to mean
@@ -430,9 +431,10 @@ class HistoryRouter:
         """Is there a commit behind (or ahead of) the cursor for this tab's
         files, (undo, redo) of one read, kept while the cart, its files and the
         journals hold. The shared `StoreHandle` is the guard: no store, no root
-        or no writes means there is no journal to walk."""
+        or no writes means there is no journal to walk, and a read-only project
+        (`ProjectStore.read_only`) walks none."""
         ws = self.ws
-        if not self.store.writable() or not ws.cart:
+        if not self.store.writable() or not ws.cart or ws.run.project.read_only:
             return (False, False)
         h = ws.cart.get("h")
         if not h:
@@ -454,7 +456,7 @@ class HistoryRouter:
 
     def _journal_walk(self, redo):
         ws = self.ws
-        if not self.store.writable() or not ws.cart:
+        if not self.store.writable() or not ws.cart or ws.run.project.read_only:
             return False
         h = ws.cart.get("h")
         if not h:
@@ -468,7 +470,7 @@ class HistoryRouter:
             return False
         if not changed:
             return False           # at a floor/ceiling -- nothing to restore
-        self._reload_after_walk(changed)
+        self.reload_files()
         ws.mark_dirty()
         # The walk just moved the journal cursor, flipping can_undo()/can_redo() --
         # invalidate so the bar's UNDO/REDO icons re-check + repaint their dimmed
@@ -477,15 +479,17 @@ class HistoryRouter:
         ws.bar_layer.invalidate()
         return True
 
-    def _reload_after_walk(self, file):
-        """After the journal rewrote a live cart file on SD (undo/redo), re-adopt
-        the fresh data into the OPEN workspace and rebuild the affected editor so
-        the kid SEES the revert. Reloads the whole cart (uniform across file types)
-        but keeps the current tab; re-_start()s so a running preview reflects the
-        restored code. `file` is which live file the walk touched (informational --
-        the reload is wholesale)."""
+    def reload_files(self):
+        """Re-adopt the open cart's files into the OPEN workspace and rebuild the
+        active editor so the kid SEES them: after the journal rewrote a live
+        file (undo/redo), and when a read-only project takes an edit back
+        (`EditorApp.refuse_edit`). Reloads the whole cart (uniform across file
+        types) but keeps the current tab; re-_start()s so a running preview
+        reflects the files' code."""
         ws = self.ws
-        h = ws.cart["h"]
+        h = ws.cart.get("h")
+        if not h:
+            return
         try:
             fresh = self.store.call(lambda: moy_catalogue.load(h))
         except Exception as exc:  # noqa: BLE001
@@ -598,6 +602,10 @@ class HistoryRouter:
         the commit lands after the release instead of inside the stroke."""
         if self.edit_ms is None:
             return
+        app = self.ws.built("editor_app")
+        ro = self.ws.run.project.read_only
+        if ro and app is not None and app.edited():
+            app.refuse_edit()             # a read-only project: the edit taken back
         view = self.ws.menu_view
         quiet = (self.draw_debounce_ms if view in DRAW_TABS
                  else self.edit_debounce_ms)
@@ -606,8 +614,8 @@ class HistoryRouter:
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
-        if self.ws.wm.input_kind() != "menu":
-            return                        # the Editor no longer holds the keys
+        if ro or self.ws.wm.input_kind() != "menu":
+            return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses

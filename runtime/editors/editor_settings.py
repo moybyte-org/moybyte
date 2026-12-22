@@ -12,8 +12,9 @@ manifest did not parse (`moy_carts.load` keeps it with its reason in
 over it: the project's own files, each the tab it opens in. Cart info and
 New script are dialogs.
 
-`CardsLayer` (cards_layer.py) is the host: it writes the cart's values into
-the state (`sync`), and the handlers reach it through `uitree_app.env()`
+`CardsLayer` (cards_layer.py) is the host: it offers the cart's values to
+the state (`CardsLayer._sync`, `Engine.offer`) and puts the pickers'
+pictures (`pictures`), and the handlers reach it through `uitree_app.env()`
 for what touches the cart (a card's value, the file routing, the commits)."""
 import uitree as ui
 import uitree_app
@@ -55,19 +56,12 @@ BROKEN_FIX = "Fix its manifest in Files."
 BROKEN_ELSEWHERE = "Its other tabs still work."
 
 
-def sync(vals):
-    """The host's values: (the cards' rows, the missing tabs' note, why
-    the page shows no cards and its title, whether Files fixes that, the
-    cart's title, its files' count, the pickers' pictures to put)."""
-    rows, s.missing, s.broken, s.broken_title, s.fixable, s.title, s.nfiles, pics = vals
-    s.broken_do = "" if not s.broken else (
-        BROKEN_FIX if s.fixable else BROKEN_ELSEWHERE)
-    if pics is not _put[0]:
-        _put[0] = pics
-        for key, render in pics:
-            ui.pictures.put(key, render=render, clear=True)
-    if s.cards != rows:
-        s.cards = rows
+def pictures(pics):
+    """The pickers' pictures, `(key, render)` each, put (the host's, when
+    they are others than the last put)."""
+    _put[0] = pics
+    for key, render in pics:
+        ui.pictures.put(key, render=render, clear=True)
 
 
 def opened():
@@ -144,7 +138,7 @@ def say(why):
 
 
 ui.hook("opened", opened)
-ui.hook("sync", sync, takes="arg")
+ui.hook("pictures", pictures, takes="arg")
 ui.hook("set_int", set_int, takes="row")
 ui.hook("set_two", set_two, takes="row")
 ui.hook("set_k", set_k, takes="row")

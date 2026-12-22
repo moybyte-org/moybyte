@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 10,
+  "version": 11,
   "title": "Appearance",
   "id": "moybyte.appearance",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Change how your console looks: its theme, colours, font and wallpaper.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 280,
     "app": {

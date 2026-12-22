@@ -57,6 +57,7 @@
       {"py": "kind_name(kind)", "c": "moy_mem_kind_name", "example": [2]},
       {"py": "need(total, block)", "hand": true},
       {"py": "need_end()", "hand": true},
+      {"py": "mark()", "hand": true, "absent": ["host"]},
       {"py": "buf(n)", "hand": true},
       {"py": "cache(n, order)", "hand": true},
       {"py": "free(buf)", "hand": true},
@@ -99,7 +100,23 @@
       {"py": "need_end_row(r)", "hand": true, "absent": ["mp"]},
       {"py": "post(total, block)", "hand": true, "absent": ["mp"]},
       {"py": "post_pages(total)", "hand": true, "absent": ["mp"]},
-      {"py": "poster(on)", "hand": true, "absent": ["mp"]}
+      {"py": "poster(on)", "hand": true, "absent": ["mp"]},
+      {"py": "route(n, life, flags)", "hand": true, "absent": ["mp"]},
+      {"py": "late(slots)", "hand": true, "absent": ["mp"]},
+      {"py": "late_add(addr, ra, n, life)", "hand": true, "absent": ["mp"]},
+      {"py": "late_del(addr)", "hand": true, "absent": ["mp"]},
+      {"py": "late_list(max_rows=64)", "hand": true, "absent": ["mp"]},
+      {"py": "host_mark(on)", "hand": true, "absent": ["mp"]},
+      {"py": "board_take(n)", "hand": true, "absent": ["mp"]},
+      {"py": "late_listed(file, func)", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_BOARD", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_KEPT", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_RUN", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_BRIEF", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_PSRAM", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_INTERNAL", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_DMA", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_PAGES", "hand": true, "absent": ["mp"]}
     ]
   },
   "moy_lease": {

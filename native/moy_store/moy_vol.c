@@ -221,7 +221,7 @@ static mount_t (*s_table)[MOY_VOL_TABLE_N];
 // Under the store's lock.
 static bool table_made(void) {
     if (s_table == NULL) {
-        s_table = moy_kalloc(sizeof *s_table, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+        s_table = moy_kalloc(sizeof *s_table, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     }
     return s_table != NULL;
 }

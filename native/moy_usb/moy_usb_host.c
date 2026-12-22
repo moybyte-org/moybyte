@@ -430,7 +430,7 @@ static void take(uint8_t addr) {
     usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + MAP_BYTES, 0, &d->ctl);
     moy_usb_on_attach(&info);
     if (d->cls == MOY_USB_HID) {
-        uint8_t *buf = moy_kalloc(MAP_BYTES, MOY_KMEM_PSRAM);
+        uint8_t *buf = moy_kalloc(MAP_BYTES, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
         for (int i = 0; i < d->nhid && buf != NULL; i++) {
             hid_up(d, &d->hid[i], buf);
         }
@@ -631,7 +631,7 @@ static int op_start(void) {
     if (moy_usbdisk_on != NULL && moy_usbdisk_on()) {
         return -MOY_USB_EBUSY;
     }
-    host_t *h = moy_kalloc(sizeof(*h), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    host_t *h = moy_kalloc(sizeof(*h), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (h == NULL) {
         return -MOY_USB_ENODEV;
     }

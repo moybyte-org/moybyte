@@ -436,7 +436,7 @@ static bool k_map(void *ctx, int32_t *x, int32_t *y) {
 
 // The run's own canvas, and the panel's buffers black around it.
 static bool own_open(void) {
-    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t),
+    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t), MOY_LIFE_KEPT,
                        MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (s_own == NULL) {
         return false;
@@ -479,6 +479,14 @@ static int load(uint32_t run, const char *path, bool *notice) {
     size_t free_ = usable_free(&S->m);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     if (total > free_ || block > largest) {
+        // What the usable figure was made of: the heap's free bytes, the
+        // whole pages its free blocks hold and the window's longest free run.
+        moy_pages_stats_t ps;
+        moy_pages_stats(&ps);
+        printf("STOP fit: need=%u/%u usable=%u free=%u room=%u window=%u/%u largest=%u\n",
+               (unsigned)total, (unsigned)block, (unsigned)free_,
+               (unsigned)heap_caps_get_free_size(PSRAM_CAPS), (unsigned)moy_pages_room(),
+               (unsigned)ps.used, (unsigned)ps.longest, (unsigned)largest);
         moy_chrome_fit_text(S->err, sizeof(S->err), S->title, (uint32_t)total, (uint32_t)block,
                             (uint32_t)free_, (uint32_t)largest);
         *notice = true;
@@ -530,7 +538,7 @@ static __attribute__((noinline)) bool sh_release(char **cwd) {
         return false;
     }
     size_t n = strlen(at) + 1;
-    *cwd = moy_kalloc(n, MOY_KMEM_PSRAM);
+    *cwd = moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     if (*cwd != NULL) {
         memcpy(*cwd, at, n);
     }
@@ -563,9 +571,15 @@ void moy_play_stopped_run(void) {
     snprintf(cart, sizeof(cart), "%s", path);
     char *sh_cwd;
     bool sh_kept = sh_release(&sh_cwd);
-    // The gate's reading: PSRAM after the stop, before the load.
-    moy_kernel_heaps("STOP", "down", "");
-    S = moy_kalloc(sizeof(stop_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    // The gate's reading: PSRAM after the stop, before the load, with the
+    // whole pages its free blocks hold and the page window's longest free run.
+    moy_pages_stats_t ps;
+    moy_pages_stats(&ps);
+    char pages[64];
+    snprintf(pages, sizeof(pages), "room=%u window=%u/%u", (unsigned)moy_pages_room(),
+             (unsigned)ps.used, (unsigned)ps.longest);
+    moy_kernel_heaps("STOP", "down", pages);
+    S = moy_kalloc(sizeof(stop_t), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (S == NULL) {
         moy_play_end(run, MOY_PLAY_END_CRASH);
         sh_restore(sh_kept, sh_cwd);

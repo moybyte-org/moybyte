@@ -437,7 +437,7 @@ class BarZone:
     `zone_gen` moves when the host's own generation does (`host.zone_gen`:
     a tab opened, a cart opened) or when a handler moved the page's state
     since the zone's last pass; the host (`look` where none is named)
-    writes the console's values into the state in `host.head_sync`, which
+    offers the console's values to the state in `host.head_sync`, which
     the zone runs at each pass (a strip
     re-render, a tap, the bar's key walk), never per frame, and whose
     writes the host's own generation already covers -- so a re-render that

@@ -98,6 +98,7 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
 
 from lua_ext import MOY_BUTTONS, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
+from moy_store_base import run_writable
 import moy_play as _moy_play
 from ticks import _ticks_us, _ticks_diff
 
@@ -521,15 +522,17 @@ class ElfRuntime:
 
     def module(self, cart):
         """The path of the cart's module for this console, or None: its
-        main's stem (`main` of `main.<chip>.elf`, `svc` of an app's service
-        entry `svc.elf`) and this console's chip."""
+        main's stem (`main` of `main.<chip>.elf` or `main.wasm`, `svc` of an
+        app's service entry `svc.elf`) and this console's chip."""
         chip = self.engine.CHIP
         chips = cart.get("native") or ()
         if chip not in chips:
             return None
         main = cart.get("main") or ""
         stem = "main"
-        if main.endswith(".elf"):
+        if main.endswith(".wasm"):
+            stem = main[:-5]            # a cart's module run (cart_modules.py)
+        elif main.endswith(".elf"):
             stem = main[:-4]
             head, _, tail = stem.rpartition(".")
             if head and tail in chips:
@@ -668,7 +671,7 @@ class ElfGame(RunInput):
                 sc.frame_scratch(self.frame, self._w, self._h)
         if dual:
             # Its files are the store a wasm run's are (moycore_files.h).
-            writable = cart.get("writable") or ()
+            writable = run_writable(cart)
             why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
                                self._w, self._h, run, MIXED, data, cart.get("path"),
                                "\0".join(writable).encode() if writable else None)

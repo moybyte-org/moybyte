@@ -224,7 +224,7 @@ class CodeLayer(Layer):
         self._NAMES = names
         self._ui_mod = code_ui
         code_ui._ws[0] = ws
-        self._host = _ui_draw.AppHost()
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_code")
         self._damage = _Damage(ws)
         self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, self._damage)
         self.page.host_arrows = True

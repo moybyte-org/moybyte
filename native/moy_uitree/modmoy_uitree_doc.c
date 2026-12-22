@@ -46,6 +46,7 @@ static uit_doc_t *D(mp_obj_t self)
     doc_obj_t *o = MP_OBJ_TO_PTR(self);
     if (o->d == NULL)
         mp_raise_ValueError(MP_ERROR_TEXT("moy_uitree: doc freed"));
+    uit_use(NULL);              // a document's blocks are MOY_LIFE_KEPT's
     return o->d;
 }
 
@@ -158,6 +159,7 @@ static mp_obj_t doc_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     size_t n = 0;
     const char *t = a[A_TEXT].u_obj == MP_OBJ_NULL ? "" : mp_obj_str_get_data(a[A_TEXT].u_obj, &n);
     doc_obj_t *o = mp_obj_malloc_with_finaliser(doc_obj_t, type);
+    uit_use(NULL);
     o->d = uit_doc_new(t, n);
     if (o->d == NULL)
         mp_raise_type(&mp_type_MemoryError);

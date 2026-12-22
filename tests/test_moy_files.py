@@ -173,3 +173,49 @@ def test_opening_finishes_what_a_power_loss_left(tmp_path):
         assert _where(c, p, tmp_path) == want, p
     c.close()
     assert moy_play.files_live() == held
+
+
+def test_a_folder_grant_reads_as_the_cart_s_own_files(tmp_path):
+    """A shared folder a permission grants (`files:roms`) and the one file a
+    run was opened with ride its "writable" entries (moy_store_base.
+    run_writable), which the C takes out of the list and reads and lists as
+    the cart's own files under their prefix and name; nothing else of the
+    list changes."""
+    _lib_or_skip()
+    import ctypes
+    from moy_store_base import run_writable
+    carts = tmp_path / "carts"
+    cart = carts / "emu.moy"
+    cart.mkdir(parents=True)
+    (cart / "manifest.json").write_bytes(b"{}")
+    roms = tmp_path / "files" / "Roms"
+    roms.mkdir(parents=True)
+    (roms / "a.gbc").write_bytes(b"GBROM")
+    (roms / "b.nes").write_bytes(b"NESROM")
+    entries = run_writable({"path": str(cart), "writable": ["save"],
+                            "permissions": ["files:roms"], "opened": str(roms / "b.nes")})
+    assert entries == ["save", "open.nes>%s" % (roms / "b.nes"), "Roms/>%s" % roms]
+    joined = "\0".join(entries).encode()
+    buf = ctypes.create_string_buffer(joined + b"\0\0")
+    d = moy_play._files_lib()
+    assert d.moy_files_mounts_take(str(cart).encode(), buf, len(joined)) == len(b"save")
+    assert buf.raw[:6] == b"save\0\0"
+    c = moy_play.Files(str(cart))
+    try:
+        names = []
+        while c.name(b"", len(names)) is not None:
+            names.append(c.name(b"", len(names)))
+        assert names == [b"Roms/a.gbc", b"Roms/b.nes", b"manifest.json", b"open.nes"]
+        assert c.name(b"open.", 0) == b"open.nes"
+        assert c.shipped("Roms/a.gbc", 0, 5) == b"GBROM"
+        assert c.shipped("open.nes", 0, 0) == 6
+        assert c.shipped("open.nes", 3, 3) == b"ROM"
+        assert c.shipped("Roms/none", 0, 0) == 0
+    finally:
+        c.close()
+    assert d.moy_files_mount(str(cart).encode(), b"", None) == 0
+    c = moy_play.Files(str(cart))
+    try:
+        assert c.shipped("Roms/a.gbc", 0, 0) == 0, "a grant taken away still reads"
+    finally:
+        c.close()

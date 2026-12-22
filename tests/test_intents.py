@@ -464,3 +464,45 @@ def test_files_open_with_says_so_where_no_app_opens_it(tmp_path):
     app._act("WITH")
     _frames(drv)
     assert not ws.confirm.open and app.status == "No app opens it"
+
+
+def test_a_rom_runs_the_module_its_type_names(tmp_path):
+    """A compiled cart's `modules` (runtime/system/cart_modules.py): a file
+    of a type one opens runs that module as the cart's main, on the chips it
+    names, the file its `opened`; a type none opens runs nothing."""
+    from runtime import cart_modules
+    assert I.mime_of("Roms/x.gbc") == "application/x-gameboy-color-rom"
+    assert I.mime_of("Roms/x.gb") == "application/x-gameboy-rom"
+    assert I.mime_of("Roms/x.nes") == "application/x-nes-rom"
+    cart = tmp_path / "emu.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
+        "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
+                "native": ["esp32s3"], "memory": 64},
+        "nes": {"types": ["application/x-nes-rom"]}}}}))
+    c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
+    run = cart_modules.run_of(c, "application/x-gameboy-color-rom", "/f/Roms/x.gbc")
+    assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc",
+                       memory=64)
+    assert c["main"] == "main.wasm", "the catalogue's cart changed"
+    nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")
+    assert nes["native"] == [] and "memory" not in nes
+    assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
+    assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
+                               "/f/x.nes") is None
+
+
+def test_a_rom_in_a_folder_of_its_own_names_its_file():
+    """A collection kept a folder per system opens as it is: a file in
+    subfolders of a folder a cart's grant reads (Roms) names its path
+    there, and nowhere else does a path go below a kind's folder."""
+    assert I.split("Roms/Game Boy Color/ZELDA.GBC") == ("roms", "Game Boy Color/ZELDA.GBC")
+    assert I.split("Roms/nes/a/thwaite.nes") == ("roms", "nes/a/thwaite.nes")
+    assert I.split("Roms/x.gbc") == ("roms", "x.gbc")
+    for bad in ("Roms/a/../b.gb", "Roms/.hidden/x.gb", "Roms//x.gb", "Documents/a/b.md"):
+        assert I.split(bad) is None, bad
+
+
+def test_a_file_goes_to_the_folder_of_its_type():
+    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f")] == [
+        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads"]

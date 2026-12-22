@@ -131,6 +131,7 @@ moybyte_patch_gc_ptr_bounds
 # P4's SDMMC host's DMA, which this chip's boards do not use.
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- no card, and no PSRAM stack to bounce from.
+# DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA off PSRAM; no PSRAM.
 
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the

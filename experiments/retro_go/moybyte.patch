@@ -1,0 +1,89 @@
+diff --git a/components/retro-go/rg_display.c b/components/retro-go/rg_display.c
+index d1b6eac..f051e47 100644
+--- a/components/retro-go/rg_display.c
++++ b/components/retro-go/rg_display.c
+@@ -512,7 +512,7 @@ void rg_display_submit(const rg_surface_t *update, uint32_t flags)
+ bool rg_display_sync(bool block)
+ {
+     while (block && rg_task_messages_waiting(display_task_queue))
+-        continue; // We should probably yield?
++        rg_task_yield();
+     return !rg_task_messages_waiting(display_task_queue);
+ }
+ 
+diff --git a/components/retro-go/rg_system.c b/components/retro-go/rg_system.c
+index 9f077a6..9730332 100644
+--- a/components/retro-go/rg_system.c
++++ b/components/retro-go/rg_system.c
+@@ -58,7 +58,7 @@ struct rg_task_s
+     TaskHandle_t handle;
+ #else
+     rg_task_msg_t msg;
+-    int msgWaiting;
++    volatile int msgWaiting;
+     SDL_threadID handle;
+ #endif
+     char name[16];
+@@ -634,7 +634,7 @@ bool rg_task_send(rg_task_t *task, const rg_task_msg_t *msg)
+     return xQueueSend(task->queue, msg, portMAX_DELAY) == pdTRUE;
+ #elif defined(RG_TARGET_SDL2)
+     while (task->msgWaiting > 0)
+-        continue;
++        SDL_Delay(1);
+     task->msg = *msg;
+     task->msgWaiting = 1;
+     return true;
+@@ -652,8 +652,9 @@ bool rg_task_peek(rg_task_msg_t *out)
+     success = xQueuePeek(task->queue, out, portMAX_DELAY) == pdTRUE;
+ #elif defined(RG_TARGET_SDL2)
+     while (task->msgWaiting < 1)
+-        continue;
++        SDL_Delay(1);
+     *out = task->msg;
++    success = true;
+ #endif
+     // task->blocked = false;
+     return success;
+@@ -670,9 +671,10 @@ bool rg_task_receive(rg_task_msg_t *out)
+     success = xQueueReceive(task->queue, out, portMAX_DELAY) == pdTRUE;
+ #elif defined(RG_TARGET_SDL2)
+     while (task->msgWaiting < 1)
+-        continue;
++        SDL_Delay(1);
+     *out = task->msg;
+     task->msgWaiting = 0;
++    success = true;
+ #endif
+     // task->blocked = false;
+     return success;
+diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnuboy/gnuboy.c
+index 5e9bc73..7c08ccb 100644
+--- a/retro-core/components/gnuboy/gnuboy.c
++++ b/retro-core/components/gnuboy/gnuboy.c
+@@ -187,8 +187,8 @@ void gnuboy_load_bank(int bank)
+ 	MESSAGE_INFO("loading bank %d.\n", bank);
+ 	while (!cart.rombanks[bank])
+ 	{
+-		int i = rand() & 0xFF;
+-		if (cart.rombanks[i])
++		int i = rand() % cart.romsize;
++		if (i != 0 && i != bank && cart.rombanks[i])
+ 		{
+ 			MESSAGE_INFO("reclaiming bank %d.\n", i);
+ 			cart.rombanks[bank] = cart.rombanks[i];
+@@ -447,6 +447,15 @@ int gnuboy_load_rom_file(const char *file)
+ 	MESSAGE_INFO("Preloading the first %d banks\n", preload);
+ 	for (int i = 0; i < preload; i++)
+ 	{
++		// Stop where the heap would keep less than 256 KB free: a bank past
++		// that would only evict one just read (a fixed-size wasm memory).
++		void *room = malloc(BANK_SIZE + 256 * 1024);
++		if (!room)
++		{
++			MESSAGE_INFO("Preloaded %d banks: the heap is full\n", i);
++			break;
++		}
++		free(room);
+ 		gnuboy_load_bank(i);
+ 	}
+ 

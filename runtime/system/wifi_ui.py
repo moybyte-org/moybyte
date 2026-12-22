@@ -15,8 +15,8 @@ the page (its field focused: typing goes in, Enter connects). Where
 nothing in use can type, the dialog says so and offers Cancel alone.
 
 The radio's half (the lease, the scan and the join, polled as they run)
-is `SettingsLayer`'s: each frame the host runs `wifi_poll`, which reads
-what that half holds into this page's state, and the handlers call it.
+is `SettingsLayer`'s: before each frame the host reads what that half
+holds and offers it to this page's state (`poll`), and the handlers call it.
 """
 
 import uitree as ui
@@ -46,11 +46,13 @@ s = ui.state(
 
 
 def poll(page):
-    """The radio's half as this page shows it: written only where it moved,
+    """The radio's half as this page shows it, offered to its state
+    (`Engine.offer`: no handler runs), each value made only where it moved,
     so an idle frame makes nothing."""
-    sl = page.sl
+    sl, got = page.sl, page.got
+    page.engine._bind()
     w = sl._wifi.station()
-    s.radio = w is not None
+    got["radio"] = w is not None
     c, ssid, ip = False, None, None
     if w is not None:
         try:
@@ -60,15 +62,15 @@ def poll(page):
     c = bool(c)
     if not c:
         ssid = ip = None
-    s.pop = page.popover
-    s.scroll = page.overflows
-    s.connected = c
+    got["pop"] = page.popover
+    got["scroll"] = page.overflows
+    got["connected"] = c
     if ssid is not page.ssid or ip is not page.ip:
         page.ssid, page.ip = ssid, ip
-        s.ssid = str(ssid) if ssid else ""
-        s.ip = str(ip) if ip else ""
+        got["ssid"] = str(ssid) if ssid else ""
+        got["ip"] = str(ip) if ip else ""
         page.nets = None                    # the joined network's mark moves with it
-    s.msg = sl.wifi_msg
+    got["msg"] = sl.wifi_msg
     nets, known = sl.wifi_nets, sl.wifi_known
     if nets is not page.nets or known is not page.known:
         page.nets, page.known, page.sel = nets, known, -1
@@ -78,27 +80,28 @@ def poll(page):
             name = str(name)
             lock = "lock" if locked else "wifi"
             rows.append({"id": "net%d" % k, "name": name[:24], "saved": "Saved" if name in known else "",
-                         "icon": lock, "mark": "check" if c and name == s.ssid else lock})
-        s.nets = rows
+                         "icon": lock, "mark": "check" if c and name == got["ssid"] else lock})
+        got["nets"] = rows
     # The network picked is the rows' cursor: focus walks it, and Forget
     # names and forgets the one it is on, not the last that left the rows.
-    cur = s.sel
+    cur = s.sel                         # the engine's own: read, never offered
     if cur and cur[:3] == "net" and int(cur[3:]) < len(nets):
         sl.wifi_sel = int(cur[3:])
     if sl.wifi_sel != page.sel:
         page.sel = sl.wifi_sel
         name = str(nets[page.sel % len(nets)][0]) if nets else None
-        s.forget_name = name[:16] if name is not None and name in known else ""
+        got["forget_name"] = name[:16] if name is not None and name in known else ""
     pick = sl.wifi_pick
-    s.asking = pick is not None
+    got["asking"] = pick is not None
     if pick is not page.pick:
         page.pick = pick
         if pick is not None:
-            s.title = ("Password for " + str(pick))[:30]
-            s.no_keys = sl.ws.no_keyboard_text
-    s.can_type = bool(sl.ws.text.can_type())
-    s.on_screen = bool(sl.ws.osk.available())
-    s.password = sl.wifi_pw
+            got["title"] = ("Password for " + str(pick))[:30]
+            got["no_keys"] = sl.ws.no_keyboard_text
+    got["can_type"] = bool(sl.ws.text.can_type())
+    got["on_screen"] = bool(sl.ws.osk.available())
+    got["password"] = sl.wifi_pw
+    page.engine.offer(got)
 
 
 def join(row):
@@ -139,7 +142,6 @@ def leave():
     uitree_app.env()._wifi_back(s.pop)
 
 
-ui.hook("wifi_poll", poll, takes="arg")
 ui.hook("picked", picked, takes="row")
 ui.hook("typed", typed)
 ui.action("join", "Connect", join, takes="row")
@@ -207,6 +209,7 @@ class WifiPage:
         self.sl, self.popover = sl, popover
         self.overflows = False          # the popover's card is shorter than its rows (its host says)
         self.engine = uitree_app.hosted_page(popover_page if popover else wifi_page, host, damage, env=sl)
+        self.got = {}                   # what `poll` offered the page last
         self.engine.bare = popover      # the popover's card is its ground
         self.nets = self.known = self.pick = self.ssid = self.ip = None
         self.sel = -1
@@ -220,8 +223,7 @@ class WifiPage:
 
     def draw(self, cv, th, rect, desk, dt):
         self.engine.band = desk or not self.popover     # a handheld's popover strip says its keys
-        self.engine.run(poll, self, action="wifi_poll")
-        ui.commit(self.engine)
+        poll(self)
         self.engine.paint(dt, cv, th, rect, desk)
 
     def keys(self, i):

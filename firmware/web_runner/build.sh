@@ -78,6 +78,20 @@ case "${1:-}" in
   --stage-only) STAGE_ONLY=1 ;;
   --site) SITE=1 ;;
 esac
+
+# One build of a checkout at a time: every mode shares .build/ (the staged
+# usermods, their usermods.next, stage/), so a second build's restage pulls
+# files out from under the first's compile. A board pass builds the console
+# first, so two passes from one worktree start two of these at once (#456).
+mkdir -p "${BUILD_DIR}"
+if command -v flock >/dev/null 2>&1; then
+  exec {WEB_BUILD_LOCK}>"${BUILD_DIR}/.build.lock"
+  if ! flock -n "${WEB_BUILD_LOCK}"; then
+    echo "== waiting for this checkout's other console build"
+    flock "${WEB_BUILD_LOCK}"
+  fi
+fi
+
 # Each variant compiles in a tree of its own, so switching between them
 # rebuilds nothing: build-moybyte (the boards') and build-moybyte-site.
 WASM_BUILD="build-moybyte"

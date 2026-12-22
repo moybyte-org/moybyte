@@ -646,7 +646,7 @@ def test_the_settings_file_is_its_rows_sorted_one_a_line(sp):
 def test_a_file_view_is_the_file_in_the_c_sides_memory(sp):
     """file_view(): file()'s text as a read-only memoryview, which a save hook
     writes so the file never takes a run of its length from the Python heap;
-    the next file_view() of the rows replaces it."""
+    the next file_view() of the rows reads the text again."""
     s = _file_rows(sp)
     s.load(GOLDEN)
     v = s.file_view()
@@ -661,8 +661,10 @@ def test_a_write_takes_no_run_of_the_files_length_from_the_python_heap(sp):
     heap, the dump it is handed included (both are views over the C side's
     memory): on a board a write is the whole file, and a heap that cannot grow
     (a run holding PSRAM at the split reserve) may hold no free run that long.
-    A view the rows replaced or a hook returned from reads b"". Measured on the
-    VM, the one with a heap to count; a host has no gc.mem_alloc."""
+    A dump a hook returned from reads b""; the rows' view is one object, which
+    each file_view() points at the text again, so a save late in a boot makes
+    no block that lasts. Measured on the VM, the one with a heap to count; a
+    host has no gc.mem_alloc."""
     import gc
     if not hasattr(gc, "mem_alloc"):
         return
@@ -677,8 +679,8 @@ def test_a_write_takes_no_run_of_the_files_length_from_the_python_heap(sp):
     dump, n, view = seen[0]
     assert n > 40000 and len(view) > 40000 and grew < 2000, (n, len(view), grew)
     assert len(dump) == 0                       # the hook returned
-    rows.file_view()
-    assert len(view) == 0                       # the rows replaced it
+    rows.set_text("k00", '"y"', False)
+    assert rows.file_view() is view and len(view) < n   # the one view, read again
 
 
 def test_the_settings_files_reader_passes_over_what_it_cannot_read(sp):

@@ -43,6 +43,7 @@ try:
 except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
 import moy_mem as _mem
+import gc as _collector
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
@@ -1385,6 +1386,8 @@ class Workstation:
         self.app_layers = []
         self._apps_by_id = {}
         self._app_hosts = {}            # id -> the AppHost of an app on the UI verbs
+        # key -> the one host a surface made again per visit takes (ui_host.kept_host)
+        self.kept_hosts = {}
         self.spine._init_apps()
         # The boot logo is a draw-time takeover of the screen content (input still
         # routes to the underlying screen), so it's not in _content_layers.
@@ -1473,6 +1476,14 @@ class Workstation:
         code = self._code_layer
         if code is not None:
             code.release()
+        cards = self._cards_layer
+        if cards is not None:
+            cards.release()
+        for attr in self.EDITOR_PARTS:
+            # a part's host is the console's (`kept_hosts`): it lets go of the part
+            host = getattr(self.built(attr), "_host", None)
+            if host is not None:
+                host.renew()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
 
@@ -2745,6 +2756,7 @@ class Workstation:
         _cp = getattr(self.wm, "close_player", None)
         if _cp is not None and self.wm.desk_open():
             _cp()
+        self.run.project.read_only = self.looks_inside(self.cart)
         self.editor_app.open(self.run.project)
         self.editor = None            # rebuild over the file that raised
         self.text.set_menu_view("code")
@@ -3017,6 +3029,14 @@ class Workstation:
         # home's Make tab or CHANGE, not a tap-mode on the played tabs.
         if self.usb_drive_refuses():
             return
+        # One collect as a launch begins, off the play path as a run's end
+        # is (Player.release_world): what the shell and the run keep from it
+        # (the play record, the run's world and hosts, the bar's and the
+        # window's answers for it) is then made at the foot of the gc heap's
+        # free space, not wherever the desk's garbage had brought first fit,
+        # where it splits the largest free run for as long as it lives
+        # (native/moy_kernel/memory_lifetimes_2026-12.md, section 7).
+        _collector.collect()
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
         self.carts.note_recent(selected)   # every launcher-tap run counts
@@ -3225,7 +3245,7 @@ class Workstation:
         self._project_return = into_project
         return True
 
-    def open_in_editor(self, cart=None):
+    def open_in_editor(self, cart=None, read_only=None):
         """Open `cart` (default: the launcher selection) in the Editor,
         landing on Config (spec Section 6). The cart is started (ready for
         PLAY) but not shown; the Editor owns its screen until PLAY runs it.
@@ -3236,12 +3256,16 @@ class Workstation:
         from the desk's Projects full screen, the Editor takes its screen
         and its back gives it back (`WindowedWM.hand_screen`). A cart
         that arrived as files is asked first (`Notices.ask_first`), as its
-        launch is: the Editor starts it."""
+        launch is: the Editor starts it. `read_only`: the project writes
+        nothing and an edit is taken back (`ProjectStore.read_only`); None,
+        every door's default, is `looks_inside`'s answer."""
         if cart is None:
             cart = self.launcher.selected()
+        if read_only is None:
+            read_only = self.looks_inside(cart)
         if open_guard.refuse(self, cart):
             return                      # the page this console serves is editing it
-        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart)):
+        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart, read_only)):
             return
         wm = self.wm
         back = None
@@ -3256,6 +3280,7 @@ class Workstation:
             # cart lands on rather than opening the Editor over an empty project.
             self.spine.play(self.launcher_layer)
             return
+        self.run.project.read_only = read_only
         self.editor_app.open(self.run.project)
         if projects:
             # A full-screen Projects hands its screen to the Editor (owner,
@@ -3263,6 +3288,18 @@ class Workstation:
             wm.hand_screen("projects", "menu", self.home.open_projects)
         if back is not None:
             self._editor_from = back + (frozenset(wm.window_kinds()),)
+
+    def looks_inside(self, cart):
+        """Whether the Editor opens `cart` read-only (`ProjectStore.read_only`):
+        a cart whose manifest says so (`"moybyte": {"read_only": true}`, the
+        shell's apps), not the user's own (`CartManager.is_own`: a copy
+        never carries the flag), on a store that manages projects, whatever
+        door opens it -- Look inside, See why after a crash, a project
+        file's return (owner, 2026-12-20, #452). The games are there to be
+        changed and carry no flag."""
+        return (bool(getattr(self, "can_manage", True))
+                and (cart or {}).get("read_only") is True
+                and not self.carts.is_own(cart))
 
     def editor_closed(self):
         """The Editor's window closed (its X): an Editor the console-mode
@@ -3567,8 +3604,10 @@ class Workstation:
         # A surface that follows an async state draws again when it moved
         # (`Layer.moved`): Settings' Bluetooth scan, System log and USB drive,
         # the task manager's rows. A static wallpaper would otherwise close the
-        # redraw gate after the first frame and hide what moved.
-        if top is not None and top.moved():
+        # redraw gate after the first frame and hide what moved. Only where
+        # the glass shows it: a minimised or covered window is not drawn, so
+        # the frame it owes would never come and the gate would never close.
+        if top is not None and top.moved() and self.wm.glass_shows(kind):
             return True
         # A verbs page the last painted frame drew coasts on a fling or eases
         # on a glide (`api_moving`): its next frame is due with nothing dirty.
@@ -4044,6 +4083,13 @@ class Workstation:
         # it); the chrome/overlays + cursor then draw on top on the system canvas. The
         # cursor is always the top system layer, so a game-domain content is always
         # composited before it -- reproducing the pre-refactor single composite step.
+        # A run that ends inside this frame's game layer (its exit from the
+        # kernel's front, quit() in its draw) leaves the rest of this stack to
+        # draw over a game that is gone: its canvas is no run's any more, and
+        # compositing it would make again the fold's snapshot its end gave back
+        # (DeviceCanvas.release_fold), a whole game canvas kept at the desk until
+        # the next run.
+        _run_pid = self.run.player.pid
         _prev_domain = None
         # The canvas probes below are re-taken only when a canvas object
         # changes (#66 lever 1): a probe answers for the object, so keying on
@@ -4143,13 +4189,14 @@ class Workstation:
                 if _game_open:                      # close the placement span
                     _view()
                     _game_open = False
-                self._composite_game()
-                _fold_live = True
-                if self.run.player.is_app() and self.bar_layer.tool_band() is not None:
-                    _dsf = self._disarm_fn()        # #190: the band paints the root
-                    if _dsf is not None:
-                        _dsf()
-                    self._draw_tool_band()
+                if _run_pid is None or self.run.player.pid == _run_pid:
+                    self._composite_game()
+                    _fold_live = True
+                    if self.run.player.is_app() and self.bar_layer.tool_band() is not None:
+                        _dsf = self._disarm_fn()    # #190: the band paints the root
+                        if _dsf is not None:
+                            _dsf()
+                        self._draw_tool_band()
             if _fold_live and (layer is not self.cursor_layer or self.pointer_owes()):
                 _dsf = self._disarm_fn()
                 if _dsf is not None:

@@ -730,7 +730,7 @@ moy_hid_t *moy_ble_hid(void) {
     if (!s_inited) {
         moy_input_t *t = moy_input_kernel();
         if (s_h == NULL) {
-            s_h = moy_kalloc(sizeof(ble_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+            s_h = moy_kalloc(sizeof(ble_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
             if (s_h == NULL) {
                 return NULL;
             }

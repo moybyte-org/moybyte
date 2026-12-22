@@ -112,7 +112,7 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     if (need > P.cap) {
         moy_kfree(P.block);
         P.cap = 0;
-        P.block = moy_kalloc(need, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+        P.block = moy_kalloc(need, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
         if (P.block == NULL) {
             return -1;
         }

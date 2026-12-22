@@ -1,0 +1,22 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Tiny Bag",
+  "id": "moybyte.tiny_bag",
+  "fps": 30,
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "320x240",
+  "extensions": [
+    "moybyte.uitree"
+  ],
+  "description": "A bag and a chest of items on the UI tree: the 2D world design's inventory spike.",
+  "genre": "puzzle",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "graphics",
+      "input"
+    ]
+  }
+}

@@ -425,11 +425,223 @@ static int sprite(draw_t *d, moy_ui_box_t b, int cell, int scale) {
     return 1;
 }
 
+// -- a game's skin (moy_ui.h) ---------------------------------------------------------
+
+static struct {
+    const uint8_t *pix;
+    int w, h, key, on;          // `on`: a block is set (a skin, not a sheet alone)
+    int16_t cell[2 * MOY_UI_SKINS];
+} s_skin;
+
+int moy_ui_skin_set(const uint8_t *pix, int w, int h, const int16_t cells[2 * MOY_UI_SKINS], int key) {
+    s_skin.pix = NULL;
+    s_skin.on = 0;
+    if (pix == NULL) {
+        return MOY_UI_OK;
+    }
+    for (int i = 0; i < MOY_UI_SKINS; i++) {
+        int x = cells[2 * i], y = cells[2 * i + 1];
+        if (x >= 0 && (x + 24 > w || y < 0 || y + 24 > h)) {
+            return MOY_UI_BAD;
+        }
+        s_skin.cell[2 * i] = (int16_t)x;
+        s_skin.cell[2 * i + 1] = (int16_t)y;
+        s_skin.on |= x >= 0;
+    }
+    s_skin.w = w;
+    s_skin.h = h;
+    s_skin.key = key;
+    s_skin.pix = pix;
+    return MOY_UI_OK;
+}
+
+int moy_ui_skin_on(const moy_ui_sink_t *s) {
+    return s_skin.pix != NULL && s_skin.on && s->cart;
+}
+
+int moy_ui_skin_of(int part, int state) {
+    switch (part) {
+        case MOY_UI_K_PANEL:
+        case MOY_UI_K_DIALOG:
+        case MOY_UI_K_GROUP:
+            return MOY_UI_SKIN_PANEL;
+        case MOY_UI_K_ROW:
+        case MOY_UI_K_CELL:
+        case MOY_UI_K_CHIP:
+        case MOY_UI_K_TOGGLE:
+        case MOY_UI_K_ROW_MENU:
+        case MOY_UI_K_ROW_LIST:
+        case MOY_UI_K_ROW_CTA:
+        case MOY_UI_K_BUTTON:
+        case MOY_UI_K_BUTTON_PRIMARY:
+        case MOY_UI_K_BUTTON_TONAL:
+        case MOY_UI_K_BUTTON_DANGER:
+        case MOY_UI_K_TAB:
+        case MOY_UI_K_TEXT_FIELD:
+        case MOY_UI_K_GAME_BTN:
+        case MOY_UI_K_GAME_ICON_BTN:
+        case MOY_UI_K_MINI_BTN:
+        case MOY_UI_K_VALUE_ROW:
+            return state == MOY_UI_PRESSED || state == MOY_UI_ON ? MOY_UI_SKIN_FOCUS
+                                                                 : MOY_UI_SKIN_BUTTON;
+        default:
+            return -1;
+    }
+}
+
+// Skin block `which` stretched over `b` on an open draw: a 9-slice of 8-pixel
+// tiles at scale `fs`, run-length fills, the key colour left as it is. Each
+// column's source is found once per box, and the rows whose source rows hold
+// the same pixels (a block's plain middle) are filled as one: a box costs its
+// runs, never its pixels.
+#define SKIN_MAX_W 1280
+
+static void skin_box(draw_t *d, moy_ui_box_t b, int which, int fs) {
+    int scale = fs < 1 ? 1 : fs;
+    const uint8_t *src = s_skin.pix + (size_t)s_skin.cell[2 * which + 1] * s_skin.w
+                         + s_skin.cell[2 * which];
+    // the target's clip, in the box's own coordinates
+    int x0 = d->t.cx0 + d->t.cam_x - b.x, x1 = d->t.cx1 + d->t.cam_x - b.x;
+    int y0 = d->t.cy0 + d->t.cam_y - b.y, y1 = d->t.cy1 + d->t.cam_y - b.y;
+    x0 = x0 > 0 ? x0 : 0;
+    y0 = y0 > 0 ? y0 : 0;
+    x1 = x1 < b.w ? x1 : b.w;
+    y1 = y1 < b.h ? y1 : b.h;
+    if (x1 - x0 > SKIN_MAX_W) {
+        x1 = x0 + SKIN_MAX_W;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    uint8_t xm[SKIN_MAX_W];
+    for (int x = x0; x < x1; x++) {
+        xm[x - x0] = (uint8_t)nine_at(x, b.w, 24, scale);
+    }
+    // each source row's first twin: rows alike draw as one
+    uint8_t same[24];
+    for (int r = 0; r < 24; r++) {
+        same[r] = (uint8_t)r;
+        for (int q = 0; q < r; q++) {
+            if (!memcmp(src + (size_t)q * s_skin.w, src + (size_t)r * s_skin.w, 24)) {
+                same[r] = (uint8_t)q;
+                break;
+            }
+        }
+    }
+    d->row->st[MOY_ST_N_FILL]++;
+    for (int y = y0; y < y1;) {
+        int sy = same[nine_at(y, b.h, 24, scale)];
+        int y2 = y + 1;
+        while (y2 < y1 && same[nine_at(y2, b.h, 24, scale)] == sy) {
+            y2++;
+        }
+        const uint8_t *row = src + (size_t)sy * s_skin.w;
+        for (int x = x0; x < x1;) {
+            int ci = row[xm[x - x0]];
+            int x2 = x + 1;
+            while (x2 < x1 && row[xm[x2 - x0]] == ci) {
+                x2++;
+            }
+            if (ci != s_skin.key) {
+                moy_target_fill(&d->t, b.x + x, b.y + y, x2 - x, y2 - y,
+                                d->row->pal[moy_ui_pidx(1, ci)]);
+            }
+            x = x2;
+        }
+        y = y2;
+    }
+}
+
+int moy_ui_skin_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int which, int fs) {
+    if (s_skin.pix == NULL || !s->cart || which < 0 || which >= MOY_UI_SKINS
+        || s_skin.cell[2 * which] < 0) {
+        return 0;
+    }
+    draw_t d;
+    open_draw(s, &d);
+    skin_box(&d, b, which, fs);
+    return 1;
+}
+
+// Sheet tile `t` at (x, y), each pixel a `px` square, the key colour left.
+static void skin_tile(draw_t *d, int t, int x, int y, int px) {
+    int per = s_skin.w / 8;
+    if (t < 0 || per <= 0 || (t / per + 1) * 8 > s_skin.h) {
+        return;
+    }
+    const uint8_t *src = s_skin.pix + (size_t)(t / per) * 8 * s_skin.w + (t % per) * 8;
+    for (int j = 0; j < 8; j++, src += s_skin.w) {
+        for (int i = 0; i < 8;) {
+            int ci = src[i], i2 = i + 1;
+            while (i2 < 8 && src[i2] == ci) {
+                i2++;
+            }
+            if (ci != s_skin.key) {
+                moy_target_fill(&d->t, x + i * px, y + j * px, (i2 - i) * px, px,
+                                d->row->pal[moy_ui_pidx(1, ci)]);
+            }
+            i = i2;
+        }
+    }
+}
+
+int moy_ui_items_paint(const moy_ui_sink_t *s, int x, int y, int cols, int n,
+                       const int16_t *tile, const int16_t *count, int focus, int lift,
+                       int carry, int ink, int fs) {
+    if (s_skin.pix == NULL || cols <= 0) {
+        return MOY_UI_BAD;
+    }
+    draw_t d;
+    open_draw(s, &d);
+    int f = fs < 1 ? 1 : fs, side = 24 * f;
+    uint16_t col = d.row->pal[moy_ui_pidx(1, ink)];
+    for (int k = 0; k < n; k++) {
+        int cx = x + (k % cols) * side, cy = y + (k / cols) * side;
+        int which = k == focus ? MOY_UI_SKIN_FOCUS : MOY_UI_SKIN_ITEM;
+        if (s_skin.cell[2 * which] >= 0) {
+            moy_ui_box_t b = {(int16_t)cx, (int16_t)cy, (int16_t)side, (int16_t)side};
+            skin_box(&d, b, which, f);
+        }
+        if (tile[k] < 0 || k == lift) {
+            continue;
+        }
+        skin_tile(&d, tile[k], cx + 4 * f, cy + 4 * f, 2 * f);
+        if (count[k] > 1) {
+            char num[8];
+            int m = 0, v = count[k] > 9999 ? 9999 : count[k];
+            char rev[8];
+            while (v > 0) {
+                rev[m++] = (char)('0' + v % 10);
+                v /= 10;
+            }
+            for (int i = 0; i < m; i++) {
+                num[i] = rev[m - 1 - i];
+            }
+            moy_ui_span_t t = {(const uint8_t *)num, (size_t)m};
+            moy_ui_text_in(s, 0, 0, t, cx + 15 * f, cy + 16 * f, col);
+        }
+    }
+    if (carry >= 0 && focus >= 0 && focus < n) {
+        // the item carried, raised over the cell the keys are on
+        int cx = x + (focus % cols) * side, cy = y + (focus / cols) * side;
+        skin_tile(&d, carry, cx + 4 * f, cy - 2 * f, 2 * f);
+    }
+    return MOY_UI_OK;
+}
+
 // The part's surface in `state`, painted in place of its field and edge when
 // the theme gives it one: 1, or 0 for "draw the field and edge as ever". A
 // part with a sprite in the sheet draws the sprite instead (the title
 // buttons and the window's 9-slice are the frame's own).
 static int surface(draw_t *d, moy_ui_box_t b, int part, int state, int field, int edge) {
+    if (s_skin.pix != NULL && s_skin.on && d->cart && part < MOY_THEME_P_WINDOW) {
+        // a game's skin: its block, or no surface at all (moy_ui.h)
+        int which = moy_ui_skin_of(part, state);
+        if (which >= 0 && s_skin.cell[2 * which] >= 0) {
+            skin_box(d, b, which, d->tfs);
+        }
+        return 1;
+    }
     if (part != MOY_THEME_P_WINDOW_BUTTON
         && sprite(d, b, moy_theme_sheet_cell(part, state, 0), d->tfs)) {
         return 1;
@@ -1172,6 +1384,12 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     // A shaped kind (a radius, a circle, a bevel: a theme with a look) is its
     // shape; a square one is the part's sprite or surface where the theme has one.
     int shaped = (bs.shape != BTN_SQUARE && bs.r > 0) || bs.shape == BTN_CIRCLE || bs.bevel > 0;
+    if (moy_ui_skin_on(s)) {
+        // a game's skin: its block is the face, its inks the label's
+        shaped = 0;
+        ink = moy_ui_token(d.look, state == MOY_UI_PRESSED || state == MOY_UI_ON
+                                       ? MOY_UI_T_SELECTION_INK : MOY_UI_T_INK);
+    }
     if ((phase & MOY_UI_PHASE_FRAME) && (shaped || !surface(&d, b, kind, state, bg, edge))) {
         button_body(&d, b, &bs, &on, &ring);
         if (state == MOY_UI_DISABLED && on >= 0 && k->colors[0] != MOY_UI_FROM_STYLE) {

@@ -759,6 +759,12 @@ class BarLayer:
         z.back_title = app.bar_title        # (a new one moves its zone_gen)
         return z
 
+    def forget_app(self, app_id):
+        """App `app_id` was let go (`Spine.release_closed`): its zone goes
+        with it, or it would keep the app and replay its engine to the one
+        built next."""
+        self._app_zones.pop(app_id, None)
+
     def _zone_app(self, where):
         ws = self.ws
         if where == "home":
@@ -1008,6 +1014,12 @@ class BarLayer:
                 g[2] = of
                 g[3] = content_of(cv.w, cv.h, _STATUS_H, of)
             return g[3]
+        g = self._cr_game
+        if g[3] is not None:
+            # the game zone's answer goes once a game no longer holds it: it
+            # was made in the run, wherever the gc heap then stood
+            g[0] = g[1] = 0
+            g[2] = g[3] = None
         L = self.ws.layout
         return self._kept_rect(L.cx, L.cy, L.cw, L.ch)
 

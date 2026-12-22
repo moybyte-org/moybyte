@@ -215,9 +215,9 @@ int moy_ssh_cli_start(const moy_ssh_cli_req_t *req) {
         return MOY_SSH_ENOMEM;
     }
     if (c == NULL) {
-        c = moy_ssh_calloc(1, sizeof *c);
-        moy_ssh_g_cli_opts = moy_ssh_calloc(1, sizeof *moy_ssh_g_cli_opts);
-        moy_ssh_g_cli_ses = moy_ssh_calloc(1, sizeof *moy_ssh_g_cli_ses);
+        c = moy_ssh_keep(sizeof *c);
+        moy_ssh_g_cli_opts = moy_ssh_keep(sizeof *moy_ssh_g_cli_opts);
+        moy_ssh_g_cli_ses = moy_ssh_keep(sizeof *moy_ssh_g_cli_ses);
         if (c == NULL || moy_ssh_g_cli_opts == NULL || moy_ssh_g_cli_ses == NULL) {
             return MOY_SSH_ENOMEM;
         }

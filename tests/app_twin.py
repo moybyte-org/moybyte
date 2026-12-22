@@ -89,10 +89,11 @@ NAME_MAX = 31
 DOC_MAX = 255
 # The shared folders a files grant is made for, each by its name and its own
 # kind; a grant reaches every kind in its folder (moy_store_base.FILE_KIND_DIRS).
-_FOLDERS = ("documents", "pictures", "music", "recordings")
-_KINDS = ("docs", "drawings", "music", "recordings")
+_FOLDERS = ("documents", "pictures", "music", "recordings", "roms")
+_KINDS = ("docs", "drawings", "music", "recordings", "roms")
 _KIND_FOLDER = {"docs": "documents", "stories": "documents", "drawings": "pictures",
-                "sprites": "pictures", "music": "music", "recordings": "recordings"}
+                "sprites": "pictures", "music": "music", "recordings": "recordings",
+                "roms": "roms"}
 _PERMS = (("appearance", "theme"), ("files", "files"), ("launch", "nav"),
           ("prefs", "prefs"), ("clipboard", "clipboard"))
 _ALL, _AGAIN = 1, 2

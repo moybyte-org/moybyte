@@ -166,18 +166,44 @@ def _sibling_path(root, name):
 # lower case. tests/test_userfiles_parity.py holds these to the C.
 FILES_DIR = "files"
 FILE_KIND_NAMES = ("drawings", "docs", "sprites", "music", "recordings", "stories",
-                   "downloads")
+                   "downloads", "roms")
 FILE_KIND_DIRS = {
     "drawings": "Pictures", "docs": "Documents", "sprites": "Pictures/Sprites",
     "music": "Music", "recordings": "Recordings", "stories": "Documents/Stories",
-    "downloads": "Downloads",
+    "downloads": "Downloads", "roms": "Roms",
 }
-SHARED_FOLDERS = ("Documents", "Pictures", "Music", "Recordings", "Downloads")
+SHARED_FOLDERS = ("Documents", "Pictures", "Music", "Recordings", "Downloads", "Roms")
 
 
 def files_root(root):
     """The user-files root, beside the carts folder."""
     return _sibling_path(root, FILES_DIR)
+
+
+# A FOLDER GRANT a compiled run reads as its own files (native/moy_store/
+# moy_files.h): the permission, the folder and the prefix its paths take.
+FOLDER_GRANTS = (("files:roms", "Roms"),)
+
+
+def run_writable(cart):
+    """A compiled run's "writable" entries as its open takes them: the
+    manifest's, the file it was opened with (`"opened"`, its path, which
+    runtime/system/cart_modules.py sets) as `open.<ext>`, then one
+    `<prefix>>/<folder>` entry for each folder grant its permissions name;
+    the C takes the last two out (moy_files_mounts_take)."""
+    out = list(cart.get("writable") or ())
+    path = cart.get("path")
+    perms = cart.get("permissions") or ()
+    opened = cart.get("opened")
+    if opened:
+        dot = opened.rfind(".")
+        out.append("open%s>%s" % (opened[dot:] if dot > opened.rfind("/") else "", opened))
+    if path:
+        for perm, folder in FOLDER_GRANTS:
+            if perm in perms:
+                out.append("%s/>%s/%s" % (folder, files_root(path.rstrip("/").rsplit("/", 1)[0]),
+                                          folder))
+    return out
 
 
 # The apps' private folders, `apps/<id>/`, beside the carts folder too: what a
@@ -244,7 +270,18 @@ VENDOR_KEY = "moybyte"
 VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles", "receives",
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
-                 "entries", "wasi", "fixture", "seed", "api", "service_kib")
+                 "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
+                 "modules")
+# Names the "moybyte" object keeps for a designed field that no console reads
+# yet: `world`, the declaration of the 2D event world
+# (docs/future/world2d_2026-12.md, #414's marks). A reserved name is never
+# read, declared or documented as a field; it joins VENDOR_FIELDS at the API
+# level that binds it, and nothing else may take it.
+RESERVED_FIELDS = ("world",)
+# The extension a world cart requires (SPEC.md 10 reserves it): no build
+# supports it yet, so a cart that lists it is refused at start
+# (player.SUPPORTED_EXTENSIONS), as any unknown extension is.
+RESERVED_EXTENSIONS = ("moybyte.world",)
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -252,7 +289,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 8
+API_LEVEL = 12
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -261,9 +298,12 @@ API_LEVEL = 8
 # sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
-# selected=.
+# selected=; level 9 the manifest's read_only; level 10 the reserved names
+# (RESERVED_FIELDS, RESERVED_EXTENSIONS, cart_verbs.RESERVED_VERBS); level 11
+# a UI tree handler's takes="cells"; level 12 the manifest's "modules" (a
+# cart's module for the file types it opens, runtime/system/cart_modules.py).
 API_FROZEN = True
-# API fingerprint: level 8 sha256 e4b93487209beca198c0a618c1ee11d3597a907b3e103a7b1fe9b5fe690e7fb6
+# API fingerprint: level 12 sha256 d774d2a1d63e36031f132e7592a026ad80227715603e8ab92a5d21565768e3fb
 API_LOWEST = 1
 
 

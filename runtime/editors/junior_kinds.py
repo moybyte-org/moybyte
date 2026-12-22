@@ -333,12 +333,7 @@ class Kinds:
                 m._wrote(n)
 
     def _save_flags(self):
-        p = self._project()
-        cart = p.cart
-        ws = self.ws
-        if cart is not None and cart.get("path"):
-            fl = p.flags
-            ws.with_sd(lambda: ws.carts_store.save_flags(cart, fl))
+        self._project().commit_flags()
 
     def _set_flag(self, t, on):
         fl = self._project().flags

@@ -48,10 +48,10 @@
 
 // -- the allocators -------------------------------------------------------------
 
-// The kernel's small-block pool first (moy_kernel.h), then PSRAM.
+// PSRAM.
 static void *tab_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1u,
-                      MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT,
+                      MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void tab_release(void *p, size_t n) {

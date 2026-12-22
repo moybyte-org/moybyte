@@ -334,7 +334,7 @@ mp_obj_t glass_plane_on(glass_plane_t *p, mp_obj_t ptr, int w, int h) {
         mp_raise_TypeError(MP_ERROR_TEXT("cursor_on: a Pointer"));
     }
     if (p->c == NULL) {
-        moy_cursor_t *c = moy_kalloc(sizeof(moy_cursor_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        moy_cursor_t *c = moy_kalloc(sizeof(moy_cursor_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (c == NULL) {
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("cursor plane"));
         }

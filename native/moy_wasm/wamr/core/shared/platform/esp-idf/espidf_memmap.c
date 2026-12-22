@@ -79,8 +79,10 @@ os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
     size_t span = MMAP_ROUND_UP(size);
     /* Room to align to MMAP_ALIGN and to keep the originally allocated
        address just below the returned one, where os_munmap finds it. */
-    void *buf_origin = heap_caps_malloc(span + sizeof(uintptr_t) + MMAP_ALIGN,
-                                        mmap_caps(size, prot));
+    size_t total = span + sizeof(uintptr_t) + MMAP_ALIGN;
+    uint32_t caps = mmap_caps(size, prot);
+    void *buf_origin = os_espidf_alloc != NULL ? os_espidf_alloc(total, caps)
+                                               : heap_caps_malloc(total, caps);
     if (!buf_origin) {
         return NULL;
     }

@@ -52,6 +52,26 @@ int moy_files_folder(const char *cart_path, char *out, size_t cap);
 
 typedef struct moy_files moy_files_t;
 
+// A FOLDER GRANT. A shared folder a cart's permission grants it (`files:roms`,
+// native/moy_app/moy_app.h) reads in its files as its own under `prefix`
+// ("Roms/"), and the file a run was opened with (runtime/system/
+// cart_modules.py) as one name ("open.gbc", a prefix with no `/`):
+// `moy_files_mount` registers one for the cart at `cart_path` before its run
+// opens its files, and every session opened on that cart after reads and
+// lists the folder's files by `prefix` + their path there, or the file by
+// its name; two a session. Read only: a write or an erase under it is a
+// written file's as any other path's. `dir` NULL takes the cart's away.
+// MOY_FILES_MOUNTS at once, the oldest going: 0, or -1 for a prefix or a
+// path too long.
+// The console hands a run its grant among its "writable" entries, as one
+// `<prefix>>/<folder path>` entry (runtime/system/folder_grants.py), which
+// `moy_files_mounts_take` registers for the cart at `cart_path` and takes out
+// of the NUL-joined `list` of `n` bytes, in place: the length left.
+#define MOY_FILES_MOUNTS 8
+#define MOY_FILES_MOUNT_SEP '>'
+int moy_files_mount(const char *cart_path, const char *prefix, const char *dir);
+size_t moy_files_mounts_take(const char *cart_path, char *list, size_t n);
+
 // The written files of the cart at `cart_path`, for one session: what a power
 // loss left put right, and what is written read. NULL with no memory.
 moy_files_t *moy_files_open(const char *cart_path);
