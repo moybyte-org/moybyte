@@ -61,6 +61,7 @@ moybyte_patch_stack_margin
 # DECLINED moybyte_patch_fatfs_lfn -- no card and no drive: the image carries
 #    no FAT (mpconfigboard.h, the XIAO's reason).
 # DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
+# DECLINED moybyte_patch_fatfs_names -- no FAT listing, for that reason.
 moybyte_patch_import_cache
 # machine.PWM takes its LEDC channels and timers from the kernel's book: every
 # board that links moy_kernel takes it.

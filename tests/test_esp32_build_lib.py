@@ -3161,6 +3161,7 @@ _KEYED = (
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
     ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
     ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
+    ("patch_fatfs_names", lambda: _gc_stock_of("patch_fatfs_names"), ("MARKER",)),
 )
 
 

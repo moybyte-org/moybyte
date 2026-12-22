@@ -162,6 +162,9 @@ moybyte_patch_stack_margin
 moybyte_patch_fatfs_lfn
 # A FAT file's close is final: every board that carries FAT takes it (tools/patch_fatfs_close.py).
 moybyte_patch_fatfs_close
+# A listing skips a name that is not text: every board that carries FAT
+# takes it (tools/patch_fatfs_names.py).
+moybyte_patch_fatfs_names
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
