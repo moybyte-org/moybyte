@@ -38,8 +38,6 @@ def test_nothing_types_without_a_keyboard_or_the_on_screen_one(tmp_path, kind):
     ws = build_ws(tmp_path)
     _nothing_types(ws, kind)
     assert not ws.text.can_type()
-    ws.soft_keyboard = True
-    assert ws.text.can_type(), "a page's soft keyboard types under any input"
 
 
 def test_a_tap_leaves_the_t_decks_keyboard_typing(tmp_path):

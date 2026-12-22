@@ -1058,16 +1058,17 @@ CONSOLE_JS = r"""// THE CONSOLE. Nothing of it is loaded until the visitor start
 // button, so Enter too) or on the hero's own button. It is ONE console, which
 // lays itself out from the room its frame gives it (page_core.html, THE
 // GLASS): the desk where the frame holds 1024x600, the handheld below that, a
-// phone's layout on a phone. One iframe, so only one wasm VM is ever live.
+// phone's upright console on a phone. One iframe, so only one wasm VM is ever live.
 var stage = document.getElementById("stage");
 var still = document.getElementById("still");
 var expand = document.getElementById("expand");
 var shrink = document.getElementById("shrink");
-// A phone's frame is the handheld's 4:3 (and the pads under it); a wider
-// page's, the desk's. Idle, the stage is the still's.
+// A phone's frame is the upright handheld's 2:3, the Guition S3's glass: the
+// console draws its game in the top and its touch pad under it. A wider
+// page's is the desk's. Idle, the stage is the still's.
 var PHONE = window.matchMedia("(max-width: 700px)");
 function aspect() {
-  return !stage.classList.contains("idle") && PHONE.matches ? "4 / 3" : "1024 / 600";
+  return !stage.classList.contains("idle") && PHONE.matches ? "2 / 3" : "1024 / 600";
 }
 // What the console is asked to start as. On the desk it opens Star Catcher's
 // Editor as a window with the game playing in its Game pane, the picture the

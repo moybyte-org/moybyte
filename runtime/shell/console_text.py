@@ -5,7 +5,7 @@
 #   Text.open_code_file      the Code tab on another of the cart's scripts
 #   -- the Code tab's FILE        a cart's scripts and the one the Code tab shows
 """The Workstation's TEXT verbs: whether the console can type (`can_type`, a
-board's declared keyboards, a connected Bluetooth one, a page's soft keyboard),
+board's declared keyboards, a connected Bluetooth one, the on-screen keyboard),
 the Editor's tab landings that stay the tested `ws.` entry points
 (`set_menu_view`, `open_menu`/`open_paint`/`open_map`/..., `edit_theme`,
 `leave_menu`) and the Code tab's file (`code_sources`/`code_file_name`/
@@ -40,15 +40,14 @@ class Text:
         """Can the console type into a text field? Where it holds a keyboard:
         one its board declares (`use_inputs` names a `keys` or `tdeck` input,
         the desk's, the T-Deck's), a paired Bluetooth keyboard while it is
-        connected, a page's own soft keyboard (`soft_keyboard`, the
-        browser's), or the on-screen keyboard where the console offers it
+        connected, or the on-screen keyboard where the console offers it
         (touch or a pad, `Osk.available`). It is the device's answer, not
         the last event's: a tap on a T-Deck leaves its keyboard able to type.
         A console with none of them cannot, and a field there says
         NO_KEYBOARD_TEXT in place of a hint that promises a keystroke. A
         console that declares no inputs answers for the input in use."""
         ws = self.ws
-        if ws.soft_keyboard or ws.osk.available():
+        if ws.osk.available():
             return True
         kinds = ws.input_kinds
         if kinds is None:

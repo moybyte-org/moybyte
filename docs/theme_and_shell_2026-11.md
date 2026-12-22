@@ -2534,28 +2534,28 @@ theme's desktop colour (`wm.bezel`).
 room does not, the handheld: a window with a pointer takes the largest N whose
 canvas still holds 320x240 (a 690x560 window: N 2, a 345x280 glass), so the
 canvas fills the room to under N device pixels; a touch phone takes the phone
-rule: landscape, a canvas 240 tall at the room's aspect, portrait the 320x240
-console, each scaled to the room (fractional, as the page always did). A glass
-without the desk's room declares no panel, as the T-Deck declares none
-(`web_boot.glass_in`), so it lays out the T-Deck's class at chrome scale 1,
-and its console mode is held with the home as the floor: no back chevron, and
+rule: a canvas in the room's own shape, 240 tall held sideways and 320 wide
+upright, scaled to the room (fractional, as the page always did). A pointer's
+glass without the desk's room declares no panel, as the T-Deck declares none
+(`web_boot.glass_in`), so it lays out the T-Deck's class at chrome scale 1;
+a phone's declares the Guition S3's at that board's density, the handheld at
+chrome scale 2, its tap floor. Either's console mode is held with the home as
+the floor: no back chevron, and
 back on the home does nothing, as on a handheld. Console mode the user chose
 on a glass with the desk's room keeps the way back to the desk. The page has no rows of its own
-(`.claude/rules/web.md`), so the canvas has the whole viewport; a touch
-phone held sideways gives it the full height, centred, and its side
-margins hold the touch controls, the stick left and A/B right sized to the
-margin, the keyboard summon and the burger small in the top corners; each
-margin is what a 4:3 canvas leaves, at least 104 and at most 180 CSS pixels,
-so where a 4:3 game would leave less the canvas narrows instead of a pad
-overlapping it (`room`, `padPlace`). **The choices** are the percents
+(`.claude/rules/web.md`) and draws no control, so the canvas has the whole
+viewport: a phone's touch controls and keyboard are the console's own, drawn
+in the canvas as the Guition S3 draws them (`runtime/shell/touch_pad.py`
+beside a game held sideways and under it upright, `console_osk.py` at the
+glass's foot). **The choices** are the percents
 that land on whole device pixels and leave the canvas 320x240, up to 400%:
 100%, 200%, 300% at a devicePixelRatio of 1; 67%, 133%, 200% at 1.5; 50%,
 100%, 150%, 200% at 2. The choice is kept per browser.
 
 | case (CSS viewport, devicePixelRatio) | Auto | UI size offers | Text size |
 |---|---|---|---|
-| phone portrait 390x844, 3 | the 320x240 console over the width, the touch controls under it | Auto, 33%, 67%, 100% | none |
-| phone landscape 844x390, 3 | 320x240 full height between the pads, console mode | Auto, 33%..133% | none |
+| phone portrait 390x844, 3 | 320x693, the upright handheld; a game at the top, the console's touch pad under it | Auto, 33%, 67%, 100% | none |
+| phone landscape 844x390, 3 | 519x240, the handheld; a game in the middle, the console's touch pad beside it | Auto, 33%..133% | none |
 | window 700x560, 1 | N 2: 350x280, the handheld | Auto, 100%, 200% | none |
 | window 900x600, 1.25 | N 3: 375x250, the handheld | Auto, 80%, 160%, 240% | none |
 | window 1100x650, 1 | 100%: 1100x650, the desk | Auto, 100%, 200% | none |

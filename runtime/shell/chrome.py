@@ -172,10 +172,12 @@ def chrome_scale_floor(w, h, diagonal_in=None):
                    would have to change before it is worth re-proposing.
       Browser      its two arrangements are those boards': the desk declares
                    the P4's glass at the P4's density
-                   (`layout_base.desk_diagonal_in`); a glass below the
-                   desk's room, the 320x240 handheld's among them, declares
+                   (`layout_base.desk_diagonal_in`); a touch page's glass
+                   below the desk's room (a phone) declares the Guition
+                   S3's at the S3's density, floor 2; a pointer's glass
+                   below it, the 320x240 handheld's among them, declares
                    none, as the T-Deck. The host simulator's desk
-                   declares the same.
+                   declares the P4's too.
 
     A floor of 3 is not reachable by any panel in the lineup; a board that
     started answering 3 is a red test in tests/test_board_toml.py."""

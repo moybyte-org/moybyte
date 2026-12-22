@@ -670,11 +670,10 @@ also the single biggest speed lever a port has.
 `"input"` list naming the input groups a cart actually reads — any of `"buttons"`
 (`btn`/`btnp`), `"touch"` (`touch()`), `"keyboard"` (`key`/`keyp`/`textmode`), e.g.
 `"input": ["touch"]` for a touch-only game. It's purely a hint for surfaces that draw
-optional controls (the web view's virtual gamepad + soft-keyboard summon —
-`"buttons"` shows the d-pad + A/B, `"keyboard"` shows the ⌨ toggle; the ☰ console-key
-button always shows, so even a `["touch"]` cart can reach the pause menu — and the
-console's own touch pad beside a game, `runtime/shell/touch_pad.py`, which without
-`"buttons"` is its pause control alone); it changes nothing about
+optional controls (the console's touch pad beside a game, on a touch board and
+on a phone's browser alike, `runtime/shell/touch_pad.py`: `"buttons"` shows the
+stick and A/B, and without it the pad is its pause control alone, so even a
+`["touch"]` cart can reach the pause menu); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
 

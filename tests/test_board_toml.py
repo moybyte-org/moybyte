@@ -325,6 +325,8 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
             "BATTERY_HOLD_MV": bat.get("hold_mv"),
             "DESK_GLASS": (board_config.glass(board_dir.parent / panel["desk_glass"])
                            if "desk_glass" in panel else None),
+            "TOUCH_GLASS": (board_config.glass(board_dir.parent / panel["touch_glass"])
+                            if "touch_glass" in panel else None),
         }, board_dir.name
         mod = board_dir / "modules" / "moy_runtime.py"
         if mod.exists():

@@ -16,9 +16,9 @@ full-screen game. The pad is those keys, drawn by the console in the room
 beside the game, never over it.
 
 WHEN IT SHOWS. On a console whose declared inputs (`Workstation.use_inputs`)
-name a touch input, and no page pad of its own (the browser's, which draws
-its d-pad, A and B in the page and has multi-touch), while touch is the
-input in use or no key or pad has been pressed since boot. A key or pad
+name a touch input (a touch board's, and the browser console's on a phone
+or a tablet: firmware/web_runner/web_boot.py's WEB_TOUCH_INPUTS), while touch
+is the input in use or no key or pad has been pressed since boot. A key or pad
 press hides it; a touch brings it back (`Workstation.input_used`). A mouse
 moved keeps pause alone drawn, keys or not, so a fullscreen game can be
 left by the pointer (owner, 2026-12-07; `mouse_used`), until a touch.
@@ -230,12 +230,8 @@ class TouchPad:
     # -- when it shows -----------------------------------------------------
 
     def available(self):
-        """Whether this console offers the pad: a declared touch input and
-        no page pad of its own."""
-        ws = self.ws
-        if ws.soft_keyboard:
-            return False
-        kinds = ws.input_kinds
+        """Whether this console offers the pad: a declared touch input."""
+        kinds = self.ws.input_kinds
         if not kinds:
             return False
         for source in kinds:
@@ -262,7 +258,7 @@ class TouchPad:
     def sync(self):
         """Wanted or not as the inputs say, the change applied once."""
         on = ((self.available() and (_ui.input_kind() == "touch" or not self.keys_seen))
-              or (self.mouse and not self.ws.soft_keyboard))
+              or self.mouse)
         if on == self.on:
             return
         self.on = on

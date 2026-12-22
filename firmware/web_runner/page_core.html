@@ -10,7 +10,7 @@
 
      What it does now: receive a finished RGB565 framebuffer from the worker,
      expand it to RGBA through a lookup table, putImageData. Everything else here
-     is input (pointer, virtual pad, keyboard, soft-keyboard summon), the
+     is input (pointer, touches, keyboard, a held gamepad), the
      AudioWorklet PCM ring, and layout. build.sh concatenates this with
      page_tail.js (the worker transport + loader) into dist/index.html. -->
 <meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -26,20 +26,14 @@
 <meta name=theme-color content="#0b0f1a">
 <link rel=icon href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAhUlEQVR42mNgGAW4wX8y8dB3ANig5rI5ZGFqOGTAHIBi8aHDx1HwyHPAgEfBcHAAydl0cDrg/8cXKJiQOCVRNLgdgC6PS3z4OYDaeOg5gJDDaB4FA+4AQgUM3dLAgDtg5OaCEeUAFIfUqQZTFZPSUBncDsCVHalh8aBxAKGuGbXUDw4HAAAJtsp8ecvLrQAAAABJRU5ErkJggg=="><title>Moybyte</title><style>
 /* The page's colour scheme, data-scheme on <html> (the script's first lines
-   set it): Night's ground under the gamepad's PICO-8 colours, and Day's, the
-   project site's Moy Day (native/moy_ui/themes/moy.json), with its accent on
-   A. Until the script runs, the browser's own scheme picks. --cv is the
-   ground of the splash the scheme picks (MoyBoot.NIGHT's or DAY's first
-   word): the canvas wears it until the start's first frame (THE START). */
-:root{--pg:#0b0f1a;--cv:#081021;--pg-ink:#c2c3c7;--joy-bg:#1d2b53;--joy-line:#29366f;--th-bg:#5f6f9f;
---edge:#c2c3c7;--a-bg:#7e2553;--a-ink:#fff1e8;--b-bg:#29366f;--b-ink:#fff1e8;
---s-bg:#5f574f;--s-ink:#fff1e8}
-@media (prefers-color-scheme:light){html:not([data-scheme]){--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478;
---joy-bg:#ffffff;--joy-line:#cfd3dc;--th-bg:#f4f5f8;--edge:#8f94a3;--a-bg:#4c3fd6;
---a-ink:#ffffff;--b-bg:#ffffff;--b-ink:#4c3fd6;--s-bg:#ffffff;--s-ink:#15161d}}
-html[data-scheme=light]{--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478;--joy-bg:#ffffff;--joy-line:#cfd3dc;
---th-bg:#f4f5f8;--edge:#8f94a3;--a-bg:#4c3fd6;--a-ink:#ffffff;--b-bg:#ffffff;--b-ink:#4c3fd6;
---s-bg:#ffffff;--s-ink:#15161d}
+   set it): Night's ground, and Day's, the project site's Moy Day
+   (native/moy_ui/themes/moy.json). Until the script runs, the browser's own
+   scheme picks. --cv is the ground of the splash the scheme picks
+   (MoyBoot.NIGHT's or DAY's first word): the canvas wears it until the
+   start's first frame (THE START). */
+:root{--pg:#0b0f1a;--cv:#081021;--pg-ink:#c2c3c7}
+@media (prefers-color-scheme:light){html:not([data-scheme]){--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478}}
+html[data-scheme=light]{--pg:#eceef3;--cv:#efeff7;--pg-ink:#5f6478}
 html,body{margin:0;height:100%;background:var(--pg);color:var(--pg-ink);
 font:14px ui-monospace,Menlo,Consolas,monospace;display:flex;flex-direction:column;
 align-items:center}
@@ -56,108 +50,28 @@ body{box-sizing:border-box;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-
    exit strip and Close over the top of the page, so the top inset is at
    least that strip. */
 html.iosfs{--sa-t:max(env(safe-area-inset-top,0px),50px)}
-/* Long-press guard: HOLDING a control (a d-pad direction, A/B)
-   used to start the OS text-selection -- iOS magnifier/blue highlight, Android context
-   menu -- because plain user-select isn't enough there: iOS wants the -webkit- prefix +
-   -webkit-touch-callout, and the page text (title/status) had no guard at all for a hold
-   that drifts off a button. Touch devices only; desktop keeps normal text selection.
-   #kbin stays selectable -- its caret/selection is driven programmatically (setSelectionRange)
-   and must not inherit the guard. */
+/* Long-press guard: a finger held on the page starts the OS text selection
+   (iOS's magnifier and blue highlight, Android's context menu) unless both
+   user-select, with its -webkit- prefix, and -webkit-touch-callout say no.
+   Touch devices only; a desktop keeps its text selection, and a crash's text
+   stays selectable everywhere. */
 @media (pointer:coarse){body{-webkit-user-select:none;user-select:none;
 -webkit-touch-callout:none}
-#kbin,#crash{-webkit-user-select:text;user-select:text}}
-/* The page never zooms: no pinch, no double tap (iOS Safari zooms on a
-   double tap of A or B); the play surfaces -- the canvas, the controls and
-   everything in them -- take every touch as the console's, with no
-   selection, callout or tap flash on any pointer; and the page never
-   rubber-bands or pulls to refresh. */
+#crash{-webkit-user-select:text;user-select:text}}
+/* The page never zooms: no pinch, no double tap; the canvas takes every
+   touch as the console's, with no selection, callout or tap flash on any
+   pointer; and the page never rubber-bands or pulls to refresh. */
 html{touch-action:pan-x pan-y;overscroll-behavior:none}
-canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
+canvas{touch-action:none;-webkit-user-select:none;user-select:none;
 -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 /* Presentation scale: the OS renders at its DESIGN resolution (320x240 /
    1024x600); fit() uses the whole available viewport while the browser keeps
-   nearest-neighbour sampling. Desktop users have real keyboard/pointer input,
-   so the touch controls do not consume a permanent 120px-tall band there.
-   The canvas takes the keyboard (tabindex, focused at boot) and is the whole
-   console, so it wears no focus ring: Chrome's is a 1px #101010 line around
-   it, which a frame the canvas fills shows along its edges. */
+   nearest-neighbour sampling. The canvas takes the keyboard (tabindex,
+   focused at boot) and is the whole console, so it wears no focus ring:
+   Chrome's is a 1px #101010 line around it, which a frame the canvas fills
+   shows along its edges. */
 canvas{image-rendering:pixelated;background:var(--cv);border:0;outline:0;
 width:min(96vw,112vh);height:auto;max-width:100%;touch-action:none;cursor:default}
-/* Control sizes scale with the viewport (min(px, vw)): full desktop-tablet size when the
-   width allows, proportionally smaller on narrow phones -- adding the ⌨ button made the
-   fixed-px row overflow a 375px iPhone 13 mini, and flex "resolved" it by squashing the
-   joystick half off-screen and overlapping the circles. flex-shrink is 0 everywhere so the
-   row can never squash; the sizes are tuned to fit ~360px at their vw floors. */
-#ctl{display:flex;justify-content:space-between;align-items:center;gap:min(8px,1vw);
-width:min(96vw,112vh);
-max-width:100%;padding:12px 4px;box-sizing:border-box;touch-action:none;user-select:none;
---bb:min(72px,15vw);--sb:min(40px,9vw);--joy:min(120px,26vw)}
-#joy{flex:0 0 auto;position:relative;width:var(--joy);height:var(--joy);border-radius:50%;
-background:var(--joy-bg);
-border:2px solid var(--joy-line)}#th{position:absolute;top:50%;left:50%;
-width:calc(var(--joy)*0.43);height:calc(var(--joy)*0.43);
-margin:calc(var(--joy)*-0.215) 0 0 calc(var(--joy)*-0.215);
-border-radius:50%;background:var(--th-bg);border:2px solid var(--edge);
-pointer-events:none}.b{flex:0 0 auto;width:var(--bb);height:var(--bb);border-radius:50%;
-display:flex;
-align-items:center;justify-content:center;font:700 min(26px,5.5vw) ui-monospace;
-color:var(--a-ink);
-background:var(--a-bg);border:2px solid var(--edge);margin-left:min(18px,2vw)}
-#bb{background:var(--b-bg);color:var(--b-ink)}
-#bh,#kb{background:var(--s-bg);color:var(--s-ink);width:var(--sb);height:var(--sb);
-font-size:min(16px,4vw)}
-.pr{background:#ffec27;color:#1d2b53}
-/* The middle cluster (#42 Thread 2 rework): the soft-keyboard summon lives in the bottom
-   control bar next to the burger, NEVER floating over the canvas -- the old pinned corner
-   toggle sat exactly on the console's OS status zone / context-X and ate its taps. #mid is
-   always shown on touch (even for touch-only carts, so HOME/exit stays reachable); only the
-   joystick + A/B gate on the cart's input hint, and only they hide while typing. */
-#mid{flex:1 1 0;min-width:0;display:flex;justify-content:center;align-items:center}
-#mid .b{margin:0 min(9px,1.5vw)}
-#ab{flex:0 0 auto;display:flex;align-items:center}
-/* A cart's buttons past A and B (its manifest's "buttons", SPEC.md 7.3), where
-   a pad has them: a row of their own below the controls, Select and Start side
-   by side in the middle (#xm) as on a Game Boy, L under the stick (#xl), R, X
-   and Y under A and B (#xr); in landscape the middle is the game, so Select and
-   L go to the top of the left margin and the rest to the right's, under the
-   band a phone browser's own strip may cover (placeButtons, padPlace). */
-#ctl{flex-wrap:wrap}
-#xb{flex:0 0 100%;display:flex;justify-content:space-between;align-items:flex-start;padding-top:6px}
-#xl,#xm,#xr{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}
-#xl{width:var(--joy)}#xr{width:calc(var(--bb)*2 + min(18px,2vw))}
-#xb .b{width:auto;min-width:calc(var(--sb)*0.7);height:calc(var(--sb)*0.7);border-radius:999px;
-padding:0 9px;box-sizing:border-box;margin:0;font-size:min(11px,3vw);border-width:1px;
-background:var(--s-bg);color:var(--s-ink)}
-/* #kbin is the real input that gets focused -- pinned 1x1px at the viewport origin so it
-   never occludes the canvas or pushes the page around; font-size 16px so iOS doesn't zoom
-   the page in on focus. */
-#kbin{position:fixed;top:0;left:0;width:1px;height:1px;padding:0;margin:0;border:0;
-opacity:0;font-size:16px;background:transparent;color:transparent;caret-color:transparent}
-/* The controls are a touch screen's: a mouse (pointer:fine) or no pointer at
-   all (a keyboard alone, a headless browser) has no use for them. */
-@media (pointer:fine),(pointer:none){#ctl{display:none}}
-/* A touch phone in landscape (html.phl, room()): the canvas full height and
-   centred, the stick in the left margin and A/B in the right one,
-   sized to it (padPlace), the keyboard summon and the burger small in the
-   bottom corners: the top ones are where a browser puts its own chrome (an
-   iPhone's full screen strip and its Close). #ctl covers the viewport but
-   takes no taps itself. */
-html.phl body{justify-content:center}
-html.phl #ctl{position:fixed;left:var(--sa-l);top:var(--sa-t);right:var(--sa-r);bottom:var(--sa-b);
-width:auto;height:auto;padding:0;display:block;pointer-events:none;z-index:2}
-html.phl #mid{display:contents}
-html.phl #ab{position:absolute;right:var(--abx);top:var(--aby);width:var(--abw);
-height:calc(var(--bb)*2 + 8px);display:block;pointer-events:none}
-html.phl #joy{position:absolute;left:var(--jx);top:var(--jy)}
-html.phl .b{position:absolute;margin:0;pointer-events:auto}
-html.phl #joy{pointer-events:auto}
-html.phl #ba{right:0;top:0}html.phl #bb{left:0;bottom:0}
-html.phl #kb{left:6px;bottom:6px}html.phl #bh{right:6px;bottom:6px}
-html.phl #xb{display:contents}
-html.phl #xm{display:none}
-html.phl #xl,html.phl #xr{position:absolute;width:var(--xw);justify-content:center;pointer-events:none;top:var(--xy)}
-html.phl #xl{left:8px}html.phl #xr{right:8px}
-html.phl #xb .b{position:static;pointer-events:auto}
 /* The crash itself, ON the page: a phone has no devtools to "see". Above the
    play splash (z-index 20), which a console that crashed while booting has
    left standing. */
@@ -200,17 +114,12 @@ white-space:pre;pointer-events:none}</style></head><body>
 <pre id=crash></pre>
 <input id=pick type=file hidden>
 <canvas id=cv width=320 height=240 tabindex=0></canvas>
-<input id=kbin type=text autocapitalize=off autocomplete=off autocorrect=off spellcheck=false>
 <div id=pin><div class=card><h2 id=pinh>pair this browser</h2>
 <p id=pinp>Scan the code on the console's Browser console screen, or type the
 console's password.</p>
 <span id=pinm></span>
 <div id=pinr><input id=pinf type=password autocomplete=current-password
 autocorrect=off spellcheck=false aria-label="the console's password"><button id=pinb>pair</button></div></div></div>
-<div id=ctl><div id=joy><div id=th></div></div>
-<div id=mid><span class=b id=kb title="keyboard">&#9000;</span><span class=b id=bh>&#9776;</span></div>
-<div id=ab><span class=b id=bb>B</span><span class=b id=ba>A</span></div>
-<div id=xb><span id=xl></span><span id=xm></span><span id=xr></span></div></div>
 <script>
 // The page's colour scheme: the url's ?scheme=dark|light (the project site
 // passes its visitor's, and restarts the console on a flip of its switch),
@@ -222,10 +131,6 @@ document.documentElement.dataset.scheme=q;})();
 var FPS=30,cv=document.getElementById("cv"),cx=cv.getContext("2d"),sEl=document.getElementById("s");
 cx.imageSmoothingEnabled=false;
 var W=320,H=240,ready=false,assCart=undefined,img=null,rgba=null;
-// #42 Thread 3: the open cart's manifest input hint (null/"buttons"/"touch"/"keyboard" list;
-// null = undeclared -> show every control, today's behaviour). applyInputHint() gates the
-// virtual gamepad (#ctl) on "buttons" and the soft-keyboard summon (#kb) on "keyboard".
-var INPUT=null,padWanted=true,kbWanted=true;
 var HUD={on:/[?&]hud=1/.test(location.search),fps:0,kb:0,el:document.getElementById("hud"),last:0,
 drawn:0,w:"",pc:{n:0,ms:0,max:0,t:0},pcs:""};
 if(HUD.on)HUD.el.style.display="block";
@@ -358,47 +263,29 @@ var fitSent=-1;
 // the largest N whose canvas holds the desk's 1024x600. Where the room does
 // not (or ?handheld=1), the handheld: a pointer's window takes the largest N
 // whose canvas still holds 320x240, so it fills the room to under N device
-// pixels; a touch phone the PHONE RULE: landscape, a canvas 240 tall at the
-// room's aspect, portrait the 320x240 console, each scaled to the room as
-// fit() always did (fractional, which a phone's devicePixelRatio hides). The
-// console lays a glass without the desk's room out in the handheld's class
-// (web_boot.glass_in).
-// GLASS.live: the console zooms (its first frame names `zoom`); a one-cart
-// page's fixed 320x240 does not, and keeps fit()'s scaling.
+// pixels; a touch phone the PHONE RULE: the canvas in the room's own shape,
+// 240 tall held sideways and 320 wide held upright, scaled to the room as
+// fit() always did (fractional, which a phone's devicePixelRatio hides), so
+// a game plays whole at the canvas's scale 1 and the console stands its
+// touch pad beside it or under it and docks its keyboard at the foot
+// (runtime/shell/touch_pad.py, console_osk.py), as a touch board does. The
+// console lays a glass without the desk's room out in the handheld's class,
+// and a touch page's at the Guition S3's pixel density (web_boot.glass_in).
+// GLASS.live: the console's glass follows the room (its first frame names
+// `zoom`); a pointer's one-cart page's fixed 320x240 does not, and keeps
+// fit()'s scaling.
 var GLASS={live:false,n:0,w:0,h:0,zoom:-1,zooms:"",due:0},UIKEY="moy.uisize",
 HANDHELD=/[?&]handheld=1/.test(location.search);
 function uiPick(){try{var v=localStorage.getItem(UIKEY);return v?(+v||0):0;}catch(e){return 0;}}
 function uiKeep(z){try{localStorage.setItem(UIKEY,String(z));}catch(e){}}
-// A touch phone held sideways: the pads go in the canvas's side margins, each
-// at least PAD_MIN wide and at most PAD_MAX, where a 4:3 game leaves them more.
-var TOUCH=window.matchMedia?matchMedia("(pointer:coarse)"):null,
-PAD_MIN=104,PAD_MAX=180,SB=36;
-function padPlace(iw,ih,m){var c=document.getElementById("ctl").style,top=SB+12;
-c.setProperty("--sb",SB+"px");c.setProperty("--xw",Math.round(m-16)+"px");
-var xl=document.getElementById("xl"),xr=document.getElementById("xr");
-c.setProperty("--xy",top+"px");
-var hx=Math.max(xl&&xl.firstChild?xl.offsetHeight:0,xr&&xr.firstChild?xr.offsetHeight:0);
-if(hx)top+=hx+10;               // the pills' row at the margins' top, the controls under it
-var j=Math.floor(Math.min(m-16,ih-top-SB-24,160)),b=Math.floor(Math.min((m-16)*0.58,(ih-top-16)/2,84));
-var hab=2*b+8,mid=ih*0.55;
-function at(h){return Math.round(Math.max(top,Math.min(mid-h/2,ih-12-SB-h)));}
-var jy=at(j),aby=at(hab);
-c.setProperty("--joy",j+"px");c.setProperty("--bb",b+"px");
-c.setProperty("--jx",Math.round((m-j)/2)+"px");c.setProperty("--jy",jy+"px");
-c.setProperty("--abx","8px");c.setProperty("--abw",Math.round(m-16)+"px");
-c.setProperty("--aby",aby+"px");}
+var TOUCH=window.matchMedia?matchMedia("(pointer:coarse)"):null;
+// A touch page's room below the desk's: a phone, whose glass is the room's shape.
+function phone(){return !!TOUCH&&TOUCH.matches&&(window.innerWidth<1024||window.innerHeight<600);}
 function insets(){var c=getComputedStyle(document.body);
 return [parseFloat(c.paddingTop)||0,parseFloat(c.paddingRight)||0,
 parseFloat(c.paddingBottom)||0,parseFloat(c.paddingLeft)||0];}
 function room(){var vv=window.visualViewport,sa=insets();
 var iw=(vv?vv.width:window.innerWidth)-sa[1]-sa[3],ih=(vv?vv.height:window.innerHeight)-sa[0]-sa[2];
-var phl=!!TOUCH&&TOUCH.matches&&iw>ih&&(HANDHELD||iw<1024||ih<600);
-if(document.documentElement.classList.contains("phl")!==phl){
-document.documentElement.classList.toggle("phl",phl);
-placeButtons();
-if(!phl)document.getElementById("ctl").removeAttribute("style");}
-if(phl){var m=Math.max(PAD_MIN,Math.min(PAD_MAX,Math.floor((iw-ih*4/3)/2)));
-padPlace(iw,ih,m);return [Math.max(32,Math.floor(iw-2*m)),Math.max(32,Math.floor(ih)),0];}
 var used=0;
 for(var k=document.body.firstElementChild;k;k=k.nextElementSibling){
 if(k===cv||k.tagName==="SCRIPT"||k.tagName==="INPUT")continue;
@@ -414,7 +301,7 @@ var z=uiPick(),pl;
 if(z&&byPct[z])pl={n:byPct[z],w:Math.floor(dw/byPct[z]),h:Math.floor(dh/byPct[z])};
 else{z=0;
 if(window.innerWidth<1024||window.innerHeight<600){
-if(TOUCH&&TOUCH.matches)pl=r[0]*3>=r[1]*4?{n:0,w:Math.round(240*r[0]/r[1]),h:240}:{n:0,w:320,h:240};
+if(phone())pl=r[0]*3>=r[1]*4?{n:0,w:Math.round(240*r[0]/r[1]),h:240}:{n:0,w:320,h:Math.round(320*r[1]/r[0])};
 else pl={n:most,w:Math.floor(dw/most),h:Math.floor(dh/most)};}
 else{var best=1;for(var i=0;i<offers.length;i++){var m=byPct[offers[i]];
 if(Math.floor(dw/m)>=1024&&Math.floor(dh/m)>=600&&m>best)best=m;}
@@ -422,9 +309,11 @@ pl={n:best,w:Math.floor(dw/best),h:Math.floor(dh/best)};}}
 pl.zoom=z;pl.zooms=[0].concat(offers).join(",");return pl;}
 // The console's boot query: its glass, UI size and the sizes it offers. An
 // address that names its ?size= keeps that glass, fixed, scaled to the room,
-// and a ?handheld=1 that names none is the 320x240 console.
+// and a ?handheld=1 that names none is the 320x240 console, but on a phone,
+// whose glass is its room's shape on every tier (the touch pad needs the
+// room beside the game).
 function glassSearch(){var pl=glassPlan(),q=location.search;GLASS.n=pl.n;
-if(HANDHELD||/[?&]size=/.test(q))return q;
+if(/[?&]size=/.test(q)||(HANDHELD&&!phone()))return q;
 return q+(q?"&":"?")+"size="+pl.w+"x"+pl.h+"&zoom="+pl.zoom+"&zooms="+pl.zooms;}
 function glassCheck(){if(!GLASS.live||!WORKER)return;var pl=glassPlan();GLASS.n=pl.n;
 if(pl.w!==W||pl.h!==H||pl.zoom!==GLASS.zoom||pl.zooms!==GLASS.zooms){
@@ -449,8 +338,7 @@ the VISUAL viewport when the browser has one: iOS collapses it for the soft
 keyboard WITHOUT firing window.resize on close, which is how the canvas used to
 stick tiny after typing + PLAY (owner report 2026-07-23). */
 /* The height left for the canvas is the viewport minus everything else the page
-lays out above and below it -- a crash's text, the touch control bar, with
-their margins -- measured, so what appears is accounted for and the document never outgrows the viewport (the
+lays out above and below it -- a crash's text, with its margins -- measured, so what appears is accounted for and the document never outgrows the viewport (the
 embedded Try-it stage showed a scrollbar and a cut-off console). */
 var rm=room(),used=rm[2];
 /* Framed (the project site's Try-it stage), the host page is told how much
@@ -472,8 +360,7 @@ left, with no window event to say so. */
 if(window.ResizeObserver){var fitRO=new ResizeObserver(fit);
 for(var fk=document.body.firstElementChild;fk;fk=fk.nextElementSibling)
 if(fk!==cv&&fk.tagName!=="SCRIPT"&&fk.tagName!=="INPUT")fitRO.observe(fk);}
-// The visual viewport is what actually changes when the soft keyboard opens/
-// closes -- listen permanently (kbVv's focus-scoped listener is separate).
+// The visual viewport is what changes when a browser's bars come and go.
 if(window.visualViewport)window.visualViewport.addEventListener("resize",fit);
 function alloc(){/* Re-allocate ONLY on a real size change. */
 var fresh=cv.width!==W||cv.height!==H||!rgba32;
@@ -486,7 +373,6 @@ function getA(){return fetchAssets().then(function(a){
 W=a.w;H=a.h;assCart=a.cart;
 if(a.blank!==undefined)wakeBlank(a.blank);
 if(a.audio_rate)AUDIO_RATE=a.audio_rate;
-INPUT=a.input||null;applyInputHint();
 // The framebuffer's byte order is REPORTED by the console rather than assumed
 // (see web_boot.assets_json); rebuild the table only when it actually changes.
 var sw=a.swap?1:0;if(LUT565===null||LUT_SWAP!==sw)buildLUT(sw);
@@ -661,7 +547,7 @@ var s=Math.round(Math.max(e.width||0,e.height||0));v.s=s>1?s:0;}
 if(t==="tdown"){v.mods=kmods(e);if(e.pointerType==="pen")v.pen=1;}
 var l=q.length&&q[q.length-1];
 if(t==="tmove"&&l&&l.type==="tmove"&&l.id===v.id){v.s=Math.max(v.s,l.s);q[q.length-1]=v;}else send(v);}
-cv.addEventListener("pointerdown",function(e){if(e.pointerType==="mouse"||document.activeElement!==kbInp)cv.focus();
+cv.addEventListener("pointerdown",function(e){cv.focus();
 var p=xy(e.clientX,e.clientY);
 if(e.button===1){mid=true;cv.setPointerCapture(e.pointerId);send({type:"mdown",x:p.x,y:p.y});e.preventDefault();return;}
 if(e.button===2){rgt=true;send({type:"rdown",x:p.x,y:p.y});e.preventDefault();return;}
@@ -700,50 +586,21 @@ send({type:"rup",x:q2.x,y:q2.y});e.preventDefault();return;}
 if(e&&e.pointerType==="touch")return;
 if(!drag)return;drag=false;send({type:"up"});if(e)e.preventDefault();}
 cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
-var jE=document.getElementById("joy"),tE=document.getElementById("th"),jA=false,jP=null,
-jH={left:false,right:false,up:false,down:false};
-// The joystick and A/B are the page's gamepad: their holds name the `pad`
-// source (web_boot's WEB_INPUTS), so a tap on them makes the pad the input in
-// use and the hints draw its buttons, never the desk keyboard's.
-function jAp(d){["left","right","up","down"].forEach(function(n){var w=!!d[n];if(w!=jH[n]){jH[n]=w;
-send({type:"hold",name:n,down:w,src:"pad"});}});}
-function jT(e){var r=jE.getBoundingClientRect(),cX=r.left+r.width/2,cY=r.top+r.height/2,
-dx=e.clientX-cX,dy=e.clientY-cY,rad=r.width/2,d=Math.sqrt(dx*dx+dy*dy);
-if(d>rad&&d>0){var s=rad/d;dx*=s;dy*=s;}tE.style.transform="translate("+dx+"px,"+dy+"px)";
-var dz=rad*0.35;jAp({left:dx<-dz,right:dx>dz,up:dy<-dz,down:dy>dz});}
-jE.addEventListener("pointerdown",function(e){jA=true;jP=e.pointerId;jE.setPointerCapture(e.pointerId);
-jT(e);e.preventDefault();});
-jE.addEventListener("pointermove",function(e){if(!jA||e.pointerId!=jP)return;jT(e);e.preventDefault();});
-function jEnd(e){if(!jA||(e&&e.pointerId!=jP))return;jA=false;jP=null;jAp({});
-tE.style.transform="translate(0,0)";if(e)e.preventDefault();}
-jE.addEventListener("pointerup",jEnd);jE.addEventListener("pointercancel",jEnd);
-function wb(id,nm){wbe(document.getElementById(id),nm);}
-function wbe(el,nm){var dn=false;
-function pr(e){if(dn)return;dn=true;el.classList.add("pr");send({type:"hold",name:nm,down:true,src:"pad"});if(e)e.preventDefault();}
-function rl(e){if(!dn)return;dn=false;el.classList.remove("pr");send({type:"hold",name:nm,down:false,src:"pad"});if(e)e.preventDefault();}
-el.addEventListener("pointerdown",function(e){el.setPointerCapture(e.pointerId);pr(e);});
-el.addEventListener("pointerup",rl);el.addEventListener("pointercancel",rl);el.addEventListener("pointerleave",rl);}
-wb("ba","a");wb("bb","b");
-// &#9776; is the console's key on a touch page: a tap is the Super tap (the system
-// menu, or the pause menu over a game), the same event a Meta tap sends.
-document.getElementById("bh").addEventListener("pointerdown",function(e){send({type:"super"});e.preventDefault();});
 // Android long-press fires contextmenu even with pointerdown preventDefault'd -- swallow it
-// on the play surfaces (canvas + control bar) only, so desktop right-click elsewhere is normal.
-function onPlay(t){return t===cv||!!(t&&t.closest&&t.closest("#ctl"));}
+// on the canvas only, so desktop right-click elsewhere is normal.
+function onPlay(t){return t===cv;}
 document.addEventListener("contextmenu",function(e){if(onPlay(e.target))e.preventDefault();});
 document.addEventListener("selectstart",function(e){if(onPlay(e.target))e.preventDefault();});
 // iOS Safari zooms on a pinch (it ignores user-scalable=no) and on a double
 // tap that touch-action does not always stop: the pinch is refused page-wide,
-// and a second touchend within 350 ms on a play surface is the console's.
-// The keyboard summon (#kb) answers a click, which a refused touchend would
-// swallow, so it keeps its own.
+// and a second touchend within 350 ms on the canvas is the console's.
 document.addEventListener("gesturestart",function(e){e.preventDefault();});
 // Safari versions where touch-action does not stop a multi-finger pan from
 // the canvas: its touchmove is the console's.
 cv.addEventListener("touchmove",function(e){if(e.cancelable)e.preventDefault();},{passive:false});
 var lastTouch=0;
 document.addEventListener("touchend",function(e){var t=e.target,now=Date.now();
-if(onPlay(t)&&!(t.closest&&t.closest("#kb"))&&now-lastTouch<350&&e.cancelable)e.preventDefault();
+if(onPlay(t)&&now-lastTouch<350&&e.cancelable)e.preventDefault();
 lastTouch=now;},{passive:false});
 var pH={};
 // The desk keyboard: each key goes to the console as its code and the
@@ -761,8 +618,8 @@ var pH={};
 // stays held behind a keyup the browser never delivers.
 // Kept for the browser: what it never delivers (Ctrl+W/T/N, Ctrl+Tab and
 // their Shift twins), and what this page leaves to it (reload, the address
-// bar, the developer tools). The console's key from the page is also a tap on
-// the burger button (the `super` event) and Esc during play.
+// bar, the developer tools). The console's key from the page is also Esc
+// during play.
 // THE CONSOLE KEY'S FALLBACK. The OS takes Super before a page sees it
 // (GNOME's overview, Windows' Start; the page gets at most its keydown, then
 // a blur), so a lone Alt tap is the page's Super too, the `super` event: Alt
@@ -863,6 +720,7 @@ else if(a.do==="pod"){if(WORKER)WORKER.postMessage({t:"pod",cart:a.cart});}
 else if(a.do==="go"){if(/^https?:\/\//.test(a.url||"")){window.__moyWent=a.url;location.assign(a.url);}}
 else if(a.do==="mic"){if(a.on)micOn();else micOff();}
 else if(a.do==="keep")MoyBoot.keep(a.key,a.v);
+else if(a.do==="paste")clipIn();
 else if(askLive(a))askDo(a);else askArm(a);}}
 function askArm(a){ASKED=a;window.__moyAsked=a.do;
 send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":a.do==="link"?"Tap to open the page":"Tap to choose a file",
@@ -899,7 +757,7 @@ function kcode(e){var k=e.key;if(k.length==1){var c=k.charCodeAt(0);return c>=32
 if(k in KC)return KC[k];var f=/^F([1-9]|1[0-2])$/.exec(k);return f?256+(+f[1]):null;}
 function kept(e,c){var l=e.key.toLowerCase();if(c==261||c==268)return true;
 return (e.ctrlKey||e.metaKey)&&(l=="r"||l=="l"||(e.shiftKey&&(l=="i"||l=="j")));}
-function kDown(e){kbPhys=true;
+function kDown(e){
 if(e.key=="Alt"){if(!e.repeat)altTap=!(e.ctrlKey||e.shiftKey||e.metaKey);
 send({type:"mods",mods:kmods(e)});e.preventDefault();return;}
 altTap=false;
@@ -907,7 +765,6 @@ if(e.key=="Escape"){
 // The console routes Esc (ConsoleDriver.escape): over a fullscreen game it is
 // the console's key -- the pause menu, the p8-web-player expectation -- since a
 // page rarely sees the Super key; on a system surface it closes and steps back.
-// INPUT is the cart's input HINT, absent on most carts, so it cannot say "in play".
 send({type:"esc"});e.preventDefault();return;}
 if(e.key in MODK){send({type:"mods",mods:kmods(e)});return;}
 var c=kcode(e);if(c===null||kept(e,c))return;
@@ -929,6 +786,30 @@ document.addEventListener("paste",function(e){var a=document.activeElement;
 if(a&&a!==cv&&a!==document.body)return;
 var t=e.clipboardData?e.clipboardData.getData("text/plain"):"";pasteOwed=false;e.preventDefault();
 send(t?{type:"paste",text:t.slice(0,PASTE_MAX)}:{type:"paste"});});
+// A Paste row of the console's (page_link.py's `paste`: a held finger's Cut,
+// Copy, Paste) reads the browser's clipboard where the browser lets a page
+// read it. A browser hands it over only inside a tap's own handler (Safari
+// shows its Paste callout there and refuses anywhere else), so the console
+// says where the row is drawn (the worker's `paste_at`, canvas pixels) and
+// the tap that lands there reads at once: a mouse's press, a finger's lift.
+// The row's ask, which follows the tap through the worker, takes that read's
+// answer, or reads then where no tap did (a key chose the row). Where the
+// browser gives nothing (no clipboard API on plain http, a refusal at its
+// prompt, an empty clipboard), the console's own Paste, from its clipboard.
+var PASTE_AT=null,pasteRead=null,PASTE_TAP_MS=2000;
+function clipRead(){var c=navigator.clipboard;if(!c||!c.readText)return null;
+try{var p=c.readText();p.catch(function(){});return p;}catch(e){return null;}}
+function pasteTap(cX,cY){var r=PASTE_AT;if(!r)return;var p=xy(cX,cY);
+if(p.x<r[0]||p.y<r[1]||p.x>=r[0]+r[2]||p.y>=r[1]+r[3])return;
+if(pasteRead&&Date.now()-pasteRead.t<PASTE_TAP_MS)return;
+var q=clipRead();if(q)pasteRead={t:Date.now(),p:q};}
+cv.addEventListener("pointerdown",function(e){if(e.pointerType==="mouse")pasteTap(e.clientX,e.clientY);});
+cv.addEventListener("pointerup",function(e){if(e.pointerType!=="mouse")pasteTap(e.clientX,e.clientY);});
+cv.addEventListener("touchend",function(e){var t=e.changedTouches&&e.changedTouches[0];
+if(t)pasteTap(t.clientX,t.clientY);});
+function clipIn(){var own=function(){send({type:"paste"});},got=pasteRead;pasteRead=null;
+var p=got&&Date.now()-got.t<PASTE_TAP_MS?got.p:clipRead();if(!p){own();return;}
+p.then(function(t){if(t)send({type:"paste",text:t.slice(0,PASTE_MAX)});else own();},own);}
 function clipOut(t){window.__moyClip=t;
 try{navigator.clipboard.writeText(t).then(function(){window.__moyClipped=t;},function(){});}catch(e){}}
 cv.addEventListener("keyup",function(e){
@@ -941,130 +822,6 @@ function kLost(){for(var p in kHeld)send({type:"ku",code:kHeld[p],mods:0});
 kHeld={};altTap=false;send({type:"mods",mods:0,lost:1});}
 window.addEventListener("blur",kLost);cv.addEventListener("blur",kLost);
 document.addEventListener("visibilitychange",function(){if(document.hidden)kLost();});
-// Soft keyboard (#42 Thread 2): the hidden #kbin, focused, is what opens a touch device's
-// on-screen keyboard; #kb (in the bottom bar's middle cluster, beside the burger) focuses or
-// blurs it by hand, and THE PHONE'S KEYBOARD below does it by itself. #ctl is media-query
-// hidden on desktop, and #kbin's events are entirely separate from cv's keydown above, so a
-// physical keyboard is never double-counted. Typed characters are read by DIFFING #kbin's value against a single-space
-// SENTINEL kept at all times -- soft keyboards routinely fire keydown with no usable key (IME
-// composition reports keyCode 229/"Unidentified"), so the value delta is the only reliable
-// signal; the sentinel exists so Backspace on an otherwise-empty field still fires an `input`
-// event (deleting the last real character leaves nothing to delete otherwise).
-var kbBtn=document.getElementById("kb"),kbInp=document.getElementById("kbin");
-function kbReset(){kbInp.value=" ";try{kbInp.setSelectionRange(1,1);}catch(e){}}
-kbReset();
-kbInp.addEventListener("input",function(){var v=kbInp.value;
-  if(v.length<1){send({type:"key",code:8});kbReset();return;}      // sentinel gone -> Backspace
-  var add=v.charAt(0)===" "?v.slice(1):v;                          // typed text lands after the sentinel
-  for(var i=0;i<add.length;i++){var c=add.charCodeAt(i);
-    if(c===10||c===13)send({type:"key",code:13});
-    else if(c>=32&&c<=126)send({type:"key",code:c});}              // letters/digits/punctuation incl. = [ ] { } < > %
-  kbReset();});
-// A single-line <input> never inserts a newline, so Enter needs its own listener (still
-// reliable on soft keyboards -- unlike printable keys, the Enter key name is widely reported).
-// A key no soft keyboard types into a field -- Esc, Tab, an F key, a chord with Ctrl, Alt
-// or Cmd -- is a physical keyboard's (a tablet's): the canvas takes the keys from it on,
-// as a desk's (kDown), and the phone's keyboard opens no more by itself. The caret keys
-// some soft keyboards carry go to the console as the desk's do, held until they come up.
-var kbHeld={};
-kbInp.addEventListener("keydown",function(e){var k=e.key;
-  if(k==="Enter"){send({type:"key",code:13});e.preventDefault();return;}
-  if(k==="Escape"||k==="Tab"||/^F([1-9]|1[0-2])$/.test(k)||((e.ctrlKey||e.altKey||e.metaKey)&&!(k in MODK))){
-    kbClose();kDown(e);return;}
-  if(k in KC&&k!=="Backspace"){if(!e.repeat)kbHeld[k]=KC[k];
-    send(e.repeat?{type:"kd",code:KC[k],mods:kmods(e),rep:1}:{type:"kd",code:KC[k],mods:kmods(e)});e.preventDefault();}});
-kbInp.addEventListener("keyup",function(e){var c=kbHeld[e.key];
-  if(c!==undefined){delete kbHeld[e.key];send({type:"ku",code:c,mods:kmods(e)});}});
-// While typing, the joystick + A/B are dead weight that eat the (already
-// keyboard-shrunken) viewport -- hide them so the canvas keeps the room; blur
-// restores them. The middle cluster (#kb + burger) STAYS so the toggle and
-// HOME/exit remain reachable mid-type.
-var abEl=document.getElementById("ab");
-// #42 Thread 3: syncCtl() shows the joystick/A-B only when BOTH the cart wants buttons
-// (padWanted, from the manifest input hint) AND we're not mid-type (kbInp focused);
-// applyInputHint() re-derives padWanted/kbWanted from INPUT (set by getA() on every
-// /assets fetch, i.e. every cart change). #kb gates on kbWanted; the burger never hides
-// (a touch-only cart still needs an exit affordance -- the bar itself is only ever
-// hidden by the desktop media query).
-function syncCtl(){var pad=(padWanted&&document.activeElement!==kbInp)?"":"none";
-  jE.style.display=pad;abEl.style.display=pad;if(xbEl)xbEl.style.display=XBTN?pad:"none";kbBtn.style.display=kbWanted?"":"none";}
-// The cart's buttons past A and B (the frame's `buttons`), a pill each, held as A is.
-var xbEl=document.getElementById("xb"),XBTN="";
-var XLABEL={x:"X",y:"Y",l:"L",r:"R",select:"SELECT",start:"START"};
-// Which group a pill sits in (the CSS above): portrait's middle pair, or each
-// side's margin in landscape.
-function xGroup(n){var land=document.documentElement.classList.contains("phl");
-  if(n==="l"||(land&&n==="select"))return "xl";
-  return (n==="select"||n==="start")&&!land?"xm":"xr";}
-function placeButtons(){if(!xbEl)return;var all=xbEl.querySelectorAll(".b");
-  for(var i=0;i<all.length;i++)document.getElementById(xGroup(all[i].dataset.b)).appendChild(all[i]);}
-function applyButtons(){["xl","xm","xr"].forEach(function(id){document.getElementById(id).textContent="";});
-  syncCtl();
-  XBTN.split(" ").forEach(function(n){if(!n)return;
-  var el=document.createElement("span");el.className="b";el.textContent=XLABEL[n]||n;el.dataset.b=n;
-  document.getElementById(xGroup(n)).appendChild(el);wbe(el,n);});
-  fit();}
-function applyInputHint(){padWanted=!INPUT||INPUT.indexOf("buttons")>=0;
-  kbWanted=!INPUT||INPUT.indexOf("keyboard")>=0;syncCtl();}
-// THE CONSOLE STAYS IN VIEW above the keyboard. The keyboard shrinks the visual viewport,
-// which fit() sizes the canvas to (and the console's glass follows it, glassCheck), so the
-// whole console fits above it; the browser may still pan to the input, so while it is up
-// the page scrolls the canvas back inside the visual viewport whenever that moves.
-function kbKeep(){var vv=window.visualViewport;if(!vv||document.activeElement!==kbInp)return;
-  var r=cv.getBoundingClientRect(),top=r.top-vv.offsetTop,bot=r.bottom-vv.offsetTop;
-  if(top<0||r.height>vv.height)window.scrollBy(0,top);
-  else if(bot>vv.height)window.scrollBy(0,bot-vv.height);}
-function kbVv(){fit();kbKeep();}
-kbInp.addEventListener("focus",function(){kbBtn.classList.add("pr");
-  syncCtl();fit();
-  if(window.visualViewport){window.visualViewport.addEventListener("resize",kbVv);
-    window.visualViewport.addEventListener("scroll",kbKeep);}kbKeep();});
-kbInp.addEventListener("blur",function(){kbBtn.classList.remove("pr");
-  // A blur the page did not make (iOS's Done, the ⌨ toggle) while the console types, the
-  // page still in front, is the user's: the keyboard opens no more by itself until text
-  // mode ends.
-  if(!kbOurs&&TXT&&document.hasFocus())kbShut=true;
-  syncCtl();fit();
-  // The keyboard-close animation outlives the blur: re-fit after it settles,
-  // even on browsers that fire no resize event at all for it.
-  setTimeout(fit,300);setTimeout(fit,700);
-  if(window.visualViewport){window.visualViewport.removeEventListener("resize",kbVv);
-    window.visualViewport.removeEventListener("scroll",kbKeep);}});
-kbBtn.addEventListener("click",function(e){
-  if(document.activeElement===kbInp)kbInp.blur();else{kbShut=false;kbOpen();}
-  e.preventDefault();});
-// THE PHONE'S KEYBOARD opens and closes with the console's text mode (a frame's `text`,
-// web_boot._step, the worker's "text" message): a field taking focus, a prompt, a cart's
-// textmode(True). The board consoles dock their own keyboard for it (console_osk.py);
-// this page's console never shows that one (ws.soft_keyboard), so the page opens the
-// phone's. Only where a finger or a pen drives the page (kbTouch, the last pointer's):
-// a mouse's page is unchanged, and a physical keyboard used (kbPhys: a key the canvas
-// took, or one no soft keyboard types into #kbin) is never fought.
-// A browser opens its keyboard only from a focus() inside the user's gesture, and the
-// console answers in a worker, frames later. So:
-// - Text mode turning on after a tap (a page whose field opens with it, a field tapped, a
-//   typing game the tap launched) opens it from the message, outside the gesture: Chrome
-//   allows that while the tap's user activation lasts (navigator.userActivation, 5 s).
-//   iOS Safari opens its keyboard from nothing but a focus() inside the gesture's own
-//   handler, so there it does not open by itself; the next tap does (below).
-// - A TAP's touchend opens it when the console types already: iOS's next tap, a typing
-//   game started with no tap (an address that names it). The tap goes to the console
-//   too, as every tap does.
-// - Text mode ending closes it: a blur needs no gesture anywhere.
-// A keyboard the user closed while the console types (kbShut) stays closed until text
-// mode ends; the ⌨ button opens it again.
-var TXT=false,kbShut=false,kbOurs=false,kbTouch=0,kbPhys=false;
-function kbAuto(){return kbTouch>0&&!kbPhys&&!kbShut;}
-function kbOpen(){kbReset();kbInp.focus({preventScroll:true});}
-function kbClose(){kbOurs=true;kbInp.blur();kbOurs=false;cv.focus({preventScroll:true});}
-function kbText(on){if(on===TXT)return;TXT=on;window.__moyText=on;
-  if(!on){kbShut=false;if(document.activeElement===kbInp)kbClose();return;}
-  var u=navigator.userActivation;
-  if(kbAuto()&&!IOS&&document.activeElement!==kbInp&&(!u||u.isActive))kbOpen();}
-document.addEventListener("pointerdown",function(e){
-  kbTouch=e.pointerType==="touch"||e.pointerType==="pen"?Date.now():0;},true);
-cv.addEventListener("touchend",function(){
-  if(kbAuto()&&TXT&&document.activeElement!==kbInp)kbOpen();});
 var ok=false;
 function pv(){return[(pH.ArrowRight?1:0)-(pH.ArrowLeft?1:0),(pH.ArrowDown?1:0)-(pH.ArrowUp?1:0)];}
 // df(): present ONE frame. `f` is the small metadata object; `fb` is the
@@ -1101,12 +858,6 @@ function df(f,fb){
 if(f.cart!==assCart){assCart=f.cart;getA().catch(function(){});}
 if(f.w&&(f.w!==W||f.h!==H)){W=f.w;H=f.h;alloc();}
 glassFrame(f);
-// The EFFECTIVE input hint rides every frame (the cart's manifest hint while it
-// owns the keyboard, null on any system surface), so the keyboard summon comes
-// back the moment PLAY exits to the Editor.
-var fi=f.input||null;
-if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
-var fx=(f.buttons||[]).join(" ");if(fx!==XBTN){XBTN=fx;applyButtons();}
 if(fb){if(START.holds)startHold(fb);else{blit(fb);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}

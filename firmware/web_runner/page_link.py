@@ -12,7 +12,7 @@ its board has one -- and the console says what happened
 in its own notices and cards. The browser half of each runs in the page.
 
 A console row asks (`toggle_fullscreen`, `add_files`, `save_cart`,
-`play_on_console`, `open_link`); the frame carries the asks to the page (`drain`,
+`play_on_console`, `open_link`, `paste`); the frame carries the asks to the page (`drain`,
 web_boot.step's `ask`), and the page does them. A browser grants full
 screen and a file chooser only inside a user's gesture, so the page does an
 ask at once while the gesture that chose the row is still active, else arms
@@ -161,6 +161,16 @@ class PageLink:
         address): a page the console sends its owner to, as the update
         screen sends a board with no OTA slot to the install page."""
         self._ask("link", url=url)
+
+    def paste(self):
+        """The console's Paste from a row a finger chose (a held finger's
+        Cut, Copy, Paste: `InputPolicy.text_menu`): the page answers with
+        its `paste` event, carrying the browser's clipboard as the tap on
+        the row read it (the frame's `paste_at` told the page where the row
+        is), or as it reads it now where no tap did; or carrying none where
+        the browser gave it none, and then the console's own clipboard is
+        pasted (web_boot's `_paste`)."""
+        self._ask("paste")
 
     def fast_again(self):
         """The board's loader at its http address, which forgets the fast

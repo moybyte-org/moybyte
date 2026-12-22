@@ -648,8 +648,6 @@ class Workstation:
     _news = None
     _cart_keys = False              # what the input table was told last
     pf_home = None                 # the home frame's split, under perf_capture (home_band)
-    # A soft keyboard the board offers beside its inputs (the browser page's).
-    soft_keyboard = False
     # A panel light Brightness sets: False where there is none to set (the
     # browser page), and the Brightness rows are not offered.
     panel_light = True
