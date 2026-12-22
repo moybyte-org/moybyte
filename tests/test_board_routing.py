@@ -747,6 +747,23 @@ def test_the_gc_tail_shrink_call_and_the_board_define_agree():
             "MOYBYTE_GC_SHRINK_MIN = %r" % (build, called, defined))
 
 
+
+def test_the_gc_solo_call_and_the_board_define_agree():
+    """The solo-area patch gives a big request nothing of its own without
+    MOYBYTE_GC_SOLO_MIN, and a define without the call names an area that is
+    never made: the call and the define travel together, both ways, and only
+    over the growth step's cap, whose step a solo area stands beside."""
+    for build in _esp32_builds():
+        called = _opts_in(build, "moybyte_patch_gc_solo")
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        defined = "MOYBYTE_GC_SOLO_MIN" in hdr.read_text(encoding="utf-8")
+        assert called == defined, (
+            "%s: calls the solo-area patch = %r but defines "
+            "MOYBYTE_GC_SOLO_MIN = %r" % (build, called, defined))
+        if called:
+            assert _opts_in(build, "moybyte_patch_gc_grow_step"), (
+                "%s: solo areas without the growth step's cap" % build)
+
 # The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines

@@ -180,6 +180,7 @@ def _lib(real="float"):
                                      ctypes.POINTER(_Module)], _B),
                 ("moy_play_head", [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p),
                                    ctypes.POINTER(ctypes.c_size_t)], ctypes.c_int),
+                ("moy_play_direct", [ctypes.c_char_p], _B),
                 ("moy_play_sha", [ctypes.c_char_p, ctypes.c_char_p], ctypes.c_int),
                 ("moy_play_retry", [ctypes.c_char_p], ctypes.c_int)):
             f = getattr(d, name)
@@ -360,6 +361,12 @@ def wasm_head(file):
         _FREE[0](p)
 
 
+def direct(file):
+    """Whether the main.wasm `file` can leave a direct-colour frame: it
+    imports moy's blit565 (moy_play_direct)."""
+    return bool(_lib().moy_play_direct(_b(file)))
+
+
 def sha(file):
     """A file's SHA-256 as 64 hex digits; OSError without it."""
     out = ctypes.create_string_buffer(65)
@@ -381,6 +388,29 @@ def retry(err):
 def stop_gives():
     """What a VM stop gives a compiled cart back: 0, the host has no stop."""
     return 0
+
+
+def stop_again(run):
+    """The stop verdict asked again for `run`, whose load found no room
+    (moy_play_stop_again): its word in STOP_WHYS, "stops" or "media" where a
+    stop makes the room."""
+    d, _ = _play()
+    why = _U8(0)
+    d.moy_play_stop_again.argtypes = [_U32, ctypes.POINTER(_U8)]
+    d.moy_play_stop_again.restype = ctypes.c_int
+    _rc(d.moy_play_stop_again(int(run), ctypes.byref(why)))
+    return STOP_WHYS[why.value]
+
+
+def stop_room(fit=None, media=0, beside=0):
+    """A board's VM stop for the next launches: `fit` (need, need_block,
+    free, largest, what a stop frees), what its verdict reads, `beside` what
+    the run takes ahead of its load; None, the host's own absence."""
+    d, _ = _play()
+    d.hl_play_stop_room.argtypes = [ctypes.POINTER(_U32), _U32, _U32]
+    d.hl_play_stop_room.restype = None
+    d.hl_play_stop_room(None if fit is None else (_U32 * 5)(*fit), int(media),
+                        int(beside))
 
 
 def kill_below(procs_held):

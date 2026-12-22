@@ -1,8 +1,9 @@
 """The project site's embedded console, in a REAL browser (site/build.py).
 
 One console and no tiers to pick: it lays itself out from the room its frame
-gives it (page_core.html, THE GLASS). A phone's frame is the handheld's 4:3
-with the pads under it, a wider page's the desk's; Full screen is a compact
+gives it (page_core.html, THE GLASS). A phone's frame is the upright
+handheld's 2:3, the console's touch pad under its game; a wider page's the
+desk's; Full screen is a compact
 button beside the hint line, a thumb's height on a phone.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_site_embed_e2e.py
@@ -34,7 +35,7 @@ _MEASURE = (
     " tabs: document.querySelectorAll('.tab').length, src: f.getAttribute('src'),"
     " exp: [e.width, e.height], label: document.getElementById('expand').innerText.trim(),"
     " stage: [s.width, s.height], room: [w.innerWidth, w.innerHeight],"
-    " phl: w.document.documentElement.classList.contains('phl'),"
+    " glass: [w.W, w.H], pads: w.document.querySelectorAll('#ctl,#joy').length,"
     " cls: st.glass.cls, desk: st.desk}); }); })()")
 
 
@@ -79,10 +80,13 @@ def test_the_site_embeds_one_console_that_fits_itself(tmp_path, monkeypatch, dev
         assert e["tabs"] == 0 and "handheld=1" not in e["src"] and "desktop=1" not in e["src"], e
         w, h = e["stage"]
         if device is PHONE:
-            # A thumb's height; the 4:3 console across the frame's width with
-            # the pads under it, the handheld's layout.
+            # A thumb's height; the upright console across the frame's width,
+            # its glass the frame's shape, 320 wide, with the room under a
+            # 4:3 game for the console's own touch pad. The page draws none.
             assert e["exp"][1] >= 40 and "Full screen" in e["label"], e
-            assert h > w * 3 / 4 and not e["phl"] and e["cls"] == "handheld", e
+            assert abs(h - w * 3 / 2) < 40 and e["cls"] == "handheld" and e["pads"] == 0, e
+            gw, gh = e["glass"]
+            assert gw == 320 and gh >= 440, e
         else:
             assert "Full screen" in e["label"] and e["exp"][1] <= 40, e
             assert abs(h - w * 600 / 1024) < 40, ("the desk's aspect", e)

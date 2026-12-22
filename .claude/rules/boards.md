@@ -212,7 +212,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth, a bigger
   request still getting its own size: 512 KB on the S3s, and on the P4s the
   value each board's soak chose (#363), because every area lengthens every
-  collection.
+  collection. A request of `MOYBYTE_GC_SOLO_MIN` (64 KB) or more grows an area
+  of its own size that no smaller request is placed in
+  (`moybyte_patch_gc_solo`), so the sweep after it dies frees it whole: a big
+  transient late in a session gives its growth back (#389).
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
   THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth

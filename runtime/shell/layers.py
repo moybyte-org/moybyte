@@ -212,6 +212,12 @@ class Layer:
         ending untapped where one opened: True where one opened."""
         return False
 
+    def ball_click(self):
+        """The trackball pressed on a surface whose caret takes its roll
+        (`InputRouter.ball`): True where the surface took the press, else
+        it is the pointer's."""
+        return False
+
     def pad_roles(self):
         """What only a pad's X and Y (as its band names them) or its
         shoulders reach on it now: ((words, run), ...), `run` doing what
@@ -242,6 +248,10 @@ class Layer:
     def release(self):
         """It is let go (`Spine.release_closed`): what outside it refers
         back to it lets go of it, so nothing keeps it."""
+
+    def put_away(self):
+        """Nothing shows it now, and it stays built (an app with a declared
+        service, `Spine.release_closed`): what only a visit reads goes."""
 
 
 class AppLayer(Layer):

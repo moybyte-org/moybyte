@@ -106,7 +106,9 @@ class CardsLayer(Layer):
         self._NAMES = names
         self._err_text = err_text
         self._ui_mod = editor_settings
-        self._host = _ui_draw.AppHost(None, self)
+        # the console's one for the Config tab, which a handheld makes
+        # again per Editor visit (`Workstation.release_editor`)
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_cards", None, self)
         self.page = None              # the pages' engine, made at the tab's first open
         self._opened = False
         self._shown = None            # what `_sync` read last
@@ -117,6 +119,12 @@ class CardsLayer(Layer):
         self._band = None             # what the page's band adds: F6, a desk pane's
         sc = ws.sys_canvas
         self.layout = CardsLayout(sc.w, sc.h, getattr(sc, "font_scale", 1))
+
+    def release(self):
+        """It is let go (`Workstation.release_editor`): the page's module
+        lets go of the pickers' pictures it put, whose renders are this
+        layer's, or the module would keep it."""
+        self._ui_mod._put[0] = ()
 
     def relayout(self, w, h, fs, cs=None):
         """Rebuild the geometry (#39 step 3) -- called by ws.relayout on a

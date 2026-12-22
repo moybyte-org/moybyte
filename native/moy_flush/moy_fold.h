@@ -353,7 +353,7 @@ bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
 void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]);
 
 // The same mapping over a packed LOGICAL window, for a frame that is not the
-// root's (the kernel's band, moy_axs_kband): the `w` x `rows` window at
+// root's (the kernel's band, moy_axs_kband), MOY_FOLD_STRAIGHT a copy: the `w` x `rows` window at
 // (x, y), its rows packed at `src`, into the PHYSICAL rect it lands on, its
 // rows packed at `dst`, and that rect into `rect` (x, y, w, h). `geom`'s
 // window is not read.

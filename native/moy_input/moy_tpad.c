@@ -14,13 +14,15 @@
 
 // The buttons the pad presses: bit i of a mask is MOY_INPUT_NAMES[i].
 enum { BTN_LEFT = 0, BTN_RIGHT = 1, BTN_UP = 2, BTN_DOWN = 3, BTN_A = 4, BTN_B = 5 };
+// ...and the pills', in their order: x y l r select start.
+static const uint8_t PILL_BTN[MOY_TPAD_PILLS] = { 8, 9, 16, 17, 13, 14 };
 
 static const uint8_t DIRS[4][2] = {
     { MOY_TPAD_LEFT, BTN_LEFT }, { MOY_TPAD_RIGHT, BTN_RIGHT },
     { MOY_TPAD_UP, BTN_UP }, { MOY_TPAD_DOWN, BTN_DOWN },
 };
 
-#define FACES_ALL ((1u << MOY_TPAD_FACES) - 1u)
+#define FACES_BASE ((1u << MOY_TPAD_F_PILL) - 1u)
 #define NOT_OWED 255u
 
 static struct {
@@ -35,45 +37,78 @@ static struct {
 } P;
 
 _Static_assert(sizeof(moy_tpad_hold_t) == MOY_TPAD_KEPT * 4, "the holds' words");
-_Static_assert(MOY_TPAD_B - MOY_TPAD_STICK + 1 == MOY_TPAD_RECTS, "a rect a control painted");
+_Static_assert(MOY_TPAD_START == MOY_TPAD_CONTROLS - 1, "start is the last pill");
+_Static_assert(MOY_TPAD_FACES <= 32, "a bit a face");
 
 // A contact a control holds: the pad's, never the game's.
 #define OURS(f) ((uint8_t)(((f) | MOY_INPUT_C_OUT) & ~MOY_INPUT_C_EDGE))
 
-// Control g's holding contact, and where it was (g 1..4).
+// Control g's holding contact, and where it was (g 1..MOY_TPAD_CONTROLS - 1).
 #define SEC(g) P.h.sec[(g) - 1]
 #define SX(g) P.h.sx[(g) - 1]
 #define SY(g) P.h.sy[(g) - 1]
 
 // -- where it stands --------------------------------------------------------------
 
-// Face `f`'s square on the glass: x, y and its side.
-static void face_sq(int f, int *x, int *y, int *s) {
+// Whether pill `i` stands, and its x, y and width in the geometry.
+static bool pill_on(int i) {
+    return (P.g[MOY_TPAD_G_PILLS] >> i) & 1;
+}
+
+static const int16_t *pill_at(int i) {
+    return &P.g[MOY_TPAD_G_PILL + 3 * i];
+}
+
+// The faces a full pad needs: the stick's, A's, B's and each standing pill's two.
+static uint32_t faces_wanted(void) {
+    uint32_t m = FACES_BASE;
+    for (int i = 0; i < MOY_TPAD_PILLS; i++) {
+        if (pill_on(i)) {
+            m |= 3u << (MOY_TPAD_F_PILL + 2 * i);
+        }
+    }
+    return m;
+}
+
+// Face `f`'s rect on the glass: x, y, width and height (0 by 0: the face of
+// a pill that does not stand).
+static void face_rc(int f, int *x, int *y, int *w, int *h) {
     const int16_t *g = P.g;
+    if (f >= MOY_TPAD_F_PILL) {
+        int i = (f - MOY_TPAD_F_PILL) / 2;
+        const int16_t *p = pill_at(i);
+        *x = p[0];
+        *y = p[1];
+        *w = pill_on(i) ? p[2] : 0;
+        *h = pill_on(i) ? g[MOY_TPAD_G_PILL_H] : 0;
+        return;
+    }
+    int s;
     switch (f) {
     case MOY_TPAD_F_GROUND:
         *x = g[MOY_TPAD_G_CX] - g[MOY_TPAD_G_RING];
         *y = g[MOY_TPAD_G_CY] - g[MOY_TPAD_G_RING];
-        *s = 2 * g[MOY_TPAD_G_RING] + 1;
-        return;
+        s = 2 * g[MOY_TPAD_G_RING] + 1;
+        break;
     case MOY_TPAD_F_KNOB:
     case MOY_TPAD_F_KNOB_HOT:
         *x = g[MOY_TPAD_G_CX] - g[MOY_TPAD_G_KNOB];
         *y = g[MOY_TPAD_G_CY] - g[MOY_TPAD_G_KNOB];
-        *s = 2 * g[MOY_TPAD_G_KNOB] + 1;
-        return;
+        s = 2 * g[MOY_TPAD_G_KNOB] + 1;
+        break;
     case MOY_TPAD_F_B:
     case MOY_TPAD_F_B_HOT:
         *x = g[MOY_TPAD_G_BX];
         *y = g[MOY_TPAD_G_BY];
-        *s = g[MOY_TPAD_G_BS];
-        return;
+        s = g[MOY_TPAD_G_BS];
+        break;
     default:
         *x = g[MOY_TPAD_G_AX];
         *y = g[MOY_TPAD_G_AY];
-        *s = g[MOY_TPAD_G_AS];
-        return;
+        s = g[MOY_TPAD_G_AS];
+        break;
     }
+    *w = *h = s;
 }
 
 static void hold_clear(void) {
@@ -100,14 +135,15 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     }
     size_t need = 0;
     size_t off[MOY_TPAD_FACES];
+    uint32_t wanted = faces_wanted();
     for (int f = 0; f < MOY_TPAD_FACES; f++) {
-        int x, y, s;
-        face_sq(f, &x, &y, &s);
-        if (s < 1) {
+        int x, y, w, h;
+        face_rc(f, &x, &y, &w, &h);
+        if (((wanted >> f) & 1u) && (w < 1 || h < 1)) {
             return -1;
         }
         off[f] = need;
-        need += (size_t)s * (size_t)s * 2u;
+        need += (size_t)w * (size_t)h * 2u;
     }
     if (need > P.cap) {
         moy_kfree(P.block);
@@ -148,6 +184,12 @@ int moy_tpad_at(int32_t px, int32_t py) {
     if (g[MOY_TPAD_G_ZX] <= px && px < g[MOY_TPAD_G_ZX] + g[MOY_TPAD_G_ZW]
             && g[MOY_TPAD_G_ZY] <= py && py < g[MOY_TPAD_G_ZY] + g[MOY_TPAD_G_ZH]) {
         return MOY_TPAD_STICK;
+    }
+    for (int i = 0; i < MOY_TPAD_PILLS; i++) {
+        const int16_t *p = pill_at(i);
+        if (pill_on(i) && hit(p[0], p[1], p[2], g[MOY_TPAD_G_PILL_H], px, py, 0)) {
+            return MOY_TPAD_PILL + i;
+        }
     }
     return MOY_TPAD_NONE;
 }
@@ -198,29 +240,30 @@ int moy_tpad_stick(int32_t dx, int32_t dy, uint8_t *out, size_t n) {
 
 // -- the faces --------------------------------------------------------------------
 
-// Face `f`'s square in a buffer of `n` bytes: its first pixel, or NULL.
-static uint16_t *in_buf(int f, uint8_t *buf, size_t n, int stride, int dx, int dy, int *s) {
+// Face `f`'s rect in a buffer of `n` bytes: its first pixel, or NULL.
+static uint16_t *in_buf(int f, uint8_t *buf, size_t n, int stride, int dx, int dy, int *w,
+                        int *h) {
     int x, y;
-    face_sq(f, &x, &y, s);
+    face_rc(f, &x, &y, w, h);
     x += dx;
     y += dy;
-    if (P.block == NULL || x < 0 || y < 0 || stride < 1 || x + *s > stride
-            || ((size_t)(y + *s - 1) * (size_t)stride + (size_t)(x + *s)) * 2u > n) {
+    if (P.block == NULL || *w < 1 || x < 0 || y < 0 || stride < 1 || x + *w > stride
+            || ((size_t)(y + *h - 1) * (size_t)stride + (size_t)(x + *w)) * 2u > n) {
         return NULL;
     }
     return (uint16_t *)(void *)buf + (size_t)y * (size_t)stride + (size_t)x;
 }
 
 int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy) {
-    int s;
+    int w, h;
     uint16_t *p = face < 0 || face >= MOY_TPAD_FACES ? NULL
-                  : in_buf(face, buf, n, stride, dx, dy, &s);
+                  : in_buf(face, buf, n, stride, dx, dy, &w, &h);
     if (p == NULL) {
         return -1;
     }
     uint16_t *f = P.face[face];
-    for (int r = 0; r < s; r++, p += stride, f += s) {
-        for (int i = 0; i < s; i++) {
+    for (int r = 0; r < h; r++, p += stride, f += w) {
+        for (int i = 0; i < w; i++) {
             if (op < 2) {
                 p[i] = op ? 0xffffu : 0u;
             } else {
@@ -233,7 +276,7 @@ int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, 
     }
     P.faced |= 1u << face;
     f = P.face[face];
-    return f[(s / 2) * s + s / 2] == f[0];
+    return f[(h / 2) * w + w / 2] == f[0];
 }
 
 int moy_tpad_hand(int arm, uint8_t *kept, size_t n) {
@@ -245,7 +288,8 @@ int moy_tpad_hand(int arm, uint8_t *kept, size_t n) {
         memcpy(kept, &P.h, sizeof(P.h));
     }
     hold_clear();
-    P.armed = arm && P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL] && P.faced == FACES_ALL;
+    P.armed = arm && P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL]
+              && (P.faced & faces_wanted()) == faces_wanted();
     if (P.armed) {
         memcpy(&P.h, kept, sizeof(P.h));
     }
@@ -297,6 +341,8 @@ static void grip(moy_input_t *t, uint32_t h, int g, int32_t x, int32_t y, bool h
     }
     if (g == MOY_TPAD_A || g == MOY_TPAD_B) {
         set(t, h, g == MOY_TPAD_A ? BTN_A : BTN_B, true);
+    } else if (g >= MOY_TPAD_PILL) {
+        set(t, h, PILL_BTN[g - MOY_TPAD_PILL], true);
     } else if (g == MOY_TPAD_STICK) {
         P.h.ox = x;
         P.h.oy = y;
@@ -312,7 +358,14 @@ static void letgo(moy_input_t *t, uint32_t h, int g, bool held) {
         stick_to(t, h, 0, 0);
     } else if (g == MOY_TPAD_A || g == MOY_TPAD_B) {
         set(t, h, g == MOY_TPAD_A ? BTN_A : BTN_B, false);
+    } else if (g >= MOY_TPAD_PILL) {
+        set(t, h, PILL_BTN[g - MOY_TPAD_PILL], false);
     }
+}
+
+// A press there is the console's: pause, and Start's pill.
+static bool consoles(int g) {
+    return g == MOY_TPAD_PAUSE || g == MOY_TPAD_START;
 }
 
 int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contact_t *c,
@@ -351,7 +404,7 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
             continue;
         }
         int g = moy_tpad_at(c[i].x, c[i].y);
-        if (g == MOY_TPAD_PAUSE) {
+        if (consoles(g)) {
             return MOY_TPAD_BACK;
         }
         if (g == MOY_TPAD_NONE || SEC(g) || (g == MOY_TPAD_STICK && P.h.grab == MOY_TPAD_STICK)) {
@@ -375,7 +428,7 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
             return MOY_TPAD_GAME;
         }
         g = moy_tpad_at(p->x, p->y);
-        if (g == MOY_TPAD_PAUSE) {
+        if (consoles(g)) {
             return MOY_TPAD_BACK;
         }
         if (g == MOY_TPAD_NONE) {
@@ -404,19 +457,19 @@ static bool lit(int g) {
     return P.h.grab == g || SEC(g) != 0;
 }
 
-// Face `f` (a square of side `s`) at glass (x, y); a `keyed` one (a knob)
-// leaves the pixels its corner's colour, the ground it was drawn over.
+// Face `f` at glass (x, y); a `keyed` one (a knob) leaves the pixels its
+// corner's colour, the ground it was drawn over.
 static bool put(uint16_t *fb, int stride, int rows, int f, bool keyed, int x, int y) {
-    int fx, fy, s;
-    face_sq(f, &fx, &fy, &s);
-    if (x < 0 || y < 0 || x + s > stride || y + s > rows) {
+    int fx, fy, w, h;
+    face_rc(f, &fx, &fy, &w, &h);
+    if (x < 0 || y < 0 || x + w > stride || y + h > rows) {
         return false;
     }
     const uint16_t *src = P.face[f];
     uint16_t key = src[0];
     uint16_t *dst = fb + (size_t)y * (size_t)stride + (size_t)x;
-    for (int r = 0; r < s; r++, dst += stride, src += s) {
-        for (int i = 0; i < s; i++) {
+    for (int r = 0; r < h; r++, dst += stride, src += w) {
+        for (int i = 0; i < w; i++) {
             if (!keyed || src[i] != key) {
                 dst[i] = src[i];
             }
@@ -425,39 +478,51 @@ static bool put(uint16_t *fb, int stride, int rows, int f, bool keyed, int x, in
     return true;
 }
 
+// Control `c` as it stands into `fb`, and its rect into `o`.
+static bool paint_one(uint16_t *fb, int stride, int rows, int c, int16_t *o) {
+    const int16_t *g = P.g;
+    int f, x, y, w, h;
+    if (c == MOY_TPAD_STICK) {
+        f = MOY_TPAD_F_GROUND;
+    } else if (c == MOY_TPAD_A || c == MOY_TPAD_B) {
+        f = (c == MOY_TPAD_A ? MOY_TPAD_F_A : MOY_TPAD_F_B) + lit(c);
+    } else {
+        f = MOY_TPAD_F_PILL + 2 * (c - MOY_TPAD_PILL) + lit(c);
+    }
+    face_rc(f, &x, &y, &w, &h);
+    if (!put(fb, stride, rows, f, false, x, y)) {
+        return false;
+    }
+    if (c == MOY_TPAD_STICK) {
+        int k = g[MOY_TPAD_G_KNOB];
+        put(fb, stride, rows, lit(c) ? MOY_TPAD_F_KNOB_HOT : MOY_TPAD_F_KNOB, true,
+            g[MOY_TPAD_G_CX] + P.h.kx - k, g[MOY_TPAD_G_CY] + P.h.ky - k);
+    }
+    o[0] = (int16_t)x;
+    o[1] = (int16_t)y;
+    o[2] = (int16_t)w;
+    o[3] = (int16_t)h;
+    return true;
+}
+
 int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out) {
     if (!P.armed || fb == NULL) {
         return 0;
     }
-    const int16_t *g = P.g;
     int n = 0;
-    for (int c = MOY_TPAD_STICK; c <= MOY_TPAD_B; c++) {
-        if (P.paints[c] >= nbufs) {
-            continue;
-        }
-        P.paints[c]++;
-        int x, y, s;
-        if (c == MOY_TPAD_STICK) {
-            face_sq(MOY_TPAD_F_GROUND, &x, &y, &s);
-            if (!put(fb, stride, rows, MOY_TPAD_F_GROUND, false, x, y)) {
+    // The controls a present began drawing first, then the ones changed
+    // since: a control's presents are `nbufs` in a row, one a kept buffer.
+    for (int begun = 1; begun >= 0; begun--) {
+        for (int c = MOY_TPAD_STICK; c < MOY_TPAD_CONTROLS && n < MOY_TPAD_RECTS; c++) {
+            bool drawn = c != MOY_TPAD_PAUSE && (c < MOY_TPAD_PILL || pill_on(c - MOY_TPAD_PILL));
+            if (!drawn || P.paints[c] >= nbufs || (P.paints[c] > 0) != (begun != 0)) {
                 continue;
             }
-            int k = g[MOY_TPAD_G_KNOB];
-            bool hot = lit(MOY_TPAD_STICK);
-            put(fb, stride, rows, hot ? MOY_TPAD_F_KNOB_HOT : MOY_TPAD_F_KNOB, true,
-                g[MOY_TPAD_G_CX] + P.h.kx - k, g[MOY_TPAD_G_CY] + P.h.ky - k);
-        } else {
-            int f = c == MOY_TPAD_A ? (lit(c) ? MOY_TPAD_F_A_HOT : MOY_TPAD_F_A)
-                                    : (lit(c) ? MOY_TPAD_F_B_HOT : MOY_TPAD_F_B);
-            face_sq(f, &x, &y, &s);
-            if (!put(fb, stride, rows, f, false, x, y)) {
-                continue;
+            P.paints[c]++;
+            if (paint_one(fb, stride, rows, c, out + 4 * n)) {
+                n++;
             }
         }
-        int16_t *o = out + 4 * n++;
-        o[0] = (int16_t)x;
-        o[1] = (int16_t)y;
-        o[2] = o[3] = (int16_t)s;
     }
     return n;
 }

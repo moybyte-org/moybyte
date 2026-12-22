@@ -10,6 +10,8 @@ the front takes its frames with the VM up. What each check watches for:
   * a palette frame, which the stand-in (like a P4) does not show, is
     written into the canvas in the wire order, the same frame the wasm
     module draws;
+  * the game reads a pad's other buttons (x y l r select, and the start its
+    manifest lists) as a Lua or a wasm run does, by moy_play_cart_mask;
   * Super hands the frame back with the last frame in the canvas;
   * a game that ends hands the frame back, and the front takes it no more.
 
@@ -110,6 +112,59 @@ def test_a_palette_frame_is_written_into_the_canvas(tmp_path, front_of):
         mp.front_frame(1000 + 33 * i, 33333)
     assert True in presents, "nothing was presented from the canvas"
     assert bytes(buf) == wasm
+
+
+def _first_pixel(frames):
+    """The first pixel of the last frame the front showed, as the cart wrote
+    it (little-endian)."""
+    last = [f for f in frames if f is not None][-1]
+    return last[0] | last[1] << 8
+
+
+def test_the_game_in_front_reads_a_pads_other_buttons(tmp_path, front_of, monkeypatch):
+    """Retro's Game Boy Advance and PlayStation games are played with the
+    shoulders, Select and Start. The front hands a native game the buttons
+    moy_play_cart_mask gives a compiled run: x y l r select at SPEC.md 7.3's
+    places, and start where the cart's "buttons" lists it, read from the
+    input in use (on keys, Enter)."""
+    from runtime.moy_input import InputTable
+    import test_compiled_cart
+    built = test_compiled_cart._built
+
+    def listed(src, dst):
+        out = built(src, dst)
+        with open(os.path.join(out, "manifest.json")) as f:
+            man = json.load(f)
+        man["buttons"] = ["x", "y", "l", "r", "select", "start"]
+        with open(os.path.join(out, "manifest.json"), "w") as f:
+            json.dump(man, f)
+        return out
+
+    monkeypatch.setattr(test_compiled_cart, "_built", listed)
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    ws.input = InputTable()
+    _start(ws, buf, presents, frames)
+    _shown(frames, 2)
+    inp = mp._BOUND[0]
+    src = inp.source("kbd")
+    now = [20000]
+
+    def held(*names):
+        for n in names:
+            src.set_button(n, True)
+        for _ in range(3):
+            inp.begin_frame()
+            now[0] += 33
+            assert mp.front_frame(now[0], 33333) >= 0, "the front gave the frame back"
+        for n in names:
+            src.set_button(n, False)
+        return _first_pixel(frames)
+
+    assert held() == 0
+    for i, name in enumerate(("x", "y", "l", "r", "select")):
+        assert held(name) == 1 << i, name
+    assert held("l", "r") == 1 << 2 | 1 << 3
+    assert held("run") == 1 << 5, "on keys Enter is the game's Start"
 
 
 def test_super_gives_the_frame_back_with_it_in_the_canvas(tmp_path, front_of):

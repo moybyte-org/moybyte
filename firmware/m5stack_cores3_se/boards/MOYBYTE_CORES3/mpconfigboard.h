@@ -38,6 +38,10 @@
 // (native/moy_kernel/moy_mem.h, THE HEAP and THE RUNS).
 #define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// A request of a PSRAM page or more that a collect cannot place grows an
+// area of its own size, which no smaller request is placed in and the sweep
+// frees once the request's object dies (tools/patch_gc_solo.py, #389).
+#define MOYBYTE_GC_SOLO_MIN                 (64 * 1024)
 // An area grown while a run reserves (a compiled or native cart's) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep
 // (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #386).

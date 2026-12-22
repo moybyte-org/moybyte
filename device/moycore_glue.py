@@ -998,6 +998,9 @@ class CartFrame:
     # rects, MOY_FOLD_PATCH_BYTES of them (native/moy_flush/moy_fold.h).
     MAX_PATCHES = 4
     PATCH_BYTES = 8192
+    # A frame's bytes a pixel at most: 1 for a run whose every frame is blit's
+    # indices, so its scratch is half a direct-colour one's (WasmRun).
+    bpp = 2
 
     def __init__(self, w, h):
         self.w = w
@@ -1307,14 +1310,19 @@ class WasmRun(MoycoreRun):
         # moycore_wasm_ext.h), and the scenes and paint images theirs read.
         exts = wasm_exts(cart)
 
-        # The frame's scratch is made before the run's load, inside the room
-        # the Player reserved for the run (native/moy_kernel/moy_mem.h, THE
-        # RUNS).
+        # The frame's scratch is made before the run's load, where the load
+        # still fits beside it: the kernel's verdict counts both
+        # (MOY_PLAY_FRAME_BYTES), and a run it was not asked about, the
+        # Editor's, plays through its canvas rather than not at all.
         sc = getattr(ws, "sys_canvas", None)
         frame = None
         if getattr(sc, "presents_frames", False):
             frame = _cart_frame(canvas.w, canvas.h)
+            frame.bpp = 2 if _moy_play is None or _moy_play.direct(path + "/" + main) else 1
             sc.frame_scratch(frame, canvas.w, canvas.h)
+            fit = _moy_wasm.fit(path, main, int(pages))
+            if fit is not None and (fit[0] > fit[2] or fit[1] > fit[3]):
+                frame.drop()
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
             err = _moycore.wasm_open(path, main, int(pages), _moy_wasm.CHIP, _moy_wasm.FORMAT,

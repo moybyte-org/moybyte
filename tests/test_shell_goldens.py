@@ -50,6 +50,14 @@ keeps the matrix a clean product instead of a pile of special cases.
                            these two rows together are the proof the mechanism
                            was built for -- the bar, the ≡ menu and the
                            Settings rows grew, and not one glyph did.
+  guition_320x480_tapfloor_dark, guition_320x480_tapfloor_touchpad,
+  guition_320x480_tapfloor_osk
+                           the Guition S3 as it ships, held upright: the
+                           tap-floor row's surfaces on its portrait glass,
+                           then its touch pad under the game in the glass's
+                           top half and the on-screen keyboard docked in the
+                           lower half. One axis (the glass's orientation)
+                           from guition_tapfloor_dark and its plans.
   big_960x720_fs3_dark     font_scale 3. fs=2 renders elsewhere but is never a
                            pinned reference and fs=3 never drew a shell frame
                            at all (`ui_widgets_2026-08.md` A-m6). 960x720 is
@@ -433,6 +441,9 @@ CONFIGS = {
     "guition_tapfloor_dark": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5),
+    "guition_320x480_tapfloor_dark": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5),
     "big_960x720_fs3_dark": dict(
         sys_size=(960, 720), font_scale=3, windowed=False, variant="dark",
         diagonal_in=None),
@@ -581,6 +592,14 @@ CONFIGS = {
     "guition_tapfloor_touchpad": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5, plan="touchpad"),
+    # The Guition S3 held upright: the game in the glass's top half and the
+    # pad under it, the on-screen keyboard docked in the lower half
+    "guition_320x480_tapfloor_touchpad": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="touchpad"),
+    "guition_320x480_tapfloor_osk": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="osk", touch=True),
     "cores3_320x240_fs1_osk": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="osk"),
@@ -1046,6 +1065,7 @@ def _surface_plan(ws, cfg):
     from runtime import ui_draw
     kind = ui_draw.input_kind(), ui_draw.hint_kind()
     plan += _terminal_plan(ws, cfg)
+    plan += _code_plan(ws, cfg, cart)
     plan.append(("open_with", lambda: (_input_as_built(kind), _open_with(ws, home))))
     plan.append(("pick", lambda: _pick(ws, home)))
     plan.append(("app_files_document", lambda: _files_document(ws)))
@@ -1057,6 +1077,52 @@ def _surface_plan(ws, cfg):
     if cfg.get("card"):
         plan += [("card_" + kind, _card_trouble(ws, kind, desktop)) for kind in CARD_TROUBLE]
     return plan
+
+
+CODE_SURFACES = ("editor_code_complete", "editor_code_fill", "editor_code_menu", "editor_code_tools")
+
+
+def _code_plan(ws, cfg, cart):
+    """The Code tab's completion and tools on a handheld under its own
+    keys (#263): the list with the words about its row, a call's fill-in
+    with the status naming its argument, the tools as the menu a key
+    opens, and a touch's tool row."""
+    if not cfg.get("appearance") or cfg["windowed"]:
+        return []
+    from runtime import ui_draw
+
+    def code(text, kind="tdeck", menu=False):
+        ws.sysmenu.close()
+        ws._golden_popover = menu
+        ws._golden_toast = False
+        settle_badges(ws)
+        ws.toast_until = 0
+        ui_draw.input_kind(kind)
+        ui_draw.hint_kind(kind)
+        ws.open_in_editor(cart)
+        ws.text.set_menu_view("code")
+        ed = ws.editor
+        ed.set_text(text)
+        ed.row, ed.col = len(ed.lines) - 1, len(ed.lines[-1])
+        for _ in range(3):              # the Editor's opening settles: it closes any menu
+            ws.frame(1 / 30)
+        return ws.code_layer
+
+    def complete():
+        code("def _draw():\n    cls(1)\n    sp").run("complete_open")
+
+    def fill():
+        cl = code("def _draw():\n    cls(1)\n    sp")
+        cl.run("complete_open")
+        cl.run("complete_cur")
+
+    def menu():
+        code("def _draw():\n    cls(1)\n    spr(1, 8, 8)", menu=True).tools_menu()
+
+    def tools():
+        code("def _draw():\n    cls(1)\n    spr(1, 8, 8)", "touch").run("tools")
+
+    return list(zip(CODE_SURFACES, (complete, fill, menu, tools)))
 
 
 # The store's verdicts the desk is told at boot (`Notices.card_trouble`),
@@ -1629,7 +1695,7 @@ def _osk_plan(ws, cfg):
     from runtime import host_app
     from runtime.console_osk import ABC, K_CHAR, K_SHOW, NUM
     drv = host_app.ConsoleDriver(ws)
-    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] else OSK_PAD))
+    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] or cfg.get("touch") else OSK_PAD))
 
     def frames(n=3):
         for _ in range(n):
@@ -1853,8 +1919,13 @@ def _status_plan(ws, cfg):
     def focus():
         bl = ws.bar_layer
         items = bl.focus_items("home")
-        k = [j for j, it in enumerate(items) if it[2] == "cluster"][0]
-        assert bl.focus_enter("home", k=k)
+        k = [j for j, it in enumerate(items) if it[2] == "cluster"]
+        if not k:
+            # a bar too narrow for the cluster beside the home's tabs (the
+            # S3 held upright) gave its room to the zone (bar_layer._YIELD)
+            assert ws.sys_canvas.w < 480, items
+            return
+        assert bl.focus_enter("home", k=k[0])
 
     def cc():
         ws.bar_layer.focus_leave()
@@ -3113,6 +3184,8 @@ def surface_names(config_name):
             names.append("app_terminal_touch")
         names += ["app_terminal_edit", "app_terminal_top", "app_terminal_neofetch",
                   "app_terminal_colours", "app_terminal_ansi"]
+        if not cfg["windowed"]:
+            names += list(CODE_SURFACES)
     names += ["open_with", "pick", "app_files_document", "app_moymesh"]
     names += [name for name, _lua in MESH_PAGES]
     if cfg["windowed"] and not cfg.get("console"):

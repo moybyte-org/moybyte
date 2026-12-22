@@ -617,6 +617,32 @@ void hl_play_rows(int wasm) { moy_play_rows(true, wasm != 0, true); }
 int hl_play_launch(const char *cart, const char *main, int flags, uint32_t *run)
 { return moy_play_launch(cart, main, NULL, (uint32_t)flags, run); }
 
+/* A board's stop verdict over figures a test sets (hl_play_stop_room: what
+ * the cart needs, PSRAM as the verdict reads it, what a stop frees), its
+ * route's clause and its fit's: the clauses a panel or a lease decides are
+ * the board's (moy_play_stop.c). With none set the lever is absent. */
+static struct { bool on; uint32_t fit[5]; uint64_t media, beside; } g_room;
+
+void hl_play_stop_room(const uint32_t *fit, uint32_t media, uint32_t beside)
+{
+    g_room.on = fit != NULL;
+    if (fit != NULL) memcpy(g_room.fit, fit, sizeof(g_room.fit));
+    g_room.media = media;
+    g_room.beside = beside;
+}
+
+uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
+                              uint32_t fit[5])
+{
+    (void)path;
+    if (!g_room.on) return MOY_PLAY_KEEP_LEVER;
+    if (!(flags & MOY_PLAY_HOME)) return MOY_PLAY_KEEP_PLACE;
+    if (!e->compiled) return MOY_PLAY_KEEP_FITS;
+    memcpy(fit, g_room.fit, sizeof(g_room.fit));
+    return moy_play_stop_hold(fit[0], fit[1], g_room.beside, fit[2], fit[3], fit[4], g_room.media,
+                              (flags & MOY_PLAY_NOROOM) != 0);
+}
+
 int hl_play_bind(uint32_t run, moy_input_t *in, uint32_t audio, moy_tick_t *tick)
 { return moy_play_bind(run, in, audio, tick); }
 

@@ -75,6 +75,8 @@ static const char *const KEYS[] = {"Tab", "^C", "left", "right", "up", "down", "
 #define NKEYS 7
 static const char HINTS_KEYS[] = "confirm\0Run\0Tab\0Complete\0Ctrl C\0Stop";
 static const char HINTS_TDECK[] = "confirm\0Run\0cancel\0Stop";
+// a completion's candidates in the row: a roll down goes to them
+static const char HINTS_CANDS_TDECK[] = "ball\0Pick\0confirm\0Run\0cancel\0Stop";
 static const char HINTS_PAD[] = "confirm\0Press\0back\0Back";
 static const char HINTS_ROW[] = "confirm\0Press";
 static const char HINTS_APP_TDECK[] = "cancel\0Keys";
@@ -1028,6 +1030,10 @@ static const char *hints_of(const moy_sh_face_t *f, size_t *n) {
             if (line_app(f) != NULL) {
                 *n = sizeof HINTS_LINE_TDECK - 1;
                 return HINTS_LINE_TDECK;
+            }
+            if (f->ncand > 0 && f->hi >= f->nhist) {
+                *n = sizeof HINTS_CANDS_TDECK - 1;
+                return HINTS_CANDS_TDECK;
             }
             *n = sizeof HINTS_TDECK - 1;
             return HINTS_TDECK;

@@ -140,8 +140,9 @@ def test_both_banded_boards_link_the_shared_fold():
         assert "moy_fold_consume()" in src     # the one-shot latch, feeder idle
         assert "moy_fold_end()" in src         # ...released at frame_end
         assert "moy_fold_composite(" in src    # the disarm's deferred composite
-    # The gathers are the shared body's; the boards only choose which.
-    assert "moy_fold_band_rot(" in axs and "moy_fold_band(" not in axs
+    # The gathers are the shared body's; the boards only choose which: the
+    # AXS turns a landscape console or ships a portrait one straight.
+    assert "moy_fold_band_rot(" in axs and "moy_fold_band(" in axs
     assert "moy_fold_band(" in lcd and "moy_fold_band_rot(" not in lcd
 
 

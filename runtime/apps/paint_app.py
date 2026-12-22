@@ -855,6 +855,13 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
 
     commit = close
 
+    def put_away(self):
+        """Nothing shows it now (`Spine.release_closed`; it stays built):
+        the undo its strokes held goes, which the next open would let go
+        as it reads the drawing (`PaintDocument.load`)."""
+        if self._doc is not None:
+            self._doc.forget_undo()
+
     def _leaving(self):
         """The service is about to point at another picture: the open one
         is written first, while its name is still the pointer's."""

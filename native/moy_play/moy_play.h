@@ -163,6 +163,9 @@ struct moy_input_contact;
 enum {
     MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u,
     MOY_PLAY_WASM = 8u, MOY_PLAY_ELF = 16u,
+    // The verdict's own (moy_play_stop_again): the load found no room with
+    // the VM up, so the fit reads as failing.
+    MOY_PLAY_NOROOM = 32u,
 };
 
 // THE SHARES (2026-10-05; configuration, derived from #224's measurements,
@@ -352,6 +355,20 @@ const char *moy_play_stop_name(uint8_t why);
 // bytes, KEEP_MEDIA with the music's too, else KEEP_BIG.
 uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64_t largest,
                           uint64_t held, uint64_t media, bool force);
+// THE VERDICT'S RESERVATION: moy_play_stop_fit, where a cart fits with the VM
+// up only with `beside` as well, what the console makes for its run ahead of
+// the load; and KEEP_FITS holds what it read -- both reserved as it is
+// returned (moy_mem_need, the PROCS row), so nothing else made between the
+// verdict and the load grows into them; what the ledger cannot reserve does
+// not fit. The run's end gives it back (moy_play_end), however far the run got.
+uint8_t moy_play_stop_hold(uint64_t total, uint64_t block, uint64_t beside, uint64_t free_,
+                           uint64_t largest, uint64_t held, uint64_t media, bool force);
+// The part of `beside` that is the frame's: the scratch a `w` x `h` compiled
+// run's frames go to the glass through (device_canvas.frame_scratch), at
+// `bpp` bytes a pixel, 2 where the module can leave a direct-colour frame
+// (moy_play_direct) and 1 where every frame is indices.
+#define MOY_PLAY_FRAME_BYTES(w, h, bpp) \
+    ((uint32_t)(bpp) * (uint32_t)(w) * (uint32_t)(h) + 128u + 512u + 8192u)
 // What a stop gives a compiled cart back (the VM's heap, the shell's idle
 // session), the verdict's `held`; weak: an image without the stop has none.
 uint64_t moy_play_stop_gives(void);
@@ -361,6 +378,11 @@ uint64_t moy_play_stop_gives(void);
 // up when the verdict reached it (moy_play_info_t's `fit`).
 uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
                               uint32_t fit[5]);
+// The verdict asked again for run `run`, whose load found no room although
+// the verdict said it fits: `*why` is STOPS or KEEP_MEDIA where the stop
+// makes the room, and the run's own verdict from here on; any other answer
+// leaves the run's as it was. MOY_PLAY_STALE for a run that has ended.
+int moy_play_stop_again(uint32_t run, uint8_t *why);
 // THE SCRIPTS (moy_play_scripts.c, #320): a Lua cart's window run's scripts
 // as its state loads them, read from the cart's folder -- its manifest's
 // window order (native/moy_store/moy_cat.h's moy_cat_lua_order: its
@@ -408,6 +430,12 @@ bool moy_play_cart_module(const char *folder, const char *main, size_t main_n, c
 // the declared memory from: a block of PSRAM the caller moy_kfree()s. 0, or
 // the volume's errno.
 int moy_play_head(const char *path, uint8_t **head, size_t *len);
+// Whether the main.wasm at `path` can leave a direct-colour frame (it imports
+// moy's blit565): the frame's scratch holds two bytes a pixel for it, and one
+// for a module whose every frame is blit's indices. Answered from the last
+// head read where it was this module's, as at a launch, whose imports the
+// Player reads first; true for a module that cannot be read.
+bool moy_play_direct(const char *path);
 // A file's SHA-256 as 64 hex digits, streamed in pieces. 0, or the errno.
 int moy_play_sha(const char *path, char hex[65]);
 // Whether the engine's refusal `err` of the module this console loads

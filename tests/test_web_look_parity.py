@@ -4,7 +4,9 @@ carries the faces and the icon sets those boards freeze, so a theme's fonts
 and its icon set resolve in the wasm as they do on the glass.
 
 The handheld 320x240 is the T-Deck's (no glass declared, the handheld's
-class); the 1024x600 desk is the Waveshare P4's (its 7-inch glass, the desk's
+class); a phone's touch page is the Guition S3's portrait handheld (its
+3.5-inch glass at any phone's size: `touch_glass`, the handheld's class at
+that board's tap floor); the 1024x600 desk is the Waveshare P4's (its 7-inch glass, the desk's
 class: `layout_base.desk_diagonal_in` over its board.toml's `desk_glass`, the
 P4's glass at the P4's density). `tools/make_font.py module` writes each
 image's `fonts_data` from its board.toml (`font_tier`, else `tier`); the
@@ -45,16 +47,22 @@ FW = ROOT / "firmware"
 WEB = FW / "web_runner"
 TDECK = FW / "lilygo_t_deck_plus_mainline"
 P4 = FW / "esp32_p4_wifi6_touch_lcd_7b"
+S3 = FW / "guition_jc3248w535"
 # Every board that freezes a font set: the console boards, the browser aside.
 CONSOLES = sorted(Path(p).parent for p in glob.glob(str(FW / "*" / "build.sh"))
                   if "make_font.py\" module" in Path(p).read_text()
                   and Path(p).parent != WEB)
 SEEDS = sorted(Path(p).stem for p in glob.glob(str(ROOT / "native" / "moy_ui" / "themes" / "*.json")))
 VARIANTS = ("dark", "light")
-# The browser's arrangements: (the board whose arrangement it is, whether
-# web_boot declares a glass for it, the font tier of its class).
-ARRANGEMENTS = {"handheld": (TDECK, False, "handheld"),
-                "desk": (P4, True, "desktop")}
+# The browser's arrangements: (the board whose arrangement it is, the glass
+# web_boot declares for it at that board's own size, the font tier of its
+# class, and the tiers its board freezes). A phone's is a touch page's, below
+# the desk's room, at the tap floor, whose faces the S3 freezes beside the
+# handheld's.
+ARRANGEMENTS = {"handheld": (TDECK, lambda: None, "handheld", ("handheld",)),
+                "phone": (S3, lambda: _web_glass(320, 480, True), "handheld",
+                          ("handheld", "tap")),
+                "desk": (P4, lambda: _web_glass(), "desktop", ("desktop",))}
 
 
 def _image(board):
@@ -73,11 +81,15 @@ def _tiers(board):
 # The glass the browser's desk declares (its board.toml's [panel] desk_glass):
 # the Waveshare P4's, which its staged board_values carries.
 DESK_GLASS = board_config.board_values(WEB)["DESK_GLASS"]
+# ...and the one a touch page below the desk's room declares (`touch_glass`):
+# the Guition S3's.
+TOUCH_GLASS = board_config.board_values(WEB)["TOUCH_GLASS"]
 
 
-def _web_glass(w=1024, h=600):
-    """The diagonal web_boot declares for a `w` x `h` desk."""
-    return layout_base.desk_diagonal_in(w, h, DESK_GLASS)
+def _web_glass(w=1024, h=600, touch=False):
+    """The diagonal web_boot declares for a `w` x `h` page glass, a `touch`
+    page's or a pointer's."""
+    return _glass_in()(w, h, touch)
 
 
 def test_the_console_boards_are_found():
@@ -89,37 +101,37 @@ def test_the_console_boards_are_found():
 
 @pytest.mark.parametrize("arrangement", sorted(ARRANGEMENTS))
 def test_each_arrangement_lays_out_on_its_boards_class(arrangement):
-    board, const, tier = ARRANGEMENTS[arrangement]
+    board, declares, tier, tiers = ARRANGEMENTS[arrangement]
     declared = board_config.load(board).get("panel", {}).get("diagonal_in")
-    glass = _web_glass() if const else None
+    glass = declares()
     assert glass == declared, (arrangement, glass, declared)
     cls = layout_base.class_of(glass)
     assert cls == layout_base.class_of(declared)
     assert (cls == layout_base.DESK) == (tier == "desktop")
-    assert _tiers(board) == (tier,)
-    assert tier in _tiers(WEB), "the browser's image lacks the %s faces" % tier
+    assert _tiers(board) == tiers
+    assert set(tiers) <= set(_tiers(WEB)), "the browser's image lacks the %s faces" % (tiers,)
 
 
 def _glass_in():
     """web_boot.glass_in, executed over the host's layout_base."""
     tree = ast.parse((WEB / "web_boot.py").read_text())
     fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "glass_in"]
-    ns = {"layout_base": layout_base, "DESK_GLASS": DESK_GLASS}
+    ns = {"layout_base": layout_base, "DESK_GLASS": DESK_GLASS, "TOUCH_GLASS": TOUCH_GLASS}
     exec(compile(ast.Module(body=fn, type_ignores=[]), "web_boot", "exec"), ns)
     return ns["glass_in"]
 
 
 def test_a_glass_of_its_own_declares_itself_to_the_workstation():
     src = (WEB / "web_boot.py").read_text()
-    assert "panel_diagonal_in=glass_in(width, height)" in src
-    assert "ws.resize_glass(int(w), int(h), glass_in(int(w), int(h)))" in src
+    assert "panel_diagonal_in=glass_in(width, height, coarse)" in src
+    assert 'ws.resize_glass(int(w), int(h), glass_in(int(w), int(h), _S["coarse"]))' in src
     assert src.count("panel_diagonal_in=") == 1, "one Workstation declares the glass"
 
 
 @pytest.mark.parametrize("wh", [(320, 240), (345, 280), (450, 300), (569, 240), (1023, 600),
                                 (1100, 599)])
-def test_a_page_glass_without_the_desk_s_room_is_the_handheld_s(wh):
-    """A phone's or a small window's glass declares none, as the T-Deck: the
+def test_a_pointer_s_page_glass_without_the_desk_s_room_is_the_handheld_s(wh):
+    """A small window's glass declares none, as the T-Deck: the
     handheld's class at chrome scale 1, never the desk's density lifting its
     16-pixel icons to 2 (the owner's 690x560 window, 2026-11-25)."""
     from runtime import chrome
@@ -129,9 +141,29 @@ def test_a_page_glass_without_the_desk_s_room_is_the_handheld_s(wh):
     assert chrome.chrome_scale_floor(wh[0], wh[1], d) == 1
 
 
+@pytest.mark.parametrize("wh", [(320, 480), (320, 545), (320, 693), (427, 240), (519, 240),
+                                (600, 240)])
+def test_a_phone_s_touch_page_is_the_guition_s3_s_handheld(wh):
+    """A phone's console is the Guition S3's portrait handheld (owner,
+    2026-12-20, #466), so a touch page below the desk's room, upright or
+    sideways, declares that board's glass at its density: the handheld's
+    class at that board's tap floor, 2, and the touch pad's millimetres are
+    that board's at any phone's size."""
+    from runtime import chrome
+    assert TOUCH_GLASS == board_config.glass(S3) == (3.5, 320, 480)
+    d = _glass_in()(wh[0], wh[1], True)
+    assert d == layout_base.desk_diagonal_in(wh[0], wh[1], TOUCH_GLASS)
+    assert layout_base.class_of(d, *wh) == layout_base.HANDHELD
+    floor = chrome.chrome_scale_floor(320, 480, board_config.glass(S3)[0])
+    assert chrome.chrome_scale_floor(wh[0], wh[1], d) == floor == 2
+    px_mm = (wh[0] ** 2 + wh[1] ** 2) ** 0.5 / (d * 25.4)
+    assert abs(px_mm - (320 ** 2 + 480 ** 2) ** 0.5 / (3.5 * 25.4)) < 1e-6
+
+
 @pytest.mark.parametrize("wh", [(1024, 600), (1100, 650), (1375, 812), (1920, 1080)])
-def test_a_page_glass_with_the_desk_s_room_is_the_p4_s(wh):
-    d = _glass_in()(*wh)
+@pytest.mark.parametrize("touch", [False, True])
+def test_a_page_glass_with_the_desk_s_room_is_the_p4_s(wh, touch):
+    d = _glass_in()(wh[0], wh[1], touch)
     assert d == layout_base.desk_diagonal_in(wh[0], wh[1], DESK_GLASS)
     assert layout_base.class_of(d, *wh) == layout_base.DESK
 
@@ -277,28 +309,47 @@ _STEADY = ("_ws.bar_layer.clock_text = lambda: '12:00'\n"
 _EDITOR = ("_ws.open_in_editor([c for c in _ws.carts.all if c.get('title') == 'Star Catcher'][0])\n"
            "_ws.text.set_menu_view('cards')\n")
 _APP = "_ws.spine.open_app(_ws.app(%r))\n"
+# Star Catcher played on an upright glass, the touch pad under it: the stick,
+# A, B and pause. The scene is the glass under the game (ROOMS): the game's
+# own frame is its dice's.
+_GAME = ("_c = [c for c in _ws.carts.all if c.get('title') == 'Star Catcher'][0]\n"
+         "_ws.open_workspace(_c)\n"
+         "_ws.spine.play(_ws.launcher_layer)\n")
+# The same game listing every other button a pad has (manifest "buttons",
+# bits 7..12: x y l r select start): a pill each, in a row over the stick.
+_PILLS = _GAME.replace("_ws.open_workspace", "_c['buttons'] = 0x1F80\n_ws.open_workspace")
+# The rows of a scene's frame that are compared, where not all of them.
+ROOMS = {"touchpad": (240, 480), "touchpills": (240, 480)}
 # (arrangement, scene, theme, variant, what the scene does after the setup)
 SCENES = [("handheld", "home", "moy", "dark", ""),
           ("handheld", "editor_config", "moy", "dark", _EDITOR),
           ("handheld", "settings", "moy", "light", "_ws.open_settings()\n"),
           ("handheld", "files", "contrast", "dark", _APP % "files"),
           ("handheld", "home", "blocks", "light", ""),
+          ("phone", "home", "moy", "dark", ""),
+          ("phone", "settings", "moy", "light", "_ws.open_settings()\n"),
+          ("phone", "touchpad", "moy", "dark", _GAME),
+          ("phone", "touchpills", "moy", "dark", _PILLS),
           ("desk", "desk", "moy", "dark", ""),
           ("desk", "editor_config", "moy", "light", _EDITOR),
           ("desk", "appearance", "moy", "dark", _APP % "appearance"),
           ("desk", "desk", "contrast", "light", ""),
           ("desk", "settings", "blocks", "dark", "_ws.open_settings()\n")]
-SIZES = {"handheld": (320, 240), "desk": (1024, 600)}
+SIZES = {"handheld": (320, 240), "phone": (320, 480), "desk": (1024, 600)}
+# A phone's page declares touch first (web_boot.WEB_TOUCH_INPUTS).
+PHONE_INPUTS = [("touch", "touch"), ("local", "keys")]
 
 
 def _host_frame(tmp_path, arrangement, src):
     from runtime import host_app
     from ws_helpers import device_frames, ship_shelf
     w, h = SIZES[arrangement]
-    glass = _web_glass(w, h) if arrangement == "desk" else None
+    glass = None if arrangement == "handheld" else _web_glass(w, h, arrangement == "phone")
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(w, h),
-                                    windowed=arrangement == "desk",
+                                    windowed=arrangement != "handheld",
                                     panel_diagonal_in=glass)
+    if arrangement == "phone":
+        ws.use_inputs(PHONE_INPUTS)
     ship_shelf(ws, "web")                  # the browser bundle's shelf
     device_frames(ws, 30)
     exec(src, {"_ws": ws})
@@ -318,8 +369,8 @@ def _web_frame(tmp_path, arrangement, src):
              {"shot": "frame"}]
     tmp_path.mkdir(parents=True, exist_ok=True)
     scenario = tmp_path / "scene.json"
-    scenario.write_text(json.dumps({"size": [w, h], "windowed": arrangement == "desk",
-                                    "steps": steps}))
+    scenario.write_text(json.dumps({"size": [w, h], "windowed": arrangement != "handheld",
+                                    "coarse": arrangement == "phone", "steps": steps}))
     r = subprocess.run(["node", "pageshot.mjs", str(scenario), str(tmp_path / "shots")],
                        cwd=WEB, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and "Traceback" not in r.stdout, r.stdout[-3000:] + r.stderr[-500:]
@@ -343,7 +394,10 @@ def test_the_browser_draws_the_boards_frame(tmp_path, arrangement, scene, theme,
     host = _host_frame(tmp_path / "host", arrangement, full)
     web = _web_frame(tmp_path / "web", arrangement, full)
     w = SIZES[arrangement][0]
-    diff = [(i % w, i // w) for i, (a, b) in enumerate(zip(host, web)) if a != b]
+    y0, y1 = ROOMS.get(scene, (0, SIZES[arrangement][1]))
+    assert len(set(host[y0 * w:y1 * w])) > 3, "the scene drew nothing in its rows"
+    diff = [(i % w, i // w) for i, (a, b) in enumerate(zip(host, web))
+            if a != b and y0 <= i // w < y1]
     box = None
     if diff:
         xs = [p[0] for p in diff]

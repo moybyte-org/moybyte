@@ -48,6 +48,9 @@ typedef struct {
 typedef struct {
     const moy_board_pin_t *pins;    // every row's named pins
     uint16_t npins;
+    // [panel] orientations: the console's screen also turns a quarter from
+    // the board's own (moy_kernel_turned, moy_boot.h); false: one orientation.
+    bool turns;
     // [profile.bus]: the kernel's I2C bus (moy_bus.h), its pins the i2c0 row's.
     struct {
         int8_t port;                // -1: no kernel bus

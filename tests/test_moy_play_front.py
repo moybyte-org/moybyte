@@ -172,6 +172,25 @@ def test_the_dev_channels_end_closes_a_run_in_front(front):
     assert ws.screen == "launcher", ws.screen
 
 
+def test_a_front_run_ends_as_itself_after_a_later_launch(front):
+    """A window opened over a front game (a notification's banner) is a later
+    launch, still live when the game brought back to the front ends: the
+    console reads the end of its own run, not of the last launched, which
+    left the game ended and ticked on (`moy_play: stale run`, on the crash
+    panel)."""
+    ws, buf, presents = front
+    open_cart(ws, "Bullet Storm")
+    other = mp.launch(ws.cart["path"], True)
+    try:
+        assert mp.front_frame(100, 33333) == 1
+        assert mp.front_end(mp.END_MENU) is True
+        assert mp.info()[6] is False, "the later run is live"
+        ws.frame(1 / 30)
+        assert ws.screen == "launcher", (ws.screen, ws.run.player.cart_error)
+    finally:
+        mp.end(other)
+
+
 def test_the_frame_a_front_run_ends_in_composites_no_game(front):
     """The console's frame that takes a run's end from the front pops to the
     launcher inside its game layer; the rest of its stack draws over a game

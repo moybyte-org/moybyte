@@ -57,6 +57,8 @@ enum {
 // A session for `owner` (nonzero) over `bank_json` (`n` bytes, NULL for a
 // silent bank). OK and BANK both leave `*s` live; it is not focused.
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n);
+// The bytes a session takes: its mixer and its bank.
+size_t moy_aud_session_bytes(void);
 // Replace the session's bank: an edit of it. What plays goes on where it is,
 // over the new bank's sounds and songs at the same indices (a step or a row
 // keeps its place as a fraction of its length, so a tempo change keeps the

@@ -5,6 +5,8 @@
 #   TouchPad.buttons    whether the game has buttons to press, or gets pause alone
 #   TouchPad.take       the primary finger on the pad: the stick, A, B, pause
 #   TouchPad.others     the other fingers on it, by contact id
+#   TouchPad._lay_pills  a pill for each other button the cart lists (x y l r select start)
+#   TouchPad._layout    the geometry handed to moy_tpad: one hit test for the console and the front
 #   TouchPad.paint      its pixels, painted only while a buffer lacks them
 #   TouchPad.arm_front  the kernel's front takes its fingers and draws it (moy_tpad)
 #   TouchPad.from_front  the console takes the frame back, and the holds the front made
@@ -15,9 +17,9 @@ full-screen game. The pad is those keys, drawn by the console in the room
 beside the game, never over it.
 
 WHEN IT SHOWS. On a console whose declared inputs (`Workstation.use_inputs`)
-name a touch input, and no page pad of its own (the browser's, which draws
-its d-pad, A and B in the page and has multi-touch), while touch is the
-input in use or no key or pad has been pressed since boot. A key or pad
+name a touch input (a touch board's, and the browser console's on a phone
+or a tablet: firmware/web_runner/web_boot.py's WEB_TOUCH_INPUTS), while touch
+is the input in use or no key or pad has been pressed since boot. A key or pad
 press hides it; a touch brings it back (`Workstation.input_used`). A mouse
 moved keeps pause alone drawn, keys or not, so a fullscreen game can be
 left by the pointer (owner, 2026-12-07; `mouse_used`), until a touch.
@@ -28,7 +30,9 @@ WHERE. A surface that shows a game places it every frame it draws the game
 content beside the game (`WindowedWM._draw_player_window`; the window opens
 wide enough while the pad shows, `_win_size`), and Editor Junior's live game
 in a row under its frame, the keys' pill's place (`Junior._game`). The stick
-stands at the left, A, B and pause at the right. Where the room cannot hold
+stands at the left, A, B and pause at the right: beside the game, or under
+it where the room there is the larger (a glass held upright, whose game
+plays in its top: `FullscreenStackWM.viewport`). Where the room cannot hold
 them at a finger's size (`chrome.MIN_TAP_MM`), nothing shows: the T-Deck's
 and the CoreS3's games fill their glass.
 
@@ -66,6 +70,21 @@ press, so the pad is its pause control alone (`buttons`): no stick, A or
 B drawn or taken, a press there is the game's, and a desk window opens
 only as wide as pause needs (`band_w`). The console key stays reachable.
 
+THE OTHER BUTTONS. A cart that lists a pad's other buttons in its
+manifest's "buttons" (SPEC.md 7.3: x y l r select start, docs/moy_cart_api.md)
+gets a pill for each, held as A is and pressing that button. They stand in
+rows at the top of the pad's room: beside a game L and Select over the
+stick and X, Y, R and Start over A and B; under one (a glass held upright)
+in one row, L at the left, Select and Start side by side in the middle, as
+a Game Boy's, and X, Y and R at the right. Where the room cannot hold every
+pill with the stick, A and B, Select and Start alone stand, and where not
+those, none. A game with no buttons (PAUSE ALONE) and Junior's row get
+none. Their rects are part of the geometry moy_tpad takes, so a press
+lands on one by the same C for the console and the kernel's front
+(`moy_tpad_at`), and the front holds one and draws it lit as it does A, but
+Start's: Start is the console's key, so a press on its pill gives the
+console the frame, which it keeps while that pill is held (`still`).
+
 TWO FINGERS. The pointer is the primary finger (moy_touch.h), and `take`
 reads it; the input table's other contacts (docs/multitouch_2026-12.md)
 reach the pad through `others`, each control held by the contact that
@@ -94,9 +113,26 @@ from chrome import MIN_TAP_MM
 # What a finger holds (moy_tpad.h's controls).
 G_NONE, G_STICK, G_A, G_B, G_PAUSE = 0, 1, 2, 3, 4
 
+# A pad's other buttons (SPEC.md 7.3's, the bits after `run` in a cart's
+# "buttons" mask, `cart_api.CART_BUTTONS`): a pill's control is G_PILL plus
+# its place here.
+PILLS = ("x", "y", "l", "r", "select", "start")
+_PILL_WORDS = ("X", "Y", "L", "R", "SELECT", "START")
+_PILL_BYTES = tuple(w.encode() for w in _PILL_WORDS)    # a str is encoded at each print
+_PILL_BIT = 7
+G_PILL = 5
+G_START = G_PILL + 5
+_CONTROLS = G_PILL + len(PILLS)
+# Where each stands, by its place in PILLS: beside a game, over the stick
+# and over A and B; under one, at the left, in the middle and at the right.
+_BESIDE_L, _BESIDE_R = (2, 4), (0, 1, 3, 5)
+_UNDER_L, _UNDER_M, _UNDER_R = (2,), (4, 5), (0, 1, 3)
+_SELECT_START = 0x30            # Select's and Start's pills
+
 # Its faces, moy_tpad.h's: the stick's ground, the knob dim and lit, B and A
-# dim and lit (F_KNOB + 1 is the lit knob, a button's face + 1 its lit one).
-F_GROUND, F_KNOB, F_B, F_A = 0, 1, 3, 5
+# dim and lit (F_KNOB + 1 is the lit knob, a button's face + 1 its lit one),
+# then each pill's dim and lit (F_PILL + 2 * its place in PILLS, + 1 lit).
+F_GROUND, F_KNOB, F_B, F_A, F_PILL = 0, 1, 3, 5, 7
 
 # The holds moy_tpad_hand hands over after the controls' (its moy_tpad_hold_t).
 _HELD = ("_ox", "_oy", "kx", "ky", "dirs", "mag", "angle")
@@ -150,16 +186,16 @@ class TouchPad:
         self.mouse = False          # a mouse moved since the last touch: pause alone shows
         self.fits = False           # the last place holds it at a finger's size
         self.grab = G_NONE          # what the primary finger holds
-        self._sec = [0, 0, 0, 0, 0]     # the contact id holding each control (G_*), 0 none
-        self._sx = [0, 0, 0, 0, 0]      # ...and where it was last
-        self._sy = [0, 0, 0, 0, 0]
+        self._sec = [0] * _CONTROLS     # the contact id holding each control (G_*, a pill's), 0 none
+        self._sx = [0] * _CONTROLS      # ...and where it was last
+        self._sy = [0] * _CONTROLS
         self._cbuf = [[0, 0, 0, 0] for _ in range(CONTACTS)]   # the frame's contacts
         self.dirs = 0               # the direction bits the stick holds
         self.angle = 0              # the stick's angle, degrees, 0 right, 90 up
         self.mag = 0                # ...and how far, thousandths of its travel
         self._src = None            # the input source it presses through
         self._owe = 0               # buttons lifted before a merge saw them down
-        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
+        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
         self._asked = -9            # frames_drawn when a surface last drew a game (`place`)
@@ -180,6 +216,12 @@ class TouchPad:
         self.b = [0, 0, 0, 0]
         self.pause = [0, 0, 0, 0]
         self._gap = 0
+        # The other buttons' pills: the ones standing (a bit each, by its
+        # place in PILLS), their rects, and each word's width and the height.
+        self.pills = 0
+        self._pill = [[0, 0, 0, 0] for _ in PILLS]
+        self._word_w = [0] * len(PILLS)
+        self._word_h = 0
         self._retained = None       # the WM's retained_n, bound at the first paint
         self._letters = [None, 0, 0, 0, 0]    # look_gen, scale, B's and A's widths, height
         # Its geometry as moy_tpad takes it, the stick's answer, the front's
@@ -193,12 +235,8 @@ class TouchPad:
     # -- when it shows -----------------------------------------------------
 
     def available(self):
-        """Whether this console offers the pad: a declared touch input and
-        no page pad of its own."""
-        ws = self.ws
-        if ws.soft_keyboard:
-            return False
-        kinds = ws.input_kinds
+        """Whether this console offers the pad: a declared touch input."""
+        kinds = self.ws.input_kinds
         if not kinds:
             return False
         for source in kinds:
@@ -225,7 +263,7 @@ class TouchPad:
     def sync(self):
         """Wanted or not as the inputs say, the change applied once."""
         on = ((self.available() and (_ui.input_kind() == "touch" or not self.keys_seen))
-              or (self.mouse and not self.ws.soft_keyboard))
+              or self.mouse)
         if on == self.on:
             return
         self.on = on
@@ -245,14 +283,16 @@ class TouchPad:
         """Whether it stands painted into every retained buffer as it
         shows, with no finger on it the kernel's front cannot take: the
         glass around the game holds it as it is, so the front may draw the
-        game alone and keep that glass, taking a held stick, A or B with it
-        where it draws the pad (`fronts`). A press the front does not take
-        gives the console the frame back (native/moy_play's front)."""
+        game alone and keep that glass, taking a held stick, A, B or pill
+        with it where it draws the pad (`fronts`). A press the front does
+        not take (pause, Start's pill) gives the console the frame back
+        (native/moy_play's front)."""
         if not self.shows():
             return False
         g = self.grab
         sec = self._sec
-        if g == G_PAUSE or sec[G_PAUSE] or self._owe or not self.fronts():
+        if (g == G_PAUSE or g == G_START or sec[G_PAUSE] or sec[G_START] or self._owe
+                or not self.fronts()):
             if g != G_NONE:
                 return False
             for cid in sec:
@@ -310,6 +350,12 @@ class TouchPad:
         hint = cart.get("input") if cart else None
         return not hint or "buttons" in hint
 
+    def listed(self):
+        """The other buttons the game beside it lists in its "buttons", a
+        bit each by its place in PILLS."""
+        cart = self.ws.cart
+        return ((cart.get("buttons") or 0) >> _PILL_BIT) & 0x3F if cart else 0
+
     def place(self, where, bg, ax, ay, aw, ah, gx, gy, gw, gh):
         """A surface draws a game this frame: `where` BESIDE the game rect
         (gx, gy, gw, gh) inside the area (ax, ay, aw, ah), or in a ROW that
@@ -320,9 +366,10 @@ class TouchPad:
             return False
         k = self._key
         full = self.buttons()
+        listed = self.listed() if full and where == BESIDE else 0
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
                 or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
-                or k[10] != full):
+                or k[10] != full or k[11] != listed):
             k[0] = where
             k[1] = ax
             k[2] = ay
@@ -334,6 +381,7 @@ class TouchPad:
             k[8] = gh
             k[9] = bg
             k[10] = full
+            k[11] = listed
             self.full = full
             self.bg = bg
             self.let_go()
@@ -376,23 +424,125 @@ class TouchPad:
         p = self.pause
         i = 0
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
-                  self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2]):
+                  self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
+                  self.pills, self._pill[0][3]):
             g[i] = v
             i += 1
+        for r in self._pill:
+            g[i] = r[0]
+            g[i + 1] = r[1]
+            g[i + 2] = r[2]
+            i += 3
         tpad_geo(g)
 
     def _lay(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
         pm = self.per_mm()
         m = self._gap = max(2, int(GAP_MM * pm))
         tap = int(MIN_TAP_MM * pm + 0.999)
+        under = False
         if where == ROW:
             lx, ly, lw, lh = ax, ay, ah, ah
             rw = min(aw - ah - m, int((PAUSE_MM + 2 * BTN_MM + 4 * GAP_MM) * pm))
             rx, ry, rh = ax + aw - rw, ay, ah
+        elif ay + ah - gy - gh > gx - ax:
+            # under a game as wide as the area (a glass held upright): the
+            # stick at the left of the room below, as wide as it needs, and
+            # the buttons in the rest
+            lx, ly, lw, lh = ax, gy + gh, min(aw // 2, int(STICK_MM * pm) + 2 * m), ay + ah - gy - gh
+            rx, ry, rw, rh = lx + lw, ly, aw - lw, lh
+            under = True
         else:
             lx, ly, lw, lh = ax, ay, gx - ax, ah
             rx, ry = gx + gw, ay
             rw, rh = ax + aw - rx, ah
+        # the pills the cart lists, then the controls in the room they
+        # leave; where that does not hold them all, Select and Start alone,
+        # then none
+        want = self._key[11]
+        while True:
+            hl, hr = self._lay_pills(want, under, ax, aw, lx, ly, lw, rx, ry, rw, m, tap)
+            self._lay_controls(where, under, ax, aw, lx, ly + hl, lw, lh - hl,
+                               rx, ry + hr, rw, rh - hr, pm, m, tap)
+            if self.fits or not want:
+                break
+            want = want & _SELECT_START if want & ~_SELECT_START else 0
+        self.pills = want if self.fits else 0
+
+    def _lay_pills(self, want, under, ax, aw, lx, ly, lw, rx, ry, rw, m, tap):
+        """The pills `want` in rows at the top of the pad's room, a finger
+        high and as wide as their words: the heights they take over the
+        stick and over A and B."""
+        if not want:
+            return 0, 0
+        pill = self._pill
+        ww = self._word_w
+        was = _ui.print_face("ui")
+        for i in range(len(PILLS)):
+            ww[i], self._word_h = _ui.print_size(_PILL_WORDS[i], 1)
+            pill[i][2] = max(tap, ww[i] + 2 * m) if want >> i & 1 else 0
+            pill[i][3] = tap
+        if was is not None:
+            _ui.print_font(was)
+        if not under:
+            return (self._flow(_BESIDE_L, lx + m, lw - 2 * m, ly + m, m, tap) * (tap + m),
+                    self._flow(_BESIDE_R, rx + m, rw - 2 * m, ry + m, m, tap) * (tap + m))
+        wl = self._span(_UNDER_L, m)
+        wm = self._span(_UNDER_M, m)
+        wr = self._span(_UNDER_R, m)
+        y = ly + m
+        if (wl + m if wl else 0) + wm + (wr + m if wr else 0) <= aw - 2 * m:
+            # one row: Select and Start in the middle of what L and the
+            # right-hand pills leave
+            x0 = self._run(_UNDER_L, ax + m, y, m)
+            x1 = ax + aw - m - wr
+            self._run(_UNDER_R, x1, y, m)
+            self._run(_UNDER_M, x0 + (x1 - x0 - wm) // 2, y, m)
+            n = 1
+        else:
+            n = self._flow(_UNDER_L + _UNDER_M + _UNDER_R, ax + m, aw - 2 * m, y, m, tap)
+        return n * (tap + m), n * (tap + m)
+
+    def _span(self, group, m):
+        """The width `group`'s standing pills take side by side."""
+        w = 0
+        for i in group:
+            pw = self._pill[i][2]
+            if pw:
+                w += pw + (m if w else 0)
+        return w
+
+    def _run(self, group, x, y, m):
+        """`group`'s standing pills side by side from (x, y): the x after
+        them and their gap."""
+        for i in group:
+            r = self._pill[i]
+            if r[2]:
+                r[0] = x
+                r[1] = y
+                x += r[2] + m
+        return x
+
+    def _flow(self, group, x, w, y, m, tap):
+        """`group`'s standing pills in rows `w` wide from (x, y), each row
+        centred: the rows it took."""
+        rows = 0
+        row = []
+        for i in group:
+            if not self._pill[i][2]:
+                continue
+            if row and self._span(row + [i], m) > w:
+                self._run(row, x + (w - self._span(row, m)) // 2, y + rows * (tap + m), m)
+                rows += 1
+                row = []
+            row.append(i)
+        if row:
+            self._run(row, x + (w - self._span(row, m)) // 2, y + rows * (tap + m), m)
+            rows += 1
+        return rows
+
+    def _lay_controls(self, where, under, ax, aw, lx, ly, lw, lh, rx, ry, rw, rh, pm, m, tap):
+        """The stick in (lx, ly, lw, lh), and A, B and pause in (rx, ry, rw,
+        rh)."""
         z = self.zone
         z[0] = lx
         z[1] = ly
@@ -401,11 +551,21 @@ class TouchPad:
         d = min(int(STICK_MM * pm), lw - 2 * m, lh - 2 * m)
         bd = min(int(BTN_MM * pm), rh - 2 * m, rw - 2 * m)
         pd = max(tap, int(PAUSE_MM * pm))
+        if where == BESIDE and 2 * min(bd * 5 // 8, (rw - bd) // 2 - m) < bd:
+            # B over A (a narrow band): the pair under pause in the band's height
+            bd = min(bd, (rh - pd - 3 * m) * 4 // 9)
         if not self.full:
-            # pause alone, at the right band's top or the row's right end
+            # pause alone, at the right band's top, the row's right end, or
+            # the middle of the room under the game
             self.fits = rw >= pd + 2 * m and rh >= pd + 2 * m
             y = ry + (rh - pd) // 2 if where == ROW else ry + m
-            _put(self.pause, rx + rw - m - pd if where == ROW else rx + (rw - pd) // 2, y, pd, pd)
+            if where == ROW:
+                x = rx + rw - m - pd
+            elif under:
+                x = ax + (aw - pd) // 2
+            else:
+                x = rx + (rw - pd) // 2
+            _put(self.pause, x, y, pd, pd)
             return
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= pd + 2 * m)
@@ -431,10 +591,11 @@ class TouchPad:
         cy = min(max(ry + rh * 3 // 5, ry + m + pd + 2 * m + bd), ry + rh - m - bd)
         _put(self.pause, cx - pd // 2, ry + m, pd, pd)
         off = bd * 5 // 8
-        if rw >= 2 * off + bd + 2 * m:
+        side = min(off, (rw - bd) // 2 - m)    # B and A apart across the band
+        if 2 * side >= bd:
             # B up and left, A down and right, as on a pad
-            _put(self.b, cx - off - bd // 2, cy - bd // 3 - bd // 2, bd, bd)
-            _put(self.a, cx + off - bd // 2, cy + bd // 3 - bd // 2, bd, bd)
+            _put(self.b, cx - side - bd // 2, cy - bd // 3 - bd // 2, bd, bd)
+            _put(self.a, cx + side - bd // 2, cy + bd // 3 - bd // 2, bd, bd)
         else:
             _put(self.b, cx - bd // 2, cy - off - bd // 2, bd, bd)
             _put(self.a, cx - bd // 2, cy + off - bd // 2, bd, bd)
@@ -494,7 +655,7 @@ class TouchPad:
         buf = self._cbuf
         n = ws.input.contacts(ws.pointer, buf)
         sec = self._sec
-        for g in range(G_STICK, G_PAUSE + 1):
+        for g in range(G_STICK, _CONTROLS):
             cid = sec[g]
             if not cid:
                 continue
@@ -532,8 +693,8 @@ class TouchPad:
             self._changed()
 
     def _control_at(self, px, py):
-        """The control a press at (px, py) lands on, G_NONE for none
-        (moy_tpad's one answer, the kernel's front's too)."""
+        """The control a press at (px, py) lands on, a pill's among them,
+        G_NONE for none (moy_tpad's one answer, the kernel's front's too)."""
         return tpad_at(px, py)
 
     def _grip(self, g, px, py, held):
@@ -545,6 +706,8 @@ class TouchPad:
             self._press("a")
         elif g == G_B:
             self._press("b")
+        elif g >= G_PILL:
+            self._press(PILLS[g - G_PILL])
         elif g == G_STICK:
             self._ox = px
             self._oy = py
@@ -561,6 +724,8 @@ class TouchPad:
             self._lift("a", 1)
         elif g == G_B:
             self._lift("b", 2)
+        elif g >= G_PILL:
+            self._lift(PILLS[g - G_PILL], 4 << (g - G_PILL))
         elif g == G_PAUSE and tpad_at(px, py) == G_PAUSE:
             self.let_go()
             ws = self.ws
@@ -616,6 +781,13 @@ class TouchPad:
             s.set_button("a", False)
         if owe & 2:
             s.set_button("b", False)
+        owe >>= 2
+        i = 0
+        while owe:
+            if owe & 1:
+                s.set_button(PILLS[i], False)
+            owe >>= 1
+            i += 1
 
     def _stick(self, dx, dy):
         """The knob `dx`, `dy` from the press's origin: clamped to its
@@ -647,7 +819,7 @@ class TouchPad:
         """Every control up, the knob home: the pad hidden, moved or left."""
         self.grab = G_NONE
         sec = self._sec
-        for g in range(G_STICK, G_PAUSE + 1):
+        for g in range(G_STICK, _CONTROLS):
             sec[g] = 0
         self.kx = self.ky = 0
         self.mag = 0
@@ -717,6 +889,12 @@ class TouchPad:
                          hot, w)
             self._button(cv, self.a, ox, oy, 1, g == G_A or sec[G_A], bg, fill, edge, ink,
                          hot, w)
+            if self.pills:
+                lit = 0
+                for i in range(len(PILLS)):
+                    if g == G_PILL + i or sec[G_PILL + i]:
+                        lit |= 1 << i
+                self._pills(cv, ox, oy, lit, bg, fill, edge, ink, hot, w)
         x, y, s, _h = self.pause
         x -= ox
         y -= oy
@@ -727,6 +905,24 @@ class TouchPad:
         bh = s * 2 // 5
         cv.rect(x + s // 2 - bw - bw // 2, y + (s - bh) // 2, bw, bh, ink)
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
+
+    def _pills(self, cv, ox, oy, lit, bg, fill, edge, ink, hot, w):
+        """The standing pills, each its word in the theme's face, the ones
+        in `lit` (a bit each) as a finger's hold shows them."""
+        was = _ui.print_face("ui")
+        th = self._word_h
+        for i in range(len(PILLS)):
+            if not self.pills >> i & 1:
+                continue
+            x, y, pw, ph = self._pill[i]
+            x -= ox
+            y -= oy
+            cv.rect(x, y, pw, ph, bg)
+            cv.rrect(x, y, pw, ph, ph // 2, hot if lit >> i & 1 else fill, edge, w)
+            cv.print_scaled(_PILL_BYTES[i], x + (pw - self._word_w[i]) // 2, y + (ph - th) // 2,
+                            ink, 1)
+        if was is not None:
+            _ui.print_font(was)
 
     def _ground(self, cv, cx, cy, bg, fill, edge, w):
         """The stick's ring around (cx, cy) of `cv`, no knob."""
@@ -760,6 +956,11 @@ class TouchPad:
             tpad_face(F_B + lit, 2, buf, st, dx, dy)
             self._button(cv, self.a, ox, oy, 1, lit, bg, fill, edge, ink, hot, w)
             tpad_face(F_A + lit, 2, buf, st, dx, dy)
+            if self.pills:
+                self._pills(cv, ox, oy, 0x3F if lit else 0, bg, fill, edge, ink, hot, w)
+                for i in range(len(PILLS)):
+                    if self.pills >> i & 1:
+                        tpad_face(F_PILL + 2 * i + lit, 2, buf, st, dx, dy)
 
     def arm_front(self, on=True):
         """The kernel's front takes a game beside it (`on`): whether it
@@ -768,12 +969,13 @@ class TouchPad:
         beside a full-screen game (`still`, `fronts`)."""
         k = self._kept
         k[0] = self.grab
-        for g in range(G_STICK, G_PAUSE + 1):
+        n = _CONTROLS - 1
+        for g in range(G_STICK, _CONTROLS):
             k[g] = self._sec[g]
-            k[4 + g] = self._sx[g]
-            k[8 + g] = self._sy[g]
+            k[n + g] = self._sx[g]
+            k[2 * n + g] = self._sy[g]
         for i in range(7):
-            k[13 + i] = getattr(self, _HELD[i])
+            k[3 * n + 1 + i] = getattr(self, _HELD[i])
         return tpad_hand(1 if on and self.still() and self.fronts() else 0, k) == 1
 
     def from_front(self):
@@ -784,12 +986,13 @@ class TouchPad:
         if tpad_hand(0, k) != 1:
             return
         self.grab = k[0]
-        for g in range(G_STICK, G_PAUSE + 1):
+        n = _CONTROLS - 1
+        for g in range(G_STICK, _CONTROLS):
             self._sec[g] = k[g]
-            self._sx[g] = k[4 + g]
-            self._sy[g] = k[8 + g]
+            self._sx[g] = k[n + g]
+            self._sy[g] = k[2 * n + g]
         for i in range(7):
-            setattr(self, _HELD[i], k[13 + i])
+            setattr(self, _HELD[i], k[3 * n + 1 + i])
         self._changed()
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w):

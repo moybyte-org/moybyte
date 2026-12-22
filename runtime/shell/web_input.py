@@ -21,13 +21,10 @@ from ticks import _ticks_ms
 # sixteen, since a gamepad held at the page presses X, Y, Select and Start
 # as a board's does.
 BUTTON_NAMES = InputTable.BUTTONS
-# The input source a page's on-screen gamepad writes (a hold's "src"); every
+# The source a gamepad held at the browser writes (the Gamepad API, a hold's
+# "src"): it is an input while one is connected (the `gamepad` event). Every
 # other hold is the page keyboard's, the table's "local".
-PAD_SOURCE = "pad"
-# The source a gamepad held at the browser writes (the Gamepad API): it is
-# an input while one is connected (the `gamepad` event).
 GAMEPAD_SOURCE = "gamepad"
-PAD_SOURCES = (PAD_SOURCE, GAMEPAD_SOURCE)
 
 
 def apply_ws_text(payload, apply):
@@ -206,10 +203,9 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
       {"type":"pan","dx":..,"dy":..} -> trackball nudge (on_pan)
       {"type":"press","name":..}     -> one-shot button press (on_press)
       {"type":"hold","name":..,"down":bool} -> held button (on_hold, else input.set_button)
-      {"type":"hold",...,"src":"pad"} -> the same from the page's on-screen
-                                        gamepad, written to the "pad" source;
-                                        "src":"gamepad" from a gamepad held at
-                                        the browser, to that source
+      {"type":"hold",...,"src":"gamepad"} -> the same from a gamepad held
+                                        at the browser, written to the
+                                        "gamepad" source
       {"type":"kd","code":..,"mods":..} -> a desk keyboard's key down: its
                                         code and modifiers (on_key_down)
       {"type":"kd",...,"rep":1}      -> the browser's repeat of a key held
@@ -293,7 +289,7 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
                     # not the keyboard, becomes the input in use.
                     down = bool(ev.get("down"))
                     src = ev.get("src")
-                    src = src if src in PAD_SOURCES else None
+                    src = src if src == GAMEPAD_SOURCE else None
                     if on_hold is not None:
                         if src is None:
                             on_hold(name, down)
@@ -306,7 +302,7 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
             elif t == "key":
                 code = ev.get("code")
                 src = ev.get("src")
-                if not (isinstance(code, int) and 0 <= code <= 0xFF) or src in PAD_SOURCES:
+                if not (isinstance(code, int) and 0 <= code <= 0xFF) or src == GAMEPAD_SOURCE:
                     pass
                 elif on_key is not None:
                     on_key(code)
@@ -374,45 +370,3 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
                     on_paste(text)
         except Exception:  # noqa: BLE001 -- one bad event must not drop the batch
             pass
-
-
-# SPEC.md 7.3's buttons after `run`, at their indices 7 to 12: the soft
-# controls a page draws for a cart whose "buttons" lists them.
-_PAD_EXTRA = ("x", "y", "l", "r", "select", "start")
-_EXTRA_OF = {}
-
-
-def effective_buttons(ws):
-    """The buttons past A and B the running cart lists in its "buttons", in
-    SPEC.md 7.3's order, while it owns the keys (as `effective_input_kinds`);
-    None for none. One tuple per mask, so a frame that asks builds nothing."""
-    try:
-        if ws is not None and ws.wm.keys_to_cart():
-            cart = getattr(ws, "cart", None)
-            mask = (cart.get("buttons") or 0) >> 7 if cart else 0
-            if mask:
-                got = _EXTRA_OF.get(mask)
-                if got is None:
-                    got = _EXTRA_OF[mask] = tuple(
-                        n for i, n in enumerate(_PAD_EXTRA) if mask >> i & 1)
-                return got
-    except Exception:  # noqa: BLE001 -- a hint failure shows no extra control
-        pass
-    return None
-
-
-def effective_input_kinds(ws):
-    """The manifest input hint (#42 Thread 3), but only while the RUNNING cart
-    actually owns the keyboard (wm.keys_to_cart: fullscreen play / the focused
-    game window). Any system surface -- Editor, launcher, Settings -- needs
-    the FULL control set: the Code tab is exactly where the phone's soft-
-    keyboard summon matters, and gating it by the open cart's hint hid the
-    ⌨ button the moment a buttons-only game was opened for CHANGE. Shared by
-    both web transports so host and device can't drift."""
-    try:
-        if ws is not None and ws.wm.keys_to_cart():
-            cart = getattr(ws, "cart", None)
-            return cart.get("input") if cart else None
-    except Exception:  # noqa: BLE001 -- a hint failure just shows every control
-        pass
-    return None

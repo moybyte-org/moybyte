@@ -167,6 +167,37 @@ def board():
             b.cmd("diag 0")
 
 
+FOUND = ("wifi_held", "stack")
+
+
+def _found(board):
+    st = board.state(keys=FOUND, timeout=20)
+    return {k: st.get(k) for k in FOUND}
+
+
+@pytest.fixture(autouse=True)
+def left_as_found(request):
+    """A check on the console leaves the radio's holders and the desk's
+    stack as it found them: the suite shares one board, and a check that
+    left the browser console holding the radio failed every later check
+    that read it. The check that leaked fails at its teardown, naming what
+    it left; the next check is held to what it finds. The start probe goes
+    without: a state read leaves garbage its heap line would count."""
+    if ("board" not in request.fixturenames
+            or request.node.name == "test_perf_start_probe"):
+        yield
+        return
+    b = request.getfixturevalue("board")
+    before = _found(b)
+    yield
+    after = _found(b)
+    moved = ["%s %r (found %r)" % (k, after[k], before[k]) for k in FOUND
+             if after[k] != before[k]]
+    if moved:
+        pytest.fail("%s left the console other than it found it: %s"
+                    % (request.node.name, "; ".join(moved)), pytrace=False)
+
+
 CARD_OFF = "the card is turned off in Settings"
 # Use SD card as the board keeps it (moy_kernel.card): read once a session,
 # where a check that needs the card first asks.

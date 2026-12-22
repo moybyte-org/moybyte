@@ -639,6 +639,18 @@ def test_the_trackball_walks_the_tdeck_row_and_back(tmp_path):
         drv.type_char(ord("y"))                   # a typed key goes back to the prompt
         drv.frame(1 / 30)
         assert app.face.line() == "><xy" and not app.face.in_row()
+        # a completion's candidates are the row: the roll down the band
+        # names picks among them, and the click takes one
+        app.face.set_line("e")
+        app.face.complete()
+        drv.frame(1 / 30)
+        cands = app.face.cands()
+        assert len(cands) > 1
+        roll(0, 1)
+        assert app.face.in_row() and app.face.cands() == cands
+        roll(1, 0)
+        enter()
+        assert app.face.line().strip() == cands[1] and not app.face.cands()
     finally:
         ui_draw.input_kind(kinds[0])
         ui_draw.hint_kind(kinds[1])

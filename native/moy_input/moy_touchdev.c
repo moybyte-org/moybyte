@@ -23,8 +23,10 @@
 // a flag, masked), the track id in x's top nibble where the firmware fills
 // it (0: none). No size.
 //
-// AXS15231: an 11-byte read command, eight bytes back; [0] != 0 is no report,
-// [1] == 0 a release; one contact, no id, no size. Untouched, it answers a constant idle filler, which is
+// AXS15231: an 11-byte read command, AXS_REPORT bytes back; [0] != 0 is no
+// report, [1] the contacts (0 a release, two at most), then 6 bytes a
+// contact as the FT6x36's: x high (the event in bits 7..6), x low, y high, y
+// low and two bytes no size; no id. Untouched, it answers a constant idle filler, which is
 // the lift signal its short hold bound stands on.
 
 #include <string.h>
@@ -40,7 +42,9 @@
 #define GSL_POWER 0xE0
 #define GSL_CLOCK 0xE4
 
-static const uint8_t AXS_READ[11] = {0xb5, 0xab, 0xa5, 0x5a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00};
+#define AXS_REPORT 14
+static const uint8_t AXS_READ[11] = {0xb5, 0xab, 0xa5, 0x5a, 0x00, 0x00, 0x00, AXS_REPORT,
+                                     0x00, 0x00, 0x00};
 
 void moy_touchdev_init(moy_touchdev_t *d, uint8_t kind, uint8_t addr, const moy_touch_map_t *map,
                        bool extrapolate, float damp, int32_t hold_ms) {
@@ -51,7 +55,7 @@ void moy_touchdev_init(moy_touchdev_t *d, uint8_t kind, uint8_t addr, const moy_
     d->map = *map;
     d->fb_status = -1;
     moy_touch_held_init(&d->held, extrapolate, map->w, map->h, damp, hold_ms);
-    uint8_t max = kind == MOY_TOUCH_FT6X36 ? 2 : (kind == MOY_TOUCH_AXS ? 1 : MOY_TOUCH_CONTACTS);
+    uint8_t max = kind == MOY_TOUCH_FT6X36 || kind == MOY_TOUCH_AXS ? 2 : MOY_TOUCH_CONTACTS;
     moy_touch_set_init(&d->set, max, (map->w + map->h) / 8);
 }
 
@@ -72,11 +76,11 @@ static int reg8_write(const moy_i2c_t *bus, uint8_t reg, const uint8_t *src, siz
     return bus->write(bus->ctx, 0x40, w, n + 1);
 }
 
-static int axs_read(const moy_touchdev_t *d, const moy_i2c_t *bus, uint8_t out[8]) {
+static int axs_read(const moy_touchdev_t *d, const moy_i2c_t *bus, uint8_t out[AXS_REPORT]) {
     if (bus->write(bus->ctx, d->addr, AXS_READ, sizeof(AXS_READ)) != 0) {
         return -1;
     }
-    return bus->read(bus->ctx, d->addr, out, 8);
+    return bus->read(bus->ctx, d->addr, out, AXS_REPORT);
 }
 
 // The FT6x36's report: TD_STATUS (the touch count in its low nibble) then 6
@@ -93,7 +97,7 @@ static int ft_read(const moy_touchdev_t *d, const moy_i2c_t *bus, uint8_t out[5]
 }
 
 void moy_touchdev_probe(moy_touchdev_t *d, const moy_i2c_t *bus) {
-    uint8_t b[8];
+    uint8_t b[AXS_REPORT];
     switch (d->kind) {
         case MOY_TOUCH_FT6X36:
             if (d->addr == 0) {
@@ -366,22 +370,43 @@ static int gsl_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *ra
     return MOY_RAW_POINT;
 }
 
-static int axs_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw) {
+// Up to two contacts of 6 bytes from `q`, the FT6x36's layout (the AXS15231
+// shares it): a lifted one, or one with no event, is none. `ids` reads the
+// track id and the size the FT6x36 carries; the AXS has neither.
+static int six_byte_points(const uint8_t *q, uint8_t touches, bool ids, moy_touch_raw_t *raw,
+                           uint8_t *n) {
+    if (touches == 0 || touches > 2) {      // none, or noise
+        return MOY_RAW_UP;
+    }
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < touches; i++, q += 6) {
+        uint8_t ev = q[0] >> 6;
+        if (ev == 1 || ev == 3) {           // lifted, or no event
+            continue;
+        }
+        raw[k].x = ((q[0] & 0x0F) << 8) | q[1];
+        raw[k].y = ((q[2] & 0x0F) << 8) | q[3];
+        raw[k].size = ids ? (uint16_t)(((q[5] >> 4) << 8) | q[4]) : MOY_TOUCH_SIZE_NONE;
+        raw[k].chip_id = ids ? q[2] >> 4 : MOY_TOUCH_ID_NONE;
+        k++;
+    }
+    if (k == 0) {
+        return MOY_RAW_UP;
+    }
+    *n = k;
+    return MOY_RAW_POINT;
+}
+
+static int axs_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw,
+                         uint8_t *n) {
     uint32_t t0 = bus->us(bus->ctx);
-    uint8_t b[8];
+    uint8_t b[AXS_REPORT];
     int rc = axs_read(d, bus, b);
     stat(d, bus, t0, 0, rc == 0 ? b[0] : -1);
     if (rc != 0 || b[0] != 0) {
         return MOY_RAW_NONE;
     }
-    if (b[1] == 0) {
-        return MOY_RAW_UP;
-    }
-    raw->x = ((b[2] & 0x0F) << 8) | b[3];
-    raw->y = ((b[4] & 0x0F) << 8) | b[5];
-    raw->size = MOY_TOUCH_SIZE_NONE;
-    raw->chip_id = MOY_TOUCH_ID_NONE;
-    return MOY_RAW_POINT;
+    return six_byte_points(&b[2], b[1], false, raw, n);
 }
 
 static int ft_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t *raw,
@@ -394,28 +419,7 @@ static int ft_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t
     if (rc != 0) {
         return MOY_RAW_NONE;
     }
-    uint8_t touches = b[0] & 0x0F;
-    if (touches == 0 || touches > 2) {      // none, or noise
-        return MOY_RAW_UP;
-    }
-    uint8_t k = 0;
-    for (uint8_t i = 0; i < touches; i++) {
-        const uint8_t *q = &b[1 + 6 * i];
-        uint8_t ev = q[0] >> 6;
-        if (ev == 1 || ev == 3) {           // lifted, or no event
-            continue;
-        }
-        raw[k].x = ((q[0] & 0x0F) << 8) | q[1];
-        raw[k].y = ((q[2] & 0x0F) << 8) | q[3];
-        raw[k].size = (uint16_t)(((q[5] >> 4) << 8) | q[4]);
-        raw[k].chip_id = q[2] >> 4;
-        k++;
-    }
-    if (k == 0) {
-        return MOY_RAW_UP;
-    }
-    *n = k;
-    return MOY_RAW_POINT;
+    return six_byte_points(&b[1], b[0] & 0x0F, true, raw, n);
 }
 
 void moy_touchdev_pass(moy_touchdev_t *d, const moy_i2c_t *bus) {
@@ -446,7 +450,7 @@ void moy_touchdev_pass(moy_touchdev_t *d, const moy_i2c_t *bus) {
             rv = ft_pass_read(d, bus, raw, &n);
             break;
         default:
-            rv = axs_pass_read(d, bus, raw);
+            rv = axs_pass_read(d, bus, raw, &n);
             break;
     }
     if (rv == MOY_RAW_UP) {

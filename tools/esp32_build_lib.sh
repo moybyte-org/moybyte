@@ -714,6 +714,16 @@ moybyte_patch_fatfs_close() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_close.py" "${MPY_DIR}" || exit 1
 }
 
+# A FAT listing skips a name that is not text: a file named in another
+# script, or a damaged directory entry, no longer ends os.listdir for its
+# whole folder with a UnicodeError the callers' OSError guards let through.
+# tools/patch_fatfs_names.py is the patch; all-or-nothing, idempotent. Every
+# board that carries FAT takes it.
+moybyte_patch_fatfs_names() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_names.py" "${MPY_DIR}" || exit 1
+}
+
 # A native function raises where bytecode raises, and names its line: a cart
 # function that reads an unbound local (a global it forgot to declare) raises
 # NameError instead of faulting the board on a NULL object, and an error in
@@ -728,6 +738,17 @@ moybyte_patch_native_lines() {
 moybyte_patch_slice_store() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}" || exit 1
+}
+
+# The stack check keeps a reserve under a task's deepest Python frame for the
+# C that frame calls: a recursion at its limit raises with room for the
+# exception to be printed, a collect and a store read, where the port's margin
+# left the VM task about 100 bytes and the board reset on a stack overflow.
+# tools/patch_stack_margin.py is the patch and the measurements;
+# all-or-nothing, idempotent. Every board takes it.
+moybyte_patch_stack_margin() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_stack_margin.py" "${MPY_DIR}" || exit 1
 }
 
 # A hash map grows while a quarter of its slots are still free: stock grows
@@ -893,6 +914,18 @@ moybyte_patch_gc_grow_step() {
 moybyte_patch_gc_shrink_tail() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_shrink_tail.py" "${MPY_DIR}" || exit 1
+}
+
+# A big request grows an area of its own. A request a collect cannot place
+# grows an area of the step, whose free tail the session's next small
+# requests fill before any collect, and one of them that lives keeps the
+# whole growth after the big object dies (#389). tools/patch_gc_solo.py gives
+# a request of MOYBYTE_GC_SOLO_MIN (mpconfigboard.h) or more an area of its
+# own size that no smaller request is placed in, which the sweep then frees
+# whole; a board that defines nothing keeps the stock growth.
+moybyte_patch_gc_solo() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_solo.py" "${MPY_DIR}" || exit 1
 }
 
 # The mark's bounds check. A split heap finds the area of every word the mark

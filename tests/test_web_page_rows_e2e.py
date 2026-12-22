@@ -172,7 +172,7 @@ def test_an_iphone_s_menu_says_how_to_get_full_screen(tmp_path):
         p.terminate()
 
 
-_RECTS = ("(function(){var o={};['cv','joy','bb','ba','kb','bh'].forEach(function(id){"
+_RECTS = ("(function(){var o={};['cv'].forEach(function(id){"
           "var r=document.getElementById(id).getBoundingClientRect();"
           "if(r.width&&r.height)o[id]=[r.left,r.top,r.right,r.bottom];});"
           "o.vw=innerWidth;o.vh=innerHeight;return '%s '+JSON.stringify(o);})()")
@@ -184,8 +184,8 @@ _INSETS = ("document.documentElement.style.cssText += '--sa-t:%dpx;--sa-r:%dpx;-
                          ids=["portrait", "landscape"])
 def test_the_home_screen_app_keeps_out_of_the_notch_and_the_home_bar(tmp_path, device, insets):
     """Opened from the Home Screen the page runs under the notch and the
-    home bar (viewport-fit=cover): the canvas and every control stay inside
-    the safe area."""
+    home bar (viewport-fit=cover): the canvas, which is the whole console
+    and its touch pad, stays inside the safe area and fills it."""
     p, base = _where("site", tmp_path)
     try:
         t, r, b, left = insets
@@ -198,37 +198,37 @@ def test_the_home_screen_app_keeps_out_of_the_notch_and_the_home_bar(tmp_path, d
         for name, (x0, y0, x1, y1) in rects.items():
             assert x0 >= left - 0.5 and y0 >= t - 0.5, (name, rects)
             assert x1 <= vw - r + 0.5 and y1 <= vh - b + 0.5, (name, rects)
-        assert {"cv", "joy", "ba", "bb"} <= set(rects), rects
+        x0, y0, x1, y1 = rects["cv"]
+        assert (vw - r - left) - (x1 - x0) <= 2 and (vh - t - b) - (y1 - y0) <= 2, rects
     finally:
         p.terminate()
 
 
-_GUARDS = ("(function(){var o={};['cv','joy','ba','bb','ctl'].forEach(function(id){"
+_GUARDS = ("(function(){var o={};['cv'].forEach(function(id){"
            "var c=getComputedStyle(document.getElementById(id));"
            "o[id]=[c.touchAction,c.userSelect||c.webkitUserSelect,c.webkitTouchCallout||'none'];});"
            "o.html=getComputedStyle(document.documentElement).touchAction;"
            "function tap(el){var t=new Touch({identifier:1,target:el,clientX:1,clientY:1});"
            "var e=new TouchEvent('touchend',{bubbles:true,cancelable:true,touches:[],"
            "changedTouches:[t]});el.dispatchEvent(e);return e.defaultPrevented;}"
-           "var a=document.getElementById('ba');o.first=tap(a);o.second=tap(a);"
+           "var a=document.getElementById('cv');o.first=tap(a);o.second=tap(a);"
            "var s=new Event('selectstart',{bubbles:true,cancelable:true});"
-           "document.getElementById('joy').dispatchEvent(s);o.select=s.defaultPrevented;"
+           "document.getElementById('cv').dispatchEvent(s);o.select=s.defaultPrevented;"
            "var g=new Event('gesturestart',{bubbles:true,cancelable:true});"
            "document.dispatchEvent(g);o.pinch=g.defaultPrevented;"
            "return 'GUARDS '+JSON.stringify(o);})()")
 
 
-def test_the_controls_never_zoom_or_select(tmp_path):
-    """A double tap on A or B never zooms the page, a long press on the
-    stick or the canvas selects nothing, and a pinch is refused: the play
-    surfaces take every touch."""
+def test_the_canvas_never_zooms_or_selects(tmp_path):
+    """A double tap on the canvas (the console's A or B, drawn in it) never
+    zooms the page, a long press on it selects nothing, and a pinch is
+    refused: the canvas takes every touch."""
     p, base = _where("site", tmp_path)
     try:
         _out, js = _iphone(tmp_path, "guards", base, "?dev=1",
                            [{"wait": 2500}, {"js": _GUARDS}])
         g = _tagged(js, "GUARDS")
-        for el in ("cv", "joy", "ba", "bb", "ctl"):
-            assert g[el][0] == "none" and g[el][1] == "none", (el, g)
+        assert g["cv"][0] == "none" and g["cv"][1] == "none", g
         assert g["html"] == "pan-x pan-y", g
         assert g["first"] is False and g["second"] is True, "the second tap of a double tap"
         assert g["select"] is True and g["pinch"] is True, g
@@ -262,38 +262,8 @@ def test_the_home_screen_app_pairs_with_its_board_and_reaches_the_home(tty_exe, 
         host.end()
 
 
-@pytest.mark.parametrize("device", [IPHONE_L, IPHONE], ids=["landscape", "portrait"])
-def test_the_menu_pad_keeps_out_of_the_browser_s_top_corners(tmp_path, device):
-    """An iPhone's browser lays its own chrome over the page's top corners
-    (full screen's Close, at the top right): the burger and the keyboard
-    summon sit at the bottom of the side margins in landscape, clear of the
-    top 64 pixels, and every control and the canvas stay apart."""
-    p, base = _where("site", tmp_path)
-    try:
-        _out, js = _iphone(tmp_path, "pads", base, "?dev=1",
-                           [{"wait": 2500}, {"js": _RECTS % "RECTS"}, {"page": "pads"}],
-                           init=AS_APP, device=device)
-        rects = _tagged(js, "RECTS")
-        vw, vh = rects.pop("vw"), rects.pop("vh")
-        bh = rects["bh"]
-        assert bh[1] >= 64 and bh[3] <= vh, rects
-        if device is IPHONE_L:
-            assert bh[0] >= vw / 2 and bh[1] >= vh / 2, ("the bottom right", rects)
-            assert rects["kb"][2] <= vw / 2 and rects["kb"][1] >= vh / 2, ("the bottom left", rects)
-            for name in ("joy", "ba", "bb"):
-                assert rects[name][1] >= 48, (name, "under the top corners' band", rects)
-        names = sorted(rects)
-        for i, a in enumerate(names):
-            for b in names[i + 1:]:
-                ra, rb = rects[a], rects[b]
-                apart = ra[2] <= rb[0] or rb[2] <= ra[0] or ra[3] <= rb[1] or rb[3] <= ra[1]
-                assert apart, (a, b, rects)
-    finally:
-        p.terminate()
-
-
 _FS_RECTS = ("new Promise(ok => setTimeout(ok, 1200)).then(() => window.__moyState()).then(s => {"
-             "var o = {}; ['cv','joy','bb','ba','kb','bh'].forEach(function (id) {"
+             "var o = {}; ['cv'].forEach(function (id) {"
              "var r = document.getElementById(id).getBoundingClientRect();"
              "if (r.width && r.height) o[id] = [r.left, r.top, r.right, r.bottom]; });"
              "o.fs = !!(document.fullscreenElement || document.webkitFullscreenElement);"
@@ -310,7 +280,8 @@ def test_an_iphone_s_full_screen_keeps_clear_of_its_strip(tmp_path, init):
     offers it beside Add to Home Screen (the true full screen, with no
     browser bars); full screen, the page keeps the top 50 pixels clear for
     the browser's exit strip and its Close, and leaving it gives them
-    back."""
+    back. The canvas is the whole console: its touch pad's pause, at the
+    top of the band beside a game, is under that strip with it."""
     p, base = _where("site", tmp_path)
     try:
         steps = ([{"wait": 2500}] + web_e2e.menu_pick("Full screen") + [_full(True), {"js": _FS_RECTS % "IN"}]
@@ -322,9 +293,7 @@ def test_an_iphone_s_full_screen_keeps_clear_of_its_strip(tmp_path, init):
         assert "Full screen" in menu and _HOME in menu, menu
         inside, out = _tagged(js, "IN"), _tagged(js, "OUT")
         assert inside["fs"] and inside["page"] and inside["mark"], inside
-        for name in ("cv", "joy", "ba", "bb", "kb", "bh"):
-            if name in inside:
-                assert inside[name][1] >= 50 - 0.5, (name, inside)
+        assert inside["cv"][1] >= 50 - 0.5, inside
         assert not out["fs"] and not out["mark"] and out["cv"][1] < 50, out
     finally:
         p.terminate()

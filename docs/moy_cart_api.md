@@ -592,14 +592,15 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`,
 then a pad's other buttons `x, y, l, r, select, start` (moy-spec SPEC.md 7.3, format level
-4), which a cart lists in its manifest's `"buttons"`: a touch pad draws a control for each
-it lists (the browser page's pills), and `start` reaches only a cart that lists it,
+4), which a cart lists in its manifest's `"buttons"`: the console's touch pad draws a pill
+for each it lists (`runtime/shell/touch_pad.py`, on a touch board and a phone's page alike),
+and `start` reaches only a cart that lists it,
 because it is the console's key. For such a cart, played on an input that has a Select (a
 pad, the touch pad), Start's tap is the game's and Start with Select opens the pause menu,
 as an emulator's does (`Workstation.game_takes_start`); on the T-Deck's keys and a desk
 keyboard Start (Mic, Super) stays the console's, and the game's Start is ENTER, where the
 cart does not read `run` itself (`cart_api.cart_buttons`, which follows the input in use).
-The console's own pause button (the page's menu button, the touch pad's pause) is never the
+The console's own pause button (the touch pad's pause) is never the
 game's. A match carries
 all thirteen (`docs/netplay_v1.md`).
 
@@ -669,11 +670,10 @@ also the single biggest speed lever a port has.
 `"input"` list naming the input groups a cart actually reads — any of `"buttons"`
 (`btn`/`btnp`), `"touch"` (`touch()`), `"keyboard"` (`key`/`keyp`/`textmode`), e.g.
 `"input": ["touch"]` for a touch-only game. It's purely a hint for surfaces that draw
-optional controls (the web view's virtual gamepad + soft-keyboard summon —
-`"buttons"` shows the d-pad + A/B, `"keyboard"` shows the ⌨ toggle; the ☰ console-key
-button always shows, so even a `["touch"]` cart can reach the pause menu — and the
-console's own touch pad beside a game, `runtime/shell/touch_pad.py`, which without
-`"buttons"` is its pause control alone); it changes nothing about
+optional controls (the console's touch pad beside a game, on a touch board and
+on a phone's browser alike, `runtime/shell/touch_pad.py`: `"buttons"` shows the
+stick and A/B, and without it the pad is its pause control alone, so even a
+`["touch"]` cart can reach the pause menu); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
 

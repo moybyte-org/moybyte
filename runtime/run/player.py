@@ -224,7 +224,7 @@ import app_perms as _perms
 # (player_diag), imported by name so a call costs what it did in this file.
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
-                        _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
+                        _Refused, _NoRoom, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
                         _cart_missing, _import_retyped, _out_of_memory, _lua_err_text,
                         _lua_cart_where,
                         _format_newer, _api_newer, needs_notice, touches)
@@ -336,6 +336,7 @@ class Player(PlayerDiag):
         self.front = False           # the run is the kernel loop's foreground
         self._front_want = False      # ...not yet, and the console's frames ask again
         self._stopping = False        # the kernel stops the VM for the run
+        self._stop_again = False      # ...once its load here has found no room
         # (path, say, text): a run the kernel stopped the VM for that failed,
         # which the next start of that cart shows instead of loading it
         # (Pace.reopen_failed).
@@ -1108,6 +1109,39 @@ class Player(PlayerDiag):
                 return False
             if run and self.pace.stop_for(run, cart, info):
                 return True
+        if not run:
+            return self._make_run(ws, project, cart, _rt, 0, plan, chooser, over, t0, h0)
+        # Every way out but a run that plays ends the kernel's, and with it
+        # what the verdict reserved for its load.
+        self._stop_again = False
+        try:
+            ok = self._make_run(ws, project, cart, _rt, run, plan, chooser, over, t0, h0)
+        except Exception as exc:  # noqa: BLE001 -- raised again but for want of room
+            if not (_out_of_memory(exc) and self.pace.stop_makes_room(run)):
+                _moy_play.end(run, _moy_play.END_CRASH)
+                raise
+            self._stop_again = True
+            ok = False
+        if ok:
+            return True
+        if self._stop_again:
+            # The verdict's room was gone by the load: the cart plays with the
+            # VM down, as one the verdict stopped it for, or its question
+            # about the music is asked.
+            self.release_radio()
+            info = _moy_play.info(run)
+            if self.pace.music_keeps_the_vm(run, cart, info):
+                return False
+            if self.pace.stop_for(run, cart, info):
+                return True
+        _moy_play.end(run, _moy_play.END_CRASH)
+        return False
+
+    def _make_run(self, ws, project, cart, _rt, run, plan, chooser, over, t0, h0):
+        """The run itself, once the kernel keeps the VM up for it (`run` its
+        handle, 0 for a Python cart): its world, services and api, its
+        runtime's load or its Python's exec and _init. True when it started."""
+        _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         t_reclaim, t_audio = self._prepare_world(ws, project, cart, t0)
         wifi, net, gpio, console = self._grant_services(ws, project, cart)
         # #350: per-run same-screen assignment (the chooser is player 0, the
@@ -1182,8 +1216,6 @@ class Player(PlayerDiag):
                 self.pace.arm(cart)
                 self.pace.bind(run)
                 self.front = self.pace.take_front()
-            elif run:
-                _moy_play.end(run, _moy_play.END_CRASH)
             return ok
         # A compiled cart (main.mpy) has no source to compile, and a source
         # with its current compiled copy runs the copy (moy_carts.compiled_copy):
@@ -2061,8 +2093,8 @@ class Player(PlayerDiag):
                         fit = _cart_fit(make, cart, room=True)
                     if not reserved or not _fits(fit):
                         _mem.need_end()
-                        raise _Refused(fit_notice(cart.get("title"), fit[:2], fit[2:]),
-                                       _ch.say_title(_ch.SAY_FIT))
+                        raise _NoRoom(fit_notice(cart.get("title"), fit[:2], fit[2:]),
+                                      _ch.say_title(_ch.SAY_FIT))
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's
             # imports serve it. A game has none, and the console's state is
@@ -2119,6 +2151,10 @@ class Player(PlayerDiag):
                 except Exception:  # noqa: BLE001
                     pass
             _mem.need_end()
+            if ((isinstance(exc, _NoRoom) or _out_of_memory(exc))
+                    and self.pace.stop_makes_room(self._run_handle)):
+                self._stop_again = True     # `start` stops the VM for it
+                return False
             self.cart_error = _lua_err_text(exc)
             # a load/syntax or _init error carries its `cart:N:` position, so
             # EDIT drops on the line exactly like a Python SyntaxError (#24) --

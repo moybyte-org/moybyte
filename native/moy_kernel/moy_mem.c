@@ -1304,8 +1304,11 @@ void moy_mem_stats(moy_mem_stats_t *out) {
     out->table_used = M.used;
     for (uint32_t c = 0u; M.caches != NULL && c < MOY_MEM_CACHES; c++) {
         if (M.caches[c].p != 0u) {
+            const cache_t *k = &M.caches[c];
+            size_t held = k->paged && M.ops->held != NULL
+                ? M.ops->held((const void *)k->p, k->n) : k->n;
             out->caches++;
-            out->cache_bytes += M.caches[c].n;
+            out->cache_bytes += (uint32_t)(held > k->n ? held : k->n);
         }
     }
     out->reserved = (uint32_t)reserved(0u);

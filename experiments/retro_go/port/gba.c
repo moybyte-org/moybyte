@@ -30,10 +30,14 @@
 #define SND_RING 8192
 #define RATE 60
 #define BATCH_MAX 4
+#ifndef STATS_FRAMES
+#define STATS_FRAMES 3600
+#endif
 
 static uint16_t g_screen[W * H];
 static char g_rom[64] = "rom.gba";
 static int g_ready;                     // a game loaded
+static const char *g_why = "This ROM did not load.";
 static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_ID_JOYPAD_* bits
 
 // -- the JIT's code: one code mapping, carved into the core's chunks ---------
@@ -104,7 +108,9 @@ static bool exec_publish(void *code, size_t size) {
 
 static void exec_log(gpsp_rv32_log_level level, const char *tag, const char *format,
                      va_list args) {
-    (void)level;
+    if (level < GPSP_RV32_LOG_WARN) {
+        return;                         // its once-a-second counts stay out of the console's log
+    }
     fprintf(stderr, "%s: ", tag);
     vfprintf(stderr, format, args);
     fputc('\n', stderr);
@@ -117,10 +123,19 @@ static const struct gpsp_rv32_platform_ops g_exec = {
 
 // -- the core's environment --------------------------------------------------
 
+// THE BATCH. An update runs the frames its time is worth and shows the last.
+// The core's frameskip is libretro's: it skips a frame's picture when the
+// frontend says its sound is about to run out, which here is every frame of
+// a batch but the last, so a game too heavy to draw sixty times a second
+// still runs sixty, each update drawing once.
+static retro_audio_buffer_status_callback_t g_behind;
+static uint32_t g_emulated, g_shown;    // frames run, and pictures the core drew
+static float g_secs;                    // and over how long
+
 // The core's options, as a frontend's settings would answer them: the JIT
 // where there is one, the core's own BIOS (no BIOS file), the sound at
-// 32768 Hz (the nearer of its two rates to the stream's), no frameskip of
-// its own (update() runs the frames due).
+// 32768 Hz (the nearer of its two rates to the stream's), and its frameskip
+// the frontend's to ask for (THE BATCH).
 static const char *option(const char *key) {
     static const struct {
         const char *key, *value;
@@ -131,7 +146,7 @@ static const char *option(const char *key) {
         {"gpsp_drc", "disabled"},
 #endif
         {"gpsp_bios", "builtin"},      {"gpsp_boot_mode", "game"},
-        {"gpsp_sound_rate", "32768"},  {"gpsp_frameskip", "disabled"},
+        {"gpsp_sound_rate", "32768"},  {"gpsp_frameskip", "auto"},
         {"gpsp_rtc", "auto"},          {"gpsp_rumble", "disabled"},
         {"gpsp_serial", "disabled"},   {"gpsp_color_correction", "disabled"},
         {"gpsp_frame_mixing", "disabled"},
@@ -156,32 +171,53 @@ static bool environment(unsigned cmd, void *data) {
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
         *(bool *)data = false;
         return true;
+    case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK:
+        g_behind = data != NULL ? ((const struct retro_audio_buffer_status_callback *)data)->callback : NULL;
+        return true;
+    case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+        return true;
     default:
         return false;
     }
 }
 
 // -- the picture: 240x160 scaled to the canvas's width, nearest --------------
+//
+// The core hands over each frame it drew; the one an update ends with is
+// scaled, once, after its batch. Three pixels make four and three rows make
+// four, the first of each doubled.
+
+static const uint16_t *g_frame;         // the core's last picture, its own buffer
+static size_t g_pitch;
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data == NULL || w != GW || h != GH) {
         return;                         // a frame the core skipped: the last stays
     }
-    static uint16_t xs[W];
-    static int xs_made;
-    if (!xs_made) {
-        for (int x = 0; x < W; x++) {
-            xs[x] = (uint16_t)(x * GW / W);
-        }
-        xs_made = 1;
-    }
+    g_frame = data;
+    g_pitch = pitch;
+    g_shown++;
+}
+
+static void scale(void) {
+    const uint16_t *last = NULL;
     for (int y = 0; y < SH; y++) {
-        const uint16_t *src = (const uint16_t *)((const uint8_t *)data + (size_t)(y * GH / SH) * pitch);
+        const uint16_t *src = (const uint16_t *)((const uint8_t *)g_frame + (size_t)(y * GH / SH) * g_pitch);
         uint16_t *dst = g_screen + (size_t)(TOP + y) * W;
-        for (int x = 0; x < W; x++) {
-            dst[x] = src[xs[x]];
+        if (src == last) {
+            memcpy(dst, dst - W, W * sizeof *dst);
+            continue;
+        }
+        last = src;
+        for (int x = 0; x < GW; x += 3, dst += 4) {
+            uint16_t a = src[x];
+            dst[0] = a;
+            dst[1] = a;
+            dst[2] = src[x + 1];
+            dst[3] = src[x + 2];
         }
     }
+    g_frame = NULL;
 }
 
 // -- the sound: stereo at the core's rate in, mono at the stream's out -------
@@ -253,6 +289,20 @@ static void rom_limit(void) {
     gpsp_set_rom_buffer_limit(mib < ROM_MIB_MAX ? mib : ROM_MIB_MAX);
 }
 
+// A ROM starts with a branch and Nintendo's logo. A file of zeroes (a failed
+// copy) has neither: the CPU would run it as four million no-ops, which the
+// JIT translates until its cache is full.
+static int rom_has_header(void) {
+    uint8_t head[192];
+    int32_t n = moy_read(g_rom, (int32_t)strlen(g_rom), 0, head, sizeof head);
+    for (int32_t i = 0; i < n; i++) {
+        if (head[i] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // -- the cart's hooks -------------------------------------------------------------
 
 #ifdef __wasm__
@@ -283,12 +333,18 @@ void init(void) {
     retro_set_audio_sample_batch(audio_batch);
     retro_set_input_poll(input_poll);
     retro_set_input_state(input_state);
+    if (!rom_has_header()) {
+        g_why = "This ROM file is empty.";
+        fprintf(stderr, "gba: %s has no header\n", g_rom);
+        return;
+    }
     rom_limit();
     retro_init();
     struct retro_game_info game = {g_rom, NULL, 0, NULL};
     g_ready = retro_load_game(&game);
     if (!g_ready) {
         fprintf(stderr, "gba: %s did not load\n", g_rom);
+        return;
     }
     struct retro_system_av_info av;
     retro_get_system_av_info(&av);
@@ -309,7 +365,22 @@ void update(float dt) {
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (float)n;
     for (int i = 0; i < n; i++) {
+        if (g_behind != NULL) {
+            g_behind(true, 50, i + 1 < n);
+        }
         retro_run();
+    }
+    if (g_frame != NULL) {
+        scale();
+    }
+    // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
+    g_emulated += (uint32_t)n;
+    g_secs += dt;
+    if (g_emulated >= STATS_FRAMES) {
+        fprintf(stderr, "gba: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+                (unsigned)(g_secs * 1000.0f));
+        g_emulated = g_shown = 0;
+        g_secs = 0;
     }
     if (g_snd_n > 0) {
         moy_snd(g_snd, (int32_t)g_snd_n);
@@ -320,7 +391,7 @@ void update(float dt) {
 void draw(void) {
     if (!g_ready) {
         moy_cls(0);
-        moy_print("This ROM did not load.", 22, 4, 4, 8);
+        moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);
         return;
     }
     moy_blit565(g_screen);

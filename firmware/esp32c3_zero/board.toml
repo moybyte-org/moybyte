@@ -228,7 +228,7 @@ headroom_floor_kib = 0
 # admitted against beside the floor ([services]), so the build fails above
 # the pin and, as a ratchet, more than 256 bytes under it until the pin is
 # lowered to the figure.
-static_dram_max = 45976
+static_dram_max = 45160
 
 [serial]
 # The chip's own USB-Serial/JTAG, opened like the XIAO's: both lines HIGH,
@@ -316,6 +316,10 @@ The SPI-panel backend of the S3 handhelds. This board has no panel."""
 [[native.shared.deny]]
 module = "moy_usb"
 why = "The USB host (native/moy_usb): the ESP32-C3 has no OTG controller, and no input table (moy_input is denied)."
+
+[[native.shared.deny]]
+module = "moy_pages"
+why = "No PSRAM, so no page window to map (native/moy_pages/moy_pages.h): the kernel's calls into it are weak, and its ledger counts a cache's own bytes."
 
 [[native.shared.deny]]
 module = "moy_usbdisk"

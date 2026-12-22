@@ -51,6 +51,7 @@ from runtime import os_log
 from runtime import setup_ui
 from runtime import ssh_service
 from runtime.console_osk import K_CHAR, K_ENTER, K_PAGE, K_SHIFT, K_SPACE
+from blocks_helpers import slot_spans
 from ws_helpers import ship_shelf
 
 DT = 1 / 30
@@ -356,13 +357,13 @@ class Journey:
 
     def block_number(self, i):
         """The first argument of row `i` of the Blocks outline, where the
-        row draws it (`BlockEditorUI._slot_spans`) on the row its table
+        row draws it (`BlockEditorUI._seg_layout`) on the row its table
         lays out."""
         u = self.ws.block_ui
         be = u.blocks_ed
         row = be.rows[i]
         b = row.block
-        x0, x1 = u._slot_spans(b, be.slots(b), u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
+        x0, x1 = slot_spans(u, b, u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
         y = u._host.box("lines")[1]
         rh = int(u.s.row_h)
         return (x0, y + i * rh, x1 - x0, rh), "row %d's number" % i

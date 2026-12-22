@@ -269,9 +269,9 @@ names: the manifest field `world`, the extension `moybyte.world` and the
 cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 `RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
 binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
-`modules`; level 13 a pad's other buttons (moy-spec's format level 4: x y l
-r select start, and the manifest's `buttons`); level 14 the OS row
-`moy_code_publish` (a P4 module's published code,
+`modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
+SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 the
+OS row `moy_code_publish` (a P4 module's published code,
 `native/moy_elf/README.md`, Code a module makes); level 15 a module's
 `wasm` (`"browser"`: its wasm module runs in the browser alone). A console
 built before a level reads a cart that needs it as needing a newer firmware.
@@ -2496,7 +2496,9 @@ cart by its title, the `marker` permission and its folder; its window title
 is `name`, else the cart's title; `min_size` is its resize floor; a
 `service` (`"module:Class"`) is built at boot over the app's context and
 handed to the app as its constructor's third argument (Paint's
-`ArtworkService`, the console's `ws.artwork`). The Layer:
+`ArtworkService`, the console's `ws.artwork`); an app with one stays built
+once built, put away (`Layer.put_away`) where another is put back to its
+slot, and reset in place at its next open. The Layer:
 
 ```python
 class MyAppLayer(AppLayer):      # from layers import AppLayer

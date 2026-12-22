@@ -113,6 +113,8 @@ class _FakeBoard:
                         else None)
             self.ram = json.loads(json.dumps(self.row or {}))
             return []
+        if "ws.system.get('web')" in expr:   # at_the_start's browser console check
+            return False
         if expr.startswith("ws._g['_folders']"):
             return sorted([f, f in self.marked] for f in self.store)
         arg = ast.literal_eval(re.search(r"\]\((.*)\)$", expr).group(1))
