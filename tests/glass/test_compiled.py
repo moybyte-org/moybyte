@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_publishes_code, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
@@ -657,6 +657,49 @@ def elf_umode_isolates(board, board_dir):
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+
+
+def elf_publishes_code(board, board_dir):
+    """A P4 module makes code and runs it (native/moy_elf/README.md, Code a
+    module makes): a function rewritten in place and published runs its new
+    bytes every round; two threads storing into one mapping and publishing
+    at once, on both cores, never see stale code nor wedge; code never
+    published, or still being written on the other core, ends the process
+    with an instruction fault (W and X never at once on either core); and a
+    publish outside a mapping is EINVAL. Prints each turn's cost."""
+    import tempfile
+    import time as _time
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    signed = wasm_module.signing_key() is not None
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    out = os.path.join(tmp, "elf_wild.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
+                   signed=signed)
+    _push_folder(board, board_dir, out, root + "/elf_wild.moy")
+    board.pyval(RESCAN, timeout=60)
+    n = 20000
+    t0 = _time.monotonic()
+    got = _sh(board, "elf.wild/wild code %d" % n, timeout=120)
+    took = _time.monotonic() - t0
+    assert got == (0, ["ok %d" % n]), got
+    assert _sh(board, "elf.wild/wild code_race 2000", timeout=120) == (0, ["ok race"])
+    assert _sh(board, "elf.wild/wild code_wx", timeout=60) == (0, ["11"])
+    for mode in ("code_unpublished", "code_cross"):
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
+        st, said = _sh(board, "elf.wild/wild " + mode, timeout=60)
+        assert st == 139 and "survived" not in " ".join(said), (mode, st, said)
+        last = board.pyval("__import__('moy_elf').faults()[0]", strict=True)
+        assert last[2] == 1 and "wild" in last[1], (mode, last)
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped"
+    stats = board.pyval("__import__('moy_elf').stats()", strict=True)
+    assert stats[3] == 0, stats
+    _elf_healthy(board, "the code runs")
+    print("\nELF %s code: %d rounds of store, publish and call in %.2f s (shell included)"
+          % (chip, n, took))
 
 
 def elf_runs_in_place(board, board_dir):
@@ -2799,6 +2842,11 @@ def test_elf_commands_run_in_the_shell(board):
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_module_publishes_code_it_wrote(board):
+    elf_publishes_code(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf", "esp32p4")
