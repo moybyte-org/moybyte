@@ -139,8 +139,8 @@ moybyte_patch_p4_clk_switch() {
 }
 
 # The ESP32-P4 USB host speed patch (the P4 boards with a USB host,
-# marker-guarded like the ones above). The P4's high-speed OTG controller has
-# no split transactions (ESP-IDF's DWC_OTG notes: OTG_SINGLE_POINT), so a
+# marker-guarded like the ones above). ESP-IDF's host driver makes no split
+# transactions on the P4's high-speed OTG controller, which can, so a
 # full- or low-speed keyboard or mouse receiver behind a high-speed hub is
 # never reached. The patch has the controller enumerate at full speed at most
 # (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
