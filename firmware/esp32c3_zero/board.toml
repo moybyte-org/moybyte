@@ -228,7 +228,10 @@ headroom_floor_kib = 0
 # admitted against beside the floor ([services]), so the build fails above
 # the pin and, as a ratchet, more than 256 bytes under it until the pin is
 # lowered to the figure.
-static_dram_max = 45160
+# 72 of its bytes are the network asked for and the one the radio is on
+# (moy_wifi.c's s_join and s_since), so an address from another network never
+# reads as the one asked for.
+static_dram_max = 45232
 
 [serial]
 # The chip's own USB-Serial/JTAG, opened like the XIAO's: both lines HIGH,
