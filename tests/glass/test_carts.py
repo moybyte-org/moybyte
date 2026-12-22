@@ -264,8 +264,11 @@ def _free_heaps(board):
 
 
 def _cache_bytes(board):
-    """The bytes the PSRAM ledger's caches hold (moy_mem.stats' cache_bytes):
-    room the ledger gives back where a take needs it."""
+    """The heap bytes the PSRAM ledger's caches hold (moy_mem.stats'
+    cache_bytes): room the ledger gives back where a take needs it. A cache
+    made of pages counts what its runs keep beside its own bytes, a run's
+    front and tail (moy_pages_held), so PSRAM's free bytes and this move
+    together when a cache is dropped and made again somewhere else."""
     return board.pyval("__import__('moy_mem').stats()[15]", strict=True)
 
 

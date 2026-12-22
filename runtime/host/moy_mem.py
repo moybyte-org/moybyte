@@ -10,7 +10,8 @@ runs), `fake_largest(n)` caps that heap's largest free block, `fake_read()`
 is (used, allocs, frees, calls made under the ledger's lock, blocks made as
 pages), `fake_pages(n)` gives that heap a window whose blocks start at `n`
 bytes, `fake_scatter(n)` leaves `n` of its free bytes in pieces no page can
-use; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
+use, `fake_front(n)` has each block of pages made from then on take `n` heap
+bytes beside its own; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
 `move`, `resize`, `row_of`, `give_row`, `row_bytes`, THE HEAP's `heap_*` and
 THE CACHES' `cache_raw`, `cache_of`, `uncache`, `hold`, `unhold` and `cached`
 are the C face's calls, an address an int (a raw cache's drops are recorded
@@ -39,6 +40,7 @@ _HAND = (
     ("moy_mem_host_fake_largest", [_U32], None),
     ("moy_mem_host_fake_pages", [_U32], None),
     ("moy_mem_host_fake_scatter", [_U32], None),
+    ("moy_mem_host_fake_front", [_U32], None),
     ("moy_mem_host_fake_read", [ctypes.POINTER(_U32 * 5)], None),
     ("moy_mem_row", [_U8, ctypes.c_char_p], _U32),
     ("moy_mem_kind_row", [_U8], _U32),
@@ -153,6 +155,10 @@ def fake_pages(from_bytes):
 
 def fake_scatter(n):
     _hand().moy_mem_host_fake_scatter(int(n))
+
+
+def fake_front(n):
+    _hand().moy_mem_host_fake_front(int(n))
 
 
 def fake_read():

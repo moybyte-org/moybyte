@@ -493,6 +493,31 @@ def test_a_cache_is_made_only_from_headroom(s3_line):
     assert not mm.cached(ok)
 
 
+def test_a_cache_of_pages_counts_what_its_runs_hold_beside_its_bytes(s3_line):
+    """A cache made of pages takes the heap its bytes and what its runs hold
+    beside them (a run's front and tail, `held`), and the stats' cache bytes
+    count both: the heap's free bytes and the cache bytes move by the same
+    amount when it is made and when it goes, which a check that sets one
+    against the other (the pause menu's, tests/glass/test_carts.py) rests on.
+    A cache that is one heap block counts its own bytes."""
+    mm.fake_pages(256 * KIB)
+    mm.fake_front(12 * KIB)
+    free0, bytes0 = mm.stats()[0], mm.stats()[CACHE_BYTES]
+    page = mm.cache_raw(mm.HELD_PAGE, 1200 * KIB, flags=mm.KMEM_PSRAM | mm.KMEM_PAGES)
+    assert page and mm.fake_read()[4] == 1, "made as pages"
+    free1, bytes1 = mm.stats()[0], mm.stats()[CACHE_BYTES]
+    assert free0 - free1 == 1212 * KIB, "the fake's block of pages holds its front"
+    assert bytes1 - bytes0 == free0 - free1
+    flat = mm.cache_raw(mm.STAMP, 100 * KIB)
+    assert flat and mm.fake_read()[4] == 1
+    assert mm.stats()[CACHE_BYTES] - bytes1 == 100 * KIB
+    mm.give(flat)
+    mm.give(page)
+    assert (mm.stats()[0], mm.stats()[CACHE_BYTES]) == (free0, bytes0)
+    mm.fake_front(0)
+    mm.fake_pages(0)
+
+
 def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
     filler = _down_to(KEEP + 3 * STEP)
     mm.fake_largest(STEP + 64 * KIB)
