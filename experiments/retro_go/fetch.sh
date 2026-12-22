@@ -1,6 +1,9 @@
 #!/bin/sh
-# Retro-Go at its pin, with the moybyte target's patch applied, and the
-# homebrew ROMs the spike plays, into .src/ and roms/ (both ignored).
+# Retro-Go at its pin, with the moybyte target's patch applied, midworld's
+# gpSP at its pin, and the homebrew ROMs the spike plays, into .src/,
+# .gpsp/, .pcsx/ and roms/ (all ignored). No copy is edited: a fix to
+# Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
+# pcsx.patch.
 set -eu
 cd "$(dirname "$0")"
 PIN=4ced120669750ca7228fd0414211430c1d923166
@@ -9,6 +12,27 @@ if [ ! -d .src ]; then
     git -C .src fetch -q --depth 1 https://github.com/ducalex/retro-go.git "$PIN"
     git -C .src checkout -q FETCH_HEAD
     git -C .src apply ../moybyte.patch
+fi
+# midworld/gpsp: libretro's gpSP with the RV32 JIT (GPL-2.0-or-later, its
+# RV32 headers GPL-3.0-or-later), the GBA module's core (port/gba.c).
+GPSP_PIN=3f112aec2417bc0bf9656f265b29e62516b42fac
+if [ ! -d .gpsp ]; then
+    git init -q .gpsp
+    git -C .gpsp fetch -q --depth 1 https://github.com/midworld/gpsp.git "$GPSP_PIN"
+    git -C .gpsp checkout -q FETCH_HEAD
+    git -C .gpsp apply ../gpsp.patch
+fi
+# midworld/pcsx-esp32: PCSX ReARMed for the P4 (GPL-3.0; its core
+# GPL-2.0-or-later) with its RV32 recompiler, the PlayStation module's core
+# (port/ps1.c), and the two of its submodules the core builds with.
+PCSX_PIN=dd84609b375ce9064125cc8558df673862d76758
+if [ ! -d .pcsx ]; then
+    git init -q .pcsx
+    git -C .pcsx fetch -q --depth 1 https://github.com/midworld/pcsx-esp32.git "$PCSX_PIN"
+    git -C .pcsx checkout -q FETCH_HEAD
+    git -C .pcsx submodule -q update --init \
+        components/pcsx/core/deps/libretro-common components/pcsx/core/deps/libchdr
+    git -C .pcsx apply ../pcsx.patch
 fi
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
@@ -20,3 +44,29 @@ mkdir -p roms
 # Thwaite (GPL-3.0), a homebrew NES game, for the NES core.
 [ -f roms/thwaite.nes ] || curl -sSL -o roms/thwaite.nes \
     https://github.com/pinobatch/thwaite-nes/releases/download/v0.04/thwaite.nes
+# jsmolka's GBA test ROMs (MIT): the CPU's ARM and Thumb instructions and the
+# memory, each drawing the number of the first test that failed, or none.
+GBA_TESTS=a7113b67e63f83a9b321696ddd7042ccfad6c881
+for t in arm thumb memory; do
+    [ -f roms/$t.gba ] || curl -sSL -o roms/$t.gba \
+        https://raw.githubusercontent.com/jsmolka/gba-tests/$GBA_TESTS/$t/$t.gba
+done
+# uCity Advance (its code GPL-3.0-only, its music the Mod Archive's
+# distribution licence), a homebrew GBA game, for the GBA module.
+[ -f roms/ucity-advance.gba ] || curl -sSL -o roms/ucity-advance.gba \
+    https://github.com/AntonioND/ucity-advance/releases/download/v1.0.3/ucity-advance-v1.0.3.gba
+# JaCzekanski's PS1 tests (MIT): animated-triangle on a disc of its own (an
+# ISO with a SYSTEM.CNF), the PlayStation module's homebrew disc, booted by
+# the core's HLE BIOS.
+if [ ! -f roms/ps1-triangle.iso ]; then
+    t=$(mktemp -d)
+    curl -sSL -o "$t/tests.zip" \
+        https://github.com/JaCzekanski/ps1-tests/releases/download/build-158/tests.zip
+    unzip -q -o "$t/tests.zip" gpu/animated-triangle/animated-triangle.exe -d "$t"
+    mkdir "$t/disc"
+    cp "$t/gpu/animated-triangle/animated-triangle.exe" "$t/disc/PSX.EXE"
+    printf 'BOOT = cdrom:\\PSX.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFFF0\r\n' \
+        > "$t/disc/SYSTEM.CNF"
+    genisoimage -quiet -V TRIANGLE -o roms/ps1-triangle.iso "$t/disc"
+    rm -rf "$t"
+fi

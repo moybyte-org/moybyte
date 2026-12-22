@@ -18,6 +18,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -38,6 +39,55 @@ CORES = {
             ["components/nofrendo", "main"]),
 }
 CART = os.path.join(HERE, "retro_go.moy")
+
+# The GBA module: midworld/gpsp (.gpsp/, fetch.sh), libretro's gpSP, under
+# port/gba.c as its frontend; its RV32 JIT on the P4, its interpreter
+# elsewhere. The sources are its Makefile.common's.
+GPSP = os.path.join(HERE, ".gpsp")
+GPSP_CORE = ["main.c", "gba_memory.c", "gba_rom_scan.c", "savestate.c", "input.c", "sound.c",
+             "cheats.c", "memmap.c", "serial.c", "gbp.c", "rfu.c", "serial_proto.c",
+             "libretro/libretro.c", "gba_cc_lut.c", "video.cc", "cpu.cc", "bios_data.S"] + [
+    "libretro/libretro-common/" + f for f in (
+        "compat/compat_posix_string.c", "compat/compat_strl.c", "compat/fopen_utf8.c",
+        "encodings/encoding_utf.c", "file/file_path.c", "file/file_path_io.c",
+        "streams/file_stream.c", "string/stdstring.c", "time/rtime.c",
+        "vfs/vfs_implementation.c")]
+GPSP_JIT = ["cpu_threaded.c"] + ["riscv/" + f for f in (
+    "rv32_arm_alu.c", "rv32_arm_branch.c", "rv32_arm_mul.c", "rv32_codegen.c",
+    "rv32_fallback.c", "rv32_platform.c", "rv32_thumb_alu.c", "rv32_stub.S",
+    "rv32_arm_memory.c", "rv32_arm_system.c", "rv32_block_emit.c", "rv32_block_link.c",
+    "rv32_ram_units.c", "rv32_thumb_memory.c", "rv32_flow_timing.c", "rv32_arm_flow_alu.c",
+    "rv32_arm_flow_full.c", "rv32_thumb_flow_full.c", "rv32_block_runtime.cc",
+    "rv32_arm_io.S", "rv32_arm_palette.S", "rv32_interpreter_stub.S", "rv32_rom_load.S",
+    "rv32_thumb_multi_ram.S", "rv32_thumb_ram_helper.S", "rv32_thumb_ram_store.S",
+    "rv32_thumb_exit_shared.S")]
+# The PlayStation module: midworld/pcsx-esp32 (.pcsx/, fetch.sh), PCSX
+# ReARMed with its RV32 recompiler, under port/ps1.c as its frontend; the
+# sources are its components/pcsx/CMakeLists.txt's, without the P4's vector
+# (PIE) paths, which U-mode does not take.
+PCSX = os.path.join(HERE, ".pcsx", "components", "pcsx")
+PCSX_CORE = ["core/libpcsxcore/" + f for f in (
+    "cdriso.c", "cdrom.c", "cdrom-async.c", "cheat.c", "database.c", "decode_xa.c", "mdec.c",
+    "misc.c", "plugins.c", "ppf.c", "psxbios.c", "psxcommon.c", "psxcounters.c", "psxdma.c",
+    "psxhw.c", "psxinterpreter.c", "psxmem.c", "psxevents.c", "r3000a.c", "sio.c", "gpu.c",
+    "pad.c", "gte.c", "gte_nf.c", "gte_divider.c")] + [
+    "spu/spu_core.c", "core/plugins/dfsound/dma.c", "core/plugins/dfsound/freeze.c",
+    "core/plugins/dfsound/registers.c", "core/plugins/dfsound/spu.c",
+    "core/plugins/dfsound/out.c", "core/plugins/dfsound/nullsnd.c",
+    "core/plugins/gpulib/gpu.c", "core/plugins/gpulib/vout_pl.c", "core/plugins/gpulib/prim.c",
+    "core/plugins/gpu_unai/gpulib_if.cpp", "core/frontend/cspace.c", "unai/unai_sprite.c",
+    "unai/unai_fill.c", "core/frontend/libretro.c", "core/frontend/main.c",
+    "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
+PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
+
+# What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
+# least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
+P4_ISA = "-march=rv32imafc_zicsr_zifencei_zcb"
+# An emulator's module is built for speed: a P4 module's default is size
+# (tools/elf_cart.py's chip table, for the modules that run in place), and
+# these two are relocated.
+P4_OPT = "-O2"
+JIT_EXT = {"ZBA": 0, "ZBB": 0, "ZBS": 0, "RVC": 1, "ZCB": 1}
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
@@ -74,6 +124,146 @@ def flags(core):
             '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME",
             '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_ENTRY=%s_main" % core,
             "-include", "stdlib.h", "-Wno-error", "-w"] + ["-I" + d for d in inc]
+
+
+def bios_c():
+    """gpSP's open BIOS as C, for wasm, whose assembler takes no .incbin of
+    unsized data (bios_data.S on every other target)."""
+    with open(os.path.join(GPSP, "bios", "open_gba_bios.bin"), "rb") as f:
+        data = f.read()
+    out = os.path.join(HERE, "build", "gba_bios.c")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w") as f:
+        f.write("unsigned char open_gba_bios_rom[%d] = {\n" % len(data))
+        for i in range(0, len(data), 16):
+            f.write(",".join(str(b) for b in data[i:i + 16]) + ",\n")
+        f.write("};\n")
+    return out
+
+
+def gba_sources(chip):
+    jit = chip == "esp32p4"
+    core = [f for f in GPSP_CORE if not (chip == "wasm" and f == "bios_data.S")]
+    files = [os.path.join(GPSP, f) for f in core + (GPSP_JIT if jit else [])]
+    if chip == "wasm":
+        files.append(bios_c())
+    own = ["gba.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    return files + [os.path.join(PORT, f) for f in own]
+
+
+def gba_flags(chip):
+    inc = [GPSP, os.path.join(GPSP, "include"), os.path.join(GPSP, "libretro"),
+           os.path.join(GPSP, "libretro", "libretro-common", "include")]
+    out = ["-D__LIBRETRO__", "-DHAVE_STRINGS_H", "-DHAVE_STDINT_H", "-DHAVE_INTTYPES_H",
+           "-DINLINE=inline", "-DFRONTEND_SUPPORTS_RGB565", "-fno-exceptions", "-fno-rtti",
+           "-w"] + ["-I" + d for d in inc]
+    if chip == "wasm":
+        # The ROM's first 4 MB held, the rest paged in from the file: the
+        # module's memory is the manifest's, which a phone can give.
+        out += ["-DROM_BUFFER_SIZE=4"]
+    if chip == "esp32p4":
+        out += [P4_ISA, P4_OPT, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
+    return out
+
+
+def runs_in_u_mode(out):
+    """0 when the P4 module at `out` reads no counter (U-mode has none, so a
+    read ends the process on a path a short run may not take), else 1."""
+    from tools import elf_cart
+    strip = elf_cart.toolchain("esp32p4")[2]
+    text = subprocess.run([strip[:-len("strip")] + "objdump", "-d", out],
+                          capture_output=True, text=True, check=True).stdout
+    bad = [x for x in text.splitlines() if re.search(r"\brd(cycle|time|instret)h?\b", x)]
+    if bad:
+        print("%s reads a counter U-mode does not have:\n%s" % (out, "\n".join(bad[:8])),
+              file=sys.stderr)
+    return 1 if bad else 0
+
+
+def build_gba(chip, out):
+    """The GBA module. A P4's runs relocated, never in place: the JIT's code
+    keeps the guest's SP in s11, which an in-place module's C reaches its
+    data through (native/moy_elf/README.md, In place on the P4s)."""
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    cmd += ["--cflag=" + f for f in gba_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    if chip == "esp32p4":
+        # The JIT's assembly calls its own global helpers with compressed
+        # jumps, which a shared object takes only bound to itself.
+        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+
+
+# The recompiler's code cache. Upstream's 8 MB is a firmware's with nothing
+# beside it: here the core's own memory (about 9 MB) and the console share the
+# PSRAM, and a cache that fills drops its oldest region.
+PCSX_CODE_KB = 2048
+
+# The RV32 recompiler in the interpreter's interface's place, on the P4; its
+# platform half (rv32rec_esp.c) is port/ps1.c's, over the console's code
+# mappings.
+PCSX_REC = ["rv32rec/" + f for f in (
+    "rv32rec.c", "rv32rec_gen.c", "rv32rec_decode.c", "rv32rec_rvc.c", "rv32rec_gte.c")]
+
+
+def ps1_sources(chip):
+    files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
+        PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
+    own = ["ps1.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own += ["ps1_regs.S"] if chip == "esp32p4" else []
+    return files + [os.path.join(PORT, f) for f in own]
+
+
+def revision_h():
+    """The core's revision.h, which its CMakeLists makes from UPSTREAM."""
+    rev = "unknown"
+    with open(os.path.join(PCSX, "UPSTREAM")) as f:
+        for line in f:
+            if line.startswith("Revision: "):
+                rev = line.split()[1][:10]
+    out = os.path.join(HERE, "build", "pcsx")
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "revision.h"), "w") as f:
+        f.write('#define REV "%s"\n' % rev)
+    # What the C files take from their firmware's build, and an .S does not.
+    with open(os.path.join(out, "pcsx_prefix.h"), "w") as f:
+        f.write("#ifndef __ASSEMBLER__\n#include <stdio.h>\n#endif\n")
+    return out
+
+
+def ps1_flags(chip):
+    inc = [revision_h()] + [os.path.join(PCSX, d) for d in (
+        "core/deps/libretro-common/include", "core/include", "core/libpcsxcore",
+        "core/deps/libchdr/deps/miniz-3.1.2", "unai")]
+    return ["-DHAVE_LIBRETRO", "-DHAVE_NO_LANGEXTRA", "-DNO_FRONTEND", "-DNO_DYLIB",
+            "-DGPU_UNAI", "-DGPU_UNAI_NO_OLD", "-DUSE_GPULIB=1", "-DGPULIB_USE_MMAP=1",
+            "-DREARMED", "-DBUILTIN_GPU=unai", "-DUSE_MINIZ", "-DVOUT_RGB565", "-DP_HAVE_MMAP=0",
+            "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
+            "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
+            "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + [
+                "-I" + d for d in inc] + (
+        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+         "-Dstrcasestr=ps1_strcasestr"]
+        if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
+        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
+
+
+def build_ps1(chip, out):
+    """The PlayStation module: the RV32 recompiler on a P4, relocated as
+    GBA's is, the interpreter elsewhere."""
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    cmd += ["--cflag=" + f for f in ps1_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    if chip == "esp32p4":
+        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
 
 def build_native(core, chip, out):
@@ -115,6 +305,23 @@ def build_library(out):
     return 0
 
 
+def build_gba_wasm(out):
+    """The GBA module in wasm: the core's interpreter, which needs no
+    coroutines (port/gba.c runs on the cart's own thread)."""
+    if clang(out, gba_flags("wasm") + gba_sources("wasm"), "gba") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
+def build_ps1_wasm(out):
+    """The PlayStation module in wasm: the core's interpreter."""
+    if clang(out, ps1_flags("wasm") + ps1_sources("wasm"), "ps1") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
 def build_wasm(core, out):
     raw = out + ".raw"
     if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)],
@@ -132,15 +339,33 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", choices=["library"] + sorted(CORES))
+    ap.add_argument("names", nargs="*", choices=["library", "gba", "ps1"] + sorted(CORES))
     ap.add_argument("--chip", default="host")
     args = ap.parse_args()
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
-    names = args.names or ["library"] + sorted(CORES)
+    names = args.names or ["library"] + sorted(CORES) + ["gba"]
     for name in names:
         if name == "library":
             r = build_library(os.path.join(CART, "main.wasm"))
+        elif name == "ps1":
+            if not os.path.isdir(PCSX):
+                sys.exit("no pcsx-esp32: run fetch.sh first")
+            if args.chip == "wasm":
+                r = build_ps1_wasm(os.path.join(CART, "ps1.wasm"))
+            elif args.chip == "esp32s3":
+                continue                # no PlayStation on an S3 (README.md)
+            else:
+                r = build_ps1(args.chip, os.path.join(CART, "ps1.%s.elf" % args.chip))
+        elif name == "gba":
+            if not os.path.isdir(GPSP):
+                sys.exit("no gpSP: run fetch.sh first")
+            if args.chip == "wasm":
+                r = build_gba_wasm(os.path.join(CART, "gba.wasm"))
+            elif args.chip == "esp32s3":
+                continue                # no GBA on an S3 (README.md)
+            else:
+                r = build_gba(args.chip, os.path.join(CART, "gba.%s.elf" % args.chip))
         elif args.chip == "wasm":
             r = build_wasm(name, os.path.join(CART, "%s.wasm" % name))
         else:

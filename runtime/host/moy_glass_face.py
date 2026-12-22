@@ -49,6 +49,7 @@ class moy_dsi_t(_c.Structure):
         ("pend", _c.c_uint8 * 4),
         ("kind", _c.c_uint8 * 4),
         ("busy", _c.c_uint8 * 4),
+        ("game_late", _c.c_bool),
         ("deferred", _c.c_uint32),
         ("obsolete", _c.c_uint32),
         ("fences", _c.c_uint32),

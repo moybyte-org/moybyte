@@ -651,7 +651,10 @@ bool moy_play_lock_seed(uint32_t *seed);
 // refuses it, a banner is up, or the board has none. Its presents lend their
 // pixels while it is in front (moy_screen_slot.h's THE LEND): the board's
 // `frame` op reads them where they lie, as a compiled cart's memory, and the
-// game has them back once the op's copy is fenced. The board's fence runs
+// game has them back once the op's copy is fenced. A SIZED frame
+// (moy_screen_slot.h) goes to the board's `frame_sized` op, which scales it
+// from where it lies; a board with none, or a banner up, has the slot's own
+// copy of it, scaled into the screen, as its frame. The board's fence runs
 // before every frame call, which may hand the screen to the game's next
 // present. A game that ends hands the frame back, and the console's next
 // frame reports how, from its own frame call: the front takes it no more. A
@@ -688,6 +691,19 @@ typedef struct {
     // goes back to the console. NULL: the front composes no view, and a run
     // that declares one stays the console's.
     bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
+    // The show `frame` left running past its fence comes to its end: what
+    // it queued has landed and is on its way to the glass. The front calls
+    // it once the cart's next frame is under way (a game's frame message
+    // posted: the wait is beside the game's work), before a compiled cart's
+    // next hook, and before the run leaves the front. NULL: `frame` leaves
+    // nothing running past `frame_fence`.
+    void (*frame_show)(void *ctx);
+    // A game's SIZED frame (moy_screen_slot.h), from its memory: `px` its
+    // g[0] x g[1] RGB565 words, shown scaled into the rectangle (g[2], g[3],
+    // g[4], g[5]) of the canvas and the rest of the canvas black. `frame`'s
+    // answers and fences. NULL, or false: the slot's own copy of it, scaled
+    // into the canvas, is what the front shows.
+    bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);

@@ -728,9 +728,10 @@ menu's Tasks and by holding the console's key (`start`, the T-Deck's Mic)
 for `START_HOLD_MS` (500 ms) on every board: the key acts when it comes
 up, so a tap is the system menu or the pause menu as before, and a hold
 never touches the field; a key that comes during the hold makes it a chord,
-which opens nothing. A desk keyboard's Ctrl+Shift+Esc opens it too. On a handheld it goes
-on top, holding the front game while it shows, and its back returns to it;
-on the desk it is a window.
+which opens nothing. A desk keyboard's Ctrl+Shift+Esc opens it too. Where no
+desk shows (a handheld, a desk board in console mode) it goes on top, holding
+the front game while it shows, and its back, its close and Switch to on the
+game's row return to it; on the desk it is a window.
 
 **Admission.** An app that does not fit THE SHARES (`native/moy_play/moy_play.h`)
 beside what is already running is **refused with a message naming what to

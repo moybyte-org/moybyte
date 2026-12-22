@@ -47,6 +47,9 @@
 //
 // MEMORY. mmap's anonymous mappings (the SDK's malloc takes its arenas so)
 // are PSRAM on a board, each in its process's record and freed at its end.
+// A P4 that takes native/moy_exec lets a process publish a mapping as code
+// (moy_code_publish, moy_umode.h's THE CODE): a JIT's; elsewhere that row
+// answers ENOTSUP.
 //
 // SOCKETS (the `network` permission, MOY_OS_NET). The rows are BSD sockets
 // over the console's stack: lwIP's on a board, the host's own on the host,
@@ -321,6 +324,9 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 #define MOY_OS_FRAME_IN_KEYREP 14
 int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                       uint32_t max_us, const int32_t *in, int n_in);
+// The wait of moy_os_game_frame alone, for a frame whose message a call with
+// `max_us` 0 posted: up to `max_us` for the game's present, its answers.
+int moy_os_game_await(uint32_t pid, uint32_t max_us);
 // Game `pid`'s frame, w x h pixels of `depth` bytes, for the game's life (a
 // frame call's SHOWN frame is what it holds until the next call); NULL for
 // no such game.
@@ -371,6 +377,7 @@ typedef struct {
     uint32_t sockets;           // sockets open
     uint32_t mapped;            // bytes of its mappings
     uint32_t cpu_us;            // its wakes' cost, summed (wrapping)
+    uint32_t to_rx, to_rw, cross; // its code's turns (moy_umode.h, THE CODE): 0 without
 } moy_os_info_t;
 int moy_os_info(uint32_t pid, moy_os_info_t *out);
 

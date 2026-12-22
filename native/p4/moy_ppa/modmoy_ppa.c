@@ -600,6 +600,8 @@ typedef struct {
     int32_t kind;
     uint8_t *scr;        // RB_COPY_SCALE: the copy's destination, sw x h
     int32_t scale;
+    uint32_t span, off;  // ...or `span` bytes of it, the picture `off` in (0: sw x h)
+    int32_t s16;         // ...scaled by `s16` sixteenths (0: by `scale`)
 } rb_job_t;
 
 static uint8_t *s_rb[2] = { NULL, NULL };
@@ -783,12 +785,16 @@ static void rb_submit(ppa_srm_oper_config_t *op, volatile bool *busy) {
     }
 }
 
+// snap_stats()'s counts: a frame's snapshot by the GDMA, and by the CPU. The
+// kernel's frame job (moy_ppa_k_copy_scale) is a snapshot as snap()'s is.
+static uint32_t s_snaps, s_snaps_sync;
+
 // RB_COPY_SCALE: the copy, then the scale from it. The copy's transaction is
 // retired once the scale is in the engine's queue, so a wait(1) behind the
 // job returns when the source may be written again, and nothing the caller
 // submits after that lands in the engine ahead of the scale.
 static void rb_copy_scale(const rb_job_t *job) {
-    size_t n = (size_t)job->sw * (size_t)job->h * 2u;
+    size_t n = job->span != 0u ? job->span : (size_t)job->sw * (size_t)job->h * 2u;
     bool copied = false;
     if (s_mcp != NULL
             && esp_async_memcpy(s_mcp, job->scr, (void *)job->src, n,
@@ -813,11 +819,19 @@ static void rb_copy_scale(const rb_job_t *job) {
         }
         s_rb_fallbacks++;
     }
+    if (job->span != 0u) {
+        if (copied) {
+            s_snaps++;
+        } else {
+            s_snaps_sync++;
+        }
+    }
     bool turned = job->angle == 90 || job->angle == 270;
-    int32_t oh = (turned ? job->sw : job->h) * job->scale;
+    int32_t oh = job->s16 != 0 ? job->h * job->s16 / 16 : (turned ? job->sw : job->h) * job->scale;
+    float by = job->s16 != 0 ? (float)job->s16 / 16.0f : (float)job->scale;
     ppa_srm_oper_config_t op = {
         .in = {
-            .buffer = job->scr,
+            .buffer = job->scr + job->off,
             .pic_w = (uint32_t)job->sw,
             .pic_h = (uint32_t)job->h,
             .block_w = (uint32_t)job->sw,
@@ -836,8 +850,8 @@ static void rb_copy_scale(const rb_job_t *job) {
             .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
         },
         .rotation_angle = rb_angle(job->angle),
-        .scale_x = (float)job->scale,
-        .scale_y = (float)job->scale,
+        .scale_x = by,
+        .scale_y = by,
         .mirror_x = false,
         .mirror_y = false,
         .rgb_swap = false,
@@ -1510,7 +1524,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_fbcpy_stats_obj, moy_ppa_fbcpy_stats);
 
 static volatile bool s_snap_busy;
 static bool s_snap_dead;
-static uint32_t s_snaps, s_snaps_sync, s_snap_timeouts;
+static uint32_t s_snap_timeouts;
 static uint32_t s_snap_wait_us;
 
 static bool snap_done_cb(async_memcpy_handle_t h, async_memcpy_event_t *e, void *arg) {
@@ -1929,6 +1943,62 @@ long moy_ppa_k_snap(uint8_t *scr, size_t len, const uint8_t *frame, size_t n) {
 
 void moy_ppa_k_snap_wait(void) {
     snap_wait_inner();
+}
+
+// The frame by the worker (copy_scale's job): the cache-line span around
+// `frame` copied into `scr` by the GDMA, then scaled from the COPY into
+// `dst`, both queued. The frame's offset in `scr`, or -1 where this picture
+// or this moment does not take it (no worker, its queue full, `scr` short, a
+// destination the engine does not take by rows): the caller scales from the
+// frame itself. The frame's memory is read until moy_ppa_k_copied() returns;
+// `scr` and the rows of `dst` until moy_ppa_k_sync() does. `s16` is the scale
+// in sixteenths, the engine's step: the picture lands sw * s16 / 16 by
+// sh * s16 / 16.
+long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr,
+                          size_t len, const uint8_t *frame, int sw, int sh, int s16) {
+    uintptr_t a0 = (uintptr_t)frame & ~MOY_CACHE_MASK;
+    size_t off = (size_t)((uintptr_t)frame - a0);
+    size_t span = (off + (size_t)sw * (size_t)sh * 2u + MOY_CACHE_MASK) & ~(size_t)MOY_CACHE_MASK;
+    int ow = sw * s16 / 16, oh = sh * s16 / 16;
+    if (s_srm == NULL || sw <= 0 || sh <= 0 || s16 < 1 || s16 > 255 || ow < 1 || oh < 1
+            || len < span
+            || dx < 0 || dy < 0 || dx + ow > dw || dy + oh > dh
+            || (((uintptr_t)scr | (uintptr_t)dst | ((size_t)dw * 2u)) & MOY_CACHE_MASK) != 0
+            || !rb_task_setup() || s_rb_stalls > RB_MAX_STALLS || s_rb_pending >= RB_QUEUE_LEN) {
+        return -1;
+    }
+    // The frame's paints reach memory before the GDMA reads them, no line of
+    // `scr` this core holds is written back over the copy, and the rows the
+    // scale lands on are written back before the engine's submit invalidates
+    // them (srm_do's rule).
+    uint8_t *rows = (uint8_t *)dst + (size_t)dy * (size_t)dw * 2u;
+    if (esp_cache_msync((void *)a0, span, ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK
+            || esp_cache_msync(scr, span, ESP_CACHE_MSYNC_FLAG_DIR_C2M
+                               | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK
+            || esp_cache_msync(rows, (size_t)oh * (size_t)dw * 2u,
+                               ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK) {
+        return -1;
+    }
+    rb_job_t job = {
+        .dst = (uint8_t *)dst, .dw = dw, .dh = dh, .dx = dx, .dy = dy,
+        .src = (const uint8_t *)a0, .sw = sw, .w = sw, .h = sh, .angle = 0,
+        .fence = s_submitted, .kind = RB_COPY_SCALE,
+        .scr = scr, .scale = 1, .span = (uint32_t)span, .off = (uint32_t)off, .s16 = s16,
+    };
+    __atomic_fetch_add(&s_rb_pending, 1, __ATOMIC_RELAXED);
+    s_submitted += 2u;
+    if (xQueueSend(s_rb_q, &job, 0) != pdTRUE) {
+        s_submitted -= 2u;
+        __atomic_fetch_sub(&s_rb_pending, 1, __ATOMIC_RELAXED);
+        return -1;
+    }
+    return (long)off;
+}
+
+// The copy of moy_ppa_k_copy_scale's job has landed and its scale is the
+// engine's (copy_scale's wait(1)).
+void moy_ppa_k_copied(void) {
+    ppa_wait(1);
 }
 
 // The kernel's teardown (native/moy_glass): no snapshot and no transaction

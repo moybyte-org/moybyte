@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_publishes_code, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
@@ -657,6 +657,92 @@ def elf_umode_isolates(board, board_dir):
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+
+
+def elf_publishes_code(board, board_dir):
+    """A P4 module makes code and runs it (native/moy_elf/README.md, Code a
+    module makes): a function rewritten in place and published runs its new
+    bytes every round; two threads storing into one mapping and publishing
+    at once, on both cores, never see stale code nor wedge; code never
+    published, or still being written on the other core, ends the process
+    with an instruction fault (W and X never at once on either core); and a
+    publish outside a mapping is EINVAL. Prints each turn's cost."""
+    import tempfile
+    import time as _time
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    signed = wasm_module.signing_key() is not None
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    out = os.path.join(tmp, "elf_wild.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
+                   signed=signed)
+    _push_folder(board, board_dir, out, root + "/elf_wild.moy")
+    board.pyval(RESCAN, timeout=60)
+    n = 20000
+    t0 = _time.monotonic()
+    got = _sh(board, "elf.wild/wild code %d" % n, timeout=120)
+    took = _time.monotonic() - t0
+    assert got == (0, ["ok %d" % n]), got
+    assert _sh(board, "elf.wild/wild code_race 50", timeout=60) == (0, ["ok race"])
+    assert _sh(board, "elf.wild/wild code_wx", timeout=60) == (0, ["11"])
+    for mode in ("code_unpublished", "code_cross"):
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
+        st, said = _sh(board, "elf.wild/wild " + mode, timeout=60)
+        assert st == 139 and "survived" not in " ".join(said), (mode, st, said)
+        last = board.pyval("__import__('moy_elf').faults()[0]", strict=True)
+        assert last[2] == 1 and "wild" in last[1], (mode, last)
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped"
+    stats = board.pyval("__import__('moy_elf').stats()", strict=True)
+    assert stats[3] == 0, stats
+    race = elf_code_race(board, board_dir, chip, signed)
+    _elf_healthy(board, "the code runs")
+    print("\nELF %s code: %d rounds of store, publish and call in %.2f s (shell included);"
+          " the race's turns to RX, to RW, and waits on the other core, and a store's and a publish's ns alone and beside a thread: %s"
+          % (chip, n, took, race))
+
+
+def elf_code_race(board, board_dir, chip, signed):
+    """The Code Race game (a command's threads share one core, a game's lanes
+    take either): it times a turn alone and beside a
+    spinning thread, then its two lanes store into one mapping and publish it at
+    once for 2000 rounds, each call answering its round's value, and some of
+    their turns wait on the other core. Its (to_rx, to_rw, cross) and
+    the four times in ns (store and publish, alone then beside the thread)."""
+    import shutil
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    from tools.board import PMEM
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_code_race.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_race_")
+    out = os.path.join(tmp, "elf_code_race.moy")
+    elf_cart.build(src, out, [chip], signed=signed)
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_code_race.moy")
+    board.pyval(RESCAN, timeout=60)
+    # a native game's cells are the project's (moycore.pmem_image is a wasm
+    # or Lua run's), which `board.py pmem` reads
+    pm = "list(%s)[:6]" % PMEM
+    got = []
+
+    def _probe(b):
+        import time as _t
+        end = _t.monotonic() + 60
+        while _t.monotonic() < end:
+            cells = b.pyval(pm, timeout=30, strict=True)
+            if cells[0]:
+                break
+            _t.sleep(0.5)
+        got.append(cells)
+        got.append(b.pyval("__import__('moy_elf').info(ws.run.player.pid)[6:9]", strict=True))
+    _runs_clean(board, "Code Race", check=_probe)
+    assert got[0][:2] == [1, 2000], got
+    assert got[1][2] > 0, ("no turn waited on the other core", got)
+    return tuple(got[1]) + tuple(got[0][2:])
 
 
 def elf_runs_in_place(board, board_dir):
@@ -2802,6 +2888,11 @@ def test_elf_modules_run_isolated_in_u_mode(board):
 
 
 @needs("console", "elf", "esp32p4")
+def test_a_module_publishes_code_it_wrote(board):
+    elf_publishes_code(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
 def test_a_signed_module_runs_in_place_from_the_code_area(board):
     elf_runs_in_place(board, glass.BOARD_DIR)
 
@@ -2809,3 +2900,171 @@ def test_a_signed_module_runs_in_place_from_the_code_area(board):
 @needs("console", "elf", "esp32s3")
 def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
     elf_runs_in_place_s3(board, glass.BOARD_DIR)
+
+
+# -- a frame overwritten right after its present -----------------------------
+#
+# tests/fixtures/wasm/scribble.moy's native module: each frame one green, the
+# buffer it was blitted from filled with another colour the moment the
+# present returns. The front shows the frame it was handed: the game's
+# picture on the buffer the last frame drew into is one colour, a green.
+# With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
+# the screen's rows 13 to 226: where the board scales such a frame itself
+# (`front_stats`' layout 3, a DSI board keeping three buffers) the picture is
+# the PPA's, the largest sixteenth that fits those rows, centred, and the
+# game's box around it is black on EVERY buffer, also after a notice, the
+# task manager and the pause drew over it from the canvas.
+
+SCRIBBLE_TITLE = "Scribble"
+
+_SCRIBBLE_PROOF = """
+def _scribble_proof(sized, every):
+    import moy_glass, moy_ppa
+    comp = ws.comp
+    ox, oy, scale = _ff_rect()
+    moy_ppa.sync()
+    fbw, fbh = comp.size()
+    bw, bh = 320 * scale, 240 * scale
+    x0, y0, ow, oh = ox, oy, bw, bh
+    if sized and moy_glass.front_stats()[2] == 3:
+        rh = 213 * scale
+        s16 = min(bw * 16 // 240, rh * 16 // 160)
+        ow, oh = 240 * s16 // 16, 160 * s16 // 16
+        x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
+    elif sized:
+        y0, oh = oy + 13 * scale, 213 * scale
+    n = len(comp._fbs)
+    out = []
+    for k in (range(n) if every else ((comp._back - 1) % n,)):
+        fb = memoryview(comp._fbs[k])
+        a = 2 * (y0 * fbw + x0)
+        word = bytes(fb[a:a + 2])
+        row, black = word * ow, bytes(2 * bw)
+        bad = 0
+        for y in range(oy, oy + bh):
+            a = 2 * (y * fbw + ox)
+            if y < y0 or y >= y0 + oh:
+                bad += fb[a:a + 2 * bw] != black
+            else:
+                p = a + 2 * (x0 - ox)
+                bad += (fb[p:p + 2 * ow] != row or fb[a:p] != black[:p - a]
+                        or fb[p + 2 * ow:a + 2 * bw] != black[:a + 2 * bw - p - 2 * ow])
+        out.append((word[0] | word[1] << 8, bad))
+    return out
+"""
+
+_GREENS = frozenset(k << 5 for k in range(1, 63))
+
+
+def _scribble_push(board, board_dir, sized):
+    """The fixture built for this board's chip, its native module signed,
+    pushed as scribble.moy with cfg("sized") `sized`."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_scribble_"), "scribble.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "scribble.moy"), out, chips=())
+    elf_cart.build(out, out, [chip], signed=True)
+    path = os.path.join(out, "manifest.json")
+    with open(path) as f:
+        man = json.load(f)
+    man["moybyte"]["config"]["sized"] = 1 if sized else 0
+    with open(path, "w") as f:
+        json.dump(man, f)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_one_shot(board, board_dir, out, root.rstrip("/") + "/scribble.moy")
+    board.pyval(RESCAN, timeout=60)
+
+
+def _scribble_whole(board, sized, every, what):
+    got = board.pyval("ws._g['_scribble_proof'](%r, %r)" % (sized, every), timeout=120,
+                      strict=True)
+    for colour, bad in got:
+        assert bad == 0 and colour in _GREENS, (
+            "%s: a buffer's game box is not one whole frame (colour %#06x, %d rows off): %r"
+            % (what, colour, bad, got))
+    return [c for c, _ in got]
+
+
+def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized):
+    """Run the fixture in front and read the glass: whole frames while it
+    plays, and on every buffer once a notice has come and gone over it and
+    once the task manager has; its end mid-frame gives the console back.
+    Returns the colours seen and the layout the front kept its copy in."""
+    _scribble_push(board, board_dir, sized)
+    line = board.cmd("run %s" % SCRIBBLE_TITLE.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    seen = []
+    try:
+        end = time.time() + 5.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the run did not take the front: %r" % (board.state(),)
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
+        assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
+        assert board.pyexec(_SCRIBBLE_PROOF, strict=True)
+        _quiet_from(board)
+        for _ in range(12):
+            board.drain(0.25)
+            seen += _scribble_whole(board, sized, False, "playing")
+        fmt = board.pyval("__import__('moy_glass').front_stats()[2]", strict=True)
+        assert len(set(seen)) > 3, "the frames did not change: %r" % (seen,)
+        # a notice over the game is drawn from the canvas; the frames after
+        # it own the whole box again, on every buffer
+        assert board.pyexec("ws.notices.notice('Bench', 'over the game', 'ok', 1200)"), board.last_error
+        board.drain(0.6)
+        _quiet_from(board)
+        board.drain(0.6)
+        _scribble_whole(board, sized, True, "after a notice")
+        # Super: the task manager over the game, then the game again
+        src = "ws.input.source('local')"
+        assert board.pyexec("%s.set_button('start', True)" % src), board.last_error
+        try:
+            end = time.monotonic() + 6.0
+            while "tasks" not in (board.state(keys=("stack",)).get("stack") or ()):
+                assert time.monotonic() < end, "the task manager never opened"
+                board.drain(0.3)
+        finally:
+            assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
+        assert board.pyexec("ws.close_tasks()"), board.last_error
+        end = time.time() + 5.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the game did not take the front again after the task manager"
+        board.drain(0.6)
+        _scribble_whole(board, sized, True, "after the task manager")
+        # its end with a frame in flight
+        assert board.cmd("end", wait_for="REMOTE", timeout=20.0) == "REMOTE end"
+        end = time.monotonic() + 30.0
+        while True:
+            st = board.state(keys=("front", "stack"))
+            if st and not st.get("front") and st.get("stack"):
+                break
+            assert time.monotonic() < end, "the console did not come back from its end"
+            board.drain(0.5)
+    finally:
+        board.leave_cart()
+    print("\nSCRIBBLE sized=%r: %d whole frames read, %d colours, layout %r"
+          % (sized, len(seen), len(set(seen)), fmt))
+    return seen, fmt
+
+
+@needs("console", "wasm", "esp32p4")
+def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
+    if glass.fact("panel", "rotated"):
+        pytest.skip("the proof reads a DSI compositor's buffers")
+    a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, False)
+
+
+@needs("console", "wasm", "esp32p4")
+def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
+    if glass.fact("panel", "rotated"):
+        pytest.skip("the proof reads a DSI compositor's buffers")
+    _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, True)
+    if board.pyval("len(ws.comp._fbs)", strict=True) >= 3:
+        assert fmt == 3, "the board did not scale the sized frame itself"

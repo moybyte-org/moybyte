@@ -28,6 +28,9 @@ int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void
 int moy_ppa_k_crisp(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw,
                     int sh, int scale, bool defer);
 long moy_ppa_k_snap(uint8_t *scr, size_t len, const uint8_t *frame, size_t n);
+long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr,
+                          size_t len, const uint8_t *frame, int sw, int sh, int s16);
+void moy_ppa_k_copied(void);
 void moy_ppa_k_sync(void);
 void moy_ppa_k_snap_wait(void);
 

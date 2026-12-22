@@ -1,4 +1,6 @@
 .src/
+.gpsp/
+.pcsx/
 roms/
 build/
 *.moy/*.elf

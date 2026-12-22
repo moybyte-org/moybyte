@@ -76,7 +76,7 @@ def test_a_trap_with_the_fpu_on_is_an_illegal_instruction(lazy):
     assert lazy(*cases) == [0, 0, 0]
 
 
-def test_what_idf_aborts_on_from_a_task_never_goes(lazy):
+def test_a_trap_of_another_coprocessor_or_none_never_goes(lazy):
     cases = [(HWLP, 0, FS_OFF), (FADD, EXT_ILL_PIE | EXT_ILL_FPU, FS_OFF),
              (CSRR_MCYCLE, 0, FS_OFF), (0, 0, FS_OFF)]
     assert lazy(*cases) == [0, 0, 0, 0]

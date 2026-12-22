@@ -546,6 +546,20 @@ def test_every_board_decides_the_wasm_engine(board):
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
+def test_every_board_decides_code_a_module_makes_and_only_the_p4s_take_it(board):
+    """native/moy_exec, executable memory for a native module
+    (native/moy_elf/README.md, Code a module makes), rests on the P4's U-mode
+    and PMP: every P4 takes it and every other board denies it with a why."""
+    takes = board_config.native_takes(BOARDS[board])
+    denies = board_config.native_denials(BOARDS[board])
+    assert "moy_exec" in takes or "moy_exec" in denies, (
+        "%s/board.toml neither takes nor denies moy_exec" % board)
+    staged = "moy_exec" in board_config.native_modules(BOARDS[board], ROOT)
+    chip = board_config.load(BOARDS[board])["board"]["chip"]
+    assert staged == (chip == "esp32p4"), "%s: code a module makes is the P4s'" % board
+
+
+@pytest.mark.parametrize("board", sorted(BOARDS))
 def test_every_board_decides_the_kernel_entry(board):
     """Taking native/moy_kernel hands app_main to the kernel
     (docs/history/kernel_spine_2026-10.md §8): every ESP32 board takes it, the Zero
@@ -750,10 +764,11 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     a PSRAM framebuffer continuously, so moy_flush's feeder + bounce slots
     would be dead code and dead SRAM, and no SPI panel for moy_lcd. Its ES8311 audio is moy_audio's (#82). Its card takes
     moy_sd (SDMMC slot 0 under the store's card volume). The T-Deck denies
-    nothing. If this changes, it should be because a board's hardware story
+    only the P4s' executable memory (moy_exec), which is a chip's, not
+    hardware it lacks. If this changes, it should be because a board's hardware story
     changed -- update board.toml first, this pin second."""
     assert sorted(board_config.native_denials(P4)) == ["moy_flush", "moy_lcd"]
-    assert board_config.native_denials(TDECK) == {}
+    assert sorted(board_config.native_denials(TDECK)) == ["moy_exec"]
     # The Guition's denial is a bring-up staging decision (audio is a stage of
     # its own, docs/board_port_guide.md step 10), named in board.toml; its
     # card opens through moy_sd (the store's card volume). Update there first,
@@ -761,9 +776,9 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     # give this board no MEDIA row, so it denies moy_media too. USB mass
     # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2),
     # and the USB host the P4s' and the S3 handhelds' with a battery.
-    assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_lcd",
-                                                             "moy_media", "moy_usb",
-                                                             "moy_usbdisk"]
+    assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_exec",
+                                                             "moy_lcd", "moy_media",
+                                                             "moy_usb", "moy_usbdisk"]
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))

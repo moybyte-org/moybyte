@@ -17,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "moybyte/os.h"
 #include "rows.h"
 
 #define KERNEL_RAM 0x4ff40000ul     // internal SRAM: the kernel's
@@ -817,6 +818,138 @@ static void rows(unsigned long n) {
     rate("write(0 bytes)", t0, n);
 }
 
+// -- code it makes (native/moy_elf/README.md, Code a module makes) -----------
+
+#define CODE_LEN 4096u
+#define LI_A0(v) (((uint32_t)(v) << 20) | 0x513u)   // addi a0, zero, v
+#define RET 0x00008067u
+
+typedef int code_fn(void);
+
+// The function at `at` that answers v, written: a store into published code
+// turns its mapping writable.
+static void code_put(volatile uint32_t *at, int v) {
+    at[0] = LI_A0(v);
+    at[1] = RET;
+}
+
+static volatile uint32_t *code_map(void) {
+    void *m = mmap(NULL, CODE_LEN, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return m == MAP_FAILED ? NULL : (volatile uint32_t *)m;
+}
+
+// code N: N rounds of a function rewritten in place, published, called.
+static int code_rounds(unsigned long n) {
+    volatile uint32_t *m = code_map();
+    if (m == NULL) {
+        put("no mapping\n");
+        return 1;
+    }
+    for (unsigned long i = 0; i < n; i++) {
+        int v = (int)(i % 2000u);
+        code_put(m, v);
+        if (moy_code_publish((void *)m, 8) != 0) {
+            put("publish refused\n");
+            return 1;
+        }
+        if (((code_fn *)m)() != v) {
+            put("stale code\n");
+            return 1;
+        }
+    }
+    put("ok ");
+    num(n);
+    put("\n");
+    return 0;
+}
+
+// Two threads, each its own function in one mapping, each storing and
+// publishing it at once for N rounds, then (past a barrier, since a store
+// turns the whole mapping writable) calling it: both cores trap on a store
+// into the same mapping at once, and each turn waits for the other core.
+static volatile uint32_t *g_code;
+static volatile int g_code_bad;
+static unsigned long g_code_n;
+static volatile unsigned g_code_at;     // threads past the barrier, summed
+
+static void code_barrier(unsigned *k) {
+    *k += 2u;
+    __atomic_add_fetch(&g_code_at, 1u, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&g_code_at, __ATOMIC_ACQUIRE) < *k) {
+    }
+}
+
+static void *code_racer(void *arg) {
+    volatile uint32_t *at = g_code + (uintptr_t)arg;
+    unsigned k = 0;
+    for (unsigned long i = 0; i < g_code_n; i++) {
+        int v = (int)((i + (uintptr_t)arg) % 2000u);
+        code_put(at, v);
+        if (moy_code_publish((void *)at, 8) != 0) {
+            g_code_bad = 1;
+        }
+        code_barrier(&k);
+        if (((code_fn *)at)() != v) {
+            g_code_bad = 1;
+        }
+        code_barrier(&k);
+    }
+    return NULL;
+}
+
+static int code_race(unsigned long n) {
+    g_code = code_map();
+    g_code_n = n;
+    if (g_code == NULL) {
+        put("no mapping\n");
+        return 1;
+    }
+    pthread_t t;
+    pthread_create(&t, NULL, code_racer, (void *)(uintptr_t)256u);
+    code_racer((void *)(uintptr_t)0u);
+    pthread_join(t, NULL);
+    put(g_code_bad ? "stale code\n" : "ok race\n");
+    return g_code_bad;
+}
+
+// One thread calls published code for ever; another stores into its
+// mapping and says so. A call that returns after the store was seen ran
+// code that was writable: W and X at once across the cores.
+static volatile int g_code_stored;
+
+static void *code_caller(void *arg) {
+    (void)arg;
+    for (;;) {
+        int seen = __atomic_load_n(&g_code_stored, __ATOMIC_ACQUIRE);
+        ((code_fn *)g_code)();
+        if (seen) {
+            put("survived: called code after its mapping turned writable\n");
+            exit(0);
+        }
+    }
+    return NULL;
+}
+
+static int code_cross(void) {
+    g_code = code_map();
+    if (g_code == NULL) {
+        put("no mapping\n");
+        return 1;
+    }
+    code_put(g_code, 5);
+    moy_code_publish((void *)g_code, 8);
+    pthread_t t;
+    pthread_create(&t, NULL, code_caller, NULL);
+    for (volatile unsigned long i = 0; i < 2000000ul; i++) {
+    }
+    g_code[64] = 1;                     // the turn; the mapping is RW once it completes
+    __atomic_store_n(&g_code_stored, 1, __ATOMIC_RELEASE);
+    for (;;) {
+        usleep(100000);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 1 && strcmp(argv[0], "elf.wild") == 0) {
         return hold();                  // started as a service
@@ -903,10 +1036,27 @@ int main(int argc, char **argv) {
         return pivot(a, argc > 3 ? argv[3] : "");
     } else if (strcmp(mode, "churn") == 0) {
         return churn(a);
+    } else if (strcmp(mode, "code") == 0) {
+        return code_rounds(a);
+    } else if (strcmp(mode, "code_race") == 0) {
+        return code_race(a);
+    } else if (strcmp(mode, "code_cross") == 0) {
+        return code_cross();
+    } else if (strcmp(mode, "code_unpublished") == 0) {
+        volatile uint32_t *m = code_map();
+        code_put(m, 3);
+        ((code_fn *)m)();
+    } else if (strcmp(mode, "code_wx") == 0) {
+        void *m = (void *)code_map();
+        num(m != NULL && moy_code_publish((char *)m + CODE_LEN - 4, 8) != 0 && errno == EINVAL);
+        num(moy_code_publish((void *)0x4ff40000ul, 4) != 0 && errno == EINVAL);
+        put("\n");
+        return 0;
     } else {
         put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, spin N SEED, "
             "spins N SEED, rows N, cases [FOREIGN], sweep CASE PSRAM FOREIGN, nulls, zeros, "
-            "handles THREAD MUTEX MAP [PARTS], unmapped, pivot ADDR ecall|ill|spin|sib, churn MS\n");
+            "handles THREAD MUTEX MAP [PARTS], unmapped, pivot ADDR ecall|ill|spin|sib, churn MS, "
+            "code N, code_race N, code_cross, code_unpublished, code_wx\n");
         return 2;
     }
     put("survived\n");

@@ -78,6 +78,21 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n);
 // `lut`.
 int moy_screen_slot_present_lut(uint32_t pid, const void *px, size_t n, const uint16_t *lut);
 
+// A SIZED FRAME. The program's thread: its frames from the next present on
+// are `fw` x `fh` RGB565 words (a present's `n` then 2 * fw * fh), shown
+// scaled into the rectangle (x, y, w, h) of its screen, the rest of the
+// screen black; fw and fh 0: the screen's own size again. Every reader of the
+// slot sees the screen's size: the slot scales a sized frame by nearest as it
+// copies it in, and a sized frame lent or kept is read through
+// moy_screen_slot_sized_frame alone. 0, -ENODEV, or -EINVAL (a rectangle
+// outside the screen, a side over MOY_SCREEN_SLOT_SIZED_MAX, an indexed
+// screen).
+#define MOY_SCREEN_SLOT_SIZED_MAX 1024
+int moy_screen_slot_sized(uint32_t pid, int fw, int fh, int x, int y, int w, int h);
+// The console's task: the sized frame lent or kept, its words, and `g` its
+// fw, fh, x, y, w, h; NULL where the frame held is the screen's size.
+const uint8_t *moy_screen_slot_sized_frame(uint32_t pid, int g[6]);
+
 // The console's task. THE LEND (above): `on` lends from the next present;
 // off, a frame still lent or kept as the console's copy is written into the
 // slot first (the console's show of it fenced).
@@ -103,6 +118,10 @@ void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 #define MOY_SCREEN_SLOT_PAL_BYTES 512u  // a palette frame's colours
 int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                           const int32_t *in, int n_in, uint32_t max_ms);
+// The VM's task: the wait of a frame call alone, no message posted: up to
+// `max_ms` more for the present of a frame whose message a call with
+// `max_ms` 0 posted. Its mask (never SENT), or -ENODEV.
+int moy_screen_slot_await(uint32_t pid, uint32_t max_ms);
 // Any task: a hop of process `pid` queued (moy_vmq_hop): the frame call
 // waiting on its slot, if one has a slot, woken to serve it.
 void moy_screen_slot_kick(uint32_t pid);

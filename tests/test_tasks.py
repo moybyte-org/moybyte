@@ -607,3 +607,91 @@ def test_a_chord_on_the_console_key_spends_it(tmp_path, monkeypatch):
     finally:
         ws.input = was
     assert ws.screen == "launcher" and not ws.sysmenu.open
+
+
+# -- a desk board in console mode ---------------------------------------------------
+#
+# A game played full screen from the launcher of a board that has a desk
+# (a P4): no desk shows, so the task manager goes on top of the game and
+# back to it, as on a handheld. The game is test_touch_pad's Shoulders, in
+# the kernel's front beside the touch pad, driven by its model of the loop.
+
+@pytest.mark.parametrize("tier", ["native", "compiled", "module"])
+@pytest.mark.parametrize("by", ["pill", "key"])
+@pytest.mark.parametrize("leave", ["close", "switch"])
+def test_the_task_manager_over_a_console_mode_game_goes_back_to_it(tmp_path, monkeypatch, tier,
+                                                                   by, leave):
+    """Start held on its pill, or the console's key held, opens the task
+    manager over a Lua game, a compiled one and a compiled cart's native
+    module: the game is held under it, and closing it, or Switch to on the
+    game's row, shows the game again, running, with the kernel's front
+    taking it back."""
+    import test_touch_pad as tp_tests
+    from runtime import console_input
+    ws, inp, _gc, _buf, mp = tp_tests._shoulders(tmp_path, tier)
+    pl = ws.run.player
+    loop = tp_tests._Loop(ws, inp, mp)
+    monkeypatch.setattr(console_input, "_ticks_ms", lambda: loop.now)
+    hold = console_input.START_HOLD_MS // 33 + 3
+    try:
+        loop.run(2)
+        assert mp.front_live() and ws.wm.mode == "console" and not ws.wm.desk_open()
+        if by == "pill":
+            at = tp_tests._centre(tp_tests._pills(ws.tpad)["start"])
+            loop.frame(at, edge=True)
+            loop.run(hold, at)
+        else:
+            key = inp.source("kbd")
+            key.set_button("start", True)
+            loop.run(hold)
+            key.set_button("start", False)
+        assert ws.wm.top_is(ws.TASKS) and pl.pace.paused and not mp.front_live()
+        loop.run(3)
+        assert not inp.held("start")
+        if leave == "close":
+            ws.close_tasks()
+        else:
+            ws.tasks_layer._do("Switch to", _rows(ws)[0])
+        loop.run(8)
+        assert ws.wm.top_kind() == "desktop" and not ws.wm.stack.has(ws.TASKS)
+        assert pl.cart_error is None and not pl.pace.paused
+        assert pl.front and mp.front_live(), "the front has the game again"
+        assert not inp.held("start") and not ws.tpad.holding()
+        assert [p.title() for p in ws.procs.list] == [], "the game never left for the running set"
+    finally:
+        loop.done()
+
+
+def test_the_task_manager_from_a_desk_boards_home_closes_to_home(tmp_path):
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    drv = make_drv(ws)
+    ws.wm.enter_console()
+    drv.frame(_DT)
+    assert ws.screen == "launcher" and not ws.wm.desk_open()
+    ws.open_tasks()
+    drv.frame(_DT)
+    assert ws.wm.top_is(ws.TASKS)
+    ws.close_tasks()
+    drv.frame(_DT)
+    assert ws.screen == "launcher" and not ws.wm.stack.has(ws.TASKS)
+    assert ws.procs.list == []
+
+
+def test_closing_the_game_from_the_task_manager_over_it_goes_where_it_was_launched(tmp_path):
+    """Close on the front game's row under the task manager, on a desk
+    board in console mode: the game's exit is the window's, back at the
+    launcher it was opened from, and the task manager holds nothing."""
+    import test_touch_pad as tp_tests
+    ws, inp, _gc, _buf, mp = tp_tests._shoulders(tmp_path, "native")
+    loop = tp_tests._Loop(ws, inp, mp)
+    try:
+        loop.run(2)
+        ws.open_tasks()
+        loop.run(2)
+        assert ws.wm.top_is(ws.TASKS) and ws.run.player.pace.paused
+        ws.tasks_layer._do("Close", _rows(ws)[0])
+        loop.run(2)
+        assert ws.screen == "launcher" and not ws.wm.stack.has("desktop")
+        assert not ws.tasks_layer.held and ws._tasks_return is None
+    finally:
+        loop.done()

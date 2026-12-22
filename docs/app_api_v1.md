@@ -211,7 +211,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
 | `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`) | §10 |
-| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`) | §5 |
+| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`); `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
@@ -271,7 +271,13 @@ cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 `modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
 SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
-slider's `look="seek"`. A console built before a level reads a cart that needs it as needing a newer firmware.
+slider's `look="seek"`; level 15 the OS row `moy_code_publish` (a P4 module's
+published code, `native/moy_elf/README.md`, Code a module makes); level 16 a
+module's `wasm` (`"browser"`: its wasm module runs in the browser alone);
+level 17 the OS row `moy_present_size` (a native module's frames of another
+size than its screen, scaled by the console into a rectangle of it:
+`native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME). A console
+built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
 that has everything it uses; a cart that names none needs the lowest, 1. A
@@ -1961,6 +1967,7 @@ rows are §3's, every app's with no permission):
 | call | permission | Python | Lua | wasm (`moybyte.app`; a WASI program's `moybyte.os`) | C (ELF) |
 |---|---|---|---|---|---|
 | `moy_term_size` | none |  |  |  | `moy_term_size` |
+| `moy_code_publish` | none |  |  |  | `moy_code_publish` |
 | `theme.token` | none | `ctx.theme.token` | `theme.token` | `theme_token` |  |
 | `theme.gen` | none | `ctx.theme.gen` | `theme.gen` | `theme_gen` |  |
 | `theme.light` | none | `ctx.theme.light` | `theme.light` | `theme_light` |  |
@@ -2033,6 +2040,7 @@ rows are §3's, every app's with no permission):
 | `moy_screen` | none |  |  | `moybyte.os.screen` | `moy_screen` |
 | `moy_present` | none |  |  | `moybyte.os.present` | `moy_present` |
 | `moy_present_lut` | none |  |  |  | `moy_present_lut` |
+| `moy_present_size` | none |  |  |  | `moy_present_size` |
 | `moy_game_data` | none |  |  |  | `moy_game_data` |
 | `moy_game_sound` | none |  |  |  | `moy_game_sound` |
 | `moy_game_sfx` | none |  |  |  | `moy_game_sfx` |

@@ -552,6 +552,8 @@ def _dsi_lib():
         lib.moy_dsi_present_pending.argtypes = [ctypes.POINTER(_Dsi)]
         lib.moy_dsi_fence.argtypes = [ctypes.POINTER(_Dsi)]
         lib.moy_dsi_show_landed.argtypes = [ctypes.POINTER(_Dsi)]
+        lib.moy_dsi_show_game.argtypes = [ctypes.POINTER(_Dsi)]
+        lib.moy_dsi_show_game.restype = None
         lib.moy_dsi_last.argtypes = [ctypes.POINTER(_Dsi)]
         lib.moy_dsi_last.restype = ctypes.c_int
         lib.moy_present_copy_rect.argtypes = [_P, _P] + [ctypes.c_int] * 5
@@ -751,6 +753,19 @@ class DsiCompositor:
 
     def present_pending(self):
         _dsi_lib().moy_dsi_present_pending(ctypes.byref(self._d))
+
+    # A LATE GAME SHOW (moy_present.h): the queued game frame was composited
+    # from the compositor's own copy.
+    @property
+    def _game_late(self):
+        return self._d.game_late
+
+    @_game_late.setter
+    def _game_late(self, on):
+        self._d.game_late = bool(on)
+
+    def show_game(self):
+        _dsi_lib().moy_dsi_show_game(ctypes.byref(self._d))
 
     def copy_last(self, x, y, w, h):
         _shift_fence(self._ppa, self)

@@ -1289,6 +1289,25 @@ int moy_os_moy_present(const void *px, size_t n) {
     return r;
 }
 
+// A game's frames from its next present on: `w` x `h` RGB565 words shown in
+// the rectangle (x, y, rw, rh) of its screen (moy_screen_slot.h, A SIZED
+// FRAME); w and h 0: the screen's own size again.
+int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh) {
+    thr_t *t = moy_os_enter();
+    if (t == NULL || !t->p->game) {
+        moy_os_errno_set(ENODEV);
+        moy_os_leave(t);
+        return -1;
+    }
+    int r = moy_screen_slot_sized(t->p->pid, w, h, x, y, rw, rh);
+    if (r != 0) {
+        moy_os_errno_set(-r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // A palette frame whose 256 colours lie apart from its indices
 // (moy_screen_slot_present_lut): `lut_n` is their 512 bytes.
 int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n) {
@@ -1689,6 +1708,44 @@ int moy_os_munmap(void *addr, size_t len) {
     return m != NULL ? 0 : -1;
 }
 
+// THE CODE (moy_umode.h; native/moy_exec, the boards that take it): the
+// mapping holding [code, code+n) whole, made visible to instruction fetch
+// over that range and turned RX. Anything else: EINVAL; a board without
+// moy_exec, or a process outside U-mode: ENOTSUP.
+int moy_os_moy_code_publish(void *code, size_t n) {
+    thr_t *t = moy_os_enter();
+    int r = -1;
+    if (t == NULL) {
+        moy_os_errno_set(EPERM);
+#if defined(MOY_OS_UMODE) && defined(MOY_OS_EXEC)
+    } else if (t->p->u != NULL) {
+        uint32_t a = (uint32_t)code, lo = 0;
+        moy_os_lock();
+        for (map_t *m = t->p->maps; m != NULL; m = m->next) {
+            uint32_t mlo = (uint32_t)m->mem;
+            if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
+                lo = mlo;
+                break;
+            }
+        }
+        moy_os_unlock();
+        if (lo == 0) {
+            moy_os_errno_set(EINVAL);
+        } else if (moy_exec_sync(a, n) != 0 || moy_u_publish(t->p->u, lo) != 0) {
+            moy_os_errno_set(EIO);
+        } else {
+            r = 0;
+        }
+#endif
+    } else {
+        (void)code;
+        (void)n;
+        moy_os_errno_set(ENOTSUP);
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // -- a game -----------------------------------------------------------------------------
 //
 // A game's record is freed only on the console's task (moy_os_game_stop, a
@@ -1709,6 +1766,22 @@ int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms
     bool done = p->main_done;
     int r = moy_screen_slot_frame(pid, held, pressed, ms, in, n_in,
                                   done ? 0u : (max_us + 999u) / 1000u);
+    if (r < 0) {
+        return -1;
+    }
+    if (r & MOY_SCREEN_SLOT_SHOWN) {
+        return r;
+    }
+    return p->main_done ? MOY_OS_ENDED : r;
+}
+
+int moy_os_game_await(uint32_t pid, uint32_t max_us) {
+    moy_os_proc_t *p = game_of(pid);
+    if (p == NULL) {
+        return -1;
+    }
+    bool done = p->main_done;
+    int r = moy_screen_slot_await(pid, done ? 0u : (max_us + 999u) / 1000u);
     if (r < 0) {
         return -1;
     }
@@ -1922,6 +1995,13 @@ int moy_os_info(uint32_t pid, moy_os_info_t *out) {
     }
     out->mapped = (uint32_t)p->mapped;
     out->cpu_us = p->cpu_us;
+#ifdef MOY_OS_UMODE
+    if (p->u != NULL) {
+        out->to_rx = p->u->turns[0];
+        out->to_rw = p->u->turns[1];
+        out->cross = p->u->turns[2];
+    }
+#endif
     moy_os_unlock();
     return 0;
 }

@@ -127,6 +127,7 @@ typedef struct {
     uint8_t pend[MOY_PRESENT_MAX_FBS];      // queued shows, oldest first
     uint8_t kind[MOY_PRESENT_MAX_FBS];      // ...and what each one waits for
     uint8_t busy[MOY_PRESENT_MAX_FBS];      // buffers a queued op still reads
+    bool game_late;             // the queued game show reads no cart memory (below)
     uint32_t deferred, obsolete, fences, fence_us, game_n, game_us;
     uint8_t front;                          // the buffer last shown
     uint32_t shows;                         // shows since init
@@ -147,6 +148,13 @@ void moy_dsi_show_landed(moy_dsi_t *d);
 // only when the cart's next draw would overwrite a composite's source -- the
 // game composite, and the snapshot of a compiled cart's frame beside it.
 void moy_dsi_present_pending(moy_dsi_t *d);
+// A LATE GAME SHOW. A game frame composited from the compositor's own copy
+// (`game_late`, set with `composite_pending` before its present) leaves
+// nothing reading the cart's memory, so the pre-frame hook does not wait for
+// it: it shows it if its composite has landed, and otherwise leaves it
+// queued for moy_dsi_show_game, which the front calls once the cart's next
+// frame is under way, and which waits for the composite and shows it.
+void moy_dsi_show_game(moy_dsi_t *d);
 // No PPA op in flight and no deferred show unpresented.
 void moy_dsi_fence(moy_dsi_t *d);
 // The buffer the last presented frame drew into, for a copy out of it into

@@ -107,7 +107,9 @@ static moy_os_proc_t *proc_new(const moy_os_module_t *m, const moy_os_caps_t *ca
     moy_os_sem_init(&p->stopped, false);
 #ifdef MOY_OS_UMODE
     if (m->ulo != 0) {
-        p->u = moy_os_alloc(sizeof *p->u);
+        // Internal: every trap reads it, and both cores race over its `gen`
+        // (moy_umode.h, THE PAIR).
+        p->u = moy_kalloc(sizeof *p->u, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
         if (p->u == NULL) {
             snprintf(err, errlen, "out of memory");
             proc_free(p);
