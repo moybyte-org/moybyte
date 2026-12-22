@@ -8,6 +8,7 @@
 // this one, where a lockstep had the console wait out each frame.
 #include <pthread.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "SDL2/SDL.h"
@@ -111,13 +112,6 @@ void step_unlock(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
-// Memory from malloc is zeroed: the cores take a console's RAM from it and
-// not all clear it, so a game that reads RAM before it writes it would play
-// on what this console's heap held, and a match on two different heaps.
-void *__wrap_malloc(size_t n) {
-    return calloc(1, n);
-}
-
 // Retro-Go's yield, which its loops call until another thread has done its
 // part (rg_input_init waits so for the input task's first poll). A sleep: a
 // board's scheduler lets a spinning thread starve the one it waits for, and
@@ -141,8 +135,61 @@ void step_boundary(void) {
     pthread_mutex_lock(&g_go);
 }
 
+int moy_rg_draws(void) {
+    pthread_mutex_lock(&g_lock);
+    int last = g_batch <= 1;
+    pthread_mutex_unlock(&g_lock);
+    return last;
+}
+
+// THE TWO CORES of an S3. The cart's first thread is core 0's; its others
+// have no core (native/moy_elf/README.md), but ESP-IDF pins a task to the core
+// it first uses the FPU on, and the emulator's boot computes in float: started
+// on core 0, it would share that core with the scaling draw() does beside it
+// (moy_rg_display.c) for the whole run. So the first thread keeps core 0 busy
+// until the emulator's has run on core 1 and used its FPU there, or PLACE_US
+// is over and it stays where it is.
+#ifdef __XTENSA__
+#define PLACE_US 200000
+static volatile int g_placed;
+
+static int64_t now_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+static int on_core_1(void) {
+    unsigned id;
+    __asm__("rsr.prid %0" : "=r"(id));
+    return (id >> 13) & 1;
+}
+
+static void place(void) {
+    int64_t end = now_us() + PLACE_US;
+    while (!on_core_1() && now_us() < end) {
+    }
+    volatile float f = 1.0f;            // the FPU's first use: this core from here
+    f = f + f;
+    g_placed = 1;
+}
+
+static void hold_core_0(void) {
+    int64_t end = now_us() + PLACE_US;
+    while (!g_placed && now_us() < end) {
+    }
+}
+#else
+static void place(void) {
+}
+
+static void hold_core_0(void) {
+}
+#endif
+
 static void *emu_main(void *arg) {
     (void)arg;
+    place();
     moy_rg_main();
     return NULL;
 }
@@ -151,6 +198,9 @@ void step_start(void) {
     pthread_mutex_lock(&g_go);
     pthread_mutex_lock(&g_done);
     g_emu_up = pthread_create(&g_emu, NULL, emu_main, NULL) == 0;
+    if (g_emu_up) {
+        hold_core_0();
+    }
 }
 
 // The batch before waited for (the first update's waits for the emulator to

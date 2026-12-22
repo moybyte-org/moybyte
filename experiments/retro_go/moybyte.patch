@@ -105,14 +105,39 @@ index 499fadd..cd425b4 100644
  
  #include <assert.h>
  #include <stdio.h>
+diff --git a/retro-core/main/main_gbc.c b/retro-core/main/main_gbc.c
+index c41d282..c06276d 100644
+--- a/retro-core/main/main_gbc.c
++++ b/retro-core/main/main_gbc.c
+@@ -3,6 +3,8 @@
+ #include <sys/time.h>
+ #include <gnuboy.h>
+ 
++int moy_rg_draws(void);                 // Moybyte (port/moy_rg.h)
++
+ static int skipFrames = 0;
+ static bool slowFrame = false;
+ 
+@@ -346,7 +348,8 @@ void gbc_main(void)
+         }
+ 
+         int64_t startTime = rg_system_timer();
+-        bool drawFrame = !skipFrames;
++        // Moybyte: the frame shown is drawn, no other (port/moy_rg.h).
++        bool drawFrame = moy_rg_draws();
+ 
+         video_time = audio_time = 0;
+ 
 diff --git a/retro-core/main/main_nes.c b/retro-core/main/main_nes.c
-index 4ea1c6c..f4eaf14 100644
+index 4ea1c6c..0eadef2 100644
 --- a/retro-core/main/main_nes.c
 +++ b/retro-core/main/main_nes.c
-@@ -2,6 +2,10 @@
+@@ -2,6 +2,12 @@
  
  #include <nofrendo.h>
  
++int moy_rg_draws(void);                 // Moybyte (port/moy_rg.h)
++
 +// Moybyte: the console's player 2 (a second pad, or a match's peer) is the
 +// NES's second controller (port/moy_sdl.c).
 +int moy_nes_pad2(void);
@@ -120,7 +145,7 @@ index 4ea1c6c..f4eaf14 100644
  static int overscan = true;
  static int autocrop = 0;
  static int palette = 0;
-@@ -237,6 +241,7 @@ void nes_main(void)
+@@ -237,6 +243,7 @@ void nes_main(void)
      else if (ret < 0)
          RG_PANIC("Unsupported ROM.");
  
@@ -128,7 +153,17 @@ index 4ea1c6c..f4eaf14 100644
      nes->blit_func = blit_screen;
  
      nsfPlayer = nes->cart->type == ROM_TYPE_NSF;
-@@ -291,6 +296,7 @@ void nes_main(void)
+@@ -272,7 +279,8 @@ void nes_main(void)
+         }
+ 
+         int64_t startTime = rg_system_timer();
+-        bool drawFrame = !skipFrames && !nsfPlayer;
++        // Moybyte: the frame shown is drawn, no other (port/moy_rg.h).
++        bool drawFrame = moy_rg_draws() && !nsfPlayer;
+         int buttons = 0;
+ 
+         if (joystick & RG_KEY_START)  buttons |= NES_PAD_START;
+@@ -291,6 +299,7 @@ void nes_main(void)
          }
  
          input_update(0, buttons);
@@ -137,10 +172,19 @@ index 4ea1c6c..f4eaf14 100644
  
          // Tick before submitting audio/syncing
 diff --git a/retro-core/main/main_pce.c b/retro-core/main/main_pce.c
-index ccdd737..c9ce02f 100644
+index ccdd737..d1bcded 100644
 --- a/retro-core/main/main_pce.c
 +++ b/retro-core/main/main_pce.c
-@@ -52,6 +52,12 @@ uint8_t *osd_gfx_framebuffer(int width, int height)
+@@ -9,6 +9,8 @@
+ #include <pce-go.h>
+ #include <psg.h>
+ 
++int moy_rg_draws(void);                 // Moybyte (port/moy_rg.h)
++
+ #undef AUDIO_SAMPLE_RATE
+ #define AUDIO_SAMPLE_RATE 22050
+ 
+@@ -52,6 +54,12 @@ uint8_t *osd_gfx_framebuffer(int width, int height)
  
  void osd_vsync(void)
  {
@@ -153,7 +197,17 @@ index ccdd737..c9ce02f 100644
      static int64_t lasttime, prevtime;
  
      if (drawFrame)
-@@ -220,7 +226,7 @@ void pce_main(void)
+@@ -126,6 +134,9 @@ void osd_input_read(uint8_t joypads[8])
+     if (joystick & RG_KEY_START)  buttons |= JOY_RUN;
+     if (joystick & RG_KEY_SELECT) buttons |= JOY_SELECT;
+ 
++    // Moybyte: the frame shown is drawn, no other (port/moy_rg.h).
++    drawFrame = moy_rg_draws();
++
+     joypads[0] = buttons;
+ }
+ 
+@@ -220,7 +231,7 @@ void pce_main(void)
      free(palette);
  
      emulationPaused = true;
@@ -162,3 +216,26 @@ index ccdd737..c9ce02f 100644
  
      InitPCE(app->sampleRate, true);
  
+diff --git a/retro-core/main/main_sms.c b/retro-core/main/main_sms.c
+index 9382819..f4d34ac 100644
+--- a/retro-core/main/main_sms.c
++++ b/retro-core/main/main_sms.c
+@@ -2,6 +2,8 @@
+ 
+ #include <smsplus.h>
+ 
++int moy_rg_draws(void);                 // Moybyte (port/moy_rg.h)
++
+ static rg_app_t *app;
+ static rg_surface_t *updates[2];
+ static rg_surface_t *currentUpdate;
+@@ -168,7 +170,8 @@ void sms_main(void)
+     {
+         const int64_t startTime = rg_system_timer();
+         uint32_t joystick = rg_input_read_gamepad();
+-        bool drawFrame = !skipFrames;
++        // Moybyte: the frame shown is drawn, no other (port/moy_rg.h).
++        bool drawFrame = moy_rg_draws();
+         bool slowFrame = false;
+ 
+         if (joystick & (RG_KEY_MENU|RG_KEY_OPTION))

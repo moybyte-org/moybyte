@@ -71,10 +71,6 @@ const Uint8 *SDL_GetKeyboardState(int *numkeys) {
 // THE MATCH (moy_rg.h): a run that started with two players.
 static int g_match;
 
-int moy_rg_match(void) {
-    return g_match;
-}
-
 // The emulator's clock: the frames it has run, at 60 a second, so nothing
 // it decides by the time a frame took (Retro-Go's frameskip) differs
 // between two consoles.
@@ -138,21 +134,17 @@ struct SDL_Window {
 static SDL_PixelFormat g_fmt565 = {2};
 static SDL_Window g_window;
 
-// Three frames that change hands by pointer under the step's lock, so no
-// thread waits on another's copy: Retro-Go draws the window surface (back),
-// SDL_UpdateWindowSurface hands it over as the newest finished frame
-// (ready), and moy_rg_show takes that to show (shown), which draw() hands
-// the console. On a chip the step takes it where the batch before ended
-// (step_pthread.c), so an update shows the last frame of the frames it was
-// given, whatever the batch running ahead has finished since, on two
-// consoles alike; in wasm draw() takes it, the update's frames all run.
-static uint16_t g_frames[3][W * H];
-static uint16_t *g_ready = g_frames[1], *g_shown = g_frames[2];
-static int g_fresh;                     // g_ready is newer than g_shown
+// The window's surface, which Retro-Go's own menus draw and nothing shows,
+// and the canvas draw() scales a picture into (moy_rg_display.c): two in turn,
+// for the console reads the one it shows until the next frame's call.
+static uint16_t g_window_px[W * H];
+static uint16_t g_canvas[2][W * H];
+static int g_on;                        // the canvas shown
+static int g_fresh;                     // a picture taken since it was drawn
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags) {
     (void)title, (void)x, (void)y, (void)w, (void)h, (void)flags;
-    g_window.surface = (SDL_Surface){&g_fmt565, W, H, W * 2, g_frames[0]};
+    g_window.surface = (SDL_Surface){&g_fmt565, W, H, W * 2, g_window_px};
     return &g_window;
 }
 
@@ -181,12 +173,7 @@ int SDL_BlitSurface(SDL_Surface *src, const void *srcrect, SDL_Surface *dst, voi
 }
 
 int SDL_UpdateWindowSurface(SDL_Window *window) {
-    step_lock();
-    uint16_t *done = window->surface.pixels;
-    window->surface.pixels = g_ready;
-    g_ready = done;
-    g_fresh = 1;
-    step_unlock();
+    (void)window;
     return 0;
 }
 
@@ -296,14 +283,14 @@ static void drain_sound(void) {
 // -- the cart's hooks ----------------------------------------------------------
 
 void init(void) {
-    g_match = moy_players() > 1;
+    g_match = moy_rg_match();
     step_start();
 }
 
 // The cart is paced free (manifest.json's "fps"), so an update comes once a
 // drawn frame with the time since the last: the emulator runs the frames that
-// time is worth, as Doom's port runs the tics due, and Retro-Go's frameskip
-// renders only the last of them, the one this frame shows. A board that
+// time is worth, as Doom's port runs the tics due, and the core draws only
+// the last of them (moy_rg_draws), the one this frame shows. A board that
 // draws 30 a second emulates 60 and renders 30. The time is counted in
 // whole millionths of a frame, so a match's ticks (dt exactly 1/60 or 1/30)
 // are one or two frames each on every console: one multiply and a cut,
@@ -330,7 +317,6 @@ void update(float dt) {
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
     if (n > 0) {
-        rg_system_get_app()->frameskip = n - 1;
         step_frames(n);
     }
     drain_sound();
@@ -382,15 +368,11 @@ static int draw_halt(void) {
 }
 #endif
 
+// Called with the emulator parked: on a chip where the batch before ended
+// (step_pthread.c), so an update shows the last frame of the frames it was
+// given on two consoles alike; in wasm by draw(), the update's frames run.
 void moy_rg_show(void) {
-    step_lock();
-    if (g_fresh) {
-        uint16_t *t = g_shown;
-        g_shown = g_ready;
-        g_ready = t;
-        g_fresh = 0;
-    }
-    step_unlock();
+    g_fresh |= moy_rg_take();
 }
 
 void draw(void) {
@@ -400,7 +382,12 @@ void draw(void) {
 #ifdef __wasm__
     moy_rg_show();
 #endif
-    moy_blit565(g_shown);
+    if (g_fresh) {
+        g_fresh = 0;
+        g_on ^= 1;
+        moy_rg_scale(g_canvas[g_on]);
+    }
+    moy_blit565(g_canvas[g_on]);
 }
 
 // Retro-Go's SDL2 target sends its log to stdout.txt and stderr.txt in the

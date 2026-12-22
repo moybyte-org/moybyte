@@ -26,6 +26,6 @@ void moy_rg_main(void) {
     rg_app_t *app = rg_system_init(32000, NULL, NULL);
     app->configNs = MOY_RG_CORE;
     app->romPath = rom;
-    app->frameskip = 0;                 // set each update (moy_sdl.c)
+    app->frameskip = 0;                 // unused: moy_rg_draws says which frame is drawn
     MOY_RG_ENTRY();
 }

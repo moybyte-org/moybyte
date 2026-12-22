@@ -235,11 +235,18 @@ __attribute__((noinline)) static void step_frame(void) {
     }
 }
 
+static int g_left;                      // frames of the update after this one
+
+int moy_rg_draws(void) {
+    return g_left == 0;
+}
+
 void step_frames(int n) {
     if (g_emu_up && n > 0) {
         moy_rg_sample();
     }
     for (int i = 0; i < n; i++) {
+        g_left = n - 1 - i;
         step_frame();
     }
 }
