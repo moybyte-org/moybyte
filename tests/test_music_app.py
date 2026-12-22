@@ -351,6 +351,35 @@ def test_back_on_the_desk_minimises_the_window(tmp_path, face):
     assert ws.spine.open_app(app) and not ws.wm.windows["jukebox"].minimized
 
 
+def test_a_song_whose_name_is_cut_keeps_its_length(tmp_path, face):
+    """A song's name longer than its row is cut, and the row still shows
+    the song's length at its end: the pixels follow the length."""
+    ws = build_ws(tmp_path)
+    app = _app(ws)
+    ws.spine.open_app(app)
+    drv = make_drv(ws)
+    name = "A song with a name that runs a long way past the end of its row"
+    shots = []
+    for length in ("3:41", "9:59", ""):
+        app.files = (((name, "/m/a.mp3", length),), ())
+        app.folder_owed = False
+
+        def show():
+            M.fill(app)
+            M.s.tab = "files"
+            M.tab_moved()
+        app.do(show)
+        _settle(ws)
+        shots.append(bytes(drv.rgb888()))
+    w = ws.sys_canvas.w
+
+    def end(a, b):
+        return [x for x in {i // 3 % w for i in range(0, len(a), 3) if a[i:i + 3] != b[i:i + 3]}
+                if x > w * 3 // 4]
+    assert end(shots[0], shots[2]), "the length is drawn at the row's end"
+    assert end(shots[0], shots[1]), "and it is the song's own"
+
+
 def test_a_console_without_media_shows_the_no_audio_page(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "_media", lambda: None)
     M.STREAM.face = None
