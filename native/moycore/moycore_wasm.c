@@ -871,8 +871,8 @@ int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n
     int why = rc != 0 && !m->interp && !moycore_wasm_ran() ? moy_play_retry(err) : 0;
     if (rc != 0 && !m->interp && moy_kernel_say != NULL) {
         // What this console said of its module, whichever way the run goes on.
-        char line[200];
-        snprintf(line, sizeof(line), "PLAY module: %s: %.150s", base, err);
+        char line[224];
+        snprintf(line, sizeof(line), "PLAY module: %.48s: %.150s", base, err);
         moy_kernel_say(line);
     }
     if (why != MOY_PLAY_INTERP_NONE) {
