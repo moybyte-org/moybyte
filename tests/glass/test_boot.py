@@ -1,7 +1,13 @@
 """The boot's own lines, read first while the desk is as it booted: first
 light, the kernel's words and lines, the signed-manifest verifier, the
-internal volume, the shell's serial face and the radio at rest."""
+internal volume, the shell's serial face, the radio at rest and what a failed
+join leaves."""
 
+import time
+
+import pytest
+
+import glass
 from glass import needs, check
 from on_glass import ROOT, _sh, rest_holders, station_up
 
@@ -243,3 +249,56 @@ def test_wifi_status_is_readable(board):
 @needs("console")
 def test_wifi_is_off_at_rest(board):
     wifi_is_off_at_rest(board)
+
+
+# What a radio's start, a join and its end may take from the largest block for
+# good: nothing but the rounding of a neighbour. What ESP-IDF makes at the
+# first of each and keeps is made at boot (native/moy_net/moy_wifi.c,
+# moy_wifi_reserve).
+JOIN_KEPT = 2048
+
+
+@needs("console", "net", "esp32s3")
+def test_a_failed_join_gives_the_largest_block_back(board):
+    """On a chip whose radio is its own, a join to a network that is not
+    there, retried and then ended with the radio, leaves internal SRAM's
+    largest block as it stood. The driver keeps an 84-byte semaphore for each
+    task that calls it, the retry's timer task among them, and one made then
+    halved the block until the next boot (#389). Only a boot's first failed
+    join makes it, so the check stands here, before anything brings a radio
+    up, and skips on a boot that tried a join: the station's last disconnect
+    has its reason, and a join's own end leaves one too."""
+    net = "__import__('moy_net')"
+    largest = "max(r[2] for r in __import__('esp32').idf_heap_info(0x804))"    # INTERNAL | 8BIT
+
+    def off(most=30.0):
+        end = time.monotonic() + most
+        while station_up(board):
+            assert time.monotonic() < end, "the station never stopped"
+            board.drain(0.5)
+        board.drain(3.0)                # the driver's end, a moment after
+
+    if board.state(keys=("wifi_held",)).get("wifi_held"):
+        pytest.skip("something holds the radio at rest")
+    if board.pyval("%s.wifi_status()[5]" % net, strict=True):
+        pytest.skip("this boot already tried a join")
+    off()
+    before = board.pyval(largest, timeout=10, strict=True)
+    assert board.pyexec("ws.spine.wifi_hold('dev')"), board.last_error
+    try:
+        board.drain(2.0)
+        assert board.pyexec("%s.wifi_connect('moybyte-no-such-net', 'nopassword')" % net), \
+            board.last_error
+        end = time.monotonic() + 20.0
+        while not board.pyval("%s.wifi_status()[5]" % net, strict=True):
+            assert time.monotonic() < end, "the join to no network never failed"
+            board.drain(0.5)
+        board.drain(5.0)                # the retry, on the timer task
+    finally:
+        board.pyexec("ws.spine.wifi_release('dev')")
+    off()
+    after = board.pyval(largest, timeout=10, strict=True)
+    print("JOIN %s: largest %d -> %d" % (glass.BOARD, before, after))
+    assert after >= before - JOIN_KEPT, (
+        "internal SRAM's largest block went from %d to %d bytes over a failed join"
+        % (before, after))
