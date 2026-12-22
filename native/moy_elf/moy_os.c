@@ -1289,6 +1289,25 @@ int moy_os_moy_present(const void *px, size_t n) {
     return r;
 }
 
+// A game's frames from its next present on: `w` x `h` RGB565 words shown in
+// the rectangle (x, y, rw, rh) of its screen (moy_screen_slot.h, A SIZED
+// FRAME); w and h 0: the screen's own size again.
+int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh) {
+    thr_t *t = moy_os_enter();
+    if (t == NULL || !t->p->game) {
+        moy_os_errno_set(ENODEV);
+        moy_os_leave(t);
+        return -1;
+    }
+    int r = moy_screen_slot_sized(t->p->pid, w, h, x, y, rw, rh);
+    if (r != 0) {
+        moy_os_errno_set(-r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // A palette frame whose 256 colours lie apart from its indices
 // (moy_screen_slot_present_lut): `lut_n` is their 512 bytes.
 int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n) {

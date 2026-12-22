@@ -273,7 +273,11 @@ binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 the
 OS row `moy_code_publish` (a P4 module's published code,
 `native/moy_elf/README.md`, Code a module makes); level 15 a module's
-`wasm` (`"browser"`: its wasm module runs in the browser alone). A console
+`wasm` (`"browser"`: its wasm module runs in the browser alone); level 16 the
+OS row `moy_present_size` (a native module's frames of another size than its
+screen, scaled by the console into a rectangle of it:
+`native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME; a console that scales
+none answers -1, and the module presents frames of the screen's size). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -2033,6 +2037,7 @@ rows are §3's, every app's with no permission):
 | `moy_screen` | none |  |  | `moybyte.os.screen` | `moy_screen` |
 | `moy_present` | none |  |  | `moybyte.os.present` | `moy_present` |
 | `moy_present_lut` | none |  |  |  | `moy_present_lut` |
+| `moy_present_size` | none |  |  |  | `moy_present_size` |
 | `moy_game_data` | none |  |  |  | `moy_game_data` |
 | `moy_game_sound` | none |  |  |  | `moy_game_sound` |
 | `moy_game_sfx` | none |  |  |  | `moy_game_sfx` |

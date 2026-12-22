@@ -136,6 +136,8 @@ enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX };
 static uint16_t *g_direct, *g_out;
 static int g_direct_on;
 static const uint16_t *g_owed;
+static size_t g_owed_words;             // a sized frame's words (0: the screen's)
+static int g_size[6];                   // the size the console was last told
 static const uint8_t *g_owed_idx;
 static uint16_t g_lut[256];
 static int g_shown;
@@ -643,6 +645,7 @@ static int direct_room(void) {
 
 static void direct_off(void) {
     g_direct_on = 0;
+    g_owed_words = 0u;
     g_owed = NULL;
     g_owed_idx = NULL;
     g_shown = SHOWN_NONE;
@@ -674,7 +677,11 @@ static void words_idx(uint16_t *dst, const uint8_t *idx, const uint16_t *lut, si
 // shows, put in g_direct under its pixels marked UNDRAWN.
 static void settle(void) {
     size_t n = screen_n();
-    if (g_owed != NULL) {
+    if (g_owed != NULL && g_owed_words != 0u) {
+        g_owed = NULL;                  // a sized frame: nothing to draw over
+        g_owed_words = 0u;
+        return;
+    } else if (g_owed != NULL) {
         memcpy(g_direct, g_owed, 2u * n);
     } else if (g_owed_idx != NULL) {
         words_idx(g_direct, g_owed_idx, g_lut, n);
@@ -718,10 +725,38 @@ void moy_blit565(const uint16_t *frame) {
     if (frame == NULL || !direct_room()) {
         return;
     }
+    if (g_size[0] != 0 && moy_present_size(0, 0, 0, 0, 0, 0) == 0) {
+        memset(g_size, 0, sizeof g_size);
+    }
     g_direct_on = 0;
     g_shown = SHOWN_NONE;
     g_owed_idx = NULL;
+    g_owed_words = 0u;
     g_owed = frame;
+}
+
+// A module's own frame of another size (the OS row moy_present_size):
+// `frame`, w x h little-endian RGB565 words, owed until the present and
+// shown by the console scaled into the screen's rectangle (x, y, rw, rh),
+// the rest of the screen black. 1, or 0 where the console does not take it,
+// and the module blits a frame of the screen's size instead.
+int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh) {
+    int want[6] = {w, h, x, y, rw, rh};
+    if (frame == NULL || w < 1 || h < 1) {
+        return 0;
+    }
+    if (memcmp(g_size, want, sizeof want) != 0) {
+        if (moy_present_size(w, h, x, y, rw, rh) != 0) {
+            return 0;
+        }
+        memcpy(g_size, want, sizeof want);
+    }
+    g_direct_on = 0;
+    g_shown = SHOWN_NONE;
+    g_owed_idx = NULL;
+    g_owed_words = (size_t)w * (size_t)h;
+    g_owed = frame;
+    return 1;
 }
 
 // The frame to present: the owed frame (its words, or its indices and
@@ -730,6 +765,14 @@ void moy_blit565(const uint16_t *frame) {
 // it (a pixel drawn since in the console's colour for it, little-endian).
 static void present(void *px) {
     size_t n = screen_n();
+    if (g_owed != NULL && g_owed_words != 0u) {
+        // A sized frame is the console's to scale: no verb draws over it, and
+        // none is drawn from it.
+        moy_present(g_owed, 2u * g_owed_words);
+        g_owed = NULL;
+        g_owed_words = 0u;
+        return;
+    }
     if (g_owed != NULL) {
         moy_present(g_owed, 2u * n);
         g_shown_at = (const uint8_t *)g_owed;

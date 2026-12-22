@@ -188,6 +188,12 @@ static bool environment(unsigned cmd, void *data) {
 
 static const uint16_t *g_frame;         // the core's last picture, its own buffer
 static size_t g_pitch;
+#ifndef __wasm__
+// The core's picture as the console's to scale (cart.h's blit565_sized),
+// while the console takes it: 240x160 in the rows the CPU's scale fills.
+static const uint16_t *g_own;
+static int g_sized = 1;
+#endif
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data == NULL || w != GW || h != GH) {
@@ -361,6 +367,12 @@ void update(float dt) {
         }
         retro_run();
     }
+#ifndef __wasm__
+    if (g_frame != NULL && g_sized && g_pitch == GW * sizeof *g_frame) {
+        g_own = g_frame;
+        g_frame = NULL;
+    }
+#endif
     if (g_frame != NULL) {
         scale();
     }
@@ -385,5 +397,17 @@ void draw(void) {
         moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);
         return;
     }
+#ifndef __wasm__
+    if (g_own != NULL && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
+        return;
+    }
+    if (g_own != NULL) {
+        g_sized = 0;                    // this console scales none: the CPU's from here
+        g_frame = g_own;
+        g_pitch = GW * sizeof *g_own;
+        scale();
+        g_own = NULL;
+    }
+#endif
     moy_blit565(g_screen);
 }

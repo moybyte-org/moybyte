@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 140
+VERSION = 141
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -318,6 +318,7 @@ ELF = {
     137: ('moy_present_lut', ()),
     138: ('moy_game_sfx', ()),
     139: ('moy_code_publish', ()),
+    140: ('moy_present_size', ()),
 }
 
 # the ordinals of the retired rows, which no module built now calls

@@ -138,6 +138,16 @@ MOY_EXPORT("_update") void update(float dt);
 MOY_EXPORT("_draw") void draw(void);
 MOY_EXPORT("_par") void par_item(int32_t i, int32_t arg);
 
+#ifndef __wasm__
+// A native module's frame of another size than its screen (the OS row
+// moy_present_size, no cart verb): `frame`, w x h little-endian RGB565
+// words, owed until the present as blit565's is, shown by the console scaled
+// into the screen's rectangle (x, y, rw, rh) and the rest of the screen
+// black. 1, or 0 where the console does not take it: the module then blits a
+// frame of the screen's size.
+int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh);
+#endif
+
 // One placed actor, as scene() writes it: Python's row fields, its tag cut at
 // 15 bytes and NUL-padded.
 typedef struct {

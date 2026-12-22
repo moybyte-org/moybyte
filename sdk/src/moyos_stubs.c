@@ -1402,3 +1402,13 @@ int moy_code_publish(void *code, size_t n)
     return ((moy_os_fn_moy_code_publish *)__moy_os->fn[139])(code, n);
 }
 #endif
+
+#if MOY_OS_ROW(140)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_present_size(int w, int h, int x, int y, int rw, int rh);
+MOY_OS_USED(140);
+int moy_present_size(int w, int h, int x, int y, int rw, int rh)
+{
+    return ((moy_os_fn_moy_present_size *)__moy_os->fn[140])(w, h, x, y, rw, rh);
+}
+#endif

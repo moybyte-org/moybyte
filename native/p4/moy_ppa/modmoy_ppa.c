@@ -601,6 +601,7 @@ typedef struct {
     uint8_t *scr;        // RB_COPY_SCALE: the copy's destination, sw x h
     int32_t scale;
     uint32_t span, off;  // ...or `span` bytes of it, the picture `off` in (0: sw x h)
+    int32_t s16;         // ...scaled by `s16` sixteenths (0: by `scale`)
 } rb_job_t;
 
 static uint8_t *s_rb[2] = { NULL, NULL };
@@ -826,7 +827,8 @@ static void rb_copy_scale(const rb_job_t *job) {
         }
     }
     bool turned = job->angle == 90 || job->angle == 270;
-    int32_t oh = (turned ? job->sw : job->h) * job->scale;
+    int32_t oh = job->s16 != 0 ? job->h * job->s16 / 16 : (turned ? job->sw : job->h) * job->scale;
+    float by = job->s16 != 0 ? (float)job->s16 / 16.0f : (float)job->scale;
     ppa_srm_oper_config_t op = {
         .in = {
             .buffer = job->scr + job->off,
@@ -848,8 +850,8 @@ static void rb_copy_scale(const rb_job_t *job) {
             .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
         },
         .rotation_angle = rb_angle(job->angle),
-        .scale_x = (float)job->scale,
-        .scale_y = (float)job->scale,
+        .scale_x = by,
+        .scale_y = by,
         .mirror_x = false,
         .mirror_y = false,
         .rgb_swap = false,
@@ -1949,14 +1951,17 @@ void moy_ppa_k_snap_wait(void) {
 // or this moment does not take it (no worker, its queue full, `scr` short, a
 // destination the engine does not take by rows): the caller scales from the
 // frame itself. The frame's memory is read until moy_ppa_k_copied() returns;
-// `scr` and the rows of `dst` until moy_ppa_k_sync() does.
+// `scr` and the rows of `dst` until moy_ppa_k_sync() does. `s16` is the scale
+// in sixteenths, the engine's step: the picture lands sw * s16 / 16 by
+// sh * s16 / 16.
 long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr,
-                          size_t len, const uint8_t *frame, int sw, int sh, int scale) {
+                          size_t len, const uint8_t *frame, int sw, int sh, int s16) {
     uintptr_t a0 = (uintptr_t)frame & ~MOY_CACHE_MASK;
     size_t off = (size_t)((uintptr_t)frame - a0);
     size_t span = (off + (size_t)sw * (size_t)sh * 2u + MOY_CACHE_MASK) & ~(size_t)MOY_CACHE_MASK;
-    int ow = sw * scale, oh = sh * scale;
-    if (s_srm == NULL || sw <= 0 || sh <= 0 || scale < 1 || len < span
+    int ow = sw * s16 / 16, oh = sh * s16 / 16;
+    if (s_srm == NULL || sw <= 0 || sh <= 0 || s16 < 1 || s16 > 255 || ow < 1 || oh < 1
+            || len < span
             || dx < 0 || dy < 0 || dx + ow > dw || dy + oh > dh
             || (((uintptr_t)scr | (uintptr_t)dst | ((size_t)dw * 2u)) & MOY_CACHE_MASK) != 0
             || !rb_task_setup() || s_rb_stalls > RB_MAX_STALLS || s_rb_pending >= RB_QUEUE_LEN) {
@@ -1978,7 +1983,7 @@ long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t
         .dst = (uint8_t *)dst, .dw = dw, .dh = dh, .dx = dx, .dy = dy,
         .src = (const uint8_t *)a0, .sw = sw, .w = sw, .h = sh, .angle = 0,
         .fence = s_submitted, .kind = RB_COPY_SCALE,
-        .scr = scr, .scale = scale, .span = (uint32_t)span, .off = (uint32_t)off,
+        .scr = scr, .scale = 1, .span = (uint32_t)span, .off = (uint32_t)off, .s16 = s16,
     };
     __atomic_fetch_add(&s_rb_pending, 1, __ATOMIC_RELAXED);
     s_submitted += 2u;

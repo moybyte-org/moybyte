@@ -78,6 +78,21 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n);
 // `lut`.
 int moy_screen_slot_present_lut(uint32_t pid, const void *px, size_t n, const uint16_t *lut);
 
+// A SIZED FRAME. The program's thread: its frames from the next present on
+// are `fw` x `fh` RGB565 words (a present's `n` then 2 * fw * fh), shown
+// scaled into the rectangle (x, y, w, h) of its screen, the rest of the
+// screen black; fw and fh 0: the screen's own size again. Every reader of the
+// slot sees the screen's size: the slot scales a sized frame by nearest as it
+// copies it in, and a sized frame lent or kept is read through
+// moy_screen_slot_sized_frame alone. 0, -ENODEV, or -EINVAL (a rectangle
+// outside the screen, a side over MOY_SCREEN_SLOT_SIZED_MAX, an indexed
+// screen).
+#define MOY_SCREEN_SLOT_SIZED_MAX 1024
+int moy_screen_slot_sized(uint32_t pid, int fw, int fh, int x, int y, int w, int h);
+// The console's task: the sized frame lent or kept, its words, and `g` its
+// fw, fh, x, y, w, h; NULL where the frame held is the screen's size.
+const uint8_t *moy_screen_slot_sized_frame(uint32_t pid, int g[6]);
+
 // The console's task. THE LEND (above): `on` lends from the next present;
 // off, a frame still lent or kept as the console's copy is written into the
 // slot first (the console's show of it fenced).

@@ -52,8 +52,8 @@ decisions the code rests on.
 The table is the rows of `native/os_calls.json` that carry an ordinal: the
 POSIX rows and the kernel's own (`moy_log`, `moy_term_size`, the service
 model's `moy_send` and `moy_on`, which a WASI program imports too, and a
-game's screen, `moy_screen` and `moy_present`, 117 and 118, and
-`moy_present_lut`, 137) with
+game's screen, `moy_screen` and `moy_present`, 117 and 118,
+`moy_present_lut`, 137, and `moy_present_size`, 140) with
 their C prototypes as written there, and the app calls, whose prototypes
 the generator writes from the row's neutral types. The service timers and
 input readers (`moy_timer_every`, `moy_timer_cancel`, `moy_events`, 38 to
@@ -146,7 +146,12 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   game, LENDS it: the front shows it from where it lies and the present
   returns once nothing reads it (`moy_screen_slot.h`, THE LEND), so to the
   module it is a copy either way. A compiled cart's palette frame, whose
-  colours lie apart from its indices, is `moy_present_lut`. The frame has one writer at a time: a
+  colours lie apart from its indices, is `moy_present_lut`. A module whose
+  picture is another size than its screen (an emulator's) names it with
+  `moy_present_size` and presents frames of that size: the console scales
+  each into the rectangle of the screen the module gave, with the PPA from
+  the frame's own pixels where the board's front has that op and by nearest
+  into the slot anywhere else (`moy_screen_slot.h`, A SIZED FRAME). The frame has one writer at a time: a
   present waits while the frame is READY or TAKEN, and the console's frame
   call (`moy_os_game_frame`) lets the taken one go only at its next call,
   once it has drawn it. That call serves the game's hops while it waits, as

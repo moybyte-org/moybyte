@@ -1592,6 +1592,27 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         F.ops->present(F.ops->ctx, false);  // the last frame is on the glass
         return 0;
     }
+    // A SIZED frame (moy_screen_slot.h) is the board's to scale where it has
+    // the op for it. Anywhere else the slot scales it into its own pixels,
+    // which lets the game go, and those are the frame from here on.
+    int geo[6];
+    const uint8_t *big = (rc & MOY_SCREEN_SLOT_SHOWN) ? moy_screen_slot_sized_frame(r->prog, geo)
+                         : NULL;
+    if (big != NULL && !over && F.ops->frame_sized != NULL) {
+        const uint8_t *copy = NULL;
+        if (F.ops->frame_sized(F.ops->ctx, big, geo, &copy)) {
+            if (copy != NULL && F.ops->frame_fence != NULL) {
+                F.ops->frame_fence(F.ops->ctx);
+            } else {
+                copy = NULL;
+            }
+            moy_screen_slot_shown(r->prog, copy);
+            return 1;
+        }
+    }
+    if (big != NULL) {
+        moy_screen_slot_shown(r->prog, NULL);
+    }
     if ((rc & MOY_SCREEN_SLOT_SHOWN) && !over && F.ops->frame != NULL) {
         int sw = 0, sh = 0;
         const uint8_t *fr = prog_screen(r, &sw, &sh);

@@ -1,0 +1,16 @@
+{
+  "format": "moy-3",
+  "title": "Scribble",
+  "id": "local.scribble",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 6,
+  "canvas": "320x240",
+  "fps": "free",
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": [],
+    "config": {"sized": 0}
+  }
+}

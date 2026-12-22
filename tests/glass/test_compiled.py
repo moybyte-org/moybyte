@@ -2900,3 +2900,171 @@ def test_a_signed_module_runs_in_place_from_the_code_area(board):
 @needs("console", "elf", "esp32s3")
 def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
     elf_runs_in_place_s3(board, glass.BOARD_DIR)
+
+
+# -- a frame overwritten right after its present -----------------------------
+#
+# tests/fixtures/wasm/scribble.moy's native module: each frame one green, the
+# buffer it was blitted from filled with another colour the moment the
+# present returns. The front shows the frame it was handed: the game's
+# picture on the buffer the last frame drew into is one colour, a green.
+# With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
+# the screen's rows 13 to 226: where the board scales such a frame itself
+# (`front_stats`' layout 3, a DSI board keeping three buffers) the picture is
+# the PPA's, the largest sixteenth that fits those rows, centred, and the
+# game's box around it is black on EVERY buffer, also after a notice, the
+# task manager and the pause drew over it from the canvas.
+
+SCRIBBLE_TITLE = "Scribble"
+
+_SCRIBBLE_PROOF = """
+def _scribble_proof(sized, every):
+    import moy_glass, moy_ppa
+    comp = ws.comp
+    ox, oy, scale = _ff_rect()
+    moy_ppa.sync()
+    fbw, fbh = comp.size()
+    bw, bh = 320 * scale, 240 * scale
+    x0, y0, ow, oh = ox, oy, bw, bh
+    if sized and moy_glass.front_stats()[2] == 3:
+        rh = 213 * scale
+        s16 = min(bw * 16 // 240, rh * 16 // 160)
+        ow, oh = 240 * s16 // 16, 160 * s16 // 16
+        x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
+    elif sized:
+        y0, oh = oy + 13 * scale, 213 * scale
+    n = len(comp._fbs)
+    out = []
+    for k in (range(n) if every else ((comp._back - 1) % n,)):
+        fb = memoryview(comp._fbs[k])
+        a = 2 * (y0 * fbw + x0)
+        word = bytes(fb[a:a + 2])
+        row, black = word * ow, bytes(2 * bw)
+        bad = 0
+        for y in range(oy, oy + bh):
+            a = 2 * (y * fbw + ox)
+            if y < y0 or y >= y0 + oh:
+                bad += fb[a:a + 2 * bw] != black
+            else:
+                p = a + 2 * (x0 - ox)
+                bad += (fb[p:p + 2 * ow] != row or fb[a:p] != black[:p - a]
+                        or fb[p + 2 * ow:a + 2 * bw] != black[:a + 2 * bw - p - 2 * ow])
+        out.append((word[0] | word[1] << 8, bad))
+    return out
+"""
+
+_GREENS = frozenset(k << 5 for k in range(1, 63))
+
+
+def _scribble_push(board, board_dir, sized):
+    """The fixture built for this board's chip, its native module signed,
+    pushed as scribble.moy with cfg("sized") `sized`."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_scribble_"), "scribble.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "scribble.moy"), out, chips=())
+    elf_cart.build(out, out, [chip], signed=True)
+    path = os.path.join(out, "manifest.json")
+    with open(path) as f:
+        man = json.load(f)
+    man["moybyte"]["config"]["sized"] = 1 if sized else 0
+    with open(path, "w") as f:
+        json.dump(man, f)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_one_shot(board, board_dir, out, root.rstrip("/") + "/scribble.moy")
+    board.pyval(RESCAN, timeout=60)
+
+
+def _scribble_whole(board, sized, every, what):
+    got = board.pyval("ws._g['_scribble_proof'](%r, %r)" % (sized, every), timeout=120,
+                      strict=True)
+    for colour, bad in got:
+        assert bad == 0 and colour in _GREENS, (
+            "%s: a buffer's game box is not one whole frame (colour %#06x, %d rows off): %r"
+            % (what, colour, bad, got))
+    return [c for c, _ in got]
+
+
+def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized):
+    """Run the fixture in front and read the glass: whole frames while it
+    plays, and on every buffer once a notice has come and gone over it and
+    once the task manager has; its end mid-frame gives the console back.
+    Returns the colours seen and the layout the front kept its copy in."""
+    _scribble_push(board, board_dir, sized)
+    line = board.cmd("run %s" % SCRIBBLE_TITLE.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    seen = []
+    try:
+        end = time.time() + 5.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the run did not take the front: %r" % (board.state(),)
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
+        assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
+        assert board.pyexec(_SCRIBBLE_PROOF, strict=True)
+        _quiet_from(board)
+        for _ in range(12):
+            board.drain(0.25)
+            seen += _scribble_whole(board, sized, False, "playing")
+        fmt = board.pyval("__import__('moy_glass').front_stats()[2]", strict=True)
+        assert len(set(seen)) > 3, "the frames did not change: %r" % (seen,)
+        # a notice over the game is drawn from the canvas; the frames after
+        # it own the whole box again, on every buffer
+        assert board.pyexec("ws.notices.notice('Bench', 'over the game', 'ok', 1200)"), board.last_error
+        board.drain(0.6)
+        _quiet_from(board)
+        board.drain(0.6)
+        _scribble_whole(board, sized, True, "after a notice")
+        # Super: the task manager over the game, then the game again
+        src = "ws.input.source('local')"
+        assert board.pyexec("%s.set_button('start', True)" % src), board.last_error
+        try:
+            end = time.monotonic() + 6.0
+            while "tasks" not in (board.state(keys=("stack",)).get("stack") or ()):
+                assert time.monotonic() < end, "the task manager never opened"
+                board.drain(0.3)
+        finally:
+            assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
+        assert board.pyexec("ws.close_tasks()"), board.last_error
+        end = time.time() + 5.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the game did not take the front again after the task manager"
+        board.drain(0.6)
+        _scribble_whole(board, sized, True, "after the task manager")
+        # its end with a frame in flight
+        assert board.cmd("end", wait_for="REMOTE", timeout=20.0) == "REMOTE end"
+        end = time.monotonic() + 30.0
+        while True:
+            st = board.state(keys=("front", "stack"))
+            if st and not st.get("front") and st.get("stack"):
+                break
+            assert time.monotonic() < end, "the console did not come back from its end"
+            board.drain(0.5)
+    finally:
+        board.leave_cart()
+    print("\nSCRIBBLE sized=%r: %d whole frames read, %d colours, layout %r"
+          % (sized, len(seen), len(set(seen)), fmt))
+    return seen, fmt
+
+
+@needs("console", "wasm", "esp32p4")
+def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
+    if glass.fact("panel", "rotated"):
+        pytest.skip("the proof reads a DSI compositor's buffers")
+    a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, False)
+
+
+@needs("console", "wasm", "esp32p4")
+def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
+    if glass.fact("panel", "rotated"):
+        pytest.skip("the proof reads a DSI compositor's buffers")
+    _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, True)
+    if board.pyval("len(ws.comp._fbs)", strict=True) >= 3:
+        assert fmt == 3, "the board did not scale the sized frame itself"
