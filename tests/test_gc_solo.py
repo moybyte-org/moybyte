@@ -25,6 +25,7 @@ KIB = 1024
 PAGE = 64 * KIB             # a PSRAM page: what a growth is taken in
 STEP = 512 * KIB            # MOYBYTE_GC_GROW_MAX in the board model
 SOLO = 64 * KIB             # MOYBYTE_GC_SOLO_MIN in the board model
+GAP = 64 * KIB              # MOYBYTE_GC_GROW_GAP in the board model
 GROW_ROOM = 8 << 20         # what a growth may take: an S3's PSRAM
 
 # A session's heap with holes: pairs of small objects fill the first area
@@ -119,6 +120,68 @@ def test_small_requests_still_grow_the_heap_by_its_step_and_keep_it(tmp_path):
                    churn=40000, every=1)
     assert out["after"] >= out["boot"] + STEP - PAGE, out
     assert out["kept"] == 40000, out
+
+
+# A heap whose free space is small holes: small objects fill it to 24 KB and
+# every other one is dropped, `hold` bytes in all, so past the 24 KB no piece
+# fits the five UI contexts (8,920 bytes) then asked for.
+HOLES = r'''
+import gc, json, sys
+
+grow, hold = json.loads(sys.argv[1])
+free = lambda: gc.mem_free() - grow
+FOUR, ONE = (0, 1, 2, 3), (4,)
+
+
+def chunk():                        # 128 objects of two blocks, no garbage
+    out = [None] * 128
+    for n in range(128):
+        out[n] = FOUR + ONE
+    return out
+
+
+gc.collect()
+had = free()
+keep, drop = [chunk()], [chunk()]
+pair = had - free()
+pairs = (free() - 24 * 1024) // pair
+stay = pairs - hold * 2 // pair     # of each pair past these, one is dropped
+for n in range(pairs):
+    keep.append(chunk())
+    (keep if n < stay else drop).append(chunk())
+drop = None
+gc.collect()
+was, had = free() + gc.mem_alloc(), free()
+ctx = [bytearray(8920) for _ in range(5)]
+gc.collect()
+print("HOLES " + json.dumps([had, was, free() + gc.mem_alloc()]))
+'''
+
+
+def _holes(tmp_path, hold):
+    exe = require_unix_mp(board_model=True,
+                          why="tests/test_gc_solo.py runs the boards' split heap")
+    script = tmp_path / "holes.py"
+    script.write_text(HOLES, encoding="utf-8")
+    done = subprocess.run([exe, "-X", "heapsize=%d" % (1024 * KIB), str(script),
+                           json.dumps([GROW_ROOM, hold])], capture_output=True, text=True,
+                          timeout=30, env={"MOY_GC_ROOM": str(GROW_ROOM)})
+    assert done.returncode == 0, done.stderr[-2000:]
+    line = next(x for x in done.stdout.splitlines() if x.startswith("HOLES "))
+    return json.loads(line[len("HOLES "):])
+
+
+def test_a_request_the_free_pieces_are_too_small_for_adds_a_page_not_a_step(tmp_path):
+    """The T-Deck's Music (#389): 265 KB free, no 8,920 bytes of it together."""
+    had, was, now = _holes(tmp_path, hold=300 * KIB)
+    assert had >= STEP // 4, "the heap has too little free to say anything: %d" % had
+    assert 0 < now - was <= GAP, (had, was, now)
+
+
+def test_a_heap_that_is_full_still_grows_by_its_step(tmp_path):
+    had, was, now = _holes(tmp_path, hold=32 * KIB)
+    assert had < STEP // 4, had
+    assert now - was >= STEP - PAGE, (had, was, now)
 
 
 def test_without_room_the_board_model_heap_is_the_fixed_one(tmp_path):
