@@ -47,6 +47,17 @@ static void h_run_free(void *run) {
     s_len[first] = 0;
 }
 
+// A run's pages, its tail's included: the fake heap is page-grained.
+static size_t h_run_held(void *run, size_t bytes) {
+    (void)bytes;
+    uint32_t first = (uint32_t)(((uintptr_t)run - HEAP_BASE) / MOY_PAGE);
+    if (first >= s_npages || s_len[first] == 0) {
+        s_errors++;
+        return 0;
+    }
+    return (size_t)s_len[first] * MOY_PAGE;
+}
+
 static size_t h_largest(void) {
     uint32_t run = 0, best = 0;
     for (uint32_t i = 0; i < s_npages; i++) {
@@ -153,7 +164,7 @@ static void h_unlock(void) {
 
 static const moy_pages_ops_t s_ops = {
     h_run_alloc, h_run_free, h_largest, h_room, h_take, h_map, h_unmap,
-    h_run_trim, h_forget, h_meta_alloc, h_meta_free, h_lock, h_unlock,
+    h_run_trim, h_forget, h_meta_alloc, h_meta_free, h_lock, h_unlock, h_run_held,
 };
 
 // A fresh heap of `heap_pages` and a window of `window_pages` (0: none).

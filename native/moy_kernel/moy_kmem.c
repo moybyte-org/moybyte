@@ -91,12 +91,14 @@ bool moy_pages_owns(const void *p);
 bool moy_pages_grow(void *p, size_t n);
 bool moy_pages_cut(void *p, size_t n);
 size_t moy_pages_room(void);
+size_t moy_pages_held(const void *p);
 #pragma weak moy_pages_alloc
 #pragma weak moy_pages_free
 #pragma weak moy_pages_owns
 #pragma weak moy_pages_grow
 #pragma weak moy_pages_cut
 #pragma weak moy_pages_room
+#pragma weak moy_pages_held
 
 // THE LEDGER'S HEAP: moy_kalloc's placement, the small-block pool included,
 // with an alignment, pages for MOY_KMEM_PAGES, and the PSRAM heap's readings.
@@ -182,9 +184,13 @@ static size_t page_room(void) {
     return moy_pages_room != NULL ? moy_pages_room() : 0u;
 }
 
+static size_t held(const void *p, size_t n) {
+    return moy_pages_held != NULL ? moy_pages_held(p) : n;
+}
+
 static const moy_mem_ops_t LEDGER_OPS = { ledger_alloc, ledger_free, psram_free,
                                           psram_largest, internal, ledger_resize, paged,
-                                          page_room };
+                                          page_room, held };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 #ifdef MOY_HAS_PSRAM

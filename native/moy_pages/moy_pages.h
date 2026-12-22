@@ -74,6 +74,9 @@ typedef struct {
     void (*meta_free)(void *p);
     void (*lock)(void);
     void (*unlock)(void);
+    // The heap bytes the block behind a run of `bytes` holds: its bytes, its
+    // tail and whatever of the block lies in front of its first page.
+    size_t (*run_held)(void *run, size_t bytes);
 } moy_pages_ops_t;
 
 typedef struct {
@@ -128,6 +131,13 @@ extern uintptr_t moy_pages_lo, moy_pages_hi;
 size_t moy_pages_room(void);
 // True for an address inside the window.
 bool moy_pages_owns(const void *p);
+// The heap bytes the block of pages at `p` holds while it lives: each of
+// its runs' heap blocks whole, so a run's tail and the front a plain run
+// keeps before its first page (moy_pages_esp.c, THE RUN'S BLOCK) are counted
+// with its bytes. 0 for any other pointer. What the block costs the heap's
+// free bytes, which the ledger reads as a cache's bytes (moy_mem.h's
+// `held`).
+size_t moy_pages_held(const void *p);
 void moy_pages_stats(moy_pages_stats_t *out);
 
 // The board's window, registered at boot (moy_pages_esp.c); a build with

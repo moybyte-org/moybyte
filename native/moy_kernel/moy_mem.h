@@ -158,7 +158,9 @@ enum { MOY_MEM_CHAOS_OFF = 0, MOY_MEM_CHAOS_DROP = 1, MOY_MEM_CHAOS_REFUSE = 2 }
 // block is internal SRAM; `resize` makes a block hold `n` bytes where it
 // stands and returns it, or NULL with the block as it was (NULL: nothing is
 // resized); `page_room` reads the bytes a block of pages could be made of
-// now (moy_pages_room; NULL: the free bytes).
+// now (moy_pages_room; NULL: the free bytes); `held` reads the heap bytes a
+// block of pages of `n` bytes takes while it lives, its runs' tails and the
+// fronts they keep with its own (moy_pages_held; NULL: `n`).
 typedef struct {
     void *(*alloc)(size_t n, size_t align, unsigned kmem_flags);
     void (*free)(void *p);
@@ -168,6 +170,7 @@ typedef struct {
     void *(*resize)(void *p, size_t n);
     bool (*paged)(const void *p);       // a block made as pages (NULL: none is)
     size_t (*page_room)(void);
+    size_t (*held)(const void *p, size_t n);
 } moy_mem_ops_t;
 
 typedef struct {
@@ -186,7 +189,11 @@ typedef struct {
     uint32_t drops, drop_bytes; // caches given back to make room
     uint32_t strays;            // gives of a block the table has no entry for
     uint32_t stale;             // entries a new block at the same address replaced
-    uint32_t caches, cache_bytes;   // the caches now, held ones included
+    // The caches now, held ones included, and the heap bytes they take: a
+    // cache of pages with what its runs hold beside its own bytes (`held`),
+    // so the heap's free bytes and these move by the same amount when a
+    // cache is made or dropped.
+    uint32_t caches, cache_bytes;
     uint32_t posts;             // shortfalls posted to the VM's task
     uint32_t reserved;          // what the runs have still to take of their needs
     uint32_t runs;              // rows that reserve now (THE RUNS)
