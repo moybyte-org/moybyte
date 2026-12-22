@@ -1015,6 +1015,12 @@ def state_json():
 
 _M_TAPE = 256
 _M_CART = 121
+_FILE_HASH = 32                    # moy_match.h MOY_MATCH_FILE_HASH
+_START_HASH = 8                    # ...and MOY_MATCH_START_HASH
+
+
+def _mac_or_none(mac):
+    return None if mac is None else bytes(mac)[:6].ljust(6, b"\0")
 _M_CFG = 101
 _M_FRAME = 250
 _M_CHECKS = 4
@@ -1050,6 +1056,8 @@ _MSIGS = (
     ("moy_match_lobby_join", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p,
                               ctypes.c_char_p, _U32, _U8, _U32], ctypes.c_int),
     ("moy_match_lobby_ready", [ctypes.c_void_p, _B], None),
+    ("moy_match_lobby_file", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p], None),
+    ("moy_match_lobby_has", [ctypes.c_void_p, _B], None),
     ("moy_match_lobby_start", [ctypes.c_void_p, _U32, _B, _U32], ctypes.c_int),
     ("moy_match_lobby_back", [ctypes.c_void_p], None),
     ("moy_match_lobby_leave", [ctypes.c_void_p], None),
@@ -1064,6 +1072,8 @@ _MSIGS = (
     ("moy_match_action", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_action_why", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
                               ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
+    ("moy_match_action_file", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                               ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p], ctypes.c_int),
     ("moy_match_port_open", [ctypes.c_void_p, _U16, ctypes.c_int], ctypes.c_int),
     ("moy_match_port_close", [ctypes.c_void_p, _U16], ctypes.c_int),
     ("moy_match_port_send", [ctypes.c_void_p, _U16, ctypes.c_char_p, ctypes.c_size_t, _U32],
@@ -1105,12 +1115,12 @@ _MSIGS = (
     ("moy_lockstep_expand", [ctypes.c_void_p, _U32], _I32),
     ("moy_match_size", [], ctypes.c_size_t),
     ("moy_match_offset_s", [], ctypes.c_size_t),
-    ("moy_match_beam_send", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint8, _U32, _U32],
-     ctypes.c_int),
+    ("moy_match_beam_send_to", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                                ctypes.c_uint8, _U32, _U32], ctypes.c_int),
     ("moy_match_beam_room", [ctypes.c_void_p], _U32),
     ("moy_match_beam_fill", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint32],
      ctypes.c_int),
-    ("moy_match_beam_listen", [ctypes.c_void_p, _U32], ctypes.c_int),
+    ("moy_match_beam_listen_from", [ctypes.c_void_p, ctypes.c_char_p, _U32], ctypes.c_int),
     ("moy_match_beam_accept", [ctypes.c_void_p, _U32], ctypes.c_int),
     ("moy_match_beam_refuse", [ctypes.c_void_p, ctypes.c_uint8], ctypes.c_int),
     ("moy_match_beam_held", [ctypes.c_void_p], _U32),
@@ -1331,6 +1341,14 @@ class Match:
     def lobby_ready(self, ready):
         self._d.moy_match_lobby_ready(self._p, bool(ready))
 
+    def lobby_file(self, file, size, hash):
+        self._d.moy_match_lobby_file(self._p, None if file is None else str(file).encode(),
+                                     int(size) & 0xFFFFFFFF,
+                                     bytes(hash or b"")[:_FILE_HASH].ljust(_FILE_HASH, b"\0"))
+
+    def lobby_has(self, has):
+        self._d.moy_match_lobby_has(self._p, bool(has))
+
     def lobby_start(self, now, seed=None):
         return bool(self._d.moy_match_lobby_start(
             self._p, int(now) & 0xFFFFFFFF, seed is not None,
@@ -1358,7 +1376,9 @@ class Match:
                 l.guest_name.decode("utf-8", "replace"),
                 l.note.decode("utf-8", "replace"),
                 l.cart_id.decode("utf-8", "replace"),
-                l.cart_version, l.host_ch)
+                l.cart_version, l.host_ch,
+                l.file.decode("utf-8", "replace"), l.file_size, bytes(l.file_hash),
+                bool(l.file_has), bool(l.file_want))
 
     def pause(self, on):
         self._d.moy_lockstep_pause(self._p, bool(on))
@@ -1434,10 +1454,12 @@ class Match:
     def action(self):
         buf = ctypes.create_string_buffer(_M_CART)
         why = ctypes.create_string_buffer(48)
-        a = self._d.moy_match_action_why(self._p, buf, _M_CART, why, 48)
+        hash = ctypes.create_string_buffer(_START_HASH)
+        a = self._d.moy_match_action_file(self._p, buf, _M_CART, why, 48, hash)
         if not a:
             return None
-        return (a, buf.value.decode("utf-8", "replace"), why.value.decode("utf-8", "replace"))
+        return (a, buf.value.decode("utf-8", "replace"), why.value.decode("utf-8", "replace"),
+                hash.raw)
 
     def dispatch(self, mac, msg, now, rssi=None):
         msg = bytes(msg)
@@ -1446,9 +1468,9 @@ class Match:
             rssi is not None, 0 if rssi is None else max(-128, min(127, int(rssi))))
 
     # -- beaming a file (moy_match.h, BEAMING A FILE) --
-    def beam_send(self, title, what, size, now):
-        return self._d.moy_match_beam_send(self._p, str(title).encode(), int(what), int(size),
-                                           int(now) & 0xFFFFFFFF)
+    def beam_send(self, title, what, size, now, to=None):
+        return self._d.moy_match_beam_send_to(self._p, _mac_or_none(to), str(title).encode(),
+                                              int(what), int(size), int(now) & 0xFFFFFFFF)
 
     def beam_room(self):
         return self._d.moy_match_beam_room(self._p)
@@ -1458,14 +1480,16 @@ class Match:
         n = max(0, min(int(n), len(buf)))
         return self._d.moy_match_beam_fill(self._p, bytes(buf[:n]), n, int(now) & 0xFFFFFFFF)
 
-    def beam_listen(self, now):
-        return self._d.moy_match_beam_listen(self._p, int(now) & 0xFFFFFFFF)
+    def beam_listen(self, now, frm=None):
+        return self._d.moy_match_beam_listen_from(self._p, _mac_or_none(frm),
+                                                  int(now) & 0xFFFFFFFF)
 
     def beam_accept(self, now):
         return self._d.moy_match_beam_accept(self._p, int(now) & 0xFFFFFFFF)
 
     def beam_refuse(self, why):
         return self._d.moy_match_beam_refuse(self._p, int(why))
+
 
     def beam_held(self):
         return self._d.moy_match_beam_held(self._p)

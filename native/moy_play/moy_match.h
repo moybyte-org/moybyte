@@ -129,6 +129,16 @@
 // console takes (moy_match_action): a VM's console on its frame, the kernel's
 // run by ending with why LINK. The host's tuning rides START (at most
 // MOY_MATCH_CFG bytes of JSON, else "{}": wrong together beats wrong apart).
+//   THE LOBBY'S FILE. A cart the host runs opened with a file (a ROM its
+// module plays: runtime/system/cart_modules.py) hosts a lobby for that file
+// too (moy_match_lobby_file): its path in the console's files, its size and
+// its SHA-256 ride the ROSTER, and the hash's first MOY_MATCH_START_HASH bytes
+// ride START, so the guest's launch opens the cart with its own copy of the
+// same bytes or not at all. The guest says in its JOIN and READY
+// whether it holds them (moy_match_lobby_has), and is ready only once it
+// does; one that lacks them is beamed the file by its host (BEAMING A FILE,
+// each side dealing with the other alone: moy_match_beam_send_to,
+// _listen_from), the JOIN being the guest's consent.
 //
 // INSTANCES. The protocol is an instance so the host's tests run two consoles
 // in one process; a board has one, the kernel's (moy_match_kernel), allocated
@@ -296,6 +306,9 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_MSG_MAX 240           // a net.send payload
 #define MOY_MATCH_CFG 100               // the host's tuning carried by START
 #define MOY_MATCH_CART 120              // the title START carries
+#define MOY_MATCH_FILE 64               // the lobby's file: its path the ROSTER carries
+#define MOY_MATCH_FILE_HASH 32          // ...and its SHA-256
+#define MOY_MATCH_START_HASH 8          // ...whose first bytes START carries
 #define MOY_MATCH_DEFER 8               // non-input frames a mid-frame drain parks
 #define MOY_MATCH_INBOX 8               // net.* messages waiting for the cart
 #define MOY_MATCH_PORTS 8               // ports open on this console at once
@@ -362,8 +375,9 @@ enum { MOY_MATCH_FROM_ANY = 0, MOY_MATCH_FROM_MATCH = 1 };
 #define MOY_MATCH_BEAM_DONES 3          // a receiver's DONE and either side's NO, sent this many times
 enum { MOY_MATCH_BEAM_OFFER = 1, MOY_MATCH_BEAM_NEED = 2, MOY_MATCH_BEAM_DATA = 3,
        MOY_MATCH_BEAM_NO = 4, MOY_MATCH_BEAM_DONE = 5, MOY_MATCH_BEAM_SUM = 6 };
-// What a beam carries: a cart's `.moy` archive, or a person's file.
-enum { MOY_BEAM_CART = 1, MOY_BEAM_FILE = 2 };
+// What a beam carries: a cart's `.moy` archive, or a person's file; an
+// offer's kind byte marks one made to one console with MOY_BEAM_TO_ONE.
+enum { MOY_BEAM_CART = 1, MOY_BEAM_FILE = 2, MOY_BEAM_TO_ONE = 0x80 };
 // A beam's role, state and why it failed (moy_match_beam_info).
 enum { MOY_BEAM_SEND = 1, MOY_BEAM_RECEIVE = 2 };
 enum {
@@ -603,6 +617,11 @@ typedef struct {
     uint32_t cart_size;
     uint32_t heard_at;                  // last packet from lobby partner
     char note[48];                      // last lobby event message
+    // THE LOBBY'S FILE: "" for none; the guest's from the ROSTER.
+    char file[MOY_MATCH_FILE + 1];
+    uint32_t file_size;
+    uint8_t file_hash[MOY_MATCH_FILE_HASH];
+    bool file_has, file_want;           // the guest holds it, or lacks it (HOST: as it says)
 } moy_lobby_t;
 
 typedef struct {
@@ -638,6 +657,7 @@ typedef struct {
     uint8_t act;
     char act_cart[MOY_MATCH_CART + 1];
     char act_why[48];
+    uint8_t act_hash[MOY_MATCH_START_HASH];  // a LAUNCH's file, as START names it; 0s for none
     char error[48];
     moy_lobby_t lobby;
     bool world_check;                   // the tiers note world digests (a diag)
@@ -723,6 +743,13 @@ int moy_match_lobby_join(moy_match_t *m, const uint8_t host_mac[6], uint32_t lob
                          const char *title, const char *cart_id, uint32_t version,
                          uint8_t host_ch, uint32_t now);
 void moy_match_lobby_ready(moy_match_t *m, bool ready);
+// THE LOBBY'S FILE. The host's: `file` ("" or NULL for none, cut to
+// MOY_MATCH_FILE bytes), its `size` and `hash` (MOY_MATCH_FILE_HASH bytes),
+// said in the next ROSTER; its guest is ready only once it says it holds
+// them. The guest's: whether it holds the file the ROSTER named (false: it
+// lacks it, and wants it), said in its READY.
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash);
+void moy_match_lobby_has(moy_match_t *m, bool has);
 // Host starts the match (or restarts a live match from frame zero: RESTART MATCH).
 // Returns 1 if started, 0 if not ready or not host.
 int moy_match_lobby_start(moy_match_t *m, uint32_t now, bool has_seed, uint32_t seed);
@@ -782,6 +809,10 @@ int moy_match_ports_open(const moy_match_t *m);
 // The console's pending action, taken: ACT_LAUNCH / ACT_LOBBY / ACT_END.
 int moy_match_action(moy_match_t *m, char *cart, size_t cap);
 int moy_match_action_why(moy_match_t *m, char *cart, size_t cap, char *why, size_t wcap);
+// ...and a LAUNCH's file hash into `hash` (MOY_MATCH_START_HASH bytes, 0s for
+// none; NULL to skip), read before the action is taken.
+int moy_match_action_file(moy_match_t *m, char *cart, size_t cap, char *why, size_t wcap,
+                          uint8_t *hash);
 int moy_match_peer_count(const moy_match_t *m, uint32_t now);
 const moy_match_peer_t *moy_match_peer_at(const moy_match_t *m, int i);
 // The handshake's pure halves, for the tests: a frame in, as the drain sees it.
@@ -804,6 +835,13 @@ int moy_match_beam_fill(moy_match_t *m, const uint8_t *p, size_t n, uint32_t now
 int moy_match_beam_listen(moy_match_t *m, uint32_t now);
 int moy_match_beam_accept(moy_match_t *m, uint32_t now);
 int moy_match_beam_refuse(moy_match_t *m, uint8_t why);
+// A beam with the console `mac` alone (a lobby's file, THE LOBBY'S FILE): an
+// offer only it takes, marked so (MOY_BEAM_TO_ONE in its kind) that a console
+// in the receive state a person opened never holds it; a receive state only
+// its offer reaches. 0, or MOY_BEAM_E_*.
+int moy_match_beam_send_to(moy_match_t *m, const uint8_t mac[6], const char *title,
+                           uint8_t what, uint32_t size, uint32_t now);
+int moy_match_beam_listen_from(moy_match_t *m, const uint8_t mac[6], uint32_t now);
 // The bytes a MOVING receiver holds in order past what its console took, and
 // the next of them copied into `out` (at most `n`: the count). What is taken
 // is the console's to keep: its ring room goes back to the sender.

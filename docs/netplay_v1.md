@@ -675,6 +675,14 @@ seconds in, until the console's watchdog restarted it. A game's stop takes its c
 (`EspNowLink.stop`), so the radio a beam brings up at the home invites
 nobody to the last game.
 
+A lobby's file (`docs/netplay_lobby_2026-12.md` §3.7) crosses as a beam
+between the lobby's host and the guest that lacks it, each dealing with the
+other alone: the offer is marked as made to one console, so a console in a
+receive state its person opened never holds it, and the guest's person is
+asked ("Get <name>?") before a byte crosses; it lands where the host keeps
+it among the person's files, beside a different file of that name
+(`tests/test_lobby_file.py`).
+
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one
 store op a frame, a cart's folders and empty files crossing with nothing

@@ -60,7 +60,7 @@ class Console:
             E._FakeWlan(bytes.fromhex("020000000003"))
         radio.wlan = wlan
         self.link = P.EspNowLink(board="tdeck", name="Deck", radio=radio, wlan=wlan,
-                                 launch=lambda ws, title: True, on_end=self._ended)
+                                 launch=lambda ws, title, path: True, on_end=self._ended)
         self.ended = None                # (monotonic time, why) of the match's end
         self.ws = E._Ws()
         self.cart = cart
@@ -477,7 +477,7 @@ class PartyConsole:
         radio.wlan = wlan
         self.wlan = wlan
         self.link = P.EspNowLink(board="tdeck", name="Deck", radio=radio, wlan=wlan,
-                                 launch=lambda ws, title: True)
+                                 launch=lambda ws, title, path: True)
         self.host = host
         self.heard = []
         self.alive = True

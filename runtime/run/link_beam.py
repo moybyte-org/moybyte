@@ -11,6 +11,8 @@
 #   Beam.send        offer a cart, its files as they are
 #   Beam.send_file   offer one file
 #   Beam.receive     listen for an offer
+#   Beam.lobby_send  offer a lobby's file to its guest alone
+#   Beam.lobby_receive  take a lobby's file from its host alone, into its place
 #   Beam.stop        end the beam either way
 #   Beam.stats       the link's beam counters
 #   Beam.tend        one frame of the beam: one store op, the link polled
@@ -59,6 +61,15 @@ Downloads (docs/os_2026-11/between_apps.md §2) under its own name made safe
 it. A beam that fails, is declined, stopped or given up leaves nothing: its
 temporary goes, and every beam's start sweeps any a reset left behind (as
 Get Carts' `cart_index.recover_steps` sweeps the install folder too).
+
+A LOBBY'S FILE (moy_match.h, THE LOBBY'S FILE; runtime/run/link_file.py)
+crosses the same way between a lobby's host and the guest that lacks it,
+each side dealing with the other alone (`lobby_send`, `lobby_receive`). The
+guest's person is asked before a byte crosses ("Get <name>?", the console
+it comes from and its size: a no leaves the lobby), the store's room is
+checked first as for any offer, and the file lands where the host keeps it
+among the person's files (its ROM folder), as `name_2.ext` where that name
+is another file's; the lobby hears where, and hashes it whole.
 
 The radio is held for the beam as for a match (the "link" lease and the
 link's own holder); a game that takes the radio ends the beam
@@ -332,6 +343,8 @@ class Beam:
         self.pos = 0                # bytes of the stream read (send) or written (receive)
         self.roomy = False          # receive: the offer's room was checked
         self.t0 = self.d0 = None    # the progress's first look: tick and bytes
+        self.into = None            # a lobby's file: its item, where it lands
+        self.landed = None          # ...told the item it landed as, or None
         self.said_at = None
         self.line = None            # the progress last said
         self.bps = None             # the measured rate, bytes/s
@@ -344,8 +357,8 @@ class Beam:
         info = m.beam_info() if m is not None else None
         return None if info is None or info[1] in (DONE, FAILED) else info[0]
 
-    def _refusal(self, ws):
-        if self.link._game or getattr(ws, "netplay", None) is not None:
+    def _refusal(self, ws, lobby=False):
+        if (self.link._game and not lobby) or getattr(ws, "netplay", None) is not None:
             return "A match is using the radio"
         if getattr(ws, "carts_root", None) is None:
             return "This console has no store"
@@ -361,7 +374,7 @@ class Beam:
         self.parting = None
         self.part_ms = PART_MS
         if self.link._up():
-            if not self.link._game:
+            if getattr(ws, "netplay", None) is None:
                 self.link.phy(True)
             return True
         self._let_go(ws, True)
@@ -401,9 +414,9 @@ class Beam:
             return True
         return _op(ws, _go)
 
-    def _start(self, ws, verb):
+    def _start(self, ws, verb, lobby=False):
         """The common refusals and the hold: None, or why it cannot start."""
-        why = self._refusal(ws)
+        why = self._refusal(ws, lobby)
         if why is None and not self.link.usable():
             why = "This console has no radio link"
         if why is None and not self._hold(ws):
@@ -437,15 +450,15 @@ class Beam:
         return self._offer(ws, CART, cart.get("title") or title, size, head,
                            [(path + "/" + r, n) for r, n in files])
 
-    def send_file(self, ws, path):
-        """Offer the person's file at `path` as it is. False where it could
-        not start, said."""
+    def send_file(self, ws, path, to=None):
+        """Offer the person's file at `path` as it is (to the console `to`
+        alone: a lobby's file). False where it could not start, said."""
         name = str(path or "")
         name = name[name.rfind("/") + 1:]
         if not name:
             _say(ws, "Can't send", "Nothing to send", "warn")
             return False
-        if self._start(ws, "SEND") is not None:
+        if self._start(ws, "SEND", to is not None) is not None:
             return False
         self._sweep(ws)
         size = _op(ws, lambda: os.stat(path)[6])
@@ -453,11 +466,11 @@ class Beam:
             self._let_go(ws)
             _say(ws, "Can't send", "%s can't be read" % _short(name), "warn")
             return False
-        return self._offer(ws, FILE, name, size, b"", [(path, size)])
+        return self._offer(ws, FILE, name, size, b"", [(path, size)], to)
 
-    def _offer(self, ws, what, title, size, head, files):
+    def _offer(self, ws, what, title, size, head, files, to=None):
         m = self.link._m
-        rc = m.beam_send(title, what, size, self.link._ticks_ms())
+        rc = m.beam_send(title, what, size, self.link._ticks_ms(), to)
         if rc != 0:
             m.beam_end()
             self._let_go(ws)
@@ -479,6 +492,37 @@ class Beam:
             return False
         _say(ws, "Receiving", "Waiting for a console to send", ms=WAIT_MS)
         return True
+
+    def lobby_send(self, ws, path, mac):
+        """Offer the lobby's file at `path` to its guest `mac` alone. False
+        where it could not start, said."""
+        return self.send_file(ws, path, to=mac)
+
+    def lobby_receive(self, ws, mac, item, landed):
+        """Take the lobby's file from its host `mac` alone, without asking
+        once its person says yes, into `item` of the person's files (beside
+        it as `name_2.ext` where that name is taken): `landed(item)` with the
+        item it landed as, `landed(False)` where the person said no, or
+        `landed(None)` where it did not land. False where it could not
+        start, said."""
+        if self._start(ws, "RECEIVE", lobby=True) is not None:
+            return False
+        self._sweep(ws)
+        m = self.link._m
+        if m.beam_listen(self.link._ticks_ms(), mac) != 0:
+            self._let_go(ws)
+            _say(ws, "Can't receive", "This console has no radio link", "warn")
+            return False
+        self.into, self.landed = item, landed
+        return True
+
+    def _told(self, item):
+        """A lobby's file told where it landed (None: nowhere; False: its
+        person said no), once."""
+        landed, self.landed = self.landed, None
+        self.into = None
+        if landed is not None:
+            landed(item)
 
     def stop(self, ws):
         """The beam under way ended by its person; the other console is told."""
@@ -507,6 +551,7 @@ class Beam:
         info = m.beam_info() if m is not None else None
         if info is None:
             if self.held:
+                self._told(None)
                 self._close_question(ws)
                 self._discard(ws)
                 self._let_go(ws, self.link._game)
@@ -719,6 +764,7 @@ class Beam:
             _op(ws, _go)
 
     def _end(self, ws):
+        self._told(None)
         m = self.link._m
         if m is not None:
             info = m.beam_info()
@@ -746,6 +792,9 @@ class Beam:
                 self._end(ws)
                 _say(ws, "Receive stopped", "It couldn't be saved", "warn")
                 return
+            if self.into is not None and what != FILE:
+                self._end(ws)
+                return
             if m.beam_accept(self.link._ticks_ms()) == 0:
                 self.tmp, self.pos, self.size, self.what = tmp, 0, size, what
                 self.head, self.k, self.off = b"", 0, 0
@@ -754,6 +803,8 @@ class Beam:
             return
         if self.answer is False:
             self.answer = None
+            if self.into is not None:
+                self._told(False)
             self._end(ws)
             _say(ws, "Stopped receiving")
             return
@@ -770,8 +821,11 @@ class Beam:
         if confirm.open:
             return
         _withdraw(ws, "Receiving")
-        self.asked = "Receive %s?" % short
-        if what == CART:
+        self.asked = ("Get %s?" if self.into is not None else "Receive %s?") % short
+        if self.into is not None:
+            line = "From %s, %s, to play together. It goes in %s." % (
+                peer, size_text(size), self.into[:self.into.rfind("/")])
+        elif what == CART:
             line = "From %s, %s. It goes on your shelf, and asks you before it " \
                    "first runs." % (peer, size_text(size))
         else:
@@ -823,7 +877,9 @@ class Beam:
             ws.carts.rescan([got])
             _say(ws, "Got %s" % short, "From %s, on your shelf" % peer)
         else:
-            want = safe_name(title)
+            into = self.into
+            k = into.rfind("/") if into else -1
+            sub, want = (into[:k], safe_name(into[k + 1:])) if into else (ARRIVALS, safe_name(title))
 
             def _keep():
                 if not _whole():
@@ -831,8 +887,9 @@ class Beam:
                     return None
                 folder = files_root(root)
                 _mkdir(folder)
-                folder += "/" + ARRIVALS
-                _mkdir(folder)
+                for part in sub.split("/"):
+                    folder += "/" + part
+                    _mkdir(folder)
                 name = free_name(folder, want)
                 os.rename(tmp, folder + "/" + name)
                 return name
@@ -840,8 +897,10 @@ class Beam:
             if name is None:
                 _op(ws, lambda: _remove(tmp))
                 _say(ws, "Receive stopped", "%s wasn't kept" % short, "warn")
+                self._told(None)
                 return
             _say(ws, "Got %s" % _short(want),
-                 "In %s, from %s" % (ARRIVALS, peer) if name == want
-                 else "In %s as %s" % (ARRIVALS, _short(name)))
+                 "In %s, from %s" % (sub, peer) if name == want
+                 else "In %s as %s" % (sub, _short(name)))
+            self._told(sub + "/" + name)
         self.part_ms = KEEP_MS

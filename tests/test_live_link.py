@@ -486,7 +486,7 @@ def _page_link(page, clock, name):
             break
         time.sleep(0.005)
     lk = P.EspNowLink(board="web", name=name, ticks_ms=clock, radio=PageRadio(page.lib),
-                      wlan=PageWlan(page.lib), launch=lambda ws, title: True)
+                      wlan=PageWlan(page.lib), launch=lambda ws, title, path: True)
     assert lk.start(), lk.error
     return lk
 
@@ -495,7 +495,7 @@ def _console(air, clock):
     radio, wlan = E._FakeRadio(air, MAC_C), E._FakeWlan(MAC_C)
     radio.wlan = wlan
     lk = P.EspNowLink(board="tdeck", name="Deck", ticks_ms=clock, radio=radio, wlan=wlan,
-                      launch=lambda ws, title: True)
+                      launch=lambda ws, title, path: True)
     lk.start()
     return lk
 

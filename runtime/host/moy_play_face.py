@@ -278,6 +278,11 @@ class moy_lobby_t(_c.Structure):
         ("cart_size", _c.c_uint32),
         ("heard_at", _c.c_uint32),
         ("note", _c.c_char * 48),
+        ("file", _c.c_char * 65),
+        ("file_size", _c.c_uint32),
+        ("file_hash", _c.c_uint8 * 32),
+        ("file_has", _c.c_bool),
+        ("file_want", _c.c_bool),
     ]
 
 
@@ -331,6 +336,7 @@ class moy_match_t(_c.Structure):
         ("act", _c.c_uint8),
         ("act_cart", _c.c_char * 121),
         ("act_why", _c.c_char * 48),
+        ("act_hash", _c.c_uint8 * 8),
         ("error", _c.c_char * 48),
         ("lobby", moy_lobby_t),
         ("world_check", _c.c_bool),

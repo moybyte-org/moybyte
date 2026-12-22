@@ -694,7 +694,8 @@ class Lobby:
         (self.role, self.id, self.host_mac, self.guest_mac,
          self.has_guest, self.guest_ready, self.joined, self.closed,
          self.full, self.host_name, self.guest_name, self.note,
-         self.cart_id, self.cart_version, self.host_ch) = row
+         self.cart_id, self.cart_version, self.host_ch,
+         self.file, self.file_size, self.file_hash, self.file_has, self.file_want) = row
 
 
 class EspNowNet(NetService):
@@ -1087,6 +1088,16 @@ class EspNowLink:
     def ports_open(self):
         return 0 if self._m is None else self._m.ports_open()
 
+    # -- the lobby's file (runtime/run/link_file.py) --
+    _file = None
+
+    def lobby_file(self):
+        f = self._file
+        if f is None:
+            from link_file import LobbyFile
+            f = self._file = LobbyFile(self)
+        return f
+
     # -- beaming a file (runtime/run/link_beam.py) --
     def beamer(self):
         b = self._beam
@@ -1150,6 +1161,10 @@ class EspNowLink:
             self._router = getattr(ws.input, "players", None)
         if self._beam is not None:
             self._beam.tend(ws)
+        if m.lobby_role and self.session is None:
+            self.lobby_file().tend(ws, self.lobby_info())
+        elif self._file is not None and self._file.checked is not None and not m.lobby_role:
+            self._file.tend(ws, None)
         self._say_channel(ws)
         s = self.session
         if s is not None:
@@ -1179,16 +1194,20 @@ class EspNowLink:
         act = m.action()
         if act is None:
             return
-        kind, title, why = act
+        kind, title, why, file_hash = act
         if kind == ACT_LAUNCH:
             ok = False
-            if self._launch is not None:
+            # A lobby's file (link_file.py): the copy of the bytes START names,
+            # None for a cart opened with none, False where this console has none.
+            path = self.lobby_file().launch_path(file_hash)
+            if self._launch is not None and path is not False:
                 try:
-                    ok = self._launch(ws, title)
+                    ok = self._launch(ws, title, path)
                 except Exception as exc:  # noqa: BLE001
                     print("Moybyte link launch failed:", exc)
             if not ok and m.live:
-                print("Moybyte link: no cart named %r here" % title)
+                print("Moybyte link: no cart named %r here" % title if path is not False
+                      else "Moybyte link: not the host's file for %r" % title)
                 self.end_match(ws)
             elif ok and why:
                 self._say_note(ws, why)
@@ -1323,9 +1342,11 @@ class EspNowLink:
         self._host_cart = cart
         self._apply_rate(fps)
         self._apply_config(ws)
-        return bool(self._m.lobby_host(
-            title or "", cart_id or "", int(version or 0), int(size or 0),
-            self._ticks_ms()))
+        if not self._m.lobby_host(title or "", cart_id or "", int(version or 0),
+                                  int(size or 0), self._ticks_ms()):
+            return False
+        self.lobby_file().host(ws, cart)
+        return True
 
     def lobby_join(self, host_mac, lobby_id, title, cart_id="", version=0,
                    host_ch=0, fps=None):
@@ -1492,12 +1513,15 @@ def _cart_buttons():
     return CART_BUTTONS
 
 
-def launch_cart(ws, title):
-    """The guest's half: open the cart the host named. The kid may already be
-    playing it -- a match start or host restart re-runs it from frame zero,
-    where it shows. A cart that is only the open project (its run ended to
-    its caller, which on the desk closes its window) is opened again: a
-    re-run there has no place on screen, and nothing ticks its match."""
+def launch_cart(ws, title, path=None):
+    """The guest's half: open the cart the host named, opened with this
+    console's copy of the lobby's file at `path` where it names one
+    (link_file.py; its module's run, runtime/system/cart_modules.py). The
+    kid may already be playing it -- a match start or host restart re-runs
+    it from frame zero, where it shows. A cart that is only the open project
+    (its run ended to its caller, which on the desk closes its window) is
+    opened again: a re-run there has no place on screen, and nothing ticks
+    its match."""
     want = (title or "").lower()
     if not want:
         return False
@@ -1507,6 +1531,7 @@ def launch_cart(ws, title):
     open_now = getattr(ws, "cart", None)
     procs = getattr(ws, "procs", None)
     if open_now and str(open_now.get("title") or "").lower() == want \
+            and open_now.get("opened") == path \
             and (procs is None or procs.front_shown()):
         return bool(ws.start(plan="nearby"))
     items = getattr(ws.launcher, "items", [])
@@ -1515,6 +1540,12 @@ def launch_cart(ws, title):
         if not it.get("path"):
             continue
         if want == str(it.get("title") or "").lower():
+            if path is not None:
+                import cart_modules
+                import intents
+                it = cart_modules.run_of(it, intents.mime_of(path), path)
+                if it is None:
+                    return False
             ws.launcher.sel = i
             ws.open(it, plan="nearby")
             return True
