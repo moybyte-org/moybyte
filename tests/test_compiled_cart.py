@@ -278,6 +278,19 @@ def test_the_console_and_its_consent_pick_the_module(here, chip, wasm, native, r
     assert here.tier_of(dict(DUAL_CART, native=native), rec) == tier
 
 
+def test_a_match_plays_the_wasm_module_where_the_console_has_the_tier(here):
+    """A native module's frame carries one player's buttons, so a match
+    (`ws.netplay`) plays a compiled cart's wasm module (app_perms.run_tier)."""
+    import types
+    here._HERE.update(chip="esp32p4", wasm=True)
+    solo, match = types.SimpleNamespace(netplay=None), types.SimpleNamespace(netplay=object())
+    assert here.run_tier(solo, DUAL_CART) == "elf"
+    assert here.run_tier(match, DUAL_CART) == "wasm"
+    here._HERE.update(wasm=False)
+    assert here.run_tier(match, DUAL_CART) == "elf", "no wasm tier: the native one"
+    assert here.run_tier(match, {"native": ["esp32p4"]}) == "elf"
+
+
 def test_a_native_cart_and_a_wasm_cart_route_as_before(here):
     here._HERE.update(chip="esp32s3", wasm=True)
     assert here.tier_of({"native": ["esp32s3"], "permissions": ["full_access"]}) == "elf"
