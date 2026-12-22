@@ -8,8 +8,9 @@ folder, opens the cart (its library) in the host Player, its full access
 consented, and steps N frames of 1/60 s in real time (--fast: unpaced),
 writing every K-th frame as DIR/frame_<n>.png, the console's own canvas read
 as RGB565. A press holds BUTTON (left, right, up, down, a, b, run) for the
-twelve frames from FRAME: A on a ROM opens it, which runs its system's module,
-native, or its wasm one with --wasm.
+twelve frames from FRAME: the library's first row is Multiplayer, so DOWN
+then A opens its first ROM, which runs its system's module, native, or its
+wasm one with --wasm.
 """
 
 import argparse

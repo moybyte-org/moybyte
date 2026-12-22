@@ -23,7 +23,7 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0) |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens |
 | `retro_go.moy/SOURCE.txt` | the cart's GPL-2.0 notice and where its modules' source is |
-| `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with` |
+| `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with`, and its Multiplayer row (below) |
 | `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, the preload stops while the heap keeps 256 KB, and an eviction draws from the whole ROM, never bank 0 or the bank being loaded |
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
 | `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
@@ -47,7 +47,7 @@ sh experiments/retro_go/fetch.sh
 python3 experiments/retro_go/build.py
 python3 experiments/retro_go/build.py gbc nes --chip wasm
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/{thwaite.nes,ucity.gbc} \
-    --frames 600 --every 150 --press 30:a --press 200:run
+    --frames 600 --every 150 --press 10:down --press 30:a --press 200:run
 ```
 
 **The step.** The core runs Retro-Go's own loop on a thread. The cart is
@@ -89,6 +89,11 @@ a console happens to hold) and its wall clock stands at
 on the host's ROM: the console's lobby names it, the guest finds its own
 copy of the same bytes or is beamed them (`runtime/run/link_file.py`), and
 START re-runs the cart's module on both from a fresh boot.
+
+**Multiplayer.** The library's first row turns its list to a match's: Join a
+game nearby opens the console's Multiplayer screen (`moybyte.lobby()`), and
+a ROM picked there opens with the pmem cell `LOBBY_CELL` set, so its module
+opens that screen over the game it booted and hosts a lobby for its ROM.
 
 **In wasm** a cart has one thread (moy-spec's profile makes none), so the
 step's threads are coroutines: a yield unwinds the thread's calls into its

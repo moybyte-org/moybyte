@@ -3,10 +3,16 @@
 // (native/moy_store/moy_files.h, A FOLDER GRANT). A pick opens the ROM with
 // the console, which runs the cart's module for its type
 // (runtime/system/cart_modules.py).
+//   MULTIPLAYER, the list's first row, turns the list to a match's: its
+// first row joins a game nearby (the console's Multiplayer screen over the
+// library, `moybyte.lobby()`), and a ROM picked there opens with LOBBY_CELL
+// set, so its module opens that screen over the game it booted, hosting a
+// lobby for that ROM (moy_sdl.c, runtime/run/link_file.py). B goes back.
 #include <string.h>
 
 #include "moybyte/app.h"
 #include "moybyte/cart.h"
+#include "moy_rg.h"
 
 #define MAX 256
 #define NAME 96
@@ -15,6 +21,7 @@
 
 static char names[MAX][NAME];
 static int count, sel, top, opening;
+static int multi;                       // the list is a match's (MULTIPLAYER)
 
 static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
@@ -56,24 +63,38 @@ static void scan(void) {
 
 MOY_EXPORT("_init") void init(void) { scan(); }
 
+// The rows: one above the ROMs (MULTIPLAYER, or in a match's list JOIN),
+// then the ROMs; a ROM's row is `sel - 1`.
 MOY_EXPORT("_update") void update(float dt) {
     (void)dt;
-    if (count == 0) {
-        if (moy_btnp(MOY_A, 0)) scan();
+    if (moy_btnp(MOY_B, 0) && multi) {
+        multi = 0;
+        sel = top = 0;
         return;
     }
-    if (moy_btnp(MOY_DOWN, 0)) sel = (sel + 1) % count;
-    if (moy_btnp(MOY_UP, 0)) sel = (sel + count - 1) % count;
-    if (moy_btnp(MOY_RIGHT, 0)) sel = sel + ROWS / 2 < count ? sel + ROWS / 2 : count - 1;
+    int rows = count + 1;
+    if (moy_btnp(MOY_DOWN, 0)) sel = (sel + 1) % rows;
+    if (moy_btnp(MOY_UP, 0)) sel = (sel + rows - 1) % rows;
+    if (moy_btnp(MOY_RIGHT, 0)) sel = sel + ROWS / 2 < rows ? sel + ROWS / 2 : rows - 1;
     if (moy_btnp(MOY_LEFT, 0)) sel = sel > ROWS / 2 ? sel - ROWS / 2 : 0;
     if (sel < top) top = sel;
     if (sel >= top + ROWS) top = sel - ROWS + 1;
-    if (moy_btnp(MOY_A, 0) && !opening) {
-        char item[NAME + sizeof PREFIX];
-        strcpy(item, PREFIX);
-        strcat(item, names[sel]);
-        opening = moybyte_open_with(item, strlen(item), 0) > 0;
+    if (!moy_btnp(MOY_A, 0) || opening) return;
+    if (sel == 0) {
+        if (!multi) {
+            multi = 1;
+        } else {
+            moybyte_lobby();
+        }
+        if (count == 0) scan();
+        return;
     }
+    char item[NAME + sizeof PREFIX];
+    strcpy(item, PREFIX);
+    strcat(item, names[sel - 1]);
+    if (multi) moy_pmem(LOBBY_CELL, 1, 1);
+    opening = moybyte_open_with(item, strlen(item), 0) > 0;
+    if (!opening && multi) moy_pmem(LOBBY_CELL, 0, 1);
 }
 
 static void text(const char *s, int x, int y, int c) { moy_print(s, strlen(s), x, y, c); }
@@ -81,16 +102,17 @@ static void text(const char *s, int x, int y, int c) { moy_print(s, strlen(s), x
 MOY_EXPORT("_draw") void draw(void) {
     moy_cls(0);
     moy_rect(0, 0, 320, 12, 1);
-    text("RETRO", 4, 2, 7);
-    if (count == 0) {
-        text("No ROMs yet.", 4, 24, 7);
-        text("Put .gb, .gbc and .nes files in", 4, 40, 6);
-        text("the Roms folder, then press A.", 4, 50, 6);
-        return;
-    }
-    for (int i = top; i < count && i < top + ROWS; i++) {
-        int y = 16 + (i - top) * 9, s = system_of(names[i]);
-        if (i == sel) moy_rect(0, y - 1, 320, 9, 2);
+    text(multi ? "RETRO - MULTIPLAYER" : "RETRO", 4, 2, 7);
+    if (multi) text("B back", 268, 2, 6);
+    for (int r = top; r <= count && r < top + ROWS; r++) {
+        int y = 16 + (r - top) * 9;
+        if (r == sel) moy_rect(0, y - 1, 320, 9, 2);
+        if (r == 0) {
+            text(multi ? "Join a game nearby" : "Multiplayer", 4, y, r == sel ? 7 : 12);
+            if (multi && count) text("or host one:", 4 + 8 * 19, y, 5);
+            continue;
+        }
+        int i = r - 1, s = system_of(names[i]);
         text(SYSTEMS[s].system, 4, y, SYSTEMS[s].colour);
         const char *base = strrchr(names[i], '/');
         int x = 36;
@@ -101,6 +123,11 @@ MOY_EXPORT("_draw") void draw(void) {
         } else {
             base = names[i];
         }
-        text(base, x, y, i == sel ? 7 : 6);
+        text(base, x, y, r == sel ? 7 : 6);
+    }
+    if (count == 0) {
+        text("No ROMs yet.", 4, 40, 7);
+        text("Put .gb, .gbc and .nes files in", 4, 56, 6);
+        text("the Roms folder, then press A.", 4, 66, 6);
     }
 }

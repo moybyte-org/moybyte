@@ -18,6 +18,10 @@ void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulato
 // shared screen's: its emulator reads only the ROM (moy_rg_readable), and
 // its wall clock stands at MOY_RG_MATCH_TIME.
 #define MOY_RG_MATCH_TIME 0
+// The pmem cell the library sets for a ROM it opens to host a match with,
+// which its module takes at its first update by opening the console's
+// Multiplayer screen (library.c, moy_sdl.c).
+#define LOBBY_CELL 0
 int moy_rg_match(void);
 int moy_rg_readable(const char *name);
 void moy_rg_sample(void);

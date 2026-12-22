@@ -12,6 +12,13 @@
 
 #include "SDL2/SDL.h"
 #include "moybyte/cart.h"
+#ifdef __wasm__
+#include "moybyte/app.h"                // the console's Multiplayer screen: moybyte_lobby
+#define open_lobby moybyte_lobby
+#else
+#include "moybyte/os.h"                 // ...a native module's: moy_lobby, the OS table's row
+#define open_lobby moy_lobby
+#endif
 #include "rg_system.h"
 #include "rg_audio.h"
 #include "moy_rg.h"
@@ -298,6 +305,16 @@ void init(void) {
 
 void update(float dt) {
     static int64_t due;
+    static int asked;
+    if (!asked) {
+        // A ROM the library opened to host a match with (LOBBY_CELL): the
+        // console's Multiplayer screen over the game this run booted.
+        asked = 1;
+        if (!g_match && moy_pmem(LOBBY_CELL, 0, 0)) {
+            moy_pmem(LOBBY_CELL, 0, 1);
+            open_lobby();
+        }
+    }
     float parts = dt * (float)(RATE * PART);
     due += parts > 0.0f ? (int64_t)parts : 0;
     int n = (int)(due / PART);
