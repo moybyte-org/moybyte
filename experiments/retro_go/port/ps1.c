@@ -418,8 +418,8 @@ _Noreturn void moy_rg_halt(int32_t code) {
 }
 #endif
 
-// A disc is several files (a sheet and its tracks), and the module keeps no
-// save beside them: a match reads what a run alone does.
+// A disc is several files (a sheet and its tracks), all a match reads too;
+// its memory card is not one of them (moy_rg_save.c opens none in a match).
 int moy_rg_readable(const char *name) {
     (void)name;
     return 1;
@@ -450,6 +450,11 @@ static void start(void) {
         fprintf(stderr, "ps1: %s did not load\n", g_disc);
         return;
     }
+    // Memory card 1 (moy_rg.h, THE SAVE), which the core leaves to its
+    // frontend: one card a disc.
+    moy_rg_save_t save = {retro_get_memory_data(RETRO_MEMORY_SAVE_RAM),
+                          (uint32_t)retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), NULL, 0, NULL};
+    moy_rg_save_open(g_disc, &save);
     retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
     struct retro_system_av_info av;
     retro_get_system_av_info(&av);
@@ -468,6 +473,7 @@ static void frames(void) {
             g_behind(true, 50, i + 1 < g_due);
         }
         retro_run();
+        moy_rg_save_frame();
     }
 }
 
@@ -511,4 +517,5 @@ void draw(void) {
         return;
     }
     moy_blit565(g_screen);
+    moy_rg_save_draw();
 }

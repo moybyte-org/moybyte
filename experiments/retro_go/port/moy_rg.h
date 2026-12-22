@@ -63,4 +63,25 @@ void step_boundary(void);
 void step_lock(void);
 void step_unlock(void);
 
+// THE SAVE (moy_rg_save.c; README.md, Saves): a game's battery memory, kept
+// as one written file of the cart's, `saves/<name>.<id>.sav`. `mem` is that
+// memory, `cap` its most bytes; `tail`, where a core has one, `tail_n` bytes
+// the file keeps after it, made by `fill` before a write and never watched
+// (a cartridge clock, which ticks). The open, after the core has the ROM and
+// before it runs a frame, names the file by the ROM's content, reads it into
+// `mem` and `tail`, and answers the bytes it read. A match's run opens none.
+typedef struct {
+    void *mem;
+    uint32_t cap;
+    void *tail;
+    uint32_t tail_n;
+    void (*fill)(void);
+} moy_rg_save_t;
+int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s);
+void moy_rg_save_size(uint32_t n);      // how much of `mem` is the save now (`cap` until told)
+void moy_rg_save_frame(void);   // an emulated frame ended, the emulator between two
+int moy_rg_save_said(void);     // whether a write that failed is being said
+void moy_rg_save_draw(void);    // in draw(), over the frame blitted: the notice
+void moy_rg_core_save(void);    // a Retro-Go core's open, from its front end (save_core.c)
+
 #endif

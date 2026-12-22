@@ -1694,9 +1694,15 @@ class Player(PlayerDiag):
         system-api capabilities a shipped app / user app / script is granted,
         the text console's verbs, and the other scripts either side of main."""
         config = project.config
-        if over:
+        opened = cart.get("opened")
+        if over or opened:
             config = dict(config)
-            config.update(over)
+            if over:
+                config.update(over)
+            if opened:
+                # The file a module's run was opened with, by its name
+                # (runtime/system/cart_modules.py).
+                config["opened"] = opened.rsplit("/", 1)[-1]
         rt = cart.get("runtime", "python")
         if rt == "python":
             ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,

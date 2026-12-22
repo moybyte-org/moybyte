@@ -1,0 +1,268 @@
+// A game's battery memory as one written file of the cart's (moy_rg.h, THE
+// SAVE; README.md, Saves), the same for every core: the cart's own file
+// verbs (cart.h's write, read and list over its "writable" `saves/`), so a
+// write is whole or not at all and the file is the console's to back up.
+//
+// THE NAME is `saves/<name>.<id>.sav`: <id> eight hex digits of the ROM's
+// content (its size and SAMPLES blocks spread over it, so a disc costs what
+// a cartridge does), <name> the ROM file's name as the console hands the run
+// (cfg's `opened`), cut to a-z, 0-9 and `_`. A save is found by its <id>
+// alone, so it follows a ROM that moved or was renamed, and two ROMs of one
+// name keep one each.
+//
+// THE WRITE. The memory is looked at every CHECK emulated frames, where the
+// emulator stands between two. A change is written once the memory has
+// stood SETTLE looks unchanged, or CEILING looks after it was first seen
+// where it never rests; a write that failed is tried again every RETRY looks
+// and said on the screen. Nothing is written while the memory is what the
+// file holds. A native module writes what is unwritten once more as it ends
+// (atexit: the console's stop lets main return); a wasm module has no end to
+// hear of.
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "moybyte/cart.h"
+#include "moy_rg.h"
+
+#ifndef __wasm__
+#include <pthread.h>
+static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define LOCK() pthread_mutex_lock(&g_mutex)
+#define UNLOCK() pthread_mutex_unlock(&g_mutex)
+#else
+#define LOCK() (void)0
+#define UNLOCK() (void)0
+#endif
+
+#define SAVES "saves/"
+#define PATH_MAX_ 64                    // cart.h's write: a path's most bytes
+#define NAME_MAX_ 40
+#define SAMPLES 16
+#define BLOCK 4096
+
+#define CHECK 30
+#define SETTLE 2
+#define CEILING 10
+#define RETRY 20
+#define SAY_EVERY 6                     // failed writes between two notices
+#define NOTICE 300                      // the draws a notice stands for
+
+static struct {
+    char path[PATH_MAX_ + 1];
+    moy_rg_save_t s;
+    uint32_t size;
+    uint8_t *whole;                     // the memory and its tail as one, where there is a tail
+    uint32_t seen, kept;                // the memory as last looked at, and as the file holds it
+    int frames, quiet, waited, retry, failed;
+    int notice;
+    int32_t why;
+} g;
+
+static uint32_t fnv(uint32_t h, const void *p, size_t n) {
+    const uint8_t *b = p;
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        uint32_t w;
+        memcpy(&w, b + i, 4);
+        h = (h ^ w) * 16777619u;
+    }
+    for (; i < n; i++) {
+        h = (h ^ b[i]) * 16777619u;
+    }
+    return h;
+}
+
+static uint32_t rom_id(const char *rom) {
+    static uint8_t block[BLOCK];
+    int32_t n = (int32_t)strlen(rom);
+    int32_t size = moy_read(rom, n, 0, NULL, 0);
+    uint32_t h = fnv(2166136261u, &size, sizeof size);
+    int whole = size <= SAMPLES * BLOCK;
+    for (int i = 0; i < SAMPLES; i++) {
+        int32_t at = whole ? i * BLOCK
+                           : (int32_t)((int64_t)(size - BLOCK) * i / (SAMPLES - 1));
+        if (at >= size) {
+            break;
+        }
+        int32_t got = moy_read(rom, n, at, block, BLOCK);
+        h = fnv(h, block, got > 0 ? (size_t)got : 0);
+    }
+    return h;
+}
+
+// The ROM file's name without its folder and its type, in a key's own bytes.
+static void rom_name(const char *rom, char *out) {
+    char name[160];
+    int32_t n = moy_cfg("opened", 6, name, sizeof name - 1);
+    if (n <= 0 || n >= (int32_t)sizeof name) {
+        snprintf(name, sizeof name, "%s", rom);
+        n = (int32_t)strlen(name);
+    }
+    name[n] = 0;
+    const char *base = strrchr(name, '/');
+    base = base != NULL ? base + 1 : name;
+    const char *dot = strrchr(base, '.');
+    size_t len = dot != NULL && dot != base ? (size_t)(dot - base) : strlen(base);
+    size_t o = 0;
+    for (size_t i = 0; i < len && o < NAME_MAX_; i++) {
+        char c = base[i];
+        c = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            out[o++] = c;
+        } else if (o > 0 && out[o - 1] != '_') {
+            out[o++] = '_';
+        }
+    }
+    while (o > 0 && out[o - 1] == '_') {
+        o--;
+    }
+    if (o == 0) {
+        o = (size_t)snprintf(out, NAME_MAX_, "rom");
+    }
+    out[o] = 0;
+}
+
+// The save a ROM of this content already has: under its file's name now,
+// or whatever its file was named then; else a new one's name.
+static void find(const char *rom) {
+    char end[16], name[NAME_MAX_ + 1], path[PATH_MAX_ + 1];
+    int en = snprintf(end, sizeof end, ".%08x.sav", (unsigned)rom_id(rom));
+    rom_name(rom, name);
+    snprintf(g.path, sizeof g.path, SAVES "%s%s", name, end);
+    if (moy_read(g.path, (int32_t)strlen(g.path), 0, NULL, 0) > 0) {
+        return;
+    }
+    for (int32_t i = 0;; i++) {
+        int32_t n = moy_list(SAVES, (int32_t)strlen(SAVES), i, path, PATH_MAX_);
+        if (n < 0) {
+            return;
+        }
+        if (n <= PATH_MAX_ && n > en && memcmp(path + n - en, end, (size_t)en) == 0) {
+            memcpy(g.path, path, (size_t)n);
+            g.path[n] = 0;
+            return;
+        }
+    }
+}
+
+static uint32_t look_at(void) {
+    return fnv(2166136261u, g.s.mem, g.s.cap);
+}
+
+static void put(void) {
+    const void *data = g.s.mem;
+    uint32_t n = g.size;
+    if (n == 0) {
+        return;                         // the core does not know its save's size yet
+    }
+    if (g.s.tail_n > 0) {
+        if (g.s.fill != NULL) {
+            g.s.fill();
+        }
+        memcpy(g.whole, g.s.mem, n);
+        memcpy(g.whole + n, g.s.tail, g.s.tail_n);
+        data = g.whole;
+        n += g.s.tail_n;
+    }
+    int32_t r = moy_write(g.path, (int32_t)strlen(g.path), data, (int32_t)n);
+    if (r == 0) {
+        g.kept = g.seen;
+        g.failed = g.notice = 0;
+        return;
+    }
+    fprintf(stderr, "save: %s not written (%d)\n", g.path, (int)r);
+    g.why = r;
+    g.retry = RETRY;
+    if (g.failed++ % SAY_EVERY == 0) {
+        g.notice = NOTICE;
+    }
+}
+
+// One look at the memory; `ending` writes what is unwritten without waiting.
+static void look(int ending) {
+    LOCK();
+    if (g.s.mem != NULL) {
+        uint32_t h = look_at();
+        g.quiet = h == g.seen ? g.quiet + 1 : 0;
+        g.seen = h;
+        if (g.seen == g.kept) {
+            g.waited = 0;
+        } else if (ending) {
+            put();
+        } else if (g.retry > 0) {
+            g.retry--;
+        } else if (g.quiet >= SETTLE || ++g.waited >= CEILING) {
+            g.waited = 0;
+            put();
+        }
+    }
+    UNLOCK();
+}
+
+#ifndef __wasm__
+static void ending(void) {
+    look(1);
+}
+#endif
+
+int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
+    if (moy_rg_match() || s->mem == NULL || s->cap == 0) {
+        return 0;
+    }
+    uint8_t *whole = s->tail_n > 0 ? malloc(s->cap + s->tail_n) : NULL;
+    if (s->tail_n > 0 && whole == NULL) {
+        return 0;
+    }
+    LOCK();
+    find(rom);
+    int32_t pn = (int32_t)strlen(g.path);
+    int32_t got = moy_read(g.path, pn, 0, s->mem, (int32_t)s->cap);
+    got = got > 0 ? got : 0;
+    if ((uint32_t)got == s->cap && s->tail_n > 0) {
+        int32_t more = moy_read(g.path, pn, got, s->tail, (int32_t)s->tail_n);
+        got += more > 0 ? more : 0;
+    }
+    g.s = *s;
+    g.whole = whole;
+    g.size = s->cap;
+    g.seen = g.kept = look_at();
+    UNLOCK();
+#ifndef __wasm__
+    static int asked;
+    if (!asked) {
+        asked = 1;
+        atexit(ending);
+    }
+#endif
+    return got;
+}
+
+void moy_rg_save_size(uint32_t n) {
+    if (n <= g.s.cap) {
+        g.size = n;
+    }
+}
+
+void moy_rg_save_frame(void) {
+    if (g.s.mem != NULL && ++g.frames >= CHECK) {
+        g.frames = 0;
+        look(0);
+    }
+}
+
+int moy_rg_save_said(void) {
+    return g.notice > 0;
+}
+
+void moy_rg_save_draw(void) {
+    if (g.notice <= 0) {
+        return;
+    }
+    g.notice--;
+    const char *text = g.why == -2 ? "Save not kept: storage is full"
+                                   : "Save not kept: storage failed";
+    moy_rect(0, 226, 320, 14, 0);
+    moy_print(text, (int32_t)strlen(text), 4, 230, 8);
+}
