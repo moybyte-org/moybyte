@@ -1015,8 +1015,10 @@ def test_a_pill_s_press_lands_by_moy_tpad_and_only_start_s_is_the_consoles(tmp_p
 
 
 # A game that fills its frame with a colour made of the buttons it reads: L 1,
-# R 2, Select 4, over 1. As a Lua cart, the kernel's own run, and as a
-# compiled one (buttons by SPEC.md 7.3's index: l 9, r 10, select 11).
+# R 2, Select 4, Start 8, over 1. As a Lua cart, the kernel's own run, and as
+# a compiled one (buttons by SPEC.md 7.3's index: l 9, r 10, select 11, start
+# 12). The "module" tier is a compiled cart run on its native module
+# (tests/fixtures/wasm/dual.moy, which blits a frame of its own).
 _SHOULDERS_LUA = """
 function _update(dt) end
 function _draw()
@@ -1024,6 +1026,7 @@ function _draw()
   if btn("l") then c = c + 1 end
   if btn("r") then c = c + 2 end
   if btn("select") then c = c + 4 end
+  if btn("start") then c = c + 8 end
   cls(c)
 end
 """
@@ -1039,7 +1042,8 @@ _SHOULDERS_WAT = """
       (i32.add (i32.const 1)
         (i32.add (call $btn (i32.const 9) (i32.const 0))
           (i32.add (i32.shl (call $btn (i32.const 10) (i32.const 0)) (i32.const 1))
-                   (i32.shl (call $btn (i32.const 11) (i32.const 0)) (i32.const 2))))))))
+            (i32.add (i32.shl (call $btn (i32.const 11) (i32.const 0)) (i32.const 2))
+                     (i32.shl (call $btn (i32.const 12) (i32.const 0)) (i32.const 3)))))))))
 """
 _SHOULDERS = '{"format": "moy-1", "title": "Shoulders", "id": "test.shoulders", %s, ' \
              '"fps": "free", "canvas": "320x240", "buttons": ["l", "r", "select", "start"], ' \
@@ -1069,6 +1073,15 @@ def _shoulders(tmp_path, tier):
         (src / "manifest.json").write_text(
             _SHOULDERS % '"runtime": "wasm", "main": "main.wasm", "memory": 1')
         wasm_cart.build(str(src), str(carts / "test.shoulders.moy"))
+    elif tier == "module":
+        import test_compiled_cart as cc
+        man = os.path.join(cc._built(cc.DUAL, str(carts / "test.shoulders.moy")), "manifest.json")
+        with open(man) as f:
+            m = json.load(f)
+        m.update(id="test.shoulders", title="Shoulders", buttons=["l", "r", "select", "start"])
+        m["moybyte"]["config"]["mode"] = 6
+        with open(man, "w") as f:
+            json.dump(m, f)
     else:
         cart = carts / "test.shoulders.moy"
         cart.mkdir()
@@ -1080,11 +1093,13 @@ def _shoulders(tmp_path, tier):
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
     gc = ws.glass_canvas
+    if tier == "module":
+        cc._opt(ws, "test.shoulders", "Shoulders")
 
     def bind():
         vp = ws.wm.play_viewport()
         return vp is not None and mp.front_ops(
-            buf, 320, 240, frames=[] if tier == "compiled" else None,
+            buf, 320, 240, frames=[] if tier != "native" else None,
             glass=(gc._buf, gc._stride, gc._bh, vp[0], vp[1], vp[2]))
 
     ws.front_bind = bind
@@ -1100,6 +1115,7 @@ def _shoulders(tmp_path, tier):
         drv.frame(DT)
     assert pl.front and mp.front_live(), "the run did not take the front beside the pad"
     assert sorted(_pills(ws.tpad)) == ["l", "r", "select", "start"]
+    ws._test_drv = drv
     return ws, mp._BOUND[0], gc, buf, mp
 
 
@@ -1176,6 +1192,188 @@ def test_a_held_pill_keeps_the_front_and_reaches_the_game(tmp_path, tier):
         if mp.front_live():
             mp.front_end(mp.END_MENU)
         mp.front_ops(None, 0, 0)
+
+
+class _Loop:
+    """The kernel's loop over a game beside the pad (moy_loop_step): the
+    inputs merged once, then the front's frame while it has the game, and
+    where that gives the frame back or the console has it, the console's
+    three upcalls in the same frame. A finger is the glass's sample to the
+    front and the pointer to the console, as a board's one touch driver is
+    both."""
+
+    def __init__(self, ws, inp, mp):
+        self.ws, self.inp, self.mp = ws, inp, mp
+        self.drv = ws._test_drv
+        self.finger = inp.source("glass")
+        self.now = 5000
+        self.fronts = self.consoles = 0
+
+    def frame(self, at=None, edge=False, second=None):
+        """One loop frame, a finger down at `at` (its press this frame when
+        `edge`), or none, and a second finger `second` ((x, y, contact id,
+        whether it pressed this frame)) the pointer does not follow."""
+        from runtime import moy_loop
+        ws, drv, mp = self.ws, self.drv, self.mp
+        self.now += 33
+        down = at is not None
+        if down:
+            self.finger.point(at[0], at[1], True, edge=edge)
+        else:
+            self.finger.point(0, 0, False)
+        self.finger.contacts([] if second is None else
+                             [(second[0], second[1], second[2], mi.C_EDGE if second[3] else 0)])
+        self.inp.begin_frame()
+        if mp.front_live() and mp.front_frame(self.now, 33333) >= 0:
+            self.fronts += 1
+            return
+        p = ws.pointer
+        if down:
+            p.place(int(at[0]), int(at[1]))
+        p.down = down
+        p.click = down and edge
+        ws.mark_dirty()
+        drv._dt = DT
+        moy_loop.drive(ws.router.handle_input, ws.router.handle_pointer, drv._draw, DT)
+        self.consoles += 1
+
+    def run(self, n, at=None, second=None):
+        for _ in range(n):
+            self.frame(at, second=second)
+
+    def done(self):
+        if self.mp.front_live():
+            self.mp.front_end(self.mp.END_MENU)
+        self.mp.front_ops(None, 0, 0)
+
+
+
+
+@pytest.mark.parametrize("tier", ["native", "compiled", "module"])
+@pytest.mark.parametrize("frames_down", [1, 4])
+def test_a_tap_on_start_s_pill_is_one_press_and_the_front_comes_back(tmp_path, tier, frames_down):
+    """Start's pill is the console's press: the front gives the frame back
+    at its edge, in the loop frame the console routes it in. ONE OWNER
+    (touch_pad.py's `_mine`): the console takes the front's holds back
+    before it takes that press, so the grab it makes is the one the lift
+    finds, Start comes up, the front is taken again and nothing reads a
+    held Super (the task manager). A Lua game, a compiled one and a
+    compiled cart's native module alike."""
+    ws, inp, _gc, _buf, mp = _shoulders(tmp_path, tier)
+    tp = ws.tpad
+    pl = ws.run.player
+    loop = _Loop(ws, inp, mp)
+    try:
+        loop.run(3)
+        assert loop.fronts == 3 and not inp.held("start")
+        # the colour the game fills its frame with, which Start changes; the
+        # module draws a frame of its own
+        plain = _buf[0] if tier != "module" else None
+        at = _centre(_pills(tp)["start"])
+        loop.frame(at, edge=True)
+        assert loop.consoles == 1 and not mp.front_live(), "Start's press is the console's"
+        assert tp.grab == T.G_START, "the console's pad holds the press it routed"
+        loop.run(frames_down - 1, at)
+        assert mp.front_live() is False and tp.grab == T.G_START
+        if frames_down > 1:
+            assert inp.held("start")
+            assert plain is None or _buf[0] != plain, "the game reads Start"
+        loop.run(1)                     # the finger lifts
+        assert tp.grab == T.G_NONE
+        loop.run(6)
+        assert not inp.held("start"), "Start came up with the finger"
+        assert plain is None or _buf[0] == plain, "and the game reads it up"
+        assert not tp.holding() and tp._owe == 0
+        assert pl.front and mp.front_live(), "the front has the game again"
+        assert not ws.pause.open and pl.paused_at == 0
+        assert not ws.wm.top_is(ws.tasks_layer.id), "no held Super: no task manager"
+        before = loop.consoles
+        loop.run(4)
+        assert loop.consoles == before, "and keeps it"
+    finally:
+        loop.done()
+
+
+def test_start_s_pill_held_opens_the_task_manager_and_still_comes_up(tmp_path, monkeypatch):
+    """Start held is the task manager, on the pill as on a key. The finger
+    lifts under it and Start comes up all the same; the run goes on asking
+    for the front, which the console gives it when the game shows again."""
+    from runtime import console_input
+    ws, inp, _gc, _buf, mp = _shoulders(tmp_path, "native")
+    tp = ws.tpad
+    loop = _Loop(ws, inp, mp)
+    monkeypatch.setattr(console_input, "_ticks_ms", lambda: loop.now)
+    try:
+        loop.run(2)
+        at = _centre(_pills(tp)["start"])
+        loop.frame(at, edge=True)
+        loop.run(console_input.START_HOLD_MS // 33 + 3, at)
+        assert ws.wm.top_is(ws.tasks_layer.id), "Start held: the task manager"
+        loop.run(3)                     # the finger lifts under it
+        assert not inp.held("start") and not tp.holding() and tp._owe == 0
+        assert not mp.front_live(), "the console keeps the frame under the task manager"
+        loop.run(4)
+        assert ws.run.player._front_want and not inp.held("start")
+    finally:
+        loop.done()
+
+
+@pytest.mark.parametrize("first", ["l", "stick"])
+def test_a_second_finger_s_start_leaves_the_first_finger_s_hold_with_its_owner(tmp_path, first):
+    """One finger holds L, or the stick to the right, in the kernel's front;
+    a second taps Start. The console takes the first finger's hold with the
+    frame and Start's press for its own, each to its release: Start comes
+    up with the second finger, the front takes the game and the first hold
+    back, and that finger's lift is the front's to see."""
+    ws, inp, _gc, _buf, mp = _shoulders(tmp_path, "native")
+    tp = ws.tpad
+    loop = _Loop(ws, inp, mp)
+    try:
+        loop.run(2)
+        if first == "l":
+            at = _centre(_pills(tp)["l"])
+            loop.frame(at, edge=True)
+            name, grab = "l", T.G_PILL + T.PILLS.index("l")
+        else:
+            loop.frame((tp.cx, tp.cy), edge=True)
+            at = (tp.cx + tp.ring - 2, tp.cy)
+            name, grab = "right", T.G_STICK
+        loop.run(2, at)
+        assert mp.front_live() and inp.held(name), "the front holds it"
+        sx, sy = _centre(_pills(tp)["start"])
+        cid = mi.contact_id()
+        loop.frame(at, second=(sx, sy, cid, True))
+        assert not mp.front_live(), "Start's press is the console's"
+        assert tp.grab == grab and tp._sec[T.G_START] == cid, "each hold has its owner"
+        loop.run(3, at, second=(sx, sy, cid, False))
+        assert inp.held(name) and inp.held("start") and not mp.front_live()
+        loop.run(6, at)                 # the second finger lifts
+        assert not inp.held("start") and tp._sec[T.G_START] == 0
+        assert mp.front_live() and inp.held(name), "the front has the game and the hold"
+        loop.run(3)                     # the first lifts, in front
+        assert mp.front_live() and not inp.held(name)
+        assert not tp.holding() or tp._handed
+    finally:
+        loop.done()
+
+
+def test_a_tap_on_pause_in_front_opens_the_pause_menu(tmp_path):
+    """Pause is the console's press too: the pad holds it from the frame
+    the front gave back to its lift, which opens the pause menu."""
+    ws, inp, _gc, _buf, mp = _shoulders(tmp_path, "native")
+    tp = ws.tpad
+    loop = _Loop(ws, inp, mp)
+    try:
+        loop.run(2)
+        at = _centre(tuple(tp.pause))
+        loop.frame(at, edge=True)
+        assert not mp.front_live() and tp.grab == T.G_PAUSE
+        loop.run(2, at)
+        assert not ws.pause.open
+        loop.run(2)
+        assert ws.pause.open and not tp.holding(), "the lift on pause opens the menu"
+    finally:
+        loop.done()
 
 
 def test_the_front_draws_more_changes_than_a_present_carries_over_the_next(tmp_path):

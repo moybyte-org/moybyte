@@ -44,7 +44,8 @@ draws their changes in C (native/moy_input/moy_tpad.h) from the faces this
 pad's paint draws and hands it (`_faces`), so a held stick keeps the
 front's speed. A press on pause, or anywhere else outside the game, gives
 the console the frame (native/moy_play/moy_play.c), which takes the holds
-the front made (`from_front`). The full-screen S3 tier repaints its bands
+the front made (`from_front`) before it routes that frame's press (`_mine`).
+The full-screen S3 tier repaints its bands
 every frame, so there the console keeps the frame while the pad shows.
 
 WHAT IT PRESSES. Its own input source ("tpad", player 0), the sixteen names
@@ -106,6 +107,7 @@ from array import array
 
 from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at, tpad_face,
                        tpad_geo, tpad_hand, tpad_stick)
+import moy_play as _moy_play
 import ui_draw as _ui
 import layout_base as _lb
 from chrome import MIN_TAP_MM
@@ -194,6 +196,7 @@ class TouchPad:
         self.angle = 0              # the stick's angle, degrees, 0 right, 90 up
         self.mag = 0                # ...and how far, thousandths of its travel
         self._src = None            # the input source it presses through
+        self._handed = False        # the kernel's front has its fingers (`arm_front`)
         self._owe = 0               # buttons lifted before a merge saw them down
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
@@ -611,6 +614,8 @@ class TouchPad:
     def take(self, px, py, click, down):
         """The frame's pointer: True where the pad took it (a press on one
         of its controls, and every frame of that press to its release)."""
+        if not self._mine():
+            return False
         if self._owe:
             self._settle()
         g = self.grab
@@ -637,6 +642,21 @@ class TouchPad:
         self._letgo(g, px, py, self._sec[g] != 0)
         return True
 
+    def _mine(self):
+        """Whether the pad's fingers are the console's to route. ONE OWNER:
+        a hold is the kernel's front's from `arm_front` to the frame it
+        gives back, and the console's otherwise, and whoever has it takes
+        its release. So the console's first routing after the front takes
+        the front's holds back before it takes a press of its own: a press
+        the front left to the console (pause, Start's pill) is held by the
+        pad from that frame to its lift, and the Player's own hand-back
+        later in the frame (`from_front`) finds nothing to take."""
+        if self._handed:
+            if _moy_play.front_live():
+                return False
+            self.from_front()
+        return True
+
     def at(self, px, py):
         """Whether a press at (px, py) lands on one of its controls as it
         stands, shown and uncovered: a press `take` would take."""
@@ -651,6 +671,8 @@ class TouchPad:
     def others(self):
         """The contacts the pointer does not follow: a press on a control is
         that contact's until it lifts, each control held by one finger."""
+        if not self._mine():
+            return
         ws = self.ws
         buf = self._cbuf
         n = ws.input.contacts(ws.pointer, buf)
@@ -976,12 +998,15 @@ class TouchPad:
             k[2 * n + g] = self._sy[g]
         for i in range(7):
             k[3 * n + 1 + i] = getattr(self, _HELD[i])
-        return tpad_hand(1 if on and self.still() and self.fronts() else 0, k) == 1
+        arm = on and self.still() and self.fronts()
+        self._handed = tpad_hand(1 if arm else 0, k) == 1 and arm
+        return self._handed
 
     def from_front(self):
         """The kernel's front gave the console the frame: the holds the
         front had are the pad's again, and where the front drew it, every
         buffer owes its paint."""
+        self._handed = False
         k = self._kept
         if tpad_hand(0, k) != 1:
             return
