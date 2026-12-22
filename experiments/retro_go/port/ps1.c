@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "libretro.h"
 #include "moybyte/cart.h"
@@ -24,7 +25,7 @@
 #define BATCH_MAX 4
 
 static uint16_t g_screen[W * H];
-static char g_disc[64] = "rom.cue";
+static char g_disc[160] = "rom.cue";
 static int g_ready;
 static uint32_t g_pad;
 static const struct retro_core_option_v2_definition *g_options;
@@ -242,6 +243,85 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
     return (int16_t)((g_pad >> id) & 1u);
 }
 
+// -- a disc's sheet: the opened .cue names its tracks' files, which the run
+// reads from the Roms folder (the cart's `files:roms` grant, `Roms/`) --------
+
+static int ends_with(const char *s, const char *ext) {
+    size_t n = strlen(s), k = strlen(ext);
+    return n >= k && strcasecmp(s + n - k, ext) == 0;
+}
+
+// The sheet's first FILE: its name, quoted or not, without its folder.
+static int cue_first_file(const char *cue, char *out, size_t cap) {
+    static char text[2048];
+    int32_t got = moy_read(cue, (int32_t)strlen(cue), 0, text, sizeof text - 1);
+    if (got <= 0) {
+        return 0;
+    }
+    text[got] = 0;
+    for (char *line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        while (*line == ' ' || *line == '\t') {
+            line++;
+        }
+        if (strncasecmp(line, "FILE", 4) != 0) {
+            continue;
+        }
+        char *a = line + 4, *b;
+        while (*a == ' ') {
+            a++;
+        }
+        if (*a == '"') {
+            b = strchr(++a, '"');
+        } else {
+            for (b = a; *b && *b != ' ' && *b != '\r' && *b != '\n'; b++) {
+            }
+        }
+        if (b == NULL || b == a) {
+            return 0;
+        }
+        for (char *c = b; c > a; c--) {
+            if (c[-1] == '/' || c[-1] == '\\') {
+                a = c;
+                break;
+            }
+        }
+        size_t n = (size_t)(b - a);
+        if (n >= cap) {
+            return 0;
+        }
+        memcpy(out, a, n);
+        out[n] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+// A .cue opened as `open.cue` names its track files by their names beside
+// it, which the run does not hold: the disc goes in as its first track's
+// file found anywhere under Roms/, from which the core takes the sheet of
+// the same name beside it and the rest of its tracks.
+static void cue_to_track(void) {
+    char want[96], path[sizeof g_disc];
+    if (!ends_with(g_disc, ".cue") || !cue_first_file(g_disc, want, sizeof want)) {
+        return;
+    }
+    for (int32_t i = 0;; i++) {
+        int32_t n = moy_list("Roms/", 5, i, path, sizeof path - 1);
+        if (n <= 0) {
+            return;
+        }
+        if (n >= (int32_t)sizeof path) {
+            continue;
+        }
+        path[n] = 0;
+        const char *base = strrchr(path, '/') + 1;
+        if (strcasecmp(base, want) == 0) {
+            memcpy(g_disc, path, (size_t)n + 1);
+            return;
+        }
+    }
+}
+
 // -- the cart's hooks ---------------------------------------------------------------
 
 #ifdef __wasm__
@@ -260,6 +340,7 @@ void init(void) {
         n = moy_list("rom.", 4, 0, g_disc, sizeof(g_disc) - 1);
     }
     g_disc[n > 0 && n < (int32_t)sizeof(g_disc) ? n : (int32_t)strlen(g_disc)] = 0;
+    cue_to_track();
     psxMapHook = map;
     psxUnmapHook = unmap;
     retro_set_environment(environment);
