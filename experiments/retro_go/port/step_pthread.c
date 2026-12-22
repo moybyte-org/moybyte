@@ -111,8 +111,12 @@ void step_unlock(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
-// Retro-Go's yields: the threads are the scheduler's.
+// Retro-Go's yield, which its loops call until another thread has done its
+// part (rg_input_init waits so for the input task's first poll). A sleep: a
+// board's scheduler lets a spinning thread starve the one it waits for, and
+// a sleep of 0 returns at once (moy_os.c's moy_os_doze). It ends no frame.
 void SDL_PumpEvents(void) {
+    usleep(1000);
 }
 
 void step_boundary(void) {
