@@ -750,3 +750,91 @@ def test_a_key_press_frame_draws_the_keys_alone(tmp_path, monkeypatch):
     page.clear()
     drv.frame(DT)
     assert page and _name(ws).endswith("q")
+
+
+# -- the caret's line stays in view when the keyboard docks ---------------------------------
+
+def test_the_code_tab_keeps_the_caret_s_line_above_the_docked_keyboard(tmp_path):
+    """The Guition S3 upright, and a phone's page: the keyboard docks over
+    the rows the caret's line stood in (the status line read Ln 25 while
+    lines 1 to 23 showed). The view follows the caret, so its line stands
+    in the rows left above the keyboard, and typing lands where it shows."""
+    ws = build_ws(tmp_path, sys_size=(320, 480), panel_diagonal_in=3.5)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ui_draw.input_kind("keys")              # no finger yet: the keyboard is away
+    ws.launcher.sel = 0
+    ws.open_in_editor()
+    ws.text.set_menu_view("code")
+    ed = ws.editor
+    ed.set_text("\n".join("line %d" % i for i in range(1, 201)))
+    _frames(ws, drv, 4)
+    tall = ws.layer_of("code").page.view("code")[8]     # uitree_c.VIEW_ROWS
+    assert not ws.osk.shown and ed.top == 0 and tall > 12
+    row = tall - 2
+    ed.row, ed.col = row, 3                 # the caret low in the view, as a tap leaves it
+    _frames(ws, drv, 2)
+    assert ed.top == 0
+    ws.input_used("touch")                  # a finger: the keyboard docks
+    _frames(ws, drv, 6)
+    rows = ws.layer_of("code").page.view("code")[8]
+    assert ws.osk.shown and rows < tall, "the keyboard docked over the view's foot"
+    assert ed.row == row and ed.top <= row < ed.top + rows, (ed.top, row, rows)
+    assert ed.top > 0, "the view followed the caret"
+    _tap(ws, drv, K_CHAR, "x")
+    _frames(ws, drv, 3)
+    assert ed.lines[row].startswith("linx") and ed.top <= row < ed.top + rows
+
+
+def test_a_tap_low_in_the_code_brings_the_keyboard_back_under_a_caret_in_view(tmp_path):
+    """The keyboard put away with its Hide key leaves the Code tab its
+    whole height; a tap on a line low in it places the caret and brings the
+    keyboard back over that line's rows. The view follows the caret. A
+    finger's scroll after that stays where the finger put it, the caret
+    out of view, until a key is typed, which shows its line again."""
+    from test_input_conventions import _code_at
+    ws = build_ws(tmp_path, sys_size=(320, 480), panel_diagonal_in=3.5)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.launcher.sel = 0
+    ws.open_in_editor()
+    ws.text.set_menu_view("code")
+    ed = ws.editor
+    ed.set_text("\n".join("line %d" % i for i in range(1, 201)))
+    _frames(ws, drv, 4)
+    view = ws.layer_of("code").page.view
+    short = view("code")[8]                 # uitree_c.VIEW_ROWS
+    assert ws.osk.shown
+    _tap(ws, drv, K_HIDE)
+    _frames(ws, drv, 4)
+    tall = view("code")[8]
+    assert not ws.osk.shown and tall > short and ed.top == 0
+    row = tall - 2
+    assert row >= short, "a line the keyboard's rows cover"
+    drv.touch(*_code_at(ws, row, 3))
+    _frames(ws, drv, 2)
+    drv.touch_up()
+    _frames(ws, drv, 6)
+    assert ws.osk.shown and view("code")[8] == short
+    assert ed.row == row and ed.top <= row < ed.top + short, (ed.top, row, short)
+    # a finger's drag down the code scrolls it towards the top: the view
+    # stays where the finger put it, and the caret where it stood, never on
+    # the line the finger went down on (the status line's Ln 25 over lines
+    # 1 to 23)
+    x, y0 = _code_at(ws, ed.top + 1, 3)
+    drv.touch(x, y0)
+    _frames(ws, drv, 1)
+    for i in range(1, 9):
+        drv.touch_drag(x, y0 + i * 14)
+        _frames(ws, drv, 1)
+    drv.touch_up()
+    for _ in range(40):
+        _frames(ws, drv, 1)
+    assert ed.row == row and ed.col == 3, "a scroll leaves the caret"
+    assert not ed.top <= row < ed.top + short, "scrolled away, and it stays"
+    top = ed.top
+    _frames(ws, drv, 4)
+    assert ed.top == top
+    _tap(ws, drv, K_CHAR, "x")
+    _frames(ws, drv, 3)
+    assert ed.top <= row < ed.top + short, "typing shows the caret's line again"

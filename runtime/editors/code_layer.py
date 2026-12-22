@@ -27,7 +27,7 @@ yet:
   wheel come here;
 - the pointer in the text: a tap places the caret, a mouse's press, drag
   and middle button select and autoscroll (`TextMouse`), select mode's drag
-  extends, a drag scrolls the view.
+  extends, a drag scrolls the view and leaves the caret where it stood.
 
 There is no SAVE: every exit path commits (#385). The syntax highlighter's
 words live here; the code tab's geometry is chrome.py's, so the console
@@ -243,6 +243,9 @@ class CodeLayer(Layer):
         self._mouse = TextMouse()     # a mouse's clicks, selection and autoscroll
         self._mid = False             # the middle button was held last frame
         self._sel_drag = False        # a select-mode drag is in progress this gesture
+        self._tap_top = -1            # a finger's press in the text: the view's top once
+        self._tap_row = 0             # it placed the caret (-1: none held), and where
+        self._tap_col = 0             # the caret stood before it
         self._px = self._py = 0       # the pointer as handle_pointer last saw it
         self.page_held = False        # a press on the page's parts holds to its release
         self._ev = 0                  # the key event the last input held (its chords' edge)
@@ -1067,9 +1070,20 @@ class CodeLayer(Layer):
             ws.mark_dirty()
         else:
             # a drag scrolls the view and its release coasts (the text view's
-            # region); a tap places the caret
+            # region); a tap places the caret, at its press. A press that
+            # turns into a scroll puts the caret back where it stood: the
+            # finger moved the view, not the caret.
             if self._host.point(px, py, click, ws.pointer.down):
                 ws.mark_dirty()
             if click:
+                self._tap_row, self._tap_col = ed.row, ed.col
                 self._place(px, py, ed)
+                self._tap_top = ed.top
+            elif self._tap_top >= 0:
+                if not ws.pointer.down:
+                    self._tap_top = -1
+                elif ed.top != self._tap_top:
+                    ed.row, ed.col = self._tap_row, self._tap_col
+                    self._tap_top = -1
+                    ws.mark_dirty()
         return True
