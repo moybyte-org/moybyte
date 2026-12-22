@@ -199,6 +199,18 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
     }
 }
 
+// The core to wait for after a turn of p, read in the turn's hold of the lock:
+// -1 for none.
+static IRAM_ATTR int code_wait_for(const moy_u_proc_t *p) {
+#if !CONFIG_FREERTOS_UNICORE
+    int other = !esp_cpu_get_core_id();
+    return moy_u_in[other] == p ? other : -1;
+#else
+    (void)p;
+    return -1;
+#endif
+}
+
 // A trapped access decided (moy_u_access), its extent put in the next slot
 // where that is all it lacked.
 static IRAM_ATTR int window_fault(const moy_u_space_t *s, int core, uint32_t addr, uint32_t perm,
@@ -256,18 +268,6 @@ void moy_u_drop(moy_u_proc_t *p, uint32_t lo) {
 // Kernel code with interrupts on, on the turning thread's task.
 static void nothing(void *arg) {
     (void)arg;
-}
-
-// The core to wait for after a turn of p, read in the turn's hold of the lock:
-// -1 for none.
-static IRAM_ATTR int code_wait_for(const moy_u_proc_t *p) {
-#if !CONFIG_FREERTOS_UNICORE
-    int other = !esp_cpu_get_core_id();
-    return moy_u_in[other] == p ? other : -1;
-#else
-    (void)p;
-    return -1;
-#endif
 }
 
 static void code_other_core(moy_u_proc_t *p, int other) {
