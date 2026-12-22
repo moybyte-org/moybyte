@@ -184,6 +184,22 @@ def test_a_heap_that_is_full_still_grows_by_its_step(tmp_path):
     assert now - was >= STEP - PAGE, (had, was, now)
 
 
+def test_every_big_request_fits_the_area_grown_for_it(tmp_path):
+    """The area is the request and its tables, its own header among them: a
+    size whose area was a header short was a MemoryError beside 4 MB free."""
+    exe = require_unix_mp(board_model=True)
+    code = ("import gc\nbad = []\n"
+            "for n in range(60 * 1024, 200 * 1024, 509):\n"
+            "    try:\n        x = bytearray(n)\n"
+            "    except MemoryError:\n        bad.append(n)\n"
+            "    x = None\n    gc.collect()\n"
+            "print('BAD', len(bad), bad[:1], bad[-1:])")
+    done = subprocess.run([exe, "-X", "heapsize=%d" % (48 * KIB), "-c", code],
+                          capture_output=True, text=True, timeout=60,
+                          env={"MOY_GC_ROOM": str(GROW_ROOM)})
+    assert done.stdout.strip() == "BAD 0 [] []", done.stdout + done.stderr[-500:]
+
+
 def test_without_room_the_board_model_heap_is_the_fixed_one(tmp_path):
     """MOY_GC_ROOM unset: no growth, so a request past the first area fails
     as it did before the board model's heap was split."""

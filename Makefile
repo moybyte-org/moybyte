@@ -334,6 +334,9 @@ host-mpy-cross:
 # (tools/patch_gc_solo.py). Only the boards' object model defines them.
 	@$(PYTHON) tools/patch_gc_grow_step.py $(UNIX_MP_SRC)
 	@$(PYTHON) tools/patch_gc_solo.py $(UNIX_MP_SRC)
+# Each area keeps where its runs of free blocks start, as every board's does
+# (tools/patch_gc_run_hints.py): part of the header a growth pays for.
+	@$(PYTHON) tools/patch_gc_run_hints.py $(UNIX_MP_SRC)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 
 .PHONY: unix-micropython
