@@ -7,7 +7,7 @@
  "faces": {
   "atkinson-11-700-2": {
    "bpp": 2,
-   "bytes": 4671,
+   "bytes": 4901,
    "chars": "full",
    "family": "atkinson",
    "size": 11,
@@ -15,7 +15,7 @@
   },
   "atkinson-12-400-2": {
    "bpp": 2,
-   "bytes": 4509,
+   "bytes": 4737,
    "chars": "full",
    "family": "atkinson",
    "size": 12,
@@ -23,7 +23,7 @@
   },
   "atkinson-12-500-2": {
    "bpp": 2,
-   "bytes": 4856,
+   "bytes": 5099,
    "chars": "full",
    "family": "atkinson",
    "size": 12,
@@ -31,7 +31,7 @@
   },
   "atkinson-12-600-2": {
    "bpp": 2,
-   "bytes": 4850,
+   "bytes": 5087,
    "chars": "full",
    "family": "atkinson",
    "size": 12,
@@ -39,7 +39,7 @@
   },
   "atkinson-12-700-4": {
    "bpp": 4,
-   "bytes": 7370,
+   "bytes": 7764,
    "chars": "full",
    "family": "atkinson",
    "size": 12,
@@ -47,7 +47,7 @@
   },
   "atkinson-13-400-2": {
    "bpp": 2,
-   "bytes": 5450,
+   "bytes": 5699,
    "chars": "full",
    "family": "atkinson",
    "size": 13,
@@ -55,7 +55,7 @@
   },
   "atkinson-13-500-4": {
    "bpp": 4,
-   "bytes": 9020,
+   "bytes": 9502,
    "chars": "full",
    "family": "atkinson",
    "size": 13,
@@ -63,7 +63,7 @@
   },
   "atkinson-13-600-4": {
    "bpp": 4,
-   "bytes": 8767,
+   "bytes": 9241,
    "chars": "full",
    "family": "atkinson",
    "size": 13,
@@ -71,7 +71,7 @@
   },
   "atkinson-13-700-2": {
    "bpp": 2,
-   "bytes": 5817,
+   "bytes": 6090,
    "chars": "full",
    "family": "atkinson",
    "size": 13,
@@ -79,7 +79,7 @@
   },
   "atkinson-14-400-4": {
    "bpp": 4,
-   "bytes": 8947,
+   "bytes": 9436,
    "chars": "full",
    "family": "atkinson",
    "size": 14,
@@ -87,7 +87,7 @@
   },
   "atkinson-14-700-4": {
    "bpp": 4,
-   "bytes": 9404,
+   "bytes": 9928,
    "chars": "full",
    "family": "atkinson",
    "size": 14,
@@ -95,7 +95,7 @@
   },
   "atkinson-15-400-4": {
    "bpp": 4,
-   "bytes": 10720,
+   "bytes": 11305,
    "chars": "full",
    "family": "atkinson",
    "size": 15,
@@ -103,7 +103,7 @@
   },
   "atkinson-15-500-4": {
    "bpp": 4,
-   "bytes": 10475,
+   "bytes": 11058,
    "chars": "full",
    "family": "atkinson",
    "size": 15,
@@ -111,7 +111,7 @@
   },
   "atkinson-15-600-4": {
    "bpp": 4,
-   "bytes": 10753,
+   "bytes": 11355,
    "chars": "full",
    "family": "atkinson",
    "size": 15,
@@ -119,7 +119,7 @@
   },
   "atkinson-15-700-4": {
    "bpp": 4,
-   "bytes": 10924,
+   "bytes": 11527,
    "chars": "full",
    "family": "atkinson",
    "size": 15,
@@ -135,7 +135,7 @@
   },
   "atkinson-17-400-4": {
    "bpp": 4,
-   "bytes": 12663,
+   "bytes": 13375,
    "chars": "full",
    "family": "atkinson",
    "size": 17,
@@ -151,7 +151,7 @@
   },
   "atkinson-17-700-4": {
    "bpp": 4,
-   "bytes": 13589,
+   "bytes": 14329,
    "chars": "full",
    "family": "atkinson",
    "size": 17,
@@ -175,7 +175,7 @@
   },
   "atkinson-19-800-4": {
    "bpp": 4,
-   "bytes": 16681,
+   "bytes": 17637,
    "chars": "full",
    "family": "atkinson",
    "size": 19,
@@ -247,7 +247,7 @@
   },
   "daysans-11-600-2": {
    "bpp": 2,
-   "bytes": 4959,
+   "bytes": 5194,
    "chars": "full",
    "family": "daysans",
    "size": 11,
@@ -255,7 +255,7 @@
   },
   "daysans-12-400-2": {
    "bpp": 2,
-   "bytes": 5009,
+   "bytes": 5253,
    "chars": "full",
    "family": "daysans",
    "size": 12,
@@ -263,7 +263,7 @@
   },
   "daysans-12-500-2": {
    "bpp": 2,
-   "bytes": 5271,
+   "bytes": 5521,
    "chars": "full",
    "family": "daysans",
    "size": 12,
@@ -271,7 +271,7 @@
   },
   "daysans-12-600-4": {
    "bpp": 4,
-   "bytes": 8142,
+   "bytes": 8571,
    "chars": "full",
    "family": "daysans",
    "size": 12,
@@ -279,7 +279,7 @@
   },
   "daysans-13-500-4": {
    "bpp": 4,
-   "bytes": 9081,
+   "bytes": 9594,
    "chars": "full",
    "family": "daysans",
    "size": 13,
@@ -287,7 +287,7 @@
   },
   "daysans-13-600-2": {
    "bpp": 2,
-   "bytes": 5978,
+   "bytes": 6271,
    "chars": "full",
    "family": "daysans",
    "size": 13,
@@ -295,7 +295,7 @@
   },
   "daysans-14-400-4": {
    "bpp": 4,
-   "bytes": 9701,
+   "bytes": 10212,
    "chars": "full",
    "family": "daysans",
    "size": 14,
@@ -303,7 +303,7 @@
   },
   "daysans-14-600-4": {
    "bpp": 4,
-   "bytes": 10290,
+   "bytes": 10850,
    "chars": "full",
    "family": "daysans",
    "size": 14,
@@ -311,7 +311,7 @@
   },
   "daysans-15-400-4": {
    "bpp": 4,
-   "bytes": 10443,
+   "bytes": 11036,
    "chars": "full",
    "family": "daysans",
    "size": 15,
@@ -319,7 +319,7 @@
   },
   "daysans-15-500-4": {
    "bpp": 4,
-   "bytes": 11051,
+   "bytes": 11660,
    "chars": "full",
    "family": "daysans",
    "size": 15,
@@ -327,7 +327,7 @@
   },
   "daysans-15-600-4": {
    "bpp": 4,
-   "bytes": 11270,
+   "bytes": 11879,
    "chars": "full",
    "family": "daysans",
    "size": 15,
@@ -351,7 +351,7 @@
   },
   "daysans-19-700-4": {
    "bpp": 4,
-   "bytes": 16924,
+   "bytes": 17858,
    "chars": "full",
    "family": "daysans",
    "size": 19,
@@ -391,7 +391,7 @@
   },
   "inter-11-600-2": {
    "bpp": 2,
-   "bytes": 5591,
+   "bytes": 5827,
    "chars": "full",
    "family": "inter",
    "size": 11,
@@ -399,7 +399,7 @@
   },
   "inter-12-400-2": {
    "bpp": 2,
-   "bytes": 6158,
+   "bytes": 6409,
    "chars": "full",
    "family": "inter",
    "size": 12,
@@ -407,7 +407,7 @@
   },
   "inter-12-500-2": {
    "bpp": 2,
-   "bytes": 6465,
+   "bytes": 6735,
    "chars": "full",
    "family": "inter",
    "size": 12,
@@ -415,7 +415,7 @@
   },
   "inter-12-600-4": {
    "bpp": 4,
-   "bytes": 9338,
+   "bytes": 9797,
    "chars": "full",
    "family": "inter",
    "size": 12,
@@ -423,7 +423,7 @@
   },
   "inter-13-500-4": {
    "bpp": 4,
-   "bytes": 10454,
+   "bytes": 10948,
    "chars": "full",
    "family": "inter",
    "size": 13,
@@ -431,7 +431,7 @@
   },
   "inter-13-600-2": {
    "bpp": 2,
-   "bytes": 6897,
+   "bytes": 7168,
    "chars": "full",
    "family": "inter",
    "size": 13,
@@ -439,7 +439,7 @@
   },
   "inter-14-400-4": {
    "bpp": 4,
-   "bytes": 11543,
+   "bytes": 12132,
    "chars": "full",
    "family": "inter",
    "size": 14,
@@ -447,7 +447,7 @@
   },
   "inter-14-600-4": {
    "bpp": 4,
-   "bytes": 11812,
+   "bytes": 12397,
    "chars": "full",
    "family": "inter",
    "size": 14,
@@ -455,7 +455,7 @@
   },
   "inter-15-400-4": {
    "bpp": 4,
-   "bytes": 12421,
+   "bytes": 13034,
    "chars": "full",
    "family": "inter",
    "size": 15,
@@ -463,7 +463,7 @@
   },
   "inter-15-500-4": {
    "bpp": 4,
-   "bytes": 12244,
+   "bytes": 12868,
    "chars": "full",
    "family": "inter",
    "size": 15,
@@ -471,7 +471,7 @@
   },
   "inter-15-600-4": {
    "bpp": 4,
-   "bytes": 12261,
+   "bytes": 12901,
    "chars": "full",
    "family": "inter",
    "size": 15,
@@ -495,7 +495,7 @@
   },
   "inter-19-700-4": {
    "bpp": 4,
-   "bytes": 18894,
+   "bytes": 19926,
    "chars": "full",
    "family": "inter",
    "size": 19,
@@ -535,7 +535,7 @@
   },
   "jbmono-11-400-2": {
    "bpp": 2,
-   "bytes": 3899,
+   "bytes": 4107,
    "chars": "full",
    "family": "jbmono",
    "size": 11,
@@ -543,7 +543,7 @@
   },
   "jbmono-11-700-2": {
    "bpp": 2,
-   "bytes": 4083,
+   "bytes": 4302,
    "chars": "full",
    "family": "jbmono",
    "size": 11,
@@ -551,7 +551,7 @@
   },
   "jbmono-15-400-4": {
    "bpp": 4,
-   "bytes": 10623,
+   "bytes": 11218,
    "chars": "full",
    "family": "jbmono",
    "size": 15,
@@ -559,7 +559,7 @@
   },
   "jbmono-15-700-4": {
    "bpp": 4,
-   "bytes": 9880,
+   "bytes": 10462,
    "chars": "full",
    "family": "jbmono",
    "size": 15,

@@ -1012,8 +1012,13 @@ pair. Little-endian; every field is a byte but those named:
 | then | the rest | each record's coverage in record order: its box's pixels row-major at `bpp` bits, the first pixel in the high bits of its byte, a glyph starting on a byte, its pad bits 0 |
 
 A version 2 font decodes text as UTF-8: Latin-1 draws at its own byte, the
-byte map's symbols (`MOY_FONT_BYTE_MAP`: − ← → ↑ ↓ … • “ ” ‘ ’ – —) at `0x80`
-up, anything else and a malformed sequence at byte 0. Widths add the pairs.
+byte map's symbols and letters (`MOY_FONT_BYTE_MAP`: − ← → ↑ ↓ … • “ ” ‘ ’ – —,
+then Č č Ć ć Š š Ž ž Đ đ) at `0x80` up, anything else and a malformed
+sequence at byte 0. A letter and the combining mark after it draw as the one
+letter they make where the font has it (a name written decomposed, S and a
+caron, is Š), a mark that makes none and a zero-width codepoint draw
+nothing. Widths add the pairs: ASCII and the symbols kern, the accented
+letters do not.
 `moy_text`'s fitted text cuts with "…" in a version 2 font that covers it
 (`moy_text_cut_px`); petme128 and version 1 cut as they did.
 
