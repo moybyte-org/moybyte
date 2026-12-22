@@ -57,10 +57,10 @@ index 9f077a6..9730332 100644
      // task->blocked = false;
      return success;
 diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnuboy/gnuboy.c
-index 5e9bc73..1ef4634 100644
+index 5e9bc73..e287c6e 100644
 --- a/retro-core/components/gnuboy/gnuboy.c
 +++ b/retro-core/components/gnuboy/gnuboy.c
-@@ -174,11 +174,32 @@ int gnuboy_load_bios_file(const char *file)
+@@ -174,21 +174,65 @@ int gnuboy_load_bios_file(const char *file)
  }
  
  
@@ -68,17 +68,28 @@ index 5e9bc73..1ef4634 100644
 +// is the module's fixed memory, which the preload leaves that much of for
 +// the banks a game asks for later. On a chip it is the console's own, whose
 +// radio and whose screens over the game take theirs from what a game
-+// leaves: a bank past the room takes another bank's place.
++// leaves: a bank past the room takes another bank's place. The room is
++// asked for in ROOM_PARTS pieces, since a heap in use for a while has it
++// but not in one block.
 +#ifdef __wasm__
 +#define BANK_ROOM (256 * 1024)
 +#else
 +#define BANK_ROOM (1024 * 1024)
 +#endif
++#define ROOM_PARTS 8
 +static bool bank_room(void)
 +{
-+	void *room = realloc(NULL, BANK_SIZE + BANK_ROOM); // the port zeroes a malloc
-+	free(room);
-+	return room != NULL;
++	void *part[ROOM_PARTS + 1];
++	int n = 0;
++
++	while (n < ROOM_PARTS && (part[n] = realloc(NULL, BANK_ROOM / ROOM_PARTS))) // the port zeroes a malloc
++		n++;
++	bool room = n == ROOM_PARTS && (part[n] = realloc(NULL, BANK_SIZE)) != NULL;
++	if (room)
++		n++;
++	while (n > 0)
++		free(part[--n]);
++	return room;
 +}
 +
  void gnuboy_load_bank(int bank)
@@ -93,8 +104,21 @@ index 5e9bc73..1ef4634 100644
  		cart.rombanks[bank] = malloc(BANK_SIZE);
  
  	if (!cart.romFile)
-@@ -187,8 +208,8 @@ void gnuboy_load_bank(int bank)
+ 		return;
+ 
  	MESSAGE_INFO("loading bank %d.\n", bank);
++	if (!cart.rombanks[bank])
++	{
++		// No bank to take the place of: the loop below would not end.
++		int held = 0;
++		for (int i = 1; i < cart.romsize; i++)
++			held += i != bank && cart.rombanks[i] != NULL;
++		if (!held)
++		{
++			MESSAGE_ERROR("No memory for ROM bank %d\n", bank);
++			abort();
++		}
++	}
  	while (!cart.rombanks[bank])
  	{
 -		int i = rand() & 0xFF;
@@ -104,13 +128,14 @@ index 5e9bc73..1ef4634 100644
  		{
  			MESSAGE_INFO("reclaiming bank %d.\n", i);
  			cart.rombanks[bank] = cart.rombanks[i];
-@@ -447,6 +468,13 @@ int gnuboy_load_rom_file(const char *file)
+@@ -447,6 +491,14 @@ int gnuboy_load_rom_file(const char *file)
  	MESSAGE_INFO("Preloading the first %d banks\n", preload);
  	for (int i = 0; i < preload; i++)
  	{
 +		// Stop where the heap would keep less than BANK_ROOM free: a bank
-+		// past that would only evict one just read.
-+		if (!bank_room())
++		// past that would only evict one just read. Banks 0 and 1 are
++		// the ones every game starts in.
++		if (i >= 2 && !bank_room())
 +		{
 +			MESSAGE_INFO("Preloaded %d banks: the heap is full\n", i);
 +			break;
