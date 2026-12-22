@@ -39,7 +39,7 @@ DESIGN.md, "The sizes"), gets windows; a smaller one gets the handheld's
 presentation, full-screen pages at that scale, as a 1024×600 glass does at
 font scale 2 (owner, 2026-11-24). Settings' Text size offers a scale only where
 the glass over the render scale and that font scale still holds the handheld's
-320×240: the T-Deck and a 480×320 glass
+320×240: the T-Deck and the Guition S3's 320×480 glass
 offer one size and hide the row, a 1024×600 offers Normal and Large, and a
 1280×800 Larger too. The tier follows the scale live: the frame after a
 change of text size that crosses the line is drawn on the other tier, Settings

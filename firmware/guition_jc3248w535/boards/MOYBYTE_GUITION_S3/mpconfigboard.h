@@ -114,12 +114,14 @@
 #define MOY_SERIAL_RING_BYTES               (32768)
 
 // The kernel's recovery floor (native/moy_kernel): moy_axs's entry points, its
-// landscape 480x320 framebuffer in wire order (the module turns the bands onto
-// the portrait glass). Its input is the AXS15231's touch below (board.toml's [profile.touch]),
+// portrait 320x480 framebuffer in wire order, the glass's own and the
+// console's default (moy_axs ships it straight; turned to 480x320 by
+// Settings' Screen, board.toml's [panel] orientations, it is turned in the
+// band copy: moy_kernel_screen_w/h). Its input is the AXS15231's touch below (board.toml's [profile.touch]),
 // brought up by the floor on the kernel's bus.
 #define MOY_KERNEL_PANEL(fn)                moy_axs_k##fn
-#define MOY_KERNEL_PANEL_W                  (480)
-#define MOY_KERNEL_PANEL_H                  (320)
+#define MOY_KERNEL_PANEL_W                  (320)
+#define MOY_KERNEL_PANEL_H                  (480)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_axs's kblit, klend,

@@ -91,8 +91,11 @@
 //   so the drain reports the feeder busy and every VM-side verb raises rather
 //   than kicking, or sending a command, over a frame the feeder still holds.
 //
-// LANDSCAPE, ROTATED IN THE BAND COPY (owner call, 2026-08-18/19). The
-//   console runs 480x320 landscape; the glass is portrait-native and the
+// PORTRAIT STRAIGHT, OR LANDSCAPE ROTATED IN THE BAND COPY. The console's
+//   size is the kernel's screen this start (moy_kernel_screen_w/h, the
+//   board.toml's [panel] orientations and Settings' Screen): 320x480, the
+//   default, ships straight through, band by band as the panel scans;
+//   480x320 is turned. The glass is portrait-native and the
 //   AXS15231B's MADCTL MV (row/column exchange) is DEAD ON THIS GLASS --
 //   tested live, twice: 0x60 (MX|MV, Arduino_GFX's landscape value) and 0x20
 //   (MV alone) both scramble the write path to a sliver of pixels while
@@ -164,10 +167,17 @@
 #include "moy_light_ledc.h"
 #include "moy_board.h"
 #include "moy_axs_panel.h"  // the glass: geometry, opcodes, the init sequence
+#include "moy_screen.h"     // moy_kernel_screen_w/h: this start's screen
+
+// LOGICAL geometry (what the console draws; the WIDTH/HEIGHT exports): the
+// kernel's screen this start, the glass's own or turned (MOY_AXS_TURNED).
+#define MOY_AXS_W            (moy_kernel_screen_w())
+#define MOY_AXS_H            (moy_kernel_screen_h())
+#define MOY_AXS_TURNED       (moy_kernel_turned())
 
 // ---- board facts (Guition JC3248W535; pins from the owner's working ESPHome
 // definition -- treat as verified)
-#define MOY_AXS_FB_BYTES     (MOY_AXS_W * MOY_AXS_H * 2)
+#define MOY_AXS_FB_BYTES     (MOY_AXS_PANEL_W * MOY_AXS_PANEL_H * 2)
 #define MOY_AXS_PANEL_ROW_BYTES (MOY_AXS_PANEL_W * 2)
 
 #define MOY_AXS_SPI_HOST     SPI2_HOST
@@ -269,15 +279,16 @@ static const moy_flush_ops_t MOY_AXS_FLUSH_OPS = {
     .bounce_slots  = MOY_AXS_BOUNCE_SLOTS,
 };
 
-// Which 90-degree rotation ships (see LANDSCAPE above). Two mappings from the
+// Which 90-degree rotation ships (see PORTRAIT above), or none: a portrait
+// console is MOY_FOLD_STRAIGHT, P[py][px] = L[py][px]. Two mappings from the
 // LOGICAL landscape buffer L[ly][lx] (320 rows x 480 cols) to the PHYSICAL
 // panel P[py][px] (480 rows x 320 cols):
 //   rot 0:  P[py][px] = L[px][PANEL_H-1-py]   (logical top edge -> one side)
 //   rot 1:  P[py][px] = L[PANEL_W-1-px][py]   (the other way up)
 // Both read the logical buffer SEQUENTIALLY along lx in the inner walk, so
 // they cost the same; the default is the direction the owner confirmed
-// upright on glass.
-static int s_rot = 0;
+// upright on glass. Decided at the bring-up, from this start's screen.
+static int s_rot = MOY_FOLD_STRAIGHT;
 
 // --- the #190-cousin GAME FOLD (armed by DeviceCanvas.blit_game through
 // guition_panel; see that module's prose). While armed, the flush SYNTHESIZES
@@ -299,9 +310,10 @@ static uint32_t s_fold_win_frames;     // folded flushes that shipped game-windo
 // the FIRST folded flush after anything else goes full-screen (the bezels
 // + game), and every folded flush after it, same geometry and bezel colour,
 // arms CASET/RASET to just the game's physical rectangle (8-aligned -- the
-// AXS draw-rounding) and ships game bytes alone. For the stock viewport that is 240x320 =
-// 153,600 B, a ~7.7ms transfer against the full frame's ~15.4 -- the flush
-// ceiling for play frames roughly doubles, and the synthesis halves with it.
+// AXS draw-rounding) and ships game bytes alone. A 320x240 game is 153,600 B,
+// a ~7.7ms transfer against the full frame's ~15.4 -- the flush ceiling for
+// play frames roughly doubles, and the synthesis halves with it. Straight
+// through, the game's rect must be the window exactly (moy_axs_game_window).
 // Every flush (windowed or not) runs through one window state, full-panel by
 // default:
 static int s_win_x, s_win_y, s_win_w, s_win_h;   // physical rect this flush
@@ -314,14 +326,25 @@ static moy_fold_glass_t s_glass;
 // itself is moy_fold_band_rot -- one body with the T-Deck's straight-through
 // form, which is what makes both testable off a board.
 static void moy_axs_fold_band(uint8_t *slot, int k, int rows) {
+    if (s_rot == MOY_FOLD_STRAIGHT) {
+        // The whole panel, or the game's rect alone (moy_axs_game_window).
+        int y = s_win_y + k * MOY_AXS_BAND_ROWS;
+        if (s_win_w == MOY_AXS_PANEL_W) {
+            moy_fold_band(slot, MOY_AXS_PANEL_W, y, rows);
+        } else {
+            moy_fold_band_game(slot, y, rows);
+        }
+        return;
+    }
     const moy_fold_rot_t geom = {
         MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, s_win_x, s_win_y, s_win_w,
     };
     moy_fold_band_rot(slot, &geom, s_win_y + k * MOY_AXS_BAND_ROWS, rows);
 }
 
-// Fill a bounce slot with physical band `k`, rotating from the logical
-// landscape framebuffer. The loop order is the whole trick: outer over px
+// Fill a bounce slot with physical band `k` of the window from the logical
+// framebuffer: the window's span of each row, straight through, or turned
+// from a landscape one. Turned, the loop order is the whole trick: outer over px
 // (= a LOGICAL ROW of the source), inner over the band's physical rows
 // (= consecutive lx, sequential PSRAM reads -- every 32B cache line fully
 // used, same total read traffic as a straight memcpy); the writes scatter
@@ -333,10 +356,18 @@ static void moy_axs_rotate_band(uint8_t *slot, const uint8_t *fb, int k,
     const uint16_t *src = (const uint16_t *)fb;
     uint16_t *dst = (uint16_t *)slot;
     int py0 = s_win_y + k * MOY_AXS_BAND_ROWS;
-    if (s_rot == 0) {
+    const size_t lw = (size_t)MOY_AXS_W;
+    if (s_rot == MOY_FOLD_STRAIGHT) {
+        // A logical row is a physical one: the window's span of each.
+        for (int r = 0; r < rows; r++) {
+            memcpy(dst + (size_t)r * s_win_w,
+                   src + (size_t)(py0 + r) * lw + s_win_x,
+                   (size_t)s_win_w * 2u);
+        }
+    } else if (s_rot == 0) {
         // lx = PANEL_H-1-py, descending as py ascends: read backwards.
         for (int px = s_win_x; px < s_win_x + s_win_w; px++) {
-            const uint16_t *srow = src + (size_t)px * MOY_AXS_W
+            const uint16_t *srow = src + (size_t)px * lw
                                    + (MOY_AXS_PANEL_H - 1 - py0);
             uint16_t *d = dst + (px - s_win_x);
             for (int r = 0; r < rows; r++) {
@@ -348,7 +379,7 @@ static void moy_axs_rotate_band(uint8_t *slot, const uint8_t *fb, int k,
         // ly = PANEL_W-1-px, lx = py: read forwards.
         for (int px = s_win_x; px < s_win_x + s_win_w; px++) {
             const uint16_t *srow = src
-                + (size_t)(MOY_AXS_PANEL_W - 1 - px) * MOY_AXS_W + py0;
+                + (size_t)(MOY_AXS_PANEL_W - 1 - px) * lw + py0;
             uint16_t *d = dst + (px - s_win_x);
             for (int r = 0; r < rows; r++) {
                 *d = srow[r];
@@ -523,6 +554,7 @@ static void moy_axs_set_full_window(void) {
 static void moy_axs_decide_window(void);
 
 static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
+    s_rot = MOY_AXS_TURNED ? 0 : MOY_FOLD_STRAIGHT;
     // Backlight LOW before anything else (#45): power-on GRAM is noise.
     moy_axs_park_pin(axs_bl(), 0);
 
@@ -979,10 +1011,25 @@ static void moy_axs_frame_end(bool ok) {
 // GAME WINDOW above; the decision is moy_fold_window's, moy_fold.h). Runs
 // with the feeder IDLE (every caller drains first), which is what keeps the
 // fold/bezel history race-free.
+// The game's physical rect, 8-aligned outward, into `r`: the window a steady
+// folded flush ships. False where the straight-through gather cannot ship it
+// (moy_fold_band_game fills the game's rect alone, so the rect must be
+// exactly that), and the flush ships the whole panel.
+static bool moy_axs_game_window(int r[4]) {
+    const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+    moy_fold_window_rect(&geom, 8, r);
+    if (s_rot != MOY_FOLD_STRAIGHT || r[2] == MOY_AXS_PANEL_W) {
+        return true;
+    }
+    return r[0] == moy_fold.ox && r[1] == moy_fold.oy
+        && r[2] == moy_fold.vw * moy_fold.scale && r[3] == moy_fold.vh * moy_fold.scale;
+}
+
 static void moy_axs_decide_window(void) {
     const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
     int r[4];
-    if (moy_fold_window(&s_glass, moy_fold_consume(), &geom, 8, r)) {
+    if (moy_fold_window(&s_glass, moy_fold_consume(), &geom, 8, r)
+        && moy_axs_game_window(r)) {
         moy_axs_set_window(r);
         s_fold_win_frames++;
     } else {
@@ -1359,9 +1406,10 @@ static mp_obj_t moy_axs_fold_test(mp_obj_t back_in) {
         if (pass == 0) {
             moy_axs_set_full_window();
         } else {
-            const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
             int r[4];
-            moy_fold_window_rect(&geom, 8, r);
+            if (!moy_axs_game_window(r)) {
+                break;
+            }
             moy_axs_set_window(r);
         }
         for (int k = 0; k < s_win_bands; k++) {
@@ -1389,8 +1437,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_fold_test_obj, moy_axs_fold_test);
 // live-glass calibration knob; the default is the owner-confirmed one).
 static mp_obj_t moy_axs_set_rot(mp_obj_t v_in) {
     mp_int_t v = mp_obj_get_int(v_in);
-    if (v != 0 && v != 1) {
-        mp_raise_ValueError(MP_ERROR_TEXT("rot 0|1"));
+    if ((v != 0 && v != 1) || !MOY_AXS_TURNED) {
+        mp_raise_ValueError(MP_ERROR_TEXT("rot 0|1, on a turned console"));
     }
     moy_flush_drain();         // never flip mid-frame
     moy_axs_require_idle();
@@ -1485,6 +1533,23 @@ static mp_obj_t moy_axs_fault(mp_obj_t kind_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_fault_obj, moy_axs_fault);
 
+// WIDTH and HEIGHT: the console's size this start (MOY_AXS_W/H), which a
+// constant cannot be on a board whose screen turns. A delegation, not a
+// module __getattr__: a probe for an attribute the module lacks
+// (mp_load_method_maybe) must find nothing, not raise.
+void moy_axs_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest);
+void moy_axs_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+    (void)self_in;
+    if (dest[0] != MP_OBJ_NULL) {
+        return;
+    }
+    if (attr == MP_QSTR_WIDTH) {
+        dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_W);
+    } else if (attr == MP_QSTR_HEIGHT) {
+        dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_H);
+    }
+}
+
 static const mp_rom_map_elem_t moy_axs_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),   MP_ROM_QSTR(MP_QSTR_moy_axs) },
     { MP_ROM_QSTR(MP_QSTR_init),       MP_ROM_PTR(&moy_axs_init_obj) },
@@ -1520,8 +1585,6 @@ static const mp_rom_map_elem_t moy_axs_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_FAULT_QERR), MP_ROM_INT(MOY_AXS_FAULT_QERR) },
     { MP_ROM_QSTR(MP_QSTR_FAULT_HDR),  MP_ROM_INT(MOY_AXS_FAULT_HDR) },
     { MP_ROM_QSTR(MP_QSTR_FAULT_LATE), MP_ROM_INT(MOY_AXS_FAULT_LATE) },
-    { MP_ROM_QSTR(MP_QSTR_WIDTH),      MP_ROM_INT(MOY_AXS_W) },
-    { MP_ROM_QSTR(MP_QSTR_HEIGHT),     MP_ROM_INT(MOY_AXS_H) },
     { MP_ROM_QSTR(MP_QSTR_BAND_ROWS),  MP_ROM_INT(MOY_AXS_BAND_ROWS) },
     { MP_ROM_QSTR(MP_QSTR_BOUNCE_SLOTS), MP_ROM_INT(MOY_AXS_BOUNCE_SLOTS) },
     // The framebuffer stores RGB565 high byte first (wire order): the shared
@@ -1536,3 +1599,4 @@ const mp_obj_module_t moy_axs_module = {
 };
 
 MP_REGISTER_MODULE(MP_QSTR_moy_axs, moy_axs_module);
+MP_REGISTER_MODULE_DELEGATION(moy_axs_module, moy_axs_attr);

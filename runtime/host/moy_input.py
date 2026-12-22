@@ -1041,6 +1041,7 @@ _DRV_SIGS = (
     ("moy_drv_sleep_ticks", [_U32, _U32], _U32),
     ("moy_touch_map", [ctypes.POINTER(_Map), _I32, _I32, ctypes.POINTER(_I32),
                        ctypes.POINTER(_I32)], None),
+    ("moy_touch_map_turn", [ctypes.POINTER(_Map)], None),
     ("moy_touch_held_init", [ctypes.POINTER(_Held), _B, _I32, _I32, ctypes.c_float, _I32],
      None),
     ("moy_touch_sample", [ctypes.POINTER(_Held), _I32, _I32, _U32, ctypes.POINTER(_Pt)], None),
@@ -1304,11 +1305,15 @@ def _edged(m, edges):
 
 
 def map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0,
-              edge_w=0, edge_h=0, edges=None):
+              edge_w=0, edge_h=0, edges=None, turned=False):
     """A controller's raw point onto the glass: stretch the edges, swap,
-    scale, flip, clamp. `edges` as the driver's `edges` takes them."""
+    scale, flip, clamp. `edges` as the driver's `edges` takes them;
+    `turned`, onto a screen turned a quarter from the one the knobs map
+    onto, `w` x `h` the turned one's (moy_touch_map_turn)."""
     m = _edged(_Map(w, h, raw_w or 0, raw_h or 0, raw_x0, raw_y0, swap, flip_x, flip_y,
                     edge_w, edge_h), edges)
+    if turned:
+        _lib().moy_touch_map_turn(ctypes.byref(m))
     ox, oy = _I32(), _I32()
     _lib().moy_touch_map(ctypes.byref(m), x, y, ctypes.byref(ox), ctypes.byref(oy))
     return ox.value, oy.value

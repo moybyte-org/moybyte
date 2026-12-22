@@ -1831,6 +1831,23 @@ static void sc_fold_turn_is_the_rotated_frame(void) {
     }
 }
 
+// A straight-through panel's kernel band (a portrait console on the S3) is
+// the window itself, landing where it stands in the frame.
+static void sc_fold_turn_straight_is_a_copy(void) {
+    static uint16_t win[64 * 16], out[64 * 16];
+    for (size_t i = 0; i < sizeof win / sizeof win[0]; i++) {
+        win[i] = (uint16_t)((i * 2654435761u) >> 13);
+    }
+    const moy_fold_rot_t geom = { FOLD_PW, FOLD_PH, MOY_FOLD_STRAIGHT, 0, 0, 0 };
+    int rect[4];
+    moy_fold_turn(out, win, 32, 48, 64, 16, &geom, rect);
+    CHECK_EQ(rect[0], 32);
+    CHECK_EQ(rect[1], 48);
+    CHECK_EQ(rect[2], 64);
+    CHECK_EQ(rect[3], 16);
+    CHECK(memcmp(out, win, sizeof win) == 0);
+}
+
 static void sc_fold_fence_waits_for_the_feed(void) {
     bd_start(&OPS2);
     B.synth_us = 0;
@@ -2646,6 +2663,7 @@ static const scenario_t SCENARIOS[] = {
       sc_fold_disarm_performs_the_composite },
     { "fold_bands_match_the_composite", sc_fold_bands_match_the_composite },
     { "fold_turn_is_the_rotated_frame", sc_fold_turn_is_the_rotated_frame },
+    { "fold_turn_straight_is_a_copy", sc_fold_turn_straight_is_a_copy },
     { "fold_bezel_is_the_consoles", sc_fold_bezel_is_the_consoles },
     { "fold_kept_glass_stands_around_the_game",
       sc_fold_kept_glass_stands_around_the_game },

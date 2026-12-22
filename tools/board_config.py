@@ -610,6 +610,30 @@ def profile(board_dir):
     return out
 
 
+ORIENTATIONS = ("portrait", "landscape")
+
+
+def orientations(board_dir):
+    """board.toml [panel] orientations, checked: the board's own (its glass,
+    the panel's check_canvas) first, then the one the console's screen turns
+    to, or None where the board declares one orientation (no Screen row)."""
+    cfg = load(board_dir)
+    got = cfg.get("panel", {}).get("orientations")
+    if got is None:
+        return None
+    where = "%s/board.toml [panel] orientations" % board_dir
+    if not isinstance(got, list) or sorted(got) != sorted(ORIENTATIONS):
+        raise ValueError("%s must name both of %s, the board's own first"
+                         % (where, ", ".join(ORIENTATIONS)))
+    g = glass(board_dir)
+    if g is None:
+        raise ValueError("%s needs [panel] diagonal_in and the panel's check_canvas" % where)
+    if got[0] != ("portrait" if g[2] > g[1] else "landscape"):
+        raise ValueError("%s: the first is the board's own, its check_canvas %dx%d"
+                         % (where, g[1], g[2]))
+    return tuple(got)
+
+
 def profile_header(board_dir):
     """moy_board.gen.h's text: this image's board profile as C, the pin table
     and MOY_BOARD_IMAGE (native/moy_kernel/moy_board.h)."""
@@ -625,6 +649,8 @@ def profile_header(board_dir):
     lines.append("static const moy_board_t MOY_BOARD_IMAGE = {")
     lines.append("    .pins = %s, .npins = %d," % ("MOY_BOARD_PINS" if pins else "NULL",
                                                     len(pins)))
+    if orientations(board_dir):
+        lines.append("    .turns = true,")
     for dev in PROFILE:
         vals = dict(prof[dev]) if dev in prof else dict(PROFILE_ABSENT.get(dev, {}))
         if not vals:

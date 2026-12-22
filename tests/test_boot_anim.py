@@ -28,7 +28,7 @@ u16, u32 = ctypes.c_uint16, ctypes.c_uint32
 # (logical w, h, rotation, byte-swapped framebuffer).
 CONSOLES = {
     "tdeck": (320, 240, 0, 1),
-    "guition_s3": (480, 320, 0, 1),
+    "guition_s3": (320, 480, 0, 1),
     "p4": (1024, 600, 0, 0),
     "guition_p4": (1280, 800, 270, 0),
     "elecrow_p4": (1024, 600, 0, 0),

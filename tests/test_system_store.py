@@ -478,7 +478,7 @@ def test_a_reboot_writes_first(tmp_path):
     ws, _drv = _behind(tmp_path)
     seen = []
     ws.reboot_hook = lambda: seen.append(_on_card(ws, "name"))
-    ws.menu_ui._menu_reboot()
+    ws.menu_ui.reboot()
     assert seen == ["Ann"]
 
 

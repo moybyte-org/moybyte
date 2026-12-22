@@ -126,6 +126,38 @@ def test_the_ft6336_reports_both_points_with_area_and_weight():
                                                          (260, 30, 5 << 8 | 9)]
 
 
+# The Guition S3's AXS15231, as its reports read on glass (2026-12-19): one
+# finger lower left, then a second lower right, on the upright 320x480.
+AXS_ONE = bytes.fromhex("0001800c01cc1819ffffffffffff")
+AXS_TWO = bytes.fromhex("00028044 01ae5455 8105 11c6 5556".replace(" ", ""))
+AXS_TWO_DOWN = bytes.fromhex("0002804401ae5051 010611c85152")
+
+
+def test_the_axs15231_reports_both_points():
+    """Two fingers on the AXS15231 are two contacts (its report carries a
+    count and 6 bytes a contact, the FT6x36's layout): the pad's stick and
+    fire held at once."""
+    class _AXS(_Clock):
+        def __init__(self, b):
+            super().__init__()
+            self.b = b
+
+        def readfrom(self, _a, n):
+            return bytes(self.b[:n])
+
+        def writeto(self, _a, _d):
+            pass
+
+    for report, want in ((AXS_ONE, [(12, 460)]), (AXS_TWO_DOWN, [(68, 430), (262, 456)]),
+                         (AXS_TWO, [(68, 430), (261, 454)])):
+        t = mi.TouchDriver(_AXS(report), mi.AXS, 320, 480)
+        t.probe()
+        assert t.max == 2
+        t.pass_()
+        t.poll(0)
+        assert [(c[0], c[1]) for c in t.contacts] == want, report.hex()
+
+
 def test_a_gsl3680_contact_with_no_track_id_is_followed_to_its_nearest_point():
     class _GSL(_Clock):
         def __init__(self):

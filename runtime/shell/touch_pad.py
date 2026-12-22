@@ -28,7 +28,9 @@ WHERE. A surface that shows a game places it every frame it draws the game
 content beside the game (`WindowedWM._draw_player_window`; the window opens
 wide enough while the pad shows, `_win_size`), and Editor Junior's live game
 in a row under its frame, the keys' pill's place (`Junior._game`). The stick
-stands at the left, A, B and pause at the right. Where the room cannot hold
+stands at the left, A, B and pause at the right: beside the game, or under
+it where the room there is the larger (a glass held upright, whose game
+plays in its top: `FullscreenStackWM.viewport`). Where the room cannot hold
 them at a finger's size (`chrome.MIN_TAP_MM`), nothing shows: the T-Deck's
 and the CoreS3's games fill their glass.
 
@@ -385,10 +387,18 @@ class TouchPad:
         pm = self.per_mm()
         m = self._gap = max(2, int(GAP_MM * pm))
         tap = int(MIN_TAP_MM * pm + 0.999)
+        under = False
         if where == ROW:
             lx, ly, lw, lh = ax, ay, ah, ah
             rw = min(aw - ah - m, int((PAUSE_MM + 2 * BTN_MM + 4 * GAP_MM) * pm))
             rx, ry, rh = ax + aw - rw, ay, ah
+        elif ay + ah - gy - gh > gx - ax:
+            # under a game as wide as the area (a glass held upright): the
+            # stick at the left of the room below, as wide as it needs, and
+            # the buttons in the rest
+            lx, ly, lw, lh = ax, gy + gh, min(aw // 2, int(STICK_MM * pm) + 2 * m), ay + ah - gy - gh
+            rx, ry, rw, rh = lx + lw, ly, aw - lw, lh
+            under = True
         else:
             lx, ly, lw, lh = ax, ay, gx - ax, ah
             rx, ry = gx + gw, ay
@@ -402,10 +412,17 @@ class TouchPad:
         bd = min(int(BTN_MM * pm), rh - 2 * m, rw - 2 * m)
         pd = max(tap, int(PAUSE_MM * pm))
         if not self.full:
-            # pause alone, at the right band's top or the row's right end
+            # pause alone, at the right band's top, the row's right end, or
+            # the middle of the room under the game
             self.fits = rw >= pd + 2 * m and rh >= pd + 2 * m
             y = ry + (rh - pd) // 2 if where == ROW else ry + m
-            _put(self.pause, rx + rw - m - pd if where == ROW else rx + (rw - pd) // 2, y, pd, pd)
+            if where == ROW:
+                x = rx + rw - m - pd
+            elif under:
+                x = ax + (aw - pd) // 2
+            else:
+                x = rx + (rw - pd) // 2
+            _put(self.pause, x, y, pd, pd)
             return
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= pd + 2 * m)
@@ -431,10 +448,11 @@ class TouchPad:
         cy = min(max(ry + rh * 3 // 5, ry + m + pd + 2 * m + bd), ry + rh - m - bd)
         _put(self.pause, cx - pd // 2, ry + m, pd, pd)
         off = bd * 5 // 8
-        if rw >= 2 * off + bd + 2 * m:
+        side = min(off, (rw - bd) // 2 - m)    # B and A apart across the band
+        if 2 * side >= bd:
             # B up and left, A down and right, as on a pad
-            _put(self.b, cx - off - bd // 2, cy - bd // 3 - bd // 2, bd, bd)
-            _put(self.a, cx + off - bd // 2, cy + bd // 3 - bd // 2, bd, bd)
+            _put(self.b, cx - side - bd // 2, cy - bd // 3 - bd // 2, bd, bd)
+            _put(self.a, cx + side - bd // 2, cy + bd // 3 - bd // 2, bd, bd)
         else:
             _put(self.b, cx - bd // 2, cy - off - bd // 2, bd, bd)
             _put(self.a, cx - bd // 2, cy + off - bd // 2, bd, bd)
