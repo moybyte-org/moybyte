@@ -34,5 +34,5 @@ each module may take them under its own licence.
 
 The source of every module is the folder this cart is built in: Retro-Go,
 gpSP and pcsx-esp32 at the commits its fetch.sh pins, with its
-moybyte.patch and gpsp.patch applied, and the port in its port/ folder, built by its
-build.py.
+moybyte.patch, gpsp.patch and pcsx.patch applied, and the port in its
+port/ folder, built by its build.py.

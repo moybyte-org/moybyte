@@ -1,8 +1,9 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
 # gpSP at its pin, and the homebrew ROMs the spike plays, into .src/,
-# .gpsp/, .pcsx/ and roms/ (all ignored). Neither copy is edited: a fix to Retro-Go
-# is moybyte.patch, one to gpSP gpsp.patch.
+# .gpsp/, .pcsx/ and roms/ (all ignored). No copy is edited: a fix to
+# Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
+# pcsx.patch.
 set -eu
 cd "$(dirname "$0")"
 PIN=4ced120669750ca7228fd0414211430c1d923166
@@ -31,6 +32,7 @@ if [ ! -d .pcsx ]; then
     git -C .pcsx checkout -q FETCH_HEAD
     git -C .pcsx submodule -q update --init \
         components/pcsx/core/deps/libretro-common components/pcsx/core/deps/libchdr
+    git -C .pcsx apply ../pcsx.patch
 fi
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \

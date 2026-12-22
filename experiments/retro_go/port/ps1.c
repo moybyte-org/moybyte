@@ -91,7 +91,7 @@ char *ps1_strcasestr(const char *hay, const char *needle) {
 }
 
 // libgcc's own takes a table by an absolute address, which a module (a
-// shared object) cannot hold; Zbb's clz makes it two instructions.
+// shared object) cannot hold; __builtin_clz is the SDK's.
 __attribute__((used)) int __clrsbsi2(int a) {
     unsigned u = (unsigned)(a < 0 ? ~a : a);
     return u == 0 ? 31 : __builtin_clz(u) - 1;
@@ -322,6 +322,44 @@ static void cue_to_track(void) {
     }
 }
 
+// -- the core's stack ----------------------------------------------------------------
+//
+// A game's thread has less stack than the core's disc loading takes, so on
+// the P4 the core runs on one of the module's own data, which its block's
+// window holds (moy_umode.h). Its low end is checked after every call: run
+// past, the module's data below it is no longer to be trusted.
+#ifdef RV32REC
+#define STACK_WORDS (64u * 1024u / 4u)
+#define STACK_FENCE 64u
+#define STACK_FILL 0x5AC35AC3u
+static uint32_t g_stack[STACK_WORDS] __attribute__((aligned(16)));
+
+__attribute__((naked, noinline)) static void run_on(void (*fn)(void), void *top) {
+    __asm__ volatile("addi sp, sp, -16\n sw ra, 12(sp)\n sw s0, 8(sp)\n mv s0, sp\n"
+                     "mv sp, a1\n jalr a0\n"
+                     "mv sp, s0\n lw s0, 8(sp)\n lw ra, 12(sp)\n addi sp, sp, 16\n ret");
+}
+
+static void core_call(void (*fn)(void)) {
+    if (g_stack[0] != STACK_FILL) {
+        for (size_t i = 0; i < STACK_WORDS; i++) {
+            g_stack[i] = STACK_FILL;
+        }
+    }
+    run_on(fn, g_stack + STACK_WORDS);
+    for (size_t i = 0; i < STACK_FENCE; i++) {
+        if (g_stack[i] != STACK_FILL) {
+            fprintf(stderr, "ps1: the core ran past its stack\n");
+            abort();
+        }
+    }
+}
+#else
+static void core_call(void (*fn)(void)) {
+    fn();
+}
+#endif
+
 // -- the cart's hooks ---------------------------------------------------------------
 
 #ifdef __wasm__
@@ -331,7 +369,7 @@ _Noreturn void moy_rg_halt(int32_t code) {
 }
 #endif
 
-void init(void) {
+static void start(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); the cart's own `rom.<ext>` where
     // none (a run of the module as the cart's main).
@@ -362,6 +400,18 @@ void init(void) {
     g_snd_rate = (uint32_t)av.timing.sample_rate;
 }
 
+void init(void) {
+    core_call(start);
+}
+
+static int g_due;                       // the frames this update runs
+
+static void frames(void) {
+    for (int i = 0; i < g_due; i++) {
+        retro_run();
+    }
+}
+
 void update(float dt) {
     static float due;
     if (!g_ready) {
@@ -372,9 +422,8 @@ void update(float dt) {
     int n = (int)due;
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (float)n;
-    for (int i = 0; i < n; i++) {
-        retro_run();
-    }
+    g_due = n;
+    core_call(frames);
     if (g_snd_n > 0) {
         moy_snd(g_snd, (int32_t)g_snd_n);
         g_snd_n = 0;

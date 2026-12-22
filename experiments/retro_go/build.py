@@ -180,6 +180,8 @@ def build_gba(chip, out):
     """The GBA module. A P4's runs relocated, never in place: the JIT's code
     keeps the guest's SP in s11, which an in-place module's C reaches its
     data through (native/moy_elf/README.md, In place on the P4s)."""
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in gba_flags(chip)]
@@ -190,6 +192,11 @@ def build_gba(chip, out):
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
+
+# The recompiler's code cache. Upstream's 8 MB is a firmware's with nothing
+# beside it: here the core's own memory (about 9 MB) and the console share the
+# PSRAM, and a cache that fills drops its oldest region.
+PCSX_CODE_KB = 2048
 
 # The RV32 recompiler in the interpreter's interface's place, on the P4; its
 # platform half (rv32rec_esp.c) is port/ps1.c's, over the console's code
@@ -202,6 +209,7 @@ def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
     own = ["ps1.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own += ["ps1_regs.S"] if chip == "esp32p4" else []
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -216,6 +224,9 @@ def revision_h():
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "revision.h"), "w") as f:
         f.write('#define REV "%s"\n' % rev)
+    # What the C files take from their firmware's build, and an .S does not.
+    with open(os.path.join(out, "pcsx_prefix.h"), "w") as f:
+        f.write("#ifndef __ASSEMBLER__\n#include <stdio.h>\n#endif\n")
     return out
 
 
@@ -225,13 +236,13 @@ def ps1_flags(chip):
         "core/deps/libchdr/deps/miniz-3.1.2", "unai")]
     return ["-DHAVE_LIBRETRO", "-DHAVE_NO_LANGEXTRA", "-DNO_FRONTEND", "-DNO_DYLIB",
             "-DGPU_UNAI", "-DGPU_UNAI_NO_OLD", "-DUSE_GPULIB=1", "-DGPULIB_USE_MMAP=1",
-            "-DREARMED", "-DBUILTIN_GPU=unai", "-DUSE_MINIZ", "-DP_HAVE_MMAP=0",
+            "-DREARMED", "-DBUILTIN_GPU=unai", "-DUSE_MINIZ", "-DVOUT_RGB565", "-DP_HAVE_MMAP=0",
             "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
-            "-fno-exceptions", "-fno-rtti", "-include", "stdio.h", "-w"] + [
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + [
                 "-I" + d for d in inc] + (
-        [P4_ISA, "-DRV32REC", "-DRV32REC_CODE_KB=8192", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+        [P4_ISA, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
@@ -240,6 +251,8 @@ def ps1_flags(chip):
 def build_ps1(chip, out):
     """The PlayStation module: the RV32 recompiler on a P4, relocated as
     GBA's is, the interpreter elsewhere."""
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]

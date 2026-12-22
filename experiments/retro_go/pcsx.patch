@@ -1,0 +1,140 @@
+pcsx-esp32 in a module (port/ps1.c). Its RV32 recompiler on an ESP32-P4
+before v3: the seven Zba and Zbb instructions it generates in base ones,
+since that chip has neither, and a switch (RV32REC_NO_PIE) for its GTE
+routines without the vector unit, which U-mode does not have. And its
+picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
+
+diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
+index 7bacbd5..243bfb2 100644
+--- a/components/pcsx/core/frontend/libretro.c
++++ b/components/pcsx/core/frontend/libretro.c
+@@ -4031,7 +4031,11 @@ void retro_init(void)
+    }
+ 
+    // alloc enough for RETRO_PIXEL_FORMAT_XRGB8888
++#ifdef VOUT_RGB565     /* the only output its frontend takes (Moybyte) */
++   size_t vout_buf_size = VOUT_MAX_WIDTH * VOUT_MAX_HEIGHT * 2;
++#else
+    size_t vout_buf_size = VOUT_MAX_WIDTH * VOUT_MAX_HEIGHT * 4;
++#endif
+ #ifdef _3DS
+    // Place psx vram in linear mem to take advantage of its supersection mapping.
+    // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
+diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
+index 7d900ed..359f4e6 100644
+--- a/components/pcsx/rv32rec/rv32rec.c
++++ b/components/pcsx/rv32rec/rv32rec.c
+@@ -4159,7 +4159,13 @@ static void env_setup(void)
+ 	/* PIE functions clear the q4-q6 rows bit in this task only */
+ 	rv32rec_gte_task = RV32REC_GTE_SELF();
+ 	rec.env.gte_nclip = 1;
++#ifdef RV32REC_NO_PIE
++	/* RTPS and RTPT by their C handlers: a module in U-mode has no vector
++	   unit (Moybyte). */
++	rec.env.gte_rtps = 0;
++#else
+ 	rec.env.gte_rtps = 1;
++#endif
+ 	rec.env.gte_divtab = (uintptr_t)gte_divider_tab;
+ 	rec.env.gte_cycles = gte_cycletab;
+ 	rec.env.rvc = 1;
+diff --git a/components/pcsx/rv32rec/rv32rec_gen.c b/components/pcsx/rv32rec/rv32rec_gen.c
+index 78f71e4..50a419c 100644
+--- a/components/pcsx/rv32rec/rv32rec_gen.c
++++ b/components/pcsx/rv32rec/rv32rec_gen.c
+@@ -504,6 +504,20 @@ static noinline void emit_jump(struct gen *g, u32 w)
+ 	emit32(g, w);
+ }
+ 
++#ifndef __riscv_zbb
++/* A chip without Zba and Zbb (an ESP32-P4 before v3; Moybyte): the
++   instructions of theirs the generator uses, in base ones. */
++static inline __attribute__((always_inline)) int is_zb(u32 w)
++{
++	u32 op = w & 0x7f, f3 = w >> 12 & 7, f7 = w >> 25;
++
++	return op == 0x33 ? (f7 == 0x10 && f3 == 4) || (f7 == 0x20 && f3 == 7)
++			|| (f7 == 0x05 && (f3 == 4 || f3 == 6)) || (f7 == 0x04 && f3 == 4)
++		: op == 0x13 && f3 == 1 && (w >> 20 == 0x600 || w >> 20 == 0x605);
++}
++static noinline void emit_zb(struct gen *g, u32 w);
++#endif
++
+ /* An instruction, compressed when g->rvc allows. Without g->relax,
+    branches and direct jumps keep 4 bytes: patch() rewrites them, and branches
+    with fixed offsets skip one jump. The test folds for constant words. */
+@@ -511,6 +525,12 @@ static inline __attribute__((always_inline)) void emit(struct gen *g, u32 w)
+ {
+ 	u32 op = w & 0x7f;
+ 
++#ifndef __riscv_zbb
++	if (is_zb(w)) {
++		emit_zb(g, w);
++		return;
++	}
++#endif
+ 	if (op == 0x63 || op == 0x6f || op == 0x67)
+ 		emit_jump(g, w);
+ 	else if (!rv32rec_rvc_maybe(w))
+@@ -661,6 +681,61 @@ static int shamt(int i)
+ #define NOP		ADDI(X0, X0, 0)
+ #define C_NOP		0x0001
+ 
++#ifndef __riscv_zbb
++/* No register but rd changes, and ft0, which generated code holds nothing
++   in. A branch here skips one 4-byte instruction: fixed, so stored as is. */
++static noinline void emit_zb(struct gen *g, u32 w)
++{
++	u32 op = w & 0x7f, f3 = w >> 12 & 7, f7 = w >> 25;
++	int rd = w >> 7 & 31, a = w >> 15 & 31, b = w >> 20 & 31;
++
++	if (op == 0x13 && w >> 20 == 0x605) {		/* sext.h */
++		emit(g, SLLI(rd, a, 16));
++		emit(g, SRAI(rd, rd, 16));
++	} else if (op == 0x13) {			/* clz */
++		/* e = 127 + the top bit, rounding towards zero; 0 for 0.
++		   158 - e, e = 126 for 0. */
++		emit32(g, 0xd0101053u | (u32)a << 15);			/* fcvt.s.wu ft0, a, rtz */
++		emit32(g, 0xe0000053u | (u32)rd << 7);			/* fmv.x.w rd, ft0 */
++		emit(g, SRLI(rd, rd, 23));
++		emit32(g, BNE(rd, X0, 8));
++		emit32(g, ADDI(rd, X0, 126));
++		emit(g, SUB(rd, X0, rd));
++		emit(g, ADDI(rd, rd, 158));
++	} else if (f7 == 0x04) {			/* zext.h */
++		emit(g, SLLI(rd, a, 16));
++		emit(g, SRLI(rd, rd, 16));
++	} else if (f7 == 0x10) {			/* sh2add */
++		if (rd == b) {				/* b + a, four times */
++			assert(rd != a);
++			for (int k = 0; k < 4; k++)
++				emit(g, ADD(rd, rd, a));
++		} else {
++			emit(g, SLLI(rd, a, 2));
++			emit(g, ADD(rd, rd, b));
++		}
++	} else if (f7 == 0x20) {			/* andn */
++		if (rd != a) {				/* a ^ (a & b) */
++			emit(g, AND(rd, a, b));
++			emit(g, XOR(rd, rd, a));
++		} else {				/* (a | b) ^ b */
++			assert(rd != b);
++			emit(g, OR(rd, a, b));
++			emit(g, XOR(rd, rd, b));
++		}
++	} else {					/* min, max */
++		if (rd == b) {
++			b = a;
++			a = rd;
++		}
++		if (rd != a)
++			emit(g, ADDI(rd, a, 0));
++		emit32(g, f3 == 4 ? BGE(b, rd, 8) : BGE(rd, b, 8));
++		emit32(g, ADDI(rd, b, 0));
++	}
++}
++#endif
++
+ /* Moves sp by n bytes in generated code; state offsets follow. */
+ static void sp_move(struct gen *g, int n)
+ {
