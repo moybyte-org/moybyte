@@ -918,6 +918,10 @@ bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses) {
 void moycore_svc_reserve(void);
 #pragma weak moycore_svc_reserve
 
+// The station's lasting blocks (native/moy_net/moy_net.h), the radio off.
+int moy_wifi_reserve(void);
+#pragma weak moy_wifi_reserve
+
 static void moy_kernel_reserve(void) {
     // newlib's struct tm for this task, which its gmtime makes at the first
     // call and keeps while the task lives: mbedTLS's certificate check
@@ -948,6 +952,9 @@ static void moy_kernel_reserve(void) {
         moycore_svc_reserve();
     }
     moy_aud_reserve();
+    if (moy_wifi_reserve != NULL) {
+        (void)moy_wifi_reserve();
+    }
     #ifdef MOY_KERNEL_PANEL
     moy_k_scr_reserve();
     #endif

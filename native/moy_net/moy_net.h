@@ -598,9 +598,8 @@ int moy_net_dialing(void);
 #define MOY_NET_DIAL_MS 30000u
 
 // THE NETWORK'S GATE: whether a request may reach the network now. On a board
-// its station's link holds an address (moy_wifi.c): lwIP's tcpip task exists
-// only once the station's driver started, so nothing reaches lwIP before the
-// link is up. The host's twin (moy_net_host.c) models a station only when a
+// its station's link holds an address (moy_wifi.c), so nothing reaches lwIP
+// before the link is up. The host's twin (moy_net_host.c) models a station only when a
 // test asks for one; an image with neither (the unix port, the browser) has
 // no gate. moy_conn_open refuses MOY_NET_ENET behind it, so every client on
 // it (moy_httpc, the fetch worker, the media service, the updater) is gated.
@@ -892,8 +891,6 @@ static inline int moy_wifi_txp_learn(moy_wifi_txp_slot_t *t, const char *ssid,
 
 typedef struct {
     uint8_t driver;         // initialised: on an S3 until the station's stop
-    uint8_t station;        // the station's interface made this boot: it keeps
-                            // its internal RAM until the next boot, driver or not
     uint8_t on;             // started: the radio is up
     uint8_t connected;      // associated and holding an address
     uint8_t reason;         // the last disconnect's reason, 0 after an address
@@ -933,6 +930,8 @@ typedef struct {
 // own. A connect is asked once and kept (the driver re-associates on a loss)
 // until a disconnect or the radio goes down; its result is the state, polled.
 void moy_wifi_book(uint32_t mask);
+// The station's lasting blocks, made at the boot with the radio off (moy_wifi.c).
+int moy_wifi_reserve(void);
 int moy_wifi_on(void);
 void moy_wifi_off(void);
 int moy_wifi_connect(const char *ssid, const char *password);
