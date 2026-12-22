@@ -42,17 +42,17 @@ FOLDER = "retro_go.moy"
 # One ROM a system: the module it runs, its file in `roms/`, the folder of
 # `Roms/` it goes in, the buttons pressed once it runs, and why it is here.
 BENCH = [
-    {"system": "gbc", "rom": "ucity.gbc", "folder": "GBC", "press": ("start",),
+    {"system": "gbc", "rom": "ucity.gbc", "folder": "GBC", "press": ("run",),
      "why": "Game Boy Color: µCity, a city builder whose map scrolls the "
             "whole background (GPLv3+)"},
-    {"system": "nes", "rom": "thwaite.nes", "folder": "NES", "press": ("start",),
+    {"system": "nes", "rom": "thwaite.nes", "folder": "NES", "press": ("run",),
      "why": "NES: Thwaite, missiles and explosions over a full screen (GPL-3.0)"},
-    {"system": "sms", "rom": "2048.sms", "folder": "SMS", "press": ("start",),
+    {"system": "sms", "rom": "2048.sms", "folder": "SMS", "press": ("run",),
      "why": "Master System: 2048 (BSD-3-Clause)"},
     {"system": "pce", "rom": "pce_mouse.pce", "folder": "PCE", "press": (),
      "why": "PC Engine: PCE Mouse Test, the one homebrew PC Engine ROM the "
             "bench has (MIT); light, a floor rather than a load"},
-    {"system": "gba", "rom": "ucity-advance.gba", "folder": "GBA", "press": ("start",),
+    {"system": "gba", "rom": "ucity-advance.gba", "folder": "GBA", "press": ("run",),
      "why": "Game Boy Advance: uCity Advance, native on a P4's JIT (GPL-3.0-only)"},
     {"system": "ps1", "rom": "ps1-triangle.iso", "folder": "PS1", "press": (),
      "why": "PlayStation: ps1-tests' animated triangle, native on a P4's "
