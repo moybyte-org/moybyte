@@ -851,6 +851,8 @@ class DeleteConfirm:
         self._host = _ui_draw.AppHost()
         self._page = None
         self.focused = None          # the focused button as the last frame left it
+        self.drawn = False           # the question has been on the glass: until its first
+        #                              frame it has no button, and a key answers nothing
         self.line = self.UNDONE      # the line under the title
         self._act = None             # what the verb does
         self.rows = ()               # a choice's rows (`choose`), else ()
@@ -866,6 +868,7 @@ class DeleteConfirm:
         self.verb = verb
         self.open = True
         self.focused = None
+        self.drawn = False
         ws.input.spend_key()         # the key that asked is no press of the dialog's
         if self._page is None:
             import uitree_app
@@ -1075,6 +1078,7 @@ class DeleteConfirm:
         self._page.paint(0.0, cv, ws.theme_colors, rect, desk)
         self._unwash_strip(cv)
         self.focused = self._host.focused()
+        self.drawn = True
         if self.open and self._host.due():
             ws.request_frame()
 

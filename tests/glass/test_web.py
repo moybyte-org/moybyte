@@ -637,14 +637,14 @@ class Browser:
         return self.proc.poll() is None
 
     def run(self, steps, base=None, query=None, boot_ms=120000, out=None, env=None,
-            on_line=None, check=True, timeout=600, quiet=False):
+            on_line=None, check=True, timeout=600, quiet=False, strict=False):
         """The steps' output, scrubbed. `base` or `query` loads the page
         first (the board's URL and the handheld page by default), `env`
         names the files its file steps read, `on_line(line)` sees each line
         as it comes, `check` fails the test on a failed step, `quiet`
-        prints none of it. A scenario that outlives `timeout` ends the
-        browser."""
-        batch = {"steps": steps, "env": env or {}}
+        prints none of it, `strict` makes a waitFor that runs out a failed
+        step. A scenario that outlives `timeout` ends the browser."""
+        batch = {"steps": steps, "env": env or {}, "strict": bool(strict)}
         if base is not None or query is not None:
             batch.update(base=base or self.z.url, query=query or "?handheld=1&dev=1",
                          boot_ms=boot_ms)
@@ -1698,11 +1698,14 @@ def _heard(z, scans=3):
     return ast.literal_eval(out.strip().splitlines()[-1])
 
 
-def _wifi_browse(z, base, steps, out, secrets):
+def _wifi_browse(z, base, steps, out, secrets, strict=False):
     """The suite's browser with the console's Settings -> Wi-Fi open first,
     then `steps` (`base` None: the steps go on on the panel as the last
     left it), every one of `secrets` (the bench passwords) scrubbed from
-    what it prints."""
+    what it prints, which is all of it: a walk that went wrong went wrong
+    at its first step that differs, not in its last lines. `strict`: every
+    wait of `steps` must come true (a walk whose waits may run out, as
+    over a row a scan may lose, is not)."""
     from test_web_zero_wifi_e2e import ENTER, _keys, _panel
     import web_e2e
     if base is not None:
@@ -1710,12 +1713,14 @@ def _wifi_browse(z, base, steps, out, secrets):
                  + [{"wait": 1500}] + _keys(ENTER)
                  + [_panel("p.nets.length > 0 && p.focus", 60000)] + steps)
     text = z.browser().run(steps, base=base, query="?handheld=1&dev=1" if base else None,
-                           out=out, check=False, timeout=900, quiet=True)
+                           out=out, check=False, timeout=900, quiet=True, strict=strict)
     for pw in secrets:
         if pw:
             text = text.replace(pw, "***")
-    print(text[-4000:])
-    assert "BATCH END 0" in text and "STEP FAILED" not in text, text[-3000:]
+    print(text)
+    first = text.find("STEP FAILED")
+    assert first < 0, "the walk's first step that failed:\n" + text[first:first + 600]
+    assert "BATCH END 0" in text, text[-3000:]
     return text
 
 
@@ -1768,10 +1773,10 @@ def _save_only(ssid, password):
     showing it: each key goes only while its row, its password field or
     its question is up. A neighbour's network comes and goes from a scan,
     and a key sent after it went lands on the row that took its place."""
-    from test_web_zero_wifi_e2e import _focus, _panel
+    from test_web_zero_wifi_e2e import _asking, _focus, _panel
     row = "p.nets.indexOf(%s) >= 0 && p.focus == 'net' + p.nets.indexOf(%s) + '/join'" % (
         json.dumps(ssid), json.dumps(ssid))
-    pick = "p.pick == %s" % json.dumps(ssid)
+    pick = _asking(ssid)
     card = "p.card && p.card[0] == 'switch_save'"
     return (_focus(ssid=ssid)
             + [_when(row, _press(13), "SAVE"), {"wait": 400}, _panel(pick, 5000),
@@ -1832,9 +1837,10 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
         print("%s put back: %s" % (zero.name, _wifi_put_back(zero, on)))
 
 
-def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
-    """The Wi-Fi check's forget, save and moves (test_the_page_manages_the_boards_wifi)."""
-    from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
+def _forget_and_save(zero, tmp_path, look, on, saved, secrets):
+    """The Wi-Fi check's forget and save by keys; None, or why no key was
+    pressed (the moves are checked either way)."""
+    from test_web_zero_wifi_e2e import _panel, _say
     gone, known = ("p.known.indexOf(%s) " + c + " && !p.card" for c in ("< 0", ">= 0"))
 
     # Forget and Save by keys, on the last network heard (the row the keys
@@ -1843,8 +1849,7 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
     # saved under a bench password and forgotten.
     z = look["p"]["nets"][-1]
     if z == on:
-        pytest.skip("%s hears its own network last: no other row the keys can forget"
-                    % zero.name)
+        return "it hears its own network last, and the keys reach Forget from no other row"
     if z in saved:
         steps = (_forget_only(z) + [_panel(gone % json.dumps(z)), {"wait": 1500}, _say("FORGOT")]
                  + _save_only(z, saved[z])
@@ -1858,7 +1863,12 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
     out = _wifi_browse(zero, zero.url, steps, tmp_path / "manage", secrets)
     withheld = None
     if "SAVE withheld" in out:
-        withheld = "the scan lost %s before the keys saved it" % z
+        card = _tagged(out, "SAVE withheld")[2]
+        if card and card[0] == "switch":
+            # an open network: the panel asks no password and its question has no Save
+            withheld = "%s asks no password, so the panel saves none for it" % z
+        else:
+            withheld = "the scan lost %s before the keys saved it" % z
         if z in saved:
             with zero.quiet() as r:
                 r.run("import zero_host\nzero_host.make_wifi('t').request({'action': 'add', "
@@ -1872,6 +1882,14 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
             forgot["w"],)
         assert z in saved_again["p"]["known"], saved_again["p"]["known"]
         assert saved_again["w"][:2] == [True, on], saved_again["w"]
+    return withheld
+
+
+def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
+    """The Wi-Fi check's forget, save and moves (test_the_page_manages_the_boards_wifi)."""
+    from test_web_zero_wifi_e2e import _ENTER_NOW, _at_sight, _move, _panel, _say
+    known = "p.known.indexOf(%s) >= 0 && !p.card"
+    withheld = _forget_and_save(zero, tmp_path, look, on, saved, secrets)
 
     # The moves: to the strongest other saved network, where it and the one
     # the board is on are both heard at MOVE_RSSI or better. It is unsaved
@@ -1890,23 +1908,35 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
     with zero.quiet() as r:
         assert "forgotten" in r.run("import zero_host\nprint(zero_host.make_wifi('t')"
                                     ".request({'action': 'forget', 'ssid': %r}))" % x)
-    rest = (_move(x, WRONG_PASSWORD, 2)
-            + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
-            + _keys(ENTER) + [_panel("!p.card", 5000)]
-            + _move(x, saved[x], 1)
-            + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("RESAVED")]
-            + _move(x, None, 1, card="switch")
-            + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
-                           "window.__moyLinkCard.go) || (s.wifi_panel && "
-                           "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
-                           % json.dumps(x), "timeout": 90000},
-               {"wait": 1000}, _say("MOVED")])
-    out = _wifi_browse(zero, zero.url, rest, tmp_path / "move", secrets)
-    resaved = _tagged(out, "RESAVED")
-    assert x in resaved["p"]["known"] and resaved["w"][:2] == [True, on], resaved
+    # Each walk is a batch of its own on the one page, every wait of it
+    # held to: a wait that runs out ends the check there, with the step
+    # named, before the next walk's keys reach a panel that is not where
+    # they expect it. The failed move's card is answered the moment the
+    # state shows it (the state shows a card once a key can answer it).
+    out = _wifi_browse(
+        zero, zero.url,
+        _move(x, WRONG_PASSWORD, 2)
+        + [_at_sight("p.card && p.card[0] == 'tell'", _ENTER_NOW, "FAILED", 90000),
+           _panel("!p.card", 5000)],
+        tmp_path / "refused", secrets, strict=True)
     failed = _tagged(out, "FAILED")
     assert failed["p"]["card"] == ["tell", "Still on %s" % on], failed
     assert failed["w"][:2] == [True, on], failed["w"]
+    out = _wifi_browse(
+        zero, None,
+        _move(x, saved[x], 1) + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("RESAVED")],
+        tmp_path / "save", secrets, strict=True)
+    resaved = _tagged(out, "RESAVED")
+    assert x in resaved["p"]["known"] and resaved["w"][:2] == [True, on], resaved
+    out = _wifi_browse(
+        zero, None,
+        _move(x, None, 1, card="switch")
+        + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
+                       "window.__moyLinkCard.go) || (s.wifi_panel && "
+                       "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
+                       % json.dumps(x), "timeout": 90000},
+           {"wait": 1000}, _say("MOVED")],
+        tmp_path / "move", secrets, strict=True)
     moved = _tagged(out, "MOVED")
     card = moved["link"]
     if card and card.get("go"):
@@ -1925,7 +1955,7 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
                            "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
                            % json.dumps(on), "timeout": 90000},
                {"wait": 1000}, _say("BACK")])
-    out = _wifi_browse(zero, base, back, tmp_path / "back", secrets)
+    out = _wifi_browse(zero, base, back, tmp_path / "back", secrets, strict=True)
     back = _tagged(out, "BACK")
     if not (back["link"] or {}).get("go"):
         assert back["w"][:2] == [True, on], back

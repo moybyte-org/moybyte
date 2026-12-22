@@ -644,6 +644,20 @@ nor those docs will warn you about:
   and the page's errors (`shot /?dev=1` serves this tree's dist for the shot;
   `tools/web.py serve` serves it on a free port until stopped). It drives the
   SYSTEM Chrome through Playwright, the `web` extra: never `playwright install`.
+- **A browser test presses on what the page's state shows, and the state
+  shows a card once a key can answer it.** A card that opens by itself (a
+  join's verdict, told at a frame's tail) has no button until its first
+  frame, and a key that lands in that frame answers nothing: right for a
+  person, who has not seen it, and a dropped step for a harness that
+  pressed on first sight. So `__moyState()`'s `card` and the Wi-Fi panel's
+  (`web_boot._card`) are None until that frame (`DeleteConfirm.drawn`), and
+  a password is pasted once the panel's focus is its field
+  (`test_web_zero_wifi_e2e._asking`): a paste one frame behind the pick has
+  no field to land in. `_at_sight` acts in the turn the state first shows
+  what it waits for, which is the test that the state does not lie. A walk
+  whose every wait must come true runs strict (`browsershot`'s `strict`):
+  a wait that runs out unnoticed lets every later key land one stop off,
+  and the failure reads as the last step's.
 - **The p8 import is UPSTREAM of us, BOTH halves.** SPEC.md says what a
   converted cart MEANS, so corrections are worked out in moy-spec and travel
   HERE — and once they did not: upstream fixed a pitch offset, our hand-copy

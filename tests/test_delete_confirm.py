@@ -402,3 +402,25 @@ def test_the_card_errors_name_what_the_user_must_know():
         words = " ".join([title] + [t for t, _tone in rows]).lower()
         assert not any(b in words for b in ("error", "fail", "invalid", "wrong")), words
         assert all(tone != "danger" for _t, tone in rows)
+
+
+def test_a_card_that_opens_by_itself_answers_no_key_before_its_first_frame(tmp_path):
+    """A card a key did not ask for (a verdict that came in, told at a
+    frame's tail) has no button until its first frame: the press that lands
+    in that frame answers nothing, `drawn` says which frame that was, and
+    the next press answers. A harness's state shows a card only once it is
+    drawn (web_boot's `_card`), so a key sent on first sight is taken."""
+    ws = build_ws(tmp_path)
+    drv = _drv(ws)
+    c = ws.confirm
+    c.tell("Still on Home", (("It couldn't join the other one.", "plain"),))
+    assert c.open and not c.drawn
+    drv.hold("a", True)
+    drv.frame(1 / 30)                             # its first frame: the press finds no button
+    drv.hold("a", False)
+    assert c.open and c.drawn, "the card stands, and now it has been on the glass"
+    _frames(drv, 1)
+    _press(drv, "a")
+    assert not c.open
+    c.tell("Again", ())
+    assert not c.drawn, "each question is drawn anew"
