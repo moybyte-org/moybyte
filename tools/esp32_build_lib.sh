@@ -928,6 +928,17 @@ moybyte_patch_gc_solo() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_solo.py" "${MPY_DIR}" || exit 1
 }
 
+# Which empty areas a sweep gives back. The stock sweep frees a grown area
+# whose last used block is number 0, live or not, and frees the empty area the
+# request that made it collect would use, to grow it again at once (#389).
+# tools/patch_gc_empty_area.py frees an area only when no block of it is live
+# and, where MOYBYTE_GC_GROW_GAP is defined, keeps the one the request fits.
+# Every board takes it: every heap grows.
+moybyte_patch_gc_empty_area() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_empty_area.py" "${MPY_DIR}" || exit 1
+}
+
 # The mark's bounds check. A split heap finds the area of every word the mark
 # scans by walking the area list, and a word that points into none (a NULL, a
 # buffer's bytes) walks all of them, so each area a grown heap adds lengthens

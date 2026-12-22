@@ -155,20 +155,64 @@ was, had = free() + gc.mem_alloc(), free()
 ctx = [bytearray(8920) for _ in range(5)]
 gc.collect()
 print("HOLES " + json.dumps([had, was, free() + gc.mem_alloc()]))
+ctx = None
+gc.collect()
+print("READS", file=sys.stderr)
+for n in range(200):                # reads, each dropped before the next
+    ctx = bytearray(60000)
+    ctx = None
+gc.collect()
+print("LEFT", free() + gc.mem_alloc() - was)
 '''
 
 
-def _holes(tmp_path, hold):
+def _holes_run(tmp_path, hold):
     exe = require_unix_mp(board_model=True,
                           why="tests/test_gc_solo.py runs the boards' split heap")
     script = tmp_path / "holes.py"
     script.write_text(HOLES, encoding="utf-8")
     done = subprocess.run([exe, "-X", "heapsize=%d" % (1024 * KIB), str(script),
                            json.dumps([GROW_ROOM, hold])], capture_output=True, text=True,
-                          timeout=30, env={"MOY_GC_ROOM": str(GROW_ROOM)})
+                          timeout=30, env={"MOY_GC_ROOM": str(GROW_ROOM), "MOY_GC_TRACE": "1"})
     assert done.returncode == 0, done.stderr[-2000:]
-    line = next(x for x in done.stdout.splitlines() if x.startswith("HOLES "))
+    return done
+
+
+def _holes(tmp_path, hold):
+    line = next(x for x in _holes_run(tmp_path, hold).stdout.splitlines()
+                if x.startswith("HOLES "))
     return json.loads(line[len("HOLES "):])
+
+
+def test_transients_past_the_free_pieces_grow_the_heap_once(tmp_path):
+    """Reads of 60,000 bytes on a heap whose free pieces are smaller: the
+    collect a read makes keeps the emptied area for that read, where giving
+    it back grew it again at every one (#389). The session's own collect
+    then gives it back."""
+    done = _holes_run(tmp_path, hold=300 * KIB)
+    grown = done.stderr.split("READS\n")[1].splitlines()
+    assert grown == ["GROWTH %d" % GAP], grown
+    assert "LEFT 0" in done.stdout.splitlines(), done.stdout
+
+
+def test_a_grown_area_whose_one_live_object_is_its_first_block_stays(tmp_path):
+    """The sweep reads an area's last used block, and 0 is both none and the
+    first: MicroPython freed the area under a live one-block object, and the
+    next allocations overwrote it."""
+    exe = require_unix_mp(board_model=True)
+    code = ("import gc\nx = None\nwas = gc.mem_free()\n"
+            "while True:\n"
+            "    x = (77, x)\n"
+            "    now = gc.mem_free()\n"
+            "    if now > was + 1000:\n        break\n"
+            "    was = now\n"
+            "gc.collect()\n"
+            "y = [bytearray(b'\\xee' * 2000) for _ in range(300)]\n"
+            "print('LIVE', x[0], x[1][0])")
+    done = subprocess.run([exe, "-X", "heapsize=%d" % (600 * KIB), "-c", code],
+                          capture_output=True, text=True, errors="replace", timeout=60,
+                          env={"MOY_GC_ROOM": str(GROW_ROOM)})
+    assert done.stdout[:100].strip() == "LIVE 77 77", (done.returncode, done.stdout[:200])
 
 
 def test_a_request_the_free_pieces_are_too_small_for_adds_a_page_not_a_step(tmp_path):

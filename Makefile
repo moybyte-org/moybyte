@@ -261,7 +261,8 @@ UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_EN
 	-DMOY_CODE_LUA_TEST_KEY=1 -DMP_PLAT_EXEC_ROM=moy_code_exec
 # Its heap is split, as a console's is: the first area is `-X heapsize`'s, and
 # a growth takes up to the environment's MOY_GC_ROOM bytes, none where it is
-# unset (moy_mem_host.c), with the S3 consoles' step and solo floor. The
+# unset (moy_mem_host.c, which MOY_GC_TRACE makes name each growth), with
+# the S3 consoles' step and solo floor. The
 # growth's stock lines call malloc where gc.c declares none, and add to a void
 # pointer, as the esp32 port's compiler takes them.
 # Its floats are computed in SSE registers, at single precision as a board's
@@ -275,7 +276,7 @@ UNIX_MP_R32_CFLAGS := $(UNIX_MP_CFLAGS) \
 	-msse2 -mfpmath=sse \
 	-DMICROPY_GC_SPLIT_HEAP=1 -DMICROPY_GC_SPLIT_HEAP_AUTO=1 -DMOY_HOST_GC_GROWS=1 \
 	-DMOYBYTE_GC_GROW_MAX=524288 -DMOYBYTE_GC_GROW_GAP=65536 -DMOYBYTE_GC_SOLO_MIN=65536 \
-	'-DMP_PLAT_ALLOC_HEAP(n)=__builtin_malloc(n)' '-DMP_PLAT_FREE_HEAP(p)=__builtin_free(p)' \
+	'-DMP_PLAT_ALLOC_HEAP(n)=({ void *moy_host_heap_alloc(__SIZE_TYPE__); moy_host_heap_alloc(n); })' '-DMP_PLAT_FREE_HEAP(p)=__builtin_free(p)' \
 	-Wno-pointer-arith
 UNIX_MP_NATIVE := native
 # Every native module that ships a Makefile fragment. moy_alloc/moy_sd have
@@ -334,6 +335,9 @@ host-mpy-cross:
 # (tools/patch_gc_solo.py). Only the boards' object model defines them.
 	@$(PYTHON) tools/patch_gc_grow_step.py $(UNIX_MP_SRC)
 	@$(PYTHON) tools/patch_gc_solo.py $(UNIX_MP_SRC)
+# A sweep frees a grown area only when no block of it is live, as every
+# board's does (tools/patch_gc_empty_area.py).
+	@$(PYTHON) tools/patch_gc_empty_area.py $(UNIX_MP_SRC)
 # Each area keeps where its runs of free blocks start, as every board's does
 # (tools/patch_gc_run_hints.py): part of the header a growth pays for.
 	@$(PYTHON) tools/patch_gc_run_hints.py $(UNIX_MP_SRC)

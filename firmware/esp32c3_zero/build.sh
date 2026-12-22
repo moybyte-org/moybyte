@@ -97,6 +97,9 @@ moybyte_patch_lwip_pcb_pool
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
+# A sweep frees a grown area only when no block of it is live: every board
+# takes it (tools/patch_gc_empty_area.py, #389).
+moybyte_patch_gc_empty_area
 # DECLINED moybyte_patch_gc_stack_psram -- no PSRAM: the mark stack stays in
 #    the MP state, at mpconfigboard.h's depth.
 # DECLINED moybyte_patch_gc_meters -- the PERF line and `heapcaps` it feeds run
