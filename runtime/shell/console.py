@@ -1386,6 +1386,8 @@ class Workstation:
         self.app_layers = []
         self._apps_by_id = {}
         self._app_hosts = {}            # id -> the AppHost of an app on the UI verbs
+        # key -> the one host a surface made again per visit takes (ui_host.kept_host)
+        self.kept_hosts = {}
         self.spine._init_apps()
         # The boot logo is a draw-time takeover of the screen content (input still
         # routes to the underlying screen), so it's not in _content_layers.
@@ -1474,6 +1476,14 @@ class Workstation:
         code = self._code_layer
         if code is not None:
             code.release()
+        cards = self._cards_layer
+        if cards is not None:
+            cards.release()
+        for attr in self.EDITOR_PARTS:
+            # a part's host is the console's (`kept_hosts`): it lets go of the part
+            host = getattr(self.built(attr), "_host", None)
+            if host is not None:
+                host.renew()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
 

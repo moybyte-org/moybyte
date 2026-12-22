@@ -353,14 +353,37 @@ def _tap_box(ws, drv, id):
     drv.frame(DT)                                  # what the tap opened has drawn
 
 
+def _menu_pick(ws, drv, name):
+    """Take tool `name`'s row of the open tools menu with the keys."""
+    m = ws.sysmenu
+    assert m.open
+    for _ in range(len(m.items)):
+        if getattr(m.items[m.sel][2], "name", None) == name:
+            break
+        drv.press("down")
+        drv.frame(DT)
+        drv.frame(DT)
+    assert m.items[m.sel][2].name == name, [r[1] for r in m.items]
+    drv.press("a")
+    drv.frame(DT)
+    drv.frame(DT)
+    assert not m.open
+
+
 def _tap_tool(ws, drv, name):
-    """Open the tool row (if needed) and tap a named tool's button."""
+    """Open the tool row (if needed) and tap a named tool's button, or
+    its row of the menu the row's More opens."""
     from runtime import code_layer
     cl = ws.code_layer
     _touch(drv)
     if not cl._tools_open:
         _tap_box(ws, drv, "tools")
-    _tap_box(ws, drv, code_layer._TOOL_ACTION[name])
+    if cl.box(code_layer._TOOL_ACTION[name]) is not None:
+        _tap_box(ws, drv, code_layer._TOOL_ACTION[name])
+        return
+    _tap_box(ws, drv, "tools_menu")
+    _menu_pick(ws, drv, name)
+    _touch(drv)                                    # (the menu's keys were a keyboard's)
 
 
 def _cell_xy(ws, col, row):

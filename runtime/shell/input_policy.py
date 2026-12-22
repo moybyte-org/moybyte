@@ -27,7 +27,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`); on a text editor
   that is the word there and Cut, Copy and Paste (`text_menu`).
-- THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
+- THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`),
+  and where a caret takes its roll, its press (`ball_click`).
 - SOUND (`sound`): the front run is heard, but for Editor Junior's live
   game: docked in Junior's frame, it plays on muted while the editor
   beside it holds the keys, and is heard again once a tap gives them to
@@ -101,6 +102,7 @@ class InputPolicy:
     def __init__(self, ws):
         self.ws = ws
         self._bksp_own = None       # what the hints were last told (`hints`)
+        self._typing_told = None
         self._sound = None          # (heard, the run's session, held) as last applied
 
     # -- who holds the keys ------------------------------------------------------
@@ -163,14 +165,20 @@ class InputPolicy:
     def hints(self):
         """The hints told whether Backspace is the surface's own (the
         T-Deck's back hint: Mic+Backspace in text and on a page that takes
-        Backspace, `takes_backspace`), on a change. Once a drawn frame,
-        before it draws (`Workstation.frame`): only a drawn hint reads it."""
+        Backspace, `takes_backspace`) and whether the letters type (its
+        directions there: the trackball, not W A S D), on a change. Once a
+        drawn frame, before it draws (`Workstation.frame`): only a drawn
+        hint reads it."""
         i = self.ws.input
+        typing = bool(i.text_mode)
         # a game holding the keys reads Backspace as a key: nothing to ask
-        own = bool(i.text_mode) or (not i.cart_keys and self.takes_backspace())
+        own = typing or (not i.cart_keys and self.takes_backspace())
         if own != self._bksp_own:
             self._bksp_own = own
             _ui_draw.hint_text(own)
+        if typing != self._typing_told:
+            self._typing_told = typing
+            _ui_draw.hint_typing(typing)
 
     # -- whose sound is heard ------------------------------------------------------
 
@@ -419,6 +427,17 @@ class InputPolicy:
             ws.defer(s.context_menu, toast=False)
         ws.mark_dirty()
         return True
+
+    def ball_click(self):
+        """The trackball pressed where its roll is no step (`ball_steps`):
+        the surface holding the keys takes it where it has a use for it
+        (`Layer.ball_click`: the Code tab's tools at the caret). True
+        where it did."""
+        ws = self.ws
+        if ws.windowed_chrome or ws.sysmenu.open:
+            return False
+        s = self.holder()
+        return s is not None and bool(s.ball_click())
 
     def text_menu(self, act, has):
         """Cut, Copy and Paste hung at the pointer in the console's menu, as

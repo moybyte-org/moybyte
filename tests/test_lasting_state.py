@@ -12,12 +12,18 @@ allocation fails with megabytes free (#456: the P4s' and the S3s'
 pass and noisy; this finds the same class on the host, on the branch that
 makes it.
 
-It boots the T-Deck's console on the desktop MicroPython in the boards'
-object model (tests/test_frame_alloc.py's `_run`: the real run_desktop over
-fakes of the hardware) and plays ROUNDS rounds of one session: every shipped
-app opened and closed, Settings and its pages, the bar's popovers, the
-Editor, the browser console's and SSH's status lit and put out, and carts of
-each tier the host runs (Python, Lua, and the compiled tier's frame probe).
+It boots a console on the desktop MicroPython in the boards' object model
+(tests/test_frame_alloc.py's `_run`: the real run_desktop over fakes of the
+hardware) on each of TIERS and plays ROUNDS rounds of one session. On the
+T-Deck's fullscreen console: every shipped app opened and closed, Settings
+and its pages, the bar's popovers, the Editor, the browser console's and
+SSH's status lit and put out, and carts of each tier the host runs (Python,
+Lua, and the compiled tier's frame probe). On the windowed desk, at the
+Waveshare P4's 1024x600: the same, each in a desk window moved by its title
+strip, its window menu opened, full screen and back, minimised from its
+strip and restored from its taskbar chip, the window behind brought forward
+by its chip and Alt+Tab, then closed by its X; a game from full screen into
+a window and back; and the system menu beside the bar's popovers.
 After each round it collects and reads the heap block by block
 (native/moy_kernel/moy_gcwalk.c, the board's gc walk built into the host):
 the live blocks, their bytes, and the largest free run.
@@ -33,8 +39,8 @@ makes once: the lasting state each app keeps by design) to the last:
     shrinking shrinks in both);
   * what the later rounds make again and keep (alive at the end, not alive
     after round 2: a new ui context per visit, a layer built again per open)
-    stays within MADE_AGAIN, pinned with MADE_AGAIN_FROM, the reasoned list
-    of what does so today.
+    stays within MADE_AGAIN (the desk's DESK_MADE_AGAIN), pinned with
+    MADE_AGAIN_FROM, the reasoned list of what does so today.
 
 What it names when one fails: what changed by type, and every block alive at
 the end that was not alive after the second round, by type, size and the
@@ -42,9 +48,9 @@ path that holds it (a module's attribute, a dict's key, a list's place).
 MicroPython keeps no allocation site, so the holder's path is the site;
 LASTING_SKIP leaves steps out of the session to find the one that keeps it.
 
-MADE_AGAIN only shrinks: a total that falls well under it fails until the
-pin is lowered and what went is taken out of MADE_AGAIN_FROM, as
-tests/test_mem_ratchet.py's pins do.
+MADE_AGAIN and DESK_MADE_AGAIN only shrink: a total that falls well under
+its pin fails until the pin is lowered and what went is taken out of its
+_FROM list, as tests/test_mem_ratchet.py's pins do.
 """
 
 import os
@@ -74,40 +80,69 @@ SLACK_BLOCKS = 16
 
 # What the largest free run may lose from round 2 to the better of the last
 # two. On this heap the run is the one above the highest live block, so it
-# moves with where a block made again lands: an 8928 B context or Paint's
-# layer at the edge one round and lower the next (41696 B alternating, two
-# runs in eight beside seven others: up to 50 KiB). A block kept each round
-# moves it every round and the live bytes with it, which SLACK_BYTES holds.
+# moves with where a block made again lands: a block at the edge one round
+# and lower the next (41696 B alternating, two runs in eight beside seven
+# others: up to 50 KiB, measured 2026-12-21 when a visit made an 8928 B
+# context). A block kept each round moves it every round and the live bytes
+# with it, which SLACK_BYTES holds.
 RUN_SLACK = 64 * 1024
 
 # What the rounds after the second make again and keep (alive at the end,
-# not alive after round 2), in bytes, measured 2026-12-21 over eight runs at
-# once: 128 to 132 KiB. An object made again is a block placed anew
-# mid-session, the class #456 is about, and these have not been rid of it
-# yet; what makes it, each step measured alone with LASTING_SKIP (the parts
-# overlap, so they do not add up to the whole):
+# not alive after round 2), in bytes. An object made again is a block placed
+# anew mid-session, the class #456 is about, and these have not been rid of
+# it yet; what makes it, each step measured alone with LASTING_SKIP, the
+# popovers and the status lights in every one (so the parts overlap and do
+# not add up to the whole). On the T-Deck, measured 2026-12-21 over eight
+# runs: 24 to 27 KiB over the whole session.
 MADE_AGAIN_FROM = (
-    # about 97 KiB: Paint builds its app layer, engine, document and its
-    # AppContext's ui context (an 8928 B bytearray) again on each open, and
-    # ArtworkService keeps the last ones
-    "paint",
-    # about 26 KiB: the Editor's CardsLayer and its page host each make a ui
-    # context on each open
-    "editor",
-    # about 10 KiB: one other app's AppContext makes a ui context on each open
-    "apps",
-    # about 7 KiB: a cart's run, its Project and the run's records
+    # about 17 KiB: a cart's run, its Project and the run's records, kept
+    # until the next run replaces them
     "carts",
-    # about 5 KiB: Settings' pages, their rows' dicts made again on each open
+    # about 13 KiB: Settings' pages, their rows' dicts and the time zone
+    # page's lists made again on each open
     "settings",
+    # about 11 KiB: an app's page rows (its uitree state's values) written
+    # again on each open, and the home carousel's lists
+    "apps",
+    # about 10 KiB: the Editor's head row's engine and its pages' rows, made
+    # again per visit
+    "editor",
 )
-MADE_AGAIN = 132 * 1024
+MADE_AGAIN = 27 * 1024
+# On the desk, measured 2026-12-21 over nine runs: 40 to 50 KiB over the
+# whole session.
+DESK_MADE_AGAIN_FROM = (
+    # about 74 KiB alone, more than the whole: Music, built again at each
+    # open and kept built while its session holds work (`holds_work`), and
+    # each window's buffer canvas (a SystemCanvas and its sprite batch
+    # table, 5.5 KiB) made at its window's open, the last closed ones alive
+    # with no holder on the heap (a root the walk does not name)
+    "apps",
+    # about 25 KiB: the Editor's head row's engine, made again per visit,
+    # and the Config tab's pictures
+    "editor",
+    # about 19 KiB: Settings' pages and their rows, as on the T-Deck
+    "settings",
+    # about 12 KiB: a cart's run and its records, and the last run's audio
+    # session with its Project, which only going home closes and a desk
+    # never goes home
+    "carts",
+)
+DESK_MADE_AGAIN = 46 * 1024
 # ...and what the total may move from run to run: the wall clock's frames (a
-# toast's end, the settle) and the driver's own answers. A new 8928 B
-# context per visit shows above it.
-MADE_AGAIN_NOISE = 3 * 1024
-# A total this far under MADE_AGAIN means an entry is gone: take it out.
+# toast's end, the settle) and the driver's own answers; on the desk also
+# whether a closed window's buffer canvas (5.5 KiB) is still alive. A new
+# 8928 B context per visit shows above it.
+MADE_AGAIN_NOISE = {"handheld": 3 * 1024, "desk": 6 * 1024}
+# A total this far under its pin means an entry is gone: take it out.
 MADE_AGAIN_FALL = 8 * 1024
+
+# The tiers a session runs on: the T-Deck's fullscreen console, and the
+# windowed desk (test_frame_alloc._run's `desk`).
+TIERS = ("handheld", "desk")
+# What the console's top is after a round, and the windows the desk keeps.
+TOP = {"handheld": "launcher", "desk": "desk"}
+DESK_KEEP = ()
 
 # The carts a round plays, one of each tier the host runs: (title, tier).
 CARTS = (("Star Catcher", "python"), ("Calc", "python"), ("Notes", "python"),
@@ -127,9 +162,11 @@ def _steps(loop, n):
 
 
 def _settle(loop):
-    """Steps until no toast, coast or deferred cover is owed, at most 600."""
+    """Steps until no toast is owed, for at most ten seconds of the wall
+    clock its end is timed on."""
     ws = loop.ws
-    for _ in range(600):
+    t0 = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t0) < 10000:
         now = time.ticks_ms()
         if not (ws.toast_until and time.ticks_diff(ws.toast_until, now) > 0):
             break
@@ -137,6 +174,9 @@ def _settle(loop):
 
 
 SKIP = @SKIP@
+
+
+DESK = @DESK@
 
 
 def _round(loop, errs):
@@ -210,6 +250,208 @@ def _round(loop, errs):
         errs["editor"] = repr(e)
     ws.spine.exit()
     _steps(loop, 6)
+    _net(loop, errs)
+    _settle(loop)
+    _steps(loop, 10)
+
+
+def _tap(r):
+    import moy_loop
+    moy_loop.tap(r[0] + r[2] // 2, r[1] + r[3] // 2)
+
+
+def _strip(loop, win, name):
+    """Its title strip's `name` button (min, max, close) tapped."""
+    r = dict(loop.ws.wm._strip_buttons(win)).get(name)
+    if r is None:
+        raise RuntimeError("no %s on its strip" % name)
+    _tap(r)
+    _steps(loop, 4)
+
+
+def _chip(loop, kind):
+    """The taskbar chip of window `kind` tapped."""
+    for k, r, _l in loop.ws.wm.chip_rects():
+        if k == kind:
+            _tap(r)
+            _steps(loop, 4)
+            return
+    raise RuntimeError("no chip for " + kind)
+
+
+def _handled(loop, kind):
+    """Window `kind` dragged by its title strip and back, its window menu
+    opened and closed, full screen and back, minimised from its strip and
+    restored from its chip."""
+    import moy_loop
+    ws = loop.ws
+    wm = ws.wm
+    win = wm.windows.get(kind)
+    if win is None:
+        raise RuntimeError("no window for " + kind)
+    x, y = win.x + 40, win.y + max(6, win.title_h // 2)
+    # (the frames run faster than the wall clock: a press on a strip inside
+    # DOUBLE_MS of the last on one of its kind is its double click, which
+    # fills the glass)
+    wm._strip_press = None
+    moy_loop.swipe(x, y, x + 64, y + 32, 6)
+    _steps(loop, 8)
+    wm._strip_press = None
+    moy_loop.swipe(x + 64, y + 32, x, y, 6)
+    _steps(loop, 8)
+    if win.saved is not None:
+        raise RuntimeError("its drags left it full screen")
+    if not wm.window_menu(win, (x, y)):
+        raise RuntimeError("no window menu")
+    _steps(loop, 3)
+    ws.close_popover()
+    _steps(loop, 2)
+    if wm.full_key():
+        _steps(loop, 4)
+        wm.full_key()
+        _steps(loop, 4)
+    _strip(loop, win, "min")
+    if not win.minimized:
+        raise RuntimeError("its strip's min left it up")
+    _chip(loop, kind)
+    if win.minimized:
+        raise RuntimeError("its chip left it down")
+
+
+def _close(loop, kind, errs, what):
+    """Window `kind` closed by its strip's X."""
+    wm = loop.ws.wm
+    win = wm.windows.get(kind)
+    if win is None:
+        return
+    try:
+        _strip(loop, win, "close")
+        _steps(loop, 4)
+    except Exception as e:
+        errs[what] = repr(e)
+    if kind in wm.windows:
+        errs.setdefault(what, "its X left it open")
+        wm.close_window_kind(kind)
+        _steps(loop, 6)
+
+
+def _desk_round(loop, errs):
+    ws = loop.ws
+    wm = ws.wm
+    import moy_loop
+    W, H = ws.sys_canvas.w, ws.sys_canvas.h
+    prev = None
+    for app_id in @APPS@:
+        if "apps" in SKIP or app_id in SKIP:
+            continue
+        try:
+            a = ws.app(app_id)
+            if a is None:
+                continue
+            ws.spine.open_app(a)
+            _steps(loop, 8)
+            kind = wm.focus_key
+            _handled(loop, kind)
+            win = wm.windows[kind]
+            cx = win.x + win.w // 2
+            moy_loop.swipe(cx, win.y + win.h * 3 // 4, cx, win.y + win.h // 2, 6)
+            _steps(loop, 8)
+            if prev is not None and prev != kind and prev in wm.windows:
+                _chip(loop, prev)               # the taskbar brings the one behind forward
+                if wm.focus_key != prev:
+                    errs["app " + app_id] = "its chip left %s behind" % prev
+                wm.cycle(1)                     # Alt+Tab back
+                _steps(loop, 4)
+                wm.cycle_end()
+                if wm.focus_key != kind:
+                    errs["app " + app_id] = "Alt+Tab left %s in front" % wm.focus_key
+                _chip(loop, prev)               # in front again, to close by its X
+                _close(loop, prev, errs, "app " + app_id)
+            prev = kind
+        except Exception as e:
+            errs["app " + app_id] = repr(e)
+    if prev is not None:
+        _close(loop, prev, errs, "apps")
+    _steps(loop, 6)
+    try:
+        if "settings" in SKIP:
+            raise StopIteration
+        ws.open_settings()
+        _steps(loop, 10)
+        _handled(loop, "settings")
+        sl = ws.settings_layer
+        for page in @PAGES@:
+            sl.open_page(page)
+            _steps(loop, 6)
+            sl.close_page()
+            _steps(loop, 4)
+    except StopIteration:
+        pass
+    except Exception as e:
+        errs["settings"] = repr(e)
+    _close(loop, "settings", errs, "settings")
+    _steps(loop, 6)
+    for widget in ("clock", "control", "menu"):
+        try:
+            if widget == "menu":
+                ws.toggle_sysmenu()
+            else:
+                ws.toggle_popover(widget)
+            _steps(loop, 8)
+            if not ws.sysmenu.open:
+                errs["popover " + widget] = "not open"
+        except Exception as e:
+            errs["popover " + widget] = repr(e)
+        ws.close_popover()
+        _steps(loop, 4)
+    for i, (title, tier) in enumerate(@CARTS@):
+        if "carts" in SKIP or title in SKIP:
+            continue
+        try:
+            if ws.home.launch_named(title) != title:
+                errs["cart " + title] = "not on the shelf"
+                continue
+            _steps(loop, 20)
+            if ws.cart_error and ("cart " + title) not in errs:
+                errs["cart " + title] = str(ws.cart_error)
+            if wm.game_full():                  # a game opens full screen, an app's cart in a window
+                moy_loop.swipe(W // 2, H * 3 // 4, W // 2, H // 4, 6)
+                _steps(loop, 6)
+                if not wm.play_in_window():
+                    raise RuntimeError("no window to play in")
+                _steps(loop, 10)
+            _handled(loop, "desktop")
+            if i % 2:
+                _close(loop, "desktop", errs, "cart " + title)
+                continue
+            wm.full_key()                       # back to full screen, left from there
+            _steps(loop, 10)
+        except Exception as e:
+            errs["cart " + title] = repr(e)
+        ws.spine.exit()
+        _steps(loop, 10)
+    try:
+        if "editor" in SKIP:
+            raise StopIteration
+        ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Star Catcher"))
+        _steps(loop, 12)
+        _handled(loop, "menu")
+    except StopIteration:
+        pass
+    except Exception as e:
+        errs["editor"] = repr(e)
+    _close(loop, "menu", errs, "editor")
+    for kind in list(wm.windows):
+        if kind not in @DESK_KEEP@:
+            _close(loop, kind, errs, "window " + kind)
+    _net(loop, errs)
+    _settle(loop)
+    _steps(loop, 10)
+
+
+def _net(loop, errs):
+    """The browser console's and SSH's status lit and put out."""
+    ws = loop.ws
     try:
         import net_item
         import ssh_service
@@ -225,8 +467,6 @@ def _round(loop, errs):
         _steps(loop, 4)
     except Exception as e:
         errs["net"] = repr(e)
-    _settle(loop)
-    _steps(loop, 10)
 
 
 def _namer(ws):
@@ -306,15 +546,23 @@ def _namer(ws):
 def lasting(loop):
     import array
     import moy_gcwalk as G
+    import moy_loop
     ws = loop.ws
+    # The loop paces a frame to no less than a millisecond, not the
+    # board's 60 a second: the session's frames are counted, and its
+    # dt is FRAME_S whatever the wall clock (test_frame_alloc's _Loop).
+    moy_loop.fps(1000)
     ws.cart_net = _Net(json.load(open(ROOT + "/net/routes.json")))
+    if DESK:
+        ws.home.open_desk()
     _steps(loop, 30)
     _settle(loop)
     errs = {}
+    one = _desk_round if DESK else _round
     got = array.array("i", [0] * (4 * LASTING_ROUNDS))
     types2 = None
     for r in range(LASTING_ROUNDS):
-        _round(loop, errs)
+        one(loop, errs)
         if r == 1:
             # read twice, so the read that stays counts itself as the last
             # round's read will (made before the census that counts it)
@@ -344,7 +592,8 @@ def lasting(loop):
     print("RESULT " + json.dumps({"rounds": list(got), "errs": errs, "born": born,
                                    "types2": types2, "types": types,
                                    "born_count": count, "born_bytes": nbytes,
-                                   "top": ws.wm.top_kind()}))
+                                   "top": ws.wm.top_kind(),
+                                   "windows": sorted(getattr(ws.wm, "windows", {}))}))
 '''
 
 
@@ -360,23 +609,30 @@ def _stage_more(dest):
             shutil.copytree(ROOT / "system_carts" / (name + ".moy"), d)
 
 
-@pytest.fixture(scope="module")
-def session(tmp_path_factory, once):
+@pytest.fixture(scope="module", params=TIERS)
+def session(request, tmp_path_factory, once):
+    """(tier, the RESULT line's dict, the run's output) of one tier's
+    session."""
     from runtime.shell.app_decls import APPS
+    tier = request.param
+    desk = tier == "desk"
     driver = (DRIVER.replace("@ROUNDS@", str(ROUNDS))
+              .replace("@DESK@", repr(desk))
+              .replace("@DESK_KEEP@", repr(DESK_KEEP))
               .replace("@APPS@", repr(tuple(a["id"] for a in APPS)))
               .replace("@PAGES@", repr(PAGES))
               .replace("@CARTS@", repr(CARTS))
               .replace("@SKIP@", repr(tuple(os.environ.get("LASTING_SKIP", "").split(",")))))
 
     def run():
-        info, text = _run(tmp_path_factory.mktemp("lasting"), entry="lasting", more=driver,
-                          stage=_stage_more,
+        info, text = _run(tmp_path_factory.mktemp("lasting_" + tier), entry="lasting",
+                          more=driver, stage=_stage_more, desk=desk,
                           why="This is the only check that a session keeps nothing new "
                               "on the boards' Python heap round after round; a board finds "
                               "it only as a shrinking largest free run, fifty minutes in.")
         return info, text
-    return once("lasting_state", run)
+    info, text = once("lasting_state_" + tier, run)
+    return tier, info, text
 
 
 def _rounds(info):
@@ -388,11 +644,13 @@ def test_every_step_of_the_session_ran(session):
     """Each app, page, popover and cart opened, ran and closed, and no frame
     raised: a step that fails every round logs every round, which reads as
     growth."""
-    info, text = session
-    assert not info["errs"], info["errs"]
+    tier, info, text = session
+    assert not info["errs"], "\n".join("%s: %s" % kv for kv in sorted(info["errs"].items()))
     raised = [ln for ln in text.splitlines() if "error" in ln.lower() and "Traceback" not in ln]
     assert "Traceback" not in text, "a frame raised:\n" + "\n".join(sorted(set(raised))[:20])
-    assert info["top"] == "launcher", info["top"]
+    assert info["top"] == TOP[tier], info["top"]
+    if tier == "desk":
+        assert set(info["windows"]) <= set(DESK_KEEP), info["windows"]
 
 
 def _born_text(info):
@@ -422,7 +680,7 @@ def _types_grown(info):
 
 
 def test_a_round_keeps_nothing_the_round_before_did_not(session):
-    info, _text = session
+    _tier, info, _text = session
     rounds = _rounds(info)
     blocks2, bytes2 = rounds[1][0], rounds[1][1]
     blocks, nbytes = rounds[-1][0], rounds[-1][1]
@@ -434,7 +692,7 @@ def test_a_round_keeps_nothing_the_round_before_did_not(session):
 
 
 def test_the_largest_free_run_holds_from_round_two(session):
-    info, _text = session
+    _tier, info, _text = session
     rounds = _rounds(info)
     best = max(rounds[-1][2], rounds[-2][2])
     assert best >= rounds[1][2] - RUN_SLACK, (
@@ -444,15 +702,16 @@ def test_the_largest_free_run_holds_from_round_two(session):
 
 
 def test_what_a_round_makes_again_stays_within_its_list(session):
-    info, _text = session
-    pinned = MADE_AGAIN
+    tier, info, _text = session
+    name = "MADE_AGAIN" if tier == "handheld" else "DESK_MADE_AGAIN"
+    pinned = MADE_AGAIN if tier == "handheld" else DESK_MADE_AGAIN
     got = info["born_bytes"]
-    assert got <= pinned + MADE_AGAIN_NOISE, (
-        "the rounds after the second made again and kept %d B, over MADE_AGAIN's %d B: "
+    assert got <= pinned + MADE_AGAIN_NOISE[tier], (
+        "the rounds after the second made again and kept %d B, over %s's %d B: "
         "something now makes a lasting block anew on each visit. Make it once and reuse "
-        "it in place.\n%s" % (got, pinned, _born_text(info)))
+        "it in place.\n%s" % (got, name, pinned, _born_text(info)))
     assert got >= pinned - MADE_AGAIN_FALL, (
-        "the rounds after the second made again and kept %d B, well under MADE_AGAIN's "
-        "%d B: a fix has landed. Lower MADE_AGAIN to what the session makes now and "
-        "take what went out of MADE_AGAIN_FROM (LASTING_SKIP measures each step "
-        "alone)." % (got, pinned))
+        "the rounds after the second made again and kept %d B, well under %s's "
+        "%d B: a fix has landed. Lower %s to what the session makes now and "
+        "take what went out of %s_FROM (LASTING_SKIP measures each step "
+        "alone)." % (got, name, pinned, name, name))

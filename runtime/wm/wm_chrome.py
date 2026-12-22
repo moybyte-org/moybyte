@@ -69,17 +69,22 @@ _WINDOW_ROW = {"min": ("Minimise", "minimize"), "max": ("Full screen", "maximize
 
 
 class _StripVerb:
-    """A window menu's row: strip button `name` of `win`, as its tap runs it."""
+    """A window menu's row: strip button `name` of `win`, as its tap runs it.
+    It names the window by its kind and identity, never holds it: the menu's
+    rows outlive the menu (the Popup's and its page's last rows), and a
+    closed window held would keep its buffer and content with it."""
 
     def __init__(self, wm, win, name):
         self.wm = wm
-        self.win = win
+        self.kind = win.kind
+        self.wid = id(win)
         self.name = name
 
     def __call__(self):
         wm = self.wm
-        if wm.windows.get(self.win.kind) is self.win:
-            wm._strip_do(self.win, self.name, self.win.kind == wm.focus_key)
+        win = wm.windows.get(self.kind)
+        if win is not None and id(win) == self.wid:
+            wm._strip_do(win, self.name, self.kind == wm.focus_key)
 
 
 def _title_sep():

@@ -328,8 +328,9 @@ Config → Blocks → Code → Sprites → Map → Scene → Music   [ PLAY ]
   own hands. Carries a full small-editor toolset behind an on-screen tool palette
   (#89): text selection with copy/cut/paste (an internal clipboard, identical on
   device), incremental find, a line-number gutter (on by default), and block
-  indent/outdent — every verb touch-reachable, with host Ctrl+C/X/V/F/Z/Y as
-  conveniences on top.
+  indent/outdent — every verb touch-reachable (a tool row and its More menu) and,
+  with no touch, in the tools menu a key opens (the T-Deck's trackball pressed),
+  with host Ctrl+C/X/V/F/Z/Y as conveniences on top.
 - **Sprites / Map / Scene / Music** — the asset editors, each with an icon-buttoned
   tool row (#90/#91/#92): the sprite painter has PICO-8's row (pen, fill, shape,
   select, stamp) with stroke-level undo/redo, and its operations
@@ -488,7 +489,9 @@ the sprite tab's clears, and back there stays Esc, the chevron, B and the
 T-Deck's Mic+Backspace. Files, Notes and My Art move to the Trash
 by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
-Mic ⌫ inside (`moy_ui_hint_text`).
+Mic ⌫ inside (`moy_ui_hint_text`), and the directions as what moves there:
+W A S D outside text, the trackball's sign where the letters type
+(`moy_ui_hint_typing`: a completion's Pick in the Code tab and the Terminal).
 
 **Leaving text never throws typing away, and in text Esc dismisses** (owner,
 2026-12-07). A multi-line text (a Notes body, the Code buffer) keeps its

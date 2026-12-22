@@ -482,7 +482,17 @@ class Spine:
         its build imported out of `sys.modules` (each one no module left
         holds), their `uitree` declarations let go. Its next open builds it
         again, as its first did. Run at the frame after the back-stack
-        grew shorter (`note_route`), never inside a route's own verbs."""
+        grew shorter (`note_route`), never inside a route's own verbs.
+
+        An app with a declared service (Paint, over `ws.artwork`) stays
+        built once built and is put away instead (`Layer.put_away`): the
+        service is the console's for good and refers back to its app
+        (`on_leave`), so the app is lasting state, its layer, engine,
+        document and ui context kept where they were made and reset in
+        place at each open (`open`). Built again per visit,
+        each would land wherever the gc heap's free space then starts and
+        split it for good (native/moy_kernel/memory_lifetimes_2026-12.md,
+        section 7)."""
         self.release_owed = False
         if not self._slots:
             return
@@ -497,7 +507,12 @@ class Spine:
                 continue
             if keep is None:
                 keep = ws.returns.back() or ""
-            if k != keep:
+            if k == keep:
+                continue
+            if ent[0].service is not None:
+                self._opened.discard(k)
+                made.put_away()
+            else:
                 self._unbuild(made, ent)
 
     def note_route(self, stack):
@@ -523,6 +538,7 @@ class Spine:
         ws._apps_by_id[k] = slot
         ws._content_layers.pop(k, None)
         ws._app_hosts.pop(k, None)
+        ws.bar_layer.forget_app(k)
         rc = getattr(ws.wm, "root_ctx", None)
         if rc is not None:
             rc.app_layouts.pop(k, None)

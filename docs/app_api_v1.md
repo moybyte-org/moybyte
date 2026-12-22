@@ -2491,7 +2491,9 @@ cart by its title, the `marker` permission and its folder; its window title
 is `name`, else the cart's title; `min_size` is its resize floor; a
 `service` (`"module:Class"`) is built at boot over the app's context and
 handed to the app as its constructor's third argument (Paint's
-`ArtworkService`, the console's `ws.artwork`). The Layer:
+`ArtworkService`, the console's `ws.artwork`); an app with one stays built
+once built, put away (`Layer.put_away`) where another is put back to its
+slot, and reset in place at its next open. The Layer:
 
 ```python
 class MyAppLayer(AppLayer):      # from layers import AppLayer

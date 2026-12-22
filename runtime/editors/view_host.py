@@ -145,13 +145,13 @@ class PageHost:
 
     BAND = False                       # the page's band names its keys
 
-    def __init__(self, ws, names, tab, build):
+    def __init__(self, ws, names, tab, build, host=None):
         self.ws = ws
         self._NAMES = names            # injected, not imported back from console.py (a cycle)
         self.tab = tab
         self._build = build
         self.page = None               # the page's engine, made at its first use
-        self._host = _ui_draw.AppHost("editor_" + tab, self)
+        self._host = host if host is not None else _ui_draw.AppHost("editor_" + tab, self)
         self._shown = None             # the values handed to the page's sync last
         self._rect = None              # the content rect, as a tuple drawn with
         self._due = None               # a hook the next draw runs (the keys' new stop)
@@ -256,10 +256,14 @@ class PageHost:
 
 class ViewHost(PageHost):
     """A view tab's page host (`PageHost`): `layout` its `ViewLayout`
-    class."""
+    class. One a console, made again per Editor visit on a handheld
+    (`Workstation.release_editor`), over the console's one host for its
+    tab (`ui_host.kept_host`)."""
 
     def __init__(self, ws, names, tab, build, layout):
-        PageHost.__init__(self, ws, names, tab, build)
+        PageHost.__init__(self, ws, names, tab, build,
+                          _ui_draw.kept_host(ws.kept_hosts, "editor_" + tab, "editor_" + tab,
+                                             self))
         self._layout = layout
         self._view_r = None            # the view's rect as the page placed it last
         self.brush_page = 0            # the first sprite on the brushes' page
