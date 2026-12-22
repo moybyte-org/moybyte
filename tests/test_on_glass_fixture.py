@@ -482,3 +482,17 @@ def test_a_reply_is_the_line_its_token_heads_never_one_that_contains_it():
 ])
 def test_heads(line, token, want):
     assert p4_autotest.heads(line, token) is want
+
+
+def test_a_check_is_held_to_what_it_added_not_to_where_the_console_rests():
+    left = on_glass.left_over
+    assert left(["launcher"], ["launcher", "desk"]) == []
+    assert left(["launcher", "desk"], ["launcher"]) == []
+    assert left(["launcher", "desk", "settings"], ["launcher", "desk"]) == []
+    assert left(["launcher", "desk"], ["launcher", "desk", "settings"]) == ["settings"]
+    assert left(["launcher", "desk", "settings"],
+                ["launcher", "desk", "settings", "projects"]) == ["projects"]
+    assert left([], ["web"]) == ["web"]
+    assert left(["web"], []) == []
+    assert left(["ssh"], ["ssh"]) == []
+    assert left(None, None) == []

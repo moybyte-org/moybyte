@@ -188,7 +188,9 @@ def _about(word):
     sig, words = engine().info(word, k, _host[0].lang())
     s.cand_sig = sig if sig != word else ""
     s.cand_doc = words
-    s.cand_about = (words + " \u00b7 " + s.cand_sig) if words and s.cand_sig else words or s.cand_sig
+    import code_complete as _cc
+    short = _cc.short_sig(s.cand_sig)
+    s.cand_about = (words + " \u00b7 " + short) if words and short else words or short
 
 
 def complete_open():
