@@ -368,8 +368,10 @@ THE CODE is the authority; what it rests on:
   patches its own code in place (gpSP's block links, self-modifying games)
   needs no call of its own to write: its store is the turn, and its publish
   the turn back. Each turn reaches the other core before the call or the
-  store goes on: when that core holds the process's windows, an IPC
-  interrupts it, and its way back into U-mode reloads them. A row's argument
+  store goes on: when that core is in U-mode in the process (its mark,
+  `moy_u_in`), an IPC interrupts it, and its way back in reloads its
+  windows; when it is not, nothing is waited for, since its way in sees the
+  turn. A row's argument
   check sees the mapping as it stands, so a row never writes published code.
 - **A trapped access is judged by the mapping as it is now**, whole, in one
   hold of the lock (`moy_u_access`): the other core may have turned it since

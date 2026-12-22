@@ -35,7 +35,7 @@
 // next publish, so a JIT patches its code in place and publishes the patch.
 // A fetch from it while it is RW ends the process as any fetch outside the
 // process's code. Each turn bumps the process's gen, and when the other core
-// holds the process's windows it is interrupted (an IPC) before the turn's
+// is in U-mode in the process (WHO IS IN U-MODE) it is interrupted (an IPC) before the turn's
 // call or store goes on: every way back into U-mode reloads the windows of a
 // moved gen, so neither core keeps the old permission past the turn.
 //
@@ -130,6 +130,18 @@ static inline int moy_u_code_set(moy_u_proc_t *p, uint32_t lo, int rx) {
         }
     }
     return -1;
+}
+
+// WHO IS IN U-MODE. A core's mark names the process it runs in U-mode: set on
+// the way in (moy_u_in_enter), cleared by every trap and interrupt out
+// (moy_umode.S's save_u). A turn reads the other core's in the hold of the
+// lock that turns the extent, and waits for that core only if it is there.
+// The way in marks and looks at `gen` in one hold too, so a core on its way
+// either is marked before the turn, and is waited for, or sees the turn's gen
+// and reloads. Whether the windows loaded at `seen` are behind:
+static inline int moy_u_in_enter(const moy_u_proc_t **mark, const moy_u_proc_t *p, uint32_t seen) {
+    *mark = p;
+    return p->gen != seen;
 }
 
 // What a trapped access of `want` at `addr` is, decided whole in one hold of

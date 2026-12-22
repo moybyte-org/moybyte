@@ -150,24 +150,28 @@ def test_the_other_extents_never_turn(run):
 # access decided by the header's moy_u_access. A core's step is what the
 # other can come between: an access against its loaded window (a trap where
 # the window forbids it), the trap's decision (one hold of the lock), and the
-# way back to U-mode (its windows reloaded where the generation moved). A
-# turn's or a publish's IPC goes on once the other core is not in a trap with
-# interrupts off, and reloads that core where it stands in U-mode.
+# way back to U-mode (its mark set and the generation looked at in one hold,
+# its windows reloaded where that moved). A turn or a publish reads the other
+# core's mark in its own hold and waits by IPC only where it is set: the IPC
+# goes on once that core is not in a trap with interrupts off, and takes it
+# out of U-mode and back in.
 
 RACE = r"""
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "moy_umode.h"
 
 #define LO 0x40000u
-#define TRAPS_MAX 32
+#define TRAPS_MAX 100
 
-enum { USER, TRAP, BACK, IPC };
+enum { USER, TRAP, BACK, IPC, LATE };
 
 typedef struct {
     const char *at;             // the program left: S store, P publish, F fetch
-    int state, traps, publishing;
+    int state, traps, publishing, wait, behind;
+    const moy_u_proc_t *in;     // its mark
     uint32_t slot, perm, seen;  // the window loaded, and at which generation
 } core_t;
 
@@ -177,10 +181,17 @@ typedef struct {
 } world_t;
 
 static int g_blind;             // the rule broken: a core told it is current
-static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most;
+static int g_late;              // the way in broken: it looks, then marks
+static moy_u_proc_t g_me;       // what a mark names (the world is copied)
+static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most, g_skips;
 
+// The way into U-mode: the header's own, the mark over a name that outlives
+// the world's copies.
 static void reload(world_t *w, core_t *c) {
-    if (c->seen != w->p.gen) {
+    const moy_u_proc_t *mark;
+    int behind = moy_u_in_enter(&mark, &w->p, c->seen);
+    c->in = &g_me;
+    if (behind) {
         c->slot = c->perm = 0;
         c->seen = w->p.gen;
     }
@@ -201,12 +212,15 @@ static void step(world_t w, int i) {
         if (*c->at == 'P') {
             moy_u_code_set(&w.p, LO, 1);
             c->publishing = 1;
+            c->in = NULL;
+            c->wait = o->in == &g_me;
             c->state = IPC;
             break;
         }
         want = wants(*c->at);
         if (c->slot != LO || !(c->perm & want)) {
             c->state = TRAP;
+            c->in = NULL;
             if (++c->traps > TRAPS_MAX) {
                 g_hang++;
                 return;
@@ -241,13 +255,15 @@ static void step(world_t w, int i) {
             c->slot = got.lo;
             c->perm = got.perm;
         }
+        c->wait = r == MOY_U_TURN && o->in == &g_me;
         c->state = r == MOY_U_TURN ? IPC : BACK;
         break;
     }
     case IPC:
-        if (o->state == USER) {
+        if (c->wait && o->state == USER) {
             reload(&w, o);
         }
+        g_skips += !c->wait;
         if (c->publishing) {
             c->publishing = 0;
             c->at++;
@@ -255,7 +271,21 @@ static void step(world_t w, int i) {
         c->state = BACK;
         break;
     case BACK:
+        if (g_late) {
+            const moy_u_proc_t *mark;
+            c->behind = moy_u_in_enter(&mark, &w.p, c->seen);
+            c->state = LATE;
+            break;
+        }
         reload(&w, c);
+        c->state = USER;
+        break;
+    case LATE:
+        if (c->behind) {
+            c->slot = c->perm = 0;
+            c->seen = w.p.gen;
+        }
+        c->in = &g_me;
         c->state = USER;
         break;
     }
@@ -270,7 +300,37 @@ static int done(const core_t *c) {
     return *c->at == 0 && c->state == USER;
 }
 
+// A world met before is not walked again: what the rules read of it, `gen`
+// only as each core's distance from it.
+#define SEEN_MAX (1u << 22)
+static uint64_t *g_met;
+
+static int met(const world_t *w) {
+    uint64_t k = w->p.ext[0].perm;
+    for (int i = 0; i < 2; i++) {
+        const core_t *c = &w->c[i];
+        uint32_t back = w->p.gen - c->seen;
+        k = k << 28 | (uint64_t)strlen(c->at) << 25 | (uint64_t)c->state << 22
+            | (uint64_t)c->publishing << 21 | (uint64_t)c->wait << 20 | (uint64_t)c->behind << 19
+            | (uint64_t)(c->in != NULL) << 18 | (uint64_t)(c->slot != 0) << 17
+            | (uint64_t)c->perm << 13 | (uint64_t)(back > 15 ? 15 : back) << 9
+            | (uint64_t)c->traps;
+    }
+    for (uint64_t h = k * 0x9e3779b97f4a7c15u >> 42;; h = (h + 1) % SEEN_MAX) {
+        if (g_met[h] == k) {
+            return 1;
+        }
+        if (g_met[h] == 0) {
+            g_met[h] = k;
+            return 0;
+        }
+    }
+}
+
 static void go(world_t w) {
+    if (met(&w)) {
+        return;
+    }
     if (done(&w.c[0]) && done(&w.c[1])) {
         g_ends++;
         return;
@@ -279,7 +339,8 @@ static void go(world_t w) {
     for (int i = 0; i < 2; i++) {
         // an IPC waits out the other core's trap, whose interrupts are off
         if (done(&w.c[i])
-            || (w.c[i].state == IPC && (w.c[!i].state == TRAP || w.c[!i].state == BACK))) {
+            || (w.c[i].state == IPC && w.c[i].wait
+                && (w.c[!i].state == TRAP || w.c[!i].state == BACK || w.c[!i].state == LATE))) {
             continue;
         }
         ran = 1;
@@ -295,17 +356,20 @@ int main(int argc, char **argv) {
     // `blind`. Each core has the mapping loaded as it stands.
     world_t w;
     memset(&w, 0, sizeof w);
+    g_met = calloc(SEEN_MAX, sizeof *g_met);
     int rx = strcmp(argv[1], "rx") == 0;
     w.p.ext[w.p.n++] = (moy_u_ext_t){LO, 0x80000u, MOY_U_CODE | MOY_U_R | (rx ? MOY_U_X : MOY_U_W)};
     for (int i = 0; i < 2; i++) {
         w.c[i].at = argv[2 + i];
         w.c[i].slot = LO;
         w.c[i].perm = w.p.ext[0].perm;
+        w.c[i].in = &g_me;
     }
-    g_blind = argc > 4;
+    g_blind = argc > 4 && strcmp(argv[4], "blind") == 0;
+    g_late = argc > 4 && strcmp(argv[4], "late") == 0;
     go(w);
-    printf("%lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale, g_hang,
-           g_most);
+    printf("%lu %lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale,
+           g_hang, g_most, g_skips);
     return 0;
 }
 """
@@ -322,7 +386,8 @@ def race(tmp_path_factory):
 
     def go(*args):
         out = subprocess.run([str(exe), *args], capture_output=True, text=True, check=True).stdout
-        return dict(zip(("ends", "kills", "both", "wrong", "stale", "hang", "most"),
+        return dict(zip(("ends", "kills", "both", "wrong", "stale", "hang", "most",
+                         "skips"),
                         (int(x) for x in out.split())))
     return go
 
@@ -360,3 +425,18 @@ def test_the_model_sees_the_lost_turn(race):
     # an access the mapping allows: what the generation is there to tell
     r = race("rx", "S", "S", "blind")
     assert r["wrong"] > 0 and r["hang"] == 0, r
+
+
+def test_a_turn_waits_only_for_a_core_in_u_mode(race):
+    # the other core trapped at the turn: it is not waited for, and its way
+    # back in sees the turn (_held: no core runs what the other may write)
+    r = race("rx", "SP", "SP")
+    _held(r)
+    assert r["skips"] > 0, r
+
+
+def test_the_model_sees_a_way_in_that_marks_after_it_looks(race):
+    # a turn between the look and the mark waits for nobody, and the core
+    # goes in on the windows the turn left behind
+    r = race("rx", "SPF", "SP", "late")
+    assert r["stale"] > 0, r

@@ -133,7 +133,9 @@ static IRAM_ATTR int slots_of(const moy_u_proc_t *p) {
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static DRAM_ATTR uint32_t s_id[CORES], s_gen[CORES], s_next[CORES];
 static DRAM_ATTR uint32_t s_slot_lo[CORES][SLOTS];
-static DRAM_ATTR const moy_u_proc_t *s_proc[CORES];     // whose windows a core holds
+// The process each core runs in U-mode (moy_umode.h, WHO IS IN U-MODE);
+// save_u clears its own core's.
+DRAM_ATTR const moy_u_proc_t *moy_u_in[CORES];
 
 static IRAM_ATTR void addr_set(int i, uint32_t v) {
     switch (i) {
@@ -190,7 +192,6 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
         cfg_set(TEXT_ENTRY + 1, PMP_TOR | PMP_R | PMP_X);
     }
     s_id[core] = s->id;
-    s_proc[core] = p;
     s_gen[core] = p->gen;
     s_next[core] = 0;
     for (int k = 0; k < SLOTS; k++) {
@@ -200,12 +201,14 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
 
 // A trapped access decided (moy_u_access), its extent put in the next slot
 // where that is all it lacked.
-static IRAM_ATTR int window_fault(const moy_u_space_t *s, int core, uint32_t addr, uint32_t perm) {
+static IRAM_ATTR int window_fault(const moy_u_space_t *s, int core, uint32_t addr, uint32_t perm,
+                                  int *wait) {
     moy_u_proc_t *p = s->proc;
     moy_u_ext_t x = {0, 0, 0};
     int n = slots_of(p);
     portENTER_CRITICAL_SAFE(&s_mux);
     int r = moy_u_access(p, addr, perm, s_slot_lo[core], n, s->slo, s_gen[core], &x);
+    *wait = r == MOY_U_TURN ? code_wait_for(p) : -1;
     portEXIT_CRITICAL_SAFE(&s_mux);
     if (r != MOY_U_LOAD) {
         return r;
@@ -255,25 +258,31 @@ static void nothing(void *arg) {
     (void)arg;
 }
 
-static void code_other_core(moy_u_proc_t *p) {
+// The core to wait for after a turn of p, read in the turn's hold of the lock:
+// -1 for none.
+static IRAM_ATTR int code_wait_for(const moy_u_proc_t *p) {
 #if !CONFIG_FREERTOS_UNICORE
     int other = !esp_cpu_get_core_id();
-    if (__atomic_load_n(&s_proc[other], __ATOMIC_ACQUIRE) == p) {
-        esp_ipc_call_blocking(other, nothing, NULL);
-        __atomic_add_fetch(&p->turns[2], 1u, __ATOMIC_RELAXED);
-    }
+    return moy_u_in[other] == p ? other : -1;
 #else
     (void)p;
+    return -1;
 #endif
+}
+
+static void code_other_core(moy_u_proc_t *p, int other) {
+    if (other >= 0) {
+        esp_ipc_call_blocking((uint32_t)other, nothing, NULL);
+        __atomic_add_fetch(&p->turns[2], 1u, __ATOMIC_RELAXED);
+    }
 }
 
 int moy_u_publish(moy_u_proc_t *p, uint32_t lo) {
     portENTER_CRITICAL_SAFE(&s_mux);
     int r = moy_u_code_set(p, lo, 1);
+    int other = r == 0 ? code_wait_for(p) : -1;
     portEXIT_CRITICAL_SAFE(&s_mux);
-    if (r == 0) {
-        code_other_core(p);
-    }
+    code_other_core(p, other);
     return r;
 }
 
@@ -429,7 +438,10 @@ IRAM_ATTR void moy_u_return(uint32_t *f) {
         moy_os_u_park(s);
     }
     int core = esp_cpu_get_core_id();
-    if (s_id[core] != s->id || s_gen[core] != s->proc->gen) {
+    portENTER_CRITICAL_SAFE(&s_mux);
+    int behind = moy_u_in_enter(&moy_u_in[core], s->proc, s_gen[core]);
+    portEXIT_CRITICAL_SAFE(&s_mux);
+    if (behind || s_id[core] != s->id) {
         windows_load(s, core);
     }
     assist_debug_ll_sp_spill_monitor_disable((uint32_t)core);
@@ -460,14 +472,15 @@ IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t
     if (code == 2 && moy_u_fpu_lazy(mtval, ill, RV_READ_CSR(mstatus))) {
         return 1;
     }
+    int wait = -1;
     uint32_t want = code == 1 ? MOY_U_X : code == 5 ? MOY_U_R : code == 7 ? MOY_U_W : 0;
-    int r = want ? window_fault(s, core, code == 1 ? f[0] : mtval, want) : MOY_U_FAULT;
+    int r = want ? window_fault(s, core, code == 1 ? f[0] : mtval, want, &wait) : MOY_U_FAULT;
     if (r == MOY_U_TURN) {
         // The trap closed first and no lock held, as a row's is, for the
         // IPC's wait: the other core may be trapping on this mapping too.
         guard_on(uctx_of(f));
         moy_u_close(1);
-        code_other_core(s->proc);
+        code_other_core(s->proc, wait);
     }
     if (r != MOY_U_FAULT) {
         return 0;
