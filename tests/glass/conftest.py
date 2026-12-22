@@ -181,8 +181,10 @@ def left_as_found(request):
     stack as it found them: the suite shares one board, and a check that
     left the browser console holding the radio failed every later check
     that read it. The check that leaked fails at its teardown, naming what
-    it left; the next check is held to what it finds."""
-    if "board" not in request.fixturenames:
+    it left; the next check is held to what it finds. The start probe goes
+    without: a state read leaves garbage its heap line would count."""
+    if ("board" not in request.fixturenames
+            or request.node.name == "test_perf_start_probe"):
         yield
         return
     b = request.getfixturevalue("board")

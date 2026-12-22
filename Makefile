@@ -313,6 +313,9 @@ host-mpy-cross:
 	@$(PYTHON) tools/patch_fatfs_lfn.py $(UNIX_MP_SRC)
 # A FAT file's close is final, as on every board (tools/patch_fatfs_close.py).
 	@$(PYTHON) tools/patch_fatfs_close.py $(UNIX_MP_SRC)
+# A FAT listing skips a name that is not text, as on every board with a card
+# (tools/patch_fatfs_names.py).
+	@$(PYTHON) tools/patch_fatfs_names.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)

@@ -4,6 +4,7 @@ kinds (`uitree_c.CEditorEngine`) hosting an app built from tabs, a text
 editor, a find strip, a popover hung from the caret and panes, on every
 size the shell goldens draw."""
 
+import gc
 import sys
 from pathlib import Path
 
@@ -249,6 +250,7 @@ def test_a_word_typed_in_a_long_file_copies_its_line_never_the_file():
     line = "value = compute(alpha, beta)  # a line of code as long as most\n"
     d = _buf(line * 600)
     d.goto_row(300, 4)
+    gc.collect()                        # no earlier test's buffer is freed inside the reading
     live = moy_uitree.mem()[0]
     moy_uitree.peak_reset()
     for ch in "word":

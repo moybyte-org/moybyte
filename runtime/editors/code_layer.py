@@ -532,7 +532,7 @@ class CodeLayer(Layer):
             if tool == "sel" and s.select:
                 word = "Stop selecting"
             elif tool == "gutter":
-                word = "Hide line numbers" if s.gutter_on else "Show line numbers"
+                word = "Hide numbers" if s.gutter_on else "Show numbers"
             rows.append(("item", word.upper(), _Tool(ws, tool), icon, word))
         at = self.box("tools_menu") if touch else None
         if at is not None:

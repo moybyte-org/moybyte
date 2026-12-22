@@ -48,8 +48,14 @@ moybyte_patch_gc_ptr_bounds
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 moybyte_patch_fatfs_lfn
 moybyte_patch_fatfs_close
+# A listing skips a name that is not text: every board that carries FAT
+# takes it (tools/patch_fatfs_names.py).
+moybyte_patch_fatfs_names
 moybyte_patch_import_cache
 moybyte_patch_map_load
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
