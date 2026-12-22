@@ -22,7 +22,9 @@ big request never grown the heap.
 With MOYBYTE_GC_GROW_GAP defined too, the page a heap free only in pieces
 grows by (tools/patch_gc_grow_step.py) is kept the same way for requests of a
 32nd of it, 2 KB, or more: the small ones have the pieces, and a T-Deck's
-session left 700 of them in each of its two pages, held for good.
+session left 700 of them in each of its two pages, held for good. Pages are an
+advance on the step: a heap that fills beside some grows by the step less them,
+so it holds what it would have held without them.
 
 Applied by `moybyte_patch_gc_solo` in tools/esp32_build_lib.sh, and by
 `make host-mpy-cross` for the boards' object model (the unix build that
@@ -79,6 +81,14 @@ HUNKS = [
      "    else if (total_heap == (size_t)(MOYBYTE_GC_GROW_GAP)\n"
      "             && failed_alloc >= (size_t)(MOYBYTE_GC_GROW_GAP) / 32) {\n"
      "        moybyte_gc_min_next = (size_t)(MOYBYTE_GC_GROW_GAP) / 32;\n"
+     "    } else if (total_heap == (size_t)(MOYBYTE_GC_GROW_MAX)) {\n"
+     "        // Such areas are an advance on the step: a full heap's is less by them.\n"
+     "        for (mp_state_mem_area_t *a = &MP_STATE_MEM(area); a != NULL; a = NEXT_AREA(a)) {\n"
+     "            if (a->moybyte_gc_min == (size_t)(MOYBYTE_GC_GROW_GAP) / 32\n"
+     "                && total_heap > (size_t)(MOYBYTE_GC_GROW_GAP)) {\n"
+     "                total_heap -= (size_t)(MOYBYTE_GC_GROW_GAP);\n"
+     "            }\n"
+     "        }\n"
      "    }\n"
      "    #endif\n"
      "    #endif\n"

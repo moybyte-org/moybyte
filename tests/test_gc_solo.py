@@ -169,6 +169,12 @@ for n in range(200):                # reads, each dropped before the next
     ctx = None
 gc.collect()
 print("LEFT", free() + gc.mem_alloc() - was)
+print("FULL", file=sys.stderr)
+ctx = bytearray(60000)
+top = gc.mem_free()
+while gc.mem_free() <= top:         # the pieces filled, until it grows again
+    top = gc.mem_free()
+    small.append(chunk())
 '''
 
 
@@ -197,13 +203,21 @@ def test_small_objects_made_beside_a_page_leave_it_when_its_big_ones_die(tmp_pat
     assert "PAGES 0" in done.stdout.splitlines(), done.stdout
 
 
+def test_a_heap_that_fills_beside_a_page_grows_by_the_step_less_it(tmp_path):
+    """A page and then the step were 64 KB more than the step alone, which a
+    heap whose first growth was the step would hold (#389)."""
+    done = _holes_run(tmp_path, hold=300 * KIB)
+    grown = done.stderr.split("FULL\n")[1].splitlines()
+    assert grown == ["GROWTH %d" % GAP, "GROWTH %d" % (STEP - GAP)], grown
+
+
 def test_transients_past_the_free_pieces_grow_the_heap_once(tmp_path):
     """Reads of 60,000 bytes on a heap whose free pieces are smaller: the
     collect a read makes keeps the emptied area for that read, where giving
     it back grew it again at every one (#389). The session's own collect
     then gives it back."""
     done = _holes_run(tmp_path, hold=300 * KIB)
-    grown = done.stderr.split("READS\n")[1].splitlines()
+    grown = done.stderr.split("READS\n")[1].split("FULL\n")[0].splitlines()
     assert grown == ["GROWTH %d" % GAP], grown
     assert "LEFT 0" in done.stdout.splitlines(), done.stdout
 
