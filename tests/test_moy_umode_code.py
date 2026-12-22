@@ -46,7 +46,9 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "publish") == 0) {
             r = moy_u_code_set(&p, a, 1);
         } else if (strcmp(argv[i], "store") == 0) {
-            r = moy_u_code_store(&p, a);
+            moy_u_ext_t got = {0, 0, 0};
+            const uint32_t none[1] = {0};
+            r = moy_u_access(&p, a, MOY_U_W, none, 1, 0, p.gen, &got) == MOY_U_TURN;
         }
         printf("%d", r);
         for (uint32_t k = 0; k < p.n; k++) {
@@ -116,8 +118,8 @@ def test_publish_and_store_take_turns_and_never_hold_w_and_x(run):
 
 
 def test_a_store_into_code_that_is_writable_already_is_no_turn(run):
-    # the store faulted for another reason (its window not loaded is
-    # window_fault's, before this): the fault stands
+    # its window is all it lacks (LOAD), or a turn the core has not seen
+    # (RETRY): the race below holds which
     _, _, s = run(("publish", CODE_MAP[0]), ("store", CODE_MAP[0]), ("store", CODE_MAP[0]))
     assert s["r"] == 0 and s["gen"] == 2 and s["turns"] == (1, 1)
 
@@ -141,3 +143,221 @@ def test_only_an_extent_published_by_its_start_turns(run):
 def test_the_other_extents_never_turn(run):
     rows = run(("publish", CODE_MAP[0]), ("store", CODE_MAP[0] + 4), ("publish", CODE_MAP[0]))
     assert all(s["data"] == R | W and s["stack"] == R | W for s in rows)
+
+
+# -- both cores at once --------------------------------------------------------
+#
+# Every interleaving of two cores' short programs over one mapping, each
+# access decided by the header's moy_u_access. A core's step is what the
+# other can come between: an access against its loaded window (a trap where
+# the window forbids it), the trap's decision (one hold of the lock), and the
+# way back to U-mode (its windows reloaded where the generation moved). A
+# turn's or a publish's IPC goes on once the other core is not in a trap with
+# interrupts off, and reloads that core where it stands in U-mode.
+
+RACE = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "moy_umode.h"
+
+#define LO 0x40000u
+#define TRAPS_MAX 32
+
+enum { USER, TRAP, BACK, IPC };
+
+typedef struct {
+    const char *at;             // the program left: S store, P publish, F fetch
+    int state, traps, publishing;
+    uint32_t slot, perm, seen;  // the window loaded, and at which generation
+} core_t;
+
+typedef struct {
+    moy_u_proc_t p;
+    core_t c[2];
+} world_t;
+
+static int g_blind;             // the rule broken: a core told it is current
+static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most;
+
+static void reload(world_t *w, core_t *c) {
+    if (c->seen != w->p.gen) {
+        c->slot = c->perm = 0;
+        c->seen = w->p.gen;
+    }
+}
+
+static uint32_t wants(char op) {
+    return op == 'F' ? MOY_U_X : MOY_U_W;
+}
+
+static void go(world_t w);
+
+static void step(world_t w, int i) {
+    core_t *c = &w.c[i], *o = &w.c[!i];
+    moy_u_ext_t got = {0, 0, 0};
+    uint32_t want;
+    switch (c->state) {
+    case USER:
+        if (*c->at == 'P') {
+            moy_u_code_set(&w.p, LO, 1);
+            c->publishing = 1;
+            c->state = IPC;
+            break;
+        }
+        want = wants(*c->at);
+        if (c->slot != LO || !(c->perm & want)) {
+            c->state = TRAP;
+            if (++c->traps > TRAPS_MAX) {
+                g_hang++;
+                return;
+            }
+            break;
+        }
+        // the access happens: the other core, in U-mode, holds the mapping
+        // no other way than this one does (a fetch between a turn and its
+        // IPC is fine: the store that turned it waits, no byte written yet)
+        if (o->state == USER && o->slot == LO
+            && (o->perm & (want == MOY_U_X ? MOY_U_W : MOY_U_X))) {
+            g_stale++;
+        }
+        if ((unsigned long)c->traps > g_most) {
+            g_most = (unsigned long)c->traps;
+        }
+        c->traps = 0;
+        c->at++;
+        break;
+    case TRAP: {
+        want = wants(*c->at);
+        uint32_t perm = w.p.ext[0].perm;
+        int r = moy_u_access(&w.p, LO, want, &c->slot, 1, 0, g_blind ? w.p.gen : c->seen, &got);
+        if (r == MOY_U_FAULT) {
+            g_kills++;
+            if ((perm & want) || want == MOY_U_W) {
+                g_wrong++;      // the mapping allows it, or a turn would
+            }
+            return;
+        }
+        if (r == MOY_U_LOAD) {
+            c->slot = got.lo;
+            c->perm = got.perm;
+        }
+        c->state = r == MOY_U_TURN ? IPC : BACK;
+        break;
+    }
+    case IPC:
+        if (o->state == USER) {
+            reload(&w, o);
+        }
+        if (c->publishing) {
+            c->publishing = 0;
+            c->at++;
+        }
+        c->state = BACK;
+        break;
+    case BACK:
+        reload(&w, c);
+        c->state = USER;
+        break;
+    }
+    if ((c->perm & (MOY_U_W | MOY_U_X)) == (MOY_U_W | MOY_U_X)
+        || (w.p.ext[0].perm & (MOY_U_W | MOY_U_X)) == (MOY_U_W | MOY_U_X)) {
+        g_both++;
+    }
+    go(w);
+}
+
+static int done(const core_t *c) {
+    return *c->at == 0 && c->state == USER;
+}
+
+static void go(world_t w) {
+    if (done(&w.c[0]) && done(&w.c[1])) {
+        g_ends++;
+        return;
+    }
+    int ran = 0;
+    for (int i = 0; i < 2; i++) {
+        // an IPC waits out the other core's trap, whose interrupts are off
+        if (done(&w.c[i])
+            || (w.c[i].state == IPC && (w.c[!i].state == TRAP || w.c[!i].state == BACK))) {
+            continue;
+        }
+        ran = 1;
+        step(w, i);
+    }
+    if (!ran) {
+        g_hang++;
+    }
+}
+
+int main(int argc, char **argv) {
+    // argv: the mapping's perm at the start (rx, rw), each core's program,
+    // `blind`. Each core has the mapping loaded as it stands.
+    world_t w;
+    memset(&w, 0, sizeof w);
+    int rx = strcmp(argv[1], "rx") == 0;
+    w.p.ext[w.p.n++] = (moy_u_ext_t){LO, 0x80000u, MOY_U_CODE | MOY_U_R | (rx ? MOY_U_X : MOY_U_W)};
+    for (int i = 0; i < 2; i++) {
+        w.c[i].at = argv[2 + i];
+        w.c[i].slot = LO;
+        w.c[i].perm = w.p.ext[0].perm;
+    }
+    g_blind = argc > 4;
+    go(w);
+    printf("%lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale, g_hang,
+           g_most);
+    return 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def race(tmp_path_factory):
+    d = tmp_path_factory.mktemp("umode_race")
+    src = d / "race.c"
+    src.write_text(RACE)
+    exe = d / "race"
+    subprocess.run([CC, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(HEADER_DIR),
+                    "-o", str(exe), str(src)], check=True)
+
+    def go(*args):
+        out = subprocess.run([str(exe), *args], capture_output=True, text=True, check=True).stdout
+        return dict(zip(("ends", "kills", "both", "wrong", "stale", "hang", "most"),
+                        (int(x) for x in out.split())))
+    return go
+
+
+def _held(r):
+    assert r["ends"] + r["kills"] > 0
+    assert (r["both"], r["wrong"], r["stale"], r["hang"]) == (0, 0, 0, 0), r
+
+
+@pytest.mark.parametrize("start", ["rx", "rw"])
+@pytest.mark.parametrize("a,b", [("S", "S"), ("S", "P"), ("SP", "SP"), ("SS", "PS"),
+                                 ("PSP", "SP"), ("SPS", "PSS")])
+def test_stores_and_publishes_on_both_cores_never_end_the_process(race, start, a, b):
+    r = race(start, a, b)
+    _held(r)
+    assert r["kills"] == 0, r
+
+
+@pytest.mark.parametrize("start", ["rx", "rw"])
+@pytest.mark.parametrize("a,b", [("F", "S"), ("F", "P"), ("FF", "SP"), ("PF", "SP"),
+                                 ("SPF", "SP")])
+def test_a_fetch_against_the_other_core_ends_only_where_the_code_is_unpublished(race, start, a, b):
+    # _held's `wrong`: every kill found the mapping RW when it was decided
+    _held(race(start, a, b))
+
+
+def test_a_fetch_beside_a_publish_alone_runs(race):
+    r = race("rx", "FF", "PP")
+    _held(r)
+    assert r["kills"] == 0, r
+
+
+def test_the_model_sees_the_lost_turn(race):
+    # told its windows are current, the core that lost the turn is killed on
+    # an access the mapping allows: what the generation is there to tell
+    r = race("rx", "S", "S", "blind")
+    assert r["wrong"] > 0 and r["hang"] == 0, r

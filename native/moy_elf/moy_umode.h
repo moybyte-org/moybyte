@@ -85,7 +85,8 @@ typedef struct {
     uint32_t vbase;             // the address of the module's vaddr 0
     volatile uint32_t gen;      // bumped when an extent goes or turns
     uint32_t code;              // it has published code (THE CODE)
-    uint32_t turns[2];          // THE CODE's turns since it started: to RX, to RW
+    uint32_t turns[3];          // THE CODE's turns since it started: to RX, to RW,
+                                // and those that waited on the other core
     uint32_t n;
     moy_u_ext_t ext[MOY_U_EXTENTS];
 } moy_u_proc_t;
@@ -138,16 +139,40 @@ static inline int moy_u_code_set(moy_u_proc_t *p, uint32_t lo, int rx) {
     return -1;
 }
 
-// A store's fault at `addr`: 1 when it lies in published code, which is RW
-// from now on; 0 when it does not, and the fault stands.
-static inline int moy_u_code_store(moy_u_proc_t *p, uint32_t addr) {
+// What a trapped access of `want` at `addr` is, decided whole in one hold of
+// the lock against the extents as they stand now, not as they stood when the
+// core trapped: the other core may have turned them between. `slots` are the
+// extents this core has loaded (`slo` its stack's), at generation `seen`.
+//   LOAD  allowed, and not loaded: *got goes in a slot.
+//   RETRY allowed, and loaded before a turn: the way back reloads.
+//   TURN  a store into published code, which is RW from now on: the other
+//         core is taken past it (with the lock let go) before the store retries.
+//   FAULT forbidden, or allowed by windows that are current (an access across
+//         an extent's edge). So a RETRY always spends a turn of `gen`, and an
+//         access no turn helps ends here, never in a loop.
+enum { MOY_U_FAULT, MOY_U_LOAD, MOY_U_RETRY, MOY_U_TURN };
+static inline __attribute__((always_inline)) int moy_u_access(moy_u_proc_t *p, uint32_t addr, uint32_t want,
+                               const uint32_t *slots, int n, uint32_t slo, uint32_t seen,
+                               moy_u_ext_t *got) {
     for (uint32_t i = 0; i < p->n; i++) {
+        if (addr < p->ext[i].lo || addr >= p->ext[i].hi || (p->ext[i].perm & want) != want) {
+            continue;
+        }
+        *got = p->ext[i];
+        int loaded = got->lo == slo;
+        for (int k = 0; k < n && !loaded; k++) {
+            loaded = slots[k] == got->lo;
+        }
+        return !loaded ? MOY_U_LOAD : p->gen != seen ? MOY_U_RETRY : MOY_U_FAULT;
+    }
+    for (uint32_t i = 0; want == MOY_U_W && i < p->n; i++) {
         if (addr >= p->ext[i].lo && addr < p->ext[i].hi
             && (p->ext[i].perm & (MOY_U_CODE | MOY_U_X)) == (MOY_U_CODE | MOY_U_X)) {
-            return moy_u_code_set(p, p->ext[i].lo, 0) == 0;
+            moy_u_code_set(p, p->ext[i].lo, 0);
+            return MOY_U_TURN;
         }
     }
-    return 0;
+    return MOY_U_FAULT;
 }
 
 // Extent `lo` published (moy_u_code_set's RX), the other core past it: 0, or

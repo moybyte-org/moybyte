@@ -371,8 +371,18 @@ THE CODE is the authority; what it rests on:
   store goes on: when that core holds the process's windows, an IPC
   interrupts it, and its way back into U-mode reloads them. A row's argument
   check sees the mapping as it stands, so a row never writes published code.
+- **A trapped access is judged by the mapping as it is now**, whole, in one
+  hold of the lock (`moy_u_access`): the other core may have turned it since
+  the trap. Allowed now, it retries; the retry needs a turn this core had
+  not seen, so an access no turn helps ends as a fault, never in a loop. The
+  IPC waits with the lock let go and the trap closed.
+  `tests/test_moy_umode_code.py` walks every interleaving of two cores.
 - **What a turn costs** is a trap and, with a thread of the process on the
-  other core, an IPC; `moy_u_proc_t`'s `turns` counts each way.
+  other core, an IPC; `moy_u_proc_t`'s `turns` counts each way and the
+  turns that waited on the other core (`moy_elf.info(pid)`'s last three).
+  A command's threads all run on one core, a game's lanes on either: the
+  glass check that both cores turn one mapping at once is a game's
+  (`tests/fixtures/elf/elf_code_race.moy`).
 - **A process that holds code reads `cycle`** in U-mode (mcounteren.CY,
   loaded with its windows): gpSP's RV32 JIT times its translations by it
   outside its benchmarks. Every other process traps on it as before.

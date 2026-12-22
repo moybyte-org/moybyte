@@ -686,7 +686,7 @@ def elf_publishes_code(board, board_dir):
     got = _sh(board, "elf.wild/wild code %d" % n, timeout=120)
     took = _time.monotonic() - t0
     assert got == (0, ["ok %d" % n]), got
-    assert _sh(board, "elf.wild/wild code_race 2000", timeout=120) == (0, ["ok race"])
+    assert _sh(board, "elf.wild/wild code_race 50", timeout=60) == (0, ["ok race"])
     assert _sh(board, "elf.wild/wild code_wx", timeout=60) == (0, ["11"])
     for mode in ("code_unpublished", "code_cross"):
         f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
@@ -697,9 +697,48 @@ def elf_publishes_code(board, board_dir):
         assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped"
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+    race = elf_code_race(board, board_dir, chip, signed)
     _elf_healthy(board, "the code runs")
-    print("\nELF %s code: %d rounds of store, publish and call in %.2f s (shell included)"
-          % (chip, n, took))
+    print("\nELF %s code: %d rounds of store, publish and call in %.2f s (shell included);"
+          " the race's turns to RX, to RW, and waits on the other core: %s"
+          % (chip, n, took, race))
+
+
+def elf_code_race(board, board_dir, chip, signed):
+    """The Code Race game (a command's threads share one core, a game's lanes
+    take either): its two lanes store into one mapping and publish it at
+    once for 2000 rounds, each call answering its round's value, and some of
+    their turns wait on the other core. Its (to_rx, to_rw, cross)."""
+    import shutil
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_code_race.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_race_")
+    out = os.path.join(tmp, "elf_code_race.moy")
+    elf_cart.build(src, out, [chip], signed=signed)
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_code_race.moy")
+    board.pyval(RESCAN, timeout=60)
+    pm = ("(lambda a: (__import__('moycore').pmem_image(a), list(a)[:2])[1])"
+          "(__import__('array').array('i', bytearray(1024)))")
+    got = []
+
+    def _probe(b):
+        import time as _t
+        end = _t.monotonic() + 60
+        while _t.monotonic() < end:
+            cells = b.pyval(pm, timeout=30, strict=True)
+            if cells[0]:
+                break
+            _t.sleep(0.5)
+        got.append(cells)
+        got.append(b.pyval("__import__('moy_elf').info(ws.run.player.pid)[6:9]", strict=True))
+    _runs_clean(board, "Code Race", check=_probe)
+    assert got[0] == [1, 2000], got
+    assert got[1][2] > 0, ("no turn waited on the other core", got)
+    return tuple(got[1])
 
 
 def elf_runs_in_place(board, board_dir):

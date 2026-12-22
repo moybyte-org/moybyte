@@ -1964,6 +1964,7 @@ int moy_os_info(uint32_t pid, moy_os_info_t *out) {
     if (p->u != NULL) {
         out->to_rx = p->u->turns[0];
         out->to_rw = p->u->turns[1];
+        out->cross = p->u->turns[2];
     }
 #endif
     moy_os_unlock();

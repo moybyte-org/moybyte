@@ -198,30 +198,19 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
     }
 }
 
-// The extent holding addr with perm put in the next slot: false when none
-// does, or the one that does is loaded already (an access across its edge).
-static IRAM_ATTR bool window_fault(const moy_u_space_t *s, int core, uint32_t addr, uint32_t perm) {
-    const moy_u_proc_t *p = s->proc;
-    uint32_t lo = 0, hi = 0, got = 0;
-    portENTER_CRITICAL_SAFE(&s_mux);
-    for (uint32_t i = 0; i < p->n; i++) {
-        if (addr >= p->ext[i].lo && addr < p->ext[i].hi && (p->ext[i].perm & perm) == perm) {
-            lo = p->ext[i].lo;
-            hi = p->ext[i].hi;
-            got = p->ext[i].perm;
-            break;
-        }
-    }
-    portEXIT_CRITICAL_SAFE(&s_mux);
-    if (got == 0 || lo == s->slo) {
-        return false;
-    }
+// A trapped access decided (moy_u_access), its extent put in the next slot
+// where that is all it lacked.
+static IRAM_ATTR int window_fault(const moy_u_space_t *s, int core, uint32_t addr, uint32_t perm) {
+    moy_u_proc_t *p = s->proc;
+    moy_u_ext_t x = {0, 0, 0};
     int n = slots_of(p);
-    for (int k = 0; k < n; k++) {
-        if (s_slot_lo[core][k] == lo) {
-            return false;
-        }
+    portENTER_CRITICAL_SAFE(&s_mux);
+    int r = moy_u_access(p, addr, perm, s_slot_lo[core], n, s->slo, s_gen[core], &x);
+    portEXIT_CRITICAL_SAFE(&s_mux);
+    if (r != MOY_U_LOAD) {
+        return r;
     }
+    uint32_t lo = x.lo, hi = x.hi, got = x.perm;
     int k = (int)s_next[core];
     s_next[core] = (uint32_t)(k + 1) % (uint32_t)n;
     s_slot_lo[core][k] = lo;
@@ -230,7 +219,7 @@ static IRAM_ATTR bool window_fault(const moy_u_space_t *s, int core, uint32_t ad
     addr_set(e, lo >> 2);
     addr_set(e + 1, hi >> 2);
     cfg_set(e + 1, PMP_TOR | pmp_perm(got));
-    return true;
+    return MOY_U_LOAD;
 }
 
 int moy_u_add(moy_u_proc_t *p, uint32_t lo, uint32_t hi, uint32_t perm) {
@@ -266,11 +255,12 @@ static void nothing(void *arg) {
     (void)arg;
 }
 
-static void code_other_core(const moy_u_proc_t *p) {
+static void code_other_core(moy_u_proc_t *p) {
 #if !CONFIG_FREERTOS_UNICORE
     int other = !esp_cpu_get_core_id();
     if (__atomic_load_n(&s_proc[other], __ATOMIC_ACQUIRE) == p) {
         esp_ipc_call_blocking(other, nothing, NULL);
+        __atomic_add_fetch(&p->turns[2], 1u, __ATOMIC_RELAXED);
     }
 #else
     (void)p;
@@ -285,14 +275,6 @@ int moy_u_publish(moy_u_proc_t *p, uint32_t lo) {
         code_other_core(p);
     }
     return r;
-}
-
-// A store into published code: RW again (moy_umode.h, THE CODE).
-static IRAM_ATTR bool code_store(moy_u_proc_t *p, uint32_t addr) {
-    portENTER_CRITICAL_SAFE(&s_mux);
-    int r = moy_u_code_store(p, addr);
-    portEXIT_CRITICAL_SAFE(&s_mux);
-    return r != 0;
 }
 
 // The region of the process holding p with perm: its end, or 0.
@@ -478,23 +460,18 @@ IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t
     if (code == 2 && moy_u_fpu_lazy(mtval, ill, RV_READ_CSR(mstatus))) {
         return 1;
     }
-    if (code == 1 && window_fault(s, core, f[0], MOY_U_X)) {
-        return 0;
-    }
-    if ((code == 5 && window_fault(s, core, mtval, MOY_U_R))
-        || (code == 7 && window_fault(s, core, mtval, MOY_U_W))) {
-        return 0;
-    }
-#ifdef MOY_OS_EXEC
-    // The store retries once the other core is past the turn: the trap
-    // closed first, as a row's is, for the IPC's wait.
-    if (code == 7 && code_store(s->proc, mtval)) {
+    uint32_t want = code == 1 ? MOY_U_X : code == 5 ? MOY_U_R : code == 7 ? MOY_U_W : 0;
+    int r = want ? window_fault(s, core, code == 1 ? f[0] : mtval, want) : MOY_U_FAULT;
+    if (r == MOY_U_TURN) {
+        // The trap closed first and no lock held, as a row's is, for the
+        // IPC's wait: the other core may be trapping on this mapping too.
         guard_on(uctx_of(f));
         moy_u_close(1);
         code_other_core(s->proc);
+    }
+    if (r != MOY_U_FAULT) {
         return 0;
     }
-#endif
     guard_on(uctx_of(f));
     moy_u_close(1);
     moy_os_u_fault(s, f, code, f[0], code == 1 ? f[0] : mtval);

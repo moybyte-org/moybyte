@@ -374,7 +374,7 @@ typedef struct {
     uint32_t sockets;           // sockets open
     uint32_t mapped;            // bytes of its mappings
     uint32_t cpu_us;            // its wakes' cost, summed (wrapping)
-    uint32_t to_rx, to_rw;      // its code's turns (moy_umode.h, THE CODE): 0 without
+    uint32_t to_rx, to_rw, cross; // its code's turns (moy_umode.h, THE CODE): 0 without
 } moy_os_info_t;
 int moy_os_info(uint32_t pid, moy_os_info_t *out);
 
