@@ -25,6 +25,7 @@ _SIGS = (
                                      ctypes.c_char_p], ctypes.c_int),
     ("moy_screen_slot_lend", [ctypes.c_uint32, ctypes.c_int], None),
     ("moy_screen_slot_shown", [ctypes.c_uint32, ctypes.c_char_p], None),
+    ("moy_screen_slot_await", [ctypes.c_uint32, ctypes.c_uint32], ctypes.c_int),
 )
 SHOWN = 2
 PID = 7341
@@ -211,3 +212,20 @@ def test_a_lent_frame_taken_and_not_shown_is_copied_in_by_the_next_frame_call(sl
     finally:
         t.join(5)
         slot.moy_screen_slot_lend(PID, 0)
+
+
+def test_the_wait_alone_takes_the_present_of_a_frame_already_asked_for(slot):
+    """A frame call with no wait posts the message; moy_screen_slot_await is
+    its wait, later: the console's work in between runs beside the program's
+    frame. Its mask never says SENT: it posts nothing."""
+    assert not _frame(0)                    # the message, and no wait
+    assert slot.moy_screen_slot_await(PID, 0) == 0     # nothing presented: no SENT, no SHOWN
+    buf = ctypes.create_string_buffer(b"\x05" * 8, 8)
+    t, rc = _present_in_thread(slot, buf, 8)
+    try:
+        assert slot.moy_screen_slot_await(PID, 1000) & SHOWN
+    finally:
+        t.join(5)
+    assert rc == [0]
+    assert bytes(moy_evq.screen_pixels(PID)) == b"\x05" * 8
+    assert slot.moy_screen_slot_await(PID + 1, 0) < 0  # no such slot

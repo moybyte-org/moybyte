@@ -103,6 +103,10 @@ void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 #define MOY_SCREEN_SLOT_PAL_BYTES 512u  // a palette frame's colours
 int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                           const int32_t *in, int n_in, uint32_t max_ms);
+// The VM's task: the wait of a frame call alone, no message posted: up to
+// `max_ms` more for the present of a frame whose message a call with
+// `max_ms` 0 posted. Its mask (never SENT), or -ENODEV.
+int moy_screen_slot_await(uint32_t pid, uint32_t max_ms);
 // Any task: a hop of process `pid` queued (moy_vmq_hop): the frame call
 // waiting on its slot, if one has a slot, woken to serve it.
 void moy_screen_slot_kick(uint32_t pid);

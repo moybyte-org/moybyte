@@ -688,6 +688,13 @@ typedef struct {
     // goes back to the console. NULL: the front composes no view, and a run
     // that declares one stays the console's.
     bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
+    // The show `frame` left running past its fence comes to its end: what
+    // it queued has landed and is on its way to the glass. The front calls
+    // it once the cart's next frame is under way (a game's frame message
+    // posted: the wait is beside the game's work), before a compiled cart's
+    // next hook, and before the run leaves the front. NULL: `frame` leaves
+    // nothing running past `frame_fence`.
+    void (*frame_show)(void *ctx);
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);

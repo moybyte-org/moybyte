@@ -172,6 +172,13 @@ void moy_dsi_present(moy_dsi_t *d, bool stamp_kicked) {
     d->back ^= 1u;
 }
 
+void moy_dsi_show_game(moy_dsi_t *d) {
+    if (d->game_late) {
+        d->game_late = false;
+        moy_dsi_present_pending(d);
+    }
+}
+
 void moy_dsi_show_landed(moy_dsi_t *d) {
     const moy_dsi_ops_t *o = d->ops;
     if (d->nfbs >= 3 && d->npend && !queued_game(d)
@@ -183,7 +190,8 @@ void moy_dsi_show_landed(moy_dsi_t *d) {
 void moy_dsi_present_pending(moy_dsi_t *d) {
     const moy_dsi_ops_t *o = d->ops;
     if (d->nfbs >= 3) {
-        if (d->npend && queued_game(d)) {
+        bool late = d->game_late && o->ppa_done != NULL && !o->ppa_done(o->ctx);
+        if (d->npend && queued_game(d) && !late) {
             // The cart's next draw overwrites the composite's SOURCE: fence,
             // the frame's snapshot with it (a compiled cart's frame is read
             // from the cart's memory by both).
@@ -194,6 +202,7 @@ void moy_dsi_present_pending(moy_dsi_t *d) {
             }
             d->game_n++;
             d->game_us += o->ticks_us(o->ctx) - t0;
+            d->game_late = false;
         } else if (d->npend && (o->ppa_done == NULL || o->ppa_done(o->ctx))) {
             drain_pending(d);             // the sync is ~free once done
         }

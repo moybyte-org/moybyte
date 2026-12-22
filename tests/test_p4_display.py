@@ -408,6 +408,53 @@ def test_the_game_fence_waits_out_the_frames_snapshot_too(stepped, n):
         assert snaps == [1], "the game fence did not wait the snapshot, after the scale"
 
 
+def test_a_late_game_show_waits_beside_the_game_and_never_at_the_pre_frame_hook(stepped):
+    """A game frame scaled from the compositor's own copy reads no cart memory
+    (moy_present.h, A LATE GAME SHOW): the pre-frame hook leaves it queued while
+    its scale flies, and the front's show_game waits for it and shows it."""
+    dsi, ppa, ctx = build(done=False)
+    with ctx as mod:
+        stepped(mod)
+        comp = mod.P4Compositor()
+        comp._composite_pending = True
+        comp._game_late = True
+        comp.flush()
+        shown = list(dsi.shown)
+        comp.present_pending()
+        assert (ppa.syncs, comp.overlap_stats()[4]) == (0, 0), "the hook fenced a late show"
+        assert dsi.shown == shown and comp._pend3
+        comp.show_game()
+        assert ppa.syncs == 1 and comp._pend3 == [] and dsi.shown[-1] == 1
+        assert not comp._game_late
+        comp.show_game()                    # nothing late: nothing to wait for
+        assert ppa.syncs == 1
+
+
+def test_a_late_game_show_whose_scale_landed_is_shown_by_the_pre_frame_hook(stepped):
+    dsi, ppa, ctx = build(done=True)
+    with ctx as mod:
+        stepped(mod)
+        comp = mod.P4Compositor()
+        comp._composite_pending = True
+        comp._game_late = True
+        comp.flush()
+        comp.present_pending()
+        assert comp._pend3 == [] and dsi.shown[-1] == 1 and not comp._game_late
+
+
+def test_a_game_show_that_is_not_late_is_fenced_at_the_hook_whatever_flies(stepped):
+    """The frame scaled from the cart's memory: the cart's next draw would
+    overwrite the scale's source, so the hook waits."""
+    dsi, ppa, ctx = build(done=False)
+    with ctx as mod:
+        stepped(mod)
+        comp = mod.P4Compositor()
+        comp._composite_pending = True
+        comp.flush()
+        comp.present_pending()
+        assert ppa.syncs == 1 and comp._pend3 == [] and dsi.shown[-1] == 1
+
+
 def test_a_stamp_pending_never_blocks_and_is_no_game_fence(stepped):
     """The stamp's SOURCE is frozen for the gesture, so its show can wait for
     the next loop. Billing that wait as a game fence would put the lever's

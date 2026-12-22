@@ -47,7 +47,9 @@ int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms
                       uint32_t max_us, const int32_t *in, int n_in);
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
 int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
+int moy_os_game_await(uint32_t pid, uint32_t max_us);
 #pragma weak moy_os_game_frame
+#pragma weak moy_os_game_await
 #pragma weak moy_os_game_sound
 #pragma weak moy_os_game_pmem
 // native/moy_store/moy_save.h's, where the image links the saver.
@@ -1269,6 +1271,9 @@ static void front_settle(void) {
         if (F.ops->frame_fence != NULL) {
             F.ops->frame_fence(F.ops->ctx);
         }
+        if (F.ops->frame_show != NULL) {
+            F.ops->frame_show(F.ops->ctx);
+        }
         moy_screen_slot_lend(r->prog, 0);
         prog_settle(r);
         return;
@@ -1278,6 +1283,9 @@ static void front_settle(void) {
     }
     if (F.ops->frame_fence != NULL) {
         F.ops->frame_fence(F.ops->ctx);
+    }
+    if (F.ops->frame_show != NULL) {
+        F.ops->frame_show(F.ops->ctx);
     }
     moycore_wasm_settle();
 }
@@ -1429,6 +1437,9 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (shows && F.ops->frame_fence != NULL) {
         F.ops->frame_fence(F.ops->ctx);
     }
+    if (shows && F.ops->frame_show != NULL) {
+        F.ops->frame_show(F.ops->ctx);
+    }
     uint32_t out = 0;
     int rc = moy_play_frame(F.run, ticks, dt, render, &out);
     if (rc == MOY_PLAY_RAISED) {
@@ -1518,9 +1529,22 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         if (F.ops->frame_fence != NULL) {
             F.ops->frame_fence(F.ops->ctx);
         }
-        rc = moy_os_game_frame(r->prog, moy_play_cart_mask(held, r->info.buttons), r->prog_pressed,
-                               r->prog_ms, wait > PROG_WAIT_US ? PROG_WAIT_US : wait, in,
-                               r->prog_n);
+        wait = wait > PROG_WAIT_US ? PROG_WAIT_US : wait;
+        if (F.ops->frame_show != NULL && moy_os_game_await != NULL) {
+            // The message first, so the game works on its frame while the
+            // last one's show comes to its end; then the wait for its
+            // present.
+            rc = moy_os_game_frame(r->prog, moy_play_cart_mask(held, r->info.buttons),
+                                   r->prog_pressed, r->prog_ms, 0u, in, r->prog_n);
+            F.ops->frame_show(F.ops->ctx);
+            if (rc >= 0 && !(rc & MOY_SCREEN_SLOT_SHOWN)) {
+                int got = moy_os_game_await(r->prog, wait);
+                rc = got < 0 ? got : (rc | got);
+            }
+        } else {
+            rc = moy_os_game_frame(r->prog, moy_play_cart_mask(held, r->info.buttons),
+                                   r->prog_pressed, r->prog_ms, wait, in, r->prog_n);
+        }
         if (rc < 0) {
             // It ended: the console's next frame says how, from its own
             // frame call, and the front takes it no more.

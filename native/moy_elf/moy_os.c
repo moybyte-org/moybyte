@@ -1756,6 +1756,22 @@ int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms
     return p->main_done ? MOY_OS_ENDED : r;
 }
 
+int moy_os_game_await(uint32_t pid, uint32_t max_us) {
+    moy_os_proc_t *p = game_of(pid);
+    if (p == NULL) {
+        return -1;
+    }
+    bool done = p->main_done;
+    int r = moy_screen_slot_await(pid, done ? 0u : (max_us + 999u) / 1000u);
+    if (r < 0) {
+        return -1;
+    }
+    if (r & MOY_SCREEN_SLOT_SHOWN) {
+        return r;
+    }
+    return p->main_done ? MOY_OS_ENDED : r;
+}
+
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max) {
     moy_os_proc_t *p = game_of(pid);
     if (p == NULL || p->ch == NULL) {

@@ -276,44 +276,9 @@ void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept) {
     moy_sync_wake(&s->room, s->presenter);
 }
 
-int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
-                          const int32_t *in, int n_in, uint32_t max_ms) {
-    slot_t *s = slot_of(pid);
-    if (s == NULL) {
-        return -ENODEV;
-    }
-    s->console = moy_sync_me();
-    #if !defined(MOY_ON_BOARD) && !defined(MOY_THREADS)
-    // Stepped: the program presents after this call returns, so the frame
-    // is let go here.
-    MOY_SYNC_LOCK(&s_lock);
-    bool let_go = s->state == TAKEN;
-    if (let_go) {
-        s->state = FREE;
-    }
-    MOY_SYNC_UNLOCK(&s_lock);
-    if (let_go) {
-        moy_sync_wake(&s->room, s->presenter);
-    }
-    #endif
-    // A lent frame taken that the console said nothing of is the slot's own
-    // from here, its program let go (THE LEND).
-    if (s->state == TAKEN && s->lent != NULL) {
-        settle(s);
-    }
-    int out = 0;
-    if (moy_evq_queued(pid) == 0u) {
-        char args[40 + 12 * MOY_SCREEN_SLOT_IN];
-        int k = snprintf(args, sizeof args, "[%u,%u,%u", (unsigned)held, (unsigned)pressed,
-                         (unsigned)ms);
-        for (int i = 0; i < n_in && i < MOY_SCREEN_SLOT_IN; i++) {
-            k += snprintf(args + k, sizeof args - (size_t)k, ",%ld", (long)in[i]);
-        }
-        args[k++] = ']';
-        if (moy_evq_post(pid, 0, "frame", args, (size_t)k) == MOY_EVQ_OK) {
-            out |= MOY_SCREEN_SLOT_SENT;
-        }
-    }
+// The wait half of a frame call: up to `max_ms` for a present, the
+// program's hops served meanwhile; `out` the mask so far.
+static int slot_await(slot_t *s, int out, uint32_t max_ms) {
     int64_t end = moy_now_us() + (int64_t)max_ms * 1000;
     for (;;) {
         uint32_t seen = __atomic_load_n(&s->shown, __ATOMIC_ACQUIRE);
@@ -357,6 +322,56 @@ int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_
         uint32_t ms = left > 0 ? (uint32_t)((left + 999) / 1000) : SLICE_MS;
         moy_sync_wait(&s->shown, seen, ms < SLICE_MS ? ms : SLICE_MS);
     }
+}
+
+int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
+                          const int32_t *in, int n_in, uint32_t max_ms) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL) {
+        return -ENODEV;
+    }
+    s->console = moy_sync_me();
+    #if !defined(MOY_ON_BOARD) && !defined(MOY_THREADS)
+    // Stepped: the program presents after this call returns, so the frame
+    // is let go here.
+    MOY_SYNC_LOCK(&s_lock);
+    bool let_go = s->state == TAKEN;
+    if (let_go) {
+        s->state = FREE;
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
+    if (let_go) {
+        moy_sync_wake(&s->room, s->presenter);
+    }
+    #endif
+    // A lent frame taken that the console said nothing of is the slot's own
+    // from here, its program let go (THE LEND).
+    if (s->state == TAKEN && s->lent != NULL) {
+        settle(s);
+    }
+    int out = 0;
+    if (moy_evq_queued(pid) == 0u) {
+        char args[40 + 12 * MOY_SCREEN_SLOT_IN];
+        int k = snprintf(args, sizeof args, "[%u,%u,%u", (unsigned)held, (unsigned)pressed,
+                         (unsigned)ms);
+        for (int i = 0; i < n_in && i < MOY_SCREEN_SLOT_IN; i++) {
+            k += snprintf(args + k, sizeof args - (size_t)k, ",%ld", (long)in[i]);
+        }
+        args[k++] = ']';
+        if (moy_evq_post(pid, 0, "frame", args, (size_t)k) == MOY_EVQ_OK) {
+            out |= MOY_SCREEN_SLOT_SENT;
+        }
+    }
+    return slot_await(s, out, max_ms);
+}
+
+int moy_screen_slot_await(uint32_t pid, uint32_t max_ms) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL) {
+        return -ENODEV;
+    }
+    s->console = moy_sync_me();
+    return slot_await(s, 0, max_ms);
 }
 
 void moy_screen_slot_kick(uint32_t pid) {
