@@ -102,6 +102,7 @@ class InputPolicy:
     def __init__(self, ws):
         self.ws = ws
         self._bksp_own = None       # what the hints were last told (`hints`)
+        self._typing_told = None
         self._sound = None          # (heard, the run's session, held) as last applied
 
     # -- who holds the keys ------------------------------------------------------
@@ -164,14 +165,20 @@ class InputPolicy:
     def hints(self):
         """The hints told whether Backspace is the surface's own (the
         T-Deck's back hint: Mic+Backspace in text and on a page that takes
-        Backspace, `takes_backspace`), on a change. Once a drawn frame,
-        before it draws (`Workstation.frame`): only a drawn hint reads it."""
+        Backspace, `takes_backspace`) and whether the letters type (its
+        directions there: the trackball, not W A S D), on a change. Once a
+        drawn frame, before it draws (`Workstation.frame`): only a drawn
+        hint reads it."""
         i = self.ws.input
+        typing = bool(i.text_mode)
         # a game holding the keys reads Backspace as a key: nothing to ask
-        own = bool(i.text_mode) or (not i.cart_keys and self.takes_backspace())
+        own = typing or (not i.cart_keys and self.takes_backspace())
         if own != self._bksp_own:
             self._bksp_own = own
             _ui_draw.hint_text(own)
+        if typing != self._typing_told:
+            self._typing_told = typing
+            _ui_draw.hint_typing(typing)
 
     # -- whose sound is heard ------------------------------------------------------
 

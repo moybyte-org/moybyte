@@ -1776,6 +1776,17 @@ static mp_obj_t ui_hint_text(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_text_obj, 0, 1, ui_hint_text);
 
+// hint_typing([on]) -> on: whether the hints draw the directions as the
+// keys that move where the letters type (moy_ui_hint_typing); set when `on`
+// is given.
+static mp_obj_t ui_hint_typing(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        moy_ui_set_hint_typing(mp_obj_is_true(a[0]));
+    }
+    return mp_obj_new_bool(moy_ui_hint_typing());
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_typing_obj, 0, 1, ui_hint_typing);
+
 // hint_keys(input, action) -> str: the keys input `input` does hint action
 // `action` with (moy_ui_hint_keys), "" where it has none or names no action.
 static mp_obj_t ui_hint_keys(mp_obj_t input, mp_obj_t action) {
@@ -3099,6 +3110,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_menu_twin), MP_ROM_PTR(&ui_menu_twin_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_input), MP_ROM_PTR(&ui_hint_input_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_text), MP_ROM_PTR(&ui_hint_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hint_typing), MP_ROM_PTR(&ui_hint_typing_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_keys), MP_ROM_PTR(&ui_hint_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_status), MP_ROM_PTR(&ui_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_btn), MP_ROM_PTR(&ui_game_btn_obj) },

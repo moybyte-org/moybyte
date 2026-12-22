@@ -384,3 +384,37 @@ def test_the_touch_row_is_six_tools_and_more_holds_the_rest(tmp_path):
     drv.frame(DT)
     drv.frame(DT)
     assert cl.s.over == "complete" and _words(ws)[0] == "spr"
+
+
+def test_the_tdecks_band_names_the_trackball_for_the_lists_pick(tmp_path):
+    """W and S type in the code, so the list's Pick on a T-Deck is the
+    trackball's: the band draws its sign, and a roll steps the row."""
+    from ui_checks import action_keys
+    ws, drv, ed = _handheld(tmp_path, "alpha = 1\nalso = alpha\nal", 2)
+    cl = ws.code_layer
+    kinds = ui_draw.input_kind(), ui_draw.hint_kind()
+    ui_draw.input_kind("tdeck")
+    ui_draw.hint_kind("tdeck")
+    try:
+        cl.run("complete_open")
+        for _ in range(3):
+            drv.frame(DT)
+        assert cl.s.over == "complete" and _words(ws)[:2] == ["also", "alpha"]
+        h = cl.page.hints()
+        pairs = [(h[i], h[i + 1]) for i in range(0, len(h) - 1, 2)]
+        assert ("scroll", "Pick") in pairs, pairs
+        assert action_keys("tdeck", "scroll") == "ball"
+        first = cl.s.cand
+        drv.pan(0, 1)
+        drv.frame(DT)
+        drv.pan(0, 0)
+        drv.frame(DT)
+        picked = cl.s.cand
+        assert picked and picked != first and cl.s.over == "complete"
+        drv.ball_click()
+        drv.frame(DT)
+        drv.frame(DT)
+        assert cl.s.over == "none" and ed.lines[2].startswith(picked.split("(")[0])
+    finally:
+        ui_draw.input_kind(kinds[0])
+        ui_draw.hint_kind(kinds[1])
