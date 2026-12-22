@@ -1809,7 +1809,9 @@ class Stage:
         self._gx("_tp_close()\nws.open_settings()", strict=True)
         b.drain(2.0)
         box = self._gv("ws.settings_layer._host.box('tz')")
-        x, y, _w, _h = self._gv("_tp_rect('settings')", strict=True)
+        # the box is on the page's canvas: a window's content, or the glass
+        x, y = self._gv("_tp_rect('settings')[:2] if 'settings' in "
+                        "getattr(ws.wm, 'windows', {}) else (0, 0)", strict=True)
         if not box or box[3] <= 0:
             raise RuntimeError("Settings drew no Time zone row to press")
         self._gx("_tp_on()", strict=True)

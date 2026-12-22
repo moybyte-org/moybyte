@@ -764,6 +764,13 @@ def test_the_gc_solo_call_and_the_board_define_agree():
             assert _opts_in(build, "moybyte_patch_gc_grow_step"), (
                 "%s: solo areas without the growth step's cap" % build)
 
+
+def test_every_board_frees_a_grown_area_only_when_none_of_it_is_live():
+    """Every board's heap grows by areas, and MicroPython's sweep frees one
+    under a live object in its first block (tests/test_gc_solo.py)."""
+    for build in _esp32_builds():
+        assert _opts_in(build, "moybyte_patch_gc_empty_area"), build
+
 # The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines

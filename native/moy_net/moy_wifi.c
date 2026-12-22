@@ -38,12 +38,6 @@
 #if SOC_WIFI_SUPPORTED
 #include "esp_phy_init.h"
 #include "esp_private/wifi_os_adapter.h"
-// The supplicant's event loop (wpa_supplicant's src/utils/eloop.h, no public
-// header), and the functions it makes its lock with, which esp_supplicant_init
-// points at the driver's own.
-extern const wifi_osi_funcs_t *wifi_funcs;
-int eloop_init(void);
-void eloop_destroy(void);
 #endif
 #if __has_include("moy_input.h")
 #include "moy_input.h"
@@ -416,21 +410,22 @@ static void crypto_locks(void) {
 
 // THE RADIO'S OWN LOCKS, the same way, on a chip whose radio is its own: the
 // PHY's and the modem power domain's, each taken and given once with nothing
-// running (the domain is up a few microseconds, the RF never), the
-// supplicant's event loop's, made and ended as a radio's start and stop do,
-// and the semaphore the driver keeps for each task that calls it: this one,
-// the event task (the handlers) and the timer task (retry). Together 0.5 KiB,
-// but made at the first start and the first failed join they parted the
-// internal heap's free run for good.
+// running (the domain is up a few microseconds, the RF never); the driver's,
+// its API lock and the one its start takes, which it makes at its first
+// initialising and keeps past its end, so it is initialised and ended here,
+// never started, and the supplicant with it; and the semaphore it keeps for
+// each task that calls it: this one, the event task (the handlers) and the
+// timer task (retry). Together 0.7 KiB, but made at the first start and the
+// first failed join they parted the internal heap's free run for good.
 static void radio_locks(void) {
     #if SOC_WIFI_SUPPORTED
     esp_wifi_bt_power_domain_on();
     esp_wifi_bt_power_domain_off();
     esp_phy_modem_init(PHY_MODEM_WIFI);
     esp_phy_modem_deinit(PHY_MODEM_WIFI);
-    wifi_funcs = &g_wifi_osi_funcs;
-    if (eloop_init() == 0) {
-        eloop_destroy();
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    if (esp_wifi_init(&cfg) == ESP_OK) {
+        esp_wifi_deinit();
     }
     thread_lock();
     esp_timer_start_once(s_retry, 0);
@@ -446,7 +441,7 @@ static void radio_locks(void) {
 // so no first radio start, join or request puts them in the middle of the
 // internal heap's free run for good (the Guition S3's largest block went from
 // 54 to 31 KiB, #389). Nothing here starts the radio: the driver is
-// initialised at each first start after a stop that ended it (driver,
+// initialised again at each first start after a stop that ended it (driver,
 // driver_end), which makes them where the boot could not.
 int moy_wifi_reserve(void) {
     if (s_netif != NULL) {

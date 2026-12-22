@@ -19,6 +19,13 @@ smaller request that finds no room collects and grows as it does without the
 big one: the collect it makes is the one the session would have made had the
 big request never grown the heap.
 
+With MOYBYTE_GC_GROW_GAP defined too, the page a heap free only in pieces
+grows by (tools/patch_gc_grow_step.py) is kept the same way for requests of a
+32nd of it, 2 KB, or more: the small ones have the pieces, and a T-Deck's
+session left 700 of them in each of its two pages, held for good. Pages are an
+advance on the step: a heap that fills beside some grows by the step less them,
+so it holds what it would have held without them.
+
 Applied by `moybyte_patch_gc_solo` in tools/esp32_build_lib.sh, and by
 `make host-mpy-cross` for the boards' object model (the unix build that
 defines MOYBYTE_GC_SOLO_MIN, Makefile's UNIX_MP_R32_CFLAGS), to `py/gc.c`
@@ -42,20 +49,20 @@ HUNKS = [
     ("py/mpstate.h", "field",
      "    size_t gc_last_free_atb_index;\n",
      "    #ifdef MOYBYTE_GC_SOLO_MIN\n"
-     "    bool moybyte_gc_solo; // %s (tools/patch_gc_solo.py): holds only big requests\n"
+     "    size_t moybyte_gc_min; // %s (tools/patch_gc_solo.py): the least it holds\n"
      "    #endif\n"
      "    size_t gc_last_free_atb_index;\n" % MARKER),
     ("py/gc.c", "setup",
      "static void gc_setup_area(mp_state_mem_area_t *area, void *start, void *end) {\n",
      "#ifdef MOYBYTE_GC_SOLO_MIN\n"
-     "// %s (tools/patch_gc_solo.py): whether the area gc_add sets up next is\n"
-     "// a growth's solo area; gc_try_add_heap sets it before every gc_add.\n"
-     "static bool moybyte_gc_solo_next;\n"
+     "// %s (tools/patch_gc_solo.py): the least request the area gc_add sets\n"
+     "// up next holds, 0 for any; gc_try_add_heap sets it before every gc_add.\n"
+     "static size_t moybyte_gc_min_next;\n"
      "#endif\n"
      "static void gc_setup_area(mp_state_mem_area_t *area, void *start, void *end) {\n"
      "    #ifdef MOYBYTE_GC_SOLO_MIN\n"
-     "    area->moybyte_gc_solo = moybyte_gc_solo_next; // %s\n"
-     "    moybyte_gc_solo_next = false;\n"
+     "    area->moybyte_gc_min = moybyte_gc_min_next; // %s\n"
+     "    moybyte_gc_min_next = 0;\n"
      "    #endif\n" % (MARKER, MARKER)),
     ("py/gc.c", "size",
      "    DEBUG_printf(\"total_heap \" UINT_FMT \" bytes\\n\", total_heap);\n",
@@ -63,11 +70,27 @@ HUNKS = [
      "    // %s (tools/patch_gc_solo.py): a big request's area is its own\n"
      "    // size, `needed`, and holds no smaller request. The estimate above leaves\n"
      "    // out the area's header, which such an area has no spare room for.\n"
-     "    moybyte_gc_solo_next = failed_alloc >= (size_t)(MOYBYTE_GC_SOLO_MIN);\n"
-     "    if (moybyte_gc_solo_next) {\n"
+     "    moybyte_gc_min_next = 0;\n"
+     "    if (failed_alloc >= (size_t)(MOYBYTE_GC_SOLO_MIN)) {\n"
+     "        moybyte_gc_min_next = (size_t)(MOYBYTE_GC_SOLO_MIN);\n"
      "        needed += sizeof(mp_state_mem_area_t) + 4 * BYTES_PER_BLOCK;\n"
      "        total_heap = 0;\n"
      "    }\n"
+     "    #ifdef MOYBYTE_GC_GROW_GAP\n"
+     "    // An area grown for want of a long enough piece holds the long ones.\n"
+     "    else if (total_heap == (size_t)(MOYBYTE_GC_GROW_GAP)\n"
+     "             && failed_alloc >= (size_t)(MOYBYTE_GC_GROW_GAP) / 32) {\n"
+     "        moybyte_gc_min_next = (size_t)(MOYBYTE_GC_GROW_GAP) / 32;\n"
+     "    } else if (total_heap == (size_t)(MOYBYTE_GC_GROW_MAX)) {\n"
+     "        // Such areas are an advance on the step: a full heap's is less by them.\n"
+     "        for (mp_state_mem_area_t *a = &MP_STATE_MEM(area); a != NULL; a = NEXT_AREA(a)) {\n"
+     "            if (a->moybyte_gc_min == (size_t)(MOYBYTE_GC_GROW_GAP) / 32\n"
+     "                && total_heap > (size_t)(MOYBYTE_GC_GROW_GAP)) {\n"
+     "                total_heap -= (size_t)(MOYBYTE_GC_GROW_GAP);\n"
+     "            }\n"
+     "        }\n"
+     "    }\n"
+     "    #endif\n"
      "    #endif\n"
      "    DEBUG_printf(\"total_heap \" UINT_FMT \" bytes\\n\", total_heap);\n" % MARKER),
     ("py/gc.c", "skip",
@@ -75,7 +98,7 @@ HUNKS = [
      "            n_free = 0;\n",
      "        for (; area != NULL; area = NEXT_AREA(area), i = 0) {\n"
      "            #ifdef MOYBYTE_GC_SOLO_MIN\n"
-     "            if (area->moybyte_gc_solo && n_bytes < (size_t)(MOYBYTE_GC_SOLO_MIN)) {\n"
+     "            if (n_bytes < area->moybyte_gc_min) {\n"
      "                continue; // %s: a smaller request is placed elsewhere\n"
      "            }\n"
      "            #endif\n"

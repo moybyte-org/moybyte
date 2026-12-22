@@ -1210,8 +1210,9 @@ void *moy_mem_heap_area(size_t n) {
 }
 
 // One growth's asks: as much of `want` as the reserve leaves, as pages; then
-// one block of PSRAM's largest; then `needed` alone. NULL where the reserve
-// leaves less than `needed` or no ask is given.
+// one block of PSRAM's largest, read only then, for reading it walks every
+// block of PSRAM; then `needed` alone. NULL where the reserve leaves less than
+// `needed` or no ask is given.
 static void *grow_once(size_t needed, size_t want, size_t *got, uint32_t ra) {
     size_t free = psram_free(), keep = reserve();
     size_t room = free > keep ? free - keep : 0u;
@@ -1220,17 +1221,17 @@ static void *grow_once(size_t needed, size_t want, size_t *got, uint32_t ra) {
     }
     size_t n = want > needed ? want : needed;
     n = n < room ? n : room;
-    size_t big = psram_largest();
-    size_t ask[3] = { n, big < n ? big : n, needed }, tried = SIZE_MAX;
+    size_t tried = SIZE_MAX;
     for (int k = 0; k < 3; k++) {
-        if (ask[k] < needed || ask[k] >= tried) {
+        size_t ask = k == 0 ? n : k == 1 ? psram_largest() : needed;
+        if (ask < needed || ask >= tried) {
             continue;
         }
-        tried = ask[k];
-        void *p = take(moy_mem_kind_row(MOY_MEM_HEAP), ask[k], 0u,
+        tried = ask;
+        void *p = take(moy_mem_kind_row(MOY_MEM_HEAP), ask, 0u,
                        MOY_KMEM_PSRAM | MOY_KMEM_PAGES, ra, true);
         if (p != NULL) {
-            *got = ask[k];
+            *got = ask;
             return p;
         }
     }

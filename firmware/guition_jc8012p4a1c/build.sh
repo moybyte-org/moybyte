@@ -136,6 +136,9 @@ moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
+# A sweep frees a grown area only when no block of it is live: every board
+# takes it (tools/patch_gc_empty_area.py, #389).
+moybyte_patch_gc_empty_area
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram

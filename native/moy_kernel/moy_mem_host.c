@@ -253,6 +253,15 @@ int moy_mem_host_late_list(moy_kmem_late_row_t *out, int max, uint32_t *lost) {
 }
 
 #ifdef MOY_HOST_GC_GROWS
+// An area of the board model's split heap (Makefile's MP_PLAT_ALLOC_HEAP);
+// with MOY_GC_TRACE in the environment each is a line on stderr.
+void *moy_host_heap_alloc(size_t n) {
+    if (getenv("MOY_GC_TRACE") != NULL) {
+        fprintf(stderr, "GROWTH %u\n", (unsigned)n);
+    }
+    return malloc(n);
+}
+
 // THE GC HEAP'S ROOM in the boards' object model (gc_get_max_new_split,
 // py/gc.h; Makefile's UNIX_MP_R32_CFLAGS): what one growth of its split heap
 // may take. The environment's MOY_GC_ROOM in bytes, read once; none where it

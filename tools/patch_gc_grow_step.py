@@ -21,7 +21,8 @@ kept 265 KB free in pieces of at most 8,240 bytes, and Music's open, asking for
 8,920, added the whole 512 KB step, the room Doom needs beside it (#389). With
 MOYBYTE_GC_GROW_GAP defined too, a capped growth of a heap that still has a
 quarter of the step free adds that many bytes instead, again unless the
-request needs more.
+request needs more. A request under a 32nd of the gap (2 KB) grows by the
+step: pieces too small for it are a heap that is full.
 
 Applied by `moybyte_patch_gc_grow_step` in tools/esp32_build_lib.sh, to
 `py/gc.c`. All-or-nothing: the hunk must match exactly once or nothing is
@@ -54,9 +55,25 @@ HUNKS = [
      "        total_heap = (size_t)(MOYBYTE_GC_GROW_MAX);\n"
      "        #ifdef MOYBYTE_GC_GROW_GAP\n"
      "        // Room enough, in pieces too small for this request: a small area.\n"
-     "        gc_info_t info;\n"
-     "        gc_info(&info);\n"
-     "        if (info.free >= (size_t)(MOYBYTE_GC_GROW_MAX) / 4) {\n"
+     "        // Counted a table word (16 blocks, 2 bits each) at a time and only as\n"
+     "        // far as it takes: gc_info's walk of a console's heap is 14 ms.\n"
+     "        size_t want = (size_t)(MOYBYTE_GC_GROW_MAX) / 4 / BYTES_PER_BLOCK, had = 0;\n"
+     "        typedef uint32_t __attribute__((may_alias)) atb_word_t;\n"
+     "        bool gap = failed_alloc >= (size_t)(MOYBYTE_GC_GROW_GAP) / 32;\n"
+     "        for (mp_state_mem_area_t *a = &MP_STATE_MEM(area); gap && a != NULL && had < want; a = NEXT_AREA(a)) {\n"
+     "            const atb_word_t *t = (const atb_word_t *)a->gc_alloc_table_start;\n"
+     "            const atb_word_t *end = t + a->gc_alloc_table_byte_len / 4;\n"
+     "            while (t < end && had < want) {\n"
+     "                uint32_t w = *t++;\n"
+     "                w = ~(w | w >> 1) & 0x55555555u; // a bit for each free block\n"
+     "                if (w == 0x55555555u) {\n"
+     "                    had += 16;\n"
+     "                } else if (w != 0) { // 15 at most: the bits' sum in the top nibble\n"
+     "                    had += ((w & 0x33333333u) + (w >> 2 & 0x33333333u)) * 0x11111111u >> 28;\n"
+     "                }\n"
+     "            }\n"
+     "        }\n"
+     "        if (had >= want) {\n"
      "            total_heap = (size_t)(MOYBYTE_GC_GROW_GAP);\n"
      "        }\n"
      "        #endif\n"
