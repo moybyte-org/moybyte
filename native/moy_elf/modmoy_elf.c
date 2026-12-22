@@ -25,7 +25,7 @@
 //       killed by the watchdog (moy_os_reap); the scheduler's poll calls it, and
 //       the loop's job runs the watchdog once a frame while a service lives
 //   moy_elf.stop(pid) -> status, or -1 for no such service
-//   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us) or None
+//   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us, to_rx, to_rw, cross) or None
 //   moy_elf.stats() -> (started, swept, killed, leaked)
 //   moy_elf.mem() -> (internal free, internal largest, psram free, psram largest)
 //   moy_elf.load() -> (read_us, check_us, reloc_us, internal free before, after,
@@ -1210,12 +1210,14 @@ static mp_obj_t mod_info(mp_obj_t pid) {
     if (moy_os_info((uint32_t)mp_obj_get_int(pid), &i) != 0) {
         return mp_const_none;
     }
-    mp_obj_t t[6] = {
+    mp_obj_t t[9] = {
         mp_obj_new_int_from_uint(i.threads), mp_obj_new_int_from_uint(i.handles),
         mp_obj_new_int_from_uint(i.wakes), mp_obj_new_int_from_uint(i.events),
         mp_obj_new_int_from_uint(i.mapped), mp_obj_new_int_from_uint(i.cpu_us),
+        mp_obj_new_int_from_uint(i.to_rx), mp_obj_new_int_from_uint(i.to_rw),
+        mp_obj_new_int_from_uint(i.cross),
     };
-    return mp_obj_new_tuple(6, t);
+    return mp_obj_new_tuple(9, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_info_obj, mod_info);
 

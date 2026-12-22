@@ -443,11 +443,14 @@ def is_cart(man):
             and ven.get("wasi") is not True)
 
 
-def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, cart=False):
+def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, cart=False,
+                 relocated=False):
     """Compile `sources` (C files) for `chip` into the module file `out`,
     a compiled cart's the adapter
     (`cart`, moycart()), signed unless `signed` is False (the host's never
-    is). Returns `out`."""
+    is). `relocated` keeps a chip that would run it in place from doing so:
+    a module whose own code takes s11 (a JIT's), which an in-place module
+    reaches its data through. Returns `out`."""
     cc, _ar, _strip = toolchain(chip)
     cmd = ([cc] + module_flags(chip) + list(cflags) + includes(chip)
            + list(sources) + ([moycart(chip)] if cart else []) + LINK + CHIPS[chip]["link"]
@@ -456,6 +459,9 @@ def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, car
     _run(cmd + ["-o", out])
     if "xip_min" in CHIPS[chip]:
         xtensa_xip(cmd, chip, out)
+    elif CHIPS[chip].get("xip") and relocated and CHIPS[chip]["xip"] is not True:
+        from tools import elf_xip
+        elf_xip.plain(out, _tool(chip, "objcopy"))
     elif CHIPS[chip].get("xip"):
         from tools import elf_xip
         try:
@@ -602,6 +608,8 @@ def main(argv=None):
                     help="a compiled cart's module: link the SDK's adapter (module mode)")
     ap.add_argument("--cflag", action="append", default=[],
                     help="a flag of the module's own, as --cflag=-DX=1 (module mode)")
+    ap.add_argument("--relocated", action="store_true",
+                    help="never run in place: a module whose code takes s11 (module mode)")
     args = ap.parse_args(argv)
     try:
         if args.src == "sdk":
@@ -619,7 +627,8 @@ def main(argv=None):
             if len(args.chip) != 1 or not args.out:
                 raise ToolError("module mode takes one --chip and -o")
             print(build_module(args.rest, args.chip[0], args.out, cflags=args.cflag,
-                               signed=not args.unsigned, cart=args.cart))
+                               signed=not args.unsigned, cart=args.cart,
+                               relocated=args.relocated))
             return 0
         if len(args.rest) != 1 or not args.chip:
             raise ToolError("give SRC DST and at least one --chip")

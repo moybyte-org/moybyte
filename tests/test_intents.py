@@ -492,6 +492,36 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
                                "/f/x.nes") is None
 
 
+def test_a_module_whose_wasm_is_the_browsers_alone_plays_natively_or_in_the_browser(tmp_path):
+    """`"wasm": "browser"` (cart_modules.py): a Game Boy Advance ROM runs its
+    native module on a P4 and on the host, its wasm module in the browser
+    (no native tier: no chip), and an S3 refuses it before it loads
+    (app_perms.plays_here, the Player's notice)."""
+    from runtime import cart_modules
+    import app_perms
+    assert I.mime_of("Roms/x.gba") == "application/x-gba-rom"
+    cart = tmp_path / "emu.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
+        "gba": {"types": ["application/x-gba-rom"], "native": ["host", "esp32p4"],
+                "wasm": "browser"},
+        "nes": {"types": ["application/x-nes-rom"], "native": ["esp32s3"]}}}}))
+    c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
+    gba = cart_modules.run_of(c, "application/x-gba-rom", "/f/Roms/x.gba")
+    nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/Roms/x.nes")
+    assert gba["wasm"] == "browser" and "wasm" not in nes
+    here = dict(app_perms._HERE)
+    try:
+        for chip, plays in (("esp32p4", True), ("host", True), (None, True),
+                            ("esp32s3", False), ("esp32c3", False)):
+            app_perms._HERE["chip"] = chip
+            assert app_perms.plays_here(gba) is plays, chip
+            assert app_perms.plays_here(nes), chip
+        assert app_perms.plays_here(None) and app_perms.plays_here(c)
+    finally:
+        app_perms._HERE.update(here)
+
+
 def test_a_rom_in_a_folder_of_its_own_names_its_file():
     """A collection kept a folder per system opens as it is: a file in
     subfolders of a folder a cart's grant reads (Roms) names its path
@@ -504,5 +534,6 @@ def test_a_rom_in_a_folder_of_its_own_names_its_file():
 
 
 def test_a_file_goes_to_the_folder_of_its_type():
-    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f")] == [
-        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads"]
+    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f",
+                                      "g.cue", "h.chd", "i.iso")] == [
+        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads", "Roms", "Roms", "Roms"]

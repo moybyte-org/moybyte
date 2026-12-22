@@ -29,7 +29,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "runtime")]
 
 NAMES = ("left", "right", "up", "down", "a", "b")
-SYSTEM = {".gb": "gb", ".gbc": "gbc", ".nes": "nes", ".sms": "sms", ".gg": "gg", ".pce": "pce"}
+SYSTEM = {".gb": "gb", ".gbc": "gbc", ".nes": "nes", ".sms": "sms", ".gg": "gg", ".pce": "pce",
+          ".gba": "gba", ".iso": "ps1"}
 
 
 def console(tmp, i, air, clock, rom):

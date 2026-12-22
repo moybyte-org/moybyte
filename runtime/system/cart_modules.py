@@ -10,9 +10,17 @@ own `open.<ext>` (moy_store_base.run_writable, native/moy_store/moy_files.h's
 A FOLDER GRANT), its wasm module's memory its own `memory` where it names
 one, else the cart's. The cart's own main is what runs from the launcher: a
 library, say, which opens a file with `moybyte.open_with`.
+
+A module whose wasm build is too slow for a board's wasm tier names
+`"wasm": "browser"`: its wasm module runs in the browser alone, and a board
+whose chip its `native` does not name refuses it before anything loads
+(app_perms.plays_here, the Player's "Needs a faster console." notice).
 """
 
 import json
+
+# A module's fields (tools/api_level.py's manifest table holds them).
+FIELDS = ("types", "native", "memory", "wasm")
 
 
 def modules(cart):
@@ -47,5 +55,7 @@ def run_of(cart, mime, path):
                 run["opened"] = path
                 if m.get("memory"):
                     run["memory"] = int(m["memory"])
+                if m.get("wasm") == "browser":
+                    run["wasm"] = "browser"
                 return run
     return None

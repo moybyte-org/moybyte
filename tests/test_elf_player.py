@@ -195,6 +195,36 @@ def test_a_game_too_big_for_the_console_gets_the_fit_notice(ws, monkeypatch):
     assert p.notice is not None and p.lua is None, p.cart_error
 
 
+def test_a_module_whose_wasm_is_the_browsers_alone_is_refused_on_another_chip(tmp_path, built):
+    """A cart module that names `"wasm": "browser"` (cart_modules.py), run on
+    a console whose chip its native modules leave out (here the host, as an
+    S3 is for a Game Boy Advance ROM), is refused before anything loads, on
+    the notice that says this console cannot play it."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    from runtime import cart_modules
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    dst = carts / "elf_game.moy"
+    shutil.copytree(built, str(dst))
+    man = json.loads((dst / "manifest.json").read_text())
+    man["moybyte"]["modules"] = {"main": {"types": ["application/x-gba-rom"],
+                                          "native": ["esp32p4"], "wasm": "browser"}}
+    (dst / "manifest.json").write_text(json.dumps(man))
+    ws = build_workstation(str(carts))
+    if "elf" not in ws.runtimes:
+        pytest.skip("no host native tier")
+    ws.input = InputTable()
+    cart = next(c for c in ws.carts.all if c["title"] == "Game Native")
+    run = cart_modules.run_of(cart, "application/x-gba-rom", str(tmp_path / "x.gba"))
+    ws.open(run)
+    p = ws.run.player
+    en = json.load(open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json")))
+    assert p.lua is None
+    assert p.notice == en["strings"]["say.faster_text"]
+    assert p.notice_title == en["strings"]["say.faster"]
+
+
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):
     """A native cart with no module for this console (a backup of an S3's
     store restored onto a P4) is refused before it loads, with the notice

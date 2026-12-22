@@ -1,0 +1,310 @@
+gpSP for a module the console relocates (port/gba.c): every absolute
+address of its RV32 assembly (lui %hi, %lo) made PC-relative (lla), since
+a module is a shared object, which takes no absolute relocation in its
+text; and its counts of translation, page, render and block cycles, which
+only its log reads, 0, since a module in U-mode reads no cycle counter.
+
+diff --git a/cpu_threaded.c b/cpu_threaded.c
+index 0e5e340..53402d3 100644
+--- a/cpu_threaded.c
++++ b/cpu_threaded.c
+@@ -801,9 +801,7 @@ static u32 rv32_translations;
+ static u32 rv32_translate_cycles;
+ static inline u32 rv32_cycle_count(void)
+ {
+-  u32 cycles;
+-  __asm__ volatile("rdcycle %0" : "=r"(cycles));
+-  return cycles;
++  return 0;     /* a module reads no counter (Moybyte) */
+ }
+ #define rv32_lookup_translate_begin() \
+   u32 lookup_translate_start = rv32_cycle_count()
+diff --git a/gba_memory.c b/gba_memory.c
+index 924e300..c5e02ce 100644
+--- a/gba_memory.c
++++ b/gba_memory.c
+@@ -453,9 +453,7 @@ static u32 rom_page_seen[1024 / 32];
+ 
+ static inline u32 rom_page_cycle_count(void)
+ {
+-  u32 cycles;
+-  __asm__ volatile("rdcycle %0" : "=r"(cycles));
+-  return cycles;
++  return 0;     /* a module reads no counter (Moybyte) */
+ }
+ 
+ static inline void rom_page_mark_seen(u32 idx)
+diff --git a/riscv/rv32_arm_io.S b/riscv/rv32_arm_io.S
+index 3bd789d..7ccfd55 100644
+--- a/riscv/rv32_arm_io.S
++++ b/riscv/rv32_arm_io.S
+@@ -42,14 +42,14 @@ gpsp_rv32_arm_io_load16:
+   bnez RV_TMP0, .Lload16_miss
+   io_index 9, 512, .Lload16_miss
+   slli RV_TMP0, RV_TMP1, 2
+-  lui a2, %hi(gpsp_rv32_io_read_mask16)
++  lla a2, gpsp_rv32_io_read_mask16
+   add a2, a2, RV_TMP0
+-  lw a2, %lo(gpsp_rv32_io_read_mask16)(a2)
++  lw a2, 0(a2)
+   beqz a2, .Lload16_miss
+   slli RV_TMP1, RV_TMP1, 1
+-  lui RV_TMP0, %hi(io_registers)
++  lla RV_TMP0, io_registers
+   add RV_TMP0, RV_TMP0, RV_TMP1
+-  lhu RV_TMP0, %lo(io_registers)(RV_TMP0)
++  lhu RV_TMP0, 0(RV_TMP0)
+   and a2, a2, RV_TMP0
+   lla RV_TMP0, IO_WAIT
+   lbu RV_TMP0, 0(RV_TMP0)
+@@ -69,13 +69,13 @@ gpsp_rv32_arm_io_load32:
+   bnez RV_TMP0, .Lload32_miss
+   io_index 10, 256, .Lload32_miss
+   slli RV_TMP1, RV_TMP1, 2
+-  lui a2, %hi(gpsp_rv32_io_read_mask32)
++  lla a2, gpsp_rv32_io_read_mask32
+   add a2, a2, RV_TMP1
+-  lw a2, %lo(gpsp_rv32_io_read_mask32)(a2)
++  lw a2, 0(a2)
+   beqz a2, .Lload32_miss
+-  lui RV_TMP0, %hi(io_registers)
++  lla RV_TMP0, io_registers
+   add RV_TMP0, RV_TMP0, RV_TMP1
+-  lw RV_TMP0, %lo(io_registers)(RV_TMP0)
++  lw RV_TMP0, 0(RV_TMP0)
+   and a2, a2, RV_TMP0
+   lla RV_TMP0, IO_WAIT + 1
+   lbu RV_TMP0, 0(RV_TMP0)
+@@ -118,31 +118,31 @@ gpsp_rv32_arm_io_store16:
+   /* Registers that only keep masked data, as in the Thumb path. a2 must
+      survive a miss, so the index is rebuilt from a1 afterwards. */
+   slli RV_TMP0, RV_TMP1, 2
+-  lui RV_TMP1, %hi(gpsp_rv32_io_write_mask16)
++  lla RV_TMP1, gpsp_rv32_io_write_mask16
+   add RV_TMP1, RV_TMP1, RV_TMP0
+-  lw RV_TMP0, %lo(gpsp_rv32_io_write_mask16)(RV_TMP1)
++  lw RV_TMP0, 0(RV_TMP1)
+   beqz RV_TMP0, .Lstore16_miss
+   and a2, a2, RV_TMP0
+   slli RV_TMP1, a1, 8
+   srli RV_TMP1, RV_TMP1, 8
+-  lui RV_TMP0, %hi(io_registers)
++  lla RV_TMP0, io_registers
+   add RV_TMP0, RV_TMP0, RV_TMP1
+-  sh a2, %lo(io_registers)(RV_TMP0)
++  sh a2, 0(RV_TMP0)
+   j .Lstore16_hit
+ .Lstore16_ie:
+-  lui RV_TMP0, %hi(io_registers)
+-  addi RV_TMP0, RV_TMP0, %lo(io_registers)
++  lla RV_TMP0, io_registers
++  addi RV_TMP0, RV_TMP0, 0
+   sh a2, 0x200(RV_TMP0)
+   irq_check 0x200
+ .Lstore16_ime:
+-  lui RV_TMP0, %hi(io_registers)
+-  addi RV_TMP0, RV_TMP0, %lo(io_registers)
++  lla RV_TMP0, io_registers
++  addi RV_TMP0, RV_TMP0, 0
+   sh a2, 0x208(RV_TMP0)
+   irq_check 0x208
+ .Lstore16_if:
+   /* Writing ones acknowledges; it cannot raise an IRQ. */
+-  lui RV_TMP0, %hi(io_registers)
+-  addi RV_TMP0, RV_TMP0, %lo(io_registers)
++  lla RV_TMP0, io_registers
++  addi RV_TMP0, RV_TMP0, 0
+   lhu RV_TMP1, 0x202(RV_TMP0)
+   not a2, a2
+   and RV_TMP1, RV_TMP1, a2
+diff --git a/riscv/rv32_block_runtime.cc b/riscv/rv32_block_runtime.cc
+index 669e553..d3f5551 100644
+--- a/riscv/rv32_block_runtime.cc
++++ b/riscv/rv32_block_runtime.cc
+@@ -210,9 +210,7 @@ static void reset_jit_detail(void)
+ 
+ static inline uint32_t rv32_cycles_now(void)
+ {
+-  uint32_t cycles;
+-  __asm__ volatile("rdcycle %0" : "=r"(cycles) :: "memory");
+-  return cycles;
++  return 0;     /* a module reads no counter (Moybyte) */
+ }
+ 
+ static inline uint32_t rv32_cycles_since(uint32_t start)
+diff --git a/riscv/rv32_thumb_ram_helper.S b/riscv/rv32_thumb_ram_helper.S
+index ea79153..44dea5c 100644
+--- a/riscv/rv32_thumb_ram_helper.S
++++ b/riscv/rv32_thumb_ram_helper.S
+@@ -68,10 +68,10 @@
+   bnez RV_TMP1, .Lewram\@
+   slli RV_TMP1, a1, 17
+   srli RV_TMP1, RV_TMP1, 17
+-  lui a0, %hi(iwram + 0x8000)
++  lla a0, iwram + 0x8000
+   add a0, a0, RV_TMP1
+   count_ram_load gpsp_rv32_jit_ram_load_fast
+-  \load_op a0, %lo(iwram + 0x8000)(a0)
++  \load_op a0, 0(a0)
+   addi RV_BUDGET, RV_BUDGET, -1
+   ram_return
+ 
+@@ -80,10 +80,10 @@
+   bnez RV_TMP1, .Lio\@
+   slli RV_TMP1, a1, 14
+   srli RV_TMP1, RV_TMP1, 14
+-  lui a0, %hi(ewram)
++  lla a0, ewram
+   add a0, a0, RV_TMP1
+   count_ram_load gpsp_rv32_jit_ram_load_fast
+-  \load_op a0, %lo(ewram)(a0)
++  \load_op a0, 0(a0)
+   addi RV_BUDGET, RV_BUDGET, -\ew_cycles
+   ram_return
+ 
+@@ -97,26 +97,26 @@
+     sltiu a0, RV_TMP1, 256
+     beqz a0, .Lslow\@
+     slli RV_TMP1, RV_TMP1, 2
+-    lui a2, %hi(gpsp_rv32_io_read_mask32)
++    lla a2, gpsp_rv32_io_read_mask32
+     add a2, a2, RV_TMP1
+-    lw a2, %lo(gpsp_rv32_io_read_mask32)(a2)
++    lw a2, 0(a2)
+   .else
+     srli RV_TMP1, RV_TMP1, 9
+     sltiu a0, RV_TMP1, 512
+     beqz a0, .Lslow\@
+     slli a0, RV_TMP1, 2
+     slli RV_TMP1, RV_TMP1, 1
+-    lui a2, %hi(gpsp_rv32_io_read_mask16)
++    lla a2, gpsp_rv32_io_read_mask16
+     add a2, a2, a0
+-    lw a2, %lo(gpsp_rv32_io_read_mask16)(a2)
++    lw a2, 0(a2)
+   .endif
+   beqz a2, .Lslow\@
+-  lui a0, %hi(io_registers)
++  lla a0, io_registers
+   add a0, a0, RV_TMP1
+   .if \kind == 2
+-    lw a0, %lo(io_registers)(a0)
++    lw a0, 0(a0)
+   .else
+-    lhu a0, %lo(io_registers)(a0)
++    lhu a0, 0(a0)
+   .endif
+   and a0, a0, a2
+   .if \kind == 0 || \kind == 3
+diff --git a/riscv/rv32_thumb_ram_store.S b/riscv/rv32_thumb_ram_store.S
+index 3994cf8..09d2cae 100644
+--- a/riscv/rv32_thumb_ram_store.S
++++ b/riscv/rv32_thumb_ram_store.S
+@@ -42,22 +42,22 @@
+   /* RV_TMP1 holds the RAM offset. Check its code tag, then store the data.
+      A byte store tests its aligned halfword; a word store both halves. */
+   .macro ram_tag_store store_op, kind, tags, data_high, slow, counter
+-  lui a0, %hi(\tags)
++  lla a0, \tags
+   add RV_TMP1, RV_TMP1, a0
+   .if \kind == 5
+-    addi a0, RV_TMP1, %lo(\tags)
++    addi a0, RV_TMP1, 0
+     andi a0, a0, -2
+     lhu a0, 0(a0)
+   .elseif \kind == 6
+-    lhu a0, %lo(\tags)(RV_TMP1)
++    lhu a0, 0(RV_TMP1)
+   .else
+-    lw a0, %lo(\tags)(RV_TMP1)
++    lw a0, 0(RV_TMP1)
+   .endif
+   bnez a0, \slow
+   count_ram_store \counter
+   lui a0, \data_high
+   add RV_TMP1, RV_TMP1, a0
+-  \store_op a2, %lo(\tags)(RV_TMP1)
++  \store_op a2, 0(RV_TMP1)
+   .endm
+ 
+   /* After an IE or IME write (a0 = io_registers): a deliverable IRQ goes
+@@ -138,9 +138,9 @@
+       sltiu a0, RV_TMP1, 256
+       beqz a0, .Lslow\@
+       slli RV_TMP1, RV_TMP1, 2
+-      lui a0, %hi(gpsp_rv32_io_write_mask32)
++      lla a0, gpsp_rv32_io_write_mask32
+       add a0, a0, RV_TMP1
+-      lw a0, %lo(gpsp_rv32_io_write_mask32)(a0)
++      lw a0, 0(a0)
+     .else
+       srli RV_TMP1, RV_TMP1, 9
+       sltiu a0, RV_TMP1, 512
+@@ -154,26 +154,26 @@
+         beqz a0, .Lio_ime\@
+       .endif
+       slli RV_TMP1, RV_TMP1, 2
+-      lui a0, %hi(gpsp_rv32_io_write_mask16)
++      lla a0, gpsp_rv32_io_write_mask16
+       add a0, a0, RV_TMP1
+-      lw a0, %lo(gpsp_rv32_io_write_mask16)(a0)
++      lw a0, 0(a0)
+     .endif
+     beqz a0, .Lslow\@
+     and a2, a2, a0
+     .if \kind == 6
+       srli RV_TMP1, RV_TMP1, 1
+     .endif
+-    lui a0, %hi(io_registers)
++    lla a0, io_registers
+     add a0, a0, RV_TMP1
+-    \store_op a2, %lo(io_registers)(a0)
++    \store_op a2, 0(a0)
+     addi RV_BUDGET, RV_BUDGET, -1
+     ram_return
+   .endif
+   .if \kind == 6
+ .Lio_if\@:
+     /* Writing ones acknowledges; it cannot raise an IRQ. */
+-    lui a0, %hi(io_registers)
+-    addi a0, a0, %lo(io_registers)
++    lla a0, io_registers
++    addi a0, a0, 0
+     lhu RV_TMP1, 0x202(a0)
+     not a2, a2
+     and RV_TMP1, RV_TMP1, a2
+@@ -181,15 +181,15 @@
+     addi RV_BUDGET, RV_BUDGET, -1
+     ram_return
+ .Lio_ie\@:
+-    lui a0, %hi(io_registers)
+-    addi a0, a0, %lo(io_registers)
++    lla a0, io_registers
++    addi a0, a0, 0
+     sh a2, 0x200(a0)
+     io_irq_check 0x200, .Lslow\@
+     addi RV_BUDGET, RV_BUDGET, -1
+     ram_return
+ .Lio_ime\@:
+-    lui a0, %hi(io_registers)
+-    addi a0, a0, %lo(io_registers)
++    lla a0, io_registers
++    addi a0, a0, 0
+     sh a2, 0x208(a0)
+     io_irq_check 0x208, .Lslow\@
+     addi RV_BUDGET, RV_BUDGET, -1
+diff --git a/video.cc b/video.cc
+index 4e3fc3e..5a8fce7 100644
+--- a/video.cc
++++ b/video.cc
+@@ -33,9 +33,7 @@ static u32 render_cycles;
+ 
+ static inline u32 render_cycle_count(void)
+ {
+-  u32 cycles;
+-  __asm__ volatile("rdcycle %0" : "=r"(cycles));
+-  return cycles;
++  return 0;     /* a module reads no counter (Moybyte) */
+ }
+ #define render_cycles_begin() u32 render_start = render_cycle_count()
+ #define render_cycles_end() \

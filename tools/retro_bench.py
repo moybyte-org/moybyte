@@ -24,6 +24,7 @@ and after (the condition `retro_memory`, what moved).
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -51,6 +52,11 @@ BENCH = [
     {"system": "pce", "rom": "pce_mouse.pce", "folder": "PCE", "press": (),
      "why": "PC Engine: PCE Mouse Test, the one homebrew PC Engine ROM the "
             "bench has (MIT); light, a floor rather than a load"},
+    {"system": "gba", "rom": "ucity-advance.gba", "folder": "GBA", "press": ("start",),
+     "why": "Game Boy Advance: uCity Advance, native on a P4's JIT (GPL-3.0-only)"},
+    {"system": "ps1", "rom": "ps1-triangle.iso", "folder": "PS1", "press": (),
+     "why": "PlayStation: ps1-tests' animated triangle, native on a P4's "
+            "recompiler (MIT)"},
 ]
 
 
@@ -73,6 +79,10 @@ def rom(entry):
 
 def absent(entry, chip):
     """Why `entry` cannot run on `chip` from this checkout, or None."""
+    with open(os.path.join(CART, "manifest.json")) as f:
+        native = json.load(f)["moybyte"]["modules"][entry["system"]]["native"]
+    if chip not in native:
+        return "its module is native on %s, not on %s" % (", ".join(native), chip)
     if module(entry, chip) is None:
         return "no %s module for %s (experiments/retro_go/build.py %s --chip %s)" % (
             entry["system"], chip, entry["system"], chip)

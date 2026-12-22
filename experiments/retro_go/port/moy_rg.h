@@ -28,10 +28,15 @@ void moy_rg_sample(void);
 // The emulator's state as one number (moy_rg_state.c), and where a --state
 // build (build.py) puts it each update.
 uint32_t moy_rg_state(void);
+void moy_rg_ram_state(void);     // a libretro core's, its system RAM (moy_rg_match.c)
 #define STATE_TICK 254
 #define STATE_HASH 255
 void moy_rg_frame(void);
-void moy_rg_show(void);         // the newest finished frame is the one draw() shows (moy_sdl.c)
+int moy_rg_draws(void);         // whether the frame the emulator runs next is its batch's last,
+                                // the one shown: a core draws that one alone (the patch)
+int moy_rg_take(void);          // the newest finished picture taken for draw(); whether there was one
+void moy_rg_scale(uint16_t *out);       // it, scaled into a canvas (moy_rg_display.c)
+void moy_rg_show(void);         // a batch ended: its picture is the one draw() shows (moy_sdl.c)
 int64_t moy_rg_clock(void);     // microseconds: the frames emulated at 60 a second
 
 // The emulator's thread made and booted to its first frame (on a chip as

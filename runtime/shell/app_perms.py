@@ -332,6 +332,16 @@ def tier_of(cart, rec=None):
     return "elf"
 
 
+def plays_here(cart):
+    """False for a module run whose wasm module is the browser's alone
+    (cart_modules.py's `"wasm": "browser"`) on a board whose chip its native
+    modules leave out: the run is refused before it loads."""
+    if not cart or cart.get("wasm") != "browser":
+        return True
+    chip = _HERE["chip"]
+    return chip is None or chip in (cart.get("native") or ())
+
+
 def native_choice(cart):
     """Whether running `cart`'s native module is the user's choice here: a
     compiled cart carrying a module for this console's chip, on a console

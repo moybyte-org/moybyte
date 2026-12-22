@@ -26,6 +26,8 @@ static int multi;                       // the list is a match's (MULTIPLAYER)
 static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
     { ".sms", "SMS", 12 }, { ".gg", "GG", 14 }, { ".pce", "PCE", 8 },
+    { ".gba", "GBA", 10 },
+    { ".cue", "PS1", 13 }, { ".chd", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
 };
 
 static int ends_with(const char *s, size_t n, const char *ext) {
@@ -128,7 +130,8 @@ MOY_EXPORT("_draw") void draw(void) {
     }
     if (count == 0) {
         text("No ROMs yet.", 4, 40, 7);
-        text("Put .gb, .gbc and .nes files in", 4, 56, 6);
-        text("the Roms folder, then press A.", 4, 66, 6);
+        text("Put games (.gb .gbc .nes .sms .gg .pce", 4, 56, 6);
+        text(".gba, or a PlayStation disc) in the", 4, 66, 6);
+        text("Roms folder, then press A.", 4, 76, 6);
     }
 }

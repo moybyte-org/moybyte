@@ -16,6 +16,7 @@ decisions the code rests on.
 | `moy_os_int.h` | what those four files share, and nothing else includes |
 | `moy_elf.h`, `moy_elf_check.c` | the verdict a module passes before it is relocated |
 | `moy_umode.h`, `moy_umode.c`, `moy_umode.S` | the P4s' isolation: the boot PMP layout, the trap side, the windows |
+| `../moy_exec/` | the P4s' take: a module's published code made visible to instruction fetch (Code a module makes) |
 | `moy_os_check.c` | generated from `os_table.json`'s `u`: each row's argument rule, checked before a U-mode call runs |
 | `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation, or a P4's start in place |
 | `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place (`moy_xip`): its table, its block, its admission into the code area; the C3's part, the unix port's, and the P4s' table and admission |
@@ -343,6 +344,47 @@ traps; what the rest rests on:
   taken before the one being handled has had its `mret`. A row, a fault's
   ending and the way back to the caller all run after one; the lazy FPU
   enable (IDF's illegal-instruction trap) is the exception that finds it.
+
+## Code a module makes (the P4s)
+
+A JIT (the Retro cart's GBA and PlayStation recompilers, #467) writes code and
+runs it. How a U-mode module gets that: `moy_umode.h`'s
+THE CODE is the authority; what it rests on:
+
+- **A board TAKES it** (`native/moy_exec`, board.toml): the three P4 boards
+  take it, and every board on another chip denies it with its reason. Its
+  switch, `MOY_OS_EXEC`, turns on the row and the store's turn; without it
+  `moy_code_publish` answers ENOTSUP, as it does on the host and the S3s.
+- **Code is a mapping the process published.** `mmap` hands out RW memory as
+  ever; `moy_code_publish(code, n)` takes a range inside one mapping,
+  writes it back from the D-cache, drops it from both cores' I-caches under
+  ESP-IDF's sync lock, fences this core's fetch, and turns the WHOLE mapping
+  RX (a mapping is one PMP extent; a JIT keeps its code cache in one
+  mapping, or its windows take turns). The module's block, its stacks and
+  anything not mapped are never code.
+- **Never W and X at once, on either core.** A store into published code
+  faults and turns the mapping RW, and it runs nothing until the next
+  publish; a fetch from it then ends the process (SIGSEGV). So a JIT that
+  patches its own code in place (gpSP's block links, self-modifying games)
+  needs no call of its own to write: its store is the turn, and its publish
+  the turn back. Each turn reaches the other core before the call or the
+  store goes on: when that core is in U-mode in the process (its mark,
+  `moy_u_in`), an IPC interrupts it, and its way back in reloads its
+  windows; when it is not, nothing is waited for, since its way in sees the
+  turn. A row's argument
+  check sees the mapping as it stands, so a row never writes published code.
+- **A trapped access is judged by the mapping as it is now**, whole, in one
+  hold of the lock (`moy_u_access`): the other core may have turned it since
+  the trap. Allowed now, it retries; the retry needs a turn this core had
+  not seen, so an access no turn helps ends as a fault, never in a loop. The
+  IPC waits with the lock let go and the trap closed.
+  `tests/test_moy_umode_code.py` walks every interleaving of two cores.
+- **What a turn costs** is a trap and, with a thread of the process on the
+  other core, an IPC; `moy_u_proc_t`'s `turns` counts each way and the
+  turns that waited on the other core (`moy_elf.info(pid)`'s last three).
+  A command's threads all run on one core, a game's lanes on either: the
+  glass check that both cores turn one mapping at once is a game's
+  (`tests/fixtures/elf/elf_code_race.moy`).
 
 ## Signing
 

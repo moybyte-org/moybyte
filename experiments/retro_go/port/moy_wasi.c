@@ -191,6 +191,15 @@ int32_t WASI(fd_seek)(int32_t fd, int64_t offset, int32_t whence, uint64_t *at) 
     return E_OK;
 }
 
+int32_t WASI(fd_tell)(int32_t fd, uint64_t *at) {
+    vfile_t *f = of(fd);
+    if (f == NULL) {
+        return E_BADF;
+    }
+    *at = (uint64_t)f->at;
+    return E_OK;
+}
+
 int32_t WASI(fd_close)(int32_t fd) {
     vfile_t *f = of(fd);
     if (f == NULL) {
@@ -244,6 +253,18 @@ int32_t WASI(path_filestat_get)(int32_t fd, int32_t flags, const char *path, int
     buf[16] = FT_FILE;
     *(uint64_t *)(buf + 24) = 1;        // links
     *(uint64_t *)(buf + 32) = (uint64_t)size;
+    return E_OK;
+}
+
+int32_t WASI(fd_filestat_get)(int32_t fd, uint8_t *buf) {
+    vfile_t *f = of(fd);
+    if (f == NULL) {
+        return E_BADF;
+    }
+    memset(buf, 0, 64);
+    buf[16] = FT_FILE;
+    *(uint64_t *)(buf + 24) = 1;        // links
+    *(uint64_t *)(buf + 32) = (uint64_t)f->size;
     return E_OK;
 }
 

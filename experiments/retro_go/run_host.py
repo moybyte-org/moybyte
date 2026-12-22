@@ -10,7 +10,8 @@ writing every K-th frame as DIR/frame_<n>.png, the console's own canvas read
 as RGB565. A press holds BUTTON (left, right, up, down, a, b, run) for the
 twelve frames from FRAME: the library's first row is Multiplayer, so DOWN
 then A opens its first ROM, which runs its system's module, native, or its
-wasm one with --wasm.
+wasm one with --wasm. --module runs a module
+straight, the first ROM its own rom.<ext>.
 """
 
 import argparse
@@ -50,6 +51,8 @@ def main():
     ap.add_argument("--every", type=int, default=0)
     ap.add_argument("--press", action="append", default=[])
     ap.add_argument("--wasm", action="store_true", help="the wasm module, not the native one")
+    ap.add_argument("--module", help="run this module as the cart's main, the first ROM its "
+                                     "own rom.<ext>, instead of the library")
     ap.add_argument("--fast", action="store_true", help="unpaced, as fast as the host runs")
     ap.add_argument("--out", default=os.path.join(HERE, "build", "frames"))
     args = ap.parse_args()
@@ -72,12 +75,20 @@ def main():
         shutil.copy(path, os.path.join(roms, sub))
     with open(os.path.join(dst, "manifest.json")) as f:
         man = json.load(f)
+    if args.module:
+        m = man["moybyte"]["modules"][args.module]
+        man["main"] = "%s.host.elf" % args.module
+        man["moybyte"]["native"] = m["native"]
+        shutil.copy(args.roms[0], os.path.join(dst, "rom" + os.path.splitext(args.roms[0])[1]))
+        with open(os.path.join(dst, "manifest.json"), "w") as f:
+            json.dump(man, f)
     if args.wasm:
         for f in os.listdir(dst):
             if f.endswith(".elf"):
                 os.remove(os.path.join(dst, f))
         for m in man["moybyte"]["modules"].values():
             m["native"] = [c for c in m["native"] if c != "host"]
+            m.pop("wasm", None)         # the host stands in for the browser
         with open(os.path.join(dst, "manifest.json"), "w") as f:
             json.dump(man, f)
     os.makedirs(args.out, exist_ok=True)
