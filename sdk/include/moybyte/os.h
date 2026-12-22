@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 139
+#define MOY_OS_VERSION 140
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -807,6 +807,7 @@ int moy_game_erase(const char *path, size_t n);
 int moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst, size_t cap);
 int moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n);
 int moy_game_sfx(int n, int chan, int offset, int length);
+int moy_code_publish(void *code, size_t n);
 
 // The app's calls (docs/app_api_v1.md, the call table): each the console's
 // row of the same name, under the process's permissions. A text is

@@ -33,6 +33,9 @@
 
 #ifdef MOY_OS_UMODE
 #include "moy_umode.h"
+#ifdef MOY_OS_EXEC
+#include "moy_exec.h"
+#endif
 #include <dirent.h>
 #include <netdb.h>
 #endif

@@ -133,6 +133,7 @@ static IRAM_ATTR int slots_of(const moy_u_proc_t *p) {
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static DRAM_ATTR uint32_t s_id[CORES], s_gen[CORES], s_next[CORES];
 static DRAM_ATTR uint32_t s_slot_lo[CORES][SLOTS];
+static DRAM_ATTR const moy_u_proc_t *s_proc[CORES];     // whose windows a core holds
 
 static IRAM_ATTR void addr_set(int i, uint32_t v) {
     switch (i) {
@@ -182,12 +183,14 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
     RV_WRITE_CSR(pmpcfg0, (uint32_t)(PMP_TOR | PMP_R | PMP_X) << 8
                  | (uint32_t)(PMP_TOR | PMP_R | PMP_W) << 16);
     RV_WRITE_CSR(pmpcfg1, (uint32_t)(PMP_TOR | PMP_R | PMP_W));
+    RV_WRITE_CSR(mcounteren, p->code ? 1u : 0u);   // CY (moy_umode.h, THE CYCLE COUNTER)
     if (p->thi != 0) {
         addr_set(TEXT_ENTRY, p->tlo >> 2);
         addr_set(TEXT_ENTRY + 1, p->thi >> 2);
         cfg_set(TEXT_ENTRY + 1, PMP_TOR | PMP_R | PMP_X);
     }
     s_id[core] = s->id;
+    s_proc[core] = p;
     s_gen[core] = p->gen;
     s_next[core] = 0;
     for (int k = 0; k < SLOTS; k++) {
@@ -254,6 +257,42 @@ void moy_u_drop(moy_u_proc_t *p, uint32_t lo) {
         }
     }
     portEXIT_CRITICAL_SAFE(&s_mux);
+}
+
+// THE CODE's turn reaches the other core: when it holds p's windows, an IPC
+// interrupts it, and its way back into U-mode reloads them (the gen moved).
+// Kernel code with interrupts on, on the turning thread's task.
+static void nothing(void *arg) {
+    (void)arg;
+}
+
+static void code_other_core(const moy_u_proc_t *p) {
+#if !CONFIG_FREERTOS_UNICORE
+    int other = !esp_cpu_get_core_id();
+    if (__atomic_load_n(&s_proc[other], __ATOMIC_ACQUIRE) == p) {
+        esp_ipc_call_blocking(other, nothing, NULL);
+    }
+#else
+    (void)p;
+#endif
+}
+
+int moy_u_publish(moy_u_proc_t *p, uint32_t lo) {
+    portENTER_CRITICAL_SAFE(&s_mux);
+    int r = moy_u_code_set(p, lo, 1);
+    portEXIT_CRITICAL_SAFE(&s_mux);
+    if (r == 0) {
+        code_other_core(p);
+    }
+    return r;
+}
+
+// A store into published code: RW again (moy_umode.h, THE CODE).
+static IRAM_ATTR bool code_store(moy_u_proc_t *p, uint32_t addr) {
+    portENTER_CRITICAL_SAFE(&s_mux);
+    int r = moy_u_code_store(p, addr);
+    portEXIT_CRITICAL_SAFE(&s_mux);
+    return r != 0;
 }
 
 // The region of the process holding p with perm: its end, or 0.
@@ -446,6 +485,16 @@ IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t
         || (code == 7 && window_fault(s, core, mtval, MOY_U_W))) {
         return 0;
     }
+#ifdef MOY_OS_EXEC
+    // The store retries once the other core is past the turn: the trap
+    // closed first, as a row's is, for the IPC's wait.
+    if (code == 7 && code_store(s->proc, mtval)) {
+        guard_on(uctx_of(f));
+        moy_u_close(1);
+        code_other_core(s->proc);
+        return 0;
+    }
+#endif
     guard_on(uctx_of(f));
     moy_u_close(1);
     moy_os_u_fault(s, f, code, f[0], code == 1 ? f[0] : mtval);

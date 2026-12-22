@@ -103,7 +103,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_13_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_14_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -112,8 +112,8 @@ def test_the_api_is_frozen_at_level_13_with_the_image_verbs():
     moy_game_sfx); level 8 the UI tree's additions for the Blocks editor;
     level 9 the manifest's read_only; level 10 the reserved names; level 11 takes="cells"; level 12 the manifest's modules;
     level 13 a pad's other buttons (format level 4: x y l r select start,
-    and the manifest's "buttons")."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (13, True)
+    and the manifest's "buttons"); level 14 the OS row moy_code_publish."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (14, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 4

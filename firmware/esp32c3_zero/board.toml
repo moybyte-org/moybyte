@@ -386,6 +386,14 @@ why = "No frame loop to profile (the XIAO's reason)."
 module = "moy_wasm"
 why = "No compiled carts run here (the XIAO's reason)."
 
+[[native.shared.deny]]
+module = "moy_exec"
+why = """
+Executable memory for a native module (native/moy_elf/README.md, Code a
+module makes) rests on the P4's U-mode and PMP and its PSRAM: this board runs
+a module in place from flash, with no U-mode and no PSRAM for a code cache.
+moy_code_publish answers ENOTSUP."""
+
 [[native.shared.take]]
 module = "moy_elf"
 part = "xip"

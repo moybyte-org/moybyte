@@ -47,6 +47,9 @@
 //
 // MEMORY. mmap's anonymous mappings (the SDK's malloc takes its arenas so)
 // are PSRAM on a board, each in its process's record and freed at its end.
+// A P4 that takes native/moy_exec lets a process publish a mapping as code
+// (moy_code_publish, moy_umode.h's THE CODE): a JIT's; elsewhere that row
+// answers ENOTSUP.
 //
 // SOCKETS (the `network` permission, MOY_OS_NET). The rows are BSD sockets
 // over the console's stack: lwIP's on a board, the host's own on the host,
@@ -371,6 +374,7 @@ typedef struct {
     uint32_t sockets;           // sockets open
     uint32_t mapped;            // bytes of its mappings
     uint32_t cpu_us;            // its wakes' cost, summed (wrapping)
+    uint32_t to_rx, to_rw;      // its code's turns (moy_umode.h, THE CODE): 0 without
 } moy_os_info_t;
 int moy_os_info(uint32_t pid, moy_os_info_t *out);
 

@@ -285,6 +285,7 @@ u_exc_u:
     csrr  a3, CSR_EXT_ILL
     call  moy_u_fault
     bnez  a0, 3f
+    csrci mstatus, MSTATUS_MIE          /* a code store's turn closed the trap */
     mv    a0, sp
     call  moy_u_return
     j     u_out

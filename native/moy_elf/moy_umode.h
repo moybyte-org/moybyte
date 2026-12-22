@@ -27,6 +27,23 @@
 // the process lets an extent go (its `gen`). Every window is 128-aligned and a
 // multiple of 128 long, the PMP's granularity, so none shows a neighbour.
 //
+// THE CODE (native/moy_exec, the boards that take it). A mapping its process
+// publishes (moy_code_publish) is code from then on: MOY_U_CODE in its
+// extent's perm, and RX or RW, never both, on either core. A publish makes
+// the bytes written visible to instruction fetch and turns the mapping RX; a
+// store into it faults and turns it RW again, executing nothing until the
+// next publish, so a JIT patches its code in place and publishes the patch.
+// A fetch from it while it is RW ends the process as any fetch outside the
+// process's code. Each turn bumps the process's gen, and when the other core
+// holds the process's windows it is interrupted (an IPC) before the turn's
+// call or store goes on: every way back into U-mode reloads the windows of a
+// moved gen, so neither core keeps the old permission past the turn.
+//
+// THE CYCLE COUNTER. A process that holds code reads `cycle` in U-mode
+// (mcounteren.CY, set as its windows load): a JIT times its translations by
+// it. Every other process, and `time` and `instret` for all, stay the
+// kernel's.
+//
 // THE TRAPS are moy_umode.S's: an interrupt in U-mode reaches ESP-IDF's
 // handler as one of M-mode code on the thread's kernel stack (its FreeRTOS
 // stack), so a context switch never sees U-mode; an ecall is a table row,
@@ -44,6 +61,7 @@
 #define MOY_U_R 1
 #define MOY_U_W 2
 #define MOY_U_X 4
+#define MOY_U_CODE 8            // a published mapping's extent (THE CODE)
 #define MOY_U_ALIGN 128u
 #define MOY_U_EXTENTS 48u       // a process's stacks and mappings at once
 
@@ -65,7 +83,9 @@ typedef struct {
     uint32_t tlo, thi;          // in place: its text RX (0: the block holds it)
     uint32_t s11;               // in place: its data's register
     uint32_t vbase;             // the address of the module's vaddr 0
-    volatile uint32_t gen;      // bumped when an extent goes
+    volatile uint32_t gen;      // bumped when an extent goes or turns
+    uint32_t code;              // it has published code (THE CODE)
+    uint32_t turns[2];          // THE CODE's turns since it started: to RX, to RW
     uint32_t n;
     moy_u_ext_t ext[MOY_U_EXTENTS];
 } moy_u_proc_t;
@@ -101,6 +121,38 @@ static inline int moy_u_fpu_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus) 
     }
     return (insn & 0x7fu) == 0x73u && (insn >> 20) >= 1u && (insn >> 20) <= 3u;
 }
+
+// THE CODE's two turns, over the extent table alone (moy_umode.c holds its
+// lock around them). Extent `lo` turned code, RX when `rx`, else RW: 0, or
+// -1 when the process has no extent there.
+static inline int moy_u_code_set(moy_u_proc_t *p, uint32_t lo, int rx) {
+    for (uint32_t i = 0; i < p->n; i++) {
+        if (p->ext[i].lo == lo) {
+            p->ext[i].perm = MOY_U_CODE | MOY_U_R | (rx ? MOY_U_X : MOY_U_W);
+            p->code = 1;
+            p->turns[rx ? 0 : 1]++;
+            p->gen++;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+// A store's fault at `addr`: 1 when it lies in published code, which is RW
+// from now on; 0 when it does not, and the fault stands.
+static inline int moy_u_code_store(moy_u_proc_t *p, uint32_t addr) {
+    for (uint32_t i = 0; i < p->n; i++) {
+        if (addr >= p->ext[i].lo && addr < p->ext[i].hi
+            && (p->ext[i].perm & (MOY_U_CODE | MOY_U_X)) == (MOY_U_CODE | MOY_U_X)) {
+            return moy_u_code_set(p, p->ext[i].lo, 0) == 0;
+        }
+    }
+    return 0;
+}
+
+// Extent `lo` published (moy_u_code_set's RX), the other core past it: 0, or
+// -1 when the process has no extent there. A row's, interrupts on.
+int moy_u_publish(moy_u_proc_t *p, uint32_t lo);
 
 // 0 once the vectors are this module's on both cores; -1 when ESP-IDF's
 // table is not the one the stubs were written for (no module runs).

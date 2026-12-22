@@ -21,6 +21,8 @@ class moy_os_info_t(_c.Structure):
         ("sockets", _c.c_uint32),
         ("mapped", _c.c_uint32),
         ("cpu_us", _c.c_uint32),
+        ("to_rx", _c.c_uint32),
+        ("to_rw", _c.c_uint32),
     ]
 
 

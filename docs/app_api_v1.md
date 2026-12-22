@@ -269,7 +269,10 @@ names: the manifest field `world`, the extension `moybyte.world` and the
 cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 `RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
 binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
-`modules`. A console
+`modules`; level 13 a pad's other buttons (moy-spec's format level 4: x y l
+r select start, and the manifest's `buttons`); level 14 the OS row
+`moy_code_publish` (a P4 module's published code,
+`native/moy_elf/README.md`, Code a module makes). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1956,6 +1959,7 @@ rows are §3's, every app's with no permission):
 | call | permission | Python | Lua | wasm (`moybyte.app`; a WASI program's `moybyte.os`) | C (ELF) |
 |---|---|---|---|---|---|
 | `moy_term_size` | none |  |  |  | `moy_term_size` |
+| `moy_code_publish` | none |  |  |  | `moy_code_publish` |
 | `theme.token` | none | `ctx.theme.token` | `theme.token` | `theme_token` |  |
 | `theme.gen` | none | `ctx.theme.gen` | `theme.gen` | `theme_gen` |  |
 | `theme.light` | none | `ctx.theme.light` | `theme.light` | `theme_light` |  |
