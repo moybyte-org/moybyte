@@ -1125,6 +1125,13 @@ static mp_obj_t mod_frame(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_frame_obj, 5, 6, mod_frame);
 
+// serve(pid, max_us) -> moy_os_game_serve's answer.
+static mp_obj_t mod_serve(mp_obj_t pid, mp_obj_t max_us) {
+    return MP_OBJ_NEW_SMALL_INT(moy_os_game_serve((uint32_t)mp_obj_get_int(pid),
+                                                  (uint32_t)mp_obj_get_int(max_us)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_serve_obj, mod_serve);
+
 // screen(pid) -> a view of the game's frame for its life, or None.
 static mp_obj_t mod_screen(mp_obj_t pid) {
     int w = 0, h = 0, depth = 1;
@@ -1335,6 +1342,7 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_reap), MP_ROM_PTR(&mod_reap_obj) },
     { MP_ROM_QSTR(MP_QSTR_game), MP_ROM_PTR(&mod_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame), MP_ROM_PTR(&mod_frame_obj) },
+    { MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&mod_serve_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
     { MP_ROM_QSTR(MP_QSTR_wire), MP_ROM_PTR(&mod_wire_obj) },
     { MP_ROM_QSTR(MP_QSTR_lut), MP_ROM_PTR(&mod_lut_obj) },

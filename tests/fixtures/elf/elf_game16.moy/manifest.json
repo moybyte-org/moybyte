@@ -1,0 +1,10 @@
+{
+  "title": "Game Sixteen",
+  "id": "elf.game16",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

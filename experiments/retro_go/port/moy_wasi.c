@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "moybyte/app.h"
+#include "moy_rg.h"
 #include "moybyte/cart.h"
 
 #define WASI(name) __imported_wasi_snapshot_preview1_##name
@@ -88,7 +89,7 @@ int32_t WASI(path_open)(int32_t fd, int32_t dirflags, const char *path, int32_t 
     if (oflags != 0 || ((uint64_t)rights & RIGHT_FD_WRITE)) {
         return E_ACCES;                 // a create, a truncate, a write or a folder
     }
-    if (!cart_name(path, (uint32_t)path_len, name)) {
+    if (!cart_name(path, (uint32_t)path_len, name) || !moy_rg_readable(name)) {
         return E_NOENT;
     }
     int32_t size = size_of(name);
@@ -241,7 +242,7 @@ int32_t WASI(path_filestat_get)(int32_t fd, int32_t flags, const char *path, int
     if (fd != DIR_FD) {
         return E_BADF;
     }
-    if (!cart_name(path, (uint32_t)path_len, name)) {
+    if (!cart_name(path, (uint32_t)path_len, name) || !moy_rg_readable(name)) {
         return E_NOENT;
     }
     int32_t size = size_of(name);
@@ -298,9 +299,12 @@ int32_t WASI(environ_get)(uint8_t **environ, uint8_t *buf) {
     return E_OK;
 }
 
+// Every clock is the cart's, but a match's wall clock (REALTIME, 0), which
+// stands at MOY_RG_MATCH_TIME (moy_rg.h).
 int32_t WASI(clock_time_get)(int32_t id, int64_t precision, uint64_t *time) {
-    (void)id, (void)precision;
-    *time = (uint64_t)moy_time() * 1000000u;
+    (void)precision;
+    *time = id == 0 && moy_rg_match() ? (uint64_t)MOY_RG_MATCH_TIME * 1000000000u
+                                      : (uint64_t)moy_time() * 1000000u;
     return E_OK;
 }
 

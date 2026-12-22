@@ -443,7 +443,10 @@ int moy_play_sha(const char *path, char hex[65]);
 // notice says): NONE for TAMPER EVIDENCE -- signature bytes present that do
 // not verify -- which stays the cart's hard refusal, and for an import the
 // table does not hold at the module's type, which the interpreter links
-// main.wasm against too (libmoy's moy_wasm_check). Every other refusal means
+// main.wasm against too (libmoy's moy_wasm_check), and for a load this
+// console has no memory for ("out of memory: ..."), which ends as the fit
+// notice: the interpreter keeps main.wasm beside its memory and plays a
+// cart that size too slowly to show a frame. Every other refusal means
 // only that THIS console's copy of the module is unusable: UNSIGNED (no
 // signature, no consent to run it), FIRMWARE (it calls a helper this
 // firmware's runtime does not register, #229), MISSING (anything else, as
@@ -607,6 +610,23 @@ bool moy_play_watch_over(uint32_t now_ms, uint32_t since, uint32_t budget);
 // The budget the next launch's ticks run under, in ms; 0 restores the slots'
 // rule. The tests' lever.
 void moy_play_watch_budget(uint32_t ms);
+// A compiled cart's `_layout` and `_init` run under the watch as one tick
+// (moycore_wasm_begin): the console's task waits for them and feeds no task
+// watchdog meanwhile, and main.wasm on the interpreter can take longer than
+// its timeout to boot. A start that loads a big cart from a card is slow by
+// right, so their budget is all the task watchdog gives: its timeout,
+// counted from a feed as they start, less MOY_PLAY_OPEN_SPARE_MS for the
+// watcher's poll and the cart's way to its next import (13 s on the boards'
+// 15; MOY_PLAY_OPEN_MS where no watchdog is armed). A cart that loads
+// across its frames, a loading screen drawn meanwhile, is each tick's
+// budget, and a native game starts on its own thread beside the console's
+// frames: neither is this watch's. `moy_play_watch_shut` answers whether
+// the watcher ended them, and then writes the stuck words to `err`.
+#define MOY_PLAY_OPEN_SPARE_MS 2000u
+#define MOY_PLAY_OPEN_MS 13000u
+uint32_t moy_play_watch_open_ms(void);
+void moy_play_watch_open(void);
+bool moy_play_watch_shut(char *err, size_t n);
 // A LOCKSTEP MATCH (moy_match.h) over the run, when the kernel's link has a
 // live session: the frame's inputs are drained from the ring, and one advance
 // runs when the session's tick is due or a stall retries (the newest packet
@@ -719,6 +739,11 @@ int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
 // no front or the run's canvas is not the one its present composes.
 int moy_play_front(uint32_t run);
 bool moy_play_front_live(void);
+// The console wants the frame of the run in front (a screen it opens over a
+// game that asked for it: `moybyte.lobby()`): the front's next frame gives
+// it back as Super's press does, before anything of the game runs. False
+// with no run in front.
+bool moy_play_front_back(void);
 // One loop frame of the run in front, `dt_us` since the last: 1 drew, 0 did
 // not, -1 the front gave the frame back (the run ended, or needs the console).
 int moy_play_front_frame(uint32_t now, uint32_t dt_us);

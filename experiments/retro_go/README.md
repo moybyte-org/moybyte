@@ -3,7 +3,8 @@
 Retro-Go's emulators (https://github.com/ducalex/retro-go, GPL-2.0) as ONE
 compiled cart, `retro_go.moy`: its main a library of the ROMs in the
 console's `Roms` folder, and a module for each system (Game Boy and Game Boy
-Color by gnuboy, NES by nofrendo), native per chip, built with the SDK, and
+Color by gnuboy, NES by nofrendo, Master System and Game Gear by SMS Plus,
+PC Engine by PCE-GO, each GPL-2.0), native per chip, built with the SDK, and
 wasm for the browser and the wasm tier. Its Game Boy Advance module is
 midworld's gpSP (https://github.com/midworld/gpsp), a libretro core, under
 `port/gba.c`: the RV32 JIT on the P4s, whose code is the console's
@@ -28,7 +29,7 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 
 | file | what it is |
 |---|---|
-| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 animated-triangle, MIT, on a disc of its own made with genisoimage), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with |
+| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, SMS Plus's ColecoVision BIOS taken out (not its to license; the cart plays no ColecoVision), gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; 2048, BSD-3-Clause; PCE Mouse Test, MIT; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 animated-triangle, MIT, on a disc of its own made with genisoimage), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with |
 | `port/ps1.c` | the PlayStation module: PCSX ReARMed's libretro frontend over the cart (the HLE BIOS, each other option's default, the frame stretched to the canvas, the sound to the stream, a digital pad), its memory the heap's; a disc read a sector at a time through the port's file layer |
 | `port/ps1_regs.S` | on a P4, the PS1's registers with the memory its recompiler takes on both sides of them |
 | `pcsx.patch` | what `fetch.sh` applies to pcsx-esp32: the recompiler's Zba and Zbb instructions in base ones and its GTE without the vector unit (a P4 before v3 has neither of the first, a module no second), its publications held until the next entry of generated code, and the picture's buffer at RGB565's size |
@@ -36,21 +37,28 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish` |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens |
 | `retro_go.moy/SOURCE.txt` | each module's licence (Retro-Go's GPL-2.0, the GBA module's GPL-3.0) and where its source is |
-| `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with` |
-| `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, the preload stops while the heap keeps 256 KB, and an eviction draws from the whole ROM, never bank 0 or the bank being loaded |
+| `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with`, and its Multiplayer row (below) |
+| `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, a bank past the first two, which every game starts in, is read in only while the heap keeps room beside it (256 KB of a wasm module's memory at the preload; 1 MB of a chip's heap always, which is the console's own, for its radio and the screens it draws over a game; asked for in eight pieces, since a heap in use has it but not in one block), an eviction draws from the whole ROM, never bank 0 or the bank being loaded, and a bank with no memory and none to take the place of ends the module; SMS Plus's 32-bit types 32 bits on a 64-bit host (its tables overran their buffers there); PC Engine's sound made each frame on the emulator's thread, where its own task made it as fast as a sink took it; each core draws the frame its batch shows and no other |
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
 | `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
-| `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes |
-| `port/moy_rg_display.c` | Retro-Go's `rg_display.c` with its frame submit replaced: the frame scaled to fit (nearest, aspect kept) and converted to RGB565 in one pass on the emulator's thread, straight into the window surface, in place of its display task's pixel-at-a-time path through the SDL2 driver and a whole-canvas copy |
-| `port/moy_task.c`, `port/moy_rg_system.c` | on a chip, Retro-Go's task messages blocking on the SDK's mutexes, in place of its SDL2 target's, which poll with `SDL_Delay(1)`: a board's sleep is whole scheduler ticks, and the polls held each frame tens of milliseconds |
+| `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes; Retro-Go's yield a sleep (a spinning thread starves the one it waits for); on an S3 the emulator's thread on the core the cart's first thread is not |
+| `port/moy_rg_match.c` | what every module shares for a match: whether the run is one, and `malloc` zeroed on a chip (the cores do not all clear a console's RAM, which a match needs the same on both), and a `--state` build's state of the GBA and PlayStation cores |
+| `port/moy_rg_display.c` | Retro-Go's `rg_display.c` with its frame submit replaced: the emulator only names its finished picture, and `draw()` scales it to fit (nearest, aspect kept) and converts it to RGB565 in one pass, in place of its display task's pixel-at-a-time path through the SDL2 driver and a whole-canvas copy |
+| `port/moy_rg_input.c` | Retro-Go's `rg_input.c` with its gamepad read the buttons the update took, in place of what its input task last polled |
+| `port/moy_rg_system.c` | Retro-Go's `rg_system.c` with its timer the emulator's clock (the frames it has run), and on a chip its task messages renamed for `port/moy_task.c`'s |
+| `port/moy_task.c` | on a chip, Retro-Go's task messages blocking on the SDK's mutexes, in place of its SDL2 target's, which poll with `SDL_Delay(1)`: a board's sleep is whole scheduler ticks, and the polls held each frame tens of milliseconds |
 | `port/step_coro.c`, `port/sp.s` | the step in wasm: coroutines under Binaryen's Asyncify, each on a C stack of its own |
 | `port/moy_files.c` | on a chip, the cart's own files as read-only POSIX files over `moy_read`, linked with `--wrap` (a compiled game has no file root) |
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
-| `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC) |
+| `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |
 | `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
-| `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames |
+| `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
+| `match_check.py` | two host consoles in a match over Retro's native module, the guest beamed the ROM: their emulators' state update by update, and the frames they present |
+| `port/moy_rg_utils.c` | Retro-Go's `rg_utils.c` with its sleep a yield: it waits on the frames the emulator has run, which a frame never moves (PC Engine paces itself by it) |
+| `port/moy_rg_state.c` | the emulator's memory and registers as one number, for a `--state` build |
+| `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 
 ```
 sh experiments/retro_go/fetch.sh
@@ -59,23 +67,62 @@ python3 experiments/retro_go/build.py gbc nes gba --chip wasm
 python3 experiments/retro_go/build.py gba --chip esp32p4
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/ps1-triangle.iso --press 30:a
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/{thwaite.nes,ucity.gbc} \
-    --frames 600 --every 150 --press 30:a --press 200:run
+    --frames 600 --every 150 --press 10:down --press 30:a --press 200:run
 ```
 
 **The step.** The core runs Retro-Go's own loop on a thread. The cart is
 paced free (`"fps": "free"`), so `update(dt)` comes once a drawn frame and
 lets the emulator run the frames `dt` is worth at 60 a second (a few at
 most), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
-Retro-Go's frameskip renders only the last of them. A board that draws 30
-emulates 60 and renders 30, and the game keeps its speed. Every
-`SDL_PumpEvents` of the emulator thread (the gamepad read at the top of each
-core's loop) ends a frame, the batch's last waiting for the next update, so
-the console paces the emulator and a paused cart pauses it. On a chip the
-batch runs ahead: an update takes the batch that ended and lets the next one
-run while the console draws. The SDK has no condition variables, so each wait
+the core draws only the last of them (`moy_rg_draws`, the patch). A board that draws 30
+emulates 60 and renders 30, and the game keeps its speed. Every gamepad
+read of the emulator thread (the top of each core's loop, and of Retro-Go's
+menus) ends a frame (`step_boundary`), the batch's last waiting for the next
+update, so the console paces the emulator and a paused cart pauses it;
+Retro-Go's other waits end none. On a chip the batch runs ahead: an update
+takes the batch that ended, and the last frame it finished to show, and
+lets the next one run while `draw()` scales that frame. A core draws into
+two surfaces in turn and once a batch, so the frame stands until the batch
+after the next; its palette is copied where the batch ends. On an S3 the two
+run on a core each (`port/step_pthread.c`, THE TWO CORES). The SDK has no condition variables, so each wait
 is a mutex held empty, which the kernel's binary semaphore lets any thread
 give (as `sdk/src/moycart.c`'s par lanes do).
-`draw()` blits the last frame Retro-Go's display task finished.
+In wasm `draw()` shows the update's last frame.
+
+**Two consoles, one game.** A match (`docs/netplay_v1.md`) carries the
+buttons alone, so what the emulator does is a function of the ROM and each
+update's buttons, on every target (`port/moy_rg.h`). The step takes an
+update's buttons only once the batch before has ended, the emulator parked
+(player two's too, which the NES core reads as its second controller), and
+the emulator reads them as it asks (`port/moy_rg_input.c`), not what
+Retro-Go's input task last polled; the
+frames an update runs are its `dt` counted in whole millionths of a frame,
+so a match's tick (exactly 1/60 or 1/30 s) is one frame or two on every
+console, the second where a 60 Hz match stepped down to 30; the emulator's
+clock (`rg_system_timer`) is the frames it has run, and which frame of an
+update is drawn is its last alone, whatever a frame took (nofrendo's
+sprite-0 hit differs between a drawn frame and a skipped one); in wasm the emulator
+boots to its first frame at `init`, as a chip's thread does beside the
+console, and a delay on its thread yields once instead of waiting on the
+cart's clock; a boot takes the same frames however its threads meet, only
+the gamepad read ending one. A native module's match is the console's
+(`docs/netplay_v1.md`: one tick a message, every player's buttons in it).
+`lockstep_check.py` holds the wasm module to it under node, and
+`match_check.py` the native one on two host consoles in a match (a build
+with `--state` hands each update's emulator state over, `port/moy_rg_state.c`,
+and the two must agree update by update). A run that starts with two players (a match's launch, or a shared
+screen) reads its ROM and no other file (no save, state, settings or BIOS
+a console happens to hold) and its wall clock stands at
+`MOY_RG_MATCH_TIME`, which pins the Game Boy Color's RTC. The match starts
+on the host's ROM: the console's lobby names it, the guest finds its own
+copy of the same bytes or is beamed them (`runtime/run/link_file.py`; a
+disc's `.cue` is hashed and beamed with every track it names), and
+START re-runs the cart's module on both from a fresh boot.
+
+**Multiplayer.** The library's first row turns its list to a match's: Join a
+game nearby opens the console's Multiplayer screen (`moybyte.lobby()`), and
+a ROM picked there opens with the pmem cell `LOBBY_CELL` set, so its module
+opens that screen over the game it booted and hosts a lobby for its ROM.
 
 **In wasm** a cart has one thread (moy-spec's profile makes none), so the
 step's threads are coroutines: a yield unwinds the thread's calls into its
@@ -93,5 +140,4 @@ waits a second between its lines).
 - a compiled game has no file root: its `fopen` answers EACCES
   (`port/moy_files.c` reads the cart's files instead, its grants among them;
   saves are not kept);
-- the buttons have no Select (`moy_key('\t')` stands in);
 - the SDK has no `pthread_cond_*` and no calendar calls (`port/moy_time.c`).

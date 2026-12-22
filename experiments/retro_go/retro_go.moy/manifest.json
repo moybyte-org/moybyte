@@ -13,16 +13,20 @@
   "extensions": [
     "moybyte.app"
   ],
-  "description": "Game Boy, Game Boy Color, NES, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0; this port's source and patch: SOURCE.txt.",
+  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
     "permissions": [
-      "files:roms"
+      "files:roms",
+      "multiplayer"
     ],
     "handles": [
       "application/x-gameboy-rom",
       "application/x-gameboy-color-rom",
       "application/x-nes-rom",
+      "application/x-sms-rom",
+      "application/x-gamegear-rom",
+      "application/x-pc-engine-rom",
       "application/x-gba-rom",
       "application/x-cue",
       "application/x-chd",
@@ -45,6 +49,29 @@
       "nes": {
         "types": [
           "application/x-nes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 40
+      },
+      "sms": {
+        "types": [
+          "application/x-sms-rom",
+          "application/x-gamegear-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 32
+      },
+      "pce": {
+        "types": [
+          "application/x-pc-engine-rom"
         ],
         "native": [
           "host",

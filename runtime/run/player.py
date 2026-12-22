@@ -396,6 +396,7 @@ class Player(PlayerDiag):
                                       # pumps inbound messages to its on_net handler
         self.netplay = None          # #65 Phase 2: the live two-console lockstep session
         self._drain_input = None      # pre-tick radio drain, bound by start()
+        self._np_ready = None         # the run's lockstep_ready in a match, bound by start()
                                       # (ws.netplay), when this run is a linked match. It
                                       # OWNS the tick: fixed dt, and a frame the peer's
                                       # input has not reached does not simulate at all
@@ -752,6 +753,7 @@ class Player(PlayerDiag):
         the exit path -- the state is unreachable either way and gc finishes it."""
         lua = self.lua
         self.lua = None
+        self._np_ready = None
         self._wasm = False
         self._lua_split = None
         self.play = None
@@ -2192,6 +2194,10 @@ class Player(PlayerDiag):
                   self.cart_error)
             return False
         self.lua = lua
+        # A match waits on a run that hands its ticks on (a native game,
+        # ElfGame.lockstep_ready) until it has taken the last.
+        self._np_ready = (getattr(lua, "lockstep_ready", None)
+                          if self.netplay is not None else None)
         # Its pmem image, read every Pmem.SAVE_MS by the frame's save -- unless
         # the run saves it itself (a run in C, `pmem_saves`) or has none.
         self._pmem_read = (None if getattr(lua, "pmem_saves", False)
@@ -2447,6 +2453,14 @@ class Player(PlayerDiag):
                 # The run ended in the kernel's front (`end`):
                 # nothing simulates, and this frame's Player takes the route.
                 return np.dt_at(np.frame), True, np
+            rd = self._np_ready
+            if rd is not None and not rd():
+                # The run's game has not taken its last tick: the match
+                # waits for it as for a missing input.
+                np.hold()
+                if np.gate(_ticks_ms(), False):
+                    np.resend()
+                return np.dt_at(np.frame), True, np
             n = _moy_play.lockstep(run)
             if n is not None:
                 return np.dt_at(np.frame - 1), n == 0, np
@@ -2479,8 +2493,16 @@ class Player(PlayerDiag):
                 # wait-for-the-next-due schedule made a 5ms miss cost
                 # 34ms (wait_med, on glass 2026-08-24). due() still
                 # owns the cadence of healthy ticks.
-                stalled = not np.advance(
-                    _netplay_mask(ws.input, self.run.buttons), _nowp)
+                rd = self._np_ready
+                if rd is not None and not rd():
+                    # The run's game has not taken its last tick: the
+                    # match waits for it as for a missing input.
+                    np.hold()
+                    np.resend()
+                    stalled = True
+                else:
+                    stalled = not np.advance(
+                        _netplay_mask(ws.input, self.run.buttons), _nowp)
             else:
                 # Between ticks: do not simulate, but KEEP SENDING. The
                 # frame loop is faster than the lockstep clock, so these

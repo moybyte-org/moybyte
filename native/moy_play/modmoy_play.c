@@ -571,6 +571,12 @@ static mp_obj_t mod_front_live(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_front_live_obj, mod_front_live);
 
+// front_back() -> True when a run is in front: its next frame is the console's.
+static mp_obj_t mod_front_back(void) {
+    return mp_obj_new_bool(moy_play_front_back());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_front_back_obj, mod_front_back);
+
 static mp_obj_t mod_current(void) {
     return mp_obj_new_int_from_uint(moy_play_current());
 }
@@ -847,6 +853,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&mod_front_obj) },
     { MP_ROM_QSTR(MP_QSTR_program), MP_ROM_PTR(&mod_program_obj) },
     { MP_ROM_QSTR(MP_QSTR_front_live), MP_ROM_PTR(&mod_front_live_obj) },
+    { MP_ROM_QSTR(MP_QSTR_front_back), MP_ROM_PTR(&mod_front_back_obj) },
     { MP_ROM_QSTR(MP_QSTR_begin), MP_ROM_PTR(&mod_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_detach), MP_ROM_PTR(&mod_detach_obj) },
     { MP_ROM_QSTR(MP_QSTR_promote), MP_ROM_PTR(&mod_promote_obj) },

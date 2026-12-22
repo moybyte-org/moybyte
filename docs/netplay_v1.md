@@ -286,6 +286,18 @@ resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
 
+**A native game plays a match one tick a message** (2026-12-22, #467). Its
+game runs on its own thread, and the console hands it frames as it takes
+them (`runtime/run/elf_run.py`), so in a match a tick waits until the game
+has read the last one (`ElfGame.lockstep_ready`): the console stalls as for
+a missing input (`moy_lockstep_hold`, counted toward `MOY_MATCH_GIVE_UP`,
+so a game that never reads its tick ends the match on both consoles), its
+frame loop, pause card and stop going on, and it still takes the game's
+presents (`moy_os_game_serve`). Each message carries every player's buttons
+and the frame's seed (`sdk/include/moybyte/frame.h`, THE SEATS), its
+milliseconds the tick's to the microsecond carried over, so both consoles'
+games read the same frames (`tests/test_elf_seats.py`, one of them slow).
+
 **A lobby holds a quiet member as long as a channel is followed**
 (2026-12-03). A host keeps its guest, and a guest its host, until no frame of
 it has been heard for `MOY_MATCH_LOBBY_HOLD_MS`, which is
@@ -365,7 +377,12 @@ session on `ws.netplay` (a host `Restart Match` or guest `START`) across
 (the pause menu's Quit, a `leave`, a stopped link) sends T_BYE naming the
 session, `MOY_MATCH_BYE_SENDS` times since the air has no ack, and the peer
 opens the End card on its next poll instead of waiting for `MOY_MATCH_GIVE_UP`
-stalled retries. A BYE naming another session is dropped.
+stalled retries. A BYE naming another session is dropped. A console whose
+cart did not load at the match's start (no memory for it, a load that
+raised) leaves the same way, its BYE carrying one more byte
+(`MOY_MATCH_BYE_NO_START`, 2026-12-22): its own screen shows the cart's
+panel, and the peer's End card reads "<name> couldn't start the game"; a
+console that does not know the byte reads a leave.
 
 **The match's player slots go with it** (2026-11-27). A session registers
 both of its players' slots on the console's router, and a registered slot
@@ -674,6 +691,14 @@ by, and with them a beam into that console stopped the C6 answering a few
 seconds in, until the console's watchdog restarted it. A game's stop takes its cart out of the beacon
 (`EspNowLink.stop`), so the radio a beam brings up at the home invites
 nobody to the last game.
+
+A lobby's file (`docs/netplay_lobby_2026-12.md` §3.7) crosses as a beam
+between the lobby's host and the guest that lacks it, each dealing with the
+other alone: the offer is marked as made to one console, so a console in a
+receive state its person opened never holds it, and the guest's person is
+asked ("Get <name>?") before a byte crosses; it lands where the host keeps
+it among the person's files, beside a different file of that name
+(`tests/test_lobby_file.py`).
 
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one

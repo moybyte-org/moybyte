@@ -253,6 +253,13 @@ static void load_data(void) {
                 g_has_wire = 1;
             }
             break;
+        case 9:
+            // the players the run starts with: `players()` in `_init`,
+            // before the first frame message's seats
+            if (n >= 4) {
+                g_f.in[MOY_FRAME_PLAYERS] = (int32_t)u32_at(v);
+            }
+            break;
         default:
             break;
         }
@@ -449,14 +456,14 @@ void moy_mset(int32_t x, int32_t y, int32_t tile) {
 // -- input -------------------------------------------------------------------------
 
 int32_t moy_btn(int32_t b, int32_t player) {
-    return player == 0 && b >= 0 && b < MOY_BTN_COUNT && (g_f.held & MOY_BIT(b)) ? 1 : 0;
+    return b >= 0 && b < MOY_BTN_COUNT && (moy_frame_buttons(&g_f, player, 0) & MOY_BIT(b)) ? 1 : 0;
 }
 
 int32_t moy_btnp(int32_t b, int32_t player) {
-    return player == 0 && b >= 0 && b < MOY_BTN_COUNT && (g_f.pressed & MOY_BIT(b)) ? 1 : 0;
+    return b >= 0 && b < MOY_BTN_COUNT && (moy_frame_buttons(&g_f, player, 1) & MOY_BIT(b)) ? 1 : 0;
 }
 
-int32_t moy_players(void) { return 1; }
+int32_t moy_players(void) { return moy_frame_players(&g_f); }
 
 // touch(0) is the pointer word's flags: 1 live, 2 held, 4 the press edge; 0
 // no pointer. A program's frame carries no other contacts: touch(1)..(4) nil.
@@ -1125,6 +1132,11 @@ int main(int argc, char **argv) {
     while (moy_game_frame(&g_f, NULL)) {
         g_ms += g_f.ms;
         g_target = &g_screen;
+        // A match's frame starts the random stream from its seed, on every
+        // console alike (THE SEATS).
+        if (g_f.in[MOY_FRAME_SEED] != 0) {
+            r_srand(&g_con, (uint32_t)g_f.in[MOY_FRAME_SEED]);
+        }
         if (update != NULL) {
             update((float)g_f.ms / 1000.0f);
         }

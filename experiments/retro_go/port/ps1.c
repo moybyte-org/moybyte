@@ -15,6 +15,7 @@
 
 #include "libretro.h"
 #include "moybyte/cart.h"
+#include "moy_rg.h"
 #include "psxmem_map.h"
 
 #define W 320
@@ -417,6 +418,13 @@ _Noreturn void moy_rg_halt(int32_t code) {
 }
 #endif
 
+// A disc is several files (a sheet and its tracks), and the module keeps no
+// save beside them: a match reads what a run alone does.
+int moy_rg_readable(const char *name) {
+    (void)name;
+    return 1;
+}
+
 static void start(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); the cart's own `rom.<ext>` where
@@ -469,6 +477,9 @@ void update(float dt) {
         return;
     }
     read_pad();
+#ifdef MOY_RG_STATE
+    moy_rg_ram_state();
+#endif
     due += dt * RATE;
     int n = (int)due;
     n = n > BATCH_MAX ? BATCH_MAX : n;

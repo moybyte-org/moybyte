@@ -37,6 +37,10 @@ CORES = {
     "nes": (["components/nofrendo/*.c", "components/nofrendo/nes/*.c",
              "components/nofrendo/mappers/*.c", "main/main_nes.c"],
             ["components/nofrendo", "main"]),
+    "sms": (["components/smsplus/*.c", "components/smsplus/cpu/*.c",
+             "components/smsplus/sound/*.c", "main/main_sms.c"],
+            ["components/smsplus", "components/smsplus/cpu", "components/smsplus/sound", "main"]),
+    "pce": (["components/pce-go/*.c", "main/main_pce.c"], ["components/pce-go", "main"]),
 }
 CART = os.path.join(HERE, "retro_go.moy")
 
@@ -91,7 +95,7 @@ JIT_EXT = {"ZBA": 0, "ZBB": 0, "ZBS": 0, "RVC": 1, "ZCB": 1}
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
-NATIVE = ["step_pthread.c", "moy_task.c", "moy_rg_system.c", "moy_files.c", "moy_time.c"]
+NATIVE = ["step_pthread.c", "moy_task.c", "moy_files.c", "moy_time.c"]
 WASM = ["step_coro.c", "sp.s", "moy_wasi.c"]
 
 # Binaryen's wasm-opt: WASM_OPT, else the browser build's emsdk.
@@ -106,15 +110,20 @@ def sources(core, wasm):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
     files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
-    # rg_display.c comes in through port/moy_rg_display.c, and on a chip
-    # rg_system.c through port/moy_rg_system.c.
-    files.remove(os.path.join(RG, "rg_display.c"))
-    if not wasm:
-        files.remove(os.path.join(RG, "rg_system.c"))
+    # rg_display.c, rg_input.c, rg_system.c and rg_utils.c come in through
+    # the port's moy_rg_display.c, moy_rg_input.c, moy_rg_system.c and
+    # moy_rg_utils.c.
+    for f in ("rg_display.c", "rg_input.c", "rg_system.c", "rg_utils.c"):
+        files.remove(os.path.join(RG, f))
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
-    own = ["moy_sdl.c", "moy_rg_display.c", "main_core.c"] + (WASM if wasm else NATIVE)
+    own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
+           "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "main_core.c"] + (
+        WASM if wasm else NATIVE)
     return files + [os.path.join(PORT, f) for f in own]
+
+
+STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
 
 
 def flags(core):
@@ -122,7 +131,8 @@ def flags(core):
         os.path.join(CORE, d) for d in CORES[core][1]]
     return ["-DRG_TARGET_SDL2", "-DRETRO_GO", "-DCJSON_HIDE_SYMBOLS",
             '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME",
-            '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_ENTRY=%s_main" % core,
+            '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_CORE_%s" % core.upper(),
+            "-DMOY_RG_ENTRY=%s_main" % core] + STATE + [
             "-include", "stdlib.h", "-Wno-error", "-w"] + ["-I" + d for d in inc]
 
 
@@ -147,7 +157,7 @@ def gba_sources(chip):
     files = [os.path.join(GPSP, f) for f in core + (GPSP_JIT if jit else [])]
     if chip == "wasm":
         files.append(bios_c())
-    own = ["gba.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own = ["gba.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -156,7 +166,7 @@ def gba_flags(chip):
            os.path.join(GPSP, "libretro", "libretro-common", "include")]
     out = ["-D__LIBRETRO__", "-DHAVE_STRINGS_H", "-DHAVE_STDINT_H", "-DHAVE_INTTYPES_H",
            "-DINLINE=inline", "-DFRONTEND_SUPPORTS_RGB565", "-fno-exceptions", "-fno-rtti",
-           "-w"] + ["-I" + d for d in inc]
+           "-w"] + STATE + ["-I" + d for d in inc]
     if chip == "wasm":
         # The ROM's first 4 MB held, the rest paged in from the file: the
         # module's memory is the manifest's, which a phone can give.
@@ -189,7 +199,7 @@ def build_gba(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in gba_flags(chip)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
     if chip == "esp32p4":
         # The JIT's assembly calls its own global helpers with compressed
         # jumps, which a shared object takes only bound to itself.
@@ -212,7 +222,7 @@ PCSX_REC = ["rv32rec/" + f for f in (
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
-    own = ["ps1.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own = ["ps1.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
     return files + [os.path.join(PORT, f) for f in own]
 
@@ -244,7 +254,7 @@ def ps1_flags(chip):
             "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
-            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + [
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + [
                 "-I" + d for d in inc] + (
         [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
@@ -260,7 +270,7 @@ def build_ps1(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
@@ -270,7 +280,7 @@ def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *sources(core, False), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in flags(core)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
     return subprocess.call(cmd, cwd=ROOT)
 
 
@@ -341,7 +351,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*", choices=["library", "gba", "ps1"] + sorted(CORES))
     ap.add_argument("--chip", default="host")
+    ap.add_argument("--state", action="store_true",
+                    help="each update's emulator state into pmem (match_check.py)")
     args = ap.parse_args()
+    if args.state:
+        STATE.append("-DMOY_RG_STATE")
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba"]

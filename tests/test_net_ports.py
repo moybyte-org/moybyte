@@ -40,7 +40,7 @@ def _make(air, clock, mac, name):
     radio.wlan = wlan
     # The cart a START names opens: a console without it ends the match.
     return P.EspNowLink(board="tdeck", name=name, ticks_ms=clock, radio=radio, wlan=wlan,
-                        launch=lambda ws, title: True)
+                        launch=lambda ws, title, path: True)
 
 
 @pytest.fixture

@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "moybyte/cart.h"
+#include "moy_rg.h"
 
 #define FD_BASE 0x4000
 #define FILES 8
@@ -53,6 +54,10 @@ int __wrap_open(const char *path, int flags, ...) {
     int mode = (flags & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     const char *name = cart_name(path);
+    if (name != NULL && !moy_rg_readable(name)) {
+        errno = ENOENT;
+        return -1;
+    }
     if (name != NULL && (flags & O_ACCMODE) == O_RDONLY && strlen(name) < NAME_MAX_) {
         int32_t size = moy_read(name, (int32_t)strlen(name), 0, NULL, 0);
         if (size > 0) {

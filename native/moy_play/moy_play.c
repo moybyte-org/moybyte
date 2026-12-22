@@ -805,6 +805,40 @@ static bool aud_op(run_t *r, const int32_t *q) {
 #endif
 }
 
+static char s_open_what[96];
+#pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watchdog
+
+uint32_t moy_play_watch_open_ms(void) {
+    uint32_t timeout = 0, gap, frames;
+    if (moy_kernel_watchdog == NULL || !moy_kernel_watchdog(&timeout, &gap, &frames, false)
+            || timeout <= 2u * MOY_PLAY_OPEN_SPARE_MS) {
+        return MOY_PLAY_OPEN_MS;
+    }
+    return timeout - MOY_PLAY_OPEN_SPARE_MS;
+}
+
+void moy_play_watch_open(void) {
+    uint32_t budget = W.override != 0u ? W.override : moy_play_watch_open_ms();
+    moy_chrome_stuck_text(s_open_what, sizeof(s_open_what), budget);
+    // The load before them is over: their budget is the whole of the task
+    // watchdog's, less the spare.
+    if (moy_kernel_feed != NULL) {
+        moy_kernel_feed();
+    }
+    watch_run(true);
+    watch_begin(budget, s_open_what);
+}
+
+bool moy_play_watch_shut(char *err, size_t n) {
+    bool fired = watch_end();
+    watch_run(g_runs != NULL && any_live());
+    if (fired) {
+        snprintf(err, n, "%s", s_open_what);
+    }
+    return fired;
+}
+
 // The tick's audio, in its order, into the run's session. A session that is
 // gone answers STALE, and the rest of the queue is dropped with it.
 static void drain(run_t *r, int32_t *aq) {
@@ -1132,6 +1166,7 @@ static struct {
     const moy_front_ops_t *ops;
     uint32_t run;
     bool live;
+    bool back;                          // the console asked for the frame (moy_play_front_back)
 } F;
 
 void moy_play_reserve(void *(*alloc)(size_t n)) {
@@ -1145,6 +1180,11 @@ void moy_play_front_ops(const moy_front_ops_t *ops) {
 
 bool moy_play_front_live(void) {
     return F.live && live(F.run) != NULL;
+}
+
+bool moy_play_front_back(void) {
+    F.back = moy_play_front_live();
+    return F.back;
 }
 
 // -- the native game in front --------------------------------------------------------
@@ -1233,6 +1273,7 @@ int moy_play_front(uint32_t run) {
         }
         F.run = run;
         F.live = true;
+        F.back = false;
         // Its presents lend their pixels from here (moy_screen_slot.h's
         // THE LEND): the board shows a frame from where it lies, as a
         // compiled cart's from its memory, and fences it as that does.
@@ -1259,6 +1300,7 @@ int moy_play_front(uint32_t run) {
     }
     F.run = run;
     F.live = true;
+    F.back = false;
     return MOY_PLAY_OK;
 }
 
@@ -1299,6 +1341,7 @@ static int front_ended(int why) {
         front_settle();
     }
     moy_play_end(F.run, why);
+    F.back = false;
     F.live = false;
     return -1;
 }
@@ -1313,6 +1356,7 @@ bool moy_play_front_end(int why) {
 
 static int front_back(void) {
     front_settle();
+    F.back = false;
     F.live = false;                     // the console drives the run from here
     return -1;
 }
@@ -1328,6 +1372,9 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     }
     if (r->prog == 0u) {
         moycore_run_use(r->mc);         // the canvas below is its row's
+    }
+    if (F.back) {
+        return front_back();
     }
     // A Ctrl-C ends the run; the console's next upcall raises it.
     if (moy_play_interrupt_pending != NULL && moy_play_interrupt_pending()) {

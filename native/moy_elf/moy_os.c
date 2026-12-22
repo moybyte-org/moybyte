@@ -1791,6 +1791,10 @@ int moy_os_game_await(uint32_t pid, uint32_t max_us) {
     return p->main_done ? MOY_OS_ENDED : r;
 }
 
+int moy_os_game_serve(uint32_t pid, uint32_t max_us) {
+    return moy_os_game_frame(pid, 0u, 0u, 0u, max_us, NULL, -1);
+}
+
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max) {
     moy_os_proc_t *p = game_of(pid);
     if (p == NULL || p->ch == NULL) {

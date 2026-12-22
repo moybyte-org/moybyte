@@ -65,6 +65,9 @@ TYPES = {
     ".gb": "application/x-gameboy-rom",
     ".gbc": "application/x-gameboy-color-rom",
     ".nes": "application/x-nes-rom",
+    ".sms": "application/x-sms-rom",
+    ".gg": "application/x-gamegear-rom",
+    ".pce": "application/x-pc-engine-rom",
     ".gba": "application/x-gba-rom",
     # a game disc: its sheet or its image (DISCS)
     ".cue": "application/x-cue",

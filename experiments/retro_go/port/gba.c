@@ -18,6 +18,7 @@
 #include "gpsp_memory.h"
 #include "libretro.h"
 #include "moybyte/cart.h"
+#include "moy_rg.h"
 
 #define GW 240
 #define GH 160
@@ -319,6 +320,11 @@ _Noreturn void moy_rg_halt(int32_t code) {
 }
 #endif
 
+// A match's emulator reads its ROM and nothing else (moy_rg.h).
+int moy_rg_readable(const char *name) {
+    return !moy_rg_match() || strcmp(name, g_rom) == 0;
+}
+
 void init(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.gba` where none (run_host.py).
@@ -357,6 +363,9 @@ void update(float dt) {
         return;
     }
     read_pad();
+#ifdef MOY_RG_STATE
+    moy_rg_ram_state();
+#endif
     due += dt * RATE;
     int n = (int)due;
     n = n > BATCH_MAX ? BATCH_MAX : n;

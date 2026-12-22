@@ -343,6 +343,7 @@ T_LOBBY, T_INVITE = 9, 10
 LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
 LOBBY_NONE, LOBBY_HOST, LOBBY_GUEST = 0, 1, 2
 ACT_NONE, ACT_LAUNCH, ACT_LOBBY, ACT_END = 0, 1, 2, 3
+BYE_LEFT, BYE_NO_START = 0, 1          # moy_match.h's MOY_MATCH_BYE_*: what a BYE says
 # A process's port (moy_match.h, PORTS): the sender rule it opens with, and
 # what the port calls answer where they fail.
 FROM_ANY, FROM_MATCH = 0, 1
@@ -547,7 +548,8 @@ class LockstepSession:
                     "last_peer_frame", "peer_need", "tick_ms", "delay_max", "raises",
                     "lowers", "peer_margin", "step_from", "tick_hz", "desync",
                     "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms",
-                    "local_paused", "peer_paused", "lobby_id"):
+                    "local_paused", "peer_paused", "lobby_id", "frame_seed",
+                    "held"):
             # self._m, never self.__dict__: on a board __dict__ is a copy
             # of the instance's attributes, made at every read.
             return getattr(self._m, name)
@@ -611,6 +613,11 @@ class LockstepSession:
         import random
         random.seed(self._m.frame_seed)
         return True
+
+    def hold(self):
+        """A tick this console's game has not taken its last by: a STALL,
+        counted as a missing input's (moy_lockstep_hold)."""
+        self._m.hold()
 
     def _apply(self, slot, mask):
         if slot is not None:
@@ -694,7 +701,8 @@ class Lobby:
         (self.role, self.id, self.host_mac, self.guest_mac,
          self.has_guest, self.guest_ready, self.joined, self.closed,
          self.full, self.host_name, self.guest_name, self.note,
-         self.cart_id, self.cart_version, self.host_ch) = row
+         self.cart_id, self.cart_version, self.host_ch,
+         self.file, self.file_size, self.file_hash, self.file_has, self.file_want) = row
 
 
 class EspNowNet(NetService):
@@ -1087,6 +1095,16 @@ class EspNowLink:
     def ports_open(self):
         return 0 if self._m is None else self._m.ports_open()
 
+    # -- the lobby's file (runtime/run/link_file.py) --
+    _file = None
+
+    def lobby_file(self):
+        f = self._file
+        if f is None:
+            from link_file import LobbyFile
+            f = self._file = LobbyFile(self)
+        return f
+
     # -- beaming a file (runtime/run/link_beam.py) --
     def beamer(self):
         b = self._beam
@@ -1150,6 +1168,10 @@ class EspNowLink:
             self._router = getattr(ws.input, "players", None)
         if self._beam is not None:
             self._beam.tend(ws)
+        if m.lobby_role and self.session is None:
+            self.lobby_file().tend(ws, self.lobby_info())
+        elif self._file is not None and self._file.checked is not None and not m.lobby_role:
+            self._file.tend(ws, None)
         self._say_channel(ws)
         s = self.session
         if s is not None:
@@ -1179,17 +1201,30 @@ class EspNowLink:
         act = m.action()
         if act is None:
             return
-        kind, title, why = act
+        kind, title, why, file_hash = act
         if kind == ACT_LAUNCH:
             ok = False
-            if self._launch is not None:
+            # A lobby's file (link_file.py): the copy of the bytes START names,
+            # None for a cart opened with none, False where this console has none.
+            path = self.lobby_file().launch_path(file_hash)
+            if self._launch is not None and path is not False:
                 try:
-                    ok = self._launch(ws, title)
+                    ok = self._launch(ws, title, path)
                 except Exception as exc:  # noqa: BLE001
                     print("Moybyte link launch failed:", exc)
+            pl = getattr(getattr(ws, "run", None), "player", None)
             if not ok and m.live:
-                print("Moybyte link: no cart named %r here" % title)
+                print("Moybyte link: no cart named %r here" % title if path is not False
+                      else "Moybyte link: not the host's file for %r" % title)
                 self.end_match(ws)
+            elif m.live and getattr(pl, "cart_error", None) is not None:
+                # The cart opened onto its panel (no memory for it, a load
+                # that raised): nothing here ticks the match, so this
+                # console leaves it, and the peer's End card says why.
+                print("Moybyte link: %r did not start here" % title)
+                self.end_match(ws, BYE_NO_START)
+                if getattr(getattr(pl, "netplay", None), "_m", None) is m:
+                    pl.netplay = None
             elif ok and why:
                 self._say_note(ws, why)
         elif kind == ACT_LOBBY:
@@ -1323,9 +1358,11 @@ class EspNowLink:
         self._host_cart = cart
         self._apply_rate(fps)
         self._apply_config(ws)
-        return bool(self._m.lobby_host(
-            title or "", cart_id or "", int(version or 0), int(size or 0),
-            self._ticks_ms()))
+        if not self._m.lobby_host(title or "", cart_id or "", int(version or 0),
+                                  int(size or 0), self._ticks_ms()):
+            return False
+        self.lobby_file().host(ws, cart)
+        return True
 
     def lobby_join(self, host_mac, lobby_id, title, cart_id="", version=0,
                    host_ch=0, fps=None):
@@ -1404,12 +1441,15 @@ class EspNowLink:
                 out.append(p)
         return out
 
-    def end_match(self, ws=None):
-        """Drop the match, and the console's reference to it."""
+    def end_match(self, ws=None, why=BYE_LEFT):
+        """Drop the match, and the console's reference to it; its BYE says
+        `why` (BYE_*)."""
         if self._m is not None:
+            # the match's end first: the view's close says a plain BYE
+            # where the session is still live
+            self._m.end(why)
             if self._view is not None:
                 self._view.close()
-            self._m.end()
         self._view = None
         if ws is not None:
             ws.netplay = None
@@ -1492,12 +1532,15 @@ def _cart_buttons():
     return CART_BUTTONS
 
 
-def launch_cart(ws, title):
-    """The guest's half: open the cart the host named. The kid may already be
-    playing it -- a match start or host restart re-runs it from frame zero,
-    where it shows. A cart that is only the open project (its run ended to
-    its caller, which on the desk closes its window) is opened again: a
-    re-run there has no place on screen, and nothing ticks its match."""
+def launch_cart(ws, title, path=None):
+    """The guest's half: open the cart the host named, opened with this
+    console's copy of the lobby's file at `path` where it names one
+    (link_file.py; its module's run, runtime/system/cart_modules.py). The
+    kid may already be playing it -- a match start or host restart re-runs
+    it from frame zero, where it shows. A cart that is only the open project
+    (its run ended to its caller, which on the desk closes its window) is
+    opened again: a re-run there has no place on screen, and nothing ticks
+    its match."""
     want = (title or "").lower()
     if not want:
         return False
@@ -1507,6 +1550,7 @@ def launch_cart(ws, title):
     open_now = getattr(ws, "cart", None)
     procs = getattr(ws, "procs", None)
     if open_now and str(open_now.get("title") or "").lower() == want \
+            and open_now.get("opened") == path \
             and (procs is None or procs.front_shown()):
         return bool(ws.start(plan="nearby"))
     items = getattr(ws.launcher, "items", [])
@@ -1515,6 +1559,12 @@ def launch_cart(ws, title):
         if not it.get("path"):
             continue
         if want == str(it.get("title") or "").lower():
+            if path is not None:
+                import cart_modules
+                import intents
+                it = cart_modules.run_of(it, intents.mime_of(path), path)
+                if it is None:
+                    return False
             ws.launcher.sel = i
             ws.open(it, plan="nearby")
             return True

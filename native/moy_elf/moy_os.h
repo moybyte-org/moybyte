@@ -285,7 +285,7 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 // On the console's task, once a frame: its screen slot's frame call
 // (native/moy_kernel/moy_screen_slot.h): the frame the last call took let
 // go, the frame message posted unless one waits unread (its arguments
-// followed by the `n_in` words at `in`, MOY_OS_FRAME_IN at most), then up to
+// followed by the `n_in` words at `in`, MOY_OS_FRAME_WORDS at most), then up to
 // `max_us` waiting for a present, the game's hops served meanwhile. A mask, MOY_OS_FRAME_SENT where the message was posted and
 // MOY_OS_FRAME_SHOWN where a frame was presented, taken until the next call;
 // MOY_OS_ENDED once main has ended (moy_os_game_stop answers its status); -1
@@ -322,11 +322,28 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 #define MOY_OS_FRAME_IN_LAYOUT_FS 12
 #define MOY_OS_FRAME_IN_REP 13
 #define MOY_OS_FRAME_IN_KEYREP 14
+// The words after them are the run's seats (sdk/include/moybyte/frame.h,
+// THE SEATS): its players (0 or 1: one), a match frame's seed (0: none), and
+// players 1 to MOY_OS_FRAME_PLAYERS_MAX - 1's buttons held and pressed. The
+// words are only ever appended to, and a module parses the message's text
+// into its own frame, reading those it knows: one built before the seats
+// reads one player.
+#define MOY_OS_FRAME_IN_PLAYERS 16
+#define MOY_OS_FRAME_IN_SEED 17
+#define MOY_OS_FRAME_IN_SEAT(p) (18 + 2 * ((p) - 1))
+#define MOY_OS_FRAME_PLAYERS_MAX 4
+#define MOY_OS_FRAME_WORDS MOY_OS_FRAME_IN_SEAT(MOY_OS_FRAME_PLAYERS_MAX)
 int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                       uint32_t max_us, const int32_t *in, int n_in);
 // The wait of moy_os_game_frame alone, for a frame whose message a call with
 // `max_us` 0 posted: up to `max_us` for the game's present, its answers.
 int moy_os_game_await(uint32_t pid, uint32_t max_us);
+// The same frame call posting no message: the frame the last call took let
+// go and up to `max_us` waiting for a present. A match's console makes it
+// while its game has not read its last tick (runtime/run/elf_run.py's
+// lockstep_ready), so a present that waits for room still lands. Its
+// answer is moy_os_game_frame's, never MOY_OS_FRAME_SENT.
+int moy_os_game_serve(uint32_t pid, uint32_t max_us);
 // Game `pid`'s frame, w x h pixels of `depth` bytes, for the game's life (a
 // frame call's SHOWN frame is what it holds until the next call); NULL for
 // no such game.

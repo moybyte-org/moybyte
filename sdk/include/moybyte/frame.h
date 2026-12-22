@@ -28,7 +28,24 @@
 // repeats and the trackball's steps, four bytes: left, right, up, down; a
 // held key's typing repeats: the key, and their count << 16); word 15 is
 // 0. A game's frames carry none: 0.
+//
+// THE SEATS, the words after them: how many players the run has (0 or 1:
+// one), the seed a match's frame starts its random stream from (0 outside
+// a match), and each other player's buttons held and pressed, player p's at
+// MOY_FRAME_SEAT(p), for players 1 to MOY_FRAME_PLAYERS_MAX - 1. Player 0's
+// are the frame's own held and pressed. A frame of a run with more than one
+// player is read alone (moy_game_frame): in a match it is one tick.
+//
+// The words are only ever appended to: a module reads 0 for a word its
+// console does not send (one player), and the console's words past those
+// its module knows are never read, the message being text it parses into
+// its own frame.
 #define MOY_FRAME_IN 16
+#define MOY_FRAME_PLAYERS 16
+#define MOY_FRAME_SEED 17
+#define MOY_FRAME_SEAT(p) (18 + 2 * ((p) - 1))
+#define MOY_FRAME_PLAYERS_MAX 4
+#define MOY_FRAME_WORDS MOY_FRAME_SEAT(MOY_FRAME_PLAYERS_MAX)
 #define MOY_FRAME_X 0
 #define MOY_FRAME_Y 1
 #define MOY_FRAME_PTR 2
@@ -47,13 +64,30 @@
 
 // A frame: the buttons held and those pressed since the last frame, a bit
 // each in moy_button's order (MOY_BIT(MOY_BTN_A)), its milliseconds, and
-// the input words.
+// the input words and the seats.
 typedef struct {
     uint32_t held;
     uint32_t pressed;
     uint32_t ms;
-    int32_t in[MOY_FRAME_IN];
+    int32_t in[MOY_FRAME_WORDS];
 } moy_frame_t;
+
+// The run's players: 1 or more.
+static inline int32_t moy_frame_players(const moy_frame_t *f) {
+    int32_t n = f->in[MOY_FRAME_PLAYERS];
+    return n < 1 ? 1 : n > MOY_FRAME_PLAYERS_MAX ? MOY_FRAME_PLAYERS_MAX : n;
+}
+
+// Player p's buttons held (pressed: 0) or pressed (1); 0 for no such player.
+static inline uint32_t moy_frame_buttons(const moy_frame_t *f, int32_t p, int pressed) {
+    if (p == 0) {
+        return pressed ? f->pressed : f->held;
+    }
+    if (p < 0 || p >= moy_frame_players(f)) {
+        return 0;
+    }
+    return (uint32_t)f->in[MOY_FRAME_SEAT(p) + (pressed ? 1 : 0)];
+}
 
 // The next number at or after `s` into *out (0 for none): the text after it.
 static inline const char *moy_game_num_(const char *s, int32_t *out) {
@@ -77,12 +111,13 @@ static inline const char *moy_game_num_(const char *s, int32_t *out) {
 // Frames that queued while the program was busy are read as one: the last
 // one's held buttons and input words, every one's presses and milliseconds.
 // A frame carrying a key, a pointer state, steps or an ask ends the read,
-// so a later one never writes over its input words.
+// so a later one never writes over its input words, and so does a frame of
+// more than one player's run (THE SEATS).
 static inline int moy_game_frame(moy_frame_t *f,
                                  void (*other)(const moy_evq_ev_t *ev, const char *args)) {
     static union {
         moy_evq_ev_t ev;
-        char b[sizeof(moy_evq_ev_t) + 256];
+        char b[sizeof(moy_evq_ev_t) + 512];
     } m;
     int got = 0;
     uint32_t pressed = 0, ms = 0;
@@ -112,8 +147,8 @@ static inline int moy_game_frame(moy_frame_t *f,
         m.b[n] = 0;
         const char *args = m.b + sizeof m.ev;
         if (m.ev.from <= 1u && strcmp(m.ev.name, "frame") == 0) {
-            int32_t v[3 + MOY_FRAME_IN];
-            for (int i = 0; i < 3 + MOY_FRAME_IN; i++) {
+            int32_t v[3 + MOY_FRAME_WORDS];
+            for (int i = 0; i < 3 + MOY_FRAME_WORDS; i++) {
                 args = moy_game_num_(args, &v[i]);
             }
             f->held = (uint32_t)v[0];
@@ -122,7 +157,8 @@ static inline int moy_game_frame(moy_frame_t *f,
             memcpy(f->in, v + 3, sizeof f->in);
             got = 1;
             if (f->in[MOY_FRAME_KEY] != 0 || f->in[MOY_FRAME_PTR] != 0
-                || f->in[MOY_FRAME_REP] != 0 || f->in[MOY_FRAME_KEYREP] != 0) {
+                || f->in[MOY_FRAME_REP] != 0 || f->in[MOY_FRAME_KEYREP] != 0
+                || f->in[MOY_FRAME_PLAYERS] > 1) {
                 f->pressed = pressed;
                 f->ms = ms;
                 return 1;

@@ -9,6 +9,9 @@
 #include "moycore_files.h"
 #if MOYCORE_WASM
 #include "moy_play.h"
+// The board's serial line out (native/moy_kernel), weak: a host has none.
+void moy_kernel_say(const char *line);
+#pragma weak moy_kernel_say
 #include "moycore_imports.h"
 #endif
 
@@ -759,14 +762,21 @@ int moycore_wasm_begin(const char *path, const char *sha, const char *dir,
     WR->sess = moy_wasm_session_current();
     RUN.wasm = 1;
     moycore_run_tick_begin();
+    // The runaway watch (moy_play.h) holds `_layout` and `_init` to its
+    // budget: the caller waits here and feeds no task watchdog.
+    moy_play_watch_open();
+    int rc = 0;
     if (layout) {
         memcpy(WR->layout, layout, sizeof WR->layout);
-        if (moy_wasm_session_call(WCALL_LAYOUT, 0.0f, err, errlen) != 0) {
-            wasm_trapped();
-            return 1;
-        }
+        rc = moy_wasm_session_call(WCALL_LAYOUT, 0.0f, err, errlen);
     }
-    if (moy_wasm_session_call(WCALL_INIT, 0.0f, err, errlen) != 0) {
+    if (rc == 0) {
+        rc = moy_wasm_session_call(WCALL_INIT, 0.0f, err, errlen);
+    }
+    if (moy_play_watch_shut(err, errlen)) {
+        rc = 1;
+    }
+    if (rc != 0) {
         wasm_trapped();
         return 1;
     }
@@ -859,6 +869,12 @@ int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n
                                 o->writable_len, o->swapped, o->allow_unsigned, m->interp,
                                 o->ring, o->app, o->layout, o->exts, err, n);
     int why = rc != 0 && !m->interp && !moycore_wasm_ran() ? moy_play_retry(err) : 0;
+    if (rc != 0 && !m->interp && moy_kernel_say != NULL) {
+        // What this console said of its module, whichever way the run goes on.
+        char line[224];
+        snprintf(line, sizeof(line), "PLAY module: %.48s: %.150s", base, err);
+        moy_kernel_say(line);
+    }
     if (why != MOY_PLAY_INTERP_NONE) {
         // This console cannot use the module the cart carries for it: the
         // cart plays on the interpreter, as with no module at all.

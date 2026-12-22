@@ -124,10 +124,17 @@ class _Compiled:
         r.pmem_to(self.pmem_path)
         # _layout, then _init, as a Lua run's load() runs them: the glue's
         # `init` hook has nothing left to do, and a trap in either is a
-        # start error.
-        err = r.layout(*lay) if lay is not None else None
-        if not isinstance(err, str):
-            err = r.init()
+        # start error. Both under the runaway watch, as moycore_wasm_begin
+        # runs a board's (moy_play.h).
+        import moy_play
+        moy_play.watch_open()
+        try:
+            err = r.layout(*lay) if lay is not None else None
+            if not isinstance(err, str):
+                err = r.init()
+        finally:
+            stuck = moy_play.watch_shut()
+        err = stuck or err
         if err:
             return err
         sp = _SPEAKER[0]

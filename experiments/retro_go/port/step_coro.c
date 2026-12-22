@@ -5,10 +5,10 @@
 // of its own; a yield unwinds it to the scheduler and a resume rewinds it.
 //
 // A thread yields where a thread would wait: SDL_Delay, a mutex another holds,
-// and SDL_PumpEvents, which on the emulator's thread is its frame boundary
-// and parks it until the next update. step_frame() runs rounds of every
-// thread until the emulator parks again, then two more so the display task
-// shows the frame it was handed and the input task reads the buttons.
+// SDL_PumpEvents; the emulator's frame boundary (step_boundary) parks it
+// until the next update. step_frame() runs rounds of every
+// thread until the emulator parks again, then two more so Retro-Go's other
+// tasks (its display's menus, its monitor) have their turns.
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,8 +157,15 @@ int SDL_UnlockMutex(SDL_mutex *mutex) {
 }
 
 // A delay yields until the console's clock has passed it, at least once.
+// The emulator's thread yields once and goes on: the console paces it, and
+// a wait on the cart's clock would make the frames an update runs depend on
+// that clock (moy_rg.h). Another thread waits the delay out.
 void SDL_Delay(Uint32 ms) {
     if (g_cur < 0) {
+        return;
+    }
+    if (g_cur == EMU) {
+        yield();
         return;
     }
     Uint64 until = SDL_GetPerformanceCounter() + (Uint64)ms * 1000u;
@@ -167,16 +174,19 @@ void SDL_Delay(Uint32 ms) {
     } while (SDL_GetPerformanceCounter() < until);
 }
 
-// The emulator's frame boundary: parked until the next update. Another
-// thread's call is a yield.
+// Retro-Go's yields, on any thread: the others' turns.
 void SDL_PumpEvents(void) {
-    if (g_cur < 0) {
-        return;
-    }
-    if (g_cur != EMU) {
+    if (g_cur >= 0) {
         yield();
+    }
+}
+
+// The emulator's frame boundary: parked until the next update.
+void step_boundary(void) {
+    if (g_cur != EMU) {
         return;
     }
+    moy_rg_frame();
     g_parked = g_tick;
     while (g_parked == g_tick) {
         yield();
@@ -195,9 +205,15 @@ static int emu_main(void *arg) {
     return 0;
 }
 
+__attribute__((noinline)) static void step_frame(void);
+
+// The emulator booted to its first frame boundary here, as a chip's thread
+// boots beside the console, so an update's `n` frames are `n` emulated ones
+// on every target.
 void step_start(void) {
-    g_parked = g_tick = 1;              // the emulator's first run waits for an update
+    g_parked = g_tick = 1;
     g_emu_up = make(emu_main, NULL, EMU_STACK) == &g_th[EMU];
+    step_frame();
 }
 
 __attribute__((noinline)) static void step_frame(void) {
@@ -219,8 +235,18 @@ __attribute__((noinline)) static void step_frame(void) {
     }
 }
 
+static int g_left;                      // frames of the update after this one
+
+int moy_rg_draws(void) {
+    return g_left == 0;
+}
+
 void step_frames(int n) {
+    if (g_emu_up && n > 0) {
+        moy_rg_sample();
+    }
     for (int i = 0; i < n; i++) {
+        g_left = n - 1 - i;
         step_frame();
     }
 }

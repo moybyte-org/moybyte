@@ -6,13 +6,57 @@
 #ifndef MOY_RG_H
 #define MOY_RG_H
 
+#include <stdint.h>
+
 void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulator's thread
 
-// The emulator's thread made (not run yet); then `n` frames of it an update
-// (a batch ahead on a chip, step_pthread.c), Retro-Go's other threads
-// running meanwhile.
+// THE SAME GAME ON TWO CONSOLES (README.md): what the emulator does is a
+// function of the ROM and each update's buttons alone. The step takes the
+// update's buttons where the emulator waits (moy_rg_sample, moy_sdl.c), and
+// counts its frames (moy_rg_frame), which are its clock (rg_system_timer,
+// moy_rg_system.c). A run that starts with two players is a match's, or a
+// shared screen's: its emulator reads only the ROM (moy_rg_readable), and
+// its wall clock stands at MOY_RG_MATCH_TIME.
+#define MOY_RG_MATCH_TIME 0
+// The pmem cell the library sets for a ROM it opens to host a match with,
+// which its module takes at its first update by opening the console's
+// Multiplayer screen (library.c, moy_sdl.c).
+#define LOBBY_CELL 0
+int moy_rg_match(void);
+int moy_rg_readable(const char *name);
+void moy_rg_sample(void);
+// The emulator's state as one number (moy_rg_state.c), and where a --state
+// build (build.py) puts it each update.
+uint32_t moy_rg_state(void);
+void moy_rg_ram_state(void);     // a libretro core's, its system RAM (moy_rg_match.c)
+// An update's state into the cells, with whether the module took the run for
+// a match's, and every STATE_LINE updates as a line of the run's log
+// ("RGS <match> <update> <state>"), which a board's `dmesg` shows.
+void moy_rg_state_put(uint32_t state);
+#define STATE_MATCH 253
+#define STATE_TICK 254
+#define STATE_HASH 255
+#define STATE_LINE 32
+void moy_rg_frame(void);
+int moy_rg_draws(void);         // whether the frame the emulator runs next is its batch's last,
+                                // the one shown: a core draws that one alone (the patch)
+int moy_rg_take(void);          // the newest finished picture taken for draw(); whether there was one
+void moy_rg_scale(uint16_t *out);       // it, scaled into a canvas (moy_rg_display.c)
+void moy_rg_show(void);         // a batch ended: its picture is the one draw() shows (moy_sdl.c)
+int64_t moy_rg_clock(void);     // microseconds: the frames emulated at 60 a second
+
+// The emulator's thread made and booted to its first frame (on a chip as
+// it runs beside the console); then `n` frames of it an update, the
+// update's buttons taken first (a batch ahead on a chip, step_pthread.c),
+// Retro-Go's other threads running meanwhile.
 void step_start(void);
 void step_frames(int n);
+// The emulator's frame boundary, where each core's loop and Retro-Go's
+// menus read the buttons (moy_rg_input.c): the frame it ran is done, and
+// the next waits for an update. Retro-Go's other waits, a yield or a delay,
+// end no frame, so the frames its boot takes, however its threads meet,
+// are the same on two consoles. Another thread's call returns at once.
+void step_boundary(void);
 
 // Guards what the emulator's thread hands the cart's hooks (the frame, the
 // sound): a mutex natively, nothing between coroutines.

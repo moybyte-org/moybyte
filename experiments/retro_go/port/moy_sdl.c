@@ -12,6 +12,13 @@
 
 #include "SDL2/SDL.h"
 #include "moybyte/cart.h"
+#ifdef __wasm__
+#include "moybyte/app.h"                // the console's Multiplayer screen: moybyte_lobby
+#define open_lobby moybyte_lobby
+#else
+#include "moybyte/os.h"                 // ...a native module's: moy_lobby, the OS table's row
+#define open_lobby moy_lobby
+#endif
 #include "rg_system.h"
 #include "rg_audio.h"
 #include "moy_rg.h"
@@ -61,13 +68,31 @@ const Uint8 *SDL_GetKeyboardState(int *numkeys) {
     return g_keys;
 }
 
-// A desk keyboard has no Select: there it is a typed key, beside a pad's.
-#define KEY_SELECT '\t'
+// THE MATCH (moy_rg.h): a run that started with two players.
+static int g_match;
 
-// A button counts for Retro-Go only once it has been seen up since the core
+// The emulator's clock: the frames it has run, at 60 a second, so nothing
+// it decides by the time a frame took (Retro-Go's frameskip) differs
+// between two consoles.
+static uint32_t g_emu_frames;
+
+void moy_rg_frame(void) {
+    g_emu_frames++;
+}
+
+int64_t moy_rg_clock(void) {
+    return (int64_t)g_emu_frames * 1000000 / 60;
+}
+
+static int g_pad2;                      // player 2's buttons, as the update took them
+
+static int read_pad2(void);
+
+// The update's buttons, taken where the emulator waits (step_frames): a
+// button counts for Retro-Go only once it has been seen up since the core
 // started, so the library's A that opened the ROM, still held, is not taken
 // as the call for Retro-Go's recovery menu (any button held while it starts).
-static void read_buttons(void) {
+void moy_rg_sample(void) {
     static uint8_t stale[SDL_NUM_SCANCODES];
     static int armed;
     if (!armed) {
@@ -87,11 +112,14 @@ static void read_buttons(void) {
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
         down[map[i].code] |= (uint8_t)(moy_btn(map[i].btn, 0) != 0);
     }
-    down[SDL_SCANCODE_0] |= (uint8_t)(moy_key(KEY_SELECT) != 0);
     for (int c = 0; c < SDL_NUM_SCANCODES; c++) {
         stale[c] &= down[c];
         g_keys[c] = (Uint8)(down[c] && !stale[c]);
     }
+    g_pad2 = read_pad2();
+#ifdef MOY_RG_STATE
+    moy_rg_state_put(moy_rg_state());
+#endif
 }
 
 // -- the window: the cart's frame --------------------------------------------
@@ -103,18 +131,17 @@ struct SDL_Window {
 static SDL_PixelFormat g_fmt565 = {2};
 static SDL_Window g_window;
 
-// Three frames that change hands by pointer under the step's lock, so no
-// thread waits on another's copy: Retro-Go draws the window surface (back),
-// SDL_UpdateWindowSurface hands it over as the newest finished frame
-// (ready), and draw() takes that to show (shown), which the console holds
-// until draw returns.
-static uint16_t g_frames[3][W * H];
-static uint16_t *g_ready = g_frames[1], *g_shown = g_frames[2];
-static int g_fresh;                     // g_ready is newer than g_shown
+// The window's surface, which Retro-Go's own menus draw and nothing shows,
+// and the canvas draw() scales a picture into (moy_rg_display.c): two in turn,
+// for the console reads the one it shows until the next frame's call.
+static uint16_t g_window_px[W * H];
+static uint16_t g_canvas[2][W * H];
+static int g_on;                        // the canvas shown
+static int g_fresh;                     // a picture taken since it was drawn
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags) {
     (void)title, (void)x, (void)y, (void)w, (void)h, (void)flags;
-    g_window.surface = (SDL_Surface){&g_fmt565, W, H, W * 2, g_frames[0]};
+    g_window.surface = (SDL_Surface){&g_fmt565, W, H, W * 2, g_window_px};
     return &g_window;
 }
 
@@ -143,18 +170,18 @@ int SDL_BlitSurface(SDL_Surface *src, const void *srcrect, SDL_Surface *dst, voi
 }
 
 int SDL_UpdateWindowSurface(SDL_Window *window) {
-    step_lock();
-    uint16_t *done = window->surface.pixels;
-    window->surface.pixels = g_ready;
-    g_ready = done;
-    g_fresh = 1;
-    step_unlock();
+    (void)window;
     return 0;
 }
 
 // The console's player 2 as the NES's second controller (main_nes.c, the
-// patch): NES_PAD_* of nofrendo's input.h, A 1 to RIGHT 0x80.
+// patch): NES_PAD_* of nofrendo's input.h, A 1 to RIGHT 0x80, as the
+// update took it.
 int moy_nes_pad2(void) {
+    return g_pad2;
+}
+
+static int read_pad2(void) {
     static const int32_t BTN[8] = {MOY_A, MOY_B, MOY_SELECT, MOY_START,
                                    MOY_UP, MOY_DOWN, MOY_LEFT, MOY_RIGHT};
     int pad = 0;
@@ -253,26 +280,40 @@ static void drain_sound(void) {
 // -- the cart's hooks ----------------------------------------------------------
 
 void init(void) {
+    g_match = moy_rg_match();
     step_start();
 }
 
 // The cart is paced free (manifest.json's "fps"), so an update comes once a
 // drawn frame with the time since the last: the emulator runs the frames that
-// time is worth, as Doom's port runs the tics due, and Retro-Go's frameskip
-// renders only the last of them, the one this frame shows. A board that
-// draws 30 a second emulates 60 and renders 30.
+// time is worth, as Doom's port runs the tics due, and the core draws only
+// the last of them (moy_rg_draws), the one this frame shows. A board that
+// draws 30 a second emulates 60 and renders 30. The time is counted in
+// whole millionths of a frame, so a match's ticks (dt exactly 1/60 or 1/30)
+// are one or two frames each on every console: one multiply and a cut,
+// nothing a compiler may fuse or round otherwise.
 #define RATE 60
 #define BATCH_MAX 4
+#define PART 1000000
 
 void update(float dt) {
-    static float due;
-    read_buttons();
-    due += dt * RATE;
-    int n = (int)due;
+    static int64_t due;
+    static int asked;
+    if (!asked) {
+        // A ROM the library opened to host a match with (LOBBY_CELL): the
+        // console's Multiplayer screen over the game this run booted.
+        asked = 1;
+        if (!g_match && moy_pmem(LOBBY_CELL, 0, 0)) {
+            moy_pmem(LOBBY_CELL, 0, 1);
+            open_lobby();
+        }
+    }
+    float parts = dt * (float)(RATE * PART);
+    due += parts > 0.0f ? (int64_t)parts : 0;
+    int n = (int)(due / PART);
     n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (float)n;
+    due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
     if (n > 0) {
-        rg_system_get_app()->frameskip = n - 1;
         step_frames(n);
     }
     drain_sound();
@@ -324,19 +365,26 @@ static int draw_halt(void) {
 }
 #endif
 
+// Called with the emulator parked: on a chip where the batch before ended
+// (step_pthread.c), so an update shows the last frame of the frames it was
+// given on two consoles alike; in wasm by draw(), the update's frames run.
+void moy_rg_show(void) {
+    g_fresh |= moy_rg_take();
+}
+
 void draw(void) {
     if (draw_halt()) {
         return;
     }
-    step_lock();
+#ifdef __wasm__
+    moy_rg_show();
+#endif
     if (g_fresh) {
-        uint16_t *t = g_shown;
-        g_shown = g_ready;
-        g_ready = t;
         g_fresh = 0;
+        g_on ^= 1;
+        moy_rg_scale(g_canvas[g_on]);
     }
-    step_unlock();
-    moy_blit565(g_shown);
+    moy_blit565(g_canvas[g_on]);
 }
 
 // Retro-Go's SDL2 target sends its log to stdout.txt and stderr.txt in the

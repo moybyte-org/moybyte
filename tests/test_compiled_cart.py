@@ -278,6 +278,16 @@ def test_the_console_and_its_consent_pick_the_module(here, chip, wasm, native, r
     assert here.tier_of(dict(DUAL_CART, native=native), rec) == tier
 
 
+def test_a_match_plays_the_module_the_console_picks(here):
+    """A native module's frame carries every player's buttons and a match
+    hands it one tick a message (tests/test_elf_seats.py), so a match runs
+    the module a solo run would (app_perms.run_tier)."""
+    import types
+    here._HERE.update(chip="esp32p4", wasm=True)
+    solo, match = types.SimpleNamespace(netplay=None), types.SimpleNamespace(netplay=object())
+    assert here.run_tier(solo, DUAL_CART) == here.run_tier(match, DUAL_CART) == "elf"
+
+
 def test_a_native_cart_and_a_wasm_cart_route_as_before(here):
     here._HERE.update(chip="esp32s3", wasm=True)
     assert here.tier_of({"native": ["esp32s3"], "permissions": ["full_access"]}) == "elf"
