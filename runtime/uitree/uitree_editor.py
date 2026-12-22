@@ -418,7 +418,8 @@ class BarZone:
     the page's, so the replay begins no toolkit frame: it lays the shown
     lender's children out and draws each cell on the canvas the bar hands
     it, through `look`, the bar's look for a lent row (`bar_layer.ZoneLook`:
-    a tab, an icon, a word, a line of text, a hairline). Taps and the bar's
+    a tab, an icon, a word, a line of text, a hairline, a strip's clip and
+    thumb). Taps and the bar's
     key walk come back through the same layout, so a cached strip and a
     later tap agree.
 
@@ -430,9 +431,15 @@ class BarZone:
     and the buttons' words, where that fits at no gaps whichever tab is
     current; else the same with the buttons as icons; else icons alone,
     LEAST apart. Gaps share the room left, up to GAP, the rest before the
-    end run. Where the icons alone do not fit, the row keeps the cells that
-    fit beside a More at its end, whose menu (`look.open_more`) holds the
-    rest, each taken there as a tap takes it.
+    end run. Where the icons alone do not fit, the buttons that are not
+    the primary one go into a More at the row's end, whose menu
+    (`look.open_more`) holds them, each taken there as a tap takes it. A tab
+    never goes there: where the tabs still do not fit beside the end run,
+    they stand in a strip that scrolls sideways under a finger (`strip`, the
+    toolkit's `ScrollRegion` and `DragTap`: a press there is a tap at its
+    clean release), the current tab brought into it whole whenever it
+    changes. Only a row with no room for one tab beside its end run folds
+    tabs into the More.
 
     `zone_gen` moves when the host's own generation does (`host.zone_gen`:
     a tab opened, a cart opened) or when a handler moved the page's state
@@ -455,6 +462,11 @@ class BarZone:
 
     def __init__(self, engine, look, site="bar", host=None):
         self.folded = ()            # the cells the last layout put in the More's menu
+        self.strip = None           # where the tabs scroll: their view, (x, y, w, h) in the zone's
+        self._region = None         # ...its ScrollRegion and DragTap, made where a row first scrolls
+        self._drag = None
+        self._cur = None            # the current tab the strip last brought into view
+        self._held = None           # the zone a press on the strip holds, to its release
         self.engine = engine
         self.look = look
         self.host = look if host is None else host
@@ -521,16 +533,30 @@ class BarZone:
         spec = self._spec(cells, h)
         density, places, hair, _need = self.engine.lent_place(spec, x0, w, h, fs, pad)
         self.folded = ()
+        self.strip = None
         if places and places[-1][1] < 0:
             # Fold from the end, the current tab and a primary button (the
-            # Editor's Play) last.
+            # Editor's Play) last. Before the first tab would go, the tabs
+            # take a strip to scroll in, beside the primary button where
+            # that leaves a tab's room, else beside the More alone.
             more = self._spec((self.MORE,), h)
             n = len(cells)
             keep = LC_CUR | LC_PRIMARY
             order = ([i for i in range(n - 1, -1, -1) if not spec[i][1] & keep]
                      + [i for i in range(n - 1, -1, -1) if spec[i][1] & keep])
             out_of = set()
+            kept = list(range(n))
+            tried = False
             for i in order:
+                if spec[i][0] == 0 and not tried:
+                    tried = True
+                    got = self._scrolled(cells, spec, kept, out_of, more, rect, fs, pad)
+                    if got is None:
+                        tabs = [j for j in kept if spec[j][0] == 0]
+                        got = self._scrolled(cells, spec, tabs, set(range(n)) - set(tabs), more,
+                                             rect, fs, pad)
+                    if got is not None:
+                        return got
                 out_of.add(i)
                 kept = [j for j in range(n) if j not in out_of]
                 density, places, hair, _need = self.engine.lent_place(
@@ -546,13 +572,74 @@ class BarZone:
             out.append(((x, y, cw, h), c[0], c[1], c[2], c[3], c[4], bool(labelled), c[5], c[6]))
         return out, hair, density
 
+    def _scrolled(self, cells, spec, kept, out_of, more, rect, fs, pad):
+        """The row with its tabs in a strip that scrolls, where the cells
+        `kept` (the rest folded, `out_of`) are a run of tabs and then an end
+        run that leaves a tab's room: `_layout`'s answer, or None. The end
+        run stands as icons at the zone's right end, a More with it where
+        anything folded; the tabs stand as icons LEAST apart from the
+        zone's start, moved by the strip's offset."""
+        x0, y, w, h = rect
+        lead = 0
+        while lead < len(kept) and spec[kept[lead]][0] == 0:
+            lead += 1
+        tail = kept[lead:]
+        if lead < 2 or any(spec[j][0] != 1 for j in tail):
+            return None
+        end = [(1, spec[j][1], 0) for j in tail] + (list(more) if out_of else [])
+        _d, places, hair, _need = self.engine.lent_place([(0, LC_CUR, 0)] + end, x0, w, h, fs, pad)
+        if places[-1][1] < 0:
+            return None
+        gap = self.LEAST * fs
+        view = (x0, y, (places[1][0] - self.GROUP * fs if end else x0 + w) - x0, h)
+        if view[2] < h + 2 * pad:
+            return None
+        region = self._region
+        if region is None:
+            region = self._region = _ud.ScrollRegion(horizontal=True)
+            self._drag = _ud.DragTap(region)
+        at, cur = [], None
+        x = 0
+        for j in kept[:lead]:
+            cw = h + 2 * pad if spec[j][1] & LC_CUR else h
+            if spec[j][1] & LC_CUR:
+                cur = (x, cw, cells[j][2])
+            at.append((x, cw))
+            x += cw + gap
+        region.set(view, x - gap)
+        if cur is not None and cur[2] != self._cur:
+            self._cur = cur[2]
+            region.scroll_to_show(cur[0], cur[1])
+        self.strip = view
+        self.folded = [cells[j] for j in range(len(cells)) if j in out_of]
+        out = []
+        for j, (tx, cw) in zip(kept[:lead], at):
+            tx += x0 - region.offset
+            if tx + cw > x0 and tx < x0 + view[2]:
+                c = cells[j]
+                out.append(((tx, y, cw, h), c[0], c[1], c[2], c[3], c[4], False, c[5], c[6]))
+        tail_cells = [cells[j] for j in tail] + ([self.MORE] if out_of else [])
+        for c, (tx, cw, _l) in zip(tail_cells, places[1:]):
+            out.append(((tx, y, cw, h), c[0], c[1], c[2], c[3], c[4], False, c[5], c[6]))
+        return out, hair, 0
+
     def draw_zone(self, cv, zone):
         cells, hair, density = self._layout(zone)
         look = self.look
         for x in hair:
             look.draw_line(cv, x, zone)
+        strip = self.strip
+        if strip is not None:
+            # the tabs, cut at their strip's edges, and its thumb under them
+            look.strip_begin(cv, strip)
+            for r, kind, _key, _v, label, icon, labelled, flags, _a in cells:
+                if kind == "tab":
+                    look.draw_tab(cv, r, bool(flags & LC_CUR), label, icon, labelled, False)
+            look.strip_end(cv, self._region)
         for r, kind, _key, _v, label, icon, labelled, flags, _a in cells:
             if kind == "tab":
+                if strip is not None:
+                    continue
                 look.draw_tab(cv, r, bool(flags & LC_CUR), label, icon, labelled, density == 2)
             elif kind == "text":
                 look.draw_text(cv, r, label)
@@ -563,7 +650,21 @@ class BarZone:
                                bool(flags & LC_MARKED))
 
     def zone_targets(self, zone):
-        return [c[0] for c in self._layout(zone)[0] if c[1] != "text"]
+        cells = self._layout(zone)[0]
+        strip = self.strip
+        out = []
+        for c in cells:
+            r = c[0]
+            if c[1] == "tab" and strip is not None:
+                # a tab in the strip: what shows of it, where that is half or more
+                x0 = max(r[0], strip[0])
+                x1 = min(r[0] + r[2], strip[0] + strip[2])
+                if 2 * (x1 - x0) < r[2]:
+                    continue
+                r = (x0, r[1], x1 - x0, r[3])
+            if c[1] != "text":
+                out.append(r)
+        return out
 
     def zone_need(self, h):
         """The narrowest zone at band height `h` whose row holds every cell
@@ -583,13 +684,53 @@ class BarZone:
 
     def zone_tap(self, px, py, zone):
         """A tap in the zone: the cell under it, a gap's half to either
-        neighbour, activated through the engine."""
+        neighbour, activated through the engine. A press on the tabs' strip
+        is held for `zone_drag` where the look holds it (`look.hold`: a
+        pointer is down there, no key's confirm): a drag scrolls the strip,
+        a clean release is the tap."""
         cells = self._layout(zone)[0]
+        strip = self.strip
+        if strip is not None and strip[0] <= px < strip[0] + strip[2] \
+                and strip[1] <= py < strip[1] + strip[3] and self.look.hold(self, px, py):
+            self._drag.frame(px, py, True, True)
+            self._held = zone
+            return True
+        return self._take(cells, px, py)
+
+    def zone_drag(self, px, py, down, dt_ms=None):
+        """A sample of the press `zone_tap` held on the strip, in the zone's
+        coordinates: 0 while it holds still, 1 where it moved the strip, 2
+        at its release, the tab under a clean tap taken."""
+        zone = self._held
+        region = self._region
+        if zone is None or region is None:
+            self._held = None
+            return 2
+        was = region.offset
+        tap = self._drag.frame(px, py, False, down, 4 * self.look.zone_scale() + 2, dt_ms)
+        if region.offset != was:
+            self.gen += 1
+        if down:
+            return 1 if region.offset != was else 0
+        self._held = None
+        region.stop()
+        if tap is not None:
+            self._take(self._layout(zone)[0], tap[0], tap[1])
+        return 2
+
+    def _take(self, cells, px, py):
+        strip = self.strip
         hit = None
         for i, c in enumerate(cells):
             x, y, w, h = c[0]
             lo = x if i == 0 else (cells[i - 1][0][0] + cells[i - 1][0][2] + x + 1) // 2
             hi = x + w if i == len(cells) - 1 else (x + w + cells[i + 1][0][0] + 1) // 2
+            if strip is not None:
+                # a tab is taken in its strip, the end run past it
+                if c[1] == "tab":
+                    lo, hi = max(lo, strip[0]), min(hi, strip[0] + strip[2])
+                else:
+                    lo = max(lo, strip[0] + strip[2])
             if lo <= px < hi and y <= py < y + h:
                 hit = c
                 break

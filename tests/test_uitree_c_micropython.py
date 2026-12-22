@@ -115,6 +115,12 @@ class BarLook:
     def draw_line(self, cv, x, zone):
         self.drawn.append(["line", x])
 
+    def strip_begin(self, cv, strip):
+        self.drawn.append(["strip", list(strip)])
+
+    def strip_end(self, cv, region):
+        self.drawn.append(["thumb", region.offset, region.content])
+
 
 def bar(out):
     """The row a page lends the bar (tests/uitree_fixtures/uitree_bar_row.py)

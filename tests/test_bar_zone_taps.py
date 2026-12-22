@@ -393,3 +393,84 @@ def _diff(cv, x, y, x0, y0):
     a = cv._buf[(y * cv.w + x) * 2] << 8 | cv._buf[(y * cv.w + x) * 2 + 1]
     b = cv._buf[(y0 * cv.w + x0) * 2] << 8 | cv._buf[(y0 * cv.w + x0) * 2 + 1]
     return sum(abs((a >> s & m) - (b >> s & m)) for s, m in ((11, 31), (5, 63), (0, 31))) > 6
+
+
+# -- the Guition S3 held upright, and a phone's page: 320 px of bar -------------------------
+
+UPRIGHT = "guition_320x480_tapfloor_dark"
+_TABS = _ALL[:7]
+
+
+def _strip(ws):
+    """The upright Editor's row: its zone owner, its zone on the bar and
+    its cells [(tab, icon, rect)] there."""
+    bl = ws.bar_layer
+    own = bl._zone_owner("menu")
+    zone = bar_layer._cell_of(bl._packed("menu")[0:1], "zone")[1]
+    return own, zone, ws.editor_app.zone_cells(zone)
+
+
+
+def test_the_upright_editor_bar_keeps_every_tab_on_the_bar(tmp_path):
+    """320 px hold Moy, the seven tabs, Play and the More at the tap floor
+    in no arrangement (nine 32 px cells and Moy's plate), so the row gives
+    up, in order: the status widgets, the clock last; the current tab's
+    name; its gaps; undo and redo, into the More. No tab goes there: the
+    tabs stand in a strip that scrolls beside Play and the More, the
+    current one whole in it whichever it is."""
+    ws, drv = _ws(tmp_path, UPRIGHT, "moy", "touch")
+    _editor(ws, drv, False)
+    shown = [c[0] for b in ws.bar_layer._packed("menu") for c in b[3]]
+    assert shown == ["menu", "zone"], "the clock gave its room last"
+    assert "clock" in [c[0] for b in ws.bar_layer._packed("home") for c in b[3]]
+    own, zone, cells = _strip(ws)
+    head = own
+    assert [c[2] for c in head.folded] == [None, None] and \
+        [c[1] for c in head.folded] == ["undo", "redo"], head.folded
+    floor = _tap_floor(ws)
+    assert head.strip is not None and head.strip[2] >= 5 * floor, "five tabs show whole"
+    assert all(r[2] >= floor and r[3] >= floor for _t, _i, r in cells), cells
+    for tab in _TABS:
+        ws.text.set_menu_view(tab)
+        own, zone, cells = _strip(ws)
+        x0, x1 = head.strip[0], head.strip[0] + head.strip[2]
+        at = [r for t, _i, r in cells if t == tab]
+        assert at and x0 <= at[0][0] and at[0][0] + at[0][2] <= x1, (tab, at, head.strip)
+
+
+def test_a_finger_scrolls_the_upright_editor_s_tabs_and_a_tap_opens_one(tmp_path, monkeypatch):
+    ws, drv = _ws(tmp_path, UPRIGHT, "moy", "touch")
+    _editor(ws, drv, False)
+    ws.text.set_menu_view("code")
+    _frames(ws, drv, 2)
+    own, zone, cells = _strip(ws)
+    head = own
+    assert "music" not in [t for t, _i, _r in cells], "past the strip's end"
+    ox, oy = _bar_origin(ws)
+    sx = ox + head.strip[0] + head.strip[2] - 10
+    sy = oy + zone[1] + zone[3] // 2
+    drv.touch(sx, sy)
+    _frames(ws, drv, 1)
+    for i in range(1, 11):
+        drv.touch_drag(sx - 12 * i, sy)
+        _frames(ws, drv, 1)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert ws.menu_view == "code", "a drag opens nothing"
+    own, zone, cells = _strip(ws)
+    at = dict((t, r) for t, _i, r in cells)
+    assert "music" in at and "cards" not in at, cells
+    r = at["music"]
+    drv.click(ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2)
+    _frames(ws, drv, 2)
+    assert ws.menu_view == "music"
+    r = at["scene"]                         # a plain tap on a tab that shows opens it
+    drv.click(ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2)
+    _frames(ws, drv, 2)
+    assert ws.menu_view == "scene"
+    fired = []
+    monkeypatch.setattr(ws.editor_app, "_activate_zone_tab", lambda tab: fired.append(tab) or True)
+    play = [r for t, _i, r in _strip(ws)[2] if t is None][0]
+    drv.click(ox + play[0] + play[2] // 2, oy + play[1] + play[3] // 2)
+    _frames(ws, drv, 2)
+    assert fired == [None], "Play stands outside the strip, and takes its own tap"

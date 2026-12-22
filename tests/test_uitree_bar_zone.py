@@ -50,6 +50,20 @@ class _Look:
     def draw_line(self, cv, x, zone):
         self.drawn.append(("line", x))
 
+    def strip_begin(self, cv, strip):
+        self.drawn.append(("strip", strip))
+
+    def strip_end(self, cv, region):
+        self.drawn.append(("thumb", region.offset, region.content))
+
+    held = None
+    pointer = True      # the tap is a pointer's press (False: a key's confirm)
+
+    def hold(self, zone, px, py):
+        if self.pointer:
+            self.held = zone
+        return self.pointer
+
 
 def _zone():
     """The fixture's page on the C engine (`uit_lent`, `uit_lent_place`)
@@ -92,24 +106,68 @@ def test_a_wide_zone_shows_the_labels_a_narrow_one_icons():
     assert [d[3] for d in tabs] == ["One", "code"]                         # the current one named
     assert [d[0] for d in look.drawn][-2:] == ["icon", "icon"]
     look.drawn = []
-    z.draw_zone(None, (0, 0, 80, 20))
-    assert [d[3] for d in look.drawn if d[0] == "tab"] == ["One"]           # the current one named
-    assert look.drawn[-1][0] == "icon" and look.drawn[-1][2] == "more"     # the rest under More
-    assert [c[1] for c in z.folded] == ["tab", "undo", "play"]
-    assert look.drawn[-1][1][0] + 20 <= 80 - 6
+    z.draw_zone(None, (0, 0, 52, 20))                                      # no room for a tab and a More
+    assert [d[:3] for d in look.drawn] == [("icon", (0, 0, 20, 20), "more")]
+    assert [c[1] for c in z.folded] == ["tab", "tab", "undo", "play"]
 
 
 def test_a_more_menu_holds_what_the_zone_folded_and_takes_it_as_a_tap_does():
     F, _page, look, z = _zone()
     got = []
     look.open_more = lambda rows, r: got.append((rows, r))
-    zone = (0, 0, 80, 20)
+    zone = (0, 0, 52, 20)
     more = z.box("more", None, zone)
     assert z.zone_tap(more[0] + 1, 5, zone)
     rows, r = got[0]
-    assert r == more and [w for w, _i, _t in rows] == ["Two", "Undo", "Play"]
-    rows[0][2]()                                    # a tab taken from the menu opens it
+    assert r == more and [w for w, _i, _t in rows] == ["One", "Two", "Undo", "Play"]
+    rows[1][2]()                                    # a tab taken from the menu opens it
     assert (F.s.tab, F.s.opened) == ("two", 1)
+
+
+def test_tabs_that_do_not_fit_scroll_in_a_strip_and_never_fold():
+    """A row too narrow for its icons folds its buttons into the More, the
+    primary one last; its tabs stay on the bar, in a strip that scrolls
+    beside the end run."""
+    _F, _page, look, z = _zone()
+    zone = (0, 0, 80, 20)
+    z.draw_zone(None, zone)
+    assert [c[1] for c in z.folded] == ["undo"]                            # Play stays
+    assert z.strip == (0, 0, 26, 20)
+    assert look.drawn == [
+        ("line", 30), ("strip", (0, 0, 26, 20)), ("tab", (0, 0, 26, 20), True, "edit"),
+        ("thumb", 0, 48),                           # One and Two, LEAST apart: 26 + 2 + 20
+        ("icon", (34, 0, 20, 20), "play", True, False), ("icon", (54, 0, 20, 20), "more", True, False)]
+    look.drawn = []
+    z.draw_zone(None, (0, 0, 70, 20))                                      # no room beside Play: it folds
+    assert [c[1] for c in z.folded] == ["undo", "play"] and z.strip == (0, 0, 36, 20)
+    assert [d[3] for d in look.drawn if d[0] == "tab"] == ["edit", "code"]
+    # the bar's key walk and its tap targets: the tabs that show by half or more
+    assert z.zone_targets((0, 0, 70, 20)) == [(0, 0, 26, 20), (44, 0, 20, 20)]
+
+
+def test_a_drag_scrolls_the_strip_and_a_clean_tap_takes_its_tab():
+    F, _page, look, z = _zone()
+    zone = (0, 0, 80, 20)
+    z.draw_zone(None, zone)
+    gen = z.zone_gen
+    assert z.zone_tap(20, 5, zone) and look.held is z                      # a press on the strip is held
+    assert z.zone_drag(14, 5, True) == 0                                   # (inside the slop)
+    assert z.zone_drag(2, 5, True) == 1 and z.zone_gen != gen              # dragged: the strip moved
+    assert z.zone_drag(2, 5, False) == 2 and F.s.opened == 0               # a drag's release taps nothing
+    look.drawn = []
+    z.draw_zone(None, zone)
+    tabs = [d for d in look.drawn if d[0] == "tab"]
+    assert [d[3] for d in tabs] == ["edit", "code"] and tabs[1][1] == (10, 0, 20, 20), tabs
+    assert z.zone_tap(14, 5, zone)                                         # a tap on Two, now in the strip
+    assert z.zone_drag(14, 5, False) == 2
+    assert (F.s.tab, F.s.opened) == ("two", 1)
+    look.drawn = []
+    z.draw_zone(None, zone)                                                # the current tab whole in it
+    cur = [d for d in look.drawn if d[0] == "tab" and d[2]]
+    assert cur[0][3] == "code" and cur[0][1] == (0, 0, 26, 20), look.drawn
+    assert z.zone_tap(40, 5, zone) and F.s.played == 1                     # the end run takes its own taps
+    look.pointer = False
+    assert z.zone_tap(14, 5, zone) and (F.s.tab, F.s.opened) == ("two", 2)  # a key's confirm takes at once
 
 
 def test_between_the_two_the_buttons_keep_their_words_where_every_tab_holds_them():

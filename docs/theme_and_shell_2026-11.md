@@ -1751,10 +1751,11 @@ bar as widgets — the X became its own widget so that a layout can place it,
 instead of riding inside the right zone, and a layout without it has the
 zone's back chevron (§8.7); `chips`, `text`, `spacer` and `separator` are new
 cells. A zone owner that declares `zone_need` -- the Editor, whose narrow bar
-is ten tap-floor squares -- takes the battery's room and then the Wi-Fi's on
-its own surface's bar wherever its zone is narrower than that, and the clock
-keeps its cell (`BarLayer._make_room`; owner, 2026-10-20: every Editor item on
-the Guition S3). Every widget is compact (L13): the tallest cell any of them needs is
+is ten tap-floor squares -- takes the status widgets' room on its own
+surface's bar wherever its zone is narrower than that, in `bar_layer._YIELD`'s
+order: the screens' indicator, the battery, the Wi-Fi, the control center's
+icon and last the clock (`BarLayer._make_room`; owner, 2026-10-20: every
+Editor item on the Guition S3; 2026-12-22: the clock too, on a bar 320 wide). Every widget is compact (L13): the tallest cell any of them needs is
 16 logical pixels, the clock's two lines on a side bar and an icon across a
 top bar, which is why §8.3 caps a bar at 32. There is no `home` widget: the HOME key is the way home (L11, L12). There is no `settings` widget: Settings is a row of the system menu
 (L0). The home's verbs ride in `zone` wherever a theme puts it, so D7's
@@ -2327,8 +2328,12 @@ the bar (runtime/editors/editor_ui.py, laid out by
 `uitree_editor.BarZone`): every label where the row holds them, the open
 tab on its plate; else icons with the open tab named where it fits at no
 gaps, on the theme's current mark as a pill in the mark's ink, as the home's
-bar tabs are (`EditorApp.draw_tab`); else icons alone; else the icons that
-fit beside a More whose menu holds the rest. The T-Deck's bar names the
+bar tabs are (`EditorApp.draw_tab`); else icons alone; else undo and redo in
+a More's menu; else, with those there, the tabs in a strip that scrolls
+sideways under a finger beside Play and the More, the open tab brought whole
+into it (owner, 2026-12-22: no tab goes into the menu; the Guition S3 held
+upright and a phone's page, whose 320 px cannot hold Moy, seven tabs, Play
+and the More at the tap floor). The T-Deck's bar names the
 open tab. On the desk's full-screen row the window's title shows whole or
 not at all (its icon alone), and where the row needs the title's slot the
 zone starts after that icon (`WindowedWM._row_start`).

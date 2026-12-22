@@ -113,8 +113,8 @@ _ZONE_LEFT_GAME = (2, _BAR_Y, _ZONE_CLOCK[0] - 4, _BAR_ICON)     # the app-lent 
 # The status widgets that give their room to a zone too narrow for what its
 # owner draws (`BarLayer._make_room`), in the order they give it: the
 # screens' indicator first, then the battery, then the Wi-Fi, then the control
-# center's icon. The clock never does.
-_YIELD = ("screens", "battery", "wifi", "control")
+# center's icon, and last the clock.
+_YIELD = ("screens", "battery", "wifi", "control", "clock")
 # Under this charge the bar's battery is drawn low, all in the danger ink;
 # its exact level is Settings' (owner, 2026-11-05).
 LOW_BATTERY = 15
@@ -415,6 +415,36 @@ class ZoneLook:
         finally:
             _ui_draw.print_font(was)
 
+    def hold(self, zone, px, py):
+        """A tap at (px, py) of the row's own coordinates landed on its
+        tabs' strip (`BarZone.zone_tap`). Where it is the pointer's press,
+        the bar holds it to its release (`BarLayer.zone_held`), each sample
+        `zone`'s `zone_drag`, and this answers True; the bar's key walk's
+        confirm is a tap already, held by nobody."""
+        ws = self.ws
+        p = ws.pointer
+        if p is None or not p.down:
+            return False
+        ws.bar_layer.hold_zone(zone, p.x - px, p.y - py)
+        return True
+
+    def strip_begin(self, cv, strip):
+        """The tabs of a strip that scrolls (`BarZone.strip`) are drawn next:
+        cut at its edges, inside what the bar repaints."""
+        only = self.ws.bar_layer.only
+        r = strip if only is None else _cut(strip, only)
+        cv.clip(r[0], r[1], max(0, r[2]), max(0, r[3]))
+
+    def strip_end(self, cv, region):
+        """The strip's tabs are drawn: the bar's own clip again, and the
+        strip's thumb along its foot (the toolkit's)."""
+        only = self.ws.bar_layer.only
+        if only is None:
+            cv.clip()
+        else:
+            cv.clip(only[0], only[1], only[2], only[3])
+        region.draw_bar(cv, self.ws.theme_colors)
+
     def draw_line(self, cv, x, zone):
         fs = self.zone_scale()
         cut = 3 * fs
@@ -584,6 +614,8 @@ class BarLayer:
         # (runtime/editors/editor_desk.py): the pane takes no bar, and the tab's own
         # strip draw and bar tap are no-ops.
         self.held = False
+        self._zone_held = [None, 0, 0]  # the row whose strip holds a press, its origin on the glass
+        self.only = None                # the rect of the bar `_render_bar` repaints (None: all of it)
         self._app_zones = {}            # app id -> the row its page lends (`_app_zone`)
         self._row_k = [None, -1, 0, 0]  # row_need's last: its zone, zone_gen, font scale, need
         self._k8 = {}                   # where -> [key[8]'s title, the times it moved]
@@ -660,6 +692,35 @@ class BarLayer:
         """Repaint every cached bar strip on the next frame: something its key
         does not carry moved its pixels (a bar placement, a journal flip)."""
         self._bar_cache_gen += 1
+
+    # -- a press held on a lent row's strip of tabs -------------------------------
+
+    def hold_zone(self, zone, ox, oy):
+        """`zone` (a `BarZone`) holds the press that landed on its strip;
+        (ox, oy) is its row's origin on the glass."""
+        z = self._zone_held
+        z[0], z[1], z[2] = zone, ox, oy
+
+    def zone_held(self, px, py, click, down):
+        """The frame's pointer while a lent row's strip holds a press: the
+        row's (`BarZone.zone_drag`: a drag scrolls its tabs, a clean release
+        takes the tab under it), before any layer. True: the bar took it."""
+        z = self._zone_held
+        zone = z[0]
+        if zone is None:
+            return False
+        if click:
+            z[0] = None                 # another press: the held one is over
+            zone.zone_drag(px - z[1], py - z[2], False)
+            return False
+        ws = self.ws
+        got = zone.zone_drag(px - z[1], py - z[2], down, ws.frame_state.frame_dt_ms)
+        if got == 2:
+            z[0] = None
+        if got:
+            self.invalidate()
+            ws.mark_dirty()
+        return True
 
     # -- the strips a rotated compositor presents ------------------------------
 
@@ -1586,6 +1647,7 @@ class BarLayer:
         the cache build and the direct path. `only`, a rect in the bar,
         draws the cells and the zone that meet it alone (`_render_cart_part`,
         the canvas clipped to it)."""
+        self.only = only
         ws = self.ws
         where = key[0]
         mp = _ch.chrome_inks(ws.theme_colors, self._NAMES)
