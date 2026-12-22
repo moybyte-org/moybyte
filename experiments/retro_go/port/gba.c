@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "gpsp_config.h"
 #include "gpsp_memory.h"
@@ -481,6 +483,21 @@ void init(void) {
 #endif
 }
 
+#ifndef __wasm__
+// Waits `s` seconds: asleep for all but its end (a board's sleep ends on a
+// scheduler tick), then on the clock.
+static void wait_for(float s) {
+    struct timespec from, now;
+    clock_gettime(CLOCK_MONOTONIC, &from);
+    if (s > 0.003f) {
+        usleep((useconds_t)((s - 0.003f) * 1e6f));
+    }
+    do {
+        clock_gettime(CLOCK_MONOTONIC, &now);
+    } while ((float)(now.tv_sec - from.tv_sec) + (float)(now.tv_nsec - from.tv_nsec) * 1e-9f < s);
+}
+#endif
+
 void update(float dt) {
     static float due;
     if (!g_ready) {
@@ -489,6 +506,16 @@ void update(float dt) {
     read_pad();
     due += dt * RATE;
     int n = (int)due;
+#ifndef __wasm__
+    // An update that comes before a frame is due waits for the frame, and
+    // the wait is part of the next update's time: a console faster than the
+    // game shows each of its sixty pictures once, none of them twice in the
+    // place of the next.
+    if (n == 0) {
+        wait_for((1.0f - due) / RATE);
+        n = 1;
+    }
+#endif
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (float)n;
     for (int i = 0; i < n; i++) {
