@@ -4,6 +4,7 @@
 
 #include "moy_cold.h"
 #include "moy_kmem.h"
+#include "moy_rxref.h"
 
 #include <string.h>
 
@@ -19,6 +20,7 @@
 #include <time.h>
 
 #include "esp_attr.h"
+#include "aes/esp_aes.h"
 #include "esp_crypto_lock.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -30,6 +32,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/sys.h"
 #include "nvs.h"
 #include "soc/soc_caps.h"
 #if SOC_WIFI_SUPPORTED
@@ -118,8 +121,19 @@ static void schedule_retry(void) {
     esp_timer_start_once(s_retry, (uint64_t)500000u << k);
 }
 
+// The semaphore the WiFi driver keeps for the task that calls it, made at the
+// task's first call and kept for the task's life.
+static void thread_lock(void) {
+    #if SOC_WIFI_SUPPORTED
+    (void)g_wifi_osi_funcs._wifi_thread_semphr_get();
+    #endif
+}
+
+// On ESP-IDF's timer task. moy_wifi_reserve runs it once at boot, nothing
+// wanted yet, for that task's semaphore.
 static void retry(void *arg) {
     (void)arg;
+    thread_lock();
     if (!s_want || s_st.connected) {
         return;
     }
@@ -278,14 +292,6 @@ static void radio(bool up, uint32_t why) {
     #endif
 }
 
-// The semaphore the WiFi driver keeps for the task that calls it, made at the
-// task's first call and kept for the task's life.
-static void thread_lock(void) {
-    #if SOC_WIFI_SUPPORTED
-    (void)g_wifi_osi_funcs._wifi_thread_semphr_get();
-    #endif
-}
-
 // moy_wifi_reserve's own event, past ESP-IDF's: the event task makes its lock.
 #define EVENT_LOCKS 0x4D4F
 
@@ -367,15 +373,26 @@ static void crypto_locks(void) {
     esp_crypto_ecc_lock_acquire();
     esp_crypto_ecc_lock_release();
     #endif
+    #ifdef SOC_AES_SUPPORTED
+    // One block through the AES engine makes its interrupt and the DMA
+    // channels it shares with SHA, which a network's handshake would make.
+    esp_aes_context aes;
+    uint8_t key[16] = {0}, iv[16] = {0}, block[16] = {0};
+    esp_aes_init(&aes);
+    esp_aes_setkey(&aes, key, 128);
+    esp_aes_crypt_cbc(&aes, ESP_AES_ENCRYPT, sizeof block, iv, block, block);
+    esp_aes_free(&aes);
+    #endif
 }
 
 // THE RADIO'S OWN LOCKS, the same way, on a chip whose radio is its own: the
 // PHY's and the modem power domain's, each taken and given once with nothing
 // running (the domain is up a few microseconds, the RF never), the
 // supplicant's event loop's, made and ended as a radio's start and stop do,
-// and the semaphore the driver keeps for this task and for the event task,
-// which the handlers call it on. Together 0.4 KiB, but made at the first start
-// they parted the internal heap's free run for good.
+// and the semaphore the driver keeps for each task that calls it: this one,
+// the event task (the handlers) and the timer task (retry). Together 0.5 KiB,
+// but made at the first start and the first failed join they parted the
+// internal heap's free run for good.
 static void radio_locks(void) {
     #if SOC_WIFI_SUPPORTED
     esp_wifi_bt_power_domain_on();
@@ -387,24 +404,28 @@ static void radio_locks(void) {
         eloop_destroy();
     }
     thread_lock();
+    esp_timer_start_once(s_retry, 0);
     esp_event_post(WIFI_EVENT, EVENT_LOCKS, NULL, 0, portMAX_DELAY);
     #endif
 }
 
 // The station's lasting blocks: lwIP and its task, the event loop, the
 // interface, its handlers, its retry timer, the crypto engines' and the
-// radio's locks and the updater's state. Made once a boot, by the kernel
-// before the VM's first area (moy_kernel_reserve), so no first radio start
-// puts them in the middle of the internal heap's free run for good (the
-// Guition S3's largest block went from 54 to 31 KiB, #389). Nothing here starts
-// the radio: the driver is initialised at each first start after a stop that
-// ended it (driver, driver_end), which makes them where the boot could not.
+// radio's locks, lwIP's semaphore for this task, the received packets'
+// references and the updater's state. Made
+// once a boot, by the kernel before the VM's first area (moy_kernel_reserve),
+// so no first radio start, join or request puts them in the middle of the
+// internal heap's free run for good (the Guition S3's largest block went from
+// 54 to 31 KiB, #389). Nothing here starts the radio: the driver is
+// initialised at each first start after a stop that ended it (driver,
+// driver_end), which makes them where the boot could not.
 int moy_wifi_reserve(void) {
     if (s_netif != NULL) {
         return ESP_OK;
     }
     crypto_locks();
     moy_ota_reserve();
+    moy_rxref_reserve();
     esp_err_t e = esp_netif_init();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
         return e;
@@ -418,6 +439,7 @@ int moy_wifi_reserve(void) {
     s_netif = esp_netif_create_default_wifi_sta();
     const esp_timer_create_args_t ta = {.callback = retry, .name = "moy_wifi"};
     esp_timer_create(&ta, &s_retry);
+    (void)sys_thread_sem_get();         // lwIP's, for this task's socket calls
     radio_locks();
     return ESP_OK;
 }

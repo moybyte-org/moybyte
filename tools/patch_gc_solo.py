@@ -61,9 +61,11 @@ HUNKS = [
      "    DEBUG_printf(\"total_heap \" UINT_FMT \" bytes\\n\", total_heap);\n",
      "    #ifdef MOYBYTE_GC_SOLO_MIN\n"
      "    // %s (tools/patch_gc_solo.py): a big request's area is its own\n"
-     "    // size, `needed`, and holds no smaller request.\n"
+     "    // size, `needed`, and holds no smaller request. The estimate above leaves\n"
+     "    // out the area's header, which such an area has no spare room for.\n"
      "    moybyte_gc_solo_next = failed_alloc >= (size_t)(MOYBYTE_GC_SOLO_MIN);\n"
      "    if (moybyte_gc_solo_next) {\n"
+     "        needed += sizeof(mp_state_mem_area_t) + 4 * BYTES_PER_BLOCK;\n"
      "        total_heap = 0;\n"
      "    }\n"
      "    #endif\n"
