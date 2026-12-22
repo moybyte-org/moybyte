@@ -504,7 +504,8 @@ same two questions before a download, from the index's numbers
 (`footprint_of`, `memory_of`).
 
 A load that runs out of memory anyway -- the heap in more pieces than the
-free total suggests -- gets the same notice: every allocation failure on the
+free total suggests -- gets the same notice, and is not tried again on the
+interpreter ("An unsigned module" below): every allocation failure on the
 start path, the engine's and moycore's and WAMR's "allocate ... failed", reads
 `out of memory: ...`, and a MemoryError reads the same. The host twin refuses
 by the same header against `moy_wasm.MEMORY_LIMIT` (runtime/host/moy_wasm.py), the biggest board's
@@ -704,12 +705,18 @@ console's chip and format, its content did not; that one reads as "needs an
 update", the same as no module at all) and a module calling a helper this
 firmware's runtime does not register, which reads as "console needs an
 update" because the cart is not what is out of date -- ANY AOT refusal falls
-back to the interpreter **except two**. Tamper evidence: a signature that is
+back to the interpreter **except three**. Tamper evidence: a signature that is
 PRESENT but does not verify still refuses to the ordinary error panel,
 because that module was changed after it was signed, which is not staleness.
-And an import at another type ("A cart built for a newer console" above):
+An import at another type ("A cart built for a newer console" above):
 `main.wasm` imports it at the same type, so the interpreter cannot link it
-either, and the cart's update notice opens instead.
+either, and the cart's update notice opens instead. And a load this console
+has no memory for (`out of memory: ...`), which is the fit notice of "A
+cart too big for the board" (2026-12-22, #467): the interpreter keeps
+`main.wasm` beside its linear memory, and a cart that size boots on it
+slower than the runaway watch lets a run start ("Stopping a run"). The
+board says each refusal of a module as it happens (`PLAY module: <file>:
+<text>`).
 
 | the module file | no `full_access` | `full_access` granted |
 |---|---|---|
@@ -721,6 +728,7 @@ either, and the cart's update notice opens instead.
 | key content does not match this console (name matched by chance, or corrupt) | interpreter, `slow.missing` | interpreter, `slow.missing` |
 | no module by this console's name at all | interpreter, `slow.missing` | interpreter, `slow.missing` |
 | calls a helper this firmware's runtime does not register (the loader's `resolve symbol <name> failed`) | interpreter, `slow.firmware` | interpreter, `slow.firmware` |
+| the console has no memory for its load (`out of memory: ...`) | the fit notice | the fit notice |
 
 Whatever is admitted goes on to the provenance key, which is checked
 either way: the consent says nothing about which format or chip a module was
@@ -845,6 +853,14 @@ never blocks the crash panel: the cart is already playing by the time the
 notice appears.
 
 ## Stopping a run
+
+**A cart's `_layout` and `_init` run under the runaway watch**, as each
+tick does (`native/moy_play/moy_play.h`, THE RUNAWAY WATCH;
+`moy_play_watch_open` in `moycore_wasm_begin`), at the watch's longest
+budget. The console's task waits for them and feeds no task watchdog
+meanwhile: a cart that boots inside `_init` (Retro's emulators do) on an
+interpreter too slow for it ends on the stuck panel, stopped at its next
+import as a tick is, where the task watchdog would restart the board.
 
 **A runaway export cannot be stopped mid-loop.** `terminate()` calls
 `wasm_runtime_terminate`, which raises "terminated by user" in the instance —

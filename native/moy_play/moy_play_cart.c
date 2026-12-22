@@ -177,7 +177,8 @@ int moy_play_sha(const char *p, char hex[65]) {
 int moy_play_retry(const char *err) {
     if (strncmp(err, "refused: bad signature", 22) == 0
         || strncmp(err, "refused: malformed signature", 28) == 0
-        || strstr(err, "at that type") != NULL) {
+        || strstr(err, "at that type") != NULL
+        || strncmp(err, "out of memory", 13) == 0) {
         return MOY_PLAY_INTERP_NONE;
     }
     return strncmp(err, "refused: unsigned module", 24) == 0 ? MOY_PLAY_INTERP_UNSIGNED

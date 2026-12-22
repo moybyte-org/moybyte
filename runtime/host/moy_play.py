@@ -702,6 +702,24 @@ def watch(ms):
     d.moy_play_watch_budget(int(ms))
 
 
+def watch_open():
+    """moy_play_watch_open: a compiled cart's `_layout` and `_init` start
+    their one tick under the watch."""
+    d, _ = _play()
+    d.moy_play_watch_open.restype = None
+    d.moy_play_watch_open()
+
+
+def watch_shut():
+    """moy_play_watch_shut: the stuck words where the watcher ended them,
+    else None."""
+    d, _ = _play()
+    buf = ctypes.create_string_buffer(160)
+    d.moy_play_watch_shut.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    d.moy_play_watch_shut.restype = ctypes.c_bool
+    return buf.value.decode() if d.moy_play_watch_shut(buf, len(buf)) else None
+
+
 def current():
     """The run launched last while it is live, or 0."""
     d, _ = _play()

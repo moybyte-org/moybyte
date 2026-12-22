@@ -206,8 +206,10 @@ def test_only_tamper_evidence_stays_a_hard_refusal():
     own refusal texts: a SIGNATURE that does not verify is the case no run
     retries on the interpreter (native/moy_wasm/README.md, "A cart survives
     its firmware", 2026-09-30), and neither is an import at another type,
-    which main.wasm makes too. "unsigned module" (no signature at all,
-    without the consent) is retried, never a panel, and says so."""
+    which main.wasm makes too, and neither is a load this console has no
+    memory for, which is the fit notice (a cart that size gives no frame on
+    the interpreter). "unsigned module" (no signature at all, without the
+    consent) is retried, never a panel, and says so."""
     import moy_play
     src = (ROOT / "native" / "moy_wasm" / "modmoy_wasm.c").read_text()
     ota = (ROOT / "native" / "moy_net" / "moy_ota.c").read_text()
@@ -217,6 +219,10 @@ def test_only_tamper_evidence_stays_a_hard_refusal():
         assert moy_play.retry("refused: " + why) is None
     assert moy_play.retry("imports moy.touch, which is not in the import table "
                           "at that type") is None
+    for text in ("out of memory: no PSRAM for the runtime pool",
+                 "out of memory: allocate memory failed"):
+        assert moy_play.retry(text) is None
+    assert 'define OUT_OF_MEMORY "out of memory"' in src
     assert moy_play.retry("refused: unsigned module") == "unsigned"
     assert moy_play.retry("load: AOT module load failed: resolve symbol __fixsfdi "
                           "failed") == "firmware"

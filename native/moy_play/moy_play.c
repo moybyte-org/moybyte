@@ -757,6 +757,24 @@ static bool aud_op(run_t *r, const int32_t *q) {
 #endif
 }
 
+static char s_open_what[96];
+
+void moy_play_watch_open(void) {
+    uint32_t budget = W.override != 0u ? W.override : MOY_PLAY_STUCK_MAX_MS;
+    moy_chrome_stuck_text(s_open_what, sizeof(s_open_what), budget);
+    watch_run(true);
+    watch_begin(budget, s_open_what);
+}
+
+bool moy_play_watch_shut(char *err, size_t n) {
+    bool fired = watch_end();
+    watch_run(g_runs != NULL && any_live());
+    if (fired) {
+        snprintf(err, n, "%s", s_open_what);
+    }
+    return fired;
+}
+
 // The tick's audio, in its order, into the run's session. A session that is
 // gone answers STALE, and the rest of the queue is dropped with it.
 static void drain(run_t *r, int32_t *aq) {

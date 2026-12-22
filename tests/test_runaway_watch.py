@@ -9,7 +9,8 @@ What each check watches for:
   * pcall inside the cart does not swallow it;
   * a tick that does come back is never ended, however long the frames
     between ticks are;
-  * a compiled cart's loop that calls an import is terminated at that call;
+  * a compiled cart's loop that calls an import is terminated at that call,
+    in `_init` as in a tick;
   * the budget's rule: MOY_PLAY_STUCK_SLOTS of the pacing slot, clamped.
 """
 
@@ -164,6 +165,45 @@ def test_a_compiled_loop_that_calls_an_import_is_terminated_there(tmp_path, watc
     err = ws.run.player.cart_error
     assert err is not None and "stuck: one frame ran over 1 s" in err, err
     assert watch.info()[14] is True
+
+
+SPIN_INIT = """(module
+  (import "moy" "btn" (func $btn (param i32 i32) (result i32)))
+  (memory (export "memory") 1 1)
+  (func (export "_init")
+    (loop $ever (drop (call $btn (i32.const 0) (i32.const 0))) (br $ever)))
+  (func (export "_update") (param $dt f32))
+  (func (export "_draw")))
+"""
+
+
+def test_a_compiled_init_that_never_ends_is_terminated_too(tmp_path, watch):
+    """A cart that boots inside `_init` (Retro's emulators do) on an
+    interpreter too slow for it gave no frame, and the console's task, which
+    waits for `_init`, fed no task watchdog: the board restarted. The open
+    runs under the watch, and ends as the stuck panel."""
+    from runtime import moy_wasm, wasm_binding
+    if not moy_wasm.available():
+        pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
+    root = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(root)
+    d = os.path.join(root, "spin.moy")
+    os.makedirs(d)
+    with open(os.path.join(d, "manifest.json"), "w") as f:
+        f.write('{"format": "moy-1", "title": "Spin Init", "runtime": "wasm", '
+                '"main": "main.wasm", "memory": 1}')
+    with open(os.path.join(d, "main.wasm"), "wb") as f:
+        f.write(wat.assemble(SPIN_INIT))
+    ws = host_app.build_workstation(root)
+    for i, c in enumerate(ws.launcher.items):
+        if c["title"] == "Spin Init":
+            ws.launcher.sel = i
+            t0 = time.monotonic()
+            ws.open()
+            took = time.monotonic() - t0
+    err = ws.run.player.cart_error
+    assert err is not None and "stuck: one frame ran over 1 s" in err, err
+    assert took < 5, took
 
 
 def test_a_tick_begun_after_the_poll_read_its_clock_is_not_past_its_budget():

@@ -415,7 +415,10 @@ int moy_play_sha(const char *path, char hex[65]);
 // notice says): NONE for TAMPER EVIDENCE -- signature bytes present that do
 // not verify -- which stays the cart's hard refusal, and for an import the
 // table does not hold at the module's type, which the interpreter links
-// main.wasm against too (libmoy's moy_wasm_check). Every other refusal means
+// main.wasm against too (libmoy's moy_wasm_check), and for a load this
+// console has no memory for ("out of memory: ..."), which ends as the fit
+// notice: the interpreter keeps main.wasm beside its memory and plays a
+// cart that size too slowly to show a frame. Every other refusal means
 // only that THIS console's copy of the module is unusable: UNSIGNED (no
 // signature, no consent to run it), FIRMWARE (it calls a helper this
 // firmware's runtime does not register, #229), MISSING (anything else, as
@@ -579,6 +582,14 @@ bool moy_play_watch_over(uint32_t now_ms, uint32_t since, uint32_t budget);
 // The budget the next launch's ticks run under, in ms; 0 restores the slots'
 // rule. The tests' lever.
 void moy_play_watch_budget(uint32_t ms);
+// A compiled cart's `_layout` and `_init` run under the watch as one tick of
+// MOY_PLAY_STUCK_MAX_MS (moycore_wasm_begin): the console's task waits for
+// them and feeds no task watchdog meanwhile, and main.wasm on the
+// interpreter can take longer than that to boot. `moy_play_watch_shut`
+// answers whether the watcher ended them, and then writes the stuck words
+// to `err`.
+void moy_play_watch_open(void);
+bool moy_play_watch_shut(char *err, size_t n);
 // A LOCKSTEP MATCH (moy_match.h) over the run, when the kernel's link has a
 // live session: the frame's inputs are drained from the ring, and one advance
 // runs when the session's tick is due or a stall retries (the newest packet
