@@ -56,7 +56,7 @@
 
 #define MOY_SCREEN_SLOTS 4u             // programs with a screen at once
 #define MOY_SCREEN_SLOT_MIXED 3         // a depth: indices or RGB565, frame by frame
-#define MOY_SCREEN_SLOT_IN 16           // input words a frame message carries at most
+#define MOY_SCREEN_SLOT_IN 24           // words a frame message carries at most (MOY_OS_FRAME_WORDS)
 
 // The VM's task. Open: 0, or an errno negated (ENOSPC every slot another's,
 // EINVAL a size or depth refused, ENOMEM). Close: the slot freed, a present
@@ -89,7 +89,9 @@ void moy_screen_slot_lend(uint32_t pid, int on);
 void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 
 // The VM's task, once a frame: the frame message posted unless one waits
-// unread (its arguments followed by the `n_in` words at `in`), then up to
+// unread (its arguments followed by the `n_in` words at `in`; none at all
+// where `n_in` is below 0: a match's tick the program has not taken yet,
+// whose frames it still presents, moy_os.h's moy_os_game_serve), then up to
 // `max_ms` waiting for a present (the frame taken let go to it), the
 // program's hops served meanwhile (0 where no task can block: stepped). A
 // mask: MOY_SCREEN_SLOT_SENT where the message was posted,

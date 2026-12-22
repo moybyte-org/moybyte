@@ -510,6 +510,11 @@ static mp_obj_t mt_advance(size_t n, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_advance_obj, 2, 3, mt_advance);
 
+static mp_obj_t mt_hold(mp_obj_t self) {
+    return MP_OBJ_NEW_SMALL_INT(moy_lockstep_hold(M(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mt_hold_obj, mt_hold);
+
 static mp_obj_t mt_gate(mp_obj_t self, mp_obj_t now, mp_obj_t due) {
     return mp_obj_new_bool(moy_lockstep_gate(M(self), now_of(now), mp_obj_is_true(due)));
 }
@@ -690,6 +695,7 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pending), MP_ROM_PTR(&mt_pending_obj) },
     { MP_ROM_QSTR(MP_QSTR_due), MP_ROM_PTR(&mt_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_advance), MP_ROM_PTR(&mt_advance_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hold), MP_ROM_PTR(&mt_hold_obj) },
     { MP_ROM_QSTR(MP_QSTR_resend), MP_ROM_PTR(&mt_resend_obj) },
     { MP_ROM_QSTR(MP_QSTR_packet), MP_ROM_PTR(&mt_packet_obj) },
     { MP_ROM_QSTR(MP_QSTR_tps), MP_ROM_PTR(&mt_tps_obj) },

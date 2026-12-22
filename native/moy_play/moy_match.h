@@ -881,6 +881,11 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due);
 // players' buttons and the frame's seed are set), 0 STALL, -1 no session.
 // `timed` false: no clock (the phase controller and arrival stamps idle).
 int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed);
+// A frame this console's game has not taken its last tick by (a native
+// game's frame message unread, runtime/run/elf_run.py): a STALL counted as a
+// missing input's is, so a game that never takes it ends the match at
+// MOY_MATCH_GIVE_UP as a peer that never answers does. 0, -1 no session.
+int moy_lockstep_hold(moy_match_t *m);
 void moy_lockstep_resend(moy_match_t *m);
 // One inbound frame: 1 taken, 0 not this session's input.
 int moy_lockstep_packet(moy_match_t *m, const uint8_t *data, size_t n, uint32_t now,

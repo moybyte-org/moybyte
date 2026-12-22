@@ -286,6 +286,18 @@ resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
 
+**A native game plays a match one tick a message** (2026-12-22, #467). Its
+game runs on its own thread, and the console hands it frames as it takes
+them (`runtime/run/elf_run.py`), so in a match a tick waits until the game
+has read the last one (`ElfGame.lockstep_ready`): the console stalls as for
+a missing input (`moy_lockstep_hold`, counted toward `MOY_MATCH_GIVE_UP`,
+so a game that never reads its tick ends the match on both consoles), its
+frame loop, pause card and stop going on, and it still takes the game's
+presents (`moy_os_game_serve`). Each message carries every player's buttons
+and the frame's seed (`sdk/include/moybyte/frame.h`, THE SEATS), its
+milliseconds the tick's to the microsecond carried over, so both consoles'
+games read the same frames (`tests/test_elf_seats.py`, one of them slow).
+
 **A lobby holds a quiet member as long as a channel is followed**
 (2026-12-03). A host keeps its guest, and a guest its host, until no frame of
 it has been heard for `MOY_MATCH_LOBBY_HOLD_MS`, which is

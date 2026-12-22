@@ -547,7 +547,7 @@ class LockstepSession:
                     "last_peer_frame", "peer_need", "tick_ms", "delay_max", "raises",
                     "lowers", "peer_margin", "step_from", "tick_hz", "desync",
                     "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms",
-                    "local_paused", "peer_paused", "lobby_id"):
+                    "local_paused", "peer_paused", "lobby_id", "frame_seed"):
             # self._m, never self.__dict__: on a board __dict__ is a copy
             # of the instance's attributes, made at every read.
             return getattr(self._m, name)
@@ -611,6 +611,11 @@ class LockstepSession:
         import random
         random.seed(self._m.frame_seed)
         return True
+
+    def hold(self):
+        """A tick this console's game has not taken its last by: a STALL,
+        counted as a missing input's (moy_lockstep_hold)."""
+        self._m.hold()
 
     def _apply(self, slot, mask):
         if slot is not None:

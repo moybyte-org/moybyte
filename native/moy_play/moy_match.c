@@ -495,6 +495,23 @@ static void apply(moy_lockstep_t *s, int player, uint16_t mask) {
     s->prev[player] = mask;
 }
 
+int moy_lockstep_hold(moy_match_t *m) {
+    moy_lockstep_t *s = &m->s;
+    if (!s->live) {
+        return -1;
+    }
+    if (!s->waiting) {
+        s->stall_ticks++;
+        s->win_stalls++;
+    }
+    s->waiting = true;
+    s->stalls++;
+    if (s->stalls - s->stall_mark > MOY_MATCH_GIVE_UP) {
+        s->dead = true;
+    }
+    return 0;
+}
+
 int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed) {
     moy_lockstep_t *s = &m->s;
     if (!s->live) {

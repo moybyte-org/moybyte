@@ -82,6 +82,8 @@ def _lib():
         d.hl_elf_game.restype = _I
         d.moy_os_game_frame.argtypes = [_U32, _U32, _U32, _U32, _U32, _P, _I]
         d.moy_os_game_frame.restype = _I
+        d.moy_os_game_serve.argtypes = [_U32, _U32]
+        d.moy_os_game_serve.restype = _I
         d.moy_os_game_screen.argtypes = [_U32, ctypes.POINTER(_I), ctypes.POINTER(_I),
                                          ctypes.POINTER(_I)]
         d.moy_os_game_screen.restype = _P
@@ -301,6 +303,11 @@ def frame(pid, held, pressed, ms, max_us, words=None):
     addr = words.buffer_info()[0]
     return _lib().moy_os_game_frame(int(pid), int(held), int(pressed), int(ms), int(max_us),
                                     addr, len(words))
+
+
+def serve(pid, max_us):
+    """moy_os_game_serve: the frame call posting no message."""
+    return _lib().moy_os_game_serve(int(pid), int(max_us))
 
 
 def screen(pid):

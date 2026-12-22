@@ -1,0 +1,11 @@
+{
+  "title": "Seats Native",
+  "id": "elf.seats",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "full_access",
+      "multiplayer"
+    ]
+  }
+}

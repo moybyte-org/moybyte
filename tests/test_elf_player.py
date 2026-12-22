@@ -329,6 +329,7 @@ class Canvas:
 
 class Player:
     pid = 7
+    netplay = None
 
 
 class Run:

@@ -101,6 +101,7 @@ from moy_input import pointer_state
 from moy_store_base import run_writable
 import moy_play as _moy_play
 from ticks import _ticks_us, _ticks_diff
+import moy_evq as _evq
 
 from array import array
 
@@ -110,6 +111,12 @@ IN_ROOM_X, IN_ROOM_Y, IN_ROOM_W, IN_ROOM_H = range(6, 10)
 IN_LAYOUT_W, IN_LAYOUT_H, IN_LAYOUT_FS = range(10, 13)
 IN_REP, IN_KEYREP = range(13, 15)
 IN_WORDS = 16
+# ...and a game's seats after them (moy_os.h's MOY_OS_FRAME_IN_PLAYERS on;
+# sdk/include/moybyte/frame.h, THE SEATS): its players, a match frame's
+# seed, and players 1 to PLAYERS_MAX - 1's buttons held and pressed.
+IN_PLAYERS, IN_SEED = 16, 17
+PLAYERS_MAX = 4
+WORDS = 18 + 2 * (PLAYERS_MAX - 1)
 
 
 # The data a compiled cart's native module reads at its start (moy_game_data;
@@ -653,7 +660,10 @@ class ElfGame(RunInput):
         self._w, self._h = canvas.w, canvas.h
         self._app = cart.get("type") == "app"
         dual = is_cart(cart)
-        self._words = array("i", bytes(4 * IN_WORDS)) if self._app or dual else None
+        # A game's frames carry its seats; an app's and a compiled cart's
+        # its input words too (`_fill`).
+        self._words = array("i", bytes(4 * WORDS))
+        self._fill = self._app or dual
         # A responsive app's surface rides its frame words (IN_LAYOUT_*).
         self._lay = list(lay) if lay is not None and self._app else None
         self._ptr = [0, 0, 0, 0]
@@ -702,8 +712,11 @@ class ElfGame(RunInput):
             ws.run.cart_frame = self.frame
         self._masks = [0, 0]
         self._mask_of = getattr(ws.input, "button_masks", None)
+        self._seats = getattr(ws.input, "players", None)   # the router: a run's players
+        self._player = player
         self._pressed = 0
         self._ms = 0                    # the time since the last frame message
+        self._us = 0                    # a match's microseconds not yet in a message
         self._shown = False
         self.presented = 0              # the frames it has presented
         self.from_slot = False          # its frames are shown from `kept`
@@ -722,12 +735,80 @@ class ElfGame(RunInput):
         lay[1] = h
         lay[2] = fs
 
+    def _input(self):
+        """RunInput's, and the run's seats into its frame words (THE SEATS):
+        with more than one player, every player's buttons from the router,
+        player 0's the frame's own."""
+        out = self._masks
+        words = self._words
+        pr = self._seats
+        n = 1 if pr is None or self._muted else pr.count()
+        if n < 2:
+            words[IN_PLAYERS] = 1
+            if self._fill:
+                return RunInput._input(self)
+            read_buttons(self._ws.input, self._mask_of if not self._muted else None, out,
+                         getattr(self._ws.run, "buttons", None) or NO_START)
+            if self._muted:
+                out[0] = out[1] = 0
+            self._pressed |= out[1]
+            return out
+        if n > PLAYERS_MAX:
+            n = PLAYERS_MAX
+        order = getattr(self._ws.run, "buttons", None) or NO_START
+        h, p = pr.button_masks(order, 0)
+        out[0] = h
+        out[1] = p
+        self._pressed |= p
+        words[IN_PLAYERS] = n
+        k = IN_SEED + 1
+        for i in range(1, PLAYERS_MAX):
+            if i < n:
+                h, p = pr.button_masks(order, i)
+                words[k] = h
+                words[k + 1] |= p
+            else:
+                words[k] = words[k + 1] = 0
+            k += 2
+        if self._fill:
+            fill_words(self._ws, words, self._ptr, self._keys, self._lay, False)
+        return out
+
+    def lockstep_ready(self):
+        """Whether the game has taken its last frame message: a match's next
+        tick waits until it has (the Player's lockstep gate), so each of its
+        frames is one tick on every console. While it has not, the console
+        still serves its frames (moy_os_game_serve), so the present it makes
+        before it reads the next one is not left waiting for room."""
+        if not self._live or _evq.queued(self.pid) == 0:
+            return True
+        got = self._e.serve(self.pid, 0)
+        if got == ENDED or got < 0:
+            self._end()
+            return True
+        if got & FRAME_SHOWN:
+            self._took(got)
+        return False
+
     def _update(self, dt):
         if not self._live:
             return
         out = self._input()
         self._shown = False             # the call lets the last frame go
-        tick = int(dt * 1000)
+        np = self._player.netplay if self._player is not None else None
+        words = self._words
+        if np is None:
+            tick = int(dt * 1000)
+            words[IN_SEED] = 0
+        else:
+            # A match's ticks are whole frames of fixed dt: its milliseconds
+            # carry the fraction a tick leaves (1/60 s: 16, 17, 17, ...), the
+            # same on both consoles, and its frame starts the random stream
+            # from the match's seed.
+            self._us += int(dt * 1000000 + 0.5)
+            tick = self._us // 1000
+            self._us -= tick * 1000
+            words[IN_SEED] = np.frame_seed or 1
         self._ms += tick
         wait = tick * 1000
         if wait > WAIT_US_MAX:
@@ -741,18 +822,23 @@ class ElfGame(RunInput):
             self._pressed = 0
             self._ms = 0
             key_sent(self._keys)
-            if words is not None:
-                sent(words)
+            sent(words)
+            for k in range(IN_SEED + 2, WORDS, 2):
+                words[k] = 0            # the seats' presses: sent
         if got & FRAME_SHOWN:
-            self._shown = True
-            self._kind = got & (FRAME_DIRECT | FRAME_PALETTE)
-            self._direct = bool(got & FRAME_DIRECT)
-            self.presented += 1
-            f = self.frame
-            if f is not None and not f.off:
-                f.shown()
+            self._took(got)
         if self._sound is not None:
             self._drain_sound()
+
+    def _took(self, got):
+        """A frame call's SHOWN frame: what the screen holds now."""
+        self._shown = True
+        self._kind = got & (FRAME_DIRECT | FRAME_PALETTE)
+        self._direct = bool(got & FRAME_DIRECT)
+        self.presented += 1
+        f = self.frame
+        if f is not None and not f.off:
+            f.shown()
 
     def _drain_sound(self):
         """The audio verbs the game queued, onto the run's session as a Lua or
@@ -885,12 +971,13 @@ class ElfGame(RunInput):
         try:
             au = ws.run.audio
             _moy_play.bind(run, ws.input, int(getattr(au, "h", 0) or 0), tick)
-            if self._words is not None:
-                fill_words(ws, self._words, self._ptr, key_ring(), None, True)
+            words = self._words if self._fill else None
+            if words is not None:
+                fill_words(ws, words, self._ptr, key_ring(), None, True)
             # its pmem saved in front where the console persists it (Pmem.path)
             pm = getattr(getattr(ws.run.project, "pmem", None), "path", None) \
                 if self._pmem is not None else None
-            if not prog(run, self.pid, self._words, ws.run.canvas._wire, pm or None):
+            if not prog(run, self.pid, words, ws.run.canvas._wire, pm or None):
                 return None
         except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
             print("PLAY bind:", exc)
