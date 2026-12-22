@@ -70,8 +70,6 @@ def test_offered_where_touch_or_a_pad_and_no_keyboard_of_its_own(tmp_path, input
     ws.use_inputs(list(inputs))
     assert ws.osk.available() is offers
     assert ws.text.can_type()
-    ws.soft_keyboard = True
-    assert not ws.osk.available(), "a page's soft keyboard is its own"
 
 
 def test_a_field_types_through_it_and_stays_in_view(tmp_path):

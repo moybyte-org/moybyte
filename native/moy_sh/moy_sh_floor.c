@@ -184,15 +184,17 @@ int moy_sh_floor_row(const moy_sh_floor_t *fl, int i, int32_t box[4]) {
 }
 
 static void label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-                  const char *text, int tone, int role) {
+                  const char *text, int tone, int role, int lines) {
     moy_ui_api_at(c, x, y, w, h);
-    moy_ui_api_text(c, 1, 0, tone, role);
+    moy_ui_api_text(c, lines, 0, tone, role);
     moy_ui_api_label(c, s, span(text), NULL);
 }
 
-// The head over the face: its height, drawn when `s` is given. A button
-// pressed this frame comes back in *choice.
-static int32_t head(moy_sh_floor_t *fl, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int *choice) {
+// The head over the face: its height, drawn when `draw`. A button pressed
+// this frame comes back in *choice. The hint takes a second line where one
+// does not hold it (a glass held upright).
+static int32_t head(moy_sh_floor_t *fl, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int draw,
+                    int *choice) {
     const moy_sh_floor_geom_t *g = &fl->g;
     int32_t fs = g->fs;
     int32_t pad = 6 * fs, lh = 10 * fs, gap = 4 * fs;
@@ -203,16 +205,18 @@ static int32_t head(moy_sh_floor_t *fl, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
     detail = detail < 0 ? 0 : detail > budget - 2 ? budget - 2 : detail;
     int32_t y = pad;
     int32_t tw = g->w - 2 * pad;
-    if (s != NULL) {
+    int hl = moy_ui_role_fit(s, MOY_UI_FONT_UI, span(fl->hint), tw) < strlen(fl->hint) ? 2 : 1;
+    if (draw) {
         label(c, s, pad, y, tw, lh, fl->nlines > 0 ? fl->line[0] : "", MOY_UI_TONE_INK,
-              MOY_UI_FONT_TITLE);
+              MOY_UI_FONT_TITLE, 1);
         for (int i = 0; i < detail; i++) {
-            label(c, s, pad, y + (i + 1) * lh, tw, lh, fl->line[i + 1], MOY_UI_TONE_DIM, -1);
+            label(c, s, pad, y + (i + 1) * lh, tw, lh, fl->line[i + 1], MOY_UI_TONE_DIM, -1, 1);
         }
-        label(c, s, pad, y + (detail + 1) * lh, tw, lh, fl->hint, MOY_UI_TONE_VALUE, -1);
+        label(c, s, pad, y + (detail + 1) * lh, tw, hl * lh, fl->hint, MOY_UI_TONE_VALUE, -1,
+              hl);
     }
-    y += (detail + 2) * lh + gap;
-    if (s != NULL) {
+    y += (detail + 1 + hl) * lh + gap;
+    if (draw) {
         int32_t bw = (tw - gap * (MOY_SH_FLOOR_ROWS - 1)) / MOY_SH_FLOOR_ROWS;
         for (int i = 0; i < MOY_SH_FLOOR_ROWS; i++) {
             int32_t x = pad + i * (bw + gap);
@@ -230,7 +234,7 @@ static int32_t head(moy_sh_floor_t *fl, moy_ui_ctx_t *c, const moy_ui_sink_t *s,
         fl->nbox = MOY_SH_FLOOR_ROWS;
     }
     y += bh + gap;
-    if (s != NULL) {
+    if (draw) {
         moy_ui_api_at(c, 0, y, g->w, 2 * fs);
         moy_ui_api_rule(c, s);
     }
@@ -297,11 +301,11 @@ int moy_sh_floor_frame(moy_sh_floor_t *fl, const moy_sh_floor_in_t *in, int *cho
     int flags = (g->desk ? MOY_UI_DESK : 0)
                 | (moy_sh_face_elsewhere(f, g->desk) ? MOY_UI_ELSEWHERE : 0);
     moy_ui_api_begin(c, a, surf, flags, g->fs);
-    int32_t top = full ? 4 * g->fs : head(fl, c, NULL, choice);
+    int32_t top = full ? 4 * g->fs : head(fl, c, &s, 0, choice);
     moy_sh_face_frame_t fr = {0, top, g->w, g->h - top, g->fs, g->desk, NULL, 0};
     int out = moy_sh_face_draw(f, c, &s, &fr);
     if (!full) {
-        head(fl, c, &s, choice);
+        head(fl, c, &s, 1, choice);
     }
     moy_ui_api_end(c, &s);
     fl->drawn = 1;

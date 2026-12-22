@@ -3,13 +3,14 @@
 Two concrete deliverables, per the issue's Thread 3 (docs/issues/open/0042-...):
 
   (a) A cart manifest hint ("input": ["buttons"|"touch"|"keyboard", ...]) so a
-      surface can show only the controls a cart actually reads (e.g. the web
-      view's virtual gamepad only when the cart uses buttons). Optional,
+      surface can show only the controls a cart actually reads (the touch
+      pad's stick, A and B only when the cart uses buttons). Optional,
       absent/invalid -> None, and every consumer treats None as "show
       everything" -- zero regression for a cart that never declares it.
       Threaded end-to-end: manifest.json -> moy_carts.load()/seed_builtins() ->
       tools/gen_device_carts.py (the device seed generator) ->
-      web_input.effective_input_kinds() -> the runner page's applyInputHint().
+      the console's touch pad (`TouchPad.buttons`: pause alone for a cart
+      whose hint names no buttons), on a board and a phone's page alike.
 
   (b) ONE shared source<->cart-API mapping every input consumer reads
       (runtime.web_input.BUTTON_NAMES + apply_events). The two streaming
@@ -127,25 +128,22 @@ def test_seed_system_carts_have_a_bumped_version_and_declared_kinds_match_their_
 
 
 # ---------------------------------------------------------------------------
-# (a) the browser page gates its virtual controls on the hint
+# (a) the browser page draws no controls: the hint is the console's touch pad's
 # ---------------------------------------------------------------------------
 
 
-def test_page_gates_virtual_gamepad_and_soft_keyboard_on_the_input_hint():
-    # The page is a plain file in the build that ships it since moycore stage 4
-    # (it was generated from a Python string back when three transports shared
-    # it, and the last two of those are gone).
-    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                             "firmware", "web_runner", "page_core.html"),
+def test_the_page_draws_no_controls_and_carries_no_hint():
+    """A phone's controls are the console's touch pad and keyboard, drawn in
+    the canvas (#466): the page has no pad, no keyboard summon and no input
+    hint to gate them on (`TouchPad.buttons` reads the cart's)."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "firmware", "web_runner", "page_core.html"),
                 encoding="utf-8").read()
-    assert "INPUT=a.input||null" in text
-    assert "function applyInputHint()" in text
-    assert 'INPUT.indexOf("buttons")>=0' in text
-    assert 'INPUT.indexOf("keyboard")>=0' in text
-    assert "function syncCtl()" in text
-    # applyInputHint() must run on every /assets fetch (i.e. every cart change),
-    # not just once at page load, so switching carts re-gates the controls.
-    assert "INPUT=a.input||null;applyInputHint();" in text
+    for gone in ("id=ctl", "id=joy", "id=kbin", "applyInputHint", "syncCtl", "padPlace"):
+        assert gone not in text, gone
+    boot = open(os.path.join(root, "firmware", "web_runner", "web_boot.py"),
+                encoding="utf-8").read()
+    assert "soft_keyboard" not in boot and '"input":' not in boot
 
 
 # ---------------------------------------------------------------------------

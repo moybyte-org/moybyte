@@ -522,15 +522,23 @@ class BarZone:
         density, places, hair, _need = self.engine.lent_place(spec, x0, w, h, fs, pad)
         self.folded = ()
         if places and places[-1][1] < 0:
+            # Fold from the end, the current tab and a primary button (the
+            # Editor's Play) last.
             more = self._spec((self.MORE,), h)
-            k = len(cells)
-            while k > 0:
-                k -= 1
-                density, places, hair, _need = self.engine.lent_place(spec[:k] + more, x0, w, h, fs, pad)
+            n = len(cells)
+            keep = LC_CUR | LC_PRIMARY
+            order = ([i for i in range(n - 1, -1, -1) if not spec[i][1] & keep]
+                     + [i for i in range(n - 1, -1, -1) if spec[i][1] & keep])
+            out_of = set()
+            for i in order:
+                out_of.add(i)
+                kept = [j for j in range(n) if j not in out_of]
+                density, places, hair, _need = self.engine.lent_place(
+                    [spec[j] for j in kept] + more, x0, w, h, fs, pad)
                 if places[-1][1] >= 0:
                     break
-            self.folded = cells[k:]
-            cells = cells[:k] + [self.MORE]
+            self.folded = [cells[j] for j in range(n) if j in out_of]
+            cells = [cells[j] for j in kept] + [self.MORE]
         out = []
         for c, (x, cw, labelled) in zip(cells, places):
             if cw < 0:

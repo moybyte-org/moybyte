@@ -466,7 +466,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mt_due_obj, mt_due);
 static mp_obj_t mt_advance(size_t n, const mp_obj_t *a) {
     bool timed = n > 2 && a[2] != mp_const_none;
     return MP_OBJ_NEW_SMALL_INT(moy_lockstep_advance(
-        M(a[0]), (uint8_t)mp_obj_get_int(a[1]), timed ? now_of(a[2]) : 0u, timed));
+        M(a[0]), (uint16_t)mp_obj_get_int(a[1]), timed ? now_of(a[2]) : 0u, timed));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_advance_obj, 2, 3, mt_advance);
 

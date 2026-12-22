@@ -335,8 +335,9 @@ import json
 
 import moy_play as _mp
 
-PROTO = 4
-PROTO_OLD = 3
+PROTO = 5
+PROTO_OLD = 4
+PORT_PROTO = 3          # what a port frame says (moy_match.h, THE PORT WIRE)
 T_BEACON, T_JOIN, T_START, T_INPUT, T_MSG, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 5, 6, 7, 8
 T_LOBBY, T_INVITE = 9, 10
 LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
@@ -382,7 +383,8 @@ DRAIN_MAX = 24
 
 
 def mask_of(state, buttons, player=None):
-    """An input's held buttons as one byte, in `buttons` order. `held`, not
+    """An input's held buttons as one mask, in `buttons` order (a cart's
+    order, cart_api.cart_buttons: a name of "" holds no bit). `held`, not
     `pressed`: both consoles derive edges from consecutive held masks."""
     m = 0
     bit = 1

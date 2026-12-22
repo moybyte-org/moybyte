@@ -324,7 +324,9 @@ void moy_tline(moy_canvas *c, const moy_sheet *s, const moy_map *m,
  * one; a cart MUST be playable with the other six. */
 typedef enum {
     MOY_BTN_LEFT = 0, MOY_BTN_RIGHT, MOY_BTN_UP, MOY_BTN_DOWN,
-    MOY_BTN_A, MOY_BTN_B, MOY_BTN_RUN, MOY_BTN_COUNT
+    MOY_BTN_A, MOY_BTN_B, MOY_BTN_RUN,
+    MOY_BTN_X, MOY_BTN_Y, MOY_BTN_L, MOY_BTN_R, MOY_BTN_SELECT, MOY_BTN_START,
+    MOY_BTN_COUNT
 } moy_button;
 
 /* Everything the console needs FROM a platform, and nothing else. This is the

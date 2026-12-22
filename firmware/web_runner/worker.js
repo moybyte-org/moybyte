@@ -3669,20 +3669,21 @@ function loop() {
         if (LOOP) longest("step", _d);
         const sounded = shipPCM();
         if (s && (s.indexOf('"clip"') >= 0 || s.indexOf('"ask"') >= 0
-                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0
-                  || s.indexOf('"unsaved"') >= 0)) {
+                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"unsaved"') >= 0
+                  || s.indexOf('"paste_at"') >= 0)) {
             // A copy in the console: the page puts its text on the browser's
             // clipboard. An ask of a console row: the page does it
             // (page_link.py). The pointer's shape turned: the page sets its
-            // CSS cursor. Text mode turned: the page opens or closes the
-            // phone's keyboard. Each from a message of its own, since the
-            // page keeps only its newest frame.
+            // CSS cursor. A held finger's menu shows or drops its Paste row:
+            // the page reads the browser's clipboard in the tap that lands
+            // there. Each from a message of its own, since the page keeps
+            // only its newest frame.
             const o = JSON.parse(s);
             if (o.clip !== undefined) self.postMessage({ t: "clip", s: o.clip });
             if (o.ask) self.postMessage({ t: "ask", a: o.ask });
             if (o.cursor) self.postMessage({ t: "cursor", c: o.cursor, i: o.cimg || null });
-            if (o.text !== undefined) self.postMessage({ t: "text", on: !!o.text });
             if (o.unsaved !== undefined) self.postMessage({ t: "unsaved", on: !!o.unsaved });
+            if (o.paste_at !== undefined) self.postMessage({ t: "paste_at", r: o.paste_at || null });
             if (!o.paint) s = "";
         }
         if (s) { WP.painted++; WP.bytes += s.length; shipFrame(s); }

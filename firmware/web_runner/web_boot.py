@@ -61,7 +61,7 @@ import page_link
 import web_canvas
 import web_input
 import web_vfs
-from board_values import DESK_GLASS
+from board_values import DESK_GLASS, TOUCH_GLASS
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump, console_volume
@@ -260,13 +260,15 @@ def _make_api(*a, **kw):
 
 
 # The inputs a page declares (Workstation.use_inputs): its keyboard, the
-# driver's "local" source; its on-screen gamepad, the "pad" source its holds
-# name (web_input.PAD_SOURCE); and on a coarse-pointer page (a phone, a tablet)
+# driver's "local" source; and on a coarse-pointer page (a phone, a tablet)
 # touch first, in use from boot, since a finger is what such a page is used
-# with; a fine pointer is a mouse, no finger, as on the host. A gamepad held
-# at the page joins them while one is connected (`_gamepad`).
-WEB_INPUTS = (("local", "keys"), ("pad", "pad"))
-WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"), ("pad", "pad"))
+# with: the console stands its touch pad beside a game and docks its
+# keyboard for a field there, as a touch board does (runtime/shell/
+# touch_pad.py, console_osk.py), until a key is pressed. A fine pointer is a
+# mouse, no finger, as on the host. A gamepad held at the page joins them
+# while one is connected (`_gamepad`).
+WEB_INPUTS = (("local", "keys"),)
+WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"))
 
 
 def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
@@ -278,7 +280,8 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     `hud=False` suppresses the perf HUD -- see the note at the ws.show_fps
     assignment below for why a bundle would want that. `coarse` is the
     page's `(pointer: coarse)`: touch is then its input in use until a key
-    is pressed (WEB_TOUCH_INPUTS). `touches` is how many the page reads at
+    is pressed (WEB_TOUCH_INPUTS), and its glass a touch board's
+    (`glass_in`). `touches` is how many the page reads at
     once (its `navigator.maxTouchPoints`, at most moy_input.CONTACTS; 0 for
     none), the count a cart's `needs` is held to: its touch and pen pointers
     are the contacts of the "touch" source (web_input.PageContacts). `scheme` is the page's colour scheme ("dark"
@@ -442,7 +445,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         host_api._NullComp(), game, inp, carts, moy_carts, carts_root, _make_api,
         _S.get("wifi"),
         sys_canvas=sysc if big else None, font_scale=font_scale if big else 1,
-        panel_diagonal_in=glass_in(width, height) if big else None,
+        panel_diagonal_in=glass_in(width, height, coarse) if big else None,
         # The inputs a page declares: touch first on a coarse-pointer page,
         # in use until a key is pressed (WEB_TOUCH_INPUTS).
         input_kinds=WEB_TOUCH_INPUTS if coarse else WEB_INPUTS,
@@ -474,7 +477,6 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         ws.show_fps = False
         ws.perf_hud = False
     driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
-    ws.soft_keyboard = True     # the page opens the browser's keyboard for text mode
     ws.panel_light = False      # no light to set: Brightness is not offered
     # The page around the console: its asks and its word (page_link.py). A
     # page a console serves plays a cart on that console's glass too.
@@ -487,6 +489,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     ws.page.boot_anim(getattr(ws, "boot_anim", True))
     ws.page.volume(console_volume())
     _S["ws"] = ws
+    _S["coarse"] = bool(coarse)
     # The 3.4 sync push (moy_sync): watch this VFS store for committed changes
     # and hand them to the worker as wire batches; the worker POSTs them to
     # the relative /sync of whoever served the page. Constructed AFTER the
@@ -723,9 +726,12 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     call 2026-08-14) -- on moybyte.com and on a board serving its own console
     alike. It was the handheld 320x240 tier, which made the full-size product
     the thing you had to know a url parameter to see.
-      ?handheld=1  the 320x240 console (the phone-shaped one); with
-                   ?size=WxH, the full-screen tier on that glass, as the
-                   Guition S3 runs it at 480x320 (`boot`), never the desk
+      ?handheld=1  the 320x240 console; with ?size=WxH, the full-screen
+                   tier on that glass, as the Guition S3 runs it (`boot`),
+                   never the desk. A touch page's handheld (this, or the
+                   one-cart player) always takes the size its page passes,
+                   a phone's room in its own shape, and follows it live:
+                   the touch pad stands in the room beside the game
       ?size=WxH    the glass's size (1024x600); the page passes its own,
                    live, unless its address names one, which stays fixed
       ?zoom=N&zooms=0,N,..  the glass zooms: the UI size chosen (0: Auto)
@@ -758,17 +764,17 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     wh = (q.get("size") or "").split("x")
     size = (int(wh[0]), int(wh[1])) if (len(wh) == 2 and wh[0].isdigit()
                                         and wh[1].isdigit()) else None
+    zoom = q.get("zoom")
+    zoom = int(zoom) if zoom is not None and zoom.isdigit() else None
+    zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit()) or (0, 1)
     if desktop:
         w, h = size or (1024, 600)
-        zoom = q.get("zoom")
-        zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit())
         boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme,
-             zoom=int(zoom) if zoom is not None and zoom.isdigit() else None,
-             zooms=zooms or (0, 1), touches=touches)
+             zoom=zoom, zooms=zooms, touches=touches)
     else:
-        w, h = size if q.get("handheld") and size else (320, 240)
+        w, h = size if (q.get("handheld") or coarse) and size else (320, 240)
         boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme,
-             touches=touches)
+             zoom=zoom if coarse and size else None, zooms=zooms, touches=touches)
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")
@@ -1092,8 +1098,8 @@ def assets_json():
     of it is deleted with the replayer.
 
     What the page still cannot derive: how big the surface is, what the cart is
-    called, the audio rate its worklet resamples to, which on-screen controls to
-    show, and how this build orders the bytes of a 565 pixel (below).
+    called, the audio rate its worklet resamples to, and how this build
+    orders the bytes of a 565 pixel (below).
     """
     ws = _S["ws"]
     ws.mark_dirty()                 # the reloaded page wants a full frame
@@ -1103,7 +1109,6 @@ def assets_json():
         "w": cv.w, "h": cv.h,
         "cart": _cart_title(),
         "audio_rate": _audio_rate(),
-        "input": web_input.effective_input_kinds(ws),
         "blank": _blank_after(),
         # BYTE ORDER of the RGB565 framebuffer, reported rather than assumed.
         # device_canvas picks its palette table from the PANEL it is talking to:
@@ -1199,12 +1204,10 @@ def _step(dt, played):
     Returns "" when the console skipped the redraw (#44 dirty gate: nothing
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
-    whether it painted, the cart title and the input hint, where a copy
-    changed the console's clipboard its text (`clip`), where an Editor edit
+    whether it painted, the cart title, where a copy
+    changed the console's clipboard its text (`clip`), and where an Editor edit
     began or ended waiting for its autosave (`unsaved`: the page asks before
-    a tab closes over one), and where text mode
-    turned its new state (`text`: the page opens and closes the phone's
-    keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
+    a tab closes over one), which a frame
     that did not paint carries too (its `paint` 0). `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
@@ -1246,28 +1249,27 @@ def _step(dt, played):
     turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
               or fill != _SHAPE[3])
     _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
-    text = 1 if ws.input.text_mode else 0
-    typed = text != _TEXT[0]
-    _TEXT[0] = text
     unsaved = 0 if ws.history.edit_ms is None else 1
     owed = unsaved != _UNSAVED[0]
     _UNSAVED[0] = unsaved
+    spot = ws.input_policy.text_row("Paste") if page is not None else None
+    spotted = spot != _PASTE_AT[0]
+    _PASTE_AT[0] = spot
     if (clip is None and asks is None and not moved and not painted and not turned
-            and not typed and not owed):
+            and not owed and not spotted):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
-    out = {"paint": 1 if painted else 0, "cart": _cart_title(),
-           "input": web_input.effective_input_kinds(ws), "w": cv.w, "h": cv.h}
+    out = {"paint": 1 if painted else 0, "cart": _cart_title(), "w": cv.w, "h": cv.h}
     if clip is not None:
         out["clip"] = clip
     if asks is not None:
         out["ask"] = asks
     if zoom is not None:
         out["zoom"] = zoom
-    if typed:
-        out["text"] = text
     if owed:
         out["unsaved"] = unsaved
+    if spotted:
+        out["paste_at"] = list(spot) if spot else 0
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1325,13 +1327,15 @@ def _pointer_shape(ws):
 # every frame names it, since the page keeps only the newest frame.
 _ZOOM = [None]
 
-# Whether the console was in text mode at the last frame (`text` in the JSON
-# of a frame where it turned).
-_TEXT = [0]
-
 # Whether an Editor edit waited for its autosave at the last frame
 # (`unsaved` in the JSON of a frame where it turned: the page's guard).
 _UNSAVED = [0]
+# Where a held finger's menu shows its Paste row (`InputPolicy.text_row`),
+# `paste_at` in a frame's JSON where it moved, 0 once it is gone: a browser
+# hands its clipboard over only inside a tap's own handler, so the page reads
+# it in the tap that lands there (page_core.html, THE CLIPBOARD) and answers
+# the row's ask (`PageLink.paste`) with what it read.
+_PASTE_AT = [None]
 
 
 def glass(w, h, zoom, zooms):
@@ -1342,19 +1346,24 @@ def glass(w, h, zoom, zooms):
     ws = _S["ws"]
     _ZOOM[0] = int(zoom)
     ws.look.zoom_glass(int(zoom), tuple(int(z) for z in zooms))
-    ws.resize_glass(int(w), int(h), glass_in(int(w), int(h)))
+    ws.resize_glass(int(w), int(h), glass_in(int(w), int(h), _S["coarse"]))
 
 
-def glass_in(w, h):
+def glass_in(w, h, touch=False):
     """The diagonal a `w` x `h` page glass declares: where it holds the
     desk's room (`layout_base.desk_room`), the P4's glass at the P4's pixel
     density (`layout_base.desk_diagonal_in` over board.toml's DESK_GLASS),
     so it lays out on the desk's
-    metrics and tap floor as that board does at any page size; below it
-    none, as the T-Deck declares none, so a phone and a small window lay
-    out the handheld at its chrome scale."""
+    metrics and tap floor as that board does at any page size; below it,
+    on a `touch` page (a phone), the Guition S3's at the S3's density
+    (TOUCH_GLASS), so its bars and rows meet that board's tap floor and its
+    touch pad measures that board's millimetres; and a pointer's none, as
+    the T-Deck declares none, so a small window lays out the handheld at
+    its chrome scale."""
     if layout_base.desk_room(w, h, 1):
         return layout_base.desk_diagonal_in(w, h, DESK_GLASS)
+    if touch:
+        return layout_base.desk_diagonal_in(w, h, TOUCH_GLASS)
     return None
 
 
@@ -1484,8 +1493,11 @@ def _input_state(ws):
     (`ui_draw.INPUTS`), the sources declared, the desk's focused tile, the
     home's tab and selected card, the stop the focus rests on in the
     focused window's page (`stop`: its key, "" none; None where that window
-    is not a page), and the pause card's rows and the one focused while it
-    is up."""
+    is not a page), the pause card's rows and the one focused while it
+    is up, the touch pad where it stands (`tpad`: the stick's centre and
+    ring, and the rect of A, B, pause and each pill, in canvas pixels;
+    None) and the on-screen keyboard while it shows (`osk`: its rect and
+    each key's [kind, label, x, y, w, h]; None)."""
     import ui_draw
     p = ws.pause
     wm = ws.wm
@@ -1497,7 +1509,29 @@ def _input_state(ws):
             "sources": sorted(ws.input_kinds or ()),
             "home_sel": getattr(ws.launcher, "sel", None),
             "home_tab": getattr(ws.launcher, "tab", None),
-            "pause": list(p.rows) if p.open else None, "pause_sel": p.focused()}
+            "pause": list(p.rows) if p.open else None, "pause_sel": p.focused(),
+            "tpad": _tpad_state(ws.tpad), "osk": _osk_state(ws.osk)}
+
+
+def _tpad_state(tp):
+    if not tp.shows():
+        return None
+    import touch_pad
+    st = {"pause": list(tp.pause), "full": tp.full, "pills": {}}
+    if tp.full:
+        st["stick"] = [tp.cx, tp.cy, tp.ring]
+        st["a"], st["b"] = list(tp.a), list(tp.b)
+        for i, name in enumerate(touch_pad.PILLS):
+            if tp.pills >> i & 1:
+                st["pills"][name] = list(tp._pill[i])
+    return st
+
+
+def _osk_state(osk):
+    if not osk.shown:
+        return None
+    return {"rect": list(osk.rect), "keys": [[k[4], k[5], k[0], k[1], k[2], k[3]]
+                                             for k in osk.keys]}
 
 
 def state_json():

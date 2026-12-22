@@ -39,7 +39,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   (runtime/run/audio_session.py), so muting is taking the mix from the
   run's; a surface that plays a sound of its own focuses its own session
   and hands back with `sound(again=True)`.
-- PASTE from outside the console (`paste`: a browser page's clipboard):
+- PASTE from outside the console (`paste`: a browser page's clipboard, its
+  Ctrl+V's or the one a held finger's Paste row asked it to read):
   the console's clipboard holds its text, and the holder types it whole
   where it can (the Terminal), else the host presses the console's Paste.
 
@@ -104,6 +105,7 @@ class InputPolicy:
         self._bksp_own = None       # what the hints were last told (`hints`)
         self._typing_told = None
         self._sound = None          # (heard, the run's session, held) as last applied
+        self._text_rows = None      # the menu's rows while they are `text_menu`'s
 
     # -- who holds the keys ------------------------------------------------------
 
@@ -445,16 +447,32 @@ class InputPolicy:
         a right click on a text editor opens once its document took the word
         there (the document's `take_word`). Each row the surface's `act(name)`, the
         page's action of that name, where `has(name)` says the page declares
-        one. True where a row was offered."""
+        one. On a browser page Paste asks the page for the browser's
+        clipboard first (`PageLink.paste`), which answers as a paste from
+        outside does (`paste`), or with the console's own Paste where the
+        browser gives it nothing. True where a row was offered."""
         rows = []
+        page = self.ws.page
         for name, word in _TEXT_ROWS:
             if has(name):
-                rows.append(("item", word.upper(), _TextVerb(act, name), name, word))
+                verb = page.paste if name == "paste" and page is not None else _TextVerb(act, name)
+                rows.append(("item", word.upper(), verb, name, word))
         p = self.ws.pointer
         if not rows or p is None:
             return False
         self.ws.menu_ui.open_at(rows, (p.x, p.y))
+        self._text_rows = self.ws.sysmenu.items
         return True
+
+    def text_row(self, word):
+        """Where the open text menu (`text_menu`) drew its row that reads
+        `word`, (x, y, w, h) on the glass, or None: no text menu is open,
+        it offers no such row, or it has not drawn."""
+        m = self.ws.sysmenu
+        host = self.ws.menu_ui.host
+        if not m.open or m.items is not self._text_rows or host is None:
+            return None
+        return host.box(word)
 
     # -- tabs --------------------------------------------------------------------
 

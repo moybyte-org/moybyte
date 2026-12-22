@@ -25,11 +25,14 @@ tier    = "handheld"
 font_tier = ["handheld", "tap"]
 tier_why = """
 Fullscreen tier, like the T-Deck, but with TWO canvases: the system surface is
-the LANDSCAPE 480x320 glass (the panel is portrait-native with a dead MADCTL
-MV, so moy_axs rotates in its band copy -- owner call 2026-08-18) and the
-game stays a fixed 320x240 composited 1:1 by wm.FullscreenStackWM's
-composite_game -- the seam the P4 runs windowed, run fullscreen for the first
-time. `wm_windowed.py` is still the wrong tier here; see its denial below."""
+the 320x480 glass, held upright as a handheld by default (the panel's own
+orientation, shipped straight by moy_axs; mpconfigboard.h's
+MOY_KERNEL_PANEL_W/H) or turned to landscape 480x320 ([panel] orientations),
+and the game stays a fixed 320x240 composited 1:1 by
+wm.FullscreenStackWM's composite_game: upright in its top half, the touch
+pad in the half under it; turned, centred -- the seam the P4 runs windowed,
+run fullscreen.
+`wm_windowed.py` is still the wrong tier here; see its denial below."""
 
 # ---------------------------------------------------------------------------
 
@@ -41,7 +44,7 @@ time. `wm_windowed.py` is still the wrong tier here; see its denial below."""
 # Settings rows, the code editor's symbol keys -- at that scale while every
 # glyph stays on the font scale.
 #
-# This board is why the floor exists. 480x320 on 3.5" is ~165 PPI, so a 16px
+# This board is why the floor exists. 320x480 on 3.5" is ~165 PPI, so a 16px
 # icon is 2.5mm -- physically SMALLER than the T-Deck's, on a board that is
 # touch-ONLY. The other lever was tried first and rejected: FONT_SCALE 2 was
 # built, shipped and reverted the same day (#202, 2026-08-19) because 1x text
@@ -49,6 +52,14 @@ time. `wm_windowed.py` is still the wrong tier here; see its denial below."""
 # legibility. The staging carries this number to the console as
 # `board_values.PANEL_DIAGONAL_IN`.
 diagonal_in = 3.5
+# The console's screen: upright (the glass's own, mpconfigboard.h's
+# MOY_KERNEL_PANEL_W x H), or turned a quarter to 480x320, which moy_axs
+# turns in its band copy (its MADCTL MV is dead on this glass). Settings'
+# Screen keeps the choice in the kernel's NVS for the next start
+# (moy_kernel_turned, native/moy_kernel/moy_screen.h); the panel, the kernel's
+# screens, the touch map and the console's layout all follow it. The
+# installer in the factory partition draws the board's own.
+orientations = ["portrait", "landscape"]
 
 # ---------------------------------------------------------------------------
 
@@ -318,8 +329,8 @@ otadata_size   = "0x2000"
 [installer]
 # The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
-# text screen's driver: the AXS15231B over QSPI, landscape on its portrait
-# glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
+# text screen's driver: the AXS15231B over QSPI, portrait as its glass is,
+# drawn with the kernel's splash at the geometry mpconfigboard.h gives
 # the kernel's screens. `net` is its
 # network source with no card (`native`: the chip's own radio).
 screen = "axs15231b"
@@ -416,13 +427,14 @@ port = 0
 hz = 400000
 
 # The AXS15231B bridge at 0x3B (native/moy_input/moy_input_task.c),
-# portrait-native, mapped onto the landscape console (moy_axs rot 0: swap,
-# then flip x), extrapolated through its lift window with a 90 ms hold.
+# portrait-native like the board's own console (no swap, no flip; a turned
+# screen turns the map with it, moy_touch_map_turn), extrapolated through its
+# lift window with a 90 ms hold.
 [profile.touch]
 kind = "axs15231"
 addr = 0x3B
-swap = true
-flip_x = true
+swap = false
+flip_x = false
 flip_y = false
 extrapolate = true
 hold_ms = 90
@@ -441,8 +453,9 @@ unused = [2, 6, 7, 9, 14, 15, 16, 17, 18, 38, 41, 42, 43, 44]
 [[hardware.resource]]
 name = "panel"
 check = ["panel", "own"]
-check_canvas = [480, 320]
-check_viewport = [80, 40, 1]
+check_canvas = [320, 480]
+check_viewport = [0, 0, 1]
+check_viewport_turned = [80, 40, 1]
 class = "os"
 pins = {clk = 47, d0 = 21, d1 = 48, d2 = 40, d3 = 39, cs = 45}
 why = "the AXS15231B's QSPI on SPI2, fed by the kernel's banded present"

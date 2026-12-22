@@ -850,3 +850,189 @@ def test_a_mouse_keeps_pause_beside_a_full_screen_game(tmp_path):
     drv.press("a")
     _frames(ws, drv, 2)
     assert tp.shows() and tp.pause[2] > 0, "keys keep it"
+
+
+# -- a pad's other buttons: a pill for each the cart lists -----------------------------
+
+# A game that counts the presses of a pad's other buttons.
+OTHERS = """
+n = {"x": 0, "y": 0, "l": 0, "r": 0, "select": 0, "start": 0}
+def _update(dt=None):
+    for k in n:
+        if btnp(k):
+            n[k] += 1
+def _draw():
+    cls(1)
+"""
+
+
+def _listing(tmp_path, buttons, size, diagonal_in=3.5):
+    """A full-screen console of `size` played by touch, running a game whose
+    manifest's "buttons" lists `buttons`."""
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    host_app.moy_carts.create("Others", carts, src=OTHERS, type="game", edit=[])
+    (man,) = [p for p in (tmp_path / "carts").glob("*/manifest.json")]
+    m = json.loads(man.read_text())
+    m["buttons"] = list(buttons)
+    man.write_text(json.dumps(m))
+    # the boards' table (pad=True): the simulator's eight names hold no Select
+    ws = build_ws(tmp_path, sys_size=size, panel_diagonal_in=diagonal_in, pad=True)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    open_cart(ws, "Others")
+    _frames(ws, drv, 4)
+    assert ws.run.player.cart_error is None and ws.tpad.shows()
+    return ws, drv
+
+
+def _pills(tp):
+    return {n: tuple(tp._pill[i]) for i, n in enumerate(T.PILLS) if tp.pills >> i & 1}
+
+
+def _controls(tp):
+    r = tp.ring
+    return [(tp.cx - r, tp.cy - r, 2 * r, 2 * r), tuple(tp.a), tuple(tp.b), tuple(tp.pause)]
+
+
+def _apart(ws, tp):
+    """No pill meets another, a control or the game, and each is on the glass."""
+    pills = list(_pills(tp).values())
+    game = _game_rect(ws)
+    for i, p in enumerate(pills):
+        assert p[0] >= 0 and p[1] >= 0 and p[0] + p[2] <= ws.sys_canvas.w \
+            and p[1] + p[3] <= ws.sys_canvas.h, p
+        assert not _meets(p, game), (p, game)
+        for q in pills[i + 1:] + _controls(tp):
+            assert not _meets(p, q), (p, q)
+
+
+def test_a_cart_with_no_other_buttons_gets_no_pill(tmp_path):
+    ws, _drv = _listing(tmp_path, (), (480, 320))
+    assert ws.tpad.pills == 0 and _pills(ws.tpad) == {}
+
+
+def test_select_and_start_stand_over_the_stick_and_the_buttons_beside_a_game(tmp_path):
+    """The Guition's 480x320: Select at the top of the left band, Start at
+    the top of the right, a finger high, each pressing its button; Start's
+    tap is the game's, and no pause card opens."""
+    ws, drv = _listing(tmp_path, ("select", "start"), (480, 320))
+    tp = ws.tpad
+    pills = _pills(tp)
+    assert sorted(pills) == ["select", "start"]
+    _apart(ws, tp)
+    game = _game_rect(ws)
+    assert pills["select"][0] + pills["select"][2] <= game[0]
+    assert pills["start"][0] >= game[0] + game[2]
+    tap = int(T.MIN_TAP_MM * tp.per_mm() + 0.999)
+    assert all(p[2] >= tap and p[3] >= tap for p in pills.values())
+    for p in pills.values():
+        assert p[1] + p[3] <= min(tp.cy - tp.ring, tp.pause[1]), "over the controls"
+    n = ws.run.player.ns["n"]
+    _tap(ws, drv, pills["start"])
+    _tap(ws, drv, pills["select"])
+    _tap(ws, drv, pills["start"])
+    assert n["start"] == 2 and n["select"] == 1
+    assert not ws.pause.open and not ws.input.held("start")
+
+
+def test_under_a_game_select_and_start_stand_side_by_side_in_the_middle(tmp_path):
+    """A glass held upright (the Guition's 320x480): one row under the
+    game, L at the left, Select and Start side by side in the middle, X, Y
+    and R at the right, the stick, A and B under them."""
+    ws, drv = _listing(tmp_path, T.PILLS, (320, 480))
+    tp = ws.tpad
+    pills = _pills(tp)
+    assert sorted(pills) == sorted(T.PILLS)
+    _apart(ws, tp)
+    game = _game_rect(ws)
+    assert len(set(p[1] for p in pills.values())) == 1, "one row"
+    assert all(p[1] >= game[1] + game[3] for p in pills.values())
+    order = sorted(pills, key=lambda k: pills[k][0])
+    assert order == ["l", "select", "start", "x", "y", "r"], order
+    sel, start = pills["select"], pills["start"]
+    assert start[0] - (sel[0] + sel[2]) == tp._gap
+    mid = (sel[0] + start[0] + start[2]) // 2
+    assert abs(mid - ws.sys_canvas.w // 2) <= ws.sys_canvas.w // 8, (mid, pills)
+    n = ws.run.player.ns["n"]
+    for name in T.PILLS:
+        _tap(ws, drv, pills[name])
+    assert all(n[k] == 1 for k in T.PILLS), n
+
+
+def test_bands_that_cannot_hold_every_pill_keep_select_and_start(tmp_path):
+    """A phone held sideways (520x240 at the Guition's density): the six
+    pills' rows leave its 100 px bands no room for A and B at a finger's
+    size, so Select and Start alone stand, with the stick, A and B."""
+    size = (520, 240)
+    ws, _drv = _listing(tmp_path, T.PILLS, size, 3.5 * (520 ** 2 + 240 ** 2) ** 0.5
+                        / (320 ** 2 + 480 ** 2) ** 0.5)
+    tp = ws.tpad
+    assert tp.fits and tp.full
+    assert sorted(_pills(tp)) == ["select", "start"]
+    _apart(ws, tp)
+
+
+def test_tall_bands_hold_every_pill_with_smaller_buttons(tmp_path):
+    """The Guition's 480x320: its 80 px bands hold a pill a row, and A and
+    B give way to the rows, never under a finger's size."""
+    ws, _drv = _listing(tmp_path, T.PILLS, (480, 320))
+    tp = ws.tpad
+    assert sorted(_pills(tp)) == sorted(T.PILLS)
+    _apart(ws, tp)
+    tap = int(T.MIN_TAP_MM * tp.per_mm() + 0.999)
+    assert tap <= tp.a[2] < int(T.BTN_MM * tp.per_mm())
+
+
+def test_a_held_pill_is_the_consoles_frame(tmp_path):
+    """The kernel's front takes no finger on a pill: while one is held the
+    pad is not still, so the console keeps the frame, and takes it again
+    once the pill is let go."""
+    ws, drv = _listing(tmp_path, ("select", "start"), (480, 320))
+    tp = ws.tpad
+    _frames(ws, drv, 4)
+    assert tp.still() and ws.wm.play_viewport() is not None
+    assert T.tpad_at(*_centre(_pills(tp)["start"])) == T.G_NONE, "moy_tpad knows no pill"
+    drv.touch(*_centre(_pills(tp)["start"]))
+    _frames(ws, drv, 4)
+    assert ws.input.held("start") and tp.holding()
+    assert not tp.still() and ws.wm.play_viewport() is None
+    drv.touch_up()
+    _frames(ws, drv, 4)
+    assert not ws.input.held("start") and tp.still() and ws.wm.play_viewport() is not None
+
+
+def test_a_second_finger_holds_a_pill_while_the_stick_walks(tmp_path):
+    ws, drv = _listing(tmp_path, ("select", "start"), (480, 320))
+    tp = ws.tpad
+    n = ws.run.player.ns["n"]
+    _stick(ws, drv, tp.ring, 0, n=2)
+    assert ws.input.held("right")
+    cid = mi.contact_id()
+    x, y = _centre(_pills(tp)["select"])
+    _second(ws, x, y, cid, True)
+    _frames(ws, drv, 2)
+    assert ws.input.held("select") and ws.input.held("right")
+    assert tp._sec[T.G_PILL + T.PILLS.index("select")] == cid and tp.grab == T.G_STICK
+    ws.input.source("finger2").contacts([])
+    _frames(ws, drv, 2)
+    assert not ws.input.held("select") and ws.input.held("right") and n["select"] == 1
+    drv.touch_up()
+    _frames(ws, drv)
+    assert not ws.input.held("right")
+
+
+def test_start_with_select_on_the_pills_opens_the_pause_menu(tmp_path):
+    """Start is the game's on the touch pad, as on a pad with a Select: held
+    with Select it is the pause menu (`Workstation.game_takes_start`)."""
+    ws, drv = _listing(tmp_path, ("select", "start"), (480, 320))
+    tp = ws.tpad
+    assert ws.run.buttons[-1] == "start" and ws.game_takes_start()
+    sx, sy = _centre(_pills(tp)["select"])
+    drv.touch(sx, sy)
+    _frames(ws, drv, 2)
+    assert ws.input.held("select") and not ws.pause.open
+    x, y = _centre(_pills(tp)["start"])
+    _second(ws, x, y, mi.contact_id(), True)
+    _frames(ws, drv, 2)
+    assert ws.pause.open

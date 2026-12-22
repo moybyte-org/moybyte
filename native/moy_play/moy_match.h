@@ -141,8 +141,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_MATCH_PROTO 4
-#define MOY_MATCH_PROTO_OLD 3           // beacons parsed to list "needs an update", never answered
+#define MOY_MATCH_PROTO 5
+#define MOY_MATCH_PROTO_OLD 4           // beacons parsed to list "needs an update", never answered
 #define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
@@ -500,7 +500,7 @@ typedef struct {
     int32_t last_sent;
     uint32_t stall_mark;
     int32_t mine_f[MOY_MATCH_TAPE], theirs_f[MOY_MATCH_TAPE];
-    uint8_t mine_m[MOY_MATCH_TAPE], theirs_m[MOY_MATCH_TAPE];
+    uint16_t mine_m[MOY_MATCH_TAPE], theirs_m[MOY_MATCH_TAPE];
     int32_t arr_f[64];
     uint32_t arr_t[64];
     bool has_ema;
@@ -511,7 +511,7 @@ typedef struct {
     bool has_tps;
     uint32_t tps_ms;
     // The two global players' buttons as the last advance applied them.
-    uint8_t held[2], prev[2], pressed[2];
+    uint16_t held[2], prev[2], pressed[2];     // a cart's buttons, SPEC.md 7.3's order
     uint32_t frame_seed;                // the seed the last advance's frame starts from
     char config[MOY_MATCH_CFG + 1];     // the host's tuning, "" for none
     // The desync check. `hist` folds every applied frame's inputs; a
@@ -842,7 +842,7 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due);
 // One lockstep frame with the local console's held mask: 1 simulate (the
 // players' buttons and the frame's seed are set), 0 STALL, -1 no session.
 // `timed` false: no clock (the phase controller and arrival stamps idle).
-int moy_lockstep_advance(moy_match_t *m, uint8_t held, uint32_t now, bool timed);
+int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed);
 void moy_lockstep_resend(moy_match_t *m);
 // One inbound frame: 1 taken, 0 not this session's input.
 int moy_lockstep_packet(moy_match_t *m, const uint8_t *data, size_t n, uint32_t now,

@@ -70,7 +70,7 @@ def test_the_glass_follows_the_viewport_live(tmp_path):
                                             {"shot": "laptop"},
                                             {"viewport": PHONE_L}, _moved(h=240), {"wait": 800},
                                             _glass("PHONE"), {"shot": "phone_landscape"},
-                                            {"viewport": PHONE_P}, _moved(320, 240), {"wait": 800},
+                                            {"viewport": PHONE_P}, _moved(320, 693), {"wait": 800},
                                             _glass("PORTRAIT"), {"shot": "phone_portrait"},
                                             {"viewport": LAPTOP}, _moved(1366), {"wait": 1200},
                                             _glass("BACK"), {"shot": "laptop_again"}]
@@ -83,7 +83,7 @@ def test_the_glass_follows_the_viewport_live(tmp_path):
         phone = _tagged(js, "PHONE")
         assert phone["h"] == 240 and phone["n"] == 0 and phone["desk"] is False, phone
         assert "terminal" in phone["parked"], phone
-        assert (_tagged(js, "PORTRAIT")["w"], _tagged(js, "PORTRAIT")["h"]) == (320, 240), js
+        assert (_tagged(js, "PORTRAIT")["w"], _tagged(js, "PORTRAIT")["h"]) == (320, 693), js
         back = _tagged(js, "BACK")
         assert back["desk"] is True and "terminal" in back["order"], back
         assert back["frames"] > lap["frames"], "the console never restarted"
@@ -144,8 +144,8 @@ def test_a_game_in_console_mode_takes_a_whole_scale(tmp_path, device):
         _out, js = _run(tmp_path, "game", base, "?dev=1&console=1", steps, device)
         g = _tagged(js, "GAME")
         assert g["desk"] is False, g
-        # A phone's glass is the game's own 320x240 (between the pads): it
-        # fills it, and only the PICO-8 cart's 128x128 leaves a letterbox.
+        # A glass that is the game's own 320x240 is filled by it, and only
+        # the PICO-8 cart's 128x128 leaves a letterbox there.
         tags = ("P8CORNER",) if (g["w"], g["h"]) == (320, 240) else ("CORNER", "P8CORNER")
         for tag in tags:
             assert _tagged(js, tag) != [0, 0, 0], (tag, js)
@@ -208,45 +208,101 @@ def test_a_visit_lands_on_the_home_in_console_mode(tmp_path, device):
         p.terminate()
 
 
-_RECTS = ("(function(){var o={};['cv','joy','bb','ba','kb','bh'].forEach(function(id){"
-          "var e=document.getElementById(id),r=e.getBoundingClientRect();"
-          "if(r.width&&r.height&&getComputedStyle(e).visibility!=='hidden')"
-          "o[id]=[r.left,r.top,r.right,r.bottom];});"
-          "o.vw=innerWidth;o.vh=innerHeight;"
-          "return 'RECTS '+JSON.stringify(o);})()")
+# The canvas's rect on the page, the page's own controls (none), and the
+# console's touch pad and held buttons, in canvas pixels.
+_PAD = ("window.__moyState().then(function(s){var r=cv.getBoundingClientRect();"
+        "return '%s '+JSON.stringify({cv:[r.left,r.top,r.right,r.bottom],vw:innerWidth,"
+        "vh:innerHeight,W:W,H:H,html:['ctl','joy','ba','bb','kb','bh','kbin'].filter("
+        "function(id){return document.getElementById(id);}),tpad:s.input.tpad,held:s.held,"
+        "cart:s.cart,pause:s.input.pause});})")
 
 
-def _apart(a, b):
-    return a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+def _mid(r):
+    return [r[0] + r[2] // 2, r[1] + r[3] // 2]
 
 
 @pytest.mark.parametrize("device", [PHONE_L, PHONE_P], ids=["landscape", "portrait"])
-def test_a_phone_s_controls_overlap_nothing(tmp_path, device):
-    """On a touch phone no two controls overlap and none overlaps the canvas;
-    held sideways the page shows no rows above the canvas, which takes the
-    full height, centred, with the stick and A/B in its side margins."""
+def test_a_phone_plays_on_the_console_s_own_touch_pad(tmp_path, device):
+    """On a touch phone the canvas is the phone's shape and covers the
+    viewport, and the page draws no control of its own: the console stands
+    its touch pad beside the game held sideways and under it held upright,
+    as the Guition S3 does. A finger on A holds the game's A, the stick
+    held right holds right with it (two fingers), and pause opens the pause
+    card."""
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
-        steps = [{"wait": 3000}, {"js": _RECTS}, {"page": "home"},
+        steps = [{"wait": 3000}, {"js": _PAD % "HOME"}, {"page": "home"},
                  {"js": "WORKER.postMessage({t:'open',cart:'moybyte.star_catcher.moy'}), 'open'"},
-                 {"wait": 3000}, {"js": _RECTS.replace("RECTS", "GAME")}, {"page": "game"}]
+                 web_e2e.shown("s.input.tpad"), {"js": _PAD % "GAME"}, {"page": "game"}]
         _out, js = _run(tmp_path, "pads", base, "?dev=1", steps, device)
-        for tag in ("RECTS", "GAME"):
-            r = _tagged(js, tag)
-            ids = [k for k in ("cv", "joy", "bb", "ba", "kb", "bh") if k in r]
-            assert set(ids) >= {"cv", "kb", "bh"}, r
-            for i, a in enumerate(ids):
-                x0, y0, x1, y1 = r[a]
-                assert x0 >= 0 and y0 >= 0 and x1 <= r["vw"] + 0.5 and y1 <= r["vh"] + 0.5, (a, r)
-                for b in ids[i + 1:]:
-                    assert _apart(r[a], r[b]), (a, b, r)
-            if device is PHONE_L:
-                assert {"joy", "bb", "ba"} <= set(ids), r
-                cv = r["cv"]
-                assert cv[1] <= 0.5 and cv[3] >= r["vh"] - 0.5, r
-                assert abs(cv[0] - (r["vw"] - cv[2])) <= 1, r
-                assert r["joy"][2] <= cv[0] and r["ba"][0] >= cv[2], r
+        home, game = _tagged(js, "HOME"), _tagged(js, "GAME")
+        for st in (home, game):
+            assert st["html"] == [], st
+            cv = st["cv"]
+            assert cv[0] >= 0 and cv[1] >= 0, st
+            assert st["vw"] - (cv[2] - cv[0]) <= 2 and st["vh"] - (cv[3] - cv[1]) <= 2, st
+        assert home["tpad"] is None, "the pad stands beside a game alone"
+        W, H = game["W"], game["H"]
+        assert (W, H) == ((519, 240) if device is PHONE_L else (320, 693)), game
+        tp = game["tpad"]
+        assert tp["full"] and tp["pills"] == {}, tp
+        cx, cy, ring = tp["stick"]
+        if device is PHONE_L:
+            gx = (W - 320) // 2
+            assert cx + ring <= gx and tp["a"][0] >= gx + 320 and tp["b"][0] >= gx + 320, tp
+            assert tp["pause"][0] >= gx + 320, tp
+        else:
+            for r in (tp["a"], tp["b"], tp["pause"]):
+                assert r[1] >= 240, tp
+            assert cy - ring >= 240 and cx + ring <= tp["b"][0], tp
+        for r in (tp["a"], tp["b"], tp["pause"]):
+            assert r[0] >= 0 and r[1] >= 0 and r[0] + r[2] <= W and r[1] + r[3] <= H, (r, game)
+        a = _mid(tp["a"])
+        steps = [{"wait": 3000},
+                 {"js": "WORKER.postMessage({t:'open',cart:'moybyte.star_catcher.moy'}), 'open'"},
+                 web_e2e.shown("s.input.tpad"),
+                 {"touch": "touchStart", "points": [[a[0], a[1], 1]]},
+                 web_e2e.shown("s.held.indexOf('a') >= 0"), {"js": _PAD % "A"},
+                 {"touch": "touchStart", "points": [[a[0], a[1], 1], [cx, cy, 2]]},
+                 {"touch": "touchMove", "points": [[a[0], a[1], 1], [cx + ring, cy, 2]]},
+                 web_e2e.shown("s.held.indexOf('right') >= 0"), {"js": _PAD % "BOTH"},
+                 {"touch": "touchEnd", "points": []},
+                 web_e2e.shown("s.held.length === 0"), {"js": _PAD % "UP"},
+                 {"tap": _mid(tp["pause"])},
+                 web_e2e.shown("s.input.pause"), {"js": _PAD % "PAUSED"}, {"page": "paused"}]
+        _out, js = _run(tmp_path, "press", base, "?dev=1", steps, device)
+        assert _tagged(js, "A")["held"] == ["a"], js
+        assert sorted(_tagged(js, "BOTH")["held"]) == ["a", "right"], js
+        assert _tagged(js, "UP")["held"] == [], js
+        assert _tagged(js, "PAUSED")["pause"], js
+    finally:
+        p.terminate()
+
+
+@pytest.mark.parametrize("query", ["?dev=1&cart=moybyte.star_catcher.moy", "?dev=1&handheld=1"],
+                         ids=["one-cart", "handheld"])
+def test_a_phone_s_handheld_tier_takes_the_phone_s_shape_too(tmp_path, query):
+    """The one-cart player and ?handheld=1 are the 320x240 console on a
+    pointer's page; on a phone that glass would leave the touch pad no
+    room, so they take the phone's shape as the default console does, and
+    follow it live: turned sideways the pad moves from under the game to
+    beside it."""
+    web_e2e.require("site_shell")
+    p, base = _site(tmp_path)
+    try:
+        play = [] if "cart=" in query else [
+            {"js": "WORKER.postMessage({t:'open',cart:'moybyte.star_catcher.moy'}), 'open'"}]
+        steps = ([{"wait": 3000}] + play
+                 + [web_e2e.shown("s.input.tpad"), {"js": _PAD % "UPRIGHT"}, {"page": "upright"},
+                    {"viewport": PHONE_L}, _moved(519, 240), web_e2e.shown("s.input.tpad"),
+                    {"js": _PAD % "SIDEWAYS"}, {"page": "sideways"}])
+        _out, js = _run(tmp_path, "tier", base, query, steps, PHONE_P)
+        up, side = _tagged(js, "UPRIGHT"), _tagged(js, "SIDEWAYS")
+        assert (up["W"], up["H"]) == (320, 693) and up["html"] == [], up
+        assert up["tpad"]["full"] and up["tpad"]["a"][1] >= 240, up
+        assert (side["W"], side["H"]) == (519, 240), side
+        assert side["tpad"]["full"] and side["tpad"]["a"][0] >= (519 + 320) // 2, side
     finally:
         p.terminate()
 
@@ -320,9 +376,10 @@ def test_a_desktop_window_between_the_handheld_and_the_desk(tmp_path, size, n, g
 
 
 @pytest.mark.parametrize("device", [PHONE_P, PHONE_L], ids=["portrait", "landscape"])
-def test_a_phone_lays_out_the_handheld(tmp_path, device):
-    """A touch phone's glass is the T-Deck's class at chrome scale 1, and its
-    home is the floor: no back chevron, nothing beneath it."""
+def test_a_phone_lays_out_the_guition_s_handheld(tmp_path, device):
+    """A touch phone's glass is the Guition S3's: the handheld's class at
+    that board's tap floor (chrome scale 2), in the phone's own shape, and
+    its home is the floor: no back chevron, nothing beneath it."""
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
@@ -330,7 +387,8 @@ def test_a_phone_lays_out_the_handheld(tmp_path, device):
                         [{"wait": 3500}, {"js": _COVER % "HOME"}, {"page": "home"}], device)
         st = _tagged(js, "HOME")
         g = st["glass"]
-        assert st["desk"] is False and g["cls"] == "handheld" and g["cs"] == 1, st
+        assert st["desk"] is False and g["cls"] == "handheld" and g["cs"] == 2, st
+        assert (st["W"], st["H"]) == ((320, 693) if device is PHONE_P else (519, 240)), st
         assert g["depth"] == g["floor"], st
     finally:
         p.terminate()

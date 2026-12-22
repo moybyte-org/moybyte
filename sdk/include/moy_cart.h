@@ -36,7 +36,8 @@
 #define MOY_EXPORT(name) __attribute__((export_name(name)))
 
 /* btn and btnp's buttons, SPEC.md 7.3's order. */
-enum { MOY_LEFT, MOY_RIGHT, MOY_UP, MOY_DOWN, MOY_A, MOY_B, MOY_RUN };
+enum { MOY_LEFT, MOY_RIGHT, MOY_UP, MOY_DOWN, MOY_A, MOY_B, MOY_RUN,
+       MOY_X, MOY_Y, MOY_L, MOY_R, MOY_SELECT, MOY_START };
 
 #ifdef __cplusplus
 extern "C" {
@@ -102,7 +103,8 @@ MOY_IMPORT(map) void moy_map(int32_t mx, int32_t my, int32_t w, int32_t h, int32
                              int32_t sy, int32_t colorkey, int32_t scale, int32_t layers);
 MOY_IMPORT(mget) int32_t moy_mget(int32_t x, int32_t y);        /* -1: empty or out of range */
 MOY_IMPORT(mset) void moy_mset(int32_t x, int32_t y, int32_t tile);
-/* b is MOY_LEFT .. MOY_RUN, where Lua passes the name; 1 or 0. */
+/* b is MOY_LEFT .. MOY_START, where Lua passes the name; 1 or 0, always 0 for
+ * a button the host lacks (SPEC.md 7.3). */
 MOY_IMPORT(btn) int32_t moy_btn(int32_t b, int32_t player);
 MOY_IMPORT(btnp) int32_t moy_btnp(int32_t b, int32_t player);
 MOY_IMPORT(players) int32_t moy_players(void);                   /* at least 1 */

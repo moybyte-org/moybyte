@@ -50,6 +50,14 @@ keeps the matrix a clean product instead of a pile of special cases.
                            these two rows together are the proof the mechanism
                            was built for -- the bar, the ≡ menu and the
                            Settings rows grew, and not one glyph did.
+  guition_320x480_tapfloor_dark, guition_320x480_tapfloor_touchpad,
+  guition_320x480_tapfloor_osk
+                           the Guition S3 as it ships, held upright: the
+                           tap-floor row's surfaces on its portrait glass,
+                           then its touch pad under the game in the glass's
+                           top half and the on-screen keyboard docked in the
+                           lower half. One axis (the glass's orientation)
+                           from guition_tapfloor_dark and its plans.
   big_960x720_fs3_dark     font_scale 3. fs=2 renders elsewhere but is never a
                            pinned reference and fs=3 never drew a shell frame
                            at all (`ui_widgets_2026-08.md` A-m6). 960x720 is
@@ -433,6 +441,9 @@ CONFIGS = {
     "guition_tapfloor_dark": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5),
+    "guition_320x480_tapfloor_dark": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5),
     "big_960x720_fs3_dark": dict(
         sys_size=(960, 720), font_scale=3, windowed=False, variant="dark",
         diagonal_in=None),
@@ -581,6 +592,14 @@ CONFIGS = {
     "guition_tapfloor_touchpad": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5, plan="touchpad"),
+    # The Guition S3 held upright: the game in the glass's top half and the
+    # pad under it, the on-screen keyboard docked in the lower half
+    "guition_320x480_tapfloor_touchpad": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="touchpad"),
+    "guition_320x480_tapfloor_osk": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="osk", touch=True),
     "cores3_320x240_fs1_osk": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="osk"),
@@ -1676,7 +1695,7 @@ def _osk_plan(ws, cfg):
     from runtime import host_app
     from runtime.console_osk import ABC, K_CHAR, K_SHOW, NUM
     drv = host_app.ConsoleDriver(ws)
-    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] else OSK_PAD))
+    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] or cfg.get("touch") else OSK_PAD))
 
     def frames(n=3):
         for _ in range(n):
@@ -1900,8 +1919,13 @@ def _status_plan(ws, cfg):
     def focus():
         bl = ws.bar_layer
         items = bl.focus_items("home")
-        k = [j for j, it in enumerate(items) if it[2] == "cluster"][0]
-        assert bl.focus_enter("home", k=k)
+        k = [j for j, it in enumerate(items) if it[2] == "cluster"]
+        if not k:
+            # a bar too narrow for the cluster beside the home's tabs (the
+            # S3 held upright) gave its room to the zone (bar_layer._YIELD)
+            assert ws.sys_canvas.w < 480, items
+            return
+        assert bl.focus_enter("home", k=k[0])
 
     def cc():
         ws.bar_layer.focus_leave()

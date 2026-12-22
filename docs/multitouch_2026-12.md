@@ -41,7 +41,7 @@ SPEC.md, and cuts them from here.
 | GT911 | T-Deck, Waveshare P4, Elecrow P4 | 5. The configured number is config byte 0x804C, low nibble ("Fingers supported: 1 to 5") | track id, byte 0 of each 8-byte record from 0x814F | a 16-bit "point size" per contact (record bytes 5–6). Also 0x814E bit 6, "Large detect: there is palm touch on touch screen", whose threshold is the chip's own config 0x8051 ("Number of nodes within one palm touch") | GT911 Programming Guide Rev.10, register table and the 0x814E bit list; Linux `goodix.c` (`MAX_CONTACTS_LOC` 5, size reported as `ABS_MT_TOUCH_MAJOR`) |
 | FT6336U | CoreS3 | 2 (the FT6x36 family; our driver treats a count above 2 as noise) | touch id, YH bits 7..4 | TOUCH1_WEIGHT (0x07, a byte) and TOUCH1_MISC (0x08, bits 7..4: area); point 2 is 6 bytes on | FocalTech FT6336U application note (TOUCHn_WEIGHT, TOUCHn_MISC); ESPHome `ft63x6` |
 | GSL3680 | Guition P4 | 10 in the Linux driver (`SILEAD_MAX_FINGERS`; older firmware stops at 5, which is why the driver once read a `silead,max-fingers` property). What the Guition's RAM-loaded firmware (`gsl_fw_jc8012.c`) does is unmeasured | id in X-MSB bits 7..4, which `silead.c` says not every firmware fills | none: each record is y, x and the id nibble, 4 bytes after a 4-byte header | Linux `silead.c` (`SILEAD_POINT_*_OFF`, `SILEAD_EXTRA_DATA_MASK`) |
-| AXS15231B | Guition S3 | the datasheet's §1.2 Touch says "Support two-point detection"; the 8-byte answer to the read command (`native/moy_input/moy_touchdev.c`'s `AXS_READ`) carries one point, and every driver we found parses one | none | none: bytes 6–7 of the answer are read and unused by every driver | AXS15231B Datasheet V0.5 (2023-03-06) §1.2; ESPHome `axs15231` |
+| AXS15231B | Guition S3 | the datasheet's §1.2 Touch says "Support two-point detection", and the answer to the read command (`native/moy_input/moy_touchdev.c`'s `AXS_READ`, 14 bytes) carries a count and 6 bytes a point, the FT6x36's layout: on glass (2026-12-19) a finger lower left and one lower right read as two clean points, though every driver we found reads 8 bytes and parses one | none | none: the last two bytes of each point count up report by report | AXS15231B Datasheet V0.5 (2023-03-06) §1.2; ESPHome `axs15231` |
 
 Two facts the design leans on:
 
@@ -147,7 +147,7 @@ stylus and a fingertip overlap, SMALL stays off on that board.
 | GT911 | its point size (undocumented unit; Linux reports it as touch width), and the large flag |
 | FT6336U | area << 8 \| weight; a field that reads constant is absent. With 2 contacts on 2" glass a palm takes the second slot |
 | GSL3680 | nothing: no size, so no palm rejection (decision 5); a stylus works as a finger |
-| AXS15231B | nothing: one contact, no size, so no palm rejection (decision 5); a palm, if it lands, IS the contact |
+| AXS15231B | nothing: no size, so no palm rejection (decision 5); a palm, if it lands, is a contact |
 | browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, the larger, with no SMALL by size; the default (1 × 1) is no size. moy_touch.h's THE PAGE has the bounds |
 
 ## 5. The cart verb and the declaration
@@ -179,7 +179,7 @@ the absent lever, never 0.
 | CoreS3 | 2 | runs (FT6336U on 2" glass); `"touch": 3` does not |
 | Waveshare P4, Elecrow P4 | 5, or what 0x804C configures | runs (GT911) |
 | Guition P4 | 5 (the cap) | runs (GSL3680) |
-| Guition S3 | 1 | refused: the AXS15231B's second point is ghost-prone self-capacitance and its read carries one; it becomes 2 only if glass shows two clean points |
+| Guition S3 | 2 | runs: the AXS15231B read two clean points on glass (a stick and a fire button, 2026-12-19); two fingers on a diagonal, where self-capacitance can ghost, are unmeasured |
 | browser on a phone or tablet | `navigator.maxTouchPoints`, capped at 5 | runs: an iPhone reports 5 |
 | browser with a mouse; host simulator | 1 | refused, but for the author's playtest |
 | a linked match | none (§5) | not offered |
@@ -236,8 +236,8 @@ page_core.html's (no overscroll, a canvas touchmove the console's).
   measured fingertips, and a board whose flat thumbs overlap its palms
   keeps no LARGE.
 - A paced cart at a low tick rate still sees every tap (§5).
-- On the Guition S3 the cart is refused with the notice instead of running
-  with one dead player. On a desktop browser, the same.
+- On a desktop browser the cart is refused with the notice instead of
+  running with one dead player.
 - A `needs` cart is never offered for nearby play, so no match runs a game
   whose contacts cannot cross the radio.
 - The declaration cannot say "big enough glass": a two-player cart runs on

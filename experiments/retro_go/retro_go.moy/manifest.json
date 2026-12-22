@@ -1,5 +1,5 @@
 {
-  "format": "moy-1",
+  "format": "moy-4",
   "title": "Retro",
   "id": "local.retro",
   "runtime": "wasm",
@@ -49,5 +49,9 @@
         "memory": 40
       }
     }
-  }
+  },
+  "buttons": [
+    "select",
+    "start"
+  ]
 }

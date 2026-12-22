@@ -69,7 +69,7 @@ def test_a_check_s_facts_are_the_ones_it_reads(board):
     """A row's facts are read by one of the checks it names -- the panel
     check a [w, h] canvas, the LED check a count; a fact nothing reads is a
     typo."""
-    reads = {"panel": {"canvas", "viewport", "rotated", "retained"},
+    reads = {"panel": {"canvas", "viewport", "viewport_turned", "rotated", "retained"},
              "touch": {"size"}, "leds": {"count"}, "none": {"why"}}
     for r in _rows(board):
         facts = {k[len("check_"):]: v for k, v in r.items() if k.startswith("check_")}
