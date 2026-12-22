@@ -6,6 +6,7 @@
 #   TouchPad.take       the primary finger on the pad: the stick, A, B, pause
 #   TouchPad.others     the other fingers on it, by contact id
 #   TouchPad._lay_pills  a pill for each other button the cart lists (x y l r select start)
+#   TouchPad._layout    the geometry handed to moy_tpad: one hit test for the console and the front
 #   TouchPad.paint      its pixels, painted only while a buffer lacks them
 #   TouchPad.arm_front  the kernel's front takes its fingers and draws it (moy_tpad)
 #   TouchPad.from_front  the console takes the frame back, and the holds the front made
@@ -78,9 +79,11 @@ in one row, L at the left, Select and Start side by side in the middle, as
 a Game Boy's, and X, Y and R at the right. Where the room cannot hold every
 pill with the stick, A and B, Select and Start alone stand, and where not
 those, none. A game with no buttons (PAUSE ALONE) and Junior's row get
-none. The pills are the console's: the kernel's front takes no finger on
-one, so a press on one gives the console the frame, which it keeps while
-the pill is held (`still`).
+none. Their rects are part of the geometry moy_tpad takes, so a press
+lands on one by the same C for the console and the kernel's front
+(`moy_tpad_at`), and the front holds one and draws it lit as it does A, but
+Start's: Start is the console's key, so a press on its pill gives the
+console the frame, which it keeps while that pill is held (`still`).
 
 TWO FINGERS. The pointer is the primary finger (moy_touch.h), and `take`
 reads it; the input table's other contacts (docs/multitouch_2026-12.md)
@@ -118,6 +121,7 @@ _PILL_WORDS = ("X", "Y", "L", "R", "SELECT", "START")
 _PILL_BYTES = tuple(w.encode() for w in _PILL_WORDS)    # a str is encoded at each print
 _PILL_BIT = 7
 G_PILL = 5
+G_START = G_PILL + 5
 _CONTROLS = G_PILL + len(PILLS)
 # Where each stands, by its place in PILLS: beside a game, over the stick
 # and over A and B; under one, at the left, in the middle and at the right.
@@ -126,8 +130,9 @@ _UNDER_L, _UNDER_M, _UNDER_R = (2,), (4, 5), (0, 1, 3)
 _SELECT_START = 0x30            # Select's and Start's pills
 
 # Its faces, moy_tpad.h's: the stick's ground, the knob dim and lit, B and A
-# dim and lit (F_KNOB + 1 is the lit knob, a button's face + 1 its lit one).
-F_GROUND, F_KNOB, F_B, F_A = 0, 1, 3, 5
+# dim and lit (F_KNOB + 1 is the lit knob, a button's face + 1 its lit one),
+# then each pill's dim and lit (F_PILL + 2 * its place in PILLS, + 1 lit).
+F_GROUND, F_KNOB, F_B, F_A, F_PILL = 0, 1, 3, 5, 7
 
 # The holds moy_tpad_hand hands over after the controls' (its moy_tpad_hold_t).
 _HELD = ("_ox", "_oy", "kx", "ky", "dirs", "mag", "angle")
@@ -278,19 +283,16 @@ class TouchPad:
         """Whether it stands painted into every retained buffer as it
         shows, with no finger on it the kernel's front cannot take: the
         glass around the game holds it as it is, so the front may draw the
-        game alone and keep that glass, taking a held stick, A or B with it
-        where it draws the pad (`fronts`). A press the front does not take
-        gives the console the frame back (native/moy_play's front)."""
+        game alone and keep that glass, taking a held stick, A, B or pill
+        with it where it draws the pad (`fronts`). A press the front does
+        not take (pause, Start's pill) gives the console the frame back
+        (native/moy_play's front)."""
         if not self.shows():
             return False
         g = self.grab
         sec = self._sec
-        if g >= G_PILL:
-            return False
-        for i in range(G_PILL, _CONTROLS):
-            if sec[i]:
-                return False
-        if g == G_PAUSE or sec[G_PAUSE] or self._owe or not self.fronts():
+        if (g == G_PAUSE or g == G_START or sec[G_PAUSE] or sec[G_START] or self._owe
+                or not self.fronts()):
             if g != G_NONE:
                 return False
             for cid in sec:
@@ -422,9 +424,15 @@ class TouchPad:
         p = self.pause
         i = 0
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
-                  self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2]):
+                  self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
+                  self.pills, self._pill[0][3]):
             g[i] = v
             i += 1
+        for r in self._pill:
+            g[i] = r[0]
+            g[i + 1] = r[1]
+            g[i + 2] = r[2]
+            i += 3
         tpad_geo(g)
 
     def _lay(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
@@ -685,16 +693,9 @@ class TouchPad:
             self._changed()
 
     def _control_at(self, px, py):
-        """The control a press at (px, py) lands on, G_NONE for none
-        (moy_tpad's one answer, the kernel's front's too)."""
-        g = tpad_at(px, py)
-        if g == G_NONE and self.pills:
-            for i in range(len(PILLS)):
-                r = self._pill[i]
-                if (self.pills >> i & 1 and r[0] <= px < r[0] + r[2]
-                        and r[1] <= py < r[1] + r[3]):
-                    return G_PILL + i
-        return g
+        """The control a press at (px, py) lands on, a pill's among them,
+        G_NONE for none (moy_tpad's one answer, the kernel's front's too)."""
+        return tpad_at(px, py)
 
     def _grip(self, g, px, py, held):
         """Control `g` pressed at (px, py); `held` when another finger holds
@@ -889,7 +890,11 @@ class TouchPad:
             self._button(cv, self.a, ox, oy, 1, g == G_A or sec[G_A], bg, fill, edge, ink,
                          hot, w)
             if self.pills:
-                self._pills(cv, ox, oy, g, sec, bg, fill, edge, ink, hot, w)
+                lit = 0
+                for i in range(len(PILLS)):
+                    if g == G_PILL + i or sec[G_PILL + i]:
+                        lit |= 1 << i
+                self._pills(cv, ox, oy, lit, bg, fill, edge, ink, hot, w)
         x, y, s, _h = self.pause
         x -= ox
         y -= oy
@@ -901,9 +906,9 @@ class TouchPad:
         cv.rect(x + s // 2 - bw - bw // 2, y + (s - bh) // 2, bw, bh, ink)
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
 
-    def _pills(self, cv, ox, oy, g, sec, bg, fill, edge, ink, hot, w):
-        """The standing pills, each its word in the theme's face, lit while
-        a finger holds it."""
+    def _pills(self, cv, ox, oy, lit, bg, fill, edge, ink, hot, w):
+        """The standing pills, each its word in the theme's face, the ones
+        in `lit` (a bit each) as a finger's hold shows them."""
         was = _ui.print_face("ui")
         th = self._word_h
         for i in range(len(PILLS)):
@@ -913,8 +918,7 @@ class TouchPad:
             x -= ox
             y -= oy
             cv.rect(x, y, pw, ph, bg)
-            cv.rrect(x, y, pw, ph, ph // 2, hot if g == G_PILL + i or sec[G_PILL + i] else fill,
-                     edge, w)
+            cv.rrect(x, y, pw, ph, ph // 2, hot if lit >> i & 1 else fill, edge, w)
             cv.print_scaled(_PILL_BYTES[i], x + (pw - self._word_w[i]) // 2, y + (ph - th) // 2,
                             ink, 1)
         if was is not None:
@@ -952,6 +956,11 @@ class TouchPad:
             tpad_face(F_B + lit, 2, buf, st, dx, dy)
             self._button(cv, self.a, ox, oy, 1, lit, bg, fill, edge, ink, hot, w)
             tpad_face(F_A + lit, 2, buf, st, dx, dy)
+            if self.pills:
+                self._pills(cv, ox, oy, 0x3F if lit else 0, bg, fill, edge, ink, hot, w)
+                for i in range(len(PILLS)):
+                    if self.pills >> i & 1:
+                        tpad_face(F_PILL + 2 * i + lit, 2, buf, st, dx, dy)
 
     def arm_front(self, on=True):
         """The kernel's front takes a game beside it (`on`): whether it
@@ -960,12 +969,13 @@ class TouchPad:
         beside a full-screen game (`still`, `fronts`)."""
         k = self._kept
         k[0] = self.grab
-        for g in range(G_STICK, G_PAUSE + 1):
+        n = _CONTROLS - 1
+        for g in range(G_STICK, _CONTROLS):
             k[g] = self._sec[g]
-            k[4 + g] = self._sx[g]
-            k[8 + g] = self._sy[g]
+            k[n + g] = self._sx[g]
+            k[2 * n + g] = self._sy[g]
         for i in range(7):
-            k[13 + i] = getattr(self, _HELD[i])
+            k[3 * n + 1 + i] = getattr(self, _HELD[i])
         return tpad_hand(1 if on and self.still() and self.fronts() else 0, k) == 1
 
     def from_front(self):
@@ -976,12 +986,13 @@ class TouchPad:
         if tpad_hand(0, k) != 1:
             return
         self.grab = k[0]
-        for g in range(G_STICK, G_PAUSE + 1):
+        n = _CONTROLS - 1
+        for g in range(G_STICK, _CONTROLS):
             self._sec[g] = k[g]
-            self._sx[g] = k[4 + g]
-            self._sy[g] = k[8 + g]
+            self._sx[g] = k[n + g]
+            self._sy[g] = k[2 * n + g]
         for i in range(7):
-            setattr(self, _HELD[i], k[13 + i])
+            setattr(self, _HELD[i], k[3 * n + 1 + i])
         self._changed()
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w):
