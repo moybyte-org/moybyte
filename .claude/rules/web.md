@@ -109,14 +109,17 @@ nor those docs will warn you about:
   pixel for pixel; `tests/test_web_fonts.py` names the face a seed theme lost.
   A web-only tweak to what the console draws (web_boot) is a divergence that
   test reports: the page's own chrome is the only look the browser owns.
+- **The console's clock is the browser's.** The wasm port's `time.localtime`
+  is UTC, so the page says its offset from UTC in its word to the console
+  (`tz`, minutes east, said again when summer time turns it) and
+  `PageLink.keep_time` sets that as a fixed zone (`wallclock.fixed`), unless
+  Settings chose a time zone, which wins and is the only one kept.
 - **A touch page is a touch board: the page draws no control** (#466). A
   page whose pointer is a finger (`pointer:coarse`, or `?pad=1` on a laptop
   with a touch screen) declares the console's
   `touch` input (`web_boot.WEB_TOUCH_INPUTS`), so the console draws its own
-  touch pad beside or under a game (`runtime/shell/touch_pad.py`) and docks
-  its own keyboard for a field (`console_osk.py`), as the Guition S3 does;
-  the page sends its pointers and nothing else, and holds no text input for
-  the phone's keyboard to open on. A phone's canvas is the room's shape
+  touch pad beside or under a game (`runtime/shell/touch_pad.py`), as the
+  Guition S3 does, and the page sends its pointers. A phone's canvas is the room's shape
   (`glassPlan`: 240 tall held sideways, 320 wide upright), so an upright
   phone has the pad's room under a 4:3 game, and the one-cart player and
   `?handheld=1` take that shape there too. A held finger's Paste reads the
@@ -124,6 +127,22 @@ nor those docs will warn you about:
   where the row is drawn (`paste_at`), since a browser hands its clipboard
   over only inside a tap's own handler, and the row's ask (`PageLink.paste`)
   takes what that tap read, or the console's own clipboard.
+- **A phone types on its own keyboard, and the console docks its room**
+  (owner, 2026-12-22; `console_osk.py`, THE PHONE'S OWN KEYBOARD;
+  `page_core.html`, THE PHONE'S KEYBOARD). The page focuses a hidden input
+  when a frame's `keys` says a finger's typing begins, says what the
+  keyboard covers in the glass's rows (`kb`, read off `visualViewport`: the
+  one thing a page on plain http is told, which is why the viewport says
+  `interactive-widget=resizes-visual` and not `overlays-content`; read again
+  on every move of either viewport and four times a second while the
+  keyboard is up, since Chrome lifts its address bar onto the keyboard
+  after the keyboard's own resize and announces nothing), and sends
+  what was typed as edits (`typed`). Nothing of the page resizes: `room`
+  holds the glass while the keyboard is up. Where no keyboard comes (iOS
+  outside a tap's own handler, a page nobody tapped) the page says so and
+  Moybyte's keys dock, so there is never no keyboard; Settings' Phone
+  keyboard switch chooses them for good. The console types ASCII: an
+  accented letter goes as its letter, anything else is left out.
 - **A gamepad held at the browser is a board's pad** (#254): the page polls
   the Gamepad API once a frame (`page_tail.js`, `GP_BTN`: the standard
   mapping by place, bottom A and right B) and holds buttons of its own

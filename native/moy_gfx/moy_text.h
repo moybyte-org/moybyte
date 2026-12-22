@@ -13,9 +13,13 @@
 // version 1 font draw one glyph per byte (petme128's are all one 8px cell),
 // so anything past ASCII draws as the font's first glyph, a glyph a byte; a
 // version 2 font decodes the UTF-8, and a codepoint draws at its byte:
-// Latin-1 at its own value, MOY_FONT_BYTE_MAP's symbols at 0x80 up, any
-// other codepoint (or a malformed sequence) at byte 0, the font's first
-// record.
+// Latin-1 at its own value, MOY_FONT_BYTE_MAP's symbols and letters at 0x80
+// up, any other codepoint (or a malformed sequence) at byte 0, the font's
+// first record. A letter and the combining mark after it (U+0300 to U+036F,
+// as a file name written decomposed holds them) draw as the one letter they
+// make where the font has it, and as the letter alone where it has not; a
+// zero-width codepoint after a glyph (U+200B to U+200D, U+FE0F, U+FEFF)
+// draws nothing.
 
 // EVERY CALL CARRIES ITS SOURCE: TABLE (a string id's text), PY (text a
 // runtime passed in), DATA (a number or a user's text formatted into a table
@@ -61,9 +65,14 @@ enum { MOY_TEXT_LEFT = 0, MOY_TEXT_CENTER = 1, MOY_TEXT_RIGHT = 2 };
 #define MOY_FONT_SLOTS 16       // loaded fonts at once, beside petme128
 
 // The byte map: the codepoints a version 2 font draws at bytes 0x80 up, in
-// order (tools/make_font.py reads this line).
+// order (tools/make_font.py reads this line): MOY_FONT_SYMBOLS symbols, which
+// kern as ASCII does, then the letters with a caron, an acute or a stroke
+// that Latin-1 lacks, which draw unkerned as Latin-1's accented letters do.
 #define MOY_FONT_BYTE_MAP {0x2212, 0x2190, 0x2192, 0x2191, 0x2193, 0x2026, 0x2022, \
-                           0x201C, 0x201D, 0x2018, 0x2019, 0x2013, 0x2014}
+                           0x201C, 0x201D, 0x2018, 0x2019, 0x2013, 0x2014, \
+                           0x010C, 0x010D, 0x0106, 0x0107, 0x0160, 0x0161, 0x017D, \
+                           0x017E, 0x0110, 0x0111}
+#define MOY_FONT_SYMBOLS 13
 #define MOY_FONT_ELLIPSIS 0x85  // U+2026's byte: a version 2 cut ends in it
 
 // What moy_font_load answers: OK, or why the file was refused.

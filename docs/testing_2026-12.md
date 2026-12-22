@@ -430,6 +430,10 @@ the first as no move at all.
   local low-water over the run stays above the margin (`MARGIN_KB`, a
   board's `SRAM_MARGIN_KB`). The window's least free and the USB host's
   held SRAM go into the record.
+- **A failed join** (`tests/glass/test_boot.py`, before anything brings a
+  radio up), on a chip whose radio is its own: a join to no network, retried
+  and ended with the radio, leaves internal SRAM's largest block as it stood.
+  It skips on a boot that already tried a join.
 
 ### The ledger, one protocol
 

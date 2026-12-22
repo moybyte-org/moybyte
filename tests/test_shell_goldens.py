@@ -2057,7 +2057,8 @@ MUSIC_HANDHELD = ("music_radio", "music_radio_connecting", "music_files", "music
                   "music_files_nosd", "music_nowifi", "music_now_radio", "music_now_list",
                   "music_now_failed", "music_add", "music_add_https", "music_cc",
                   "music_bar_paused")
-MUSIC_DESK = ("music_desk", "music_desk_files", "music_desk_menu", "music_desk_failed")
+MUSIC_DESK = ("music_desk", "music_desk_files", "music_desk_now", "music_desk_menu",
+              "music_desk_failed")
 
 
 class _MusicFace:
@@ -2147,8 +2148,8 @@ def _music_plan(ws, cfg):
     Radio without Wi-Fi, Now playing (a station, a paused list, a station
     that failed), Add a station (and an https address it refuses), the
     control center with Music's card and the bar with it paused; on the
-    desk its window on Radio and My music, Music's status menu and a
-    station that failed; on the Guition S3, which has no audio, its
+    desk its window on Radio, My music and Now playing, Music's status menu
+    and a station that failed; on the Guition S3, which has no audio, its
     no-audio page."""
     from runtime import music_app as M
     groove = ("radio", "Groove Salad", M.STATIONS[0][2])
@@ -2166,6 +2167,9 @@ def _music_plan(ws, cfg):
         def desk_files():
             _music(ws, _MUSIC_LIST, road, tab=1, files=_MUSIC_FILES)
 
+        def desk_now():
+            _music(ws, _MUSIC_LIST, road, tab=1, files=_MUSIC_FILES, page="now")
+
         def desk_menu():
             from runtime.status_items import ITEMS
             ws.home.open_desk()
@@ -2181,7 +2185,8 @@ def _music_plan(ws, cfg):
                    ("radio", "Secret Agent", M.STATIONS[5][2]))
             ws.notices.open_status_menu(ws.status_open)
         return [("music_desk", desk), ("music_desk_files", desk_files),
-                ("music_desk_menu", desk_menu), ("music_desk_failed", desk_failed)]
+                ("music_desk_now", desk_now), ("music_desk_menu", desk_menu),
+                ("music_desk_failed", desk_failed)]
 
     def connecting():
         _music(ws, dict(_MUSIC_RADIO, state="opening", title=""),

@@ -60,7 +60,7 @@ _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
 _STORE = os.path.join(native_build.ROOT, "native", "moy_store")
 _WEB = os.path.join(native_build.ROOT, "native", "moy_web")
 _SHIM = os.path.join(_NET, "moy_net_host.c")
-_SOURCES = ("moy_net.h", "moy_http.c", "moy_net_port.c","moy_sync.c", "moy_sync_apply.c",
+_SOURCES = ("moy_net.h", "moy_rxref.h", "moy_http.c", "moy_net_port.c","moy_sync.c", "moy_sync_apply.c",
             "moy_webhost.c", "moy_live.h", "moy_ws.h", "moy_seal.h", "moy_webauth.h", "moy_webauth.c", "moy_seal_web.c",
             "moy_ota.h", "moy_ota.c", "moy_sha256.h", "moy_sha256.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_json.h", "moy_json.c", "moy_vol.h",
             "moy_vol.c", "moy_fs.h", "moy_fs.c", "moy_arena.h",

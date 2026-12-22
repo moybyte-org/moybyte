@@ -24,6 +24,7 @@ class Face:
     def __init__(self):
         self.n = None
         self.played = []
+        self.then = []
         self.seeks = []
         self.end = None             # last(): how the last run ended
 
@@ -33,10 +34,11 @@ class Face:
     def last(self):
         return self.end
 
-    def play(self, src, label=None):
+    def play(self, src, label=None, then=()):
         if src.startswith("https://"):
             raise OSError(93, "https is refused")
         self.played.append(src)
+        self.then = list(then)
         self.n = {"state": "playing", "paused": False, "src": src, "station": "",
                   "title": "Boards of Canada - Dayvan Cowboy", "entry": 0, "entries": 1,
                   "volume": 60, "pid": 9, "label": label or "", "who": "jukebox"}
@@ -349,6 +351,69 @@ def test_back_on_the_desk_minimises_the_window(tmp_path, face):
     assert ws.spine.open_app(app) and not ws.wm.windows["jukebox"].minimized
 
 
+def test_the_desks_card_has_the_files_bar_and_a_tap_on_it_opens_now_playing(tmp_path, face):
+    """While a file plays, the desk window's foot holds its bar over the
+    card: a tap along it seeks to that share of the file. A station has no
+    bar. A tap on the card's head opens Now playing."""
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)     # the P4: a desk
+    app = _app(ws)
+    ws.home.open_desk()
+    ws.spine.open_app(app)
+    M.STREAM.play("radio", GROOVE[0], GROOVE[2])
+    _settle(ws)
+    assert app.page_host().box("pos") is None, "a station has no place"
+    M.STREAM.play("song", "Tone", str(TONE))
+    face.n.update(at=60, len=200)
+    M.STREAM.poll()
+    _settle(ws)
+    drv = make_drv(ws)
+    ox, oy = ws.wm.windows["jukebox"].content_rect()[:2]
+    x, y, w, h = app.page_host().box("pos")
+    bx, by, bw, bh = app.page_host().box("back_one")      # the card's first button, after its head
+    vx, _vy, vw, _vh = app.page_host().box("harder")        # ...and its last
+    assert y + h <= by and x < bx and x + w >= vx + vw, "the bar runs over the card, across the foot"
+    drv.touch(ox + x + w // 2, oy + y + h // 2)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    _frames(drv, 2)
+    assert face.seeks and 90 <= face.seeks[-1] <= 110
+    assert app.state().view != "now"
+    drv.touch(ox + (x + bx) // 2, oy + by + bh // 2)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    _frames(drv, 2)
+    assert app.state().view == "now"
+
+
+def test_a_song_whose_name_is_cut_keeps_its_length(tmp_path, face):
+    """A song's name longer than its row is cut, and the row still shows
+    the song's length at its end: the pixels follow the length."""
+    ws = build_ws(tmp_path)
+    app = _app(ws)
+    ws.spine.open_app(app)
+    drv = make_drv(ws)
+    name = "A song with a name that runs a long way past the end of its row"
+    shots = []
+    for length in ("3:41", "9:59", ""):
+        app.files = (((name, "/m/a.mp3", length),), ())
+        app.folder_owed = False
+
+        def show():
+            M.fill(app)
+            M.s.tab = "files"
+            M.tab_moved()
+        app.do(show)
+        _settle(ws)
+        shots.append(bytes(drv.rgb888()))
+    w = ws.sys_canvas.w
+
+    def end(a, b):
+        return [x for x in {i // 3 % w for i in range(0, len(a), 3) if a[i:i + 3] != b[i:i + 3]}
+                if x > w * 3 // 4]
+    assert end(shots[0], shots[2]), "the length is drawn at the row's end"
+    assert end(shots[0], shots[1]), "and it is the song's own"
+
+
 def test_a_console_without_media_shows_the_no_audio_page(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "_media", lambda: None)
     M.STREAM.face = None
@@ -377,6 +442,37 @@ def test_the_folder_lists_songs_and_playlists_with_their_lengths(tmp_path):
     assert M._scan(str(tmp_path / "none")) is None
 
 
+def test_a_song_plays_on_through_its_folder_and_the_card_follows(tmp_path, face):
+    """A song is played with the folder's songs after it as the service's
+    list (dev_media.play's `then`), so its end needs no app; when the list
+    moves on the card, the row and the next step are the new song's. The
+    card's second line is the tag's artist, the first of a long list of
+    them, and "My music" for a song with none."""
+    ws = build_ws(tmp_path)
+    ws.spine.open_app(_app(ws))
+    _settle(ws)
+    st = M.STREAM
+    st.songs = (("A", "/m/A.mp3", "0:02"), ("B", "/m/B.mp3", ""), ("C", "/m/C.mp3", ""))
+    st.play("song", "B", "/m/B.mp3")
+    assert face.played[-1] == "/m/B.mp3" and face.then == ["/m/C.mp3"]
+    assert M.lines(st.card) == ("B", "My music")
+    face.n.update(src="/m/C.mp3", entry=1, entries=2,
+                  artist="Joji, Alexander Kotz, George Miller, James Stack")
+    st.poll()
+    assert st.what == ("song", "C", "/m/C.mp3")
+    assert M.lines(st.card) == ("C", "Joji")
+    st.poll()
+    assert st.what == ("song", "C", "/m/C.mp3")
+    face.n.update(artist="Teddy Swims")
+    st.poll()
+    assert M.lines(st.card) == ("C", "Teddy Swims")
+    st.step(-1)
+    assert face.played[-1] == "/m/B.mp3" and face.then == ["/m/C.mp3"]
+    st.play("song", "C", "/m/C.mp3")
+    assert face.then == []                          # the last song ends the run
+    st.stop()
+
+
 def test_a_files_place_reaches_the_card():
     c = M.card_of({"state": "playing", "paused": True, "title": "Sunny day drive",
                    "entry": 2, "entries": 12, "volume": 40, "at": 72, "len": 221},
@@ -387,8 +483,8 @@ def test_a_files_place_reaches_the_card():
 
 def test_left_and_right_seek_a_file_and_a_tap_on_its_bar_seeks_along_it(tmp_path, face):
     """Now playing's keys seek a file SEEK_STEP seconds a press, right
-    and left, and a tap at the end of the bar in its head seeks near the
-    end; a station has no place to seek."""
+    and left, and a tap near the end of its bar seeks near the end; a
+    station has no bar and no place to seek."""
     ws = build_ws(tmp_path)
     app = _app(ws)
     ws.spine.open_app(app)
@@ -405,14 +501,15 @@ def test_left_and_right_seek_a_file_and_a_tap_on_its_bar_seeks_along_it(tmp_path
     drv.press("left")
     _frames(drv)
     assert face.seeks == [60 + M.SEEK_STEP, 60]
-    x, y, w, h, fs = M._DRAWN["head"]
-    tx = h + 12 * fs
-    drv.touch(x + tx + M._bar_w(w - tx, fs) - 2, y + 64 * fs)
+    x, y, w, h = app.page_host().box("pos")
+    drv.touch(x + w * 9 // 10, y + h // 2)
     drv.frame(1 / 30)
     drv.touch_up()
     _frames(drv, 2)
     tapped = face.seeks[-1]
-    assert len(face.seeks) == 3 and tapped >= 180 and M.STREAM.card["at"] == tapped
+    assert len(face.seeks) == 3 and 170 <= tapped < 200 and M.STREAM.card["at"] == tapped
+    assert app.state().pos == tapped * M.POS_STEPS // 200, "the bar stands where it was put"
+    assert (app.state().played, app.state().length) == (M._clock(tapped), "3:20")
     M.STREAM.play("radio", GROOVE[0], GROOVE[2])    # a station has no place to seek
     _settle(ws)
     drv.press("right")

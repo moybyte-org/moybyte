@@ -270,10 +270,10 @@ cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 `RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
 binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 `modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
-SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 the
-OS row `moy_code_publish` (a P4 module's published code,
-`native/moy_elf/README.md`, Code a module makes); level 15 a module's
-`wasm` (`"browser"`: its wasm module runs in the browser alone). A console
+SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
+slider's `look="seek"`; level 15 the OS row `moy_code_publish` (a P4 module's
+published code, `native/moy_elf/README.md`, Code a module makes); level 16 a
+module's `wasm` (`"browser"`: its wasm module runs in the browser alone). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -538,7 +538,7 @@ pane's right or bottom divider 8 desk units.
 | `button(action)` | a button | `kind=` (`normal`, `primary`, `danger`, `tonal`, `bar`), `label=`, `icon=`, `alone=` icon only, `arg=`, `marked=`, `look="hero"` or `"menu"`, `w=` |
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
-| `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
+| `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`/`"seek"`, `icon=`, `on=`, `when=` with `off=` (below) |
 | `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#239; what the field takes is as without it) and its text stands at its box's end, `selected=` a condition: while it holds and the field is not being edited its whole text is drawn selected (the app's word that the next key replaces it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
 | `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
 | `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
@@ -689,6 +689,10 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   them, as far apart, until it is.
 - A slider's `look="blocks"` is a meter, its steps' blocks across the whole
   row (with no label, 10 units a step and 12 more wide in a row).
+- A slider's `look="seek"` is a seek bar: its track across the whole row
+  and no number, on a row 24 units tall. Its label is two texts with a tab
+  between (`"{played}\t{length}"`), the first at the track's start and the
+  second at its end, each end keeping the wider one's room.
 - A field's, a toggle's or a slider's `when=` (a condition) comes with
   `off=`, as an action's does: while the condition fails, `off="grey"` dims
   the control and it is no stop, `off="hide"` takes it off the page; one
@@ -1222,7 +1226,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` `"menu"` |
 | `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
 | `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
-| `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"`, `icon` tpl |
+| `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"` `"seek"`, `icon` tpl |
 | `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook, `selected` cond |
 | `seg` | 2 | state | `label` tpl, `labels` table, `on` action or hook, `focus` cond, `look` `"seg"` `"cycle"` `"swatches"` `"pictures"`, `text` tpl, `icons` tpl |
 | `tabs` | 2 | state | `labels` table, `icons` table, `text` tpl, `on` action or hook, `focus` cond, `offered` conds, `hint` tpl |

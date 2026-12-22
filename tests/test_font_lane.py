@@ -352,7 +352,8 @@ def test_a_package_over_a_seed_keeps_its_own_roles():
 FONTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                      "native", "moy_ui", "fonts")
 BYTE_MAP = (0x2212, 0x2190, 0x2192, 0x2191, 0x2193, 0x2026, 0x2022,
-            0x201C, 0x201D, 0x2018, 0x2019, 0x2013, 0x2014)
+            0x201C, 0x201D, 0x2018, 0x2019, 0x2013, 0x2014,
+            0x010C, 0x010D, 0x0106, 0x0107, 0x0160, 0x0161, 0x017D, 0x017E, 0x0110, 0x0111)
 
 
 def _read(path):
@@ -494,6 +495,50 @@ def test_the_byte_map_and_malformed_utf8():
         for raw, glyphs in ((b"\x80", 1), (b"\xc3", 1), (b"\xe2\x88", 2), (b"\xc0\xaf", 2),
                             (b"\xe0\x80\x80", 3), (b"\xf0\x9f\x98\x80", 1)):
             assert lib.moy_text_width(fid, raw, len(raw), 1) == glyphs * sp, raw
+    finally:
+        moy_ui.font_free(fid)
+
+
+def test_the_letters_with_a_caron_an_acute_or_a_stroke_and_a_letter_with_its_mark():
+    """The byte map's ten letters draw in every face that draws text, each
+    at its own record with ink of its own; a letter and the combining mark
+    after it are the one letter they make (a file name written decomposed),
+    a mark that makes no letter the font has and a zero-width codepoint draw
+    nothing, and a cut never parts a letter from its mark."""
+    letters = "\u010c\u010d\u0106\u0107\u0160\u0161\u017d\u017e\u0110\u0111"
+    faces = [f for f in sorted(os.listdir(FONTS)) if f.endswith(".fnt")]
+    full = 0
+    for name in faces:
+        ref = _Font2(_read(os.path.join(FONTS, name)))
+        if not ref.rec(0xE9)[1]:
+            continue                                    # a face of digits or of one word
+        full += 1
+        for k, ch in enumerate(letters):
+            rec = ref.rec(0x80 + 13 + k)
+            assert rec[1] and rec[2] and rec[5], (name, ch)
+    assert full >= 40
+    data = _read(os.path.join(FONTS, "inter-15-500-4.fnt"))
+    ref = _Font2(data)
+    rc, fid = moy_ui.font_load(data)
+    assert rc == OK
+    try:
+        w = lambda t: moy_ui.text_width(t, 1, fid)
+        for k, ch in enumerate(letters):
+            assert w(ch) == ref.rec(0x80 + 13 + k)[5], ch
+        assert w("S\u030cu\u0161ti") == w("\u0160u\u0161ti")       # S + caron
+        assert w("ROSE\u0301") == w("ROS\u00c9")                    # E + acute
+        assert w("c\u0301") == w("\u0107") and w("z\u030c") == w("\u017e")
+        assert w("x\u030c") == w("x")                               # no such letter
+        assert w("a\u200b\u200bb") == w("ab") and w("a\ufe0f") == w("a")
+        lib = _lib()
+        lib.moy_text_cut_px.restype = ctypes.c_size_t
+        lib.moy_text_cut_px.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
+        text = "S\u030cS\u030cS\u030c".encode()
+        ell = ctypes.c_int()
+        for px in range(w("\u0160\u0160\u0160") + 1):
+            n = lib.moy_text_cut_px(fid, text, len(text), px, 1, ctypes.byref(ell))
+            assert n % 3 == 0, (px, n)                  # S and its mark are three bytes
     finally:
         moy_ui.font_free(fid)
 

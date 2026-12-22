@@ -99,29 +99,48 @@
    false
   ],
   [
-   "line",
-   50
-  ],
-  [
    "tab",
    [
     0,
     0,
-    44,
+    20,
     20
    ],
    true,
-   "One"
+   "edit"
   ],
   [
-   "icon",
+   "tab",
    [
-    54,
+    20,
     0,
     20,
     20
    ],
-   "more",
+   false,
+   "code"
+  ],
+  [
+   "icon",
+   [
+    40,
+    0,
+    20,
+    20
+   ],
+   "undo",
+   false,
+   false
+  ],
+  [
+   "icon",
+   [
+    60,
+    0,
+    20,
+    20
+   ],
+   "play",
    true,
    false
   ],

@@ -175,6 +175,8 @@ class PaintLayout(LayoutBase):
         self.grid = (span + 2 * gm, span + 2 * gmv)
         self.mpad1 = max(0, self.pad - gm) // sp
         sw = span // 8 if pane else max(6 * fs, span * 11 // 144)
+        if not pane and not keys:
+            sw = max(sw, 16 * fs)           # under a finger each colour is a tap target of its own
         self.sw = max(1, sw // unit)        # a palette cell's side in the page's unit
         self.pal = (2 * self.sw * unit, 8 * self.sw * unit)
         self.words = False

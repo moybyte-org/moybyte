@@ -1676,7 +1676,7 @@
      "level": 1
     },
     "look": {
-     "type": "word:bar,steps,blocks",
+     "type": "word:bar,steps,blocks,seek",
      "level": 2
     },
     "icon": {

@@ -714,11 +714,11 @@ moybyte_patch_fatfs_close() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_close.py" "${MPY_DIR}" || exit 1
 }
 
-# A FAT listing skips a name that is not text: a file named in another
-# script, or a damaged directory entry, no longer ends os.listdir for its
-# whole folder with a UnicodeError the callers' OSError guards let through.
-# tools/patch_fatfs_names.py is the patch; all-or-nothing, idempotent. Every
-# board that carries FAT takes it.
+# A FAT volume's names are text: FatFS answers and takes them as UTF-8, so a
+# file named in any script lists under its name and opens by it, on FAT32
+# and exFAT alike, and a name the console writes reads the same on a
+# computer. tools/patch_fatfs_names.py is the patch; all-or-nothing,
+# idempotent. Every board that carries FAT takes it.
 moybyte_patch_fatfs_names() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_names.py" "${MPY_DIR}" || exit 1

@@ -73,13 +73,13 @@
     "app_notes_script": "cc8925ed0e99d0fb9a57c9aaa3e30d51447b3eea7957665cc3acb43ac37c405c",
     "app_storybook": "7a7062dbd5d13d647e8855836aa64b101086f76adc6e1595927238afebebdf6c",
     "app_terminal": "58ad56d8ec1fbde50cccf791f4bf1e5a63e4ee8785814ecdb124b37c59904b1e",
-    "editor_blocks": "01729abade73d7f0dd7978bb71d0fb17696089fb50802e49354aecfa62d4269a",
-    "editor_cards": "d6fbe6342127e3eafac5016d78080207de43dcd75db0da7eec2576450d2ba15b",
-    "editor_code": "0821095f3084f33df108bb722cf44590682a501e83b27ceaf387547e057d87c4",
-    "editor_map": "5db2f400e1edb3c108119ed196768b8d3edfd2703808be54be1af39f7a1dec49",
-    "editor_music": "86451e12492f5b0c4b7066684151b511ff614f71465e8b157ed8d0c734a131db",
-    "editor_paint": "29bf8a771086b43526eec63742fe0a107a690d09549d366ac791c6ca08a560d5",
-    "editor_scene": "da924f07edbf1b0a01b4023d97f458c221c0fc5d1b8c0219f5ec7ade9bf42029",
+    "editor_blocks": "df446bbbb4daff3a1ed4436665ef3555739dcc812874cb62169a73378ff30e1e",
+    "editor_cards": "f2bd4568e71149222e9dcbac9f02bce5d514b6edff81bbc5cf0f992124a076e2",
+    "editor_code": "8a98c2f5d38e471c8411a9f742ed20f488861a82e1925575174081d63e6a7608",
+    "editor_map": "e326a892d0e515a7a92f83d188f98e30aab0cfa5610e04696608707060ee7947",
+    "editor_music": "2dc96c566d3950899b0b5f999b652fdcd3969a085514a7cca38e501f94a2785e",
+    "editor_paint": "58921c75c41a8517e757504e2b1647f5e700068c87b005fe8df1d59383c29ee2",
+    "editor_scene": "19ca2a26bcdb4ae099b870aa95847aaf1fe2d34e27ae250350faf4e0ba6bbe0d",
     "launcher": "dcf12f9f07ef6f85704c3c3198421604d2f2a7402ce4e646591db22f53d7545e",
     "launcher_make_broken": "b09b14eaacf2e405343b05aaf6e7c9e30133c2c2edee2b3d3a882c6ff82ec8f8",
     "open_with": "ae090965e8b4cd7f3dc4931e7feb42acab8538339dcdf40056fb51e78996b617",
@@ -397,7 +397,7 @@
     "web_console": "16d8f04ea14ecfbe18dda0f33e7eeb571643d5922cba824a4c349f0f7b9a1b30"
   },
   "p4_1024x600_cs2_fs1_desk_popovers": {
-    "music_desk_menu": "5eed564a94d9f149f33a817a5f37747b7abdfc140b98bac2ee6edff0b3fb046d",
+    "music_desk_menu": "fd78d358cbf74b9f977319e39f3e84f2115adba2556481738f68fa9e9adbb6fc",
     "popover_clock": "5dc26af216f92c3933e6d08269cc5e278388442199986e10c640d3f9d9416e27",
     "popover_clock_six": "7cda0174f51c912c7ccf55b095dbe82df7f8eb99c8ea8d43205c19e8a7c19cf5",
     "popover_control": "27d15cb54e2f3f0bce8428473fe8251890540281c0e11b4aee3fe4f5c7a356c4",
@@ -601,8 +601,9 @@
   "p4_1024x600_cs2_fs1_music": {
     "music_desk": "01303eafbec7ceb2aa8e460afe1755973d3fe306202d9d939e16a95be2313a1c",
     "music_desk_failed": "59115dacd705b7c1471a820851de448c6753df6875adba0c298b0c9d973d5ed3",
-    "music_desk_files": "08cc9bcc95029598ddc45dd17c556a9359e8341da2799f8c556b0dda89d292f9",
-    "music_desk_menu": "7e3a4c91b4396680156289e9f825bed8742ac4271fce8553c265afca276d9a00"
+    "music_desk_files": "620118adbfdf636cadcaeebb7a9266d1b9efc8d3a2bde46a32788ffaa8e5d98c",
+    "music_desk_menu": "7e3a4c91b4396680156289e9f825bed8742ac4271fce8553c265afca276d9a00",
+    "music_desk_now": "d5a396066f1b8d35d9fa817d34bf470250d67496e71fc36f87b90f359ee17f07"
   },
   "p4_1024x600_cs2_fs1_net": {
     "net_desk_lit": "3a99f4e1d7f506dc18c8105a056f3113d6f5a173eeb5d2de9fcc906abe1cb5fb",
@@ -1286,9 +1287,9 @@
     "music_files": "4b2fe02b7398d75e657136c7a1dc6cbcdcaaebc1da6aeee65e7869f9c2db5d0d",
     "music_files_empty": "7de4d66276d6e47b100ea21f2205ebce2b5f1b00a6b0f8003465b62dd3c7b7ba",
     "music_files_nosd": "8b8a10eb04409442762507b9a4f6e4b48bb069db174163ee3b74b2b7dc37bf01",
-    "music_now_failed": "e4685b525dbc006deb5f2aeede3b64e39d23c71ec78049d65dea6f59f5c5ce33",
-    "music_now_list": "355f3845f36e23bde7f1d722d1729b3b8743c84588a7ebbfd03059388cc8373a",
-    "music_now_radio": "6a0b9a255cca3cc7d47d6dd9587ed680f626764d9c57da3fcb2183226dd6399c",
+    "music_now_failed": "9aee8ed12d2018b4ddc4639c4ca046a51ded846208549cc22ef2c22407bbdffd",
+    "music_now_list": "03223750b0e05dbd1e894d4fdb400cb674d70359a3f80edc617c326eb8a6e920",
+    "music_now_radio": "0c62a567517cc101fb0260611004825a5a89a680faf5d8fe6f66b044d85898e0",
     "music_nowifi": "4dcb8ee7ff0b69107a99a69b90fa69d09be19339242012e6c9284b4a9489df0b",
     "music_radio": "73c75a4ebb5af617e37791a32d388eda31c047ac262c4043d84574a50fcee65b",
     "music_radio_connecting": "88bd210e8200c7d4bba83a65ad8a48dca1ab3054a4072535d461c5a317bfeda4"

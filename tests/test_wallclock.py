@@ -290,3 +290,45 @@ def test_a_certificate_s_start_date_reads_as_unix_time():
     for t in ((1970, 1, 1, 0, 0, 0), (2000, 2, 29, 12, 30, 5), (2026, 11, 9, 23, 59, 59),
               (2038, 1, 19, 3, 14, 8), (2100, 3, 1, 0, 0, 0)):
         assert lib.moy_clock_civil(*t) == calendar.timegm(t + (0, 0, 0)), t
+
+
+# -- a browser's page: the browser's zone ------------------------------------------------
+
+@pytest.mark.parametrize("minutes,tz,label", [
+    (0, "UTC0", "UTC"), (60, "<UTC+1>-1", "UTC+1"), (120, "<UTC+2>-2", "UTC+2"),
+    (-210, "<UTC-3:30>3:30", "UTC-3:30"), (345, "<UTC+5:45>-5:45", "UTC+5:45"),
+    (-480, "<UTC-8>8", "UTC-8")])
+def test_a_fixed_zone_is_its_minutes_east_all_year(minutes, tz, label):
+    assert wc.fixed(minutes) == tz
+    z = wc.parse(tz)
+    assert z is not None and z[1] == minutes * 60 and z[2] is None
+    assert wc.place(tz) == label
+
+
+def test_the_page_s_console_keeps_the_browser_s_time(tmp_path, monkeypatch):
+    """A browser's page says how far east of UTC its browser stands (the
+    `page` event's `tz`, minutes), and the bar's clock reads that zone: the
+    phone's 8:38 was the console's 07:37 before. Said again when summer
+    time turns, it moves. A zone chosen in Settings is the console's own
+    and stays."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                    "firmware", "web_runner"))
+    import page_link
+    ws = build_ws(tmp_path)
+    ws.page = page_link.PageLink()
+    bar = ws.bar_layer
+    _kernel(1)
+    monkeypatch.setattr(wc, "_now", lambda: _at(2026, 12, 22, 7, 37))
+    bar.clock_at = -1
+    assert bar.clock_text() == "07:37"
+    ws.page.heard(ws, {"tz": 60})
+    assert bar.clock_text() == "08:37" and ws.system.get("tz") is None, "followed, not kept"
+    ws.page.heard(ws, {"tz": 120})                  # summer time's turn
+    assert bar.clock_text() == "09:37"
+    ws.page.heard(ws, {"tz": -210})
+    assert bar.clock_text() == "04:07"
+    ws.toggles.set_time_zone(BELGRADE)              # chosen in Settings
+    ws.page.heard(ws, {"tz": -480})
+    assert wc.zone() == BELGRADE and bar.clock_text() == "08:37"

@@ -1012,8 +1012,13 @@ pair. Little-endian; every field is a byte but those named:
 | then | the rest | each record's coverage in record order: its box's pixels row-major at `bpp` bits, the first pixel in the high bits of its byte, a glyph starting on a byte, its pad bits 0 |
 
 A version 2 font decodes text as UTF-8: Latin-1 draws at its own byte, the
-byte map's symbols (`MOY_FONT_BYTE_MAP`: − ← → ↑ ↓ … • “ ” ‘ ’ – —) at `0x80`
-up, anything else and a malformed sequence at byte 0. Widths add the pairs.
+byte map's symbols and letters (`MOY_FONT_BYTE_MAP`: − ← → ↑ ↓ … • “ ” ‘ ’ – —,
+then Č č Ć ć Š š Ž ž Đ đ) at `0x80` up, anything else and a malformed
+sequence at byte 0. A letter and the combining mark after it draw as the one
+letter they make where the font has it (a name written decomposed, S and a
+caron, is Š), a mark that makes none and a zero-width codepoint draw
+nothing. Widths add the pairs: ASCII and the symbols kern, the accented
+letters do not.
 `moy_text`'s fitted text cuts with "…" in a version 2 font that covers it
 (`moy_text_cut_px`); petme128 and version 1 cut as they did.
 
@@ -1751,10 +1756,14 @@ bar as widgets — the X became its own widget so that a layout can place it,
 instead of riding inside the right zone, and a layout without it has the
 zone's back chevron (§8.7); `chips`, `text`, `spacer` and `separator` are new
 cells. A zone owner that declares `zone_need` -- the Editor, whose narrow bar
-is ten tap-floor squares -- takes the battery's room and then the Wi-Fi's on
-its own surface's bar wherever its zone is narrower than that, and the clock
-keeps its cell (`BarLayer._make_room`; owner, 2026-10-20: every Editor item on
-the Guition S3). Every widget is compact (L13): the tallest cell any of them needs is
+is ten tap-floor squares -- takes the status widgets' room on its own
+surface's bar wherever its zone is narrower than that, in `bar_layer._YIELD`'s
+order: the screens' indicator, the battery, the Wi-Fi and the control
+center's icon (`BarLayer._make_room`; owner, 2026-10-20: every Editor item on
+the Guition S3). A row still too narrow shares its zone, its cells narrower
+(below, the Editor's head row), and the clock gives its room last and for
+less: only to a row whose cells do not fit at their least widths
+(`zone_least`; owner, 2026-12-22, a bar 320 wide). Every widget is compact (L13): the tallest cell any of them needs is
 16 logical pixels, the clock's two lines on a side bar and an icon across a
 top bar, which is why §8.3 caps a bar at 32. There is no `home` widget: the HOME key is the way home (L11, L12). There is no `settings` widget: Settings is a row of the system menu
 (L0). The home's verbs ride in `zone` wherever a theme puts it, so D7's
@@ -2327,8 +2336,18 @@ the bar (runtime/editors/editor_ui.py, laid out by
 `uitree_editor.BarZone`): every label where the row holds them, the open
 tab on its plate; else icons with the open tab named where it fits at no
 gaps, on the theme's current mark as a pill in the mark's ink, as the home's
-bar tabs are (`EditorApp.draw_tab`); else icons alone; else the icons that
-fit beside a More whose menu holds the rest. The T-Deck's bar names the
+bar tabs are (`EditorApp.draw_tab`); else icons alone; else the cells share
+the zone, with no gap, each its width over their number: never wider than the
+band is tall, and never under `BarZone.LEAST_W` of it, the one width under
+the tap floor, which rests on a shared cell being the finger's across its
+whole width and wherever on the band the tap lands (owner, 2026-12-22: every
+item showing on the Guition S3 held upright and on a phone's page, whose
+320 px hold the seven tabs, undo, redo and Play so; no width is written, a
+wider bar's cells come back to their size by the same sum). Under that
+least width undo and redo go into a More's menu and the rest share again;
+then the tabs stand in a strip that scrolls sideways under a finger beside
+Play and the More, the open tab brought whole into it, and no tab goes into
+the menu while one fits. The T-Deck's bar names the
 open tab. On the desk's full-screen row the window's title shows whole or
 not at all (its icon alone), and where the row needs the title's slot the
 zone starts after that icon (`WindowedWM._row_start`).

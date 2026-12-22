@@ -441,7 +441,12 @@
     "small runtime.wifi_ui popover_page item Network 8 @p4_1024x600_fs1/desk_popovers",
     "small runtime.wifi_ui popover_page item Network 9 @p4_1024x600_fs1/desk_popovers",
     "small runtime.wifi_ui popover_page item Scan again @p4_1024x600_fs1/desk_popovers",
-    "small runtime.wifi_ui popover_page item Scan again @p4_1024x600_fs1/popovers"
+    "small runtime.wifi_ui popover_page item Scan again @p4_1024x600_fs1/popovers",
+    "small runtime.music_app build button louder @p4_1024x600_fs1/music",
+    "small runtime.music_app build button quieter @p4_1024x600_fs1/music",
+    "small runtime.music_app build slider pos @p4_1024x600_fs1/music",
+    "small runtime.music_app build slider vol @p4_1024x600_fs1/music",
+    "small runtime.music_app build slider pos @p4_1024x600_fs1/desk_popovers"
    ]
   },
   {

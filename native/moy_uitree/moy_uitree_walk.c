@@ -5162,8 +5162,9 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         int32_t hi = (int32_t)strtol(e->scratch.p + ha, NULL, 10);
         a1 = text(e, k, 0, model, row, &n1);
         over_for(e, k, model, row, c, &o, id);
-        if (N->lit & (NL_STEPS | NL_BLOCKS)) {
-            int32_t look = (N->lit & NL_BLOCKS) ? 2 : 1;     // look="blocks": the steps across the row
+        if (N->lit & (NL_STEPS | NL_BLOCKS | NL_SEEK)) {
+            // look="blocks": the steps across the row; "seek": the track across it
+            int32_t look = (N->lit & NL_SEEK) ? 3 : (N->lit & NL_BLOCKS) ? 2 : 1;
             moy_ui_over_put(&o, MOY_UI_OV_STEPS, &look);
         }
         int field = (N->lit & NL_FIELD) != 0;
@@ -5903,6 +5904,10 @@ static int32_t fixed_h(uit_t *e, int k)
         return (e->flags & UIT_F_DESK) ? 1 : e->fs;
     case UIT_NOTE:                      // a note in a foot: as tall as its lines (uit_frame measures it)
         return N->btn ? N->btn : h_row(e);
+    case UIT_SLIDER:                    // a seek bar: its own low row
+        if (N->lit & NL_SEEK)
+            return e->seek_row * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
+        break;
     case UIT_TOOLS:
         if ((N->lit & TL_LEND) || (N->parent != UIT_NONE && NODE(N->parent)->kind == UIT_PANE &&
                                    (e->flags & UIT_F_DESK)))
@@ -8301,6 +8306,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->fs = fs;
     e->input = input;
     e->taps = moy_ui_api_taps(c);
+    e->seek_row = moy_ui_api_seek_row(c);
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;

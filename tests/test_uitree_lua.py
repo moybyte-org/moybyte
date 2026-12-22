@@ -331,10 +331,11 @@ def test_a_slider_in_a_narrow_row_keeps_its_label(tmp_path):
 
 
 def test_a_link_shows_its_value_whole_or_not_at_all(tmp_path):
-    """A link's value too wide for the room its label leaves is left out,
-    not cut to an ellipsis, and so is one that would cut its label: the
-    row draws as it does with no value; one that fits beside the whole
-    label draws."""
+    """A link's value is never cut to an ellipsis. One that fits beside
+    the whole label draws; one within a third of the row draws too, and the
+    label is cut for it; a longer one that would cut the label, or one too
+    wide for the room the label leaves, is left out, and the row draws as
+    it does with no value."""
     from runtime import host_app
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
@@ -347,8 +348,8 @@ def test_a_link_shows_its_value_whole_or_not_at_all(tmp_path):
             '  end)\n'
             'end)\n')
     names = (("Long", "Cart info", "A title far too long for this"), ("None", "Cart info", ""),
-             ("Short", "Cart info", "Ab"), ("Crowd", "Cart informations", "Abc"),
-             ("Alone", "Cart informations", ""))
+             ("Short", "Cart info", "Ab"), ("Column", "Cart informations", "Abc"),
+             ("Crowd", "Cart informations", "Abcdefg"), ("Alone", "Cart informations", ""))
     for name, label, value in names:
         _cart(carts, name, body % (name, label, value))
     ws, drv, frame, open_cart = _console(carts)
@@ -363,6 +364,7 @@ def test_a_link_shows_its_value_whole_or_not_at_all(tmp_path):
         ws.spine.exit_to_caller()
     assert shots["Long"] == shots["None"]
     assert shots["Short"] != shots["None"]
+    assert shots["Column"] != shots["Alone"]
     assert shots["Crowd"] == shots["Alone"]
 
 

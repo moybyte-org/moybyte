@@ -8,6 +8,8 @@ Without one (a board) none of it shows."""
 import os
 import sys
 
+import pytest
+
 from ws_helpers import build_ws, make_drv
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "firmware", "web_runner"))
@@ -233,3 +235,188 @@ def test_the_volume_is_kept_for_the_pages_next_chime(tmp_path):
     ws.settings_layer.set_level("volume", 0)
     assert ws.page.drain() == [{"do": "keep", "key": "vol", "v": 3},
                                {"do": "keep", "key": "vol", "v": 0}]
+
+
+# -- the phone's own keyboard (console_osk.py, THE PHONE'S OWN KEYBOARD) --------------------
+
+def _phone(tmp_path):
+    """The upright phone's console on the Code tab, a finger its input, its
+    page one that brings the phone's keyboard."""
+    from runtime import ui_draw
+    ws = build_ws(tmp_path, sys_size=(320, 693), panel_diagonal_in=3.5)
+    drv = make_drv(ws)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    page = ws.page = page_link.PageLink()
+    page.heard(ws, {"keys": 1})
+    ws.launcher.sel = 0
+    ws.open_in_editor()
+    ws.text.set_menu_view("code")
+    ws.editor.set_text("\n".join("line %d" % i for i in range(1, 201)))
+    ws.input_used("touch")
+    assert ui_draw.input_kind() == "touch"
+    return ws, drv, page
+
+
+def _run(ws, drv, n=4):
+    for _ in range(n):
+        ws.page.type_step(ws)
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+
+
+@pytest.fixture
+def _keys_after():
+    yield
+    from runtime import layout_base, ui_draw
+    ui_draw.input_kind("keys")
+    ui_draw.keys_docked(False)
+    layout_base.dock_keys(0)
+
+
+def test_the_phone_s_keyboard_docks_its_room_and_draws_no_key(tmp_path, _keys_after):
+    """A finger's page: the console asks the page for the phone's keyboard
+    (the frame's `keys`) and docks nothing until the page says what it
+    covers; then its keyboard takes that room off the Code tab, with no key
+    of its own, the symbols' row and the status line right above it and the
+    caret's line in view."""
+    ws, drv, page = _phone(tmp_path)
+    ed = ws.editor
+    view = ws.layer_of("code").page.view
+    _run(ws, drv)
+    osk = ws.osk
+    assert osk.asks and not osk.shown, "asked for, and nothing docked before its height"
+    k = page.keys(ws)
+    assert k[:3] == [1, "code", "enter"] and k[3:] == [0, 0, 320, 693], k
+    assert page.keys_turned(ws) == k and page.keys_turned(ws) is None, "said once a change"
+    tall = view("code")[8]
+    ed.row, ed.col = tall - 2, 0
+    _run(ws, drv, 2)
+    page.heard(ws, {"kb": 290})
+    _run(ws, drv)
+    assert osk.shown and osk.sys and osk.rect == (0, 693 - 290, 320, 290) and osk.keys == []
+    rows = view("code")[8]
+    assert rows < tall and ed.top <= ed.row < ed.top + rows, (ed.top, ed.row, rows)
+    assert page.keys(ws)[3:] == [0, 0, 320, 693 - 290]
+    assert not osk.handle_pointer(160, 600, True), "no key of ours under the phone's"
+    page.heard(ws, {"kb": 250})             # a suggestion row went: docked again at its height
+    _run(ws, drv)
+    assert osk.shown and osk.rect[3] == 250
+    # the person closes the phone's keyboard: the console's Hide, until a tap
+    page.heard(ws, {"kb": -1})
+    _run(ws, drv)
+    assert not osk.shown and osk.hidden and page.keys(ws)[0] == 0
+    assert view("code")[8] == tall
+    osk.tapped()
+    _run(ws, drv)
+    assert osk.asks and page.keys(ws)[0] == 1 and not osk.shown
+
+
+def test_the_phone_s_keyboard_types_as_edits(tmp_path, _keys_after):
+    """Swipe typing, a correction and a held Backspace arrive as characters
+    taken back and text; they type through the console's keyboard's own
+    source, so the keyboard stays and no physical keyboard is seen."""
+    ws, drv, page = _phone(tmp_path)
+    ed = ws.editor
+    ed.set_text("")
+    page.heard(ws, {"kb": 290})
+    _run(ws, drv)
+    page.heard(ws, {"typed": [0, "teh quick"]})         # a swiped pair of words
+    _run(ws, drv, 30)
+    assert ed.lines[0] == "teh quick"
+    page.heard(ws, {"typed": [9, "the quick "]})        # the correction over them
+    _run(ws, drv, 60)
+    assert ed.lines[0] == "the quick "
+    page.heard(ws, {"typed": [0, "caf\u00e9 \U0001F600\n"]})    # past ASCII: left out, cleanly
+    _run(ws, drv, 20)
+    assert ed.lines[:2] == ["the quick caf ", ""], ed.lines[:2]
+    page.heard(ws, {"typed": [3, ""]})                  # a held Backspace: over the line break too
+    _run(ws, drv, 20)
+    assert not page._typed, "all of it typed"
+    assert ed.lines[0] == "the quick ca" and len(ed.lines) == 1
+    assert ws.osk.shown and ws.osk.sys and not ws.osk.keys_seen
+
+
+def test_the_console_s_own_keys_stand_in_for_the_phone_s(tmp_path, _keys_after):
+    """Never no keyboard: a page that could not bring the phone's says so
+    and Moybyte's keys dock meanwhile, a tap above them still the page's to
+    try again with; Settings' switch chooses them for good; and a physical
+    keyboard puts both away."""
+    ws, drv, page = _phone(tmp_path)
+    osk = ws.osk
+    _run(ws, drv)
+    page.heard(ws, {"kb": -2})
+    _run(ws, drv)
+    assert osk.shown and not osk.sys and osk.keys, "Moybyte's keys meanwhile"
+    k = page.keys(ws)
+    assert k[0] == 1 and k[6] == osk.rect[1], ("a tap above them means typing", k)
+    page.heard(ws, {"kb": 300})             # the tap's own focus brought it
+    _run(ws, drv)
+    assert osk.shown and osk.sys and osk.rect[3] == 300
+    ws.toggles.set_phone_keys(False)
+    _run(ws, drv)
+    assert osk.shown and not osk.sys and page.keys(ws) is None, "the switch: Moybyte's keys"
+    assert ws.system.get("phone_keys") is False
+    ws.toggles.set_phone_keys(True)
+    _run(ws, drv)
+    assert osk.sys
+    osk.keys_used()
+    _run(ws, drv)
+    assert not osk.shown and page.keys(ws) is None
+
+
+def test_a_field_s_kind_reaches_the_phone_s_keyboard(tmp_path, _keys_after):
+    """Code gets no correction and a field prose: the frame's `keys` names
+    the kind and what Enter does. A page that comes to bring the phone's
+    keyboard takes the console's own keys' place."""
+    from test_osk import _name_field
+    ws, drv = _name_field(tmp_path)
+    assert ws.osk.shown and ws.osk.keys
+    page = ws.page = page_link.PageLink()
+    assert page.keys(ws) is None, "a page that brings no keyboard"
+    page.heard(ws, {"keys": 1})
+    _run(ws, drv)
+    k = page.keys(ws)
+    assert k is not None and k[:3] == [1, "text", "done"], k
+    assert not ws.osk.shown, "its height is not said yet"
+
+
+def test_the_page_s_keyboard_block_shares_no_name_with_the_rest_of_the_page():
+    """The page's scripts are one global scope: a name the keyboard block
+    declares again takes the other's value (its ask was once named as the
+    stored keys' localStorage key is, and never opened a keyboard)."""
+    import re
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "firmware", "web_runner")
+    core = open(os.path.join(root, "page_core.html"), encoding="utf-8").read()
+    tail = open(os.path.join(root, "page_tail.js"), encoding="utf-8").read()
+    a = core.index("// THE PHONE'S KEYBOARD (console_osk.py")
+    b = core.index('cv.addEventListener("keyup"', a)
+    block, rest = core[a:b], core[:a] + core[b:] + tail
+
+    def top(src):
+        """The names the block declares at its top level: its `var`s and
+        its functions outside any brace."""
+        out, depth, at = set(), 0, 0
+        for m in re.finditer(r"[{}]|\bvar ([^;]*);|\bfunction (\w+)\(", src):
+            if m.group(0) == "{":
+                depth += 1
+            elif m.group(0) == "}":
+                depth -= 1
+            elif depth == 0 and m.group(2):
+                out.add(m.group(2))
+            elif depth == 0:
+                decl = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]|\([^()]*\)", "0", m.group(1))
+                out.update(re.findall(r"(?:^|,)\s*(\w+)\s*(?==|,|$)", decl))
+                depth += m.group(0).count("{") - m.group(0).count("}")
+        return out
+
+    def names(src):
+        out = set(re.findall(r"\bfunction (\w+)\(", src))
+        for decl in re.findall(r"\bvar ([^;]*);", src):
+            out.update(re.findall(r"(?:^|,)\s*(\w+)\s*(?==|,|$)",
+                                  re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]|\([^()]*\)", "0", decl)))
+        return out
+    mine = top(block)
+    assert {"KBK", "KB", "KB_KIND", "kbInp", "kbKeys", "kbOpen"} <= mine, mine
+    assert all(n.lower().startswith("kb") for n in mine), sorted(mine)
+    assert not mine & names(rest), sorted(mine & names(rest))

@@ -17,6 +17,10 @@ known, and the time of day in the console's time zone.
                     M10.5.0/3"); False, and UTC kept, for one that does not
                     parse
   zone()            the TZ string in force
+  fixed(minutes)    the TZ string of a zone that many minutes east of UTC
+                    all year: what a host that knows only its machine's
+                    offset now sets (the browser's page, which says it
+                    again when its summer time turns)
   set_server(name)  the NTP server the board's next sync asks (None: the
                     kernel's default, pool.ntp.org)
   ZONES             the zones the Settings picker names: (place, TZ string)
@@ -275,6 +279,16 @@ def place(tz):
             return name
     z = parse(tz)
     return z[0] if z is not None else "UTC"
+
+
+def fixed(minutes):
+    """The TZ string of the zone `minutes` east of UTC with no summer time,
+    named as the picker labels it (`<UTC+1>-1`, `<UTC-3:30>3:30`)."""
+    if not minutes:
+        return UTC
+    a = -minutes if minutes < 0 else minutes
+    west = "%s%d%s" % ("" if minutes < 0 else "-", a // 60, (":%02d" % (a % 60)) if a % 60 else "")
+    return "<%s>%s" % (utc_label(minutes * 60), west)
 
 
 def utc_label(east):
