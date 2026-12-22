@@ -60,6 +60,10 @@ static int vrow_h(const moy_ui_ctx_t *c) {
     return c->tap && h < MOY_UI_TAP_ROW ? MOY_UI_TAP_ROW : h;
 }
 
+int moy_ui_api_seek_row(const moy_ui_ctx_t *c) {
+    return c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
+}
+
 int mua_inside(moy_ui_box_t b, int x, int y) {
     return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
 }
@@ -4370,7 +4374,7 @@ int32_t moy_ui_api_slider(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         hi = t;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, o->steps == 3 ? MOY_UI_SEEK_ROW * c->fs : vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, o->steps == 3 ? moy_ui_api_seek_row(c) * c->fs : vrow_h(c), &stacked);
     uint32_t id = mua_id_of(c, o, label);
     int st = mua_vrow_stop(c, id, b, STOP_KEEP_LR, o, label);
     if ((st & MOY_UI_ST_FOCUS) && c->step_x) {

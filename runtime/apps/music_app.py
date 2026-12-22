@@ -1205,11 +1205,11 @@ def _seek():
 
 
 def _now():
-    """Now playing on a 12 px grid, its block centred: the head, a file's
+    """Now playing in rows, its block centred: the head, a file's
     bar, the transport on a 1:2:1 + 1 grid, the volume. Its keys are the
     page's own: Enter plays, pauses or tries again, Q E step, W S the
     volume, A D seek a file, M goes to the list."""
-    with ui.split("col", sizes=(72, 24, 36, 28, "1*"), gap=8, pad=8):
+    with ui.split("col", sizes=(72, 30, 36, 28, "1*"), gap=6, pad=8):
         ui.canvas("head", draw_now)
         with ui.grid(1, 1, gap=0):      # its cell kept where a station hides it
             _seek()

@@ -1810,6 +1810,8 @@ int moy_ui_api_moved(const moy_ui_ctx_t *c);
 // tap's count in its run on that stop -- 1 a single tap, 2 a double click's
 // second.
 int moy_ui_api_taps(const moy_ui_ctx_t *c);
+// A seek bar's row in units of the scale: the desk's, a finger's under the tap floor, or plain.
+int moy_ui_api_seek_row(const moy_ui_ctx_t *c);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame

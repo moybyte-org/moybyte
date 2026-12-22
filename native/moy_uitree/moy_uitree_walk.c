@@ -5906,7 +5906,7 @@ static int32_t fixed_h(uit_t *e, int k)
         return N->btn ? N->btn : h_row(e);
     case UIT_SLIDER:                    // a seek bar: its own low row
         if (N->lit & NL_SEEK)
-            return MOY_UI_SEEK_ROW * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
+            return e->seek_row * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
         break;
     case UIT_TOOLS:
         if ((N->lit & TL_LEND) || (N->parent != UIT_NONE && NODE(N->parent)->kind == UIT_PANE &&
@@ -8306,6 +8306,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->fs = fs;
     e->input = input;
     e->taps = moy_ui_api_taps(c);
+    e->seek_row = moy_ui_api_seek_row(c);
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;

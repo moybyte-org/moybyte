@@ -959,8 +959,11 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
        MOY_UI_ON_CARD = 128 };
 #define MOY_UI_TAP_ROW 36
 // A seek bar's row (a slider's steps 3), at the scale: its 9 unit knob and room to aim
-// at it, lower than the value rows it stands among.
+// at it, lower than the value rows it stands among; a desk's slider's height, and a
+// finger's under the board's tap floor (moy_ui_api_seek_row).
 #define MOY_UI_SEEK_ROW 24
+#define MOY_UI_SEEK_ROW_DESK 28
+#define MOY_UI_SEEK_ROW_TAP 32
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's
 // editor handle holds them), so no stop holds focus.
 #define MOY_UI_ELSEWHERE 4

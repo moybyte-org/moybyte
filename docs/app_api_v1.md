@@ -270,8 +270,8 @@ cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
 `RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
 binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 `modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
-SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`. A console
-built before a level reads a cart that needs it as needing a newer firmware.
+SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
+slider's `look="seek"`. A console built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
 that has everything it uses; a cart that names none needs the lowest, 1. A

@@ -12,6 +12,7 @@
 // chip and a companion's alike. A Zero (MOY_NET_WIFI_OWN) launches into no such
 // pages and keeps ESP-IDF's own.
 
+#include "moy_cold.h"
 #include "moy_rxref.h"
 
 #include "moy_kmem.h"

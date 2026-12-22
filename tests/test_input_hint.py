@@ -134,12 +134,12 @@ def test_seed_system_carts_have_a_bumped_version_and_declared_kinds_match_their_
 
 def test_the_page_draws_no_controls_and_carries_no_hint():
     """A phone's controls are the console's touch pad and keyboard, drawn in
-    the canvas (#466): the page has no pad, no keyboard summon and no input
+    the canvas (#466): the page has no pad and no input
     hint to gate them on (`TouchPad.buttons` reads the cart's)."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     text = open(os.path.join(root, "firmware", "web_runner", "page_core.html"),
                 encoding="utf-8").read()
-    for gone in ("id=ctl", "id=joy", "id=kbin", "applyInputHint", "syncCtl", "padPlace"):
+    for gone in ("id=ctl", "id=joy", "applyInputHint", "syncCtl", "padPlace"):
         assert gone not in text, gone
     boot = open(os.path.join(root, "firmware", "web_runner", "web_boot.py"),
                 encoding="utf-8").read()

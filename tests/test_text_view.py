@@ -349,6 +349,7 @@ def _session(p):
     p.held_key(moy_input.KEY_UP, 12)
     if not p.windowed:
         _fling(p)                               # a drag scrolls, its release coasts
+        p.run("ws.editor.row, ws.editor.col = 11, 13; ws.mark_dirty()")     # ...the caret left behind
     p.held_key(_BS, 10)                         # Backspace held
     p.key(moy_input.KEY_DOWN, mods=moy_input.SHIFT)     # a selection
     p.key(moy_input.KEY_DOWN, mods=moy_input.SHIFT)

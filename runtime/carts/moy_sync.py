@@ -682,6 +682,7 @@ SYSTEM_KEYS = {
     "diag_sd": (LOCAL, None),
     "usb_pad": (LOCAL, None),       # this console's USB port; never kept, every start OFF
     "boot_anim": (LOCAL, None),     # this console's own start, kept where it reads it
+    "phone_keys": (LOCAL, None),    # this browser's keyboard, asked where a phone types
     "use_card": (BOARD, None),      # this board's slot, kept in its NVS, never in the rows
     "app_guard": (LOCAL, None),
     "wallpaper_guard": (LOCAL, None),

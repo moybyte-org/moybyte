@@ -397,7 +397,7 @@
     "web_console": "16d8f04ea14ecfbe18dda0f33e7eeb571643d5922cba824a4c349f0f7b9a1b30"
   },
   "p4_1024x600_cs2_fs1_desk_popovers": {
-    "music_desk_menu": "979dd8f0834c1558133bd46e942afe2a770a53cd968cf66ea6694d25e20c4995",
+    "music_desk_menu": "fd78d358cbf74b9f977319e39f3e84f2115adba2556481738f68fa9e9adbb6fc",
     "popover_clock": "5dc26af216f92c3933e6d08269cc5e278388442199986e10c640d3f9d9416e27",
     "popover_clock_six": "7cda0174f51c912c7ccf55b095dbe82df7f8eb99c8ea8d43205c19e8a7c19cf5",
     "popover_control": "27d15cb54e2f3f0bce8428473fe8251890540281c0e11b4aee3fe4f5c7a356c4",
@@ -601,9 +601,9 @@
   "p4_1024x600_cs2_fs1_music": {
     "music_desk": "01303eafbec7ceb2aa8e460afe1755973d3fe306202d9d939e16a95be2313a1c",
     "music_desk_failed": "59115dacd705b7c1471a820851de448c6753df6875adba0c298b0c9d973d5ed3",
-    "music_desk_files": "a1f4788a9de6b1d05d0d74961b5c7461a6cdbe205b9c07e4763acb2d11d9bccc",
+    "music_desk_files": "620118adbfdf636cadcaeebb7a9266d1b9efc8d3a2bde46a32788ffaa8e5d98c",
     "music_desk_menu": "7e3a4c91b4396680156289e9f825bed8742ac4271fce8553c265afca276d9a00",
-    "music_desk_now": "b983c5b6c2c439ba96a5da439e069fe28f173da3ccfefd5c1a4242ae10923758"
+    "music_desk_now": "d5a396066f1b8d35d9fa817d34bf470250d67496e71fc36f87b90f359ee17f07"
   },
   "p4_1024x600_cs2_fs1_net": {
     "net_desk_lit": "3a99f4e1d7f506dc18c8105a056f3113d6f5a173eeb5d2de9fcc906abe1cb5fb",
@@ -1287,9 +1287,9 @@
     "music_files": "4b2fe02b7398d75e657136c7a1dc6cbcdcaaebc1da6aeee65e7869f9c2db5d0d",
     "music_files_empty": "7de4d66276d6e47b100ea21f2205ebce2b5f1b00a6b0f8003465b62dd3c7b7ba",
     "music_files_nosd": "8b8a10eb04409442762507b9a4f6e4b48bb069db174163ee3b74b2b7dc37bf01",
-    "music_now_failed": "abb875358e0eb773f38917c34dc3104016b30d7ae5417ba9d7774d2d3178acb6",
-    "music_now_list": "304cdb17a46835a0ed8f4fe1ba88a061329edefec2d2e5a6dc455807f14a95ae",
-    "music_now_radio": "c68970d1c9a44abc2d907aa5d742556690ba6ef80f6de3e96543de00eccce58e",
+    "music_now_failed": "9aee8ed12d2018b4ddc4639c4ca046a51ded846208549cc22ef2c22407bbdffd",
+    "music_now_list": "03223750b0e05dbd1e894d4fdb400cb674d70359a3f80edc617c326eb8a6e920",
+    "music_now_radio": "0c62a567517cc101fb0260611004825a5a89a680faf5d8fe6f66b044d85898e0",
     "music_nowifi": "4dcb8ee7ff0b69107a99a69b90fa69d09be19339242012e6c9284b4a9489df0b",
     "music_radio": "73c75a4ebb5af617e37791a32d388eda31c047ac262c4043d84574a50fcee65b",
     "music_radio_connecting": "88bd210e8200c7d4bba83a65ad8a48dca1ab3054a4072535d461c5a317bfeda4"
