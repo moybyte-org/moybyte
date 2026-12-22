@@ -78,6 +78,9 @@ moybyte_patch_p4_usb_fsls_only
 #     lib says why).
 moybyte_patch_p4_usb_hcd_buffer_flash
 
+# The USB host's reset recovery behind a hub (the lib says why).
+moybyte_patch_usb_ext_port_recovery
+
 # 2c) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd

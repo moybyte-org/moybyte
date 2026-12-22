@@ -161,6 +161,19 @@ moybyte_patch_p4_usb_fsls_only() {
   fi
 }
 
+# The USB host's reset recovery behind a hub (every board with a USB host,
+# marker-guarded like the ones above). ESP-IDF counts a hub port's recovery
+# delay from its reset's request, not from the reset's end, so a device that
+# needs its recovery is asked for its descriptor too soon and fails (fixed in
+# esp-usb 1.7.0, espressif/esp-usb issue 687; ESP-IDF's own copy has not).
+moybyte_patch_usb_ext_port_recovery() {
+  local f="${IDF_DIR}/components/usb/ext_port.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the reset recovery runs from the reset's end" "${f}"; then
+    echo "== applying USB hub port reset recovery patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/usb_ext_port_reset_recovery.patch"
+  fi
+}
+
 # The ESP32-P4 USB host's buffer fill and exec out of IRAM (the P4 boards
 # with a USB host, marker-guarded like the ones above). ESP-IDF marks the
 # host controller driver's _buffer_fill and _buffer_exec IRAM_ATTR, but their
@@ -274,4 +287,5 @@ moybyte_idf_patches() {
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_usb_fsls_only
   moybyte_patch_p4_usb_hcd_buffer_flash
+  moybyte_patch_usb_ext_port_recovery
 }

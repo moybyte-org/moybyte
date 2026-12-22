@@ -153,6 +153,9 @@ moybyte_patch_gc_ptr_bounds
 # driver's buffer fill from flash. This board is an ESP32-C3, with no USB
 # host.
 
+# DECLINED moybyte_patch_usb_ext_port_recovery -- the USB host's reset
+# recovery behind a hub. This board has no USB host.
+
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared]) with the web
 #    blob generated INTO the staged copy, the shared Python modules (board.toml
