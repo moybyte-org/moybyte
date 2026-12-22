@@ -6,7 +6,7 @@
 //                      table_high, rows, rows_high, refused, over,
 //                      cache_refused, drops, drop_bytes, strays, stale,
 //                      caches, cache_bytes, posts, reserved, runs,
-//                      reserve, step)
+//                      reserve, step, spare_bytes, spare_pages)
 //   held(kind)         a kind's rows: their blocks and charges, in bytes
 //   why()              the last refusal, with its fix
 //   kind_name(kind)

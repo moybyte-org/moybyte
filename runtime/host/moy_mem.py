@@ -42,6 +42,7 @@ _HAND = (
     ("moy_mem_host_fake_scatter", [_U32], None),
     ("moy_mem_host_fake_front", [_U32], None),
     ("moy_mem_host_fake_read", [ctypes.POINTER(_U32 * 5)], None),
+    ("moy_mem_host_block", [_P, ctypes.POINTER(_U32 * 2)], _I),
     ("moy_mem_row", [_U8, ctypes.c_char_p], _U32),
     ("moy_mem_kind_row", [_U8], _U32),
     ("moy_mem_end", [_U32], _I),
@@ -220,6 +221,13 @@ _DROP = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
 @_DROP
 def _raw_dropped(ctx):
     _SEEN.append(ctx)
+
+
+def fake_block(p):
+    """(bytes, spare) of the booked block at `p` as moy_mem_each gives it,
+    None where there is none."""
+    out = (_U32 * 2)()
+    return (out[0], bool(out[1])) if _hand().moy_mem_host_block(p, ctypes.byref(out)) else None
 
 
 def cache_raw(order, n, flags=0x02):

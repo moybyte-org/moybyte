@@ -721,6 +721,8 @@ def baseline(records, rec, name, accepts=()):
         m = (r.get("metrics") or {}).get(name)
         if m is None and name.startswith("drift "):
             m = _drift_reading(r, name)
+        if m is not None and name.startswith(END):
+            m = _end_reading(r, name, m)
         if m is None:
             continue
         seen += 1
@@ -1038,6 +1040,51 @@ def room_metrics(line):
     return out
 
 
+# THE SPARE: the ledger's caches nobody holds, which a take that needs the
+# room drops (native/moy_kernel/moy_mem.h, THE CACHES). PSRAM they hold counts
+# as free wherever free is judged: the drift (tools/perf_drift.py), the end's
+# free and room (end_metrics; the room by the whole pages among them) and the
+# residue. A held cache, and a cache made a block of a row again, is memory
+# in use.
+SPARE = {"heap psram free": "ledger spare", "heap psram room": "ledger spare pages"}
+
+
+def spared(free, spare):
+    """`free` KiB with the `spare` KiB counted free; None stays None."""
+    return None if free is None else round(free + (spare or 0.0), 2)
+
+
+def spare_of(read, prefix="", name="ledger spare"):
+    """The spare KiB `read(name)` gives, or all its caches' where the image
+    or the record is from before the ledger told the held ones apart."""
+    v = read(prefix + name)
+    return read(prefix + "ledger caches") if v is None else v
+
+
+def end_metrics(metrics, names):
+    """{"end <name>": metric} of `names` from the end probe's metrics, PSRAM's
+    free and room with THE SPARE."""
+    def value(name):
+        return (metrics.get(name) or {}).get("value")
+    out = {}
+    for name in names:
+        if name in metrics:
+            m = out[END + name] = dict(metrics[name])
+            if name in SPARE:
+                m["value"] = spared(m["value"], spare_of(value, name=SPARE[name]))
+    return out
+
+
+def _end_reading(r, name, m):
+    """An `end ` metric of record `r`, with THE SPARE where the record is
+    from before end_metrics counted it."""
+    got = r.get("metrics") or {}
+    if name[len(END):] not in SPARE or "session ledger spare" in got:
+        return m
+    return dict(m, value=spared(m.get("value"),
+                                (got.get("session ledger caches") or {}).get("value")))
+
+
 def _fields(line, head):
     """{key: int or None} of a `HEAD k=v ...` line ("-" None), or None for a
     line that is not one or says `HEAD -`."""
@@ -1158,16 +1205,17 @@ def kmem_metrics(read):
 
 
 def census(sites, names):
-    """{function: [bytes, blocks]} of kalloc_sites rows, each site named by
-    `names` ({ra: function}; the address in hex where it names none), the
-    sites of one function summed."""
+    """{function: [bytes, blocks, spare bytes]} of kalloc_sites rows, each
+    site named by `names` ({ra: function}; the address in hex where it names
+    none), the sites of one function summed."""
     out = {}
-    for ra, n, blocks in sites:
+    for ra, n, blocks, spare in sites:
         name = names.get(ra)
         key = name if name and name != "??" else "%x" % ra
-        row = out.setdefault(key, [0, 0])
+        row = out.setdefault(key, [0, 0, 0])
         row[0] += n
         row[1] += blocks
+        row[2] += spare
     return out
 
 
@@ -1202,10 +1250,14 @@ RESIDUE_RULED = {"gc_try_add_heap": "heap gc held (tools/perf_drift.py)"}
 
 
 def residue(start, end):
-    """The functions whose census bytes grew from `start` to `end` (a site
-    the start lacks grew from nothing), sorted, less RESIDUE_RULED's."""
-    return sorted(k for k, (n, _b) in end.items()
-                  if k not in RESIDUE_RULED and n > (start.get(k) or (0, 0))[0])
+    """The functions whose census bytes, THE SPARE's left out, grew from
+    `start` to `end` (a site the start lacks grew from nothing), sorted, less
+    RESIDUE_RULED's."""
+    def kept(sites, k):
+        n, _blocks, spare = sites.get(k) or (0, 0, 0)
+        return n - spare
+    return sorted(k for k in end
+                  if k not in RESIDUE_RULED and kept(end, k) > kept(start, k))
 
 
 def residue_verdict(found, pinned):
@@ -1222,8 +1274,7 @@ def residue_verdict(found, pinned):
 # last read; each gates LOWER against the board's history
 # (native/moy_kernel/memory_budget.md section 7). The block table's high-water
 # mark is information, for sizing the table from data, and so are the bytes
-# the ledger's caches hold now, which the drift counts as free room
-# (tools/perf_drift.py).
+# the ledger's caches hold now and THE SPARE ones among them.
 LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
                ("ledger drops", "drops", "count", True),
@@ -1231,6 +1282,8 @@ LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger stale", "stale", "count", True),
                ("ledger table high", "table_high", "count", False),
                ("ledger caches", "cache_bytes", "KiB", False),
+               ("ledger spare", "spare_bytes", "KiB", False),
+               ("ledger spare pages", "spare_pages", "KiB", False),
                ("gc grow stall", "grow_us", "us", True),
                ("gc grow stall longest", "grow_max_us", "us", True))
 

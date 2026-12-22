@@ -519,6 +519,58 @@ def test_a_cache_of_pages_counts_what_its_runs_hold_beside_its_bytes(s3_line):
     mm.fake_pages(0)
 
 
+SPARE_BYTES, SPARE_PAGES = 21, 22
+
+
+def test_the_spare_is_the_caches_a_take_would_drop_and_no_other_block(s3_line):
+    """What the drift, the end's free and room, and the residue count as free
+    (tools/perf_pass.py, THE SPARE): a held cache is not in it, nor a cache
+    made a row's block again, and the drops give back exactly it."""
+    mm.fake_pages(256 * KIB)
+    flat, page = mm.cache_raw(mm.STAMP, 100 * KIB), \
+        mm.cache_raw(mm.SNAPSHOT, 600 * KIB, flags=mm.KMEM_PSRAM | mm.KMEM_PAGES)
+    held, kept = mm.cache_raw(mm.HELD_PAGE, 300 * KIB), mm.cache_raw(mm.STRIP, 40 * KIB)
+    mm.hold(held)
+    assert mm.uncache(kept, mm.kind_row(mm.BUFS)) == mm.OK
+    st = mm.stats()
+    assert st[SPARE_BYTES] == 700 * KIB and st[SPARE_PAGES] == 600 * KIB
+    assert st[CACHE_BYTES] == 1000 * KIB, "the held one is a cache still"
+    assert [mm.fake_block(p)[1] for p in (flat, page, held, kept)] == [True, True, False, False]
+    free = st[0]
+    while mm.drop(8 * MIB - 1 * MIB, True):
+        pass
+    assert mm.stats()[0] == free + 700 * KIB and mm.stats()[SPARE_BYTES] == 0
+    assert mm.cached(held) and mm.fake_block(kept) == (40 * KIB, False)
+    mm.unhold(held)
+    assert mm.stats()[SPARE_BYTES] == 300 * KIB
+    mm.give(held)
+    mm.give(kept)
+    mm.fake_pages(0)
+
+
+def _census(site, p):
+    """The census of `site`, which asked for the block at `p` alone, from
+    the row a board's kalloc_sites gives of it."""
+    import perf_pass as pp
+    n, spare = mm.fake_block(p)
+    return pp.census([(1, n, 1, n if spare else 0)], {1: site})
+
+
+def test_a_cache_left_is_no_residue_until_somebody_holds_it(s3_line):
+    import perf_pass as pp
+    p = mm.cache_raw(mm.SNAPSHOT, 200 * KIB)
+    assert pp.residue({}, _census("px_cache", p)) == []
+    mm.hold(p)
+    assert pp.residue({}, _census("px_cache", p)) == ["px_cache"]
+    mm.unhold(p)
+    assert mm.uncache(p, mm.kind_row(mm.GLASS)) == mm.OK
+    assert pp.residue({}, _census("px_cache", p)) == ["px_cache"]
+    mm.give(p)
+    q = mm.take(mm.kind_row(mm.BUFS), 5000)
+    assert pp.residue({}, _census("mem_buf", q)) == ["mem_buf"]
+    mm.give(q)
+
+
 def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
     filler = _down_to(KEEP + 3 * STEP)
     mm.fake_largest(STEP + 64 * KIB)

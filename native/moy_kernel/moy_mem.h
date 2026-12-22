@@ -177,6 +177,7 @@ typedef struct {
     uintptr_t addr;
     uint32_t bytes, ra;
     uint32_t row;               // its row's handle, 0 for an internal block
+    bool spare;                 // a cache nobody holds: the ledger may drop it
 } moy_mem_block_t;
 
 typedef struct {
@@ -199,6 +200,9 @@ typedef struct {
     uint32_t runs;              // rows that reserve now (THE RUNS)
     uint32_t reserve;           // the reserve now: the desk's figure, or the lent one and the runs'
     uint32_t step;              // the heap's growth step, which a cache leaves above the reserve
+    // What the drops could give back now: of `cache_bytes`, the caches nobody
+    // holds, and those of them made of pages, which come back as whole ones.
+    uint32_t spare_bytes, spare_pages;
 } moy_mem_stats_t;
 
 // The ledger made over `ops` with a block table of `entries` (0: none, a

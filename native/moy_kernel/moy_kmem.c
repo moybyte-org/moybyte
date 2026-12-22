@@ -62,10 +62,11 @@ static void site_add(const moy_mem_block_t *b, void *ctx) {
         if (s->k == s->max) {
             return;
         }
-        s->out[s->k++] = (moy_kmem_site_t){ b->ra, 0, 0 };
+        s->out[s->k++] = (moy_kmem_site_t){ b->ra, 0, 0, 0 };
     }
     s->out[j].bytes += b->bytes;
     s->out[j].blocks++;
+    s->out[j].spare += b->spare ? b->bytes : 0u;
 }
 
 int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram) {

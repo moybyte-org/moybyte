@@ -750,7 +750,7 @@ def _print_sites(a, sites):
     names, why = prof_sample.site_names(boards()[a.board], [r[0] for r in sites])
     if why:
         print("  (no symbols: %s)" % why)
-    for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
+    for ra, n, blocks in sorted((r[:3] for r in sites), key=lambda r: -r[1]):
         print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or "%x" % ra))
 
 

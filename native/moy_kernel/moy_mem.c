@@ -1308,8 +1308,13 @@ void moy_mem_stats(moy_mem_stats_t *out) {
             const cache_t *k = &M.caches[c];
             size_t held = k->paged && M.ops->held != NULL
                 ? M.ops->held((const void *)k->p, k->n) : k->n;
+            uint32_t n = (uint32_t)(held > k->n ? held : k->n);
             out->caches++;
-            out->cache_bytes += (uint32_t)(held > k->n ? held : k->n);
+            out->cache_bytes += n;
+            if (k->holds == 0u) {
+                out->spare_bytes += n;
+                out->spare_pages += k->paged ? n : 0u;
+            }
         }
     }
     out->reserved = (uint32_t)reserved(0u);
@@ -1330,8 +1335,9 @@ void moy_mem_each(void (*fn)(const moy_mem_block_t *b, void *ctx), void *ctx) {
             continue;
         }
         uint32_t i = ROW_OF(e->nr);
-        moy_mem_block_t b = { e->p, BYTES_OF(e->nr), e->ra,
-                              i != 0u ? handle_of(i) : 0u };
+        uint32_t c = i != 0u && M.rows[i].kind == MOY_MEM_CACHE ? cache_slot(e->p) : UINT32_MAX;
+        moy_mem_block_t b = { e->p, BYTES_OF(e->nr), e->ra, i != 0u ? handle_of(i) : 0u,
+                              c != UINT32_MAX && M.caches[c].holds == 0u };
         fn(&b, ctx);
     }
     unlock();

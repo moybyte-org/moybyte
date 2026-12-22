@@ -121,9 +121,10 @@ static inline bool moy_kmem_route(size_t n, moy_life_t life, unsigned flags) {
 #endif
 
 // One code site's internal SRAM (or booked PSRAM blocks) from this allocator:
-// `ra` the return address of its call, its bytes and blocks.
+// `ra` the return address of its call, its bytes and blocks, and those of the
+// bytes in caches nobody holds, which the ledger may drop.
 typedef struct {
-    uint32_t ra, bytes, blocks;
+    uint32_t ra, bytes, blocks, spare;
 } moy_kmem_site_t;
 
 // One block THE MARK's table keeps: the return address of its call, its

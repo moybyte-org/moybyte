@@ -297,8 +297,7 @@ def end_probe(board):
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
-    perf.RUN.metrics.update({perf_pass.END + name: dict(st.metrics[name])
-                             for name in perf_pass.ROOM_END + KMEM_END if name in st.metrics})
+    perf.RUN.metrics.update(perf_pass.end_metrics(st.metrics, perf_pass.ROOM_END + KMEM_END))
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
@@ -485,7 +484,7 @@ def test_perf_drift_residue_sites_only_shrink(end_probe):
         pytest.skip("no symbols for this board's image: %s"
                     % perf.RUN.conditions.get("kmem symbols"))
     found = perf_pass.residue(start, end)
-    perf.RUN.conditions["residue"] = {k: [start.get(k, [0, 0])[0], end[k][0]] for k in found}
+    perf.RUN.conditions["residue"] = {k: [start.get(k, [0, 0, 0]), end[k]] for k in found}
     print("%s residue: %s" % (glass.BOARD, perf.RUN.conditions["residue"]))
     pinned = residue_pins.PINS.get(glass.BOARD)
     if pinned is None:

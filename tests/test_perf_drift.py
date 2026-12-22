@@ -44,6 +44,18 @@ def test_the_ledgers_caches_count_as_free_room():
                     probe(heap_psram_free=3900.0, heap_gc_held=1000.0))[pd.PSRAM] == -100.0
 
 
+def test_a_held_cache_is_no_free_room():
+    """The ledger drops a cache nobody holds: one more held is drift."""
+    start = probe(heap_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=700.0,
+                  ledger_spare=700.0)
+    end = probe(heap_psram_free=3700.0, heap_gc_held=1000.0, ledger_caches=1000.0,
+                ledger_spare=700.0)
+    assert pd.moves(start, end)[pd.PSRAM] == -300.0
+    end = probe(heap_psram_free=3700.0, heap_gc_held=1000.0, ledger_caches=1000.0,
+                ledger_spare=1000.0)
+    assert pd.moves(start, end)[pd.PSRAM] == 0.0
+
+
 def test_a_record_s_drift_block_reads_as_the_metrics():
     d = pd.of_block({"heap psram free": -1148.5, "heap gc held": 512.0,
                      "heap sram free": -63.0})

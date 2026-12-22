@@ -1147,15 +1147,15 @@ def test_kmem_metrics_read_the_pool_and_none_without_one():
 
 
 def test_census_names_and_sums_a_function_s_sites():
-    rows = [(0x10, 4096, 1), (0x14, 8192, 2), (0x20, 5000, 1), (0x30, 4096, 1)]
+    rows = [(0x10, 4096, 1, 0), (0x14, 8192, 2, 0), (0x20, 5000, 1, 0), (0x30, 4096, 1, 0)]
     names = {0x10: "font_load", 0x14: "font_load", 0x20: "??"}
-    assert pp.census(rows, names) == {"font_load": [12288, 3], "20": [5000, 1],
-                                      "30": [4096, 1]}
+    assert pp.census(rows, names) == {"font_load": [12288, 3, 0], "20": [5000, 1, 0],
+                                      "30": [4096, 1, 0]}
 
 
 def test_residue_is_what_grew_and_what_appeared():
-    start = {"a": [4096, 1], "b": [8192, 1], "c": [4096, 1]}
-    end = {"a": [8192, 2], "b": [8192, 1], "d": [4096, 1]}
+    start = {"a": [4096, 1, 0], "b": [8192, 1, 0], "c": [4096, 1, 0]}
+    end = {"a": [8192, 2, 0], "b": [8192, 1, 0], "d": [4096, 1, 0]}
     assert pp.residue(start, end) == ["a", "d"]
     assert pp.residue(start, start) == []
 
@@ -1174,7 +1174,7 @@ def test_the_census_waits_for_the_desks_cover_warm(monkeypatch):
             if expr == pp.COVERS_WARM:
                 self.warm -= 1
                 return self.warm >= 0
-            return ((1, 0), [(0x10, 8192, 1)], 8 << 20, None)
+            return ((1, 0), [(0x10, 8192, 1, 0)], 8 << 20, None)
 
         def drain(self, secs):
             self.said.append("drain")
@@ -1185,15 +1185,62 @@ def test_the_census_waits_for_the_desks_cover_warm(monkeypatch):
     st.kmem()
     assert b.said == [pp.COVERS_WARM, "drain", pp.COVERS_WARM, "drain", pp.COVERS_WARM,
                       pp.KMEM_READ]
-    assert st.sites == {"mem_buf": [8192, 1]}
+    assert st.sites == {"mem_buf": [8192, 1, 0]}
 
 
 def test_residue_leaves_the_gc_heaps_areas_to_their_drift():
     """The gc heap's areas grow by the gc's rule, which `heap gc held`'s
     drift holds: no residue."""
-    start = {"gc_try_add_heap": [2030352, 7]}
-    end = {"gc_try_add_heap": [2031312, 7], "a": [4096, 1]}
+    start = {"gc_try_add_heap": [2030352, 7, 0]}
+    end = {"gc_try_add_heap": [2031312, 7, 0], "a": [4096, 1, 0]}
     assert pp.residue(start, end) == ["a"]
+
+
+def test_residue_leaves_out_the_caches_the_ledger_may_drop():
+    """Block by block: a site whose caches grew is no residue, and one that
+    kept a block beside them is."""
+    start = {"px_cache": [614400, 3, 614400]}
+    assert pp.residue(start, {"px_cache": [1264640, 6, 1264640]}) == []
+    assert pp.residue(start, {"px_cache": [1264640, 6, 957440]}) == ["px_cache"]
+    assert pp.residue(start, {"px_cache": [614400, 3, 307200]}) == ["px_cache"]
+
+
+def _probe(free, room, caches, spare=None, pages=None):
+    out = {"heap psram free": free, "heap psram room": room, "ledger caches": caches}
+    if spare is not None:
+        out.update({"ledger spare": spare, "ledger spare pages": pages})
+    return {k: pp.metric(v, "KiB", pp.HIGHER, n=1) for k, v in out.items()}
+
+
+def test_the_ends_free_and_room_count_the_spare_and_no_held_cache():
+    """A Guition S3's end with 1,337 KiB of caches: free and room as if the
+    spare ones were dropped, a held one counted as memory in use. The probe's
+    own figures stay as read."""
+    st = _probe(3503.0, 1984.0, 1337.0, 1237.0, 1152.0)
+    got = pp.end_metrics(st, ("heap psram free", "heap psram room", "code free"))
+    assert got["end heap psram free"]["value"] == 4740.0
+    assert got["end heap psram room"]["value"] == 3136.0
+    assert set(got) == {"end heap psram free", "end heap psram room"}
+    assert st["heap psram free"]["value"] == 3503.0
+
+
+def test_the_gate_reads_an_older_records_end_with_its_caches():
+    """A record from before the spare was told apart holds its end's raw
+    free: judged with its caches, so a leak is WORSE from the first run and
+    more caches are not."""
+    def old(i):
+        r = rec("c%07d" % i)
+        r["metrics"] = {"end heap psram free": pp.metric(4142.0, "KiB", pp.HIGHER, n=1),
+                        "session ledger caches": pp.metric(702.0, "KiB", pp.LOWER, n=1)}
+        return r
+    olds = [old(i) for i in range(6)]
+    for free, spare, flag in ((3503.0, 1337.0, ""), (3503.0, 702.0, pp.WORSE)):
+        now = rec("new")
+        now["metrics"] = dict(pp.end_metrics(_probe(free, 0.0, 1337.0, spare, 0.0),
+                                             ("heap psram free",)),
+                              **{"session ledger spare": pp.metric(spare, "KiB", pp.LOWER, n=1)})
+        v = pp.verdict(olds, now, "end heap psram free")
+        assert v["baseline"] == 4844.0 and v["flag"] == flag, v
 
 
 def test_residue_verdict_fails_both_ways():
@@ -1207,10 +1254,10 @@ def test_a_zero_s_look_reads_the_region():
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     import zero_glass as Z
     assert pp.KMEM_READ in Z.OWNED
-    said = ("CODE None\nLUA 0\nKMEM ((4096, 0, 65536), [(1, 4096, 1)], 8388608, "
+    said = ("CODE None\nLUA 0\nKMEM ((4096, 0, 65536), [(1, 4096, 1, 0)], 8388608, "
             "(0, [(2, 64, 3)]), [0, 0, 0])\n")
     km = Z.owned(said)["kmem"]
-    assert km == ((4096, 0, 65536), [(1, 4096, 1)], 8388608, (0, [(2, 64, 3)]), [0, 0, 0])
+    assert km == ((4096, 0, 65536), [(1, 4096, 1, 0)], 8388608, (0, [(2, 64, 3)]), [0, 0, 0])
     assert pp.late(km, {2: "run_alloc"}) == (0, [("run_alloc", 64, "RUN")])
     assert pp.ended_alive(pp.late(km, {})[1]) == [("2", 64, "RUN")]
     assert pp.kmem_metrics(km)["kpool size"]["value"] == 64.0

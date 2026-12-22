@@ -252,6 +252,24 @@ int moy_mem_host_late_list(moy_kmem_late_row_t *out, int max, uint32_t *lost) {
     return s_late != NULL ? late_list(s_late, out, max, lost) : -1;
 }
 
+// The booked block at `p` as moy_mem_each gives it: its bytes and whether the
+// ledger may drop it. 0 where none is booked there.
+typedef struct { uintptr_t p; uint32_t *out; int found; } block_at_t;
+static void block_at(const moy_mem_block_t *b, void *ctx) {
+    block_at_t *q = ctx;
+    if (b->addr == q->p) {
+        q->out[0] = b->bytes;
+        q->out[1] = b->spare;
+        q->found = 1;
+    }
+}
+
+int moy_mem_host_block(const void *p, uint32_t out[2]) {
+    block_at_t q = { (uintptr_t)p, out, 0 };
+    moy_mem_each(block_at, &q);
+    return q.found;
+}
+
 #ifdef MOY_HOST_GC_GROWS
 // An area of the board model's split heap (Makefile's MP_PLAT_ALLOC_HEAP);
 // with MOY_GC_TRACE in the environment each is a line on stderr.

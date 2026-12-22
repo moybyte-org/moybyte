@@ -550,10 +550,11 @@ static mp_obj_t mod_bands(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
-// kalloc_sites(psram=False) -> [(ra, bytes, blocks)], the internal SRAM
+// kalloc_sites(psram=False) -> [(ra, bytes, blocks, spare)], the internal SRAM
 // moy_kalloc's blocks hold now (`psram` True or 1: every PSRAM block the
 // ledger booked; 2: those outside the region) by the code that asked
-// (moy_kmem.h, moy_kmem_sites), or None on a board that keeps no table.
+// (moy_kmem.h, moy_kmem_sites; `spare` the bytes in caches the ledger may
+// drop), or None on a board that keeps no table.
 #include "moy_kmem.h"
 #define KALLOC_ROWS 48
 static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {
@@ -566,10 +567,11 @@ static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {
     }
     mp_obj_t l = mp_obj_new_list(0, NULL);
     for (int i = 0; i < n; i++) {
-        mp_obj_t t[3] = { mp_obj_new_int_from_uint(rows[i].ra),
+        mp_obj_t t[4] = { mp_obj_new_int_from_uint(rows[i].ra),
                           mp_obj_new_int_from_uint(rows[i].bytes),
-                          mp_obj_new_int_from_uint(rows[i].blocks) };
-        mp_obj_list_append(l, mp_obj_new_tuple(3, t));
+                          mp_obj_new_int_from_uint(rows[i].blocks),
+                          mp_obj_new_int_from_uint(rows[i].spare) };
+        mp_obj_list_append(l, mp_obj_new_tuple(4, t));
     }
     return l;
 }

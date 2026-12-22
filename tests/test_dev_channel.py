@@ -2002,7 +2002,7 @@ def test_the_sram_line_names_the_kernel_allocators_blocks_by_their_site():
     largest first; a kernel that keeps no table reads `kalloc=-`."""
     esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
     k = FakeKernel([("mp_task", 16384, 16700, True)])
-    k.kalloc_sites = lambda: [(0x42001234, 2048, 1), (0x4200abcd, 9000, 3)]
+    k.kalloc_sites = lambda: [(0x42001234, 2048, 1, 0), (0x4200abcd, 9000, 3, 0)]
     from runtime.boot.dev_channel import sram_line, sram_parts
     got = sram_parts(esp, k, None)
     assert got["kalloc"] == 11048
