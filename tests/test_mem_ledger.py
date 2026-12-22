@@ -254,6 +254,7 @@ def test_the_glass_books_its_buffers_by_use():
     (native/moy_glass/moy_buf.h, THE LEDGER): the glass's own under GLASS, a
     cart owner's under PROCS, the CACHE role and the pool under CACHE."""
     from runtime import glass_binding as g
+    g.evict()                               # what an earlier check pooled
     k0, c0, x0 = mm.held(mm.GLASS), mm.held(mm.PROCS), mm.held(mm.CACHE)
     o = g.owner("t_ledger")
     a = g.buf(300, g.ROLE_SCRATCH)
