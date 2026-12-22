@@ -113,8 +113,9 @@ _ZONE_LEFT_GAME = (2, _BAR_Y, _ZONE_CLOCK[0] - 4, _BAR_ICON)     # the app-lent 
 # The status widgets that give their room to a zone too narrow for what its
 # owner draws (`BarLayer._make_room`), in the order they give it: the
 # screens' indicator first, then the battery, then the Wi-Fi, then the control
-# center's icon, and last the clock.
-_YIELD = ("screens", "battery", "wifi", "control", "clock")
+# center's icon. The clock goes last and for less: only to a row that cannot
+# stand at its cells' least widths (the owner's `zone_least`).
+_YIELD = ("screens", "battery", "wifi", "control")
 # Under this charge the bar's battery is drawn low, all in the danger ink;
 # its exact level is Settings' (owner, 2026-11-05).
 LOW_BATTERY = 15
@@ -435,15 +436,13 @@ class ZoneLook:
         r = strip if only is None else _cut(strip, only)
         cv.clip(r[0], r[1], max(0, r[2]), max(0, r[3]))
 
-    def strip_end(self, cv, region):
-        """The strip's tabs are drawn: the bar's own clip again, and the
-        strip's thumb along its foot (the toolkit's)."""
+    def strip_end(self, cv):
+        """The strip's tabs are drawn: the bar's own clip again."""
         only = self.ws.bar_layer.only
         if only is None:
             cv.clip()
         else:
             cv.clip(only[0], only[1], only[2], only[3])
-        region.draw_bar(cv, self.ws.theme_colors)
 
     def draw_line(self, cv, x, zone):
         fs = self.zone_scale()
@@ -1014,8 +1013,11 @@ class BarLayer:
         a `zone_need(h)` -- the narrowest rect, at band height `h`, in which
         everything it draws stands at the tap floor -- takes a widget's room
         until its rect is that wide, and only where the room reaches it (a
-        layout whose status cluster is on another bar keeps it). Inside a
-        window the zone runs to the strip's end already (`lent_zone`)."""
+        layout whose status cluster is on another bar keeps it). A row
+        still too narrow shares what it has, its cells narrower
+        (`BarZone._share`); the clock goes only where even their least
+        widths do not fit (`zone_least(h)`). Inside a window the zone runs
+        to the strip's end already (`lent_zone`)."""
         owner = self._zone_owner(where)
         need = getattr(owner, "zone_need", None)
         if need is None or self._in_window(where):
@@ -1029,15 +1031,25 @@ class BarLayer:
         if had is None or had[0] >= need(had[1]):
             return bars
         out = bars
+        gone = ("wifi",) if where == "menu" else ()
         give = tuple(n for n in _YIELD if _cell_of(bars, n) is not None)    # the ones laid out
         for k in range(1, len(give) + 1):
-            wider = layout.bars_without(give[:k] + (("wifi",) if where == "menu" else ()))
+            names = give[:k] + (("wifi",) if where == "menu" else ())
+            wider = layout.bars_without(names)
             got = self._owner_w(where, wider)
             if got is None or got[0] <= had[0]:
                 break
-            out, had = wider, got
+            out, had, gone = wider, got, names
             if got[0] >= need(got[1]):
                 break
+        least = getattr(owner, "zone_least", None)
+        if least is not None and _cell_of(out, "clock") is not None:
+            narrow = least(had[1])
+            if narrow and had[0] < narrow:
+                wider = layout.bars_without(gone + ("clock",))
+                got = self._owner_w(where, wider)
+                if got is not None and got[0] > had[0]:
+                    out = wider
         return out
 
     def _owner_w(self, where, packed):

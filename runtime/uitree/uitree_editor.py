@@ -418,8 +418,8 @@ class BarZone:
     the page's, so the replay begins no toolkit frame: it lays the shown
     lender's children out and draws each cell on the canvas the bar hands
     it, through `look`, the bar's look for a lent row (`bar_layer.ZoneLook`:
-    a tab, an icon, a word, a line of text, a hairline, a strip's clip and
-    thumb). Taps and the bar's
+    a tab, an icon, a word, a line of text, a hairline, a strip's clip).
+    Taps and the bar's
     key walk come back through the same layout, so a cached strip and a
     later tap agree.
 
@@ -431,14 +431,25 @@ class BarZone:
     and the buttons' words, where that fits at no gaps whichever tab is
     current; else the same with the buttons as icons; else icons alone,
     LEAST apart. Gaps share the room left, up to GAP, the rest before the
-    end run. Where the icons alone do not fit, the buttons that are not
-    the primary one go into a More at the row's end, whose menu
-    (`look.open_more`) holds them, each taken there as a tap takes it. A tab
-    never goes there: where the tabs still do not fit beside the end run,
-    they stand in a strip that scrolls sideways under a finger (`strip`, the
-    toolkit's `ScrollRegion` and `DragTap`: a press there is a tap at its
-    clean release), the current tab brought into it whole whenever it
-    changes. Only a row with no room for one tab beside its end run folds
+    end run.
+
+    Where the icons alone do not fit at that size, the cells SHARE the zone
+    (`shared`): no gap, each the zone's width over their number, never wider
+    than its height and never under LEAST_W of it, so a narrow bar's cells
+    are narrower and a wider bar's come back to their size with no width
+    written anywhere. A shared cell is a finger's across its whole width
+    and wherever on the band the tap lands, which is what a width under the
+    tap floor rests on; nothing but this row may go under it. Where the
+    share falls under LEAST_W, the buttons that are not the primary one go,
+    one at a time from the end, into a More at the row's end, whose menu
+    (`look.open_more`) holds them, each taken there as a tap takes it, the
+    cells left sharing again. A tab never goes there while one fits: where
+    the tabs, the primary button and the More still share too little, the
+    tabs stand side by side at their size in a strip that scrolls sideways
+    under a finger (`strip`, the toolkit's `ScrollRegion` and `DragTap`: a
+    press there is a tap at its clean release), the current tab brought
+    into it whole whenever it changes, the tab its edge cuts saying the row
+    runs on. Only a row with no room for one tab beside its end run folds
     tabs into the More.
 
     `zone_gen` moves when the host's own generation does (`host.zone_gen`:
@@ -456,12 +467,18 @@ class BarZone:
     GROUP = 8        # ...the least about a hairline, the line at its middle
     END = 6          # the room after the end run: with the bar's gap, its ink stands
                      # 10 px clear of the status widgets that follow (R4-26)
+    # A shared cell's least width, of its height: 24 px on a band 32 tall,
+    # where a 16 px icon keeps 8 px to the next and the whole cell, the
+    # band's height tall, is the finger's. (21 px, which a bar had before the
+    # tap floor, worked, and was narrow.) The one width under the tap floor.
+    LEAST_W = (3, 4)
 
     # The More a row too narrow for its icons ends with: a cell as `Engine.lent` answers one.
     MORE = ("button", "more", None, "More", "more", LC_ALONE | LC_ON, None)
 
     def __init__(self, engine, look, site="bar", host=None):
         self.folded = ()            # the cells the last layout put in the More's menu
+        self.shared = False         # the last layout's cells share the zone, no gap between them
         self.strip = None           # where the tabs scroll: their view, (x, y, w, h) in the zone's
         self._region = None         # ...its ScrollRegion and DragTap, made where a row first scrolls
         self._drag = None
@@ -534,13 +551,19 @@ class BarZone:
         density, places, hair, _need = self.engine.lent_place(spec, x0, w, h, fs, pad)
         self.folded = ()
         self.strip = None
+        self.shared = False
         if places and places[-1][1] < 0:
-            # Fold from the end, the current tab and a primary button (the
-            # Editor's Play) last. Before the first tab would go, the tabs
-            # take a strip to scroll in, beside the primary button where
-            # that leaves a tab's room, else beside the More alone.
-            more = self._spec((self.MORE,), h)
+            # The cells share the zone. Where that is too little, fold from
+            # the end, the current tab and a primary button (the Editor's
+            # Play) last, the cells left sharing again. Before the first tab
+            # would go, the tabs take a strip to scroll in, beside the
+            # primary button where that leaves a tab's room, else beside the
+            # More alone.
             n = len(cells)
+            got = self._share(cells, list(range(n)), (), rect, fs)
+            if got is not None:
+                return got
+            more = self._spec((self.MORE,), h)
             keep = LC_CUR | LC_PRIMARY
             order = ([i for i in range(n - 1, -1, -1) if not spec[i][1] & keep]
                      + [i for i in range(n - 1, -1, -1) if spec[i][1] & keep])
@@ -563,6 +586,9 @@ class BarZone:
                     [spec[j] for j in kept] + more, x0, w, h, fs, pad)
                 if places[-1][1] >= 0:
                     break
+                got = self._share(cells, kept, out_of, rect, fs)
+                if got is not None:
+                    return got
             self.folded = [cells[j] for j in range(n) if j in out_of]
             cells = [cells[j] for j in kept] + [self.MORE]
         out = []
@@ -572,12 +598,51 @@ class BarZone:
             out.append(((x, y, cw, h), c[0], c[1], c[2], c[3], c[4], bool(labelled), c[5], c[6]))
         return out, hair, density
 
+    def least(self, h):
+        """A shared cell's least width on a band `h` tall (LEAST_W)."""
+        return h * self.LEAST_W[0] // self.LEAST_W[1]
+
+    def _share(self, cells, kept, out_of, rect, fs):
+        """The cells `kept` (the rest folded, `out_of`, a More with them
+        then) sharing the zone: `_layout`'s answer, or None where a share
+        is under the least width (or the row holds a line of text, which
+        shares nothing). Each cell is the zone's width over their number,
+        its height at most; the room left stands before the end run, a
+        hairline in it where it holds one."""
+        x0, y, w, h = rect
+        row = [cells[j] for j in kept] + ([self.MORE] if out_of else [])
+        n = len(row)
+        if not n:
+            return None
+        for c in row:
+            if c[0] == "text":
+                return None
+        cw = min(h, w // n)
+        if cw < self.least(h):
+            return None
+        end = n
+        while end > 0 and row[end - 1][0] == "button":
+            end -= 1
+        spare = w - cw * n
+        out, hair = [], []
+        x = x0
+        for i, c in enumerate(row):
+            if i == end and 0 < end:
+                if spare >= 4 * fs:
+                    hair.append(x + (spare - fs) // 2)
+                x += spare
+            out.append(((x, y, cw, h), c[0], c[1], c[2], c[3], c[4], False, c[5], c[6]))
+            x += cw
+        self.shared = True
+        self.folded = [cells[j] for j in range(len(cells)) if j in out_of]
+        return out, hair, 0
+
     def _scrolled(self, cells, spec, kept, out_of, more, rect, fs, pad):
         """The row with its tabs in a strip that scrolls, where the cells
         `kept` (the rest folded, `out_of`) are a run of tabs and then an end
         run that leaves a tab's room: `_layout`'s answer, or None. The end
         run stands as icons at the zone's right end, a More with it where
-        anything folded; the tabs stand as icons LEAST apart from the
+        anything folded; the tabs stand as icons side by side from the
         zone's start, moved by the strip's offset."""
         x0, y, w, h = rect
         lead = 0
@@ -590,9 +655,8 @@ class BarZone:
         _d, places, hair, _need = self.engine.lent_place([(0, LC_CUR, 0)] + end, x0, w, h, fs, pad)
         if places[-1][1] < 0:
             return None
-        gap = self.LEAST * fs
         view = (x0, y, (places[1][0] - self.GROUP * fs if end else x0 + w) - x0, h)
-        if view[2] < h + 2 * pad:
+        if view[2] < h:
             return None
         region = self._region
         if region is None:
@@ -601,12 +665,11 @@ class BarZone:
         at, cur = [], None
         x = 0
         for j in kept[:lead]:
-            cw = h + 2 * pad if spec[j][1] & LC_CUR else h
             if spec[j][1] & LC_CUR:
-                cur = (x, cw, cells[j][2])
-            at.append((x, cw))
-            x += cw + gap
-        region.set(view, x - gap)
+                cur = (x, h, cells[j][2])
+            at.append((x, h))
+            x += h
+        region.set(view, x)
         if cur is not None and cur[2] != self._cur:
             self._cur = cur[2]
             region.scroll_to_show(cur[0], cur[1])
@@ -630,12 +693,12 @@ class BarZone:
             look.draw_line(cv, x, zone)
         strip = self.strip
         if strip is not None:
-            # the tabs, cut at their strip's edges, and its thumb under them
+            # the tabs, cut at their strip's edges
             look.strip_begin(cv, strip)
             for r, kind, _key, _v, label, icon, labelled, flags, _a in cells:
                 if kind == "tab":
                     look.draw_tab(cv, r, bool(flags & LC_CUR), label, icon, labelled, False)
-            look.strip_end(cv, self._region)
+            look.strip_end(cv)
         for r, kind, _key, _v, label, icon, labelled, flags, _a in cells:
             if kind == "tab":
                 if strip is not None:
@@ -674,6 +737,17 @@ class BarZone:
             return 0
         return self.engine.lent_place(self._spec(cells, h), 0, 0, h, self.look.zone_scale(),
                                       self.look.tab_pad())[3]
+
+    def zone_least(self, h):
+        """The narrowest zone at band height `h` whose row holds every cell
+        at its least width (`_share`); None where it holds a line of text."""
+        cells = self._row()
+        if not cells:
+            return 0
+        for c in cells:
+            if c[0] == "text":
+                return None
+        return len(cells) * self.least(h)
 
     def box(self, key, value=None, zone=None):
         """Where the cell for `key` (a tabs' `value`) stands in `zone`, or None."""
@@ -731,7 +805,8 @@ class BarZone:
                     lo, hi = max(lo, strip[0]), min(hi, strip[0] + strip[2])
                 else:
                     lo = max(lo, strip[0] + strip[2])
-            if lo <= px < hi and y <= py < y + h:
+            # (a shared cell is the finger's wherever on the band the tap lands)
+            if lo <= px < hi and (self.shared or y <= py < y + h):
                 hit = c
                 break
         if hit is None or hit[1] == "text":

@@ -99,55 +99,48 @@
    false
   ],
   [
-   "line",
-   30
-  ],
-  [
-   "strip",
-   [
-    0,
-    0,
-    26,
-    20
-   ]
-  ],
-  [
    "tab",
    [
     0,
     0,
-    26,
+    20,
     20
    ],
    true,
    "edit"
   ],
   [
-   "thumb",
-   0,
-   48
-  ],
-  [
-   "icon",
+   "tab",
    [
-    34,
+    20,
     0,
     20,
     20
    ],
-   "play",
-   true,
+   false,
+   "code"
+  ],
+  [
+   "icon",
+   [
+    40,
+    0,
+    20,
+    20
+   ],
+   "undo",
+   false,
    false
   ],
   [
    "icon",
    [
-    54,
+    60,
     0,
     20,
     20
    ],
-   "more",
+   "play",
    true,
    false
   ],

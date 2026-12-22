@@ -118,8 +118,8 @@ class BarLook:
     def strip_begin(self, cv, strip):
         self.drawn.append(["strip", list(strip)])
 
-    def strip_end(self, cv, region):
-        self.drawn.append(["thumb", region.offset, region.content])
+    def strip_end(self, cv):
+        self.drawn.append(["strip_end"])
 
 
 def bar(out):
