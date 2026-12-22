@@ -297,6 +297,14 @@ try:
     open(b"/sd/music/caf\\x82.mp3", "wb")
 except OSError as e:
     print("refused", e.errno)
+long = "\\u6b4c" * 100 + ".mp3"
+with open("/sd/music/" + long, "wb") as f:
+    f.write(b"long")
+alias = [n for n in os.listdir("/sd/music") if n not in got]
+print(alias, [open("/sd/music/" + n, "rb").read() for n in alias])
+print(sorted(n for n in os.listdir("/sd/music") if n not in alias) == sorted(got))
+os.remove("/sd/music/" + long)
+print(sorted(os.listdir("/sd/music")) == sorted(got))
 vfs.umount("/sd")
 with open("@OUT@", "wb") as f:
     f.write(d.disk)
@@ -312,7 +320,10 @@ def test_a_fat_name_in_any_script_lists_and_opens_under_its_name(tmp_path):
     in Latin with carons, in Japanese or with an accent lists under its own
     name, as str and as bytes, and opens by it; the card holds it in UTF-16,
     as a computer reads it. An 8.3 name in the card's code page lists as
-    text too, and opens. A bytes path that is not UTF-8 names nothing, and is refused."""
+    text too, and opens. A bytes path that is not UTF-8 names nothing, and is
+    refused. A name over the 255 bytes FILINFO holds (a hundred Japanese
+    characters are 300) is made, lists as its 8.3 alias beside the others,
+    opens by the alias and goes by its own name."""
     exe = require_unix_mp("moy_store", why="a FAT volume's names in other scripts")
     script = tmp_path / "names.py"
     out = tmp_path / "names.img"
@@ -322,7 +333,8 @@ def test_a_fat_name_in_any_script_lists_and_opens_under_its_name(tmp_path):
                           text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     lines = done.stdout.splitlines()
-    assert lines == ["True", "True", str(b"DEJA.MP3"), "True", "refused 22"], lines
+    assert lines == ["True", "True", str(b"DEJA.MP3"), "True", "refused 22",
+                     "['______~1.MP3'] [b'long']", "True", "True"], lines
     disk = out.read_bytes()
     for name in SCRIPTS[1:5]:               # a long name's first five, in one run
         assert name[:5].encode("utf-16-le") in disk, name
