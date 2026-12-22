@@ -717,6 +717,7 @@ class ElfGame(RunInput):
         self._pressed = 0
         self._ms = 0                    # the time since the last frame message
         self._us = 0                    # a match's microseconds not yet in a message
+        self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
         self.presented = 0              # the frames it has presented
         self.from_slot = False          # its frames are shown from `kept`
@@ -737,12 +738,14 @@ class ElfGame(RunInput):
 
     def _input(self):
         """RunInput's, and the run's seats into its frame words (THE SEATS):
-        with more than one player, every player's buttons from the router,
-        player 0's the frame's own."""
+        in a match the two players' buttons its last advance applied, their
+        presses this tick's edges; else with more than one player (Same
+        screen) every player's from the router; player 0's the frame's own."""
         out = self._masks
         words = self._words
+        np = self._player.netplay if self._player is not None else None
         pr = self._seats
-        n = 1 if pr is None or self._muted else pr.count()
+        n = 1 if self._muted else 2 if np is not None else 1 if pr is None else pr.count()
         if n < 2:
             words[IN_PLAYERS] = 1
             if self._fill:
@@ -756,7 +759,14 @@ class ElfGame(RunInput):
         if n > PLAYERS_MAX:
             n = PLAYERS_MAX
         order = getattr(self._ws.run, "buttons", None) or NO_START
-        h, p = pr.button_masks(order, 0)
+        if np is not None:
+            held = np.held
+            prev = self._prev
+            h = held[0]
+            p = h & ~prev[0]
+            prev[0] = h
+        else:
+            h, p = pr.button_masks(order, 0)
         out[0] = h
         out[1] = p
         self._pressed |= p
@@ -764,7 +774,12 @@ class ElfGame(RunInput):
         k = IN_SEED + 1
         for i in range(1, PLAYERS_MAX):
             if i < n:
-                h, p = pr.button_masks(order, i)
+                if np is not None:
+                    h = held[i]
+                    p = h & ~prev[i]
+                    prev[i] = h
+                else:
+                    h, p = pr.button_masks(order, i)
                 words[k] = h
                 words[k + 1] |= p
             else:
