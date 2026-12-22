@@ -76,6 +76,54 @@ def grown(board, title):
             board.leave_cart()
 
 
+# What a radio's start, a join and its end may take from the largest block for
+# good: nothing but the rounding of a neighbour. What ESP-IDF makes at the
+# first of each and keeps is made at boot (native/moy_net/moy_wifi.c,
+# moy_wifi_reserve).
+JOIN_KEPT = 2048
+
+
+@needs("console", "net", "esp32s3")
+def test_a_failed_join_gives_the_largest_block_back(board):
+    """On a chip whose radio is its own, a join to a network that is not
+    there, retried and then ended with the radio, leaves internal SRAM's
+    largest block as it stood. The driver keeps an 84-byte semaphore for each
+    task that calls it, the retry's timer task among them, and one made then
+    halved the block until the next boot (#389). Only a boot's first failed
+    join makes it, and no other check fails a join."""
+    net = "__import__('moy_net')"
+    largest = "max(r[2] for r in __import__('esp32').idf_heap_info(%d))" % CAPS
+
+    def off(most=30.0):
+        end = time.monotonic() + most
+        while station_up(board):
+            assert time.monotonic() < end, "the station never stopped"
+            board.drain(0.5)
+        board.drain(3.0)                # the driver's end, a moment after
+
+    assert not board.state(keys=("wifi_held",)).get("wifi_held"), "a radio hold is left"
+    off()
+    before = board.pyval(largest, timeout=10, strict=True)
+    assert board.pyexec("ws.spine.wifi_hold('dev')"), board.last_error
+    try:
+        board.drain(2.0)
+        assert board.pyexec("%s.wifi_connect('moybyte-no-such-net', 'nopassword')" % net), \
+            board.last_error
+        end = time.monotonic() + 20.0
+        while not board.pyval("%s.wifi_status()[5]" % net, strict=True):
+            assert time.monotonic() < end, "the join to no network never failed"
+            board.drain(0.5)
+        board.drain(5.0)                # the retry, on the timer task
+    finally:
+        board.pyexec("ws.spine.wifi_release('dev')")
+    off()
+    after = board.pyval(largest, timeout=10, strict=True)
+    print("JOIN %s: largest %d -> %d" % (glass.BOARD, before, after))
+    assert after >= before - JOIN_KEPT, (
+        "internal SRAM's largest block went from %d to %d bytes over a failed join"
+        % (before, after))
+
+
 # Whether a process holds a radio port (runtime/system/dev_handles.py): the
 # state a cart is in front of names no radio holders.
 NET_OPEN = ("any(type(x).__name__ == '_Net' for d in "
