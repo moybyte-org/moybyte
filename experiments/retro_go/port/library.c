@@ -18,6 +18,7 @@ static int count, sel, top, opening;
 
 static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 }, { ".gba", "GBA", 12 },
+    { ".cue", "PS1", 13 }, { ".chd", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
 };
 
 static int ends_with(const char *s, size_t n, const char *ext) {
@@ -84,8 +85,9 @@ MOY_EXPORT("_draw") void draw(void) {
     text("RETRO", 4, 2, 7);
     if (count == 0) {
         text("No ROMs yet.", 4, 24, 7);
-        text("Put .gb, .gbc, .nes and .gba files in", 4, 40, 6);
-        text("the Roms folder, then press A.", 4, 50, 6);
+        text("Put games (.gb .gbc .nes .gba, or", 4, 40, 6);
+        text("a PlayStation disc) in the Roms", 4, 50, 6);
+        text("folder, then press A.", 4, 60, 6);
         return;
     }
     for (int i = top; i < count && i < top + ROWS; i++) {

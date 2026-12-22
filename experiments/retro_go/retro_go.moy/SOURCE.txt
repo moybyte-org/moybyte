@@ -18,11 +18,21 @@ libretro-common by the RetroArch team, under the MIT licence. The module is
 a work based on it, under the GNU General Public License, version 3
 (https://www.gnu.org/licenses/gpl-3.0.html). It links no Retro-Go code.
 
+The PlayStation module (ps1.*) is PCSX ReARMed as midworld/pcsx-esp32
+carries it (https://github.com/midworld/pcsx-esp32): PCSX ReARMed by notaz
+and its contributors, under the GNU General Public License, version 2 or
+any later version (its files without a notice under its COPYING, version
+2), its GTE divider by smf (from MAME), miniz and libretro-common under the
+MIT licence, and midworld's port and RV32 recompiler under version 3 or
+later. The module is a work based on it, under the GNU General Public
+License, version 3. It links no Retro-Go code, and needs no BIOS file:
+the core's HLE BIOS boots a disc.
+
 The library (main.wasm) and the port's own files in port/ are Moybyte's,
 under the GNU General Public License, version 2 or any later version, so
 each module may take them under its own licence.
 
 The source of every module is the folder this cart is built in: Retro-Go
-and gpSP at the commits its fetch.sh pins, with its moybyte.patch and
+gpSP and pcsx-esp32 at the commits its fetch.sh pins, with its moybyte.patch and
 gpsp.patch applied, and the port in its port/ folder, built by its
 build.py.

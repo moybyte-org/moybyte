@@ -60,6 +60,25 @@ GPSP_JIT = ["cpu_threaded.c"] + ["riscv/" + f for f in (
     "rv32_arm_io.S", "rv32_arm_palette.S", "rv32_interpreter_stub.S", "rv32_rom_load.S",
     "rv32_thumb_multi_ram.S", "rv32_thumb_ram_helper.S", "rv32_thumb_ram_store.S",
     "rv32_thumb_exit_shared.S")]
+# The PlayStation module: midworld/pcsx-esp32 (.pcsx/, fetch.sh), PCSX
+# ReARMed with its RV32 recompiler, under port/ps1.c as its frontend; the
+# sources are its components/pcsx/CMakeLists.txt's, without the P4's vector
+# (PIE) paths, which U-mode does not take.
+PCSX = os.path.join(HERE, ".pcsx", "components", "pcsx")
+PCSX_CORE = ["core/libpcsxcore/" + f for f in (
+    "cdriso.c", "cdrom.c", "cdrom-async.c", "cheat.c", "database.c", "decode_xa.c", "mdec.c",
+    "misc.c", "plugins.c", "ppf.c", "psxbios.c", "psxcommon.c", "psxcounters.c", "psxdma.c",
+    "psxhw.c", "psxinterpreter.c", "psxmem.c", "psxevents.c", "r3000a.c", "sio.c", "gpu.c",
+    "pad.c", "gte.c", "gte_nf.c", "gte_divider.c")] + [
+    "spu/spu_core.c", "core/plugins/dfsound/dma.c", "core/plugins/dfsound/freeze.c",
+    "core/plugins/dfsound/registers.c", "core/plugins/dfsound/spu.c",
+    "core/plugins/dfsound/out.c", "core/plugins/dfsound/nullsnd.c",
+    "core/plugins/gpulib/gpu.c", "core/plugins/gpulib/vout_pl.c", "core/plugins/gpulib/prim.c",
+    "core/plugins/gpu_unai/gpulib_if.cpp", "core/frontend/cspace.c", "unai/unai_sprite.c",
+    "unai/unai_fill.c", "core/frontend/libretro.c", "core/frontend/main.c",
+    "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
+PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
+
 # The P4's extensions, which its JIT emits (and the core is compiled for):
 # compressed instructions (the generated code mixes 2- and 4-byte ones), Zcb
 # and the bit-manipulation three.
@@ -158,6 +177,49 @@ def build_gba(chip, out):
     return subprocess.call(cmd, cwd=ROOT)
 
 
+def ps1_sources(chip):
+    files = [os.path.join(PCSX, f) for f in PCSX_CORE + PCSX_INTERP]
+    own = ["ps1.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    return files + [os.path.join(PORT, f) for f in own]
+
+
+def revision_h():
+    """The core's revision.h, which its CMakeLists makes from UPSTREAM."""
+    rev = "unknown"
+    with open(os.path.join(PCSX, "UPSTREAM")) as f:
+        for line in f:
+            if line.startswith("Revision: "):
+                rev = line.split()[1][:10]
+    out = os.path.join(HERE, "build", "pcsx")
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "revision.h"), "w") as f:
+        f.write('#define REV "%s"\n' % rev)
+    return out
+
+
+def ps1_flags(chip):
+    inc = [revision_h()] + [os.path.join(PCSX, d) for d in (
+        "core/deps/libretro-common/include", "core/include", "core/libpcsxcore",
+        "core/deps/libchdr/deps/miniz-3.1.2", "unai")]
+    return ["-DHAVE_LIBRETRO", "-DHAVE_NO_LANGEXTRA", "-DNO_FRONTEND", "-DNO_DYLIB",
+            "-DGPU_UNAI", "-DGPU_UNAI_NO_OLD", "-DUSE_GPULIB=1", "-DGPULIB_USE_MMAP=1",
+            "-DREARMED", "-DBUILTIN_GPU=unai", "-DUSE_MINIZ", "-DP_HAVE_MMAP=0",
+            "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0", "-DDRC_DISABLE",
+            "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
+            "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL",
+            "-fno-exceptions", "-fno-rtti", "-include", "stdio.h", "-w"] + [
+                "-I" + d for d in inc]
+
+
+def build_ps1(chip, out):
+    """The PlayStation module (its interpreter for now)."""
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    cmd += ["--cflag=" + f for f in ps1_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    return subprocess.call(cmd, cwd=ROOT)
+
+
 def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *sources(core, False), "--chip", chip, "--cart", "--unsigned", "-o", out]
@@ -223,7 +285,7 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", choices=["library", "gba"] + sorted(CORES))
+    ap.add_argument("names", nargs="*", choices=["library", "gba", "ps1"] + sorted(CORES))
     ap.add_argument("--chip", default="host")
     args = ap.parse_args()
     if not os.path.isdir(SRC):
@@ -232,6 +294,8 @@ def main():
     for name in names:
         if name == "library":
             r = build_library(os.path.join(CART, "main.wasm"))
+        elif name == "ps1":
+            r = build_ps1(args.chip, os.path.join(CART, "ps1.%s.elf" % args.chip))
         elif name == "gba":
             if not os.path.isdir(GPSP):
                 sys.exit("no gpSP: run fetch.sh first")

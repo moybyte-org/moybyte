@@ -66,6 +66,10 @@ TYPES = {
     ".gbc": "application/x-gameboy-color-rom",
     ".nes": "application/x-nes-rom",
     ".gba": "application/x-gba-rom",
+    ".cue": "application/x-cue",
+    ".chd": "application/x-chd",
+    ".iso": "application/x-iso9660-image",
+    ".pbp": "application/x-psp-eboot",
 }
 OCTET = "application/octet-stream"
 SCHEME = "x-scheme-handler/"

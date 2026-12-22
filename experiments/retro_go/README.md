@@ -8,7 +8,11 @@ wasm for the browser and the wasm tier. Its Game Boy Advance module is
 midworld's gpSP (https://github.com/midworld/gpsp), a libretro core, under
 `port/gba.c`: the RV32 JIT on the P4s, whose code is the console's
 published code mappings (`native/moy_elf/README.md`, Code a module makes),
-and the core's interpreter on the host and in wasm. Retro-Go compiles UNMODIFIED as its
+and the core's interpreter on the host and in wasm. Its PlayStation module
+is PCSX ReARMed as midworld/pcsx-esp32 carries it
+(https://github.com/midworld/pcsx-esp32), under `port/ps1.c`, booting a
+disc with the core's HLE BIOS (no BIOS file); it runs the interpreter so
+far, its RV32 recompiler next. Retro-Go compiles UNMODIFIED as its
 own desktop target (`RG_TARGET_SDL2`) on both: the port stands in for SDL2,
 so a core is a row in `build.py`'s `CORES` and one in the manifest's
 `modules`.
@@ -24,7 +28,8 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 
 | file | what it is |
 |---|---|
-| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only) |
+| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 animated-triangle, MIT, on a disc of its own made with genisoimage), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with |
+| `port/ps1.c` | the PlayStation module: PCSX ReARMed's libretro frontend over the cart (the HLE BIOS, each other option's default, the frame stretched to the canvas, the sound to the stream, a digital pad), its memory the heap's; a disc read a sector at a time through the port's file layer |
 | `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture scaled to the canvas's width, the sound to the stream, the pad), and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish` |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens |
@@ -50,6 +55,7 @@ sh experiments/retro_go/fetch.sh
 python3 experiments/retro_go/build.py
 python3 experiments/retro_go/build.py gbc nes gba --chip wasm
 python3 experiments/retro_go/build.py gba --chip esp32p4
+python3 experiments/retro_go/run_host.py experiments/retro_go/roms/ps1-triangle.iso --press 30:a
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/{thwaite.nes,ucity.gbc} \
     --frames 600 --every 150 --press 30:a --press 200:run
 ```
