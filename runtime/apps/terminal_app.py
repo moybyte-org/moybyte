@@ -80,7 +80,7 @@ def _word(line, c):
         c1 += 1
     return (c0, c1)
 
-ui.state()
+s = ui.state()
 
 
 def _plain(line):

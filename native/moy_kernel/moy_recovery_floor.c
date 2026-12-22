@@ -578,7 +578,7 @@ void moy_kernel_recovery(int why) {
     // PSRAM, which no VM has taken on a floor's boot: the view and the
     // screen's state are kilobytes that internal SRAM would hold from boot on
     // every console.
-    k_floor_t *k = moy_kalloc(sizeof(*k), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    k_floor_t *k = moy_kalloc(sizeof(*k), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     if (k == NULL) {
         moy_k_out("KERNEL recovery no memory\r\n");
         vTaskDelay(pdMS_TO_TICKS(1000));

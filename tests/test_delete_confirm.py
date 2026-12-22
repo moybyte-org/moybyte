@@ -336,7 +336,7 @@ def test_a_verb_that_loses_something_is_the_danger_button(tmp_path):
              for ln in ws.confirm._page.dump().splitlines() if " dialog " in ln}
     assert kinds == {"delete": True, "close": True, "stop_play": True, "receive": False,
                      "open": False, "cancel": False, "ok": False, "switch": False,
-                     "format": True}, kinds
+                     "format": True, "make_own": False}, kinds
 
 
 @pytest.mark.parametrize("sys_size", [None, (1024, 600)], ids=["tdeck", "p4"])

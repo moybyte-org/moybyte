@@ -48,7 +48,7 @@ class Project(ProjectStore):
     def reset_config_history(self):
         """Fresh #111 op-history for `config`: called whenever the live dict is
         replaced WHOLESALE (Project.__init__ via a fresh workspace open, and a
-        journal walk's HistoryRouter._reload_after_walk) so a stale field op from a
+        journal walk's HistoryRouter.reload_files) so a stale field op from a
         superseded config can never be replayed against the new one -- the same
         "clean boundary" reset paint/map/scene/music get from dropping their
         whole editor instance on a reload."""

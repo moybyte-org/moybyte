@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 7,
+  "version": 8,
   "title": "Files",
   "id": "moybyte.files",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Find your projects, pictures, notes and music. Deleted files go to the Trash, which can give them back.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 330,
     "app": {

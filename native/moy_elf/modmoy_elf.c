@@ -346,7 +346,7 @@ static void xip_unload(void *loaded) {
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
-    heap_caps_free(r);
+    moy_kfree(r);
 }
 
 // A module's text and pool written into PSRAM by the CPU: written back, and
@@ -471,7 +471,7 @@ static void xip_unload(void *loaded) {
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
-    heap_caps_free(r);
+    moy_kfree(r);
 }
 
 // A module's text written into PSRAM by the CPU: written back, the
@@ -605,7 +605,7 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
     }
     int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, NULL,
                                 MOY_CODE_NO_PAGE);
-    xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    xip_run_t *r = moy_kalloc(sizeof *r, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (r == NULL) {
         FILE_FREE(buf);
         snprintf(err, errlen, "out of memory");
@@ -645,7 +645,7 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
 static int xip_load(mp_obj_t path, uint8_t *buf, size_t size, size_t len, moy_xip_t *x,
                     uint32_t pid, const uint8_t sha[32], moy_os_module_t *m, char *err,
                     size_t errlen) {
-    xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    xip_run_t *r = moy_kalloc(sizeof *r, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (r == NULL) {
         FILE_FREE(buf);
         snprintf(err, errlen, "out of memory");
@@ -762,7 +762,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         memset(buf + size, 0, MOY_U_UP(size) - (size_t)size);
     }
 #else
-    uint8_t *buf = moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
+    uint8_t *buf = moy_kalloc((size_t)size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
 #endif
     if (buf == NULL) {
         mp_stream_close(f);
@@ -827,7 +827,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         return -1;
     }
 #endif
-    esp_elf_t *elf = moy_kalloc(sizeof *elf, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    esp_elf_t *elf = moy_kalloc(sizeof *elf, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (elf == NULL) {
         moy_kfree(buf);
         snprintf(err, errlen, "out of memory");

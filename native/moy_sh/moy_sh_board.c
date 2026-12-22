@@ -71,7 +71,7 @@ bool moy_play_front_end(int why);
 
 // PSRAM; a board with none takes the default heap down to
 // MOY_SH_HEAP_RESERVE, one whose PSRAM is merely full refuses rather than
-// spend internal SRAM.
+// spend internal SRAM. A shell session's, a run's (moy_kmem.h, THE MARK).
 static void *b_alloc(void *ctx, size_t n) {
     (void)ctx;
 #ifdef MOY_SH_HEAP_RESERVE
@@ -79,7 +79,7 @@ static void *b_alloc(void *ctx, size_t n) {
         return NULL;
     }
 #endif
-    return moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
 }
 
 static void b_free(void *ctx, void *p) {

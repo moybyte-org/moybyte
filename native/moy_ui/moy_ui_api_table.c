@@ -111,7 +111,7 @@ static block_t *block_of(moy_ui_inst_t *I, moy_ui_span_t id, int make) {
         if (!make) {
             return NULL;
         }
-        I->blocks = (block_t *)KEPT_ALLOC(MOY_UI_BLOCKS * sizeof(block_t));
+        I->blocks = (block_t *)KEPT_ALLOC(I, MOY_UI_BLOCKS * sizeof(block_t));
         if (I->blocks == NULL) {
             return NULL;
         }
@@ -1142,7 +1142,7 @@ static mua_edit_t *edit_of(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id,
         return NULL;
     }
     if (e == NULL) {
-        e = I->edits = (mua_edit_t *)KEPT_ALLOC(MOY_UI_API_EDITS * sizeof(mua_edit_t));
+        e = I->edits = (mua_edit_t *)KEPT_ALLOC(I, MOY_UI_API_EDITS * sizeof(mua_edit_t));
         if (e == NULL) {
             return NULL;
         }

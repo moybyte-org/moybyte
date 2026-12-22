@@ -148,7 +148,7 @@ const moy_ota_key_t *moy_ota_key(int i) {
         return NULL;
     }
     if (keys == NULL) {
-        keys = moy_net_alloc(sizeof(moy_ota_key_t) * NKEYS);
+        keys = moy_net_alloc_lasting(sizeof(moy_ota_key_t) * NKEYS);
         if (keys == NULL) {
             return NULL;
         }

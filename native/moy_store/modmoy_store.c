@@ -76,14 +76,16 @@ typedef struct blk {
 static blk_t *scratch;
 static size_t mem_now, mem_high;
 
-// The kernel's small-block pool first (moy_kernel.h).
+// PSRAM, KEPT: a kept block (a held file, a root, the files table, the log)
+// as a scratch one, so only the small ones reach the region (moy_kmem.h).
 static void *raw_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
-// A block outside the gc heap that is never freed: the owned card volume's.
+// A block outside the gc heap that is never freed: the owned card volume's,
+// in the region (moy_kmem.h).
 void *moy_store_raw_alloc(size_t n) {
-    return raw_alloc(n);
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void raw_free(void *p) {
@@ -896,6 +898,9 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_tags, tg);
     if (e->animates) {
         put(d, MP_QSTR_animates, mp_const_true);
+    }
+    if (e->read_only) {
+        put(d, MP_QSTR_read_only, mp_const_true);
     }
     if (e->broken != NULL) {
         put(d, MP_QSTR_broken, mp_obj_new_str(e->broken, strlen(e->broken)));

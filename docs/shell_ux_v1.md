@@ -250,7 +250,9 @@ door — no setting, no mode:
 - **The selected card also exposes the two verbs PLAY / CHANGE** (visual identity
   v1 §1.2): PLAY runs it (same as the tap), CHANGE opens the SAME project in the
   Editor landing on Config — the bridge from playing to making, in place, never a
-  surprise duplicate. The verbs ride the home's hint strip on every tier (on
+  surprise duplicate. A shipped cart its manifest flags `read_only` (the
+  shell's apps) shows LOOK INSIDE instead and opens read-only
+  (`docs/theme_and_shell_2026-11.md` §8.10). The verbs ride the home's hint strip on every tier (on
   the desk also the details pane's buttons), the active tab's set. The `C`
   (code) key is the keyboard route.
 - **Making is an app you launch:** the home's **Make** tab — fullscreen, or on

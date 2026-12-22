@@ -11,6 +11,8 @@ buttons the answers.
 - The intents' "open with" (`choose`): a menu under the line, a row each
   pick (its icon and label), and Cancel.
 - Something the console tells (`tell`): its lines, and OK.
+- A shipped app's edit in the Editor (`make_own`, `EditorApp.refuse_edit`):
+  its line, Not now and Make my own.
 - A move of the Wi-Fi a page reaches the console over (`switch`): its
   lines, Cancel and Move; with Save between them where the network is not
   saved yet (`switch_save`), which saves it and moves nothing.
@@ -23,7 +25,7 @@ import uitree as ui
 import uitree_app
 
 VERBS = ("delete", "close", "stop_play", "receive", "open", "choose", "tell", "switch",
-         "switch_save", "format")
+         "switch_save", "format", "make_own")
 
 s = ui.state(
     title="",
@@ -71,13 +73,14 @@ ui.action("ok", "OK", _yes)
 ui.action("switch", "Move", _yes)
 ui.action("save", "Save", _save)
 ui.action("format", "Format", _yes)
+ui.action("make_own", "Make my own", _yes)
 ui.action("not_now", "Not now", _cancel)
 ui.action("pick", "Choose", _pick, takes="row")
 
 # A verb's question: its buttons, Cancel or No first, and whether the verb
 # loses something (the danger look).
 _ASKS = (("delete", "cancel", True), ("close", "cancel", True), ("stop_play", "cancel", True),
-         ("receive", "no", False), ("format", "not_now", True))
+         ("receive", "no", False), ("format", "not_now", True), ("make_own", "not_now", False))
 
 
 def page():

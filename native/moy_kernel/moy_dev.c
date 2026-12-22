@@ -222,7 +222,7 @@ static int32_t handle_of(const dev_row_t *d) {
 
 static dev_row_t *row_new(uint32_t pid, uint8_t kind) {
     if (s_dev == NULL) {
-        s_dev = moy_kalloc(MOY_DEV_HANDLES * sizeof *s_dev,
+        s_dev = moy_kalloc(MOY_DEV_HANDLES * sizeof *s_dev, MOY_LIFE_KEPT,
                            MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
         if (s_dev == NULL) {
             return NULL;

@@ -55,7 +55,7 @@ static struct {
 KEEP char *moy_sw_buf(size_t n) {
     if (n + 64 > C.cap) {
         size_t cap = n + 64 > 2 * C.cap ? n + 64 : 2 * C.cap;
-        char *b = moy_krealloc(C.buf, cap, MOY_KMEM_LIBC);
+        char *b = moy_krealloc(C.buf, cap, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
         if (b == NULL) {
             return NULL;
         }

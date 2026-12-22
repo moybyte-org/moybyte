@@ -857,9 +857,12 @@ def test_the_spine_imports_no_board_module():
     # (native/moy_kernel), guarded the same way: absent, the first frame
     # proves nothing to nobody. `card_format` is a runtime leaf too: the
     # question about an unreadable card, which its board's mount found.
+    # `moy_mem` is the kernel's ledger, guarded too: off a board its `mark`
+    # arms THE LATE CHECK (native/moy_kernel/moy_kmem.h), and CPython's face
+    # has none.
     allowed = {"console", "runtime", "chrome", "ticks", "moycore_glue",
                "device_util", "perf_line", "time", "gc", "boot_carts",
-               "crash_guard", "moy_kernel", "ui_draw", "card_format"}
+               "crash_guard", "moy_kernel", "ui_draw", "card_format", "moy_mem"}
     seen = set()
     for name in ("device_boot.py", "boot_carts.py"):
         src = runtime_file(name).read_text(encoding="utf-8")

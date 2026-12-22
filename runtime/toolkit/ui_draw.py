@@ -256,6 +256,35 @@ def sheet_clear():
     _C.sheet_clear()
 
 
+def items_paint(cv, x, y, cols, tiles, counts, focus, lift, carry, ink):
+    """A game's item grid on `cv` (`player_tree`'s `ui.items`, moy_ui.h's
+    moy_ui_items_paint): a cell a tile of `tiles` (array('h'), -1 empty) with
+    its count, `cols` to a row from (x, y), cell `focus` the focus block, cell
+    `lift` empty and tile `carry` raised over `focus` (-1 none of each), the
+    counts in `ink`; drawn from the sheet `skin_set` named."""
+    _C.items_paint(cv, x, y, cols, tiles, counts, focus, lift, carry, ink)
+
+
+def skin_set(sheet, cells, key=0):
+    """A game's skin (`player_tree.GameTree.skin`, moy_ui.h's
+    moy_ui_skin_set): the 9-slices its pages' panel, button, focused button
+    and item cell draw from on `sheet` (a cart's sprite sheet: `pix`, `w`,
+    `h`), `cells` the top-left tile of each 3x3 block (None: none; none
+    at all: the sheet alone, which `items_paint` draws from), `key` the
+    sheet's transparent index; None `sheet`: no skin.
+    Whether one is set."""
+    if sheet is None:
+        _C.skin_set(None, 0, 0, None, 0)
+        return False
+    at = array("h", [-1] * 8)
+    for i in range(4):
+        t = cells[i]
+        if t is not None:
+            at[2 * i] = (t % 16) * 8
+            at[2 * i + 1] = (t // 16) * 8
+    return _C.skin_set(sheet.pix, sheet.w, sheet.h, at, key) == 0
+
+
 def sheet_caps():
     """(width, sprite rows, icon rows, sprite bytes, icon bytes): a sheet's
     caps."""
@@ -1956,7 +1985,18 @@ def ui_context():
     return bytearray(UI_SIZE)
 
 
-_PASSIVE = [None]               # the passive passes' one context (`passive_frame`)
+def ui_context_reset(ctx):
+    """`ctx` made fresh where it lies: its first word is moy_ui_ctx_t's
+    magic, and a context without it is reset at its next use
+    (moy_ui_api_ctx_in), which gives back what its last frames kept. A host
+    keeps one context for its life: one made again per visit lands wherever
+    the gc heap's free space then starts, and splits it for good."""
+    ctx[0] = ctx[1] = ctx[2] = ctx[3] = 0
+
+
+# The passive passes' one context (`passive_frame`), made with the module,
+# at boot, with what else lasts.
+_PASSIVE = [ui_context()]
 
 
 def passive_frame(cv, th, rect, desk):
@@ -1965,10 +2005,7 @@ def passive_frame(cv, th, rect, desk):
     begin keeps no stop, focus or kept state of a pass before it for the
     next: a page that needs any (the bar's focus walk, a field's edit, a
     host's buffers) holds a context of its own."""
-    ctx = _PASSIVE[0]
-    if ctx is None:
-        ctx = _PASSIVE[0] = ui_context()
-    return ui_frame(ctx, cv, th, rect=rect, desk=desk, elsewhere=True)
+    return ui_frame(_PASSIVE[0], cv, th, rect=rect, desk=desk, elsewhere=True)
 
 
 def ui_frame(ctx, cv, th, rect=None, inp=None, desk=False, window=False, app=None,

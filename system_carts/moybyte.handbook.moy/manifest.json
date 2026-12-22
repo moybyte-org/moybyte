@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 2,
+  "version": 3,
   "title": "Handbook",
   "id": "moybyte.handbook",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "How to use the console and make a game on it: the desk, the apps, Wi-Fi and updates, five short chapters, tricks for collisions, sparks and sounds, and a page for every verb with its picture.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 345,
     "app": {

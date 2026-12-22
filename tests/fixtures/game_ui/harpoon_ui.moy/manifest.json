@@ -1,0 +1,141 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Harpoon UI",
+  "id": "moybyte.harpoon_ui",
+  "fps": "free",
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "320x240",
+  "extensions": [
+    "moybyte.uitree"
+  ],
+  "description": "Harpoon Pop with its menus on the UI tree: the 2D world design's game UI spike.",
+  "genre": "arcade",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "graphics",
+      "input",
+      "multiplayer"
+    ],
+    "achievements": [
+      {
+        "id": "first_clear",
+        "title": "Bubble Buster",
+        "icon": "star",
+        "hint": "Clear level 1"
+      },
+      {
+        "id": "high_tide",
+        "title": "High Tide",
+        "icon": "run",
+        "hint": "Reach level 5",
+        "goal": 5
+      },
+      {
+        "id": "pop_star",
+        "title": "Pop Star",
+        "icon": "spark",
+        "hint": "Pop 30 bubbles in one game"
+      },
+      {
+        "id": "untouchable",
+        "title": "Untouchable",
+        "icon": "heart",
+        "hint": "Clear a level without losing a life",
+        "secret": true
+      }
+    ],
+    "config": {
+      "start_bubbles": 2,
+      "bubble_speed": 100,
+      "harpoon_speed": 300,
+      "lives": 3,
+      "autoplay": 0,
+      "hud_layer": 0
+    },
+    "edit": [
+      {
+        "key": "start_bubbles",
+        "label": "BUBBLES",
+        "type": "int",
+        "min": 1,
+        "max": 4,
+        "step": 1,
+        "display": "count",
+        "icon": "dot",
+        "card": "START WITH {value} BUBBLES"
+      },
+      {
+        "key": "bubble_speed",
+        "label": "SPEED",
+        "type": "int",
+        "min": 50,
+        "max": 200,
+        "step": 10,
+        "display": "gauge",
+        "gauge": {
+          "low": "turtle",
+          "high": "rabbit"
+        },
+        "card": "BUBBLES DRIFT AT {value}"
+      },
+      {
+        "key": "harpoon_speed",
+        "label": "HARPOON",
+        "type": "int",
+        "min": 150,
+        "max": 500,
+        "step": 25,
+        "display": "gauge",
+        "gauge": {
+          "low": "turtle",
+          "high": "rabbit"
+        },
+        "card": "HARPOON FLIES AT {value}"
+      },
+      {
+        "key": "lives",
+        "label": "LIVES",
+        "type": "int",
+        "min": 1,
+        "max": 5,
+        "step": 1,
+        "display": "count",
+        "icon": "heart",
+        "card": "{value} LIVES"
+      },
+      {
+        "key": "autoplay",
+        "label": "AUTOPLAY",
+        "type": "choice",
+        "choices": [
+          0,
+          1
+        ],
+        "icons": [
+          "close",
+          "run"
+        ],
+        "display": "choice-icons",
+        "card": "AUTOPLAY {value}"
+      },
+      {
+        "key": "hud_layer",
+        "label": "HUD",
+        "type": "choice",
+        "choices": [
+          0,
+          1
+        ],
+        "icons": [
+          "close",
+          "run"
+        ],
+        "display": "choice-icons",
+        "card": "HUD LAYER {value}"
+      }
+    ]
+  }
+}

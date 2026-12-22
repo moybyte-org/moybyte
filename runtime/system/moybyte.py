@@ -295,6 +295,7 @@ except ImportError:  # pragma: no cover - an image without the kernel
 import moy_evq as _E
 import moy_play as _P
 import face_errors as _C
+from status_items import ITEMS as _STATUS
 
 try:
     import json as _json
@@ -729,6 +730,12 @@ def on_end(stage, fn):
 
 WAKES = Wakes()
 
+# A compiled item's panel posts its presses. Bound here, with the boot's other
+# lasting objects: the bound method this makes lives as long as the console,
+# and made at a process's end it would sit wherever that moment's gc heap
+# reached, parting its longest free run for good.
+_STATUS.post = WAKES.post
+
 
 def bind(table):
     WAKES.bind(table)
@@ -877,10 +884,7 @@ def notify(summary, body="", icon=None, actions=(), urgency=1, replaces_id=0):
 
 
 def _items():
-    from status_items import ITEMS
-    if ITEMS.post is None:
-        ITEMS.post = WAKES.post     # a compiled item's panel posts its presses
-    return ITEMS
+    return _STATUS
 
 
 def status(icon, section, order=0):

@@ -472,6 +472,10 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
     if (f.v != NULL && f.e - f.v == 4 && memcmp(f.v, "true", 4) == 0) {
         moy_sb_str(b, ", \"animates\": true");
     }
+    f = get(c, ce, "read_only");            // a shipped cart the Editor opens read-only
+    if (f.v != NULL && f.e - f.v == 4 && memcmp(f.v, "true", 4) == 0) {
+        moy_sb_str(b, ", \"read_only\": true");
+    }
     f = get(c, ce, "pictures");             // a picture wallpaper
     if (f.v != NULL && *f.v != 'n') {
         moy_sb_str(b, ", \"pictures\": ");

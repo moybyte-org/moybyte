@@ -271,6 +271,14 @@ def boot_ok(ws, kernel=None):
     wrote, which it can clear)."""
     kernel = kernel or _kernel
     if kernel is None:
+        # Off a board the start ends here too: THE MARK arms THE LATE CHECK
+        # (native/moy_kernel/moy_kmem.h), in a MicroPython built with the
+        # ledger (`moy_mem.mark`; CPython's ctypes face has none).
+        try:
+            import moy_mem
+            moy_mem.mark()
+        except (ImportError, AttributeError):
+            pass
         return None
     kernel.boot_ok()
     rec = take_crash()

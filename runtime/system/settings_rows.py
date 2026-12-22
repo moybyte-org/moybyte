@@ -4,13 +4,12 @@ setting this board has, then About.
 
 A row a board lacks (the Bluetooth keyboard, the idle ladder's rungs, the
 web console, the update flows, the C6, the USB drive, the last crash, a
-gated toggle, the theme package's Layout) is a condition over a bool the
-`rows_poll` hook keeps from `SettingsLayer._settings_rows()`, which stays
-the one place a capability decides a row. The hook reads every value the
-rows show before each frame drawn, but for the frames of the page's own
-press and glide (`RowsPage`); a row's answer calls into the layer
-(`uitree_app.env()`): its pages, its level and action verbs, the console's
-setters.
+gated toggle, the theme package's Layout) is a condition over a bool
+`rows_read` takes from `SettingsLayer._settings_rows()`, which stays the
+one place a capability decides a row. The host offers every value the rows
+show to the page when one may have moved (`RowsPage.poll`), no handler
+run; a row's answer calls into the layer (`uitree_app.env()`): its pages,
+its level and action verbs, the console's setters.
 
 The Name is a commit field: typed into a draft, stored by Enter (focus then
 goes to the row above), by focus leaving it and by every way out of
@@ -20,6 +19,7 @@ with its note under the group.
 
 import uitree as ui
 import uitree_app
+from ticks import _ticks_ms, _ticks_diff
 import ssh_service as _ssh
 import wallclock as _wc
 from idle_ladder import ROWS as IDLE_ROWS, STEPS as IDLE_STEPS, DIM
@@ -75,18 +75,17 @@ ui.labels("channels", dict(zip(CHANNELS, _STABLE_BETA)))
 ui.labels("idle", dict((str(t), _idle_word(t)) for t in IDLE_STEPS))
 
 
-# -- what the rows show, read before each frame ---------------------------------
+# -- what the rows show, offered to the page (`RowsPage.poll`) ---------------------
 
-def _model(name, rows):
-    """A model written when its rows move (an equal model write is a new
-    version: the page's gen would move every frame)."""
-    last = uitree_app.env().rows.last
+def _model(got, last, name, rows):
+    """A model's rows offered as another list when they move (an equal
+    model write is a new version: the page's gen would move)."""
     if last.get(name) != rows:
         last[name] = rows
-        setattr(s, name, [dict(r) for r in rows])
+        got[name] = [dict(r) for r in rows]
 
 
-def _words(sl, kept):
+def _words(sl, kept, got):
     ws = sl.ws
     w = sl._wifi.station()
     ssid = None
@@ -99,7 +98,7 @@ def _words(sl, kept):
     if kept.get("ssid", ()) != ssid:
         kept["ssid"] = ssid
         kept["wifi_word"] = str(ssid)[:16] if ssid else "Off"
-    s.wifi_word = kept["wifi_word"]
+    got["wifi_word"] = kept["wifi_word"]
     bt = sl._bt_service()
     if bt is not None:
         try:
@@ -109,33 +108,38 @@ def _words(sl, kept):
         if kept.get("bt_on", ()) != enabled or kept.get("bt_state") != state or kept.get("bt_name", ()) != name:
             kept["bt_on"], kept["bt_state"], kept["bt_name"] = enabled, state, name
             kept["bt_word"] = (str(name)[:12] if name else state[:1].upper() + state[1:]) if enabled else "Off"
-        s.bt_word = kept["bt_word"]
+        got["bt_word"] = kept["bt_word"]
     look = ws.look
     if kept.get("theme") is not look.theme_name or kept.get("variant") is not look.theme_variant:
         kept["theme"], kept["variant"] = look.theme_name, look.theme_variant
         kept["theme_title"] = sl._theme_title()
-    s.theme_title = kept["theme_title"]
+    got["theme_title"] = kept["theme_title"]
     zone = _wc.zone()
     if kept.get("zone", ()) is not zone:
         kept["zone"] = zone
         kept["tz_place"] = _wc.place(zone)
-    s.tz_place = kept["tz_place"]
-    if s.has_crash:
-        s.crash_word = sl.crash_word()
-    if s.has_usb_pad:
-        s.usb_pad_word = ws.usb_gamepad.word           # UsbGamepad's status line
-        s.usb_pad_said = bool(s.usb_pad_word)
-    if s.has_webhost:
+    got["tz_place"] = kept["tz_place"]
+    if got["has_crash"]:
+        got["crash_word"] = sl.crash_word()
+    if got["has_usb_pad"]:
+        got["usb_pad_word"] = ws.usb_gamepad.word           # UsbGamepad's status line
+        got["usb_pad_said"] = bool(got["usb_pad_word"])
+    if got["has_webhost"]:
         web = ws.web
-        s.web_live = web.serving()
-        s.web_on = s.web_live or web.joining() or web.switched_on()
-        s.web_word = web.label() if s.web_live else "Off"
-        s.web_why = web.why()
-    if s.has_offline:
-        s.offline_word = ws.console_offline.word()
-    s.paired_words = sl._paired_words
-    s.pw_word = sl._pw_word
-    s.svc_word = sl._svc_word
+        got["web_live"] = web.serving()
+        got["web_on"] = got["web_live"] or web.joining() or web.switched_on()
+        got["web_word"] = web.label() if got["web_live"] else "Off"
+        got["web_why"] = web.why()
+    if got["has_offline"]:
+        got["offline_word"] = ws.console_offline.word()
+    got["paired_words"] = sl._paired_words
+    got["pw_word"] = sl._pw_word
+    got["svc_word"] = sl._svc_word
+
+
+def _page_gen(ws):
+    page = ws.page
+    return page.gen if page is not None else 0
 
 
 _HAS = tuple(("has_" + k, k) for k in CAPS + GATED)     # (the state, the row key it asks for)
@@ -144,68 +148,67 @@ _STEP_WORD = dict((t, str(t)) for t in IDLE_STEPS)
 _IDLE_RUNGS = tuple((key, rung) for key, rung, _text, _d in IDLE_ROWS)
 
 
-def rows_poll():
-    """Every value the rows show, read before a frame (`RowsPage.draw`). A board pays for
-    each string, tuple and list a frame makes, so what is read from a source
-    that has not moved (the rows the layer offers, the settings rows' gen,
-    the look, the wifi's answer) is the value kept from the last read."""
-    sl = uitree_app.env()
+def rows_read(sl, page):
+    """Every value the rows show, into `page.got` (`RowsPage.poll`). A board
+    pays for each string, tuple and list a read makes, so what is read from a
+    source that has not moved (the rows the layer offers, the settings rows'
+    gen, the look, the wifi's answer) is the value kept from the last read."""
     ws = sl.ws
-    kept = sl.rows.kept
+    kept, got, last = page.kept, page.got, page.last
     rows = sl._settings_rows()                  # memoized by the layer: the same tuple until a row comes or goes
     if kept.get("rows") is not rows:
         kept["rows"] = rows
         kept["keys"] = tuple(r[0] for r in rows)
     keys = kept["keys"]
     for name, k in _HAS:
-        setattr(s, name, k in keys)
-    s.kids = ws.kids_desk
-    s.has_updates = s.has_update or s.has_ota_channel or s.has_update_c6
-    s.has_browser = s.has_webhost or s.has_offline
-    _words(sl, kept)
+        got[name] = k in keys
+    got["kids"] = ws.kids_desk
+    got["has_updates"] = got["has_update"] or got["has_ota_channel"] or got["has_update_c6"]
+    got["has_browser"] = got["has_webhost"] or got["has_offline"]
+    _words(sl, kept, got)
     for name, _label, _verb in TOGGLES:
-        setattr(s, name, bool(getattr(ws, name, False)))
+        got[name] = bool(getattr(ws, name, False))
     look = ws.look
     offered = look.font_scales()                # the sizes this glass fits, one rule's
     if kept.get("sizes") is not offered:
         kept["sizes"] = offered
-        _model("sizes", tuple((("v", str(f)), ("word", _SIZES[f])) for f in offered))
-        s.has_sizes = len(offered) > 1
-    s.font_scale = _SCALE_WORD.get(look.font_scale, "1")
+        _model(got, last, "sizes", tuple((("v", str(f)), ("word", _SIZES[f])) for f in offered))
+        got["has_sizes"] = len(offered) > 1
+    got["font_scale"] = _SCALE_WORD.get(look.font_scale, "1")
     # UI SIZE, a zoomed glass's (the browser page's, `Appearance.zoom_glass`):
     # Auto, then each percent of the CSS pixel the page's screen offers.
-    s.has_zoom = look.zoom is not None
-    if s.has_zoom:
+    got["has_zoom"] = look.zoom is not None
+    if got["has_zoom"]:
         if kept.get("zooms") is not look.zooms:
             kept["zooms"] = look.zooms
-            _model("zooms", tuple((("v", str(z)), ("word", "%d%%" % z if z else "Auto"))
+            _model(got, last, "zooms", tuple((("v", str(z)), ("word", "%d%%" % z if z else "Auto"))
                                   for z in look.zooms))
-        s.zoom = str(look.zoom)
+        got["zoom"] = str(look.zoom)
     # Where the browser page keeps the carts (`Workstation.page`'s word).
     page = getattr(ws, "page", None)
-    s.kept_carts = page.kept if page is not None else ""
-    s.has_kept_carts = bool(s.kept_carts)
+    got["kept_carts"] = page.kept if page is not None else ""
+    got["has_kept_carts"] = bool(got["kept_carts"])
     # The fast console (the board's https origin, loader.html): on where
     # this page is it, offered where its board has it and it is an iPhone's.
     fast = page.fast if page is not None else 0
-    s.has_fast = fast == 2 or fast == 1 and page.ios
-    s.fast_word = "On" if fast == 2 else "Off"
-    if s.has_layout_theme:
+    got["has_fast"] = fast == 2 or fast == 1 and page.ios
+    got["fast_word"] = "On" if fast == 2 else "Off"
+    if got["has_layout_theme"]:
         pick = look.layout_theme()
         if kept.get("lgen", -1) != look.layout_gen or kept.get("lpick", ()) != pick:
             kept["lgen"], kept["lpick"] = look.layout_gen, pick
             vals = (None,) + tuple(look.layout_choices())
             if pick is not None and pick not in vals:
                 vals = vals + (pick,)
-            _model("layouts", tuple((("v", "" if c is None else c),
+            _model(got, last, "layouts", tuple((("v", "" if c is None else c),
                                      ("word", "Theme" if c is None else _capital(str(c)))) for c in vals))
-        s.layout_theme = "" if pick is None else pick
+        got["layout_theme"] = "" if pick is None else pick
     pick = look.home_style()
-    s.home_style = "theme" if pick is None else pick
+    got["home_style"] = "theme" if pick is None else pick
     # Home style arranges the full-screen home: the desk's has none (its
     # Projects window draws the console home's design whatever the style),
     # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
-    s.has_home_style = getattr(ws.wm, "mode", None) != "desktop" and not ws.kids_desk
+    got["has_home_style"] = getattr(ws.wm, "mode", None) != "desktop" and not ws.kids_desk
     gen = ws.system.gen()
     if kept.get("gen", -1) != gen or kept.get("system") is not ws.system:
         kept["gen"], kept["system"] = gen, ws.system      # the settings rows moved: read again
@@ -213,34 +216,33 @@ def rows_poll():
         kept["brightness"] = sl.level("brightness")[0]
         kept["name"] = str(ws.system.get("name", "") or "")
         kept["name_shown"] = _ssh.name(ws)
-    s.volume = kept["volume"]
-    s.brightness = kept["brightness"]
-    if s.has_idle_blank:
+    got["volume"] = kept["volume"]
+    got["brightness"] = kept["brightness"]
+    if got["has_idle_blank"]:
         now = ws.idle_ladder.rungs()            # one read a frame: each value() is a tuple of its own
         for key, rung in _IDLE_RUNGS:
-            setattr(s, key, _STEP_WORD.get(now[rung], STEP_WORDS[0]))
-    if s.has_ota_channel:
-        s.ota_channel = "beta" if ws.toggles.ota_channel() == "unstable" else "stable"
-    s.can_type = bool(ws.text.can_type())
-    s.name = kept["name"]
-    s.name_shown = kept["name_shown"]
+            got[key] = _STEP_WORD.get(now[rung], STEP_WORDS[0])
+    if got["has_ota_channel"]:
+        got["ota_channel"] = "beta" if ws.toggles.ota_channel() == "unstable" else "stable"
+    got["can_type"] = bool(ws.text.can_type())
+    got["name"] = kept["name"]
+    got["name_shown"] = kept["name_shown"]
     lvl = ws.battery_level()
-    s.has_battery = lvl is not None
-    s.battery = lvl or 0
+    got["has_battery"] = lvl is not None
+    got["battery"] = lvl or 0
     a, t = ws.ach.count(), ws.ach.total()
     if kept.get("ach", -1) != a or kept.get("ach_total", -1) != t:
         kept["ach"], kept["ach_total"] = a, t
         kept["ach_words"] = "%d of %d" % (a, t)
-    s.ach_words = kept["ach_words"]
+    got["ach_words"] = kept["ach_words"]
     if kept.get("about") is not sl._about:
         kept["about"] = sl._about
-        _model("about", tuple((("label", k), ("value", v)) for k, v in sl._about))
+        _model(got, last, "about", tuple((("label", k), ("value", v)) for k, v in sl._about))
 
 
 def rows_opened():
     if not s.name_hint:
         s.name_hint = _ssh.default_name()
-    rows_poll()
 
 
 # -- a row's answer --------------------------------------------------------------
@@ -335,7 +337,6 @@ def _idle_set(key):
 
 
 ui.hook("rows_opened", rows_opened)
-ui.hook("rows_poll", rows_poll)
 for _key, _label, _does in (
         ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH", _page("bt")),
         ("appearance", "APPEARANCE", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
@@ -490,24 +491,35 @@ class RowsPage:
     """The rows page on Settings' rows host: opened at each visit, drawn on
     the frames Settings draws, its draft Name written on every way out.
 
-    `rows_poll` reads before a frame drawn for anything but the page's own
-    press, its hold, its release or its glide (#352): those move only what
-    the press's answer moves, and the frame after an answer reads (the page's damage,
-    `all`), as does the frame back on the rows from one of their pages
-    (`due`) and one where the console's settings rows, look or text size
-    moved (`_gens_moved`)."""
+    What the rows show is offered to the page by the host (`poll`: read by
+    `rows_read`, diffed in the engine, no handler run), never on a frame of
+    the page's own press, its hold, its release or its glide (#352), and
+    otherwise when a value may have moved: the frame after an answer (the
+    page's damage, `all`) and the one back on the rows from one of their
+    pages (`due`), a frame where the console's settings rows, look, text
+    size or the browser page's words moved (`_gens_moved`), and once a second for the sources that keep
+    no gen (the radios, the battery, the toggles), from the console's
+    animation gate too (`moved`), so a value that moves on an idle console
+    draws a frame."""
+
+    TICK_MS = 1000              # the read of the sources that keep no gen
 
     def __init__(self, layer, host):
         self.engine = uitree_app.hosted_page(rows_page, host, self, gen=True, env=layer)
+        self.engine.lasting = True      # the layer keeps this page for the board's life
+        self._layer = layer
         self._ws = layer.ws
         self._host = host
-        self.last = {}                  # each model's rows as this page last wrote them
-        self.kept = {}                  # what rows_poll read from a source that has not moved since
-        self.polled = False             # the open's hook polled: the frame that draws it does not again
+        self.got = {}                   # each value the rows show, as the last read offered it
+        self.last = {}                  # each model's rows as this page last offered them
+        self.kept = {}                  # what rows_read read from a source that has not moved since
         self.due = False                # a value may have moved: the next frame drawn reads them
+        self.fresh = False              # a read between frames moved a value: the gate draws one
+        self._read_at = 0               # the last read's tick
         self._sys_gen = -1              # the settings rows' gen, the look's and the text size
         self._look_gen = -1             # the last read saw
         self._scale = -1
+        self._page_gen = -1             # the browser page's words' (`ws.page`, PageLink.gen)
 
     def all(self):
         """The page's damage: Settings draws another frame, which reads the
@@ -517,20 +529,38 @@ class RowsPage:
 
     def open(self):
         self.engine.open(hook="rows_opened")
-        self.polled = True
-        self._read_gens()
+        self.poll()
 
-    def _read_gens(self):
+    def poll(self):
+        """Every value the rows show, read and offered to the page; answers
+        whether any moved."""
+        rows_read(self._layer, self)
         ws = self._ws
         self._sys_gen = ws.system.gen()
         self._look_gen = ws.look.look_gen
         self._scale = ws.look.font_scale
+        self._page_gen = _page_gen(ws)
+        self._read_at = _ticks_ms()
+        self.due = False
+        return self.engine.offer(self.got) > 0
 
     def _gens_moved(self):
         ws = self._ws
         look = ws.look
         return (ws.system.gen() != self._sys_gen or look.look_gen != self._look_gen
-                or look.font_scale != self._scale)
+                or look.font_scale != self._scale or _page_gen(ws) != self._page_gen)
+
+    def _ticked(self):
+        return _ticks_diff(_ticks_ms(), self._read_at) >= self.TICK_MS
+
+    def moved(self):
+        """The console's animation gate: a read due by a gen, or by the tick
+        while no finger or button is down (a window's drag reads after it),
+        made now; whether a value moved that no frame has drawn yet."""
+        if (not self.pressed() and (self._gens_moved() or self._ticked() and not self._ws.pointer.down)
+                and self.poll()):
+            self.fresh = True
+        return self.fresh
 
     def pressed(self):
         """Whether the frame begun next is the page's own press, its hold,
@@ -542,13 +572,9 @@ class RowsPage:
         # The kids desk's rows are a finger's (owner, 2026-12-04: larger touch
         # targets), as a tap floor's are (moy_ui.h's MOY_UI_TAP_ROW)
         self._host.finger = self._ws.kids_desk
-        if self.polled:
-            self.polled = False
-        elif self.due or not pressed or self._gens_moved():
-            self.engine.run(rows_poll, action="rows_poll")
-            ui.commit(self.engine)
-            self.due = False
-            self._read_gens()
+        if self.due or self._gens_moved() or not pressed and self._ticked():
+            self.poll()
+        self.fresh = False
         self.engine.paint(dt, cv, th, rect, desk)
 
     def keys(self, i):

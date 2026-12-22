@@ -27,6 +27,10 @@ void *moy_net_alloc(size_t n) {
     return calloc(1, n ? n : 1);
 }
 
+void *moy_net_alloc_lasting(size_t n) {
+    return calloc(1, n ? n : 1);
+}
+
 void moy_net_free(void *p) {
     free(p);
 }

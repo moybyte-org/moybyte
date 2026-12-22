@@ -103,16 +103,19 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_10_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_13_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
     level 5 a prose text view's links (links=, on=); level 6 add_actor;
     level 7 sfx's offset and length (format level 3, the OS row
     moy_game_sfx); level 8 the UI tree's additions for the Blocks editor;
-    level 9 the manifest's "modules"; level 10 a pad's other buttons
-    (format level 4: x y l r select start, and the manifest's "buttons")."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (10, True)
+    level 9 the manifest's read_only; level 10 the reserved names; level 11 takes="cells"; level 12 the manifest's modules;
+    level 13 a pad's other buttons (format level 4: x y l r select start,
+    and the manifest's "buttons")."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (13, True)
+    assert "read_only" in moy_store_base.VENDOR_FIELDS
+    assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 4
     game = api_level.game_table()
     assert "add_actor" in game["verbs"]
@@ -182,10 +185,29 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree", "game"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved"]
     assert api_level.manifest_table() == sorted(moy_store_base.VENDOR_FIELDS)
     assert api_level.format_table() == player_fit.FORMAT_LEVEL
     assert "api" in moy_store_base.VENDOR_FIELDS
+
+
+def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
+    """The world's extension and manifest field and PICO-8's menuitem are
+    kept for the level that binds them (docs/future/world2d_2026-12.md,
+    #414's marks, SPEC.md 9 and 10): none is supported, a field or a verb
+    now, a custom block may not take the verb,
+    and dropping or adding a reservation moves the fingerprint."""
+    from runtime import blocks
+    from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS
+    table = api_level.reserved_table()
+    assert table == {"manifest": ["world"], "extensions": ["moybyte.world"], "verbs": ["menuitem"]}
+    assert not set(table["manifest"]) & set(moy_store_base.VENDOR_FIELDS)
+    from runtime.player import SUPPORTED_EXTENSIONS
+    assert not set(table["extensions"]) & set(SUPPORTED_EXTENSIONS)
+    assert not set(table["verbs"]) & set(CART_VERBS)
+    assert all(blocks.is_reserved_name(n) for n in RESERVED_VERBS)
+    fewer = dict(table, verbs=[])
+    assert api_level.fingerprint(_tables_with("reserved", fewer)) != api_level.fingerprint()
 
 
 # -- the gate ----------------------------------------------------------------------

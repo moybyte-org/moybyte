@@ -424,7 +424,11 @@ platform for a linear memory through `os_mmap` with no access
 (`moy_wasm_mem.c`, `micropython.cmake`), so the vendored copy is not edited.
 A request with no access that the platform cannot serve is pages where it is
 256 KB or more; the loader's text and data sections stay the platform's own
-blocks. A `memory.grow` of a memory in pages maps more pages after it where
+blocks. The platform's own blocks come from `moy_kalloc` as a run's
+(`MOY_LIFE_RUN`), through the fork's allocator hook (`os_espidf_alloc`,
+`os_espidf_realloc`, `os_espidf_free` in its esp-idf `platform_internal.h`),
+so the kernel books them and its check that no run's block outlives the run
+covers them. A `memory.grow` of a memory in pages maps more pages after it where
 the window has them free, so the memory does not move and is not copied;
 else it is copied into a new block, as the platform's own grow does. A board
 with no window (the C3), or a window or heap with no room, gets the

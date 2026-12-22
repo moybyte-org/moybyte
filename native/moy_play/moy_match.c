@@ -2672,7 +2672,7 @@ static bool beam_hears(const moy_match_t *m, uint32_t now) {
 
 static moy_beam_t *beam_new(moy_match_t *m, uint8_t role, bool ring, uint32_t now) {
     moy_match_beam_end(m);
-    moy_beam_t *b = moy_kalloc(sizeof(moy_beam_t) + (ring ? RING : 0u),
+    moy_beam_t *b = moy_kalloc(sizeof(moy_beam_t) + (ring ? RING : 0u), MOY_LIFE_KEPT,
                                MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (b != NULL) {
         b->role = role;
@@ -3124,7 +3124,7 @@ int moy_match_beam_accept(moy_match_t *m, uint32_t now) {
     if (rc != 0) {
         return rc;
     }
-    moy_beam_t *g = moy_krealloc(b, sizeof(moy_beam_t) + RING, MOY_KMEM_PSRAM);
+    moy_beam_t *g = moy_krealloc(b, sizeof(moy_beam_t) + RING, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     if (g == NULL) {
         beam_fail(m, b, MOY_BEAM_WHY_ROOM, true);
         return MOY_BEAM_E_ROOM;

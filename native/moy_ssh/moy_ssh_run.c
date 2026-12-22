@@ -108,7 +108,7 @@ static int wake(uintptr_t *task, volatile int *done, void (*fn)(void *arg), cons
 
 int moy_ssh_run_start(int port) {
     if (s_r == NULL) {
-        s_r = moy_ssh_calloc(1, sizeof *s_r);
+        s_r = moy_ssh_keep(sizeof *s_r);
         if (s_r == NULL) {
             return MOY_SSH_ENOMEM;
         }

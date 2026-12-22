@@ -105,6 +105,7 @@ static moycore_uit_t *moycore_uit_of(lua_State *L)
 {
     moycore_uit_t *u = (moycore_uit_t *)luaL_checkudata(L, 1, MOYCORE_UIT_MT);
     if (u->e == NULL) luaL_error(L, "the UI tree store is freed");
+    uit_use(u->e);
     return u;
 }
 
@@ -135,7 +136,7 @@ static const char *moycore_uit_opt(lua_State *L, int i)
 static int l_uit_new(lua_State *L)
 {
     moycore_uit_t *u = (moycore_uit_t *)lua_newuserdatauv(L, sizeof *u, 1);    // its documents
-    u->e = uit_new();
+    u->e = uit_new(0);
     u->L = NULL;
     u->draw = u->raised = u->src = LUA_NOREF;
     if (u->e == NULL) return luaL_error(L, "no memory for a UI tree store");

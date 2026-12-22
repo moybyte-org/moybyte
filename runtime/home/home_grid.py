@@ -1405,7 +1405,8 @@ _KIND_NAME = {"game": "Game", "app": "App", "tool": "Tool", "wallpaper": "Wallpa
 # neither, reaches both in the card's menu, which M opens there as a pad's X
 # does ("options"), the star among its rows.
 _VERB_HINT = {"play": ("confirm", "Play"), "open": ("confirm", "Open"),
-              "change": ("C", "Change"), "search": ("search", "Search"),
+              "change": ("C", "Change"), "inside": ("C", "Look inside"),
+              "search": ("search", "Search"),
               "new": ("N", "New"), "copy": ("Ctrl D", "Duplicate"),
               "delete": ("Del", "Delete"),
               "favourite": ("F", "Add favourite"), "options": ("options", "Options"),
@@ -1456,7 +1457,10 @@ def text_scale(px, fs, role="ui"):
     return max(fs, (px + lh // 2) // max(1, lh))
 
 
-_PRIMARY = ("play", "open", "new", "change")    # a first button that is the tab's tap
+_PRIMARY = ("play", "open", "new", "change", "inside")    # a first button that is the tab's tap
+# The verbs that open the card in the Editor: CHANGE on the user's own, LOOK
+# INSIDE on a shipped one, which opens read-only (`Home.edit`).
+CHANGES = ("change", "inside")
 
 
 def button_kind(k, verb):
@@ -1474,10 +1478,12 @@ def desk_buttons(verbs):
 # (Games, Mine), Make's on a real card. The details pane keeps room for as
 # many rows as the widest of them wraps to (the engine's desk geometry), so
 # the shelf stays put as the selection moves.
-DESK_BUTTON_SETS = (desk_buttons(("play", "change", "copy")),
-                    desk_buttons(("change", "copy", "delete")))
+# Look inside stands for Change in them: the wider of the two words, so the
+# rows kept hold either.
+DESK_BUTTON_SETS = (desk_buttons(("play", "inside", "copy")),
+                    desk_buttons(("inside", "copy", "delete")))
 # ...and the desk's Projects window's, whose Make card has Play third
-PROJECTS_BUTTON_SETS = DESK_BUTTON_SETS + (desk_buttons(("change", "copy", "window", "delete")),)
+PROJECTS_BUTTON_SETS = DESK_BUTTON_SETS + (desk_buttons(("inside", "copy", "window", "delete")),)
 
 
 def tab_count_title(tab, n):

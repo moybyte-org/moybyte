@@ -169,15 +169,15 @@ static uint32_t vocab(const moy_input_t *t) {
     return (1u << t->nbuttons) - 1u;
 }
 
-// The kernel's small-block pool first (moy_kernel.h), then PSRAM.
+// PSRAM.
 static void *tab_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 static void tab_free(void *p) {
     moy_kfree(p);
 }
 static void *front_alloc(void) {
-    return moy_kalloc(sizeof(moy_input_front_t), MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    return moy_kalloc(sizeof(moy_input_front_t), MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
 }
 static void front_free(void *p) {
     moy_kfree(p);
@@ -185,7 +185,7 @@ static void front_free(void *p) {
 // A ring an ISR writes is internal, as the latches are; any other is the
 // table's (PSRAM).
 static void *ring_alloc(size_t n, bool internal) {
-    return internal ? moy_kalloc(n, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO) : tab_alloc(n);
+    return internal ? moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO) : tab_alloc(n);
 }
 static void ring_free(void *p, bool internal) {
     (void)internal;
@@ -253,7 +253,7 @@ static moy_input_ring_t *ring_new(uint8_t prov, uint32_t depth, uint16_t src) {
     uint32_t n = ring_bytes(depth);
     moy_input_ring_t *g;
     if (!internal && moy_mem_take) {
-        g = moy_mem_take(moy_mem_kind_row(RINGS_KIND), n, 0u, MOY_KMEM_SMALL | MOY_KMEM_PSRAM
+        g = moy_mem_take(moy_mem_kind_row(RINGS_KIND), n, 0u, MOY_KMEM_PSRAM
                          | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     } else {
         g = ring_alloc(n, internal);

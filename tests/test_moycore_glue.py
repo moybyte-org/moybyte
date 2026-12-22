@@ -1164,6 +1164,44 @@ def test_a_start_that_fails_gives_its_arrays_to_the_next_run(w):
     assert w.mod._SPARE == spare
 
 
+def test_the_first_spare_arrays_are_made_with_the_runtimes():
+    """The pair the first run takes exists before it, made with the
+    runtimes at boot: made by the first run, it lasted the boot wherever
+    that run had left the gc heap."""
+    world = World()
+    try:
+        world.mod._SPARE.clear()
+        world.mod.make_runtimes(FakeWs())
+        assert len(world.mod._SPARE) == 1
+        spare = world.mod._SPARE[0]
+        world.mod.make_runtimes(FakeWs())
+        assert world.mod._SPARE == [spare], "one pair, made once"
+    finally:
+        world.close()
+    world = World(moycore=False)
+    try:
+        world.mod._SPARE.clear()
+        world.mod.make_runtimes(FakeWs())
+        assert world.mod._SPARE == []
+    finally:
+        world.close()
+
+
+def test_a_closed_run_is_no_longer_the_p8_pair_s_holder(w):
+    """The reserved PICO-8 pair is lent to a run and the loan ends at its
+    close: a holder kept past it held the closed run, its whole object
+    graph, until the next p8 run."""
+    w.core.p8_memory = lambda mem, rom: None
+    w.mod._P8_BUFFERS.extend([bytearray(1), bytearray(1)])
+    run = w.run()
+    assert w.mod._P8_HOLDER[0] is run
+    run.close()
+    assert w.mod._P8_HOLDER[0] is None
+    again = w.run()
+    assert w.mod._P8_HOLDER[0] is again, "the pair is lent again"
+    again.close()
+
+
 class RadioWs(FakeWs):
     """A console whose open cart holds `perms` and whose radio link is up
     or not."""

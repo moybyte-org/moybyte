@@ -167,6 +167,9 @@ class Spine:
         loading never re-writes what it just read."""
         ws = self.ws
         ws.prefs.load()
+        consent = getattr(ws, "consent", None)
+        if consent is not None:
+            consent.load()          # the records the rows just read, read at the start
         self.forgive_reseeded()
         # System font scale (#39): apply the persisted choice (1/2/3) so the desktop
         # boots at the saved text size. look.set_font_scale relays it into the system

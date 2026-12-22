@@ -469,6 +469,11 @@ field never set is an error (Python's `AttributeError`; in Lua, "actor has no
 field"), so set it where you make the actor. `.flags` stays what a scene placed.
 `draw_scene` draws from `.tile`/`.x`/`.y`/`.flip`/`.flags` and ignores the rest.
 
+These verbs are marked keep for #414's freeze: published block carts call
+them, so they stay as they are. The 2D event world
+(`docs/future/world2d_2026-12.md`) binds the same names to itself only in a
+cart that declares it.
+
 A full coin collector, in code — the actors made in `_init`, so it plays with no
 scene at all, and the win read from what's left:
 
@@ -1040,6 +1045,10 @@ same here as on any other console that implements the spec.
 | `W`, `H` | canvas size (320, 240) |
 | `wifi` | Python's older, wider door to the radio: **only present** if the cart's manifest `moybyte.permissions` include `"network"` (capability-gated, `#38`), and `None` while that is turned off in Settings. A normal cart has no `wifi` name at all. The way in from every tier is `moybyte.http` under `"http"` (below); a Lua or wasm cart that asks for `"network"` is refused at install and launch, and `moy app check` says so |
 | `net` / `on_net` | **only present** if the cart's manifest `moybyte.permissions` include `"multiplayer"` (capability-gated, `#65`), and `None` while that is turned off in Settings. See **Multiplayer** above |
+
+`menuitem` is a reserved name, no verb on any tier: PICO-8's rows on the
+pause card, which a later level binds (`docs/future/world2d_2026-12.md` §B3,
+`cart_verbs.RESERVED_VERBS`). A custom block may not take it.
 
 ### Files (SPEC.md §9.1)
 

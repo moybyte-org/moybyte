@@ -476,7 +476,7 @@ static int cfg_put(moycore_run_t *c, mp_obj_t cfg)
         if (pass == 1) {
             if (total == 0)
                 return moycore_run_set_cfg(c, NULL, 0);
-            out = moy_kalloc(total, MOY_KMEM_LIBC);
+            out = moy_kalloc(total, MOY_LIFE_BRIEF, MOY_KMEM_LIBC);
             if (out == NULL)
                 return -1;
         }
@@ -564,7 +564,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: this image runs no cart"));
     if (dir != NULL && mp_obj_is_true(a[13])) {
 #if CORE_PLAY
-        s_scripts = moy_kalloc(sizeof *s_scripts, MOY_KMEM_PSRAM);
+        s_scripts = moy_kalloc(sizeof *s_scripts, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_scripts == NULL)
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the cart's scripts"));
         if (moy_play_scripts(dir, s_scripts) < 0) {

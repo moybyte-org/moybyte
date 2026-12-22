@@ -49,12 +49,14 @@
 
 // -- the allocator -------------------------------------------------------------
 
-// The kernel's small-block pool first (moy_kernel.h), then PSRAM, zeroed. A
-// board with no PSRAM at all takes the default heap; one whose PSRAM is
-// merely full refuses, rather than spend internal SRAM.
+// The region (moy_kmem.h) whatever the size, zeroed: the components' tables,
+// the settings rows and their file view are the console's for the boot, and
+// made at any time in it (a row's table grows when a cart's install adds a
+// record). A board with no PSRAM at all takes the default heap; one whose
+// PSRAM is merely full refuses, rather than spend internal SRAM.
 static void *spine_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1u,
-                      MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_BOARD,
+                      MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void spine_release(void *p, size_t n) {
@@ -1077,13 +1079,15 @@ static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_obj, settings_file);
 // file_view() -> file()'s text as a read-only memoryview over this object's
 // own C buffer (spine_alloc's: PSRAM on a board), never the Python heap: what
 // a save hook writes, so a write needs no free run of the file's length in a
-// heap that may have none. The view holds until this object's next
-// file_view(), which empties it (it then reads as b"").
+// heap that may have none. It is the rows' one view, made at the first call
+// and pointed at the text again at each one after, so a save late in a boot
+// makes no block that lasts (#456's gc walk found the one each save left).
 static mp_obj_t file_view_locked(void *ctx) {
     settings_obj_t *o = ctx;
     size_t n = moy_settings_file(o->s, NULL, 0);
     if (o->file == NULL || n + 1u > o->file_cap) {
-        char *buf = spine_alloc(n + 1u);
+        size_t cap = (n + 1u + 1023u) & ~(size_t)1023u;
+        char *buf = spine_alloc(cap);
         if (buf == NULL) {
             no_memory();
         }
@@ -1091,7 +1095,7 @@ static mp_obj_t file_view_locked(void *ctx) {
             spine_release(o->file, o->file_cap);
         }
         o->file = buf;
-        o->file_cap = n + 1u;
+        o->file_cap = cap;
     }
     moy_settings_file(o->s, o->file, n);
     return mp_obj_new_int_from_uint(n);
@@ -1100,9 +1104,14 @@ static mp_obj_t file_view_locked(void *ctx) {
 static mp_obj_t settings_file_view(mp_obj_t self_in) {
     settings_obj_t *o = MP_OBJ_TO_PTR(self_in);
     c_view_end(o->file_view);
-    o->file_view = MP_OBJ_NULL;
     size_t n = mp_obj_get_int(settings_locked(file_view_locked, o));
-    o->file_view = c_view(o->file, n);
+    if (o->file_view == MP_OBJ_NULL) {
+        o->file_view = c_view(o->file, n);
+    } else {
+        mp_obj_array_t *v = MP_OBJ_TO_PTR(o->file_view);
+        v->items = o->file;
+        v->len = n;
+    }
     return o->file_view;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_view_obj, settings_file_view);

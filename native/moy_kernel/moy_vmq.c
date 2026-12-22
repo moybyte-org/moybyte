@@ -46,7 +46,7 @@ static bool s_defer;                    // the hop being served asked to wait fo
 
 
 static char *copy(const char *p, size_t n) {
-    char *c = moy_kalloc(n + 1u, MOY_KMEM_PSRAM);
+    char *c = moy_kalloc(n + 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     if (c != NULL) {
         if (n) {
             memcpy(c, p, n);

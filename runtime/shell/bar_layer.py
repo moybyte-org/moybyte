@@ -1008,6 +1008,12 @@ class BarLayer:
                 g[2] = of
                 g[3] = content_of(cv.w, cv.h, _STATUS_H, of)
             return g[3]
+        g = self._cr_game
+        if g[3] is not None:
+            # the game zone's answer goes once a game no longer holds it: it
+            # was made in the run, wherever the gc heap then stood
+            g[0] = g[1] = 0
+            g[2] = g[3] = None
         L = self.ws.layout
         return self._kept_rect(L.cx, L.cy, L.cw, L.ch)
 

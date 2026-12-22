@@ -416,6 +416,34 @@ def test_a_commit_pushes_only_when_a_version_moved(tmp_path):
     assert pushed == ["got"]
 
 
+def test_an_offer_moves_what_differs_and_runs_no_handler(tmp_path):
+    """`offer`: a host's values diffed against the store in C, outside a
+    handler. An equal value moves nothing (no version, no push); a value
+    that differs is written to the store and the mirror; a model's rows
+    are compared by value, so the rows it holds offered again move
+    nothing; no handler is counted."""
+    seen = {}
+    _long(tmp_path, "offer", 5, ["k:down"], seen=seen)
+    e = seen["app"].engine
+    x, st = e._made(), e.s
+    calls, ver = e.calls, dict(st._ver)
+    got = {"got": st._v["got"], "items": [dict(r._f) for r in st._v["items"]]}
+    assert e.offer(got) == 0
+    assert st._ver == ver and e.calls == calls
+    got["got"] = "r4"
+    assert e.offer(got) == 1
+    assert st._v["got"] == "r4" and st._ver["got"] == ver["got"] + 1
+    assert x.get_text(e._slot["got"]) == "r4" and e._pushed["got"] == st._ver["got"]
+    assert e.offer(got) == 0
+    got["items"] = got["items"][:2]
+    assert e.offer(got) == 1
+    assert [r._f["k"] for r in st._v["items"]] == ["r0", "r1"]
+    assert x.get_cell(e._slot["items"], 1, 0) == "r1" and x.get_cell(e._slot["items"], 2, 0) is None
+    assert e.calls == calls
+    with pytest.raises(Exception):
+        e.offer({"got": 3})
+
+
 SCROLLED = LONG.replace('''        with ui.group("Items"):
             with ui.rows''', '''        with ui.scroll("items_view"):
             with ui.rows''')
@@ -643,3 +671,93 @@ def test_a_derive_whose_reads_did_not_move_is_not_computed_again(tmp_path):
     assert asked == []
     cl.run("complete_open")
     assert asked == ["bare"] and pg._dseen["val"]["bare"] is False
+
+
+def _long_offered(tmp_path, name, n=5):
+    seen = {}
+    _long(tmp_path, name, n, ["k:down"], seen=seen)
+    e = seen["app"].engine
+    x = e._made()
+    calls = []
+    for verb in ("set_model", "model_append", "model_row"):
+        def spy(*a, _f=getattr(x, verb), _v=verb):
+            calls.append(_v)
+            return _f(*a)
+        setattr(x, verb, spy)
+    return e, x, calls
+
+
+def _rows(i0, i1):
+    return [{"k": "r%d" % i, "name": "Item %d" % i, "size": "%d KB" % (i * 7 % 97)} for i in range(i0, i1)]
+
+
+def _whole(e, x):
+    """The engine's store as it is, then as a whole write of the same rows makes it."""
+    import uitree_c
+    slot = e._slot["items"]
+    now = x.dump()
+    v = e.s._v["items"]
+    x.set_model(slot, len(v), uitree_c._cells(e.s._t["items"], v))
+    return now, x.dump()
+
+
+def test_a_row_offered_at_the_end_of_a_list_is_the_one_row_encoded(tmp_path):
+    """A host's list that grew by rows at its end (`offer`): only the new rows
+    are checked and encoded (`uit_model_append`), and the store is the one a
+    whole write of every row makes; a row changed in place, in a new dict
+    or in the host's own, is the one row written again (`uit_model_row`);
+    any other change is a whole write, whose removal rule knows the rows
+    appended. No handler runs."""
+    e, x, calls = _long_offered(tmp_path, "append")
+    st, ncalls = e.s, e.calls
+    got = {"got": st._v["got"], "items": _rows(0, 5)}
+    assert e.offer(got) == 0 and calls == []
+    got["items"] = got["items"] + _rows(5, 8)
+    ver = st._ver["items"]
+    assert e.offer(got) == 1 and calls == ["model_append"]
+    assert st._ver["items"] == ver + 1
+    assert [r.k for r in st._v["items"]] == ["r%d" % i for i in range(8)]
+    now, whole = _whole(e, x)
+    assert now == whole and x.get_cell(e._slot["items"], 7, 1) == "Item 7"
+    del calls[:]
+    got["items"] = list(got["items"])
+    got["items"][3] = dict(got["items"][3], name="Three")
+    assert e.offer(got) == 1 and calls == ["model_row"]
+    assert x.get_cell(e._slot["items"], 3, 1) == "Three" and st._v["items"][3].name == "Three"
+    now, whole = _whole(e, x)
+    assert now == whole
+    del calls[:]
+    got["items"] = list(got["items"])
+    got["items"][7]["size"] = "a lot"             # the host's own dict, in a new list
+    assert e.offer(got) == 1 and calls == ["model_row"]
+    assert x.get_cell(e._slot["items"], 7, 2) == "a lot"
+    got["cur"] = "r8"
+    got["items"] = got["items"] + _rows(8, 9)
+    e.offer(got)
+    del calls[:]
+    got["items"] = got["items"][:8]
+    assert e.offer(got) == 1 and calls == ["set_model"]
+    assert st._v["cur"] == "r7"         # the removal rule: the rows appended are in its order
+    assert e.calls == ncalls
+
+
+def test_an_offered_row_is_checked_as_a_whole_write_checks_it(tmp_path):
+    """The rows an offer adds or changes alone are checked, with the whole
+    write's errors: a key twice (S05), a field missing; the store keeps its
+    rows, and the next offer is compared with them."""
+    import uitree as S
+    e, x, calls = _long_offered(tmp_path, "check")
+    got = {"items": _rows(0, 5)}
+    e.offer(got)
+    for bad in (_rows(0, 5) + _rows(2, 3), _rows(0, 5) + [{"k": "r9", "name": "x"}],
+                _rows(0, 4) + [dict(_rows(4, 5)[0], k="r1")]):
+        got["items"] = bad
+        with pytest.raises(S.UIError) as err:
+            e.offer(got)
+        with pytest.raises(S.UIError) as whole:
+            S._check(e.s._t["items"], bad, "s.items")
+        assert (err.value.code, err.value.what, err.value.fix) == (whole.value.code, whole.value.what, whole.value.fix)
+    assert [r.k for r in e.s._v["items"]] == ["r%d" % i for i in range(5)] and calls == []
+    got["items"] = _rows(0, 6)
+    assert e.offer(got) == 1 and calls == ["model_append"]
+

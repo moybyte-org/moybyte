@@ -16,16 +16,11 @@ release and the glide), a key step, a toggle, a slider and a theme switch.
 A frame whose change no handler reads runs none; a frame that must run one
 runs exactly the handlers named.
 
-Three host feeds run where none is needed, each pinned by a strict xfail
-that passes the day it goes, and stripped (by name, and only that name)
-from the other tests: Settings' rows page reads every value it shows by a
-hook before each painted frame but its own press's (`settings_rows.rows_poll`,
-`test_a_press_on_the_rows_reads_nothing_until_its_answer`); the Editor's
-Config tab feeds the value its card just wrote back into the page a frame
-later (`editor_settings.sync`, from `cards_layer._sync`); and the Editor's
-head row writes the console's values into its state at each pass of its
-bar zone, a re-render whose cause is not the row's included
-(`EditorApp._head_write`, from `uitree_editor.BarZone._row`)."""
+A host's values reach a page's state as an offer (`Engine.offer`), which
+runs no handler and moves only what differs from the store: Settings'
+rows (`RowsPage.poll`), the Editor's Config tab (`CardsLayer._sync`) and
+the bar zones' head rows (`head_sync`). Each offer is kept too
+(`Glass.offers`), so a test can hold where Settings' rows are read."""
 
 import pytest
 
@@ -34,21 +29,19 @@ from ws_helpers import no_unlock_banner, quiesce, select_on_home
 
 _DT = 1 / 30
 _RUNS = []          # the names `Engine.run` was handed since the last frame
+_OFFERS = []        # the engines `offer` was called on since the last frame
 _ENGINES = []       # every engine made while the test runs
 
 SIZES = ("tdeck", "p4")
-
-POLL = "rows_poll"      # Settings' rows: a hook before each frame but its own press's
-ECHO = "sync"           # the Config tab: the card's own write fed back
-HEAD = "_head_write"    # the Editor's head row: at each pass of its bar zone
-CONFIG = (ECHO, HEAD)
 
 
 @pytest.fixture(autouse=True)
 def _counted(monkeypatch):
     """Every engine made while the test runs kept, and every run's name."""
     import uitree_app
+    import uitree_c
     run, init = uitree_app.Engine.run, uitree_app.Engine.__init__
+    offer, c_offer = uitree_app.Engine.offer, uitree_c.CEngine.offer
 
     def named(self, fn, *a, action=None):
         if action != "setup":           # what `calls` leaves out
@@ -58,11 +51,20 @@ def _counted(monkeypatch):
     def made(self, *a, **k):
         init(self, *a, **k)
         _ENGINES.append(self)
+    def offered(self, got):
+        _OFFERS.append(self)
+        return offer(self, got)
+
+    def c_offered(self, got):
+        _OFFERS.append(self)
+        return c_offer(self, got)
     monkeypatch.setattr(uitree_app.Engine, "run", named)
     monkeypatch.setattr(uitree_app.Engine, "__init__", made)
-    del _RUNS[:], _ENGINES[:]
+    monkeypatch.setattr(uitree_app.Engine, "offer", offered)
+    monkeypatch.setattr(uitree_c.CEngine, "offer", c_offered)
+    del _RUNS[:], _ENGINES[:], _OFFERS[:]
     yield
-    del _RUNS[:], _ENGINES[:]
+    del _RUNS[:], _ENGINES[:], _OFFERS[:]
     ui_draw.input_kind("keys")
 
 
@@ -86,7 +88,7 @@ class Glass:
         """One frame; the handlers it ran, by name. The counters must count
         each run the names do."""
         before = [_total(e) for e in _ENGINES]
-        del _RUNS[:]
+        del _RUNS[:], _OFFERS[:]
         if dirty:
             self.ws.mark_dirty()
         self.drawn = self.ws.frame_state.frames_drawn
@@ -94,6 +96,7 @@ class Glass:
         self.painted = self.ws.frame_state.frames_drawn != self.drawn
         counted = sum(_total(e) - (before[i] if i < len(before) else 0) for i, e in enumerate(_ENGINES))
         names = _RUNS[:]
+        self.offers = _OFFERS[:]
         assert counted == len(names), "the engines counted %d handler runs where %d ran: %r" % (
             counted, len(names), names)
         return names
@@ -116,10 +119,6 @@ class Glass:
             return box
         x, y, _w, _h = self.rect(kind)
         return box[0] + x, box[1] + y, box[2], box[3]
-
-
-def _strip(names, gaps):
-    return [n for n in names if n not in gaps]
 
 
 # -- the pages -------------------------------------------------------------------
@@ -159,6 +158,12 @@ def _engine(action):
     return [e for e in _ENGINES if action in e.actions][-1]
 
 
+def _rows_read(g):
+    """Whether the frame offered Settings' rows what they show."""
+    rows = g.ws.settings_layer.rows.engine
+    return any(e is rows for e in g.offers)
+
+
 def _value(e, name):
     e._bind()
     return e.s._v[name]
@@ -166,7 +171,7 @@ def _value(e, name):
 
 # -- a kinetic scroll --------------------------------------------------------------
 
-SCROLLS = (("settings", (POLL,)), ("appearance", ()), ("notes", ()))
+SCROLLS = ("settings", "appearance", "notes")
 
 
 def _fling(g, kind):
@@ -196,27 +201,57 @@ def _fling(g, kind):
 
 
 @pytest.mark.parametrize("size", SIZES)
-@pytest.mark.parametrize("page, gaps", SCROLLS)
-def test_a_kinetic_scroll_runs_no_handler(tmp_path, size, page, gaps):
+@pytest.mark.parametrize("page", SCROLLS)
+def test_a_kinetic_scroll_runs_no_handler(tmp_path, size, page):
     g = Glass(tmp_path, size)
     kind = _open(g, page)
     still = [g.frame(dirty=True) for _ in range(3)]
     touch, glide = _fling(g, kind)
     assert glide, "the release left no glide to count"
     for what, frames in (("a still frame", still), ("the touch", touch), ("the glide", glide)):
-        # a feed's gap is a still frame's: the page's own touch and glide read nothing
-        ran = [_strip(n, gaps) if frames is still else n for n in frames]
-        assert ran == [[]] * len(frames), "%s on %s ran handlers: %r" % (what, page, ran)
+        assert frames == [[]] * len(frames), "%s on %s ran handlers: %r" % (what, page, frames)
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_thousand_row_list_scrolls_running_no_handler(tmp_path, size):
+    """Long List (tests/fixtures/apps, the perf pass's): a fling down its thousand rows,
+    the touch and the glide, runs no handler, and the list moved."""
+    import shutil
+    from pathlib import Path
+    g = Glass(tmp_path, size)
+    src = Path(__file__).parent / "fixtures" / "apps" / "long_list.moy"
+    shutil.copytree(src, Path(g.ws.carts_root) / "long_list.moy")
+    g.ws.carts.rescan()
+    assert select_on_home(g.ws, "Long List") is not None
+    g.ws.open()
+    g.ws.pointer.hovers = False
+    g.settle()
+    e = g.ws.run.player.tree.engine
+    assert len(_value(e, "items")) == 1000
+    x, y, w, h = g.rect("desktop")
+    cx, y0, dy = x + w // 2, y + h * 4 // 5, -(h // 2)
+    ran = []
+    g.drv.touch(cx, y0)
+    ran.append(g.frame())
+    for i in range(1, 4):
+        g.drv.touch_drag(cx, y0 + dy * i // 3)
+        ran.append(g.frame())
+    g.drv.touch_up()
+    painted = 0
+    for _ in range(60):
+        ran.append(g.frame())
+        painted += g.painted
+    assert painted and ran == [[]] * len(ran), ran
 
 
 # -- a key step ------------------------------------------------------------------
 
-STEPS = (("settings", (POLL,)), ("appearance", ()), ("notes", ()), ("config", CONFIG))
+STEPS = ("settings", "appearance", "notes", "config")
 
 
 @pytest.mark.parametrize("size", SIZES)
-@pytest.mark.parametrize("page, gaps", STEPS)
-def test_a_key_step_runs_no_handler(tmp_path, size, page, gaps):
+@pytest.mark.parametrize("page", STEPS)
+def test_a_key_step_runs_no_handler(tmp_path, size, page):
     """Focus (a caret in Notes) moving down and up through the page, never
     out of it: no row's value moves, so no handler runs."""
     g = Glass(tmp_path, size)
@@ -226,8 +261,8 @@ def test_a_key_step_runs_no_handler(tmp_path, size, page, gaps):
     ran = []
     for key in ("down",) * 4 + ("up",) * 2:
         g.drv.press(key)
-        ran.append(_strip(g.frame(), gaps))
-        ran.append(_strip(g.frame(), gaps))
+        ran.append(g.frame())
+        ran.append(g.frame())
     assert ran == [[]] * len(ran), ran
 
 
@@ -271,7 +306,7 @@ def test_a_toggle_runs_its_hook_once(tmp_path, size):
     ui_draw.input_kind("keys")
     was = g.ws.show_fps
     g.drv.press("a")
-    ran = [_strip(g.frame(), (POLL,)) for _ in range(4)]
+    ran = [g.frame() for _ in range(4)]
     assert g.ws.show_fps is not was
     assert ran == [["show_fps_set"], [], [], []], ran
 
@@ -286,7 +321,7 @@ def test_a_config_toggle_runs_its_hook_once(tmp_path, size):
     was = cfg.get("autoplay")
     x, y, w, h = g.at(kind, page._ui.box("autoplay/on"))
     g.drv.click(x + w // 2, y + h // 2)
-    ran = [_strip(g.frame(), CONFIG) for _ in range(4)]
+    ran = [g.frame() for _ in range(4)]
     assert cfg.get("autoplay") != was
     assert [n for n in ran if n] == [["set_two"]], ran
 
@@ -307,11 +342,11 @@ def test_a_slider_step_runs_its_hook_only_where_the_value_moves(tmp_path, size):
     for key in ("right",) * 12 + ("left",) * 3:
         was = _value(e, "volume")
         g.drv.press(key)
-        ran = _strip(g.frame(), (POLL,))
+        ran = g.frame()
         now = _value(e, "volume")
         assert ran == (["volume_set"] if now != was else []), (key, was, now, ran)
         seen += now == was
-        assert _strip(g.frame(), (POLL,)) == []
+        assert g.frame() == []
     assert seen and _value(e, "volume") < 10
 
 
@@ -326,18 +361,18 @@ def test_a_slider_drag_runs_its_hook_only_where_the_value_moves(tmp_path, size):
     x, y, w, h = g.at(kind, g.ws.settings_layer._host.box("volume"))
     cy = y + h // 2
     g.drv.touch(x + w - 4, cy)
-    assert _strip(g.frame(), (POLL,)) == []
+    assert g.frame() == []
     values, moved = {_value(e, "volume")}, 0
     for px in list(range(x + w - 4, x + w // 2, -4)) + list(range(x + w // 2, x + w + 8, 6)):
         was = _value(e, "volume")
         g.drv.touch_drag(px, cy)
-        ran = _strip(g.frame(), (POLL,))
+        ran = g.frame()
         now = _value(e, "volume")
         assert ran == (["volume_set"] if now != was else []), (px, was, now, ran)
         moved += now != was
         values.add(now)
     g.drv.touch_up()
-    assert _strip(g.frame(), (POLL,)) == []
+    assert g.frame() == []
     assert moved >= 8 and len(values) > 4, values
 
 
@@ -380,13 +415,16 @@ def test_a_press_on_the_rows_reads_nothing_until_its_answer(tmp_path, size):
     x, y, w, h = g.at(kind, sl._host.box(key))
     was = _value(sl.rows.engine, key)
     g.drv.touch(x + w // 3, y + h // 2)
-    ran = [g.frame(), g.frame()]
-    g.drv.touch_up()
-    ran += [g.frame() for _ in range(3)]
+    ran, read = [], []
+    for i in range(5):
+        if i == 2:
+            g.drv.touch_up()
+        ran.append(g.frame())
+        read.append(_rows_read(g))
     assert _value(sl.rows.engine, key) is not was
-    answer = [i for i, n in enumerate(ran) if POLL not in n and n]
-    assert answer and all(POLL not in n for n in ran[:answer[0] + 1]), ran
-    assert POLL in ran[answer[0] + 1], ran
+    answer = [i for i, n in enumerate(ran) if n]
+    assert answer and not any(read[:answer[0] + 1]), (ran, read)
+    assert read[answer[0] + 1], (ran, read)
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -400,10 +438,10 @@ def test_a_level_moved_under_a_press_is_read_on_its_frame(tmp_path, size):
     key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and (sl._host.box(k) or (0, 0, 0, 0))[3] > 0][0]
     x, y, w, h = g.at(kind, sl._host.box(key))
     g.drv.touch(x + w // 3, y + h // 2)
-    assert POLL not in g.frame()
+    assert g.frame() == [] and not _rows_read(g)
     v = 3 if _value(e, "volume") != 3 else 4
     sl.set_level("volume", v)
-    assert POLL in g.frame()
+    assert g.frame() == [] and _rows_read(g)
     assert _value(e, "volume") == v
     g.drv.touch_up()
 
@@ -422,7 +460,7 @@ def test_a_zone_picked_shows_on_the_rows_it_returns_to(tmp_path, size):
     g.settle(3)
     g.ws.toggles.set_time_zone(tz)
     sl.back()
-    assert POLL in g.frame(dirty=True)
+    assert g.frame(dirty=True) == [] and _rows_read(g)
     assert _value(e, "tz_place") == place
     parse, parsed = wallclock.parse, []
     wallclock.parse = lambda t: parsed.append(t) or parse(t)
@@ -434,10 +472,33 @@ def test_a_zone_picked_shows_on_the_rows_it_returns_to(tmp_path, size):
     assert sl.page == "tz" and len(parsed) < len(wallclock.ZONES), parsed
 
 
-# -- the three feeds ---------------------------------------------------------------------
+# -- the host's feeds: offers -----------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="#352: Settings' rows page reads every value it shows by "
-                   "a hook before each painted frame but its own press's (settings_rows.rows_poll)")
+@pytest.mark.parametrize("size", SIZES)
+def test_an_idle_settings_page_reads_what_keeps_no_gen_once_a_second(tmp_path, size, monkeypatch):
+    """A source with no gen (the battery) moved under an idle Settings:
+    no frame reads it before the second is up, the frame at the second
+    reads it, draws it and runs no handler, and the frames after it are
+    idle again."""
+    import settings_rows
+    g = Glass(tmp_path, size)
+    _open(g, "settings")
+    rows = g.ws.settings_layer.rows
+    now = [10 ** 6]
+    monkeypatch.setattr(settings_rows, "_ticks_ms", lambda: now[0])
+    rows.poll()
+    g.settle(3)
+    g.ws.battery_level = lambda: 42
+    for _ in range(3):
+        now[0] += 300
+        assert g.frame() == [] and not _rows_read(g) and not g.painted
+    now[0] += 100
+    assert g.frame() == [] and _rows_read(g) and g.painted
+    assert _value(rows.engine, "battery") == 42 and _value(rows.engine, "has_battery") is True
+    for _ in range(3):
+        assert g.frame() == [] and not g.painted
+
+
 @pytest.mark.parametrize("size", SIZES)
 def test_settings_rows_run_no_handler_on_a_still_frame(tmp_path, size):
     g = Glass(tmp_path, size)
@@ -445,8 +506,6 @@ def test_settings_rows_run_no_handler_on_a_still_frame(tmp_path, size):
     assert [g.frame(dirty=True) for _ in range(3)] == [[]] * 3
 
 
-@pytest.mark.xfail(strict=True, reason="#352: the Editor's head row writes the console's values "
-                   "into its state at each pass of its bar zone (EditorApp._head_write)")
 def test_a_bar_zone_pass_with_nothing_moved_runs_no_head_feed(tmp_path):
     """The desk's Config tab: the clock's next minute re-renders the bar,
     which lays the head row out again with nothing it shows moved."""
@@ -455,11 +514,9 @@ def test_a_bar_zone_pass_with_nothing_moved_runs_no_head_feed(tmp_path):
     ui_draw.input_kind("keys")
     g.frame(dirty=True)
     g.ws.bar_layer.clock_text = lambda: "10:31"
-    assert HEAD not in g.frame(dirty=True)
+    assert g.frame(dirty=True) == []
 
 
-@pytest.mark.xfail(strict=True, reason="#352: the Config tab's host feeds the value its card "
-                   "wrote back into the page a frame later (cards_layer._sync -> sync)")
 @pytest.mark.parametrize("size", SIZES)
 def test_a_config_card_is_not_fed_back_what_it_wrote(tmp_path, size):
     g = Glass(tmp_path, size)

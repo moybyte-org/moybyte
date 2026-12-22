@@ -441,7 +441,7 @@ static int stops_spill(moy_ui_ctx_t *c) {
         }
     }
     if (s == NULL && empty >= 0) {
-        s = I->spill[empty] = (struct mua_spill *)KEPT_ALLOC(sizeof(struct mua_spill));
+        s = I->spill[empty] = (struct mua_spill *)KEPT_ALLOC(I, sizeof(struct mua_spill));
     }
     s = s != NULL ? s : old;
     if (s == NULL) {

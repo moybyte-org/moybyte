@@ -1614,3 +1614,12 @@ def test_an_xip_module_in_place_holds_neither_its_file_nor_its_text(tmp_path):
     assert call(lib.sfp, memory, module, 3, 256 * 1024)[1] == heap(module // 16)
     assert lib.paged(memory, module, 3, 256 * 1024) == pool + memory
     assert lib.paged(memory, module, 2, 256 * 1024) == pool + memory + module
+    # The T-Deck's stopped launch of the published doom-v7 (its S3 module
+    # built `xip 0`, 718665 bytes, 30 pages): relocated, the load asks one
+    # piece the module's size (moy_play_stop.c's STOP load line); the same
+    # module built `xip 1` and installed asks none, its text in the area.
+    doom = 30 * 65536, 718665
+    assert call(lib.sfp, *doom, 0, 256 * 1024) == (3205403, 742147)
+    total, block = call(lib.sfp, *doom, 3, 256 * 1024)
+    assert block == heap(doom[1] // 16) < 64 * 1024
+    assert total == 3205403 - (doom[1] - doom[1] // 16)

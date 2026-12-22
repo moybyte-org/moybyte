@@ -1,10 +1,18 @@
 // The app ABI's Lua face (moy_app_lua.h has the contract). It compiles to
-// nothing in a build without the Lua VM's headers.
+// nothing in a build without the Lua VM's headers. A build that stages the
+// VM says so (MOY_HAS_LUA: tools/board_config.py's stage_native, the web
+// runner's variant), and there a missing lua.h is a staged tree that lost
+// it, which fails here rather than leave the console without its Lua apps'
+// calls (#456).
 
 #if defined(__has_include)
 #if __has_include("lua.h")
 #define MOY_APP_LUA 1
 #endif
+#endif
+
+#if defined(MOY_HAS_LUA) && MOY_HAS_LUA && !defined(MOY_APP_LUA)
+#error "this build stages the Lua VM, and lua.h is not on moy_app's include path"
 #endif
 
 #if MOY_APP_LUA
@@ -964,7 +972,7 @@ static int file_reserve(file_t *f, size_t need) {
     while (c < need) {
         c *= 2u;
     }
-    char *q = moy_krealloc(f->p, c, MOY_KMEM_LIBC);
+    char *q = moy_krealloc(f->p, c, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (q == NULL) {
         return 0;
     }

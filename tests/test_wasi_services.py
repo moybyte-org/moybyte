@@ -353,7 +353,10 @@ def test_a_wasi_service_reads_the_wall_clock_and_its_local_time(svc, synced):
         unix = int(got[1])
         assert t0 <= unix <= t1, (t0, got, t1)
         if synced:
-            assert got[3:] == [str(unix + wc.offset(unix)), "errno", "0"], got
+            # the service reads the wall clock, then its local time: two reads
+            # a second's edge can fall between
+            local = unix + wc.offset(unix)
+            assert got[3:] in ([str(local), "errno", "0"], [str(local + 1), "errno", "0"]), got
             assert wc.offset(unix) != 0, "Belgrade is east of UTC"
         else:
             assert got[3:] == ["-1", "errno", "44"], got            # WASI's NOENT

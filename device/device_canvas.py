@@ -350,6 +350,10 @@ MOY64_RGB = bytes.fromhex(
     "e6a1a1e6b9a1e6d2a1aee6a1a1e6d1a1d1e6a1b4e6b7a1e6d8a1e6e6a1cae6a1b1a1e6e68c6b4da88d7966502eccbf9f"
     "50734757382b857a6d9e936ae0582de0992dd2e02d30e02d2de08a2de0e02d8ae0512de0a72de0e02dc4e02d7871e02d"
     "dae1f2afb6c7828899585d6be6dcd38c857e393d47292929662e2e66492e2e66552e55662e3e66402e66662e60662e45")
+# The stock table as `palette` answers it: one list every canvas shares, made
+# with the module. Read-only: a caller sets a palette by assigning one.
+MOY64_TABLE = [(MOY64_RGB[i * 3], MOY64_RGB[i * 3 + 1], MOY64_RGB[i * 3 + 2])
+               for i in range(64)]
 
 
 def _rgb565(rgb):
@@ -1254,13 +1258,11 @@ class DeviceCanvas:
 
         SPEC.md 3.1 lets a cart ship its own; runtime/run/player.py reads this to
         save the current one before applying the cart's, and assigns it back on
-        exit. Built lazily from MOY64_RGB so the stock case costs nothing.
+        exit. The stock table is MOY64_TABLE, which every canvas shares;
+        assigning it back puts the canvas on the shared wire buffer again.
         """
-        if self._palette is None:
-            m = MOY64_RGB
-            self._palette = [(m[i * 3], m[i * 3 + 1], m[i * 3 + 2])
-                             for i in range(64)]
-        return self._palette
+        p = self._palette
+        return MOY64_TABLE if p is None else p
 
     @palette.setter
     def palette(self, table):
@@ -1282,6 +1284,16 @@ class DeviceCanvas:
         """
         if not table or len(table) != 64:
             return
+        if table is MOY64_TABLE:
+            # the stock table back (a run's exit): the shared buffers, so a
+            # restore makes nothing that outlives it where the gc heap stands
+            self._wire_base = _PAL565_WIRE_BUF
+            sp = self._spal
+            self._wire = (_PAL565_WIRE_BUF if sp is None
+                          else array("H", [_PAL565_WIRE_BUF[sp[i]] for i in range(64)]))
+            self._palette = None
+            self._palette_swapped()
+            return
         wire = array("H", bytearray(2 * 64))
         canonical = PAL565_WIRE is PAL565
         for i in range(64):
@@ -1296,6 +1308,9 @@ class DeviceCanvas:
         else:
             self._wire = array("H", [wire[sp[i]] for i in range(64)])
         self._palette = [tuple(c) for c in table]
+        self._palette_swapped()
+
+    def _palette_swapped(self):
         # A new table means every pal-state id learned under the old one is a
         # different colour now. Retire them and move the epoch forward so no id
         # can alias across the swap.
@@ -1523,6 +1538,26 @@ class DeviceCanvas:
         self._snap_live = True
         return scr.framebuffer()
 
+    def take_fold(self, gw, gh):
+        """A run's start (Player.start, before a line of the cart runs): the
+        fold's snapshot scratch for its `gw` x `gh` game, made while the heap
+        is the desk's. Made at the first game frame instead, it came after the
+        cart's VM had grown and took whatever hole that left, mid-heap. Kept
+        for the run; blit_game and front_scratch take it as theirs (a view's
+        crop snapshots fewer rows into it), release_fold gives it back."""
+        if not self._snap_probed:
+            self._snap_probed = True
+            self._snap_fn = getattr(self._comp, "snap_scale_fold", None)
+        if self._snap_fn is None or self._gfx is None:
+            return
+        scr = self._snap_scratch
+        if scr is not None and scr._w == gw and scr._h == gh:
+            return
+        self._comp.fold_fence()
+        if scr is not None:
+            scr.release()
+        self._snap_scratch = _LayerComp(gw, gh, self._gfx, 0, _ROLE_SCRATCH)
+
     def release_fold(self):
         """A run's end (Player.release_world): give back the fold's snapshot
         and the view crop's scratch, which only a game frame uses -- a
@@ -1613,7 +1648,7 @@ class DeviceCanvas:
             comp.fold_fence()
             self.bezel_wire()             # the fed bands are done with the last
             scr = self._snap_scratch
-            if scr is None or scr._w != gw or scr._h != vh:
+            if scr is None or scr._w != gw or scr._h < vh:
                 # A new geometry: give the old scratch back (off-heap, no
                 # collector). The fence above means no feed reads it and its
                 # snapshot has landed, and every arm is consumed by the

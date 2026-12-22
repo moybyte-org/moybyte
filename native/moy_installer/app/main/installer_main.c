@@ -60,10 +60,14 @@ static uint32_t ms(void) {
 // ---- what the shared C needs of its hosts ------------------------------------------
 
 #if !MOY_INSTALLER_HAS_NET
-// moy_ota.c's three from its net layer, which a board with a network source
+// moy_ota.c's four from its net layer, which a board with a network source
 // links whole (native/moy_net/moy_net_port.c).
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
+void *moy_net_alloc_lasting(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {
@@ -76,9 +80,9 @@ void moy_net_sha256(const void *p, size_t n, uint8_t out[32]) {
 #endif
 
 // The allocator is the kernel's (native/moy_kernel/moy_kmem.c, its blocks
-// booked in the PSRAM ledger, moy_mem.c), which asks the kernel's
-// small-object pool first for MOY_KMEM_SMALL; the installer
-// keeps no pool, so that ask always goes to the heap.
+// booked in the PSRAM ledger, moy_mem.c), which asks the kernel's region
+// first for a block that lasts (moy_kmem.h, THE REGION); the installer keeps
+// no region, so that ask always goes to the heap.
 void *moy_kpool_alloc(size_t n) {
     (void)n;
     return NULL;

@@ -57,7 +57,7 @@ static int mine(uint32_t owner) {
         return -ENODEV;
     }
     if (L.f == NULL) {
-        L.f = moy_kalloc(sizeof *L.f, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+        L.f = moy_kalloc(sizeof *L.f, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
         if (L.f == NULL) {
             return -ENOMEM;
         }

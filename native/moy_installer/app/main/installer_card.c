@@ -111,7 +111,7 @@ static int card_up(const char **why) {
     s_drv[0] = (char)('0' + s_pdrv);
     s_drv[1] = ':';
     s_drv[2] = 0;
-    s_fs = moy_kalloc(sizeof(FATFS), MOY_KMEM_ZERO);
+    s_fs = moy_kalloc(sizeof(FATFS), MOY_LIFE_KEPT, MOY_KMEM_ZERO);
     if (s_fs == NULL || f_mount(s_fs, s_drv, 1) != FR_OK) {
         moy_kfree(s_fs);
         s_fs = NULL;

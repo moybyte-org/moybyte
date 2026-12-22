@@ -1,5 +1,5 @@
 // What native/moy_net/moy_ota.c's judging half needs of its net layer, on the
-// host: the installer links the same three on a board
+// host: the installer links the same four on a board
 // (native/moy_installer/app/main/installer_main.c), over the chip's SHA.
 #include <stdlib.h>
 
@@ -7,6 +7,10 @@
 #include "moy_ota.h"
 
 void *moy_net_alloc(size_t n) {
+    return calloc(1, n);
+}
+
+void *moy_net_alloc_lasting(size_t n) {
     return calloc(1, n);
 }
 

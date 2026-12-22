@@ -254,7 +254,7 @@ static kvol_t *kvol_new(void) {
     if (p == NULL) {
         return NULL;
     }
-    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     if (k == NULL) {
         return NULL;
     }
@@ -275,9 +275,9 @@ static kvol_t *kvol_new(void) {
     }
     uint32_t blocks = p->size / 4096;
     #else
-    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     uint32_t blocks = MOY_KVFS_RAM_BLOCKS;
-    if (k == NULL || (k->ram = moy_kalloc(blocks * 4096u, MOY_KMEM_LIBC)) == NULL) {
+    if (k == NULL || (k->ram = moy_kalloc(blocks * 4096u, MOY_LIFE_KEPT, MOY_KMEM_LIBC)) == NULL) {
         moy_kfree(k);
         return NULL;
     }

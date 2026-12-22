@@ -109,11 +109,14 @@ void moy_http_close(int fd);
 
 // The platform under the links: a millisecond clock since boot (moy_net_ms64,
 // which never wraps, and its low 32 bits), a sleep, and memory that is the
-// kernel's (PSRAM on a board), never the VM's heap.
+// kernel's (PSRAM on a board), never the VM's heap: moy_net_alloc_lasting's for
+// a table kept for the board's life from its first use (the region on a
+// board, moy_kmem.h), both zeroed and freed with moy_net_free.
 uint64_t moy_net_ms64(void);
 uint32_t moy_net_ms(void);
 void moy_net_sleep_ms(uint32_t ms);
 void *moy_net_alloc(size_t n);
+void *moy_net_alloc_lasting(size_t n);
 void moy_net_free(void *p);
 // The SHA-256 of `n` bytes at `p`, at the platform's speed: the board's SHA
 // engine (mbedtls) on a board, moy_ota.h's software digest elsewhere. A

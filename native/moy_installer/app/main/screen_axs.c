@@ -55,8 +55,8 @@ int panel_up(uint16_t **fb, const char **what) {
         gpio_set_direction(bl, GPIO_MODE_OUTPUT);
         gpio_set_level(bl, 0);       // dark until the first picture: power-on GRAM is noise
     }
-    s_fb = moy_kalloc(FB_BYTES, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
-    s_band = moy_kalloc(BAND_BYTES, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    s_fb = moy_kalloc(FB_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    s_band = moy_kalloc(BAND_BYTES, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (s_fb == NULL || s_band == NULL) {
         *what = "no framebuffer";
         return -1;

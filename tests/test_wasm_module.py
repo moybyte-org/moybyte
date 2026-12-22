@@ -268,3 +268,18 @@ def test_a_module_built_before_xip_is_still_current():
         assert wm.key_matches(data, wasm, "esp32s3")
     assert not wm.key_matches(b"module " + wm.key_text(wasm, "esp32s3", override={
         "size": "3"}).encode(), wasm, "esp32s3")
+
+
+def test_only_a_module_built_xip_is_the_one_this_tree_builds():
+    """The board loads an `xip 0` module relocated into PSRAM; only an
+    `xip 1` one runs in place from the code area. A push that wants the
+    module this tree builds (tests/on_glass.py's doom_push) compiles one in
+    place of a module built `xip 0`, as the published doom-v7's are."""
+    wasm = b"\0asm\x01\0\0\0"
+    for chip in ("esp32s3", "esp32p4"):
+        built = b"module " + wm.key_text(wasm, chip).encode()
+        before = b"module " + wm.key_text(wasm, chip, override={"xip": "0"}).encode()
+        assert b"\nxip 1\n" in built
+        assert wm.key_built(built, wasm, chip) and wm.key_matches(before, wasm, chip)
+        assert not wm.key_built(before, wasm, chip)
+        assert not wm.key_built(built, b"\0asm\x01\0\0\0\0", chip)

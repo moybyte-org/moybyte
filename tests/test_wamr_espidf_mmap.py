@@ -43,6 +43,7 @@ typedef int os_file_handle;
 #define CONFIG_SPIRAM 1
 #define os_printf printf
 void *heap_caps_malloc(size_t size, uint32_t caps);
+void *os_espidf_alloc(size_t size, uint32_t caps) __attribute__((weak));
 void os_free(void *ptr);
 void *os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle f);
 void os_munmap(void *addr, size_t size);

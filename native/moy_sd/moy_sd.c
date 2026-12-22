@@ -253,7 +253,7 @@ static int failed(esp_err_t err, const char *step, const char **what) {
 
 // The card's state is no DMA buffer: PSRAM.
 static sdmmc_card_t *card_state(void) {
-    return moy_kalloc(sizeof(sdmmc_card_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    return moy_kalloc(sizeof(sdmmc_card_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
 #if defined(SD_SPI_HOST)
@@ -400,7 +400,7 @@ static bool spi_unstick(void *host) {
     if (spi_bus_add_device(SD_SPI_HOST, &cfg, &h) != ESP_OK) {
         return false;
     }
-    uint8_t *buf = moy_kalloc(UNSTICK_BUF, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    uint8_t *buf = moy_kalloc(UNSTICK_BUF, MOY_LIFE_BRIEF, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (buf == NULL) {
         spi_bus_remove_device(h);
         return false;
