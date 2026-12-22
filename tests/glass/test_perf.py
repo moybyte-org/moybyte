@@ -191,7 +191,7 @@ def test_perf_retro_bench(board):
     try:
         run = st.retro_absent()
         if run:
-            before = st.memory()
+            before = st.warm_memory()
             for entry in run:
                 label = retro_bench.label(entry)
                 with perf.lock(label):

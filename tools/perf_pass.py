@@ -1502,6 +1502,15 @@ class Stage:
         self.metrics.update(owners_metrics(
             self.b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
 
+    def warmed(self):
+        """Waits until the desk has warmed its covers (COVERS_WARM), which a
+        boot and every store rescan (a push, a removal) starts again."""
+        end = time.monotonic() + WARM_SECS
+        while self.b.pyval(COVERS_WARM, timeout=10.0, strict=True):
+            if time.monotonic() > end:
+                raise RuntimeError("the desk never finished warming its covers")
+            self.b.drain(0.5)
+
     def kmem(self):
         """THE REGION: the pool's figures (kmem_metrics), and the PSRAM
         census by function as `sites` (None where the board keeps no table),
@@ -1512,11 +1521,7 @@ class Stage:
         next census then names as a session's residue."""
         import prof_sample
         b = self.b
-        end = time.monotonic() + WARM_SECS
-        while b.pyval(COVERS_WARM, timeout=10.0, strict=True):
-            if time.monotonic() > end:
-                raise RuntimeError("the desk never finished warming its covers")
-            b.drain(0.5)
+        self.warmed()
         got = b.pyval(KMEM_READ, timeout=30.0, strict=True)
         self.metrics.update(kmem_metrics(got))
         rows = got[1] if got else None
@@ -1977,10 +1982,16 @@ class Stage:
             self.conditions.setdefault("retro_absent", {})[e["system"]] = why
         return run
 
+    def warm_memory(self):
+        """`memory` once the covers are warm: read sooner after a rescan, the
+        half-filled cover cache reads as memory a run kept."""
+        self.warmed()
+        return self.memory()
+
     def retro_memory(self, before):
-        """The memory at the idle desk (`memory`) against `before`, read
+        """The memory at the idle desk (`warm_memory`) against `before`, read
         before the bench: the condition `retro_memory`, what moved."""
-        after = self.memory()
+        after = self.warm_memory()
         self.conditions["retro_memory"] = {
             k: round(after[k]["value"] - m["value"], 2) for k, m in before.items()
             if k in after and isinstance(m.get("value"), (int, float))
