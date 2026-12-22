@@ -1055,10 +1055,12 @@ def spared(free, spare):
 
 
 def spare_of(read, prefix="", name="ledger spare"):
-    """The spare KiB `read(name)` gives, or all its caches' where the image
-    or the record is from before the ledger told the held ones apart."""
+    """The spare KiB `read(name)` gives. Where the image or the record is from
+    before the ledger told the held ones apart, its caches stand in for the
+    free's; the pages among them are unknown (None), so its room is read as
+    taken, at or under what it could give."""
     v = read(prefix + name)
-    return read(prefix + "ledger caches") if v is None else v
+    return read(prefix + "ledger caches") if v is None and name == "ledger spare" else v
 
 
 def end_metrics(metrics, names):
@@ -1081,8 +1083,8 @@ def _end_reading(r, name, m):
     got = r.get("metrics") or {}
     if name[len(END):] not in SPARE or "session ledger spare" in got:
         return m
-    return dict(m, value=spared(m.get("value"),
-                                (got.get("session ledger caches") or {}).get("value")))
+    return dict(m, value=spared(m.get("value"), spare_of(
+        lambda n: (got.get(n) or {}).get("value"), "session ", SPARE[name[len(END):]])))
 
 
 def _fields(line, head):

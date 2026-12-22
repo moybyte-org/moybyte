@@ -1224,6 +1224,26 @@ def test_the_ends_free_and_room_count_the_spare_and_no_held_cache():
     assert st["heap psram free"]["value"] == 3503.0
 
 
+def test_an_older_records_room_takes_no_cache_it_cannot_call_pages():
+    """A T-Deck's 900 KiB of caches hold no whole page: its room is the same
+    before and after the spare was told apart, and a real loss is WORSE."""
+    def old(i):
+        r = rec("c%07d" % i)
+        r["metrics"] = {"end heap psram room": pp.metric(2752.0, "KiB", pp.HIGHER, n=1),
+                        "session ledger caches": pp.metric(937.0, "KiB", pp.LOWER, n=1)}
+        return r
+    olds = [old(i) for i in range(6)]
+    for room, flag in ((2752.0, ""), (2112.0, pp.WORSE)):
+        now = rec("new")
+        now["metrics"] = dict(pp.end_metrics(_probe(3000.0, room, 937.0, 937.0, 0.0),
+                                             ("heap psram room",)),
+                              **{"session ledger spare": pp.metric(937.0, "KiB", pp.LOWER, n=1)})
+        v = pp.verdict(olds, now, "end heap psram room")
+        assert v["baseline"] == 2752.0 and v["flag"] == flag, v
+    assert pp.end_metrics(_probe(3000.0, 2752.0, 937.0), ("heap psram room",))[
+        "end heap psram room"]["value"] == 2752.0
+
+
 def test_the_gate_reads_an_older_records_end_with_its_caches():
     """A record from before the spare was told apart holds its end's raw
     free: judged with its caches, so a leak is WORSE from the first run and
