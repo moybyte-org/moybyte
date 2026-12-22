@@ -1,0 +1,20 @@
+--- a/components/usb/ext_port.c
++++ b/components/usb/ext_port.c
+@@ -288,8 +288,7 @@
+         vTaskDelay(pdMS_TO_TICKS(ext_port->constant.power_on_delay_ms));
+         break;
+     case USB_FEATURE_PORT_RESET:
+-        // Port has reset, give the port some time to recover
+-        vTaskDelay(pdMS_TO_TICKS(EXT_PORT_RESET_RECOVERY_DELAY_MS));
++        // Moybyte: the reset recovery runs from the reset's end (handle_port_changes)
+         break;
+     default:
+         break;
+@@ -694,6 +693,7 @@
+         need_processing = true;
+     } else if (port_has_finished_reset(ext_port)) {
+         if (port_has_connection(ext_port)) {
++            vTaskDelay(pdMS_TO_TICKS(EXT_PORT_RESET_RECOVERY_DELAY_MS));
+             ext_port->state = USB_PORT_STATE_ENABLED;
+         }
+         port_clear_feature(ext_port, USB_FEATURE_C_PORT_RESET);

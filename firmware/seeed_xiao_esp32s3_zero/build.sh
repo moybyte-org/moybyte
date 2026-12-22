@@ -227,6 +227,9 @@ moybyte_patch_aes_dma_psram_bounce
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
 
+# DECLINED moybyte_patch_usb_ext_port_recovery -- the USB host's reset
+# recovery behind a hub. This board has no USB host.
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 #    component is the P4's radio (a C6 slave over SDIO); this board's WiFi is
 #    on-die and its build pulls esp_hosted in nowhere.

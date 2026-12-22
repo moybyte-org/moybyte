@@ -187,6 +187,9 @@ moybyte_patch_lwip_pcb_pool
 # driver's buffer fill from flash. This board is an ESP32-S3, with no USB
 # host.
 
+# DECLINED moybyte_patch_usb_ext_port_recovery -- the USB host's reset
+# recovery behind a hub. This board has no USB host.
+
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and its lwIP buffers already PSRAM
 # where it has PSRAM (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP).
