@@ -177,6 +177,40 @@ def test_perf_p8_bench(board):
     assert not worse, perf.worse_text(worse)
 
 
+@needs("console", "elf")
+def test_perf_retro_bench(board):
+    """The Retro bench (tools/retro_bench.py): one homebrew ROM a system,
+    opened with Retro and measured on the native tier, within its history
+    band; a system this checkout lacks a module or a ROM for is ABSENT,
+    its metrics None and gating nothing. What the console holds at the idle
+    desk after the bench, against before, is a condition of the record."""
+    import retro_bench
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    st.begin()
+    try:
+        run = st.retro_absent()
+        if run:
+            before = st.memory()
+            for entry in run:
+                label = retro_bench.label(entry)
+                with perf.lock(label):
+                    taken.phase(label, lambda e=entry: st.retro(e))
+            st.retro_memory(before)
+    finally:
+        st.end()
+    worse = perf.gate(st, taken)
+    assert not worse, perf.worse_text(worse)
+    # A system that is present and drew no frame fails before it has a
+    # history too, which is all the gate holds it to.
+    failed = {}
+    for label in map(retro_bench.label, run):
+        m = st.metrics.get(label + " fps") or {}
+        if label in st.errors or not m.get("value"):
+            failed[label] = st.errors.get(label, "drew no frame")
+    assert not failed, failed
+
+
 @needs("console")
 def test_perf_memory_cycle(board):
     """One cart per runtime the board has (perf_pass.CYCLE_CARTS: Python,

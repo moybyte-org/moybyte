@@ -133,6 +133,15 @@ and a P4's suite runs under the diag):
                     reached play (`p8 <lid> fps`, `p8 <lid> frame`) and
                     removed; a cart the corpus lacks is ABSENT, its metrics
                     None and information only (the condition `p8_absent`)
+    Retro bench     where the board runs native modules, one homebrew ROM a
+                    system of tools/retro_bench.py's BENCH: Retro pushed
+                    with that system's module, the ROM opened with it as
+                    Files opens one, measured as a roster cart on the native
+                    tier (`retro <system> fps`, `retro <system> frame`) and
+                    taken off; a system this checkout lacks a module or a
+                    ROM for is ABSENT (the condition `retro_absent`), and
+                    what the idle desk holds after the bench against before
+                    is the condition `retro_memory`
 
 and leaves the board as it found it: no cart, diag, uncap and the FPS chip as
 they were, the window it opened closed, the carts it pushed gone.
@@ -221,6 +230,14 @@ COMPILED_FOLDER = "jet_teapot.moy"
 COMPILED_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), 'full_access', True) "
                 "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
                 ".endswith('/' + %r)]" % COMPILED_FOLDER)
+# The Retro bench's consent for the folder it pushes Retro to: full access
+# (its modules are unsigned) and the Roms grant its manifest asks for.
+RETRO_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), p, True) "
+             "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
+             ".endswith('/' + %r) for p in ('full_access', 'files:roms')]")
+# A ROM opened as Files opens a file: the intents' route, asked as the shell.
+RETRO_OPEN = ("(lambda I: I.INTENTS.open_with(I.SHELL, %r, False))"
+              "(__import__('intents'))")
 # The chips Jet Teapot's native module is built for beside its wasm one
 # (`jet_cart.py --native`): the same C++ on the console's two tiers, read as
 # "Jet Teapot native uncapped" beside "Jet Teapot uncapped". The wasm one is
@@ -1833,16 +1850,17 @@ class Stage:
         raise RuntimeError("the system menu's frame never drew")
 
     def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None,
-             ready=None, split=False):
-        self._cart(title, label, samples, tier, ready, split)
+             ready=None, split=False, start=None):
+        self._cart(title, label, samples, tier, ready, split, start)
 
-    def _cart(self, title, label, n, tier=None, ready=None, split=False):
+    def _cart(self, title, label, n, tier=None, ready=None, split=False,
+              start=None):
         import p4_perf
         b = self.b
         label = label or title
         try:
             r = p4_perf.measure(b, title, FPS_SECS, lambda *x: None,
-                                settle=SETTLE_SECS, ready=ready)
+                                settle=SETTLE_SECS, ready=ready, start=start)
             if r is None:
                 raise RuntimeError("not on this board's shelf")
             if r["title"] != title:
@@ -1935,6 +1953,103 @@ class Stage:
                 push_cart.drop_folders(b, [COMPILED_FOLDER])
             if dual:
                 push_cart.consent_give_back(b, consent)
+
+    # -- the Retro bench ---------------------------------------------------
+
+    def retro_absent(self):
+        """tools/retro_bench.py's BENCH entries this board's chip runs from
+        this checkout; each one absent (no module for the chip, no ROM, no
+        native tier) has its metrics None, information only, and the
+        condition `retro_absent` naming why."""
+        import retro_bench
+        from tools import board_config
+        chip = board_config.load(self.board_dir)["board"]["chip"]
+        run = []
+        for e in retro_bench.BENCH:
+            why = retro_bench.absent(e, chip) if chip in NATIVE_CHIPS else (
+                "no native tier on %s" % chip)
+            if why is None:
+                run.append(e)
+                continue
+            for suffix, unit, better in ((" fps", "fps", HIGHER), (" frame", "ms", LOWER)):
+                self.metrics[retro_bench.label(e) + suffix] = metric(None, unit, better,
+                                                                     gated=False)
+            self.conditions.setdefault("retro_absent", {})[e["system"]] = why
+        return run
+
+    def retro_memory(self, before):
+        """The memory at the idle desk (`memory`) against `before`, read
+        before the bench: the condition `retro_memory`, what moved."""
+        after = self.memory()
+        self.conditions["retro_memory"] = {
+            k: round(after[k]["value"] - m["value"], 2) for k, m in before.items()
+            if k in after and isinstance(m.get("value"), (int, float))
+            and isinstance(after[k].get("value"), (int, float))
+            and after[k]["value"] != m["value"]}
+
+    def retro(self, entry):
+        """One system of the Retro bench (tools/retro_bench.py): Retro
+        pushed with that system's module for the board's chip, its full
+        access and Roms grant consented, the ROM put in `Roms/` and opened
+        as Files opens it, measured as a roster cart on the native tier
+        (`retro <system> fps`, `retro <system> frame`), and the ROM, the
+        cart and the consent taken back off."""
+        import push_cart
+        import retro_bench
+        from tools import board_config
+        b = self.b
+        chip = board_config.load(self.board_dir)["board"]["chip"]
+        work = tempfile.mkdtemp(prefix="moy_retro_bench_")
+        consent = push_cart.consent_take(b)
+        fresh = False
+        try:
+            local = os.path.join(work, retro_bench.FOLDER)
+            os.makedirs(local)
+            for name, path in retro_bench.cart_files(chip, [entry]).items():
+                shutil.copy(path, os.path.join(local, name))
+            t = time.monotonic()
+            fresh = push_cart.push_folder(b, self.board_dir, local, retro_bench.FOLDER)
+            self.phases["%s push" % retro_bench.label(entry)] = round(time.monotonic() - t, 1)
+            b.pyval(RETRO_OPT % retro_bench.FOLDER, timeout=10)
+            self._retro(entry)
+        finally:
+            if fresh:
+                push_cart.drop_folders(b, [retro_bench.FOLDER])
+            push_cart.consent_give_back(b, consent)
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _retro(self, entry):
+        """One system: its ROM put in `Roms/`, opened as Files opens it,
+        measured on the native tier, and taken off again."""
+        import p4_perf
+        import push_cart
+        import retro_bench
+        from tools import board_config
+        b = self.b
+        root = str(b.pyval("__import__('moy_store_base').files_root(str(ws.carts_root))",
+                           timeout=20, strict=True)).rstrip("/")
+        folder = root + "/Roms/" + entry["folder"]
+        dst = folder + "/" + entry["rom"]
+        link = push_cart.raw_link(b, board_config.load(self.board_dir)["serial"])
+        b.pyval("ws._g['_mkdirs'](%r)" % ([root + "/Roms", folder],), timeout=30, strict=True)
+        push_cart.push_file_raw(b, retro_bench.rom(entry), dst, link)
+        item = "Roms/%s/%s" % (entry["folder"], entry["rom"])
+
+        def start(board):
+            ok = board.pyval(RETRO_OPEN % item, timeout=20)
+            if not ok:
+                raise RuntimeError("no app opened %s" % item)
+            board.drain(2.0)
+
+        def ready(board, running):
+            for button in entry["press"]:
+                p4_perf.press(board, button)
+        try:
+            self.cart(retro_bench.TITLE, retro_bench.label(entry), tier="elf",
+                      ready=ready, split=True, start=start)
+        finally:
+            b.leave_cart()
+            b.pyval("ws._g['_drop'](%r)" % dst, timeout=30)
 
     # -- the PICO-8 bench --------------------------------------------------
 

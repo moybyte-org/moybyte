@@ -127,21 +127,27 @@ def set_diag(board, on):
     board.pyexec("ws.show_fps = False", strict=True)
 
 
-def measure(board, title, secs, log, diag=False, settle=4.0, ready=None):
+def measure(board, title, secs, log, diag=False, settle=4.0, ready=None,
+            start=None):
     """Run `title` from the launcher and measure its drawn fps for `secs`:
     from the drawn-frame counter with PERF DIAG off, from its PERF samples
     (phases included) under `diag`, which the caller has switched on. None if
     the board has no such cart; RuntimeError if it started and then failed, or
     if what was measured names another cart. `tools/board.py perf` is the
-    other caller."""
+    other caller. `start(board)`, where given, starts the run in place of
+    `run title` (a ROM opened with its app, tools/retro_bench.py)."""
     board.leave_cart()
-    line = board.cmd("run %s" % title, wait_for="REMOTE run", timeout=20.0)
-    if line is None:
-        raise RuntimeError("board never acknowledged `run %s`" % title)
-    if "no cart match" in line:
-        return None
-    # The title the console matched, which is what its PERF lines name.
-    running = line.split("REMOTE run ", 1)[-1].strip() or title
+    if start is not None:
+        start(board)
+        running = title
+    else:
+        line = board.cmd("run %s" % title, wait_for="REMOTE run", timeout=20.0)
+        if line is None:
+            raise RuntimeError("board never acknowledged `run %s`" % title)
+        if "no cart match" in line:
+            return None
+        # The title the console matched, which is what its PERF lines name.
+        running = line.split("REMOTE run ", 1)[-1].strip() or title
     for button in TITLE_START.get(running, ()):
         press(board, button)
     # `ready(board, running)`: returns once the run has reached what is to be
