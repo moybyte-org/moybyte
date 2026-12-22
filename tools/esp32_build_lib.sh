@@ -730,6 +730,17 @@ moybyte_patch_slice_store() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}" || exit 1
 }
 
+# The stack check keeps a reserve under a task's deepest Python frame for the
+# C that frame calls: a recursion at its limit raises with room for the
+# exception to be printed, a collect and a store read, where the port's margin
+# left the VM task about 100 bytes and the board reset on a stack overflow.
+# tools/patch_stack_margin.py is the patch and the measurements;
+# all-or-nothing, idempotent. Every board takes it.
+moybyte_patch_stack_margin() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_stack_margin.py" "${MPY_DIR}" || exit 1
+}
+
 # A hash map grows while a quarter of its slots are still free: stock grows
 # one only when it is full, and a lookup that misses walks the probe to an
 # empty slot, so every method call on a crowded instance (and every builtin

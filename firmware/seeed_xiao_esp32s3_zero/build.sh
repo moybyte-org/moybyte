@@ -73,6 +73,9 @@ moybyte_patch_native_lines
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 # DECLINED moybyte_patch_fatfs_lfn -- the long-name buffer on the stack, for a
 # re-entrant oofatfs: no card and no drive mounts here, so the image carries
 # no FAT (mpconfigboard.h).

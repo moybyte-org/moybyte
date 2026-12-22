@@ -1548,8 +1548,10 @@ static void moy_vm_task(void *pvParameter) {
     moy_kernel_first_light();
 
 soft_reset:
-    // initialise the stack pointer for the main thread
-    mp_cstack_init_with_top((void *)sp, MICROPY_TASK_STACK_SIZE);
+    // MOY: the stack check counts this task's own stack under `sp`, what the
+    // frames above it took left out, so a recursion at its limit leaves the
+    // whole reserve (MICROPY_STACK_CHECK_MARGIN, tools/patch_stack_margin.py).
+    mp_cstack_init_with_top((void *)sp, (size_t)((uintptr_t)sp - (uintptr_t)pxTaskGetStackStart(NULL)));
     gc_init(mp_task_heap, mp_task_heap + MICROPY_GC_INITIAL_HEAP_SIZE);
     mp_init();
     moy_kernel_stamp(MOY_STAMP_VM);

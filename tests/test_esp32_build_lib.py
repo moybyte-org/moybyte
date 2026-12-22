@@ -3160,6 +3160,7 @@ _KEYED = (
     ("patch_gc_big", _gc_big_stock, ("MARKER",)),
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
     ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
+    ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
 )
 
 
@@ -3270,3 +3271,34 @@ def test_a_source_that_registers_nothing_now_loses_its_stale_split(tmp_path):
     assert r.returncode == 0, r.stderr
     assert not stale.exists()
     assert "MP_QSTR_kept" in (split / "kept.c.module").read_text()
+
+
+def test_the_stack_reserve_patch_moves_the_ports_margin_and_nothing_else(tmp_path):
+    """The reserve is the port's one margin, which every Python-running task's
+    limit subtracts (py/cstack.h): the VM task's, a thread's, a Bluetooth
+    handler's. The patched tree names the tool's RESERVE there, once."""
+    P = _tool("patch_stack_margin")
+    f = tmp_path / "ports" / "esp32" / "mpconfigport.h"
+    f.parent.mkdir(parents=True)
+    f.write_text("#define MICROPY_ENABLE_GC                   (1)\n"
+                 "#define MICROPY_STACK_CHECK_MARGIN          (1024)\n"
+                 "#define MICROPY_ENABLE_EMERGENCY_EXCEPTION_BUF (1)\n", encoding="utf-8")
+    r = sh("moybyte_patch_stack_margin", MPY_DIR=str(tmp_path),
+           REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+    assert r.returncode == 0, r.stderr
+    c = f.read_text(encoding="utf-8")
+    assert c.count("MICROPY_STACK_CHECK_MARGIN") == 1
+    assert "#define MICROPY_STACK_CHECK_MARGIN          (%d)\n" % P.RESERVE in c
+    assert P.RESERVE >= 4096 and "(1024)" not in c
+    assert "#define MICROPY_ENABLE_GC                   (1)\n" in c
+    assert P.apply(str(tmp_path)) == "already"
+
+
+def test_the_vm_task_counts_its_stack_check_from_its_real_stack():
+    """moy_vm_task hands the check the stack it has under its own frame, never
+    the task's nominal size: counted from the nominal size the frames above
+    it came out of the reserve."""
+    src = (ROOT / "native" / "moy_kernel" / "moy_kernel.c").read_text(encoding="utf-8")
+    assert "mp_cstack_init_with_top((void *)sp, MICROPY_TASK_STACK_SIZE)" not in src
+    assert ("mp_cstack_init_with_top((void *)sp, "
+            "(size_t)((uintptr_t)sp - (uintptr_t)pxTaskGetStackStart(NULL)))") in src
