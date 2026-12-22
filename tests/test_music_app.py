@@ -24,6 +24,7 @@ class Face:
     def __init__(self):
         self.n = None
         self.played = []
+        self.then = []
         self.seeks = []
         self.end = None             # last(): how the last run ended
 
@@ -33,10 +34,11 @@ class Face:
     def last(self):
         return self.end
 
-    def play(self, src, label=None):
+    def play(self, src, label=None, then=()):
         if src.startswith("https://"):
             raise OSError(93, "https is refused")
         self.played.append(src)
+        self.then = list(then)
         self.n = {"state": "playing", "paused": False, "src": src, "station": "",
                   "title": "Boards of Canada - Dayvan Cowboy", "entry": 0, "entries": 1,
                   "volume": 60, "pid": 9, "label": label or "", "who": "jukebox"}
@@ -375,6 +377,37 @@ def test_the_folder_lists_songs_and_playlists_with_their_lengths(tmp_path):
     assert [s[0] for s in songs] == ["Beach trip"] and songs[0][2] == "0:02"
     assert lists == (("Road trip", str(folder / "Road trip.m3u"), "2 songs"),)
     assert M._scan(str(tmp_path / "none")) is None
+
+
+def test_a_song_plays_on_through_its_folder_and_the_card_follows(tmp_path, face):
+    """A song is played with the folder's songs after it as the service's
+    list (dev_media.play's `then`), so its end needs no app; when the list
+    moves on the card, the row and the next step are the new song's. The
+    card's second line is the tag's artist, the first of a long list of
+    them, and "My music" for a song with none."""
+    ws = build_ws(tmp_path)
+    ws.spine.open_app(_app(ws))
+    _settle(ws)
+    st = M.STREAM
+    st.songs = (("A", "/m/A.mp3", "0:02"), ("B", "/m/B.mp3", ""), ("C", "/m/C.mp3", ""))
+    st.play("song", "B", "/m/B.mp3")
+    assert face.played[-1] == "/m/B.mp3" and face.then == ["/m/C.mp3"]
+    assert M.lines(st.card) == ("B", "My music")
+    face.n.update(src="/m/C.mp3", entry=1, entries=2,
+                  artist="Joji, Alexander Kotz, George Miller, James Stack")
+    st.poll()
+    assert st.what == ("song", "C", "/m/C.mp3")
+    assert M.lines(st.card) == ("C", "Joji")
+    st.poll()
+    assert st.what == ("song", "C", "/m/C.mp3")
+    face.n.update(artist="Teddy Swims")
+    st.poll()
+    assert M.lines(st.card) == ("C", "Teddy Swims")
+    st.step(-1)
+    assert face.played[-1] == "/m/B.mp3" and face.then == ["/m/C.mp3"]
+    st.play("song", "C", "/m/C.mp3")
+    assert face.then == []                          # the last song ends the run
+    st.stop()
 
 
 def test_a_files_place_reaches_the_card():

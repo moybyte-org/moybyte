@@ -529,7 +529,11 @@ def _took(was):
         NOTES.drain()
 
 
-def play(src, allow=None, label=None):
+def play(src, allow=None, label=None, then=()):
+    """`src` played: a URL, a playlist or a file. `then` are the files that
+    follow a file in the service's list (as many as it holds), so its end
+    plays the next with no client awake, and one that will not open is
+    passed over."""
     src = str(src)
     url = _is_url(src)
     p = _need(("media:url", "http") if url else ("media",))
@@ -549,6 +553,11 @@ def play(src, allow=None, label=None):
         _N.stop()
         _settle()
         raise OSError(-n, "an empty playlist" if n == -EINVAL else src)
+    if n == 1 and not url:
+        for more in then:
+            if _N.add(_abs(str(more)), None) < 0:
+                break
+            n += 1
     if allow is not None:
         for i in range(n):
             e = _N.entry(i)[0]

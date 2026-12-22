@@ -170,7 +170,10 @@ class Stream:
             return False
         self.what = (kind, name, src)
         try:
-            m.play(src, label=label_of(kind, name))
+            if kind == "song":
+                m.play(src, label=label_of(kind, name), then=self._after(src))
+            else:
+                m.play(src, label=label_of(kind, name))
         except OSError:
             self.card = card_of(None, self.what, FAILED)
             self._changed()
@@ -179,6 +182,12 @@ class Stream:
         self._start()
         self.poll()
         return True
+
+    def _after(self, src):
+        """The folder's songs after `src`, which the service plays on
+        through (dev_media.play's `then`)."""
+        paths = [p[1] for p in self.songs]
+        return paths[paths.index(src) + 1:] if src in paths else ()
 
     @_as_shell
     def toggle(self):
@@ -327,6 +336,8 @@ class Stream:
         lab = n.get("label")
         if lab is not None and lab != label_of(*self.what[:2]):
             self.what = what_of(n)           # another client's play: what it named
+        if self.what[0] == "song" and (n.get("src") or self.what[2]) != self.what[2]:
+            self.what = ("song", _stem(n["src"]), n["src"])  # the list moved on
         self.run = n.get("pid", 0)
         if n["state"] == "ended":
             self.stop()
@@ -336,7 +347,8 @@ class Stream:
         if c["state"] == OPENING:
             self.tick += 1
         sig = (c["state"], c["paused"], c["title"], c["station"], c["entry"],
-               c["volume"], c["at"], c["len"], self.tick if c["state"] == OPENING else 0)
+               c["volume"], c["at"], c["len"], self.tick if c["state"] == OPENING else 0,
+               c["artist"])
         if sig != self.sig:
             item_moved = self.sig is None or sig[:6] != self.sig[:6] or c["state"] == OPENING
             self.sig = sig
@@ -396,7 +408,9 @@ def what_of(n):
     else the source's (a list, a station or a song) and its client's name."""
     kind, _, name = (n.get("label") or "").partition("\t")
     src = n.get("src") or ""
-    if kind in ("radio", "song", "list") and name:
+    if kind == "song" and src:
+        return kind, _stem(src), src         # the song of its list that plays now
+    if kind in ("radio", "list") and name:
         return kind, name, src
     if (n.get("entries") or 1) > 1:
         kind = "list"
@@ -425,8 +439,8 @@ def follow(nav_of=None):
 def card_of(n, what, state=None):
     """The media card's answers: state ("playing", "opening", "failed"),
     paused, the title, the station (or the list, or "My music"), the place
-    in a list, the volume, the kind, and a file's place and length in
-    seconds (0 where it has none)."""
+    in a list, the volume, the kind, a song's artist as its tag has it, and
+    a file's place and length in seconds (0 where it has none)."""
     kind, name, _src = what
     st = state or (n["state"] if n else FAILED)
     if st not in (PLAYING, OPENING, FAILED):
@@ -444,6 +458,7 @@ def card_of(n, what, state=None):
             "station": station, "entry": (n or {}).get("entry", 0) or 0,
             "entries": (n or {}).get("entries", 1) or 1,
             "volume": (n or {}).get("volume", 0) or 0, "kind": kind,
+            "artist": (n or {}).get("artist") or "" if kind == "song" else "",
             "at": (n or {}).get("at", 0) or 0, "len": (n or {}).get("len", 0) or 0,
             "err": (n or {}).get("err", 0) or 0}
 
@@ -454,6 +469,21 @@ def _artist_title(text):
     if k > 0:
         return text[k + 3:], text[:k]
     return text, ""
+
+
+ARTIST_MAX = 28
+
+
+def _first_artist(text):
+    """A tag's artist as the card's second line: the first of a list of
+    them where the whole list is long."""
+    if len(text) <= ARTIST_MAX:
+        return text
+    for sep in (", ", "; ", " / ", " & ", " feat"):
+        k = text.find(sep)
+        if 0 < k:
+            text = text[:k]
+    return text
 
 
 def lines(c):
@@ -469,7 +499,7 @@ def lines(c):
     if c["kind"] == "radio" and not title:
         return c["station"], "Live"
     if c["kind"] == "song":
-        return title, c["station"]
+        return title, _first_artist(c.get("artist") or "") or c["station"]
     return title, (artist + " · " if artist else "") + c["station"]
 
 

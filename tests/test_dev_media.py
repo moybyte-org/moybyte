@@ -459,6 +459,37 @@ def test_a_file_with_no_count_has_its_length_from_the_bytes_after_its_tag(
     assert 10 <= at <= 11 and 0.3 < left < 2.5, (name, at, left)
 
 
+def test_a_file_plays_on_through_the_files_named_after_it(media, tmp_path):
+    """play()'s `then`: the files that follow in the service's list. The
+    first one's end plays the next with nothing asked of the face, one that
+    will not open is passed over, and past the last the run ends; a run
+    whose followers all fail ends after what did play."""
+    a, b = tmp_path / "a.mp3", tmp_path / "b.mp3"
+    a.write_bytes(MP3)
+    b.write_bytes(HALVES)
+    gone = str(tmp_path / "gone.mp3")
+    pid = L.spawn("t.then")
+    _as(pid, lambda: moybyte.media.play(str(a), then=[gone, str(b)]))
+    n = moybyte.media.now()
+    assert (n["entry"], n["entries"]) == (0, 3)
+    seen = []
+
+    def on_b():
+        n = moybyte.media.now()
+        if n is not None and n["src"] not in seen:
+            seen.append(n["src"])
+        return n is not None and n["src"] == str(b) and n["state"] == "playing"
+    pcm = array("h")
+    assert _drive(on_b, out=pcm)
+    assert seen == [str(a), str(b)] or seen == [str(a), gone, str(b)], seen
+    assert moybyte.media.now()["len"] == 12
+    assert _drive(lambda: _state() == "ended", out=pcm)
+    heard = len([v for v in pcm if v]) / AUDIO.rate()
+    assert 13.0 < heard < 15.0, heard                   # two seconds, then twelve
+    _as(pid, lambda: moybyte.media.play(str(a), then=[gone]))
+    assert _drive(lambda: _state() == "ended")
+
+
 def test_a_files_place_and_length_and_a_streams_none(media, server):
     """now()'s `at` and `len` for a file (#110: Now playing's bar): its
     length from its size at the bytes its frames take, its place what the

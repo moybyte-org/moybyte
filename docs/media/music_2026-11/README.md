@@ -26,7 +26,8 @@ What plays is one component (`MediaCard` in the tool) wherever it shows:
   - the art, a station's or list's colour field, which carries no state;
   - the title;
   - one state line: the state glyph, then artist · station (or the list and
-    "3 of 12"). A line too wide drops a part at its separator, never cut
+    "3 of 12"); a song from the folder shows its tag's artist, the first of
+    a long list of them, and "My music" where it has none. A line too wide drops a part at its separator, never cut
     inside one: a station keeps its name, a list its own;
   - a chevron where the card opens the app;
   - the transport.
