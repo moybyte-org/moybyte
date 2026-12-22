@@ -712,6 +712,7 @@ def elf_code_race(board, board_dir, chip, signed):
     import shutil
     import tempfile
     from tools import elf_cart, wasm_cart
+    from tools.board import PMEM
     src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_code_race.moy")
     tmp = tempfile.mkdtemp(prefix="moy_race_")
     out = os.path.join(tmp, "elf_code_race.moy")
@@ -721,8 +722,9 @@ def elf_code_race(board, board_dir, chip, signed):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     _push_folder(board, board_dir, out, root + "/elf_code_race.moy")
     board.pyval(RESCAN, timeout=60)
-    pm = ("(lambda a: (__import__('moycore').pmem_image(a), list(a)[:2])[1])"
-          "(__import__('array').array('i', bytearray(1024)))")
+    # a native game's cells are the project's (moycore.pmem_image is a wasm
+    # or Lua run's), which `board.py pmem` reads
+    pm = "list(%s)[:2]" % PMEM
     got = []
 
     def _probe(b):
