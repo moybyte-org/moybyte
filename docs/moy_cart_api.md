@@ -592,14 +592,15 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`,
 then a pad's other buttons `x, y, l, r, select, start` (moy-spec SPEC.md 7.3, format level
-4), which a cart lists in its manifest's `"buttons"`: a touch pad draws a control for each
-it lists (the browser page's pills), and `start` reaches only a cart that lists it,
+4), which a cart lists in its manifest's `"buttons"`: the console's touch pad draws a pill
+for each it lists (`runtime/shell/touch_pad.py`, on a touch board and a phone's page alike),
+and `start` reaches only a cart that lists it,
 because it is the console's key. For such a cart, played on an input that has a Select (a
 pad, the touch pad), Start's tap is the game's and Start with Select opens the pause menu,
 as an emulator's does (`Workstation.game_takes_start`); on the T-Deck's keys and a desk
 keyboard Start (Mic, Super) stays the console's, and the game's Start is ENTER, where the
 cart does not read `run` itself (`cart_api.cart_buttons`, which follows the input in use).
-The console's own pause button (the page's menu button, the touch pad's pause) is never the
+The console's own pause button (the touch pad's pause) is never the
 game's. A match carries
 all thirteen (`docs/netplay_v1.md`).
 
