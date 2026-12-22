@@ -42,6 +42,7 @@ so this is what it finds.
                    THE SRAM BUDGET's lines and its check (moy_play.h), on
                    the line share_use chose; sram_free(n) sets the free
                    bytes the check reads (host only)
+  front_back()     the console asks the run in front for its frame
   front_ops(buf, w, h), front_frame, front_end, state_json
                    the kernel loop's half of a run in front (a board's loop
                    calls the C), over a buffer standing in for a compositor.
@@ -865,6 +866,14 @@ def front_live():
     d, _ = _play()
     d.moy_play_front_live.restype = ctypes.c_bool
     return bool(d.moy_play_front_live())
+
+
+def front_back():
+    """moy_play_front_back: the console asks the run in front for its frame.
+    True with a run in front, whose next frame gives it back."""
+    d, _ = _play()
+    d.moy_play_front_back.restype = ctypes.c_bool
+    return bool(d.moy_play_front_back())
 
 
 # The kernel loop's half of a run in front, on the host (no VM module has

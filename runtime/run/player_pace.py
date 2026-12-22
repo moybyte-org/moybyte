@@ -319,11 +319,16 @@ class Pace:
     def pause(self):
         """Hold the run for the pause menu: no tick, no draw, its time() and
         its music stopped where they are (the mix loses its session, which
-        keeps its state unheard), and the keys it kept dropped."""
+        keeps its state unheard), the keys it kept dropped, and the frame
+        the console's again where the kernel had it."""
         pl = self.pl
         if pl.paused_at:
             return
         pl.paused_at = _ticks_ms() or 1
+        if pl.front:
+            # a pause the game asked for (`moybyte.lobby()`), where Super's
+            # press gave no frame back: the console's screen needs its frames
+            _moy_play.front_back()
         pl._pmem_flush()                # a pause persists, as an exit does
         na = _audio_native()
         if na is not None:

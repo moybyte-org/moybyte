@@ -150,6 +150,30 @@ def test_a_game_that_ends_in_front_is_not_taken_again(tmp_path, front_of):
     assert mp.front(ws.run.player._run_handle) is False
 
 
+def test_a_screen_the_game_asks_for_takes_the_frame_back(tmp_path, front_of):
+    """`moybyte.lobby()` from a game in front (Retro's module, opened to host
+    a match): the Multiplayer screen pauses the run, and the kernel, which
+    no press told, kept the frame, so the screen drew nothing and its Start
+    never went live. The pause asks for the frame, the front's next frame
+    gives it back, and the resume takes the front again."""
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    _start(ws, buf, presents, frames)
+    _shown(frames, 2)
+    p = ws.run.player
+    assert ws.play_sheet.open_lobby() is True
+    assert p.pace.paused and mp.front_live()
+    assert mp.front_frame(5000, 33333) == -1, "the front kept the frame"
+    assert not mp.front_live() and mp.info()[6] is False
+    ws.frame(1 / 30)
+    assert p.front is False and ws.play_sheet.open
+    n = len(frames)
+    assert mp.front_frame(5066, 33333) == -1 and len(frames) == n
+    ws.play_sheet.cancel()
+    assert not p.pace.paused
+    assert p.front is True and mp.front_live(), "the resume did not take the front again"
+    assert mp.front_frame(5100, 33333) >= 0
+
+
 @pytest.mark.parametrize("perms", [["files:roms"], ["full_access"], ["files:roms", "full_access"]])
 def test_a_native_game_asking_full_access_or_a_folder_still_takes_the_front(tmp_path, front_of,
                                                                            perms):

@@ -675,6 +675,11 @@ int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
 // no front or the run's canvas is not the one its present composes.
 int moy_play_front(uint32_t run);
 bool moy_play_front_live(void);
+// The console wants the frame of the run in front (a screen it opens over a
+// game that asked for it: `moybyte.lobby()`): the front's next frame gives
+// it back as Super's press does, before anything of the game runs. False
+// with no run in front.
+bool moy_play_front_back(void);
 // One loop frame of the run in front, `dt_us` since the last: 1 drew, 0 did
 // not, -1 the front gave the frame back (the run ended, or needs the console).
 int moy_play_front_frame(uint32_t now, uint32_t dt_us);

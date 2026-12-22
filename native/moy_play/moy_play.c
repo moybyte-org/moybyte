@@ -1083,6 +1083,7 @@ static struct {
     const moy_front_ops_t *ops;
     uint32_t run;
     bool live;
+    bool back;                          // the console asked for the frame (moy_play_front_back)
 } F;
 
 void moy_play_reserve(void *(*alloc)(size_t n)) {
@@ -1096,6 +1097,11 @@ void moy_play_front_ops(const moy_front_ops_t *ops) {
 
 bool moy_play_front_live(void) {
     return F.live && live(F.run) != NULL;
+}
+
+bool moy_play_front_back(void) {
+    F.back = moy_play_front_live();
+    return F.back;
 }
 
 // -- the native game in front --------------------------------------------------------
@@ -1184,6 +1190,7 @@ int moy_play_front(uint32_t run) {
         }
         F.run = run;
         F.live = true;
+        F.back = false;
         // Its presents lend their pixels from here (moy_screen_slot.h's
         // THE LEND): the board shows a frame from where it lies, as a
         // compiled cart's from its memory, and fences it as that does.
@@ -1210,6 +1217,7 @@ int moy_play_front(uint32_t run) {
     }
     F.run = run;
     F.live = true;
+    F.back = false;
     return MOY_PLAY_OK;
 }
 
@@ -1244,6 +1252,7 @@ static int front_ended(int why) {
         front_settle();
     }
     moy_play_end(F.run, why);
+    F.back = false;
     F.live = false;
     return -1;
 }
@@ -1258,6 +1267,7 @@ bool moy_play_front_end(int why) {
 
 static int front_back(void) {
     front_settle();
+    F.back = false;
     F.live = false;                     // the console drives the run from here
     return -1;
 }
@@ -1273,6 +1283,9 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     }
     if (r->prog == 0u) {
         moycore_run_use(r->mc);         // the canvas below is its row's
+    }
+    if (F.back) {
+        return front_back();
     }
     // A Ctrl-C ends the run; the console's next upcall raises it.
     if (moy_play_interrupt_pending != NULL && moy_play_interrupt_pending()) {
