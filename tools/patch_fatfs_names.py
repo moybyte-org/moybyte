@@ -1,26 +1,29 @@
 #!/usr/bin/env python3
-"""A FAT listing skips a name that is not text.
+"""A FAT volume's names are text: FatFS answers and takes them as UTF-8.
 
     python3 tools/patch_fatfs_names.py <micropython checkout>
 
-The port's FatFS answers names in its code page (ffconf.h: FF_LFN_UNICODE 0,
-code page 437), and VfsFat's listing makes a str of each, which MicroPython
-checks as UTF-8. A name with a byte over 0x7f that is not UTF-8 raised
-UnicodeError from the iterator, in the middle of the walk: one file named in
-another script (FatFS answers its short name, in the code page) or one
-damaged directory entry ended `os.listdir` for the whole folder, and with it
-whatever listed the card (Music's folder, the install sweep, a sync walk).
-UnicodeError is not an OSError, so the callers' own guards let it through.
+oofatfs ships with its API in a code page (ffconf.h: FF_LFN_UNICODE 0, page
+437). A name's characters outside that page cannot be answered: on FAT32
+FatFS answers the entry's 8.3 alias (`_____~1.MP3`), on exFAT, which has no
+alias, the name `?`, which nothing can open. A name inside the page comes
+back in its bytes, which are not UTF-8, and a str made of them raises
+UnicodeError in the middle of a listing. And a name the console writes
+itself goes to the card with each UTF-8 byte read as a page 437 character,
+so a computer shows it garbled.
 
-The str listing now leaves such an entry out and goes on. A bytes listing
-(`os.listdir(b"/sd")`) still answers every entry, and the C shell lists
-them as they are. Showing a name of another script needs FatFS's UTF-8 API
-(FF_LFN_UNICODE 2), which this does not turn on.
+With FF_LFN_UNICODE 2 the API is UTF-8 both ways, and every name FatFS
+answers is valid UTF-8: the name itself, its alias where the name does not
+fit FILINFO's 255 bytes (FF_LFN_BUF) or is damaged, or `?`. The code page
+stays 437 and only makes and reads 8.3 aliases. FILINFO and the name's
+working buffer keep their sizes.
 
 Applied by `moybyte_patch_fatfs_names` in tools/esp32_build_lib.sh and by the
-Makefile's unix build, to `extmod/vfs_fat.c`. All-or-nothing: the hunk must
-match exactly once or nothing is written and the exit is non-zero, naming it.
-A tree already carrying this version is left as it is.
+Makefile's unix build, to `lib/oofatfs/ffconf.h`. All-or-nothing: the hunk
+must match exactly once or nothing is written and the exit is non-zero,
+naming it. A tree already carrying this version is left as it is; VfsFat's
+listing is stock under this patch, and a tree whose listing carries the
+marker is another version.
 """
 
 from __future__ import annotations
@@ -30,26 +33,15 @@ import sys
 
 import patch_key
 
-MARKER = "Moybyte: a listing skips a name that is not text"
+MARKER = "Moybyte: a FAT volume's names are UTF-8"
+
+LISTING = "extmod/vfs_fat.c"
 
 HUNKS = [
-    ("extmod/vfs_fat.c", "include",
-     '#include "py/mperrno.h"\n',
-     '#include "py/mperrno.h"\n'
-     '#include "py/unicode.h"\n'),
-    ("extmod/vfs_fat.c", "listing",
-     "        // make 4-tuple with info about this entry\n"
-     "        mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(4, NULL));\n"
-     "        if (self->is_str) {\n"
-     "            t->items[0] = mp_obj_new_str_from_cstr(fn);\n",
-     "        // %s (tools/patch_fatfs_names.py).\n"
-     "        if (self->is_str && !utf8_check((const byte *)fn, strlen(fn))) {\n"
-     "            continue;\n"
-     "        }\n"
-     "        // make 4-tuple with info about this entry\n"
-     "        mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(4, NULL));\n"
-     "        if (self->is_str) {\n"
-     "            t->items[0] = mp_obj_new_str_from_cstr(fn);\n" % MARKER),
+    ("lib/oofatfs/ffconf.h", "api",
+     "#define FF_LFN_UNICODE  0\n",
+     "// %s (tools/patch_fatfs_names.py).\n"
+     "#define FF_LFN_UNICODE  2\n" % MARKER),
 ]
 
 
@@ -63,6 +55,12 @@ def apply(mpy_dir):
         with open(os.path.join(mpy_dir, rel), encoding="utf-8") as fh:
             texts[rel] = fh.read()
     k, hunks = patch_key.keyed(MARKER, HUNKS)
+    with open(os.path.join(mpy_dir, LISTING), encoding="utf-8") as fh:
+        if os.path.basename(__file__) in fh.read():
+            sys.exit("!! FAT names patch: %s in the tree at %s carries another version of "
+                     "this patch: reset the tree to stock and build again -- git -C %s "
+                     "checkout -- . -- every patcher applies from stock"
+                     % (LISTING, mpy_dir, mpy_dir))
     if patch_key.state(texts, MARKER, k, mpy_dir, "FAT names patch") == "applied":
         return "already"
     for rel, name, old, new in hunks:
@@ -80,10 +78,10 @@ def apply(mpy_dir):
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mpy_dir", help="the MicroPython checkout to patch (its extmod/vfs_fat.c)")
+    ap.add_argument("mpy_dir", help="the MicroPython checkout to patch (its oofatfs)")
     a = ap.parse_args(argv)
     if apply(a.mpy_dir) == "patched":
-        print("== patched extmod/vfs_fat.c: a str listing skips a name that is not UTF-8")
+        print("== patched lib/oofatfs/ffconf.h: FatFS answers and takes names as UTF-8")
 
 
 if __name__ == "__main__":

@@ -267,9 +267,9 @@ def test_a_close_the_card_refused_is_final(tmp_path):
     assert problems == []
 
 
-# A name FatFS answers in its code page (the file made through a bytes path,
-# as a card written elsewhere holds one in another script, or a damaged
-# entry) beside plain ones.
+# Names in four scripts, written and read back through VfsFat, and an 8.3
+# entry as a computer writes one in the card's code page (page 437's 0x90
+# is E with an acute), which has no long name beside it.
 NAMES = """
 import os, vfs, moy_store
 class Card:
@@ -280,29 +280,49 @@ moy_store.card_ram(@SMALL@)
 d = Card(moy_store.card_ram())
 vfs.mount(moy_store.card(@SMALL@, d), "/sd")
 os.mkdir("/sd/music")
-for n in (b"/sd/music/one.mp3", b"/sd/music/caf\\x82.mp3", b"/sd/music/two.mp3"):
-    with open(n, "wb") as f:
-        f.write(b"x")
-print(sorted(os.listdir(b"/sd/music")))
-print(sorted(os.listdir("/sd/music")))
-print(sorted(e[0] for e in os.ilistdir("/sd/music")))
+names = @NAMES@
+for n in names + ["DEJA.MP3"]:
+    with open("/sd/music/" + n, "wb") as f:
+        f.write(n.encode())
 vfs.umount("/sd")
+at = bytes(d.disk).find(b"DEJA    MP3")
+d.disk[at + 1] = 0x90
+vfs.mount(moy_store.card(@SMALL@, d), "/sd")
+got = os.listdir("/sd/music")
+print(sorted(got) == sorted(names + ["D\\u00c9JA.MP3"]))
+print(all(open("/sd/music/" + n, "rb").read() == n.encode() for n in names))
+print(open("/sd/music/D\\u00c9JA.MP3", "rb").read())
+print(sorted(os.listdir(b"/sd/music")) == sorted(n.encode() for n in got))
+try:
+    open(b"/sd/music/caf\\x82.mp3", "wb")
+except OSError as e:
+    print("refused", e.errno)
+vfs.umount("/sd")
+with open("@OUT@", "wb") as f:
+    f.write(d.disk)
 """
 
+SCRIPTS = ["one.mp3", "\u043f\u0435\u0441\u043c\u0430.mp3",
+           "\u0160e\u0107er \u010daj \u0111ak.mp3", "\u65e5\u672c\u8a9e\u306e\u6b4c.mp3",
+           "caf\u00e9.mp3", "two.mp3"]
 
-def test_a_fat_listing_skips_a_name_that_is_not_text(tmp_path):
-    """One name in the card's code page ended `os.listdir` for its whole
-    folder with UnicodeError, which no caller's OSError guard holds
-    (tools/patch_fatfs_names.py). The str listing leaves it out and answers
-    the rest; a bytes listing still has it."""
-    exe = require_unix_mp("moy_store", why="a FAT listing over a name that is not text")
+
+def test_a_fat_name_in_any_script_lists_and_opens_under_its_name(tmp_path):
+    """FatFS's API is UTF-8 (tools/patch_fatfs_names.py): a name in Cyrillic,
+    in Latin with carons, in Japanese or with an accent lists under its own
+    name, as str and as bytes, and opens by it; the card holds it in UTF-16,
+    as a computer reads it. An 8.3 name in the card's code page lists as
+    text too, and opens. A bytes path that is not UTF-8 names nothing, and is refused."""
+    exe = require_unix_mp("moy_store", why="a FAT volume's names in other scripts")
     script = tmp_path / "names.py"
-    script.write_text(NAMES.replace("@SMALL@", str(SMALL)))
+    out = tmp_path / "names.img"
+    script.write_text(NAMES.replace("@SMALL@", str(SMALL)).replace("@OUT@", str(out))
+                      .replace("@NAMES@", ascii(SCRIPTS)), encoding="utf-8")
     done = subprocess.run([exe, "-X", "heapsize=32M", str(script)], capture_output=True,
                           text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     lines = done.stdout.splitlines()
-    assert lines[0] == str([b"caf\x82.mp3", b"one.mp3", b"two.mp3"]), lines
-    assert lines[1] == str(["one.mp3", "two.mp3"]), lines
-    assert lines[2] == str(["one.mp3", "two.mp3"]), lines
-
+    assert lines == ["True", "True", str(b"DEJA.MP3"), "True", "refused 22"], lines
+    disk = out.read_bytes()
+    for name in SCRIPTS[1:5]:               # a long name's first five, in one run
+        assert name[:5].encode("utf-16-le") in disk, name
