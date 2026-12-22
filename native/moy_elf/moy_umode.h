@@ -105,8 +105,11 @@ typedef struct {
 
 // Whether a U-mode illegal-instruction trap of `insn` (mtval), with `ill` the
 // EXT_ILL reason and `mstatus` read at the trap, goes to IDF's lazy enable:
-// an FPU instruction (never PIE or a hardware loop, which IDF aborts on from a
-// task) taken while the FPU was off.
+// an FPU instruction taken while the FPU was off. A module has the FPU alone
+// of the chip's coprocessors. The vector unit (PIE, EXT_ILL bit 2) IDF would
+// enable lazily for a task by the same path (rtos_save_pie_coproc), and this
+// rule does not send it there: no module is granted it (#467 has what a
+// grant takes). A hardware-loop instruction IDF aborts on.
 static inline int moy_u_fpu_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus) {
     if ((mstatus & MOY_U_MSTATUS_FS) != 0u || (ill & 4u) || (insn & 0x7fu) == 0x2bu) {
         return 0;
