@@ -1293,8 +1293,8 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     // The fingers: the pointer and the other contacts, in glass pixels. The
     // console's touch pad beside the game (moy_tpad.h, armed by the console
     // where it stands still beside this run) takes its own first: a press on
-    // its stick, A or B is the pad's to its release, one on pause the
-    // console's. Every other press outside the game, in the glass around it,
+    // its stick, A, B or a pill is the pad's to its release, one on pause or
+    // on Start's pill the console's. Every other press outside the game, in the glass around it,
     // is the console's too: its frame -- this same loop frame -- takes it.
     moy_input_sample_t smp;
     moy_input_sample(r->in, &smp);

@@ -88,6 +88,21 @@ def test_paste_multiline_and_over_selection():
     assert ed.text() == "keepgone"
 
 
+def test_paste_of_an_empty_clipboard_changes_nothing():
+    """A paste with nothing on the clipboard is no edit: the selection it
+    would have replaced stays, text and marks, and the document is not
+    dirtied."""
+    from runtime import CodeEditor
+    ed = CodeEditor("keepME")
+    ed.row, ed.col = 0, 4
+    ed.sel = (0, 6)                                # select "ME"
+    assert ed.paste_text() == ""
+    assert not ed.paste()
+    assert ed.text() == "keepME" and ed.selected_text() == "ME"
+    assert not ed.step("paste")
+    assert ed.text() == "keepME" and ed.selected_text() == "ME"
+
+
 def test_typing_replaces_selection():
     from runtime import CodeEditor
     # insert over a selection
