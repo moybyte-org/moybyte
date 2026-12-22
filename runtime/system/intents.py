@@ -65,6 +65,7 @@ TYPES = {
     ".gb": "application/x-gameboy-rom",
     ".gbc": "application/x-gameboy-color-rom",
     ".nes": "application/x-nes-rom",
+    ".gba": "application/x-gba-rom",
 }
 OCTET = "application/octet-stream"
 SCHEME = "x-scheme-handler/"

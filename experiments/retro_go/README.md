@@ -4,7 +4,11 @@ Retro-Go's emulators (https://github.com/ducalex/retro-go, GPL-2.0) as ONE
 compiled cart, `retro_go.moy`: its main a library of the ROMs in the
 console's `Roms` folder, and a module for each system (Game Boy and Game Boy
 Color by gnuboy, NES by nofrendo), native per chip, built with the SDK, and
-wasm for the browser and the wasm tier. Retro-Go compiles UNMODIFIED as its
+wasm for the browser and the wasm tier. Its Game Boy Advance module is
+midworld's gpSP (https://github.com/midworld/gpsp), a libretro core, under
+`port/gba.c`: the RV32 JIT on the P4s, whose code is the console's
+published code mappings (`native/moy_elf/README.md`, Code a module makes),
+and the core's interpreter on the host and in wasm. Retro-Go compiles UNMODIFIED as its
 own desktop target (`RG_TARGET_SDL2`) on both: the port stands in for SDL2,
 so a core is a row in `build.py`'s `CORES` and one in the manifest's
 `modules`.
@@ -20,9 +24,11 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 
 | file | what it is |
 |---|---|
-| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0) |
+| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only) |
+| `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text |
+| `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture scaled to the canvas's width, the sound to the stream, the pad), and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish` |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens |
-| `retro_go.moy/SOURCE.txt` | the cart's GPL-2.0 notice and where its modules' source is |
+| `retro_go.moy/SOURCE.txt` | each module's licence (Retro-Go's GPL-2.0, the GBA module's GPL-3.0) and where its source is |
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with` |
 | `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, the preload stops while the heap keeps 256 KB, and an eviction draws from the whole ROM, never bank 0 or the bank being loaded |
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
@@ -42,7 +48,8 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 ```
 sh experiments/retro_go/fetch.sh
 python3 experiments/retro_go/build.py
-python3 experiments/retro_go/build.py gbc nes --chip wasm
+python3 experiments/retro_go/build.py gbc nes gba --chip wasm
+python3 experiments/retro_go/build.py gba --chip esp32p4
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/{thwaite.nes,ucity.gbc} \
     --frames 600 --every 150 --press 30:a --press 200:run
 ```

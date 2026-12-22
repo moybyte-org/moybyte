@@ -39,6 +39,33 @@ CORES = {
 }
 CART = os.path.join(HERE, "retro_go.moy")
 
+# The GBA module: midworld/gpsp (.gpsp/, fetch.sh), libretro's gpSP, under
+# port/gba.c as its frontend; its RV32 JIT on the P4, its interpreter
+# elsewhere. The sources are its Makefile.common's.
+GPSP = os.path.join(HERE, ".gpsp")
+GPSP_CORE = ["main.c", "gba_memory.c", "gba_rom_scan.c", "savestate.c", "input.c", "sound.c",
+             "cheats.c", "memmap.c", "serial.c", "gbp.c", "rfu.c", "serial_proto.c",
+             "libretro/libretro.c", "gba_cc_lut.c", "video.cc", "cpu.cc", "bios_data.S"] + [
+    "libretro/libretro-common/" + f for f in (
+        "compat/compat_posix_string.c", "compat/compat_strl.c", "compat/fopen_utf8.c",
+        "encodings/encoding_utf.c", "file/file_path.c", "file/file_path_io.c",
+        "streams/file_stream.c", "string/stdstring.c", "time/rtime.c",
+        "vfs/vfs_implementation.c")]
+GPSP_JIT = ["cpu_threaded.c"] + ["riscv/" + f for f in (
+    "rv32_arm_alu.c", "rv32_arm_branch.c", "rv32_arm_mul.c", "rv32_codegen.c",
+    "rv32_fallback.c", "rv32_platform.c", "rv32_thumb_alu.c", "rv32_stub.S",
+    "rv32_arm_memory.c", "rv32_arm_system.c", "rv32_block_emit.c", "rv32_block_link.c",
+    "rv32_ram_units.c", "rv32_thumb_memory.c", "rv32_flow_timing.c", "rv32_arm_flow_alu.c",
+    "rv32_arm_flow_full.c", "rv32_thumb_flow_full.c", "rv32_block_runtime.cc",
+    "rv32_arm_io.S", "rv32_arm_palette.S", "rv32_interpreter_stub.S", "rv32_rom_load.S",
+    "rv32_thumb_multi_ram.S", "rv32_thumb_ram_helper.S", "rv32_thumb_ram_store.S",
+    "rv32_thumb_exit_shared.S")]
+# The P4's extensions, which its JIT emits (and the core is compiled for):
+# compressed instructions (the generated code mixes 2- and 4-byte ones), Zcb
+# and the bit-manipulation three.
+P4_ISA = "-march=rv32imafc_zicsr_zifencei_zba_zbb_zbs_zcb"
+JIT_EXT = ("ZBA", "ZBB", "ZBS", "RVC", "ZCB")
+
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
 NATIVE = ["step_pthread.c", "moy_task.c", "moy_rg_system.c", "moy_files.c", "moy_time.c"]
@@ -74,6 +101,61 @@ def flags(core):
             '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME",
             '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_ENTRY=%s_main" % core,
             "-include", "stdlib.h", "-Wno-error", "-w"] + ["-I" + d for d in inc]
+
+
+def bios_c():
+    """gpSP's open BIOS as C, for wasm, whose assembler takes no .incbin of
+    unsized data (bios_data.S on every other target)."""
+    with open(os.path.join(GPSP, "bios", "open_gba_bios.bin"), "rb") as f:
+        data = f.read()
+    out = os.path.join(HERE, "build", "gba_bios.c")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w") as f:
+        f.write("unsigned char open_gba_bios_rom[%d] = {\n" % len(data))
+        for i in range(0, len(data), 16):
+            f.write(",".join(str(b) for b in data[i:i + 16]) + ",\n")
+        f.write("};\n")
+    return out
+
+
+def gba_sources(chip):
+    jit = chip == "esp32p4"
+    core = [f for f in GPSP_CORE if not (chip == "wasm" and f == "bios_data.S")]
+    files = [os.path.join(GPSP, f) for f in core + (GPSP_JIT if jit else [])]
+    if chip == "wasm":
+        files.append(bios_c())
+    own = ["gba.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    return files + [os.path.join(PORT, f) for f in own]
+
+
+def gba_flags(chip):
+    inc = [GPSP, os.path.join(GPSP, "include"), os.path.join(GPSP, "libretro"),
+           os.path.join(GPSP, "libretro", "libretro-common", "include")]
+    out = ["-D__LIBRETRO__", "-DHAVE_STRINGS_H", "-DHAVE_STDINT_H", "-DHAVE_INTTYPES_H",
+           "-DINLINE=inline", "-DFRONTEND_SUPPORTS_RGB565", "-fno-exceptions", "-fno-rtti",
+           "-w"] + ["-I" + d for d in inc]
+    if chip == "wasm":
+        # The ROM's first 4 MB held, the rest paged in from the file: the
+        # module's memory is the manifest's, which a phone can give.
+        out += ["-DROM_BUFFER_SIZE=4"]
+    if chip == "esp32p4":
+        out += [P4_ISA, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=1" % e for e in JIT_EXT]
+    return out
+
+
+def build_gba(chip, out):
+    """The GBA module. A P4's runs relocated, never in place: the JIT's code
+    keeps the guest's SP in s11, which an in-place module's C reaches its
+    data through (native/moy_elf/README.md, In place on the P4s)."""
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    cmd += ["--cflag=" + f for f in gba_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    if chip == "esp32p4":
+        # The JIT's assembly calls its own global helpers with compressed
+        # jumps, which a shared object takes only bound to itself.
+        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
+    return subprocess.call(cmd, cwd=ROOT)
 
 
 def build_native(core, chip, out):
@@ -115,6 +197,15 @@ def build_library(out):
     return 0
 
 
+def build_gba_wasm(out):
+    """The GBA module in wasm: the core's interpreter, which needs no
+    coroutines (port/gba.c runs on the cart's own thread)."""
+    if clang(out, gba_flags("wasm") + gba_sources("wasm"), "gba") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
 def build_wasm(core, out):
     raw = out + ".raw"
     if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)],
@@ -132,15 +223,24 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", choices=["library"] + sorted(CORES))
+    ap.add_argument("names", nargs="*", choices=["library", "gba"] + sorted(CORES))
     ap.add_argument("--chip", default="host")
     args = ap.parse_args()
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
-    names = args.names or ["library"] + sorted(CORES)
+    names = args.names or ["library"] + sorted(CORES) + ["gba"]
     for name in names:
         if name == "library":
             r = build_library(os.path.join(CART, "main.wasm"))
+        elif name == "gba":
+            if not os.path.isdir(GPSP):
+                sys.exit("no gpSP: run fetch.sh first")
+            if args.chip == "wasm":
+                r = build_gba_wasm(os.path.join(CART, "gba.wasm"))
+            elif args.chip == "esp32s3":
+                continue                # no GBA on an S3 (README.md)
+            else:
+                r = build_gba(args.chip, os.path.join(CART, "gba.%s.elf" % args.chip))
         elif args.chip == "wasm":
             r = build_wasm(name, os.path.join(CART, "%s.wasm" % name))
         else:

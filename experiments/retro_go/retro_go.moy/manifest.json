@@ -13,7 +13,7 @@
   "extensions": [
     "moybyte.app"
   ],
-  "description": "Game Boy, Game Boy Color and NES games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0); this port's source and patch: SOURCE.txt.",
+  "description": "Game Boy, Game Boy Color, NES and Game Boy Advance games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0) and gpSP (github.com/midworld/gpsp, GPL-3.0-or-later); this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
     "permissions": [
@@ -22,7 +22,8 @@
     "handles": [
       "application/x-gameboy-rom",
       "application/x-gameboy-color-rom",
-      "application/x-nes-rom"
+      "application/x-nes-rom",
+      "application/x-gba-rom"
     ],
     "modules": {
       "gbc": {
@@ -47,10 +48,24 @@
           "esp32p4"
         ],
         "memory": 40
+      },
+      "gba": {
+        "types": [
+          "application/x-gba-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 160,
+        "wasm": "browser"
       }
-    }
+    },
+    "api": 14
   },
   "buttons": [
+    "l",
+    "r",
     "select",
     "start"
   ]

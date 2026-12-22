@@ -1,4 +1,5 @@
 .src/
+.gpsp/
 roms/
 build/
 *.moy/*.elf

@@ -1,0 +1,303 @@
+// The Game Boy Advance module: midworld/gpsp's core (libretro's gpSP, with
+// an RV32 JIT on the P4s) over the cart's hooks. The core is a libretro
+// core, so this file is its frontend: the environment it asks, the picture
+// it hands over, the samples it makes and the pad it reads, each the
+// cart's. On a P4 the JIT's code is the console's code mappings
+// (native/moy_elf/README.md, Code a module makes); everywhere else the core
+// is its interpreter.
+//
+// The step is the one Retro-Go's modules take (README.md, The step): the
+// cart is paced free, and an update runs the frames its time is worth, on
+// the cart's own thread, so it needs no thread of its own.
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "libretro.h"
+#include "moybyte/cart.h"
+
+#define GW 240
+#define GH 160
+#define W 320
+#define H 240
+#define SH (GH * W / GW)                // the picture scaled to the canvas's width: 213
+#define TOP ((H - SH) / 2)
+#define SND_RATE 22050
+#define SND_RING 8192
+#define RATE 60
+#define BATCH_MAX 4
+
+static uint16_t g_screen[W * H];
+static char g_rom[64] = "rom.gba";
+static int g_ready;                     // a game loaded
+static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_ID_JOYPAD_* bits
+
+// -- the JIT's code: one code mapping, carved into the core's chunks ---------
+#if defined(GPSP_RV32_JIT)
+#include <sys/mman.h>
+
+#include "gpsp_config.h"
+#include "gpsp_rv32_platform.h"
+#include "moybyte/os.h"
+
+// The core grows its two code caches a chunk at a time, up to their sizes;
+// they are carved from ONE mapping, made at the first chunk, so the
+// process's code is one PMP window and each publish and store turns one
+// extent (moy_umode.h, THE CODE).
+#define CODE_BYTES ((size_t)1024 * (GPSP_RV32_ROM_CACHE_KIB + GPSP_RV32_RAM_CACHE_KIB))
+#define CHUNK ((size_t)1024 * GPSP_RV32_CODE_CHUNK_KIB)
+#define CHUNKS (CODE_BYTES / CHUNK)
+
+static uint8_t *g_code;                 // the mapping, CODE_BYTES from a CHUNK boundary
+static void *g_code_map;
+static size_t g_code_len;
+static uint8_t g_used[CHUNKS];
+
+static void *exec_alloc(size_t alignment, size_t size) {
+    if (size != CHUNK || alignment > CHUNK) {
+        return NULL;
+    }
+    if (g_code == NULL) {
+        // A mapping is 128-aligned; the core asks a chunk's start aligned
+        // to its own alignment, which the chunk's size is a multiple of.
+        g_code_len = CODE_BYTES + alignment;
+        g_code_map = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (g_code_map == MAP_FAILED) {
+            g_code_map = NULL;
+            return NULL;
+        }
+        g_code = (uint8_t *)(((uintptr_t)g_code_map + alignment - 1) & ~(uintptr_t)(alignment - 1));
+    }
+    for (size_t i = 0; i < CHUNKS; i++) {
+        if (!g_used[i]) {
+            g_used[i] = 1;
+            return g_code + i * CHUNK;
+        }
+    }
+    return NULL;
+}
+
+static void exec_free(void *code) {
+    size_t left = 0;
+    for (size_t i = 0; i < CHUNKS; i++) {
+        if (g_code + i * CHUNK == (uint8_t *)code) {
+            g_used[i] = 0;
+        }
+        left += g_used[i];
+    }
+    if (left == 0 && g_code_map != NULL) {
+        munmap(g_code_map, g_code_len);
+        g_code_map = NULL;
+        g_code = NULL;
+    }
+}
+
+static bool exec_publish(void *code, size_t size) {
+    return moy_code_publish(code, size) == 0;
+}
+
+static void exec_log(gpsp_rv32_log_level level, const char *tag, const char *format,
+                     va_list args) {
+    (void)level;
+    fprintf(stderr, "%s: ", tag);
+    vfprintf(stderr, format, args);
+    fputc('\n', stderr);
+}
+
+static const struct gpsp_rv32_platform_ops g_exec = {
+    exec_alloc, exec_free, exec_publish, exec_log,
+};
+#endif
+
+// -- the core's environment --------------------------------------------------
+
+// The core's options, as a frontend's settings would answer them: the JIT
+// where there is one, the core's own BIOS (no BIOS file), the sound at
+// 32768 Hz (the nearer of its two rates to the stream's), no frameskip of
+// its own (update() runs the frames due).
+static const char *option(const char *key) {
+    static const struct {
+        const char *key, *value;
+    } OPTIONS[] = {
+#if defined(GPSP_RV32_JIT)
+        {"gpsp_drc", "enabled"},
+#else
+        {"gpsp_drc", "disabled"},
+#endif
+        {"gpsp_bios", "builtin"},      {"gpsp_boot_mode", "game"},
+        {"gpsp_sound_rate", "32768"},  {"gpsp_frameskip", "disabled"},
+        {"gpsp_rtc", "auto"},          {"gpsp_rumble", "disabled"},
+        {"gpsp_serial", "disabled"},   {"gpsp_color_correction", "disabled"},
+        {"gpsp_frame_mixing", "disabled"},
+    };
+    for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
+        if (strcmp(key, OPTIONS[i].key) == 0) {
+            return OPTIONS[i].value;
+        }
+    }
+    return NULL;
+}
+
+static bool environment(unsigned cmd, void *data) {
+    switch (cmd) {
+    case RETRO_ENVIRONMENT_GET_VARIABLE: {
+        struct retro_variable *v = data;
+        v->value = option(v->key);
+        return v->value != NULL;
+    }
+    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+        return *(const enum retro_pixel_format *)data == RETRO_PIXEL_FORMAT_RGB565;
+    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+        *(bool *)data = false;
+        return true;
+    default:
+        return false;
+    }
+}
+
+// -- the picture: 240x160 scaled to the canvas's width, nearest --------------
+
+static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
+    if (data == NULL || w != GW || h != GH) {
+        return;                         // a frame the core skipped: the last stays
+    }
+    static uint16_t xs[W];
+    static int xs_made;
+    if (!xs_made) {
+        for (int x = 0; x < W; x++) {
+            xs[x] = (uint16_t)(x * GW / W);
+        }
+        xs_made = 1;
+    }
+    for (int y = 0; y < SH; y++) {
+        const uint16_t *src = (const uint16_t *)((const uint8_t *)data + (size_t)(y * GH / SH) * pitch);
+        uint16_t *dst = g_screen + (size_t)(TOP + y) * W;
+        for (int x = 0; x < W; x++) {
+            dst[x] = src[xs[x]];
+        }
+    }
+}
+
+// -- the sound: stereo at the core's rate in, mono at the stream's out -------
+
+static int16_t g_snd[SND_RING];
+static uint32_t g_snd_n;
+static uint32_t g_snd_phase;            // 16.16 of a source frame
+static uint32_t g_snd_rate = 32768;
+
+static size_t audio_batch(const int16_t *data, size_t frames) {
+    uint32_t step = (uint32_t)(((uint64_t)g_snd_rate << 16) / SND_RATE);
+    while ((g_snd_phase >> 16) < frames) {
+        const int16_t *f = data + 2u * (g_snd_phase >> 16);
+        if (g_snd_n < SND_RING) {
+            g_snd[g_snd_n++] = (int16_t)(((int32_t)f[0] + f[1]) / 2);
+        }
+        g_snd_phase += step;
+    }
+    g_snd_phase -= (uint32_t)frames << 16;
+    return frames;
+}
+
+static void audio_sample(int16_t left, int16_t right) {
+    int16_t f[2] = {left, right};
+    audio_batch(f, 1);
+}
+
+// -- the pad -------------------------------------------------------------------
+
+static void read_pad(void) {
+    static const struct {
+        int btn, id;
+    } MAP[] = {
+        {MOY_UP, RETRO_DEVICE_ID_JOYPAD_UP},       {MOY_DOWN, RETRO_DEVICE_ID_JOYPAD_DOWN},
+        {MOY_LEFT, RETRO_DEVICE_ID_JOYPAD_LEFT},   {MOY_RIGHT, RETRO_DEVICE_ID_JOYPAD_RIGHT},
+        {MOY_A, RETRO_DEVICE_ID_JOYPAD_A},         {MOY_B, RETRO_DEVICE_ID_JOYPAD_B},
+        {MOY_L, RETRO_DEVICE_ID_JOYPAD_L},         {MOY_R, RETRO_DEVICE_ID_JOYPAD_R},
+        {MOY_SELECT, RETRO_DEVICE_ID_JOYPAD_SELECT}, {MOY_START, RETRO_DEVICE_ID_JOYPAD_START},
+        {MOY_RUN, RETRO_DEVICE_ID_JOYPAD_START},
+    };
+    uint32_t pad = 0;
+    for (size_t i = 0; i < sizeof MAP / sizeof MAP[0]; i++) {
+        if (moy_btn(MAP[i].btn, 0)) {
+            pad |= 1u << MAP[i].id;
+        }
+    }
+    g_pad = pad;
+}
+
+static void input_poll(void) {
+}
+
+static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
+    (void)index;
+    if (port != 0 || device != RETRO_DEVICE_JOYPAD || id > 15) {
+        return 0;
+    }
+    return (int16_t)((g_pad >> id) & 1u);
+}
+
+// -- the cart's hooks -------------------------------------------------------------
+
+#ifdef __wasm__
+// The core's exit or abort (moy_wasi.c): a trap, which the console shows as
+// the cart's error, its log line before it.
+_Noreturn void moy_rg_halt(int32_t code) {
+    fprintf(stderr, "gba: the core ended (%d)\n", (int)code);
+    __builtin_trap();
+}
+#endif
+
+void init(void) {
+    // The file the console opened the cart with, `open.<ext>`
+    // (runtime/system/cart_modules.py); `rom.gba` where none (run_host.py).
+    int32_t n = moy_list("open.", 5, 0, g_rom, sizeof(g_rom) - 1);
+    g_rom[n > 0 && n < (int32_t)sizeof(g_rom) ? n : (int32_t)strlen(g_rom)] = 0;
+#if defined(GPSP_RV32_JIT)
+    gpsp_rv32_set_platform(&g_exec);
+#endif
+    retro_set_environment(environment);
+    retro_set_video_refresh(video);
+    retro_set_audio_sample(audio_sample);
+    retro_set_audio_sample_batch(audio_batch);
+    retro_set_input_poll(input_poll);
+    retro_set_input_state(input_state);
+    retro_init();
+    struct retro_game_info game = {g_rom, NULL, 0, NULL};
+    g_ready = retro_load_game(&game);
+    if (!g_ready) {
+        fprintf(stderr, "gba: %s did not load\n", g_rom);
+    }
+    struct retro_system_av_info av;
+    retro_get_system_av_info(&av);
+    g_snd_rate = (uint32_t)av.timing.sample_rate;
+}
+
+void update(float dt) {
+    static float due;
+    if (!g_ready) {
+        return;
+    }
+    read_pad();
+    due += dt * RATE;
+    int n = (int)due;
+    n = n > BATCH_MAX ? BATCH_MAX : n;
+    due = n == BATCH_MAX ? 0 : due - (float)n;
+    for (int i = 0; i < n; i++) {
+        retro_run();
+    }
+    if (g_snd_n > 0) {
+        moy_snd(g_snd, (int32_t)g_snd_n);
+        g_snd_n = 0;
+    }
+}
+
+void draw(void) {
+    if (!g_ready) {
+        moy_cls(0);
+        moy_print("This ROM did not load.", 22, 4, 4, 8);
+        return;
+    }
+    moy_blit565(g_screen);
+}
