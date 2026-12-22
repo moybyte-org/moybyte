@@ -520,3 +520,21 @@ def test_a_finger_scrolls_a_bar_too_narrow_for_its_tabs_and_a_tap_opens_one(tmp_
     _frames(ws, drv, 2)
     assert fired == [None], "Play stands outside the strip, and takes its own tap"
 
+
+def test_the_upright_sprites_tab_s_colours_are_a_finger_s(tmp_path):
+    """Under a finger each of the palette's colours is a tap target of its
+    own, 16 px at the font scale (tests/ui_checks.py's TAP_MIN); the grid
+    and the map keep their room beside it, and a console with keys keeps
+    the small palette."""
+    from runtime import paint_layer
+    ws, drv = _upright(tmp_path, 320)
+    ws.text.set_menu_view("paint")
+    _frames(ws, drv, 3)
+    lay = ws.layer_of("paint").layout
+    fs = lay.fs
+    assert not lay.keys and lay.sw * lay.unit >= 16 * fs, (lay.sw, lay.unit)
+    assert lay.pal == (2 * 16 * fs, 8 * 16 * fs)
+    room = lay.cw - 2 * lay.pad - 2 * lay.gap - lay.grid[0] - lay.pal[0]
+    assert room >= 120 * fs, ("the map keeps its least width", room)
+    keyed = paint_layer.PaintLayout(320, 480, fs, chrome_scale=lay.cs, keys=True)
+    assert keyed.sw * keyed.unit < 16 * fs and keyed.span == lay.span
