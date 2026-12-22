@@ -429,6 +429,9 @@ def test_a_file_with_its_own_count_has_its_length_at_once_and_seeks_by_it(
         _as(pid, lambda: moybyte.media.play(str(song)))
         assert _drive(lambda: moybyte.media.now()["len"] > 0)
         assert moybyte.media.now()["len"] == 12, name
+        assert moybyte.media.now()["title"] == ("Song" if sleeve else "")
+        # a picture's bytes are not read: the file is read from the tag's end
+        assert N.status()[dev_media._FEED_AT] == (len(_covered(b"")) if sleeve else 0)
         at, rms, left = _heard_after_seek(pid, sec)
         assert sec - 1 <= at <= sec, (name, sec, at)
         assert abs(left - (12 - sec)) < near, (name, sec, left)
@@ -468,7 +471,7 @@ def test_a_file_plays_on_through_the_files_named_after_it(media, tmp_path):
     whose followers all fail ends after what did play."""
     a, b = tmp_path / "a.mp3", tmp_path / "b.mp3"
     a.write_bytes(MP3)
-    b.write_bytes(HALVES)
+    b.write_bytes(_covered(HALVES))                     # behind a picture, which is not read
     gone = str(tmp_path / "gone.mp3")
     pid = L.spawn("t.then")
     _as(pid, lambda: moybyte.media.play(str(a), then=[gone, str(b)]))

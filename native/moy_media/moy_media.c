@@ -1799,6 +1799,24 @@ static int decode_one(media_t *m) {
             UNLOCK(m);
             m->skip = total;
             m->e_head = total;
+            if (m->kind == MOY_MEDIA_FILE && total > m->win_n + MOY_MEDIA_IN_BYTES) {
+                // a tag longer than what is read (a picture): the file is
+                // begun again at the tag's end, as the task's own move, so
+                // what still sounds is kept and its bytes are never read
+                LOCK(m);
+                int ours = m->gen == m->seen;
+                if (ours) {
+                    m->seek_req = total;
+                    m->seek_dec = 0;
+                    m->entry = m->cur;
+                    m->soft = 1;
+                    m->gen++;
+                }
+                UNLOCK(m);
+                if (ours) {
+                    return 1;
+                }
+            }
         }
         m->head_seen = 1;
         return 1;
