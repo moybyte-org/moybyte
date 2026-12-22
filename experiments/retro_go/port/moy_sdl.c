@@ -121,6 +121,11 @@ void moy_rg_sample(void) {
         g_keys[c] = (Uint8)(down[c] && !stale[c]);
     }
     g_pad2 = read_pad2();
+#ifdef MOY_RG_STATE
+    static int32_t ticks;
+    moy_pmem(STATE_TICK, ++ticks, 1);
+    moy_pmem(STATE_HASH, (int32_t)moy_rg_state(), 1);
+#endif
 }
 
 // -- the window: the cart's frame --------------------------------------------
@@ -135,8 +140,11 @@ static SDL_Window g_window;
 // Three frames that change hands by pointer under the step's lock, so no
 // thread waits on another's copy: Retro-Go draws the window surface (back),
 // SDL_UpdateWindowSurface hands it over as the newest finished frame
-// (ready), and draw() takes that to show (shown), which the console holds
-// until draw returns.
+// (ready), and moy_rg_show takes that to show (shown), which draw() hands
+// the console. On a chip the step takes it where the batch before ended
+// (step_pthread.c), so an update shows the last frame of the frames it was
+// given, whatever the batch running ahead has finished since, on two
+// consoles alike; in wasm draw() takes it, the update's frames all run.
 static uint16_t g_frames[3][W * H];
 static uint16_t *g_ready = g_frames[1], *g_shown = g_frames[2];
 static int g_fresh;                     // g_ready is newer than g_shown
@@ -373,10 +381,7 @@ static int draw_halt(void) {
 }
 #endif
 
-void draw(void) {
-    if (draw_halt()) {
-        return;
-    }
+void moy_rg_show(void) {
     step_lock();
     if (g_fresh) {
         uint16_t *t = g_shown;
@@ -385,6 +390,15 @@ void draw(void) {
         g_fresh = 0;
     }
     step_unlock();
+}
+
+void draw(void) {
+    if (draw_halt()) {
+        return;
+    }
+#ifdef __wasm__
+    moy_rg_show();
+#endif
     moy_blit565(g_shown);
 }
 

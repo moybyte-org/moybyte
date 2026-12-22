@@ -5,8 +5,8 @@
 // of its own; a yield unwinds it to the scheduler and a resume rewinds it.
 //
 // A thread yields where a thread would wait: SDL_Delay, a mutex another holds,
-// and SDL_PumpEvents, which on the emulator's thread is its frame boundary
-// and parks it until the next update. step_frame() runs rounds of every
+// SDL_PumpEvents; the emulator's frame boundary (step_boundary) parks it
+// until the next update. step_frame() runs rounds of every
 // thread until the emulator parks again, then two more so Retro-Go's other
 // tasks (its display's menus, its monitor) have their turns.
 #include <stdint.h>
@@ -174,14 +174,16 @@ void SDL_Delay(Uint32 ms) {
     } while (SDL_GetPerformanceCounter() < until);
 }
 
-// The emulator's frame boundary: parked until the next update. Another
-// thread's call is a yield.
+// Retro-Go's yields, on any thread: the others' turns.
 void SDL_PumpEvents(void) {
-    if (g_cur < 0) {
-        return;
-    }
-    if (g_cur != EMU) {
+    if (g_cur >= 0) {
         yield();
+    }
+}
+
+// The emulator's frame boundary: parked until the next update.
+void step_boundary(void) {
+    if (g_cur != EMU) {
         return;
     }
     moy_rg_frame();

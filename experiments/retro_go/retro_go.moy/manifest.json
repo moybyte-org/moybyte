@@ -17,7 +17,8 @@
   "moybyte": {
     "type": "game",
     "permissions": [
-      "files:roms"
+      "files:roms",
+      "multiplayer"
     ],
     "handles": [
       "application/x-gameboy-rom",

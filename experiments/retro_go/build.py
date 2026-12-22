@@ -63,9 +63,12 @@ def sources(core, wasm):
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
-           "main_core.c"] + (
+           "moy_rg_state.c", "main_core.c"] + (
         WASM if wasm else NATIVE)
     return files + [os.path.join(PORT, f) for f in own]
+
+
+STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
 
 
 def flags(core):
@@ -73,7 +76,8 @@ def flags(core):
         os.path.join(CORE, d) for d in CORES[core][1]]
     return ["-DRG_TARGET_SDL2", "-DRETRO_GO", "-DCJSON_HIDE_SYMBOLS",
             '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME",
-            '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_ENTRY=%s_main" % core,
+            '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_CORE_%s" % core.upper(),
+            "-DMOY_RG_ENTRY=%s_main" % core] + STATE + [
             "-include", "stdlib.h", "-Wno-error", "-w"] + ["-I" + d for d in inc]
 
 
@@ -135,7 +139,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*", choices=["library"] + sorted(CORES))
     ap.add_argument("--chip", default="host")
+    ap.add_argument("--state", action="store_true",
+                    help="each update's emulator state into pmem (match_check.py)")
     args = ap.parse_args()
+    if args.state:
+        STATE.append("-DMOY_RG_STATE")
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES)

@@ -25,7 +25,13 @@ void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulato
 int moy_rg_match(void);
 int moy_rg_readable(const char *name);
 void moy_rg_sample(void);
+// The emulator's state as one number (moy_rg_state.c), and where a --state
+// build (build.py) puts it each update.
+uint32_t moy_rg_state(void);
+#define STATE_TICK 254
+#define STATE_HASH 255
 void moy_rg_frame(void);
+void moy_rg_show(void);         // the newest finished frame is the one draw() shows (moy_sdl.c)
 int64_t moy_rg_clock(void);     // microseconds: the frames emulated at 60 a second
 
 // The emulator's thread made and booted to its first frame (on a chip as
@@ -34,6 +40,12 @@ int64_t moy_rg_clock(void);     // microseconds: the frames emulated at 60 a sec
 // Retro-Go's other threads running meanwhile.
 void step_start(void);
 void step_frames(int n);
+// The emulator's frame boundary, where each core's loop and Retro-Go's
+// menus read the buttons (moy_rg_input.c): the frame it ran is done, and
+// the next waits for an update. Retro-Go's other waits, a yield or a delay,
+// end no frame, so the frames its boot takes, however its threads meet,
+// are the same on two consoles. Another thread's call returns at once.
+void step_boundary(void);
 
 // Guards what the emulator's thread hands the cart's hooks (the frame, the
 // sound): a mutex natively, nothing between coroutines.

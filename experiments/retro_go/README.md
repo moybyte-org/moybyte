@@ -40,6 +40,8 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
 | `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
+| `match_check.py` | two host consoles in a match over Retro's native module, the guest beamed the ROM: their emulators' state update by update, and the frames they present |
+| `port/moy_rg_state.c` | the emulator's memory and registers as one number, for a `--state` build |
 | `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 
 ```
@@ -55,15 +57,16 @@ paced free (`"fps": "free"`), so `update(dt)` comes once a drawn frame and
 lets the emulator run the frames `dt` is worth at 60 a second (a few at
 most), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
 Retro-Go's frameskip renders only the last of them. A board that draws 30
-emulates 60 and renders 30, and the game keeps its speed. Every
-`SDL_PumpEvents` of the emulator thread (the gamepad read at the top of each
-core's loop) ends a frame, the batch's last waiting for the next update, so
-the console paces the emulator and a paused cart pauses it. On a chip the
-batch runs ahead: an update takes the batch that ended and lets the next one
-run while the console draws. The SDK has no condition variables, so each wait
+emulates 60 and renders 30, and the game keeps its speed. Every gamepad
+read of the emulator thread (the top of each core's loop, and of Retro-Go's
+menus) ends a frame (`step_boundary`), the batch's last waiting for the next
+update, so the console paces the emulator and a paused cart pauses it;
+Retro-Go's other waits end none. On a chip the batch runs ahead: an update
+takes the batch that ended, and the last frame it finished to show, and
+lets the next one run while the console draws. The SDK has no condition variables, so each wait
 is a mutex held empty, which the kernel's binary semaphore lets any thread
 give (as `sdk/src/moycart.c`'s par lanes do).
-`draw()` blits the last frame Retro-Go's display task finished.
+`draw()` blits that frame (in wasm the update's last).
 
 **Two consoles, one game.** A match (`docs/netplay_v1.md`) carries the
 buttons alone, so what the emulator does is a function of the ROM and each
@@ -80,9 +83,13 @@ which reads how long a frame took, decides alike (nofrendo's sprite-0 hit
 differs between a drawn frame and a skipped one); in wasm the emulator
 boots to its first frame at `init`, as a chip's thread does beside the
 console, and a delay on its thread yields once instead of waiting on the
-cart's clock. A native module's match is the console's
+cart's clock; a boot takes the same frames however its threads meet, only
+the gamepad read ending one. A native module's match is the console's
 (`docs/netplay_v1.md`: one tick a message, every player's buttons in it).
-`lockstep_check.py` holds the wasm module to it. A run that starts with two players (a match's launch, or a shared
+`lockstep_check.py` holds the wasm module to it under node, and
+`match_check.py` the native one on two host consoles in a match (a build
+with `--state` hands each update's emulator state over, `port/moy_rg_state.c`,
+and the two must agree update by update). A run that starts with two players (a match's launch, or a shared
 screen) reads its ROM and no other file (no save, state, settings or BIOS
 a console happens to hold) and its wall clock stands at
 `MOY_RG_MATCH_TIME`, which pins the Game Boy Color's RTC. The match starts

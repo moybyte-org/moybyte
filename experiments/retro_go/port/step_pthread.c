@@ -1,8 +1,8 @@
 // The step on a chip (moy_rg.h): Retro-Go's threads are pthreads, and the
-// emulator's thread runs an update's frames a batch ahead: every
-// SDL_PumpEvents it makes (rg_input_read_gamepad at the top of each core's
-// loop, and its delays) ends a frame, the batch's last waiting for the next
-// update, and an update takes the batch that ended and lets the next run. So the console
+// emulator's thread runs an update's frames a batch ahead: every frame
+// boundary it reaches (step_boundary) ends a frame, the batch's last
+// waiting for the next update, and an update takes the batch that ended and
+// lets the next run. So the console
 // paces the emulator and a paused cart pauses it, and the next frame is
 // emulated (on a lane, the other core) while the console draws and flushes
 // this one, where a lockstep had the console wait out each frame.
@@ -111,9 +111,11 @@ void step_unlock(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
-// The emulator thread's frame boundary: the frame it ran is done, and the
-// next waits for an update. Another thread's call returns at once.
+// Retro-Go's yields: the threads are the scheduler's.
 void SDL_PumpEvents(void) {
+}
+
+void step_boundary(void) {
     if (!g_emu_up || pthread_self() != g_emu) {
         return;
     }
@@ -148,6 +150,7 @@ void step_frames(int n) {
         return;
     }
     pthread_mutex_lock(&g_done);
+    moy_rg_show();
     moy_rg_sample();
     pthread_mutex_lock(&g_lock);
     g_batch = n;
