@@ -1497,7 +1497,7 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
     if (r->muted) {
         held = pressed = 0;
     }
-    r->prog_pressed |= pressed & MOY_PLAY_BUTTON_MASK;
+    r->prog_pressed |= moy_play_cart_mask(pressed, r->info.buttons);
     if (in != NULL && r->prog_n > IN_KEY) {
         in[IN_X] = r->muted ? 0 : r->ptr[0];
         in[IN_Y] = r->muted ? 0 : r->ptr[1];
@@ -1518,7 +1518,7 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         if (F.ops->frame_fence != NULL) {
             F.ops->frame_fence(F.ops->ctx);
         }
-        rc = moy_os_game_frame(r->prog, held & MOY_PLAY_BUTTON_MASK, r->prog_pressed,
+        rc = moy_os_game_frame(r->prog, moy_play_cart_mask(held, r->info.buttons), r->prog_pressed,
                                r->prog_ms, wait > PROG_WAIT_US ? PROG_WAIT_US : wait, in,
                                r->prog_n);
         if (rc < 0) {
