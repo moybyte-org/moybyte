@@ -534,5 +534,6 @@ def test_a_rom_in_a_folder_of_its_own_names_its_file():
 
 
 def test_a_file_goes_to_the_folder_of_its_type():
-    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f")] == [
-        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads"]
+    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f",
+                                      "g.cue", "h.chd", "i.iso")] == [
+        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads", "Roms", "Roms", "Roms"]

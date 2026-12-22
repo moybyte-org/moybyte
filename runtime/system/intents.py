@@ -66,6 +66,7 @@ TYPES = {
     ".gbc": "application/x-gameboy-color-rom",
     ".nes": "application/x-nes-rom",
     ".gba": "application/x-gba-rom",
+    # a game disc: its sheet or its image (DISCS)
     ".cue": "application/x-cue",
     ".chd": "application/x-chd",
     ".iso": "application/x-iso9660-image",
@@ -158,12 +159,18 @@ def split(item):
     return None
 
 
+# The disc types, which a console's Roms folder takes with its ROMs.
+DISCS = ("application/x-cue", "application/x-chd", "application/x-iso9660-image",
+         "application/x-psp-eboot")
+
+
 def folder_for(name):
     """The shared folder (moy_store_base.SHARED_FOLDERS) a user file named
-    `name` belongs in, by its type: a ROM in Roms, an image in Pictures, a
-    sound in Music, text in Documents, anything else in Downloads."""
+    `name` belongs in, by its type: a ROM or a game disc in Roms, an image
+    in Pictures, a sound in Music, text in Documents, anything else in
+    Downloads."""
     mime = TYPES.get(_ext(name), OCTET)
-    if mime.startswith("application/x-") and mime.endswith("-rom"):
+    if mime.startswith("application/x-") and mime.endswith("-rom") or mime in DISCS:
         return "Roms"
     if mime.startswith("image/"):
         return "Pictures"
