@@ -18,6 +18,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -79,11 +80,10 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 
-# The P4's extensions, which its JIT emits (and the core is compiled for):
-# compressed instructions (the generated code mixes 2- and 4-byte ones), Zcb
-# and the bit-manipulation three.
-P4_ISA = "-march=rv32imafc_zicsr_zifencei_zba_zbb_zbs_zcb"
-JIT_EXT = ("ZBA", "ZBB", "ZBS", "RVC", "ZCB")
+# What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
+# least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
+P4_ISA = "-march=rv32imafc_zicsr_zifencei_zcb"
+JIT_EXT = {"ZBA": 0, "ZBB": 0, "ZBS": 0, "RVC": 1, "ZCB": 1}
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
@@ -158,8 +158,22 @@ def gba_flags(chip):
         # module's memory is the manifest's, which a phone can give.
         out += ["-DROM_BUFFER_SIZE=4"]
     if chip == "esp32p4":
-        out += [P4_ISA, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=1" % e for e in JIT_EXT]
+        out += [P4_ISA, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
     return out
+
+
+def runs_in_u_mode(out):
+    """0 when the P4 module at `out` reads no counter (U-mode has none, so a
+    read ends the process on a path a short run may not take), else 1."""
+    from tools import elf_cart
+    strip = elf_cart.toolchain("esp32p4")[2]
+    text = subprocess.run([strip[:-len("strip")] + "objdump", "-d", out],
+                          capture_output=True, text=True, check=True).stdout
+    bad = [x for x in text.splitlines() if re.search(r"\brd(cycle|time|instret)h?\b", x)]
+    if bad:
+        print("%s reads a counter U-mode does not have:\n%s" % (out, "\n".join(bad[:8])),
+              file=sys.stderr)
+    return 1 if bad else 0
 
 
 def build_gba(chip, out):
@@ -174,7 +188,7 @@ def build_gba(chip, out):
         # The JIT's assembly calls its own global helpers with compressed
         # jumps, which a shared object takes only bound to itself.
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
-    return subprocess.call(cmd, cwd=ROOT)
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
 
 # The RV32 recompiler in the interpreter's interface's place, on the P4; its
@@ -232,7 +246,7 @@ def build_ps1(chip, out):
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
-    return subprocess.call(cmd, cwd=ROOT)
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
 
 def build_native(core, chip, out):

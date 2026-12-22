@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gpsp_config.h"
+#include "gpsp_memory.h"
 #include "libretro.h"
 #include "moybyte/cart.h"
 
@@ -37,7 +39,6 @@ static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_
 #if defined(GPSP_RV32_JIT)
 #include <sys/mman.h>
 
-#include "gpsp_config.h"
 #include "gpsp_rv32_platform.h"
 #include "moybyte/os.h"
 
@@ -66,6 +67,8 @@ static void *exec_alloc(size_t alignment, size_t size) {
                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (g_code_map == MAP_FAILED) {
             g_code_map = NULL;
+            fprintf(stderr, "gba: no %u KB for the JIT's code: interpreting\n",
+                    (unsigned)(g_code_len / 1024));
             return NULL;
         }
         g_code = (uint8_t *)(((uintptr_t)g_code_map + alignment - 1) & ~(uintptr_t)(alignment - 1));
@@ -238,6 +241,17 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
     return (int16_t)((g_pad >> id) & 1u);
 }
 
+// The core takes its ROM's 1 MB blocks at retro_init, before it knows the
+// ROM, up to its limit or until memory runs out: the limit is the ROM's own
+// size, and past ROM_MIB_MAX the rest is paged in from the file, so the
+// JIT's code and the console keep theirs.
+#define ROM_MIB_MAX (ROM_BUFFER_SIZE < 8 ? ROM_BUFFER_SIZE : 8)
+static void rom_limit(void) {
+    int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
+    unsigned mib = size > 0 ? ((unsigned)size + 0xFFFFFu) >> 20 : 1u;
+    gpsp_set_rom_buffer_limit(mib < ROM_MIB_MAX ? mib : ROM_MIB_MAX);
+}
+
 // -- the cart's hooks -------------------------------------------------------------
 
 #ifdef __wasm__
@@ -263,6 +277,7 @@ void init(void) {
     retro_set_audio_sample_batch(audio_batch);
     retro_set_input_poll(input_poll);
     retro_set_input_state(input_state);
+    rom_limit();
     retro_init();
     struct retro_game_info game = {g_rom, NULL, 0, NULL};
     g_ready = retro_load_game(&game);
