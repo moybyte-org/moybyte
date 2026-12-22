@@ -486,6 +486,8 @@ def a_big_transient_gives_its_area_back(board):
     if got is None:
         pytest.skip("this board's gc heap is not the PSRAM ledger's")
     before, grown, after = got
+    print("\nSOLO %s: gc areas %d KiB, %d with the transient, %d once it died"
+          % (glass.BOARD, before // 1024, grown // 1024, after // 1024))
     assert grown > 2 * before, "the transient did not grow the heap: %r" % (got,)
     assert after <= before + 64 * 1024, (
         "the heap's areas held %d bytes before a %d-byte transient and %d after it died"
