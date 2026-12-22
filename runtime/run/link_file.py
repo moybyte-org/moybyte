@@ -31,7 +31,7 @@ so a host cannot name, or land, a guest's file anywhere else.
 
 from binascii import unhexlify
 
-from moy_store_base import FOLDER_GRANTS, files_root
+from moy_store_base import FOLDER_GRANTS, files_root, store_path
 
 try:
     import os
@@ -168,7 +168,7 @@ def _size(path):
 def find(root, item, size, want):
     """The path of a file under `root` whose SHA-256 is `want`: the item
     itself, else a file of `size` bytes in its folder; None."""
-    path = root + "/" + item
+    path = store_path(root, item)
     if _size(path) == size and digest(path) == want:
         return path
     k = path.rfind("/")
@@ -303,7 +303,7 @@ class LobbyFile:
             if item is None:
                 return
             root = files_root(ws.carts_root)
-            path = self.sheet or root + "/" + item
+            path = self.sheet or store_path(root, item)
             if _op(ws, lambda: digest(path)) == want[2]:
                 self.path, self.hash = path, want[2]
                 m.lobby_has(True)
