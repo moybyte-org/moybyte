@@ -906,6 +906,63 @@ typedef struct {
 
 #define MOY_WIFI_SCAN_MAX 24
 
+// THE JOIN. An address counts only when the station is on the network that was
+// asked for, with the password it was asked with: a companion radio (a P4's
+// C6) joins the last network it was given by itself at its start, and answers
+// a connect asked meanwhile as if it were that one's. So an ask that differs
+// from the last one starts `fresh`, and an association made before it says
+// nothing; one that repeats it may be answered by the join under way.
+// moy_wifi.c keeps one of these under its latch and feeds it the driver's
+// events.
+typedef struct {
+    volatile uint8_t want;  // a connect is asked for: retry on loss
+    char asked[33];
+    char on[33];            // the network associated with, "" none that counts
+} moy_wifi_join_t;
+
+static inline void moy_wifi_join_ask(moy_wifi_join_t *j, const char *ssid, int fresh) {
+    size_t n = strlen(ssid);
+    n = n < sizeof j->asked ? n : sizeof j->asked - 1u;
+    memcpy(j->asked, ssid, n);
+    j->asked[n] = '\0';
+    if (fresh) {
+        j->on[0] = '\0';
+    }
+    j->want = 1;
+}
+
+// Whether the network the station is on is the one asked for.
+static inline int moy_wifi_join_right(const moy_wifi_join_t *j) {
+    return j->want && j->asked[0] != '\0' && strcmp(j->asked, j->on) == 0;
+}
+
+// The station associated with a network: 0 when it is to be left.
+static inline int moy_wifi_join_on(moy_wifi_join_t *j, const uint8_t *ssid, size_t n) {
+    n = n < sizeof j->on ? n : sizeof j->on - 1u;
+    memcpy(j->on, ssid, n);
+    j->on[n] = '\0';
+    return moy_wifi_join_right(j);
+}
+
+static inline void moy_wifi_join_lost(moy_wifi_join_t *j) {
+    j->on[0] = '\0';
+}
+
+// The pause before the next attempt, `since` ms after the ask (or the loss of
+// an address), `n` pauses made past the eager time: 0.5 s while a person
+// waits for the join, then doubling to 8 s. A Guition P4's C6 misses a network
+// at -62 dBm in about a third of its scans, up to four in a row, and each
+// doubling cost a try of the 30 s a request waits (moy_ota.py's DIAL_MS).
+#define MOY_WIFI_EAGER_MS 30000u
+#define MOY_WIFI_PAUSE_MS 500u
+
+static inline uint32_t moy_wifi_pause(uint32_t since, unsigned n) {
+    if (since < MOY_WIFI_EAGER_MS) {
+        return MOY_WIFI_PAUSE_MS;
+    }
+    return MOY_WIFI_PAUSE_MS << (n < 4u ? n : 4u);
+}
+
 // THE BOOK. The station's power follows the lease table's radio rows
 // (moy_lease.h's THE RADIO), the one record of who holds it: the table calls
 // moy_wifi_book with its mask after every change, under its lock, from

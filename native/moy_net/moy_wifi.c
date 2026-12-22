@@ -63,10 +63,11 @@ void eloop_destroy(void);
 static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
 static moy_wifi_state_t s_st;
 static esp_netif_t *s_netif;
-static volatile int s_want;             // a connect is asked for: retry on loss
+static moy_wifi_join_t s_join;          // what is asked for, and the network it is on
 static esp_timer_handle_t s_retry;      // the next attempt after a loss
-static volatile uint8_t s_backoff;      // retries since the last address
-static volatile uint8_t s_stall;        // the timer is an attempt's deadline, not a backoff
+static volatile uint8_t s_backoff;      // retries past the eager time (moy_wifi_pause)
+static volatile uint32_t s_since;       // moy_net_ms() at the ask, or at the loss of an address
+static volatile uint8_t s_stall;        // the timer ends the association: an attempt's deadline, or a network to leave
 static volatile uint8_t s_keep;         // an address came: keep the network
 static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
 static uint32_t s_scan_ms;              // since when it is asked for, or runs
@@ -89,8 +90,8 @@ enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 #define SCAN_ASK_MS 250u
 #define SCAN_AGAIN 3u
 
-// A lost or failed association is retried after a backoff (0.5 s doubling to
-// 8 s), never from the event itself: an immediate esp_wifi_connect() lands on
+// A lost or failed association is retried after a pause (moy_net.h's
+// moy_wifi_pause), never from the event itself: an immediate esp_wifi_connect() lands on
 // the attempt a fresh connect has just started -- on the P4 the event crosses
 // to the C6 after that connect -- and the two leave the station associating
 // with nothing (reason 8, ASSOC_LEAVE, and no further event). Through the C6
@@ -103,7 +104,8 @@ enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 // nothing, which no event would ever end -- every later stream and request
 // failed until a reboot. It is ended with a disconnect, whose event retries
 // it after the backoff; the backoff is armed here too, in case that event
-// never comes either.
+// never comes either. A network that was not asked for (moy_net.h, THE JOIN)
+// is left the same way, at once.
 #define STALL_MS 15000u
 
 static void connect_now(void);
@@ -114,11 +116,14 @@ static void schedule_retry(void) {
     if (s_retry == NULL) {
         return;
     }
-    uint8_t k = s_backoff < 4 ? s_backoff : 4;
-    s_backoff++;
+    uint32_t since = moy_net_ms() - s_since;
+    uint32_t pause = moy_wifi_pause(since, s_backoff);
+    if (since >= MOY_WIFI_EAGER_MS && s_backoff < UINT8_MAX) {
+        s_backoff++;
+    }
     s_stall = 0;
     esp_timer_stop(s_retry);
-    esp_timer_start_once(s_retry, (uint64_t)500000u << k);
+    esp_timer_start_once(s_retry, (uint64_t)pause * 1000u);
 }
 
 // The semaphore the WiFi driver keeps for the task that calls it, made at the
@@ -134,15 +139,18 @@ static void thread_lock(void) {
 static void retry(void *arg) {
     (void)arg;
     thread_lock();
-    if (!s_want || s_st.connected) {
+    if (s_st.connected) {
         return;
     }
     if (s_stall) {
+        s_stall = 0;
         esp_wifi_disconnect();
-        schedule_retry();
-        return;
+        if (s_join.want) {
+            schedule_retry();
+        }
+    } else if (s_join.want) {
+        connect_now();
     }
-    connect_now();
 }
 
 // One attempt at the power the walk asks for (moy_net.h, the station's
@@ -303,6 +311,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
         s_st.on = 0;
         s_st.connected = 0;
+        moy_wifi_join_lost(&s_join);
         s_scan = SCAN_IDLE;
         radio(false, 0);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
@@ -315,15 +324,29 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
                 s_scan = SCAN_DONE;
             }
         }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        const wifi_event_sta_connected_t *c = data;
+        portENTER_CRITICAL(&s_latch);
+        int right = moy_wifi_join_on(&s_join, c->ssid, c->ssid_len);
+        portEXIT_CRITICAL(&s_latch);
+        if (!right && s_retry != NULL) {
+            s_stall = 1;
+            esp_timer_stop(s_retry);
+            esp_timer_start_once(s_retry, 0);
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
         portENTER_CRITICAL(&s_latch);
+        moy_wifi_join_lost(&s_join);
+        if (s_st.connected) {
+            s_since = moy_net_ms();
+        }
         s_st.connected = 0;
         s_st.ip = 0;
         s_st.reason = d ? d->reason : 0;
         portEXIT_CRITICAL(&s_latch);
         radio(false, d ? d->reason : 0);
-        if (s_want) {
+        if (s_join.want) {
             int why = d ? d->reason : 0;
             s_txp_search |= moy_wifi_txp_garbled(why);
             uint8_t txp = (uint8_t)moy_wifi_txp_next(why, s_txp, s_txp_first, s_txp_search);
@@ -337,10 +360,16 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *g = data;
         portENTER_CRITICAL(&s_latch);
-        s_st.ip = g ? g->ip_info.ip.addr : 0;
-        s_st.connected = 1;
-        s_st.reason = 0;
+        int right = moy_wifi_join_right(&s_join);
+        if (right) {
+            s_st.ip = g ? g->ip_info.ip.addr : 0;
+            s_st.connected = 1;
+            s_st.reason = 0;
+        }
         portEXIT_CRITICAL(&s_latch);
+        if (!right) {
+            return;
+        }
         s_backoff = 0;
         s_keep = 1;
         s_txp_ok = s_txp;
@@ -584,7 +613,7 @@ void moy_wifi_off(void) {
     if (!s_st.driver) {
         return;
     }
-    s_want = 0;
+    s_join.want = 0;
     if (s_retry != NULL) {
         esp_timer_stop(s_retry);
     }
@@ -604,7 +633,13 @@ void moy_wifi_off(void) {
 
 // Each driver call is a round trip to the C6 on a P4, so a connect asks only
 // for what the station's state needs: a start when it is down, a disconnect
-// when it is associating or associated.
+// when it is associating or associated. A companion radio may be either with
+// nothing asked, on the last network it was given (s_given): an ask for that
+// one lets its join run, and any other ends it.
+#if !SOC_WIFI_SUPPORTED
+static wifi_sta_config_t s_given;
+#endif
+
 int moy_wifi_connect(const char *ssid, const char *password) {
     int e = s_st.on ? ESP_OK : moy_wifi_on();
     if (e != ESP_OK) {
@@ -621,9 +656,16 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     s_txp = (uint8_t)moy_wifi_txp_start(txp_recall(ssid));
     s_txp_first = s_txp != MOY_WIFI_TXP_FULL;
     s_txp_search = s_txp_first;
-    int busy = s_want || s_st.connected;
-    s_want = 0;
+    #if SOC_WIFI_SUPPORTED
+    int busy = s_join.want || s_st.connected || s_join.on[0] != '\0';
+    #else
+    int busy = s_join.want || s_st.connected
+               || memcmp(s_given.ssid, c.sta.ssid, sizeof s_given.ssid) != 0
+               || memcmp(s_given.password, c.sta.password, sizeof s_given.password) != 0;
+    #endif
+    s_join.want = 0;
     s_backoff = 0;
+    s_since = moy_net_ms();
     if (s_retry != NULL) {
         esp_timer_stop(s_retry);
     }
@@ -641,12 +683,15 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     if (e != ESP_OK) {
         return e;
     }
+    #if !SOC_WIFI_SUPPORTED
+    s_given = c.sta;
+    #endif
     portENTER_CRITICAL(&s_latch);
     memcpy(s_st.ssid, ssid, n);
     s_st.ssid[n] = '\0';
     s_st.reason = 0;                    // a refusal from here on is this attempt's
+    moy_wifi_join_ask(&s_join, s_st.ssid, busy);
     portEXIT_CRITICAL(&s_latch);
-    s_want = 1;
     // A connect asked while the radio is still starting (through the C6 on a
     // P4, right after the lease brought it up) is refused; the backoff asks
     // again, as it does after a loss.
@@ -655,7 +700,7 @@ int moy_wifi_connect(const char *ssid, const char *password) {
 }
 
 void moy_wifi_disconnect(void) {
-    s_want = 0;
+    s_join.want = 0;
     if (s_retry != NULL) {
         esp_timer_stop(s_retry);
     }
@@ -815,7 +860,7 @@ int moy_wifi_mdns(const char *host) {
 }
 
 int moy_net_dialing(void) {
-    return s_st.on && s_want && !s_st.connected;
+    return s_st.on && s_join.want && !s_st.connected;
 }
 
 int moy_net_link(uint32_t *ip) {
@@ -873,7 +918,7 @@ void moy_wifi_book(uint32_t mask) {
     }
     uint32_t dial = moy_lease_wifi_bit("http", 4) | moy_lease_wifi_bit("media", 5)
                     | moy_lease_wifi_bit("sh", 2);
-    if ((mask & dial) && !(was & dial) && s_st.on && !s_want && !s_st.connected) {
+    if ((mask & dial) && !(was & dial) && s_st.on && !s_join.want && !s_st.connected) {
         moy_wifi_connect_kept();
     }
 }
@@ -910,7 +955,7 @@ int moy_wifi_info(char ssid[33], uint32_t addr[4], uint8_t mac[6]) {
         }
     }
     return !st.on ? MOY_WIFI_DOWN : st.connected ? MOY_WIFI_JOINED
-           : s_want ? MOY_WIFI_JOINING : MOY_WIFI_IDLE;
+           : s_join.want ? MOY_WIFI_JOINING : MOY_WIFI_IDLE;
 }
 
 int moy_wifi_link(void) {
@@ -923,7 +968,7 @@ int moy_wifi_link(void) {
     if (up) {
         return MOY_WIFI_JOINED;
     }
-    if (!s_want) {
+    if (!s_join.want) {
         return MOY_WIFI_IDLE;
     }
     return why ? MOY_WIFI_REFUSED : MOY_WIFI_JOINING;
