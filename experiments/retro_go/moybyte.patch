@@ -57,7 +57,7 @@ index 9f077a6..9730332 100644
      // task->blocked = false;
      return success;
 diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnuboy/gnuboy.c
-index 5e9bc73..7c08ccb 100644
+index 5e9bc73..28d4e89 100644
 --- a/retro-core/components/gnuboy/gnuboy.c
 +++ b/retro-core/components/gnuboy/gnuboy.c
 @@ -187,8 +187,8 @@ void gnuboy_load_bank(int bank)
@@ -77,7 +77,7 @@ index 5e9bc73..7c08ccb 100644
  	{
 +		// Stop where the heap would keep less than 256 KB free: a bank past
 +		// that would only evict one just read (a fixed-size wasm memory).
-+		void *room = malloc(BANK_SIZE + 256 * 1024);
++		void *room = realloc(NULL, BANK_SIZE + 256 * 1024); // the port zeroes a malloc
 +		if (!room)
 +		{
 +			MESSAGE_INFO("Preloaded %d banks: the heap is full\n", i);

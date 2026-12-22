@@ -111,6 +111,13 @@ void step_unlock(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
+// Memory from malloc is zeroed: the cores take a console's RAM from it and
+// not all clear it, so a game that reads RAM before it writes it would play
+// on what this console's heap held, and a match on two different heaps.
+void *__wrap_malloc(size_t n) {
+    return calloc(1, n);
+}
+
 // Retro-Go's yield, which its loops call until another thread has done its
 // part (rg_input_init waits so for the input task's first poll). A sleep: a
 // board's scheduler lets a spinning thread starve the one it waits for, and

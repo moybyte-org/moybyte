@@ -123,8 +123,9 @@ void moy_rg_sample(void) {
     g_pad2 = read_pad2();
 #ifdef MOY_RG_STATE
     static int32_t ticks;
-    moy_pmem(STATE_TICK, ++ticks, 1);
+    // The tick last: a reader that sees it finds its hash there.
     moy_pmem(STATE_HASH, (int32_t)moy_rg_state(), 1);
+    moy_pmem(STATE_TICK, ++ticks, 1);
 #endif
 }
 
