@@ -357,6 +357,13 @@ def station_up(board):
     return None if got is None else bool(got[1])
 
 
+def left_over(found, now):
+    """What `now` (the radio's holders, the desk's stack) holds that `found`
+    did not, past the two places a console rests: which of the desk and its
+    launcher is on top, and what a check closed, is no leftover."""
+    return [x for x in now or () if x not in (found or ()) and x not in ("launcher", "desk")]
+
+
 def _home_desk(board):
     """Home, and on a windowed tier the desk again: there home is the
     fullscreen Library, and the next test expects the desk it booted to."""

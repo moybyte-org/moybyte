@@ -59,7 +59,8 @@ def test_the_kernels_copy_is_the_record_plus_its_own_calls():
     (every `moy_*` and `moycore_*`, our C's two prefixes), its list is the
     record's, but for the two calls the copy replaces -- a missing first heap area lands on the recovery floor instead
     of `esp_restart`, and the pin sweep is the kernel's, which spares its own
-    ISRs, instead of `machine_pins_deinit`. A tag bump that moves the record
+    ISRs, instead of `machine_pins_deinit` -- and one it adds: the recursion
+    limit is measured from the task's real stack start. A tag bump that moves the record
     moves this test with it, so the copy cannot fall behind the review."""
     with open(KERNEL) as f:
         src = f.read()
@@ -71,6 +72,7 @@ def test_the_kernels_copy_is_the_record_plus_its_own_calls():
     assert recorded[i - 1] == "call printf"        # "mp_task_heap allocation failed!"
     want = recorded[:i] + recorded[i + 1:]
     want.remove("call machine_pins_deinit")
+    want.insert(want.index("call mp_cstack_init_with_top") + 1, "call pxTaskGetStackStart")
     assert mine == want
     assert recorded.count("call esp_restart") == 1
     assert "call machine_pins_deinit" not in mine
