@@ -174,7 +174,8 @@ def _header_decls():
             continue
         code = re.sub(r'extern "C" \{|#if\w* (?:defined\()?__cplusplus\)?\s*\}\s*#endif', "",
                       _code(rel))
-        code = re.sub(r"^[ \t]*#[^\n]*", "", code, flags=re.M)
+        # A directive goes whole, its continuation lines with it.
+        code = re.sub(r"^[ \t]*#(?:\\\n|[^\n])*", "", code, flags=re.M)
         depth, cur = 0, []
         for ch in code:
             if ch == "{":

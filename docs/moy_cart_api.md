@@ -590,7 +590,19 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 ## Input
 
-Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`.
+Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`,
+then a pad's other buttons `x, y, l, r, select, start` (moy-spec SPEC.md 7.3, format level
+4), which a cart lists in its manifest's `"buttons"`: the console's touch pad draws a pill
+for each it lists (`runtime/shell/touch_pad.py`, on a touch board and a phone's page alike),
+and `start` reaches only a cart that lists it,
+because it is the console's key. For such a cart, played on an input that has a Select (a
+pad, the touch pad), Start's tap is the game's and Start with Select opens the pause menu,
+as an emulator's does (`Workstation.game_takes_start`); on the T-Deck's keys and a desk
+keyboard Start (Mic, Super) stays the console's, and the game's Start is ENTER, where the
+cart does not read `run` itself (`cart_api.cart_buttons`, which follows the input in use).
+The console's own pause button (the touch pad's pause) is never the
+game's. A match carries
+all thirteen (`docs/netplay_v1.md`).
 
 **Which key is which.** The buttons are the same everywhere; the *keys* differ, because
 a thumb keyboard and a desktop keyboard are not the same instrument:
@@ -601,6 +613,10 @@ a thumb keyboard and a desktop keyboard are not the same instrument:
 | `a` | **L** or **SPACE** | **Z** or **SPACE** |
 | `b` | **K** | **X** |
 | `run` | **ENTER** | **ENTER** |
+| `x` `y` | **O** **I** (above L and K) | **C** **V** |
+| `l` `r` | **Q** **E** (beside W) | **Q** **E** |
+| `select` | **$** (left of ENTER) | **TAB** |
+| `start` | **ENTER**, for a cart that lists it and not `run` | **ENTER**, the same |
 | `stop` | — | **ESC** |
 
 On the T-Deck the left thumb steers and the right thumb fires, both on the home row.
@@ -610,8 +626,9 @@ and comfortable `Z`/`X`, which is PICO-8's layout and every emulator's, so it ge
 those. `SPACE` is jump and `ENTER` is `run` on both.
 
 `run` is also the launcher's **open this cart**, so Enter confirms in menus.
-On a desktop keyboard (the simulator's, the browser's, a BLE one) the letters
-and `SPACE` are buttons only while a game owns the keys; in the shell, the
+On a desktop keyboard (the simulator's, the browser's, a BLE one) the letters,
+`TAB` and `SPACE` are buttons only while a game owns the keys, and the T-Deck's
+pad keys (O I Q E $) the same; in the shell, the
 Editor and the apps they are keys and nothing else, and the arrows, `ENTER` and
 `ESC` navigate. The T-Deck, with no arrows, keeps `WASD` everywhere: on every
 surface where letters do not type they are its directions and no letter, a
@@ -653,11 +670,10 @@ also the single biggest speed lever a port has.
 `"input"` list naming the input groups a cart actually reads — any of `"buttons"`
 (`btn`/`btnp`), `"touch"` (`touch()`), `"keyboard"` (`key`/`keyp`/`textmode`), e.g.
 `"input": ["touch"]` for a touch-only game. It's purely a hint for surfaces that draw
-optional controls (the web view's virtual gamepad + soft-keyboard summon —
-`"buttons"` shows the d-pad + A/B, `"keyboard"` shows the ⌨ toggle; the ☰ console-key
-button always shows, so even a `["touch"]` cart can reach the pause menu — and the
-console's own touch pad beside a game, `runtime/shell/touch_pad.py`, which without
-`"buttons"` is its pause control alone); it changes nothing about
+optional controls (the console's touch pad beside a game, on a touch board and
+on a phone's browser alike, `runtime/shell/touch_pad.py`: `"buttons"` shows the
+stick and A/B, and without it the pad is its pause control alone, so even a
+`["touch"]` cart can reach the pause menu); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
 

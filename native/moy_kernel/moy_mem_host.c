@@ -45,7 +45,7 @@ static bool never_internal(const void *p) {
 }
 
 static const moy_mem_ops_t LIBC = { libc_alloc, libc_free, NULL, NULL, never_internal, NULL,
-                                    NULL, NULL };
+                                    NULL, NULL, NULL };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
     *entries = HOST_ENTRIES;
@@ -57,17 +57,19 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 // take of the window's smallest block or more (moy_mem_host_fake_pages; 0:
 // no window) needs only that many bytes free. A block shrinks where it
 // stands and never grows. A call into it under the ledger's lock is counted
-// (moy_mem_host_fake_read).
+// (moy_mem_host_fake_read). A block of pages takes `front` bytes of the heap
+// beside its own (moy_mem_host_fake_front; 0: none), as a board's run keeps
+// what lies before its first page.
 typedef union {
     struct {
-        size_t n;
+        size_t n, front;
         bool paged;
     } b;
     long double align;          // what follows the header is aligned as malloc's
 } fake_hdr_t;
 
 static struct {
-    size_t size, used, largest, pages_from, scatter;
+    size_t size, used, largest, pages_from, scatter, front;
     uint32_t allocs, frees, locked, pages;
 } F;
 
@@ -90,7 +92,8 @@ static void *fake_alloc(size_t n, size_t align, unsigned flags) {
     F.locked += moy_mem_host_locked() ? 1u : 0u;
     bool pages = (flags & (MOY_KMEM_PAGES | MOY_KMEM_SPILL)) && F.pages_from != 0u
         && n >= F.pages_from && ((flags & MOY_KMEM_PAGES) || n > fake_largest());
-    if (n > (pages ? fake_page_room() : fake_largest())) {
+    size_t front = pages ? F.front : 0u;
+    if (n + front > (pages ? fake_page_room() : fake_largest())) {
         return NULL;
     }
     fake_hdr_t *h = libc_alloc(sizeof(fake_hdr_t) + n, 0u, flags);
@@ -98,8 +101,9 @@ static void *fake_alloc(size_t n, size_t align, unsigned flags) {
         return NULL;
     }
     h->b.n = n;
+    h->b.front = front;
     h->b.paged = pages;
-    F.used += n;
+    F.used += n + front;
     F.allocs++;
     F.pages += pages ? 1u : 0u;
     return h + 1;
@@ -108,7 +112,7 @@ static void *fake_alloc(size_t n, size_t align, unsigned flags) {
 static void fake_release(void *p) {
     F.locked += moy_mem_host_locked() ? 1u : 0u;
     fake_hdr_t *h = (fake_hdr_t *)p - 1;
-    F.used -= h->b.n;
+    F.used -= h->b.n + h->b.front;
     F.frees++;
     free(h);
 }
@@ -128,8 +132,13 @@ static bool fake_paged(const void *p) {
     return ((const fake_hdr_t *)p - 1)->b.paged;
 }
 
+static size_t fake_held(const void *p, size_t n) {
+    return n + ((const fake_hdr_t *)p - 1)->b.front;
+}
+
 static const moy_mem_ops_t FAKE = { fake_alloc, fake_release, fake_free, fake_largest,
-                                    never_internal, fake_resize, fake_paged, fake_page_room };
+                                    never_internal, fake_resize, fake_paged, fake_page_room,
+                                    fake_held };
 
 // The ledger made again over a fake heap of `size` bytes and a table of
 // `entries`; 0 bytes: over the C library again, as the host runs.
@@ -154,6 +163,12 @@ void moy_mem_host_fake_pages(uint32_t from) {
 // no block of pages can use (0: none).
 void moy_mem_host_fake_scatter(uint32_t bytes) {
     F.scatter = bytes;
+}
+
+// The heap bytes each block of pages made from now takes beside its own (0:
+// none), which `held` reads back with them.
+void moy_mem_host_fake_front(uint32_t bytes) {
+    F.front = bytes;
 }
 
 // [used, allocs, frees, calls under the lock, blocks made as pages]

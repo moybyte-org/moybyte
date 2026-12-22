@@ -55,10 +55,13 @@ moybyte_patch_native_lines
 # DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 # An equal-length slice store moves no tail: every board takes it.
 moybyte_patch_slice_store
-# DECLINED moybyte_patch_fatfs_lfn -- the Zero runs no program on a task of its
-#    own, so its FatFS stays the port's, unlocked (the XIAO's reason).
-# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
-moybyte_patch_fatfs_close
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
+# DECLINED moybyte_patch_fatfs_lfn -- no card and no drive: the image carries
+#    no FAT (mpconfigboard.h, the XIAO's reason).
+# DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
+# DECLINED moybyte_patch_fatfs_names -- no FAT listing, for that reason.
 moybyte_patch_import_cache
 # machine.PWM takes its LEDC channels and timers from the kernel's book: every
 # board that links moy_kernel takes it.

@@ -18,6 +18,7 @@ and it offers what the console can do for a second player.
 import layout_base as _lb
 import ui_draw as _ui_draw
 from moy_store_base import needs_touch as _needs_touch
+from players import PROTO_OLD as _PROTO_OLD
 
 SOLO = "solo"
 NEARBY = "nearby"
@@ -325,7 +326,7 @@ class PlaySheet:
                     self._peers[rid] = p
                     name = p.name or p.board or "Console"
                     sig = _rssi_bars(p.rssi)
-                    if p.proto == 3:
+                    if p.proto == _PROTO_OLD:
                         rows.append(_row(rid, name, value="needs an update",
                                          icon="warn", tone="dim", live=False, signal=sig))
                     elif p.want and p.have >= p.want:

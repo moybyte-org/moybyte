@@ -182,6 +182,10 @@ typedef struct {
 } moy_touch_set_t;
 
 void moy_touch_map(const moy_touch_map_t *m, int32_t rx, int32_t ry, int32_t *x, int32_t *y);
+// The map of a screen turned a quarter from the one `m` maps onto (its w and
+// h already the turned screen's): what lands at (x, y) on the board's own
+// lands at (w-1-y, x) on the turned one. The edges stay the controller's.
+void moy_touch_map_turn(moy_touch_map_t *m);
 
 // `reach` is the farthest a contact the chip gives no id moves between two
 // reports and stays itself, in px.

@@ -104,6 +104,11 @@ bool moy_mem_drop(size_t total, bool pages);
 #define STOP_CHIP "esp32p4"
 #endif
 
+#include "../moy_kernel/moy_screen.h"
+// The console's screen this start (moy_screen.h): the board's own, or turned.
+#define PANEL_W (moy_kernel_screen_w())
+#define PANEL_H (moy_kernel_screen_h())
+
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 #define MAX_PAGES 16384u            // device/moycore_glue.py's _MAX_PAGES
 #define AUDIO_MAX 32                // MoycoreRun.AUDIO_MAX
@@ -269,9 +274,9 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
         }
     }
     if (MOY_KERNEL_PANEL(fbn)(0) == NULL || MOY_KERNEL_PANEL_ROT != 0
-        || (e->canvas != 0 && (e->canvas_w != MOY_KERNEL_PANEL_W
-                               || e->canvas_h != MOY_KERNEL_PANEL_H))
-        || (e->canvas == 0 && (MOY_KERNEL_PANEL_W < CART_W || MOY_KERNEL_PANEL_H < CART_H))) {
+        || (e->canvas != 0 && (e->canvas_w != PANEL_W
+                               || e->canvas_h != PANEL_H))
+        || (e->canvas == 0 && (PANEL_W < CART_W || PANEL_H < CART_H))) {
         return MOY_PLAY_KEEP_FRONT;
     }
     module_t m;
@@ -343,7 +348,7 @@ static stop_t *S;
 static int entry_read(void *ctx, const moy_cat_entry_t *e) {
     const char *path = ctx;
     S->compiled = e->compiled != 0;
-    S->own = e->canvas == 0 && (MOY_KERNEL_PANEL_W != CART_W || MOY_KERNEL_PANEL_H != CART_H);
+    S->own = e->canvas == 0 && (PANEL_W != CART_W || PANEL_H != CART_H);
     if (!S->compiled || !module_of(e, path, &S->m)) {
         return 0;
     }
@@ -400,10 +405,12 @@ static void pmem_save(void) {
 // -- the kernel's present -----------------------------------------------------------
 
 static int s_back;
-// The run's own canvas (S->own), centred on the panel at (OWN_X, OWN_Y).
+// The run's own canvas (S->own) on the panel at (OWN_X, OWN_Y): centred, or
+// in the top of a panel taller than wide, where the console plays a game
+// (runtime/wm/wm.py's FullscreenStackWM.viewport).
 static uint16_t *s_own;
-#define OWN_X ((MOY_KERNEL_PANEL_W - CART_W) / 2)
-#define OWN_Y ((MOY_KERNEL_PANEL_H - CART_H) / 2)
+#define OWN_X ((PANEL_W - CART_W) / 2)
+#define OWN_Y (PANEL_H > PANEL_W ? 0 : (PANEL_H - CART_H) / 2)
 
 static uint16_t *k_canvas(void *ctx, int *w, int *h) {
     (void)ctx;
@@ -412,8 +419,8 @@ static uint16_t *k_canvas(void *ctx, int *w, int *h) {
         *h = CART_H;
         return s_own;
     }
-    *w = MOY_KERNEL_PANEL_W;
-    *h = MOY_KERNEL_PANEL_H;
+    *w = PANEL_W;
+    *h = PANEL_H;
     return (uint16_t *)MOY_KERNEL_PANEL(fbn)(s_back);
 }
 
@@ -425,7 +432,7 @@ static void k_present(void *ctx, bool drew) {
     if (s_own != NULL) {
         uint16_t *fb = (uint16_t *)MOY_KERNEL_PANEL(fbn)(s_back);
         for (int y = 0; y < CART_H; y++) {
-            memcpy(fb + (size_t)(OWN_Y + y) * MOY_KERNEL_PANEL_W + OWN_X,
+            memcpy(fb + (size_t)(OWN_Y + y) * PANEL_W + OWN_X,
                    s_own + (size_t)y * CART_W, CART_W * sizeof(uint16_t));
         }
     }
@@ -442,7 +449,7 @@ static bool k_map(void *ctx, int32_t *x, int32_t *y) {
         *y -= OWN_Y;
         return *x >= 0 && *y >= 0 && *x < CART_W && *y < CART_H;
     }
-    return *x >= 0 && *y >= 0 && *x < MOY_KERNEL_PANEL_W && *y < MOY_KERNEL_PANEL_H;
+    return *x >= 0 && *y >= 0 && *x < PANEL_W && *y < PANEL_H;
 }
 
 // The run's own canvas, and the panel's buffers black around it.
@@ -455,7 +462,7 @@ static bool own_open(void) {
     MOY_KERNEL_PANEL(wait)();
     for (int i = 0; i < MOY_KERNEL_PANEL(nfbs)(); i++) {
         memset(MOY_KERNEL_PANEL(fbn)(i), 0,
-               (size_t)MOY_KERNEL_PANEL_W * MOY_KERNEL_PANEL_H * sizeof(uint16_t));
+               (size_t)PANEL_W * PANEL_H * sizeof(uint16_t));
     }
     return true;
 }

@@ -87,3 +87,34 @@ index 5e9bc73..7c08ccb 100644
  		gnuboy_load_bank(i);
  	}
  
+diff --git a/retro-core/main/main_nes.c b/retro-core/main/main_nes.c
+index 4ea1c6c..f4eaf14 100644
+--- a/retro-core/main/main_nes.c
++++ b/retro-core/main/main_nes.c
+@@ -2,6 +2,10 @@
+ 
+ #include <nofrendo.h>
+ 
++// Moybyte: the console's player 2 (a second pad, or a match's peer) is the
++// NES's second controller (port/moy_sdl.c).
++int moy_nes_pad2(void);
++
+ static int overscan = true;
+ static int autocrop = 0;
+ static int palette = 0;
+@@ -237,6 +241,7 @@ void nes_main(void)
+     else if (ret < 0)
+         RG_PANIC("Unsupported ROM.");
+ 
++    input_connect(1, NES_JOYPAD);
+     nes->blit_func = blit_screen;
+ 
+     nsfPlayer = nes->cart->type == ROM_TYPE_NSF;
+@@ -291,6 +296,7 @@ void nes_main(void)
+         }
+ 
+         input_update(0, buttons);
++        input_update(1, moy_nes_pad2());
+         nes_emulate(drawFrame);
+ 
+         // Tick before submitting audio/syncing

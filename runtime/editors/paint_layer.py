@@ -238,7 +238,7 @@ class PaintLayer(Layer):
         self._shape = PaintEditor.OVAL   # the shape button's shape when not in use
         self._grid_q = None           # the grid's coloured and clear cells, as quads
         self.page = None              # the page's engine (editor_sprite.py), made at its first use
-        self._host = _ui_draw.AppHost("editor_sprite", self)
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_sprite", "editor_sprite", self)
         self._made = [None] * 14      # what `_sync` made the page's values from
         self._shown = None            # the values it handed the page last
         self._menu_top = False        # a menu just opened: its first row takes focus at the next draw

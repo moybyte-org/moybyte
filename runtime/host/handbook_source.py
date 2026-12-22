@@ -615,8 +615,8 @@ def pages(text, where, profile=None):
 
 def _optional_args(sigs):
     """[name, words] for each argument a signature gives a default, so a
-    cart may leave it out: the verb page's argument grid when verbs.md
-    writes none."""
+    cart may leave it out: the verb page's words for one verbs.md has no
+    `Arg:` line for."""
     out = []
     seen = set()
     for sig in sigs:
@@ -663,10 +663,10 @@ def verb_pages(api_text, ex_text, profile=None):
                 if s.get("l"):
                     step["l"] = list(step.get("l", ())) + list(s["l"])
         pid = "v." + v["name"]
-        if not step.get("args"):
-            opt = _optional_args(v["sigs"])
-            if opt:
-                step["args"] = opt
+        said = set(a[0] for a in step.get("args", ()))
+        opt = [a for a in _optional_args(v["sigs"]) if a[0] not in said]
+        if opt:
+            step["args"] = list(step.get("args", ())) + opt
         if not step.get("see"):
             peers = [p for p in by_group.get(v["group"], ()) if p != pid]
             if peers:

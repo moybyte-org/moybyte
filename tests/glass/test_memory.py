@@ -552,6 +552,58 @@ def test_the_control_center_leaves_the_vm_stack_room(board):
     assert min(lows) >= STACK_MARGIN, "the VM task's stack kept %s bytes free" % lows
 
 
+# What a recursion at its limit leaves the VM task: the stack check's reserve
+# (tools/patch_stack_margin.py, 4096) less the frame that runs between two
+# checks and the RuntimeError's own making. The C the deepest frame calls
+# runs in it; the port's stock margin left about 100 bytes here and a board
+# reset on "A stack overflow in task mp_task".
+RECURSION_LEAVES = glass.floor("RECURSION_LEAVES", 3072)
+# The depth a plain function still reaches from the dev channel's own depth.
+RECURSION_DEPTH = glass.floor("RECURSION_DEPTH", 32)
+
+_RECURSE = """
+import moy_kernel
+def _d1(n):
+    ws._g['_n'] = n
+    _d1(n + 1)
+def _d2(n, a=1, b=2, c=3):
+    x = a + n; y = [x, b]; z = {'k': y}
+    ws._g['_n'] = n
+    return _d2(n + 1, x, b, c) + len(z)
+class _T:
+    def walk(self, n):
+        ws._g['_n'] = n
+        try:
+            return self.walk(n + 1)
+        finally:
+            pass
+out = []
+for fn in (_d1, _d2, _T().walk):
+    moy_kernel.stack_watch(True)
+    try:
+        fn(0)
+    except RuntimeError:
+        pass
+    out.append((ws._g['_n'], moy_kernel.stack_watch(False)))
+ws._rec = out
+"""
+
+
+@needs("console")
+def test_a_recursion_at_its_limit_leaves_the_vm_task_its_reserve(board):
+    """Three shapes of runaway recursion (a plain call, one with locals and
+    containers, a method under try/finally) each end in RuntimeError with
+    the reserve still free under the deepest frame, and still reach a
+    working depth."""
+    board.pyexec(_RECURSE, strict=True, timeout=30)
+    got = board.pyval("ws._rec", strict=True)
+    board.pyexec("ws._rec = None", strict=True)
+    assert min(low for _n, low in got) >= RECURSION_LEAVES, (
+        "(depth reached, least stack free) by shape: %r" % (got,))
+    assert min(n for n, _low in got) >= RECURSION_DEPTH, (
+        "(depth reached, least stack free) by shape: %r" % (got,))
+
+
 @needs("console")
 def test_a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
     a_big_buffer_the_heap_cannot_give_whole_is_pages(board)

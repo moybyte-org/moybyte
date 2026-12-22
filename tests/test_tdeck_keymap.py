@@ -51,6 +51,8 @@ def _input_module():
         RAW_KEYS = tuple(e[:3] for e in mi.raw_keys())
         RAW_SYMS = {(e[0], e[1]): e[3] for e in mi.raw_keys() if e[3]}
         decode_raw = staticmethod(mi.decode_raw)
+        PAD_BUTTON = {c: mi.pad_for_key(c)[0] for c in range(128)
+                      if not 65 <= c <= 90 and mi.pad_for_key(c)}
 
     mod.TDeckKeyboard = TDeckKeyboard
     return mod
@@ -172,7 +174,22 @@ def test_both_decoders_give_the_same_button_for_every_key():
         want = mod.KEY_BUTTON.get(code)
         expect = (want,) if want else ()
         assert kbd._buttons_for_key(code) == expect, (code, "ascii")
-        assert mod.decode_raw(data) == (expect, code), (code, "raw")
+        pad = mod.PAD_BUTTON.get(code)
+        assert not (want and pad), (code, "a key is one button")
+        both = expect or ((pad,) if pad else ())
+        assert mod.decode_raw(data) == (both, code), (code, "raw")
+
+
+# A pad's other buttons, by where they sit (moy_kbd.c, A PAD'S OTHER BUTTONS):
+# X and Y above A and B, the shoulders beside W, Select left of Enter.
+EXPECTED_PAD = {"o": "x", "i": "y", "q": "l", "e": "r", "$": "select"}
+
+
+def test_a_pads_other_buttons_are_the_keys_around_the_game_keys():
+    """Spelled out for the reason EXPECTED is: where a key sits is a human
+    choice about this keyboard. Each is read as its button only while a game
+    has the keys (`test_tdeck_input`)."""
+    assert _input_module().PAD_BUTTON == {ord(c): b for c, b in EXPECTED_PAD.items()}
 
 
 def test_two_keys_at_once_come_back_as_two_buttons():
@@ -337,7 +354,9 @@ def test_the_two_arrow_key_hosts_share_one_table():
     assert cart[ord(" ")] == "a", "space = jump is every tier's"
     assert ord("r") not in cart, "R stopped being `run` on 2026-08-14"
     # ...and the BLE keyboard's twin agrees, key for key.
-    for k in range(0x20, 0x7F):
+    assert (cart[ord("c")], cart[ord("v")], cart[ord("q")], cart[ord("e")], cart[0x09]) \
+        == ("x", "y", "l", "r", "select"), "a pad's other buttons: beside Z X, W, and Tab"
+    for k in [0x09] + list(range(0x20, 0x7F)):
         want = cart.get(k | 0x20 if 0x41 <= k <= 0x5A else k)
         assert mi.hid_buttons_for_key(k, cart=True) == ((want,) if want else ()), chr(k)
         assert mi.hid_buttons_for_key(k, cart=False) == (), chr(k)

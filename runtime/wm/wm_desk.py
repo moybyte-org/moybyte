@@ -289,6 +289,16 @@ class _BackdropLayer(Layer):
             wm._desk_painted = True
             _perf = getattr(self.ws, "perf_capture", False)
             _t0 = _ticks_ms() if _perf else 0
+            # The last frame's stamp is shown the moment it has landed: asked
+            # before the restore, which it has usually landed by, and again
+            # after it, whose engine copies wait behind it. A show takes
+            # effect at the panel's next refresh, and the next frame waits
+            # for that refresh before it draws into the buffer the show
+            # leaves, so each ms the show comes later is a ms nearer to a
+            # frame that waits a whole refresh.
+            land = getattr(wm.root_canvas, "show_landed", None)
+            if land is not None:
+                land()
             union = wm._blit_backdrop_cache()
             if wm._restored is None:
                 laid = wm._bar_laid           # the cache's bar, laid whole
@@ -298,7 +308,6 @@ class _BackdropLayer(Layer):
                 self._parts_again(col)
             if wm._restored is not False:
                 wm.draw_unders(wm._restored)
-            land = getattr(wm.root_canvas, "show_landed", None)
             if land is not None:
                 land()                         # the last frame's stamp landed under it
             if _perf:

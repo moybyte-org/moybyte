@@ -771,8 +771,16 @@ bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
 
 void moy_fold_turn(uint16_t *dst, const uint16_t *src, int x, int y, int w,
                    int rows, const moy_fold_rot_t *geom, int rect[4]) {
-    // Outer over the window's logical rows, read sequentially; the writes
-    // walk a physical column, `rows` apart.
+    // Outer over the window's logical rows, read sequentially; turned, the
+    // writes walk a physical column, `rows` apart.
+    if (geom->rot == MOY_FOLD_STRAIGHT) {
+        rect[0] = x;
+        rect[1] = y;
+        rect[2] = w;
+        rect[3] = rows;
+        memcpy(dst, src, (size_t)w * (size_t)rows * 2u);
+        return;
+    }
     if (geom->rot == 0) {
         // px = ly, py = panel_h-1-lx
         rect[0] = y;

@@ -327,6 +327,34 @@ bool moy_pages_free(void *p) {
     return true;
 }
 
+size_t moy_pages_held(const void *p) {
+    if (!moy_pages_owns(p)) {
+        return 0;
+    }
+    const moy_pages_ops_t *o = P.ops;
+    uint32_t first = (uint32_t)(((uintptr_t)p - P.base) / MOY_PAGE);
+    size_t held = 0;
+    o->lock();
+    for (uint32_t i = 0; i < MOY_PAGES_BLOCKS; i++) {
+        const block_t *b = P.blocks[i];
+        if (b == NULL || b->first != first) {
+            continue;
+        }
+        // Every run is whole pages but the last, which ends where the
+        // block's bytes do.
+        size_t left = b->bytes;
+        for (uint32_t r = 0; r < b->nruns; r++) {
+            size_t whole = (size_t)b->run_pages[r] * MOY_PAGE;
+            size_t bytes = r + 1u < b->nruns && whole < left ? whole : left;
+            held += o->run_held(b->runs[r], bytes);
+            left -= bytes;
+        }
+        break;
+    }
+    o->unlock();
+    return held;
+}
+
 size_t moy_pages_room(void) {
     if (P.pages == 0) {
         return 0;

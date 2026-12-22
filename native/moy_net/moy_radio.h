@@ -60,7 +60,7 @@
 
 // The longest real-time frame: an input packet's header and its widest span
 // (moy_match.h's IN_HDR + MAX_SPAN).
-#define MOY_RADIO_RT_MAX 48u
+#define MOY_RADIO_RT_MAX 72u
 #define MOY_RADIO_REPLY_MS 8u
 #define MOY_RADIO_RESEND_MS 8u
 #define MOY_RADIO_RESEND_MAX 4u

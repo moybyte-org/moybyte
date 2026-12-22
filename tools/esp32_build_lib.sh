@@ -714,6 +714,16 @@ moybyte_patch_fatfs_close() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_close.py" "${MPY_DIR}" || exit 1
 }
 
+# A FAT listing skips a name that is not text: a file named in another
+# script, or a damaged directory entry, no longer ends os.listdir for its
+# whole folder with a UnicodeError the callers' OSError guards let through.
+# tools/patch_fatfs_names.py is the patch; all-or-nothing, idempotent. Every
+# board that carries FAT takes it.
+moybyte_patch_fatfs_names() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_names.py" "${MPY_DIR}" || exit 1
+}
+
 # A native function raises where bytecode raises, and names its line: a cart
 # function that reads an unbound local (a global it forgot to declare) raises
 # NameError instead of faulting the board on a NULL object, and an error in
@@ -728,6 +738,17 @@ moybyte_patch_native_lines() {
 moybyte_patch_slice_store() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}" || exit 1
+}
+
+# The stack check keeps a reserve under a task's deepest Python frame for the
+# C that frame calls: a recursion at its limit raises with room for the
+# exception to be printed, a collect and a store read, where the port's margin
+# left the VM task about 100 bytes and the board reset on a stack overflow.
+# tools/patch_stack_margin.py is the patch and the measurements;
+# all-or-nothing, idempotent. Every board takes it.
+moybyte_patch_stack_margin() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_stack_margin.py" "${MPY_DIR}" || exit 1
 }
 
 # A hash map grows while a quarter of its slots are still free: stock grows

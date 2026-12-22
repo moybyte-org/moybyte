@@ -599,7 +599,10 @@ class FullscreenStackWM:
     def viewport(self):
         """The composited game viewport as (ox, oy, scale) -- the top-left of the
         320x240 game canvas inside the system canvas, and its integer scale. (0, 0,
-        1) when the two canvases are the same object (degradation)."""
+        1) when the two canvases are the same object (degradation). A glass
+        taller than wide (the Guition S3 held upright) plays in its top: the
+        game takes a 4:3 room as wide as the glass, and the touch pad the
+        glass under it (touch_pad.py)."""
         gc = self.ws.run.canvas
         sc = self.ws.sys_canvas
         if sc is gc:
@@ -611,11 +614,12 @@ class FullscreenStackWM:
                 and d[2] == sc.w and d[3] == sc.h):
             return self._vp_val
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
-        scale = min(sc.w // gw, sc.h // gh)
+        rh = sc.h if sc.h <= sc.w else sc.w * 3 // 4
+        scale = min(sc.w // gw, rh // gh)
         if scale < 1:
             scale = 1
         ox = (sc.w - gw * scale) // 2
-        oy = (sc.h - gh * scale) // 2
+        oy = (rh - gh * scale) // 2
         self._vp_view = view
         self._vp_gc = gc
         self._vp_sc = sc

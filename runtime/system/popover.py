@@ -79,7 +79,7 @@ class MonthView:
     def __init__(self, ws):
         self.ws = ws
         self.off = 0
-        self.host = _ui_draw.AppHost()
+        self.host = _ui_draw.kept_host(ws.kept_hosts, "popover_month")
         self.engine = None
         self.y = self.m = self.d = 0    # the month shown and its day marked (0 none)
         self._t = None                  # the date and paging they were made at
@@ -195,7 +195,7 @@ class WifiPanel:
         self.ws = ws
         self.rect = None
         self.need = 0                 # the card's height its rows take
-        self.host = _ui_draw.AppHost()
+        self.host = _ui_draw.kept_host(ws.kept_hosts, "popover_wifi")
         self.page = None
 
     def all(self):
@@ -282,14 +282,16 @@ def _cut(r, c):
 
 class _Section:
     """A page section in its slot (`status_items`, SECTION): the item's own
-    engine over its own UI context, its runs as the item's process."""
+    engine over its own UI context, its runs as the item's process. The
+    context is the console's one for the slot (`key`), made again with the
+    popover at each open."""
 
-    def __init__(self, ws, it):
+    def __init__(self, ws, it, key):
         import uitree_app
         self.ws = ws
         self.it = it
         self.sec = it.section
-        self.host = _ui_draw.AppHost()
+        self.host = _ui_draw.kept_host(ws.kept_hosts, key)
         self.rect = None                # where it painted last, clipped to the card
         self.gen = _ITEMS.gen
         self.engine = uitree_app.hosted_page(self.sec.page, self.host, self, env=self.sec)
@@ -356,7 +358,8 @@ class _Rows:
     def __init__(self, ws):
         self.ws = ws
         self.rect = None
-        self.host = _ui_draw.AppHost()
+        # the console's one for this popover, which each open makes again
+        self.host = _ui_draw.kept_host(ws.kept_hosts, type(self).__name__)
         self.page = None
         self.gen = -1                 # the items' gen the groups were written at
         self.secs = [None] * _CAP     # each group's page section, made as it shows
@@ -434,7 +437,7 @@ class _Rows:
             if sc is None or sc.sec is not it.section:
                 if sc is not None:
                     sc.close()
-                sc = self.secs[g] = _Section(ws, it)
+                sc = self.secs[g] = _Section(ws, it, "%s.%d" % (type(self).__name__, g))
             r = e.slot_rect(cc_ui.SLOTS[g])
             sc.rect = _cut(r, inner) if r is not None else None
             if sc.rect is None:

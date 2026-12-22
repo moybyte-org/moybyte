@@ -40,15 +40,40 @@ from ticks import _since_ms
 from moy_input import pointer_state, P_NONE, P_HELD, P_CLICK
 
 
-# The logical buttons a CART may read (moy SPEC.md 7.3): four directions, a/b,
-# and the optional `run`. The InputState button sets are deliberately wider --
-# the host carries "home" and the device adds x/y/select/start/save/... -- but
-# those belong to the console, not to carts. "home" especially: 7.3 gives exit
-# to the HOST ("no cart is required to provide one... the cart never sees it"),
-# so a cart that polled btn("home") could watch the player reaching for the
-# exit. Anything outside this set reads as not-pressed on every tier, which is
-# also what a conforming console with different hardware would report.
-CART_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
+# The logical buttons a CART may read (moy SPEC.md 7.3), in its order, which is
+# the bit order of every mask a cart's tier reads and a match sends: four
+# directions, a/b, the optional `run`, then a pad's other buttons. The
+# InputState button sets are wider -- "home", "stop", "save", "share", "full"
+# -- and those belong to the console, not to carts. "home" especially: 7.3
+# gives exit to the HOST ("no cart is required to provide one... the cart never
+# sees it"), so a cart that polled btn("home") could watch the player reaching
+# for the exit. Anything outside this set reads as not-pressed on every tier.
+CART_BUTTONS = ("left", "right", "up", "down", "a", "b", "run",
+                "x", "y", "l", "r", "select", "start")
+# A run's ORDER names, slot by slot, the console button each of these reads
+# (the input table's names, `moy_input.NAMES`), and "" for none. Only the
+# start slot differs from CART_BUTTONS: `start` is the console's key (the
+# pause menu), so a cart reads it only when its manifest's "buttons" lists it
+# (SPEC.md 7.3: a host whose exit is Start gives it to a cart that lists it),
+# and then from the input in use: a pad's or the touch pad's Start, where
+# Start with Select is the pause menu; on keys, which have no Select and keep
+# their console key, Enter (`run`), for a cart that does not read run itself.
+START_BIT = 12
+RUN_BIT = 6
+NO_START = CART_BUTTONS[:START_BIT] + ("",)
+RUN_START = CART_BUTTONS[:START_BIT] + ("run",)
+_KNOWN = frozenset(CART_BUTTONS)
+
+
+def cart_buttons(mask, has_select):
+    """The order a run reads its buttons in: `mask` the cart's "buttons" (the
+    catalogue's mask, `moy_cat.c`), `has_select` whether the input in use has a
+    Select (a pad, the touch pad)."""
+    if not mask >> START_BIT & 1:
+        return NO_START
+    if has_select:
+        return CART_BUTTONS
+    return NO_START if mask >> RUN_BIT & 1 else RUN_START
 
 _color = None
 
@@ -566,8 +591,19 @@ def _verbs():
     # addresses that slot, 0 included; with nothing assigned the two answers
     # are the same set, so this only starts to differ once a source is given a
     # player of its own.
+    def _source(name):
+        # the console button cart button `name` reads in this run's order
+        # (CART_BUTTONS' comment): only start's changes with the input in use
+        if name != "start":
+            return name
+        order = getattr(run, "buttons", None)
+        return order[START_BIT] if order else ""
+
     def btn(name, player=None):
-        if name not in CART_BUTTONS:
+        if name not in _KNOWN:
+            return False
+        name = _source(name)
+        if not name:
             return False
         if player is None:
             return _held(name)
@@ -576,7 +612,10 @@ def _verbs():
         return _prouter.held(name, player)
 
     def btnp(name, player=None):
-        if name not in CART_BUTTONS:
+        if name not in _KNOWN:
+            return False
+        name = _source(name)
+        if not name:
             return False
         if player is None:
             return _pressed(name)

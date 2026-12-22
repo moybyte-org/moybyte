@@ -105,9 +105,10 @@ class P4SystemCanvas(SystemCanvas):
             self.set_strips = ss
             self.strip_moved = comp.strip_moved
         # A compositor that queues a frame's show behind its stamp shows the
-        # landed ones when asked mid-draw: the WM asks once a drag's restore
-        # has run, so the refresh that takes a stamped frame on glass comes
-        # before the next frame claims the buffer it leaves.
+        # landed ones when asked mid-draw: the WM asks before a drag's
+        # restore and once it has run, so the refresh that takes a stamped
+        # frame on glass comes before the next frame claims the buffer it
+        # leaves.
         sl = getattr(comp, "show_landed", None)
         if sl is not None:
             self.show_landed = sl

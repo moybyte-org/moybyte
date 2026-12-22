@@ -163,6 +163,8 @@ class Run:
         # The cart's `view(w, h)`: (w, h), or None for the full canvas
         # (`Workstation.game_view` turns it into the source rect).
         self.view = None
+        self.buttons = None         # the run's button order, cart_api.cart_buttons: `Player.follow_buttons` sets it
+        self.cart_buttons = 0       # the cart's "buttons", the catalogue's mask
         self.cart_start_ms = None   # the Player's start stamp, the cart's time() counts from; None before one
         # A cart's touch(1)..touch(4): moy_input.SLOT_WORDS int32 (moy_input.h,
         # CART SLOTS), made zeroed by the Player's start, fed each frame and

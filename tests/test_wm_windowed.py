@@ -1713,6 +1713,42 @@ def test_union_restore_engages_and_is_partial(tmp_path):
     assert area < ws.sys_canvas.w * ws.sys_canvas.h  # sanity: << one full screen
 
 
+def test_a_drag_frame_asks_for_the_landed_show_before_its_restore(tmp_path):
+    """A drag frame on a compositor that queues a frame's show behind its
+    stamp (`show_landed`, the P4s' DsiCompositor) asks for that show before
+    the restore's first copy and again after its last: the next frame waits
+    a panel refresh for the buffer the show leaves, so a show asked only
+    after the restore put every frame that much nearer to that wait."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    win = _engage_drag(ws, drv)
+    hx, hy = win._hold
+    seen = []
+    cache = ws.wm._backdrop
+    rc = ws.wm.root_canvas
+    real_rect = rc.blit_strip_rect
+
+    def spy_rect(layer, dst_x, dst_y, rx, ry, rw, rh):
+        if layer is cache:
+            seen.append("restore")
+        return real_rect(layer, dst_x, dst_y, rx, ry, rw, rh)
+
+    rc.blit_strip_rect = spy_rect
+    rc.show_landed = lambda: seen.append("show")
+    try:
+        for i in range(3):
+            del seen[:]
+            drv.touch_drag(hx + (i + 1) * 10, hy)
+            drv.frame(0.0)
+            assert "restore" in seen, seen
+            assert seen[0] == "show" and seen[-1] == "show", seen
+            assert seen.count("show") == 2, seen
+    finally:
+        del rc.show_landed
+        rc.blit_strip_rect = real_rect
+
+
+
 def test_union_restore_matches_full_restore_while_moving(tmp_path):
     """A MOVING drag under the union restore is pixel-identical to the same drag
     under the full-screen restore -- the damage history covers every trail the

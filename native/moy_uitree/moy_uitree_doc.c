@@ -52,8 +52,17 @@ static int32_t len_of(const uit_doc_t *d, int32_t r)
 
 // -- the lines --------------------------------------------------------------------------------
 
-static int line_fit(uit_line_t *l, uint32_t n)
+static int burst_whole(uit_doc_t *d);
+
+// Line `l` is about to change, room for `n` bytes made in it. Every change to a line's bytes
+// comes through here, and every change to the lines through lines_open and lines_close: an
+// open burst that kept one line (`pre_row`) takes the whole text before another moves.
+static int line_fit(uit_doc_t *d, uit_line_t *l, uint32_t n)
 {
+    if (d->pre && d->pre_row >= 0 && l != &d->ln[d->pre_row] && burst_whole(d))
+        return -1;
+    if (l < &d->ln[d->at_row])
+        d->at_row = d->at_chars = 0;
     if (n <= l->cap)
         return 0;
     uint32_t c = l->cap ? l->cap : 16;
@@ -66,9 +75,9 @@ static int line_fit(uit_line_t *l, uint32_t n)
     return 0;
 }
 
-static int line_put(uit_line_t *l, const char *s, uint32_t n)
+static int line_put(uit_doc_t *d, uit_line_t *l, const char *s, uint32_t n)
 {
-    if (line_fit(l, n))
+    if (line_fit(d, l, n))
         return -1;
     if (n)
         memmove(l->p, s, n);
@@ -77,10 +86,10 @@ static int line_put(uit_line_t *l, const char *s, uint32_t n)
 }
 
 // Bytes s[0..n) spliced into line `l` at byte `at`, `cut` bytes there taken out.
-static int line_splice(uit_line_t *l, uint32_t at, uint32_t cut, const char *s, uint32_t n)
+static int line_splice(uit_doc_t *d, uit_line_t *l, uint32_t at, uint32_t cut, const char *s, uint32_t n)
 {
     uint32_t len = l->n - cut + n;
-    if (line_fit(l, len))
+    if (line_fit(d, l, len))
         return -1;
     memmove(l->p + at + n, l->p + at + cut, l->n - at - cut);
     if (n)
@@ -92,6 +101,10 @@ static int line_splice(uit_line_t *l, uint32_t at, uint32_t cut, const char *s, 
 // `k` empty lines made at `at`.
 static int lines_open(uit_doc_t *d, int32_t at, int32_t k)
 {
+    if (burst_whole(d))
+        return -1;
+    if (at < d->at_row)
+        d->at_row = d->at_chars = 0;
     if (d->nl + k > d->cl) {
         int32_t c = d->cl ? d->cl : 16;
         while (c < d->nl + k)
@@ -108,12 +121,17 @@ static int lines_open(uit_doc_t *d, int32_t at, int32_t k)
 }
 
 // Lines [at, at + k) taken out.
-static void lines_close(uit_doc_t *d, int32_t at, int32_t k)
+static int lines_close(uit_doc_t *d, int32_t at, int32_t k)
 {
+    if (burst_whole(d))
+        return -1;
+    if (at < d->at_row)
+        d->at_row = d->at_chars = 0;
     for (int32_t i = at; i < at + k; i++)
         UIT_FREE(d->ln[i].p);
     memmove(d->ln + at, d->ln + at + k, (size_t)(d->nl - at - k) * sizeof *d->ln);
     d->nl -= k;
+    return 0;
 }
 
 static void changed(uit_doc_t *d)
@@ -214,6 +232,8 @@ void uit_doc_free(uit_doc_t *d)
 {
     if (!d)
         return;
+    UIT_FREE(d->pre);
+    d->pre = NULL;
     lines_close(d, 0, d->nl);
     UIT_FREE(d->ln);
     uit_doc_clear_undo(d);
@@ -221,7 +241,6 @@ void uit_doc_free(uit_doc_t *d)
     for (int32_t i = 0; i < d->nout; i++)
         op_drop(&d->out[i]);
     UIT_FREE(d->out);
-    UIT_FREE(d->pre);
     UIT_FREE(d->clip);
     UIT_FREE(d->line_clip);
     UIT_FREE(d->find_q);
@@ -233,15 +252,14 @@ int uit_doc_set_text(uit_doc_t *d, const char *text, size_t n)
     int32_t k = 1;
     for (size_t i = 0; i < n; i++)
         k += text[i] == '\n';
-    lines_close(d, 0, d->nl);
-    if (lines_open(d, 0, k))
+    if (lines_close(d, 0, d->nl) || lines_open(d, 0, k))
         return -1;
     const char *p = text, *end = text + n;
     for (int32_t r = 0; r < k; r++) {
         const char *q = memchr(p, '\n', (size_t)(end - p));
         if (!q)
             q = end;
-        if (line_put(&d->ln[r], p, (uint32_t)(q - p)))
+        if (line_put(d, &d->ln[r], p, (uint32_t)(q - p)))
             return -1;
         p = q + 1;
     }
@@ -372,7 +390,7 @@ int uit_doc_set_line(uit_doc_t *d, int32_t i, const char *s, size_t n)
 {
     if (i < 0 || i >= d->nl || d->read_only || memchr(s, '\n', n))
         return 0;
-    if (line_put(&d->ln[i], s, (uint32_t)n))
+    if (line_put(d, &d->ln[i], s, (uint32_t)n))
         return -1;
     int32_t k = len_of(d, i);
     if (d->row == i && d->col > k)
@@ -561,10 +579,10 @@ static int span_delete(uit_doc_t *d, const int32_t b[4])
 {
     uit_line_t *a = &d->ln[b[0]], *z = &d->ln[b[2]];
     uint32_t ao = u8_off(a->p, a->n, b[1]), zo = u8_off(z->p, z->n, b[3]);
-    if (line_splice(a, ao, a->n - ao, z->p + zo, z->n - zo))     // z is not a while b[2] > b[0]
+    if (line_splice(d, a, ao, a->n - ao, z->p + zo, z->n - zo))     // z is not a while b[2] > b[0]
         return -1;
-    if (b[2] > b[0])
-        lines_close(d, b[0] + 1, b[2] - b[0]);
+    if (b[2] > b[0] && lines_close(d, b[0] + 1, b[2] - b[0]))
+        return -1;
     d->row = b[0], d->col = b[1];
     d->sel_r = -1;
     return 0;
@@ -578,7 +596,8 @@ int uit_doc_delete_sel(uit_doc_t *d)
     if (b[0] == b[2]) {
         uit_line_t *l = &d->ln[b[0]];
         uint32_t a = u8_off(l->p, l->n, b[1]), z = u8_off(l->p, l->n, b[3]);
-        line_splice(l, a, z - a, NULL, 0);
+        if (line_splice(d, l, a, z - a, NULL, 0))
+            return -1;
         d->row = b[0], d->col = b[1], d->sel_r = -1;
     } else if (span_delete(d, b)) {
         return -1;
@@ -610,7 +629,7 @@ int uit_doc_insert(uit_doc_t *d, const char *s, size_t n)
     uit_line_t *l = &d->ln[d->row];
     uint32_t at = u8_off(l->p, l->n, d->col);
     if (!k) {
-        if (line_splice(l, at, 0, s, (uint32_t)n))
+        if (line_splice(d, l, at, 0, s, (uint32_t)n))
             return -1;
         d->col += u8_chars(s, n);
     } else {
@@ -624,19 +643,20 @@ int uit_doc_insert(uit_doc_t *d, const char *s, size_t n)
         while (*q != '\n')
             q--;
         size_t qn = n - (size_t)(q + 1 - s);
-        if (line_fit(last, (uint32_t)(qn + tn)))
+        if (line_fit(d, last, (uint32_t)(qn + tn)))
             return -1;
         memcpy(last->p, q + 1, qn);
         memcpy(last->p + qn, tail, tn);
         last->n = (uint32_t)(qn + tn);
-        l->n = at;
+        if (line_splice(d, l, at, l->n - at, NULL, 0))
+            return -1;
         const char *p = s;
         for (int32_t r = 0; r < k; r++) {
             const char *e = memchr(p, '\n', (size_t)(s + n - p));
             if (r == 0) {
-                if (line_splice(l, at, 0, p, (uint32_t)(e - p)))
+                if (line_splice(d, l, at, 0, p, (uint32_t)(e - p)))
                     return -1;
-            } else if (line_put(&d->ln[d->row + r], p, (uint32_t)(e - p))) {
+            } else if (line_put(d, &d->ln[d->row + r], p, (uint32_t)(e - p))) {
                 return -1;
             }
             p = e + 1;
@@ -663,12 +683,13 @@ int uit_doc_newline(uit_doc_t *d)
         return -1;
     l = &d->ln[d->row];
     uit_line_t *nx = &d->ln[d->row + 1];
-    if (line_fit(nx, ind + l->n - at))
+    if (line_fit(d, nx, ind + l->n - at))
         return -1;
     memset(nx->p, ' ', ind);
     memcpy(nx->p + ind, l->p + at, l->n - at);
     nx->n = ind + l->n - at;
-    l->n = at;
+    if (line_splice(d, l, at, l->n - at, NULL, 0))
+        return -1;
     d->row++;
     d->col = (int32_t)ind;
     changed(d);
@@ -686,7 +707,8 @@ int uit_doc_backspace(uit_doc_t *d)
     if (d->col > 0) {
         uit_line_t *l = &d->ln[d->row];
         uint32_t a = u8_off(l->p, l->n, d->col - 1), z = u8_off(l->p, l->n, d->col);
-        line_splice(l, a, z - a, NULL, 0);
+        if (line_splice(d, l, a, z - a, NULL, 0))
+            return -1;
         d->col--;
     } else if (d->row > 0) {
         int32_t b[4] = {d->row - 1, len_of(d, d->row - 1), d->row, 0};
@@ -711,7 +733,8 @@ int uit_doc_delete(uit_doc_t *d)
     if (d->col < n) {
         uit_line_t *l = &d->ln[d->row];
         uint32_t a = u8_off(l->p, l->n, d->col), z = u8_off(l->p, l->n, d->col + 1);
-        line_splice(l, a, z - a, NULL, 0);
+        if (line_splice(d, l, a, z - a, NULL, 0))
+            return -1;
     } else if (d->row < d->nl - 1) {
         int32_t b[4] = {d->row, n, d->row + 1, 0};
         int32_t r = d->row, c = d->col;
@@ -808,10 +831,11 @@ int uit_doc_cut_line(uit_doc_t *d)
     if (bad)
         return -1;
     if (d->nl > 1) {
-        lines_close(d, r, 1);
+        if (lines_close(d, r, 1))
+            return -1;
         d->row = r < d->nl - 1 ? r : d->nl - 1;
-    } else {
-        d->ln[0].n = 0;
+    } else if (line_put(d, &d->ln[0], NULL, 0)) {
+        return -1;
     }
     clamp_col(d);
     d->sel_r = -1;
@@ -843,7 +867,7 @@ int uit_doc_duplicate(uit_doc_t *d)
     if (lines_open(d, r1 + 1, k))
         return -1;
     for (int32_t i = 0; i < k; i++)
-        if (line_put(&d->ln[r1 + 1 + i], d->ln[r0 + i].p, d->ln[r0 + i].n))
+        if (line_put(d, &d->ln[r1 + 1 + i], d->ln[r0 + i].p, d->ln[r0 + i].n))
             return -1;
     d->row += k;
     if (d->sel_r >= 0)
@@ -860,7 +884,7 @@ int uit_doc_indent(uit_doc_t *d)
     int32_t r0, r1;
     block_rows(d, &r0, &r1);
     for (int32_t r = r0; r <= r1; r++)
-        if (line_splice(&d->ln[r], 0, 0, "  ", UIT_DOC_INDENT))
+        if (line_splice(d, &d->ln[r], 0, 0, "  ", UIT_DOC_INDENT))
             return -1;
     if (d->sel_r >= r0 && d->sel_r <= r1)
         d->sel_c += UIT_DOC_INDENT;
@@ -884,7 +908,8 @@ int uit_doc_outdent(uit_doc_t *d)
             s++;
         if (!s)
             continue;
-        line_splice(l, 0, s, NULL, 0);
+        if (line_splice(d, l, 0, s, NULL, 0))
+            return -1;
         any = 1;
         if (d->sel_r == r)
             d->sel_c = d->sel_c > (int32_t)s ? d->sel_c - (int32_t)s : 0;
@@ -940,7 +965,8 @@ int uit_doc_delete_word(uit_doc_t *d, int dc)
     int32_t a = dc < 0 ? c : d->col, z = dc < 0 ? d->col : c;
     uit_line_t *l = &d->ln[d->row];
     uint32_t ao = u8_off(l->p, l->n, a), zo = u8_off(l->p, l->n, z);
-    line_splice(l, ao, zo - ao, NULL, 0);
+    if (line_splice(d, l, ao, zo - ao, NULL, 0))
+        return -1;
     d->col = a;
     changed(d);
     uit_doc_reveal(d);
@@ -983,7 +1009,7 @@ int uit_doc_paste(uit_doc_t *d, const char *text, size_t n)
     if (d->read_only)
         return 0;
     if (!n)
-        return uit_doc_delete_sel(d);       // an empty clipboard still drops a selection
+        return 0;                           // an empty clipboard pastes nothing: a selection stays
     if (d->line_clip && n == d->line_clip_n && !memcmp(text, d->line_clip, n) && !uit_doc_has_sel(d)) {
         // a line a cut of a whole line took goes back whole, above the caret's line
         int32_t col = d->col, k = 0;
@@ -994,7 +1020,7 @@ int uit_doc_paste(uit_doc_t *d, const char *text, size_t n)
         const char *p = text;
         for (int32_t r = 0; r < k; r++) {
             const char *e = memchr(p, '\n', (size_t)(text + n - p));
-            if (line_put(&d->ln[d->row + r], p, (uint32_t)(e - p)))
+            if (line_put(d, &d->ln[d->row + r], p, (uint32_t)(e - p)))
                 return -1;
             p = e + 1;
         }
@@ -1122,7 +1148,7 @@ int uit_doc_complete(uit_doc_t *d, const char *w, size_t n)
     uit_doc_word_prefix(d, &pn);
     uit_line_t *l = &d->ln[d->row];
     uint32_t z = u8_off(l->p, l->n, d->col);
-    if (line_splice(l, z - (uint32_t)pn, (uint32_t)pn, w, (uint32_t)n))
+    if (line_splice(d, l, z - (uint32_t)pn, (uint32_t)pn, w, (uint32_t)n))
         return -1;
     d->col = u8_chars(l->p, z - pn + n);
     d->sel_r = -1;
@@ -1189,21 +1215,68 @@ void uit_doc_defs(const uit_doc_t *d, uit_doc_each_fn each, void *ud)
 
 // -- runs, bursts and undo --------------------------------------------------------------------
 
+// A burst keeps the caret's line as it found it, which is all a run of typing changes: the
+// whole text only once a change reaches past that line (burst_whole, which line_fit, lines_open
+// and lines_close call before they move anything else).
 int uit_doc_burst_open(uit_doc_t *d)
 {
     if (d->pre)
         return 0;
-    size_t n;
-    char *t = text_made(d, &n);
+    const uit_line_t *l = &d->ln[d->row];
+    char *t = UIT_MALLOC(l->n + 1);
     if (!t)
         return -1;
-    d->pre = t, d->pre_n = (uint32_t)n;
+    if (l->n)
+        memcpy(t, l->p, l->n);
+    d->pre = t, d->pre_n = l->n, d->pre_row = d->row;
     return 1;
+}
+
+// The characters before line `row`: counted on from the line last asked about (`at_row`), which
+// line_fit, lines_open and lines_close put back at the top when a line above it changes.
+static int32_t chars_before(uit_doc_t *d, int32_t row)
+{
+    int32_t r = d->at_row, n = d->at_chars;
+    for (; r < row; r++)
+        n += len_of(d, r) + 1;
+    for (; r > row; r--)
+        n -= len_of(d, r - 1) + 1;
+    d->at_row = row, d->at_chars = n;
+    return n;
+}
+
+// The open burst's one line made the whole text as the burst found it: the text as it stands,
+// that line as it was kept. 0 where no burst keeps a line.
+static int burst_whole(uit_doc_t *d)
+{
+    if (!d->pre || d->pre_row < 0)
+        return 0;
+    size_t n = uit_doc_text_len(d) - d->ln[d->pre_row].n + d->pre_n;
+    char *t = UIT_MALLOC(n + 1), *o = t;
+    if (!t)
+        return -1;
+    for (int32_t r = 0; r < d->nl; r++) {
+        const char *p = r == d->pre_row ? d->pre : d->ln[r].p;
+        uint32_t k = r == d->pre_row ? d->pre_n : d->ln[r].n;
+        if (r)
+            *o++ = '\n';
+        if (k)
+            memcpy(o, p, k);
+        o += k;
+    }
+    UIT_FREE(d->pre);
+    d->pre = t, d->pre_n = (uint32_t)n, d->pre_row = -1;
+    return 0;
 }
 
 int uit_doc_pending(const uit_doc_t *d)
 {
-    return d->pre && !text_is(d, d->pre, d->pre_n);
+    if (!d->pre)
+        return 0;
+    if (d->pre_row < 0)
+        return !text_is(d, d->pre, d->pre_n);
+    const uit_line_t *l = &d->ln[d->pre_row];
+    return l->n != d->pre_n || (l->n && memcmp(l->p, d->pre, l->n));
 }
 
 // The smallest op turning before into after: a common prefix and suffix, their boundaries on
@@ -1253,12 +1326,22 @@ int uit_doc_close(uit_doc_t *d)
     if (!pre)
         return 0;
     d->pre = NULL;
-    size_t n;
-    char *now = text_made(d, &n);
     uit_doc_op_t op = {0};
-    int got = now ? diff(pre, d->pre_n, now, n, &op) : -1;
+    int got;
+    if (d->pre_row >= 0) {
+        // the kept line against itself: the op a diff of the whole texts makes, its place
+        // counted from the text's start
+        const uit_line_t *l = &d->ln[d->pre_row];
+        got = diff(pre, d->pre_n, l->n ? l->p : "", l->n, &op);
+        if (got > 0)
+            op.pos += chars_before(d, d->pre_row);
+    } else {
+        size_t n;
+        char *now = text_made(d, &n);
+        got = now ? diff(pre, d->pre_n, now, n, &op) : -1;
+        UIT_FREE(now);
+    }
     UIT_FREE(pre);
-    UIT_FREE(now);
     if (got <= 0)
         return got;
     if (d->journal)

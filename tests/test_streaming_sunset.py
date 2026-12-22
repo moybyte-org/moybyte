@@ -65,7 +65,6 @@ def test_the_input_decode_survives_on_its_own():
     src = runtime_file("web_input.py").read_text(encoding="utf-8")
     assert "def apply_events" in src
     assert "def apply_ws_text" in src
-    assert "def effective_input_kinds" in src
     assert "BUTTON_NAMES" in src
 
 

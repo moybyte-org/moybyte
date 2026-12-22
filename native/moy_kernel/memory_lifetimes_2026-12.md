@@ -213,8 +213,11 @@ suite boots on the desktop MicroPython runs under it;
 `tests/test_mem_ledger.py` holds the check itself.
 
 **G6, host: the lasting-state test** (`tests/test_lasting_state.py`, section
-7's guard). A scripted session on the boards' object model, rounds of every
-app, Settings page, popover and a cart of each tier, read after each round by
+7's guard). A scripted session on the boards' object model, on both tiers of
+console: the T-Deck's fullscreen one and the P4s' windowed desk, where each
+app, Settings and cart is a window moved, minimised, restored, put full
+screen and closed. Rounds of every app, Settings page, popover and a cart of
+each tier, read after each round by
 the gc walk built into the host (`native/moy_kernel/moy_gcwalk.c`): from the
 second round to the last the live blocks and bytes do not grow, the largest
 free run does not shrink, and what the later rounds make again and keep stays
@@ -237,8 +240,11 @@ in section 2 reaches inside MicroPython's first fit.
    measured: it costs boot time and idle heap. On a console what the shell
    keeps but makes at a first use is made by `desktop_spine._lasting`; what
    a host, a canvas or a run keeps is written in place where it stands (a
-   ui host's context, the touch pad's rects, a canvas's stock palette), and
-   what a run bound goes at its end. A launch and a run's end each
+   ui host's context, the touch pad's rects, a canvas's stock palette); a
+   surface made again per visit, an Editor part or a popover, takes the
+   console's one host for it (`ui_host.kept_host`), and an app with a
+   declared service, Paint, stays built and is reset in place at each open
+   (`Spine.release_closed`); and what a run bound goes at its end. A launch and a run's end each
    collect once, off the play path (`Workstation.open`,
    `Player.release_world`), so what the run and the shell keep from it is
    made at the foot of the free space.

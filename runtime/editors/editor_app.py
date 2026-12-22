@@ -1019,7 +1019,8 @@ class EditorApp:
             import editor_ui
             import uitree_editor
             editor_ui._host[0] = self
-            page = uitree_editor.page(editor_ui.head, _ui_draw.AppHost(), _HeadDamage(self.ws))
+            host = _ui_draw.kept_host(self.ws.kept_hosts, "editor_head")
+            page = uitree_editor.page(editor_ui.head, host, _HeadDamage(self.ws))
             page.open(hook="none")
             z = self._head_zone = uitree_editor.BarZone(page, ZoneLook(self.ws, "menu"),
                                                         host=self)

@@ -446,3 +446,59 @@ def test_the_boards_micropython_gives_the_same_answers():
         call = e.call(lines, row, col + len(word), lang)
         want.append([[list(x) for x in g], list(call) if call else None])
     assert got == want
+
+
+# -- the fuzzy walk: best bound first, ended where the list is full of better ---------
+
+def _typed_twice(e, lines, row, word, most):
+    """The list after `word`'s keys typed one at a time on `row`, as the
+    Code tab asks for it."""
+    e.end()
+    got = []
+    for k in range(1, len(word) + 1):
+        lines[row] = "    " + word[:k]
+        got = e.complete(lines, row, 4 + k, "python", most)
+    return got
+
+
+@pytest.mark.parametrize("cart", ["letter_blitz", "star_catcher"])
+def test_the_list_is_the_same_whether_the_walk_ends_early_or_not(cart):
+    """Every two-letter word and a spread of longer ones, in a real cart:
+    the eight rows are the first eight of the list that scored every
+    candidate, names taken lately lifted in both."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    lines = (root / "system_carts" / ("moybyte.%s.moy" % cart) / "main.py").read_text().split("\n")
+    row = next(i for i, ln in enumerate(lines) if ln.startswith("def _draw")) + 1
+    lines.insert(row, "    ")
+    e = C.Engine(CART_VERBS)
+    e._book = False
+    abc = "abcdefghijklmnopqrstuvwxyz_"
+    words = [a + b for a in abc for b in abc] + [a + b + c for a in "bdlpst" for b in "aeort_" for c in "celrtx"]
+    for n, w in enumerate(words):
+        if n % 97 == 0:
+            got = _typed_twice(e, lines, row, w[:1], 8)
+            if got:
+                e.accepted(got[-1][0])          # a lift moves the bounds
+        assert _typed_twice(e, lines, row, w, 8) == _typed_twice(e, lines, row, w, 10 ** 6)[:8], w
+
+
+def test_a_full_list_ends_the_walk_before_the_files_other_words(monkeypatch):
+    """Eight of the caret's own names match the word's letters, and forty
+    words of another function do too: the walk scores the scope's and
+    stops, where a word of the file could no longer reach the list."""
+    mine = ["t%s_e%d" % (c, i) for i, c in enumerate("abcdefghij")]
+    others = ["tq_e%02d" % i for i in range(40)]
+    src = ("def other():\n" + "".join("    %s = 0\n" % n for n in others)
+           + "def here():\n" + "".join("    %s = 1\n" % n for n in mine) + "    \n")
+    lines = src.split("\n")
+    row = len(lines) - 2
+    e = C.Engine(CART_VERBS)
+    e._book = False
+    walks = []
+    real = C.walk
+    monkeypatch.setattr(C, "walk", lambda nl, bat, qc: walks.append(nl) or real(nl, bat, qc))
+    got = _typed_twice(e, lines, row, "te", 8)
+    assert len(got) == 8 and set(_names(got)) <= set(mine) | {"text", "textmode"}, got
+    assert len(walks) <= len(mine) + 2, len(walks)
+    assert got == _typed_twice(e, lines, row, "te", 10 ** 6)[:8]

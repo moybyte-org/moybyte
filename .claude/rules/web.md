@@ -90,8 +90,11 @@ nor those docs will warn you about:
 - **The browser draws what its boards draw: each arrangement on its board's
   metric class, in the theme's fonts and icon set** (owner, 2026-10-20: the
   browser and the boards never diverge). The handheld 320x240 declares no
-  glass, as the T-Deck declares none, and so does any page glass below the
-  desk's room (a phone, a small window: `web_boot.glass_in`); the desk declares
+  glass, as the T-Deck declares none, and so does a pointer's page glass
+  below the desk's room (a small window: `web_boot.glass_in`); a touch
+  page's glass below it (a phone) declares the Guition S3's at the S3's
+  pixel density (`board_values.TOUCH_GLASS`, `[panel] touch_glass`), the
+  handheld at that board's tap floor; the desk declares
   the P4's at the P4's pixel density at any page size
   (`layout_base.desk_diagonal_in` over `board_values.DESK_GLASS`, which
   board.toml's `[panel] desk_glass` names), so it lays
@@ -106,6 +109,21 @@ nor those docs will warn you about:
   pixel for pixel; `tests/test_web_fonts.py` names the face a seed theme lost.
   A web-only tweak to what the console draws (web_boot) is a divergence that
   test reports: the page's own chrome is the only look the browser owns.
+- **A touch page is a touch board: the page draws no control** (#466). A
+  page whose pointer is a finger (`pointer:coarse`, or `?pad=1` on a laptop
+  with a touch screen) declares the console's
+  `touch` input (`web_boot.WEB_TOUCH_INPUTS`), so the console draws its own
+  touch pad beside or under a game (`runtime/shell/touch_pad.py`) and docks
+  its own keyboard for a field (`console_osk.py`), as the Guition S3 does;
+  the page sends its pointers and nothing else, and holds no text input for
+  the phone's keyboard to open on. A phone's canvas is the room's shape
+  (`glassPlan`: 240 tall held sideways, 320 wide upright), so an upright
+  phone has the pad's room under a 4:3 game, and the one-cart player and
+  `?handheld=1` take that shape there too. A held finger's Paste reads the
+  browser's clipboard in the tap that lands on its row: the frame says
+  where the row is drawn (`paste_at`), since a browser hands its clipboard
+  over only inside a tap's own handler, and the row's ask (`PageLink.paste`)
+  takes what that tap read, or the console's own clipboard.
 - **A gamepad held at the browser is a board's pad** (#254): the page polls
   the Gamepad API once a frame (`page_tail.js`, `GP_BTN`: the standard
   mapping by place, bottom A and right B) and holds buttons of its own
@@ -148,9 +166,7 @@ nor those docs will warn you about:
   over the page's top, so there, and wherever the browser has none, the
   system menu offers Add to Home Screen, whose card has the steps, beside
   any Full screen, until the page runs as the app (`navigator.standalone`,
-  `display-mode`), which shows neither. That strip is why the page's own
-  controls keep out of the top corners (the burger and the keyboard summon
-  sit at the bottom of a landscape phone's margins) and why an iPhone's
+  `display-mode`), which shows neither. That strip is why an iPhone's
   element full screen takes a 50-pixel top inset (`html.iosfs`). The manifest and Moy's icons are `tools/web_app.py`'s,
   written beside the page by both builds and named in the webhost's ASSETS
   table, so a board serves them too; the page's head carries iOS's tags and
@@ -255,7 +271,7 @@ nor those docs will warn you about:
   applies them only where the console lands on the desk, so in console mode
   (a phone) the visit lands on the home (the site's one embedded console
   passes all four and lays itself out from its frame, the desk's aspect on
-  a wide page and the handheld's 4:3 on a phone, with no tiers to pick). The framed player posts
+  a wide page and the upright handheld's 2:3 on a phone, with no tiers to pick). The framed player posts
   `{moyChrome}` and, at its first painted frame, `{moyLive}`; a page that
   played the boot animation before it framed the player hands its clock over
   in the address (`?startat=<epoch ms>`, the animation's moment 0 on the wall

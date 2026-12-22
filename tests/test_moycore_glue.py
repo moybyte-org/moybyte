@@ -996,7 +996,7 @@ def test_the_deny_lists_are_the_shared_ones_and_not_a_local_copy(w):
 
     assert w.mod.LIBMOY_VERBS is lua_ext.LIBMOY_VERBS
     assert w.mod.NOT_REGISTRABLE is lua_ext.NOT_REGISTRABLE
-    assert w.mod.MOY_BUTTONS is lua_ext.MOY_BUTTONS
+    assert w.mod.NO_START is lua_ext.NO_START
 
 
 # -- the handle route (object-valued verbs) ------------------------------------
@@ -1329,14 +1329,14 @@ def test_draw_is_present_and_empty_rather_than_none(w):
 
 
 def test_the_buttons_cross_as_one_masks_call_in_the_abi_order(w):
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     inp = FakeInput()
     inp._held = {"up", "a"}
     inp._pressed = {"a"}
     run = w.run(ws=FakeWs(inp=inp))
     run._refresh()
-    assert inp.mask_calls == [MOY_BUTTONS]
+    assert inp.mask_calls == [NO_START]       # a run with no order: start blank
     assert run.snap[C_CONSTS["SNAP_BTN"]] == (1 << MOY_BUTTONS.index("up")
                                               | 1 << MOY_BUTTONS.index("a"))
     assert run.snap[C_CONSTS["SNAP_BTNP"]] == 1 << MOY_BUTTONS.index("a")
@@ -1348,7 +1348,7 @@ def test_an_input_without_button_masks_falls_back_and_agrees_bit_for_bit(w):
     crash-to-code editor with `no attribute button_masks`. The fallback used
     to carry its OWN copy of the order, so the slow path and the fast path
     disagreed about which button the kid pressed."""
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     combos = ({"left"}, {"up", "b"}, {"run"}, set(MOY_BUTTONS), set())
     for held in combos:
@@ -1404,13 +1404,13 @@ def test_one_player_costs_a_count_and_leaves_the_second_slot_alone(w):
 def test_player_two_fills_its_own_slots_through_the_router(w):
     """Until 2026-08-22 nothing filled them, so libmoy's `players()` answered
     1 forever and the Lua twin of a 2P cart fielded one tank."""
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     inp = FakeInput(players=FakePlayers(n=2, held=0b101, pressed=0b100))
     run = w.run(ws=FakeWs(inp=inp))
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_PLAYERS"]] == 2
-    assert inp.players.mask_calls == [(MOY_BUTTONS, 1)]
+    assert inp.players.mask_calls == [(NO_START, 1)]
     assert run.snap[C_CONSTS["SNAP_BTN_P1"]] == 0b101
     assert run.snap[C_CONSTS["SNAP_BTNP_P1"]] == 0b100
 
@@ -1511,7 +1511,7 @@ def test_a_pointer_read_that_raises_reports_no_pointer_rather_than_dying(w):
 
 
 def test_an_input_with_no_pointer_and_no_masks_and_no_players_still_refreshes(w):
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     run = w.run(ws=FakeWs(inp=MinimalInput(held=("b",), pressed=("b",))))
     run._refresh()

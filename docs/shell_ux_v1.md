@@ -39,7 +39,7 @@ DESIGN.md, "The sizes"), gets windows; a smaller one gets the handheld's
 presentation, full-screen pages at that scale, as a 1024×600 glass does at
 font scale 2 (owner, 2026-11-24). Settings' Text size offers a scale only where
 the glass over the render scale and that font scale still holds the handheld's
-320×240: the T-Deck and a 480×320 glass
+320×240: the T-Deck and the Guition S3's 320×480 glass
 offer one size and hide the row, a 1024×600 offers Normal and Large, and a
 1280×800 Larger too. The tier follows the scale live: the frame after a
 change of text size that crosses the line is drawn on the other tier, Settings
@@ -328,8 +328,9 @@ Config → Blocks → Code → Sprites → Map → Scene → Music   [ PLAY ]
   own hands. Carries a full small-editor toolset behind an on-screen tool palette
   (#89): text selection with copy/cut/paste (an internal clipboard, identical on
   device), incremental find, a line-number gutter (on by default), and block
-  indent/outdent — every verb touch-reachable, with host Ctrl+C/X/V/F/Z/Y as
-  conveniences on top.
+  indent/outdent — every verb touch-reachable (a tool row and its More menu) and,
+  with no touch, in the tools menu a key opens (the T-Deck's trackball pressed),
+  with host Ctrl+C/X/V/F/Z/Y as conveniences on top.
 - **Sprites / Map / Scene / Music** — the asset editors, each with an icon-buttoned
   tool row (#90/#91/#92): the sprite painter has PICO-8's row (pen, fill, shape,
   select, stamp) with stroke-level undo/redo, and its operations
@@ -488,7 +489,9 @@ the sprite tab's clears, and back there stays Esc, the chevron, B and the
 T-Deck's Mic+Backspace. Files, Notes and My Art move to the Trash
 by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
-Mic ⌫ inside (`moy_ui_hint_text`).
+Mic ⌫ inside (`moy_ui_hint_text`), and the directions as what moves there:
+W A S D outside text, the trackball's sign where the letters type
+(`moy_ui_hint_typing`: a completion's Pick in the Code tab and the Terminal).
 
 **Leaving text never throws typing away, and in text Esc dismisses** (owner,
 2026-12-07). A multi-line text (a Notes body, the Code buffer) keeps its

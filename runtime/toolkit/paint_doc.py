@@ -86,6 +86,15 @@ class PaintDocument:
         self.invalidate()
         return True
 
+    def forget_undo(self):
+        """Its undo and redo let go, in place: the drawing is left, and the
+        next open reads it afresh (`load`)."""
+        self.history.clear()
+        self.future.clear()
+        self._act = None
+        self._held = 0
+        self._lost = False
+
     def release(self):
         """Give the pixels back: the document is replaced and its bakes went
         back first. Idempotent; the image goes with them."""

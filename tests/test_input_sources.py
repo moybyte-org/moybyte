@@ -687,7 +687,8 @@ def test_one_table_two_vocabularies():
     Board = device_input.InputState
     assert issubclass(Host, moy_input.InputTable)
     assert issubclass(Board, moy_input.InputTable)
-    assert moy_input.NAMES[:len(MOY_BUTTONS)] == MOY_BUTTONS
+    assert moy_input.NAMES[:7] == MOY_BUTTONS[:7]       # a cart's order maps the rest by name
+    assert set(MOY_BUTTONS) <= set(moy_input.NAMES)
     assert Host.BUTTONS == moy_input.NAMES[:8] and len(Board.BUTTONS) == 18
     host, board = Host(), Board()
     board.source("kbd").set_held("start", True)

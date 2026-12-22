@@ -2,11 +2,13 @@
 board the port kit was built for.
 
 The first FULLSCREEN-tier board where the system canvas is not the game
-canvas: the system surface is the LANDSCAPE 480x320 glass (owner call
-2026-08-18 -- the panel is portrait-native and its MADCTL MV is dead, so
-moy_axs rotates in the band copy; the #39 responsive layouts run at native
-res exactly as they do in a P4 window) and the game stays a fixed 320x240
-DeviceCanvas that `wm.FullscreenStackWM`'s composite_game centres at 1:1 --
+canvas: the system surface is the PORTRAIT 320x480 glass, held upright as a
+handheld (the panel's own orientation, which moy_axs ships straight), or
+480x320 LANDSCAPE where Settings' Screen turned it at the start (the size is
+moy_axs's, the kernel's screen this start; the #39 responsive layouts run at
+native res exactly as they do in a P4 window), and the game stays a fixed
+320x240 DeviceCanvas that `wm.FullscreenStackWM`'s composite_game puts 1:1
+in the top half with the touch pad under it, or centred when turned --
 the seam the P4 runs windowed, run fullscreen for the first time, with no new
 code on this side of it: the base `SystemCanvas` already carries
 blit_game/blit_cover, the WM already computes the viewport, and this file
@@ -80,9 +82,9 @@ def run_desktop(fps_cap=60):
     import moy_glass
     from guition_input import make_input, make_touch
 
-    # The kernel's banded compositor over moy_axs's transport: the band copy
-    # rotates the landscape frame onto this panel, and the game window ships
-    # the game rect alone (moy_axs's notes).
+    # The kernel's banded compositor over moy_axs's transport: the bands
+    # ship a portrait frame straight or turn a landscape one, and the game
+    # window ships the game rect alone (moy_axs's notes).
     comp = moy_glass.BandedCompositor(moy_axs, nfbs=2)
     set_backlight = comp.set_backlight
     gfx = comp.gfx()

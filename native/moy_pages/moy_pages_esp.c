@@ -218,6 +218,13 @@ static void pg_run_free(void *handle) {
     heap_caps_free(pg_block(handle));
 }
 
+// What a run's block takes of the heap: the block as the heap holds it, a
+// plain run's front in it.
+static size_t pg_run_held(void *handle, size_t bytes) {
+    (void)bytes;
+    return heap_caps_get_allocated_size(pg_block(handle));
+}
+
 static size_t pg_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
@@ -341,7 +348,7 @@ static const moy_pages_ops_t s_ops = {
 #else
     pg_run_trim,
 #endif
-    pg_forget, pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
+    pg_forget, pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock, pg_run_held,
 };
 
 // From app_main, before the VM: its stack is internal, which esp_mmu_map()

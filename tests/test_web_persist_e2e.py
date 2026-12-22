@@ -359,10 +359,10 @@ def test_a_theme_imports_under_its_own_name_byte_for_byte(tmp_path, monkeypatch)
         server.wait(timeout=10)
 
 
-def test_name_on_the_desk_survives_a_phone_keyboards_enter(tmp_path):
-    """Appearance → NAME… on the desk, the name typed and ENTERed the way a
-    phone's on-screen keyboard delivers them (#kbin's input event, then its
-    keydown): `custom` becomes the theme and the console keeps running. The
+def test_name_on_the_desk_survives_a_typed_enter(tmp_path):
+    """Appearance → NAME… on the desk, the name typed and ENTERed as
+    one-shot typed keys (the wire's `key` event, a key that is typed and
+    never held): `custom` becomes the theme and the console keeps running. The
     ENTER is the last event before the next draw, which then drew a focus
     on NAME…'s row after the row had gone (an IndexError, the page's
     "console crash")."""

@@ -1158,15 +1158,16 @@ def test_search_rich_returns_part_badges_and_match_snippets():
 
 
 def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
-    """Verb pages show the signature, the arguments it lets a cart leave out
-    with what they are then (from the API doc's signature), and See also
+    """Verb pages show the signature, each argument and what it is (verbs.md's
+    `Arg:` lines; one it has no line for by its default, from the API doc's
+    signature), and See also
     chips of the verb's group that push onto the trail so Back returns."""
     import handbook_app as H
     ws, drv, app = _book(tmp_path, "v.spr", code=True)
     e = app.engine
     assert H.s.is_verb and "spr(" in H.s.verb_sig
-    assert H.s.has_args and [(r.name, r.desc) for r in H.s.verb_args][:2] == [
-        ("colorkey", "-1 when left out"), ("scale", "1 when left out")]
+    args = [(r.name, r.desc) for r in H.s.verb_args]
+    assert H.s.has_args and args[:2] == [("n", "the sheet tile's number"), ("x", "its left edge")]
     assert H.s.has_see and H.s.see0_on
     see = H.s.see0_lbl
     assert BOOK.group("v." + see) == BOOK.group("v.spr")

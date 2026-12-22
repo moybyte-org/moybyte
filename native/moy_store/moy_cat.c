@@ -548,6 +548,31 @@ static const char *const input_kinds[MOY_CAT_INPUT_KINDS] = {
     "buttons", "touch", "keyboard",
 };
 
+// SPEC.md 7.3's optional buttons, from its index 6 on: the names "buttons" lists.
+static const char *const opt_buttons[] = {
+    "run", "x", "y", "l", "r", "select", "start",
+};
+
+// "buttons" as a mask at each name's SPEC.md 7.3 index; a name off the list
+// is no button (moycore refuses the manifest, a console reads what it can).
+static int norm_buttons(moy_cat_json_t b) {
+    int mask = 0;
+    if (b.v == NULL || *b.v != '[') {
+        return 0;
+    }
+    moy_json_iter_t it;
+    const char *x, *xe;
+    moy_json_iter(&it, b.v, b.e);
+    while (moy_json_next(&it, NULL, NULL, &x, &xe)) {
+        for (int i = 0; i < (int)(sizeof opt_buttons / sizeof opt_buttons[0]); i++) {
+            if (*x == '"' && moy_json_str_is(x, xe, opt_buttons[i], strlen(opt_buttons[i]))) {
+                mask |= 1 << (6 + i);
+            }
+        }
+    }
+    return mask;
+}
+
 static const struct {
     const char *name;
     uint16_t w, h;
@@ -1195,6 +1220,7 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
             e->input = kinds;
         }
     }
+    e->buttons = norm_buttons(field(man, mend, "buttons"));
     norm_canvas(e, field(man, mend, "canvas"));
     norm_desc(&r->a, field(man, mend, "description"), e);
     norm_genre(field(man, mend, "genre"), e);

@@ -96,7 +96,7 @@ SIGNALS = {4: "SIGILL", 5: "SIGTRAP", 7: "SIGBUS", 9: "SIGKILL", 11: "SIGSEGV",
 WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access",
         9: "killed", 11: "a memory fault", 31: "a call the console lacks"}
 
-from lua_ext import MOY_BUTTONS, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
+from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
 from moy_store_base import run_writable
 import moy_play as _moy_play
@@ -282,15 +282,16 @@ def elf_defines(path, name):
     return False
 
 
-def read_buttons(inp, masks, out):
+def read_buttons(inp, masks, out, order):
     """The buttons held and pressed this frame into out[0] and out[1], a bit
-    each in libmoy's moy_button order: through `masks`, the input's
-    button_masks bound once by the caller (None: it has none)."""
+    each in `order`, the run's (libmoy's moy_button order, lua_ext.MOY_BUTTONS,
+    start's name blank for a cart that does not take it): through `masks`, the
+    input's button_masks bound once by the caller (None: it has none)."""
     if masks is not None:
-        masks(MOY_BUTTONS, None, out)
+        masks(order, None, out)
         return
     held = pressed = 0
-    for i, name in enumerate(MOY_BUTTONS):
+    for i, name in enumerate(order):
         if inp.held(name):
             held |= 1 << i
         if inp.pressed(name):
@@ -402,7 +403,7 @@ class RunInput:
         if self._muted:
             out[0] = out[1] = 0
         else:
-            read_buttons(self._ws.input, self._mask_of, out)
+            read_buttons(self._ws.input, self._mask_of, out, getattr(self._ws.run, "buttons", None) or NO_START)
         self._pressed |= out[1]
         if self._words is not None:
             fill_words(self._ws, self._words, self._ptr, self._keys, self._lay, self._muted)

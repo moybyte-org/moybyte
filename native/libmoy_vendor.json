@@ -1,11 +1,11 @@
 {
   "files": {
-    "firmware/web_runner/moy-api.lua": "25e526e8ce7207952e50468fc42e381c78c96d2c99535f0a2ae69acde509f5c2",
+    "firmware/web_runner/moy-api.lua": "b179d2cd7475545d2a43768035e87e82db96ca085fb412cb1463bcf2927a941f",
     "native/moy_audio/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moy_audio/libmoy/moy_audio.c": "3d03d862048933b0abeab0aa199a1c907fc51c793129c0dd41b1b9e842dde575",
     "native/moy_audio/libmoy/moy_audio.h": "5ada2f61ae0fc758dedeeb10a80043743cac44ffa18dd5a15c7b8ae065abc25e",
     "native/moy_gfx/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
-    "native/moy_gfx/libmoy/moy.h": "c38487eb24521972864116579c910ae817c2c2a103e83ef4c3085a4e06b3cceb",
+    "native/moy_gfx/libmoy/moy.h": "7dcad4c2da8b05e20ca271c43fb7d031b3f2c4d89c137a12b5744e61228cbd06",
     "native/moy_gfx/libmoy/moy_canvas.c": "f6b6d8482718a66ac8140dd60bd273b1cb494746fed1d6839da2ad01cea0b750",
     "native/moy_gfx/libmoy/moy_data.c": "091a8271274d6165dd8ac73e1d577c65c6cf86a03da44223368c564eddbd366c",
     "native/moy_gfx/libmoy/moy_pixel.h": "faa0910d14d416436a77e84f710e625d88d2d7bedff1207668bb57ca8de054fc",
@@ -14,16 +14,16 @@
     "native/moy_wasm_web/libmoy/embed.c": "4128d0dae5245595cb43c0dfd89dd617e0fe0bac5a2335902c5dd8e609321633",
     "native/moycore/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moycore/libmoy/moy_cartpath.h": "d986866b483614dc045a622fe6b58d7b3cd9f5e908bc9177d7a7343bf6fb0799",
-    "native/moycore/libmoy/moy_lua.c": "42eb9249057da605e713af8924be4267e3cc7e7367afe424b536fc6b55e89377",
+    "native/moycore/libmoy/moy_lua.c": "24e356fd30fbf31ed25ea1f943ea977f42764ad33b8574c52bee338ffc07246d",
     "native/moycore/libmoy/moy_p8.c": "45c8ec6205c4c75f148d43ee8a7b3c5f928735971c1605344b578694c5d476ec",
     "native/moycore/libmoy/moy_wasm.c": "2f6eb9ee6d8a705634003e100e7ab607af46ddf6657abd73145eda262020ad66",
     "native/moycore/libmoy/moy_wasm.h": "5ae16696e9049850736a25aebadedb118c3f0ef9bdcb22e5c0bec2ed7a0e2550",
-    "sdk/include/moy_cart.h": "5084f4dbf840cd922d95de7b5869cb35ab7faca101d257ae05dfadb54071ba02",
+    "sdk/include/moy_cart.h": "32319245c8a5baf3adfcc977fe59ac54b5da7da74e02c1198154ae3d8ed35d9f",
     "tools/wat.py": "cc7332d29d4642fede58d2521f343c836c3e4457f4b309b9f1f8553d24817796"
   },
   "upstream": {
-    "commit": "f657eb3427d1dd879298d75551de3486133b3539",
-    "date": "2026-12-18",
+    "commit": "04bd0e3963b25a3485a878bfe1ebfadf2f44da6f",
+    "date": "2026-12-21",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"
   }

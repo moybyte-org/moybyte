@@ -3,7 +3,7 @@
 #   tokens                        one line's identifiers and marks, strings and comments skipped
 #   scan_python                   a line's definitions and uses: the language's only part
 #   scan_lua                      the same for Lua
-#   match                         fuzzy matching: prefix, word starts, then any order-kept chars
+#   walk                          fuzzy matching: prefix, word starts, then any order-kept chars
 #   Engine                        a session's candidates, their ranking, the call under the caret
 """The Code tab's completion (#263): one engine for Python and Lua carts.
 
@@ -621,26 +621,13 @@ def starts(name):
     return s, at
 
 
-def match(q, ql, name, nl, bs, bat, qc=None):
-    """How well query `q` (lower case `ql`, its characters `qc`) matches
-    `name` (`nl`, its word starts `bs` at columns `bat`), None where it does
-    not: a prefix first (its case kept above), then the query's characters
-    in order with its first on a word start, word starts and runs scoring
-    over gaps. A character is compared where it stands (`startswith(c, i)`),
-    never indexed out: a board's MicroPython makes a string of each."""
-    if not ql:
-        return 0
-    if nl.startswith(ql):
-        return 3000 + (100 if name.startswith(q) else 0) - len(name)
-    if qc is None:
-        qc = [ql[k] for k in range(len(ql))]
-    if qc[0] not in bs:
-        return None
-    p = nl.find(qc[0])
-    for k in range(1, len(qc)):
-        p = nl.find(qc[k], p + 1)
-        if p < 0:
-            return None         # its characters are not all there in order
+def walk(nl, bat, qc):
+    """What a word's characters `qc`, all in the name `nl` in order, score
+    there: 50 for one on a word start (`bat`, the first always), 30 for one
+    that runs on from the last, 5 for one anywhere after, at most 1500;
+    None where no such walk takes them all. A character is compared where
+    it stands (`startswith(c, i)`), never indexed out: a board's
+    MicroPython makes a string of each."""
     i = 0
     score = 0
     prev = -2
@@ -666,12 +653,12 @@ def match(q, ql, name, nl, bs, bat, qc=None):
                 score += 5
         prev = took
         i = took + 1
-    return 1000 + min(score, 1500) - len(name)
+    return score if score < 1500 else 1500
 
 
 def _index(entries):
     """Entries by each character a word of theirs starts with: a query's
-    first character must start one (`match`)."""
+    first character must start one (`walk`)."""
     idx = {}
     for e in entries:
         for c in e[2]:
@@ -1387,10 +1374,11 @@ class Engine:
         qc = [ql[k] for k in range(len(ql))]
         q0 = ql[:1]
         qs = qc[1:]
-        _match = match
-        # a score: the match's (`match`; a prefix's and one character's
-        # without its walk), the kind's weight and the length (e[6]), then
-        # the names taken lately
+        _walk = walk
+        # a score: the match's (3000 a prefix, 100 more with its case; 1050
+        # one character on a word start; 1000 and its `walk` the rest), the
+        # kind's weight less the name's length (e[6]), then the names taken
+        # lately
         for i in range(len(pool)):
             e = pool[i]
             nm = e[0]
@@ -1416,7 +1404,8 @@ class Engine:
                 if p < 0:
                     continue            # its characters are not all there in order
                 kept(e)
-                fuzzy.append(i)
+                # its place in the walk below: the most it could score first
+                fuzzy.append(i - (e[6] + (rank[nm] if nm in rank else 0)) * m)
                 continue
             kept(e)
             if nm in rank:
@@ -1427,27 +1416,46 @@ class Engine:
             return []               # the word is a name already: nothing to add
         got.sort()
         if fuzzy:
-            # a fuzzy match scores at most 2500 and its kind's weight and lift:
-            # one that cannot pass the list's last row is not walked (`match`)
-            thr = None
+            # a fuzzy match scores 1000, at most 50 a character of the word
+            # (`walk`), its kind's weight and lift: the candidates are walked
+            # best bound first, and the walk ends where the list's last row
+            # is better than any left could be
+            cap = 1000 + min(50 * len(qc), 1500)
+            tops = []               # the list's rows' scores so far, best first
             seen = set()
             for v in got:
                 e = pool[v % m]
                 n = e[0]
                 if not (n == q and e[4] == WORD) and n not in seen:
                     seen.add(n)
-                    if len(seen) >= most:
-                        thr = -(v // m)
+                    tops.append(-(v // m))
+                    if len(tops) >= most:
                         break
-            for i in fuzzy:
+            fuzzy.sort()
+            full = len(tops) >= most
+            for v in fuzzy:
+                lift = -(v // m)
+                if full and cap + lift < tops[-1]:
+                    break
+                i = v % m
                 e = pool[i]
-                nm = e[0]
-                lift = rank.get(nm, 0)
-                if thr is not None and 2500 + e[6] + len(nm) + lift < thr:
+                s = _walk(e[1], e[3], qc)
+                if s is None:
                     continue
-                s = _match(q, ql, nm, e[1], e[2], e[3], qc)
-                if s is not None:
-                    add(i - (s + e[6] + len(nm) + lift) * m)
+                s += 1000 + lift
+                add(i - s * m)
+                nm = e[0]
+                if nm not in seen:
+                    seen.add(nm)
+                    k = len(tops)
+                    while k and tops[k - 1] < s:
+                        k -= 1
+                    if k < most:
+                        tops.insert(k, s)
+                        if full:
+                            tops.pop()
+                        else:
+                            full = len(tops) >= most
             got.sort()
         return _ranked(got, pool, m, q, most)
 
@@ -1584,6 +1592,15 @@ class Engine:
             if b is not None:
                 return b, None
         return None, None
+
+
+def short_sig(sig):
+    """`sig` with "..." for its optional parameters: what fits a handheld's
+    one line. The hint inside the call still names them all."""
+    if "=" not in sig:
+        return sig
+    must = [p for p in _split_params(sig) if "=" not in p]
+    return sig[:sig.find("(") + 1] + ", ".join(must + ["..."]) + sig[sig.rfind(")"):]
 
 
 def _split_params(sig):

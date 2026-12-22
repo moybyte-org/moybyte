@@ -8,12 +8,13 @@
 
 #include <stdint.h>
 
-// LOGICAL geometry (what the console draws; WIDTH/HEIGHT exports): landscape.
-#define MOY_AXS_W            480
-#define MOY_AXS_H            320
 // PHYSICAL geometry (what the panel scans; the window + the bands): portrait.
 #define MOY_AXS_PANEL_W      320
 #define MOY_AXS_PANEL_H      480
+// The LOGICAL geometry (what the console draws) is the kernel's screen this
+// start (moy_kernel_screen_w/h, native/moy_kernel/moy_screen.h): the glass's
+// own portrait, shipped straight, or landscape, turned in the band copy
+// (modmoy_axs.c's MOY_AXS_W/H). The installer draws the board's own.
 
 // 40 MHz -- the ESPHome data_rate proven on this glass. The QSPI bridge's
 // ceiling is unpublished; do not raise without an on-glass A/B.

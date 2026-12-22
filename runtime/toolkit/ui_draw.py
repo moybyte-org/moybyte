@@ -1232,6 +1232,7 @@ def _tab_label(tabs, tid):
 # keyboard, the T-Deck's keyboard, a gamepad, and touch alone, which shows no
 # keycaps.
 INPUTS = ("keys", "tdeck", "pad", "touch")
+SELECT_INPUTS = ("pad", "touch")    # the inputs with a Select: a game's Start is its own there
 
 
 def input_kind(name=None):
@@ -1278,6 +1279,15 @@ def hint_text(on=None):
     if on is not None:
         _C.hint_text(bool(on))
     return _C.hint_text()
+
+
+def hint_typing(on=None):
+    """Whether the letters type (the console's text mode), as the hints
+    draw the directions: the T-Deck's W A S D outside it, its trackball
+    inside; `on` sets it first. The input policy sets it with `hint_text`."""
+    if on is not None:
+        _C.hint_typing(bool(on))
+    return _C.hint_typing()
 
 
 # The band's verbs only a pad's X and Y press, and the button's bit
@@ -2299,7 +2309,8 @@ def console_reset():
     `overdrew`), no window's word, no change spoken, no host holding the
     keys, no press past a page's top, the keys off the bar, no
     on-screen keyboard docked (`keys_docked`) and the keys typing no text
-    (`hint_text`, which the input policy sets with the text mode). A board
+    (`hint_text` and `hint_typing`, which the input policy sets with the
+    text mode). A board
     runs one console; a process that runs one after another (the host's
     tests, a workstation each) calls this between them, or the next one's
     frame numbers, counted from 0 again, meet the last one's marks: an FPS
@@ -2319,6 +2330,7 @@ def console_reset():
     _KEYS_DOCKED[0] = False
     _TAP_FLOOR[0] = False
     _C.hint_text(False)
+    _C.hint_typing(False)
 
 
 console_reset()
@@ -2401,8 +2413,8 @@ from ui_font import (print_face, print_font, print_size, print_symbols, print_wi
                      print_ellipsis)
 from ui_scroll import drag_steps, PaintRing, ScrollRegion, DragTap
 from ui_cover import initial_block, initial_cover, initial_parts
-from ui_host import (AppHost, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST, HOLD_DRAW,
-                     HOLD_LEFT, Hold, text_at, text_aim, text_reveal, text_cover,
-                     held_layer)
+from ui_host import (AppHost, kept_host, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST,
+                     HOLD_DRAW, HOLD_LEFT, Hold, text_at, text_aim, text_reveal,
+                     text_cover, held_layer)
 
 _load_metrics()

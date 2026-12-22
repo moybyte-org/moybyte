@@ -284,6 +284,11 @@ class AudioSession:
                 self._gone()
 
     def close(self):
+        """Closed: the kernel's row given back, and the cart's sounds the
+        session read let go (whoever compares sessions keeps a closed one:
+        `InputPolicy.sound`)."""
+        self._sounds = self._folder = None
+        self._clips.clear()
         listeners = getattr(self._bank, "sessions", None)
         if listeners is not None and self in listeners:
             listeners.remove(self)
