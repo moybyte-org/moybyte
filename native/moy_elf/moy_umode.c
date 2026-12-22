@@ -105,9 +105,11 @@ int moy_u_ready(void) {
             }
         }
         if (s_ready > 0) {
+#if CONFIG_FREERTOS_UNICORE
             install(&s_ready);
-#if !CONFIG_FREERTOS_UNICORE
-            esp_ipc_call_blocking(!esp_cpu_get_core_id(), install, &s_ready);
+#else
+            esp_ipc_call_blocking(0, install, &s_ready);
+            esp_ipc_call_blocking(1, install, &s_ready);
 #endif
         }
     }
@@ -204,7 +206,7 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
 static IRAM_ATTR int code_wait_for(const moy_u_proc_t *p) {
 #if !CONFIG_FREERTOS_UNICORE
     int other = !esp_cpu_get_core_id();
-    return moy_u_in[other] == p ? other : -1;
+    return moy_u_in_read(&moy_u_in[other], p) ? other : -1;
 #else
     (void)p;
     return -1;
@@ -397,9 +399,11 @@ int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const
     moy_u_go_t go = { .space = s, .entry = entry, .ret = ret, .sp = sp & ~15u,
                       .s11 = s->proc->s11 };
     memcpy(go.a, a, sizeof go.a);
+    uint32_t mie = RV_CLEAR_CSR(mstatus, MSTATUS_MIE);      // on one core (guard_on)
     uint32_t core = (uint32_t)esp_cpu_get_core_id();
     go.glo = assist_debug_ll_sp_spill_get_min(core);
     go.ghi = assist_debug_ll_sp_spill_get_max(core);
+    RV_SET_CSR(mstatus, mie & MSTATUS_MIE);
     int r = moy_u_enter(&go);
     return r;
 }
@@ -419,12 +423,16 @@ IRAM_ATTR void moy_u_seal(uint32_t *f) {
     u->seal = seal_of(u);
 }
 
-// The kernel stack's guard back on: the thread runs kernel code.
+// The kernel stack's guard back on: the thread runs kernel code. Interrupts are
+// off across it: a thread that changed cores between the core's number and the
+// writes would put its bounds on whatever task runs on the core it left.
 static IRAM_ATTR void guard_on(const moy_uctx_t *u) {
+    uint32_t mie = RV_CLEAR_CSR(mstatus, MSTATUS_MIE);
     uint32_t core = (uint32_t)esp_cpu_get_core_id();
     assist_debug_ll_sp_spill_set_min(core, u->glo);
     assist_debug_ll_sp_spill_set_max(core, u->ghi);
     assist_debug_ll_sp_spill_monitor_enable(core);
+    RV_SET_CSR(mstatus, mie & MSTATUS_MIE);
 }
 
 // Every way into U-mode, interrupts off: an ending process's thread parks, the
@@ -438,10 +446,8 @@ IRAM_ATTR void moy_u_return(uint32_t *f) {
         moy_os_u_park(s);
     }
     int core = esp_cpu_get_core_id();
-    portENTER_CRITICAL_SAFE(&s_mux);
-    int behind = moy_u_in_enter(&moy_u_in[core], s->proc, s_gen[core]);
-    portEXIT_CRITICAL_SAFE(&s_mux);
-    if (behind || s_id[core] != s->id) {
+    moy_u_in_mark(&moy_u_in[core], s->proc);
+    if (moy_u_behind(s->proc, s_gen[core]) || s_id[core] != s->id) {
         windows_load(s, core);
     }
     assist_debug_ll_sp_spill_monitor_disable((uint32_t)core);

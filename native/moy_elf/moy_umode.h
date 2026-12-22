@@ -133,15 +133,30 @@ static inline int moy_u_code_set(moy_u_proc_t *p, uint32_t lo, int rx) {
 }
 
 // WHO IS IN U-MODE. A core's mark names the process it runs in U-mode: set on
-// the way in (moy_u_in_enter), cleared by every trap and interrupt out
+// the way in (moy_u_in_mark), cleared by every trap and interrupt out
 // (moy_umode.S's save_u). A turn reads the other core's in the hold of the
 // lock that turns the extent, and waits for that core only if it is there.
-// The way in marks and looks at `gen` in one hold too, so a core on its way
-// either is marked before the turn, and is waited for, or sees the turn's gen
-// and reloads. Whether the windows loaded at `seen` are behind:
-static inline int moy_u_in_enter(const moy_u_proc_t **mark, const moy_u_proc_t *p, uint32_t seen) {
-    *mark = p;
-    return p->gen != seen;
+// The way in has its interrupts off and takes no lock. THE PAIR, each side's
+// full fence between its write and its read:
+//   the way in   mark = p     (moy_u_in_mark)   fence   reads gen  (moy_u_behind)
+//   a turn       gen++        (moy_u_code_set)  fence   reads mark (moy_u_in_read)
+// so not both read the old word: the core is seen marked and waited for, or it
+// sees the turn and reloads. Both words are in internal SRAM (moy_u_in, and the
+// process's record: moy_os_proc.c).
+static inline void moy_u_in_mark(const moy_u_proc_t **mark, const moy_u_proc_t *p) {
+    __atomic_store_n(mark, p, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
+// Whether the windows loaded at `seen` are behind p's turns.
+static inline int moy_u_behind(const moy_u_proc_t *p, uint32_t seen) {
+    return __atomic_load_n(&p->gen, __ATOMIC_ACQUIRE) != seen;
+}
+
+// Whether a core is in p, after a turn of p.
+static inline int moy_u_in_read(const moy_u_proc_t *const *mark, const moy_u_proc_t *p) {
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return __atomic_load_n(mark, __ATOMIC_RELAXED) == p;
 }
 
 // What a trapped access of `want` at `addr` is, decided whole in one hold of

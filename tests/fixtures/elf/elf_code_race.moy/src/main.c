@@ -138,6 +138,8 @@ static void race(void) {
 #endif
 
 void init(void) {
+    moy_pmem(0, 0, 1);          // the run before left its answer in the save
+    moy_pmem(1, 0, 1);
     race();
 }
 
