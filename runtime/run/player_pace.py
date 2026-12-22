@@ -297,8 +297,10 @@ class Pace:
         tp = getattr(ws, "tpad", None)
         if tp is not None:
             tp.from_front()             # the holds a finger made in front
-        info = _moy_play.info()
-        if info is None or not info[6]:
+        # This run by its handle: the last launched may be another, a window
+        # opened over this game. No row left is an ended run too.
+        info = _moy_play.info(pl._run_handle)
+        if info is not None and not info[6]:
             # a press beside the game gave it back (pause, or a press off the
             # pad's controls): while a finger is on the touch pad, or the pad
             # is still being painted, the console keeps the frame, and asks
