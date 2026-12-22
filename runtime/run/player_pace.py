@@ -149,6 +149,19 @@ class Pace:
         ws.notices.ask_stop_music(cart)
         return True
 
+    def stop_makes_room(self, run):
+        """True when the load of run `run`, which found no room, is to follow
+        a VM stop, or the question about the music, instead of a refusal: the
+        kernel's verdict asked again (moy_play_stop_again), which kept the VM
+        because the cart fit. The run's `info` then says "stops" or "media"."""
+        again = getattr(_moy_play, "stop_again", None)
+        if not run or again is None:
+            return False
+        try:
+            return again(run) in ("stops", "media")
+        except RuntimeError:
+            return False
+
     def stop_for(self, run, cart, info=None):
         """True when the kernel decided at the launch to stop the VM for the
         run (docs/history/kernel_cartpath_2026-10.md 5.2, the `need` policy: a VM-free

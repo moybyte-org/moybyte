@@ -22,7 +22,10 @@
 // back (the VM's heap and the serial shell's idle session) it must then fit
 // (moy_play_stop_fit). The media service plays on through the stop, so what
 // its run holds is not given back: a cart that would fit only with it too is
-// KEEP_MEDIA, which the console asks about first. `vmstop force` (the dev
+// KEEP_MEDIA, which the console asks about first. A cart that fits keeps the
+// VM with its footprint reserved (moy_mem_need), and one whose load finds no
+// room all the same is asked about again (moy_play_stop_again), its fit
+// failing: a game the stopped path holds is never refused. `vmstop force` (the dev
 // channel's, never a kid's) makes the fit read as failing, so a board where
 // the cart fits can still be made to stop.
 //
@@ -279,6 +282,13 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     footprint(&m, &total, &block);
     size_t free_ = usable_free(&m);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
+    // What the run takes ahead of its load with the VM up: the cart's audio
+    // session (Player._prepare_world) and its frame's scratch (WasmRun).
+    uint64_t beside = e->canvas != 0 ? MOY_PLAY_FRAME_BYTES(e->canvas_w, e->canvas_h)
+                                     : MOY_PLAY_FRAME_BYTES(CART_W, CART_H);
+    #ifdef STOP_AUDIO
+    beside += moy_aud_session_bytes();
+    #endif
     // The room the load would find: the caches its takes would drop are
     // dropped first, as the Player's reservation drops them (moy_mem_need),
     // so a session's caches never stop the VM for a cart that fits beside it
@@ -286,8 +296,8 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     // launch makes anyway.
     bool paged = moy_wasm_wants_pages((uint64_t)m.pages * 65536u, m.f.size, m.shape,
                                       moy_pages_from());
-    while ((free_ < total || largest < block) && !s_force && moy_mem_drop != NULL
-           && moy_mem_drop((size_t)total, paged)) {
+    while ((free_ < total + beside || largest < block) && !s_force && moy_mem_drop != NULL
+           && moy_mem_drop((size_t)(total + beside), paged)) {
         free_ = usable_free(&m);
         largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     }
@@ -297,10 +307,10 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     fit[2] = (uint32_t)free_;
     fit[3] = (uint32_t)largest;
     fit[4] = (uint32_t)held;
-    return moy_play_stop_fit(total, block, free_, largest, held,
-                             moy_media_pid != NULL && moy_media_pid() != 0u
-                                 ? moy_share_held(MOY_SHARE_MEDIA) : 0u,
-                             s_force);
+    uint64_t media = moy_media_pid != NULL && moy_media_pid() != 0u
+                         ? moy_share_held(MOY_SHARE_MEDIA) : 0u;
+    return moy_play_stop_hold(total, block, beside, free_, largest, held, media,
+                              s_force || (flags & MOY_PLAY_NOROOM));
 }
 
 // -- the load ----------------------------------------------------------------------

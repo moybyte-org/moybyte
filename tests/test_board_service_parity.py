@@ -889,8 +889,9 @@ HERE = True     # the target's own wiring function makes the call
 
 # The call is made by a function the wiring CALLS. Both halves are checked, so
 # neither "the board stopped calling the helper" nor "the helper stopped making
-# the call" can pass.
-Via = collections.namedtuple("Via", "path func")
+# the call" can pass. `by` is the function of that module the wiring calls,
+# where that one calls `func` (the Player's start, its run's body).
+Via = collections.namedtuple("Via", "path func by", defaults=(None,))
 
 # The call is made on DEMAND by a user action the wiring never reaches. Only
 # the delegate half can be checked from here, so the reason is required and the
@@ -928,28 +929,28 @@ LIFECYCLE = {
         ("ble_keyboard", "start"): HERE,
         ("ble_keyboard", "poll"): _KBD,
         ("webhost", "poll"): Via(_SERVICE, "make_service"),
-        ("link", "start"): Via("runtime/run/player.py", "start"),
+        ("link", "start"): Via("runtime/run/player.py", "_make_run", "start"),
         ("link", "poll"): _LINK_POLL,
     },
     "p4": {
         ("keyboard", "start"): HERE,
         ("keyboard", "poll"): _KBD,
         ("webhost", "poll"): Via(_SERVICE, "make_service"),
-        ("link", "start"): Via("runtime/run/player.py", "start"),
+        ("link", "start"): Via("runtime/run/player.py", "_make_run", "start"),
         ("link", "poll"): _LINK_POLL,
     },
     "guition": {
         ("keyboard", "start"): HERE,
         ("keyboard", "poll"): _KBD,
         ("webhost", "poll"): Via(_SERVICE, "make_service"),
-        ("link", "start"): Via("runtime/run/player.py", "start"),
+        ("link", "start"): Via("runtime/run/player.py", "_make_run", "start"),
         ("link", "poll"): _LINK_POLL,
     },
     "guition_p4": {
         ("keyboard", "start"): HERE,
         ("keyboard", "poll"): _KBD,
         ("webhost", "poll"): Via(_SERVICE, "make_service"),
-        ("link", "start"): Via("runtime/run/player.py", "start"),
+        ("link", "start"): Via("runtime/run/player.py", "_make_run", "start"),
         ("link", "poll"): _LINK_POLL,
     },
 }
@@ -1253,9 +1254,12 @@ def test_the_target_drives_exactly_what_the_lifecycle_says(target):
                 "make the call" % (target, service, verb, value.path,
                                    value.func))
         if isinstance(value, Via):
-            assert value.func in _target_calls(target), (
+            by = value.by or value.func
+            assert by in _target_calls(target), (
                 "%s delegates %s.%s() to %s and never calls it"
-                % (target, service, verb, value.func))
+                % (target, service, verb, by))
+            assert value.by is None or value.func in _module_handles(
+                value.path).calls(value.by), "%s never calls %s" % (value.by, value.func)
 
 
 def test_no_lifecycle_excuse_has_gone_stale():

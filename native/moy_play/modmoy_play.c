@@ -727,6 +727,19 @@ static mp_obj_t mod_stop_gives(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stop_gives_obj, mod_stop_gives);
 
+// stop_again(run) -> the stop verdict asked again for a run whose load found
+// no room ("stops" or "media" where the stop makes it), its own word otherwise.
+static mp_obj_t mod_stop_again(mp_obj_t run_in) {
+    uint8_t why;
+    int rc = moy_play_stop_again(run_arg(run_in), &why);
+    if (rc != MOY_PLAY_OK) {
+        raise_rc(rc);
+    }
+    const char *w = moy_play_stop_name(why);
+    return mp_obj_new_str(w, strlen(w));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_stop_again_obj, mod_stop_again);
+
 static mp_obj_t mod_kill_below(mp_obj_t procs_held) {
     return share_obj(moy_share_kill_below((uint32_t)mp_obj_get_int(procs_held)));
 }
@@ -844,6 +857,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_SRAM_SVCS), MP_ROM_INT(MOY_SRAM_SVCS) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop_gives), MP_ROM_PTR(&mod_stop_gives_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stop_again), MP_ROM_PTR(&mod_stop_again_obj) },
     { MP_ROM_QSTR(MP_QSTR_END_MENU), MP_ROM_INT(MOY_PLAY_END_MENU) },
     { MP_ROM_QSTR(MP_QSTR_END_LINK), MP_ROM_INT(MOY_PLAY_END_LINK) },
     { MP_ROM_QSTR(MP_QSTR_END_SERIAL), MP_ROM_INT(MOY_PLAY_END_SERIAL) },

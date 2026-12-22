@@ -249,7 +249,13 @@ alone. A hold that passes in a few allocations leaves the reserve and a
 growth step free too (`moy_mem_heap_floor`): a pad that would place a run of
 pages at the top of PSRAM's largest block (`native/moy_pages/moy_pages_esp.c`)
 is taken only where it leaves that free, since the gc grows and the other
-core allocates while it is held. The run in front reserves on the PROCS row: the Player asks
+core allocates while it is held. The run in front reserves on the PROCS row. On
+a board with the VM stop the kernel's verdict that a cart fits counts what the
+run takes ahead of its load too, the audio session and the frame's scratch
+(213 KB for a 320x240 cart), and reserves it with the footprint as it is given
+(`moy_play_stop_hold`), so the heap cannot grow into it before the load, and the run's end gives it back however far the run got; a
+load that finds no room all the same has the verdict asked again
+(`moy_play_stop_again`) and plays with the VM down. The Player asks
 `moy_mem.need` with the load's footprint before a compiled or native cart
 loads (`runtime/run/player.py`: a compiled cart's is the footprint its fit
 check reads, `moy_wasm_footprint.h`; a native module's its own sizes from the

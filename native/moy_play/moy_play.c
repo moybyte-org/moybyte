@@ -27,6 +27,11 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
 #include "moy_loop.h"
 #include "moy_play.h"
 #pragma weak moy_play_stop_verdict
+// The verdict's reservation (native/moy_kernel/moy_mem.h, THE RUNS): weak, for
+// an image without the ledger.
+#include "moy_mem.h"
+#pragma weak moy_mem_need_end
+#pragma weak moy_mem_kind_row
 #pragma weak moy_play_interrupt_pending
 #include "moy_rt.h"
 #include "moy_tick.h"
@@ -476,6 +481,46 @@ static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     return 0;
 }
 
+static void need_end(const run_t *r) {
+    if (r->info.stop_why == MOY_PLAY_KEEP_FITS && r->info.fit[0] != 0u && moy_mem_need_end != NULL) {
+        moy_mem_need_end(moy_mem_kind_row(MOY_MEM_PROCS));
+    }
+}
+
+typedef struct {
+    const run_t *r;
+    uint32_t fit[5];
+    uint8_t why;
+} again_t;
+
+static int again_seen(void *ctx, const moy_cat_entry_t *e) {
+    again_t *a = ctx;
+    a->why = moy_play_stop_verdict(e, a->r->path, a->r->flags | MOY_PLAY_NOROOM, a->fit);
+    return 0;
+}
+
+int moy_play_stop_again(uint32_t run, uint8_t *why) {
+    run_t *r = live(run);
+    if (r == NULL) {
+        return MOY_PLAY_STALE;
+    }
+    *why = r->info.stop_why;
+    // Only a fit check's answer is asked again, of the run the stop would
+    // carry (moy_play_current).
+    if (*why != MOY_PLAY_KEEP_FITS || r->info.fit[0] == 0u || moy_play_stop_verdict == NULL
+        || r != &R) {
+        return MOY_PLAY_OK;
+    }
+    need_end(r);
+    again_t a = { r, {0}, MOY_PLAY_KEEP_FITS };
+    if (moy_cat_entry(r->path, again_seen, NULL, &a) == 0
+        && (a.why == MOY_PLAY_STOPS || a.why == MOY_PLAY_KEEP_MEDIA)) {
+        *why = r->info.stop_why = a.why;
+        memcpy(r->info.fit, a.fit, sizeof(r->info.fit));
+    }
+    return MOY_PLAY_OK;
+}
+
 int moy_play_launch(const char *cart, const char *main, const char *caller, uint32_t flags,
                     uint32_t *run) {
     (void)caller;
@@ -510,6 +555,7 @@ int moy_play_launch(const char *cart, const char *main, const char *caller, uint
     }
     const moy_rt_ops_t *rt = (flags & MOY_PLAY_ELF) ? &RT_ELF : moy_rt_get(R.info.runtime);
     if (rt == NULL) {
+        need_end(&R);
         return MOY_PLAY_NORT;
     }
     g_runs->gen = g_runs->gen >= 0xFFFFFu ? 1u : g_runs->gen + 1u;
@@ -903,6 +949,7 @@ int moy_play_end(uint32_t run, int why) {
     }
     r->info.ended = true;
     r->info.end_why = (uint8_t)why;
+    need_end(r);
     uint32_t frame[MOY_UPC_CLASSES], total[MOY_UPC_CLASSES];
     moy_loop_upcalls(frame, total);
     for (int i = 0; i < MOY_UPC_CLASSES; i++) {
