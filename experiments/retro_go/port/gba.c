@@ -36,6 +36,7 @@
 static uint16_t g_screen[W * H];
 static char g_rom[64] = "rom.gba";
 static int g_ready;                     // a game loaded
+static const char *g_why = "This ROM did not load.";
 static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_ID_JOYPAD_* bits
 
 // -- the JIT's code: one code mapping, carved into the core's chunks ---------
@@ -287,6 +288,20 @@ static void rom_limit(void) {
     gpsp_set_rom_buffer_limit(mib < ROM_MIB_MAX ? mib : ROM_MIB_MAX);
 }
 
+// A ROM starts with a branch and Nintendo's logo. A file of zeroes (a failed
+// copy) has neither: the CPU would run it as four million no-ops, which the
+// JIT translates until its cache is full.
+static int rom_has_header(void) {
+    uint8_t head[192];
+    int32_t n = moy_read(g_rom, (int32_t)strlen(g_rom), 0, head, sizeof head);
+    for (int32_t i = 0; i < n; i++) {
+        if (head[i] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // -- the cart's hooks -------------------------------------------------------------
 
 #ifdef __wasm__
@@ -312,6 +327,11 @@ void init(void) {
     retro_set_audio_sample_batch(audio_batch);
     retro_set_input_poll(input_poll);
     retro_set_input_state(input_state);
+    if (!rom_has_header()) {
+        g_why = "This ROM file is empty.";
+        fprintf(stderr, "gba: %s has no header\n", g_rom);
+        return;
+    }
     rom_limit();
     retro_init();
     struct retro_game_info game = {g_rom, NULL, 0, NULL};
@@ -362,7 +382,7 @@ void update(float dt) {
 void draw(void) {
     if (!g_ready) {
         moy_cls(0);
-        moy_print("This ROM did not load.", 22, 4, 4, 8);
+        moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);
         return;
     }
     moy_blit565(g_screen);
