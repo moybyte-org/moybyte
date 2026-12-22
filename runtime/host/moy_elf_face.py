@@ -23,6 +23,7 @@ class moy_os_info_t(_c.Structure):
         ("cpu_us", _c.c_uint32),
         ("to_rx", _c.c_uint32),
         ("to_rw", _c.c_uint32),
+        ("cross", _c.c_uint32),
     ]
 
 
