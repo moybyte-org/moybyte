@@ -190,7 +190,7 @@ typedef struct {
     moy_ui_span_t id;               // p NULL: the label's
     int8_t current, disabled, nav, mark;    // -1 absent
     int8_t steps;                   // a slider: 1 a segment per step, no number; 2 the same
-                                    // blocks across the whole row (a meter)
+                                    // blocks across the whole row (a meter); 3 a seek bar
     moy_ui_span_t hint;             // a field's placeholder (p NULL: none)
     int8_t wash;                    // a popover: wash what it covers (-1 absent), or
                                     // 2 ("view") its anchor's view alone, less the
@@ -1810,6 +1810,8 @@ int moy_ui_api_moved(const moy_ui_ctx_t *c);
 // tap's count in its run on that stop -- 1 a single tap, 2 a double click's
 // second.
 int moy_ui_api_taps(const moy_ui_ctx_t *c);
+// A seek bar's row in units of the scale: the desk's, a finger's under the tap floor, or plain.
+int moy_ui_api_seek_row(const moy_ui_ctx_t *c);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame

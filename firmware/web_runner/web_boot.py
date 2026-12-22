@@ -1226,6 +1226,8 @@ def _step(dt, played):
     painted_before = ws.frame_state.frames_drawn
     _STEPS[0] += 1
     _feed_events()
+    if ws.page is not None:
+        ws.page.type_step(ws)
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
     clip = _clip_out()
@@ -1255,8 +1257,9 @@ def _step(dt, played):
     spot = ws.input_policy.text_row("Paste") if page is not None else None
     spotted = spot != _PASTE_AT[0]
     _PASTE_AT[0] = spot
+    keys = page.keys_turned(ws) if page is not None else None
     if (clip is None and asks is None and not moved and not painted and not turned
-            and not owed and not spotted):
+            and not owed and not spotted and keys is None):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(), "w": cv.w, "h": cv.h}
@@ -1270,6 +1273,8 @@ def _step(dt, played):
         out["unsaved"] = unsaved
     if spotted:
         out["paste_at"] = list(spot) if spot else 0
+    if keys is not None:
+        out["keys"] = keys
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1432,7 +1437,8 @@ def _edit_state(ws):
         page = getattr(ws.code_layer, "page", None) if out["tab"] == "code" else None
         view = page.view("code") if page is not None else None
         if view is not None:
-            from uitree_c import VIEW_Y, VIEW_CELL, VIEW_LH, VIEW_X0
+            from uitree_c import VIEW_Y, VIEW_CELL, VIEW_LH, VIEW_X0, VIEW_ROWS
+            out["rows"] = view[VIEW_ROWS]       # the lines its text view shows
             out["autoscroll"] = ws.code_layer.autoscrolling()
             # where the text lies on the glass: x of column 0, y of the top
             # row, a cell, a line, as the page last drew its text view. On
@@ -1530,8 +1536,8 @@ def _tpad_state(tp):
 def _osk_state(osk):
     if not osk.shown:
         return None
-    return {"rect": list(osk.rect), "keys": [[k[4], k[5], k[0], k[1], k[2], k[3]]
-                                             for k in osk.keys]}
+    return {"rect": list(osk.rect), "sys": osk.sys,
+            "keys": [[k[4], k[5], k[0], k[1], k[2], k[3]] for k in osk.keys]}
 
 
 def state_json():
@@ -1597,6 +1603,7 @@ def state_json():
     st["card"] = {"verb": cf.verb, "title": cf.title,
                   "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None
     st["input"] = _input_state(_S["ws"])
+    st["clock"] = _S["ws"].bar_layer.clock_text()
     st["wifi_panel"] = _wifi_panel(_S["ws"])
     ws = _S["ws"]
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None

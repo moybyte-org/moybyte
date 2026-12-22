@@ -150,6 +150,7 @@ typedef struct {
 // Node flags (`lit` of a two-way control).
 enum { NL_CYCLE = 1, NL_STEPS = 1, NL_COMMIT = 1, NL_SECRET = 2, NL_SWATCH = 2, NL_BLOCKS = 2, NL_FIELD = 4,
        NL_HIDE = 8, NL_PICS = 16, NL_EDGE = 16,         // NL_EDGE: a cells' edge=True
+       NL_SEEK = 16,                                    // a slider's look="seek"
        NL_OPEN = 16, NL_NUMBER = 32, NL_NAME = 64 };    // a field's edit="open", keys="number", keys="name"
 // A dialog's lit bits: kind="danger"; look="keys" (no button row on the T-Deck).
 enum { DL_DANGER = 1, DL_KEYS = 2 };
@@ -369,6 +370,7 @@ struct uit {
     // a frame
     int flags, fs, input;
     int taps;                   // how the frame's activation came (moy_ui_api_taps)
+    int seek_row;               // a seek bar's row (moy_ui_api_seek_row)
     int16_t cx, cy, cw, ch;
     int16_t pw;                 // the page's width, as its page call placed it
     int16_t nderives;           // the derives (`uit_derive`), in what was padding

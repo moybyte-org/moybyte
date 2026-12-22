@@ -80,7 +80,7 @@ moybyte_patch_stack_margin
 # re-entrant oofatfs: no card and no drive mounts here, so the image carries
 # no FAT (mpconfigboard.h).
 # DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
-# DECLINED moybyte_patch_fatfs_names -- no FAT listing, for that reason.
+# DECLINED moybyte_patch_fatfs_names -- no FAT name, for that reason.
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache

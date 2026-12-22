@@ -79,7 +79,7 @@
         "wasm": "browser"
       }
     },
-    "api": 16
+    "api": 17
   },
   "buttons": [
     "l",

@@ -601,8 +601,9 @@
   "p4_1024x600_cs2_fs1_music": {
     "music_desk": [38, 45],
     "music_desk_failed": [0, 0],
-    "music_desk_files": [40, 47],
-    "music_desk_menu": [63, 78]
+    "music_desk_files": [43, 49],
+    "music_desk_menu": [63, 78],
+    "music_desk_now": [0, 0]
   },
   "p4_1024x600_cs2_fs1_net": {
     "net_desk_lit": [0, 0],
@@ -1287,7 +1288,7 @@
     "music_files_empty": [7, 10],
     "music_files_nosd": [7, 10],
     "music_now_failed": [24, 14],
-    "music_now_list": [33, 19],
+    "music_now_list": [36, 20],
     "music_now_radio": [35, 16],
     "music_nowifi": [10, 13],
     "music_radio": [32, 31],

@@ -38,6 +38,9 @@
 // (native/moy_kernel/moy_mem.h, THE HEAP and THE RUNS).
 #define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// A heap that keeps a quarter of the step free, in pieces too small for the
+// request, grows by one PSRAM page instead (tools/patch_gc_grow_step.py, #389).
+#define MOYBYTE_GC_GROW_GAP                 (64 * 1024)
 // A request of a PSRAM page or more that a collect cannot place grows an
 // area of its own size, which no smaller request is placed in and the sweep
 // frees once the request's object dies (tools/patch_gc_solo.py, #389).

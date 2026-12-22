@@ -597,11 +597,16 @@ metadata**: `icy-name` is the station, `StreamTitle` the now-playing text) or
 an **M3U/PLS playlist** (a file, or a URL known by its content type or path),
 whose entries play in turn: an entry that ends or fails moves to the next,
 and a live stream (no Content-Length) that drops after playing is opened
-again twice first. `seek(seconds)` starts the current file again at that
-place (its byte from the bytes its frames have taken against the frames they
-made), its decoded tail dropped; a stream has no place. A file's ID3v2 tag
-gives `now()` its title and artist, and `probe(path)` reads a song's length
-and tag without playing it (Music's folder list). An `https` stream verifies
+again twice first. `play(file, then=files)` puts the files that follow it in
+the same list, which is how Music plays on through a folder with no app
+awake. `seek(seconds)` starts the current file again at that
+place, its decoded tail dropped; a stream has no place. A file's length and a
+seek's byte come from the file's own count, the Xing, Info or VBRI header of
+its first frame after the tag, and without one from what has decoded and the
+first frame's bitrate over the bytes left (`moy_media.h`, A FILE'S LENGTH). A file's ID3v2
+tag gives `now()` its title and artist, and `probe(path)` reads a song's
+length, by the same reader, and its tag without playing it (Music's folder
+list). An `https` stream verifies
 as `http` does, and `moybyte.media.tls()` says whether one plays here.
 **Media keys** on a keyboard arrive as events of kind `MEDIA` (§2: `a` the
 consumer-page usage, `b` 1 down and 0 up) the service answers when no focused

@@ -2,6 +2,7 @@
 // inline, exported for ctypes.
 
 #include "moy_net.h"
+#include "moy_rxref.h"
 
 int moy_net_host_use_stored(size_t password_n, size_t stored_n) {
     return moy_wifi_use_stored(password_n, stored_n);
@@ -31,6 +32,19 @@ unsigned moy_net_host_txp_recall(const void *t, const char *ssid) {
 
 int moy_net_host_txp_learn(void *t, const char *ssid, unsigned txp) {
     return moy_wifi_txp_learn((moy_wifi_txp_slot_t *)t, ssid, txp);
+}
+
+// The packet references' slots, as the words a test holds.
+void moy_net_host_rxref_init(uint32_t *freed) {
+    moy_rxref_init(freed);
+}
+
+int moy_net_host_rxref_take(uint32_t *freed) {
+    return moy_rxref_take(freed);
+}
+
+void moy_net_host_rxref_give(uint32_t *freed, int slot) {
+    moy_rxref_give(freed, slot);
 }
 
 // -- what the image links beside the webhost, standing in for its tests ----------

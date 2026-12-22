@@ -208,11 +208,12 @@ def test_a_visit_lands_on_the_home_in_console_mode(tmp_path, device):
         p.terminate()
 
 
-# The canvas's rect on the page, the page's own controls (none), and the
-# console's touch pad and held buttons, in canvas pixels.
+# The canvas's rect on the page, the page's own controls (none: the input
+# the phone's keyboard opens on is no control, test_web_phone_keyboard_e2e),
+# and the console's touch pad and held buttons, in canvas pixels.
 _PAD = ("window.__moyState().then(function(s){var r=cv.getBoundingClientRect();"
         "return '%s '+JSON.stringify({cv:[r.left,r.top,r.right,r.bottom],vw:innerWidth,"
-        "vh:innerHeight,W:W,H:H,html:['ctl','joy','ba','bb','kb','bh','kbin'].filter("
+        "vh:innerHeight,W:W,H:H,html:['ctl','joy','ba','bb','kb','bh'].filter("
         "function(id){return document.getElementById(id);}),tpad:s.input.tpad,held:s.held,"
         "cart:s.cart,pause:s.input.pause});})")
 

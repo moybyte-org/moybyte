@@ -3161,8 +3161,36 @@ _KEYED = (
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
     ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
     ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
-    ("patch_fatfs_names", lambda: _gc_stock_of("patch_fatfs_names"), ("MARKER",)),
+    ("patch_fatfs_names", lambda: _fatfs_names_stock(), ("MARKER",)),
 )
+
+
+def _fatfs_names_stock():
+    """tools/patch_fatfs_names.py's stock lines, and the listing it reads."""
+    return dict(_gc_stock_of("patch_fatfs_names"), **{"extmod/vfs_fat.c": "/* stock */\n"})
+
+
+def test_the_fat_names_patch_turns_on_the_utf8_api_and_nothing_else(tmp_path):
+    """The patch moves FatFS's API encoding and leaves the listing stock; a
+    tree whose listing carries an older version of it is refused, with the
+    reset named, and nothing written."""
+    P = _tool("patch_fatfs_names")
+    for rel, text in _fatfs_names_stock().items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert P.apply(str(tmp_path)) == "patched"
+    conf = (tmp_path / "lib/oofatfs/ffconf.h").read_text(encoding="utf-8")
+    assert "#define FF_LFN_UNICODE  2\n" in conf and "FF_LFN_UNICODE  0" not in conf
+    assert (tmp_path / "extmod/vfs_fat.c").read_text(encoding="utf-8") == "/* stock */\n"
+    (tmp_path / "extmod/vfs_fat.c").write_text(
+        "// a listing skips a name (tools/patch_fatfs_names.py).\n", encoding="utf-8")
+    (tmp_path / "lib/oofatfs/ffconf.h").write_text(
+        _fatfs_names_stock()["lib/oofatfs/ffconf.h"], encoding="utf-8")
+    with pytest.raises(SystemExit) as err:
+        P.apply(str(tmp_path))
+    assert "another version of this patch" in str(err.value)
+    assert "checkout -- ." in str(err.value)
+    assert "FF_LFN_UNICODE  0" in (tmp_path / "lib/oofatfs/ffconf.h").read_text(encoding="utf-8")
 
 
 def _tool(name):

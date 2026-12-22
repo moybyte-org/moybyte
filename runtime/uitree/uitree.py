@@ -1946,8 +1946,10 @@ def slider(label, name, lo, hi, look="bar", **p):
     """A value from lo to hi, left and right its own. `look="steps"` draws
     a segment a step and no number; `look="blocks"` draws those segments
     across the whole row, a meter (with no label, 10 units a step and 12
-    more wide in a row); `icon=` (a template; empty draws none) stands
-    before its label."""
+    more wide in a row); `look="seek"` is a seek bar, its track across the
+    whole row on a low row of its own, no number, and its label two texts
+    with a tab between, one at each end of the track; `icon=` (a template;
+    empty draws none) stands before its label."""
     where = _caller()
     _checked("slider", "look", look, where)
     _off_pair("slider", name, p, where)

@@ -2096,6 +2096,8 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= NL_PICS;
         else if (kind == UIT_SLIDER && !strcmp(src, "blocks"))
             N->lit |= NL_BLOCKS;
+        else if (kind == UIT_SLIDER && !strcmp(src, "seek"))
+            N->lit |= NL_SEEK;
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (kind == UIT_FIELD && (!strcmp(name, "max") || !strcmp(name, "commit") || !strcmp(name, "secret"))) {

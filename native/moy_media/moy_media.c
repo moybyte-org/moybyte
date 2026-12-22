@@ -74,6 +74,34 @@
 _Static_assert((MOY_MEDIA_IN_BYTES & IN_MASK) == 0, "the stream buffer is a power of two");
 _Static_assert((MOY_MEDIA_PCM_FRAMES & OUT_MASK) == 0, "the decoded ring is a power of two");
 
+// A file's own count (moy_media.h, A FILE'S LENGTH): the first frame's rate,
+// samples and bytes a second, and what its Xing, Info or VBRI header says of
+// the whole file: the frames, the bytes from that frame on, and a Xing seek
+// table (the byte, in 256ths, each hundredth of the length starts at).
+typedef struct {
+    uint32_t hz, spf, bps;
+    uint32_t frames, bytes;         // 0 where the file does not say
+    uint32_t at;                    // the frame's place in what was read
+    int toc;
+    uint8_t table[100];
+} mp3_head_t;
+
+static int mp3_head(const uint8_t *b, size_t n, mp3_head_t *h);
+
+// The length *h counts for a file of `body` bytes from its first frame on, in
+// ms; 0 where it counts none, or counts the bytes of another length of file
+// (one cut short, or joined to another), whose frames it does not know.
+static uint32_t mp3_ms(const mp3_head_t *h, uint32_t body) {
+    if (h->frames == 0 || h->hz == 0 || body == 0) {
+        return 0;
+    }
+    uint32_t off = h->bytes > body ? h->bytes - body : body - h->bytes;
+    if (h->bytes > 0 && off > body / 8u) {
+        return 0;
+    }
+    return (uint32_t)((uint64_t)h->frames * h->spf * 1000u / h->hz);
+}
+
 typedef struct {
     uint32_t pid;                   // the service's own, spawned at its start
     int out_rate, out_ch;
@@ -134,6 +162,10 @@ typedef struct {
     volatile uint32_t e_dec, e_used;
     uint32_t e_size;
     volatile uint32_t e_head;       // its tag's bytes before the first frame
+    // the file's own count, read once at its first frame (the task writes
+    // x, then x_seen, which the others read)
+    mp3_head_t x;
+    volatile int x_seen;
 
     // the frame's job: the file it reads (the VM's thread)
     moy_vol_file_t *f;
@@ -977,6 +1009,27 @@ int moy_media_page(int on) {
     return 0;
 }
 
+// The bytes a second a file with no count is due for what it has not decoded:
+// the first frame's bitrate as it starts, which is what probe() goes by, and
+// the rate of what it has decoded as that outweighs MOY_MEDIA_RATE_MS of the
+// first frame's; 0 before its first frame.
+#define MOY_MEDIA_RATE_MS 30000u
+static uint32_t rest_bps(const media_t *m, uint32_t dec, uint32_t used) {
+    if (!m->x_seen || m->x.bps == 0 || m->out_rate <= 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)dec * 1000u / (uint32_t)m->out_rate;
+    return (uint32_t)(((uint64_t)used * 1000u + (uint64_t)MOY_MEDIA_RATE_MS * m->x.bps)
+                      / (ms + MOY_MEDIA_RATE_MS));
+}
+
+// The playing file's own count in ms for its `size` bytes, 0 before its first
+// frame and where it has none.
+static uint32_t own_ms(const media_t *m, uint32_t size) {
+    uint32_t first = m->e_head + m->x.at;
+    return m->x_seen && size > first ? mp3_ms(&m->x, size - first) : 0;
+}
+
 int moy_media_seek(uint32_t ms) {
     media_t *m = s_m;
     if (m == NULL) {
@@ -992,8 +1045,35 @@ int moy_media_seek(uint32_t ms) {
     } else if (m->gen != m->seen || size == 0 || used == 0 || dec == 0) {
         rc = -MOY_MEDIA_EAGAIN;
     } else {
+        uint32_t own = own_ms(m, size);
+        if (own > 0 && ms > own) {
+            ms = own;
+        }
         uint64_t frames = (uint64_t)ms * (uint32_t)m->out_rate / 1000u;
         uint64_t byte = head + frames * used / dec;
+        uint32_t bps = rest_bps(m, dec, used);
+        if (own == 0 && frames > dec && bps > 0) {
+            // past what was decoded: on from there at the rate the rest is due
+            byte = (uint64_t)head + used + (frames - dec) * bps / (uint32_t)m->out_rate;
+        }
+        if (own > 0) {
+            // the file's own count: its table's byte where it has one, else
+            // the same share of its bytes as of its length
+            uint32_t first = head + m->x.at, body = size - first;
+            if (m->x.bytes > 0 && m->x.bytes < body) {
+                body = m->x.bytes;
+            }
+            uint64_t part = (uint64_t)ms * 25600u / own;        // 256ths of a hundredth
+            if (m->x.toc) {
+                uint32_t i = (uint32_t)(part / 256u);
+                uint32_t a = i < 100u ? m->x.table[i] : 256u;
+                uint32_t b = i + 1u < 100u ? m->x.table[i + 1u] : 256u;
+                part = (uint64_t)a * 256u + (uint64_t)(b > a ? b - a : 0u) * (part % 256u);
+                byte = first + (uint64_t)body * part / 65536u;
+            } else {
+                byte = first + (uint64_t)body * part / 25600u;
+            }
+        }
         if (byte > size) {
             byte = size;
             frames = (uint64_t)(size > head ? size - head : 0) * dec / used;
@@ -1200,8 +1280,21 @@ int moy_media_status(moy_media_status_t *st) {
     uint32_t heard = dec > held ? dec - held : 0;
     if (m->out_rate > 0) {
         st->at_ms = (uint32_t)((uint64_t)heard * 1000u / (uint32_t)m->out_rate);
-        if (size > 0 && used > 0) {
-            st->len_ms = (uint32_t)((uint64_t)size * dec / used * 1000u / (uint32_t)m->out_rate);
+        uint32_t head = m->e_head;
+        uint32_t own = own_ms(m, size);
+        if (own > 0) {
+            st->len_ms = own;
+        } else if (size > head && used > 0) {
+            uint32_t body = size - head, bps = rest_bps(m, dec, used);
+            if (bps > 0) {
+                // what was decoded, and the bytes left at the rate they are due
+                uint32_t rest = body > used ? body - used : 0;
+                st->len_ms = (uint32_t)((uint64_t)dec * 1000u / (uint32_t)m->out_rate
+                                        + (uint64_t)rest * 1000u / bps);
+            } else {
+                st->len_ms = (uint32_t)((uint64_t)body * dec / used * 1000u
+                                        / (uint32_t)m->out_rate);
+            }
         }
     }
     st->in_bytes = LOAD(&m->in_w) - LOAD(&m->in_r);
@@ -1395,6 +1488,7 @@ static void begin(media_t *m) {
         m->e_dec = 0;
         m->e_used = 0;
         m->e_head = 0;
+        m->x_seen = 0;
     }
     m->armed_at = seek != NO_SEEK ? seek : 0;
     m->face_gen = kind == MOY_MEDIA_URL && !MOY_MEDIA_CLIENT ? m->seen : 0;
@@ -1705,6 +1799,24 @@ static int decode_one(media_t *m) {
             UNLOCK(m);
             m->skip = total;
             m->e_head = total;
+            if (m->kind == MOY_MEDIA_FILE && total > m->win_n + MOY_MEDIA_IN_BYTES) {
+                // a tag longer than what is read (a picture): the file is
+                // begun again at the tag's end, as the task's own move, so
+                // what still sounds is kept and its bytes are never read
+                LOCK(m);
+                int ours = m->gen == m->seen;
+                if (ours) {
+                    m->seek_req = total;
+                    m->seek_dec = 0;
+                    m->entry = m->cur;
+                    m->soft = 1;
+                    m->gen++;
+                }
+                UNLOCK(m);
+                if (ours) {
+                    return 1;
+                }
+            }
         }
         m->head_seen = 1;
         return 1;
@@ -1714,6 +1826,12 @@ static int decode_one(media_t *m) {
     }
     if (m->win_n < MOY_MEDIA_WIN_MIN && !last) {
         return 0;
+    }
+    if (!m->x_seen) {
+        if (!mp3_head(w, m->win_n, &m->x)) {
+            m->x.frames = 0;
+        }
+        m->x_seen = 1;
     }
     mp3dec_frame_info_t info;
 #ifdef MOY_ON_BOARD
@@ -2074,6 +2192,44 @@ static int find4(const uint8_t *b, size_t n, size_t from, const char *pat) {
     return -1;
 }
 
+// The first frame in `b` and its header's count into *h; 0 where `b` holds no
+// frame. A Xing or Info header sits in the frame's side information's place,
+// a VBRI one 32 bytes after the frame's own four.
+static int mp3_head(const uint8_t *b, size_t n, mp3_head_t *h) {
+    memset(h, 0, sizeof(*h));
+    for (size_t at = 0; at + 4 < n; at++) {
+        if (!frame_head(b + at, &h->bps, &h->hz, &h->spf)) {
+            continue;
+        }
+        h->at = (uint32_t)at;
+        int k = find4(b, n, at, "Xing");
+        if (k < 0 || (size_t)k >= at + 64) {
+            k = find4(b, n, at, "Info");
+        }
+        if (k >= 0 && (size_t)k < at + 64 && (size_t)k + 8 <= n) {
+            uint32_t flags = be32(b + k + 4);
+            size_t q = (size_t)k + 8;
+            if ((flags & 1u) && q + 4 <= n) {
+                h->frames = be32(b + q);
+                q += 4;
+            }
+            if ((flags & 2u) && q + 4 <= n) {
+                h->bytes = be32(b + q);
+                q += 4;
+            }
+            if ((flags & 4u) && q + 100 <= n) {
+                memcpy(h->table, b + q, 100);
+                h->toc = 1;
+            }
+        } else if (at + 36 + 18 <= n && memcmp(b + at + 36, "VBRI", 4) == 0) {
+            h->bytes = be32(b + at + 36 + 10);
+            h->frames = be32(b + at + 36 + 14);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 int moy_media_probe(const char *path, moy_media_probe_t *out) {
     memset(out, 0, sizeof(*out));
     uint8_t *b = moy_store_alloc(MOY_MEDIA_TAG_READ);
@@ -2089,21 +2245,11 @@ int moy_media_probe(const char *path, moy_media_probe_t *out) {
             rc = vol_read_at(path, skip, b, MOY_MEDIA_TAG_READ, &n, &size);
         }
     }
-    for (size_t at = 0; rc == 0 && at + 4 < n; at++) {
-        uint32_t bps, hz, spf;
-        if (!frame_head(b + at, &bps, &hz, &spf)) {
-            continue;
-        }
-        int k = find4(b, n, at, "Xing");
-        if (k < 0) {
-            k = find4(b, n, at, "Info");
-        }
-        if (k >= 0 && (size_t)k < at + 64 && (size_t)k + 12 <= n && (b[k + 7] & 1)) {
-            out->seconds = (uint32_t)((uint64_t)be32(b + k + 8) * spf / hz);
-        } else if (bps > 0) {
-            out->seconds = (size > skip ? size - skip : 0) / bps;
-        }
-        break;
+    mp3_head_t h;
+    if (rc == 0 && mp3_head(b, n, &h)) {
+        uint32_t body = size > skip + h.at ? size - skip - h.at : 0;
+        uint32_t ms = mp3_ms(&h, body);
+        out->seconds = ms > 0 ? ms / 1000u : (h.bps > 0 ? body / h.bps : 0);
     }
     moy_store_free(b, MOY_MEDIA_TAG_READ);
     return -rc;

@@ -453,10 +453,11 @@ def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
 
 
 # A big transient at the idle desk (#389, tools/patch_gc_solo.py): a request
-# larger than every area of the gc heap together grows an area of its own,
-# small objects made and kept while it lives go elsewhere, and once it dies a
-# collect gives its area back. The heap's areas are the PSRAM ledger's heap
-# kind. (areas before, with it, after it died); None without the ledger.
+# larger than the heap's largest gap, whatever the session before it grew,
+# grows an area of its own, small objects made and kept while it lives go
+# elsewhere, and once it dies a collect gives its area back. The heap's areas
+# are the PSRAM ledger's heap kind. (areas before, with it, after it died, its
+# bytes); None without the ledger.
 _SOLO = """
 import gc, moy_mem
 def _solo():
@@ -465,14 +466,15 @@ def _solo():
         return None
     gc.collect()
     before = moy_mem.held(kinds[0])
-    big = bytearray(before + 64 * 1024)
+    n = max(a[4] for a in gc.area_map()) + 64 * 1024
+    big = bytearray(n)
     grown = moy_mem.held(kinds[0])
     keep = [bytes(24) for _ in range(500)]
     big = None
     gc.collect()
     after = moy_mem.held(kinds[0])
     keep = None
-    return before, grown, after
+    return before, grown, after, n
 ws._g["_solo"] = _solo
 """
 
@@ -485,13 +487,13 @@ def a_big_transient_gives_its_area_back(board):
         board.pyexec("del ws._g['_solo']\nimport gc\ngc.collect()", strict=True)
     if got is None:
         pytest.skip("this board's gc heap is not the PSRAM ledger's")
-    before, grown, after = got
+    before, grown, after, big = got
     print("\nSOLO %s: gc areas %d KiB, %d with the transient, %d once it died"
           % (glass.BOARD, before // 1024, grown // 1024, after // 1024))
-    assert grown > 2 * before, "the transient did not grow the heap: %r" % (got,)
+    assert grown >= before + big, "the transient did not grow the heap: %r" % (got,)
     assert after <= before + 64 * 1024, (
         "the heap's areas held %d bytes before a %d-byte transient and %d after it died"
-        % (before, before + 64 * 1024, after))
+        % (before, big, after))
 
 
 @needs("console")
