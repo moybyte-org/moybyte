@@ -1245,8 +1245,7 @@ class _Loop:
         if self.mp.front_live():
             self.mp.front_end(self.mp.END_MENU)
         self.mp.front_ops(None, 0, 0)
-
-
+        self.ws.spine.exit()            # a module left running faults the next one's start
 
 
 @pytest.mark.parametrize("tier", ["native", "compiled", "module"])
