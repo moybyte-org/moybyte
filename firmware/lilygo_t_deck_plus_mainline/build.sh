@@ -104,6 +104,9 @@ moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
 # MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #386).
 moybyte_patch_gc_shrink_tail
+# A request of MOYBYTE_GC_SOLO_MIN or more grows an area of its own, which
+# the sweep frees once it dies (mpconfigboard.h, #389).
+moybyte_patch_gc_solo
 
 # 2d) esp_lcd tx_color no-acquire (#66), applied to the IDF tree.
 #     A continuation colour write (lcd_cmd < 0) is queue-only, but esp_lcd still

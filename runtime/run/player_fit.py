@@ -310,6 +310,10 @@ class _Refused(Exception):
     the title it is drawn under."""
 
 
+class _NoRoom(_Refused):
+    """The refusal of a cart its load has no room for with the VM up."""
+
+
 # The moy-spec format level this console implements (SPEC.md 13). A cart whose
 # `format` names a level above it was built for a newer console, and is refused
 # before any of its code runs, whatever its runtime, on the notice a compiled

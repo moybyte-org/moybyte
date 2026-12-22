@@ -668,6 +668,7 @@ class World:
             sys.modules["moy_wasm"] = None     # no engine in this build
         else:
             mw = types.ModuleType("moy_wasm")
+            mw.fit = lambda *a: None            # nothing to size
             mw.CHIP = wasm_chip
             mw.FORMAT = format_version()
             sys.modules["moy_wasm"] = mw
@@ -2571,6 +2572,30 @@ def test_a_compiled_cart_takes_its_frames_where_the_canvas_shows_them(tmp_path):
         assert len(bytes(run.frame.lut)) == 512
     finally:
         world.close()
+
+
+def test_a_load_with_no_room_beside_the_frames_scratch_goes_without_it(tmp_path):
+    """The scratch is made ahead of the load, from the same room: one that
+    leaves the load short is given back before the module opens."""
+    cart, _main = _compiled(tmp_path)
+    for free, kept in ((400_000, True), (100_000, False)):
+        world = _wasm_world()
+        try:
+            world.mod._moy_wasm.fit = lambda *a: (300_000, 40_000, free, free)
+            held = []
+            opened = world.core.wasm_open
+            world.core.wasm_open = lambda *a: held.append(
+                world.mod.CartFrame.made[-1]._scratch is not None) or opened(*a)
+            real = world.mod._cart_frame
+            world.mod.CartFrame.made = []
+            world.mod._cart_frame = lambda w, h: world.mod.CartFrame.made.append(
+                real(w, h)) or world.mod.CartFrame.made[-1]
+            ws = FakeWs(project=_CartProject(cart))
+            ws.sys_canvas = PresentingCanvas()
+            run = world.mod.WasmRun(ws, make_ns(), None)
+            assert held == [kept] and ws.run.cart_frame is run.frame
+        finally:
+            world.close()
 
 
 def test_a_canvas_without_a_palette_resolve_takes_only_direct_colour(tmp_path):

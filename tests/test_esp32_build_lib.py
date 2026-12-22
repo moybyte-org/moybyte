@@ -2568,6 +2568,45 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     assert gc_c.read_text(encoding="utf-8") == text
 
 
+
+def test_the_gc_solo_patch_lands_beside_the_growth_step_in_either_order(tmp_path):
+    """Both patch gc_try_add_heap and neither hunk touches the other's lines:
+    either order gives the same files, and a big request's area is sized
+    after the step's cap, so `needed` alone decides it."""
+    P = _tool("patch_gc_solo")
+    setup, skip = (old for f, n, old, _new in P.HUNKS if n in ("setup", "skip"))
+    texts = {"py/gc.c": setup + _GC_C_GROW_STOCK + skip,
+             "py/mpstate.h": next(old for f, _n, old, _ in P.HUNKS if f == "py/mpstate.h")}
+    tools = ROOT / "tools"
+    out = []
+    for d, order in ((tmp_path / "a", ("patch_gc_solo", "patch_gc_grow_step")),
+                     (tmp_path / "b", ("patch_gc_grow_step", "patch_gc_solo"))):
+        for rel, text in texts.items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text(text, encoding="utf-8")
+        for name in order:
+            r = subprocess.run([sys.executable, str(tools / (name + ".py")), str(d)],
+                               capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+        out.append({rel: (d / rel).read_text(encoding="utf-8") for rel in texts})
+    assert out[0] == out[1]
+    src = out[0]["py/gc.c"]
+    assert (src.index("total_heap = (size_t)(MOYBYTE_GC_GROW_MAX);")
+            < src.index("total_heap = 0;") < src.index("MIN(avail, MAX(total_heap, needed))"))
+
+
+def test_a_gc_solo_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = _gc_stock_of("patch_gc_solo")
+    texts["py/gc.c"] = texts["py/gc.c"].replace("n_free = 0;", "n_free = 0u;")
+    for rel, text in texts.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_solo.py"), str(tmp_path)],
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    for rel, text in texts.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
 # The stock lines tools/patch_gc_ledger.py anchors on: gc_try_add_heap's
 # query, its allocation and its refusal, the port's query and the port's
 # initial heap size.
@@ -3102,19 +3141,25 @@ def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
 # A patcher keyed on its marker alone skips a tree patched by its older text,
 # and the image compiles the old patch silently: the keyed patchers' marker
 # carries a digest of their hunks (tools/patch_key.py).
-def _gc_big_stock():
-    """The stock lines tools/patch_gc_big.py anchors on, from its hunks."""
-    P = _tool("patch_gc_big")
+def _gc_stock_of(name):
+    """The stock lines a keyed patcher anchors on, from its hunks."""
+    P = _tool(name)
     texts = {}
     for f, _n, old, _new in P.HUNKS:
         texts[f] = texts.get(f, "") + "/* stock */\n" + old
     return texts
 
 
+def _gc_big_stock():
+    """The stock lines tools/patch_gc_big.py anchors on, from its hunks."""
+    return _gc_stock_of("patch_gc_big")
+
+
 _KEYED = (
     ("patch_gc_ledger", lambda: _GC_LEDGER_STOCK, ("MARKER",)),
     ("patch_gc_big", _gc_big_stock, ("MARKER",)),
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
+    ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
 )
 
 

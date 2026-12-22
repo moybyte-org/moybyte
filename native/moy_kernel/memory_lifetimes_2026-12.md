@@ -253,6 +253,10 @@ in section 2 reaches inside MicroPython's first fit.
    their rate (#456).
 3. `memory_budget.md` decision 8 moves big buffers off the gc heap; each lands
    in PSRAM as BUFS, so each move is checked against assertion 3.
+4. A big request the shell does not move off the heap, a cart's or a
+   transient's, is a solo area (`tools/patch_gc_solo.py`, its docstring the
+   rule; `tests/test_gc_solo.py`): the one gc patch on this track, keyed on
+   a size, not a lifetime.
 
 If a structural gc change is ever spiked, "a lasting scope sends allocations
 to a dedicated area" fits the split heap better than a downward search

@@ -895,6 +895,18 @@ moybyte_patch_gc_shrink_tail() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_shrink_tail.py" "${MPY_DIR}" || exit 1
 }
 
+# A big request grows an area of its own. A request a collect cannot place
+# grows an area of the step, whose free tail the session's next small
+# requests fill before any collect, and one of them that lives keeps the
+# whole growth after the big object dies (#389). tools/patch_gc_solo.py gives
+# a request of MOYBYTE_GC_SOLO_MIN (mpconfigboard.h) or more an area of its
+# own size that no smaller request is placed in, which the sweep then frees
+# whole; a board that defines nothing keeps the stock growth.
+moybyte_patch_gc_solo() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_solo.py" "${MPY_DIR}" || exit 1
+}
+
 # The mark's bounds check. A split heap finds the area of every word the mark
 # scans by walking the area list, and a word that points into none (a NULL, a
 # buffer's bytes) walks all of them, so each area a grown heap adds lengthens

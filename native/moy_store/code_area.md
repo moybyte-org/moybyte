@@ -105,7 +105,9 @@ before anything opens a file:
   leaves the store mounting with every file whole and the next boot goes
   on; a file that does not fit stops the moving, and the count stops above
   what stayed (`tests/test_code_give.py` cuts the power at each of a
-  give-back's writes in turn). `moy_code.given()` says what the mount did.
+  give-back's writes in turn). `moy_code.given()` says what the mount did,
+  and the soak fills and empties a board's store and gives back on glass
+  (`tests/glass/test_soak.py`).
   It is not a format step: the layout and `store.ver` are unchanged.
 
 **Why not a fixed partition.** A table change moves every offset and needs a

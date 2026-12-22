@@ -252,4 +252,21 @@ int moy_mem_host_late_list(moy_kmem_late_row_t *out, int max, uint32_t *lost) {
     return s_late != NULL ? late_list(s_late, out, max, lost) : -1;
 }
 
+#ifdef MOY_HOST_GC_GROWS
+// THE GC HEAP'S ROOM in the boards' object model (gc_get_max_new_split,
+// py/gc.h; Makefile's UNIX_MP_R32_CFLAGS): what one growth of its split heap
+// may take. The environment's MOY_GC_ROOM in bytes, read once; none where it
+// is unset, so the heap stays the one `-X heapsize` made.
+size_t gc_get_max_new_split(void);
+size_t gc_get_max_new_split(void) {
+    static long room = -1;
+    if (room < 0) {
+        const char *s = getenv("MOY_GC_ROOM");
+        room = s != NULL ? atol(s) : 0;
+        room = room > 0 ? room : 0;
+    }
+    return (size_t)room;
+}
+#endif
+
 #endif

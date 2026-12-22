@@ -452,6 +452,53 @@ def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
     assert kept == 0, "%d bytes of the window stayed mapped after its free" % kept
 
 
+# A big transient at the idle desk (#389, tools/patch_gc_solo.py): a request
+# larger than every area of the gc heap together grows an area of its own,
+# small objects made and kept while it lives go elsewhere, and once it dies a
+# collect gives its area back. The heap's areas are the PSRAM ledger's heap
+# kind. (areas before, with it, after it died); None without the ledger.
+_SOLO = """
+import gc, moy_mem
+def _solo():
+    kinds = [k for k in range(moy_mem.KINDS) if moy_mem.kind_name(k) == "heap"]
+    if not kinds:
+        return None
+    gc.collect()
+    before = moy_mem.held(kinds[0])
+    big = bytearray(before + 64 * 1024)
+    grown = moy_mem.held(kinds[0])
+    keep = [bytes(24) for _ in range(500)]
+    big = None
+    gc.collect()
+    after = moy_mem.held(kinds[0])
+    keep = None
+    return before, grown, after
+ws._g["_solo"] = _solo
+"""
+
+
+def a_big_transient_gives_its_area_back(board):
+    board.pyexec(_SOLO, strict=True)
+    try:
+        got = board.pyval("ws._g['_solo']()", strict=True, timeout=60)
+    finally:
+        board.pyexec("del ws._g['_solo']\nimport gc\ngc.collect()", strict=True)
+    if got is None:
+        pytest.skip("this board's gc heap is not the PSRAM ledger's")
+    before, grown, after = got
+    print("\nSOLO %s: gc areas %d KiB, %d with the transient, %d once it died"
+          % (glass.BOARD, before // 1024, grown // 1024, after // 1024))
+    assert grown > 2 * before, "the transient did not grow the heap: %r" % (got,)
+    assert after <= before + 64 * 1024, (
+        "the heap's areas held %d bytes before a %d-byte transient and %d after it died"
+        % (before, before + 64 * 1024, after))
+
+
+@needs("console")
+def test_a_big_transient_gives_its_area_back(board):
+    a_big_transient_gives_its_area_back(board)
+
+
 def mem_reports_the_heap(board):
     line = board.cmd("mem", wait_for="REMOTE mem")
     assert line is not None and "live=" in line and "free=" in line, line
