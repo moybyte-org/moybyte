@@ -418,3 +418,25 @@ def test_the_tdecks_band_names_the_trackball_for_the_lists_pick(tmp_path):
     finally:
         ui_draw.input_kind(kinds[0])
         ui_draw.hint_kind(kinds[1])
+
+
+def test_the_tools_menus_rows_let_the_code_layer_go_with_the_editor(tmp_path):
+    """The menu's rows outlive the menu: they name the Code layer and find
+    it at their tap, so a handheld's Editor left takes its layer with it."""
+    import gc
+    import weakref
+    ws, drv, ed = _handheld(tmp_path, "alpha = 1\n", 0)
+    drv.ball_click()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.sysmenu.open
+    ws.sysmenu.close()
+    drv.frame(DT)
+    layer = weakref.ref(ws.code_layer)
+    rows = [r[2] for r in ws.sysmenu.items]
+    assert rows and all(not hasattr(r, "layer") for r in rows)
+    ws.home.go_home()
+    for _ in range(3):
+        drv.frame(DT)
+    gc.collect()
+    assert layer() is None, gc.get_referrers(layer())[:3]

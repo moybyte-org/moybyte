@@ -182,14 +182,20 @@ _MENU_TOOLS = (("auto", "Complete", "code", True), ("find", "Find", "search", Tr
 
 
 class _Tool:
-    """A row of the tools menu: the tool, run on its layer."""
+    """A row of the tools menu: the tool, run on the console's Code layer
+    as its tap finds it. It names the layer, never holds it: the menu's rows
+    outlive the menu, and a handheld lets the layer go with the Editor
+    (`Workstation.release_editor`)."""
 
-    def __init__(self, layer, name):
-        self.layer = layer
+    def __init__(self, ws, name):
+        self.ws = ws
         self.name = name
 
     def __call__(self):
-        self.layer._run_tool(self.name, self.layer.ws.editor)
+        ws = self.ws
+        layer = ws.built("code_layer")
+        if layer is not None and ws.editor is not None:
+            layer._run_tool(self.name, ws.editor)
 
 
 class CodeLayer(Layer):
@@ -524,7 +530,7 @@ class CodeLayer(Layer):
                 word = "Stop selecting"
             elif tool == "gutter":
                 word = "Hide line numbers" if s.gutter_on else "Show line numbers"
-            rows.append(("item", word.upper(), _Tool(self, tool), icon, word))
+            rows.append(("item", word.upper(), _Tool(ws, tool), icon, word))
         at = self.box("tools_menu") if touch else None
         if at is not None:
             at = (at[0] + at[2] // 2, at[1])
