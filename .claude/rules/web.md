@@ -109,6 +109,11 @@ nor those docs will warn you about:
   pixel for pixel; `tests/test_web_fonts.py` names the face a seed theme lost.
   A web-only tweak to what the console draws (web_boot) is a divergence that
   test reports: the page's own chrome is the only look the browser owns.
+- **The console's clock is the browser's.** The wasm port's `time.localtime`
+  is UTC, so the page says its offset from UTC in its word to the console
+  (`tz`, minutes east, said again when summer time turns it) and
+  `PageLink.keep_time` sets that as a fixed zone (`wallclock.fixed`), unless
+  Settings chose a time zone, which wins and is the only one kept.
 - **A touch page is a touch board: the page draws no control** (#466). A
   page whose pointer is a finger (`pointer:coarse`, or `?pad=1` on a laptop
   with a touch screen) declares the console's

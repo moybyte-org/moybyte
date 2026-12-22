@@ -187,3 +187,28 @@ def test_a_held_finger_s_paste_reads_the_phone_s_clipboard(tmp_path, base):
     refuses = _tagged(_code_run(tmp_path, base, "refuses", steps, _REFUSES), "REFUSES")
     assert refuses["code"][0] == first.replace(second["sel"], held["sel"], 1), refuses
     assert len(refuses["reads"]) == 1, refuses
+
+
+def _when(cond, ms=30000):
+    """`cond` over the console's state `s`: the Code tab at rest draws no
+    frame to count."""
+    return {"waitFor": "window.__moyState().then(s => !!(%s))" % cond, "timeout": ms}
+
+
+@pytest.mark.parametrize("zone", ["Asia/Kathmandu", "America/St_Johns", "Europe/Belgrade"])
+def test_the_bar_s_clock_is_the_phone_s_time(tmp_path, base, zone):
+    """The console's clock read UTC in a browser (its MicroPython's
+    `localtime` is UTC and the page said nothing of its zone). The page
+    says the browser's offset from UTC, summer time in it, and the bar
+    shows that hour."""
+    steps = [_when("s.clock"), {"wait": 1500},
+             {"js": "window.__moyState().then(s => { var d = new Date(), m = d.getHours() * 60 + "
+                    "d.getMinutes(); return 'CLOCK ' + JSON.stringify({clock: s.clock, min: m, "
+                    "off: -d.getTimezoneOffset()}); })"}]
+    _out, js = web_e2e.run(tmp_path, "clock", "?dev=1", steps, base, tmp_path / "chrome_clock",
+                           device=PHONE_P, boot_ms=30000, timezone=zone)
+    got = _tagged(js, "CLOCK")
+    assert got["off"] % 60 or zone == "Europe/Belgrade", ("a zone off the hour", got)
+    h, m = got["clock"].split(":")
+    shown = int(h) * 60 + int(m)
+    assert (got["min"] - shown) % 1440 <= 1, (zone, got)

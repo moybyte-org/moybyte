@@ -660,6 +660,13 @@ function asApp(){return navigator.standalone===true||!!(window.matchMedia&&
 (matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches));}
 send({type:"page",fs:false,canfs:fsCan(),ios:IOS,app:asApp(),
 host:location.hostname,fast:window.moyFast?(location.protocol==="https:"?2:1):0});
+// THE CLOCK. The console's clock is the browser's: the page says how many
+// minutes east of UTC its browser stands now, at the start and again when
+// that moves (summer time's turn, a traveller's new zone), looked at each
+// half minute. A zone chosen in the console's Settings keeps the console's.
+var TZ=null;
+function tzSay(){var z=-new Date().getTimezoneOffset();if(z!==TZ){TZ=z;send({type:"page",tz:z});}}
+tzSay();setInterval(tzSay,30000);
 // THE ASKS (page_link.py): what the console's rows ask of the browser. A
 // download, Play on the console, going to where the console moved and what
 // the next start keeps (THE START) go at once. A browser grants full screen,

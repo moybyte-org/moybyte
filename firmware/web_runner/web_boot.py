@@ -1597,6 +1597,7 @@ def state_json():
     st["card"] = {"verb": cf.verb, "title": cf.title,
                   "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None
     st["input"] = _input_state(_S["ws"])
+    st["clock"] = _S["ws"].bar_layer.clock_text()
     st["wifi_panel"] = _wifi_panel(_S["ws"])
     ws = _S["ws"]
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None

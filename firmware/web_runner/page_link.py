@@ -37,6 +37,8 @@ next read says there is no microphone."""
 
 import binascii
 
+import wallclock as _wc
+
 try:
     import moy_mic as _MIC
 except ImportError:  # a console whose image has no audio: no microphone
@@ -87,6 +89,7 @@ class PageLink:
         self.app = False            # it runs as a home-screen app
         self.ios = False            # ...on an iPhone or an iPad
         self.host = ""              # the host it was opened at
+        self.zone = None            # its browser's minutes east of UTC now, by its word
         self.fast = 0               # 1 its board has the fast console (https), 2 this page is it
         self.kept = ""              # where the page keeps the carts, its sentence
         self.gen = 0                # moves with each word above: Settings reads them again
@@ -187,11 +190,20 @@ class PageLink:
         asks, self._asks = self._asks, []
         return asks
 
+    def keep_time(self, ws):
+        """The console's clock in the browser's time zone, as the page last
+        said it (`tz`: minutes east of UTC now, said again when its summer
+        time turns), where no zone was chosen in Settings (`tz` kept: that
+        choice is the console's, and a board's page shows the board's)."""
+        if self.zone is not None and ws.system.get("tz") is None:
+            ws.toggles.set_time_zone(_wc.fixed(self.zone), persist=False)
+
     def heard(self, ws, ev):
         """The page's `page` event: `fs` whether it is full screen, `canfs`
         whether its browser has full screen (an iPhone's Safari's has
         none), `app` whether it runs as a home-screen app, `ios` whether on
-        an iPhone or an iPad, `host` the host it was opened at, `fast`
+        an iPhone or an iPad, `host` the host it was opened at, `tz` its
+        browser's minutes east of UTC now (`keep_time`), `fast`
         whether its board has the fast console (2: this page is it), `kept`
         where it keeps the carts, `say` a notice ([title, sub, kind, ms]:
         ms how long it stays up, the notice's own time where absent; 0 takes
@@ -211,6 +223,9 @@ class PageLink:
             self.ios = bool(ev["ios"])
         if "host" in ev:
             self.host = str(ev["host"] or "")
+        if "tz" in ev:
+            self.zone = int(ev["tz"])
+            self.keep_time(ws)
         if "fast" in ev:
             self.fast = int(ev["fast"] or 0)
         if "kept" in ev:
