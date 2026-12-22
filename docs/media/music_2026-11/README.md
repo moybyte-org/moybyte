@@ -119,7 +119,7 @@ the tool draws whatever the toolkit does not do yet.
   - W S (up and down) set the volume.
   - A D, left and right (the trackball's, a pad's d-pad) seek a file
     `SEEK_STEP` seconds (`runtime/apps/music_app.py`); a station has none.
-    A tap on the file's bar seeks to where it lands. A file's strip names
+    A tap or a drag on the file's bar seeks to where it lands. A file's strip names
     Seek before the step's pair, which is the one dropped where the strip
     does not fit (the T-Deck's).
   - Back leaves.
@@ -229,9 +229,10 @@ as they are. Three things change:
 The build (`runtime/apps/music_app.py`, cart `system_carts/moybyte.music.moy`)
 is a `uitree` page the C engine lays out, the renders' design kept (owner,
 2026-11-22: a moved surface keeps every element it showed). What plays (the
-art, the equalizer, the pulse, LIVE, a file's bar and the volume meter) is
-drawn in `ui.canvas` nodes; the rest are the engine's nodes in its look. It
-differs from the renders in these places:
+art, the equalizer, the pulse, LIVE) is drawn in `ui.canvas` nodes; the
+rest are the engine's nodes in its look, a file's bar and the volume meter
+its sliders (`look="seek"`, `look="blocks"`). It differs from the renders in
+these places:
 - Its process kind is `jukebox`: `music` is the Editor's Music tab.
 - A row is the engine's link row: its chevron at the right end, the focus
   its mark. The state glyph of the row that plays is the theme's icon
@@ -239,6 +240,13 @@ differs from the renders in these places:
   tag beside its length.
 - The volume meter changes by a tap or by its − and + buttons. It takes no
   ← → of its own.
+- A file's bar is a row of its own under Now playing's head, across the
+  page: the time played at its left end, its length at its right, where
+  the renders drew it in the head before "1:12 / 3:41". A station keeps the
+  row's place empty, so the transport stands where it does for a file.
+- On the desk the same bar runs across the window's foot, over the card,
+  while a file plays, and a press on the card's head opens Now playing
+  (owner, 2026-12-22).
 - Now playing opens with the main button focused; Enter is the focused
   button's. , and . step, W S (↑ ↓) the volume, A D (← →) seek a file, M
   goes back to the list.

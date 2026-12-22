@@ -351,6 +351,40 @@ def test_back_on_the_desk_minimises_the_window(tmp_path, face):
     assert ws.spine.open_app(app) and not ws.wm.windows["jukebox"].minimized
 
 
+def test_the_desks_card_has_the_files_bar_and_a_tap_on_it_opens_now_playing(tmp_path, face):
+    """While a file plays, the desk window's foot holds its bar over the
+    card: a tap along it seeks to that share of the file. A station has no
+    bar. A tap on the card's head opens Now playing."""
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)     # the P4: a desk
+    app = _app(ws)
+    ws.home.open_desk()
+    ws.spine.open_app(app)
+    M.STREAM.play("radio", GROOVE[0], GROOVE[2])
+    _settle(ws)
+    assert app.page_host().box("pos") is None, "a station has no place"
+    M.STREAM.play("song", "Tone", str(TONE))
+    face.n.update(at=60, len=200)
+    M.STREAM.poll()
+    _settle(ws)
+    drv = make_drv(ws)
+    ox, oy = ws.wm.windows["jukebox"].content_rect()[:2]
+    x, y, w, h = app.page_host().box("pos")
+    bx, by, bw, bh = app.page_host().box("back_one")      # the card's first button, after its head
+    vx, _vy, vw, _vh = app.page_host().box("harder")        # ...and its last
+    assert y + h <= by and x < bx and x + w >= vx + vw, "the bar runs over the card, across the foot"
+    drv.touch(ox + x + w // 2, oy + y + h // 2)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    _frames(drv, 2)
+    assert face.seeks and 90 <= face.seeks[-1] <= 110
+    assert app.state().view != "now"
+    drv.touch(ox + (x + bx) // 2, oy + by + bh // 2)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    _frames(drv, 2)
+    assert app.state().view == "now"
+
+
 def test_a_song_whose_name_is_cut_keeps_its_length(tmp_path, face):
     """A song's name longer than its row is cut, and the row still shows
     the song's length at its end: the pixels follow the length."""
@@ -449,8 +483,8 @@ def test_a_files_place_reaches_the_card():
 
 def test_left_and_right_seek_a_file_and_a_tap_on_its_bar_seeks_along_it(tmp_path, face):
     """Now playing's keys seek a file SEEK_STEP seconds a press, right
-    and left, and a tap at the end of the bar in its head seeks near the
-    end; a station has no place to seek."""
+    and left, and a tap near the end of its bar seeks near the end; a
+    station has no bar and no place to seek."""
     ws = build_ws(tmp_path)
     app = _app(ws)
     ws.spine.open_app(app)
@@ -467,14 +501,15 @@ def test_left_and_right_seek_a_file_and_a_tap_on_its_bar_seeks_along_it(tmp_path
     drv.press("left")
     _frames(drv)
     assert face.seeks == [60 + M.SEEK_STEP, 60]
-    x, y, w, h, fs = M._DRAWN["head"]
-    tx = h + 12 * fs
-    drv.touch(x + tx + M._bar_w(w - tx, fs) - 2, y + 64 * fs)
+    x, y, w, h = app.page_host().box("pos")
+    drv.touch(x + w * 9 // 10, y + h // 2)
     drv.frame(1 / 30)
     drv.touch_up()
     _frames(drv, 2)
     tapped = face.seeks[-1]
-    assert len(face.seeks) == 3 and tapped >= 180 and M.STREAM.card["at"] == tapped
+    assert len(face.seeks) == 3 and 170 <= tapped < 200 and M.STREAM.card["at"] == tapped
+    assert app.state().pos == tapped * M.POS_STEPS // 200, "the bar stands where it was put"
+    assert (app.state().played, app.state().length) == (M._clock(tapped), "3:20")
     M.STREAM.play("radio", GROOVE[0], GROOVE[2])    # a station has no place to seek
     _settle(ws)
     drv.press("right")

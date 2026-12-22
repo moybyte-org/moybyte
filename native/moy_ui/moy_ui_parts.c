@@ -650,6 +650,20 @@ static int num_w(const pf_t *f, int32_t v, int sc) {
     return tw(f, (const uint8_t *)t, (size_t)n, sc);
 }
 
+// A seek bar's two texts (a slider's steps 3): its label's up to a tab at the
+// track's start, the rest at its end.
+static void seek_ends(moy_ui_span_t label, moy_ui_span_t *a, moy_ui_span_t *z) {
+    size_t i = 0;
+    while (i < label.n && label.p[i] != '\t') {
+        i++;
+    }
+    *a = (moy_ui_span_t){label.p, i};
+    *z = (moy_ui_span_t){label.p + i, 0};
+    if (i < label.n) {
+        *z = (moy_ui_span_t){label.p + i + 1, label.n - i - 1};
+    }
+}
+
 static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind, vgeo_t *g) {
     g->right = b.x + b.w - pad_of(d, r);
     g->gap = pm(d, MOY_UI_M_VALUE_ROW_SEG, 1);
@@ -681,7 +695,7 @@ static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind,
         }
     }
     int tw_ = pm(d, MOY_UI_M_VALUE_ROW_TRACK, 1);
-    if ((kind == MOY_UI_V_SLIDER && r->steps != 2) || kind == MOY_UI_V_PROGRESS) {
+    if ((kind == MOY_UI_V_SLIDER && r->steps < 2) || kind == MOY_UI_V_PROGRESS) {
         // a row too narrow for its label, its value and the whole track:
         // the track gives way, to 24 units of the scale at least
         pf_t fl = font_of(d, MOY_UI_FONT_UI), fv = font_of(d, MOY_UI_FONT_CAPTION);
@@ -712,6 +726,21 @@ static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind,
                  tw(&fl, r->label.p, r->label.n, tscale(d->s)) + gap;
             x1 = g->right;
         }
+        g->track.x = (int16_t)x0;
+        g->track.w = (int16_t)(x1 > x0 ? x1 - x0 : 0);
+    }
+    if (kind == MOY_UI_V_SLIDER && r->steps == 3) {
+        // a seek bar: the track across the row between its two texts, each
+        // end keeping the wider one's room, so the track stands centred and
+        // still while the texts count
+        pf_t fv = font_of(d, MOY_UI_FONT_CAPTION);
+        int gap = pm(d, MOY_UI_M_VALUE_ROW_GAP, 1), sc = tscale(d->s), pad = pad_of(d, r);
+        moy_ui_span_t a, z;
+        seek_ends(r->label, &a, &z);
+        int wa = tw(&fv, a.p, a.n, sc), wz = tw(&fv, z.p, z.n, sc);
+        int end = wa > wz ? wa : wz;
+        end = end ? end + gap : 4 * d->fs;      // none: room for the knob's half
+        int x0 = b.x + pad + end, x1 = b.x + b.w - pad - end;
         g->track.x = (int16_t)x0;
         g->track.w = (int16_t)(x1 > x0 ? x1 - x0 : 0);
     }
@@ -868,7 +897,7 @@ int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const m
     open_pd(s, &d, r->fs, r->desk);
     vgeo_t g;
     geo(&d, b, r, kind, &g);
-    if (kind == MOY_UI_V_SLIDER && r->steps) {
+    if (kind == MOY_UI_V_SLIDER && (r->steps == 1 || r->steps == 2)) {
         int pitch, x0 = step_geo(&d, &g, r, &pitch);
         int32_t v = x < x0 ? r->lo : r->lo + 1 + (x - x0) / pitch;
         return v > r->hi ? r->hi : v;
@@ -1338,7 +1367,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             // then it is the track's outline
             int hollow = !apart(base, val_c);
             int span = r->hi > r->lo ? r->hi - r->lo : 1;
-            if (kind == MOY_UI_V_SLIDER && r->steps) {
+            if (kind == MOY_UI_V_SLIDER && (r->steps == 1 || r->steps == 2)) {
                 int pitch, x0 = step_geo(&d, &g, r, &pitch);
                 int sw = pitch - 2 * d.fs, sh = 8 * d.fs, sy = b.y + (b.h - sh) / 2;
                 uint16_t on = (flags & MOY_UI_F_DISABLED) ? cdim : val_c;
@@ -1371,6 +1400,16 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                       dk ? cink : val_c, 0, 0);
             } else {
                 kw = 0;
+            }
+            if (kind == MOY_UI_V_SLIDER && r->steps == 3) {
+                // a seek bar: no number; its texts at the track's two ends
+                // in the value's face, the row's own label not drawn
+                moy_ui_span_t a, z;
+                seek_ends(r->label, &a, &z);
+                text(&d, &fv, a.p, a.n, b.x + pad, b.y, b.h, cdim, sc);
+                text(&d, &fv, z.p, z.n, b.x + b.w - pad - tw(&fv, z.p, z.n, sc), b.y, b.h, cdim,
+                     sc);
+                return MOY_UI_OK;
             }
             char num[12];
             int n = 0;

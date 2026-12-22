@@ -4370,7 +4370,7 @@ int32_t moy_ui_api_slider(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         hi = t;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, o->steps == 3 ? MOY_UI_SEEK_ROW * c->fs : vrow_h(c), &stacked);
     uint32_t id = mua_id_of(c, o, label);
     int st = mua_vrow_stop(c, id, b, STOP_KEEP_LR, o, label);
     if ((st & MOY_UI_ST_FOCUS) && c->step_x) {
@@ -4380,7 +4380,7 @@ int32_t moy_ui_api_slider(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     mua_vrow_init(c, &r, label);
     r.lo = lo;
     r.hi = hi;
-    r.steps = o->steps == 1 || o->steps == 2 ? o->steps : 0;
+    r.steps = o->steps >= 1 && o->steps <= 3 ? o->steps : 0;
     int p = c->in[MOY_UI_IN_PTR];
     if (o->disabled != 1 && c->press == id && c->gesture == 3 && (p & MOY_UI_P_LIVE)
         && (p & MOY_UI_P_HELD) && b.w > 0) {
