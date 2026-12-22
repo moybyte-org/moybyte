@@ -4320,7 +4320,19 @@ def test_the_board_serves_its_web_console(board):
             assert r.status == 200, r.status
         assert b"<" in body, body[:80]
     finally:
-        board.pyval("ws.webhost.serving and ws.web.toggle() or 1", timeout=20)
+        _web_off(board)
+
+
+def _web_off(board):
+    """The browser console off and its radio let go: the host keeps both for
+    its goodbye (moy_net.h's MOY_WEB_CLOSING_MS, 5 s), so a page can say why.
+    Stopped, never toggled: a toggle would start a host that died under the
+    screen."""
+    board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+    end = time.monotonic() + 12.0
+    while ("web" in (board.state(keys=("wifi_held",)).get("wifi_held") or ())
+           and time.monotonic() < end):
+        board.drain(0.5)
 
 
 def _skip_served_off(board, why):
@@ -4332,8 +4344,7 @@ def _skip_served_off(board, why):
     with the console off its desk, and the suite shares ONE board in file
     order: every later test read a board not where it boots. The finally at
     the bottom does this for the paths that reach it."""
-    board.cmd("py ws.web.stop(); print('WEBOFF')",
-              wait_for="WEBOFF", timeout=8.0)
+    _web_off(board)
     # A push that reached the board leaves its handler rescanning the store,
     # and on this board's TF card that is a minute during which nothing
     # answers. Skip only once the console is answering again, or the next
@@ -4433,11 +4444,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             wait_for="GONE=", timeout=8.0)
         assert line is not None and "GONE=True" in line, line
     finally:
-        # Leave the board as found: the host stopped and the switch off.
-        # stop, not toggle -- a toggle would START a host that died under
-        # the screen (the reason the verb exists).
-        board.cmd("py ws.web.stop(); print('WEBOFF')",
-                  wait_for="WEBOFF", timeout=8.0)
+        _web_off(board)
 
 
 # THE TWO WRITERS (runtime/system/open_guard.py): a cart open on one side is
@@ -4523,7 +4530,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
             if board.state().get("desk") is False:
                 board.pyexec("ws.home.open_desk()")
         finally:
-            board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+            _web_off(board)
             board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
     page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
     assert page["edited"].startswith("editing "), page

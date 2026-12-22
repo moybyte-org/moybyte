@@ -177,11 +177,12 @@ def _found(board):
 
 @pytest.fixture(autouse=True)
 def left_as_found(request):
-    """A check on the console leaves the radio's holders and the desk's
-    stack as it found them: the suite shares one board, and a check that
-    left the browser console holding the radio failed every later check
-    that read it. The check that leaked fails at its teardown, naming what
-    it left; the next check is held to what it finds. The start probe goes
+    """A check on the console leaves no holder of the radio and no window or
+    run that it did not find (`on_glass.left_over`): the suite shares one
+    board, and a check that left the browser console holding the radio
+    failed every later check that read it. The check that leaked fails at
+    its teardown, naming what it left; the next check is held to what it
+    finds. The start probe goes
     without: a state read leaves garbage its heap line would count."""
     if ("board" not in request.fixturenames
             or request.node.name == "test_perf_start_probe"):
@@ -191,11 +192,11 @@ def left_as_found(request):
     before = _found(b)
     yield
     after = _found(b)
-    moved = ["%s %r (found %r)" % (k, after[k], before[k]) for k in FOUND
-             if after[k] != before[k]]
-    if moved:
-        pytest.fail("%s left the console other than it found it: %s"
-                    % (request.node.name, "; ".join(moved)), pytrace=False)
+    left = ["%s %r (found %r)" % (k, more, before[k]) for k, more in
+            ((k, on_glass.left_over(before[k], after[k])) for k in FOUND) if more]
+    if left:
+        pytest.fail("%s left on the console: %s"
+                    % (request.node.name, "; ".join(left)), pytrace=False)
 
 
 CARD_OFF = "the card is turned off in Settings"
