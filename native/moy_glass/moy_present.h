@@ -65,14 +65,14 @@ int moy_banded_last(const moy_banded_t *b);
 // before it is drawn into again. A show takes effect at the panel's next
 // refresh, so with three the buffer the next frame draws into is never the one
 // on glass: a queued window stamp that has landed is shown before the next
-// frame draws (the loop's `landed` stage), or after a drag frame's restore
-// (`show_landed`, asked by the WM), or, landing later still, when that frame
-// flushes, a whole frame before the buffer it leaves is drawn into; when every
-// other buffer still holds a queued show they are fenced and shown; and the
-// pre-frame hook waits out the refresh that takes the drawn-into buffer off
-// glass (the panel's refresh count, `refreshes`). With two the
-// deferred frame is shown at the loop's pre-frame hook (present_pending); with
-// one, present is the cache writeback alone.
+// frame draws (the loop's `landed` stage), or before or after a drag frame's
+// restore (`show_landed`, asked by the WM at both), or, landing later still,
+// when that frame flushes, a whole frame before the buffer it leaves is drawn
+// into; when every other buffer still holds a queued show they are fenced and
+// shown; and the pre-frame hook waits out the refresh that takes the
+// drawn-into buffer off glass (the panel's refresh count, `refreshes`). With
+// two the deferred frame is shown at the loop's pre-frame hook
+// (present_pending); with one, present is the cache writeback alone.
 
 // The async-overlap meters, in order: every DSI compositor returns
 // THIS field set from `overlap_stats()`, whatever its path does internally.
