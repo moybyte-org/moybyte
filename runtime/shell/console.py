@@ -1342,7 +1342,7 @@ class Workstation:
         self._theme_config_layer = None
         # The task manager (runtime/system/tasks_ui.py): the running set and
         # the services, their CPU and memory, Switch to and Close.
-        self._tasks_return = None     # the kind a handheld's task manager goes back to
+        self._tasks_return = None     # the kind a task manager on top goes back to
         # The system APPS are constructed AND registered below, from the
         # declarations (`_init_apps`) -- Paint's indexed document + reflowing
         # chrome, Storybook's compiling decks, Files' user-files gallery and
@@ -2074,8 +2074,10 @@ class Workstation:
 
     def open_tasks(self):
         """The task manager (runtime/system/tasks_ui.py): from the system
-        menu and a held console key. On a handheld it goes on top, holding
-        a front game while it shows; on the desk it is a window. Opened while
+        menu and a held console key. Where no desk shows (a handheld, a desk
+        board in console mode) it goes on top, holding a front game while it
+        shows, and back where it was opened from; on the desk it is a
+        window. Opened while
         a notification's banner is up, it takes the banner down and opens on
         the Notifications tab with that one current."""
         self.close_popover()
@@ -2101,7 +2103,7 @@ class Workstation:
             layer.open(note)
             pl = self.run.player
             layer.held = False
-            if self.procs.handheld():
+            if not self.wm.desk_open():
                 self._tasks_return = self.wm.top_kind()
                 if self.wm.top_is_player() and not pl.pace.paused \
                         and self.cart_error is None:
@@ -2139,11 +2141,11 @@ class Workstation:
         run's) shown and given the keys."""
         procs = self.procs
         p = procs.by_key.get(key)
+        if p is None and not self.wm.desk_open():
+            self.close_tasks()          # the front run, under a task manager on top
+            return
         if procs.handheld():
             layer = self.tasks_layer
-            if p is None:
-                self.close_tasks()
-                return
             if layer.held:
                 layer.held = False
                 self.run.player.pace.resume()
@@ -2175,6 +2177,11 @@ class Workstation:
                 self._tasks_return = self.wm.root_kind()
             procs.gen += 1
             return
+        if not self.wm.desk_open():
+            # console mode on a desk board: the game's exit goes back where
+            # it was launched from, the task manager over it gone with it
+            self.tasks_layer.held = False
+            self._tasks_return = None
         _ck = getattr(self.wm, "close_window_kind", None)
         if _ck is not None:
             _ck("desktop")
