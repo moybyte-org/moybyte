@@ -13,7 +13,7 @@
      is input (pointer, touches, keyboard, a held gamepad), the
      AudioWorklet PCM ring, and layout. build.sh concatenates this with
      page_tail.js (the worker transport + loader) into dist/index.html. -->
-<meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-visual">
 <!-- The home-screen app (tools/web_app.py writes the manifest and the icons
      beside the page): an iPhone's Safari has no element full screen, and the
      page saved to its Home Screen opens with no browser bars. -->
@@ -57,7 +57,12 @@ html.iosfs{--sa-t:max(env(safe-area-inset-top,0px),50px)}
    stays selectable everywhere. */
 @media (pointer:coarse){body{-webkit-user-select:none;user-select:none;
 -webkit-touch-callout:none}
-#crash{-webkit-user-select:text;user-select:text}}
+#kbin,#crash{-webkit-user-select:text;user-select:text}}
+/* #kbin is what the phone's keyboard types into (THE PHONE'S KEYBOARD): a
+   pixel at the viewport's origin, so no browser pans or zooms to it (16px:
+   iOS zooms to a smaller field), and nobody sees it. */
+#kbin{position:fixed;top:0;left:0;width:1px;height:1px;padding:0;margin:0;border:0;outline:0;
+opacity:0;font-size:16px;background:transparent;color:transparent;caret-color:transparent;pointer-events:none}
 /* The page never zooms: no pinch, no double tap; the canvas takes every
    touch as the console's, with no selection, callout or tap flash on any
    pointer; and the page never rubber-bands or pulls to refresh. */
@@ -114,6 +119,7 @@ white-space:pre;pointer-events:none}</style></head><body>
 <pre id=crash></pre>
 <input id=pick type=file hidden>
 <canvas id=cv width=320 height=240 tabindex=0></canvas>
+<input id=kbin type=text autocapitalize=off autocomplete=off autocorrect=off spellcheck=false aria-hidden=true tabindex=-1>
 <div id=pin><div class=card><h2 id=pinh>pair this browser</h2>
 <p id=pinp>Scan the code on the console's Browser console screen, or type the
 console's password.</p>
@@ -285,7 +291,9 @@ function insets(){var c=getComputedStyle(document.body);
 return [parseFloat(c.paddingTop)||0,parseFloat(c.paddingRight)||0,
 parseFloat(c.paddingBottom)||0,parseFloat(c.paddingLeft)||0];}
 function room(){var vv=window.visualViewport,sa=insets();
-var iw=(vv?vv.width:window.innerWidth)-sa[1]-sa[3],ih=(vv?vv.height:window.innerHeight)-sa[0]-sa[2];
+// (the phone's keyboard shrinks the visual viewport: the room is what it was, THE PHONE'S KEYBOARD)
+var kb=KB&&(KB.closing||document.activeElement===kbInp);
+var iw=(vv?vv.width:window.innerWidth)-sa[1]-sa[3],ih=(vv&&!kb?vv.height:window.innerHeight)-sa[0]-sa[2];
 var used=0;
 for(var k=document.body.firstElementChild;k;k=k.nextElementSibling){
 if(k===cv||k.tagName==="SCRIPT"||k.tagName==="INPUT")continue;
@@ -547,7 +555,7 @@ var s=Math.round(Math.max(e.width||0,e.height||0));v.s=s>1?s:0;}
 if(t==="tdown"){v.mods=kmods(e);if(e.pointerType==="pen")v.pen=1;}
 var l=q.length&&q[q.length-1];
 if(t==="tmove"&&l&&l.type==="tmove"&&l.id===v.id){v.s=Math.max(v.s,l.s);q[q.length-1]=v;}else send(v);}
-cv.addEventListener("pointerdown",function(e){cv.focus();
+cv.addEventListener("pointerdown",function(e){if(document.activeElement!==kbInp)cv.focus();
 var p=xy(e.clientX,e.clientY);
 if(e.button===1){mid=true;cv.setPointerCapture(e.pointerId);send({type:"mdown",x:p.x,y:p.y});e.preventDefault();return;}
 if(e.button===2){rgt=true;send({type:"rdown",x:p.x,y:p.y});e.preventDefault();return;}
@@ -819,6 +827,108 @@ var p=got&&Date.now()-got.t<PASTE_TAP_MS?got.p:clipRead();if(!p){own();return;}
 p.then(function(t){if(t)send({type:"paste",text:t.slice(0,PASTE_MAX)});else own();},own);}
 function clipOut(t){window.__moyClip=t;
 try{navigator.clipboard.writeText(t).then(function(){window.__moyClipped=t;},function(){});}catch(e){}}
+// THE PHONE'S KEYBOARD (console_osk.py, THE PHONE'S OWN KEYBOARD; owner,
+// 2026-12-22). A finger's page brings the phone's own keyboard for the
+// console's typing, and the console docks its keyboard's room under it: the
+// keyboard lies over the page's foot, the page says what it covers, and
+// nothing here resizes (the viewport's `interactive-widget=resizes-visual`
+// keeps the layout as it was, and `room` holds the glass while it is up).
+// - A frame's `keys` (the worker's "keys" message, PageLink.keys) says the
+//   console types by a finger: [ask, kind, enter, x, y, w, h]. #kbin, a text
+//   input nobody sees, takes the focus for it, and the phone's keyboard
+//   opens on it.
+// - A browser opens its keyboard from a focus() inside a tap's own handler.
+//   Chrome also allows one while the last tap's user activation lasts, so
+//   the keys asked for by a tap (a field tapped, a tab opened) open from the
+//   message. Where that brings nothing (iOS Safari; a page nobody tapped),
+//   the page says so (`kb:-2`) and the console shows its own keys
+//   meanwhile; a tap in the frame's rect, where a tap means typing, then
+//   focuses inside its own handler.
+// - What it covers is read off the visual viewport, the one thing a page
+//   on plain http is told (navigator.virtualKeyboard needs https), and said
+//   in the glass's rows (`kb`) before the console draws anything over it.
+//   The person closing it (Android's back, iOS's Done) is said as `kb:-1`:
+//   the console's keyboard's Hide.
+// - Typing is read by DIFFING #kbin's value against what it was: a soft
+//   keyboard sends compositions, not keys (keyCode 229), and a correction,
+//   a swiped word or a held Backspace is some characters taken back and
+//   some text (`typed`). A space kept ahead of the text gives Backspace
+//   something to take when nothing is typed yet. The console types ASCII:
+//   an accented letter goes as its letter and anything else is left out,
+//   counted the same way when taken back.
+// - `kind` sets what the phone's keyboard does: no correction, capitals or
+//   suggestions for code, a secret and a number (which gets the digits),
+//   all three for prose; `enter` names its Enter key.
+// - A key with a `code` is a physical keyboard's: the canvas takes the keys
+//   from it on (kDown), and the console puts both keyboards away.
+var kbInp=document.getElementById("kbin"),KBK=null,KB_MISS_MS=900;
+var KB={v:" ",up:-1,comp:false,ours:false,due:0,async:!IOS,mode:"",closing:false,ent:0};
+var KB_KIND={code:["off","off","false","text"],secret:["off","off","false","text"],
+text:["sentences","on","true","text"],number:["off","off","false","numeric"],url:["off","off","false","url"]};
+function kbAsc(s){try{s=s.normalize("NFD");}catch(e){}var o="";
+for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);if(c===10||c===13||(c>=32&&c<=126))o+=s.charAt(i);}return o;}
+function kbReset(keep){var t=keep?kbInp.value.slice(-24):"";kbInp.value=KB.v=" "+t;
+try{kbInp.setSelectionRange(t.length+1,t.length+1);}catch(e){}}
+function kbDiff(){var v=kbInp.value,o=KB.v,i=0,n=Math.min(v.length,o.length);
+while(i<n&&v.charCodeAt(i)===o.charCodeAt(i))i++;
+if(i>0&&(o.charCodeAt(i-1)&0xFC00)===0xD800)i--;            // (never inside a surrogate pair)
+var bs=kbAsc(o.slice(i)).length,s=kbAsc(v.slice(i));KB.v=v;
+if(bs||s)send({type:"page",typed:[bs,s]});
+if(!KB.comp){if(v.length<1)kbReset(false);else if(v.length>64)kbReset(true);}}
+function kbAttrs(){var k=KBK;if(!k)return;var a=KB_KIND[k[1]]||KB_KIND.code,m=k[1]+" "+k[2];
+if(m===KB.mode)return;var again=KB.mode&&document.activeElement===kbInp&&KB.up>=0;KB.mode=m;
+kbInp.setAttribute("autocapitalize",a[0]);kbInp.setAttribute("autocorrect",a[1]);
+kbInp.setAttribute("spellcheck",a[2]);kbInp.setAttribute("inputmode",a[3]);
+kbInp.setAttribute("enterkeyhint",k[2]);
+// a keyboard takes its new kind at a focus
+if(again){KB.ours=true;kbInp.blur();kbInp.focus({preventScroll:true});KB.ours=false;}}
+// What the phone's keyboard covers of the canvas, in its rows; -1 while it is down.
+function kbGeom(){var vv=window.visualViewport;if(!vv)return -1;
+var bot=vv.offsetTop+vv.height;if(window.innerHeight-bot<90)return -1;   // (a browser's own bars are less)
+var r=cv.getBoundingClientRect();return Math.max(0,Math.ceil((r.bottom-bot)*H/r.height));}
+function kbSay(){var on=document.activeElement===kbInp,h=on?kbGeom():-1;
+if(KB.closing&&kbGeom()<0){KB.closing=false;glassSoon();}
+if(h>=0){clearTimeout(KB.due);if(h!==KB.up){KB.up=h;send({type:"page",kb:h});}}
+else if(KB.up>=0){KB.up=-1;send({type:"page",kb:KB.ours?-3:-1});}}
+function kbOpen(tap){KB.ours=true;if(document.activeElement===kbInp)kbInp.blur();KB.ours=false;
+kbAttrs();kbReset(false);kbInp.focus({preventScroll:true});clearTimeout(KB.due);
+KB.due=setTimeout(function(){if(KBK&&KBK[0]&&KB.up<0){if(!tap)KB.async=false;send({type:"page",kb:-2});}},KB_MISS_MS);}
+function kbClose(){clearTimeout(KB.due);if(document.activeElement===kbInp){KB.ours=true;kbInp.blur();KB.ours=false;
+cv.focus({preventScroll:true});}if(KB.up>=0){KB.up=-1;send({type:"page",kb:-3});}}
+function kbKeys(k){var was=KBK&&KBK[0];KBK=k;window.__moyKeys=k;
+if(!k||!k[0]){kbClose();return;}
+kbAttrs();if(document.activeElement===kbInp||was)return;
+if(KB.async)kbOpen(false);else send({type:"page",kb:-2});}
+function kbTap(cX,cY){var k=KBK;if(!k)return;var on=document.activeElement===kbInp;
+if(on&&!KB.comp)kbReset(false);                      // the caret may stand elsewhere now
+if(on&&KB.up>=0)return;var p=xy(cX,cY);
+if(p.x<k[3]||p.y<k[4]||p.x>=k[3]+k[5]||p.y>=k[4]+k[6])return;kbOpen(true);}
+cv.addEventListener("touchend",function(e){var t=e.changedTouches&&e.changedTouches[0];
+if(t)kbTap(t.clientX,t.clientY);});
+cv.addEventListener("pointerup",function(e){if(e.pointerType==="pen")kbTap(e.clientX,e.clientY);});
+kbReset(false);
+kbInp.addEventListener("compositionstart",function(){KB.comp=true;});
+kbInp.addEventListener("compositionend",function(){KB.comp=false;kbDiff();});
+kbInp.addEventListener("input",kbDiff);
+function kbEnter(){var t=Date.now();if(t-KB.ent<80)return;KB.ent=t;send({type:"page",typed:[0,"\n"]});
+if(!KB.comp)kbReset(false);}
+kbInp.addEventListener("beforeinput",function(e){
+if(e.inputType==="insertLineBreak"||e.inputType==="insertParagraph"){kbEnter();e.preventDefault();}});
+kbInp.addEventListener("keydown",function(e){var k=e.key;
+if(e.code&&e.code!=="Unidentified"&&e.keyCode!==229){kbClose();kDown(e);e.preventDefault();return;}
+if(k==="Enter"){kbEnter();e.preventDefault();}});
+kbInp.addEventListener("blur",function(){KB.closing=true;setTimeout(function(){KB.closing=false;glassSoon();},1200);
+if(!KB.ours&&KB.up>=0){KB.up=-1;send({type:"page",kb:-1});}});
+if(window.visualViewport){window.visualViewport.addEventListener("resize",kbSay);
+window.visualViewport.addEventListener("scroll",function(){
+// iOS pans the page to its focused input: held where it was
+if(document.activeElement===kbInp&&(window.scrollX||window.scrollY))window.scrollTo(0,0);kbSay();});
+// The keyboard's top is read again on every move of either viewport and,
+// while it is up, four times a second: Chrome lifts its address bar onto
+// the keyboard after the keyboard's own resize, and says nothing of it.
+window.addEventListener("resize",kbSay);
+setInterval(function(){if(document.activeElement===kbInp)kbSay();},250);}
+if(new URLSearchParams(location.search).get("pad")||(TOUCH&&TOUCH.matches))send({type:"page",keys:1});
 cv.addEventListener("keyup",function(e){
 if(e.key=="Alt"){var t=altTap;altTap=false;send({type:"mods",mods:kmods(e)});
 if(t)send({type:"super"});e.preventDefault();return;}

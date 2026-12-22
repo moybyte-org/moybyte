@@ -90,6 +90,11 @@ class PageLink:
         self.ios = False            # ...on an iPhone or an iPad
         self.host = ""              # the host it was opened at
         self.zone = None            # its browser's minutes east of UTC now, by its word
+        self.sys_keys = False       # it brings the phone's own keyboard for a finger's typing
+        self.keys_h = -1            # ...which covers so many of the glass's rows now (-1: not up)
+        self.keys_miss = False      # ...or could not be brought: the console's keys show meanwhile
+        self._typed = []            # what the phone's keyboard typed, a byte a frame still to go
+        self._keys = None           # the frame's `keys` as the page last had it
         self.fast = 0               # 1 its board has the fast console (https), 2 this page is it
         self.kept = ""              # where the page keeps the carts, its sentence
         self.gen = 0                # moves with each word above: Settings reads them again
@@ -190,6 +195,56 @@ class PageLink:
         asks, self._asks = self._asks, []
         return asks
 
+    def keys(self, ws):
+        """What the page needs to bring the phone's keyboard (a frame's
+        `keys`, sent where it changed; console_osk.py, THE PHONE'S OWN
+        KEYBOARD): None while nothing types by a finger, else [ask, kind,
+        enter, x, y, w, h] -- `ask` 1 while the keys are wanted (0: the
+        person closed them and a tap brings them back); `kind` what is
+        typed ("code" no correction, capitals or suggestions, "text" prose,
+        "number", "secret"); `enter` what Enter does ("enter" a new line,
+        "done" the field's submit); the rect where a tap means typing, the
+        glass above the console's own keys. A browser opens its keyboard
+        from a tap's own handler, so the page must know before the tap."""
+        osk = ws.osk
+        policy = ws.input_policy
+        if not osk.offered() or osk.keys_seen or not policy.typing():
+            return None
+        field, bits = osk._typed()
+        if bits & 1:
+            kind = "secret"
+        elif bits & 2:
+            kind = "number"
+        elif field[2] is not None:
+            kind = "text"
+        else:
+            kind = getattr(field[0], "keys_kind", "code")
+        cv = ws.sys_canvas
+        h = osk.rect[1] if osk.shown else cv.h
+        return [1 if osk.asks else 0, kind, "done" if field[2] is not None else "enter",
+                0, 0, cv.w, h]
+
+    def keys_turned(self, ws):
+        """`keys` where it differs from what the page has, as its frame
+        carries it (0 for none); else None."""
+        k = self.keys(ws)
+        if k == self._keys:
+            return None
+        self._keys = k
+        if k is None:
+            self.keys_miss = False      # the next typing asks the page afresh
+        return k or 0
+
+    def type_step(self, ws):
+        """One byte of what the phone's keyboard typed, into the console's
+        keyboard's source (`Osk.typed`): a source takes a key a frame, and
+        one it has no room for waits."""
+        q = self._typed
+        if q:
+            if ws.osk.typed(q[0]):
+                q.pop(0)
+            ws.request_frame()
+
     def keep_time(self, ws):
         """The console's clock in the browser's time zone, as the page last
         said it (`tz`: minutes east of UTC now, said again when its summer
@@ -212,7 +267,35 @@ class PageLink:
         a card ([title, [line, tone], ...]), whose Open goes to `go` where it
         names an address (where a Zero that moved went), `offer` one whose
         Open plays a cart ([title, folder, [line, tone], ...]): an import's
-        report, and the microphone's `mic` and `pcm` (MicLink)."""
+        report, and the microphone's `mic` and `pcm` (MicLink). The phone's
+        keyboard (console_osk.py): `keys` whether the page brings it, `kb`
+        what it covers of the glass, in its rows (-1: the person closed it,
+        which is the console's keyboard's Hide; -2: the page could not
+        bring it), `typed` what it typed ([characters taken back, text])."""
+        if "keys" in ev:
+            self.sys_keys = bool(ev["keys"])
+            self.gen += 1
+            ws.mark_dirty()
+        if "kb" in ev:
+            h = int(ev["kb"])
+            was = self.keys_h
+            self.keys_h = h if h >= 0 else -1
+            if h >= 0:
+                self.keys_miss = False
+            elif h == -2:
+                self.keys_miss = True
+            elif was >= 0:
+                ws.osk.hide()
+            ws.mark_dirty()
+        if "typed" in ev:
+            bs, text = ev["typed"]
+            q = self._typed
+            if len(q) < 512:
+                q.extend([8] * min(64, int(bs)))
+                for ch in str(text)[:256]:
+                    c = ord(ch)
+                    if c == 10 or c == 13 or 32 <= c <= 126:
+                        q.append(13 if c == 10 else c)
         if "fs" in ev:
             self.fullscreen = bool(ev["fs"])
         if "canfs" in ev:

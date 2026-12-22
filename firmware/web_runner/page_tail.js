@@ -52,6 +52,7 @@ else if(m.t==="ask"){asks(m.a);}
 else if(m.t==="cursor"){setCursor(m.c,m.i);}
 else if(m.t==="unsaved"){UNSAVED=!!m.on;}
 else if(m.t==="paste_at"){PASTE_AT=m.r;}
+else if(m.t==="keys"){kbKeys(m.k);}
 else if(m.t==="sounds"){audioWanted();}
 else if(m.t==="frame"){
 if(pendingFB&&WORKER)WORKER.postMessage({t:"fbret",b:pendingFB},[pendingFB]);

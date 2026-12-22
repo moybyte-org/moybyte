@@ -248,6 +248,12 @@ def test_a_board_that_cannot_serve_a_toggle_shows_no_row(tmp_path):
             assert key not in keys, key
 
 
+class _FingersPage:
+    """A browser page a finger drives: it brings the phone's keyboard."""
+    sys_keys = True
+    gen = 0
+
+
 def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     """Grant every capability and the block is the registry, in order,
     directly after NAME. This is the order the Settings goldens rest on:
@@ -257,6 +263,7 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     ws.ble_keyboard = _FakeSecondKeyboard()
     ws.usb_gamepad = object()
     ws.toggles.card_keep = lambda: _Kept()
+    ws.page = _FingersPage()
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1

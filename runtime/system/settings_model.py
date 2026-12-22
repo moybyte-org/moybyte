@@ -71,6 +71,13 @@ def _gate_usb_pad(ws):
     return getattr(ws, "usb_gamepad", None) is not None
 
 
+def _gate_phone_keys(ws):
+    """PHONE KEYBOARD on a browser page a finger drives, which brings the
+    phone's own keyboard (`PageLink.sys_keys`)."""
+    page = getattr(ws, "page", None)
+    return page is not None and page.sys_keys
+
+
 def _gate_card(ws):
     """USE SD CARD where the board has a card slot and keeps the switch
     where its start reads it (`SettingsToggles.card_keep`)."""
@@ -128,6 +135,11 @@ SETTINGS_TOGGLES = (
     # OFF, first light draws the still logo. A row of General's, after its
     # others.
     ("boot_anim", "BOOT ANIMATION", True, "set_boot_anim", None, None),
+    # PHONE KEYBOARD: a phone's browser page types on the phone's own
+    # keyboard, which lies over the page's foot (console_osk.py, THE PHONE'S
+    # OWN KEYBOARD; owner, 2026-12-22). Default ON; OFF, Moybyte's keys dock
+    # there as on a touch board. A row of General's, on such a page.
+    ("phone_keys", "PHONE KEYBOARD", True, "set_phone_keys", _gate_phone_keys, None),
     # USE SD CARD: whether a start mounts the card in the slot. Kept in the
     # board's own NVS, where the start reads it before any store opens, and
     # never in system/settings, which lives on the store it chooses. OFF, the
