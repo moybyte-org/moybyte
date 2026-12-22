@@ -182,7 +182,13 @@ def wants_layout(cart):
 # keep its names in. InputState.button_masks() takes this tuple as an argument
 # and has no opinion about ordering; tests/test_moy_button_order.py parses the
 # enum out of moy.h and asserts the two still agree.
-MOY_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
+MOY_BUTTONS = ("left", "right", "up", "down", "a", "b", "run",
+               "x", "y", "l", "r", "select", "start")
+# A run's mask is packed in ITS order, the run's `buttons` (cart_api.cart_buttons,
+# equal to MOY_BUTTONS for a cart whose "buttons" lists start): every other
+# cart's has no name where start is, so the console's key never reaches it.
+# NO_START is that order, for a run nothing has given one.
+NO_START = MOY_BUTTONS[:12] + ("",)
 
 
 # -- the frame seam, once for both Lua tiers ---------------------------------
@@ -235,7 +241,7 @@ def audio_ops(mod):
 
 
 def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
-                room=None, slots=None):
+                room=None, slots=None, order=NO_START):
     """PLAYER TWO, THE POINTER, THE SLOTS, THE CLOCK, THE FACE and THE ROOM,
     into the snapshot the tick will read.
 
@@ -289,7 +295,7 @@ def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
     if pr is not None:
         n = pr.count()
         if n > 1:
-            h1, p1 = pr.button_masks(MOY_BUTTONS, 1)
+            h1, p1 = pr.button_masks(order, 1)
             s[idx[0]] = h1
             s[idx[1]] = p1
     s[idx[2]] = n

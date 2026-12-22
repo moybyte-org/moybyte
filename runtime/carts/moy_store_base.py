@@ -289,7 +289,7 @@ RESERVED_EXTENSIONS = ("moybyte.world",)
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 12
+API_LEVEL = 13
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -301,9 +301,11 @@ API_LEVEL = 12
 # selected=; level 9 the manifest's read_only; level 10 the reserved names
 # (RESERVED_FIELDS, RESERVED_EXTENSIONS, cart_verbs.RESERVED_VERBS); level 11
 # a UI tree handler's takes="cells"; level 12 the manifest's "modules" (a
-# cart's module for the file types it opens, runtime/system/cart_modules.py).
+# cart's module for the file types it opens, runtime/system/cart_modules.py);
+# level 13 a pad's other buttons (moy-spec format level 4: x y l r select
+# start, and the manifest's "buttons").
 API_FROZEN = True
-# API fingerprint: level 12 sha256 d774d2a1d63e36031f132e7592a026ad80227715603e8ab92a5d21565768e3fb
+# API fingerprint: level 13 sha256 1e695dad805497f11ccd4bad2148c5b9bade9cfa57ff7e3add52dace889e13d3
 API_LOWEST = 1
 
 

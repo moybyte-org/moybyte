@@ -88,7 +88,18 @@ def _step(a, b, wire, frames=1):
 
 def _input_packet(session, newest, waiting, masks):
     return bytes([netplay.PROTO, netplay.T_INPUT, session, newest & 0xFF, newest >> 8,
-                  waiting & 0xFF, waiting >> 8] + [0] * 10 + [255, 255, 0, 0, 0, 0] + list(masks))
+                  waiting & 0xFF, waiting >> 8] + [0] * 10 + [255, 255, 0, 0, 0, 0]
+                 + [b for m in masks for b in (m & 0xFF, m >> 8)])
+
+
+def test_a_frame_carries_every_cart_button():
+    """A match's inputs are a cart's thirteen buttons (SPEC.md 7.3), two
+    bytes a frame: a peer's Start reaches the cart as its own Select does."""
+    s = netplay.LockstepSession(0, 1, lambda p: None, BUTTONS, None)
+    s.frame = 5
+    assert s.on_packet(_input_packet(0, 5, 5, [1 << 12 | 1 << 11]))
+    assert s.advance(1 << 7) is True
+    assert s._m.held[1] == 1 << 12 | 1 << 11
 
 
 def test_the_tape_reads_a_stale_slot_as_absent_not_as_old_input():

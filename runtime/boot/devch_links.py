@@ -56,10 +56,11 @@ def link(chan, ws, parts, line):
     elif action == "join":
         ws.spine.wifi_hold("link")
         want = (" ".join(parts[2:]) if len(parts) > 2 else "").strip().lower()
+        from players import PROTO as _PROTO
         sessions = lk.sessions_for()
         pick = None
         for p in sessions:
-            if p.proto != 4 or (p.want and p.have >= p.want):
+            if p.proto != _PROTO or (p.want and p.have >= p.want):
                 continue
             if not want or want in (p.name or "").lower() or want in (p.cart or "").lower():
                 pick = p

@@ -23,6 +23,14 @@
 // surface (`moy_input_text_mode`) types them as letters and presses nothing;
 // a game (`moy_input_cart_keys`) gets both, its buttons and its key().
 //
+// A PAD'S OTHER BUTTONS (SPEC.md 7.3) are keys a game reads beside its own
+// letters, set by where they sit on this keyboard (2026-12-21): X and Y the
+// two above A and B (O over L, I over K), the shoulders the two beside W (Q
+// and E), Select the key left of Enter ($), so Select and Start (Enter, the
+// game's when it reads start: runtime/run/cart_api.py) sit side by side as
+// on a pad. A game alone gets them (`moy_input_cart_keys`): on the desk the
+// letters are verbs.
+//
 // THE CONSOLE KEY (owner call, 2026-10-18) is Mic: `start`, the Super of every
 // other device, in every input mode and never a cart's. In the raw matrix it
 // is d0 bit 6. In ASCII mode the C3 sends NOTHING for a bare Mic (its table
@@ -37,9 +45,11 @@
 
 enum {
     B_LEFT = 1u << 0, B_RIGHT = 1u << 1, B_UP = 1u << 2, B_DOWN = 1u << 3,
-    B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_STOP = 1u << 10,
-    B_START = 1u << 14,
+    B_A = 1u << 4, B_B = 1u << 5, B_RUN = 1u << 6, B_X = 1u << 8, B_Y = 1u << 9,
+    B_STOP = 1u << 10, B_SELECT = 1u << 13, B_START = 1u << 14, B_L = 1u << 16,
+    B_R = 1u << 17,
 };
+#define B_PAD (B_X | B_Y | B_L | B_R | B_SELECT)
 
 #define B_MOVES (B_LEFT | B_RIGHT | B_UP | B_DOWN)
 
@@ -62,6 +72,20 @@ uint32_t moy_kbd_buttons_for_key(int32_t key) {
         case 0x0D: return B_RUN;
         case 0x1B: return B_STOP;
         case KBD_SHIFT_MIC: return B_START;
+        default: return 0;
+    }
+}
+
+uint32_t moy_kbd_pad_for_key(int32_t key) {
+    if (key >= 'A' && key <= 'Z') {
+        key += 32;
+    }
+    switch (key) {
+        case 'o': return B_X;
+        case 'i': return B_Y;
+        case 'q': return B_L;
+        case 'e': return B_R;
+        case '$': return B_SELECT;
         default: return 0;
     }
 }
@@ -121,7 +145,7 @@ void moy_kbd_decode_raw(const uint8_t d[5], uint32_t *held, int32_t *key) {
         if (d[RAW_KEYS[i][0]] & RAW_KEYS[i][1]) {
             int32_t c = key_byte(d, i);
             k = c;
-            h |= moy_kbd_buttons_for_key(c);
+            h |= moy_kbd_buttons_for_key(c) | moy_kbd_pad_for_key(c);
         }
     }
     if (d[KBD_MIC_BYTE] & KBD_MIC_BIT) {
@@ -254,9 +278,13 @@ static void sym_tap(moy_kbd_t *k, const uint8_t was[5], const uint8_t d[5]) {
 }
 
 // What a surface takes of `mask`: a text surface none of the aliases, and the
-// console key always.
+// console key always; a pad's other buttons a game alone (A PAD'S OTHER
+// BUTTONS above).
 static uint32_t text_mask(const moy_kbd_t *k, uint32_t mask) {
-    return moy_input_text_mode(k->table) ? mask & B_START : mask;
+    if (moy_input_text_mode(k->table)) {
+        return mask & B_START;
+    }
+    return moy_input_cart_keys(k->table) ? mask : mask & ~B_PAD;
 }
 
 // The byte `key` puts in the key slot: none for a move key where it only
@@ -339,7 +367,7 @@ void moy_kbd_pass(moy_kbd_t *k, const moy_i2c_t *bus) {
     }
     int32_t key = read_key(k, bus);
     if (key != 0) {
-        k->held = moy_kbd_buttons_for_key(key);
+        k->held = moy_kbd_buttons_for_key(key) | moy_kbd_pad_for_key(key);
         k->held_until = now + MOY_KBD_HOLD_MS;
         if (!(k->held & B_START) && slot_key(k, key)) {
             moy_input_key(k->table, k->src, key);   // the console key is no typed key
@@ -347,10 +375,7 @@ void moy_kbd_pass(moy_kbd_t *k, const moy_i2c_t *bus) {
     } else if (moy_input_ticks_diff(k->held_until, now) <= 0) {
         k->held = 0;
     }
-    if (moy_input_text_mode(k->table)) {
-        k->held &= B_START;
-    }
-    moy_input_set_mask(k->table, k->src, k->held);
+    moy_input_set_mask(k->table, k->src, text_mask(k, k->held));
 }
 
 size_t moy_kbd_sizeof(void) {

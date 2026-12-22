@@ -137,6 +137,10 @@ class InputRouter:
         # The on-screen keyboard's grid takes a gamepad's buttons while it
         # shows, Select (its Hide) included; Start's tap is its Enter, on
         # the release, so Start held is the task manager there too.
+        # A game whose "buttons" lists start (`Workstation.game_takes_start`)
+        # has Start's tap for its own: there Start with Select, either first,
+        # is the pause menu, as an emulator's is, and Start held the task
+        # manager as everywhere.
         if ws.osk.handle_keys(i):
             self._start_down = 0            # a key under Start held: a chord
             return
@@ -144,6 +148,9 @@ class InputRouter:
             desk = ws.built_editor_desk
             if desk is not None and i.held("select") and desk.select_start():
                 return                  # the desk Editor's Select+Start: Play
+            if i.held("select") and ws.game_takes_start():
+                ws.system_key()         # Select, then Start: the pause menu
+                return
             self._start_down = _ticks_ms() or 1
             return
         if self._start_chord:
@@ -162,6 +169,10 @@ class InputRouter:
                     self._start_down = 0
                     self._start_chord = True
                     return
+                if i.pressed("select") and ws.game_takes_start():
+                    self._start_down = 0        # Start, then Select: the pause menu
+                    ws.system_key()
+                    return
                 if i.last_key or i.any_pressed():
                     self._start_down = 0        # a chord: the key does nothing
                 elif _ticks_diff(_ticks_ms(), self._start_down) >= START_HOLD_MS:
@@ -170,7 +181,7 @@ class InputRouter:
                     return
             else:
                 self._start_down = 0
-                if not ws.osk.start_enter():
+                if not ws.osk.start_enter() and not ws.game_takes_start():
                     ws.system_key()
                 return
         if (self._esc_hold(i) or self._alt_tab(i) or self._window_key(i) or self._super_ctrl(i)

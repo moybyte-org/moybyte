@@ -59,7 +59,8 @@ the packets lost. The tape is first-write-wins at both ends, and every frame up
 to the sampling lead is written before a packet carries it.
 
 **Redundancy instead of retransmit, and the window must chase the peer.** Every
-packet repeats the last few frames of input (a mask is one byte, so it is free,
+packet repeats the last few frames of input (a mask is two bytes, a cart's thirteen
+buttons in SPEC.md 7.3's order, protocol 5 since 2026-12-21, so it is free,
 and a drop heals on the next packet rather than a round trip — the
 acknowledgement lies, §4) and states **the frame its sender is still stuck on**.
 Fixed span is a deadlock: a console stalled past it drops out, and then each

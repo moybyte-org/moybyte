@@ -200,7 +200,8 @@ def test_device_cart_buttons_match_host():
     from runtime import host_api
     from device import device_api
     assert device_api.CART_BUTTONS is host_api.CART_BUTTONS
-    assert host_api.CART_BUTTONS == ("left", "right", "up", "down",
+    assert host_api.CART_BUTTONS[7:] == ("x", "y", "l", "r", "select", "start")
+    assert host_api.CART_BUTTONS[:7] == ("left", "right", "up", "down",
                                      "a", "b", "run")
 
 

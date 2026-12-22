@@ -72,6 +72,7 @@ class moy_cat_entry_t(_c.Structure):
         ("animates", _c.c_int),
         ("wasi", _c.c_int),
         ("read_only", _c.c_int),
+        ("buttons", _c.c_int),
         ("icon_ok", _c.c_int),
         ("icon", _c.c_int64 * 3),
         ("input_n", _c.c_size_t),

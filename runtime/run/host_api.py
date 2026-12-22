@@ -29,7 +29,8 @@ from scheduler import SCHED as _sched
 DESK_KEYS = {_mi.KEY_LEFT: "left", _mi.KEY_RIGHT: "right", _mi.KEY_UP: "up",
              _mi.KEY_DOWN: "down", 0x0D: "run"}
 CART_KEYS = {0x77: "up", 0x61: "left", 0x73: "down", 0x64: "right",
-             0x7A: "a", 0x20: "a", 0x78: "b"}
+             0x7A: "a", 0x20: "a", 0x78: "b",
+             0x63: "x", 0x76: "y", 0x71: "l", 0x65: "r", 0x09: "select"}
 _CHORD = _mi.CTRL | _mi.ALT | _mi.SUPER
 _KEY_F11 = _mi.KEY_F1 + 10
 
@@ -312,6 +313,8 @@ class ConsoleDriver:
         if (button is None and typed and self.input.cart_keys
                 and not getattr(self.input, "text_mode", False)):
             button = CART_KEYS.get(_fold(typed))
+        if button is not None and button not in self.input.BUTTONS:
+            button = None               # the simulator's table has the first eight
         if button is not None and self._key_btn.get(_fold(code)) != button:
             self._key_btn[_fold(code)] = button
             if self._typed and getattr(self.input, "text_mode", False):

@@ -376,6 +376,31 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
             pass
 
 
+# SPEC.md 7.3's buttons after `run`, at their indices 7 to 12: the soft
+# controls a page draws for a cart whose "buttons" lists them.
+_PAD_EXTRA = ("x", "y", "l", "r", "select", "start")
+_EXTRA_OF = {}
+
+
+def effective_buttons(ws):
+    """The buttons past A and B the running cart lists in its "buttons", in
+    SPEC.md 7.3's order, while it owns the keys (as `effective_input_kinds`);
+    None for none. One tuple per mask, so a frame that asks builds nothing."""
+    try:
+        if ws is not None and ws.wm.keys_to_cart():
+            cart = getattr(ws, "cart", None)
+            mask = (cart.get("buttons") or 0) >> 7 if cart else 0
+            if mask:
+                got = _EXTRA_OF.get(mask)
+                if got is None:
+                    got = _EXTRA_OF[mask] = tuple(
+                        n for i, n in enumerate(_PAD_EXTRA) if mask >> i & 1)
+                return got
+    except Exception:  # noqa: BLE001 -- a hint failure shows no extra control
+        pass
+    return None
+
+
 def effective_input_kinds(ws):
     """The manifest input hint (#42 Thread 3), but only while the RUNNING cart
     actually owns the keyboard (wm.keys_to_cart: fullscreen play / the focused

@@ -1018,6 +1018,7 @@ _RESET = ctypes.CFUNCTYPE(None, _P, _B)
 
 _DRV_SIGS = (
     ("moy_kbd_buttons_for_key", [_I32], _U32),
+    ("moy_kbd_pad_for_key", [_I32], _U32),
     ("moy_kbd_decode_raw", [ctypes.POINTER(_U8), _PU32, ctypes.POINTER(_I32)], None),
     ("moy_kbd_init", [_PKBD, _POPS, _P, _U32], None),
     ("moy_kbd_game_mode", [_PKBD, _B], None),
@@ -1061,6 +1062,12 @@ TOUCH_HOLD_MS_STREAM = 90
 def buttons_for_key(key):
     """The button names a typed byte fires (an upper-case letter its lower's)."""
     bits = _lib().moy_kbd_buttons_for_key(key)
+    return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
+
+
+def pad_for_key(key):
+    """The pad buttons past A and B a typed byte presses for a game (moy_kbd.c)."""
+    bits = _lib().moy_kbd_pad_for_key(key)
     return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
 
 

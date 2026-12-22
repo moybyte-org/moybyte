@@ -1104,6 +1104,7 @@ def assets_json():
         "cart": _cart_title(),
         "audio_rate": _audio_rate(),
         "input": web_input.effective_input_kinds(ws),
+        "buttons": web_input.effective_buttons(ws),
         "blank": _blank_after(),
         # BYTE ORDER of the RGB565 framebuffer, reported rather than assumed.
         # device_canvas picks its palette table from the PANEL it is talking to:
@@ -1257,7 +1258,8 @@ def _step(dt, played):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(),
-           "input": web_input.effective_input_kinds(ws), "w": cv.w, "h": cv.h}
+           "input": web_input.effective_input_kinds(ws),
+           "buttons": web_input.effective_buttons(ws), "w": cv.w, "h": cv.h}
     if clip is not None:
         out["clip"] = clip
     if asks is not None:

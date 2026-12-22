@@ -115,6 +115,19 @@ font-size:min(16px,4vw)}
 #mid{flex:1 1 0;min-width:0;display:flex;justify-content:center;align-items:center}
 #mid .b{margin:0 min(9px,1.5vw)}
 #ab{flex:0 0 auto;display:flex;align-items:center}
+/* A cart's buttons past A and B (its manifest's "buttons", SPEC.md 7.3), where
+   a pad has them: a row of their own below the controls, Select and Start side
+   by side in the middle (#xm) as on a Game Boy, L under the stick (#xl), R, X
+   and Y under A and B (#xr); in landscape the middle is the game, so Select and
+   L go to the top of the left margin and the rest to the right's, under the
+   band a phone browser's own strip may cover (placeButtons, padPlace). */
+#ctl{flex-wrap:wrap}
+#xb{flex:0 0 100%;display:flex;justify-content:space-between;align-items:flex-start;padding-top:6px}
+#xl,#xm,#xr{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}
+#xl{width:var(--joy)}#xr{width:calc(var(--bb)*2 + min(18px,2vw))}
+#xb .b{width:auto;min-width:calc(var(--sb)*0.7);height:calc(var(--sb)*0.7);border-radius:999px;
+padding:0 9px;box-sizing:border-box;margin:0;font-size:min(11px,3vw);border-width:1px;
+background:var(--s-bg);color:var(--s-ink)}
 /* #kbin is the real input that gets focused -- pinned 1x1px at the viewport origin so it
    never occludes the canvas or pushes the page around; font-size 16px so iOS doesn't zoom
    the page in on focus. */
@@ -140,6 +153,11 @@ html.phl .b{position:absolute;margin:0;pointer-events:auto}
 html.phl #joy{pointer-events:auto}
 html.phl #ba{right:0;top:0}html.phl #bb{left:0;bottom:0}
 html.phl #kb{left:6px;bottom:6px}html.phl #bh{right:6px;bottom:6px}
+html.phl #xb{display:contents}
+html.phl #xm{display:none}
+html.phl #xl,html.phl #xr{position:absolute;width:var(--xw);justify-content:center;pointer-events:none;top:var(--xy)}
+html.phl #xl{left:8px}html.phl #xr{right:8px}
+html.phl #xb .b{position:static;pointer-events:auto}
 /* The crash itself, ON the page: a phone has no devtools to "see". Above the
    play splash (z-index 20), which a console that crashed while booting has
    left standing. */
@@ -191,7 +209,8 @@ console's password.</p>
 autocorrect=off spellcheck=false aria-label="the console's password"><button id=pinb>pair</button></div></div></div>
 <div id=ctl><div id=joy><div id=th></div></div>
 <div id=mid><span class=b id=kb title="keyboard">&#9000;</span><span class=b id=bh>&#9776;</span></div>
-<div id=ab><span class=b id=bb>B</span><span class=b id=ba>A</span></div></div>
+<div id=ab><span class=b id=bb>B</span><span class=b id=ba>A</span></div>
+<div id=xb><span id=xl></span><span id=xm></span><span id=xr></span></div></div>
 <script>
 // The page's colour scheme: the url's ?scheme=dark|light (the project site
 // passes its visitor's, and restarts the console on a flip of its switch),
@@ -355,13 +374,19 @@ function uiKeep(z){try{localStorage.setItem(UIKEY,String(z));}catch(e){}}
 var TOUCH=window.matchMedia?matchMedia("(pointer:coarse)"):null,
 PAD_MIN=104,PAD_MAX=180,SB=36;
 function padPlace(iw,ih,m){var c=document.getElementById("ctl").style,top=SB+12;
-var j=Math.floor(Math.min(m-16,ih-2*top,160)),b=Math.floor(Math.min((m-16)*0.58,(ih-top-16)/2,84));
+c.setProperty("--sb",SB+"px");c.setProperty("--xw",Math.round(m-16)+"px");
+var xl=document.getElementById("xl"),xr=document.getElementById("xr");
+c.setProperty("--xy",top+"px");
+var hx=Math.max(xl&&xl.firstChild?xl.offsetHeight:0,xr&&xr.firstChild?xr.offsetHeight:0);
+if(hx)top+=hx+10;               // the pills' row at the margins' top, the controls under it
+var j=Math.floor(Math.min(m-16,ih-top-SB-24,160)),b=Math.floor(Math.min((m-16)*0.58,(ih-top-16)/2,84));
 var hab=2*b+8,mid=ih*0.55;
 function at(h){return Math.round(Math.max(top,Math.min(mid-h/2,ih-12-SB-h)));}
-c.setProperty("--joy",j+"px");c.setProperty("--bb",b+"px");c.setProperty("--sb",SB+"px");
-c.setProperty("--jx",Math.round((m-j)/2)+"px");c.setProperty("--jy",at(j)+"px");
+var jy=at(j),aby=at(hab);
+c.setProperty("--joy",j+"px");c.setProperty("--bb",b+"px");
+c.setProperty("--jx",Math.round((m-j)/2)+"px");c.setProperty("--jy",jy+"px");
 c.setProperty("--abx","8px");c.setProperty("--abw",Math.round(m-16)+"px");
-c.setProperty("--aby",at(hab)+"px");}
+c.setProperty("--aby",aby+"px");}
 function insets(){var c=getComputedStyle(document.body);
 return [parseFloat(c.paddingTop)||0,parseFloat(c.paddingRight)||0,
 parseFloat(c.paddingBottom)||0,parseFloat(c.paddingLeft)||0];}
@@ -370,6 +395,7 @@ var iw=(vv?vv.width:window.innerWidth)-sa[1]-sa[3],ih=(vv?vv.height:window.inner
 var phl=!!TOUCH&&TOUCH.matches&&iw>ih&&(HANDHELD||iw<1024||ih<600);
 if(document.documentElement.classList.contains("phl")!==phl){
 document.documentElement.classList.toggle("phl",phl);
+placeButtons();
 if(!phl)document.getElementById("ctl").removeAttribute("style");}
 if(phl){var m=Math.max(PAD_MIN,Math.min(PAD_MAX,Math.floor((iw-ih*4/3)/2)));
 padPlace(iw,ih,m);return [Math.max(32,Math.floor(iw-2*m)),Math.max(32,Math.floor(ih)),0];}
@@ -691,7 +717,8 @@ jE.addEventListener("pointermove",function(e){if(!jA||e.pointerId!=jP)return;jT(
 function jEnd(e){if(!jA||(e&&e.pointerId!=jP))return;jA=false;jP=null;jAp({});
 tE.style.transform="translate(0,0)";if(e)e.preventDefault();}
 jE.addEventListener("pointerup",jEnd);jE.addEventListener("pointercancel",jEnd);
-function wb(id,nm){var el=document.getElementById(id),dn=false;
+function wb(id,nm){wbe(document.getElementById(id),nm);}
+function wbe(el,nm){var dn=false;
 function pr(e){if(dn)return;dn=true;el.classList.add("pr");send({type:"hold",name:nm,down:true,src:"pad"});if(e)e.preventDefault();}
 function rl(e){if(!dn)return;dn=false;el.classList.remove("pr");send({type:"hold",name:nm,down:false,src:"pad"});if(e)e.preventDefault();}
 el.addEventListener("pointerdown",function(e){el.setPointerCapture(e.pointerId);pr(e);});
@@ -960,7 +987,23 @@ var abEl=document.getElementById("ab");
 // (a touch-only cart still needs an exit affordance -- the bar itself is only ever
 // hidden by the desktop media query).
 function syncCtl(){var pad=(padWanted&&document.activeElement!==kbInp)?"":"none";
-  jE.style.display=pad;abEl.style.display=pad;kbBtn.style.display=kbWanted?"":"none";}
+  jE.style.display=pad;abEl.style.display=pad;if(xbEl)xbEl.style.display=XBTN?pad:"none";kbBtn.style.display=kbWanted?"":"none";}
+// The cart's buttons past A and B (the frame's `buttons`), a pill each, held as A is.
+var xbEl=document.getElementById("xb"),XBTN="";
+var XLABEL={x:"X",y:"Y",l:"L",r:"R",select:"SELECT",start:"START"};
+// Which group a pill sits in (the CSS above): portrait's middle pair, or each
+// side's margin in landscape.
+function xGroup(n){var land=document.documentElement.classList.contains("phl");
+  if(n==="l"||(land&&n==="select"))return "xl";
+  return (n==="select"||n==="start")&&!land?"xm":"xr";}
+function placeButtons(){if(!xbEl)return;var all=xbEl.querySelectorAll(".b");
+  for(var i=0;i<all.length;i++)document.getElementById(xGroup(all[i].dataset.b)).appendChild(all[i]);}
+function applyButtons(){["xl","xm","xr"].forEach(function(id){document.getElementById(id).textContent="";});
+  syncCtl();
+  XBTN.split(" ").forEach(function(n){if(!n)return;
+  var el=document.createElement("span");el.className="b";el.textContent=XLABEL[n]||n;el.dataset.b=n;
+  document.getElementById(xGroup(n)).appendChild(el);wbe(el,n);});
+  fit();}
 function applyInputHint(){padWanted=!INPUT||INPUT.indexOf("buttons")>=0;
   kbWanted=!INPUT||INPUT.indexOf("keyboard")>=0;syncCtl();}
 // THE CONSOLE STAYS IN VIEW above the keyboard. The keyboard shrinks the visual viewport,
@@ -1063,6 +1106,7 @@ glassFrame(f);
 // back the moment PLAY exits to the Editor.
 var fi=f.input||null;
 if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
+var fx=(f.buttons||[]).join(" ");if(fx!==XBTN){XBTN=fx;applyButtons();}
 if(fb){if(START.holds)startHold(fb);else{blit(fb);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}

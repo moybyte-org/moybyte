@@ -328,7 +328,8 @@ static int l_mset(lua_State *L)
 /* -- input (SPEC.md 7.3) ------------------------------------------------- */
 
 static const char *const BTN_NAMES[MOY_BTN_COUNT] = {
-    "left", "right", "up", "down", "a", "b", "run"
+    "left", "right", "up", "down", "a", "b", "run",
+    "x", "y", "l", "r", "select", "start"
 };
 
 static int btn_index(lua_State *L, int idx)

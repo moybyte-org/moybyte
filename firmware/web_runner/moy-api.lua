@@ -260,7 +260,8 @@ function fillp(p, c) end
 -- --- input ------------------------------------------------------------------
 
 ---Is a button held this frame? Names: "left" "right" "up" "down" "a" "b",
----plus "run" on hosts that have it (SPEC.md 7.3).
+---plus "run" "x" "y" "l" "r" "select" "start" on hosts that have them, false
+---elsewhere; a cart reading those lists them in "buttons" (SPEC.md 7.3).
 ---@param name string
 ---@param player? integer extra controller slot (default 0 = the console)
 ---@return boolean
