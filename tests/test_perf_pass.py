@@ -1160,6 +1160,42 @@ def test_residue_is_what_grew_and_what_appeared():
     assert pp.residue(start, start) == []
 
 
+def test_the_census_waits_for_the_desks_cover_warm(monkeypatch):
+    """The census is read once the desk has warmed its covers: the cover
+    cache's files are BUFS blocks, and a census read mid-warm lacks the ones
+    loaded after it, which the next census names as a session's residue."""
+    import prof_sample
+
+    class B(_Board):
+        warm = 2
+
+        def pyval(self, expr, timeout=None, strict=False):
+            self.said.append(expr)
+            if expr == pp.COVERS_WARM:
+                self.warm -= 1
+                return self.warm >= 0
+            return ((1, 0), [(0x10, 8192, 1)], 8 << 20, None)
+
+        def drain(self, secs):
+            self.said.append("drain")
+
+    b = B()
+    monkeypatch.setattr(prof_sample, "site_names", lambda d, ras: ({0x10: "mem_buf"}, None))
+    st = pp.Stage(b, "tdeck", "firmware/x", log=lambda *a: None)
+    st.kmem()
+    assert b.said == [pp.COVERS_WARM, "drain", pp.COVERS_WARM, "drain", pp.COVERS_WARM,
+                      pp.KMEM_READ]
+    assert st.sites == {"mem_buf": [8192, 1]}
+
+
+def test_residue_leaves_the_gc_heaps_areas_to_their_drift():
+    """The gc heap's areas grow by the gc's rule, which `heap gc held`'s
+    drift holds: no residue."""
+    start = {"gc_try_add_heap": [2030352, 7]}
+    end = {"gc_try_add_heap": [2031312, 7], "a": [4096, 1]}
+    assert pp.residue(start, end) == ["a"]
+
+
 def test_residue_verdict_fails_both_ways():
     assert pp.residue_verdict(["a", "d"], ("a", "d")) == ([], [])
     assert pp.residue_verdict(["a", "d"], ("a", "e")) == (["d"], ["e"])
