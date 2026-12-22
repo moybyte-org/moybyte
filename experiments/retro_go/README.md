@@ -80,9 +80,9 @@ which reads how long a frame took, decides alike (nofrendo's sprite-0 hit
 differs between a drawn frame and a skipped one); in wasm the emulator
 boots to its first frame at `init`, as a chip's thread does beside the
 console, and a delay on its thread yields once instead of waiting on the
-cart's clock. A match plays the wasm module (`runtime/shell/app_perms.py`,
-`run_tier`): a native module's frame carries one player's buttons.
-`lockstep_check.py` holds it. A run that starts with two players (a match's launch, or a shared
+cart's clock. A native module's match is the console's
+(`docs/netplay_v1.md`: one tick a message, every player's buttons in it).
+`lockstep_check.py` holds the wasm module to it. A run that starts with two players (a match's launch, or a shared
 screen) reads its ROM and no other file (no save, state, settings or BIOS
 a console happens to hold) and its wall clock stands at
 `MOY_RG_MATCH_TIME`, which pins the Game Boy Color's RTC. The match starts

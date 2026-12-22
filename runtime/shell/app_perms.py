@@ -343,13 +343,7 @@ def native_choice(cart):
 
 def run_tier(ws, cart):
     """`tier_of` for a launch of `cart` on console `ws`, under the record it
-    runs under (`Consent.for_run`). A match (`ws.netplay`) plays a compiled
-    cart's wasm module wherever the console carries the tier: a native
-    module's frame carries one player's buttons, and the console hands it
-    frames as it takes them, where a match's ticks are each one frame of
-    both players' (docs/netplay_v1.md)."""
-    if is_dual(cart) and getattr(ws, "netplay", None) is not None and _HERE["wasm"]:
-        return "wasm"
+    runs under (`Consent.for_run`)."""
     consent = getattr(ws, "consent", None) if ws is not None else None
     rec = consent.for_run(cart) if consent is not None and is_dual(cart) else None
     return tier_of(cart, rec)

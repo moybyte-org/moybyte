@@ -352,9 +352,7 @@ whole; one that lacks them is offered the file by its host to it alone
 crosses (no leaves the lobby), and what lands is hashed whole again. A
 START whose hash the guest holds no copy of launches nothing and ends the
 match. Only a file in a folder a cart's grant reads (Roms), at most one
-folder down, is named, found or landed. A match plays a compiled cart's
-wasm module wherever the console carries the tier
-(`runtime/shell/app_perms.py`, `run_tier`).
+folder down, is named, found or landed.
 `native/moy_play/moy_match.h` (THE LOBBY'S FILE) has the frames and
 `runtime/run/link_file.py` the console's half.
 
