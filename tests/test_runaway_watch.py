@@ -206,6 +206,31 @@ def test_a_compiled_init_that_never_ends_is_terminated_too(tmp_path, watch):
     assert took < 5, took
 
 
+def test_a_start_has_all_the_task_watchdog_gives_less_its_spare():
+    """A start that is slow by right (a big cart read from a card) is not
+    cut at a tick's budget: its own sits just under the boards' task
+    watchdog (CONFIG_ESP_TASK_WDT_TIMEOUT_S), which every console board
+    sets the same, and over a tick's longest."""
+    import re
+    from runtime import moy_play
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "native", "moy_play", "moy_play.h")) as f:
+        c = {k: int(v) for k, v in re.findall(r"#define (MOY_PLAY_\w+_MS) (\d+)u", f.read())}
+    spare, floor = c["MOY_PLAY_OPEN_SPARE_MS"], c["MOY_PLAY_OPEN_MS"]
+    assert moy_play.watch_open_ms() == floor > c["MOY_PLAY_STUCK_MAX_MS"]
+    seen = set()
+    fw = os.path.join(root, "firmware")
+    for board in sorted(os.listdir(fw)):
+        boards = os.path.join(fw, board, "boards")
+        for root, _dirs, files in os.walk(boards) if os.path.isdir(boards) else ():
+            for name in files:
+                if name.startswith("sdkconfig"):
+                    with open(os.path.join(root, name)) as f:
+                        seen.update(int(v) for v in re.findall(
+                            r"^CONFIG_ESP_TASK_WDT_TIMEOUT_S=(\d+)", f.read(), re.M))
+    assert seen and all(t * 1000 - spare == floor for t in seen), seen
+
+
 def test_a_tick_begun_after_the_poll_read_its_clock_is_not_past_its_budget():
     """A FALSE STUCK (T-Deck, a Lua match, 2026-11-27): the watcher read its
     clock, waited for the lock while the run's task began the next tick, and

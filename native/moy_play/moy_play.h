@@ -582,12 +582,21 @@ bool moy_play_watch_over(uint32_t now_ms, uint32_t since, uint32_t budget);
 // The budget the next launch's ticks run under, in ms; 0 restores the slots'
 // rule. The tests' lever.
 void moy_play_watch_budget(uint32_t ms);
-// A compiled cart's `_layout` and `_init` run under the watch as one tick of
-// MOY_PLAY_STUCK_MAX_MS (moycore_wasm_begin): the console's task waits for
-// them and feeds no task watchdog meanwhile, and main.wasm on the
-// interpreter can take longer than that to boot. `moy_play_watch_shut`
-// answers whether the watcher ended them, and then writes the stuck words
-// to `err`.
+// A compiled cart's `_layout` and `_init` run under the watch as one tick
+// (moycore_wasm_begin): the console's task waits for them and feeds no task
+// watchdog meanwhile, and main.wasm on the interpreter can take longer than
+// its timeout to boot. A start that loads a big cart from a card is slow by
+// right, so their budget is all the task watchdog gives: its timeout,
+// counted from a feed as they start, less MOY_PLAY_OPEN_SPARE_MS for the
+// watcher's poll and the cart's way to its next import (13 s on the boards'
+// 15; MOY_PLAY_OPEN_MS where no watchdog is armed). A cart that loads
+// across its frames, a loading screen drawn meanwhile, is each tick's
+// budget, and a native game starts on its own thread beside the console's
+// frames: neither is this watch's. `moy_play_watch_shut` answers whether
+// the watcher ended them, and then writes the stuck words to `err`.
+#define MOY_PLAY_OPEN_SPARE_MS 2000u
+#define MOY_PLAY_OPEN_MS 13000u
+uint32_t moy_play_watch_open_ms(void);
 void moy_play_watch_open(void);
 bool moy_play_watch_shut(char *err, size_t n);
 // A LOCKSTEP MATCH (moy_match.h) over the run, when the kernel's link has a

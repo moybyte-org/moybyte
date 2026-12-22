@@ -710,6 +710,13 @@ def watch_open():
     d.moy_play_watch_open()
 
 
+def watch_open_ms():
+    """moy_play_watch_open_ms: the budget a start runs under, in ms."""
+    d, _ = _play()
+    d.moy_play_watch_open_ms.restype = _U32
+    return int(d.moy_play_watch_open_ms())
+
+
 def watch_shut():
     """moy_play_watch_shut: the stuck words where the watcher ended them,
     else None."""

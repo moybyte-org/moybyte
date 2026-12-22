@@ -856,9 +856,11 @@ notice appears.
 
 **A cart's `_layout` and `_init` run under the runaway watch**, as each
 tick does (`native/moy_play/moy_play.h`, THE RUNAWAY WATCH;
-`moy_play_watch_open` in `moycore_wasm_begin`), at the watch's longest
-budget. The console's task waits for them and feeds no task watchdog
-meanwhile: a cart that boots inside `_init` (Retro's emulators do) on an
+`moy_play_watch_open` in `moycore_wasm_begin`), at a budget of their own:
+the task watchdog's timeout less two seconds, counted from a feed as they
+start, so a start that is slow by right (a big cart read from a card) has
+all the time the board can give it. The console's task waits for them and
+feeds no task watchdog meanwhile: a cart that boots inside `_init` (Retro's emulators do) on an
 interpreter too slow for it ends on the stuck panel, stopped at its next
 import as a tick is, where the task watchdog would restart the board.
 

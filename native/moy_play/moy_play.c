@@ -758,10 +758,26 @@ static bool aud_op(run_t *r, const int32_t *q) {
 }
 
 static char s_open_what[96];
+#pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watchdog
+
+uint32_t moy_play_watch_open_ms(void) {
+    uint32_t timeout = 0, gap, frames;
+    if (moy_kernel_watchdog == NULL || !moy_kernel_watchdog(&timeout, &gap, &frames, false)
+            || timeout <= 2u * MOY_PLAY_OPEN_SPARE_MS) {
+        return MOY_PLAY_OPEN_MS;
+    }
+    return timeout - MOY_PLAY_OPEN_SPARE_MS;
+}
 
 void moy_play_watch_open(void) {
-    uint32_t budget = W.override != 0u ? W.override : MOY_PLAY_STUCK_MAX_MS;
+    uint32_t budget = W.override != 0u ? W.override : moy_play_watch_open_ms();
     moy_chrome_stuck_text(s_open_what, sizeof(s_open_what), budget);
+    // The load before them is over: their budget is the whole of the task
+    // watchdog's, less the spare.
+    if (moy_kernel_feed != NULL) {
+        moy_kernel_feed();
+    }
     watch_run(true);
     watch_begin(budget, s_open_what);
 }
