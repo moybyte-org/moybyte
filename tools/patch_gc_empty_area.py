@@ -13,8 +13,8 @@ A COLLECT MADE FOR A REQUEST KEEPS THE EMPTY AREA THAT REQUEST FITS (with
 MOYBYTE_GC_GROW_GAP defined, a board's mpconfigboard.h). `gc_alloc` collects
 when it finds no room and grows the heap when that did not make any: the sweep
 gave the emptied area back and the same request grew it again, a file read of
-16 KB over and over (#389). One area is kept, of the request's own kind
-(tools/patch_gc_solo.py) and at most MOYBYTE_GC_GROW_GAP larger than the
+16 KB over and over (#389). One area is kept, which holds requests of that
+size (tools/patch_gc_solo.py) and is at most MOYBYTE_GC_GROW_GAP larger than the
 request, so a whole growth step still goes back; any other collect,
 `gc.collect()` among them, keeps none.
 
@@ -52,7 +52,7 @@ HUNKS = [
      "        return false;\n"
      "    }\n"
      "    #ifdef MOYBYTE_GC_SOLO_MIN\n"
-     "    if (area->moybyte_gc_solo != (moybyte_gc_wanted >= (size_t)(MOYBYTE_GC_SOLO_MIN))) {\n"
+     "    if (moybyte_gc_wanted < area->moybyte_gc_min) {\n"
      "        return false;\n"
      "    }\n"
      "    #endif\n"

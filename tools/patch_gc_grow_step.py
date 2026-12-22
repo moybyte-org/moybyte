@@ -21,7 +21,8 @@ kept 265 KB free in pieces of at most 8,240 bytes, and Music's open, asking for
 8,920, added the whole 512 KB step, the room Doom needs beside it (#389). With
 MOYBYTE_GC_GROW_GAP defined too, a capped growth of a heap that still has a
 quarter of the step free adds that many bytes instead, again unless the
-request needs more.
+request needs more. A request under a 32nd of the gap (2 KB) grows by the
+step: pieces too small for it are a heap that is full.
 
 Applied by `moybyte_patch_gc_grow_step` in tools/esp32_build_lib.sh, to
 `py/gc.c`. All-or-nothing: the hunk must match exactly once or nothing is
@@ -71,7 +72,7 @@ HUNKS = [
      "                }\n"
      "            }\n"
      "        }\n"
-     "        if (had >= want) {\n"
+     "        if (had >= want && failed_alloc >= (size_t)(MOYBYTE_GC_GROW_GAP) / 32) {\n"
      "            total_heap = (size_t)(MOYBYTE_GC_GROW_GAP);\n"
      "        }\n"
      "        #endif\n"

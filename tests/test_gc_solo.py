@@ -155,8 +155,14 @@ was, had = free() + gc.mem_alloc(), free()
 ctx = [bytearray(8920) for _ in range(5)]
 gc.collect()
 print("HOLES " + json.dumps([had, was, free() + gc.mem_alloc()]))
+small = []
+for n in range(240):                # a megabyte, 60 KB of it kept: what the
+    small.append(chunk())           # pieces have room for once it is swept
+    if n % 16:
+        small.pop()
 ctx = None
 gc.collect()
+print("PAGES", free() + gc.mem_alloc() - was)
 print("READS", file=sys.stderr)
 for n in range(200):                # reads, each dropped before the next
     ctx = bytearray(60000)
@@ -182,6 +188,13 @@ def _holes(tmp_path, hold):
     line = next(x for x in _holes_run(tmp_path, hold).stdout.splitlines()
                 if x.startswith("HOLES "))
     return json.loads(line[len("HOLES "):])
+
+
+def test_small_objects_made_beside_a_page_leave_it_when_its_big_ones_die(tmp_path):
+    """The page takes no small request, not even where the session's garbage
+    has filled the pieces: the few it keeps do not hold the page (#389)."""
+    done = _holes_run(tmp_path, hold=300 * KIB)
+    assert "PAGES 0" in done.stdout.splitlines(), done.stdout
 
 
 def test_transients_past_the_free_pieces_grow_the_heap_once(tmp_path):
