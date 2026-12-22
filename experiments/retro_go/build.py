@@ -41,7 +41,7 @@ CART = os.path.join(HERE, "retro_go.moy")
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
-NATIVE = ["step_pthread.c", "moy_task.c", "moy_rg_system.c", "moy_files.c", "moy_time.c"]
+NATIVE = ["step_pthread.c", "moy_task.c", "moy_files.c", "moy_time.c"]
 WASM = ["step_coro.c", "sp.s", "moy_wasi.c"]
 
 # Binaryen's wasm-opt: WASM_OPT, else the browser build's emsdk.
@@ -56,14 +56,15 @@ def sources(core, wasm):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
     files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
-    # rg_display.c comes in through port/moy_rg_display.c, and on a chip
-    # rg_system.c through port/moy_rg_system.c.
-    files.remove(os.path.join(RG, "rg_display.c"))
-    if not wasm:
-        files.remove(os.path.join(RG, "rg_system.c"))
+    # rg_display.c, rg_input.c and rg_system.c come in through the port's
+    # moy_rg_display.c, moy_rg_input.c and moy_rg_system.c.
+    for f in ("rg_display.c", "rg_input.c", "rg_system.c"):
+        files.remove(os.path.join(RG, f))
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
-    own = ["moy_sdl.c", "moy_rg_display.c", "main_core.c"] + (WASM if wasm else NATIVE)
+    own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
+           "main_core.c"] + (
+        WASM if wasm else NATIVE)
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -80,7 +81,7 @@ def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *sources(core, False), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in flags(core)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time"]
     return subprocess.call(cmd, cwd=ROOT)
 
 

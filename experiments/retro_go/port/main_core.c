@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "moybyte/cart.h"
+#include "moy_rg.h"
 #include "rg_system.h"
 
 void MOY_RG_ENTRY(void);
@@ -12,6 +13,12 @@ void MOY_RG_ENTRY(void);
 // The file the console opened the cart with, `open.<ext>`
 // (runtime/system/cart_modules.py); `rom.<core>` where none (run_host.py).
 static char rom[64] = "rom." MOY_RG_CORE;
+
+// A match's emulator reads its ROM and nothing else: no save, no state, no
+// settings, no BIOS a console happens to hold (moy_rg.h).
+int moy_rg_readable(const char *name) {
+    return !moy_rg_match() || strcmp(name, rom) == 0;
+}
 
 void moy_rg_main(void) {
     int32_t n = moy_list("open.", 5, 0, rom, sizeof(rom) - 1);

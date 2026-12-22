@@ -61,13 +61,35 @@ const Uint8 *SDL_GetKeyboardState(int *numkeys) {
     return g_keys;
 }
 
-// A desk keyboard has no Select: there it is a typed key, beside a pad's.
-#define KEY_SELECT '\t'
+// THE MATCH (moy_rg.h): a run that started with two players.
+static int g_match;
 
-// A button counts for Retro-Go only once it has been seen up since the core
+int moy_rg_match(void) {
+    return g_match;
+}
+
+// The emulator's clock: the frames it has run, at 60 a second, so nothing
+// it decides by the time a frame took (Retro-Go's frameskip) differs
+// between two consoles.
+static uint32_t g_emu_frames;
+
+void moy_rg_frame(void) {
+    g_emu_frames++;
+}
+
+int64_t moy_rg_clock(void) {
+    return (int64_t)g_emu_frames * 1000000 / 60;
+}
+
+static int g_pad2;                      // player 2's buttons, as the update took them
+
+static int read_pad2(void);
+
+// The update's buttons, taken where the emulator waits (step_frames): a
+// button counts for Retro-Go only once it has been seen up since the core
 // started, so the library's A that opened the ROM, still held, is not taken
 // as the call for Retro-Go's recovery menu (any button held while it starts).
-static void read_buttons(void) {
+void moy_rg_sample(void) {
     static uint8_t stale[SDL_NUM_SCANCODES];
     static int armed;
     if (!armed) {
@@ -87,11 +109,11 @@ static void read_buttons(void) {
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
         down[map[i].code] |= (uint8_t)(moy_btn(map[i].btn, 0) != 0);
     }
-    down[SDL_SCANCODE_0] |= (uint8_t)(moy_key(KEY_SELECT) != 0);
     for (int c = 0; c < SDL_NUM_SCANCODES; c++) {
         stale[c] &= down[c];
         g_keys[c] = (Uint8)(down[c] && !stale[c]);
     }
+    g_pad2 = read_pad2();
 }
 
 // -- the window: the cart's frame --------------------------------------------
@@ -153,8 +175,13 @@ int SDL_UpdateWindowSurface(SDL_Window *window) {
 }
 
 // The console's player 2 as the NES's second controller (main_nes.c, the
-// patch): NES_PAD_* of nofrendo's input.h, A 1 to RIGHT 0x80.
+// patch): NES_PAD_* of nofrendo's input.h, A 1 to RIGHT 0x80, as the
+// update took it.
 int moy_nes_pad2(void) {
+    return g_pad2;
+}
+
+static int read_pad2(void) {
     static const int32_t BTN[8] = {MOY_A, MOY_B, MOY_SELECT, MOY_START,
                                    MOY_UP, MOY_DOWN, MOY_LEFT, MOY_RIGHT};
     int pad = 0;
@@ -253,6 +280,7 @@ static void drain_sound(void) {
 // -- the cart's hooks ----------------------------------------------------------
 
 void init(void) {
+    g_match = moy_players() > 1;
     step_start();
 }
 
@@ -260,17 +288,21 @@ void init(void) {
 // drawn frame with the time since the last: the emulator runs the frames that
 // time is worth, as Doom's port runs the tics due, and Retro-Go's frameskip
 // renders only the last of them, the one this frame shows. A board that
-// draws 30 a second emulates 60 and renders 30.
+// draws 30 a second emulates 60 and renders 30. The time is counted in
+// whole millionths of a frame, so a match's ticks (dt exactly 1/60 or 1/30)
+// are one or two frames each on every console: one multiply and a cut,
+// nothing a compiler may fuse or round otherwise.
 #define RATE 60
 #define BATCH_MAX 4
+#define PART 1000000
 
 void update(float dt) {
-    static float due;
-    read_buttons();
-    due += dt * RATE;
-    int n = (int)due;
+    static int64_t due;
+    float parts = dt * (float)(RATE * PART);
+    due += parts > 0.0f ? (int64_t)parts : 0;
+    int n = (int)(due / PART);
     n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (float)n;
+    due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
     if (n > 0) {
         rg_system_get_app()->frameskip = n - 1;
         step_frames(n);

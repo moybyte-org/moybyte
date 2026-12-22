@@ -117,6 +117,7 @@ void SDL_PumpEvents(void) {
     if (!g_emu_up || pthread_self() != g_emu) {
         return;
     }
+    moy_rg_frame();
     pthread_mutex_lock(&g_lock);
     int more = --g_batch > 0;
     pthread_mutex_unlock(&g_lock);
@@ -140,12 +141,14 @@ void step_start(void) {
 }
 
 // The batch before waited for (the first update's waits for the emulator to
-// start), then the next `n` frames let go.
+// start), the update's buttons taken while it waits, then the next `n`
+// frames let go.
 void step_frames(int n) {
     if (!g_emu_up || n < 1) {
         return;
     }
     pthread_mutex_lock(&g_done);
+    moy_rg_sample();
     pthread_mutex_lock(&g_lock);
     g_batch = n;
     pthread_mutex_unlock(&g_lock);

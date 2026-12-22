@@ -29,15 +29,18 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 | `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
 | `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes |
 | `port/moy_rg_display.c` | Retro-Go's `rg_display.c` with its frame submit replaced: the frame scaled to fit (nearest, aspect kept) and converted to RGB565 in one pass on the emulator's thread, straight into the window surface, in place of its display task's pixel-at-a-time path through the SDL2 driver and a whole-canvas copy |
-| `port/moy_task.c`, `port/moy_rg_system.c` | on a chip, Retro-Go's task messages blocking on the SDK's mutexes, in place of its SDL2 target's, which poll with `SDL_Delay(1)`: a board's sleep is whole scheduler ticks, and the polls held each frame tens of milliseconds |
+| `port/moy_rg_input.c` | Retro-Go's `rg_input.c` with its gamepad read the buttons the update took, in place of what its input task last polled |
+| `port/moy_rg_system.c` | Retro-Go's `rg_system.c` with its timer the emulator's clock (the frames it has run), and on a chip its task messages renamed for `port/moy_task.c`'s |
+| `port/moy_task.c` | on a chip, Retro-Go's task messages blocking on the SDK's mutexes, in place of its SDL2 target's, which poll with `SDL_Delay(1)`: a board's sleep is whole scheduler ticks, and the polls held each frame tens of milliseconds |
 | `port/step_coro.c`, `port/sp.s` | the step in wasm: coroutines under Binaryen's Asyncify, each on a C stack of its own |
 | `port/moy_files.c` | on a chip, the cart's own files as read-only POSIX files over `moy_read`, linked with `--wrap` (a compiled game has no file root) |
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
-| `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC) |
+| `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |
 | `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
-| `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames |
+| `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
+| `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 
 ```
 sh experiments/retro_go/fetch.sh
@@ -62,6 +65,31 @@ is a mutex held empty, which the kernel's binary semaphore lets any thread
 give (as `sdk/src/moycart.c`'s par lanes do).
 `draw()` blits the last frame Retro-Go's display task finished.
 
+**Two consoles, one game.** A match (`docs/netplay_v1.md`) carries the
+buttons alone, so what the emulator does is a function of the ROM and each
+update's buttons, on every target (`port/moy_rg.h`). The step takes an
+update's buttons only once the batch before has ended, the emulator parked
+(player two's too, which the NES core reads as its second controller), and
+the emulator reads them as it asks (`port/moy_rg_input.c`), not what
+Retro-Go's input task last polled; the
+frames an update runs are its `dt` counted in whole millionths of a frame,
+so a match's tick (exactly 1/60 or 1/30 s) is one frame or two on every
+console, the second where a 60 Hz match stepped down to 30; the emulator's
+clock (`rg_system_timer`) is the frames it has run, so a core's frameskip,
+which reads how long a frame took, decides alike (nofrendo's sprite-0 hit
+differs between a drawn frame and a skipped one); in wasm the emulator
+boots to its first frame at `init`, as a chip's thread does beside the
+console, and a delay on its thread yields once instead of waiting on the
+cart's clock. A match plays the wasm module (`runtime/shell/app_perms.py`,
+`run_tier`): a native module's frame carries one player's buttons.
+`lockstep_check.py` holds it. A run that starts with two players (a match's launch, or a shared
+screen) reads its ROM and no other file (no save, state, settings or BIOS
+a console happens to hold) and its wall clock stands at
+`MOY_RG_MATCH_TIME`, which pins the Game Boy Color's RTC. The match starts
+on the host's ROM: the console's lobby names it, the guest finds its own
+copy of the same bytes or is beamed them (`runtime/run/link_file.py`), and
+START re-runs the cart's module on both from a fresh boot.
+
 **In wasm** a cart has one thread (moy-spec's profile makes none), so the
 step's threads are coroutines: a yield unwinds the thread's calls into its
 own buffer and a resume rewinds them (Asyncify, in the module itself, through
@@ -78,5 +106,4 @@ waits a second between its lines).
 - a compiled game has no file root: its `fopen` answers EACCES
   (`port/moy_files.c` reads the cart's files instead, its grants among them;
   saves are not kept);
-- the buttons have no Select (`moy_key('\t')` stands in);
 - the SDK has no `pthread_cond_*` and no calendar calls (`port/moy_time.c`).

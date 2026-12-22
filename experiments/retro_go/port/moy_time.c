@@ -5,6 +5,22 @@
 #include <string.h>
 #include <time.h>
 
+#include "moy_rg.h"
+
+// The wall clock, but a match's, which stands at MOY_RG_MATCH_TIME (moy_rg.h;
+// build.py links with --wrap=time).
+time_t __real_time(time_t *t);
+
+time_t __wrap_time(time_t *t) {
+    if (!moy_rg_match()) {
+        return __real_time(t);
+    }
+    if (t != NULL) {
+        *t = MOY_RG_MATCH_TIME;
+    }
+    return MOY_RG_MATCH_TIME;
+}
+
 static struct tm g_tm;
 
 // Howard Hinnant's civil_from_days.

@@ -6,11 +6,28 @@
 #ifndef MOY_RG_H
 #define MOY_RG_H
 
+#include <stdint.h>
+
 void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulator's thread
 
-// The emulator's thread made (not run yet); then `n` frames of it an update
-// (a batch ahead on a chip, step_pthread.c), Retro-Go's other threads
-// running meanwhile.
+// THE SAME GAME ON TWO CONSOLES (README.md): what the emulator does is a
+// function of the ROM and each update's buttons alone. The step takes the
+// update's buttons where the emulator waits (moy_rg_sample, moy_sdl.c), and
+// counts its frames (moy_rg_frame), which are its clock (rg_system_timer,
+// moy_rg_system.c). A run that starts with two players is a match's, or a
+// shared screen's: its emulator reads only the ROM (moy_rg_readable), and
+// its wall clock stands at MOY_RG_MATCH_TIME.
+#define MOY_RG_MATCH_TIME 0
+int moy_rg_match(void);
+int moy_rg_readable(const char *name);
+void moy_rg_sample(void);
+void moy_rg_frame(void);
+int64_t moy_rg_clock(void);     // microseconds: the frames emulated at 60 a second
+
+// The emulator's thread made and booted to its first frame (on a chip as
+// it runs beside the console); then `n` frames of it an update, the
+// update's buttons taken first (a batch ahead on a chip, step_pthread.c),
+// Retro-Go's other threads running meanwhile.
 void step_start(void);
 void step_frames(int n);
 
