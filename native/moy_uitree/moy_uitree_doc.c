@@ -983,7 +983,7 @@ int uit_doc_paste(uit_doc_t *d, const char *text, size_t n)
     if (d->read_only)
         return 0;
     if (!n)
-        return uit_doc_delete_sel(d);       // an empty clipboard still drops a selection
+        return 0;                           // an empty clipboard pastes nothing: a selection stays
     if (d->line_clip && n == d->line_clip_n && !memcmp(text, d->line_clip, n) && !uit_doc_has_sel(d)) {
         // a line a cut of a whole line took goes back whole, above the caret's line
         int32_t col = d->col, k = 0;
