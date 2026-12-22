@@ -23,6 +23,9 @@ What a system must show, in order:
   refused     storage that takes no write is said on the screen, and the
               save is kept once it takes one again (the folder is made
               read-only, and writable again 200 frames in)
+and the Game Boy besides, on save_roms.py's MBC3:
+  clock       the cartridge's clock is kept after its RAM and goes on from
+              there, by the console's clock too in a native module
 """
 
 import argparse
@@ -30,9 +33,11 @@ import glob
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -233,6 +238,34 @@ def check(system, wasm, keep):
             shutil.rmtree(con.tmp, ignore_errors=True)
 
 
+def check_clock(wasm, keep):
+    """The Game Boy cartridge's clock, kept after its RAM: it goes on from
+    where the save left it, and by the console's clock too in a native
+    module, whose clock is the wall's."""
+    with open(os.path.join(HERE, "roms", "save-clock.gb"), "rb") as f:
+        rom = f.read()
+    con = Console(wasm)
+    try:
+        con.rom(rom, "gb/save-clock.gb")
+        con.run(150, "kill")
+        (name, first), = con.files().items()
+        assert len(first) == 8192 + 48 and first[2] == 0, (len(first), first[2])
+        s, m, h, d = struct.unpack("<4I", first[8192:8208])
+        stamp, = struct.unpack("<Q", first[8232:8240])
+        assert (m, h, d) == (0, 0, 0) and 1 <= s <= 3, (s, m, h, d)
+        if not wasm:
+            assert abs(stamp - time.time()) < 60, stamp
+            time.sleep(3)
+        con.run(150, "kill")
+        again = con.files()[name]
+        went = (again[2] - s) % 60      # the clock as the second run started, against the save's
+        assert again[3] == 0 and (went == 0 if wasm else 3 <= went <= 10), (again[2], s)
+        print("gb%s: clock" % (" (wasm)" if wasm else ""))
+    finally:
+        if not keep:
+            shutil.rmtree(con.tmp, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("systems", nargs="*", default=[])
@@ -249,6 +282,8 @@ def main():
         return session(args)
     for system in args.systems or list(MODULE):
         check(system, args.wasm, args.keep)
+        if system == "gb":
+            check_clock(args.wasm, args.keep)
 
 
 if __name__ == "__main__":

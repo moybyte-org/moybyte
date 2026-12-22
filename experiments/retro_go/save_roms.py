@@ -10,6 +10,8 @@ for as long as B is held, so a run can make a save that rests and one that
 never does. Nothing is drawn.
 
     save.gb          Game Boy, MBC1 with 8 KB of RAM and a battery
+    save-clock.gb    the same on an MBC3 with its clock, whose seconds and
+                     minutes as the game starts go to bytes 2 and 3
     save.nes         NES, mapper 0 with its battery bit set, RAM at $6000
     save.sms         Master System, the Sega mapper's RAM at $8000
     save.gba         Game Boy Advance, SRAM (the ROM names SRAM_V113)
@@ -30,16 +32,23 @@ def rel(at, to):
     return d & 0xFF
 
 
-def gb():
+def gb(clock=False):
     rom = bytearray(0x8000)
     rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])         # nop; jp $0150
     rom[0x134:0x13B] = b"MOYSAVE"
-    rom[0x147], rom[0x148], rom[0x149] = 0x03, 0x00, 0x02       # MBC1+RAM+BATTERY, 32 KB, 8 KB
+    # MBC1+RAM+BATTERY, or MBC3+TIMER+RAM+BATTERY; 32 KB of ROM, 8 KB of RAM
+    rom[0x147], rom[0x148], rom[0x149] = 0x10 if clock else 0x03, 0x00, 0x02
     rom[0x14D] = (-sum(b + 1 for b in rom[0x134:0x14D])) & 0xFF
-    c = bytearray([
-        0x3E, 0x0A, 0xEA, 0x00, 0x00,       # ld a,$0A; ld ($0000),a    the RAM on
-        0x21, 0x00, 0xA0, 0x34,             # ld hl,$A000; inc (hl)
-    ])
+    c = bytearray([0x3E, 0x0A, 0xEA, 0x00, 0x00])              # ld a,$0A; ld ($0000),a    the RAM on
+    if clock:
+        c += bytes([
+            0xAF, 0xEA, 0x00, 0x60, 0x3C, 0xEA, 0x00, 0x60,     # 0 then 1 to $6000: the clock latched
+            0x3E, 0x08, 0xEA, 0x00, 0x40, 0xFA, 0x00, 0xA0, 0x47,   # its seconds to b
+            0x3E, 0x09, 0xEA, 0x00, 0x40, 0xFA, 0x00, 0xA0, 0x4F,   # its minutes to c
+            0xAF, 0xEA, 0x00, 0x40,                             # RAM bank 0 again
+            0x78, 0xEA, 0x02, 0xA0, 0x79, 0xEA, 0x03, 0xA0,     # b to $A002, c to $A003
+        ])
+    c += bytes([0x21, 0x00, 0xA0, 0x34])                        # ld hl,$A000; inc (hl)
     loop = len(c)
     c += bytes([0x3E, 0x10, 0xE0, 0x00,     # ld a,$10; ldh ($00),a     the buttons' row
                 0xF0, 0x00, 0xF0, 0x00,     # ldh a,($00) twice
@@ -166,7 +175,7 @@ def gba(flash):
     return bytes(rom)
 
 
-ROMS = {"save.gb": gb, "save.nes": nes, "save.sms": sms,
+ROMS = {"save.gb": gb, "save-clock.gb": lambda: gb(True), "save.nes": nes, "save.sms": sms,
         "save.gba": lambda: gba(False), "save-flash.gba": lambda: gba(True)}
 
 
