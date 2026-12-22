@@ -657,6 +657,7 @@ typedef struct {
     uint8_t act;
     char act_cart[MOY_MATCH_CART + 1];
     char act_why[48];
+    uint8_t bye_why;                    // what the BYE being said says (moy_match_end_why)
     uint8_t act_hash[MOY_MATCH_START_HASH];  // a LAUNCH's file, as START names it; 0s for none
     char error[48];
     moy_lobby_t lobby;
@@ -767,6 +768,11 @@ int moy_match_poll(moy_match_t *m, uint32_t now);
 int moy_match_drain_input(moy_match_t *m, uint32_t now, int budget);
 // Drop the match; the link stays up.
 void moy_match_end(moy_match_t *m);
+// The same, its BYE saying why (MOY_MATCH_BYE_*): a byte after the session
+// the BYE names, which a console that does not know it reads as a leave.
+#define MOY_MATCH_BYE_LEFT 0            // the console left: no byte
+#define MOY_MATCH_BYE_NO_START 1        // its cart did not load at the match's start
+void moy_match_end_why(moy_match_t *m, uint8_t why);
 // One frame to every console in range: false when the link is down or the
 // radio refused it.
 bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n);

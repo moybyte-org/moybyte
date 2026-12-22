@@ -279,8 +279,11 @@ void moy_lockstep_close(moy_match_t *m) {
     moy_lockstep_t *s = &m->s;
     // The console lets go of a live match: the peer hears it now rather
     // than stalling to GIVE_UP. A few copies, the air having no ack.
-    uint8_t bye[3];
+    uint8_t bye[4];
     size_t n = bye_frame(m, bye);
+    if (n > 0 && m->bye_why != MOY_MATCH_BYE_LEFT) {
+        bye[n++] = m->bye_why;          // why, after the session it names
+    }
     for (int i = 0; n > 0 && i < MOY_MATCH_BYE_SENDS; i++) {
         broadcast(m, bye, n);
     }
@@ -784,6 +787,12 @@ void moy_match_start(moy_match_t *m, const uint8_t mac[6]) {
     m->glance = false;
     m->held_n = 0;
     add_peer(m, MOY_MATCH_BROADCAST);
+}
+
+void moy_match_end_why(moy_match_t *m, uint8_t why) {
+    m->bye_why = why;
+    moy_match_end(m);
+    m->bye_why = MOY_MATCH_BYE_LEFT;
 }
 
 void moy_match_end(moy_match_t *m) {
@@ -2052,7 +2061,10 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
             // A BYE names its session (a sender older than that sends none).
             if (from_partner(m, mac) && (n < 3 || msg[2] == m->s.session)) {
                 char why[48];
-                snprintf(why, sizeof(why), "%s left the game", partner_name(m));
+                snprintf(why, sizeof(why),
+                         n > 3 && msg[3] == MOY_MATCH_BYE_NO_START ? "%s couldn't start the game"
+                                                                   : "%s left the game",
+                         partner_name(m));
                 end_match_card(m, why);
             }
             return;

@@ -343,6 +343,7 @@ T_LOBBY, T_INVITE = 9, 10
 LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
 LOBBY_NONE, LOBBY_HOST, LOBBY_GUEST = 0, 1, 2
 ACT_NONE, ACT_LAUNCH, ACT_LOBBY, ACT_END = 0, 1, 2, 3
+BYE_LEFT, BYE_NO_START = 0, 1          # moy_match.h's MOY_MATCH_BYE_*: what a BYE says
 # A process's port (moy_match.h, PORTS): the sender rule it opens with, and
 # what the port calls answer where they fail.
 FROM_ANY, FROM_MATCH = 0, 1
@@ -1211,10 +1212,19 @@ class EspNowLink:
                     ok = self._launch(ws, title, path)
                 except Exception as exc:  # noqa: BLE001
                     print("Moybyte link launch failed:", exc)
+            pl = getattr(getattr(ws, "run", None), "player", None)
             if not ok and m.live:
                 print("Moybyte link: no cart named %r here" % title if path is not False
                       else "Moybyte link: not the host's file for %r" % title)
                 self.end_match(ws)
+            elif m.live and getattr(pl, "cart_error", None) is not None:
+                # The cart opened onto its panel (no memory for it, a load
+                # that raised): nothing here ticks the match, so this
+                # console leaves it, and the peer's End card says why.
+                print("Moybyte link: %r did not start here" % title)
+                self.end_match(ws, BYE_NO_START)
+                if getattr(getattr(pl, "netplay", None), "_m", None) is m:
+                    pl.netplay = None
             elif ok and why:
                 self._say_note(ws, why)
         elif kind == ACT_LOBBY:
@@ -1431,12 +1441,15 @@ class EspNowLink:
                 out.append(p)
         return out
 
-    def end_match(self, ws=None):
-        """Drop the match, and the console's reference to it."""
+    def end_match(self, ws=None, why=BYE_LEFT):
+        """Drop the match, and the console's reference to it; its BYE says
+        `why` (BYE_*)."""
         if self._m is not None:
+            # the match's end first: the view's close says a plain BYE
+            # where the session is still live
+            self._m.end(why)
             if self._view is not None:
                 self._view.close()
-            self._m.end()
         self._view = None
         if ws is not None:
             ws.netplay = None

@@ -1519,6 +1519,33 @@ def test_a_peer_that_says_goodbye_opens_the_end_card():
     assert a.active
 
 
+def test_a_cart_that_does_not_load_at_the_start_leaves_the_match_and_says_why():
+    """A match's START opened the guest's cart onto its panel (no memory for
+    its module, on glass 2026-12-22): the launch had answered, so the
+    guest kept a session nothing ticked, at frame 0, and said nothing. It
+    leaves, and the host's End card says the game could not start there."""
+    ended = []
+
+    def launch(ws, title, path):
+        if getattr(ws, "fails", False):
+            ws.run.player = types.SimpleNamespace(cart_error="Too big for this console.",
+                                                  netplay=ws.netplay)
+        return True
+    air, clock, a, b = _pair(launch=launch,
+                             on_end=lambda ws, title, why: ended.append((ws, title, why)))
+    wsa, wsb = _Ws(), _Ws()
+    wsb.fails = True
+    _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
+    assert a.lobby_start(wsa) is True
+    b.poll(wsb)
+    assert b.session is None and wsb.netplay is None and wsb.run.player.netplay is None
+    a.poll(wsa)
+    assert a.session is None and wsa.netplay is None
+    assert [(ws, why) for ws, _t, why in ended] == [(wsa, "Bo couldn't start the game")]
+    # a plain leave says it left, as it did
+    assert netplay.BYE_NO_START == _match_header("BYE_NO_START") == 1
+
+
 def _pads_at_end(seen):
     def on_end(ws, title, why):
         r = ws.input.players

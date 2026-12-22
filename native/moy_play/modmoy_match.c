@@ -221,11 +221,12 @@ static mp_obj_t mt_drain(mp_obj_t self, mp_obj_t now, mp_obj_t budget) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mt_drain_obj, mt_drain);
 
-static mp_obj_t mt_end(mp_obj_t self) {
-    moy_match_end(M(self));
+// end([why]): drop the match, its BYE saying `why` (MOY_MATCH_BYE_*).
+static mp_obj_t mt_end(size_t n, const mp_obj_t *a) {
+    moy_match_end_why(M(a[0]), n > 1 ? (uint8_t)mp_obj_get_int(a[1]) : MOY_MATCH_BYE_LEFT);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mt_end_obj, mt_end);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_end_obj, 1, 2, mt_end);
 
 static mp_obj_t mt_broadcast(mp_obj_t self, mp_obj_t data) {
     mp_buffer_info_t b;

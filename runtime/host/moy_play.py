@@ -1099,7 +1099,7 @@ _MSIGS = (
     ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
     ("moy_match_drain_input", [ctypes.c_void_p, _U32, ctypes.c_int], ctypes.c_int),
-    ("moy_match_end", [ctypes.c_void_p], None),
+    ("moy_match_end_why", [ctypes.c_void_p, _B], None),
     ("moy_match_broadcast", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], _B),
     ("moy_match_send_msg", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_take_msg", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
@@ -1424,8 +1424,8 @@ class Match:
     def drain(self, now, budget):
         return self._d.moy_match_drain_input(self._p, int(now) & 0xFFFFFFFF, int(budget))
 
-    def end(self):
-        self._d.moy_match_end(self._p)
+    def end(self, why=0):
+        self._d.moy_match_end_why(self._p, int(why))
 
     def broadcast(self, payload):
         payload = bytes(payload)

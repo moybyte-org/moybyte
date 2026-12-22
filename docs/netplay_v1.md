@@ -377,7 +377,12 @@ session on `ws.netplay` (a host `Restart Match` or guest `START`) across
 (the pause menu's Quit, a `leave`, a stopped link) sends T_BYE naming the
 session, `MOY_MATCH_BYE_SENDS` times since the air has no ack, and the peer
 opens the End card on its next poll instead of waiting for `MOY_MATCH_GIVE_UP`
-stalled retries. A BYE naming another session is dropped.
+stalled retries. A BYE naming another session is dropped. A console whose
+cart did not load at the match's start (no memory for it, a load that
+raised) leaves the same way, its BYE carrying one more byte
+(`MOY_MATCH_BYE_NO_START`, 2026-12-22): its own screen shows the cart's
+panel, and the peer's End card reads "<name> couldn't start the game"; a
+console that does not know the byte reads a leave.
 
 **The match's player slots go with it** (2026-11-27). A session registers
 both of its players' slots on the console's router, and a registered slot
