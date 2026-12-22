@@ -4,6 +4,14 @@ a module is a shared object, which takes no absolute relocation in its
 text; and its counts of translation, page, render and block cycles, which
 only its log reads, 0, since a module in U-mode reads no cycle counter.
 
+And its renderer drawing a line from the line's record (video_line.h), so
+the frontend draws a frame's lines on a thread beside the emulator: the
+draw reads the video registers and the affine latches the emulator took at
+the line's hblank, and the emulator's writes to video memory a line taken
+may read, the RV32 JIT's inline stores among them, wait for that line. The
+renderer is compiled twice (video_second.cc), so two lines are drawn at
+once.
+
 diff --git a/cpu_threaded.c b/cpu_threaded.c
 index 0e5e340..53402d3 100644
 --- a/cpu_threaded.c
@@ -20,7 +28,7 @@ index 0e5e340..53402d3 100644
  #define rv32_lookup_translate_begin() \
    u32 lookup_translate_start = rv32_cycle_count()
 diff --git a/gba_memory.c b/gba_memory.c
-index 924e300..c5e02ce 100644
+index 924e300..b913879 100644
 --- a/gba_memory.c
 +++ b/gba_memory.c
 @@ -453,9 +453,7 @@ static u32 rom_page_seen[1024 / 32];
@@ -34,6 +42,71 @@ index 924e300..c5e02ce 100644
  }
  
  static inline void rom_page_mark_seen(u32 idx)
+@@ -1941,6 +1939,17 @@ void function_cc write_gpio(u32 address, u32 value) {
+ 
+ #define write_gpio32()                                                        \
+ 
++/* THE LINE (video_line.h): a write to video memory (the palette, VRAM, OAM)
++   waits for the lines taken before it to be drawn. */
++#define video_settle()                                                        \
++  do { if (video_lines_behind) video_lines_wait(); } while (0)                \
++
++#define video_settle_vram(address)                                            \
++  do {                                                                        \
++    if (video_vram_guard[((address) >> 13) & 15])                             \
++      video_lines_wait();                                                     \
++  } while (0)                                                                 \
++
+ #define write_memory(type)                                                    \
+   switch(address >> 24)                                                       \
+   {                                                                           \
+@@ -1960,6 +1969,7 @@ void function_cc write_gpio(u32 address, u32 value) {
+                                                                               \
+     case 0x05:                                                                \
+       /* palette RAM */                                                       \
++      video_settle();                                                         \
+       write_palette##type(address & 0x3FF, value);                            \
+       break;                                                                  \
+                                                                               \
+@@ -1969,12 +1979,14 @@ void function_cc write_gpio(u32 address, u32 value) {
+       if(address >= 0x18000)                                                  \
+         address -= 0x8000;                                                    \
+                                                                               \
++      video_settle_vram(address);                                             \
+       write_vram##type();                                                     \
+       break;                                                                  \
+                                                                               \
+     case 0x07:                                                                \
+       /* OAM RAM */                                                           \
+       if (type != 8) {                                                        \
++        video_settle();                                                       \
+         reg[OAM_UPDATED] = 1;                                                 \
+         address##type(oam_ram, address & 0x3FF) = eswap##type(value);         \
+       }                                                                       \
+@@ -2577,6 +2589,23 @@ static const int dma_stride[4] = {1, -1, 0, 1};
+ static cpu_alert_type dma_transfer_copy(
+   dma_transfer_type *dmach, u32 src_ptr, u32 dest_ptr, u32 length)
+ {
++  if ((dest_ptr >> 24) == 0x05 || (dest_ptr >> 24) == 0x07)
++    video_settle();
++  else if ((dest_ptr >> 24) == 0x06)
++  {
++    /* The pages it writes: all of them from 15 pages on. */
++    int size = dmach->length_type == DMA_16BIT ? 2 : 4;
++    int span = dma_stride[dmach->dest_direction] * size * (int)(length - 1);
++    u32 low = span < 0 ? dest_ptr + span : dest_ptr;
++    u32 pages = MIN((u32)(span < 0 ? -span : span) / 0x2000 + 2, 16);
++    u32 p;
++    for (p = 0; p < pages; p++)
++      if (video_vram_guard[((low >> 13) + p) & 15])
++      {
++        video_lines_wait();
++        break;
++      }
++  }
+   if (dmach->source_direction < 3)
+   {
+     int dst_stride = dma_stride[dmach->dest_direction];
 diff --git a/riscv/rv32_arm_io.S b/riscv/rv32_arm_io.S
 index 3bd789d..7ccfd55 100644
 --- a/riscv/rv32_arm_io.S
@@ -117,6 +190,127 @@ index 3bd789d..7ccfd55 100644
    lhu RV_TMP1, 0x202(RV_TMP0)
    not a2, a2
    and RV_TMP1, RV_TMP1, a2
+diff --git a/riscv/rv32_arm_memory.c b/riscv/rv32_arm_memory.c
+index a6dbab3..d2d0ae2 100644
+--- a/riscv/rv32_arm_memory.c
++++ b/riscv/rv32_arm_memory.c
+@@ -534,6 +534,42 @@ static bool emit_vram_mirror(gpsp_rv32_code *code)
+ #endif
+ }
+ 
++/* THE LINE (video_line.h): with lines taken and not yet drawn, a store to
++   the palette or OAM takes its slow path, whose write waits for them. The
++   branch at *site is the caller's to patch; RV_TMP0 is kept. */
++static bool emit_line_gate(gpsp_rv32_code *code, uint8_t **site)
++{
++  uint32_t behind = (uint32_t)(uintptr_t)&video_lines_behind;
++  int low = (int)(behind & 0xfff);
++  if (low >= 0x800)
++    low -= 0x1000;
++  if (!gpsp_rv32_lui(code, RV_TMP1, ((behind + 0x800u) >> 12) & 0xfffff) ||
++      !gpsp_rv32_lw(code, RV_TMP1, RV_TMP1, low))
++    return false;
++  *site = code->ptr;
++  return gpsp_rv32_bne(code, RV_TMP1, X0, 0);
++}
++
++/* The same for a store to VRAM at A1 + offset: its slow path while the
++   store's page is marked as one a line taken may read (video_vram_guard).
++   Uses A0. */
++static bool emit_vram_gate(gpsp_rv32_code *code, int offset, uint8_t **site)
++{
++  uint32_t guard = (uint32_t)(uintptr_t)video_vram_guard;
++  int low = (int)(guard & 0xfff);
++  if (low >= 0x800)
++    low -= 0x1000;
++  if ((offset && !gpsp_rv32_addi(code, RV_TMP1, A1, offset)) ||
++      !gpsp_rv32_srli(code, RV_TMP1, offset ? RV_TMP1 : A1, 13) ||
++      !gpsp_rv32_andi(code, RV_TMP1, RV_TMP1, 15) ||
++      !gpsp_rv32_lui(code, A0, ((guard + 0x800u) >> 12) & 0xfffff) ||
++      !gpsp_rv32_add(code, RV_TMP1, RV_TMP1, A0) ||
++      !gpsp_rv32_lbu(code, RV_TMP1, RV_TMP1, low))
++    return false;
++  *site = code->ptr;
++  return gpsp_rv32_bne(code, RV_TMP1, X0, 0);
++}
++
+ /* VRAM stores as write_memory*: mirror 0x18000-0x1ffff down by 0x8000,
+    and a byte goes to both halves of its halfword. VRAM holds no code
+    tags and raises no alerts. RV_TMP0 holds the region minus 2 and stays so
+@@ -552,7 +588,9 @@ static bool emit_vram_store(gpsp_rv32_code *code, unsigned kind,
+   if (!gpsp_rv32_addi(code, RV_TMP1, RV_TMP0, -4))
+     return false;
+   uint8_t *skip = code->ptr;
++  uint8_t *gate = NULL;
+   if (!gpsp_rv32_bne(code, RV_TMP1, X0, 0) ||
++      !emit_vram_gate(code, 0, &gate) ||
+       (byte && (!gpsp_rv32_andi(code, A0, value, 0xff) ||
+                 !gpsp_rv32_slli(code, RV_TMP0, A0, 8) ||
+                 !gpsp_rv32_or(code, A0, A0, RV_TMP0))) ||
+@@ -569,6 +607,7 @@ static bool emit_vram_store(gpsp_rv32_code *code, unsigned kind,
+     return false;
+   *done = code->ptr;
+   return gpsp_rv32_jal(code, X0, 0) &&
++      gpsp_rv32_patch_branch(code, gate, code->ptr) &&
+       gpsp_rv32_patch_branch(code, skip, code->ptr);
+ }
+ 
+@@ -745,6 +784,8 @@ static bool emit_single(gpsp_rv32_code *code,
+   }
+ 
+   uint8_t *palette_slow = NULL;
++  uint8_t *palette_gate = NULL;
++  uint8_t *oam_gate = NULL;
+   uint8_t *palette_done = NULL;
+   bool palette_compact = (uintptr_t)palette_ram >=
+       (uintptr_t)palette_ram_converted &&
+@@ -765,6 +806,7 @@ static bool emit_single(gpsp_rv32_code *code,
+       return false;
+     palette_slow = code->ptr;
+     if (!gpsp_rv32_bne(code, RV_TMP1, X0, 0) ||
++        !emit_line_gate(code, &palette_gate) ||
+         !emit_fast_call(code, palette_helper))
+       return false;
+     palette_done = code->ptr;
+@@ -785,6 +827,7 @@ static bool emit_single(gpsp_rv32_code *code,
+     oam_slow = code->ptr;
+     /* OAM mirrors every 1 KiB and marks sprite state dirty. */
+     if (!gpsp_rv32_bne(code, RV_TMP1, X0, 0) ||
++        !emit_line_gate(code, &oam_gate) ||
+         !gpsp_rv32_andi(code, RV_TMP1, A1, 0x3ff) ||
+         !emit_constant(code, RV_TMP0, (uint32_t)(uintptr_t)oam_ram) ||
+         !gpsp_rv32_add(code, RV_TMP0, RV_TMP0, RV_TMP1) ||
+@@ -822,6 +865,9 @@ static bool emit_single(gpsp_rv32_code *code,
+   uint8_t *done = code->ptr;
+   if ((palette_slow && !gpsp_rv32_patch_branch(code, palette_slow,
+           oam_region)) ||
++      (palette_gate && !gpsp_rv32_patch_branch(code, palette_gate,
++          oam_region)) ||
++      (oam_gate && !gpsp_rv32_patch_branch(code, oam_gate, slow)) ||
+       (palette_done && !gpsp_rv32_patch_branch(code, palette_done,
+           join)) ||
+       (io_slow && !gpsp_rv32_patch_branch(code, io_slow, slow)) ||
+@@ -1031,8 +1077,19 @@ static bool emit_block_vram_store(gpsp_rv32_code *code,
+   if (!gpsp_rv32_addi(code, RV_TMP1, RV_TMP0, -4))
+     return false;
+   slow_sites[(*slow_count)++] = code->ptr;
++  /* The run may cross into another page: its first word's and its last's. */
++  uint8_t *gate = NULL;
+   if (!gpsp_rv32_bne(code, RV_TMP1, X0, 0) ||
+-      !gpsp_rv32_slli(code, RV_TMP1, A1, 17) ||
++      !emit_vram_gate(code, 0, &gate))
++    return false;
++  slow_sites[(*slow_count)++] = gate;
++  if (decoded->count > 1)
++  {
++    if (!emit_vram_gate(code, (int)decoded->count * 4 - 4, &gate))
++      return false;
++    slow_sites[(*slow_count)++] = gate;
++  }
++  if (!gpsp_rv32_slli(code, RV_TMP1, A1, 17) ||
+       !gpsp_rv32_srli(code, RV_TMP1, RV_TMP1, 17) ||
+       !emit_constant(code, RV_TMP0, 0x8000 - decoded->count * 4 + 1))
+     return false;
 diff --git a/riscv/rv32_block_runtime.cc b/riscv/rv32_block_runtime.cc
 index 669e553..d3f5551 100644
 --- a/riscv/rv32_block_runtime.cc
@@ -294,7 +488,7 @@ index 3994cf8..09d2cae 100644
      io_irq_check 0x208, .Lslow\@
      addi RV_BUDGET, RV_BUDGET, -1
 diff --git a/video.cc b/video.cc
-index 4e3fc3e..5a8fce7 100644
+index 4e3fc3e..fe0d5a3 100644
 --- a/video.cc
 +++ b/video.cc
 @@ -33,9 +33,7 @@ static u32 render_cycles;
@@ -308,3 +502,467 @@ index 4e3fc3e..5a8fce7 100644
  }
  #define render_cycles_begin() u32 render_start = render_cycle_count()
  #define render_cycles_end() \
+@@ -45,6 +43,10 @@ static inline u32 render_cycle_count(void)
+ #define render_cycles_end() ((void)0)
+ #endif
+ 
++/* The renderer is compiled a second time by video_second.cc, as
++   video_line_draw2 with a state of its own (video_line.h): what is not the
++   renderer's is left to the first. */
++#ifndef VIDEO_SECOND
+ uint32_t gpsp_video_render_cycles(void)
+ {
+ #if defined(__riscv) && !defined(GPSP_BENCHMARK)
+@@ -67,6 +69,7 @@ uint16_t *gpsp_screen_set_buffer(uint16_t *pixels)
+     gba_screen_pixels = pixels;
+   return previous;
+ }
++#endif
+ 
+ #define get_screen_pixels()   gba_screen_pixels
+ #define get_screen_pitch()    GBA_SCREEN_PITCH
+@@ -167,8 +170,22 @@ typedef enum
+   PIXCOPY     // Special mode used for sprites, to allow for obj-window drawing
+ } rendtype;
+ 
++#ifndef VIDEO_SECOND
+ s32 affine_reference_x[2];
+ s32 affine_reference_y[2];
++void (*video_line_post)(void);
++uint32_t video_lines_behind;
++uint8_t video_vram_guard[16];
++void (*video_line_settle)(void);
++#endif
++
++/* THE LINE (video_line.h). Below here the renderer reads the registers and
++   the affine latches of the line it draws, never the live ones. */
++static const video_line *vline;
++#define live_ioreg(regnum) (eswap16(io_registers[(regnum)]))
++#define live_ioreg32(regnum) (live_ioreg(regnum) | (live_ioreg((regnum)+1) << 16))
++#undef read_ioreg
++#define read_ioreg(regnum) (eswap16(vline->io[(regnum)]))
+ 
+ static inline s32 signext28(u32 value)
+ {
+@@ -176,20 +193,22 @@ static inline s32 signext28(u32 value)
+   return ret >> 4;
+ }
+ 
++#ifndef VIDEO_SECOND
+ void video_reload_counters()
+ {
+ #if defined(GPSP_BENCHMARK)
+   gpsp_benchmark_timing_enter(GPSP_BENCHMARK_VIDEO_SETUP);
+ #endif
+   /* This happens every Vblank */
+-  affine_reference_x[0] = signext28(read_ioreg32(REG_BG2X_L));
+-  affine_reference_y[0] = signext28(read_ioreg32(REG_BG2Y_L));
+-  affine_reference_x[1] = signext28(read_ioreg32(REG_BG3X_L));
+-  affine_reference_y[1] = signext28(read_ioreg32(REG_BG3Y_L));
++  affine_reference_x[0] = signext28(live_ioreg32(REG_BG2X_L));
++  affine_reference_y[0] = signext28(live_ioreg32(REG_BG2Y_L));
++  affine_reference_x[1] = signext28(live_ioreg32(REG_BG3X_L));
++  affine_reference_y[1] = signext28(live_ioreg32(REG_BG3Y_L));
+ #if defined(GPSP_BENCHMARK)
+   gpsp_benchmark_timing_leave();
+ #endif
+ }
++#endif
+ 
+ // A zero nibble (4bpp) or byte (8bpp) marks a transparent pixel. These test
+ // a whole tile row (or half row for 8bpp) at once.
+@@ -819,8 +838,8 @@ static inline void render_affine_background(
+   s32 dx = (s16)read_ioreg(REG_BGxPA(layer));
+   s32 dy = (s16)read_ioreg(REG_BGxPC(layer));
+ 
+-  s32 source_x = affine_reference_x[layer - 2] + (start * dx);
+-  s32 source_y = affine_reference_y[layer - 2] + (start * dy);
++  s32 source_x = vline->affine_x[layer - 2] + (start * dx);
++  s32 source_y = vline->affine_y[layer - 2] + (start * dy);
+ 
+   // Maps are squared, four sizes available (128x128 to 1024x1024)
+   u32 width_height = 128 << map_size;
+@@ -1062,8 +1081,8 @@ static inline void render_scanline_bitmap(
+ ) {
+   s32 dx = (s16)read_ioreg(REG_BG2PA);
+   s32 dy = (s16)read_ioreg(REG_BG2PC);
+-  s32 source_x = affine_reference_x[0] + (start * dx); // Always BG2
+-  s32 source_y = affine_reference_y[0] + (start * dy);
++  s32 source_x = vline->affine_x[0] + (start * dx); // Always BG2
++  s32 source_y = vline->affine_y[0] + (start * dy);
+ 
+   // Premature abort render optimization if bitmap out of Y coordinate.
+   if ((rdmode != ROTATED) && ((u32)(source_y >> 8)) >= height)
+@@ -1659,7 +1678,7 @@ inline static void render_sprite(
+ // Renders objects on a scanline for a given priority.
+ // This function assumes that order_obj has been called to prepare the objects.
+ template <typename stype, rendtype rdtype>
+-void render_scanline_objs(
++static void render_scanline_objs(
+   u32 priority, u32 start, u32 end, void *raw_ptr, const u16* palptr
+ ) {
+   stype *scanline = (stype*)raw_ptr;
+@@ -1751,14 +1770,15 @@ void render_scanline_objs(
+ // into a sorted list by priority for the current row.
+ // Invisible objects are discarded. ST-objects are flagged. Cycle counting is
+ // performed to discard excessive objects (to match HW capabilities).
+-static void order_obj(u32 video_mode)
++static void order_obj(u32 dispcnt)
+ {
++  u32 video_mode = dispcnt & 0x07;
+   u32 obj_num;
+   u32 row;
+   t_oam *oam_base = (t_oam*)oam_ram;
+   u16 rend_cycles[160];
+ 
+-  bool hblank_free = read_ioreg(REG_DISPCNT) & 0x20;
++  bool hblank_free = dispcnt & 0x20;
+   u16 max_rend_cycles = !sprite_limit ? REND_CYC_MAX :
+                          hblank_free  ? REND_CYC_REDUCED :
+                                         REND_CYC_SCANLINE;
+@@ -1856,8 +1876,8 @@ static void order_obj(u32 video_mode)
+   }
+ }
+ 
+-u32 layer_order[16];
+-u32 layer_count;
++static u32 layer_order[16];
++static u32 layer_count;
+ 
+ // Sorts active BG/OBJ layers and generates an ordered list of layers.
+ // Things are drawn back to front, so lowest priority goes first.
+@@ -2083,7 +2103,7 @@ static void merge_brightness(u32 start, u32 end, u16 *srcdst) {
+ 
+ // Fills a segment using the backdrop color (in the right mode).
+ template<rendtype rdmode, typename dsttype>
+-void fill_line_background(u32 start, u32 end, dsttype *scanline) {
++static void fill_line_background(u32 start, u32 end, dsttype *scanline) {
+   dsttype bgcol = palette_ram_converted[0];
+   u16 bg_comb = color_flags(5);
+   while (start < end)
+@@ -2127,7 +2147,7 @@ static void render_backdrop(u32 start, u32 end, u16 *scanline) {
+ // Walks the list of layers in visibility order and renders them in the
+ // specified mode (taking into consideration the first layer, etc).
+ template<rendtype bgmode, rendtype objmode, typename dsttype>
+-void tile_render_layers(u32 start, u32 end, dsttype *dst_ptr, u32 enabled_layers) {
++static void tile_render_layers(u32 start, u32 end, dsttype *dst_ptr, u32 enabled_layers) {
+   u32 lnum;
+   u32 base_done = 0;
+   u16 dispcnt = read_ioreg(REG_DISPCNT);
+@@ -2333,8 +2353,8 @@ static const bitmap_layer_render_struct idx32_bmrend[3][2] =
+ static void render_mode4_blit_backdrop(u32 start, u32 end, u16 *scanline)
+ {
+   const u16 bgcol = palette_ram_converted[0];
+-  s32 source_x = affine_reference_x[0] + start * 256;
+-  u32 pixel_y = (u32)(affine_reference_y[0] >> 8);
++  s32 source_x = vline->affine_x[0] + start * 256;
++  u32 pixel_y = (u32)(vline->affine_y[0] >> 8);
+   u16 *dst_ptr = scanline + start;
+   u32 count = end - start;
+   u32 skip = 0, pixcnt = 0;
+@@ -2558,7 +2578,7 @@ static void render_windowobj_pass(u16 *scanline, u32 start, u32 end)
+ 
+ // If the window Y coordinates are out of the window range we can skip
+ // rendering the inside of the window.
+-inline bool in_window_y(u32 vcount, u32 top, u32 bottom) {
++static inline bool in_window_y(u32 vcount, u32 top, u32 bottom) {
+   // TODO: check if these are reversed when top-bottom are also reversed.
+   if (top > 227)     // This causes the window to be invisible
+     return false;
+@@ -2675,102 +2695,129 @@ static const u8 active_layers[] = {
+   0,
+ };
+ 
+-void update_scanline(void)
++#ifndef VIDEO_SECOND
++void video_lines_wait(void)
+ {
+-#if defined(GPSP_BENCHMARK)
+-  gpsp_benchmark_timing_enter(GPSP_BENCHMARK_SCANLINE);
+-#endif
+-  render_cycles_begin();
+-  u32 pitch = get_screen_pitch();
+-  u16 dispcnt = read_ioreg(REG_DISPCNT);
+-  u32 vcount = read_ioreg(REG_VCOUNT);
+-  u16 *screen_offset = get_screen_pixels() + (vcount * pitch);
+-  u32 video_mode = dispcnt & 0x07;
++  if (video_lines_behind)
++    video_line_settle();
++  memset(video_vram_guard, 0, sizeof(video_vram_guard));
++}
+ 
+-  if(skip_next_frame)
+-  {
+-    render_cycles_end();
+-#if defined(GPSP_BENCHMARK)
+-    gpsp_benchmark_timing_leave();
+-#endif
+-    return;
++void video_line_take(video_line *line)
++{
++  u32 vcount = live_ioreg(REG_VCOUNT);
++
++  memcpy(line->io, io_registers, sizeof(line->io));
++  line->affine_x[0] = affine_reference_x[0];
++  line->affine_x[1] = affine_reference_x[1];
++  line->affine_y[0] = affine_reference_y[0];
++  line->affine_y[1] = affine_reference_y[1];
++  // OAM modified since the last line: a new state of the OBJs, whose lists
++  // a draw reorders and reprofiles from OAM and this line's DISPCNT. A
++  // bitmap mode's OBJs take their tiles from 0x14000 on (order_obj), and one
++  // whose tiles start within 4 KB of the end runs on at 0x10000.
++  static u32 obj_state, obj_dispcnt;
++  static bool obj_runs_on;
++  u32 dispcnt = live_ioreg(REG_DISPCNT);
++  if (reg[OAM_UPDATED]) {
++    reg[OAM_UPDATED] = 0;
++    obj_state++;
++    obj_dispcnt = dispcnt;
++    obj_runs_on = false;
++    for (u32 i = 0; i < 128; i++)
++      obj_runs_on |= (eswap16(((t_oam*)oam_ram)[i].attr2) & 0x3FF) >= 0x380;
+   }
++  line->obj_state = obj_state;
++  line->obj_dispcnt = obj_dispcnt;
++
++  // The VRAM pages this line may read (video_vram_guard), bit p page p.
++  u32 pages = 0xFFFF;
++  if ((dispcnt & 0x07) == 4 || (dispcnt & 0x07) == 5)
++    pages = ((dispcnt & 0x10) ? 0x33E0 : 0x001F) | 0xCC00 |
++            (obj_runs_on ? 0x1100 : 0);
++  if (!video_lines_behind)
++    memset(video_vram_guard, 0, sizeof(video_vram_guard));
++  for (u32 p = 0; p < 16; p++)
++    video_vram_guard[p] |= (pages >> p) & 1;
+ 
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-  uint32_t phase_start;
+-  gpsp_benchmark_video_detail_line(video_mode, dispcnt & 0x80,
+-                                   dispcnt & 0xE000);
+-#endif
++  // Mode 0 does not use any affine params at all.
++  if (live_ioreg(REG_DISPCNT) & 0x07) {
++    // Account for vertical mosaic effect, by correcting affine references.
++    const u32 bgmosv = ((live_ioreg(REG_MOSAIC) >> 4) & 0xF) + 1;
++
++    if (live_ioreg(REG_BG2CNT) & 0x40) {   // Mosaic enabled for this BG
++      if ((vcount % bgmosv) == bgmosv-1) { // Correct after the last line
++        affine_reference_x[0] += (s16)live_ioreg(REG_BG2PB) * bgmosv;
++        affine_reference_y[0] += (s16)live_ioreg(REG_BG2PD) * bgmosv;
++      }
++    } else {
++      affine_reference_x[0] += (s16)live_ioreg(REG_BG2PB);
++      affine_reference_y[0] += (s16)live_ioreg(REG_BG2PD);
++    }
++
++    if (live_ioreg(REG_BG3CNT) & 0x40) {
++      if ((vcount % bgmosv) == bgmosv-1) {
++        affine_reference_x[1] += (s16)live_ioreg(REG_BG3PB) * bgmosv;
++        affine_reference_y[1] += (s16)live_ioreg(REG_BG3PD) * bgmosv;
++      }
++    } else {
++      affine_reference_x[1] += (s16)live_ioreg(REG_BG3PB);
++      affine_reference_y[1] += (s16)live_ioreg(REG_BG3PD);
++    }
++  }
++}
+ 
+-  // If OAM has been modified since the last scanline has been updated then
+-  // reorder and reprofile the OBJ lists.
+-  if(reg[OAM_UPDATED])
+-  {
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-    phase_start = gpsp_benchmark_video_detail_now();
+ #endif
+-    order_obj(video_mode);
+-    reg[OAM_UPDATED] = 0;
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-    gpsp_benchmark_video_detail_add(GPSP_BENCHMARK_VIDEO_OAM,
+-      gpsp_benchmark_video_detail_now() - phase_start);
++
++#ifdef VIDEO_SECOND
++#define video_line_draw video_line_draw2
+ #endif
++
++void video_line_draw(const video_line *line)
++{
++  static u32 obj_state;
++  vline = line;
++  u16 dispcnt = read_ioreg(REG_DISPCNT);
++  u32 vcount = read_ioreg(REG_VCOUNT);
++  u16 *screen_offset = get_screen_pixels() + (vcount * get_screen_pitch());
++  u32 video_mode = dispcnt & 0x07;
++
++  if(line->obj_state != obj_state)
++  {
++    obj_state = line->obj_state;
++    order_obj(line->obj_dispcnt);
+   }
+ 
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-  phase_start = gpsp_benchmark_video_detail_now();
+-#endif
+   order_layers((dispcnt >> 8) & active_layers[video_mode], vcount);
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-  gpsp_benchmark_video_detail_add(GPSP_BENCHMARK_VIDEO_LAYERS,
+-    gpsp_benchmark_video_detail_now() - phase_start);
+-  phase_start = gpsp_benchmark_video_detail_now();
+-#endif
+ 
+   // If the screen is in in forced blank draw pure white.
+   if(dispcnt & 0x80)
+     memset(screen_offset, 0xff, 240*sizeof(u16));
+   else
+     render_scanline_window(screen_offset);
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-  gpsp_benchmark_video_detail_add(GPSP_BENCHMARK_VIDEO_DRAW,
+-    gpsp_benchmark_video_detail_now() - phase_start);
+-#endif
++}
+ 
+-  // Mode 0 does not use any affine params at all.
+-  if (video_mode) {
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-    phase_start = gpsp_benchmark_video_detail_now();
++#ifndef VIDEO_SECOND
++void update_scanline(void)
++{
++#if defined(GPSP_BENCHMARK)
++  gpsp_benchmark_timing_enter(GPSP_BENCHMARK_SCANLINE);
+ #endif
+-    // Account for vertical mosaic effect, by correcting affine references.
+-    const u32 bgmosv = ((read_ioreg(REG_MOSAIC) >> 4) & 0xF) + 1;
+-
+-    if (read_ioreg(REG_BG2CNT) & 0x40) {   // Mosaic enabled for this BG
+-      if ((vcount % bgmosv) == bgmosv-1) { // Correct after the last line
+-        affine_reference_x[0] += (s16)read_ioreg(REG_BG2PB) * bgmosv;
+-        affine_reference_y[0] += (s16)read_ioreg(REG_BG2PD) * bgmosv;
+-      }
+-    } else {
+-      affine_reference_x[0] += (s16)read_ioreg(REG_BG2PB);
+-      affine_reference_y[0] += (s16)read_ioreg(REG_BG2PD);
+-    }
+-
+-    if (read_ioreg(REG_BG3CNT) & 0x40) {
+-      if ((vcount % bgmosv) == bgmosv-1) {
+-        affine_reference_x[1] += (s16)read_ioreg(REG_BG3PB) * bgmosv;
+-        affine_reference_y[1] += (s16)read_ioreg(REG_BG3PD) * bgmosv;
+-      }
+-    } else {
+-      affine_reference_x[1] += (s16)read_ioreg(REG_BG3PB);
+-      affine_reference_y[1] += (s16)read_ioreg(REG_BG3PD);
++  render_cycles_begin();
++  if(!skip_next_frame)
++  {
++    if(video_line_post)
++      video_line_post();
++    else
++    {
++      video_line line;
++      video_line_take(&line);
++      video_line_draw(&line);
+     }
+-#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
+-    gpsp_benchmark_video_detail_add(GPSP_BENCHMARK_VIDEO_AFFINE,
+-      gpsp_benchmark_video_detail_now() - phase_start);
+-#endif
+   }
+   render_cycles_end();
+ #if defined(GPSP_BENCHMARK)
+   gpsp_benchmark_timing_leave();
+ #endif
+ }
++#endif
+diff --git a/video.h b/video.h
+index e7ca137..e48b63a 100644
+--- a/video.h
++++ b/video.h
+@@ -20,6 +20,8 @@
+ #ifndef VIDEO_H
+ #define VIDEO_H
+ 
++#include "video_line.h"
++
+ void update_scanline(void);
+ void video_reload_counters(void);
+ 
+diff --git a/video_line.h b/video_line.h
+new file mode 100644
+index 0000000..d37df79
+--- /dev/null
++++ b/video_line.h
+@@ -0,0 +1,65 @@
++/* THE LINE (Moybyte). A visible line is drawn from its record: the video
++ * registers and the affine latches as its hblank found them, and whether OAM
++ * changed since the line before. So a frontend can draw a frame's lines on a
++ * thread beside the emulator's.
++ *
++ * video_line_take fills a record, on the emulator's thread.
++ * video_line_draw draws a record's line into the screen, from the record
++ * and from video memory (VRAM, OAM, the palette) as it lies when the draw
++ * runs. The lines taken and not yet drawn are drawn in any order.
++ * video_line_draw2 is the renderer a second time (video_second.cc), with a
++ * state of its own: each of the two draws one line at a time, and the two
++ * draw two lines at once.
++ *
++ * A frontend that sets video_line_post is called at each visible line of a
++ * frame the core draws, in place of the draw. It takes the line's record
++ * there, and has every line it took drawn before it takes the picture (its
++ * video callback).
++ *
++ * video_lines_behind is the frontend's count of lines taken and not yet
++ * drawn. While it is not zero the emulator's writes to video memory that
++ * such a line may read, the JIT's inline stores among them, go through
++ * video_lines_wait first, which has the frontend's video_line_settle return
++ * once it is zero: a line is drawn from the video memory its hblank found.
++ * Every such line may read the palette and OAM. Of VRAM it may read the
++ * 8 KB pages video_vram_guard marks (16 of them, the mirror at 0x18000 the
++ * last four): all of it in the tile modes and mode 3, and in modes 4 and 5
++ * the page shown and the OBJ tiles a bitmap mode draws, so a game drawing
++ * into the page not shown waits for nothing. video_line_take marks a
++ * line's pages; the marks go at the wait, and at a take that finds no line
++ * behind.
++ */
++#ifndef VIDEO_LINE_H
++#define VIDEO_LINE_H
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define VIDEO_LINE_REGS 0x2C            /* DISPCNT (0x00) to BLDY (0x54) */
++
++typedef struct {
++  uint16_t io[VIDEO_LINE_REGS];
++  int32_t affine_x[2];
++  int32_t affine_y[2];
++  uint32_t obj_state;                   /* OAM's changes counted, */
++  uint32_t obj_dispcnt;                 /* and DISPCNT at the last of them */
++} video_line;
++
++void video_line_take(video_line *line);
++void video_line_draw(const video_line *line);
++void video_line_draw2(const video_line *line);
++
++extern void (*video_line_post)(void);
++extern uint32_t video_lines_behind;
++extern uint8_t video_vram_guard[16];
++extern void (*video_line_settle)(void);
++void video_lines_wait(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/video_second.cc b/video_second.cc
+new file mode 100644
+index 0000000..cd5cc9b
+--- /dev/null
++++ b/video_second.cc
+@@ -0,0 +1,3 @@
++/* The renderer a second time (video_line.h): video_line_draw2. */
++#define VIDEO_SECOND
++#include "video.cc"

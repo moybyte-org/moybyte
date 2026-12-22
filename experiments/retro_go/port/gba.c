@@ -8,7 +8,8 @@
 //
 // The step is the one Retro-Go's modules take (README.md, The step): the
 // cart is paced free, and an update runs the frames its time is worth, on
-// the cart's own thread, so it needs no thread of its own.
+// the cart's own thread. The module's one thread of its own draws the
+// picture's lines (THE LINES).
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -180,6 +181,129 @@ static bool environment(unsigned cmd, void *data) {
     }
 }
 
+// -- the lines: a drawn frame's picture, drawn beside its emulation -----------
+//
+// THE LINES. The core draws a line from its record (the core's video_line.h),
+// so a frame's lines are drawn on a thread of their own, on a chip's other
+// core, while the emulator runs on: at each visible line of a frame that is
+// drawn the emulator takes the line's record and goes on, and the thread
+// draws the lines from the records and the game's video memory. A frame
+// that is skipped takes none.
+//
+// The emulator leaves no line behind where it would show: it waits for every
+// line taken (lines_settle) before a write to video memory that such a line
+// may read (the core's video_line_settle), so each line is drawn from the
+// video memory its hblank found, as the emulator's own draw has it, and
+// before it hands a picture over (video), so the picture is whole.
+//
+// A wait draws. The core has its renderer twice, so the emulator draws the
+// lines nobody draws yet from the last one back while the thread draws on
+// from the first, and a wait takes half the time the lines left would. With
+// the thread kept off its core by the console's tasks the emulator draws
+// them all, as it does with no thread, and the game's sound and pad never
+// wait on the thread's turn.
+//
+// The thread sleeps with nothing to draw and is woken with WAKE_AT lines
+// waiting, so the core it runs on is the console's whenever it idles, and a
+// game whose lines are cheap costs the emulator a wake every WAKE_AT lines.
+#ifndef __wasm__
+#include <pthread.h>
+
+#include "video_line.h"
+
+#define LINES 256                       // a ring over a frame's 160
+#define WAKE_AT 8
+static video_line g_line[LINES];
+static uint32_t g_taken;                // lines the emulator took
+static uint32_t g_first, g_end;         // the lines nobody draws yet, g_claim's
+static uint32_t g_claim;                // 1 while one of the two takes a line to draw
+static uint32_t g_asleep;               // the thread sleeps, or is about to
+// The thread's sleep: held empty, the emulator's unlock its wake (the SDK
+// has no condition variable; its mutex is a binary semaphore any thread may
+// give).
+static pthread_mutex_t g_wake = PTHREAD_MUTEX_INITIALIZER;
+
+static void claim_lock(void) {
+    while (__atomic_exchange_n(&g_claim, 1, __ATOMIC_ACQUIRE)) {
+    }
+}
+
+static void claim_unlock(void) {
+    __atomic_store_n(&g_claim, 0, __ATOMIC_RELEASE);
+}
+
+// A line nobody draws yet, the first of them or the last, or NULL.
+static const video_line *line_claim(int last) {
+    const video_line *line = NULL;
+    claim_lock();
+    if (g_first != g_end) {
+        line = &g_line[(last ? --g_end : g_first++) % LINES];
+    }
+    claim_unlock();
+    return line;
+}
+
+// The emulator's wait for every line taken to be drawn.
+static void lines_settle(void) {
+    while (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) != 0) {
+        const video_line *line = line_claim(1);
+        if (line != NULL) {
+            video_line_draw2(line);
+            __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
+        }
+    }
+    claim_lock();
+    g_first = g_end = g_taken;          // past the lines it drew from the end
+    claim_unlock();
+}
+
+// A wake the thread misses (it saw no line as the emulator saw it awake) is
+// the next line's, and a wake too many is one turn of this loop.
+static void *lines_thread(void *arg) {
+    (void)arg;
+    for (;;) {
+        for (const video_line *line; (line = line_claim(0)) != NULL;) {
+            video_line_draw(line);
+            __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
+        }
+        __atomic_store_n(&g_asleep, 1, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0) {
+            pthread_mutex_lock(&g_wake);
+        }
+    }
+    return NULL;
+}
+
+// The emulator at a visible line's hblank, the frame one that is drawn.
+static void line_post(void) {
+    if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) >= LINES) {
+        lines_settle();
+    }
+    video_line_take(&g_line[g_taken % LINES]);
+    uint32_t behind = __atomic_add_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
+    claim_lock();
+    g_end = ++g_taken;
+    claim_unlock();
+    if (behind >= WAKE_AT && __atomic_load_n(&g_asleep, __ATOMIC_SEQ_CST) &&
+        __atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&g_wake);
+    }
+}
+
+// With no thread to be had the emulator draws each line as it comes, the
+// core's own way.
+static void lines_start(void) {
+    pthread_t thread;
+    pthread_mutex_lock(&g_wake);
+    if (pthread_create(&thread, NULL, lines_thread, NULL) != 0) {
+        return;
+    }
+    pthread_detach(thread);
+    video_line_settle = lines_settle;
+    video_line_post = line_post;
+}
+#endif
+
 // -- the picture: 240x160 scaled to the canvas's width, nearest --------------
 //
 // The core hands over each frame it drew; the one an update ends with is
@@ -199,6 +323,9 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data == NULL || w != GW || h != GH) {
         return;                         // a frame the core skipped: the last stays
     }
+#ifndef __wasm__
+    lines_settle();                     // THE LINES: the picture is whole
+#endif
     g_frame = data;
     g_pitch = pitch;
     g_shown++;
@@ -349,6 +476,9 @@ void init(void) {
     struct retro_system_av_info av;
     retro_get_system_av_info(&av);
     g_snd_rate = (uint32_t)av.timing.sample_rate;
+#ifndef __wasm__
+    lines_start();
+#endif
 }
 
 void update(float dt) {
