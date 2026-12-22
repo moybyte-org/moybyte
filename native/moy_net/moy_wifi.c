@@ -4,6 +4,7 @@
 
 #include "moy_cold.h"
 #include "moy_kmem.h"
+#include "moy_rxref.h"
 
 #include <string.h>
 
@@ -410,7 +411,8 @@ static void radio_locks(void) {
 
 // The station's lasting blocks: lwIP and its task, the event loop, the
 // interface, its handlers, its retry timer, the crypto engines' and the
-// radio's locks, lwIP's semaphore for this task and the updater's state. Made
+// radio's locks, lwIP's semaphore for this task, the received packets'
+// references and the updater's state. Made
 // once a boot, by the kernel before the VM's first area (moy_kernel_reserve),
 // so no first radio start, join or request puts them in the middle of the
 // internal heap's free run for good (the Guition S3's largest block went from
@@ -423,6 +425,7 @@ int moy_wifi_reserve(void) {
     }
     crypto_locks();
     moy_ota_reserve();
+    moy_rxref_reserve();
     esp_err_t e = esp_netif_init();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
         return e;

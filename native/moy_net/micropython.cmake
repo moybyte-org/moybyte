@@ -21,6 +21,7 @@ target_sources(usermod_moy_net INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_net_port.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_sync.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wifi.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_rxref.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_link.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_radio.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_radio_stream.c
@@ -80,5 +81,8 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_input)
     target_include_directories(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/../moy_input)
 endif()
+
+# The received packets' references (moy_rxref.c).
+target_link_options(usermod_moy_net INTERFACE "-Wl,--wrap=esp_pbuf_allocate")
 
 target_link_libraries(usermod INTERFACE usermod_moy_net)
