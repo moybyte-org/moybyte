@@ -315,6 +315,8 @@ async function load(scenario) {
     if (scenario.device) await viewport(scenario.device);
     // {"ua":"..."}: the browser's user agent (an iPhone's Safari, say).
     if (scenario.ua) await cdp("Emulation.setUserAgentOverride", { userAgent: scenario.ua });
+    // The browser's time zone, an IANA name ("Europe/Belgrade"): what its Date reads.
+    if (scenario.timezone) await cdp("Emulation.setTimezoneOverride", { timezoneId: scenario.timezone });
     // {"cpu":N}: the page's CPU N times slower (a phone's, roughly).
     if (scenario.cpu) await cdp("Emulation.setCPUThrottlingRate", { rate: scenario.cpu });
     // {"init":"<js>"}: run before every document from the first (a stand-in for

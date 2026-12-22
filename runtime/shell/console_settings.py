@@ -76,6 +76,11 @@ class SettingsToggles:
         if keep is not None:
             keep(on)
 
+    def set_phone_keys(self, on, persist=True):
+        """Settings -> Phone keyboard: whether a phone's browser page types
+        on the phone's own keyboard (`Osk.offered`) or on Moybyte's keys."""
+        self._set_toggle("phone_keys", bool(on), persist)
+
     def card_keep(self):
         """Where the next start reads Use SD card before any store opens, as
         a verb (no argument: the kept switch; one: keep it): the kernel's
