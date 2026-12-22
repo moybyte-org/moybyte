@@ -306,7 +306,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_MSG_MAX 240           // a net.send payload
 #define MOY_MATCH_CFG 100               // the host's tuning carried by START
 #define MOY_MATCH_CART 120              // the title START carries
-#define MOY_MATCH_FILE 64               // the lobby's file: its path the ROSTER carries
+#define MOY_MATCH_FILE 160              // the lobby's file: its path the ROSTER carries (what its frame holds)
 #define MOY_MATCH_FILE_HASH 32          // ...and its SHA-256
 #define MOY_MATCH_START_HASH 8          // ...whose first bytes START carries
 #define MOY_MATCH_DEFER 8               // non-input frames a mid-frame drain parks

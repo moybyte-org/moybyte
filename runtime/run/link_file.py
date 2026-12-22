@@ -40,7 +40,7 @@ except ImportError:  # pragma: no cover
 
 HASH = 32                   # moy_match.h's MOY_MATCH_FILE_HASH: a SHA-256
 START_HASH = 8              # ...and MOY_MATCH_START_HASH, its prefix START carries
-ITEM_MAX = 64               # ...its MOY_MATCH_FILE
+ITEM_MAX = 160              # ...its MOY_MATCH_FILE, in bytes
 RETRY_MS = 3000             # a beam that ended without the file is tried again after this
 CUE_MAX = 16384             # a disc's sheet, at most
 NAME_MAX = 96               # ...and a track's name in it
@@ -62,7 +62,7 @@ def ok_item(item):
     """True where `item` names a file in a granted folder, at most one folder
     down (`Roms/<system>/<name>`): no empty, hidden, `.` or `..` part, short
     enough for the ROSTER."""
-    if not isinstance(item, str) or not item or len(item) > ITEM_MAX:
+    if not isinstance(item, str) or not item or len(item.encode()) > ITEM_MAX:
         return False
     import intents
     parts = item.split("/")

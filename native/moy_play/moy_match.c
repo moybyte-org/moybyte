@@ -1059,6 +1059,7 @@ static void send_roster(moy_match_t *m) {
     // [.., count, flags, guest mac (6), name length, name, file length,
     // file, file size (4), file hash (FILE_HASH)]
     uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH];
+    _Static_assert(sizeof(r) <= MOY_MATCH_FRAME, "a ROSTER is one frame");
     r[0] = MOY_MATCH_PROTO;
     r[1] = MOY_MATCH_T_LOBBY;
     r[2] = MOY_LOBBY_ROSTER;

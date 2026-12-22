@@ -75,6 +75,20 @@ def test_a_guest_with_the_same_rom_is_ready_and_launches_its_own_copy(tmp_path):
     assert not wsb.confirm.asked, "nothing crossed, nothing asked"
 
 
+def test_a_rom_with_a_long_name_is_named_and_launched_like_any_other(tmp_path):
+    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
+    item = "Roms/gbc/02. A Long Named Game - The Sequel 2 (USA, Europe) (SGB Enhanced) (GB Compatible).gbc"
+    assert len(item) > 64, "past the old 64-byte ROSTER field"
+    host_rom, guest_rom = _rom(wsa, item), _rom(wsb, item)
+    _host(a, b, clock, wsa, wsb, host_rom)
+    assert tlb._run(a, b, wsa, wsb, clock, 2000, until=_ready(a))
+    lob = b.lobby_info()
+    assert (lob.file, lob.file_has) == (item, True)
+    assert a.lobby_start(wsa)
+    b.poll(wsb)
+    assert [(t, p) for _ws, t, p in launched] == [(TITLE, guest_rom)]
+
+
 def test_the_same_bytes_under_another_name_are_found(tmp_path):
     air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
     host_rom = _rom(wsa)
@@ -269,7 +283,8 @@ def test_a_file_outside_the_granted_folders_is_never_named(tmp_path):
     _host(a, b, clock, wsa, wsb, doc)
     assert a.lobby_info().file == ""
     for bad in ("Documents/notes.txt", "Roms/../x.gbc", "Roms/.hidden/x.gbc", "Roms/x.gbc/",
-                "Downloads/x.gbc", "Roms/" + "x" * 70 + ".gbc", "Roms/a/b/x.gbc"):
+                "Downloads/x.gbc", "Roms/" + "x" * 160 + ".gbc", "Roms/" + "\u00e9" * 80 + ".gbc",
+                "Roms/a/b/x.gbc"):
         assert not link_file.ok_item(bad), bad
     assert link_file.ok_item(ITEM) and link_file.ok_item("Roms/x.nes")
 
