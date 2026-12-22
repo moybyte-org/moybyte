@@ -21,7 +21,7 @@ JET_HALF_FPS_FLOOR = 15
 
 JET_FULL_FPS_FLOOR = 12
 
-# Doom, built by the recipe (experiments/wasm_aot/doom/): its load needs the
+# Doom, the published cart (on_glass.published): its load needs the
 # linear memory's block, the pool and the text at once, which is about what
 # this board's 3 MB cart-runtime reserve has free with the shell resident --
 # more on a fresh boot, less once the radios and a session's carts have run.

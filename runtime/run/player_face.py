@@ -81,9 +81,14 @@ class AppFace:
         self.pad = 0                  # X and Y the system menu pressed, for the run's next frame
 
     def reset(self):
-        """The run's frame of `ui` verbs ends: a start, an exit."""
+        """The run's frame of `ui` verbs ends: a start, an exit. What the
+        run bound goes with it: kept past its end, each is a block made in
+        the run that lasts wherever the gc heap then stood."""
         self.pl.ui = None
         self._uh = None
+        self._masks = None
+        self._cls = None
+        self._bg = None
         self.on_change = False
         self._pass = False
         self._drew = False

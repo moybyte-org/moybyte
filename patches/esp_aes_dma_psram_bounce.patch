@@ -1,0 +1,56 @@
+--- a/components/mbedtls/port/aes/dma/esp_aes_dma_core.c
++++ b/components/mbedtls/port/aes/dma/esp_aes_dma_core.c
+@@ -1019,6 +1019,41 @@
+     dmadesc[i - 1].next = NULL;
+ }
+ 
++#if CONFIG_SPIRAM
++/* Moybyte (patches/esp_aes_dma_psram_bounce.patch): on the ESP32-S3 the AES
++   DMA never reads or writes PSRAM. The webhost's sealed records, made on a
++   task whose stack is PSRAM (the GCM context, its hash key and the GHASH the
++   tag is made from), came out with tags that did not verify, in bursts, under
++   load; the same seal over internal memory never did. A PSRAM buffer crosses
++   through this one internal block a piece at a time, copied by the CPU
++   through the cache, so the DMA's every read and write is internal memory.
++   The block is the AES unit's: every caller holds the unit's lock
++   (esp_aes_acquire_hardware). A piece is a whole number of blocks, and the
++   unit's counter runs on from one piece to the next, as for the misaligned
++   buffers esp_aes_process_dma_ext_ram moves. */
++#define AES_PSRAM_BOUNCE 512
++static DRAM_ATTR uint8_t s_psram_bounce[AES_PSRAM_BOUNCE] __attribute__((aligned(16)));
++
++static int esp_aes_process_dma_psram(esp_aes_context *ctx, const unsigned char *input, unsigned char *output, size_t len, uint8_t *stream_out)
++{
++    int ret = 0;
++    for (size_t at = 0; at < len && ret == 0;) {
++        size_t k = MIN((size_t)AES_PSRAM_BOUNCE, len - at);
++        memcpy(s_psram_bounce, input + at, k);
++        ret = esp_aes_process_dma(ctx, s_psram_bounce, s_psram_bounce, k, stream_out);
++        if (ret == 0) {
++            memcpy(output + at, s_psram_bounce, k);
++        }
++        at += k;
++    }
++    mbedtls_platform_zeroize(s_psram_bounce, sizeof(s_psram_bounce));
++    if (ret != 0) {
++        mbedtls_platform_zeroize(output, len);
++    }
++    return ret;
++}
++#endif
++
+ /* Encrypt/decrypt the input using DMA
+  * The function esp_aes_process_dma zeroises the output buffer in the case of following conditions:
+  * 1. If key is not written in the hardware
+@@ -1074,6 +1109,11 @@
+ #endif /* SOC_AES_CRYPTO_DMA && CONFIG_SPIRAM */
+ 
+     if (block_bytes > 0) {
++#if CONFIG_SPIRAM
++        if (esp_ptr_external_ram(input) || esp_ptr_external_ram(output)) {
++            return esp_aes_process_dma_psram(ctx, input, output, len, stream_out);
++        }
++#endif
+         /* Flush cache if input in external ram */
+ #if (CONFIG_SPIRAM && SOC_PSRAM_DMA_CAPABLE)
+ #ifdef SOC_GDMA_EXT_MEM_ENC_ALIGNMENT

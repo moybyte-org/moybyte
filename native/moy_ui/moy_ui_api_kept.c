@@ -21,7 +21,7 @@ typedef struct mua_kept_mem kept_mem_t;
 
 static kept_mem_t *kept_mem(moy_ui_inst_t *I) {
     if (I->kept == NULL) {
-        I->kept = (kept_mem_t *)KEPT_ALLOC(sizeof(kept_mem_t));
+        I->kept = (kept_mem_t *)KEPT_ALLOC(I, sizeof(kept_mem_t));
         if (I->kept != NULL) {
             memset(I->kept, 0, sizeof(kept_mem_t));
         }

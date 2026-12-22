@@ -2466,14 +2466,14 @@ static uint32_t mb_bounce(const uint16_t *s16, uint16_t *chunk) {
     } while (0)
 
 static mp_obj_t moy_gfx_membench(void) {
-    uint16_t *d16s = moy_kalloc(MB_PX * 2, MOY_KMEM_INTERNAL);
-    uint16_t *d16p = moy_kalloc(MB_PX * 2, MOY_KMEM_PSRAM);
-    uint8_t *d8s = moy_kalloc(MB_PX, MOY_KMEM_INTERNAL);
-    uint8_t *d8p = moy_kalloc(MB_PX, MOY_KMEM_PSRAM);
+    uint16_t *d16s = moy_kalloc(MB_PX * 2, MOY_LIFE_BRIEF, MOY_KMEM_INTERNAL);
+    uint16_t *d16p = moy_kalloc(MB_PX * 2, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
+    uint8_t *d8s = moy_kalloc(MB_PX, MOY_LIFE_BRIEF, MOY_KMEM_INTERNAL);
+    uint8_t *d8p = moy_kalloc(MB_PX, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     size_t src_px = 64 * 1024;               /* sprite caches live in PSRAM */
-    uint16_t *src16 = moy_kalloc(src_px * 2, MOY_KMEM_PSRAM);
-    uint8_t *src8 = moy_kalloc(src_px, MOY_KMEM_PSRAM);
-    uint16_t *chunk = moy_kalloc(MB_CHUNK_PX * 2, MOY_KMEM_INTERNAL);
+    uint16_t *src16 = moy_kalloc(src_px * 2, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
+    uint8_t *src8 = moy_kalloc(src_px, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
+    uint16_t *chunk = moy_kalloc(MB_CHUNK_PX * 2, MOY_LIFE_BRIEF, MOY_KMEM_INTERNAL);
     mp_int_t r[10];
     for (int i = 0; i < 10; i++) r[i] = -1;
     if (src16 != NULL) {

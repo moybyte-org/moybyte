@@ -194,7 +194,7 @@ class SceneEditorUI(ViewHost):
 
     def reset(self):
         """Drop the active editor (a stale one must never leak into an unrelated
-        cart). Called from Workstation.open()/go_home()/_reload_after_walk."""
+        cart). Called from Workstation.open()/go_home()/HistoryRouter.reload_files."""
         self.sceneedit = None
         self.scene_name = None
 

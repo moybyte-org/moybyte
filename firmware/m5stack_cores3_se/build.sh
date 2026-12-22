@@ -160,6 +160,11 @@ moybyte_patch_lwip_pcb_pool
 # command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
 moybyte_patch_sdspi_stack_bounce
 
+# The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
+# memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM
+# stack opens.
+moybyte_patch_aes_dma_psram_bounce
+
 moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages

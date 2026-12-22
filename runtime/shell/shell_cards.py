@@ -39,7 +39,9 @@ _LOOK_ICON = {"menu.delete_cart": "trash", "menu.home": "home",
               "menu.reboot": "power"}
 # The selected card's verbs (LauncherHomeLayer.card_verbs) as menu rows:
 # (the chrome's label, icon, the look's text); the star's are the string ids'.
-_CARD_ROW = {"change": ("CHANGE", "pencil", "Change"), "copy": ("DUPLICATE", "dup", "Duplicate"),
+_CARD_ROW = {"change": ("CHANGE", "pencil", "Change"),
+             "inside": ("LOOK INSIDE", "search", "Look inside"),
+             "copy": ("DUPLICATE", "dup", "Duplicate"),
              "send": ("SEND", "export", "Send"),
              "save": ("DOWNLOAD", "save", "Download"),
              "pod": ("PLAY ON THE CONSOLE", "play", "Play on the console"),
@@ -826,6 +828,12 @@ class DeleteConfirm:
     "Open with", the item's name over a menu of the apps that open it, each
     row its app's icon and title, the one chosen last first and focused, and
     Cancel.
+
+    And the Editor's over an edit of a shipped app it opened read-only
+    (`ask_close` with `verb` "make_own", `EditorApp.refuse_edit`): it is a
+    Moybyte cart, Not now and Make my own. Its buttons, like every page's,
+    take only a press that starts on them (`ui_host.AppHost.point`), so the
+    stroke whose edit opened it never answers it as it lifts.
 
     And what the console tells once and waits to be read (`tell`,
     `Notices.card_trouble`): a title over its lines, and OK; every way the

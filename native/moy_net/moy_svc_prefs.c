@@ -86,7 +86,7 @@ static void forget(void) {
 
 static int ready(void) {
     if (R.t == NULL) {
-        R.t = moy_kalloc(ROWS * sizeof(agreed_t) + ARENA, MOY_KMEM_LIBC);
+        R.t = moy_kalloc(ROWS * sizeof(agreed_t) + ARENA, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
         if (R.t == NULL) {
             return 0;
         }
@@ -327,7 +327,7 @@ void moy_svc_prefs_give(const uint8_t *p, size_t n, const char *const *apps, int
     }
     if (at == 0) {
         moy_kfree(R.in);
-        R.in = total <= ROW_MAX ? moy_kalloc(kn + total + 1, MOY_KMEM_LIBC) : NULL;
+        R.in = total <= ROW_MAX ? moy_kalloc(kn + total + 1, MOY_LIFE_KEPT, MOY_KMEM_LIBC) : NULL;
         if (R.in == NULL) {
             return;
         }

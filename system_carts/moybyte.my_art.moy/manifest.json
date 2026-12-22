@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 7,
+  "version": 8,
   "title": "My Art",
   "id": "moybyte.my_art",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "All your drawings in one place. Open one in Paint, or make it your wallpaper or part of a game.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 275,
     "app": {

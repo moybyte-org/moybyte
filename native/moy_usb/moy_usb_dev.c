@@ -148,7 +148,7 @@ static int32_t usb_open(uint32_t slot, uint32_t pid, uint32_t perms, const char 
     if (r < 0) {
         return r;
     }
-    u->pend = moy_kalloc(REC_MAX, MOY_KMEM_LIBC);
+    u->pend = moy_kalloc(REC_MAX, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (u->pend == NULL) {
         r = MOY_DEV_ENOMEM;
     } else if (moy_input_reader_kept(t, MOY_EV_BIT(MOY_EV_USB), &u->reader) != 0) {

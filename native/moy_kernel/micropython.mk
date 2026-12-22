@@ -13,7 +13,8 @@
 # status items (moy_status.c), the queue in front of the notifications and
 # the achievements process (moy_notes.c), the items handed to processes
 # (moy_items.c), the PSRAM ledger over the C library's heap (moy_mem.c,
-# moy_mem_host.c, the module `moy_mem`), and the
+# moy_mem_host.c, the module `moy_mem`), the gc walk (moy_gcwalk.c, the
+# module `moy_gcwalk`; none in a browser), and the
 # VM-side stages a staged console's frames run through (moy_loop_board.c). The
 # boot animation is the board kernel's and, in a browser, the page's
 # (firmware/web_runner/boot_anim.js). The entry,
@@ -24,7 +25,8 @@ MOY_KERNEL_DIR := $(USERMOD_DIR)
 
 SRC_USERMOD_C += $(MOY_KERNEL_DIR)/modmoy_loop.c $(MOY_KERNEL_DIR)/modmoy_log.c \
     $(MOY_KERNEL_DIR)/modmoy_guard.c $(MOY_KERNEL_DIR)/modmoy_lease.c \
-    $(MOY_KERNEL_DIR)/modmoy_evq.c $(MOY_KERNEL_DIR)/modmoy_mem.c
+    $(MOY_KERNEL_DIR)/modmoy_evq.c $(MOY_KERNEL_DIR)/modmoy_mem.c \
+    $(MOY_KERNEL_DIR)/moy_gcwalk.c
 SRC_USERMOD_LIB_C += $(MOY_KERNEL_DIR)/moy_loop.c $(MOY_KERNEL_DIR)/moy_idle.c \
     $(MOY_KERNEL_DIR)/moy_perf.c $(MOY_KERNEL_DIR)/moy_devch.c $(MOY_KERNEL_DIR)/moy_log.c \
     $(MOY_KERNEL_DIR)/moy_loop_host.c $(MOY_KERNEL_DIR)/moy_loop_board.c \

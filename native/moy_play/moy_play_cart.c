@@ -91,7 +91,7 @@ int moy_play_head(const char *p, uint8_t **head, size_t *len) {
         e = moy_vol_size(f, &size);
     }
     size_t want = size < HEAD_MAX ? size : HEAD_MAX;
-    uint8_t *h = e == 0 ? moy_kalloc(want ? want : 1, MOY_KMEM_PSRAM) : NULL;
+    uint8_t *h = e == 0 ? moy_kalloc(want ? want : 1, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     size_t got = 0;
     if (e == 0 && h == NULL) {
         e = MOY_ENOMEM;
@@ -144,7 +144,7 @@ int moy_play_sha(const char *p, char hex[65]) {
     int gated;
     moy_vol_file_t *f;
     int e = open_read(p, &gated, &f);
-    uint8_t *buf = e == 0 ? moy_kalloc(PIECE, MOY_KMEM_PSRAM) : NULL;
+    uint8_t *buf = e == 0 ? moy_kalloc(PIECE, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     if (e == 0 && buf == NULL) {
         e = MOY_ENOMEM;
     }

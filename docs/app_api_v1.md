@@ -221,7 +221,15 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `editor` | `"junior"`: the Editor opens the cart in Editor Junior on a desk; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
 | `junior` | Editor Junior's field: the hero (the thing the player steers), the first open's card picture and the cart's challenges, a level each, which pick Moy's hints and earn the stars | `docs/junior_learning_2026-12.md` §8.3 |
 | `api` | the console API level the cart needs (an integer); none is the lowest | "The API level", below |
+| `read_only` | `true`: a shipped cart the Editor opens read-only, from every door (the home's Look inside, See why, a project file's return): an edit is taken back and offers Make my own, the user's own copy, which carries no flag (owner, 2026-12-20, #452). The shell's apps carry it, the games do not | `Workstation.looks_inside` |
 | `system`, `order`, `targets`, `app`, `fixture`, `seed` | the seed carts' (`system_carts/`): a system cart, its place, the targets it ships to, a shipped app's declaration, `true` for a test fixture, which only the host seeds: no console image or browser bundle carries it and no release publishes it as an official cart; and `seed: false` for an official cart no store is seeded with: the release publishes it, Get Carts installs it, and no image, browser bundle or host store carries it | §13 |
+
+One name is reserved in the object and is no field yet: `world`, the 2D
+event world's settings (`docs/future/world2d_2026-12.md`,
+`moy_store_base.RESERVED_FIELDS`). A world cart requires the extension
+`moybyte.world` (`RESERVED_EXTENSIONS`, reserved in SPEC.md §10), which no
+build supports yet, so a cart that lists it is refused at start. No console
+reads either name, and nothing else may take them.
 
 ### The API level
 
@@ -237,7 +245,8 @@ compiled and WASI imports, the ELF table), a manifest field
 prose is left out), or the game verbs Moybyte adds to moy-spec's (the cart
 verbs' names, a layer's methods, the verbs that also draw an Image and each
 `moybyte.*` extension a compiled cart imports, `tools/api_level.py`'s
-`game_table`). `tools/api_level.py` pins a
+`game_table`), or the names reserved for a later level (a manifest field, a
+cart verb: its `reserved_table`). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
@@ -255,7 +264,12 @@ length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 `sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
 additions the Blocks editor first used: a table's `look="peek"`, a
 button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
-`selected=`. A console
+`selected=`; level 9 the manifest's `read_only`; level 10 the reserved
+names: the manifest field `world`, the extension `moybyte.world` and the
+cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
+`RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
+binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
+`modules`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -336,7 +350,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 
 | prop | does |
 |---|---|
-| `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event) |
+| `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event), `"cells"` (two cells, from and to: a game's `ui.items` drop, `runtime/run/player_tree.py`) |
 | `when=`, `off=` | a condition under which the action is available; `off="hide"` removes its nodes meanwhile, `off="grey"` dims them and takes them out of focus |
 | `row=` | the `row_of` whose row the handler gets wherever it is taken (a list's verbs in a band or a menu) |
 | `keys=` | key shortcuts: a letter, `","` or `"."`, `"ctrl+d"`, or a role, `"role:search"` (§4) |
@@ -1228,7 +1242,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
-- **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`. **`off=`:** `hide`, `grey`.
+- **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`, `cells`. **`off=`:** `hide`, `grey`.
 - **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.

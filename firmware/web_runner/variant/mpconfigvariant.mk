@@ -32,3 +32,7 @@ $(BUILD)/py/scope.o $(BUILD)/py/persistentcode.o $(BUILD)/py/builtinimport.o: CF
 MOY_GLASS_PRESENT = 0
 MOY_NET_SERVE = 0
 MOY_INPUT_DRIVERS = 0
+
+# The console stages the Lua VM (build.sh), and a unit that probes for its
+# headers fails where they are missing (native/moy_app/moy_app_lua.c).
+CFLAGS += -DMOY_HAS_LUA=1

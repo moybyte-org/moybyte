@@ -26,11 +26,9 @@ JET_HALF_FPS_FLOOR = 27
 
 JET_FULL_FPS_FLOOR = 22
 
-# Doom, built by the recipe (experiments/wasm_aot/doom/): its frames are the
-# host's, and the run's median drawn fps holds a floor about a fifth under
-# what this board drew when it was set (2026-09-28, the figures are #158's).
-# Skips until the developer has built the cart, which is never in the
-# repository or CI.
+# Doom, the published cart (on_glass.published): its frames are the host's,
+# and the run's median drawn fps holds a floor about a fifth under what this
+# board drew when it was set (2026-09-28, the figures are #158's).
 DOOM_FPS_FLOOR = 32
 
 # Doom fits: its frames are compared every pass.

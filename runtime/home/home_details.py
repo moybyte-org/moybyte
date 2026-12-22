@@ -23,7 +23,7 @@ to the shelf.
 """
 
 import ui_draw as _ui_draw
-from home_grid import button_kind, day_words, PSEUDO_TILE_TYPES, _VERB_HINT
+from home_grid import button_kind, day_words, PSEUDO_TILE_TYPES, _VERB_HINT, CHANGES
 from widgets import rect_in as _in   # one hit-test
 _EDGE_UP, _EDGE_DOWN = 1, 2     # uitree_app's EDGE_UP and EDGE_DOWN
 
@@ -68,9 +68,10 @@ class HomeDetails:
         out = []
         if self.favourable() is not None:
             out.append("favourite")
-        if "change" in zone:
-            out.append("change")
-            out.append("copy")
+        for v in CHANGES:
+            if v in zone:
+                out.append(v)
+                out.append("copy")
         link = getattr(self.ws, "link", None)
         if link is not None and link.usable():
             it = self.grid.selected()
@@ -97,7 +98,7 @@ class HomeDetails:
         if not (self._carousel() and self.grid.desk()):
             return ()
         zone = self.zone_verbs()
-        out = [] if "change" in zone and self.grid.tab == "make" else \
+        out = [] if self.grid.tab == "make" and ("change" in zone or "inside" in zone) else \
             [v for v in zone[:1] if v in ("play", "open", "new")]
         out.extend(v for v in self.card_verbs() if v not in ("favourite", "send", "save", "pod"))
         return out

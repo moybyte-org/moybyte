@@ -8,7 +8,8 @@
 // count it (uit_mem) and take it from native/moy_kernel's allocator: PSRAM on
 // a board, the C library's malloc on the host. ESP-IDF's own malloc serves a
 // block under the always-internal threshold (8 KB on an S3) from internal
-// SRAM, and an engine's store is many small blocks.
+// SRAM, and an engine's store is many small blocks. A block takes the lifetime
+// of the engine uit_use named last (uit_new's `lasting`).
 void *uit_malloc(size_t n);
 void *uit_realloc(void *p, size_t n);
 void uit_mfree(void *p);
@@ -329,6 +330,7 @@ typedef struct {
 } uit_vrows_t;
 
 struct uit {
+    int lasting;                // uit_new's: the store's blocks are MOY_LIFE_BOARD's
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
     char code[4];               // the contract's code of a UIT_E_CHECK error
     int ccur;                   // while a prop compiles: its list's current= slot, or -1
@@ -557,6 +559,9 @@ void uit_run_forget(uit_t *e);
 // Whether slot `s` is a document's state: a row_of over its "#doc" model.
 int uit_doc_slot(const uit_t *e, int s);
 void uit_after_removal(uit_t *e, int node);
+// Rows from `from` on appended to node `node`'s model (its version moved once): the order its removal
+// rule compares with grown by their keys alone, nothing gone (cur stays); else the whole rule.
+void uit_after_append(uit_t *e, int node, int from);
 const char *uit_label_word(const uit_t *e, int table, const char *key, size_t n);
 
 // moy_uitree_walk.c

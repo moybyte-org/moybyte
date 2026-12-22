@@ -8,7 +8,7 @@
 
 #include "moy_kmem.h"
 
-#define JOINED_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define JOINED_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "py/obj.h"
 #include "py/runtime.h"
@@ -355,6 +355,24 @@ static mp_obj_t ui_sheet_clear(void) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_sheet_clear_obj, ui_sheet_clear);
+
+// skin_set(pix, w, h, cells, key) -> rc: a game's skin (moy_ui_skin_set),
+// `cells` an array('h') of each block's x and y; pix None: no skin. `pix` is
+// a sheet's Buf, off the heap, which the caller keeps while the skin is set.
+static mp_obj_t ui_skin_set(size_t n_args, const mp_obj_t *args) {
+    if (args[0] == mp_const_none) {
+        return MP_OBJ_NEW_SMALL_INT(moy_ui_skin_set(NULL, 0, 0, NULL, 0));
+    }
+    mp_buffer_info_t px, cl;
+    mp_get_buffer_raise(args[0], &px, MP_BUFFER_READ);
+    mp_get_buffer_raise(args[3], &cl, MP_BUFFER_READ);
+    int w = mp_obj_get_int(args[1]), h = mp_obj_get_int(args[2]);
+    if (cl.len < 2 * MOY_UI_SKINS * sizeof(int16_t) || w <= 0 || h <= 0 || px.len < (size_t)w * h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("skin_set: bad sheet or cells"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(moy_ui_skin_set(px.buf, w, h, cl.buf, mp_obj_get_int(args[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_skin_set_obj, 5, 5, ui_skin_set);
 
 // sheet_cells() -> ((part, state, button, x, y, w, h, nine), ...): the role
 // sheet's cells in pixels (style.json's theme.sprite_cells; button is a
@@ -2708,6 +2726,26 @@ static mp_obj_t ui_api_label(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_label_obj, 5, 5, ui_api_label);
 
+// items_paint(cv, x, y, cols, tiles, counts, focus, lift, carry, ink) -> rc: a
+// game's item grid (moy_ui_items_paint), `tiles` and `counts` an array('h')
+// each, a cell apiece; nothing made
+static mp_obj_t ui_items_paint(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    moy_ui_sink_t s;
+    sink_of(&s, a[0], mp_const_none);
+    mp_buffer_info_t t, c;
+    mp_get_buffer_raise(a[4], &t, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[5], &c, MP_BUFFER_READ);
+    if (c.len < t.len) {
+        mp_raise_ValueError(MP_ERROR_TEXT("items_paint: counts short of tiles"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(moy_ui_items_paint(&s, num(a[1]), num(a[2]), mp_obj_get_int(a[3]),
+                                                   (int)(t.len / sizeof(int16_t)), t.buf, c.buf,
+                                                   mp_obj_get_int(a[6]), mp_obj_get_int(a[7]),
+                                                   mp_obj_get_int(a[8]), mp_obj_get_int(a[9]), s.fs));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_items_paint_obj, 10, 10, ui_items_paint);
+
 // fade(cv, rect, ci, up[, look]): a fade toward colour `ci` over `rect`
 static mp_obj_t ui_fade(size_t n_args, const mp_obj_t *a) {
     moy_ui_sink_t s;
@@ -2967,6 +3005,8 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sheet_check), MP_ROM_PTR(&ui_sheet_check_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_load), MP_ROM_PTR(&ui_sheet_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_clear), MP_ROM_PTR(&ui_sheet_clear_obj) },
+    { MP_ROM_QSTR(MP_QSTR_skin_set), MP_ROM_PTR(&ui_skin_set_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_paint), MP_ROM_PTR(&ui_items_paint_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_cells), MP_ROM_PTR(&ui_sheet_cells_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_set), MP_ROM_PTR(&ui_sheet_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_caps), MP_ROM_PTR(&ui_sheet_caps_obj) },

@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 10,
+  "version": 11,
   "title": "Paint",
   "id": "moybyte.paint",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Draw with pencils, brushes, spray and shapes, then make your picture the wallpaper or put it in a game.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 270,
     "app": {

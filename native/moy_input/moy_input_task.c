@@ -142,8 +142,8 @@ extern const size_t MOY_INPUT_TOUCH_FW_PAGES;
 // has a byte over, which the call that finds the end may write.
 static uint8_t *touch_fw(size_t *n) {
     *n = MOY_INPUT_TOUCH_FW_PAGES * MOY_GSL_PAGE;
-    uint8_t *out = moy_kalloc(*n + 1u, MOY_KMEM_PSRAM);
-    uzlib_uncomp_t *z = moy_kalloc(sizeof(*z), MOY_KMEM_PSRAM);
+    uint8_t *out = moy_kalloc(*n + 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+    uzlib_uncomp_t *z = moy_kalloc(sizeof(*z), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     int st = UZLIB_DATA_ERROR;
     if (out != NULL && z != NULL) {
         uzlib_uncompress_init(z, NULL, 0);

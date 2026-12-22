@@ -201,3 +201,19 @@ def test_a_front_run_ends_with_its_machine_code_given_back(tmp_path, monkeypatch
     monkeypatch.setattr(ws.procs, "list", [object()])
     ws.spine.exit_to_caller()
     assert freed == [1] and player_mod._CODE_CACHE
+
+
+def test_a_lua_run_s_bound_methods_go_with_it(tmp_path):
+    """The Player's handles on a Lua run (its flag applier and pmem reader)
+    are dropped at exit with its hooks: each is a bound method of the run,
+    and one kept held the dead run, its whole object graph, until the next
+    launch, on the gc heap wherever that run had left it."""
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _open_game(ws, "Brick Siege Lua")
+    for _ in range(5):
+        ws.frame(1 / 60)
+    pl = ws.run.player
+    assert pl.lua is not None and pl._flag_put is not None
+    ws.home.go_home()
+    assert pl._flag_put is None and pl._pmem_read is None

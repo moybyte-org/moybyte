@@ -365,6 +365,9 @@ unix-micropython: host-mpy-cross
 	    USER_C_MODULES=$(abspath $(UNIX_MP_USERMODS)) -j$(UNIX_MP_JOBS)
 	@echo "$(UNIX_MP_INDEX)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte/moy_index_impl
 	@echo "$(UNIX_MP_CFLAGS)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte/moy_cflags
+# The sources each build compiled, by sha256 (tests/unix_mp.py's write_stamp):
+# a source rewritten with the same bytes after the link is not a stale build.
+	@$(PYTHON) tests/unix_mp.py --stamp $(UNIX_MP_SRC)/ports/unix/build-moybyte
 	@echo "desktop MicroPython with the native usermods: $(UNIX_MP)"
 	@if echo 'int main(void){return 0;}' | cc -m32 -x c - -o /dev/null 2>/dev/null; then \
 	  $(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/ports/unix \
@@ -375,6 +378,7 @@ unix-micropython: host-mpy-cross
 	    USER_C_MODULES=$(abspath $(UNIX_MP_USERMODS)) -j$(UNIX_MP_JOBS) && \
 	  echo "$(UNIX_MP_INDEX)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_index_impl && \
 	  echo "$(UNIX_MP_R32_CFLAGS)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_cflags && \
+	  $(PYTHON) tests/unix_mp.py --stamp $(UNIX_MP_SRC)/ports/unix/build-moybyte-board && \
 	  echo "...and in the boards' object model (32-bit, REPR_C, one GIL): $(UNIX_MP_R32)"; \
 	else \
 	  echo "no 32-bit C toolchain (gcc-multilib): the boards' object-model build is skipped"; \

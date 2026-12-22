@@ -2412,6 +2412,10 @@
   "pointer": {
    "level": 2,
    "params": 1
+  },
+  "cells": {
+   "level": 2,
+   "params": 2
   }
  },
  "roles": {

@@ -159,7 +159,11 @@ def _p8_for(run):
 
 
 def _p8_give(run):
-    """A run's own pair back to the ledger, at its close."""
+    """A run's own pair back to the ledger, at its close, and the reserved
+    pair's loan ended: the holder kept a closed run, its whole object graph,
+    until the next p8 run."""
+    if _P8_HOLDER[0] is run:
+        _P8_HOLDER[0] = None
     own = getattr(run, "_p8_own", None)
     run._p8_own = None
     if own:
@@ -324,8 +328,16 @@ def _pmem_hold(project, run, holds):
         hold(run, holds)
 
 # The arrays a closed run handed run_begin (its snapshot and audio queue),
-# kept for the next run: a launch while they lie here makes none.
+# kept for the next run: a launch while they lie here makes none. The first
+# pair is made with the runtimes (make_runtimes), among the boot's objects:
+# made by the first run, it lasted the boot wherever that run had left the
+# gc heap, parting its longest free run.
 _SPARE = []
+
+
+def _new_arrays():
+    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
 
 
 def _run_arrays():
@@ -336,8 +348,7 @@ def _run_arrays():
             for i in range(len(a)):
                 a[i] = 0
         return arrs
-    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
-            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
+    return _new_arrays()
 
 
 def _give_arrays(run):
@@ -1619,6 +1630,8 @@ def make_runtimes(ws):
     manifest name a cart gives it. An absent key is a runtime this build lacks,
     and the Player's runtime-missing panel is what a cart naming it gets."""
     out = {}
+    if _moycore is not None and not _SPARE:
+        _SPARE.append(_new_arrays())
     from elf_run import make_elf_runtime
     for name, make in (("lua", make_moycore_runtime), ("wasm", make_wasm_runtime),
                        ("elf", make_elf_runtime)):

@@ -144,7 +144,7 @@ uint32_t moycore_wpages;        // the manifest's "memory"
 
 static void *wmem_calloc(size_t n, size_t size)
 {
-    return moy_kalloc(n * size, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n * size, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void wmem_free(void *p)
@@ -251,7 +251,7 @@ void moycore_keep_log(char op, const char *keep_dir, const char *path)
     if (need > g_keep.cap) {
         size_t cap = g_keep.cap ? g_keep.cap : 256;
         while (cap < need) cap *= 2;
-        if ((log = (char *)moy_krealloc(g_keep.log, cap, MOY_KMEM_LIBC)) == NULL) return;
+        if ((log = (char *)moy_krealloc(g_keep.log, cap, MOY_LIFE_KEPT, MOY_KMEM_LIBC)) == NULL) return;
         g_keep.log = log;
         g_keep.cap = cap;
     }

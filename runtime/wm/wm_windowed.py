@@ -931,6 +931,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             for g in list(self.windows):
                 if g not in alive:
                     self._drop_win(self.windows.pop(g))
+                    # the answers kept for its app's view go with it: each
+                    # was made in the run, wherever the gc heap then stood
+                    self._app_wc.pop(g, None)
+                    self._app_src.pop(g, None)
                     self.ws.procs.dropped(g)    # a running set's game ends with it
             # The z-order keeps its windows where they were; a new one opens
             # on top. The gone ones leave it before a new window is made,
@@ -1633,6 +1637,19 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             if win is not None and not win.minimized and win.saved is not None:
                 return i
         return -1
+
+    def glass_shows(self, kind):
+        """Whether the glass shows window `kind`: not minimised, and not under
+        the topmost full-screen window. A kind with no window of its own (the
+        desk, the launcher), and every kind in console mode, is drawn."""
+        win = self.windows.get(kind)
+        if win is None or self.mode == "console":
+            return True
+        if win.minimized:
+            return False
+        top = self.full_cover()
+        order = self.z_order
+        return top < 0 or kind not in order or order.index(kind) >= top
 
     def _full_slot(self, win, head=None):
         """Where a full-screen row's title slot ends (EDITOR_LAYOUT.md's
@@ -2368,6 +2385,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         cart's window is open anywhere on the desktop -- not just while it's the
         stack top -- so a game visibly keeps playing under Settings / beside a
         focused editor. Mirrors _animating's own desktop branch conditions.
+        A window's surface that moved (`Layer.moved`) or a picture landed in
+        it counts only where the glass shows the window: a minimised or
+        covered one is not drawn, so the frame it owes would never come.
 
         Deliberately NO gesture leg here: a WM gesture's repaint is guaranteed
         by the POINTER leg (window movement implies pointer movement; a
@@ -2396,20 +2416,17 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return True                 # a parked desk's wallpaper is not drawn
         if ws.procs.list:
             return True                 # a running set's game steps every frame
-        for k in self.windows:
-            if not docked and self.windows[k].docked is not None:
-                continue
-            lyr = ws.layer_of(k)
-            if lyr is not None and lyr.moved():
-                return True             # a window's surface moved on its own
         order = self.z_order
         for i in range(max(self.full_cover(), 0), len(order)):
             win = self.windows[order[i]]
-            if not docked and win.docked is not None:
+            if win.minimized or (not docked and win.docked is not None):
                 continue
             lyr = ws.layer_of(order[i])
-            if (lyr is not None and not win.minimized
-                    and getattr(lyr, "landed", 0) != win._landed):
+            if lyr is None:
+                continue
+            if lyr.moved():
+                return True             # the surface of a window the glass shows moved on its own
+            if getattr(lyr, "landed", 0) != win._landed:
                 return True             # a picture landed in a window the glass shows
         if not docked and self.docked("desktop"):
             return False

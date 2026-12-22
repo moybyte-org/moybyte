@@ -75,6 +75,7 @@ import moy_carts
 from moy_carts import PAYLOADS
 from moy_store_base import builtin_name
 import ui_draw as _ui_draw
+import ui_cover as _ui_cover
 RUN_ONLY = ("palette",)
 _RESLIM_DROPS = PAYLOADS + RUN_ONLY
 _SLIM_DROPS = _RESLIM_DROPS + ("icon_rows",)
@@ -163,6 +164,10 @@ class CartManager:
         duplicate, delete, install, removal and the browser sync's re-scan),
         and `app_context`'s `Carts.apply`."""
         if items:
+            gone = set(c.get("title") for c in self.all)
+            gone.difference_update(c.get("title") for c in items)
+            if gone:
+                _ui_cover.forget(gone)   # a title tile the shelf no longer shows
             self.all = list(items)
             self.gen += 1
             ws = self.ws

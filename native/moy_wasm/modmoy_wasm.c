@@ -192,7 +192,7 @@ static const char KEY_TAIL[] = "format " MOY_WASM_FORMAT_VERSION "\n" KEY_TARGET
 // needs one piece (moy_wasm_footprint.h's `pages_from`).
 static void *big_alloc(size_t n)
 {
-    void *p = moy_kalloc(n, MOY_KMEM_PSRAM);
+    void *p = moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
     return p != NULL ? p : moy_pages_alloc(n);
 }
 
@@ -214,10 +214,10 @@ static uint8_t *file_alloc(uint32_t hold, uint32_t size)
     }
     if (hold != 0 && moy_wasm_piece(hold, moy_pages_from()) == 0) {
         void *p = moy_pages_alloc(size);
-        return p != NULL ? p : moy_kalloc(size, MOY_KMEM_PSRAM);
+        return p != NULL ? p : moy_kalloc(size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
     }
-    uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, size), MOY_KMEM_PSRAM);
-    return buf != NULL ? buf : moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
+    uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, size), MOY_LIFE_RUN, MOY_KMEM_PSRAM);
+    return buf != NULL ? buf : moy_kalloc((size_t)size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
 }
 
 // WAMR's text for a load or an instantiation that could not allocate.
@@ -437,7 +437,7 @@ out:
 static void run_passes(run_t *r)
 {
     r->pool = r->pool_asked ? r->pool_asked : pool_bytes(r->file_len);
-    uint8_t *pool = moy_kalloc(r->pool, MOY_KMEM_PSRAM);
+    uint8_t *pool = moy_kalloc(r->pool, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     if (!pool) {
         fail(r, OUT_OF_MEMORY, "no PSRAM for the runtime pool");
         return;
@@ -830,7 +830,7 @@ static mp_obj_t mod_start(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_
     mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, a);
 
     if (g_run == NULL) {
-        g_run = moy_kalloc(sizeof(run_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        g_run = moy_kalloc(sizeof(run_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (g_run == NULL) {
             mp_raise_type(&mp_type_MemoryError);
         }
@@ -970,7 +970,6 @@ typedef struct sess {
     // handed to the thread, freed by it once the load is done
     uint8_t *file;
     uint32_t file_len;
-    void *high_cap;                 // what is left above its blocks (moy_kmem.h, THE HIGH END)
     bool in_place;                  // `file` is the module's extent in the code area
     bool keep_file;                 // the text runs from `file`: kept until the close
     // the handshake: `go` wakes the thread for a request, `back` wakes the
@@ -1054,7 +1053,7 @@ static void *rt_malloc(unsigned int n)
     if (s != NULL && s->alloc != NULL && !s->rt_heap) {
         return mem_allocator_malloc(s->alloc, n);
     }
-    return moy_kalloc(n, MOY_KMEM_PSRAM);
+    return moy_kalloc(n, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
 }
 
 static void *rt_realloc(void *p, unsigned int n)
@@ -1063,7 +1062,7 @@ static void *rt_realloc(void *p, unsigned int n)
         return rt_malloc(n);
     }
     sess_t *s = pool_of(p);
-    return s != NULL ? mem_allocator_realloc(s->alloc, p, n) : moy_krealloc(p, n, MOY_KMEM_PSRAM);
+    return s != NULL ? mem_allocator_realloc(s->alloc, p, n) : moy_krealloc(p, n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
 }
 
 static void rt_free(void *p)
@@ -1484,7 +1483,6 @@ int moy_wasm_session_live(void)
 
 static void sess_free(sess_t *s)
 {
-    moy_kmem_high_release(s->high_cap);
     if (s->file && !s->in_place) {
         big_free(s->file);
     }
@@ -1538,9 +1536,7 @@ void moy_wasm_session_close(void)
     sess_free(s);
 }
 
-// moy_wasm_session_open with the session's thread on `core` at `prio`, its
-// blocks from PSRAM's high end where it declares its `memory` (THE HIGH END
-// below).
+// moy_wasm_session_open with the session's thread on `core` at `prio`.
 static int sess_open(const char *path, const char *want_sha, uint32_t memory,
                      int allow_unsigned, int interp, const moy_wasm_ops *ops,
                      int core, int prio, char *err, size_t errlen)
@@ -1549,7 +1545,7 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         snprintf(err, errlen, "a wasm run is already live");
         return 1;
     }
-    sess_t *s = moy_kalloc(sizeof(sess_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    sess_t *s = moy_kalloc(sizeof(sess_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (!s) {
         snprintf(err, errlen, OUT_OF_MEMORY ": no PSRAM for the cart's session");
         return 1;
@@ -1616,32 +1612,15 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         }
     }
     s->waiting = true;
-    // The run's blocks -- its thread's stack, the runtime pool, the text the
-    // loader maps and the linear memory -- from PSRAM's high end, capped above,
-    // so its end gives their bytes back to the free space below them whole
-    // (moy_kmem.h, THE HIGH END). The window is the load's footprint, the
-    // reservation the Player made for the run (moy_mem.h, THE RUNS), so
-    // everything the load makes fits in it. A run whose linear memory only its
-    // module declares (`memory` 0: a WASI command or service) reserves nothing
-    // and is made the plain way: its memory is undeclared growth.
-    uint64_t run_total = 0, run_block = 0;
-    if (memory != 0u) {
-        moy_wasm_shape_footprint(memory, s->file_len, shape, moy_pages_from(), &run_total,
-                                 &run_block);
-    }
-    size_t run_n = (size_t)run_total;
-    void *high = run_n != 0u ? moy_kmem_high_hold(run_n) : NULL;
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {
-        moy_kmem_high_release(high);
         sess_free(s);
         snprintf(err, errlen, "could not start the cart's thread");
         return 1;
     }
     s->live = true;
     sess_wait(s);
-    s->high_cap = moy_kmem_high_cap(high, run_n);
     if (s->rc != 0) {
         snprintf(err, errlen, "%s", s->err);
         moy_wasm_session_close();
@@ -2121,7 +2100,7 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
     for (size_t i = 0; i < argc; i++) {
         argv[i] = mp_obj_str_get_str(items[i]);
     }
-    cmd_t *c = moy_kalloc(sizeof(cmd_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    cmd_t *c = moy_kalloc(sizeof(cmd_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (c == NULL) {
         mp_raise_type(&mp_type_MemoryError);
     }
@@ -2377,7 +2356,7 @@ static mp_obj_t mod_service_start(size_t n_args, const mp_obj_t *args)
     if (moy_loop_job != NULL && !moy_loop_job(svc_watch_job, NULL)) {
         return mp_obj_new_str("no room for its watchdog", 24);
     }
-    wsvc_t *v = moy_kalloc(sizeof(wsvc_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    wsvc_t *v = moy_kalloc(sizeof(wsvc_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (v == NULL) {
         mp_raise_type(&mp_type_MemoryError);
     }

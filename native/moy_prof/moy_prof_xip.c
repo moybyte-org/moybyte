@@ -45,7 +45,9 @@ typedef struct {
     void *block;        // the PSRAM block the copy lies in
 } xip_page_t;
 
-static xip_page_t s_xip[XIP_MAX];
+// The pages served from PSRAM: made at the first switch, in the region, so a
+// profiling tool costs internal SRAM nothing.
+static xip_page_t *s_xip;
 static int s_xip_n;
 
 static volatile uint32_t *xip_entry(uint32_t e) {
@@ -148,6 +150,10 @@ static mp_obj_t moy_prof_xip(size_t n_args, const mp_obj_t *args) {
     }
     if (m == 0) {
         return mp_const_false;
+    }
+    if (s_xip == NULL && (s_xip = moy_kalloc(XIP_MAX * sizeof *s_xip, MOY_LIFE_BOARD,
+                                             MOY_KMEM_PSRAM)) == NULL) {
+        mp_raise_type(&mp_type_MemoryError);
     }
     uint8_t *copy = moy_mem_take(moy_mem_kind_row(MOY_MEM_KERNEL), XIP_PAGE * m, XIP_PAGE,
                                  MOY_KMEM_PSRAM);

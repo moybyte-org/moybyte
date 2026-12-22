@@ -437,6 +437,15 @@ def _desk_floor(log):
         log("boot", "moycore sram floor=%dKB" % moycore.set_sram_floor(kb))
 
 
+def _lasting():
+    """What the console keeps for good but makes at a first use, made at the
+    boot (native/moy_kernel/memory_lifetimes_2026-12.md, section 7): made
+    mid-session instead, each lands wherever the gc heap's free space then
+    starts and splits it for good."""
+    import player_tree
+    player_tree.cart_api()
+
+
 def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                   keyboard, load_carts, power_save_ms=None,
                   game_wh=None, font_scale=1, panel_diagonal_in=None,
@@ -579,6 +588,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     _census("dev channel")
 
     import gc
+    _lasting()
     gc.collect()
     # The OTA verdict before anything can overwrite the evidence (#53). The
     # rollback CONFIRM is not made here: reaching this line proves the desktop

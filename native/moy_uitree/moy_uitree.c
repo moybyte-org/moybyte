@@ -11,16 +11,21 @@
 
 // -- the engine's memory ---------------------------------------------------------
 // A block carries the size it was asked for in front of it, which is what
-// uit_mem counts. The kernel's small-block pool first (moy_kernel.h): a
-// node's text or a short list lives as long as its page, and cut from PSRAM's
-// one heap it landed at the start of the free run, after whatever was just
-// made there, and parted the run when that went (a Guition S3's soak, #389).
-// PSRAM next; internal SRAM only when PSRAM has none.
+// uit_mem counts. A node's text or a short list lives as long as its page:
+// PSRAM, internal SRAM only when PSRAM has none. Its lifetime is the engine's
+// that uit_use named: the binding names an engine at each of its calls and
+// again after each callback into Python, a document and a compiled run none.
 
 #define UIT_HEAD 8u
-#define UIT_PLACE (MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define UIT_PLACE (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t mem_live, mem_peak, mem_blocks;
+static moy_life_t mem_life = MOY_LIFE_KEPT;
+
+void uit_use(const uit_t *e)
+{
+    mem_life = e != NULL && e->lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
+}
 
 static void *mem_took(char *b, size_t n)
 {
@@ -39,23 +44,31 @@ static size_t mem_size(void *p)
     return n;
 }
 
-void *uit_malloc(size_t n)
+static void *mem_alloc(size_t n, moy_life_t life)
 {
-    char *b = moy_kalloc(n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
     return b ? mem_took(b, n) : NULL;
 }
 
-void *uit_realloc(void *p, size_t n)
+void *uit_malloc(size_t n)
 {
-    if (!p)
-        return uit_malloc(n);
+    return mem_alloc(n, mem_life);
+}
+
+static void *mem_realloc(void *p, size_t n, moy_life_t life)
+{
     size_t was = mem_size(p);
-    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, life, UIT_PLACE);
     if (!b)
         return NULL;
     mem_live -= (uint32_t)was;
     mem_blocks--;
     return mem_took(b, n);
+}
+
+void *uit_realloc(void *p, size_t n)
+{
+    return p ? mem_realloc(p, n, mem_life) : uit_malloc(n);
 }
 
 void uit_mfree(void *p)
@@ -294,12 +307,14 @@ static int pool_puts(uit_t *e, const char *s)
 
 // -- the engine -----------------------------------------------------------------
 
-uit_t *uit_new(void)
+uit_t *uit_new(int lasting)
 {
+    mem_life = lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
     uit_t *e = UIT_MALLOC(sizeof *e);
     if (!e)
         return NULL;
     memset(e, 0, sizeof *e);
+    e->lasting = lasting != 0;
     uit_buf_put(&e->pool, "", 0);       // offset 0 is the empty text
     e->ccur = -1;
     e->pane_cur = -1;
@@ -849,6 +864,28 @@ int uit_set_text(uit_t *e, int slot, const char *s, size_t n)
     return r;
 }
 
+int uit_offer_int(uit_t *e, int slot, int32_t v)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->i == v && S->f == (double)v)
+        return 0;
+    int r = uit_set_int(e, slot, v);
+    return r < 0 ? r : 1;
+}
+
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->sn == n && (n == 0 || !memcmp(S->s, s, n)))
+        return 0;
+    int r = uit_set_text(e, slot, s, n);
+    return r < 0 ? r : 1;
+}
+
 int uit_absent(const uit_t *e, int slot)
 {
     return slot >= 0 && slot < e->nslots && e->slots[slot].absent;
@@ -866,6 +903,21 @@ int uit_set_absent(uit_t *e, int slot)
     S->ver++;
     e->dmoved = 1;
     return 0;
+}
+
+// A model's rows moved: its version, the frame's damage, and the removal rule for each list over it
+// with a cur= (settle); `from` >= 0 where they are the rows before it and rows appended from it.
+static void model_moved(uit_t *e, int slot, int from)
+{
+    e->dmoved = 1;
+    e->slots[slot].ver++;
+    for (int k = 0; k < e->nnodes; k++)
+        if (UIT_IS_LIST(e->nodes[k].kind) && e->nodes[k].slot == slot && e->nodes[k].cur >= 0) {
+            if (from >= 0)
+                uit_after_append(e, k, from);
+            else
+                uit_after_removal(e, k);
+        }
 }
 
 int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
@@ -899,11 +951,76 @@ int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
     S->at = at;
     S->cells_n = (uint32_t)len;
     S->nrows = n;
-    S->ver++;
-    // the removal rule, for each list over this model with a cur= (settle)
-    for (int k = 0; k < e->nnodes; k++)
-        if (UIT_IS_LIST(e->nodes[k].kind) && e->nodes[k].slot == slot && e->nodes[k].cur >= 0)
-            uit_after_removal(e, k);
+    model_moved(e, slot, -1);
+    return 0;
+}
+
+int uit_model_append(uit_t *e, int slot, int n, const char *cells, size_t len)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || n < 0)
+        return UIT_E_ARG;
+    if (n == 0)
+        return 0;
+    uit_slot_t *S = &e->slots[slot];
+    uint32_t base = S->cells ? S->cells_n : 0;
+    int was = S->nrows * S->nf, now = was + n * S->nf;
+    char *c = UIT_REALLOC(S->cells, (size_t)base + len + 1);
+    if (!c)
+        return UIT_E_NOMEM;
+    S->cells = c;
+    c[base] = 0;
+    uint32_t *at = UIT_REALLOC(S->at, sizeof(uint32_t) * (size_t)(now + 1));
+    if (!at)
+        return UIT_E_NOMEM;
+    S->at = at;
+    memcpy(c + base, cells, len);
+    c[base + len] = 0;
+    size_t p = 0;
+    for (int i = was; i < now; i++) {
+        if (p > len) {
+            c[base] = 0;
+            return uit_fail(e, UIT_E_ARG, UIT_MSG("model: %d cells short", "model %d"), now - i);
+        }
+        at[i] = base + (uint32_t)p;
+        p += text_len(c + base + p, len - p) + 1;
+    }
+    S->cells_n = base + (uint32_t)len;
+    S->nrows += n;
+    model_moved(e, slot, S->nrows - n);
+    return 0;
+}
+
+int uit_model_row(uit_t *e, int slot, int row, const char *cells, size_t len)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || row < 0 || row >= e->slots[slot].nrows)
+        return UIT_E_ARG;
+    uit_slot_t *S = &e->slots[slot];
+    int nf = S->nf, i0 = row * nf;
+    size_t L = 0;
+    for (int f = 0; f < nf; f++) {
+        if (L >= len)
+            return uit_fail(e, UIT_E_ARG, UIT_MSG("model: %d cells short", "model %d"), nf - f);
+        L += text_len(cells + L, len - L) + 1;
+    }
+    uint32_t a = S->at[i0], b = row + 1 < S->nrows ? S->at[i0 + nf] : S->cells_n;
+    uint32_t n = S->cells_n - (b - a) + (uint32_t)L;
+    if (n > S->cells_n) {
+        char *c = UIT_REALLOC(S->cells, (size_t)n + 1);
+        if (!c)
+            return UIT_E_NOMEM;
+        S->cells = c;
+    }
+    memmove(S->cells + a + L, S->cells + b, S->cells_n + 1 - b);
+    memcpy(S->cells + a, cells, L);
+    for (int j = i0 + nf; j < S->nrows * nf; j++)
+        S->at[j] = S->at[j] + (uint32_t)L - (b - a);
+    size_t p = 0;
+    for (int f = 0; f < nf; f++) {
+        S->at[i0 + f] = a + (uint32_t)p;
+        p += strlen(S->cells + a + p) + 1;
+    }
+    S->cells_n = n;
+    model_moved(e, slot, -1);
     return 0;
 }
 

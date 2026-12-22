@@ -131,3 +131,8 @@
 // the T-Deck's mpconfigboard.h).
 #define MP_PLAT_EXEC_ROM                    moy_code_exec
 #endif
+
+// THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
+// its high water over a full suite plus a fifth, in
+// whole 16 KiB (the readings: #456).
+#define MOY_KPOOL_REGION                    (368u * 1024u)

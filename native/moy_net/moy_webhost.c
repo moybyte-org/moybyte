@@ -328,7 +328,7 @@ typedef struct {
     // THE TWO WRITERS (below), under `mu`: the board's open paths and the page's
     char opens[2][MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
     uint32_t page_at;               // the page's last POST /open
-    uint32_t asked_at;              // the last request's start, 0 before the bind's first
+    uint32_t asked_at;              // the last request's start | 1, 0 before the bind's first
 } web_t;
 
 static web_t *W;
@@ -660,7 +660,9 @@ int moy_web_page(void) {
         return 0;
     }
     uint32_t at = __atomic_load_n(&W->asked_at, __ATOMIC_RELAXED);
-    return at != 0 && (uint32_t)(moy_net_ms() - at) < MOY_WEB_OPEN_MS;
+    // its low bit is the "asked" mark: an even start's stamp is a millisecond
+    // ahead, which read in that millisecond would be MOY_WEB_OPEN_MS old
+    return at != 0 && (uint32_t)(moy_net_ms() - (at & ~1u)) < MOY_WEB_OPEN_MS;
 }
 
 uint32_t moy_web_events(void) {
@@ -798,6 +800,7 @@ static void seal_rec(out_t *o, int status, int last, uint8_t head[MOY_SEAL_HEAD]
                      size_t n, uint8_t tag[MOY_SEAL_TAG]) {
     if (moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, status, last, head, p, n, tag)
         != MOY_SEAL_OK) {
+        printf("WEBSEAL record %u did not seal: the answer ends there\n", (unsigned)(o->ri - 1u));
         o->err = 1;
     }
 }

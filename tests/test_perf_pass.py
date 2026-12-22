@@ -503,6 +503,7 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
         def code(self): pass
         def owners(self): pass
         def ledger(self): pass
+        def kmem(self): pass
         def desk_loop(self): pass
         def cart(self, name): pass
 
@@ -1120,3 +1121,159 @@ def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path
     assert not ws.sysmenu.open and ws._modal_us is None
     ws.frame(1 / 30)
     assert ws._modal_us is not None and "frame" not in vars(ws)
+
+
+# -- THE REGION (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS) ------------------
+
+
+def test_kpool_size_is_the_kernel_s():
+    """The pool is a MOY_KPOOL_SHARE'th of PSRAM in whole 4 KiB pages, and
+    at least MOY_KPOOL_BYTES, as moy_kernel_reserve sizes it."""
+    assert pp.kpool_size(8 << 20) == 128 << 10
+    assert pp.kpool_size(32 << 20) == 512 << 10
+    assert pp.kpool_size(2 << 20) == 64 << 10
+    assert pp.kpool_size((8 << 20) - 3 * 1024) == ((8 << 20) - 3 * 1024) // 64 & ~4095
+
+
+def test_kmem_metrics_read_the_pool_and_none_without_one():
+    got = pp.kmem_metrics(((200 * 1024, 3), [(0x42000010, 8192, 1)], 8 << 20))
+    assert got["kpool size"]["value"] == 128.0
+    assert got["kpool high"]["value"] == 200.0
+    assert got["kpool misses"]["value"] == 3
+    assert not any(pp.gated(m) for m in got.values())
+    c3 = pp.kmem_metrics((None, None, 0))
+    assert all(m["value"] is None for m in c3.values())
+    assert all(m["value"] is None for m in pp.kmem_metrics(None).values())
+
+
+def test_census_names_and_sums_a_function_s_sites():
+    rows = [(0x10, 4096, 1), (0x14, 8192, 2), (0x20, 5000, 1), (0x30, 4096, 1)]
+    names = {0x10: "font_load", 0x14: "font_load", 0x20: "??"}
+    assert pp.census(rows, names) == {"font_load": [12288, 3], "20": [5000, 1],
+                                      "30": [4096, 1]}
+
+
+def test_residue_is_what_grew_and_what_appeared():
+    start = {"a": [4096, 1], "b": [8192, 1], "c": [4096, 1]}
+    end = {"a": [8192, 2], "b": [8192, 1], "d": [4096, 1]}
+    assert pp.residue(start, end) == ["a", "d"]
+    assert pp.residue(start, start) == []
+
+
+def test_the_census_waits_for_the_desks_cover_warm(monkeypatch):
+    """The census is read once the desk has warmed its covers: the cover
+    cache's files are BUFS blocks, and a census read mid-warm lacks the ones
+    loaded after it, which the next census names as a session's residue."""
+    import prof_sample
+
+    class B(_Board):
+        warm = 2
+
+        def pyval(self, expr, timeout=None, strict=False):
+            self.said.append(expr)
+            if expr == pp.COVERS_WARM:
+                self.warm -= 1
+                return self.warm >= 0
+            return ((1, 0), [(0x10, 8192, 1)], 8 << 20, None)
+
+        def drain(self, secs):
+            self.said.append("drain")
+
+    b = B()
+    monkeypatch.setattr(prof_sample, "site_names", lambda d, ras: ({0x10: "mem_buf"}, None))
+    st = pp.Stage(b, "tdeck", "firmware/x", log=lambda *a: None)
+    st.kmem()
+    assert b.said == [pp.COVERS_WARM, "drain", pp.COVERS_WARM, "drain", pp.COVERS_WARM,
+                      pp.KMEM_READ]
+    assert st.sites == {"mem_buf": [8192, 1]}
+
+
+def test_residue_leaves_the_gc_heaps_areas_to_their_drift():
+    """The gc heap's areas grow by the gc's rule, which `heap gc held`'s
+    drift holds: no residue."""
+    start = {"gc_try_add_heap": [2030352, 7]}
+    end = {"gc_try_add_heap": [2031312, 7], "a": [4096, 1]}
+    assert pp.residue(start, end) == ["a"]
+
+
+def test_residue_verdict_fails_both_ways():
+    assert pp.residue_verdict(["a", "d"], ("a", "d")) == ([], [])
+    assert pp.residue_verdict(["a", "d"], ("a", "e")) == (["d"], ["e"])
+
+
+def test_a_zero_s_look_reads_the_region():
+    """The Zero's look (zero_glass.OWNED) prints the pool, the census, PSRAM's
+    total and the run kinds in one line; a C3's reads None."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import zero_glass as Z
+    assert pp.KMEM_READ in Z.OWNED
+    said = ("CODE None\nLUA 0\nKMEM ((4096, 0, 65536), [(1, 4096, 1)], 8388608, "
+            "(0, [(2, 64, 3)]), [0, 0, 0])\n")
+    km = Z.owned(said)["kmem"]
+    assert km == ((4096, 0, 65536), [(1, 4096, 1)], 8388608, (0, [(2, 64, 3)]), [0, 0, 0])
+    assert pp.late(km, {2: "run_alloc"}) == (0, [("run_alloc", 64, "RUN")])
+    assert pp.ended_alive(pp.late(km, {})[1]) == [("2", 64, "RUN")]
+    assert pp.kmem_metrics(km)["kpool size"]["value"] == 64.0
+    c3 = Z.owned("KMEM (None, None, 0, (0, []), None)\n")["kmem"]
+    assert c3 == (None, None, 0, (0, []), None)
+    assert pp.late(c3, {}) == (0, []) and pp.late((None, None, 0, None), {}) is None
+
+
+class _LedgerBoard:
+    """A board's ledger counts (moy_mem.stats()) and uptime, read the way
+    tests/glass/perf.py's forcing and subtract_forced read them."""
+
+    def __init__(self):
+        self.drops, self.up_ms, self.t = 0, 60_000, 1_000_000.0
+
+    def pyval(self, expr, strict=False, timeout=None):
+        if "ticks_ms" in expr:
+            return self.up_ms % (1 << 30)
+        st = [0] * 21
+        st[10] = self.drops
+        return tuple(st[i] for i in (7, 9, 10)) if "lambda s" in expr else tuple(st)
+
+    def wait(self, secs):
+        self.t += secs
+        self.up_ms += int(secs * 1000)
+
+    def reboot(self):
+        self.drops, self.up_ms = 0, 0
+        self.wait(20)
+
+
+def _session_drops(board, monkeypatch, end_drops):
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    monkeypatch.setattr(perf.time, "time", lambda: board.t)
+    with perf.forcing(board):
+        board.drops += 3
+        board.wait(5)
+    return perf
+
+
+def test_forced_counts_of_a_boot_the_board_left_are_not_subtracted(monkeypatch):
+    """A check's forced drops (perf.forcing) come out of the session's count
+    only while the board is still in the boot they were made in: a reboot
+    after them (test_compiled's in-place loader reboots after the posted
+    shortfall) starts the ledger's counts again, and subtracting them then
+    read every full suite's `session ledger drops` as -3."""
+    board = _LedgerBoard()
+    perf = _session_drops(board, monkeypatch, 3)
+    board.wait(600)
+    metrics = {"session ledger drops": pp.metric(3, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert metrics["session ledger drops"]["value"] == 0
+
+    board = _LedgerBoard()
+    perf = _session_drops(board, monkeypatch, 3)
+    board.reboot()
+    board.wait(600)
+    metrics = {"session ledger drops": pp.metric(0, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert metrics["session ledger drops"]["value"] == 0
+    assert perf.RUN.conditions["forced"] == {"refused": 0, "cache_refused": 0, "drops": 3}
+    period = (1 << 30) / 1000.0
+    assert perf.same_boot(1000.0, 1000.0 + period + 1.0)     # the uptime wrapped
+    assert not perf.same_boot(1000.0, 1030.0)                 # a reset
