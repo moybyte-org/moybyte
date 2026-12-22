@@ -446,13 +446,6 @@ def test_the_kernels_frame_takes_the_usb_input_before_the_merge():
     assert "moy_hidin_pointer(usb, moy_usb_hidin_mice() > 0" in body
 
 
-def test_the_p4_boards_with_the_host_take_hubs():
-    for board in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"):
-        sdk = (ROOT / "firmware" / board / "boards").glob("*/sdkconfig.board")
-        text = "".join(p.read_text() for p in sdk)
-        assert "CONFIG_USB_HOST_HUBS_SUPPORTED=y" in text, board
-
-
 def test_the_boot_starts_the_console_input_where_the_image_has_a_usb_host(monkeypatch):
     """`ws.usb_input` is the driver where the board has a USB host, started,
     and None (absent, never off) where it has none."""

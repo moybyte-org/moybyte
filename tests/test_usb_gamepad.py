@@ -271,18 +271,14 @@ def test_settings_shows_the_status_line_under_the_switch(dev_port, tmp_path):
     assert settings_rows.s.usb_pad_word == usb_gamepad.NO_POWER
 
 
-# The boards whose USB host has a port a user plugs into: the two P4s with a
-# host socket and the S3 handhelds' USB-C (the Elecrow P4's host is not routed).
-HOST_PORTS = ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c",
-              "lilygo_t_deck_plus_mainline", "m5stack_cores3_se")
-
-
-def test_every_board_with_a_usb_host_port_takes_a_hub():
-    """CONFIG_USB_HOST_HUBS_SUPPORTED where a user plugs in: a powered hub
-    is how a pad is powered where the port gives none (the T-Deck)."""
+def test_every_board_with_a_usb_host_takes_a_hub():
+    """CONFIG_USB_HOST_HUBS_SUPPORTED on every board that takes moy_usb: a
+    powered hub is how a device is powered where the port gives nothing (the
+    T-Deck, the Elecrow P4)."""
     import tools.board_config as bc
-    for name in HOST_PORTS:
-        fw = ROOT / "firmware" / name
-        assert "moy_usb" in bc.native_takes(fw), name
+    hosts = [fw for fw in sorted((ROOT / "firmware").iterdir())
+             if (fw / "board.toml").exists() and "moy_usb" in bc.native_takes(fw)]
+    assert len(hosts) >= 5, hosts
+    for fw in hosts:
         cfg = "".join(p.read_text() for p in fw.glob("boards/*/sdkconfig.board"))
-        assert "CONFIG_USB_HOST_HUBS_SUPPORTED=y" in cfg, name
+        assert "CONFIG_USB_HOST_HUBS_SUPPORTED=y" in cfg, fw.name
