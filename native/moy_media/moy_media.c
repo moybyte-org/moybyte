@@ -1009,6 +1009,20 @@ int moy_media_page(int on) {
     return 0;
 }
 
+// The bytes a second a file with no count is due for what it has not decoded:
+// the first frame's bitrate as it starts, which is what probe() goes by, and
+// the rate of what it has decoded as that outweighs MOY_MEDIA_RATE_MS of the
+// first frame's; 0 before its first frame.
+#define MOY_MEDIA_RATE_MS 30000u
+static uint32_t rest_bps(const media_t *m, uint32_t dec, uint32_t used) {
+    if (!m->x_seen || m->x.bps == 0 || m->out_rate <= 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)dec * 1000u / (uint32_t)m->out_rate;
+    return (uint32_t)(((uint64_t)used * 1000u + (uint64_t)MOY_MEDIA_RATE_MS * m->x.bps)
+                      / (ms + MOY_MEDIA_RATE_MS));
+}
+
 // The playing file's own count in ms for its `size` bytes, 0 before its first
 // frame and where it has none.
 static uint32_t own_ms(const media_t *m, uint32_t size) {
@@ -1037,6 +1051,11 @@ int moy_media_seek(uint32_t ms) {
         }
         uint64_t frames = (uint64_t)ms * (uint32_t)m->out_rate / 1000u;
         uint64_t byte = head + frames * used / dec;
+        uint32_t bps = rest_bps(m, dec, used);
+        if (own == 0 && frames > dec && bps > 0) {
+            // past what was decoded: on from there at the rate the rest is due
+            byte = (uint64_t)head + used + (frames - dec) * bps / (uint32_t)m->out_rate;
+        }
         if (own > 0) {
             // the file's own count: its table's byte where it has one, else
             // the same share of its bytes as of its length
@@ -1266,8 +1285,16 @@ int moy_media_status(moy_media_status_t *st) {
         if (own > 0) {
             st->len_ms = own;
         } else if (size > head && used > 0) {
-            st->len_ms = (uint32_t)((uint64_t)(size - head) * dec / used * 1000u
-                                    / (uint32_t)m->out_rate);
+            uint32_t body = size - head, bps = rest_bps(m, dec, used);
+            if (bps > 0) {
+                // what was decoded, and the bytes left at the rate they are due
+                uint32_t rest = body > used ? body - used : 0;
+                st->len_ms = (uint32_t)((uint64_t)dec * 1000u / (uint32_t)m->out_rate
+                                        + (uint64_t)rest * 1000u / bps);
+            } else {
+                st->len_ms = (uint32_t)((uint64_t)body * dec / used * 1000u
+                                        / (uint32_t)m->out_rate);
+            }
         }
     }
     st->in_bytes = LOAD(&m->in_w) - LOAD(&m->in_r);

@@ -442,18 +442,20 @@ def test_a_file_with_its_own_count_has_its_length_at_once_and_seeks_by_it(
 @pytest.mark.parametrize("name, exact", [("varying", False), ("constant", True)])
 def test_a_file_with_no_count_has_its_length_from_the_bytes_after_its_tag(
         media, tmp_path, name, exact):
-    """With no header the length is what the bytes after the tag come to at
-    the rate decoded so far: a picture in the tag adds nothing to it, a
-    constant bitrate has it at once, a varying one by the time it has
-    played through its change, and a seek near the end lands near the end."""
+    """With no header the length starts as probe()'s, the bytes after the
+    tag at the first frame's bitrate, so a picture in the tag adds nothing
+    to it: a constant bitrate has it at once, a varying one (whose first
+    frame here is its largest) by its end, and a seek near the end lands
+    near the end."""
     song = tmp_path / "song.mp3"
     song.write_bytes(_covered(_headless(CBR) if exact else BARE))
+    listed = moybyte.media.probe(str(song))[0]
+    assert listed == 12 if exact else 2 <= listed < 12, (name, listed)
     pid = L.spawn("t.bare")
     _as(pid, lambda: moybyte.media.play(str(song)))
     assert _drive(lambda: moybyte.media.now()["len"] > 0)
-    first = moybyte.media.now()["len"]
-    assert first == 12 if exact else 12 <= first < 40, (name, first)
-    assert _drive(lambda: moybyte.media.now()["at"] >= 10)
+    assert abs(moybyte.media.now()["len"] - listed) <= 1, name
+    assert _drive(lambda: moybyte.media.now()["at"] >= 11)
     assert 11 <= moybyte.media.now()["len"] <= 13, name
     at, _rms_, left = _heard_after_seek(pid, 11)
     assert 10 <= at <= 11 and 0.3 < left < 2.5, (name, at, left)

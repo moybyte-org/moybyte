@@ -602,8 +602,8 @@ the same list, which is how Music plays on through a folder with no app
 awake. `seek(seconds)` starts the current file again at that
 place, its decoded tail dropped; a stream has no place. A file's length and a
 seek's byte come from the file's own count, the Xing, Info or VBRI header of
-its first frame after the tag, and without one from the bytes after the tag
-at the rate decoded so far (`moy_media.h`, A FILE'S LENGTH). A file's ID3v2
+its first frame after the tag, and without one from what has decoded and the
+first frame's bitrate over the bytes left (`moy_media.h`, A FILE'S LENGTH). A file's ID3v2
 tag gives `now()` its title and artist, and `probe(path)` reads a song's
 length, by the same reader, and its tag without playing it (Music's folder
 list). An `https` stream verifies

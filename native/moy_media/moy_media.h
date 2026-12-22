@@ -107,9 +107,12 @@
 // from that frame on), taken after the ID3v2 tag. A file with that count has
 // its length from the first frame, and a seek goes to the byte its Xing
 // table names for that hundredth of the length, or with no table to the same
-// share of the bytes after the tag. A file with no count has what the
-// bytes after its tag come to at the rate decoded so far, which is exact for
-// a constant bitrate and settles as a varying one plays, and seeks by it.
+// share of the bytes after the tag. A file with no count has what it has
+// decoded and, for the bytes left after its tag, the first frame's bitrate,
+// which the rate of what it has decoded outweighs as it plays: probe()'s
+// answer as it starts, exact for a constant bitrate, and the true length as a
+// varying one reaches its end. Its seek goes by the bytes decoded up to what
+// has played, and on from there at that rate.
 //
 // MEDIA KEYS. A keyboard's media keys are MEDIA records on the console's
 // input table (native/moy_input/moy_event.h: `a` the consumer-page usage, `b`
