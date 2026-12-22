@@ -69,7 +69,8 @@ CHIPS = ("esp32s3", "esp32p4", "esp32c3")
 # `@glass.check(name)`, which runs on every board with a row naming it.
 CHECKS = {
     "panel": "the system canvas is the declared glass (check_canvas: [w, h]; "
-             "check_rotated: landscape on portrait glass)",
+             "check_rotated: landscape on portrait glass; check_viewport_turned: "
+             "the game's place on a screen Settings turned)",
     "card": "the cart store is the card when one is mounted",
     "touch": "the pointer's controller answers, at the declared size "
              "(check_size: [w, h])",

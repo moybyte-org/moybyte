@@ -265,3 +265,44 @@ def test_a_close_the_card_refused_is_final(tmp_path):
                             'moybyte.seed_cart_1.moy', 'moybyte.seed_cart_2.moy']), lines
     problems, _ = check(out.read_bytes())
     assert problems == []
+
+
+# A name FatFS answers in its code page (the file made through a bytes path,
+# as a card written elsewhere holds one in another script, or a damaged
+# entry) beside plain ones.
+NAMES = """
+import os, vfs, moy_store
+class Card:
+    def __init__(self, image): self.disk = bytearray(image)
+    def read(self, b, buf, n): buf[:] = memoryview(self.disk)[b * 512:(b + n) * 512]
+    def write(self, b, buf, n): memoryview(self.disk)[b * 512:(b + n) * 512] = buf
+moy_store.card_ram(@SMALL@)
+d = Card(moy_store.card_ram())
+vfs.mount(moy_store.card(@SMALL@, d), "/sd")
+os.mkdir("/sd/music")
+for n in (b"/sd/music/one.mp3", b"/sd/music/caf\\x82.mp3", b"/sd/music/two.mp3"):
+    with open(n, "wb") as f:
+        f.write(b"x")
+print(sorted(os.listdir(b"/sd/music")))
+print(sorted(os.listdir("/sd/music")))
+print(sorted(e[0] for e in os.ilistdir("/sd/music")))
+vfs.umount("/sd")
+"""
+
+
+def test_a_fat_listing_skips_a_name_that_is_not_text(tmp_path):
+    """One name in the card's code page ended `os.listdir` for its whole
+    folder with UnicodeError, which no caller's OSError guard holds
+    (tools/patch_fatfs_names.py). The str listing leaves it out and answers
+    the rest; a bytes listing still has it."""
+    exe = require_unix_mp("moy_store", why="a FAT listing over a name that is not text")
+    script = tmp_path / "names.py"
+    script.write_text(NAMES.replace("@SMALL@", str(SMALL)))
+    done = subprocess.run([exe, "-X", "heapsize=32M", str(script)], capture_output=True,
+                          text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[0] == str([b"caf\x82.mp3", b"one.mp3", b"two.mp3"]), lines
+    assert lines[1] == str(["one.mp3", "two.mp3"]), lines
+    assert lines[2] == str(["one.mp3", "two.mp3"]), lines
+

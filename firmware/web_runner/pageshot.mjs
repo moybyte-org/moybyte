@@ -18,7 +18,8 @@
 //   node pageshot.mjs scenario.json [outdir]
 //   node pageshot.mjs --scenario '{"steps":[{"frames":40},{"shot":"desk"}]}'
 //
-// Scenario: {"size":[1024,600], "windowed":true, "steps":[...]}, each step one of
+// Scenario: {"size":[1024,600], "windowed":true, "coarse":false, "steps":[...]}
+// (`coarse`: a touch page's console, web_boot.boot's), each step one of
 //   {"frames":N}                 advance N frames
 //   {"shot":"name"}              write <outdir>/name.png + a stats line
 //   {"tap":[x,y]}                down, frame, up, frame  (a real click)
@@ -102,7 +103,8 @@ const windowed = scenario.windowed !== false;
 mp.runPython(boot + `
 import json
 import web_boot
-web_boot.boot('/moy/carts', None, ${SW}, ${SH}, ${windowed ? "True" : "False"})
+web_boot.boot('/moy/carts', None, ${SW}, ${SH}, ${windowed ? "True" : "False"},
+              coarse=${scenario.coarse ? "True" : "False"})
 from web_boot import assets_json, step_frame_json, apply_events_json, fb_addr, fb_len
 _ws = web_boot._S["ws"]
 `);

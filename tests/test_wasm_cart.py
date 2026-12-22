@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import types
 
 import pytest
@@ -1066,6 +1067,185 @@ def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_pa
         assert ws.run.player.notice or ws.run.player.cart_error
         assert not moy_mem.heap_lent()
         ws.spine.exit_to_caller()
+
+
+@pytest.fixture
+def stops(monkeypatch):
+    """A console whose board has the VM stop: `room(free, held[, media,
+    beside])` is what its verdict reads for Hello Wasm, `stops.vm` how often it stopped."""
+    from runtime import moy_play as mp
+    try:
+        mp._play()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    got = types.SimpleNamespace(vm=0, need=(600000, 40000))
+
+    def stop():
+        got.vm += 1
+
+    def room(free, held, media=0, beside=0):
+        monkeypatch.setitem(sys.modules, "moy_kernel",
+                            types.SimpleNamespace(stop=stop, resume=lambda rec: None))
+        mp.stop_room(got.need + (free, free, held), media, beside)
+    got.room = room
+    yield got
+    mp.stop_room(None)
+
+
+def _short_check(ws, monkeypatch):
+    ws.runtimes["wasm"].mem = (500000, 500000)      # the Player's own fit check
+
+
+def _short_load(ws, monkeypatch):
+    ws.runtimes["wasm"].start = RuntimeError("out of memory: allocate linear memory failed")
+
+
+def _short_world(ws, monkeypatch):
+    def none(*a):
+        raise MemoryError("memory allocation failed, allocating 4096 bytes")
+    monkeypatch.setattr(ws.run.player, "_prepare_world", none)
+
+
+@pytest.mark.parametrize("short", (_short_check, _short_load, _short_world))
+def test_a_game_whose_room_goes_after_the_verdict_plays_by_the_stopped_path(
+        tmp_path, monkeypatch, stops, short):
+    """The kernel's verdict keeps the VM for a game that fits, and the room is
+    gone by the load (Doom beside Music and Moy Mesh on a T-Deck, refused in
+    one launch of two): the VM stops and the game plays, no notice, nothing
+    left reserved."""
+    _binding_or_skip()
+    import moy_mem
+    from runtime import moy_play as mp
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    ws.runtimes["wasm"] = _Runtime(ws.runtimes["wasm"])
+    short(ws, monkeypatch)
+    stops.room(800000, 1 << 20)
+    open_cart(ws, "Hello Wasm")
+    pl = ws.run.player
+    assert (stops.vm, pl.notice, pl.cart_error) == (1, None, None)
+    assert mp.info()[11] == "stops" and mp.info()[6] is False, "the run the stop carries"
+    assert not moy_mem.heap_lent()
+    mp.end(mp.current())
+
+
+def test_the_verdict_counts_what_the_run_takes_ahead_of_its_load(tmp_path, stops):
+    """The audio session and the frame's scratch come out of the same room: a
+    game that fits only without them is one the VM stops for, and one that
+    fits with them reserves them too."""
+    _binding_or_skip()
+    import moy_mem
+    from runtime import moy_play as mp
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    stops.room(800000, 1 << 20, beside=213000)
+    open_cart(ws, "Hello Wasm")
+    assert stops.vm == 1 and mp.info()[11] == "stops" and not moy_mem.heap_lent()
+    mp.end(mp.current())
+    held = []
+    prepare = ws.run.player._prepare_world
+    ws.run.player._prepare_world = lambda *a: held.append(moy_mem.stats()[17]) or prepare(*a)
+    ws.run.player._stopping = False
+    stops.room(900000, 1 << 20, beside=213000)
+    open_cart(ws, "Hello Wasm")
+    assert stops.vm == 1 and held == [813000] and ws.run.player.cart_error is None
+
+
+def test_the_kernels_frame_bytes_are_the_canvas_s_scratch():
+    """MOY_PLAY_FRAME_BYTES, the verdict's, against frame_scratch, which asks
+    for it: a cart whose frames are all indices takes half a frame less."""
+    import re
+
+    import device_canvas
+    import moycore_glue
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "native", "moy_play", "moy_play.h")).read()
+    rest = re.search(r"\(uint32_t\)\(bpp\) \* \(uint32_t\)\(w\) \* \(uint32_t\)\(h\) \+ (.*)\)", text)
+    tail = sum(int(n) for n in re.findall(r"(\d+)u", rest.group(1)))
+    for bpp in (1, 2):
+        asked = []
+        cf = types.SimpleNamespace(scratch=asked.append, bpp=bpp,
+                                   PATCH_BYTES=moycore_glue.CartFrame.PATCH_BYTES)
+        device_canvas.DeviceCanvas.frame_scratch(None, cf, 320, 240)
+        assert asked == [bpp * 320 * 240 + tail]
+
+
+def test_a_module_says_whether_it_can_leave_a_direct_colour_frame(tmp_path):
+    from runtime import moy_play as mp
+    try:
+        mp._lib()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    for name, want in (("blit", False), ("blit565", True)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "main.wasm").write_bytes(wat.assemble(
+            '(module (import "moy" "%s" (func (param i32))) (memory (export "memory") 1))' % name))
+        assert mp.direct(str(d / "main.wasm")) is want
+        assert mp.direct(str(d / "main.wasm")) is want, "from the last head read"
+    assert mp.direct(str(tmp_path / "none.wasm")) is True
+
+
+def _shrinking(real, room):
+    """The console's runtime, whose load finds PSRAM as `room()` leaves it."""
+    def load(ns, src):
+        room()
+        raise MemoryError("no PSRAM for the module file")
+    load.fit = real.fit
+    return load
+
+
+def test_a_game_that_does_not_fit_with_the_vm_down_either_is_refused(tmp_path, stops):
+    """The notice is for a game no path has room for; nothing stays reserved."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    ws.runtimes["wasm"] = _shrinking(ws.runtimes["wasm"], lambda: stops.room(500000, 50000))
+    stops.room(700000, 50000)
+    open_cart(ws, "Hello Wasm")
+    assert stops.vm == 0 and not moy_mem.heap_lent()
+    assert ws.run.player.notice.startswith("Hello Wasm needs ")
+
+
+def test_the_music_is_asked_about_when_only_its_room_would_do(tmp_path, monkeypatch, stops):
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    ws.runtimes["wasm"] = _shrinking(ws.runtimes["wasm"],
+                                     lambda: stops.room(500000, 0, 1 << 20))
+    asked = []
+    monkeypatch.setattr(ws.notices, "ask_stop_music", lambda cart: asked.append(cart["title"]))
+    stops.room(700000, 0, 1 << 20)
+    open_cart(ws, "Hello Wasm")
+    assert asked == ["Hello Wasm"] and stops.vm == 0
+    assert ws.run.player.notice is None and not moy_mem.heap_lent()
+
+
+def test_the_verdict_reserves_what_it_read_until_the_run_ends(tmp_path, monkeypatch, stops):
+    """From the verdict to the load the game's footprint is reserved, so
+    nothing the console makes meanwhile grows into it; a start that raises on
+    the way gives it back."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    pl = ws.run.player
+    seen = []
+    prepare = pl._prepare_world
+
+    def watched(*a):
+        seen.append(moy_mem.stats()[17])
+        if len(seen) > 1:
+            raise ValueError("a start that fails")
+        return prepare(*a)
+    monkeypatch.setattr(pl, "_prepare_world", watched)
+    stops.room(800000, 1 << 20)
+    open_cart(ws, "Hello Wasm")
+    assert seen == [stops.need[0]] and pl.cart_error is None and stops.vm == 0
+    ws.spine.exit_to_caller()
+    assert not moy_mem.heap_lent()
+    try:
+        open_cart(ws, "Hello Wasm")
+    except ValueError:
+        pass
+    assert len(seen) == 2 and not moy_mem.heap_lent()
 
 
 def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):

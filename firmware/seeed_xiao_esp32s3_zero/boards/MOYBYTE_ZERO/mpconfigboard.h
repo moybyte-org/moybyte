@@ -90,8 +90,13 @@
 #define MICROPY_HW_I2C0_SCL                 (6)
 
 // No SD slot on this board at all: the cart store is the internal VFS
-// (/moy/carts), which is also where OTA payloads are staged.
+// (/moy/carts), a LittleFS, which is also where OTA payloads are staged. So
+// the image carries no FAT: the port names MICROPY_VFS_FAT on every compile
+// line, and this is where a board takes it back (native/moy_store's volumes
+// follow it, moy_vol.h).
 #define MICROPY_HW_ENABLE_SDCARD            (0)
+#undef MICROPY_VFS_FAT
+#define MICROPY_VFS_FAT                     (0)
 
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --
 // ONE format, the compressed one (runtime/carts/moy_image.py). The esp32 port sits at

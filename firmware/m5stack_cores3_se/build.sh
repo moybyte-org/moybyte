@@ -48,8 +48,14 @@ moybyte_patch_gc_ptr_bounds
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 moybyte_patch_fatfs_lfn
 moybyte_patch_fatfs_close
+# A listing skips a name that is not text: every board that carries FAT
+# takes it (tools/patch_fatfs_names.py).
+moybyte_patch_fatfs_names
 moybyte_patch_import_cache
 moybyte_patch_map_load
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
@@ -61,6 +67,9 @@ moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
 # MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #386).
 moybyte_patch_gc_shrink_tail
+# A request of MOYBYTE_GC_SOLO_MIN or more grows an area of its own, which
+# the sweep frees once it dies (mpconfigboard.h, #389).
+moybyte_patch_gc_solo
 
 # The esp_lcd tx_color no-acquire patch (#66), the T-Deck's: the feeder's bands
 # queue without re-acquiring the bus per band.

@@ -466,7 +466,7 @@ def test_a_reboot_stores_a_name_being_typed_first(tmp_path):
     from runtime import moy_carts
     ws.reboot_hook = lambda: seen.append(
         moy_carts.load_system(str(tmp_path / "carts")).get("name"))
-    ws.menu_ui._menu_reboot()
+    ws.menu_ui.reboot()
     assert seen == ["Kit"]
 
 

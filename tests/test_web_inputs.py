@@ -57,47 +57,26 @@ def test_a_fine_pointer_page_stays_on_its_keys(web_boot, tmp_path):
     assert ui_draw.input_kind() == "keys", "a mouse is no finger"
 
 
-def _pad_hold(drv, name, down):
-    """One hold from the page's on-screen gamepad, through the decode the
-    worker runs (web_boot._apply's callbacks)."""
-    from runtime import web_input
-    web_input.apply_events([{"type": "hold", "name": name, "down": down, "src": "pad"}],
-                           drv.input, drv.pointer, on_hold=drv.hold)
-
-
-@pytest.mark.parametrize("coarse", [True, False])
-def test_the_pages_gamepad_is_the_pad_and_its_keys_stay_the_keyboards(web_boot, tmp_path,
-                                                                      coarse):
-    """A tap on the page's joystick or A/B (design review R3-17) makes the
-    gamepad the input in use, so the hints draw its buttons; a desk key after
-    it brings the keyboard's back. The pad's hold is its own source's, so the
-    button reads held through the table like any other."""
+def test_a_touch_page_offers_the_consoles_touch_pad_and_keyboard(web_boot, tmp_path):
+    """A phone's or a tablet's page declares touch, so the console stands
+    its own touch pad beside a game and docks its own keyboard for a field,
+    as a touch board does (#466); a mouse's page has a keyboard and neither."""
     ws = build_ws(Path(tmp_path))
-    drv = make_drv(ws)
-    ws.use_inputs(web_boot.WEB_TOUCH_INPUTS if coarse else web_boot.WEB_INPUTS)
-    _pad_hold(drv, "a", True)
-    drv.frame(1 / 30)
-    assert ui_draw.input_kind() == "pad"
-    assert "a" in drv.input.held_names()
-    _pad_hold(drv, "a", False)
-    drv.frame(1 / 30)
-    assert "a" not in drv.input.held_names()
-    drv.press("down")
-    drv.frame(1 / 30)
-    assert ui_draw.input_kind() == "keys"
+    ws.use_inputs(web_boot.WEB_TOUCH_INPUTS)
+    assert ws.tpad.available() and ws.osk.available() and ws.text.can_type()
+    ws.use_inputs(web_boot.WEB_INPUTS)
+    assert not ws.tpad.available() and not ws.osk.available() and ws.text.can_type()
 
 
-def test_the_pages_joystick_and_buttons_send_the_pad_source():
-    """The page's joystick (jAp) and its A/B (wb) name the pad source on
-    every hold, down and up; the keyboard's holds name none."""
-    import re
-    page = Path(ROOT, "firmware", "web_runner", "page_core.html").read_text(encoding="utf-8")
-    jap = page[page.index("function jAp("):page.index("function jT(")]
-    wb = page[page.index("function wb("):page.index('wb("ba"')]
-    assert jap.count('src:"pad"') == 1 and 'type:"hold"' in jap
-    assert wb.count('src:"pad"') == 2, "the press and the release"
-    keys = page[page.index('cv.addEventListener("keydown"'):]
-    assert not re.search(r'type:"hold"[^}]*src:', keys), "a key is the keyboard's"
+def test_the_page_holds_no_button_of_its_own():
+    """The page draws no pad: the only holds it sends are a gamepad's, held
+    at the browser, from that source (page_tail.js); a key is the
+    keyboard's, by its code."""
+    web = Path(ROOT, "firmware", "web_runner")
+    page = (web / "page_core.html").read_text(encoding="utf-8")
+    tail = (web / "page_tail.js").read_text(encoding="utf-8")
+    assert 'type:"hold"' not in page
+    assert tail.count('type:"hold"') == 2 and tail.count('src:"gamepad"') == 2
 
 
 def test_the_pages_mouse_reaches_the_consoles_pointer_as_a_mouse(web_boot, tmp_path):
@@ -178,6 +157,64 @@ def test_a_drag_that_reaches_one_frame_selects_to_its_end(web_boot, tmp_path, mo
     assert web_boot._S["evq"] == []
 
 
+def test_a_held_finger_s_paste_asks_the_page_for_the_browser_s_clipboard(web_boot, tmp_path,
+                                                                        monkeypatch):
+    """Cut, Copy and Paste under a held finger or a right click, on a page:
+    the frame that drew the menu says where its Paste row is (`paste_at`),
+    so the page reads the browser's clipboard in the tap that lands there,
+    and the frame after the menu went says it is gone. Paste itself pastes
+    nothing: it asks the page (`paste`), whose `paste` event answers with
+    the browser's text, or with none, and then the console's own clipboard
+    is pasted."""
+    import page_link
+    ed, at, send = _web_code(web_boot, tmp_path, monkeypatch, "alpha beta\nsecond")
+    ws = web_boot._S["ws"]
+    ws.page = page_link.PageLink()
+    monkeypatch.setattr(web_boot, "_PASTE_AT", [None])
+    monkeypatch.setattr(web_boot, "_CLIP", [None])
+
+    def frames(n=4):
+        out = {}
+        for _ in range(n):
+            got = web_boot.step_frame_json(1 / 30)
+            for k, v in (json.loads(got) if got else {}).items():
+                if k in ("paste_at", "ask"):
+                    out[k] = v
+        return out
+
+    def menu(word):
+        x, y = at(0, 7)
+        send({"type": "rdown", "x": x, "y": y}, {"type": "rup", "x": x, "y": y})
+        said = frames()
+        assert ws.sysmenu.open and ed.selected_text() == word
+        return said
+
+    def paste():
+        m = ws.sysmenu
+        m.sel = next(i for i, r in enumerate(m.items) if r[0] == "item" and r[4] == "Paste")
+        m.activate()
+        return frames()
+
+    frames()
+    said = menu("beta")
+    x, y, w, h = said["paste_at"]
+    card = ws.menu_ui.look_card()
+    assert w > 0 and h > 0 and card[0] <= x and card[1] <= y < card[1] + card[3], (said, card)
+    said = paste()
+    assert said["ask"] == [{"do": "paste"}] and said["paste_at"] == 0, said
+    assert ed.lines[0] == "alpha beta", "the page answers before anything is pasted"
+    send({"type": "paste", "text": "browser"})
+    frames()
+    assert ed.lines[0] == "alpha browser"
+    ws.clipboard.put_text("console")
+    menu("browser")
+    assert paste()["ask"] == [{"do": "paste"}]
+    send({"type": "paste"})
+    frames()
+    assert ed.lines[0] == "alpha console", "the browser gave nothing: the console's own"
+    assert ws.input_policy.text_row("Paste") is None
+
+
 def test_the_pages_paste_types_into_the_terminal_and_a_copy_goes_back(web_boot, tmp_path,
                                                                       monkeypatch):
     """The page's `paste` event is the console's paste (ConsoleDriver.paste:
@@ -203,35 +240,6 @@ def test_the_pages_paste_types_into_the_terminal_and_a_copy_goes_back(web_boot, 
         assert web_boot._clip_out() is None, "the page's own paste goes back as nothing"
         ws.clipboard.put_text("copied")
         assert web_boot._clip_out() == "copied" and web_boot._clip_out() is None
-    finally:
-        app.close_session()
-
-
-def test_a_frame_says_where_text_mode_turned(web_boot, tmp_path, monkeypatch):
-    """The page opens the phone's keyboard as the console's text mode comes on
-    and closes it as it ends (page_core.html, THE PHONE'S KEYBOARD): the frame
-    where it turned names it (`text`), painted or not, and the frames between
-    say nothing of it."""
-    ws = build_ws(Path(tmp_path))
-    drv = make_drv(ws)
-    monkeypatch.setitem(web_boot._S, "ws", ws)
-    monkeypatch.setitem(web_boot._S, "driver", drv)
-    monkeypatch.setattr(web_boot, "_TEXT", [0])
-
-    def text():
-        s = web_boot.step_frame_json(1 / 30)
-        return json.loads(s).get("text") if s else None
-
-    for _ in range(3):
-        assert text() is None, "the home types nothing"
-    app = ws.app("terminal")
-    ws.spine.open_app(app)
-    try:
-        got = [text() for _ in range(4)]
-        assert got[0] == 1 and got[1:] == [None] * 3, got
-        ws.home.go_home()
-        got = [text() for _ in range(4)]
-        assert got[0] == 0 and got[1:] == [None] * 3, got
     finally:
         app.close_session()
 

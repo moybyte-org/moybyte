@@ -3837,8 +3837,18 @@ int moy_ui_hint_text(void) {
     return s_text;
 }
 
+static int s_typing = 0;
+
+void moy_ui_set_hint_typing(int on) {
+    s_typing = on ? 1 : 0;
+}
+
+int moy_ui_hint_typing(void) {
+    return s_typing;
+}
+
 int moy_ui_hint_word(void) {
-    return s_keys | (s_keys == MOY_UI_INPUT_TDECK ? s_text << 4 : 0);
+    return s_keys | (s_keys == MOY_UI_INPUT_TDECK ? s_text << 4 | s_typing << 5 : 0);
 }
 
 // Each action's name.
@@ -3854,7 +3864,8 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 // alone, the one keyboard without Esc), Mic+Backspace inside text, where
 // Backspace types, and on a page that takes Backspace itself
 // (`moy_ui_hint_text`): the sprite tab, whose clear it is, and Calc. W A S
-// D are the directions, and so
+// D are the directions but where they type (`moy_ui_hint_typing`: the
+// trackball alone moves there, and its sign is the keys' place), and so
 // is a roll of the trackball on every surface but a running cart, a canvas
 // and a caret, its click Enter
 // (`ball_lr`, its sign; owner calls 2026-10-23 and 2026-10-26,
@@ -3945,6 +3956,14 @@ const char *moy_ui_hint_keys(int input, int act) {
     }
     if (input == MOY_UI_INPUT_TDECK && act == MOY_UI_ACT_BACK && s_text) {
         return "Mic backspace";
+    }
+    if (input == MOY_UI_INPUT_TDECK && s_typing) {
+        if (act == MOY_UI_ACT_MOVE || act == MOY_UI_ACT_SCROLL) {
+            return "ball";
+        }
+        if (act == MOY_UI_ACT_CHANGE) {
+            return "ball_lr";
+        }
     }
     return ACT_KEYS[input][act];
 }

@@ -149,6 +149,19 @@ class Pace:
         ws.notices.ask_stop_music(cart)
         return True
 
+    def stop_makes_room(self, run):
+        """True when the load of run `run`, which found no room, is to follow
+        a VM stop, or the question about the music, instead of a refusal: the
+        kernel's verdict asked again (moy_play_stop_again), which kept the VM
+        because the cart fit. The run's `info` then says "stops" or "media"."""
+        again = getattr(_moy_play, "stop_again", None)
+        if not run or again is None:
+            return False
+        try:
+            return again(run) in ("stops", "media")
+        except RuntimeError:
+            return False
+
     def stop_for(self, run, cart, info=None):
         """True when the kernel decided at the launch to stop the VM for the
         run (docs/history/kernel_cartpath_2026-10.md 5.2, the `need` policy: a VM-free
@@ -297,8 +310,10 @@ class Pace:
         tp = getattr(ws, "tpad", None)
         if tp is not None:
             tp.from_front()             # the holds a finger made in front
-        info = _moy_play.info()
-        if info is None or not info[6]:
+        # This run by its handle: the last launched may be another, a window
+        # opened over this game. No row left is an ended run too.
+        info = _moy_play.info(pl._run_handle)
+        if info is not None and not info[6]:
             # a press beside the game gave it back (pause, or a press off the
             # pad's controls): while a finger is on the touch pad, or the pad
             # is still being painted, the console keeps the frame, and asks

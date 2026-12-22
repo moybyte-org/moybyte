@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   AppHost                           a shipped app's host side of the verbs (ctx.ui)
 #   AppHost.run                       begin a frame on a run snapshot's input (a Player's)
+#   kept_host                         the one host a key names, renewed for each surface made again
 #   wash_page                         wash what a dialog begun now would
 #   Hold                              the page under a modal, held while it is up; its rows frames
 #   text_at                           the (line, column) under a point of a text view (`ui.text_view`)
@@ -87,10 +88,32 @@ class AppHost:
     SPLIT_WHOLE, SPLIT_ALONE, SPLIT_LAGS = 0, 1, 2
 
     def __init__(self, app=None, surface=None):
-        self.app = app
-        self.surface = surface
         self.ctx = ui_context()
         self.inp = array("i", [0] * UI_IN_LEN)
+        # What the frames before left of the page in their buffers, the
+        # plan and the lag are the context's (moy_ui_api_host_begin); its
+        # words are these, with the canvas and theme of the frame begun last.
+        self._hp = array("i", [0] * _HP_LEN)
+        self._sf = array("i", [0] * 8)  # split_frame's words
+        self._began = -1                # the painted frame it began last
+        self._fresh = False             # `reset` waits for the next begin
+        self._fields(app, surface)
+
+    def renew(self, app=None, surface=None):
+        """The host as a new one for `app` and `surface`, its context and
+        words where they lie: what `kept_host` hands a surface made again."""
+        self.reset()
+        h = self._hp
+        for n in range(_HP_LEN):
+            h[n] = 0
+        h = self._sf
+        for n in range(8):
+            h[n] = 0
+        self._fields(app, surface)
+
+    def _fields(self, app, surface):
+        self.app = app
+        self.surface = surface
         self.tap = 0                    # 1 a press to begin, 3 held, 2 its release
         self.hold = False               # the pointer is down since the press
         self.owed = False
@@ -100,21 +123,14 @@ class AppHost:
         self.mid = False                # the middle button is held
         self.finger = False             # a finger's rows on its pages, the board's tap floor or not
         self.jump_ev = 0                # the key event `keys` saw last (`_jump_key`)
-        # What the frames before left of the page in their buffers, the
-        # plan and the lag are the context's (moy_ui_api_host_begin); its
-        # words are these, with the canvas and theme of the frame begun last.
-        self._hp = array("i", [0] * _HP_LEN)
         self._cv = self._th = None
         self._full = False              # the canvas has every word (`_canvas`)
         self.held = None                # a dialog's rows frame's licence (`held`)
         self._t3 = 0
         self._keys = False              # the frame begun last took the keys
         self.shifting = False           # the frame begun last draws its pages' floor alone
-        self._began = -1                # the painted frame it began last
-        self._fresh = False             # `reset` waits for the next begin
         self._console = None            # ...and the console that painted it
         self._dy = 0                    # the frame begun last moved its page by this
-        self._sf = array("i", [0] * 8)  # split_frame's words
 
     @property
     def held(self):
@@ -585,6 +601,24 @@ class AppHost:
         its pass drew: a frame that owes nothing but is not the one before
         it (a popover's card the WM owes every buffer)."""
         return _C.api_moved(self.ctx)
+
+
+def kept_host(kept, key, app=None, surface=None):
+    """The one host `key` names in dict `kept` (a console's
+    `Workstation.kept_hosts`, for the console's life), made at its first
+    ask and renewed in place after (`AppHost.renew`) for `app` and
+    `surface`: what a surface made again per visit (an Editor part, a
+    popover's page section) takes, so its context stays where its first
+    visit made it. One made per visit lands wherever the gc heap's free
+    space then starts and splits it for good
+    (native/moy_kernel/memory_lifetimes_2026-12.md, section 7). Two
+    surfaces alive at once never share a key."""
+    h = kept.get(key)
+    if h is None:
+        h = kept[key] = AppHost(app, surface)
+    else:
+        h.renew(app, surface)
+    return h
 
 
 def wash_page(src=None, also=None):

@@ -247,7 +247,8 @@ def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
     """An app nothing shows is let go at the frame after its route moved
     (`Spine.release_closed`): its slot stands where it stood, and the
     modules its build imported leave `sys.modules`; its next open builds it
-    again. An app holding work (`holds_work`) stays built. In a process of
+    again. An app holding work (`holds_work`) stays built, and so does one
+    with a declared service (Paint, over `ws.artwork`). In a process of
     its own, so no other test's import is counted, with the modules dropped
     as a board drops them (`console_spine.DROP_MODULES`)."""
     import subprocess
@@ -284,6 +285,13 @@ def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
         "ws.home.go_home()\n"
         "device_frames(ws, 2)\n"
         "assert ws.registered_app('handbook') is app\n"
+        "paint = ws.app('artwork')\n"
+        "for _ in range(2):\n"
+        "    ws.spine.open_app(paint)\n"
+        "    device_frames(ws, 3)\n"
+        "    ws.home.go_home()\n"
+        "    device_frames(ws, 2)\n"
+        "    assert ws.registered_app('artwork') is paint\n"
         "print('OK')\n"
         % (os.path.join(ROOT, "tests"), ROOT, str(tmp_path)))
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,

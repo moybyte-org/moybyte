@@ -744,6 +744,42 @@ def test_a_build_cut_mid_delete_is_finished_by_recover(tmp_path):
     _untouched(root, "jet.moy")
 
 
+def test_a_sweep_goes_on_past_a_folder_it_cannot_list_and_an_entry_it_cannot_remove(
+        tmp_path, monkeypatch):
+    """A card's damaged directory lists with UnicodeError (a name that is not
+    text; a ValueError, never an OSError) and refuses each entry's removal.
+    The sweep of install/ leaves that folder and what it cannot remove, takes
+    everything else, and ends: it raises nothing into the frame that steps
+    it."""
+    root = _store(tmp_path)
+    base = ci.stage_root(root)
+    for d in ("bad.moy.gone", "bad.moy.gone/inner", "good.moy.new", "stuck.moy.new"):
+        os.makedirs(base + "/" + d)
+    for f in ("bad.moy.gone/a.bin", "good.moy.new/a.bin", "good.moy.new/b.bin",
+              "stuck.moy.new/keep.bin", "stuck.moy.new/go.bin"):
+        with open(base + "/" + f, "wb") as fh:
+            fh.write(b"x")
+    real_list, real_remove = os.listdir, os.remove
+
+    def listdir(path="."):
+        if str(path).endswith("bad.moy.gone"):
+            raise UnicodeError()
+        return real_list(path)
+
+    def remove(path):
+        if str(path).endswith("keep.bin"):
+            raise OSError(22, "Invalid argument")
+        return real_remove(path)
+
+    monkeypatch.setattr(ci.os, "listdir", listdir)
+    monkeypatch.setattr(ci.os, "remove", remove)
+    assert len(list(ci.recover_steps(root))) > 3
+    monkeypatch.undo()
+    assert sorted(os.listdir(base)) == ["bad.moy.gone", "stuck.moy.new"]
+    assert sorted(os.listdir(base + "/bad.moy.gone")) == ["a.bin", "inner"]
+    assert os.listdir(base + "/stuck.moy.new") == ["keep.bin"]
+
+
 def test_the_pipeline_writes_in_whole_buffers(tmp_path):
     """A store session per WRITE_CHUNK and per file end, not per socket read:
     the session is the SD gate on the T-Deck, a panel sync in front of it."""

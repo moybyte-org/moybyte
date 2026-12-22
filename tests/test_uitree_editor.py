@@ -150,3 +150,117 @@ def test_a_desk_editor_lays_its_panes_and_keeps_the_held_size(config, tmp_path):
     (sid, divs), = eng.dividers.items()
     assert sid == "split:code_pane/side" and len(divs) == 1
     assert E.s.side_w is None
+
+
+# -- a burst keeps one line, and the whole text only when a change reaches past it ---------------
+
+def _applied(pre, op):
+    _kind, pos, cut, put = op
+    assert pre[pos:pos + len(cut)] == cut, (pos, cut, pre[pos:pos + len(cut) + 8])
+    return pre[:pos] + put + pre[pos + len(cut):]
+
+
+def _an_edit(rnd, d):
+    """One edit of the buffer's own verbs (no runs), in a line or across
+    several."""
+    n = len(d.text().split("\n"))
+    pick = rnd.randrange(16)
+    if pick < 5:
+        d.insert(rnd.choice("xyz_ (é☃"))
+    elif pick == 5:
+        d.backspace()
+    elif pick == 6:
+        d.delete()
+    elif pick == 7:
+        d.newline()
+    elif pick == 8:
+        d.delete_word(rnd.choice((-1, 1)))
+    elif pick == 9:
+        d.insert_text(rnd.choice(("one", "two\nthree", "\n", "é\n\n☃")))
+    elif pick == 10:
+        d.place(rnd.randrange(6), rnd.randrange(n), False)
+        d.move(rnd.randrange(-2, 3), rnd.randrange(-3, 4), True)
+        d.delete_selection()
+    elif pick == 11:
+        d.set_line(rnd.randrange(n), rnd.choice(("", "set = 1", "é")))
+    elif pick == 12:
+        rnd.choice((d.indent_selection, d.outdent_selection, d.duplicate_lines, d.cut_line))()
+    elif pick == 13:
+        d.place(0, rnd.randrange(n), False)
+        d.move(rnd.randrange(0, 3), 0, True)
+        rnd.choice((d.indent_selection, d.outdent_selection))()
+        d.clear_select()
+    elif pick == 14:
+        d.complete("word")
+    else:
+        d.place(rnd.randrange(8), rnd.randrange(n), False)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_a_bursts_op_is_the_texts_change_whatever_it_reached(seed):
+    """A burst opened anywhere and closed after any edits hands the one op
+    that turns the text it found into the text that stands, and undo puts
+    that text back: in the line it began on, and past it."""
+    import random
+    rnd = random.Random(seed)
+    text = "\n".join(rnd.choice(("", "a = 1", "  if b:", "é = '☃'", "    x.y(z)")) for _ in range(rnd.randrange(1, 9)))
+    d = _buf(text)
+    for _ in range(30):
+        d.place(rnd.randrange(8), rnd.randrange(len(d.text().split("\n"))), False)
+        pre = d.text()
+        assert d.burst_open() and not d.pending()
+        for _ in range(rnd.randrange(1, 6)):
+            _an_edit(rnd, d)
+            assert d.pending() == (d.text() != pre)
+        now = d.text()
+        op = d.take_burst()
+        if op is None:
+            assert now == pre
+        else:
+            assert _applied(pre, op) == now
+            assert op[2][:1] != op[3][:1] and op[2][-1:] != op[3][-1:] or not (op[2] and op[3]), op
+    # the document's own runs and undo, over the same edits
+    d = _buf(text)
+    texts = [d.text()]
+    for _ in range(40):
+        pick = rnd.randrange(10)
+        if pick < 6:
+            d.type(ord(rnd.choice("ab c.\r\b\x7f")))
+        elif pick == 6:
+            d.word_delete(rnd.choice((-1, 1)))
+        elif pick == 7:
+            d.step(rnd.choice(("indent", "outdent", "duplicate", "cut")))
+        elif pick == 8:
+            d.step("insert", rnd.choice(("q", "r\ns")))
+        else:
+            d.place(rnd.randrange(8), rnd.randrange(len(d.text().split("\n"))), False)
+        if d.text() != texts[-1]:
+            texts.append(d.text())
+    while d.undo():
+        assert d.text() in texts
+    assert d.text() == text
+
+
+def test_a_word_typed_in_a_long_file_copies_its_line_never_the_file():
+    """The first key of a burst and the burst's end, on a long file: what
+    they hold is the caret's line, so no key pays for the file's size. An
+    Enter in the burst takes the whole text once."""
+    import moy_uitree
+    line = "value = compute(alpha, beta)  # a line of code as long as most\n"
+    d = _buf(line * 600)
+    d.goto_row(300, 4)
+    live = moy_uitree.mem()[0]
+    moy_uitree.peak_reset()
+    for ch in "word":
+        assert d.type(ord(ch))
+    d.close_burst()
+    assert moy_uitree.mem()[1] - live < 8 * len(line), "a typed word held more than its line"
+    assert d.can_undo and d.undo() and d.text() == line * 600
+    d.goto_row(300, 4)
+    assert d.burst_open()
+    d.insert("x")
+    moy_uitree.peak_reset()
+    d.newline()                         # the change reaches past the line: the whole text is kept
+    assert moy_uitree.mem()[1] - live > 600 * len(line)
+    op = d.take_burst()
+    assert op[2:] == ("", "x\n") and op[1] == 300 * len(line) + 4

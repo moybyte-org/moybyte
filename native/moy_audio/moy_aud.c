@@ -368,6 +368,10 @@ static void carry_play(moy_audio *a, const moy_bank *old, const moy_bank *b) {
 
 // -- sessions ---------------------------------------------------------------------
 
+size_t moy_aud_session_bytes(void) {
+    return sizeof(moy_audio) + sizeof(moy_bank);
+}
+
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n) {
     if (owner == 0u) {
         return MOY_AUD_BAD;

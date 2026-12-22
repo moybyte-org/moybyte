@@ -1409,6 +1409,11 @@ int moy_ui_hint_input(void);
 // hints were drawn under (moy_ui_hint_word).
 void moy_ui_set_hint_text(int on);
 int moy_ui_hint_text(void);
+// Whether the letters type (the console's text mode alone): the T-Deck's
+// W A S D are no directions there, so move, scroll and change are the
+// trackball's. Part of the hint word on the T-Deck too.
+void moy_ui_set_hint_typing(int on);
+int moy_ui_hint_typing(void);
 int moy_ui_hint_word(void);
 // The hints' actions, which a pair names in place of its keys: confirm, back,
 // change (left and right), tabs (the previous and the next), menu (the

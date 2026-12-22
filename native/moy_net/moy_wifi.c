@@ -32,6 +32,16 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "soc/soc_caps.h"
+#if SOC_WIFI_SUPPORTED
+#include "esp_phy_init.h"
+#include "esp_private/wifi_os_adapter.h"
+// The supplicant's event loop (wpa_supplicant's src/utils/eloop.h, no public
+// header), and the functions it makes its lock with, which esp_supplicant_init
+// points at the driver's own.
+extern const wifi_osi_funcs_t *wifi_funcs;
+int eloop_init(void);
+void eloop_destroy(void);
+#endif
 #if __has_include("moy_input.h")
 #include "moy_input.h"
 #define WIFI_EVENTS 1
@@ -268,8 +278,21 @@ static void radio(bool up, uint32_t why) {
     #endif
 }
 
+// The semaphore the WiFi driver keeps for the task that calls it, made at the
+// task's first call and kept for the task's life.
+static void thread_lock(void) {
+    #if SOC_WIFI_SUPPORTED
+    (void)g_wifi_osi_funcs._wifi_thread_semphr_get();
+    #endif
+}
+
+// moy_wifi_reserve's own event, past ESP-IDF's: the event task makes its lock.
+#define EVENT_LOCKS 0x4D4F
+
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+    if (base == WIFI_EVENT && id == EVENT_LOCKS) {
+        thread_lock();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         s_st.on = 1;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
         s_st.on = 0;
@@ -346,9 +369,59 @@ static void crypto_locks(void) {
     #endif
 }
 
-// The station's interface, its handlers and its retry timer are made once a
-// boot; the driver under them is initialised at each first start after a
-// stop that ended it (driver_end).
+// THE RADIO'S OWN LOCKS, the same way, on a chip whose radio is its own: the
+// PHY's and the modem power domain's, each taken and given once with nothing
+// running (the domain is up a few microseconds, the RF never), the
+// supplicant's event loop's, made and ended as a radio's start and stop do,
+// and the semaphore the driver keeps for this task and for the event task,
+// which the handlers call it on. Together 0.4 KiB, but made at the first start
+// they parted the internal heap's free run for good.
+static void radio_locks(void) {
+    #if SOC_WIFI_SUPPORTED
+    esp_wifi_bt_power_domain_on();
+    esp_wifi_bt_power_domain_off();
+    esp_phy_modem_init(PHY_MODEM_WIFI);
+    esp_phy_modem_deinit(PHY_MODEM_WIFI);
+    wifi_funcs = &g_wifi_osi_funcs;
+    if (eloop_init() == 0) {
+        eloop_destroy();
+    }
+    thread_lock();
+    esp_event_post(WIFI_EVENT, EVENT_LOCKS, NULL, 0, portMAX_DELAY);
+    #endif
+}
+
+// The station's lasting blocks: lwIP and its task, the event loop, the
+// interface, its handlers, its retry timer, the crypto engines' and the
+// radio's locks and the updater's state. Made once a boot, by the kernel
+// before the VM's first area (moy_kernel_reserve), so no first radio start
+// puts them in the middle of the internal heap's free run for good (the
+// Guition S3's largest block went from 54 to 31 KiB, #389). Nothing here starts
+// the radio: the driver is initialised at each first start after a stop that
+// ended it (driver, driver_end), which makes them where the boot could not.
+int moy_wifi_reserve(void) {
+    if (s_netif != NULL) {
+        return ESP_OK;
+    }
+    crypto_locks();
+    moy_ota_reserve();
+    esp_err_t e = esp_netif_init();
+    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
+        return e;
+    }
+    e = esp_event_loop_create_default();
+    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
+        return e;
+    }
+    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL, NULL);
+    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL, NULL);
+    s_netif = esp_netif_create_default_wifi_sta();
+    const esp_timer_create_args_t ta = {.callback = retry, .name = "moy_wifi"};
+    esp_timer_create(&ta, &s_retry);
+    radio_locks();
+    return ESP_OK;
+}
+
 // THE SRAM BUDGET (native/moy_play/moy_play.h): on a chip whose radio is its
 // own, the driver's start takes its receive buffers, task and queues out of
 // the internal heap, and a start that would take it under the board's floor
@@ -393,24 +466,9 @@ static int driver(void) {
     if (sram_refused()) {
         return ESP_ERR_NO_MEM;
     }
-    esp_err_t e;
-    if (s_netif == NULL) {
-        crypto_locks();
-        moy_ota_reserve();
-        e = esp_netif_init();
-        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
-            return e;
-        }
-        e = esp_event_loop_create_default();
-        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
-            return e;
-        }
-        esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL, NULL);
-        esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL, NULL);
-        s_netif = esp_netif_create_default_wifi_sta();
-        s_st.station = s_netif != NULL;
-        const esp_timer_create_args_t ta = {.callback = retry, .name = "moy_wifi"};
-        esp_timer_create(&ta, &s_retry);
+    esp_err_t e = moy_wifi_reserve();
+    if (e != ESP_OK) {
+        return e;
     }
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     e = esp_wifi_init(&cfg);
@@ -747,7 +805,7 @@ int moy_net_link(uint32_t *ip) {
 }
 
 // THE NETWORK'S GATE (moy_net.h): the station's link holds an address, so
-// esp_netif_init (the driver's first step) brought lwIP's tcpip task up.
+// lwIP's task is up.
 int moy_net_online(void) {
     uint32_t ip;
     return moy_net_link(&ip);

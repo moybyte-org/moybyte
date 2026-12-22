@@ -259,6 +259,11 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
 	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2 \
 	-DMOY_CODE_LUA_TEST_KEY=1 -DMP_PLAT_EXEC_ROM=moy_code_exec
+# Its heap is split, as a console's is: the first area is `-X heapsize`'s, and
+# a growth takes up to the environment's MOY_GC_ROOM bytes, none where it is
+# unset (moy_mem_host.c), with the S3 consoles' step and solo floor. The
+# growth's stock lines call malloc where gc.c declares none, and add to a void
+# pointer, as the esp32 port's compiler takes them.
 # Its floats are computed in SSE registers, at single precision as a board's
 # FPU and the browser's wasm compute them: 32-bit x86 otherwise computes them
 # on the x87 at extended precision, which rounds the same single arithmetic
@@ -267,7 +272,11 @@ UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_EN
 UNIX_MP_R32_CFLAGS := $(UNIX_MP_CFLAGS) \
 	-DMICROPY_OBJ_REPR=MICROPY_OBJ_REPR_C \
 	-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_FLOAT \
-	-msse2 -mfpmath=sse
+	-msse2 -mfpmath=sse \
+	-DMICROPY_GC_SPLIT_HEAP=1 -DMICROPY_GC_SPLIT_HEAP_AUTO=1 -DMOY_HOST_GC_GROWS=1 \
+	-DMOYBYTE_GC_GROW_MAX=524288 -DMOYBYTE_GC_SOLO_MIN=65536 \
+	'-DMP_PLAT_ALLOC_HEAP(n)=__builtin_malloc(n)' '-DMP_PLAT_FREE_HEAP(p)=__builtin_free(p)' \
+	-Wno-pointer-arith
 UNIX_MP_NATIVE := native
 # Every native module that ships a Makefile fragment. moy_alloc/moy_sd have
 # none (ESP-IDF only) and are skipped by the port's own discovery anyway.
@@ -304,6 +313,9 @@ host-mpy-cross:
 	@$(PYTHON) tools/patch_fatfs_lfn.py $(UNIX_MP_SRC)
 # A FAT file's close is final, as on every board (tools/patch_fatfs_close.py).
 	@$(PYTHON) tools/patch_fatfs_close.py $(UNIX_MP_SRC)
+# A FAT listing skips a name that is not text, as on every board with a card
+# (tools/patch_fatfs_names.py).
+	@$(PYTHON) tools/patch_fatfs_names.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
@@ -317,6 +329,11 @@ host-mpy-cross:
 # gc.big() counts the big byte buffers made on the gc heap, for
 # tests/test_big_alloc.py (tools/patch_gc_big.py).
 	@$(PYTHON) tools/patch_gc_big.py $(UNIX_MP_SRC)
+# The consoles' split heap grows as theirs does: a growth capped at the step
+# (tools/patch_gc_grow_step.py), a big request in an area of its own
+# (tools/patch_gc_solo.py). Only the boards' object model defines them.
+	@$(PYTHON) tools/patch_gc_grow_step.py $(UNIX_MP_SRC)
+	@$(PYTHON) tools/patch_gc_solo.py $(UNIX_MP_SRC)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 
 .PHONY: unix-micropython

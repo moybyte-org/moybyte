@@ -753,7 +753,10 @@ the last by the thing under test, through the smokes of Step 7:
    (the T-Deck's rules: the card is attached after the panel is up and never
    torn down between operations; a teardown hangs the board with no panic).
    A card on its own SDMMC or SPI host is `device/card_store.py`'s. No card,
-   or one the console cannot read, boots on the internal store.
+   or one the console cannot read, boots on the internal store. A board that
+   stages neither `native/moy_sd` nor `native/moy_usbdisk` mounts no FAT
+   volume and takes `MICROPY_VFS_FAT` back in its `mpconfigboard.h`, as the
+   Zeros do (`tests/test_staging_closure.py` holds the two together).
 4. **Audio.** The `speaker` row and `[profile.speaker]`;
    `native/moy_audio/moy_aud_out.c` lists what it reads, and a codec that
    must be set up over I2C is a `codec` it knows (`moy_codec_aw88298.c` is

@@ -43,8 +43,10 @@ typedef struct uit_doc {
     uint8_t lang;               // UIT_DOC_PLAIN...: the syntax its rows are coloured by
     int8_t run;                 // the run of edits open (UIT_RUN_TYPE, _DEL), 0 none
     int32_t run_r, run_c;       // ...and where its caret last stood
-    char *pre;                  // the text as the burst found it; NULL: no burst open
-    uint32_t pre_n;
+    char *pre;                  // what the open burst found: line `pre_row`, or the whole text
+    uint32_t pre_n;             // (pre_row -1) once a change reached past that line; NULL: no burst
+    int32_t pre_row;
+    int32_t at_row, at_chars;   // the characters before line at_row, kept for the next burst's op
     char *clip;                 // the doc's own clipboard (a copy the system's refused stays here)
     uint32_t clip_n;
     char *line_clip;            // the text a cut of a whole line took (a paste puts it back above)

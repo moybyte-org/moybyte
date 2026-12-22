@@ -671,8 +671,10 @@ class InputRouter:
         this frame (`add_steps`: a surface reads them as `steps`, never as a
         press, all of a fast roll's in the frame they came), the click is
         Enter's `run` (a press on the "ball" source, let go the next frame)
-        and the cursor stays hidden; else a caret takes the roll (`nav`),
-        else the roll is the cursor's and the click the pointer's. Answers
+        and the cursor stays hidden; else a caret takes the roll (`nav`)
+        and its surface the click where it has a use for it
+        (`InputPolicy.ball_click`), else the roll is the cursor's and the
+        click the pointer's. Answers
         bit 1 when the roll was taken, bit 2 when the click was (the pointer
         then sees no click)."""
         ws = self.ws
@@ -684,7 +686,8 @@ class InputRouter:
                 took = 1
             elif self.nav(dx, dy):
                 took = 1
-        if click and steps:
+        own = bool(click and not steps and ws.input_policy.ball_click())
+        if (click and steps) or own:
             took |= 2
         if took:
             p = ws.pointer
@@ -698,7 +701,7 @@ class InputRouter:
         if ws._ball_down is not None:
             src.set_button(ws._ball_down, False)
             ws._ball_down = None
-        if took & 2:
+        if took & 2 and not own:
             if src is None:
                 src = ws._ball_src = ws.input.source("ball")
             src.set_button("run", True)

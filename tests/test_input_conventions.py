@@ -1524,6 +1524,23 @@ def test_a_long_press_on_code_selects_the_word_and_offers_cut_copy_and_paste(tmp
     assert ed.lines == ["abc ", "def jkl"], "Paste put the cut word over the selection"
 
 
+def test_a_held_finger_s_paste_with_nothing_copied_keeps_the_word(tmp_path):
+    """Paste from the held finger's menu while the clipboard holds nothing
+    leaves the word the finger took, selected as it was."""
+    from test_desk_keys import _code
+    ws, kb, ed = _code(tmp_path, "host", "abc def\nghi jkl")
+    _fingers(ws)
+    drv = kb.drv
+    drv.frame(1 / 30)
+    _held(drv, *_code_at(ws, 0, 5))
+    assert ed.selected_text() == "def" and ed.paste_text() == ""
+    _pick(ws, "Paste")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert list(ed.lines) == ["abc def", "ghi jkl"] and ed.selected_text() == "def"
+    assert not ws.sysmenu.open
+
+
 def test_a_right_click_in_a_selection_keeps_it_and_offers_the_menu(tmp_path):
     from test_desk_keys import _code
     ws, kb, ed = _code(tmp_path, "host", "abc def ghi")

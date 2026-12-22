@@ -206,3 +206,15 @@ uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64
     }
     return MOY_PLAY_KEEP_BIG;
 }
+
+uint8_t moy_play_stop_hold(uint64_t total, uint64_t block, uint64_t beside, uint64_t free_,
+                           uint64_t largest, uint64_t held, uint64_t media, bool force) {
+    uint8_t why = moy_play_stop_fit(total, block, free_, largest, held, media,
+                                    force || total + beside > free_);
+    if (why == MOY_PLAY_KEEP_FITS
+        && moy_mem_need(moy_mem_kind_row(MOY_MEM_PROCS), (size_t)(total + beside),
+                        (size_t)block) != MOY_MEM_OK) {
+        why = moy_play_stop_fit(total, block, free_, largest, held, media, true);
+    }
+    return why;
+}

@@ -1708,14 +1708,14 @@ class DeviceCanvas:
 
     def frame_scratch(self, cf, gw, gh, n=0):
         """The scratch `cf`'s frames are folded from -- an `n`-byte frame's
-        span (a direct-colour one's where `n` is 0), a palette frame's colours
+        span (`cf.bpp` bytes a pixel where `n` is 0), a palette frame's colours
         and the patches' pixels -- for present_frame and for a run the
         kernel's front shows from the cart's memory (moy_glass.front): the
         run's one scratch, which a smaller request keeps as it is. None when
         there is none to be had."""
-        return cf.scratch((n or 2 * gw * gh) + 128 + 512 + cf.PATCH_BYTES)
+        return cf.scratch((n or cf.bpp * gw * gh) + 128 + 512 + cf.PATCH_BYTES)
 
-    def present_frame(self, cf, view, gc, ox, oy, scale, src=None):
+    def present_frame(self, cf, view, gc, ox, oy, scale, src=None, defer=False):
         """Hand the flush a compiled cart's frame straight from its memory in
         place of blit_game: `view` is the frame the CartFrame `cf` owes (the
         game canvas `gc`'s size, of indices whose colours are `cf.lut` or of
@@ -1728,7 +1728,8 @@ class DeviceCanvas:
         next hook; an overlay after this disarms and gets the composite, as
         it does over any fold. False when it cannot take the frame (no room,
         a geometry the fold refuses): the caller settles it into the game
-        canvas and composites as ever."""
+        canvas and composites as ever. `defer` is blit_game's, accepted for
+        signature parity with the P4 (a desk window's frame passes it)."""
         comp = self._comp
         gw = gc.w
         gh = gc.h

@@ -85,6 +85,7 @@
 #include "freertos/idf_additions.h"
 
 #include "moy_boot.h"
+#include "moy_screen.h"
 #include "moy_boot_anim.h"
 #include "moy_crash.h"
 #include "moy_kernel.h"
@@ -253,6 +254,30 @@ static mp_obj_t mod_card(size_t n_args, const mp_obj_t *args) {
     return mp_obj_new_bool(moy_kernel_card_keep(mp_obj_is_true(args[0])));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_card_obj, 0, 1, mod_card);
+
+#ifdef MOY_KERNEL_PANEL
+// screen() -> the orientation the next start's screen takes, "portrait" or
+// "landscape", or None on a board with one (its board.toml's [panel]
+// orientations); screen(name) keeps it for the next start (moy_screen.h):
+// whether it wrote. This start's is the console's size.
+static mp_obj_t mod_screen(size_t n_args, const mp_obj_t *args) {
+    const bool own_portrait = MOY_KERNEL_PANEL_H > MOY_KERNEL_PANEL_W;
+    int kept = moy_kernel_turn_kept();
+    if (kept < 0) {
+        return mp_const_none;
+    }
+    if (n_args == 0) {
+        bool portrait = own_portrait != (kept == 1);
+        return MP_OBJ_NEW_QSTR(portrait ? MP_QSTR_portrait : MP_QSTR_landscape);
+    }
+    qstr q = mp_obj_str_get_qstr(args[0]);
+    if (q != MP_QSTR_portrait && q != MP_QSTR_landscape) {
+        mp_raise_ValueError(MP_ERROR_TEXT("portrait or landscape"));
+    }
+    return mp_obj_new_bool(moy_kernel_turn_keep((q == MP_QSTR_portrait) != own_portrait));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_screen_obj, 0, 1, mod_screen);
+#endif
 
 // boot_play_wait() -> None once the glass is the console's (moy_boot.h).
 static mp_obj_t mod_boot_play_wait(void) {
@@ -612,6 +637,9 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     #endif
     { MP_ROM_QSTR(MP_QSTR_boot_play_wait), MP_ROM_PTR(&mod_boot_play_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&mod_card_obj) },
+    #ifdef MOY_KERNEL_PANEL
+    { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },

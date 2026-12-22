@@ -759,6 +759,12 @@ class BarLayer:
         z.back_title = app.bar_title        # (a new one moves its zone_gen)
         return z
 
+    def forget_app(self, app_id):
+        """App `app_id` was let go (`Spine.release_closed`): its zone goes
+        with it, or it would keep the app and replay its engine to the one
+        built next."""
+        self._app_zones.pop(app_id, None)
+
     def _zone_app(self, where):
         ws = self.ws
         if where == "home":

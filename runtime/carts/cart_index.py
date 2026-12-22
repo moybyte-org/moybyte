@@ -1290,21 +1290,24 @@ def remove(root, folder, keep=None):
 
 def rmtree_steps(path):
     """The tree at `path` deleted, files before their folder, one entry a
-    resume (each a store op); nothing where there is none."""
+    resume (each a store op); nothing where there is none. An entry that
+    cannot be removed, and a folder that cannot be listed (a damaged
+    directory: a name that is not text raises UnicodeError, a ValueError),
+    are left and the walk goes on; the folder that holds one stays."""
     try:
         names = os.listdir(path)
-    except OSError:
+    except (OSError, ValueError):
         return
     for n in names:
         yield
         p = path + "/" + n
-        if _is_dir(p):
-            yield from rmtree_steps(p)
-        else:
-            try:
+        try:
+            if _is_dir(p):
+                yield from rmtree_steps(p)
+            else:
                 os.remove(p)
-            except OSError:
-                pass
+        except (OSError, ValueError):
+            pass
     yield
     try:
         os.rmdir(path)

@@ -378,7 +378,7 @@ class BlockEditorUI:
         self._picked = 0              # the picker the page shows (0 none)
         self.block_layout = BlockLayout()
         self._page = None             # the page's engine (editor_blocks.py), made at its first use
-        self._host = _ui_draw.AppHost("editor_blocks", self)
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_blocks", "editor_blocks", self)
         self._rect = None               # the page's rect, as the layout last placed it
         self._kbd_gen = 0             # the prompts opened, each its number
         self._asked = 0               # the prompt the page's dialog shows (0 none)
@@ -599,8 +599,9 @@ class BlockEditorUI:
 
     def _blk_a(self):
         """The A/primary action in the outline: open the palette on a `+` row,
-        or edit the highlighted slot of the selected block (a c-block with no slots
-        falls back to opening the palette for its body)."""
+        or edit the highlighted value of the selected block, its own or one
+        of a reporter block in it (`_stops`); a block with a body and no
+        values opens the palette for its body."""
         be = self.blocks_ed
         if be is None:
             return
@@ -622,21 +623,48 @@ class BlockEditorUI:
             # rename, delete) instead of a slot editor -- its name/params aren't slots.
             self._blk_open_proc_menu(b)
             return
-        slots = be.slots(b)
-        if slots and not self._is_hat_block(b):
-            self._blk_edit_slot(b, slots[self.blk_slot % len(slots)])
+        stops = self._stops(b)
+        if stops:
+            st = stops[self.blk_slot % len(stops)]
+            self._blk_edit_slot(st[0], st[1])
         elif be.has_body(b):                # a hat, a forever: add inside it
             self._blk_open_categories()
 
     def _blk_next_slot(self, d=1):
-        """Step the slot highlight to the selected block's next slot (d 1)
-        or the one before (d -1), wrapping."""
+        """Step the slot highlight to the selected block's next value (d 1)
+        or the one before (d -1), wrapping (`_stops`)."""
         be = self.blocks_ed
-        if be is None:
-            return
-        slots = be.slots()
-        if slots:
-            self.blk_slot = (self.blk_slot + d) % len(slots)
+        b = be.selected_block() if be is not None else None
+        n = len(self._stops(b)) if b is not None else 0
+        if n:
+            self.blk_slot = (self.blk_slot + d) % n
+
+    def _stops(self, b):
+        """The values of block `b` the cursor stops on, in order: each of
+        its slots, and after a slot that holds a reporter block that
+        block's own, as deep as they nest: (the block that owns the slot,
+        the slot). A reporter that is one value and no words (a variable)
+        is its slot's one stop."""
+        out = []
+        self._stops_into(b, out)
+        return out
+
+    def _stops_into(self, b, out):
+        prog = self.blocks_ed.program if self.blocks_ed is not None else {}
+        for sl in _blocks_mod.block_slots(prog, b):
+            out.append((b, sl))
+            v = _slot_value(b, sl["name"])
+            if isinstance(v, dict) and self._opens(v):
+                self._stops_into(v, out)
+
+    def _opens(self, b):
+        """True where reporter block `b`'s label has words beside its
+        values, so each value is a stop of its own."""
+        if _blocks_mod.block_def(b.get("t")) is None:
+            return False
+        prog = self.blocks_ed.program if self.blocks_ed is not None else {}
+        tmpl = _blocks_mod.block_label(prog, b)
+        return not (tmpl[:1] == "{" and tmpl.find("}") == len(tmpl) - 1)
 
     # -- the palette: a category rail beside its statements -----------------
     def _blk_open_categories(self):
@@ -1537,12 +1565,12 @@ class BlockEditorUI:
         that slot takes an expression (the desk palette's Values)."""
         be = self.blocks_ed
         b = be.selected_block() if be is not None else None
-        slots = be.slots(b) if b is not None else []
-        sl = slots[self.blk_slot % len(slots)] if slots else None
-        if sl is None or sl["type"] != _blocks_mod.SLOT_EXPR:
+        stops = self._stops(b) if b is not None else []
+        st = stops[self.blk_slot % len(stops)] if stops else None
+        if st is None or st[1]["type"] != _blocks_mod.SLOT_EXPR:
             self.blk_status = "PICK A NUMBER'S SLOT FIRST"
             return
-        be.set_slot(sl["name"], _blocks_mod.make_block(type_id), b)
+        be.set_slot(st[1]["name"], _blocks_mod.make_block(type_id), st[0])
 
     def _blk_insert_expr(self, type_id):
         """Write a fresh expression block of `type_id` into the target expr slot."""
@@ -2043,7 +2071,7 @@ class BlockEditorUI:
             return "Add"
         if b.get("t") == _blocks_mod.PROC_DEF:
             return "Edit"
-        if not self._is_hat_block(b) and be.slots(b):
+        if be.slots(b):
             return "Edit"
         return "Add" if be.has_body(b) else None
 
@@ -2184,68 +2212,81 @@ class BlockEditorUI:
         lay = self.block_layout
         return self._ox + 8 * lay.fs + row.depth * lay.indent
 
-    def _segs(self, b, is_else=False):
-        """Block `b`'s label in runs: (text, slot index or -1, a reporter
-        block in it), each slot's value its own run."""
+    def _seg_layout(self, b, is_else=False):
+        """Block `b`'s label laid out in runs from its left: [text, stop,
+        kind, x off, width, depth], and the label's whole width. `kind` 0
+        is words, 1 a value on its pill (`pill` wider each side), 2 a
+        reporter block that is one value, on its pill, 3 the pill of a
+        reporter block whose words and values are the runs after it,
+        inside it. `stop` is the run's place in `_stops` (a reporter's
+        words carry its slot's, the row's own words -1) and `depth` how
+        many reporters the run stands in."""
         out = []
         if is_else or b.get("t") == _blocks_mod.ELSE_MARKER:
-            out.append(("else", -1, False))
-            return out
+            tw = _ui_font.print_size("else", self.block_layout.fs)[0]
+            out.append(["else", -1, 0, 0, tw, 0])
+            return out, tw
+        return out, self._lay_into(b, 0, 0, -1, self._stops(b), out)
+
+    def _lay_into(self, b, x, depth, own, stops, out):
+        """Block `b`'s label's runs onto `out` from x `x` (`_seg_layout`),
+        `own` the stop of the slot that holds it; the x after it."""
+        fs = self.block_layout.fs
+        pad = self.block_layout.pill
         d = _blocks_mod.block_def(b.get("t"))
         if d is None:
-            out.append((str(b.get("t")), -1, False))
-            return out
+            text = str(b.get("t"))
+            tw = _ui_font.print_size(text, fs)[0]
+            out.append([text, own, 0, x, tw, depth])
+            return x + tw
         prog = self.blocks_ed.program if self.blocks_ed is not None else {}
-        slots = _blocks_mod.block_slots(prog, b)
         tmpl = _blocks_mod.block_label(prog, b)
         i = 0
         n = len(tmpl)
         run = ""
-        while i < n:
-            ch = tmpl[i]
+        while i <= n:
+            ch = tmpl[i] if i < n else ""
             j = tmpl.find("}", i) if ch == "{" else -1
-            if j < 0:
+            k = -1
+            if j >= 0:
+                name = tmpl[i + 1:j]
+                for q in range(len(stops)):
+                    if stops[q][0] is b and stops[q][1]["name"] == name:
+                        k = q
+                if k < 0:
+                    run += name
+                    i = j + 1
+                    continue
+            elif i < n:
                 run += ch
                 i += 1
                 continue
-            name = tmpl[i + 1:j]
-            si = -1
-            for k in range(len(slots)):
-                if slots[k]["name"] == name:
-                    si = k
-            if si < 0:
-                run += name
+            if run:
+                tw = _ui_font.print_size(run, fs)[0]
+                out.append([run, own, 0, x, tw, depth])
+                x += tw
+                run = ""
+            if k < 0:
+                break
+            val = _slot_value(b, name)
+            if isinstance(val, dict) and self._opens(val):
+                g = ["", k, 3, x, 0, depth]
+                out.append(g)
+                end = self._lay_into(val, x + pad, depth + 1, k, stops, out) + pad
+                g[4] = end - x
+                x = end
             else:
-                if run:
-                    out.append((run, -1, False))
-                    run = ""
-                out.append((self._blk_slot_display(b, slots[si]), si,
-                            isinstance(_slot_value(b, name), dict)))
+                text = self._blk_slot_display(b, stops[k][1])
+                tw = max(_ui_font.print_size(text, fs)[0], 4 * fs) + 2 * pad
+                out.append([text, k, 2 if isinstance(val, dict) else 1, x, tw, depth])
+                x += tw
             i = j + 1
-        if run:
-            out.append((run, -1, False))
-        return out
-
-    def _seg_layout(self, b, is_else=False):
-        """Block `b`'s runs laid out from its label's left: [text, slot
-        index, reporter, x off, width], a slot's value on a pill `pill`
-        wider each side; and the label's whole width."""
-        fs = self.block_layout.fs
-        pad = self.block_layout.pill
-        out = []
-        x = 0
-        for text, si, rep in self._segs(b, is_else):
-            tw = _ui_font.print_size(text, fs)[0]
-            if si >= 0:
-                tw = max(tw, 4 * fs) + 2 * pad
-            out.append([text, si, rep, x, tw])
-            x += tw
-        return out, x
+        return x
 
     def _look(self, i, row):
         """Row `i`'s look, made with the rows (`_lines`): [plate width, fill, ink,
         hat, label height, picture, the label's x off the plate's left,
-        its runs (`_seg_layout`), its slots' count] (None for an insert
+        its runs (`_seg_layout`), its stops' count] (None for an insert
         point)."""
         lk = self._looks[i]
         if lk is None and row.kind != "insert":
@@ -2256,7 +2297,7 @@ class BlockEditorUI:
             segs, tw = self._seg_layout(b, row.is_else)
             lh = _ui_font.print_size("Ag", fs)[1]
             tx = self._text_off(hat, self._rails[i][-2])
-            n = 0 if row.is_else else len(self.blocks_ed.slots(b))
+            n = 0 if row.is_else else len(self._stops(b))
             lk = self._looks[i] = [tx + tw + 8 * fs, fill, self._blk_ink(fill) if hat else None,
                                    hat, lh, "if_else" if row.is_else else str(b.get("t")), tx, segs, n]
         return lk
@@ -2282,8 +2323,8 @@ class BlockEditorUI:
         in, then a hat on its category's colour or a statement on a plate
         with its category's bar, each with its fold chevron where its body
         has blocks, its block's picture and its label, each slot's value on
-        a sunk pill (a reporter block's raised), the cursor's slot ringed
-        where keys move it; an empty body's add chip after it; or an insert
+        a sunk pill, a reporter block's raised with its own values on
+        theirs inside it, the cursor's value ringed where keys move it; an empty body's add chip after it; or an insert
         point: "add block", or a drop row while a block moves."""
         be = self.blocks_ed
         if be is None or not 0 <= i < len(be.rows) or i >= len(self._looks):
@@ -2367,29 +2408,32 @@ class BlockEditorUI:
         ty = py + (ph - look[4]) // 2
         keyed = cursor and _ui_draw.input_kind() != "touch"
         segs = look[7]
-        slots = 0
+        deep = max(2 * fs, (ph - look[4]) // 2)      # a nested pill never cuts its text
         for n in range(len(segs)):
             sg = segs[n]
             sx = tx + sg[3]
             if sx >= rx + tw:
                 break
-            if sg[1] >= 0:
-                slots += 1
+            kind = sg[2]
+            if kind:
                 pw = min(sg[4], rx + tw - sx)
-                if sg[2]:
-                    cv.rrect(sx, py + 2 * fs, pw, ph - 4 * fs, 4 * fs, th["surface"])
-                elif not look[3]:
-                    cv.rrect(sx, py + 2 * fs, pw, ph - 4 * fs, 4 * fs, th.get("sunk", th["surface"]))
+                iy = min((2 + sg[5]) * fs, deep)
+                if kind > 1:
+                    cv.rrect(sx, py + iy, pw, ph - 2 * iy, 4 * fs,
+                             th["surface_alt"] if sg[5] & 1 else th["surface"])
+                elif sg[5] or not look[3]:
+                    cv.rrect(sx, py + iy, pw, ph - 2 * iy, 4 * fs, th.get("sunk", th["surface"]))
                 if keyed and look[8] and sg[1] == self.blk_slot % look[8]:
                     pill = self._pill
                     pill[0] = sx
-                    pill[1] = py + 2 * fs
+                    pill[1] = py + iy
                     pill[2] = pw
-                    pill[3] = ph - 4 * fs
+                    pill[3] = ph - 2 * iy
                     _ui_draw.focus(cv, th, pill, "cell", 4 * fs, False, None, True)
-                cv.print(sg[0], sx + lay.pill, ty, ink, 1)
-            else:
-                cv.print(sg[0], sx, ty, ink, 1)
+                if sg[0]:
+                    cv.print(sg[0], sx + lay.pill, ty, ink if sg[5] == 0 else th["ink"], 1)
+            elif sg[0]:
+                cv.print(sg[0], sx, ty, ink if sg[5] == 0 else th["ink"], 1)
         if rl[-1] and rx + tw + 4 * fs + ph <= x + w - gw:    # an empty body: its add chip
             self._add_chip(cv, th, rx + tw + 4 * fs, py, ph, ph, None)
         if gw:                                   # the drag grip: two columns of three dots
@@ -2594,52 +2638,45 @@ class BlockEditorUI:
         return out
 
     def _blk_slot_at_x(self, b, row_x, px, chev=False):
-        """Which slot of block `b` the tap `px` falls on, or None where it
-        missed every slot: each slot's target is its value's run in the
-        drawn label, widened to `BlockLayout.hit` where the run is
-        narrower (bleeding past the plate), and never past the midpoint to
-        its neighbour's. Lets a kid tap the SECOND argument (or any)
-        directly, Scratch-style, instead of stepping with the right-arrow.
-        `row_x` is the row's plate's left, `chev` whether its fold chevron
-        stands before its picture."""
-        be = self.blocks_ed
-        if be is None:
+        """Which stop of block `b` (`_stops`) the tap `px` falls on, or None
+        where it missed every one. A value's target is its pill in the
+        drawn label, widened to `BlockLayout.hit` where the pill is
+        narrower (bleeding past the plate), never past the midpoint to a
+        neighbour's and never onto a reporter's words; a reporter block's
+        is its words and what is left of its pill. Lets a kid tap the
+        SECOND argument (or any) directly, Scratch-style, instead of
+        stepping with the right-arrow. `row_x` is the row's plate's left,
+        `chev` whether its fold chevron stands before its picture."""
+        if self.blocks_ed is None:
             return None
-        slots = be.slots(b)
-        if not slots:
-            return None
-        spans = self._slot_spans(b, slots, row_x + self._text_off(self._is_hat_block(b), chev))
-        half = self.block_layout.hit // 2
-        for si in range(len(spans)):
-            sp = spans[si]
-            if sp is None:
-                continue
-            mid = (sp[0] + sp[1]) // 2
-            x0 = min(sp[0], mid - half)
-            x1 = max(sp[1], mid + half)
-            for sj in range(len(spans)):
-                o = spans[sj]
-                if sj == si or o is None:
-                    continue
-                if o[0] >= sp[1]:
-                    x1 = min(x1, (sp[1] + o[0]) // 2)
-                elif o[1] <= sp[0]:
-                    x0 = max(x0, (o[1] + sp[0]) // 2)
-            if x0 <= px < x1:
-                return si
-        return None
-
-    def _slot_spans(self, b, slots, tx):
-        """Each of block `b`'s slots' pill as drawn in its label at x `tx`:
-        [x0, x1) in pixels, None for a slot the label lacks."""
         was = _ui_font.print_face("ui")
         segs = self._seg_layout(b)[0]
         _ui_font.print_font(was)
-        out = [None] * len(slots)
+        px -= row_x + self._text_off(self._is_hat_block(b), chev)
+        half = self.block_layout.hit // 2
+        on = None                               # the innermost reporter px is on
         for sg in segs:
-            if 0 <= sg[1] < len(slots):
-                out[sg[1]] = (tx + sg[3], tx + sg[3] + sg[4])
-        return out
+            if sg[1] < 0 or not sg[4]:
+                continue
+            a = sg[3]
+            z = a + sg[4]
+            if sg[2] in (0, 3):                 # a reporter's words, or its pill
+                if a <= px < z:
+                    on = sg[1]
+                continue
+            mid = (a + z) // 2
+            x0 = min(a, mid - half)
+            x1 = max(z, mid + half)
+            for o in segs:
+                if o is sg or o[1] < 0 or not o[4] or o[2] == 3:
+                    continue
+                if o[3] >= z:
+                    x1 = min(x1, (z + o[3]) // 2 if o[2] else o[3])
+                elif o[3] + o[4] <= a:
+                    x0 = max(x0, (o[3] + o[4] + a) // 2 if o[2] else o[3] + o[4])
+            if x0 <= px < x1:
+                return sg[1]
+        return on
 
     def _blk_slot_display(self, b, slot):
         """A compact string for one slot's current value (for the inline row)."""

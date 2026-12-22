@@ -610,6 +610,30 @@ def profile(board_dir):
     return out
 
 
+ORIENTATIONS = ("portrait", "landscape")
+
+
+def orientations(board_dir):
+    """board.toml [panel] orientations, checked: the board's own (its glass,
+    the panel's check_canvas) first, then the one the console's screen turns
+    to, or None where the board declares one orientation (no Screen row)."""
+    cfg = load(board_dir)
+    got = cfg.get("panel", {}).get("orientations")
+    if got is None:
+        return None
+    where = "%s/board.toml [panel] orientations" % board_dir
+    if not isinstance(got, list) or sorted(got) != sorted(ORIENTATIONS):
+        raise ValueError("%s must name both of %s, the board's own first"
+                         % (where, ", ".join(ORIENTATIONS)))
+    g = glass(board_dir)
+    if g is None:
+        raise ValueError("%s needs [panel] diagonal_in and the panel's check_canvas" % where)
+    if got[0] != ("portrait" if g[2] > g[1] else "landscape"):
+        raise ValueError("%s: the first is the board's own, its check_canvas %dx%d"
+                         % (where, g[1], g[2]))
+    return tuple(got)
+
+
 def profile_header(board_dir):
     """moy_board.gen.h's text: this image's board profile as C, the pin table
     and MOY_BOARD_IMAGE (native/moy_kernel/moy_board.h)."""
@@ -625,6 +649,8 @@ def profile_header(board_dir):
     lines.append("static const moy_board_t MOY_BOARD_IMAGE = {")
     lines.append("    .pins = %s, .npins = %d," % ("MOY_BOARD_PINS" if pins else "NULL",
                                                     len(pins)))
+    if orientations(board_dir):
+        lines.append("    .turns = true,")
     for dev in PROFILE:
         vals = dict(prof[dev]) if dev in prof else dict(PROFILE_ABSENT.get(dev, {}))
         if not vals:
@@ -1307,6 +1333,9 @@ def board_values(board_dir):
       DESK_GLASS         [panel] desk_glass, on a tier without glass of its
                          own (the browser's): the board whose glass a desk
                          there declares, as that board's `glass`
+      TOUCH_GLASS        [panel] touch_glass, there too: the board whose
+                         glass a touch page below the desk's room (a phone)
+                         declares
     """
     cfg = load(board_dir)
     where = "%s/board.toml" % board_dir
@@ -1319,11 +1348,13 @@ def board_values(board_dir):
             raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
     panel = cfg.get("panel", {})
     diag, rot = panel.get("diagonal_in"), panel.get("rotation")
-    desk = panel.get("desk_glass")
-    if desk is not None:
-        desk = glass(Path(board_dir).parent / desk)
-        if desk is None:
-            raise ValueError("%s [panel] desk_glass names a board without glass" % where)
+    named = {}
+    for key in ("desk_glass", "touch_glass"):
+        named[key] = panel.get(key)
+        if named[key] is not None:
+            named[key] = glass(Path(board_dir).parent / named[key])
+            if named[key] is None:
+                raise ValueError("%s [panel] %s names a board without glass" % (where, key))
     if diag is not None and (isinstance(diag, bool) or not isinstance(diag, (int, float))
                              or diag <= 0):
         raise ValueError("%s [panel] diagonal_in must be inches > 0" % where)
@@ -1342,7 +1373,8 @@ def board_values(board_dir):
         "BATTERY_ADC": bat.get("pins", {}).get("adc"),
         "BATTERY_RATIO": bat.get("ratio"),
         "BATTERY_HOLD_MV": bat.get("hold_mv"),
-        "DESK_GLASS": desk,
+        "DESK_GLASS": named["desk_glass"],
+        "TOUCH_GLASS": named["touch_glass"],
     }
 
 

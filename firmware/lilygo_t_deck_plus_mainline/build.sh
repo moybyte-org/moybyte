@@ -80,11 +80,17 @@ moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 # FatFS's long-name buffer on the calling task's stack, which the re-entrant
 # oofatfs needs (mpconfigboard.h, tools/patch_fatfs_lfn.py).
 moybyte_patch_fatfs_lfn
-# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
+# A FAT file's close is final: every board that carries FAT takes it (tools/patch_fatfs_close.py).
 moybyte_patch_fatfs_close
+# A listing skips a name that is not text: every board that carries FAT
+# takes it (tools/patch_fatfs_names.py).
+moybyte_patch_fatfs_names
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -104,6 +110,9 @@ moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
 # MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #386).
 moybyte_patch_gc_shrink_tail
+# A request of MOYBYTE_GC_SOLO_MIN or more grows an area of its own, which
+# the sweep frees once it dies (mpconfigboard.h, #389).
+moybyte_patch_gc_solo
 
 # 2d) esp_lcd tx_color no-acquire (#66), applied to the IDF tree.
 #     A continuation colour write (lcd_cmd < 0) is queue-only, but esp_lcd still

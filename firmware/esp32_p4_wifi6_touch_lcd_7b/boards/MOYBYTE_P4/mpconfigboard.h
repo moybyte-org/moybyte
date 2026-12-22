@@ -155,6 +155,10 @@
 // pauses for no fewer refusals, where this one grows the heap in the stock
 // areas up to 4 MB and caps only the doubling past it.
 #define MOYBYTE_GC_GROW_MAX                 (2048 * 1024)
+// A request of a PSRAM page or more that a collect cannot place grows an
+// area of its own size, which no smaller request is placed in and the sweep
+// frees once the request's object dies (tools/patch_gc_solo.py, #389).
+#define MOYBYTE_GC_SOLO_MIN                 (64 * 1024)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM

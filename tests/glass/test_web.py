@@ -2618,12 +2618,10 @@ def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, s
         _appearance_change("CODE", DOWN, LEFT) + [
         # Chrome size, Pointer, Pointer size, then Keep as a theme.
         _presses(DOWN, DOWN, DOWN, DOWN), {"key": "Enter"}, {"wait": 1000},
-        {"js": "(function(){var k=document.getElementById('kbin');k.focus();"
-               "k.value='zbench';k.dispatchEvent(new Event('input'));return 1;})()"},
+        {"js": "(function(){'zbench'.split('').forEach(function(c){"
+               "send({type:'key',code:c.charCodeAt(0)});});return 1;})()"},
         {"wait": 1000}, ACK0,
-        {"js": "(function(){var k=document.getElementById('kbin');k.dispatchEvent(new "
-               "KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));"
-               "return 1;})()"}] + APPEARANCE_SYNCED + [
+        {"js": "send({type:'key',code:13}), 1"}] + APPEARANCE_SYNCED + [
         {"js": THEME % "KEPT"},
         {"js": "'PAGE ' + JSON.stringify({s: document.getElementById('s').textContent, "
                "link: window.__moyLink || ''})"},

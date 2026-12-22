@@ -80,3 +80,21 @@ def test_an_error_in_a_native_function_names_its_line(tmp_path):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__]))
+
+
+
+def test_a_recursion_that_never_stops_is_said_in_plain_words():
+    """The error panel's line for a runaway recursion, from the board's
+    RuntimeError and the host's RecursionError alike; any other error keeps
+    its type and message."""
+    from runtime import widgets
+
+    def again():
+        again()
+
+    with pytest.raises(RecursionError) as err:
+        again()
+    said = "The program called itself too many times"
+    assert widgets._err_text(err.value) == said
+    assert widgets._err_text(RuntimeError("maximum recursion depth exceeded")) == said
+    assert widgets._err_text(RuntimeError("stale run")) == "RuntimeError: stale run"

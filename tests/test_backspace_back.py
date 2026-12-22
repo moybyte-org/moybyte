@@ -24,6 +24,7 @@ def _clean(monkeypatch):
     yield
     ui_draw.input_kind("keys")
     ui_draw.hint_text(False)
+    ui_draw.hint_typing(False)
 
 
 def _frames(drv, n=3):
@@ -128,6 +129,31 @@ def test_the_tdecks_hints_show_backspace_outside_text_and_mic_backspace_inside()
     assert action_keys("tdeck", "back") == "Mic backspace"
     assert action_keys("keys", "back") == "Esc", "a desk keyboard keeps Esc"
     assert action_keys("tdeck", "clear") == "backspace", "the sprite tab's clear"
+
+
+def test_the_tdecks_hints_name_the_trackball_for_the_directions_where_the_letters_type():
+    """W A S D type inside text, so a list's Pick there is the trackball's
+    (the Code tab's completion, #263); a desk keyboard's arrows stand."""
+    assert action_keys("tdeck", "scroll") == "W S" and action_keys("tdeck", "move") == "WASD"
+    ui_draw.hint_text(True)
+    assert action_keys("tdeck", "scroll") == "W S", "a page that takes Backspace still moves by W S"
+    ui_draw.hint_typing(True)
+    assert action_keys("tdeck", "scroll") == "ball" and action_keys("tdeck", "move") == "ball"
+    assert action_keys("tdeck", "change") == "ball_lr"
+    assert action_keys("keys", "scroll") == "up down"
+
+
+def test_the_hints_are_told_the_letters_type_with_the_text_mode(tmp_path):
+    ws, drv, sl = _name_field(tmp_path)
+    assert ui_draw.hint_typing()
+    drv.type_char(13)
+    _frames(drv, 2)
+    assert not ui_draw.hint_typing()
+    open_cart(ws, "Calc")
+    _frames(drv)
+    drv.type_char(ord("1"))
+    _frames(drv, 2)
+    assert ui_draw.hint_text() and not ui_draw.hint_typing(), "Calc takes Backspace, and types no text"
 
 
 def test_calc_takes_backspace_and_its_back_stays_esc(tmp_path):

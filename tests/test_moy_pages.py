@@ -44,6 +44,7 @@ def lib():
         ("moy_pages_host_forgot", [], U32),
         ("moy_pages_room", [], ctypes.c_size_t),
         ("moy_pages_owns", [P], ctypes.c_bool),
+        ("moy_pages_held", [P], ctypes.c_size_t),
         ("moy_pages_stats", [ctypes.POINTER(Stats)], None),
     ))
 
@@ -347,3 +348,25 @@ def test_a_board_run_holds_a_front_only_where_it_is_too_small_to_give_back():
     assert "pg_run(handle) < at || pg_run(handle) + want > at + pg_ask(want, false)" in body
     for fn in ("static void pg_run_free(void *handle) {", "static void pg_run_trim(void *handle,"):
         assert "pg_block(handle)" in src.split(fn, 1)[1].split("\n}\n", 1)[0], fn
+
+
+
+def test_a_block_holds_its_runs_whole(heap):
+    """moy_pages_held: the heap bytes behind a block, each run's heap block
+    whole. On the fake a run of k pages holds k + 1, so a block of one run
+    holds a page more than its pages, one of two runs two more, a block cut
+    where it stands what its runs are cut to, and any other pointer none."""
+    one = heap.moy_pages_alloc(8 * PAGE)
+    assert heap.moy_pages_held(one) == 9 * PAGE
+    assert heap.moy_pages_free(one) and heap.moy_pages_held(one) == 0
+    # the heap in pieces of 7 pages: a run of 6 is the most one gives
+    for page in range(7, 256, 8):
+        heap.moy_pages_host_pin(page)
+    two = heap.moy_pages_alloc(12 * PAGE)
+    assert two and stats(heap).runs == 2
+    assert heap.moy_pages_held(two) == 14 * PAGE
+    assert heap.moy_pages_cut(two, 4 * PAGE)
+    assert stats(heap).runs == 1 and heap.moy_pages_held(two) == 5 * PAGE
+    assert heap.moy_pages_held(two + PAGE) == 0, "not a block's start"
+    assert heap.moy_pages_held(1 << 20) == 0, "not the window's"
+    assert heap.moy_pages_free(two)

@@ -47,9 +47,14 @@ import moy_mem as _mem
 from moy_store import pmem_cell as _pmem_cell
 
 
+# What MicroPython's RuntimeError and CPython's RecursionError both say.
+_TOO_DEEP = "maximum recursion depth exceeded"
+
+
 def _err_text(exc):
     """A short, kid-readable one-liner for an exception (type: message). Robust
-    on MicroPython, whose exceptions sometimes stringify oddly."""
+    on MicroPython, whose exceptions sometimes stringify oddly. A recursion
+    that never stopped is said in plain words."""
     try:
         name = type(exc).__name__
     except Exception:  # noqa: BLE001
@@ -58,6 +63,8 @@ def _err_text(exc):
         msg = str(exc)
     except Exception:  # noqa: BLE001
         msg = ""
+    if _TOO_DEEP in msg:
+        return "The program called itself too many times"
     return (name + ": " + msg) if msg else name
 
 

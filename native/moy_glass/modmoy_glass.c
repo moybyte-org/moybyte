@@ -1495,17 +1495,20 @@ static void front_rot_frame_fence(void *ctx) {
 }
 
 // `frames` (the third argument) taken: a 64-aligned buffer with room for
-// the gw x gh frame's 64-aligned span and a palette frame's colours. False:
-// none given, or one too small, and the compositor shows only its canvas.
+// the gw x gh frame's 64-aligned span at `bpp` bytes a pixel, the least a
+// frame this compositor shows has, and a palette frame's colours. False:
+// none given, or one too small, and the compositor shows only its canvas. A
+// fold's is a palette frame's, 1: a direct-colour frame is held to its own
+// size as it is armed (moy_fold_arm_frame), and one past it is drawn.
 #define FRONT_FRAMES_SLACK 640u         // the span's slack and moy_fold's LUT bytes
-static bool front_frames(size_t n_args, const mp_obj_t *a) {
+static bool front_frames(size_t n_args, const mp_obj_t *a, size_t bpp) {
     if (n_args < 3 || a[2] == mp_const_none) {
         return false;
     }
     mp_buffer_info_t b;
     mp_get_buffer_raise(a[2], &b, MP_BUFFER_WRITE);
     if (((uintptr_t)b.buf & 63u) != 0
-            || b.len < (size_t)G.gw * (size_t)G.gh * 2u + FRONT_FRAMES_SLACK) {
+            || b.len < (size_t)G.gw * (size_t)G.gh * bpp + FRONT_FRAMES_SLACK) {
         return false;
     }
     G.fr = b.buf;
@@ -1598,7 +1601,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         if (G.viewed) {
             G.ops.view = front_game_view;
         }
-        if (front_frames(n_args, a)) {
+        if (front_frames(n_args, a, 1u)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
         }
@@ -1615,7 +1618,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.gw = (int)c->w;
         G.gh = (int)c->h;
         G.scale = 1;
-        if (front_frames(n_args, a)) {
+        if (front_frames(n_args, a, 1u)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
         }
@@ -1647,7 +1650,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
                 || G.oy + G.gh * G.scale > c->h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
-        if (moy_ppa_k_snap != NULL && front_frames(n_args, a)) {
+        if (moy_ppa_k_snap != NULL && front_frames(n_args, a, 2u)) {
             G.ops.frame = front_dsi_frame;
             G.ops.frame_fence = front_dsi_frame_fence;
         }
@@ -1689,7 +1692,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
                 || G.ox + G.gw * G.scale > c->r.w || G.oy + G.gh * G.scale > c->r.h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
-        if (front_frames(n_args, a)) {
+        if (front_frames(n_args, a, 2u)) {
             G.ops.frame = front_rot_frame;
             G.ops.frame_fence = front_rot_frame_fence;
         }

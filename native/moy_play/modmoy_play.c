@@ -734,6 +734,19 @@ static mp_obj_t mod_stop_gives(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stop_gives_obj, mod_stop_gives);
 
+// stop_again(run) -> the stop verdict asked again for a run whose load found
+// no room ("stops" or "media" where the stop makes it), its own word otherwise.
+static mp_obj_t mod_stop_again(mp_obj_t run_in) {
+    uint8_t why;
+    int rc = moy_play_stop_again(run_arg(run_in), &why);
+    if (rc != MOY_PLAY_OK) {
+        raise_rc(rc);
+    }
+    const char *w = moy_play_stop_name(why);
+    return mp_obj_new_str(w, strlen(w));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_stop_again_obj, mod_stop_again);
+
 static mp_obj_t mod_kill_below(mp_obj_t procs_held) {
     return share_obj(moy_share_kill_below((uint32_t)mp_obj_get_int(procs_held)));
 }
@@ -756,6 +769,13 @@ static mp_obj_t mod_module(size_t n_args, const mp_obj_t *a) {
     return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_module_obj, 4, 4, mod_module);
+
+// direct(path) -> whether the main.wasm at `path` can leave a direct-colour
+// frame (moy_play_direct).
+static mp_obj_t mod_direct(mp_obj_t path) {
+    return mp_obj_new_bool(moy_play_direct(mp_obj_str_get_str(path)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_direct_obj, mod_direct);
 
 static mp_obj_t mod_wasm_head(mp_obj_t path) {
     uint8_t *head = NULL;
@@ -837,6 +857,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_spine_reset), MP_ROM_PTR(&mod_spine_reset_obj) },
     { MP_ROM_QSTR(MP_QSTR_module), MP_ROM_PTR(&mod_module_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_head), MP_ROM_PTR(&mod_wasm_head_obj) },
+    { MP_ROM_QSTR(MP_QSTR_direct), MP_ROM_PTR(&mod_direct_obj) },
     { MP_ROM_QSTR(MP_QSTR_sha), MP_ROM_PTR(&mod_sha_obj) },
     { MP_ROM_QSTR(MP_QSTR_retry), MP_ROM_PTR(&mod_retry_obj) },
     { MP_ROM_QSTR(MP_QSTR_AT_FRONT), MP_ROM_INT(MOY_PLAY_AT_FRONT) },
@@ -852,6 +873,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_SRAM_SVCS), MP_ROM_INT(MOY_SRAM_SVCS) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop_gives), MP_ROM_PTR(&mod_stop_gives_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stop_again), MP_ROM_PTR(&mod_stop_again_obj) },
     { MP_ROM_QSTR(MP_QSTR_END_MENU), MP_ROM_INT(MOY_PLAY_END_MENU) },
     { MP_ROM_QSTR(MP_QSTR_END_LINK), MP_ROM_INT(MOY_PLAY_END_LINK) },
     { MP_ROM_QSTR(MP_QSTR_END_SERIAL), MP_ROM_INT(MOY_PLAY_END_SERIAL) },

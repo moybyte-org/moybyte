@@ -36,8 +36,8 @@ TOUCH = (("touch", "touch"), ("ble", "keys"))
 SHAPES = {
     # the T-Deck and the CoreS3: the game canvas is the glass, folded
     "320x240": ({}, True),
-    # the Guition S3: 480x320 banded glass, the 320x240 game folded at 1x
-    "guition_s3": ({"sys_size": (480, 320), "panel_diagonal_in": 3.5}, True),
+    # the Guition S3: 320x480 banded glass, the 320x240 game folded at 1x
+    "guition_s3": ({"sys_size": (320, 480), "panel_diagonal_in": 3.5}, True),
     # the P4s: a 7" desk in console mode, the game scaled by the DSI path
     "p4": ({"sys_size": (1024, 600), "windowed": True, "panel_diagonal_in": 7.0},
            False),
@@ -144,6 +144,9 @@ def _console(shape, tmp_path, mp):
     ws = build_ws(tmp_path, font_scale=1, **kw)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
+    # a badge's banner slides in over the bottom of the glass, which on the
+    # upright S3 is the stick's square: no badges, so the pad is all it holds
+    ws.ach.award = lambda *a, **k: None
     sc = ws.sys_canvas
     # the fold's fence (moy_fold.h) the scratch is taken after: the host's
     # compositor has no fold, so nothing reads the scratch

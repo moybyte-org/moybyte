@@ -34,9 +34,10 @@ chip changes.
   and loop in the free heap this board has, and the on-glass suite reads both
   heaps on the board after every test (its heap trace). The C side's heap
   keeps the first rule too: what is made at its first use and kept
-  is taken at the start (the crypto engines' locks and ESP-NOW's,
-  `native/moy_net/moy_wifi.c`, which also makes the fetch client's table
-  and the updater's state, `moy_ota_reserve`; the console's,
+  is taken at the start (the station's lasting blocks, lwIP's task and the
+  crypto engines' locks among them, `moy_wifi_reserve`, and ESP-NOW's lock,
+  `native/moy_net/moy_wifi.c`; the fetch client's table and the updater's
+  state, `moy_ota_reserve`; the console's,
   `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
   the VM's task, `moy_kernel_reserve`),
   lwIP's TCP control blocks are slots of the image, in internal .bss here
