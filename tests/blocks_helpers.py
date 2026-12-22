@@ -92,3 +92,17 @@ def pal_row_at(ui, pane, i):
     rh = ui.row_h()
     x = lay.cx + (20 * lay.fs if pane == "cats" else 84 * pu + 40 * lay.fs)
     return x, lay.cy + head + i * rh + rh // 2
+
+
+def slot_spans(ui, b, tx):
+    """Each of block `b`'s stops' pill (`BlockEditorUI._stops`) as its row
+    draws it with its label at x `tx`: [x0, x1) in pixels."""
+    from runtime import ui_font
+    was = ui_font.print_face("ui")
+    segs = ui._seg_layout(b)[0]
+    ui_font.print_font(was)
+    out = [None] * len(ui._stops(b))
+    for sg in segs:
+        if sg[2]:
+            out[sg[1]] = (tx + sg[3], tx + sg[3] + sg[4])
+    return out
