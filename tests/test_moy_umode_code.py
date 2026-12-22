@@ -123,6 +123,17 @@ def test_a_store_into_code_that_is_writable_already_is_no_turn(run):
     assert s["r"] == 0 and s["gen"] == 2 and s["turns"] == (1, 1)
 
 
+def test_a_publish_of_published_code_is_no_turn(run):
+    # a JIT publishes each range it wrote: the first turns the mapping, the
+    # rest find it RX, and no window is reloaded for them (the generation)
+    rows = run(("publish", CODE_MAP[0]), ("publish", CODE_MAP[0]), ("publish", CODE_MAP[0]),
+               ("store", CODE_MAP[0] + 8), ("publish", CODE_MAP[0]), ("publish", CODE_MAP[0]))
+    assert [s["r"] for s in rows] == [0, 0, 0, 1, 0, 0]
+    assert [s["gen"] for s in rows] == [1, 1, 1, 2, 3, 3]
+    assert rows[-1]["turns"] == (2, 1)
+    assert wx(rows[-1]["code"]) == (False, True)
+
+
 def test_a_store_outside_published_code_is_no_turn(run):
     rows = run(("store", DATA[0] + 8), ("store", STACK[0]), ("store", CODE_MAP[0]),
                ("store", CODE_MAP[1]), ("store", 0x90000))
@@ -183,7 +194,8 @@ typedef struct {
 static int g_blind;             // the rule broken: a core told it is current
 static int g_late;              // the way in broken: it looks, then marks
 static moy_u_proc_t g_me;       // what a mark names (the world is copied)
-static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most, g_skips;
+static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most, g_skips,
+    g_plain;
 
 // The way into U-mode: the header's own, the mark over a name that outlives
 // the world's copies.
@@ -208,7 +220,9 @@ static void step(world_t w, int i) {
     switch (c->state) {
     case USER:
         if (*c->at == 'P') {
+            uint32_t gen = w.p.gen;
             moy_u_code_set(&w.p, LO, 1);
+            g_plain += w.p.gen == gen;  // RX already: no turn, the wait all the same
             c->publishing = 1;
             c->in = NULL;
             c->wait = moy_u_in_read(&o->in, &g_me);
@@ -368,8 +382,8 @@ int main(int argc, char **argv) {
     g_blind = argc > 4 && strcmp(argv[4], "blind") == 0;
     g_late = argc > 4 && strcmp(argv[4], "late") == 0;
     go(w);
-    printf("%lu %lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale,
-           g_hang, g_most, g_skips);
+    printf("%lu %lu %lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale,
+           g_hang, g_most, g_skips, g_plain);
     return 0;
 }
 """
@@ -387,7 +401,7 @@ def race(tmp_path_factory):
     def go(*args):
         out = subprocess.run([str(exe), *args], capture_output=True, text=True, check=True).stdout
         return dict(zip(("ends", "kills", "both", "wrong", "stale", "hang", "most",
-                         "skips"),
+                         "skips", "plain"),
                         (int(x) for x in out.split())))
     return go
 
@@ -418,6 +432,20 @@ def test_a_fetch_beside_a_publish_alone_runs(race):
     r = race("rx", "FF", "PP")
     _held(r)
     assert r["kills"] == 0, r
+
+
+@pytest.mark.parametrize("start", ["rx", "rw"])
+@pytest.mark.parametrize("a,b", [("PP", "PP"), ("PPF", "SP"), ("SPPF", "PSPP"), ("PPS", "SPP"),
+                                 ("PFPF", "SPSP")])
+def test_a_publish_that_turns_nothing_holds_beside_the_other_core(race, start, a, b):
+    """A batch of publishes: the first turns the mapping RX and the rest
+    turn nothing. A store on the other core between them turns it back, so
+    the next publish is a turn again, and no core fetches what the other
+    may write. A fetch beside a store ends only where the code was
+    unpublished at that moment (_held's `wrong`)."""
+    r = race(start, a, b)
+    _held(r)
+    assert r["plain"] > 0, r
 
 
 def test_the_model_sees_the_lost_turn(race):

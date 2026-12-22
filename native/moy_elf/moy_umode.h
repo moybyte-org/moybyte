@@ -119,11 +119,17 @@ static inline int moy_u_fpu_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus) 
 
 // THE CODE's two turns, over the extent table alone (moy_umode.c holds its
 // lock around them). Extent `lo` turned code, RX when `rx`, else RW: 0, or
-// -1 when the process has no extent there.
+// -1 when the process has no extent there. An extent that stands that way
+// already is no turn: a JIT publishes each range it wrote, and all but the
+// first find the mapping published, with every window on it current.
 static inline int moy_u_code_set(moy_u_proc_t *p, uint32_t lo, int rx) {
     for (uint32_t i = 0; i < p->n; i++) {
         if (p->ext[i].lo == lo) {
-            p->ext[i].perm = MOY_U_CODE | MOY_U_R | (rx ? MOY_U_X : MOY_U_W);
+            uint32_t perm = MOY_U_CODE | MOY_U_R | (rx ? MOY_U_X : MOY_U_W);
+            if (p->ext[i].perm == perm) {
+                return 0;
+            }
+            p->ext[i].perm = perm;
             p->turns[rx ? 0 : 1]++;
             p->gen++;
             return 0;

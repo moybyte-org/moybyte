@@ -367,7 +367,9 @@ THE CODE is the authority; what it rests on:
   publish; a fetch from it then ends the process (SIGSEGV). So a JIT that
   patches its own code in place (gpSP's block links, self-modifying games)
   needs no call of its own to write: its store is the turn, and its publish
-  the turn back. Each turn reaches the other core before the call or the
+  the turn back. A publish of a mapping that is RX already syncs its range
+  and is no turn (no window is reloaded), so a JIT that publishes every
+  range it wrote before it runs them pays one turn for the lot. Each turn reaches the other core before the call or the
   store goes on: when that core is in U-mode in the process (its mark,
   `moy_u_in`), an IPC interrupts it, and its way back in reloads its
   windows; when it is not, nothing is waited for, since its way in sees the

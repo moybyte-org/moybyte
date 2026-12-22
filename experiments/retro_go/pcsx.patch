@@ -1,8 +1,11 @@
 pcsx-esp32 in a module (port/ps1.c). Its RV32 recompiler on an ESP32-P4
 before v3: the seven Zba and Zbb instructions it generates in base ones,
 since that chip has neither, and a switch (RV32REC_NO_PIE) for its GTE
-routines without the vector unit, which U-mode does not have. And its
-picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
+routines without the vector unit, which U-mode does not have. Its
+publications held until the next entry of generated code, since a module's
+code there is writable or executable and each change between the two is a
+trap. And its picture's buffer at RGB565's size (VOUT_RGB565), all
+port/ps1.c takes.
 
 diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
 index 7bacbd5..243bfb2 100644
@@ -21,10 +24,87 @@ index 7bacbd5..243bfb2 100644
     // Place psx vram in linear mem to take advantage of its supersection mapping.
     // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
-index 7d900ed..359f4e6 100644
+index 7d900ed..1224ebd 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
 +++ b/components/pcsx/rv32rec/rv32rec.c
-@@ -4159,7 +4159,13 @@ static void env_setup(void)
+@@ -399,13 +399,53 @@ static u8 *find_block(u32 pc)
+ 	return block_pc(body) == pc ? body : NULL;
+ }
+ 
++/* Ranges written while no generated frame runs, published together when
++   the next one starts (enter()): where code is writable or executable and
++   never both, a store into published code turns the whole area writable
++   and a publication turns it back, so one publication a patch is a turn
++   a patch. A range that follows the last one extends it. */
++#define PENDING 32
++static struct {
++	u8 *code;
++	size_t size;
++} pending[PENDING];
++static unsigned pending_n;
++
++static int pending_publish(void)
++{
++	int ok = 1;
++
++	for (unsigned i = 0; i < pending_n; i++)
++		ok = ok && rv32rec_exec_publish(pending[i].code, pending[i].size);
++	pending_n = 0;
++	return ok;
++}
++
+ /* Publishes patched or new generated code; publishes nothing once a
+    publication failed (rec.failed). Callers set rec.failed on a failure,
+-   as their policy is. Init and the flush's routine copies call
+-   rv32rec_exec_publish() directly. */
++   as their policy is. Under a generated frame the code is published at
++   once: the frame returns into it. Init and the flush's routine copies
++   call rv32rec_exec_publish() directly. */
+ static int publish(void *code, size_t size)
+ {
+-	return !rec.failed && rv32rec_exec_publish(code, size);
++	if (rec.failed)
++		return 0;
++	if (rec_depth)
++		return rv32rec_exec_publish(code, size);
++	if (pending_n) {
++		u8 *end = pending[pending_n - 1].code + pending[pending_n - 1].size;
++
++		if ((u8 *)code >= pending[pending_n - 1].code && (u8 *)code <= end) {
++			if ((u8 *)code + size > end)
++				pending[pending_n - 1].size += (u8 *)code + size - end;
++			return 1;
++		}
++	}
++	if (pending_n == PENDING && !pending_publish())
++		return 0;
++	pending[pending_n].code = code;
++	pending[pending_n++].size = size;
++	return 1;
+ }
+ 
+ static void publish_slot_range(u8 *slot, unsigned prepare)
+@@ -2459,6 +2499,11 @@ static u64 enter(psxRegisters *regs, u8 *body, s32 budget)
+ 		SysPrintf("RV32 recompiler: entry with regs %p, not psxRegs\n", (void *)regs);
+ 		abort();
+ 	}
++	/* Nothing falls back from here: the caller chose this code */
++	if (pending_n && !pending_publish()) {
++		SysPrintf("RV32 recompiler: generated code did not publish\n");
++		abort();
++	}
+ 	if (nested)
+ 		memcpy(keep, low, sizeof(keep));
+ 	rec_depth++;
+@@ -3610,6 +3655,7 @@ static void jit_free(void)
+ {
+ 	if (rec.code)
+ 		rv32rec_exec_free(rec.code);
++	pending_n = 0;
+ 	tables_free();
+ 	memset(&rec, 0, sizeof(rec));
+ }
+@@ -4159,7 +4205,13 @@ static void env_setup(void)
  	/* PIE functions clear the q4-q6 rows bit in this task only */
  	rv32rec_gte_task = RV32REC_GTE_SELF();
  	rec.env.gte_nclip = 1;
