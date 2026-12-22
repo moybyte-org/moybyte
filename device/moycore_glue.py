@@ -997,6 +997,9 @@ class CartFrame:
     # rects, MOY_FOLD_PATCH_BYTES of them (native/moy_flush/moy_fold.h).
     MAX_PATCHES = 4
     PATCH_BYTES = 8192
+    # A frame's bytes a pixel at most: 1 for a run whose every frame is blit's
+    # indices, so its scratch is half a direct-colour one's (WasmRun).
+    bpp = 2
 
     def __init__(self, w, h):
         self.w = w
@@ -1314,6 +1317,7 @@ class WasmRun(MoycoreRun):
         frame = None
         if getattr(sc, "presents_frames", False):
             frame = _cart_frame(canvas.w, canvas.h)
+            frame.bpp = 2 if _moy_play is None or _moy_play.direct(path + "/" + main) else 1
             sc.frame_scratch(frame, canvas.w, canvas.h)
             fit = _moy_wasm.fit(path, main, int(pages))
             if fit is not None and (fit[0] > fit[2] or fit[1] > fit[3]):

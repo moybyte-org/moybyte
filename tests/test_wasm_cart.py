@@ -1151,19 +1151,37 @@ def test_the_verdict_counts_what_the_run_takes_ahead_of_its_load(tmp_path, stops
 
 def test_the_kernels_frame_bytes_are_the_canvas_s_scratch():
     """MOY_PLAY_FRAME_BYTES, the verdict's, against frame_scratch, which asks
-    for it."""
+    for it: a cart whose frames are all indices takes half a frame less."""
     import re
 
     import device_canvas
     import moycore_glue
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     text = open(os.path.join(root, "native", "moy_play", "moy_play.h")).read()
-    rest = re.search(r"define MOY_PLAY_FRAME_BYTES\(w, h\) \(2u \* .*?\(h\) \+ (.*)\)", text)
-    asked = []
-    cf = types.SimpleNamespace(scratch=asked.append,
-                               PATCH_BYTES=moycore_glue.CartFrame.PATCH_BYTES)
-    device_canvas.DeviceCanvas.frame_scratch(None, cf, 320, 240)
-    assert asked == [2 * 320 * 240 + sum(int(n) for n in re.findall(r"(\d+)u", rest.group(1)))]
+    rest = re.search(r"\(uint32_t\)\(bpp\) \* \(uint32_t\)\(w\) \* \(uint32_t\)\(h\) \+ (.*)\)", text)
+    tail = sum(int(n) for n in re.findall(r"(\d+)u", rest.group(1)))
+    for bpp in (1, 2):
+        asked = []
+        cf = types.SimpleNamespace(scratch=asked.append, bpp=bpp,
+                                   PATCH_BYTES=moycore_glue.CartFrame.PATCH_BYTES)
+        device_canvas.DeviceCanvas.frame_scratch(None, cf, 320, 240)
+        assert asked == [bpp * 320 * 240 + tail]
+
+
+def test_a_module_says_whether_it_can_leave_a_direct_colour_frame(tmp_path):
+    from runtime import moy_play as mp
+    try:
+        mp._lib()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    for name, want in (("blit", False), ("blit565", True)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "main.wasm").write_bytes(wat.assemble(
+            '(module (import "moy" "%s" (func (param i32))) (memory (export "memory") 1))' % name))
+        assert mp.direct(str(d / "main.wasm")) is want
+        assert mp.direct(str(d / "main.wasm")) is want, "from the last head read"
+    assert mp.direct(str(tmp_path / "none.wasm")) is True
 
 
 def _shrinking(real, room):

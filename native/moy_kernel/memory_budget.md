@@ -252,7 +252,7 @@ is taken only where it leaves that free, since the gc grows and the other
 core allocates while it is held. The run in front reserves on the PROCS row. On
 a board with the VM stop the kernel's verdict that a cart fits counts what the
 run takes ahead of its load too, the audio session and the frame's scratch
-(213 KB for a 320x240 cart), and reserves it with the footprint as it is given
+(two bytes a pixel, or one for a module that imports no `blit565`), and reserves it with the footprint as it is given
 (`moy_play_stop_hold`), so the heap cannot grow into it before the load, and the run's end gives it back however far the run got; a
 load that finds no room all the same has the verdict asked again
 (`moy_play_stop_again`) and plays with the VM down. The Player asks

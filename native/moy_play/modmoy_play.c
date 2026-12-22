@@ -763,6 +763,13 @@ static mp_obj_t mod_module(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_module_obj, 4, 4, mod_module);
 
+// direct(path) -> whether the main.wasm at `path` can leave a direct-colour
+// frame (moy_play_direct).
+static mp_obj_t mod_direct(mp_obj_t path) {
+    return mp_obj_new_bool(moy_play_direct(mp_obj_str_get_str(path)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_direct_obj, mod_direct);
+
 static mp_obj_t mod_wasm_head(mp_obj_t path) {
     uint8_t *head = NULL;
     size_t n = 0;
@@ -842,6 +849,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_spine_reset), MP_ROM_PTR(&mod_spine_reset_obj) },
     { MP_ROM_QSTR(MP_QSTR_module), MP_ROM_PTR(&mod_module_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_head), MP_ROM_PTR(&mod_wasm_head_obj) },
+    { MP_ROM_QSTR(MP_QSTR_direct), MP_ROM_PTR(&mod_direct_obj) },
     { MP_ROM_QSTR(MP_QSTR_sha), MP_ROM_PTR(&mod_sha_obj) },
     { MP_ROM_QSTR(MP_QSTR_retry), MP_ROM_PTR(&mod_retry_obj) },
     { MP_ROM_QSTR(MP_QSTR_AT_FRONT), MP_ROM_INT(MOY_PLAY_AT_FRONT) },

@@ -284,8 +284,9 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     // What the run takes ahead of its load with the VM up: the cart's audio
     // session (Player._prepare_world) and its frame's scratch (WasmRun).
-    uint64_t beside = e->canvas != 0 ? MOY_PLAY_FRAME_BYTES(e->canvas_w, e->canvas_h)
-                                     : MOY_PLAY_FRAME_BYTES(CART_W, CART_H);
+    uint32_t bpp = moy_play_direct(m.f.main) ? 2u : 1u;
+    uint64_t beside = e->canvas != 0 ? MOY_PLAY_FRAME_BYTES(e->canvas_w, e->canvas_h, bpp)
+                                     : MOY_PLAY_FRAME_BYTES(CART_W, CART_H, bpp);
     #ifdef STOP_AUDIO
     beside += moy_aud_session_bytes();
     #endif

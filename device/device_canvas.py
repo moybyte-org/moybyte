@@ -1708,12 +1708,12 @@ class DeviceCanvas:
 
     def frame_scratch(self, cf, gw, gh, n=0):
         """The scratch `cf`'s frames are folded from -- an `n`-byte frame's
-        span (a direct-colour one's where `n` is 0), a palette frame's colours
+        span (`cf.bpp` bytes a pixel where `n` is 0), a palette frame's colours
         and the patches' pixels -- for present_frame and for a run the
         kernel's front shows from the cart's memory (moy_glass.front): the
         run's one scratch, which a smaller request keeps as it is. None when
         there is none to be had."""
-        return cf.scratch((n or 2 * gw * gh) + 128 + 512 + cf.PATCH_BYTES)
+        return cf.scratch((n or cf.bpp * gw * gh) + 128 + 512 + cf.PATCH_BYTES)
 
     def present_frame(self, cf, view, gc, ox, oy, scale, src=None):
         """Hand the flush a compiled cart's frame straight from its memory in

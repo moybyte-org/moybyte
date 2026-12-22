@@ -179,6 +179,7 @@ def _lib(real="float"):
                                      ctypes.POINTER(_Module)], _B),
                 ("moy_play_head", [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p),
                                    ctypes.POINTER(ctypes.c_size_t)], ctypes.c_int),
+                ("moy_play_direct", [ctypes.c_char_p], _B),
                 ("moy_play_sha", [ctypes.c_char_p, ctypes.c_char_p], ctypes.c_int),
                 ("moy_play_retry", [ctypes.c_char_p], ctypes.c_int)):
             f = getattr(d, name)
@@ -357,6 +358,12 @@ def wasm_head(file):
             free.argtypes = [ctypes.c_void_p]
             _FREE[0] = free
         _FREE[0](p)
+
+
+def direct(file):
+    """Whether the main.wasm `file` can leave a direct-colour frame: it
+    imports moy's blit565 (moy_play_direct)."""
+    return bool(_lib().moy_play_direct(_b(file)))
 
 
 def sha(file):

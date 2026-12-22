@@ -364,8 +364,11 @@ uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64
 uint8_t moy_play_stop_hold(uint64_t total, uint64_t block, uint64_t beside, uint64_t free_,
                            uint64_t largest, uint64_t held, uint64_t media, bool force);
 // The part of `beside` that is the frame's: the scratch a `w` x `h` compiled
-// run's frames go to the glass through (device_canvas.frame_scratch).
-#define MOY_PLAY_FRAME_BYTES(w, h) (2u * (uint32_t)(w) * (uint32_t)(h) + 128u + 512u + 8192u)
+// run's frames go to the glass through (device_canvas.frame_scratch), at
+// `bpp` bytes a pixel, 2 where the module can leave a direct-colour frame
+// (moy_play_direct) and 1 where every frame is indices.
+#define MOY_PLAY_FRAME_BYTES(w, h, bpp) \
+    ((uint32_t)(bpp) * (uint32_t)(w) * (uint32_t)(h) + 128u + 512u + 8192u)
 // What a stop gives a compiled cart back (the VM's heap, the shell's idle
 // session), the verdict's `held`; weak: an image without the stop has none.
 uint64_t moy_play_stop_gives(void);
@@ -427,6 +430,12 @@ bool moy_play_cart_module(const char *folder, const char *main, size_t main_n, c
 // the declared memory from: a block of PSRAM the caller moy_kfree()s. 0, or
 // the volume's errno.
 int moy_play_head(const char *path, uint8_t **head, size_t *len);
+// Whether the main.wasm at `path` can leave a direct-colour frame (it imports
+// moy's blit565): the frame's scratch holds two bytes a pixel for it, and one
+// for a module whose every frame is blit's indices. Answered from the last
+// head read where it was this module's, as at a launch, whose imports the
+// Player reads first; true for a module that cannot be read.
+bool moy_play_direct(const char *path);
 // A file's SHA-256 as 64 hex digits, streamed in pieces. 0, or the errno.
 int moy_play_sha(const char *path, char hex[65]);
 // Whether the engine's refusal `err` of the module this console loads
