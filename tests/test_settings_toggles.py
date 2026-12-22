@@ -513,10 +513,12 @@ def test_screen_is_kept_for_the_next_start_which_settings_says_and_offers(tmp_pa
     s = settings_rows.s
     assert s.has_screen and s.screen == kept.name and s.screen_moved
     ws.toggles.set_screen(now)
+    ws.settings_layer.rows.due = True   # a source with no gen: read within the second, here now
     drv.frame(1 / 30)
     assert kept.writes == [now] and ws.system.get("screen") is None
     assert s.screen == now and not s.screen_moved
     ws.settings_layer.step_row("screen", 1)
+    ws.settings_layer.rows.due = True
     drv.frame(1 / 30)
     assert kept.writes == [now, kept.name] and s.screen_moved
     resets = []
