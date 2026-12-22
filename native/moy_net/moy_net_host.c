@@ -47,6 +47,35 @@ void moy_net_host_rxref_give(uint32_t *freed, int slot) {
     moy_rxref_give(freed, slot);
 }
 
+uint32_t moy_net_host_wifi_pause(uint32_t since, unsigned n) {
+    return moy_wifi_pause(since, n);
+}
+
+// The join (moy_wifi_join_t) as the bytes a test holds.
+size_t moy_net_host_join_size(void) {
+    return sizeof(moy_wifi_join_t);
+}
+
+void moy_net_host_join_ask(void *j, const char *ssid, int fresh) {
+    moy_wifi_join_ask((moy_wifi_join_t *)j, ssid, fresh);
+}
+
+int moy_net_host_join_on(void *j, const char *ssid, size_t n) {
+    return moy_wifi_join_on((moy_wifi_join_t *)j, (const uint8_t *)ssid, n);
+}
+
+void moy_net_host_join_lost(void *j) {
+    moy_wifi_join_lost((moy_wifi_join_t *)j);
+}
+
+void moy_net_host_join_drop(void *j) {
+    ((moy_wifi_join_t *)j)->want = 0;
+}
+
+int moy_net_host_join_right(const void *j) {
+    return moy_wifi_join_right((const moy_wifi_join_t *)j);
+}
+
 // -- what the image links beside the webhost, standing in for its tests ----------
 
 #include <stdbool.h>
