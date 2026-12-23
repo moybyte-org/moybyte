@@ -548,6 +548,29 @@ def test_the_spare_is_the_caches_a_take_would_drop_and_no_other_block(s3_line):
     mm.fake_pages(0)
 
 
+def test_the_passs_drop_leaves_a_held_cache_and_no_other(s3_line, monkeypatch):
+    """perf_pass.DROP_CACHES, the word the end probe and the soak drop with,
+    on the ledger itself: a held cache among them stops no drop, and none is
+    made until the lever goes back."""
+    import sys
+    import perf_pass as pp
+    monkeypatch.setitem(sys.modules, "moy_mem", mm)
+    stamp, held, strip = (mm.cache_raw(o, n * KIB) for o, n in
+                          ((mm.STAMP, 300), (mm.SNAPSHOT, 200), (mm.STRIP, 100)))
+    mm.hold(held)
+    free = mm.stats()[0]
+    assert eval(pp.DROP_CACHES) == 0
+    assert not mm.cached(stamp) and not mm.cached(strip) and mm.cached(held)
+    assert mm.stats()[0] == free + 400 * KIB
+    assert not mm.cache_raw(mm.STAMP, 4 * KIB)
+    mm.chaos(mm.CHAOS_OFF)
+    again = mm.cache_raw(mm.STAMP, 4 * KIB)
+    assert again
+    mm.unhold(held)
+    mm.give(held)
+    mm.give(again)
+
+
 def _census(site, p):
     """The census of `site`, which asked for the block at `p` alone, from
     the row a board's kalloc_sites gives of it."""

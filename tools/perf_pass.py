@@ -201,6 +201,7 @@ remembers them for the next pass, it does not publish them.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
@@ -1017,11 +1018,42 @@ ROOM_SPEC = (("heap psram room", "psram", 2, ROOM_PAGES_MOVE, True),
              ("heap gc free", "gc", 0, ROOM_GC_MOVE, False),
              ("heap gc largest", "gc", 1, ROOM_GC_MOVE, True))
 # The figures the end probe records again as `end <name>`: every heap's free,
-# largest and room at the session's end.
+# largest and room at the session's end. PSRAM's largest block and its room as
+# they lie then are information (END_INFO): the caches a session ends with
+# stand in them, and the largest block has read 544 to 2,880 KiB on one board
+# with as much free. The gate is ROOM_DROPPED's.
 ROOM_END = ("heap psram free", "heap psram largest", "heap psram room",
             "heap sram free", "heap sram largest", "heap gc free", "heap gc largest",
             "code free", "code largest", "lua heap sram", "lua heap psram")
 END = "end "
+END_INFO = ("heap psram largest", "heap psram room")
+# THE ROOM A LOAD FINDS: PSRAM's room once every cache nobody holds is
+# dropped, the end probe's last step (Stage.room_dropped). A take that needs
+# the room drops them (native/moy_kernel/moy_mem.h, THE CACHES), and every big
+# take is pages (a gc area, a compiled cart's memory), so this is what a
+# session leaves the next cart; what falls is blocks that stay between the
+# free ones.
+ROOM_DROPPED = "heap psram room dropped"
+# Drops them, one drop a call until the ledger has none it may drop (a fit
+# check for their sum gives up at once where a held one is among them), and
+# answers the bytes left in such caches. New ones are refused from before the
+# first drop, or the desk's next frame makes them again under the reading.
+DROP_CACHES = ("(lambda M: (M.chaos(M.CHAOS_REFUSE), "
+               "all(M.drop(0, True) for _ in range(257)), M.stats()[21])[2])"
+               "(__import__('moy_mem'))")
+
+
+@contextlib.contextmanager
+def caches_dropped(b):
+    """The body reads board `b` with every cache nobody holds dropped and
+    none made (DROP_CACHES)."""
+    try:
+        left = b.pyval(DROP_CACHES, strict=True, timeout=30.0)
+        if left != 0:
+            raise RuntimeError("the ledger kept %r bytes of caches it may drop" % (left,))
+        yield
+    finally:
+        b.cmd("chaos off", wait_for="CHAOS ")
 
 
 def room_metrics(line):
@@ -1043,10 +1075,10 @@ def room_metrics(line):
 # THE SPARE: the ledger's caches nobody holds, which a take that needs the
 # room drops (native/moy_kernel/moy_mem.h, THE CACHES). PSRAM they hold counts
 # as free wherever free is judged: the drift (tools/perf_drift.py), the end's
-# free and room (end_metrics; the room by the whole pages among them) and the
-# residue. A held cache, and a cache made a block of a row again, is memory
-# in use.
-SPARE = {"heap psram free": "ledger spare", "heap psram room": "ledger spare pages"}
+# free (end_metrics) and the residue. The end's room is read with them gone
+# (ROOM_DROPPED). A held cache, and a cache made a block of a row again, is
+# memory in use.
+SPARED = "heap psram free"
 
 
 def spared(free, spare):
@@ -1054,26 +1086,26 @@ def spared(free, spare):
     return None if free is None else round(free + (spare or 0.0), 2)
 
 
-def spare_of(read, prefix="", name="ledger spare"):
-    """The spare KiB `read(name)` gives. Where the image or the record is from
-    before the ledger told the held ones apart, its caches stand in for the
-    free's; the pages among them are unknown (None), so its room is read as
-    taken, at or under what it could give."""
-    v = read(prefix + name)
-    return read(prefix + "ledger caches") if v is None and name == "ledger spare" else v
+def spare_of(read, prefix=""):
+    """The spare KiB `read(name)` gives, or all its caches' where the image
+    or the record is from before the ledger told the held ones apart."""
+    v = read(prefix + "ledger spare")
+    return read(prefix + "ledger caches") if v is None else v
 
 
 def end_metrics(metrics, names):
     """{"end <name>": metric} of `names` from the end probe's metrics, PSRAM's
-    free and room with THE SPARE."""
+    free with THE SPARE and END_INFO's as information."""
     def value(name):
         return (metrics.get(name) or {}).get("value")
     out = {}
     for name in names:
         if name in metrics:
             m = out[END + name] = dict(metrics[name])
-            if name in SPARE:
-                m["value"] = spared(m["value"], spare_of(value, name=SPARE[name]))
+            if name == SPARED:
+                m["value"] = spared(m["value"], spare_of(value))
+            if name in END_INFO:
+                m["gated"] = False
     return out
 
 
@@ -1081,10 +1113,10 @@ def _end_reading(r, name, m):
     """An `end ` metric of record `r`, with THE SPARE where the record is
     from before end_metrics counted it."""
     got = r.get("metrics") or {}
-    if name[len(END):] not in SPARE or "session ledger spare" in got:
+    if name != END + SPARED or "session ledger spare" in got:
         return m
     return dict(m, value=spared(m.get("value"), spare_of(
-        lambda n: (got.get(n) or {}).get("value"), "session ", SPARE[name[len(END):]])))
+        lambda n: (got.get(n) or {}).get("value"), "session ")))
 
 
 def _fields(line, head):
@@ -1546,6 +1578,13 @@ class Stage:
         or the word is absent."""
         self.metrics.update(room_metrics(
             self.b.cmd("room", wait_for="ROOM", timeout=20.0)))
+
+    def room_dropped(self):
+        """ROOM_DROPPED, THE ROOM A LOAD FINDS: the last thing read of a
+        session, for it drops the caches the desk draws with."""
+        with caches_dropped(self.b):
+            line = self.b.cmd("room", wait_for="ROOM", timeout=20.0)
+        self.metrics[ROOM_DROPPED] = room_metrics(line)["heap psram room"]
 
     def code(self):
         """The CODE line: the code area's figures, None where it has none."""
