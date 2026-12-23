@@ -368,7 +368,9 @@ class Stream:
         if e is None or e["pid"] != self.run or e["state"] != "failed":
             return False
         self.run = 0
+        lost = c is not None and (c["tries"] or c["state"] != OPENING)
         self.card = card_of(None, self.what, FAILED)
+        self.card["lost"] = bool(lost)
         self._item(FAILED)
         self._changed()
         return True
@@ -461,7 +463,8 @@ def card_of(n, what, state=None):
             "volume": (n or {}).get("volume", 0) or 0, "kind": kind,
             "artist": (n or {}).get("artist") or "" if kind == "song" else "",
             "at": (n or {}).get("at", 0) or 0, "len": (n or {}).get("len", 0) or 0,
-            "err": (n or {}).get("err", 0) or 0}
+            "err": (n or {}).get("err", 0) or 0,
+            "tries": (n or {}).get("tries", 0) or 0, "lost": False}
 
 
 def _artist_title(text):
@@ -492,8 +495,10 @@ def lines(c):
     """The card's two lines, one order everywhere: the title, then the
     artist and the station (or the list and its place)."""
     if c["state"] == OPENING:
-        return c["station"], "Connecting..."
+        return c["station"], "Reconnecting..." if c.get("tries") else "Connecting..."
     if c["state"] == FAILED:
+        if c.get("lost"):
+            return c["station"], "Connection lost"
         return c["station"], "Blocks browsers" if c.get("err") == EACCES else "Not answering"
     title, artist = _artist_title(c["title"])
     if c["kind"] == "list":
@@ -1319,7 +1324,12 @@ class MusicAppLayer(uitree_app.app_layer("jukebox", "Music", build)):
         self.stream.on_change = None    # the next build's, at its make
 
     def close(self):
+        """What plays goes on with Music closed (minimised is not closed); a
+        lost stream's waiting ends with it."""
         self.shown = False
+        c = self.stream.card
+        if c is not None and c["state"] == OPENING and c["tries"]:
+            self.stream.stop()
         super().close()
 
     def draw(self, dt):

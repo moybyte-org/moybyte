@@ -86,6 +86,8 @@ SOUND_OPS = (0, 1, 2, 3, 4, 5)
 SOUND_MAX = 32
 SOUND_ROW = 5
 NET_TAG = "native"
+MIB = 1024 * 1024
+SPARE = 21              # moy_mem.stats()' spare_bytes (moy_mem.h's moy_mem_stats_t)
 STACK = 16 * 1024       # moy_os_default_caps' stack: a game's one thread
 # The longest a tick waits for a present, so a game that falls behind costs
 # the console a frame at its slowest.
@@ -103,6 +105,7 @@ from players import start_players
 import moy_play as _moy_play
 from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
+import moy_mem as _mem
 
 from array import array
 
@@ -478,6 +481,8 @@ class ElfRuntime:
         cart = ws.cart or {}
         if cart.get("type") in ("command", "service"):
             raise RuntimeError("a native %s runs in the Terminal" % cart["type"])
+        if cart.get("opened_kib") is not None:
+            ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, opened_kib=cart["opened_kib"])
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)
 
     def wants_layout(self, cart):
@@ -495,8 +500,9 @@ class ElfRuntime:
     def footprint(self, cart, w=320, h=240):
         """(total, block) a game's start takes: its module (its file bounds
         what loads), its `w` x `h` screen twice (the module's and the
-        process's frame), at two bytes a pixel for an app, and its thread's
-        stack (an app's twice a game's); None with no module."""
+        process's frame), at two bytes a pixel for an app, its thread's
+        stack (an app's twice a game's), and what its module states it takes
+        once it runs (cart_modules.py's `heap`); None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -511,7 +517,20 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        return size + 2 * px + stack, max(size, px, stack)
+        heap, most, rom, least = cart.get("heap") or (0, 0, 0, 0)
+        total = size + 2 * px + stack + heap
+        if rom:
+            try:
+                rom = min(rom, os.stat(cart["opened"])[6])
+            except (KeyError, OSError):
+                rom = 0
+            if least < rom:
+                # What the ledger's drops could make room for, whole
+                # megabytes of it, one kept back.
+                room = self.memory()[0] + _mem.stats()[SPARE] - total
+                rom = min(rom, max(least, (room // MIB - 1) * MIB))
+                cart["opened_kib"] = rom // 1024
+        return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
         """(need, need_block, free, largest): `footprint` against `memory`,

@@ -289,7 +289,7 @@ RESERVED_EXTENSIONS = ("moybyte.world",)
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 19
+API_LEVEL = 20
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -312,9 +312,10 @@ API_LEVEL = 19
 # pause card (the OS row moybyte.menuitem and the event moy_menu,
 # runtime/shell/shell_cards.py's PauseMenu); level 19 what a match's two
 # consoles compare: a module's "match" (cart_modules.py: its number) and the
-# OS row moybyte.match_digest (the world of a game's match in a word).
+# OS row moybyte.match_digest (the world of a game's match in a word); level
+# 20 a module's "heap" (cart_modules.py: the memory its native build takes).
 API_FROZEN = True
-# API fingerprint: level 19 sha256 a92eadea571dd40d92999b8ee88aa9c2235958e693966a5044e81f787aa2c408
+# API fingerprint: level 20 sha256 44a9c5c811a16ed6d4fdfdc4af44bcc6e0d7d25c31b0459a08537c60f430c400
 API_LOWEST = 1
 
 

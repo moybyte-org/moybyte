@@ -924,6 +924,8 @@
   {"test": "tests/glass/test_compiled.py::test_two_game_windows_both_show", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_two_game_windows_both_show"},
   {"test": "tests/glass/test_input.py::test_a_recording_gives_its_ring_back", "board": "cores3", "target": "glass:tests/glass/test_input.py::test_a_recording_gives_its_ring_back"},
   {"test": "tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default"},
+  {"test": "tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios", "board": "cores3", "target": "glass:tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios"},
+  {"test": "tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios", "board": "tdeck", "target": "glass:tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios"},
   {"test": "tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front"},
   {"test": "tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front"},
   {"test": "tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it"},

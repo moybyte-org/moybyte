@@ -173,6 +173,11 @@ int moy_sram_fit(uint8_t row, uint32_t free_) {
     return free_ >= floor && free_ - floor >= need ? MOY_PLAY_OK : MOY_PLAY_FIT;
 }
 
+uint32_t moy_sram_spent(uint8_t row, uint32_t free_) {
+    uint32_t held = moy_sram_row(NULL, row);
+    return held >= MOY_SHARE_NONE || free_ >= MOY_SHARE_NONE - held ? free_ : free_ + held;
+}
+
 // The heap's reading and the hold are the allocator's (moy_kmem.h): the
 // ledger allocates nothing.
 uint32_t moy_sram_hold(uint32_t n) {

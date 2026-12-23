@@ -133,7 +133,7 @@ JIT_EXT = {"ZBA": 0, "ZBB": 0, "ZBS": 0, "RVC": 1, "ZCB": 1}
 
 # The port's own files beside moy_sdl.c and the core's entry, per target
 # (README.md).
-NATIVE = ["step_pthread.c", "moy_task.c", "moy_files.c", "moy_time.c"]
+NATIVE = ["step_pthread.c", "moy_task.c", "moy_files.c", "moy_time.c", "moy_rg_room.c"]
 WASM = ["step_coro.c", "sp.s", "moy_wasi.c"]
 
 # Binaryen's wasm-opt: WASM_OPT, else the browser build's emsdk.
@@ -151,12 +151,12 @@ def port_files(stem, chip):
     elif stem == "gen":
         own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
                "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
-        return own + (["moy_wasi.c"] if chip == "wasm" else [])
+        return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_rg_room.c"])
     else:
         return ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
                 "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
                 "main_core.c"] + (WASM if chip == "wasm" else NATIVE) + PORT_OF.get(stem, ([], []))[0]
-    return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c", "moy_rg_room.c"])
 
 
 def sources(core, chip):
@@ -286,7 +286,7 @@ def build_gba(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in gba_flags(chip)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
         # The JIT's assembly calls its own global helpers with compressed
         # jumps, which a shared object takes only bound to itself.
@@ -369,7 +369,7 @@ def build_ps1(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
@@ -420,6 +420,7 @@ def build_gen(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in gen_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
@@ -427,7 +428,7 @@ def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *sources(core, chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in flags(core)]
-    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT)
 
 
@@ -530,6 +531,8 @@ def main():
     ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")
     ap.add_argument("--flips", action="store_true",
                     help="ps1: that, a frame an update, each picture held to the list's (check_ps1.py --flips)")
+    ap.add_argument("--room", action="store_true",
+                    help="a chip's module that logs the blocks its start takes (port/moy_rg_room.c)")
     ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
     args = ap.parse_args()
     PLAIN.extend(args.plain)
@@ -540,6 +543,8 @@ def main():
             ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
+    if args.room:
+        STATE.append("-DMOY_RG_ROOM")
     if args.proof:
         PROF.append("-DGEN_PROOF")
     if args.prof:

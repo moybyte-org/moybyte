@@ -545,7 +545,7 @@ def compile_all(out_dir, plain, ahead=False):
         sys.exit("gen_check did not compile")
     exe = os.path.join(out_dir, "gen_check")
     subprocess.check_call([os.environ.get("CC", "cc"), "-o", exe, *objects, "-lm", "-pthread",
-                           "-Wl,--wrap=gen_line_draw,--wrap=gen_line_can,--wrap=gen_fm_made"])
+                           "-Wl,--wrap=gen_line_draw,--wrap=gen_line_can,--wrap=gen_fm_made,--wrap=malloc,--wrap=calloc"])
     return exe
 
 
