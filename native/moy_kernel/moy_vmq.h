@@ -47,6 +47,7 @@ enum {
     MOY_VMQ_STALE = 3,          // no such ticket
     MOY_VMQ_EMPTY = 4,          // no call waits
     MOY_VMQ_WAITING = 5,        // posted, not answered yet
+    MOY_VMQ_LATE = 6,           // a hop the VM's task did not begin in time
 };
 
 #define MOY_VMQ_SLOTS 8u
@@ -57,6 +58,10 @@ enum {
 // which a supervisor does not charge to the process. Queued, it kicks the
 // screen slot of `pid` (moy_screen_slot_kick), whose frame call serves it.
 int moy_vmq_hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us);
+// The same for a caller that cannot wait for ever: LATE, and fn never runs,
+// where the VM's task has not begun it within `ms`, or once *quit (may be
+// NULL) is not 0. One it has begun is waited for to its end.
+int moy_vmq_hop_for(uint32_t pid, void (*fn)(void *), void *arg, uint32_t ms, const int *quit);
 
 // Console call `name` with `args` (a JSON array, n bytes) posted for process
 // `pid`: OK with *ticket, FULL, NOMEM.

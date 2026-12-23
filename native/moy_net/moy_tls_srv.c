@@ -126,7 +126,7 @@ static int file_read(const char *leaf, unsigned char *out, size_t cap, size_t *n
     return rc == 0 && *n > 0 && *n < cap ? 0 : -1;
 }
 
-static int file_write(const char *leaf, const unsigned char *p, size_t n) {
+static int put(const char *leaf, const unsigned char *p, size_t n) {
     char path[MOY_WEB_PATH_MAX + 16], tmp[MOY_WEB_PATH_MAX + 20];
     snprintf(path, sizeof path, "%s%s", s_system, leaf);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -151,6 +151,24 @@ static int file_write(const char *leaf, const unsigned char *p, size_t n) {
     }
     moy_vol_gate_leave(g);
     return rc;
+}
+
+typedef struct {
+    const char *leaf;
+    const unsigned char *p;
+    size_t n;
+    int rc;
+} put_t;
+
+static void put_run(void *arg) {
+    put_t *w = arg;
+    w->rc = put(w->leaf, w->p, w->n);
+}
+
+static int file_write(const char *leaf, const unsigned char *p, size_t n) {
+    put_t w = { leaf, p, n, 0 };
+    int rc = moy_web_write_on(s_system, put_run, &w);  // the webhost's pass
+    return rc ? rc : w.rc;
 }
 
 // DER written at the END of `buf` by mbedtls: moved to its start.
