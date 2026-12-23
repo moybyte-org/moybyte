@@ -707,7 +707,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         labels = self._row_labels(place, kind, name)
         if "MOVE" in labels and not self.move_kinds(kind, name):
             labels = tuple(v for v in labels if v != "MOVE")
-        if send and kind in self.SEND_KINDS:
+        if send and place != TRASH and kind in self.SEND_KINDS:
             if labels[-1:] == ("DEL",):
                 return labels[:-1] + ("SEND", "DEL")
             return labels + ("SEND",)

@@ -235,6 +235,9 @@ def test_a_download_is_sent_on_as_it_arrived(tmp_path, monkeypatch):
     assert app._action_labels() == ("OPEN", "WITH", "MOVE", "SEND", "DEL")
     app._act("SEND")
     assert sent == ["Downloads/Trip Notes.md"]
+    app._act("DEL")
+    app.open_place(files_app.TRASH)
+    assert app._action_labels() == ("RESTORE",), "nothing is sent out of the Trash"
 
 
 def test_a_download_deletes_to_the_trash_and_restores(tmp_path):
