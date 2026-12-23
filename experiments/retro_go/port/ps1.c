@@ -23,16 +23,26 @@
 #include "moy_wait.h"
 #include "psxmem_map.h"
 
+#ifdef PS1_SCRIPT                       // a check or measuring build (ps1_script.c)
+void ps1_script_run(void);
+int32_t ps1_script_btn(int32_t b, int32_t player);
+int64_t ps1_now(void);
+void ps1_waited(int64_t since);
+#undef moy_btn
+#define moy_btn ps1_script_btn
+#define retro_run ps1_script_run
+#endif
+
 #define W 320
 #define H 240
 #define SND_RATE 22050
 #define SND_RING 8192
-#define BATCH_MAX 4
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
 #endif
 
-static uint16_t g_screen[W * H];
+static uint16_t g_screens[2][W * H];
+static uint16_t *g_screen = g_screens[0];   // the picture draw() shows
 static char g_disc[160] = "rom.cue";
 static int g_ready;
 static uint32_t g_pad;
@@ -141,6 +151,11 @@ static const char *option(const char *key) {
         {"pcsx_rearmed_frameskip_type", "auto"},
         {"pcsx_rearmed_frameskip_interval", "3"},
         {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
+#ifdef PS1_INLINE                       // a check build's, the emulator drawing
+        {"pcsx_rearmed_gpu_thread_rendering", "disabled"},
+#else
+        {"pcsx_rearmed_gpu_thread_rendering", "enabled"},
+#endif
     };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
         if (strcmp(key, OPTIONS[i].key) == 0) {
@@ -199,8 +214,10 @@ static const uint8_t *g_frame;          // the core's last picture, its own buff
 static unsigned g_fw, g_fh;
 static size_t g_pitch;
 
+static int video_threaded(const void *data);
+
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
-    if (data == NULL || w == 0 || h == 0) {
+    if (data == NULL || w == 0 || h == 0 || video_threaded(data)) {
         return;
     }
     g_frame = data;
@@ -210,7 +227,7 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     g_shown++;
 }
 
-static void stretch(void) {
+static void stretch(uint16_t *screen) {
     static uint16_t xs[W];
     static unsigned xs_w;
     if (xs_w != g_fw) {
@@ -222,7 +239,7 @@ static void stretch(void) {
     const uint16_t *last = NULL;
     for (unsigned y = 0; y < H; y++) {
         const uint16_t *src = (const uint16_t *)(g_frame + (size_t)(y * g_fh / H) * g_pitch);
-        uint16_t *dst = g_screen + (size_t)y * W;
+        uint16_t *dst = screen + (size_t)y * W;
         if (src == last) {
             memcpy(dst, dst - W, W * sizeof *dst);
         } else if (g_fw == W) {
@@ -236,6 +253,217 @@ static void stretch(void) {
     }
     g_frame = NULL;
 }
+
+// -- the renderer: the PlayStation's GPU drawn beside its CPU ---------------------
+//
+// THE RENDERER. The core queues the GPU's commands and a thread of its own
+// draws them (gpulib's gpu_async.c), on a chip's other core, while the
+// emulator runs on: a frame's picture is a command in that queue too (the
+// core's pl_vout_async), so the thread converts it out of video memory in
+// its place among the drawing, with the core's own conversion, and
+// stretches it here. The emulator waits for the thread only where the core
+// does: a read of video memory, a full queue, a third picture asked for
+// with two still to draw.
+//
+// The thread stretches into the screen draw() does not show, and an update
+// takes the newest whole picture for the one it does, so a picture is shown
+// when it is drawn, an update or two after its frame was emulated. Where
+// the core's buffer lies is learnt from the first picture it hands over the
+// emulator's way (video), which stretches what the thread converted before.
+//
+// The core's waits are condition variables, which the SDK has none of: each
+// is a mutex held empty that the one signal for the one waiter gives (its
+// mutex is a binary semaphore any thread may give). With no thread to be
+// had the emulator draws, as it does in wasm.
+#ifndef __wasm__
+#include <pthread.h>
+
+#include "../frontend/plugin_lib.h"
+#include "../frontend/pcsxr-threads.h"
+#include "../plugins/gpulib/gpu.h"
+#include "../plugins/gpulib/gpu_async.h"
+
+static int g_threaded;                  // the pictures come from the thread
+
+struct sthread {
+    pthread_t thread;
+    void (*run)(void *);
+};
+
+struct slock {
+    pthread_mutex_t mutex;
+};
+
+struct scond {
+    pthread_mutex_t given;              // held but while a signal is owed its waiter
+    int waiting;                        // under the waiter's lock
+};
+
+int pcsxr_sthread_core_count = 2;
+
+static void *thread_run(void *arg) {
+    ((struct sthread *)arg)->run(NULL);
+    return NULL;
+}
+
+struct sthread *pcsxr_sthread_create(void (*run)(void *), enum pcsxr_thread_type type) {
+    struct sthread *t = type == PCSXRT_GPU ? malloc(sizeof *t) : NULL;
+    if (t == NULL) {
+        return NULL;
+    }
+    t->run = run;
+    if (pthread_create(&t->thread, NULL, thread_run, t) != 0) {
+        free(t);
+        return NULL;
+    }
+    g_threaded = 1;
+    return t;
+}
+
+void sthread_join(struct sthread *t) {
+    if (t != NULL) {
+        pthread_join(t->thread, NULL);
+        free(t);
+    }
+}
+
+struct slock *slock_new(void) {
+    struct slock *l = malloc(sizeof *l);
+    if (l != NULL) {
+        pthread_mutex_init(&l->mutex, NULL);
+    }
+    return l;
+}
+
+void slock_free(struct slock *l) {
+    if (l != NULL) {
+        pthread_mutex_destroy(&l->mutex);
+        free(l);
+    }
+}
+
+void slock_lock(struct slock *l) {
+    pthread_mutex_lock(&l->mutex);
+}
+
+void slock_unlock(struct slock *l) {
+    pthread_mutex_unlock(&l->mutex);
+}
+
+struct scond *scond_new(void) {
+    struct scond *c = malloc(sizeof *c);
+    if (c != NULL) {
+        pthread_mutex_init(&c->given, NULL);
+        pthread_mutex_lock(&c->given);
+        c->waiting = 0;
+    }
+    return c;
+}
+
+void scond_free(struct scond *c) {
+    if (c != NULL) {
+        pthread_mutex_unlock(&c->given);
+        pthread_mutex_destroy(&c->given);
+        free(c);
+    }
+}
+
+// The core waits and signals under `l`, one waiter a condition, and takes a
+// wake for its signal: none comes without one.
+void scond_wait(struct scond *c, struct slock *l) {
+    c->waiting = 1;
+#ifdef PS1_BUDGET
+    int64_t since = ps1_now();
+#endif
+    pthread_mutex_unlock(&l->mutex);
+    pthread_mutex_lock(&c->given);
+    pthread_mutex_lock(&l->mutex);
+#ifdef PS1_BUDGET
+    ps1_waited(since);
+#endif
+}
+
+void scond_signal(struct scond *c) {
+    if (c->waiting) {
+        c->waiting = 0;
+        pthread_mutex_unlock(&c->given);
+    }
+}
+
+// The core's buffer and the screen not shown are the thread's, but under
+// this lock the emulator's for a moment (video, renderer_take).
+static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_fresh;                     // the screen not shown holds a newer picture
+static const uint8_t *g_vout;           // the core's buffer, once known
+static void (*g_set_mode)(int w, int h, int raw_w, int raw_h, int bpp);
+
+static void fresh(void) {
+    g_frame = g_vout;
+    stretch(g_screens[g_screen == g_screens[0]]);
+    g_fresh = 1;
+}
+
+// The thread at a frame's place in its queue: the core's conversion into
+// its own buffer and the stretch.
+static int flip(const struct pl_vout_frame *f) {
+    pthread_mutex_lock(&g_fresh_lock);
+    pl_rearmed_cbs.pl_vout_flip(f->vram, f->vram_offset, f->bgr24, f->x, f->y, f->w, f->h, f->dims_changed);
+    g_fw = (unsigned)f->out_w;
+    g_fh = (unsigned)f->out_h;
+    g_pitch = (size_t)f->out_w * sizeof(uint16_t);
+    if (g_vout != NULL && g_fw != 0 && g_fh != 0) {
+        fresh();
+    }
+    pthread_mutex_unlock(&g_fresh_lock);
+    return 0;
+}
+
+static int video_threaded(const void *data) {
+    if (!g_threaded) {
+        return 0;
+    }
+    if (g_vout == NULL) {
+        pthread_mutex_lock(&g_fresh_lock);
+        g_vout = data;
+        if (g_fw != 0 && g_fh != 0) {
+            fresh();
+        }
+        pthread_mutex_unlock(&g_fresh_lock);
+    }
+    return 1;
+}
+
+static const struct pl_vout_async FLIPS = {flip, NULL, NULL};
+
+// The conversion reads the picture's size as the core last set it, so a
+// new size waits for the pictures asked for at the old one.
+static void set_mode(int w, int h, int raw_w, int raw_h, int bpp) {
+    gpu_async_sync_flips(&gpu);
+    g_set_mode(w, h, raw_w, raw_h, bpp);
+}
+
+static void renderer_start(void) {
+    g_set_mode = pl_rearmed_cbs.pl_vout_set_mode;
+    pl_rearmed_cbs.pl_vout_set_mode = set_mode;
+    pl_rearmed_cbs.pl_vout_async = &FLIPS;
+}
+
+// The newest whole picture becomes the one draw() shows.
+static void renderer_take(void) {
+    pthread_mutex_lock(&g_fresh_lock);
+    if (g_fresh) {
+        g_fresh = 0;
+        g_screen = g_screens[g_screen == g_screens[0]];
+        g_shown++;
+    }
+    pthread_mutex_unlock(&g_fresh_lock);
+}
+#else
+static int video_threaded(const void *data) {
+    (void)data;
+    return 0;
+}
+#endif
 
 // -- the sound: stereo at the core's rate in, mono at the stream's out ---------
 
@@ -387,7 +615,7 @@ static void cue_to_track(void) {
 #define STACK_FILL 0x5AC35AC3u
 static uint32_t g_stack[STACK_WORDS] __attribute__((aligned(16)));
 
-__attribute__((naked, noinline)) static void run_on(void (*fn)(void), void *top) {
+__attribute__((naked, __noinline__)) static void run_on(void (*fn)(void), void *top) {
     __asm__ volatile("addi sp, sp, -16\n sw ra, 12(sp)\n sw s0, 8(sp)\n mv s0, sp\n"
                      "mv sp, a1\n jalr a0\n"
                      "mv sp, s0\n lw s0, 8(sp)\n lw ra, 12(sp)\n addi sp, sp, 16\n ret");
@@ -448,6 +676,9 @@ static void start(void) {
     retro_set_input_poll(input_poll);
     retro_set_input_state(input_state);
     retro_init();
+#ifndef __wasm__
+    renderer_start();
+#endif
     struct retro_game_info game = {g_disc, NULL, 0, NULL};
     g_ready = retro_load_game(&game);
     if (!g_ready) {
@@ -494,10 +725,18 @@ void update(float dt) {
     read_pad();
     moy_rg_stand();
     int n = moy_rg_frames(dt, 60);
+#ifdef PS1_FLIPS                        // a check build (ps1_script.c):
+    n = 1;                              // a frame an update, every one drawn
+#endif
     g_due = n;
     core_call(frames);
+#ifndef __wasm__
+    if (g_threaded) {
+        renderer_take();
+    } else
+#endif
     if (g_frame != NULL) {
-        stretch();
+        stretch(g_screen);
     }
     // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
     g_emulated += (uint32_t)n;

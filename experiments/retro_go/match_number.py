@@ -99,7 +99,8 @@ def core_files(stem):
     if stem in build.CORES:
         return build.CORES[stem][0]
     return {"gba": build.GPSP_CORE + build.GPSP_JIT,
-            "ps1": build.PCSX_CORE + build.PCSX_INTERP + build.PCSX_REC,
+            "ps1": build.PCSX_CORE + build.PCSX_INTERP + build.PCSX_REC + build.PCSX_ASYNC + (
+                [] if "polys" in build.PLAIN else build.PCSX_POLYS + build.PCSX_ROWS),
             "gen": build.CLOWN_CORE + ([build.CLOWN_Z80] if "z80" in build.PLAIN else [])}[stem]
 
 
@@ -113,6 +114,7 @@ def parts(stem):
     files = {f for chip in CHIPS for f in build.port_files(stem, chip)}
     # The headers of the port's that a core's own files ask for.
     asked = (["mame"] if "MAME_PIN" in pins else []) + (["SDL2"] if stem in build.CORES else [])
+    files |= {"ps1_zb.inc"} if stem == "ps1" else set()    # by build.py's revision_h
     files |= {d + "/" + f for d in asked for f in os.listdir(os.path.join(build.PORT, d))}
     out.update(("port/" + name, bare(text)) for name, text in port_closure(files).items())
     out.update(("the flags for " + chip, " ".join(flags(stem, chip))) for chip in CHIPS)

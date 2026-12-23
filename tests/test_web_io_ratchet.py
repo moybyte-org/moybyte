@@ -42,7 +42,7 @@ EXPORTS = (
     "probeMode", "requestPersistence", "storageNote", "CHANNEL_DIR_PREFIX", "channelNav",
     # the stores
     "openStore", "applyOps", "readAll", "seed", "removeFile",
-    "songs", "songFile", "keepSong", "keepFile",
+    "songs", "songFile", "keepFile", "moveFile",
     "commitInstall", "recoverInstalls", "writeRecord", "readRecord",
     "commitWritten", "dropWritten", "readWritten",
 )
@@ -51,9 +51,9 @@ INTERNAL = (
     "rules", "partsIn", "mbytes", "enc", "strict", "dirFor", "namedAt", "writeText",
     "writeIn", "removeAt", "applyOne", "asValue", "walk", "readMarker",
     "rollForward", "PART", "rollFile", "hasFile", "commitFile", "dropFile",
-    "settleFiles",
+    "settleFiles", "POURED", "pouredAt", "dropPoured",
     # OPFS's shape over IndexedDB, where a context has no OPFS (plain http)
-    "IDB_NAME", "idbErr", "idbReq", "idbChildren", "idbGet", "idbPut",
+    "IDB_NAME", "idbErr", "idbReq", "idbChildren", "idbGet", "idbDone", "idbPut",
     "idbFile", "idbDir", "idbNav", "pageNav",
 )
 
@@ -71,7 +71,7 @@ WORDS = {
     # the two modes, and the store a store opens by default
     "board", "site", "carts",
     # the keeper's own files in OPFS, and the channel's directory
-    "~part", "~done", ".commit", "channel-",
+    "~part", "~done", ".commit", "channel-", "poured", "-", "QuotaExceededError",
     # an op's or a keeper's refusal
     "not an op", "bad path", "bad dc target", "no staged parts", "no bytes",
     "no text", "bad folder ", "bad file ", "bad written file ",
@@ -82,6 +82,7 @@ CHANNEL_WORD = r"/^[a-z][a-z0-9-]{0,31}$/"
 NUMBERS = {
     "0", "1",
     "0x8000",                       # base64's chunk of bytes
+    "4194304",                      # a big file's bytes in memory at a time
     "1048576", "10",                # a size in MB, one decimal below ten
     "403", "404", "405", "501",     # the mode probe's HTTP statuses
 }

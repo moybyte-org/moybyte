@@ -130,7 +130,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "d7d4e8a4"
+        "match": "3538984b"
       }
     },
     "api": 19

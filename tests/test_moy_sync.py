@@ -703,6 +703,113 @@ def test_the_files_watcher_walks_kinds_and_nothing_else(tmp_path):
     assert w.take() is None
 
 
+def test_a_page_that_keeps_its_files_takes_what_no_batch_carries(tmp_path):
+    """A ROM renamed or deleted in a page that keeps its own store: the wire
+    never carries one, so its deletion is an op and its new bytes are named
+    for the page to write (`keeps`, `take_kept`). Without it the store kept
+    the old name, and the next start brought the ROM back under it."""
+    root = _files_store(tmp_path)
+    roms = root / "Roms"
+    roms.mkdir()
+    for name in ("a.gb", "b.gb"):
+        (roms / name).write_bytes(b"\xff\xfe" + name.encode())
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID,
+                     keeps=moy_sync.FILES_ROOT.watch_keeps(True))
+    assert not w.sweep() and w.take_kept() == [], "what the store holds is no change"
+    (roms / "a.gb").rename(roms / "c.gb")
+    (roms / "b.gb").unlink()
+    w.sweep()
+    assert w.take_kept() == ["Roms/c.gb"] and w.take_kept() == []
+    assert w.take() == [{"p": "Roms/a.gb", "d": 1}, {"p": "Roms/b.gb", "d": 1}]
+    w.ack(True)
+    # Written over with other bytes, then with a text the wire does carry.
+    (roms / "c.gb").write_bytes(b"\xff\xfd, and more")
+    w.sweep()
+    assert w.take_kept() == ["Roms/c.gb"] and w.take() is None
+    (roms / "c.gb").write_text("a note")
+    _bump_mtime(roms / "c.gb")
+    w.sweep()
+    assert w.take_kept() == [] and w.take() == [{"p": "Roms/c.gb", "t": "a note"}]
+
+
+def test_a_big_file_is_named_and_never_read(tmp_path):
+    """From BIG on a file stays in the browser's storage, a text the wire could
+    carry included: the sweep names it by its size and date alone, and its
+    rename and deletion are the page's to follow (worker.js, THE BIG FILES)."""
+    root = _files_store(tmp_path)
+    docs = root / "Documents"
+    docs.mkdir()
+    (docs / "long.md").write_text("x" * moy_sync.BIG)
+    read = []
+
+    def reads(path):
+        read.append(os.path.basename(path))
+        return moy_sync_watch._read_payload(path)
+
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID, keeps=True, read=reads)
+    (docs / "story.md").write_text("y" * moy_sync.BIG)
+    (docs / "note.md").write_text("y" * (moy_sync.BIG - 1))
+    w.sweep()
+    assert w.take_kept() == ["Documents/story.md"]
+    assert {op["p"] for op in w.take()} == {"Documents/note.md"}
+    w.ack(True)
+    (docs / "story.md").rename(docs / "tale.md")
+    (docs / "long.md").unlink()
+    w.sweep()
+    assert w.take_kept() == ["Documents/tale.md"]
+    assert not any(op.get("d") for op in w.take() or ())
+    assert not {"long.md", "story.md", "tale.md"} & set(read)
+
+
+def test_a_big_text_still_crosses_to_a_board(tmp_path):
+    """A page a board serves keeps nothing itself: the board gets a long
+    document as it always did, in parts."""
+    src, dst = _files_store(tmp_path), tmp_path / "board"
+    w = StoreWatcher(str(src), root_id=FILES_ROOT_ID,
+                     keeps=moy_sync.FILES_ROOT.watch_keeps(False))
+    text = "a line\n" * (moy_sync.BIG // 4)
+    (src / "Documents").mkdir()
+    (src / "Documents" / "long.md").write_text(text)
+    w.sweep()
+    while True:
+        ops = w.take()
+        if not ops:
+            break
+        _, errors, _ = apply_ops(str(dst), ops, FILES_ROOT_ID)
+        assert not errors
+        w.ack(True)
+    assert w.take_kept() == []
+    assert (dst / "Documents" / "long.md").read_text() == text
+
+
+def test_which_files_stay_in_the_browsers_storage():
+    """A person's, from BIG on, the Trash's included (moy_ufiles.h's folder,
+    which the store reads back at the next start)."""
+    big = moy_sync.BIG
+    for rel in ("Roms/psx/disc.bin", ".Trash/roms/disc.bin"):
+        assert moy_sync.local_big(FILES_ROOT_ID, rel, big)
+        assert not moy_sync.local_big(FILES_ROOT_ID, rel, big - 1)
+        assert moy_sync.local_folder(FILES_ROOT_ID, rel.rpartition("/")[0])
+    for rel in ("disc.bin", "Roms/../x"):
+        assert not moy_sync.local_big(FILES_ROOT_ID, rel, big)
+    assert not moy_sync.local_big("carts", "x.moy/data.bin", big)
+
+
+def test_a_watcher_over_a_boards_files_never_names_one_it_cannot_carry(tmp_path):
+    """A page a board serves has no road for such a file: neither its bytes
+    nor its deletion leave the page."""
+    root = _files_store(tmp_path)
+    p = root / "Roms" / "a.gb"
+    p.parent.mkdir()
+    p.write_bytes(b"\xff\xfe")
+    assert not moy_sync.FILES_ROOT.watch_keeps(False)
+    assert not moy_sync.CARTS_ROOT.watch_keeps(True)
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID)
+    p.rename(p.with_name("b.gb"))
+    w.sweep()
+    assert w.take_kept() == [] and w.take() is None
+
+
 def test_the_files_watcher_stamps_the_rooted_protocol(tmp_path):
     root = _files_store(tmp_path)
     w = StoreWatcher(str(root), root_id=FILES_ROOT_ID)

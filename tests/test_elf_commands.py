@@ -525,6 +525,28 @@ def test_a_module_s_mutex_has_no_owner_on_a_board():
     assert made[("moy_os.c", "s")] == "false"          # mutex_of's
 
 
+def test_the_vm_is_over_a_game_s_lanes_on_a_p4_and_no_longer():
+    """Raised where a game's first thread is started, lowered on both
+    ways out of proc_end, the one end of every process, and nothing that runs beside the
+    VM takes its priority from the raised one."""
+    import re
+
+    def text(*path):
+        with open(os.path.join(ROOT, "native", *path)) as f:
+            return f.read()
+    proc = text("moy_elf", "moy_os_proc.c")
+    assert re.findall(r"^ +vm_over\((.*)\);$", proc, re.M) == ["p, false", "p, false", "p, p->game"]
+    end = proc[proc.index("static bool proc_end("):]
+    end = end[:end.index("\n}\n")]
+    assert end.index("vm_over(p, false);\n            return false;") < end.index("\n    vm_over(p, false);")
+    assert end.count("return false;") == 1
+    assert re.search(r"vm_over\(p, p->game\);\n    if \(moy_os_thr_spawn\(", proc)
+    assert "uxTaskPriorityGet" not in proc and "c.lane_prio = MOY_VM_PRIO;" in proc
+    for row in re.findall(r"X\((\w+, .*)\) *\\?$", text("moy_kernel", "moy_tasks.h"), re.M):
+        at = [v.strip() for v in re.sub(r"\([^()]*\)", "", row).split(",")]
+        assert at[3] != "MOY_TASK_CALLER", at
+
+
 def test_what_a_command_left_held_is_swept(term):
     from runtime import elf_binding
     _ws, app = term
