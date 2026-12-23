@@ -215,6 +215,10 @@ moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
 
+# A task on core 1 runs at the tick that ends its wait, not half a tick later
+# (the lib says why).
+moybyte_patch_tick_wakes_other_core
+
 # The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
 # memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM
 # stack opens.
