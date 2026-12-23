@@ -1029,7 +1029,7 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
 
     assert "moy_task_spawn_as(MOY_TASK_AUDIO, NULL, 4096 + OUT_SAMPLES * 2" in out
     # The table's row: its priority and the core, unless the board names one.
-    assert 'X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0)' in tasks
+    assert 'X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, MOY_TASK_AUDIO_PSRAM)' in tasks
     assert "#define MOY_AUDIO_CORE 1 " in tasks
     # Under the esp_timer task where the two share a core.
     assert "#define MOY_AUDIO_PRIO (ESP_TASK_TIMER_PRIO - 1)" in tasks

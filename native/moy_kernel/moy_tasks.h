@@ -113,9 +113,11 @@
 #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_FREERTOS_NUMBER_OF_CORES == 1
 #define MOY_TASK_SVC_CORE 0
 #define MOY_TASK_SVC_PSRAM 0
+#define MOY_TASK_AUDIO_PSRAM 0
 #else
 #define MOY_TASK_SVC_CORE 1
 #define MOY_TASK_SVC_PSRAM 1
+#define MOY_TASK_AUDIO_PSRAM 1
 #endif
 
 // The USB host (native/moy_usb/moy_usb_host.c): the host library's
@@ -137,6 +139,11 @@
 // on core 0 at the bottom, its stack in PSRAM as the saver's and a shell
 // runner's are: it reaches the store only through the store's lock and bus
 // gate, and lives only while a console serves its browser console.
+// The speaker's feeder (native/moy_audio/moy_aud_out.c) has its stack in
+// PSRAM on the S3s, its mix block with it: the driver copies the block into
+// its own DMA ring, the task touches no flash, and it lives from the first
+// sound to the reboot, beside both radios on the chip's own internal heap
+// (THE SRAM BUDGET, native/moy_play/moy_play.h).
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
@@ -146,7 +153,7 @@
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
-    X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0) \
+    X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, MOY_TASK_AUDIO_PSRAM) \
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \

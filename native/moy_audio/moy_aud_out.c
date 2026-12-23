@@ -485,7 +485,7 @@ static void feeder(void *arg) {
         i2s_channel_disable(s_tx);
     }
     s_task = NULL;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_AUDIO, NULL);
 }
 
 // A start that ends without a speaker, everything it made given back. For

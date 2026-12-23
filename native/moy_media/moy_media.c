@@ -2298,7 +2298,7 @@ int moy_media_open(int rate, int channels) {
 // under the board's floor is refused before anything is made, and the person
 // told, as the system, whichever client asked.
 static const char NO_SRAM[] = "Can't start the music: not enough memory";
-static const char NO_SRAM_WHY[] = "Close an app or stop a service, then play it again.";
+static const char NO_SRAM_WHY[] = "Close an app, or turn off Wi-Fi or Bluetooth, then play it again.";
 
 static bool s_sram_told;        // told once until a start passes again
 
@@ -2310,7 +2310,13 @@ static void sram_tell(void) {
 }
 
 static int sram_refused(void) {
-    if (moy_sram_fit(MOY_SRAM_AUDIO, moy_sram_free()) == MOY_PLAY_OK) {
+    uint32_t free_ = moy_sram_free();
+#if MOY_MEDIA_MIX
+    if (moy_aud_out_state(NULL) == MOY_AUD_OUT_RUNNING) {
+        free_ = moy_sram_spent(MOY_SRAM_AUDIO, free_);  // the speaker holds its row
+    }
+#endif
+    if (moy_sram_fit(MOY_SRAM_AUDIO, free_) == MOY_PLAY_OK) {
         s_sram_told = false;
         return 0;
     }

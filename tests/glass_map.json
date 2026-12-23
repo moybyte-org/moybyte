@@ -923,6 +923,8 @@
   {"test": "tests/glass/test_compiled.py::test_the_pause_card_shows_over_a_native_game", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_the_pause_card_shows_over_a_native_game"},
   {"test": "tests/glass/test_compiled.py::test_two_game_windows_both_show", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_two_game_windows_both_show"},
   {"test": "tests/glass/test_input.py::test_a_recording_gives_its_ring_back", "board": "cores3", "target": "glass:tests/glass/test_input.py::test_a_recording_gives_its_ring_back"},
-  {"test": "tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default"}
+  {"test": "tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default"},
+  {"test": "tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios", "board": "cores3", "target": "glass:tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios"},
+  {"test": "tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios", "board": "tdeck", "target": "glass:tests/glass/test_sram.py::test_music_and_a_service_start_beside_both_radios"}
  ]
 }
