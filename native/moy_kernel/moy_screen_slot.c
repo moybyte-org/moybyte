@@ -81,11 +81,28 @@ static void sized_in(slot_t *s, const uint8_t *from, const int16_t *g) {
         memset(px, 0, 2u * (size_t)s->w * (size_t)s->h);
         s->clear = 0;
     }
+    // Dot x is the frame's x * g[0] / g[4], reached by its steps: a division a
+    // dot is most of the time a 256x224 frame takes.
+    const int step = g[0] / g[4], part = g[0] % g[4];
+    int last = -1;
     for (int y = 0; y < g[5]; y++) {
-        const uint8_t *row = from + 2u * (size_t)(y * g[1] / g[5]) * (size_t)g[0];
+        int at = y * g[1] / g[5];
+        const uint8_t *in = from + 2u * (size_t)at * (size_t)g[0];
         uint16_t *d = px + (size_t)(g[3] + y) * (size_t)s->w + (size_t)g[2];
+        if (at == last) {
+            memcpy(d, d - s->w, 2u * (size_t)g[4]);
+            continue;
+        }
+        last = at;
+        int over = 0;
         for (int x = 0; x < g[4]; x++) {
-            memcpy(d + x, row + 2u * (size_t)(x * g[0] / g[4]), 2u);
+            memcpy(d + x, in, 2u);
+            in += 2 * step;
+            over += part;
+            if (over >= g[4]) {
+                over -= g[4];
+                in += 2;
+            }
         }
     }
 }
