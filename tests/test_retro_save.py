@@ -262,6 +262,18 @@ def test_memory_that_never_rests_is_written_every_few_seconds(con):
     assert 10 <= len(con.writes) <= 60 * 60 // CEILING + 1
 
 
+def test_memory_passing_through_what_the_file_holds_is_not_at_rest(con):
+    """A counter comes back to the byte the file holds each time it wraps: a
+    look that meets it there starts no new wait."""
+    run = con.run(ROM)
+
+    def counting(i):                    # the file's value at the ninth look alone
+        run.mem[1] = (i - (9 * CHECK - 1)) & 0xFF
+
+    run.frames(CEILING + CHECK, counting)
+    assert len(con.writes) == 1
+
+
 def test_an_interrupted_write_keeps_the_save_before_it(con):
     run = con.run(ROM)
     run.mem[0] = 1

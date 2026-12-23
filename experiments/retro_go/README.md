@@ -53,20 +53,21 @@ it follows a ROM that moved or was renamed and two ROMs of one name keep one
 each; its bytes are the memory as other emulators keep it (a Game Boy's
 clock after its RAM as VBA does, a GBA's cut to its backup chip's size).
 The memory is looked at every half second of play and written a second
-after a change came to rest, every five where it never rests; a write the
+after a change came to rest (in wasm within a quarter of a second), every
+five where it never rests; a write the
 storage refuses is said over the game ("Save not kept: storage is full")
 and tried again. A native module writes from a thread of its own, a copy
 the look took, and the console puts a native game's write on a card on the
 thread that made it (`native/moy_elf/moy_os.c`, THE WRITE OFF THE FRAME), so
 neither the emulator nor the console's frame waits for the bytes (a write to
-a board's internal flash is made in the frame); that thread looks while a paused game's emulator stands, and what is
-unwritten is written as the console closes the game. A save the storage
+a board's internal flash is made in the frame); that thread looks while a
+paused game's emulator stands, and what is unwritten is written as the console closes the game. A save the storage
 fails to read whole is said ("Save not read") and nothing of that run goes
 over it. A wasm module hears of no end but its own quit, Choose another
 game, which writes first (a compiled cart exports `_init`,
-`_update` and `_draw` alone), so a change made in the last second and a
-half before it is closed any other way or paused for good is lost there. The Game Boy's
-clock is its save's: a load moves it on by the time the console's clock has
+`_update` and `_draw` alone), so a change made in the last quarter of a
+second before it is closed any other way or paused for good is lost there.
+The Game Boy's clock is its save's: a load moves it on by the time the console's clock has
 run since the write, where the console's was set at both ends, and a wasm
 module's, whose clock is its run's own, goes on from where it stood. PC
 Engine keeps none: its core emulates a HuCard, which has no such memory. A

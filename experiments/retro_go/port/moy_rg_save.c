@@ -18,7 +18,10 @@
 // file holds, nor over a file that did not read whole. A native module writes
 // what is unwritten once more as it ends (atexit: the console's stop lets
 // main return, and its own quit runs atexit's functions too); a wasm module
-// hears of no end but its own quit, before which moy_rg_save_end writes.
+// hears of no end but its own quit, before which moy_rg_save_end writes, and
+// none of a page that closes, so it looks six times as often: a change is
+// written a quarter of a second after it came to rest at most, sooner than a
+// person who saw the game save opens the menu.
 //
 // THE WRITER. A native module's write is a thread's of its own, of a copy the
 // look took: the emulator goes on, and the console's frame too, whose task
@@ -54,10 +57,14 @@ static pthread_t g_writer;
 #define SAMPLES 16
 #define BLOCK 4096
 
+#ifdef __wasm__
+#define CHECK 5
+#else
 #define CHECK 30
+#endif
 #define SETTLE 2
-#define CEILING 10
-#define RETRY 20
+#define CEILING (300 / CHECK)
+#define RETRY (600 / CHECK)
 #define SAY_EVERY 6                     // failed writes between two notices
 #define NOTICE 300                      // the draws a notice stands for
 #define POLL_US 50000                   // the writer's wait between two looks for a job
@@ -230,7 +237,9 @@ static void look(int from) {
         g.quiet = h == g.seen ? g.quiet + 1 : 0;
         g.seen = h;
         if (g.seen == g.kept) {
-            g.waited = 0;
+            if (g.quiet > 0) {
+                g.waited = 0;           // at rest there: a counter passes through it
+            }
         } else if (from == ENDING) {
             put(from);
         } else if (g.retry > 0) {

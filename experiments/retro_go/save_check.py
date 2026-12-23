@@ -10,15 +10,15 @@ With no system it plays every one whose module is built.
 What a system must show, in order:
   killed      a run killed two and a half seconds in has its save, written
               by nothing but the game's memory having come to rest
-  unsettled   a change made a third of a second before a kill is the one
-              thing lost: the file is the last one that rested
+  unsettled   a change made a third of a second before a kill (a tenth for
+              a wasm module, which writes sooner) is the one thing lost: the
+              file is the last one that rested
   closed      a change made a third of a second before the console closes
-              the game is kept (a native module; a wasm one hears of no end)
+              the game is kept
   left        a change made a third of a second before the game is left by
               the pause card's Quit, by its Choose another game or by
               another cart opened over it is on the storage by the time the
               next cart opens, and the game opened again from there has it
-              (a wasm module hears only of the row, its own quit)
   same name   another ROM under the same file name starts its own save and
               leaves the first's alone
   moved       the first ROM, in another folder and under another name,
@@ -279,16 +279,16 @@ def check(system, wasm, keep):
         first = next(iter(con.files()))
         expect("its name", first.startswith("saves%2fsave.") and first.endswith(".sav"), True)
 
-        con.run(140, "kill", ["120:%s:4" % a])
+        con.run(140, "kill", ["%d:%s:4" % (134 if wasm else 120, a)])
         expect("unsettled", only()[0], counted(2))
 
         con.run(140, "clean", ["120:%s:4" % a])
-        count = 3 if wasm else 4
+        count = 4
         expect("closed", only()[0], counted(count))
 
         for way in LEAVES:
             con.run(170, way, ["150:%s:4" % a])
-            count += 2 - (wasm and way != "Choose another game")
+            count += 2
             expect("left by %s" % way, con.left[at], counted(count))
             count += 1                      # it counts as it boots
             expect("...and opened again", only()[0], counted(count))
@@ -342,7 +342,7 @@ def check_clock(wasm, keep):
         assert len(first) == 8192 + 48 and first[2] == 0, (len(first), first[2])
         s, m, h, d = struct.unpack("<4I", first[8192:8208])
         stamp, = struct.unpack("<Q", first[8232:8240])
-        assert (m, h, d) == (0, 0, 0) and 1 <= s <= 3, (s, m, h, d)
+        assert (m, h, d) == (0, 0, 0) and (0 if wasm else 1) <= s <= 3, (s, m, h, d)
         if not wasm:
             assert abs(stamp - time.time()) < 60, stamp
             time.sleep(3)

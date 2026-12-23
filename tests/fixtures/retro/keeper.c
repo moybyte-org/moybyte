@@ -10,6 +10,14 @@
 #include "moybyte/cart.h"
 #include "moy_rg.h"
 
+#ifdef __wasm__
+// moy_wasi.c's abort, which the port's Retro-Go modules show the log at.
+void moy_rg_halt(int32_t code) {
+    (void)code;
+    __builtin_trap();
+}
+#endif
+
 static uint8_t mem[32768];
 static int game;
 
