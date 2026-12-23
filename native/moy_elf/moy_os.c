@@ -1106,6 +1106,11 @@ static uint32_t *mutex_word(pthread_mutex_t *m) {
     return (uint32_t *)(void *)m;
 }
 
+// A module's mutex is a binary semaphore, given at its making: any thread may
+// give what another took, which is a module's one way to wait for a wake
+// (sdk/src/moycart.c's par lane holds two empty between calls). Never a FreeRTOS
+// mutex: that has an owner, an owner of any keeps every priority lent to it,
+// and a row's own lock lends one (moy_game_snd takes the audio feeder's).
 // The mutex `m` names, held for the row (mutex_let) so no destroy frees it
 // under a wait: its slot in *k.
 static sem_t_ *mutex_of(thr_t *t, pthread_mutex_t *m, bool make, int *k) {
@@ -1118,7 +1123,8 @@ static sem_t_ *mutex_of(thr_t *t, pthread_mutex_t *m, bool make, int *k) {
     if (h < 0 && make) {
         sem_t_ *s = moy_os_alloc(sizeof *s);
         if (s != NULL) {
-            moy_os_sem_init(s, true);
+            moy_os_sem_init(s, false);
+            moy_os_sem_give(s);
             h = moy_os_handle_new(t->p, H_MUTEX, s, -1);
             if (h < 0) {
                 moy_os_sem_fini(s);
