@@ -1,0 +1,10 @@
+{
+  "title": "Edge Native",
+  "id": "elf.edge",
+  "moybyte": {
+    "type": "command",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

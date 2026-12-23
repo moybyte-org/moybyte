@@ -23,7 +23,7 @@ if native_build.cc() is None:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "elf")
 NAMES = ("elf_hello", "elf_cat", "elf_probe", "elf_svc", "elf_nc", "elf_head", "elf_libc",
-         "elf_app", "elf_crypto")
+         "elf_app", "elf_crypto", "elf_edge")
 
 
 @pytest.fixture(scope="module")
@@ -441,6 +441,14 @@ def test_cat_through_pipes_redirections_and_files(term, tmp_path):
     assert (tmp_path / "files" / "Documents" / "b.txt").read_text() == "one\ntwo\n" * 3
     assert out(app, "elf.cat/cat missing.txt; echo status $?") == [
         "cat: missing.txt: No such file or directory", "status 1"]
+
+
+def test_tables_are_read_from_one_before_and_to_their_end(term):
+    """What the glass's run of the same fixture must print."""
+    _ws, app = term
+    assert out(app, "elf.edge/edge") == [
+        "zeroed 0 0", "filled 0 0", "fixed 0 0", "names 0 0",
+        "ad1r1p1bd2r2p2cd3r3p3dd4r4p4ed5r5p5"]
 
 
 def test_files_are_made_written_listed_moved_and_removed(term, tmp_path):

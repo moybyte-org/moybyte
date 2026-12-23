@@ -28,10 +28,36 @@ S3 (the elf_loader spike, 2026-11-07, branch elfspike):
    line, a stack's return address with them: core 0 jumped into its ISR
    stack and panicked on an illegal instruction (the P4's U-mode sweep,
    2026-11-28 and 2026-11-30).
+7. On the S3, whose code and data are two blocks, the data sections keep the
+   spacing they were linked at, on each side of .text, and an address is
+   mapped by its place among them, a gap and one past the end included. They
+   were packed one after another and an address mapped by the section it lay
+   in; but a compiler forms addresses outside the object they are for: a
+   table's &tab[-1] at the start of .bss was mapped with .data and read
+   .rodata (Retro's list of ROMs, 2026-12-23), or failed the load where it
+   lay in no section, and the end of .rodata's last table was mapped with the
+   literal pool, which moves with .text
+   (tests/test_elf_loader_place.py). An address before .rodata is .text's
+   end and cannot be told from one: tools/elf_cart.py's before_rodata.
 
+diff -ru a/include/private/elf_types.h b/include/private/elf_types.h
+--- a/include/private/elf_types.h	2026-12-23 05:54:34.644404122 +0000
++++ b/include/private/elf_types.h	2026-12-23 05:54:34.651404217 +0000
+@@ -254,6 +254,11 @@
+     unsigned char   *ptext;             /*!< instruction buffer pointer */
+     size_t           text_alloc_size;   /*!< executable allocation including PLT literals */
+     unsigned char   *pdata;             /*!< data buffer pointer */
++    struct {
++        uint32_t     v_addr;            /*!< the lowest address of its sections, as linked */
++        uint32_t     size;              /*!< from there to the end of its last section */
++        uintptr_t    addr;              /*!< where v_addr sits in pdata */
++    } data_run[2];                      /*!< the data sections below .text and above it */
+ #else
+     unsigned char   *psegment;          /*!< segment buffer pointer */
+     uint32_t         svaddr;            /*!< start virtual address of segment */
 diff -ru a/src/arch/esp_elf_riscv.c b/src/arch/esp_elf_riscv.c
---- a/src/arch/esp_elf_riscv.c	1980-01-01 00:00:00.000000000 +0100
-+++ b/src/arch/esp_elf_riscv.c	2026-11-08 08:31:11.053089892 +0100
+--- a/src/arch/esp_elf_riscv.c	2026-12-23 05:54:34.639404053 +0000
++++ b/src/arch/esp_elf_riscv.c	2026-12-23 05:54:34.651404217 +0000
 @@ -85,6 +85,12 @@
  
      assert(elf && rela);
@@ -46,8 +72,8 @@ diff -ru a/src/arch/esp_elf_riscv.c b/src/arch/esp_elf_riscv.c
              elf->segment_size < sizeof(*where) ||
              rela->offset - elf->svaddr > elf->segment_size - sizeof(*where) ||
 diff -ru a/src/arch/esp_elf_xtensa.c b/src/arch/esp_elf_xtensa.c
---- a/src/arch/esp_elf_xtensa.c	1980-01-01 00:00:00.000000000 +0100
-+++ b/src/arch/esp_elf_xtensa.c	2026-11-08 08:31:11.053089892 +0100
+--- a/src/arch/esp_elf_xtensa.c	2026-12-23 05:54:34.639404053 +0000
++++ b/src/arch/esp_elf_xtensa.c	2026-12-23 05:54:34.652404230 +0000
 @@ -80,6 +80,12 @@
  
      assert(elf && rela);
@@ -81,8 +107,8 @@ diff -ru a/src/arch/esp_elf_xtensa.c b/src/arch/esp_elf_xtensa.c
          *where = elf_remap_text(elf, val);
  #else
 diff -ru a/src/esp_elf_adapter.c b/src/esp_elf_adapter.c
---- a/src/esp_elf_adapter.c	1980-01-01 00:00:00.000000000 +0100
-+++ b/src/esp_elf_adapter.c	2026-11-30 21:00:00.000000000 +0100
+--- a/src/esp_elf_adapter.c	2026-12-23 05:54:34.638404040 +0000
++++ b/src/esp_elf_adapter.c	2026-12-23 05:54:34.652404230 +0000
 @@ -17,7 +17,9 @@
  #include "esp32s31/rom/cache.h"
  #include "soc/cache_reg.h"
@@ -144,8 +170,8 @@ diff -ru a/src/esp_elf_adapter.c b/src/esp_elf_adapter.c
      extern void Cache_WriteBack_All(void);
      Cache_WriteBack_All();
 diff -ru a/src/esp_elf.c b/src/esp_elf.c
---- a/src/esp_elf.c	1980-01-01 00:00:00.000000000 +0100
-+++ b/src/esp_elf.c	2026-11-08 08:31:04.039957886 +0100
+--- a/src/esp_elf.c	2026-12-23 05:54:34.638404040 +0000
++++ b/src/esp_elf.c	2026-12-23 05:54:34.652404230 +0000
 @@ -18,10 +18,6 @@
  #include "esp_elf.h"
  #include "soc/soc_caps.h"
@@ -189,7 +215,100 @@ diff -ru a/src/esp_elf.c b/src/esp_elf.c
                  elf->sec[ELF_SEC_TEXT].offset  = shdr[i].offset;
  
                  ESP_LOGD(TAG, ".text   offset is 0x%lx size is 0x%x",
-@@ -717,9 +718,8 @@
+@@ -442,12 +443,35 @@
+         return -ENOMEM;
+     }
+ 
++    /* The data sections keep the spacing they were linked at, on each side of
++     * .text: a relocation names an address and not its section, and a compiler
++     * forms addresses outside the object they are for (&tab[-1] of a loop that
++     * counts from 1, &tab[N] of its end), which may be the next section's or
++     * no section's. */
+     uint64_t data_size = 0;
+-    for (size_t j = 0; j < sizeof(data_sections) / sizeof(data_sections[0]); j++) {
+-        uint32_t i = data_sections[j];
+-        if (elf->sec[i].size) {
+-            data_size += elf->sec[i].size;
+-            data_size += sec_align[i] - 1;
++    uint32_t run_align[2] = {1, 1};
++    for (int run = 0; run < 2; run++) {
++        uint64_t lo = UINT64_MAX;
++        uint64_t hi = 0;
++        for (size_t j = 0; j < sizeof(data_sections) / sizeof(data_sections[0]); j++) {
++            const esp_elf_sec_t *sec = &elf->sec[data_sections[j]];
++            if (!sec->size || (sec->v_addr > elf->sec[ELF_SEC_TEXT].v_addr) != run) {
++                continue;
++            }
++            lo = sec->v_addr < lo ? sec->v_addr : lo;
++            hi = (uint64_t)sec->v_addr + sec->size > hi ? (uint64_t)sec->v_addr + sec->size : hi;
++            if (sec_align[data_sections[j]] > run_align[run]) {
++                run_align[run] = sec_align[data_sections[j]];
++            }
++        }
++        if (hi > UINT32_MAX) {
++            hi = 0;
++            data_size = UINT64_MAX;
++        }
++        elf->data_run[run].v_addr = hi ? (uint32_t)lo : 0;
++        elf->data_run[run].size = hi ? (uint32_t)(hi - lo) : 0;
++        if (hi) {
++            data_size += hi - lo + run_align[run] - 1;
+         }
+     }
+     if (data_size > UINT32_MAX) {
+@@ -520,38 +544,29 @@
+      */
+ 
+     if (size) {
+-        uint8_t *pdata = elf->pdata;
+-        uint32_t remaining = size;
+-        memset(pdata, 0, size);
++        uintptr_t at = (uintptr_t)elf->pdata;
++        memset(elf->pdata, 0, size);
++        for (int run = 0; run < 2; run++) {
++            at += (elf->data_run[run].v_addr - at) & (run_align[run] - 1);
++            elf->data_run[run].addr = at;
++            at += elf->data_run[run].size;
++        }
+ 
+         for (size_t i = 0; i < sizeof(data_sections) / sizeof(data_sections[0]); i++) {
+             uint32_t sec = data_sections[i];
+-            uint32_t sec_size = elf->sec[sec].size;
+-            if (!sec_size) {
++            if (!elf->sec[sec].size) {
+                 continue;
+             }
+-
+-            uint32_t padding = (uint32_t)(-(uintptr_t)pdata) & (sec_align[sec] - 1);
+-            if (padding > remaining || sec_size > remaining - padding) {
+-                ESP_LOGE(TAG, "Section %" PRIu32 " exceeds allocated data buffer", sec);
+-                esp_elf_free(elf->pdata);
+-                esp_elf_free(elf->ptext);
+-                elf->pdata = NULL;
+-                elf->ptext = NULL;
+-                return -EOVERFLOW;
+-            }
+-
+-            pdata += padding;
+-            remaining -= padding;
+-            elf->sec[sec].addr = (uintptr_t)pdata;
++            int run = elf->sec[sec].v_addr > elf->sec[ELF_SEC_TEXT].v_addr;
++            elf->sec[sec].addr = elf->data_run[run].addr
++                                 + (elf->sec[sec].v_addr - elf->data_run[run].v_addr);
+             if (sec != ELF_SEC_BSS) {
+-                ret = elf_source_read(src, elf->sec[sec].offset, pdata, sec_size);
++                ret = elf_source_read(src, elf->sec[sec].offset, (void *)elf->sec[sec].addr,
++                                      elf->sec[sec].size);
+                 if (ret) {
+                     goto err_free_text_data;
+                 }
+             }
+-            pdata += sec_size;
+-            remaining -= sec_size;
+         }
+     }
+ 
+@@ -717,9 +732,8 @@
  
      esp_elf_free(phdr);
  
@@ -201,9 +320,35 @@ diff -ru a/src/esp_elf.c b/src/esp_elf.c
  
      elf->entry = esp_elf_is_entryless_shared_object(ehdr) ? NULL :
                   (void *)(elf->psegment + (ehdr->entry - vaddr_s));
+@@ -769,11 +783,20 @@
+         return 0;
+     }
+ #if CONFIG_ELF_LOADER_BUS_ADDRESS_MIRROR
+-    for (int i = 0; i < ELF_SECS; i++) {
+-        if (elf->sec[i].addr && sym >= elf->sec[i].v_addr &&
+-                sym - elf->sec[i].v_addr < elf->sec[i].size) {
+-            return sym - elf->sec[i].v_addr + elf->sec[i].addr;
+-        }
++    /* .text, else the run of data on the address's side of it, from .text's
++     * end to one past the run's: a gap below the first section is where an
++     * address before its first table lies, and the literal pool (.got.loc),
++     * which moved with .text, is named by nothing but its own loads, so an
++     * address there is the end of the .rodata below it. */
++    const esp_elf_sec_t *text = &elf->sec[ELF_SEC_TEXT];
++    if (text->addr && sym >= text->v_addr && sym - text->v_addr < text->size) {
++        return sym - text->v_addr + text->addr;
++    }
++    const int above = sym > text->v_addr;
++    const uint32_t lo = elf->data_run[above].v_addr;
++    if (elf->data_run[above].size && (above || sym >= lo) &&
++            (sym < lo || sym - lo <= elf->data_run[above].size)) {
++        return elf->data_run[above].addr + sym - lo;
+     }
+ #else
+     if (elf->psegment && sym >= elf->svaddr &&
 diff -ru a/src/esp_elf_validate.c b/src/esp_elf_validate.c
---- a/src/esp_elf_validate.c	1980-01-01 00:00:00.000000000 +0100
-+++ b/src/esp_elf_validate.c	2026-11-08 08:34:36.581933440 +0100
+--- a/src/esp_elf_validate.c	2026-12-23 05:54:34.638404040 +0000
++++ b/src/esp_elf_validate.c	2026-12-23 05:54:34.652404230 +0000
 @@ -14,6 +14,7 @@
  #include "private/elf_types.h"
  #include "private/elf_lifecycle.h"
