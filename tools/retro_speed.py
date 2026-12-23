@@ -24,7 +24,8 @@ the module runs from its copy in PSRAM.
 A system's game is retro_bench.BENCH's homebrew, after those `--games` names:
 a JSON object {system: [game, ...]}, a game {"rom": path, "kind": what it is,
 in words, "press": [[second, button], ...], "hold": [button, ...], "from": the
-second play has begun by, "psram": true for the PSRAM too}. A second is one of
+second play has begun by, "psram": true for the PSRAM too, "apart": true to be
+opened anew for each window, one that is lost before two}. A second is one of
 the game's own, 60 frames as the module's lines count them, so the presses
 fall on the same pictures on a board that plays it slowly. A figure names the
 game by `kind` alone, so a file of one's own games is kept out of the
@@ -63,6 +64,8 @@ SLOWEST = 0.1                           # of a game's own speed: one below it ha
 START_S = 25.0                          # ...which no game's loading reaches: a disc's is silent
 OPEN_S = 60.0                           # a disc's start from a card is slow
 
+PRESS_S = 0.1                           # a menu repeats a button held a third of a second
+
 # The presses that take each homebrew into play, by the game's own seconds.
 PRESS = {
     "gbc": [[6, "run"], [9, "down"], [11, "a"], [14, "a"], [17, "a"], [20, "a"]],
@@ -71,6 +74,7 @@ PRESS = {
     "gba": [[5, "run"], [8, "down"], [10, "a"], [13, "a"], [16, "a"], [19, "a"]],
     "gen": [[5, "run"], [8, "run"]],
 }
+APART = ("nes",)                        # its cities fall in a minute with nobody at the pad
 
 _LINE = re.compile(r"\b(gbc|nes|sms|pce|gba|gen|ps1): (\d+) frames, (\d+) drawn in (\d+) ms")
 
@@ -94,8 +98,9 @@ def speed(log, system):
 
 
 def games(path=None):
-    """{system: [{rom, kind, press, hold, from, psram}, ...]}: `path`'s games,
-    then the bench's homebrew."""
+    """{system: [{rom, kind, press, hold, from, psram, apart}, ...]}: `path`'s
+    games, then the bench's homebrew."""
+    plain = {"press": [], "hold": [], "from": 0, "psram": False, "apart": False}
     out = {e["system"]: [] for e in retro_bench.BENCH}
     if path:
         with open(path) as f:
@@ -105,13 +110,12 @@ def games(path=None):
                 for g in own:
                     if not g.get("kind"):
                         raise SystemExit("%s: %s has no `kind` to name it by" % (path, system))
-                    out[system].append(dict({"press": [], "hold": [], "from": 0, "psram": False},
-                                            **dict(g, rom=os.path.expanduser(g["rom"]), own=True)))
+                    out[system].append(dict(plain, **dict(
+                        g, rom=os.path.expanduser(g["rom"]), own=True)))
     for e in retro_bench.BENCH:
-        out[e["system"]].append({
-            "rom": os.path.join(retro_bench.ROMS, e["rom"]), "kind": "homebrew: " + e["rom"],
-            "press": PRESS.get(e["system"], []), "hold": [], "from": 0, "psram": False,
-            "own": False})
+        out[e["system"]].append(dict(
+            plain, rom=os.path.join(retro_bench.ROMS, e["rom"]), kind="homebrew: " + e["rom"],
+            press=PRESS.get(e["system"], []), apart=e["system"] in APART, own=False))
     return out
 
 
@@ -296,7 +300,26 @@ class Board:
             self.b.drain(min(0.5, max(0.05, at - clock.now())))
             clock.hear(self.log())
 
+    def press(self, button):
+        for down in (True, False):
+            self.b.pyexec("ws.input.source('perf').set_button(%r, %s)" % (button, down), strict=True)
+            self.b.drain(PRESS_S)
+
     def play(self, system, game, item, runs, secs, shot=None):
+        """`runs` windows of one play, or one of each of `runs` plays where
+        the game is played `apart`."""
+        if not game["apart"]:
+            return self.play_once(system, game, item, runs, secs, shot)
+        rec = None
+        for _ in range(runs):
+            one = self.play_once(system, game, item, 1, secs, shot)
+            one["runs"] = (rec["runs"] if rec else []) + one["runs"]
+            rec = one
+            if "error" in rec:
+                break
+        return rec
+
+    def play_once(self, system, game, item, runs, secs, shot):
         """The game at `item` in the files opened with no save, played and
         left; one record of what it did."""
         b = self.b
@@ -311,8 +334,7 @@ class Board:
             t0, clock, at = time.monotonic(), Clock(system), 0
             for at, button in sorted(game["press"]):
                 self.wait_game(clock, at)
-                import p4_perf
-                p4_perf.press(b, button)
+                self.press(button)
             for button in game["hold"]:
                 b.pyexec("ws.input.source('perf').set_button(%r, True)" % button, strict=True)
                 held.append(button)

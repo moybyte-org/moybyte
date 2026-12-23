@@ -46,7 +46,8 @@ def test_a_game_of_ones_own_is_named_by_its_kind(tmp_path):
     assert one["kind"] == "a platformer" and one["hold"] == ["right"] and not one["psram"]
     assert two["from"] == 90 and two["psram"] and two["own"]
     assert last["kind"].startswith("homebrew: ") and not last["own"]
-    assert [g["kind"] for g in got["gbc"]] == ["homebrew: ucity.gbc"]
+    assert [(g["kind"], g["apart"]) for g in got["gbc"]] == [("homebrew: ucity.gbc", False)]
+    assert got["nes"][0]["apart"]
     assert rs.name_of(one["rom"]) == "speed.gen" and rs.kept_name(one["rom"]) == "Some Name.gen"
     own.write_text('{"gen": [{"rom": "/x/Some Name.md"}]}')
     with pytest.raises(SystemExit, match="kind"):
@@ -140,7 +141,8 @@ def board(monkeypatch):
     return make
 
 
-GAME = {"rom": "/x/a.gbc", "kind": "a city builder", "press": [], "hold": ["right"], "from": 0}
+GAME = {"rom": "/x/a.gbc", "kind": "a city builder", "press": [], "hold": ["right"], "from": 0,
+        "apart": False}
 ITEM = "Roms/RetroSpeed/speed.gbc"
 
 
@@ -167,6 +169,13 @@ def test_presses_and_play_come_by_the_games_own_seconds(board, line):
     slow = line / 5.0
     assert len(down) == 3
     assert down[0] == pytest.approx(12 * slow, abs=1.5) and down[1] == pytest.approx(30 * slow, abs=1.5)
+
+
+def test_a_game_played_apart_is_opened_for_each_window(board):
+    bd = board()
+    rec = bd.play("gbc", dict(GAME, press=[[12, "run"]], apart=True), ITEM, 2, 40.0)
+    assert "error" not in rec and len(rec["runs"]) == 2
+    assert sum("'run', True" in src for src in bd.b.held) == 2
 
 
 def test_a_game_that_does_not_run_is_given_up_on(board):
