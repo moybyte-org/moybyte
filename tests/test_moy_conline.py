@@ -48,6 +48,10 @@ STUBS = {
     "esp_private/cache_utils.h": "#pragma once\n#include <stdbool.h>\n"
                                  "static inline bool spi_flash_cache_enabled(void) { return true; }\n",
     "py/mphal.h": "#pragma once\n#include <stddef.h>\ntypedef size_t mp_uint_t;\n",
+    "py/runtime.h": "#pragma once\n#define MICROPY_PY_STRING_TX_GIL_THRESHOLD (20)\n",
+    "py/mpthread.h": "#pragma once\nvoid gil_exit(void);\nvoid gil_enter(void);\n"
+                     "#define MP_THREAD_GIL_EXIT() gil_exit()\n#define MP_THREAD_GIL_ENTER() gil_enter()\n",
+    "extmod/misc.h": "#pragma once\n#define mp_os_dupterm_tx_strn(s, n) (-1)\n",
 }
 
 HARNESS = r"""
@@ -68,8 +72,16 @@ void esp_rom_install_channel_putc(int ch, void (*p)(char)) { if (ch == 1) rom = 
 vprintf_like_t esp_log_set_vprintf(vprintf_like_t f) { vprintf_like_t o = log_hook; log_hook = f; return o; }
 void esp_rom_delay_us(unsigned us) { (void)us; }
 void vTaskDelay(int t) { (void)t; }
-mp_uint_t __real_mp_hal_stdout_tx_strn(const char *s, size_t n) {
-    memcpy(wire_buf + wire_n, s, n); wire_n += n; return n;
+// The GIL: held by whoever runs Python, let go around a long write alone, and
+// never taken by a writer that has the wire.
+static int gil = 1, in_wire, taken_in_wire, wrote_without;
+void gil_exit(void) { gil--; taken_in_wire += in_wire; }
+void gil_enter(void) { gil++; taken_in_wire += in_wire; }
+size_t moy_k_wire(const char *s, size_t n) {
+    in_wire = 1; wrote_without += gil == 0;
+    memcpy(wire_buf + wire_n, s, n); wire_n += n;
+    in_wire = 0;
+    return n;
 }
 mp_uint_t __wrap_mp_hal_stdout_tx_strn(const char *str, size_t len);
 
@@ -91,6 +103,15 @@ static void expect(const char *what, const char *want) {
 int main(void) {
     moy_conline_init();
     if (rom == NULL || log_hook == NULL) { printf("FAIL hooks\n"); return 1; }
+
+    // THE GIL: a long write has the wire without it, a short one keeps it.
+    say("short\n");
+    say("a line that is longer than the threshold\n");
+    if (wrote_without != 1 || taken_in_wire != 0 || gil != 1) {
+        printf("FAIL the GIL: %d %d %d\n", wrote_without, taken_in_wire, gil);
+        fails++;
+    }
+    wire_n = 0;
 
     // A ROM line between a reply's text and its newline waits for the newline.
     say("PY None");

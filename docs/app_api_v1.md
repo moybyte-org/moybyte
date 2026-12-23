@@ -1415,8 +1415,8 @@ Esc, Ctrl or brackets: a hint or a shortcut naming those does not exist
 there.
 
 **A finger's rows come by themselves.** On a board whose tap floor stands
-(the Guition S3's 3.5-inch glass), a list row and an info, link, toggle,
-slider, seg or tabs row are 36 px tall and a bubble takes larger pads and
+(the Guition S3's 3.5-inch glass), a list row, a menu's row and an info,
+link, toggle, slider, seg or tabs row are 36 px tall and a bubble takes larger pads and
 faces; the app's code is the same on every board (`docs/history/ui_api_2026-10.md`,
 the tap floor).
 
@@ -1883,6 +1883,16 @@ dropped. A program holds 16 timers and alarms at once
 to a WASI or C program, as a short buffer reads; an OSError in Python, an
 error in Lua). Each is its process's, and the process's end cancels what it
 left.
+
+A Python cart's own `machine.Timer` and `machine.Pin.irq` are the port's, not
+the kernel's; those whose callback is a function, a method, a lambda, a
+closure or an object's `__call__` written in the cart or in a module of its
+folder end as the run closes (`Player._close_irqs`). One the console cannot
+tell for the cart's goes on: a built-in, or a function or class of another
+module. A
+`_thread` is not ended either: it stops with a `NameError` on the serial line
+at the first global it looks up, and one that looks up none runs until the
+console restarts.
 
 ```python
 import moybyte, time

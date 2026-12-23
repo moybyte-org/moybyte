@@ -269,7 +269,7 @@ NEW_LUA_SRC = (
     "\n"
     "function _init()\n"
     "  stars()\n"
-    "  add_actor('dot', 0, W // 2, H // 2)\n"
+    "  add_actor('dot', 0, 4, H // 2)\n"
     "end\n"
     "\n"
     "function _update(dt)\n"

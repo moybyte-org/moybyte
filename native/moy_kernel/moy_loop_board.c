@@ -160,7 +160,7 @@ static void f_threads(void) {
     uint32_t now = b_ms();
     if (now - asked >= PY_THREADS_MS) {
         asked = now;
-        any = xTaskGetHandle("mp_thread") != NULL;
+        any = moy_kernel_py_threads();
     }
     if (!any) {
         return;

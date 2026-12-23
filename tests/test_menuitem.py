@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from chrome import finger_px
 from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart
 
 _DT = 1 / 30
@@ -168,9 +169,13 @@ def test_the_card_is_as_tall_as_it_is_reckoned_and_lies_on_its_glass(tmp_path, g
         x, y, w, h = card._host.box("Pause")
         assert h == card.card_h(len(card.rows)), (h, card.rows)
         sx, sy, sw, sh = card.surface()
-        top = sy + (ws.layout.cy if card.shows_bar() else 0)
+        top = max(sy, ws.layout.cy) if card.shows_bar() else sy
         # the card's edge may tuck under the bar; its title row may not
         assert y + h <= sy + sh and y + 9 * ws.layout.fs >= top - 9 * ws.layout.fs, (y, h, top)
+        # each row a finger's size at least on a glass whose diagonal is told
+        least = finger_px(*ws.panel_wh, ws.panel_diagonal_in)
+        small = [(r, card._host.box(r)[3]) for r in card.rows if card._host.box(r)[3] < least]
+        assert not small, (small, least)
 
     lies()
     if card._more:

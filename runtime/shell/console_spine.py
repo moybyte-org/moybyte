@@ -256,7 +256,7 @@ class Spine:
             ws.pause.stop()          # a cart this console cannot run: its card over
             return                     # the screen it was opened from
         ws.crash_popup = None        # a clean launch retires any stale popup
-        ws.pause.dismiss()           # ...and a stop card a run left
+        ws.pause.dismiss()           # ...and a card left up
         kind = self._caller_kind(caller)
         ws.returns.run(kind)
         # #178: the caller already says WHY this run is starting, so the windowed
@@ -303,7 +303,6 @@ class Spine:
         # (see Player.release_world's docstring for the measured mechanism).
         ws = self.ws
         ws.run.player.release_world()
-        ws.pause.dismiss()           # a stop card goes with its run
         ran = ws._script_return
         if ran is not None:
             # A script an editor handle ran: back into the cart that ran it,
@@ -358,7 +357,6 @@ class Spine:
         main = cart_modules.main_of(ws.run.project.cart, ws.carts.all)
         if main is not None:
             ws.run.player.release_world()
-            ws.pause.dismiss()
             ws.open(main)
             if ws.run.project.cart is main:
                 return
