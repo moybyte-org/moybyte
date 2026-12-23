@@ -3282,6 +3282,8 @@ def two_games_both_show(board, board_dir):
     front leaves it. Returns {placing: (the front's draws a second, the back's)}."""
     _two_games_push(board, board_dir)
     rates = {}
+    fps_was = board.pyval("bool(ws.show_fps)", strict=True)
+    board.pyexec("ws.show_fps = False", strict=True)       # its chip is drawn in the game
     try:
         for title, _ in _TWO_GAMES:
             assert board.pyexec("ws.open([c for c in ws.carts.all if c['title'] == %r][0])"
@@ -3332,6 +3334,7 @@ def two_games_both_show(board, board_dir):
     finally:
         board.leave_cart()
         board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]")
+        board.pyexec("ws.show_fps = %r" % fps_was)
     return rates
 
 
