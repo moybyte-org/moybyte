@@ -859,6 +859,24 @@ def test_the_parsers():
     assert os.path.getsize(TONE) == len(MP3)
 
 
+def test_a_runs_end_wants_the_poll_that_takes_it_out_of_the_running_set(media):
+    """On a board nothing else asks for the poll when music ends (THE VM'S
+    WAKE): rows left in are each counted as holding their memory, and after a
+    few dozen songs no game fits beside music that is long over."""
+    from runtime import scheduler as S
+    pid = L.spawn("t.many")
+    for _ in range(3):
+        moy_evq.wanted(0xff)
+        _as(pid, lambda: moybyte.media.play(str(TONE)))
+        run = N.pid()
+        S.SCHED.figures()
+        assert run in [p for p, _n in S.SCHED.holding()]
+        _as(pid, moybyte.media.stop)
+        S.SCHED.woken()
+        assert run not in [p for p, _n in S.SCHED.holding()]
+        assert run not in S.SCHED.procs or S.SCHED.procs[run].state == S.EXITED
+
+
 def test_the_run_is_on_demand_and_plays_on_through_a_vm_stop(media, tmp_path):
     """The service holds nothing before a client's first command, plays on
     while the VM is down (the face's state gone with the heap, the frame's

@@ -24,6 +24,8 @@
 #include "moy_loop.h"
 #pragma weak moy_loop_job
 #pragma weak moy_loop_job_drop
+#include "moy_evq.h"
+#pragma weak moy_evq_want
 // The kernel's notification queue (moy_notes.h); weak, for an image without it.
 #pragma weak moy_notes_system
 
@@ -2572,6 +2574,9 @@ static void reap(media_t *m) {
     s_end.client = m->client;
     s_end.state = m->ending ? m->end_state : MOY_MEDIA_IDLE;
     s_end.err = m->ending ? m->end_err : 0;
+    if (moy_evq_want != NULL) {
+        moy_evq_want(MOY_EVQ_WANT_POLL);    // the console's row for it is the poll's to end
+    }
     keys_close(m);
     conn_close(m);
     file_close(m, 0);
