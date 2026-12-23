@@ -1,4 +1,25 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   ToolError        what stops a build, said in one line
+#   toolchain        a chip's compiler, archiver and strip
+#   available        whether a chip's toolchain is here
+#   module_name      `main.<chip>.elf`
+#   module_flags     the flags a module's own C is compiled with
+#   includes         the SDK's include paths
+#   libmoyos         the SDK's runtime and its stubs, built once per chip
+#   moycart          the adapter a compiled cart links
+#   pure_libc        the toolchain's C library members that call no OS
+#   libs             what every module links, in order
+#   is_cart          whether a manifest is a compiled cart's
+#   build_module     C sources into one signed module
+#   before_rodata    room in front of constants read from below their start
+#   xtensa_xip       the link of a big S3 module that runs in place
+#   external_cas     the atomics an S3 module may not hold in PSRAM
+#   finish           strip, check and sign a linked module
+#   keep_symbols     the unstripped twin a core dump is read with
+#   service_entry    the service a manifest names
+#   build            a cart folder into a `.moy` with its modules
+#   sdk              the flags another build takes
 """Build a native (ELF) cart: its C, compiled once per chip against the OS
 table, into a `.moy` a console runs (docs/os_2026-11/tiers.md section 1,
 sdk/README.md).
