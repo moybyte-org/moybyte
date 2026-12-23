@@ -1387,8 +1387,10 @@ class MusicEditorUI(_Music):
         """A press on the handheld's lanes: a slot picked; on the slot
         picked, let go, its notes (a silent one: the sound picker); the
         dashed column, a row; a vertical swipe turns their page; a "menu"
-        press (a right click, a long press) the slot's menu. Every other
-        part's: `_Music.press`."""
+        press (a right click, a long press) the slot's menu. A press lands
+        within the page's paint, whose frame clears the dirty mark after
+        it, so a menu or a view it opens asks for the next frame
+        (`request_frame`). Every other part's: `_Music.press`."""
         if not part.startswith("lanes:"):
             _Music.press(self, part, kind, x, y, extend)
             return
@@ -1402,6 +1404,7 @@ class MusicEditorUI(_Music):
                 me.select_slot(arg[0], arg[1])
                 self.open_menu(self._pointer_at())
                 self.done()
+                self.ws.request_frame()
             return
         if kind != "down" and self._paged(part, kind, x, y):
             return
@@ -1415,6 +1418,7 @@ class MusicEditorUI(_Music):
             else:
                 self.set_view("notes")
             self.done()
+            self.ws.request_frame()
             return
         if kind != "down":
             return

@@ -417,18 +417,26 @@ def _click(drv, x, y):
         drv.frame(DT)
 
 
+def _glass_moves(ws, drv, x, y):
+    """A click, and whether the glass changed with it: a press lands within
+    the page's paint, so what it does must still reach the glass."""
+    was = bytes(ws.glass_canvas._buf)
+    _click(drv, x, y)
+    return bytes(ws.glass_canvas._buf) != was
+
+
 def test_a_tap_on_a_slot_picks_it_and_again_opens_its_notes(lanes):
     ws, drv, mu, me = lanes
     x, y = _on(mu.page, _lanes_node(mu), _hit(mu.view, mu._lanes_key, "slot", (2, 1)))
-    _click(drv, x, y)
+    assert _glass_moves(ws, drv, x, y), "the slot picked shows"
     assert (me.slot, me.lane) == (2, 1) and mu.s.mode == "song"
-    _click(drv, x, y)
+    assert _glass_moves(ws, drv, x, y), "its notes show"
     assert mu.s.mode == "notes"
     mu.act("to_song")
     drv.frame(DT)
     x, y = _on(mu.page, _lanes_node(mu), _hit(mu.view, mu._lanes_key, "slot", (3, 3)))
     _click(drv, x, y)
-    _click(drv, x, y)
+    assert _glass_moves(ws, drv, x, y), "the picker shows"
     assert _menu(ws)[0] == "newin", "a silent slot tapped again: the picker"
     ws.sysmenu.close()
     n = me.slot_count()
