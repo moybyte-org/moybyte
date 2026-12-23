@@ -331,6 +331,9 @@ int moy_store_card_held(void);
 // The internal volume (moy_kvfs.c): mounted for a new VM, and its state.
 bool moy_kvol_vm_mount(void);
 void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize);
+// Whether the calling task may write the internal flash (moy_kvfs.c, A WRITE
+// NEEDS AN INTERNAL STACK).
+int moy_kvfs_writes_here(void);
 
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The littlefs a mounted internal volume object holds (moy_kvfs.c), or NULL.

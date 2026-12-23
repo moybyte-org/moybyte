@@ -117,7 +117,6 @@ static void give(void) {
 
 // -- the writer's task (moy_vol.h) ------------------------------------------------
 
-int moy_kvfs_writes_here(void);
 #pragma weak moy_kvfs_writes_here
 int moy_vmq_hop_for(uint32_t pid, void (*fn)(void *), void *arg, uint32_t ms, const int *quit);
 #pragma weak moy_vmq_hop_for
