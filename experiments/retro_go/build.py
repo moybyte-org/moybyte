@@ -294,7 +294,7 @@ BENCH = []     # --bench: a Super Nintendo module plays a script and logs a fram
 # core, under port/faust/snes.c as its frontend, with no Retro-Go code in it.
 FAUST = os.path.join(HERE, ".faust", "mednafen")
 FAUST_CORE = ["apu.cpp", "cart.cpp", "cpu.cpp", "input.cpp", "ppu.cpp", "ppu_mt.cpp", "ppu_mtrender.cpp", "snes.cpp"] + [
-    "cart/" + f for f in ("cx4.cpp", "dsp1.cpp", "dsp2.cpp", "sa1.cpp", "sa1cpu.cpp", "sdd1.cpp", "superfx.cpp")]
+    "cart/" + f for f in ("cx4.cpp", "dsp1.cpp", "dsp2.cpp", "sdd1.cpp")]
 
 
 def snes_sources(chip):

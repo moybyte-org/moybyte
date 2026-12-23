@@ -1,3 +1,159 @@
+diff --git a/mednafen/snes_faust/Core65816.h b/mednafen/snes_faust/Core65816.h
+index 79305f4..7a34c76 100644
+--- a/mednafen/snes_faust/Core65816.h
++++ b/mednafen/snes_faust/Core65816.h
+@@ -159,6 +159,9 @@ class Core65816
+ 
+  uint16 VecRead(uint32 addr);
+  uint8 OpRead(uint32 addr);
++ uint16 OpRead16(void);
++ void Again(void);
++ void Round(void);
+ 
+  template<typename T> void SetZN(const T arg);
+  template<typename T> void Push(T arg);
+diff --git a/mednafen/snes_faust/Core65816.inc b/mednafen/snes_faust/Core65816.inc
+index 59ff2b7..b2f2486 100644
+--- a/mednafen/snes_faust/Core65816.inc
++++ b/mednafen/snes_faust/Core65816.inc
+@@ -449,10 +449,7 @@ INLINE uint32 Core65816::GetEA_AB(void)
+ {
+  uint32 ea = DBRSL16;
+ 
+- ea |= OpRead(PCPBR);
+- PC++;
+-
+- ea |= OpRead(PCPBR) << 8;
++ ea |= OpRead16();
+  PC++;
+ 
+  return ea;
+@@ -489,10 +486,7 @@ INLINE uint32 Core65816::GetEA_ABL(void)
+ {
+  uint32 ea;
+ 
+- ea = OpRead(PCPBR);
+- PC++;
+-
+- ea |= OpRead(PCPBR) << 8;
++ ea = OpRead16();
+  PC++;
+ 
+  ea |= OpRead(PCPBR) << 16;
+@@ -734,6 +728,8 @@ INLINE void Core65816::Instr_Bxx(bool cond)
+   IO();
+   PC += disp;
+   BranchOccurred();
++  if(disp < 0)
++   Again();
+  }
+ }
+ 
+@@ -741,25 +737,21 @@ INLINE void Core65816::Instr_BRL(void)
+ {
+  uint16 disp;
+ 
+- disp = OpRead(PCPBR);
+- PC++;
+-
+- disp |= OpRead(PCPBR) << 8;
++ disp = OpRead16();
+  PC++;
+ 
+  IO();
+  PC += disp;
+  BranchOccurred();
++ if((int16)disp < 0)
++  Again();
+ }
+ 
+ INLINE void Core65816::Instr_JML(void)
+ {
+  uint16 npc;
+ 
+- npc = OpRead(PCPBR);
+- PC++;
+-
+- npc |= OpRead(PCPBR) << 8;
++ npc = OpRead16();
+  PC++;
+ 
+  PBR = OpRead(PCPBR);
+@@ -772,10 +764,7 @@ INLINE void Core65816::Instr_JML_I(void)
+ {
+  uint32 ea = 0;	// Bank 0, not DBR!
+ 
+- ea |= OpRead(PCPBR);
+- PC++;
+-
+- ea |= OpRead(PCPBR) << 8;
++ ea |= OpRead16();
+ 
+  PC = MemRead<uint16>(ea);
+  PBR = MemRead<uint8>((ea + 2) & 0xFFFFFF);
+@@ -786,23 +775,20 @@ INLINE void Core65816::Instr_JMP(void)
+ {
+  uint16 npc;
+ 
+- npc = OpRead(PCPBR);
+- PC++;
+-
+- npc |= OpRead(PCPBR) << 8;
++ npc = OpRead16();
+ 
++ const bool back = npc < PC;
+  PC = npc;
+  BranchOccurred();
++ if(back)
++  Again();
+ }
+ 
+ INLINE void Core65816::Instr_JMP_I(void)
+ {
+  uint32 ea = 0;	// Bank 0, not DBR!
+ 
+- ea |= OpRead(PCPBR);
+- PC++;
+-
+- ea |= OpRead(PCPBR) << 8;
++ ea |= OpRead16();
+ 
+  PC = MemRead<uint16>(ea);
+  BranchOccurred();
+@@ -815,10 +801,7 @@ INLINE void Core65816::Instr_JMP_II(void)
+ {
+  uint16 ea;
+ 
+- ea = OpRead(PCPBR);
+- PC++;
+-
+- ea |= OpRead(PCPBR) << 8;
++ ea = OpRead16();
+  IO();
+  ea += X;
+ 
+@@ -832,9 +815,7 @@ INLINE void Core65816::Instr_JSL(void)
+ {
+  uint16 npc;
+ 
+- npc = OpRead(PCPBR);
+- PC++;
+- npc |= OpRead(PCPBR) << 8;
++ npc = OpRead16();
+  PC++;
+ 
+  Push<uint8>(PBR);
+@@ -853,9 +834,7 @@ INLINE void Core65816::Instr_JSR(void)	// Different memory access order from 650
+ {
+  uint16 npc;
+ 
+- npc = OpRead(PCPBR);
+- PC++;
+- npc |= OpRead(PCPBR) << 8;
++ npc = OpRead16();
+ 
+  IO();
+ 
 diff --git a/mednafen/snes_faust/apu.cpp b/mednafen/snes_faust/apu.cpp
 index 53b4526..4325942 100644
 --- a/mednafen/snes_faust/apu.cpp
@@ -310,7 +466,7 @@ index e2733ce..c017e3d 100644
  
   MDFN_HIDE extern CartInfo Cart;
 diff --git a/mednafen/snes_faust/cart.cpp b/mednafen/snes_faust/cart.cpp
-index 863b941..4bee205 100644
+index 863b941..ec0589b 100644
 --- a/mednafen/snes_faust/cart.cpp
 +++ b/mednafen/snes_faust/cart.cpp
 @@ -29,8 +29,6 @@
@@ -349,16 +505,31 @@ index 863b941..4bee205 100644
   }
  
   if(cyc >= 0)
-@@ -66,7 +64,7 @@ static DEFREAD(CartRead_HiROM)
+@@ -66,7 +64,22 @@ static DEFREAD(CartRead_HiROM)
   else
    CPUM.timestamp += CPUM.MemSelectCycles;
  
 - return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
 + return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
++}
++
++const uint8* CART_Plain(readfunc f, uint32 A)
++{
++ #define PLAIN(kind, offset, at)	\
++  if(f == kind<MEMCYC_SLOW, offset> || f == kind<-1, offset>)	\
++   return &Cart.ROM[((at) + offset) & Cart.ROM_Mask];
++ #define LOROM(offset) PLAIN(CartRead_LoROM, offset, (A & 0x7FFF) | ((A >> 1) & 0x3F8000))
++ #define HIROM(offset) PLAIN(CartRead_HiROM, offset, A & 0x3FFFFF)
++ LOROM(0) LOROM(0x100000) LOROM(0x200000) LOROM(0x400000)
++ HIROM(0) HIROM(0x400000)
++ #undef HIROM
++ #undef LOROM
++ #undef PLAIN
++ return NULL;
  }
  
  template<signed cyc>
-@@ -127,32 +125,30 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
+@@ -127,32 +140,30 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
   return SNES_EVENT_MAXTS;
  }
  
@@ -381,6 +552,11 @@ index 863b941..4bee205 100644
  
 - fp->seek(copier_header_adjust, SEEK_SET);
 - fp->read(Cart.ROM, size);
+-
+- {
+-  sha1_digest sd = sha1(Cart.ROM, size);
+-  memcpy(id, &sd[0], 16);
+- }
 + uint32 whole = 0x8000;
 + while(whole < size) whole <<= 1;
 + // The caller's own block is kept where it is the whole cartridge already.
@@ -389,11 +565,6 @@ index 863b941..4bee205 100644
 + Cart.ROM_Mask = whole - 1;
 + if(Cart.ROM != rom) { memcpy(Cart.ROM, rom + copier_header_adjust, size); free((void *)rom); }
  
-- {
--  sha1_digest sd = sha1(Cart.ROM, size);
--  memcpy(id, &sd[0], 16);
-- }
--
 - for(uint32 s = size, i = 0; s < 8192 * 1024; i++)
 + for(uint32 s = size, i = 0; s < whole; i++)
   {
@@ -403,7 +574,7 @@ index 863b941..4bee205 100644
     memcpy(Cart.ROM + s, Cart.ROM + s - (1U << i), 1U << i);
     s += (1U << i);
    }
-@@ -178,7 +174,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -178,7 +189,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    SPECIAL_CHIP_ST011
   };
   const bool maybe_exrom = (size >= 4 * 1024 * 1024 + 32768);
@@ -412,7 +583,7 @@ index 863b941..4bee205 100644
   unsigned ram_size = 0;
   unsigned special_chip = SPECIAL_CHIP_NONE;
   unsigned rom_layout = ROM_LAYOUT_INVALID;
-@@ -193,7 +189,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -193,7 +204,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
  
   for(unsigned s = 0; s < 4 && header_found <= 0; s++)
   {
@@ -421,7 +592,7 @@ index 863b941..4bee205 100644
  
    if(rv[s] >= 0x8000)
    {
-@@ -373,7 +369,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -373,7 +384,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
      // For "Light Fantasy" and "Ys III"
      if(header_developer == 0xC6 || header_developer == 0x53)
      {
@@ -430,7 +601,7 @@ index 863b941..4bee205 100644
       {
        uint8* const p = &Cart.ROM[i];
        bool isd = false;
-@@ -412,7 +408,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -412,7 +423,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
  
   if(ram_size)
   {
@@ -440,7 +611,31 @@ index 863b941..4bee205 100644
    memset(Cart.RAM, 0x00, ram_size);
   }
  
-@@ -603,7 +600,7 @@ void CART_Kill(void)
+@@ -554,9 +566,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+   case SPECIAL_CHIP_NONE:
+ 	break;
+ 
+-  case SPECIAL_CHIP_SA1:
+-	CART_SA1_Init(master_clock);
+-	break;
++  case SPECIAL_CHIP_SA1:	// left out: more than a board has time for
++  case SPECIAL_CHIP_SUPERFX:
++	return -1;
+ 
+   case SPECIAL_CHIP_DSP1:
+ 	CART_DSP1_Init(master_clock);
+@@ -573,10 +585,6 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+   case SPECIAL_CHIP_CX4:
+ 	CART_CX4_Init(master_clock, cx4_ocmultiplier);
+ 	break;
+-
+-  case SPECIAL_CHIP_SUPERFX:
+-	CART_SuperFX_Init(master_clock, superfx_ocmultiplier, superfx_enable_icache);
+-	break;
+  }
+  //
+  //
+@@ -603,7 +611,7 @@ void CART_Kill(void)
  
   if(Cart.RAM)
   {
@@ -450,7 +645,7 @@ index 863b941..4bee205 100644
   }
  }
 diff --git a/mednafen/snes_faust/cart.h b/mednafen/snes_faust/cart.h
-index d274834..b91bc4e 100644
+index d274834..eed10b4 100644
 --- a/mednafen/snes_faust/cart.h
 +++ b/mednafen/snes_faust/cart.h
 @@ -27,7 +27,7 @@ namespace MDFN_IEN_SNES_FAUST
@@ -462,6 +657,17 @@ index d274834..b91bc4e 100644
   void CART_Kill(void) MDFN_COLD;
   void CART_Reset(bool powering_up) MDFN_COLD;
   void CART_StateAction(StateMem* sm, const unsigned load, const bool data_only);
+@@ -35,7 +35,9 @@ namespace MDFN_IEN_SNES_FAUST
+  void CART_AdjustTS(const int32 delta) MDFN_COLD;
+  snes_event_handler CART_GetEventHandler(void) MDFN_COLD;
+ 
+- bool CART_LoadNV(void) MDFN_COLD;
++ // Where the byte a handler reads at A lies in the ROM, if all it does is read.
++const uint8* CART_Plain(readfunc f, uint32 A) MDFN_COLD;
++bool CART_LoadNV(void) MDFN_COLD;
+  void CART_SaveNV(void);
+ //
+ //
 diff --git a/mednafen/snes_faust/cart/cx4.cpp b/mednafen/snes_faust/cart/cx4.cpp
 index 22c66cc..d31c47e 100644
 --- a/mednafen/snes_faust/cart/cx4.cpp
@@ -510,21 +716,6 @@ index 2a7c4d3..175b1f9 100644
      //const unsigned p2 = 1U << l2;
  
      //const int rawshift = 7 - l2;
-diff --git a/mednafen/snes_faust/cart/sa1.cpp b/mednafen/snes_faust/cart/sa1.cpp
-index e94c460..ad7ec1d 100644
---- a/mednafen/snes_faust/cart/sa1.cpp
-+++ b/mednafen/snes_faust/cart/sa1.cpp
-@@ -173,8 +173,8 @@ GLBVAR(SA1CPUBoundTS)
- //
- static INLINE void RecalcROMPtr(unsigned w)
- {
-- ROMPtr[0 + w] = (uintptr_t)&Cart.ROM[(ROMBank[w] & 0x80) ? ((ROMBank[w] & 0x7) << 20) : (w << 20)];
-- ROMPtr[4 + w] = (uintptr_t)&Cart.ROM[(ROMBank[w] & 0x7) << 20] - ((0xC0 + (w << 4)) << 16);
-+ ROMPtr[0 + w] = (uintptr_t)&Cart.ROM[((ROMBank[w] & 0x80) ? ((ROMBank[w] & 0x7) << 20) : (w << 20)) & Cart.ROM_Mask];
-+ ROMPtr[4 + w] = (uintptr_t)&Cart.ROM[((ROMBank[w] & 0x7) << 20) & Cart.ROM_Mask] - ((0xC0 + (w << 4)) << 16);
- }
- 
- static void AdjustTS(int32 delta)
 diff --git a/mednafen/snes_faust/cart/sdd1.cpp b/mednafen/snes_faust/cart/sdd1.cpp
 index 214763f..69100bf 100644
 --- a/mednafen/snes_faust/cart/sdd1.cpp
@@ -540,63 +731,85 @@ index 214763f..69100bf 100644
  }
  
  static uint8 DMAEnable[2];
-diff --git a/mednafen/snes_faust/cart/superfx.cpp b/mednafen/snes_faust/cart/superfx.cpp
-index 3eb23c2..379f276 100644
---- a/mednafen/snes_faust/cart/superfx.cpp
-+++ b/mednafen/snes_faust/cart/superfx.cpp
-@@ -1785,7 +1785,7 @@ static DEFREAD(MainCPU_ReadLoROM)
+diff --git a/mednafen/snes_faust/cpu.cpp b/mednafen/snes_faust/cpu.cpp
+index 2c8a5c9..183bc55 100644
+--- a/mednafen/snes_faust/cpu.cpp
++++ b/mednafen/snes_faust/cpu.cpp
+@@ -77,17 +77,7 @@ INLINE void Core65816::MemWrite(uint32 addr, T val)
+ template<typename T>
+ INLINE T Core65816::MemRead(uint32 addr)
  {
-  //if(MDFN_UNLIKELY(DBG_InHLRead))
-  //{
-- // return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
-+ // return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
-  //}
-  if(MDFN_LIKELY(!DBG_InHLRead))
-  {
-@@ -1795,7 +1795,7 @@ static DEFREAD(MainCPU_ReadLoROM)
-    CPUM.timestamp += CPUM.MemSelectCycles;
-  }
- 
-- return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
-+ return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
+- T ret;
+-
+- ret = cpum->CPU_Read(addr);
+-
+- if(sizeof(T) == 2)
+- {
+-  addr++;
+-  ret |= cpum->CPU_Read(addr) << 8;
+- }
+-
+- return ret;
++ return sizeof(T) == 2 ? cpum->CPU_Read16(addr) : cpum->CPU_Read(addr);
  }
  
- template<signed cyc, unsigned rom_offset = 0>
-@@ -1803,7 +1803,7 @@ static DEFREAD(MainCPU_ReadHiROM)
- {
-  //if(MDFN_UNLIKELY(DBG_InHLRead))
-  //{
--  //return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
-+  //return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
-  //}
- 
-  if(MDFN_LIKELY(!DBG_InHLRead))
-@@ -1814,7 +1814,7 @@ static DEFREAD(MainCPU_ReadHiROM)
-    CPUM.timestamp += CPUM.MemSelectCycles;
-  }
- 
-- return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
-+ return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
+ INLINE uint16 Core65816::VecRead(uint32 addr)
+@@ -109,6 +99,53 @@ INLINE uint8 Core65816::OpRead(uint32 addr)
+  return ret;
  }
  
- static DEFREAD(MainCPU_ReadRAM8K)
-@@ -2207,12 +2207,12 @@ void CART_SuperFX_Init(const int32 master_clock, const int32 ocmultiplier, const
- 
-   if(bank < 0x40)
-   {
--   p = &Cart.ROM[bank << 15];
-+   p = &Cart.ROM[(bank << 15) & Cart.ROM_Mask];
-    m = 0x7FFF;
-   }
-   else if(bank < 0x60)
-   {
--   p = &Cart.ROM[((bank - 0x40) & 0x1F) << 16];
-+   p = &Cart.ROM[(((bank - 0x40) & 0x1F) << 16) & Cart.ROM_Mask];
-    m = 0xFFFF;
-   }
-   else if(bank < 0x80)
++// Two bytes at the PC, which is then at the second.
++INLINE uint16 Core65816::OpRead16(void)
++{
++ const uint32 addr = PCPBR;
++
++ PC++;
++ if(MDFN_LIKELY(PC))
++  return cpum->CPU_Read16(addr);
++
++ const uint8 low = cpum->CPU_Read(addr);
++ return low | cpum->CPU_Read(PCPBR) << 8;
++}
++
++// After a branch back.
++INLINE void Core65816::Again(void)
++{
++ CPU_Misc* const c = cpum;
++
++ if(MDFN_LIKELY(c->RoundPC != PCPBR || c->RoundDoings != c->Doings))
++ {
++  c->RoundPC = PCPBR;
++  c->RoundDoings = c->Doings;
++  c->RoundLength = 0;
++  c->RoundSeen = false;
++  return;
++ }
++ Round();
++}
++
++NO_INLINE void Core65816::Round(void)
++{
++ CPU_Misc* const c = cpum;
++ const uint32 regs[4] = { C | ((uint32)X << 16), Y | ((uint32)S << 16), DBRSL16 | P, D };
++
++ if(!c->RoundSeen || memcmp(regs, c->RoundRegs, sizeof(regs)))
++ {
++  memcpy(c->RoundRegs, regs, sizeof(regs));
++  c->RoundAt = c->timestamp;
++  c->RoundLength = 0;
++  c->RoundSeen = true;
++  return;
++ }
++ if(!c->RoundLength)
++  c->RoundLength = c->timestamp - c->RoundAt;
++ c->SkipRounds();
++}
++
+ static Core65816 core;
+ CPU_Misc CPUM;
+ #include "cpu_hlif.inc"
 diff --git a/mednafen/snes_faust/cpu.h b/mednafen/snes_faust/cpu.h
-index dca56b3..0e3fd80 100644
+index dca56b3..ce92205 100644
 --- a/mednafen/snes_faust/cpu.h
 +++ b/mednafen/snes_faust/cpu.h
 @@ -30,6 +30,11 @@ class CPU65816;
@@ -611,7 +824,7 @@ index dca56b3..0e3fd80 100644
  struct CPU_Misc
  {
   uint32 timestamp;
-@@ -71,11 +76,20 @@ struct CPU_Misc
+@@ -71,11 +76,45 @@ struct CPU_Misc
   // +1 so we can avoid a masking for 16-bit reads/writes(note that this
   // may result in the address passed to the read/write handlers being
   // 0x1000000 instead of 0x000000 in some cases, so code with that in mind.
@@ -626,6 +839,31 @@ index dca56b3..0e3fd80 100644
 +  return MDFN_LIKELY(p < 256) ? p : Rows[((p - 256) << 8) | (A & 0xFF)];
 + }
 + void MapSet(uint32 A1, uint32 A2, uint8 index);
++
++ // Memory with nothing to it, 8 KiB at a time: where a block's address 0
++ // would be, or 0 for a handler's, what a byte of it takes, and whether it
++ // is written the same way.
++ enum { BLOCKS = 2048 };
++ uintptr_t Plain[BLOCKS + 1];
++ uint8 PlainCycles[BLOCKS];
++ bool PlainWrites[BLOCKS + 1];
++ void MapPlain(void) MDFN_COLD;
++ void SetMemSelect(uint8 cycles);
++
++ // The last branch back of a waiting loop: where to, its registers and when,
++ // and Doings then: every write, and every read that is not of plain memory.
++ // A round that comes to it alike changed nothing, and nothing changes until
++ // an event does. RoundLength is its cycles, 0 while it is not known to be one.
++ uint32 Doings;
++ uint32 RoundDoings, RoundPC, RoundAt, RoundLength;
++ uint32 RoundRegs[4];
++ bool RoundSeen;
++ INLINE void SkipRounds(void)
++ {
++  const int32 left = next_event_ts - timestamp - 1;
++  if(left > 0 && !PIN_Delay)
++   timestamp += (uint32)left / RoundLength * RoundLength;
++ }
  
   INLINE uint8 ReadA(uint32 A)
   {
@@ -634,16 +872,18 @@ index dca56b3..0e3fd80 100644
  
    mdr = ret;
  
-@@ -85,7 +99,7 @@ struct CPU_Misc
+@@ -84,8 +123,9 @@ struct CPU_Misc
+ 
   INLINE void WriteA(uint32 A, uint8 V)
   {
++  Doings++;
    mdr = V;
 -  WriteFuncsA[RWIndex[A]](A, V);
 +  WriteFuncsA[RW(A)](A, V);
   }
  
   INLINE uint8 ReadB(uint8 A)
-@@ -110,19 +124,19 @@ struct CPU_Misc
+@@ -110,19 +150,50 @@ struct CPU_Misc
   void EventHandler(void) MDFN_HOT;
   //
   //
@@ -651,6 +891,14 @@ index dca56b3..0e3fd80 100644
 + FAUST_ACCESS uint8 CPU_Read(uint32 A)
   {
 -  uint8 ret = ReadFuncs[RWIndex[A]](A);
++  const uint32 block = A / 8192;
++  const uintptr_t plain = Plain[block];
++  if(MDFN_LIKELY(plain))
++  {
++   timestamp += PlainCycles[block];
++   return mdr = *(const uint8*)(plain + A);
++  }
++  Doings++;
 +  uint8 ret = ReadFuncs[RW(A)](A);
  
    mdr = ret;
@@ -659,14 +907,66 @@ index dca56b3..0e3fd80 100644
   }
  
 - INLINE void CPU_Write(uint32 A, uint8 V)
++ FAUST_ACCESS uint16 CPU_Read16(uint32 A)
++ {
++  const uint32 block = A / 8192;
++  const uintptr_t plain = Plain[block];
++  if(MDFN_LIKELY(plain && (A & 8191) != 8191))
++  {
++   const uint8* const at = (const uint8*)(plain + A);
++   timestamp += 2 * PlainCycles[block];
++   mdr = at[1];
++   return at[0] | at[1] << 8;
++  }
++  const uint8 low = CPU_Read(A);
++  return low | CPU_Read(A + 1) << 8;
++ }
++
 + FAUST_ACCESS void CPU_Write(uint32 A, uint8 V)
   {
++  const uint32 block = A / 8192;
    mdr = V;
 -  WriteFuncs[RWIndex[A]](A, V);
++  Doings++;
++  if(MDFN_LIKELY(PlainWrites[block]))
++  {
++   timestamp += PlainCycles[block];
++   *(uint8*)(Plain[block] + A) = V;
++   return;
++  }
 +  WriteFuncs[RW(A)](A, V);
   }
  
   INLINE void CPU_IO(void)
+diff --git a/mednafen/snes_faust/cpu_hlif.inc b/mednafen/snes_faust/cpu_hlif.inc
+index ef9cbc5..7a3896f 100644
+--- a/mednafen/snes_faust/cpu_hlif.inc
++++ b/mednafen/snes_faust/cpu_hlif.inc
+@@ -120,6 +120,8 @@ void CPU_Reset(bool powering_up)
+ {
+  CPU_Misc* const cpum = core.cpum;
+ 
++ cpum->RoundLength = 0;
++ cpum->RoundSeen = false;
+  cpum->halted = 0;
+  cpum->mdr = 0x00;
+ 
+diff --git a/mednafen/snes_faust/cpu_loop_body.inc b/mednafen/snes_faust/cpu_loop_body.inc
+index 3c27533..7fba1bb 100644
+--- a/mednafen/snes_faust/cpu_loop_body.inc
++++ b/mednafen/snes_faust/cpu_loop_body.inc
+@@ -386,6 +386,11 @@ while(MDFN_LIKELY(lc.cpum->running_mask))
+  }
+ 
+  lc.cpum->EventHandler();
++ // Still in a waiting loop, wherever in it: an event that did nothing to it.
++ if(lc.cpum->RoundDoings != lc.cpum->Doings || !lc.cpum->RoundLength)
++  lc.cpum->RoundSeen = false;
++ else if(!(((lc.P ^ Core65816::I_FLAG) | 0x01) & lc.cpum->CombinedNIState) && !lc.cpum->halted)
++  lc.cpum->SkipRounds();
+ }
+ 
+ goto ExitCat;
 diff --git a/mednafen/snes_faust/dsp.inc b/mednafen/snes_faust/dsp.inc
 index eb416ac..07c167d 100644
 --- a/mednafen/snes_faust/dsp.inc
@@ -2100,7 +2400,7 @@ index dcd06d4..cefac77 100644
   static const uint8 inctab_init[4] = { 1, 32, 128, 128 };
   static const uint32 ttab_init[4][3] =
 diff --git a/mednafen/snes_faust/snes.cpp b/mednafen/snes_faust/snes.cpp
-index 10db70e..f0fc253 100644
+index 10db70e..24a5991 100644
 --- a/mednafen/snes_faust/snes.cpp
 +++ b/mednafen/snes_faust/snes.cpp
 @@ -22,39 +22,12 @@
@@ -2226,7 +2526,65 @@ index 10db70e..f0fc253 100644
  }
  
  void Set_A_Handlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc write_handler)
-@@ -373,36 +383,6 @@ static DEFREAD(Read_2180)
+@@ -204,6 +214,38 @@ static DEFWRITE(WRAMWrite)
+ #endif
+ }
+ 
++void CPU_Misc::MapPlain(void)
++{
++ for(uint32 block = 0; block < BLOCKS; block++)
++ {
++  const uint32 A = block * 8192;
++  const unsigned index = PageIndex[A >> 8];
++  const uint8* at = NULL;
++
++  Plain[block] = 0;
++  PlainWrites[block] = false;
++  for(unsigned p = 1; p < 32; p++)
++   if(PageIndex[(A >> 8) + p] != index) goto next;
++  if(index >= 256) goto next;
++
++  if(ReadFuncs[index] == WRAMRead<0x1FFFF>) at = &WRAM[A & 0x1FFFF];
++  else if(ReadFuncs[index] == WRAMRead<0x1FFF>) at = WRAM;
++  PlainWrites[block] = at != NULL;
++  if(!at) at = CART_Plain(ReadFuncs[index], A);
++  if(at) Plain[block] = (uintptr_t)at - A;
++  next:;
++ }
++ SetMemSelect(MemSelectCycles);
++}
++
++// The ROM in the upper banks has a speed the game sets.
++void CPU_Misc::SetMemSelect(uint8 cycles)
++{
++ MemSelectCycles = cycles;
++ for(uint32 block = 0; block < BLOCKS; block++)
++  PlainCycles[block] = (block >= BLOCKS / 2 && !PlainWrites[block]) ? cycles : MEMCYC_SLOW;
++}
++
+ static uint8 Multiplicand;
+ static uint16 MultProduct;	// Also division remainder.
+ 
+@@ -227,7 +269,7 @@ static void ICRegsReset(bool powering_up)
+ 
+  WMAddress = 0;
+ 
+- CPUM.MemSelectCycles = MEMCYC_SLOW;
++ CPUM.SetMemSelect(MEMCYC_SLOW);
+ }
+ 
+ static DEFWRITE(ICRegsWrite)
+@@ -263,7 +305,8 @@ static DEFWRITE(ICRegsWrite)
+ 		}
+ 		break;
+ 
+-  case 0x420D:  CPUM.MemSelectCycles = (V & 1) ? MEMCYC_FAST : MEMCYC_SLOW;;
++  case 0x420D:  if(CPUM.MemSelectCycles != ((V & 1) ? MEMCYC_FAST : MEMCYC_SLOW))
++		 CPUM.SetMemSelect((V & 1) ? MEMCYC_FAST : MEMCYC_SLOW);
+ 		break;
+  }
+ }
+@@ -373,36 +416,6 @@ static DEFREAD(Read_2180)
   return ret;
  }
  
@@ -2263,7 +2621,7 @@ index 10db70e..f0fc253 100644
  //
  //
  //
-@@ -426,7 +406,6 @@ static MDFN_COLD void Reset(bool powering_up)
+@@ -426,7 +439,6 @@ static MDFN_COLD void Reset(bool powering_up)
   APU_Reset(powering_up);
   PPU_Reset(powering_up);
   CART_Reset(powering_up);
@@ -2271,7 +2629,7 @@ index 10db70e..f0fc253 100644
   INPUT_Reset(powering_up);
  
   //
-@@ -440,32 +419,6 @@ static MDFN_COLD void Reset(bool powering_up)
+@@ -440,32 +452,6 @@ static MDFN_COLD void Reset(bool powering_up)
  //
  //
  
@@ -2304,7 +2662,7 @@ index 10db70e..f0fc253 100644
  enum
  {
   REGION_AUTO = 0,
-@@ -477,15 +430,8 @@ enum
+@@ -477,15 +463,8 @@ enum
   REGION_PAL_LIE_NTSC
  };
  
@@ -2321,7 +2679,7 @@ index 10db70e..f0fc253 100644
   DBG_Init();
  
   CPU_Init(&CPUM);
-@@ -496,12 +442,11 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+@@ -496,12 +475,11 @@ static MDFN_COLD void LoadReal(GameFile* gf)
   memset(CPUM.ReadFuncsA, 0, sizeof(CPUM.ReadFuncsA));
   memset(CPUM.WriteFuncsA, 0, sizeof(CPUM.WriteFuncsA));
  
@@ -2339,7 +2697,7 @@ index 10db70e..f0fc253 100644
   //
   // Map in open bus.
   //
-@@ -559,11 +504,10 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+@@ -559,11 +537,10 @@ static MDFN_COLD void LoadReal(GameFile* gf)
   DMA_Init();
   //
   //
@@ -2355,7 +2713,7 @@ index 10db70e..f0fc253 100644
   bool IsPAL, IsPALPPUBit;
  
   CART_LoadNV();
-@@ -608,119 +552,28 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+@@ -608,119 +585,29 @@ static MDFN_COLD void LoadReal(GameFile* gf)
   //
   INPUT_Init();
   {
@@ -2385,6 +2743,7 @@ index 10db70e..f0fc253 100644
 + APU_Init(IsPAL, (double)MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1));
 + MapDone();
 + MapMade = true;
++ CPUM.MapPlain();
   //
   //
   //
@@ -2483,7 +2842,7 @@ index 10db70e..f0fc253 100644
  }
  
  event_list_entry events[SNES_EVENT__COUNT];
-@@ -744,7 +597,7 @@ static MDFN_COLD void InitEvents(void)
+@@ -744,7 +631,7 @@ static MDFN_COLD void InitEvents(void)
   events[SNES_EVENT_PPU_LINEIRQ].event_handler = PPU_GetLineIRQEventHandler();
   events[SNES_EVENT_DMA_DUMMY].event_handler = DMA_Update;
   events[SNES_EVENT_CART].event_handler = CART_GetEventHandler();
@@ -2492,7 +2851,7 @@ index 10db70e..f0fc253 100644
  }
  
  static void RebaseTS(const uint32 timestamp)
-@@ -756,7 +609,6 @@ static void RebaseTS(const uint32 timestamp)
+@@ -756,7 +643,6 @@ static void RebaseTS(const uint32 timestamp)
   }
  
   CART_AdjustTS(-timestamp);
@@ -2500,7 +2859,7 @@ index 10db70e..f0fc253 100644
  
   CPUM.next_event_ts = events[SNES_EVENT__SYNFIRST].next->event_time;
  }
-@@ -855,13 +707,6 @@ void CPU_Misc::EventHandler(void)
+@@ -855,13 +741,6 @@ void CPU_Misc::EventHandler(void)
  
  static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
  {
@@ -2514,7 +2873,7 @@ index 10db70e..f0fc253 100644
  
   {
    const bool skip_save = espec->skip;
-@@ -877,94 +722,11 @@ static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
+@@ -877,94 +756,11 @@ static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
   espec->MasterCycles = CPUM.timestamp;
  
   espec->SoundBufSize = APU_EndFrame(espec->SoundBuf);
@@ -2609,7 +2968,16 @@ index 10db70e..f0fc253 100644
  static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
  {
   bool MemSelect = (CPUM.MemSelectCycles == MEMCYC_FAST);
-@@ -995,7 +757,6 @@ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
+@@ -991,11 +787,15 @@ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
+  //
+  //
+  CPU_StateAction(sm, load, data_only, "CPU", "CPUCORE");
++ if(load)
++ {
++  CPUM.SetMemSelect(CPUM.MemSelectCycles);
++  CPUM.Doings++;
++ }
+  DMA_StateAction(sm, load, data_only);
   APU_StateAction(sm, load, data_only);
   PPU_StateAction(sm, load, data_only);
   CART_StateAction(sm, load, data_only);
@@ -2617,7 +2985,7 @@ index 10db70e..f0fc253 100644
   INPUT_StateAction(sm, load, data_only);
  
   if(load)
-@@ -1054,182 +815,5 @@ void PokeWRAM(uint32 addr, uint8 val)
+@@ -1054,182 +854,5 @@ void PokeWRAM(uint32 addr, uint8 val)
   WRAM[addr & 0x1FFFF] = val;
  }
  
