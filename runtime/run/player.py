@@ -821,8 +821,7 @@ class Player(PlayerDiag):
         safe on the crash path (the error panel reads cart_error, never ns)."""
         self.front = False
         self._front_want = False
-        self.paused_at = 0
-        self.pace.audio_held = 0
+        self._drop_pause()
         self.menu = None
         _moybyte.end(self.pid)
         self.pid = None
@@ -975,6 +974,15 @@ class Player(PlayerDiag):
             self._release_native_code()
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
+
+    def _drop_pause(self):
+        """The run's pause ends with it: its card down, and the next run not
+        held by it."""
+        card = getattr(self.ws, "pause", None)
+        if card is not None:
+            card.ended(self)
+        self.paused_at = 0
+        self.pace.audio_held = 0
 
     def _release_native_code(self):
         """The esp32 port's exec arena given back as the front run ends with
@@ -1460,6 +1468,7 @@ class Player(PlayerDiag):
         """Reset the previous run's world and stamp this run's per-run flags.
         Returns the cart."""
         ws.mark_dirty()               # a (re)started cart paints its first frame (#44)
+        self._drop_pause()
         self._reset_stage_meters()     # #210: this run's misses are its own
         self.us_upd = self.us_draw = 0
         self.cpu = self.mem = None

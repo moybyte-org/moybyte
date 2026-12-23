@@ -161,7 +161,11 @@ class PauseMenu:
     stands under the sentence; on the handheld, and for a notice's cause,
     it waits under Details, the card's last row: chosen, it stands where
     the words were, and chosen again, the words come back. A compiled cart that ships
-    `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
+    `src/` has See the code, its `src/` to read (`Workstation.see_code`).
+
+    Either card belongs to the run it opened over and goes with it: a run
+    that ends, or that another starts in the place of, takes its own card
+    down (`ended`, from `Player`), whichever way it ends."""
 
     ITEMS = ("Resume", "Restart", "Quit")
     ICONS = ("play", "rotate", "close")
@@ -206,6 +210,7 @@ class PauseMenu:
         # whole. Where the game is composited, its frame repaints under it.
         self._hold = _ui_draw.Hold()
         self._capture = False       # keep that frame before the card first draws
+        self._of = None             # the Player it is open over
         self.stopped = False        # the stop card, over a run that stopped
         self.details = False        # ...its Details shown: the error exact
         self.code = None            # ...the report's code shown (its index), or None
@@ -350,6 +355,7 @@ class PauseMenu:
     def _open(self):
         ws = self.ws
         self.open = True
+        self._of = ws.run.player
         self.page = 0
         self._chosen = None
         self._fresh = True
@@ -610,12 +616,26 @@ class PauseMenu:
             self.close()
 
     def dismiss(self):
-        """Close a stop card a run left, if one is up (its run gone)."""
-        if self.open and self.stopped:
+        """Close the card, if one is up: what it was open over is left."""
+        if self.open:
             self._shut()
 
+    def ended(self, player):
+        """`player`'s run ended, or another starts in its place: a card
+        open over it goes. Another run's stays."""
+        if self.open and self._of is player:
+            self._shut()
+
+    def go_behind(self):
+        """The front run goes behind another on the desk: a paused one goes
+        on there, its card down."""
+        if self.stopped:
+            self.dismiss()
+        else:
+            self.close()
+
     def _shut(self):
-        """The stop card goes, the run's last frame put back."""
+        """The card goes, the run's last frame put back."""
         self.open = False
         self.stopped = False
         self._hold.unsnap(self.ws, self.ws.sys_canvas)

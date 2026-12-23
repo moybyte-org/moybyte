@@ -439,6 +439,8 @@ class Procs:
         hand = self.handheld()
         if not hand and getattr(ws.wm, "mode", None) != "desktop":
             return True
+        if not hand:
+            ws.pause.go_behind()
         p = self.find(cart)
         if p is not None and _other_file(p, cart):
             # One run a cart: the held one ends as a close ends it (a
@@ -644,6 +646,8 @@ class Procs:
         key = RUN + str(self._seq)
         self._seq += 1
         pl = ws.run.player
+        if hand:
+            ws.pause.dismiss()              # held as a minimised run, not by its card
         minimised = hand or getattr(pl, "win_state", None) == MINIMISED
         if hand:
             pl.window_event("_minimise")
@@ -763,6 +767,8 @@ class Procs:
         ws = self.ws
         wm = ws.wm
         live = FRONT in getattr(wm, "windows", {})
+        if live:
+            ws.pause.go_behind()
         held = p.state == MINIMISED
         front = ws.run
         ws.run = p.run
