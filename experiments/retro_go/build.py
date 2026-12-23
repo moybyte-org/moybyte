@@ -125,7 +125,8 @@ def sources(core, wasm):
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
-           "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "main_core.c"] + (
+           "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
+           "main_core.c"] + (
         WASM if wasm else NATIVE) + PORT_OF.get(core, ([], []))[0]
     return files + [os.path.join(PORT, f) for f in own]
 
@@ -167,7 +168,7 @@ def gba_sources(chip):
     else:
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))
-    own = ["gba.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -232,7 +233,7 @@ PCSX_REC = ["rv32rec/" + f for f in (
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
-    own = ["ps1.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
     return files + [os.path.join(PORT, f) for f in own]
 

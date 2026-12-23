@@ -51,6 +51,23 @@ int32_t moycore_files_read(struct moycore_files *s, const char *name, size_t n,
                            uint32_t offset, uint8_t *dst, uint32_t len);
 int32_t moycore_files_write(struct moycore_files *s, const char *path, size_t n,
                             const uint8_t *data, uint32_t len);
+// write, its work on the medium off the console's task (moy_files.h, A WRITE
+// IN THREE STEPS), for a native game's write (native/moy_elf/moy_os.c): on
+// the console's task moycore_files_write_begin answers 0 and the staging
+// file's path in `part`, or write's refusal; moycore_files_write_bytes, on
+// the calling task, writes `data` and makes it the written copy under the
+// store's lock and answers the write, or MOYCORE_FILES_NEEDS_VM where that
+// task cannot write the file's volume (the VM's own mounts, and the internal
+// flash, which no task with its stack in PSRAM writes: the whole write is
+// then the console's task's); and on the console's task again
+// moycore_files_write_end, handed the bytes' answer, is write's answer.
+#define MOYCORE_FILES_NEEDS_VM 1
+#define MOYCORE_FILES_PART 512
+int32_t moycore_files_write_begin(struct moycore_files *s, const char *path, size_t n,
+                                  uint32_t len, char *part, size_t cap);
+int32_t moycore_files_write_bytes(const char *part, const uint8_t *data, uint32_t len);
+int32_t moycore_files_write_end(struct moycore_files *s, const char *path, size_t n,
+                                int32_t wrote);
 int32_t moycore_files_erase(struct moycore_files *s, const char *path, size_t n);
 int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n,
                            uint32_t index, uint8_t *dst, uint32_t cap);

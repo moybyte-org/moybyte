@@ -78,6 +78,7 @@ static uint32_t g_emu_frames;
 
 void moy_rg_frame(void) {
     g_emu_frames++;
+    moy_rg_save_frame();
 }
 
 int64_t moy_rg_clock(void) {
@@ -385,6 +386,7 @@ void draw(void) {
         moy_rg_scale(g_canvas[g_on]);
     }
     moy_blit565(g_canvas[g_on]);
+    moy_rg_save_draw();
 }
 
 // Retro-Go's SDL2 target sends its log to stdout.txt and stderr.txt in the
