@@ -12,7 +12,7 @@ list on the ROM picked, and Quit there leaves the cart.
 `--out` keeps a picture of the pause card and of the library after it;
 `--wasm` plays the wasm module, as the browser does, which reads the row's
 choice itself (port/moy_rg_match.c); `--roms A,B` names two of fetch.sh's
-ROMs, in the list's order, and the game played is B's system's.
+ROMs, and the game played is B.
 """
 
 import argparse
@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "tools")]
 
 ROMS = ("cgb-acid2.gbc", "ucity.gbc")       # fetch.sh's homebrew
-PICK = 2                                    # the list's row of the second ROM
+PICK = 2                                    # the list's row of the ROM played
 DT = 1.0 / 60.0
 
 
@@ -39,13 +39,14 @@ def png(canvas, path):
 
 
 def main():
-    global ROMS
+    global ROMS, PICK
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     ap.add_argument("--wasm", action="store_true", help="the wasm module, not the native one")
-    ap.add_argument("--roms", default=",".join(ROMS), help="two of roms/, in the list's order")
+    ap.add_argument("--roms", default=",".join(ROMS), help="two of roms/; the last is played")
     args = ap.parse_args()
     ROMS = tuple(args.roms.split(","))
+    PICK = sorted(ROMS).index(ROMS[-1]) + 1     # the list is in the names' order
     from runtime import host_app
     from ws_helpers import make_drv, no_unlock_banner, open_cart, quiesce
     import app_perms
@@ -103,7 +104,7 @@ def main():
         key("a")
         frames(30)
         c = ws.cart
-        assert c.get("opened", "").endswith(ROMS[PICK - 1]), c.get("opened")
+        assert c.get("opened", "").endswith(ROMS[-1]), c.get("opened")
         kind = type(ws.run.player.lua).__name__
         assert kind == ("WasmRun" if args.wasm else "ElfGame"), kind
 
