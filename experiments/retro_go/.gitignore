@@ -1,7 +1,10 @@
 .src/
 .gpsp/
 .pcsx/
+.mame/
+.nestopia/
 roms/
 build/
 *.moy/*.elf
 *.moy/*.wasm
+retro_go.moy/LICENSES.txt
