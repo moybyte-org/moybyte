@@ -515,6 +515,9 @@ RAW_WRITE_S = 30.0
 # rate up. Longer than the board's own wait (RECV_SYNC_MS), so by the time
 # this side goes back to the console rate the board is already there.
 RATE_SYNC_S = RECV_SYNC_MS / 1000.0 + 1.5
+# The board answers `done` once it has read the whole file back to hash it, so
+# that wait grows with the file: the slowest read back it allows for.
+READ_BACK_BPS = 512 * 1024
 # ...and after giving it up, how long the board may still be listening at the
 # payload rate: it heard the sync but its answer never arrived here, so it
 # waits out a window that is not coming, RECV_DEAD_WINDOWS idle timeouts.
@@ -739,7 +742,7 @@ def _upload(b, raw, dst, link, fast, name, verbose):
                 b.ser.flush()
             if verbose:
                 print("     window %d/%d" % ((sent + window - 1) // window, n))
-        r, seen = _recv_reply(b, seen)
+        r, seen = _recv_reply(b, seen, timeout=60.0 + len(raw) / READ_BACK_BPS)
         if r is None or r[0] != "done":
             raise RuntimeError("%s: the board never reported what it wrote (%s)"
                                % (name, " ".join(r or ["no reply"])))
