@@ -6,7 +6,9 @@ wallpaper's desk scales the kept frame from there (runtime/run/elf_run.py's
 While the console lends (the kernel's front), a present hands its pixels
 over where they lie and returns once the console reads them no more."""
 
+import array
 import ctypes
+import random
 import threading
 
 import pytest
@@ -180,6 +182,41 @@ def test_a_closed_slot_answers_a_lent_present(slot):
     t.join(5)
     assert not t.is_alive()
     assert slot.moy_screen_slot_open(PID, 4, 2, 1) == 0   # the fixture closes it
+
+
+def test_a_sized_frame_is_each_dot_of_it_by_nearest(slot):
+    """Dot (x, y) of the rectangle is the frame's (x * fw // w, y * fh // h):
+    smaller and larger frames, screens of both orientations, and frames that
+    lie at any even address."""
+    rng = random.Random(467)
+    pid = PID + 2
+    cases = [((320, 240), (256, 224), (14, 8, 292, 224)),       # the consoles Retro plays
+             ((320, 240), (240, 160), (0, 13, 320, 213)),
+             ((320, 240), (256, 224), (0, 8, 320, 224)),
+             ((240, 320), (256, 224), (0, 40, 240, 210)),
+             ((320, 240), (1024, 1024), (0, 0, 320, 240)),
+             ((320, 240), (1, 1), (319, 239, 1, 1))]
+    for i in range(60):
+        sw, sh = ((320, 240), (240, 320), (160, 128), (128, 160))[i % 4]
+        w, h = rng.randint(1, sw), rng.randint(1, sh)
+        cases.append(((sw, sh), (rng.randint(1, 400), rng.randint(1, 400)),
+                      (rng.randint(0, sw - w), rng.randint(0, sh - h), w, h)))
+    for (sw, sh), (fw, fh), (x, y, w, h) in cases:
+        assert slot.moy_screen_slot_open(pid, sw, sh, 2) == 0
+        try:
+            words = array.array("H", rng.randbytes(2 * fw * fh))
+            want = array.array("H", bytes(2 * sw * sh))
+            cols = [i * fw // w for i in range(w)]
+            for j in range(h):
+                row = words[(j * fh // h) * fw:][:fw]
+                at = (y + j) * sw + x
+                want[at:at + w] = array.array("H", [row[c] for c in cols])
+            assert slot.moy_screen_slot_sized(pid, fw, fh, x, y, w, h) == 0
+            assert slot.moy_screen_slot_present(pid, words.tobytes(), 2 * fw * fh) == 0
+            assert moy_evq.screen_frame(pid, 0, 0, 0, 50) & SHOWN
+            assert bytes(moy_evq.screen_pixels(pid)) == want.tobytes(), (sw, sh, fw, fh, x, y, w, h)
+        finally:
+            slot.moy_screen_slot_close(pid)
 
 
 MIXED, PALETTE = 3, 8
