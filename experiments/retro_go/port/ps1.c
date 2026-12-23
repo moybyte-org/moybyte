@@ -138,7 +138,11 @@ static const char *option(const char *key) {
         {"pcsx_rearmed_frameskip_type", "auto"},
         {"pcsx_rearmed_frameskip_interval", "3"},
         {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
+#ifdef PS1_INLINE                       // a check build's, the emulator drawing
+        {"pcsx_rearmed_gpu_thread_rendering", "disabled"},
+#else
         {"pcsx_rearmed_gpu_thread_rendering", "enabled"},
+#endif
     };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
         if (strcmp(key, OPTIONS[i].key) == 0) {
@@ -696,6 +700,10 @@ void update(float dt) {
     int n = (int)due;
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (float)n;
+#ifdef PS1_FLIPS                        // a check build (ps1_script.c):
+    n = 1;                              // a frame an update, every one drawn
+    due = 0;
+#endif
     g_due = n;
     core_call(frames);
 #ifndef __wasm__

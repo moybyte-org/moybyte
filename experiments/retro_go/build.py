@@ -127,6 +127,15 @@ def sources(core, wasm):
 
 
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
+# The PlayStation module's check and measuring builds (port/ps1_script.c): --script,
+# ["-DPS1_SCRIPT"], plays the cart's flips.ref and logs its frames' time; --budget, that and
+# ["-DPS1_BUDGET"], where in the core the time went; --flips, --script and ["-DPS1_FLIPS"], a
+# frame an update and each picture held to the list's; --inline, ["-DPS1_INLINE"], the GPU
+# drawn by the emulator.
+FLIPS = []
+SCRIPT_WRAP = "-Wl,--wrap=moy_cart_btn,--wrap=retro_run"
+BUDGET_WRAP = "-Wl,--wrap=GPUdmaChain,--wrap=GPUwriteDataMem,--wrap=SPUasync,--wrap=renderer_do_cmd_list" \
+    ",--wrap=scond_wait"
 
 
 def flags(core):
@@ -231,6 +240,7 @@ def ps1_sources(chip):
         [] if chip == "wasm" else PCSX_ASYNC)]
     own = ["ps1.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
+    own += ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else []
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -261,12 +271,17 @@ def ps1_flags(chip):
             "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
-            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + [
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + FLIPS + [
                 "-I" + d for d in inc] + (
         [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU"])
+
+
+def script_wraps():
+    """What a check or measuring build wraps at its link."""
+    return [w for d, w in (("-DPS1_SCRIPT", SCRIPT_WRAP), ("-DPS1_BUDGET", BUDGET_WRAP)) if d in FLIPS]
 
 
 def build_ps1(chip, out):
@@ -278,6 +293,7 @@ def build_ps1(chip, out):
            *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
+    cmd += ["--cflag=" + w for w in script_wraps()]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
@@ -360,9 +376,18 @@ def main():
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
+    ap.add_argument("--script", action="store_true",
+                    help="ps1: a build that plays the cart's flips.ref and logs its frames' time")
+    ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")
+    ap.add_argument("--flips", action="store_true",
+                    help="ps1: that, a frame an update, each picture held to the list's (check_ps1.py --flips)")
+    ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
     args = ap.parse_args()
     if args.state:
         STATE.append("-DMOY_RG_STATE")
+    FLIPS.extend((["-DPS1_SCRIPT"] if args.script or args.budget or args.flips else [])
+                 + (["-DPS1_BUDGET"] if args.budget else []) + (["-DPS1_FLIPS"] if args.flips else [])
+                 + (["-DPS1_INLINE"] if args.inline else []))
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba"]

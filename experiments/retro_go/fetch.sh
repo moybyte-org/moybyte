@@ -65,18 +65,27 @@ done
 # distribution licence), a homebrew GBA game, for the GBA module.
 [ -f roms/ucity-advance.gba ] || curl -sSL -o roms/ucity-advance.gba \
     https://github.com/AntonioND/ucity-advance/releases/download/v1.0.3/ucity-advance-v1.0.3.gba
-# JaCzekanski's PS1 tests (MIT): animated-triangle on a disc of its own (an
-# ISO with a SYSTEM.CNF), the PlayStation module's homebrew disc, booted by
-# the core's HLE BIOS.
-if [ ! -f roms/ps1-triangle.iso ]; then
-    t=$(mktemp -d)
-    curl -sSL -o "$t/tests.zip" \
-        https://github.com/JaCzekanski/ps1-tests/releases/download/build-158/tests.zip
-    unzip -q -o "$t/tests.zip" gpu/animated-triangle/animated-triangle.exe -d "$t"
+# JaCzekanski's PS1 tests (MIT), each on a disc of its own (an ISO with a
+# SYSTEM.CNF), booted by the core's HLE BIOS: animated-triangle, the
+# PlayStation module's homebrew disc; cop, gte-fuzz and the GTE's test-all,
+# which the recompiler is held to (check_ps1.py --rec); and the GPU's
+# benchmark, for the renderer's thread (check_ps1.py).
+PS1_TESTS="triangle:gpu/animated-triangle/animated-triangle cop:cpu/cop/cop
+    gte-fuzz:gte-fuzz/gte-fuzz gte:gte/test-all/test-all benchmark:gpu/benchmark/benchmark"
+t=
+for d in $PS1_TESTS; do
+    [ -f "roms/ps1-${d%%:*}.iso" ] && continue
+    if [ -z "$t" ]; then
+        t=$(mktemp -d)
+        curl -sSL -o "$t/tests.zip" \
+            https://github.com/JaCzekanski/ps1-tests/releases/download/build-158/tests.zip
+    fi
+    unzip -q -o "$t/tests.zip" "${d#*:}.exe" -d "$t"
+    rm -rf "$t/disc"
     mkdir "$t/disc"
-    cp "$t/gpu/animated-triangle/animated-triangle.exe" "$t/disc/PSX.EXE"
+    cp "$t/${d#*:}.exe" "$t/disc/PSX.EXE"
     printf 'BOOT = cdrom:\\PSX.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFFF0\r\n' \
         > "$t/disc/SYSTEM.CNF"
-    genisoimage -quiet -V TRIANGLE -o roms/ps1-triangle.iso "$t/disc"
-    rm -rf "$t"
-fi
+    genisoimage -quiet -V "$(echo "${d%%:*}" | tr a-z- A-Z_)" -o "roms/ps1-${d%%:*}.iso" "$t/disc"
+done
+[ -z "$t" ] || rm -rf "$t"

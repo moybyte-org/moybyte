@@ -10,7 +10,7 @@ back when a run ends with that one instruction: a jump whose delay slot
 loads (a script interpreter's dispatch) enters its target's code, where
 each such entry was an instruction or two run on their own. A switch
 (RV32REC_NO_RVC) for generated code with no compressed instruction, for a
-machine without Zcb. Its GPU's queue for
+machine without Zcb (check_ps1.py's, under qemu). Its GPU's queue for
 a thread (gpu_async.c) held to what the emulator's own drawing does in a
 skipped frame: a copy within video memory that begins a buffer is copied,
 where the queue's way skipped it (a game that blurs each frame from the
@@ -219,7 +219,7 @@ index 7d900ed..31f43ad 100644
  	rec.env.gte_cycles = gte_cycletab;
 +#ifdef RV32REC_NO_RVC
 +	/* A machine without Zcb, whose forms the compressor also makes: no
-+	   instruction is compressed (Moybyte). */
++	   instruction is compressed (check_ps1.py's, under qemu; Moybyte). */
 +	rec.env.rvc = 0;
 +#else
  	rec.env.rvc = 1;
