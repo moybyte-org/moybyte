@@ -24,7 +24,9 @@ console's `Roms/` folder as the cart's own `Roms/` files
 in `handles` and under each module in `modules`
 (`runtime/system/cart_modules.py`). The library is a module of its own the
 same way (the manifest's `native`), so the list is native where its systems
-are: by the user's choice on an S3, always on a P4. It opens a pick with
+are: on a P4, and on an S3 where Moybyte signed every module of the cart for
+it or the user turned its native code on (`runtime/shell/app_perms.py`'s
+`native_on`). It opens a pick with
 `moybyte.open_with`; the console routes it back to this cart, which re-runs
 with that system's module as its main, on the chips the module names, the
 ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.

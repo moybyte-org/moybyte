@@ -224,9 +224,8 @@ FORMAT = 1
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
 # The native run's consent: full_access for the app the pushed folder is
-# (app_perms.app_id: a pushed cart's id is its folder's), which a console
-# that does not confine native code (app_perms.CONFINING) runs natively only
-# by that choice.
+# (app_perms.app_id: a pushed cart's id is its folder's), so the row runs the
+# native module whatever Settings' switch was left at (app_perms.native_on).
 COMPILED_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), 'full_access', True) "
                 "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
                 ".endswith('/' + %r)]" % COMPILED_FOLDER)

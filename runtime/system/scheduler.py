@@ -513,7 +513,7 @@ class Scheduler:
             tell_no_room(ws, cart.get("title") or name)
             return None
         _log(INFO, pid, "start", name)
-        tier = app_perms.tier_of(cart)
+        tier = app_perms.tier_of(cart, rec)
         if tier == "elf" or (tier in COMPILED and not cart.get("src")):
             return self.compiled.start(p, ws, cart, tier)
         try:
@@ -1076,7 +1076,7 @@ class Scheduler:
                 _log(ERR, pid, "taken back: its cart is gone")
                 continue
             run, rec, have, env = got
-            tier = app_perms.tier_of(run)
+            tier = app_perms.tier_of(run, rec)
             rt = None if native else (getattr(ws, "runtimes", None) or {}).get(tier)
             if not native and rt is None:
                 _log(ERR, pid, "taken back: a %s service does not run here" % tier)
@@ -1249,6 +1249,7 @@ def as_service(cart):
     run["native"] = None
     if tier == "elf":
         run["native"] = _elf_chips(cart.get("path") or "", f[:-4]) or None
+        run["runtime"] = tier           # a module with no wasm one beside it (app_perms.is_dual)
         run["src"] = ""
         return run if run["native"] else None
     run["runtime"] = tier

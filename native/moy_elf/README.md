@@ -412,6 +412,15 @@ UNSIGNED flag, which `runtime/run/elf_run.py` sets from the cart's consent to
 `full_access` (`app_perms.run_admits_unsigned`).
 `tools/elf_cart.py` signs as `tools/wasm_module.py` does.
 
+**A signed module runs by default (owner, 2026-12-23).** A compiled cart whose
+native modules for the chip all carry a trailer made with a key of the image
+runs them on the S3s too, with no consent and so without the UNSIGNED flag
+(`app_perms.native_on`; `docs/os_2026-11/tiers.md` §1 has the decision). The
+console reads a file's last MOY_OTA_TAIL bytes for it
+(`moy_ota_signed_tail`); the load's admission is what verifies the module, and
+one it refuses does not run. On an S3 this module is unconfined: its fault
+resets the board, and a file it parses reaches code at the kernel's trust.
+
 ## A crash's core dump
 
 A module is relocated into PSRAM, or runs in place where it lies, so a pc

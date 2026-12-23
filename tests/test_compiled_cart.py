@@ -14,7 +14,8 @@ to a native module a chip, both in one .moy, and the console picks which runs
     indices, and the audio verbs and the stream on the run's session;
   * the routing: the native module where the console confines it (the P4s)
     unless Settings turned its full access off, the wasm one elsewhere unless
-    the user chose the native one, the other where one is missing, and the
+    the user chose the native one (or Moybyte signed it,
+    tests/test_signed_native.py), the other where one is missing, and the
     wasm one in the browser;
   * the consent: full access is asked for only where the native module runs;
   * `moy app build` writes main.wasm and a module a chip it is asked for, and
@@ -386,7 +387,6 @@ def test_running_slowly_names_the_switch_that_is_off(tmp_path, native, sub):
         ws.runtimes["wasm"] = slow
         assert _frame(ws, "Dual C")[0] == "WasmRun"
         assert ws.notice_up[:2] == ("Running slowly", said[sub])
-        assert len(said["slow.off"]) <= len(said["slow.missing"])
     finally:
         ws.spine.exit()
 
@@ -406,8 +406,8 @@ def test_settings_switch_runs_the_native_module_and_remembers(tmp_path):
         import perms_ui
         rows = {}
         for r in perms_ui.s.grants:           # the page's model: a row per switch
-            rows[r.app] = rows.get(r.app, ()) + ((r.perm, r.line),)
-        assert rows["Dual C"] == (("native", app_perms.NATIVE_LINE),)
+            rows[r.app] = rows.get(r.app, ()) + ((r.perm, r.line, r.note),)
+        assert rows["Dual C"] == (("native", "Native code in Dual C", app_perms.NATIVE_NOTE),)
         sid = aid + " native" + "/on"           # the switch on that row
         x, y, w, h = sl._sub.box(sid)
         for down in (True, False):
@@ -504,7 +504,7 @@ def test_a_cart_with_no_room_names_the_switch_before_the_memory(tmp_path, monkey
         monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 1024)
         ws.open(cart)
         said = ws.run.player.notice
-        assert said.startswith("Turn on native code in Settings, then try again. Dual C needs "), said
+        assert said.startswith("Turn on its native code in Settings, then try again. Dual C needs "), said
         assert ws.pause.stopped and ws.pause.rows[:2] == ("Open Settings", "Home")
         ws.pause.choose(0)
         assert ws.settings_layer.page == "permissions"

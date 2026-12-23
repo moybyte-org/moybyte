@@ -286,37 +286,58 @@ int moy_ota_verify(const void *payload, size_t n, const char *sig_hex,
     return moy_ota_verify_digest(digest, sig_hex, sig_n, keys, nkeys);
 }
 
-int moy_ota_verify_digest(const uint8_t digest[32], const char *sig_hex, size_t sig_n,
-                          const moy_ota_key_t *keys, int nkeys) {
+// Whether the MOY_OTA_KEY_BYTES of `sig` are a signature by one of `keys`
+// (`nkeys` of them; NULL: the baked ones) over `digest`, or with none over any
+// digest: its padding is compared either way.
+static int signed_by(const uint8_t *sig, const uint8_t *digest, const moy_ota_key_t *keys,
+                     int nkeys) {
+    const size_t k = MOY_OTA_KEY_BYTES, tail = sizeof(SHA256_DER) + 32u;
     if (keys == NULL) {
         nkeys = moy_ota_keys();
     }
-    if (sig_hex == NULL || sig_n == 0 || nkeys <= 0) {
+    uint8_t *want = nkeys > 0 ? moy_net_alloc(2 * k) : NULL;
+    if (want == NULL) {
         return 0;
     }
-    uint8_t *b = moy_net_alloc(3 * MOY_OTA_KEY_BYTES);
-    if (b == NULL) {
-        return 0;
-    }
-    uint8_t *sig = b, *want = b + MOY_OTA_KEY_BYTES, *got = b + 2 * MOY_OTA_KEY_BYTES;
-    int ok = 0;
-    if (hex_to(sig_hex, sig_n, sig, MOY_OTA_KEY_BYTES) == 0) {
-        size_t k = MOY_OTA_KEY_BYTES, tail = sizeof(SHA256_DER) + 32u;
-        want[0] = 0x00;
-        want[1] = 0x01;
-        memset(want + 2, 0xff, k - tail - 3u);
-        want[k - tail - 1u] = 0x00;
-        memcpy(want + k - tail, SHA256_DER, sizeof(SHA256_DER));
+    uint8_t *got = want + k;
+    want[0] = 0x00;
+    want[1] = 0x01;
+    memset(want + 2, 0xff, k - tail - 3u);
+    want[k - tail - 1u] = 0x00;
+    memcpy(want + k - tail, SHA256_DER, sizeof(SHA256_DER));
+    if (digest != NULL) {
         memcpy(want + k - 32u, digest, 32u);
-        for (int i = 0; i < nkeys && !ok; i++) {
-            const moy_ota_key_t *key = keys != NULL ? &keys[i] : moy_ota_key(i);
-            if (key != NULL && rsa_public(key->n, sig, got) == 0 && memcmp(got, want, k) == 0) {
-                ok = 1;
-            }
-        }
     }
-    moy_net_free(b);
+    int ok = 0;
+    for (int i = 0; i < nkeys && !ok; i++) {
+        const moy_ota_key_t *key = keys != NULL ? &keys[i] : moy_ota_key(i);
+        ok = key != NULL && rsa_public(key->n, sig, got) == 0
+             && memcmp(got, want, digest != NULL ? k : k - 32u) == 0;
+    }
+    moy_net_free(want);
     return ok;
+}
+
+int moy_ota_verify_digest(const uint8_t digest[32], const char *sig_hex, size_t sig_n,
+                          const moy_ota_key_t *keys, int nkeys) {
+    uint8_t *sig = sig_hex != NULL && sig_n != 0 ? moy_net_alloc(MOY_OTA_KEY_BYTES) : NULL;
+    if (sig == NULL) {
+        return 0;
+    }
+    int ok = hex_to(sig_hex, sig_n, sig, MOY_OTA_KEY_BYTES) == 0
+             && signed_by(sig, digest, keys, nkeys);
+    moy_net_free(sig);
+    return ok;
+}
+
+int moy_ota_signed_tail(const uint8_t *tail, size_t n, const moy_ota_key_t *keys, int nkeys) {
+    const size_t magic = sizeof(MOY_OTA_MODULE_MAGIC) - 1;
+    if (n < MOY_OTA_TAIL || memcmp(tail + n - magic, MOY_OTA_MODULE_MAGIC, magic) != 0) {
+        return 0;
+    }
+    const uint8_t *lp = tail + n - magic - 4;
+    size_t k = lp[0] | (size_t)lp[1] << 8 | (size_t)lp[2] << 16 | (size_t)lp[3] << 24;
+    return k == MOY_OTA_KEY_BYTES && signed_by(lp - k, NULL, keys, nkeys);
 }
 
 const char *moy_ota_admit_module(const uint8_t *file, size_t len, const char *scheme,
