@@ -1012,7 +1012,9 @@ int moy_loop_step(void) {
     if (ops->feed != NULL) {
         ops->feed();
     }
-    if (sleep && ops->sleep_ms != NULL) {
+    // A run in front with no time left still gives Python's callbacks their
+    // turn (moy_front_wait.h).
+    if ((sleep || front >= 0) && ops->sleep_ms != NULL) {
         ops->sleep_ms(sleep);
     }
     return MOY_LOOP_OK;

@@ -492,20 +492,23 @@ def before_rodata(path):
     address for a constant, 0 for never. A compiler forms such an address for
     a table it reads from a later entry (&tab[-1] of a loop that counts from
     1), and there it is the end of the code, which a console holds elsewhere
-    and reads over another bus."""
+    and reads over another bus. A word the loader fills by its symbol's name
+    (a constant other modules see, std::nothrow) holds nothing in the file:
+    its address is the symbol's and the addend, as the loader writes it."""
     from tools import elf_xip
     with open(path, "rb") as f:
         e = elf_xip.Elf(f.read())
     ro = e.section(".rodata")
     if ro is None:
         return 0
+    named = {o: value + add for o, _typ, (name, value, _shndx), add in elf_xip.dynamic_relas(e) if name}
     reach = 0
     for sec, _name, rel, syms in e.relas():
         if sec[2] & 2 and sec[1] != 8:                  # allocated, and in the file
             for off, typ, sym, _add in rel:
                 shndx = syms[sym][2]
                 if elf_xip.XT_R.get(typ) == "32" and shndx < len(e.sh) and e.sh[shndx] == ro:
-                    reach = max(reach, ro[3] - e.word(off))
+                    reach = max(reach, ro[3] - named.get(off, e.word(off)))
     return reach
 
 
