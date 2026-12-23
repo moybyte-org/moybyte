@@ -1140,7 +1140,7 @@ def moy_menu(index):
 ```
 
 **A match's world, compared** (`moybyte.match_digest(ticks, digest)`, API
-level 20): in a match, a game says its world in a word: `digest`, a 32-bit
+level 19): in a match, a game says its world in a word: `digest`, a 32-bit
 hash of everything its next ticks depend on (0 says nothing), as `ticks` of
 the match's updates left it. The two consoles compare the 28th of every 32
 ticks, so a game says those alone (`ticks % 32 == 28`, up to two updates
