@@ -57,6 +57,7 @@
     "slow.missing": "no fast copy for this console yet",
     "slow.unsigned": "its fast copy isn't signed",
     "slow.firmware": "update Moybyte to play it fast",
+    "slow.off": "turn on native code in Settings",
     "stuck.text": "stuck: one frame ran over %u s. Look for a loop that never ends.",
     "fit.this_cart": "This cart",
     "fit.megabytes": "%u.%u MB",

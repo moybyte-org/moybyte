@@ -848,7 +848,9 @@ check out for a reason that is not tamper evidence (an unsigned module, ESP 88's
 (`runtime/shell/console_notices.py`'s `_draw_notice`, the same mechanism "MOYBYTE
 UPDATED" uses, never `_draw_toast`'s achievement banner): `ws.notices.notice(
 INTERP_NOTICE_TITLE, sub, "warn")`, where `sub` is `self.interp_cause`
-("missing", "unsigned" or "firmware") read through `INTERP_NOTICE_SUB`. It
+("missing", "unsigned" or "firmware") read through `INTERP_NOTICE_SUB`, or
+"off", which sends the person to Settings, where the cart carries a native
+module for this chip and its switch is off (`app_perms.native_choice`). It
 never blocks the crash panel: the cart is already playing by the time the
 notice appears.
 

@@ -2147,8 +2147,8 @@ class Player(PlayerDiag):
                 # as "missing", the more common case.
                 notice = getattr(getattr(ws, "notices", None), "notice", None)
                 if notice is not None:
-                    sub = INTERP_NOTICE_SUB.get(getattr(lua, "interp_cause", None),
-                                                INTERP_NOTICE_SUB_DEFAULT)
+                    cause = "off" if _perms.native_choice(ws.cart) else getattr(lua, "interp_cause", None)
+                    sub = INTERP_NOTICE_SUB.get(cause, INTERP_NOTICE_SUB_DEFAULT)
                     notice(INTERP_NOTICE_TITLE, _ui_draw.s(sub), "warn")
             t_exec = _ticks_diff(_ticks_ms(), t5)
             t6 = _ticks_ms()
