@@ -3,6 +3,7 @@
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
 #   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_publishes_code, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
+#   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
 #   -- a cart that runs out of native stack  wasm_deep_recursion_traps_with_its_numbers
@@ -1495,6 +1496,90 @@ def wasm_unsigned_cart_follows_its_consent(board, board_dir):
     return notice
 
 
+# -- a native module Moybyte signed (native/moy_elf/README.md, Signing) ------
+#
+# tests/fixtures/wasm/dual.moy, one C source as a wasm and a native module:
+# the native one runs by default where it is signed (app_perms.native_on),
+# whatever the board confines, and the switch off wins.
+
+_DUAL = "next(c for c in ws.carts.all if c.get('title') == 'Dual C')"
+_P = "__import__('app_perms')"
+
+
+def signed_native_runs_by_default(board, board_dir):
+    """The dual cart, its native module signed: the native run with no word
+    from the user, the wasm one with the switch off. Changed under its
+    signature it is refused by name; unsigned, a board that does not confine
+    it runs the wasm one until the user says so. Prints what the decision's
+    first read of the folder takes, and one after it."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    if board.pyval("%s._HERE['chip']" % _P, strict=True) != chip:
+        pytest.skip("no native tier on this board")
+    confines = chip in board.pyval("%s.CONFINING" % _P, strict=True)
+    src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_dual_")
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
+    aid = "%s.app_id(%s)" % (_P, _DUAL)
+    module = "main.%s.elf" % chip
+
+    def push(name, signed=True, change=None):
+        out = os.path.join(tmp, name, "dual.moy")
+        wasm_cart.build(src, out, chips=())
+        elf_cart.build(out, out, [chip], signed=signed)
+        if change is not None:
+            change(os.path.join(out, module))
+        _push_one_shot(board, board_dir, out, dest)
+        board.pyval(RESCAN, timeout=60)
+
+    def runs(kind):
+        def tier(b):
+            assert b.pyval("type(ws.run.player.lua).__name__", strict=True) == kind
+        _runs_clean(board, "Dual C", check=tier)
+
+    def flip(path):
+        with open(path, "r+b") as f:
+            f.seek(0x200)
+            b = f.read(1)
+            f.seek(0x200)
+            f.write(bytes([b[0] ^ 1]))
+
+    try:
+        push("signed")
+        board.pyexec("%s.forget_signed()" % _P, strict=True)
+        board.pyexec("def _signed_us(c):\n    import time, app_perms\n    t = time.ticks_us()\n"
+                     "    app_perms.signed_native(c)\n"
+                     "    return time.ticks_diff(time.ticks_us(), t)\n", strict=True)
+        cost = [board.pyval("ws._g['_signed_us'](%s)" % _DUAL, strict=True) for _ in range(2)]
+        assert board.pyval("%s.signed_native(%s)" % (_P, _DUAL), strict=True) is True
+        runs("ElfGame")
+        board.pyexec("ws.consent.turn(%s, 'full_access', False)" % aid, strict=True)
+        board.cmd("run dual c", wait_for="REMOTE run")
+        try:
+            cart_up(board)
+            assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "WasmRun"
+        finally:
+            board.leave_cart()
+        board.pyexec("ws.consent.turn(%s, 'full_access', True)" % aid, strict=True)
+        push("changed", change=flip)
+        err = _wasm_run_error(board, "Dual C")
+        assert "bad signature" in err, err
+        push("unsigned", signed=False)
+        assert board.pyval("%s.signed_native(%s)" % (_P, _DUAL), strict=True) is False
+        board.cmd("run dual c", wait_for="REMOTE run")
+        try:
+            cart_up(board)
+            assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == (
+                "ElfGame" if confines else "WasmRun")
+        finally:
+            board.leave_cart()
+    finally:
+        board.pyexec("ws.consent.forget(%s)" % aid)
+    print("\nSIGNED native: read %d us, kept %d us" % tuple(cost))
+
+
 # -- a cart too big for the board (native/moy_wasm/README.md) --------------
 #
 # A compiled cart above what a board can fit is allowed, and the board refuses
@@ -2755,6 +2840,11 @@ def test_a_compiled_cart_whose_module_was_tampered_with_is_refused(board, wasm_c
 @needs("console", "wasm")
 def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_carts):
     wasm_unsigned_cart_follows_its_consent(board, glass.BOARD_DIR)
+
+
+@needs("console", "wasm")
+def test_a_native_module_moybyte_signed_runs_by_default(board):
+    signed_native_runs_by_default(board, glass.BOARD_DIR)
 
 
 @needs("console", "wasm")
