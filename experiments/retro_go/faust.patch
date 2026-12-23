@@ -1,21 +1,300 @@
 diff --git a/mednafen/snes_faust/apu.cpp b/mednafen/snes_faust/apu.cpp
-index 53b4526..4a3fa83 100644
+index 53b4526..4325942 100644
 --- a/mednafen/snes_faust/apu.cpp
 +++ b/mednafen/snes_faust/apu.cpp
-@@ -505,13 +505,6 @@ double APU_Init(const bool IsPAL, double master_clock)
+@@ -48,85 +48,58 @@ static uint8 TTARGET[3];
+ static uint8 TCOUNT[3];
+ static uint8 TOUT[3];
+ 
+-static MDFN_HOT MDFN_FASTCALL void TickTimer(unsigned which)
+-{
+- if(Control & (1U << which))
+- {
+-  TCOUNT[which]++;
+-
+-  if(TCOUNT[which] == TTARGET[which])
+-  {
+-   TCOUNT[which] = 0;
+-   TOUT[which] = (TOUT[which] + 1) & 0xF;
+-  }
+- }
+-}
+-
+-static INLINE void TickT01PreDiv(void)
+-{
+- T01PreDiv--;
+-
+- if(!T01PreDiv)
+- {
+-  T01PreDiv = 4;
+-
+-  TickTimer(0);
+-  TickTimer(1);
+- }
+-}
+-
+ #include "spc700.inc"
+ static SPC700 SPC_CPU;
+-static void (MDFN_FASTCALL *SPC_Page00_WriteTable[256])(uint16, uint8);
+-static uint8 (MDFN_FASTCALL *SPC_Page00_ReadTable[256])(uint16);
+-static void (MDFN_FASTCALL *SPC_PageXX_WriteTable[256])(uint16, uint8);
+-static uint8 (MDFN_FASTCALL *SPC_PageXX_ReadTable[256])(uint16);
+-static uint8 (MDFN_FASTCALL *SPC_PageFF_ReadTable[256])(uint16);
+ 
+ #include "dsp.inc"
+ 
+-template<unsigned special_base>
+-static uint8 MDFN_HOT MDFN_FASTCALL SPC_Read(uint16 A)
++// Reads of the registers, the boot ROM and an echo buffer that is written.
++static uint8 MDFN_HOT NO_INLINE SPC_ReadIO(uint16 A, uint32 now)
+ {
+- SPC700_IOHandler();
+- //
+- //
+- //
+- uint8 ret = APURAM[A];
++ uint8 ret = 0;
+ 
+- if(special_base >= 0xFFC0 && special_base <= 0xFFFF)	// IPL Area
++ if((A & 0xFFF0) != 0x00F0)
+  {
+-  if(MDFN_LIKELY(Control & 0x80))
+-   ret = IPL[(size_t)A - 0xFFC0];
++  if(A >= 0xFFC0 && (Control & 0x80))
++   return IPL[(size_t)A - 0xFFC0];
++  if(EchoPage[A >> 8] && (EchoMoves || (uint16)(A - EchoFrom) < EchoSize))
++  {
++   DspRun(now);
++   Doings++;
++  }
++  return APURAM[A];
+  }
+- else if(special_base >= 0x00F0 && special_base <= 0x00FF)
++ else
+  {
+-  ret = 0;
+-
+-  switch(special_base)
++  switch(A)
+   {
+    default: break;
+ 
+    case 0xF2: ret = DSPAddr;
+ 	      break;
+ 
+-   case 0xF3: ret = DSP_Read(DSPAddr);
++   case 0xF3: ret = DSP_Read(DSPAddr, now);
+ 	      break;
+ 
+    case 0xF4:
+    case 0xF5:
+    case 0xF6:
+-   case 0xF7: ret = IOToSPC700[special_base & 0x3];
++   case 0xF7: ret = IOToSPC700[A & 0x3];
+ 	      break;
+ 
+    case 0xF8:
+-   case 0xF9: ret = WizardRAM[special_base & 0x1];
++   case 0xF9: ret = WizardRAM[A & 0x1];
+ 	      break;
+ 
+    case 0xFD: 
+    case 0xFE:
+-   case 0xFF: ret = TOUT[special_base - 0xFD];
+-	      TOUT[special_base - 0xFD] = 0;
++   case 0xFF: TimersRun(now);
++	      ret = TOUT[A - 0xFD];
++	      TOUT[A - 0xFD] = 0;
++	      if(ret)
++	       Doings++;
++	      else
++	       Polled |= 1U << (A - 0xFD);
+ 	      break;
+   }
+  }
+@@ -134,22 +107,20 @@ static uint8 MDFN_HOT MDFN_FASTCALL SPC_Read(uint16 A)
+  return ret;
+ }
+ 
+-template<unsigned special_base>
+-static MDFN_HOT void MDFN_FASTCALL SPC_Write(uint16 A, uint8 V)
++static MDFN_HOT void SPC_Write(uint16 A, uint8 V, uint32 now)
+ {
+- SPC700_IOHandler();
+- //
+- //
+- //
+- APURAM[A] = V;
++ Store(A, V, now);
+ 
+- if(special_base >= 0x00F0 && special_base <= 0x00FF)
++ if(MDFN_UNLIKELY((A & 0xFFF0) == 0x00F0))
+  {
+-  switch(special_base)
++  Doings++;
++
++  switch(A)
+   {
+    default: break;
+ 
+-   case 0xF1: for(unsigned t = 0; t < 3; t++)
++   case 0xF1: TimersRun(now);
++	      for(unsigned t = 0; t < 3; t++)
+ 	      {
+ 	       if((Control ^ V) & V & (1U << t))
+ 	       {
+@@ -169,28 +140,33 @@ static MDFN_HOT void MDFN_FASTCALL SPC_Write(uint16 A, uint8 V)
+ 	       IOToSPC700[2] = IOToSPC700[3] = 0x00;
+ 	       //PendingIOToSPC700[2] = PendingIOToSPC700[3] = 0x00;
+ 	      }
+-	      Control = V & 0x87;
++	      if(Control != (V & 0x87))
++	      {
++	       Control = V & 0x87;
++	       MarkPages();
++	      }
+ 	      break;
+ 
+    case 0xF2: DSPAddr = V;
+ 	      break;
+ 
+-   case 0xF3: DSP_Write(DSPAddr, V);
++   case 0xF3: DSP_Write(DSPAddr, V, now);
+ 	      break;
+ 
+    case 0xF4:
+    case 0xF5:
+    case 0xF6:
+-   case 0xF7: IOFromSPC700[special_base & 0x3] = V;
++   case 0xF7: IOFromSPC700[A & 0x3] = V;
+ 	      break;
+ 
+    case 0xF8:
+-   case 0xF9: WizardRAM[special_base & 0x1] = V;
++   case 0xF9: WizardRAM[A & 0x1] = V;
+ 	      break;
+ 
+    case 0xFA: 
+    case 0xFB:
+-   case 0xFC: TTARGET[special_base - 0xFA] = V;
++   case 0xFC: TimersRun(now);
++	      TTARGET[A - 0xFA] = V;
+ 	      break;
+   }
+  }
+@@ -217,7 +193,10 @@ static void MDFN_HOT MDFN_FASTCALL NO_INLINE APU_Update(uint32 master_timestamp)
+  //
+  //
+  if(MDFN_LIKELY(run_count > 0))
++ {
++  Given += run_count;
+   SPC_CPU.Run(run_count);
++ }
+ }
+ 
+ static DEFREAD(MainCPU_APUIORead)
+@@ -242,6 +221,7 @@ static DEFWRITE(MainCPU_APUIOWrite)
+ 
+  APU_Update(CPUM.timestamp);
+ 
++ Doings += IOToSPC700[A & 0x3] != V;
+  IOToSPC700[A & 0x3] = V;
+ }
+ 
+@@ -449,6 +429,8 @@ void APU_Reset(bool powering_up)
+  HLESuckCounter = 0;
+  HLETemp = 0;
+ #endif
++ Given = DspAt = TimersAt = Logged = 0;
++ MarkPages();
+ }
+ 
+ double APU_Init(const bool IsPAL, double master_clock)
+@@ -473,48 +455,22 @@ double APU_Init(const bool IsPAL, double master_clock)
+ 
+  DSP_Init();
+ 
+- for(unsigned i = 0; i < 256; i++)
+- {
+-  SPC_Page00_WriteTable[i] = &SPC_Write<~0U>;
+-  SPC_PageXX_WriteTable[i] = &SPC_Write<~0U>;
+-
+-  SPC_Page00_ReadTable[i] = &SPC_Read<~0U>;
+-  SPC_PageXX_ReadTable[i] = &SPC_Read<~0U>;
+-
+-  if(i >= 0xC0)
+-   SPC_PageFF_ReadTable[i] = &SPC_Read<0xFFC0>;
+-  else
+-   SPC_PageFF_ReadTable[i] = &SPC_Read<~0U>;
+- }
+-
+- #define P00H(n) SPC_Page00_ReadTable[n] = &SPC_Read<n>; SPC_Page00_WriteTable[n] = &SPC_Write<n>
+- P00H(0xF0); P00H(0xF1); P00H(0xF2); P00H(0xF3); P00H(0xF4); P00H(0xF5); P00H(0xF6); P00H(0xF7);
+- P00H(0xF8); P00H(0xF9); P00H(0xFA); P00H(0xFB); P00H(0xFC); P00H(0xFD); P00H(0xFE); P00H(0xFF);
+- #undef P00H
+-
+- for(unsigned i = 0; i < 256; i++)
+- {
+-  SPC700_ReadMap[i] = SPC_PageXX_ReadTable;
+-  SPC700_WriteMap[i] = SPC_PageXX_WriteTable;
+- }
+-
+- SPC700_ReadMap[0] = SPC_Page00_ReadTable;
+- SPC700_WriteMap[0] = SPC_Page00_WriteTable;
+- SPC700_ReadMap[0xFF] = SPC_PageFF_ReadTable;
+-
   return (master_clock * clock_multiplier) / (65536.0 * 32.0);
  }
  
 -bool APU_StartFrame(double master_clock, double rate, int32* apu_clock_multiplier, int32* resamp_num, int32* resamp_denom)
--{
++// The DSP and the timers up to where the sound CPU is.
++static void CatchUp(void)
+ {
 - *apu_clock_multiplier = clock_multiplier;
--
++ const uint32 now = Given - SPC_CPU.Left();
+ 
 - return DSP_StartFrame((master_clock * clock_multiplier) / (65536.0 * 32.0), rate, resamp_num, resamp_denom);
--}
--
++ DspRun(now);
++ TimersRun(now);
+ }
+ 
  uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
  {
   APU_Update(master_timestamp);
++ CatchUp();
+ 
+  return DSP.OutputBufPos;
+ }
+@@ -522,6 +478,7 @@ uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
+ int32 APU_EndFrame(int16* SoundBuf)
+ {
+  APU_Update(CPUM.timestamp);
++ CatchUp();
+ 
+  apu_last_master_timestamp = 0;
+ 
+@@ -536,6 +493,8 @@ void APU_Kill(void)
+ 
+ void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
+ {
++ CatchUp();
++
+  SFORMAT StateRegs[] =
+  {
+   SFVAR(APURAM),
+@@ -569,6 +528,12 @@ void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
+ 
+  DSP_StateAction(sm, load, data_only);
+ 
++ if(load)
++ {
++  Given = DspAt + SPC_CPU.Left();
++  MarkPages();
++ }
++
+ #ifdef MDFN_SNES_FAUST_SPC700_IPL_HLE
+  SFORMAT HLE_StateRegs[] =
+  {
 diff --git a/mednafen/snes_faust/cart-private.h b/mednafen/snes_faust/cart-private.h
 index e2733ce..c017e3d 100644
 --- a/mednafen/snes_faust/cart-private.h
@@ -389,7 +668,7 @@ index dca56b3..0e3fd80 100644
  
   INLINE void CPU_IO(void)
 diff --git a/mednafen/snes_faust/dsp.inc b/mednafen/snes_faust/dsp.inc
-index eb416ac..bab8735 100644
+index eb416ac..07c167d 100644
 --- a/mednafen/snes_faust/dsp.inc
 +++ b/mednafen/snes_faust/dsp.inc
 @@ -247,7 +247,6 @@ static struct
@@ -408,12 +687,99 @@ index eb416ac..bab8735 100644
   GLBVAR(ResampLastRate)
   GLBVAR(ResampBuf)
  #undef GLBVAR
-@@ -1072,73 +1070,16 @@ static MDFN_COLD void DSP_Init(void)
+@@ -729,17 +727,13 @@ static INLINE int16 CalcOutput(unsigned lr)
+  return ret;
+ }
+ 
+-template<unsigned which>
+-static MDFN_HOT void DSP_Cycle(void)
++static MDFN_HOT NO_INLINE void DSP_Cycle(const unsigned which)
+ {
+  switch(which)
+  {
+   case 0x00:
+ 	V5(0);
+ 	V2(1);
+-
+-	TickT01PreDiv();
+-	TickTimer(2);
+ 	break;
+ 
+   case 0x01:
+@@ -835,8 +829,6 @@ static MDFN_HOT void DSP_Cycle(void)
+ 	V9(4);
+ 	V6(5);
+ 	V3(6);
+-
+-	TickTimer(2);
+ 	break;
+ 
+   case 0x11:
+@@ -1006,14 +998,10 @@ static MDFN_HOT void DSP_Cycle(void)
+ 	V1(2);
+ 	break;
+  }
+-
+- SPC700_IOHandler = &DSP_Cycle<(which + 1) & 0x1F>;
+ }
+ 
+ static MDFN_COLD void DSP_Reset(bool powering_up)
+ {
+- SPC700_IOHandler = &DSP_Cycle<0>;
+-
+  memset(Regs, 0, sizeof(Regs));
+  for(unsigned voice_num = 0; voice_num < 8; voice_num++)
+  {
+@@ -1035,15 +1023,29 @@ static MDFN_COLD void DSP_Reset(bool powering_up)
+  ResetRC();
+ }
+ 
+-static INLINE uint8 DSP_Read(uint8 A)
++#include "voices.h"
++
++static INLINE uint8 DSP_Read(uint8 A, uint32 now)
+ {
++ // The registers it writes itself
++ if((A & 0xF) == VRO_ENVX || (A & 0xF) == VRO_OUTX || (A & 0x7F) == GRA_ENDX)
++ {
++  DspRun(now);
++  Doings++;
++ }
++
+  return Regs[A & 0x7F];
+ }
+ 
+-static INLINE void DSP_Write(uint8 A, uint8 V)
++static INLINE void DSP_Write(uint8 A, uint8 V, uint32 now)
+ {
+  if(MDFN_LIKELY(A < 0x80))
+  {
++  if(Regs[A] == V && A != GRA_ENDX && (A & 0xF) != VRO_ENVX && (A & 0xF) != VRO_OUTX && (A != GRA_KON || !(V | HGS.IKON)))
++   return;
++
++  DspRun(now);
++
+   if(A == GRA_ENDX)
+   {
+    V = 0;
+@@ -1062,6 +1064,9 @@ static INLINE void DSP_Write(uint8 A, uint8 V)
+    Voices[A >> 4].Pending_OUTX = V;
+ 
+   Regs[A] = V;
++
++  if(A == GRA_ESA || A == GRA_EDL || A == GRA_FLG)
++   MarkPages();
+  }
+ }
+ 
+@@ -1071,74 +1076,17 @@ static MDFN_COLD void DSP_Init(void)
+  memcpy(RateMasks, RateMasks_Init, sizeof(RateMasks));
   memcpy(RateCompares, RateCompares_Init, sizeof(RateCompares));
   memcpy(weights, weights_init, sizeof(weights));
- 
+-
 - Resampler = NULL;
 - ResampLastRate = 0;
++ VoicesInit();
  }
  
  static MDFN_COLD void DSP_Kill(void)
@@ -482,6 +848,93 @@ index eb416ac..bab8735 100644
   {
    if(SoundBuf)
    {
+@@ -1162,42 +1110,7 @@ static int32 DSP_EndFrame(int16* SoundBuf)
+ 
+ static void DSP_StateAction(StateMem* sm, const unsigned load, const bool data_only)
+ {
+- uint8 DSP_CycPhase = 0;
+-
+- #define DSPCPH(n) { if(&DSP_Cycle<n> == SPC700_IOHandler) DSP_CycPhase = n; }
+- DSPCPH(0x00) 
+- DSPCPH(0x01)
+- DSPCPH(0x02) 
+- DSPCPH(0x03) 
+- DSPCPH(0x04) 
+- DSPCPH(0x05) 
+- DSPCPH(0x06) 
+- DSPCPH(0x07) 
+- DSPCPH(0x08) 
+- DSPCPH(0x09) 
+- DSPCPH(0x0A) 
+- DSPCPH(0x0B) 
+- DSPCPH(0x0C) 
+- DSPCPH(0x0D) 
+- DSPCPH(0x0E) 
+- DSPCPH(0x0F) 
+- DSPCPH(0x10) 
+- DSPCPH(0x11)
+- DSPCPH(0x12) 
+- DSPCPH(0x13) 
+- DSPCPH(0x14) 
+- DSPCPH(0x15) 
+- DSPCPH(0x16) 
+- DSPCPH(0x17) 
+- DSPCPH(0x18) 
+- DSPCPH(0x19) 
+- DSPCPH(0x1A) 
+- DSPCPH(0x1B) 
+- DSPCPH(0x1C) 
+- DSPCPH(0x1D) 
+- DSPCPH(0x1E) 
+- DSPCPH(0x1F) 
+- #undef DSPCPH
++ uint8 DSP_CycPhase = DspAt & 0x1F;
+ 
+  if(MDFN_UNLIKELY(load && load <= 0x00102399))
+  {
+@@ -1353,41 +1266,7 @@ static void DSP_StateAction(StateMem* sm, const unsigned load, const bool data_o
+    Voices[n].RB_Pos %= 12;
+   }
+ 
+-  DSP_CycPhase &= 0x1F;
+-  #define DSPCPHS(n) { if(n == DSP_CycPhase) SPC700_IOHandler = &DSP_Cycle<n>; }
+-  DSPCPHS(0x00)
+-  DSPCPHS(0x01)
+-  DSPCPHS(0x02) 
+-  DSPCPHS(0x03) 
+-  DSPCPHS(0x04) 
+-  DSPCPHS(0x05) 
+-  DSPCPHS(0x06) 
+-  DSPCPHS(0x07) 
+-  DSPCPHS(0x08) 
+-  DSPCPHS(0x09) 
+-  DSPCPHS(0x0A) 
+-  DSPCPHS(0x0B) 
+-  DSPCPHS(0x0C) 
+-  DSPCPHS(0x0D) 
+-  DSPCPHS(0x0E) 
+-  DSPCPHS(0x0F) 
+-  DSPCPHS(0x10) 
+-  DSPCPHS(0x11)
+-  DSPCPHS(0x12) 
+-  DSPCPHS(0x13) 
+-  DSPCPHS(0x14) 
+-  DSPCPHS(0x15) 
+-  DSPCPHS(0x16) 
+-  DSPCPHS(0x17) 
+-  DSPCPHS(0x18) 
+-  DSPCPHS(0x19) 
+-  DSPCPHS(0x1A) 
+-  DSPCPHS(0x1B) 
+-  DSPCPHS(0x1C) 
+-  DSPCPHS(0x1D) 
+-  DSPCPHS(0x1E) 
+-  DSPCPHS(0x1F) 
+-  #undef DSPCPHS
++  DspAt = TimersAt = DSP_CycPhase & 0x1F;
+ 
+  }
+ 
 diff --git a/mednafen/snes_faust/input.cpp b/mednafen/snes_faust/input.cpp
 index bc109e3..a6686ef 100644
 --- a/mednafen/snes_faust/input.cpp
@@ -2347,6 +2800,214 @@ index 10db70e..f0fc253 100644
 -};
 -
 +#include "entry.h"
+diff --git a/mednafen/snes_faust/spc700.inc b/mednafen/snes_faust/spc700.inc
+index f30853b..5422bdd 100644
+--- a/mednafen/snes_faust/spc700.inc
++++ b/mednafen/snes_faust/spc700.inc
+@@ -37,6 +37,9 @@ class SPC700 final
+ 
+  void StateAction(StateMem* sm, const unsigned load, const bool data_only);
+ 
++ // What it was given and has not run.
++ INLINE int32 Left(void) const { return cycle_counter; }
++
+  //
+  // GetRegister() and SetRegister() may not be called while in/under Run()
+  //
+@@ -91,6 +94,16 @@ class SPC700 final
+  int32 opcode_saver;
+  int32 cycle_counter;
+ 
++ // The last branch back: where to, the registers there, when, and Doings then.
++ // A round that comes to it alike did nothing and does nothing until Doings
++ // counts on or a timer it read has something: round_len is its cycles, or 0.
++ uint16 round_PC;
++ uint8 round_SP;
++ uint32 round_regs, round_at, round_doings;
++ int32 round_len;
++ void Again(void);
++ void SkipRounds(void);
++
+  enum { N_FLAG = 0x80 };
+  enum { V_FLAG = 0x40 };
+  enum { P_FLAG = 0x20 };
+@@ -283,9 +296,13 @@ class SPC700 final
+ #endif
+ };
+ 
+-static void (MDFN_FASTCALL **SPC700_WriteMap[256])(uint16, uint8);
+-static uint8 (MDFN_FASTCALL **SPC700_ReadMap[256])(uint16);
+-static void (*SPC700_IOHandler)(void);
++static uint32 Doings;	// what a waiting loop could see a change by
++static uint8 Polled;	// the timers read empty since the last branch back
++static uint32 TimersEmptyFor(uint32 now, unsigned which);
++static uint8 Twice[256];
++static uint32 Given;
++static uint8 SPC_ReadIO(uint16 A, uint32 now);
++static void SPC_Write(uint16 A, uint8 V, uint32 now);
+ 
+ //static uint8 bazoom;
+ 
+@@ -293,34 +310,66 @@ INLINE uint8 SPC700::ReadMem(uint16 addr)
+ {
+  cycle_counter--;
+ 
+- return SPC700_ReadMap[addr >> 8][(uint8)addr](addr);
++ if(MDFN_UNLIKELY(Twice[addr >> 8] || (addr & 0xFFF0) == 0x00F0))
++  return SPC_ReadIO(addr, Given - cycle_counter);
++ return APURAM[addr];
+ }
+ 
+ INLINE void SPC700::WriteMem(uint16 addr, uint8 value)
+ {
+ 
+  cycle_counter--;
+- SPC700_WriteMap[addr >> 8][(uint8)addr](addr, value);
++ SPC_Write(addr, value, Given - cycle_counter);
+ }
+ 
+-INLINE uint8 SPC700::ReadAtPC(void)
++NO_INLINE void SPC700::SkipRounds(void)
+ {
++ uint32 most = cycle_counter - 1;
+ 
+- cycle_counter--;
++ if((int32)most < round_len)
++  return;
+ 
+-#ifdef MDFN_SNES_FAUST_SKETCHYSPC700OPT
+- SPC700_IOHandler();
+- return APURAM[PC];
+-#else
+- return SPC700_ReadMap[PC >> 8][(uint8)PC](PC);
+-#endif
++ if(Polled)
++ {
++  const uint32 empty = TimersEmptyFor(Given - cycle_counter, Polled);
++
++  if(empty < most)
++   most = empty;
++ }
++
++ cycle_counter -= most / (uint32)round_len * round_len;
++}
++
++INLINE void SPC700::Again(void)
++{
++ const uint32 regs = A | (X << 8) | (Y << 16) | ((uint32)PSW << 24), at = Given - cycle_counter;
++
++ if(round_PC == PC && round_regs == regs && round_SP == SP && round_doings == Doings)
++ {
++  round_len = at - round_at;
++  round_at = at;
++  SkipRounds();
++  return;
++ }
++ round_PC = PC;
++ round_SP = SP;
++ round_regs = regs;
++ round_doings = Doings;
++ round_at = at;
++ round_len = 0;
++ Polled = 0;
++}
++
++INLINE uint8 SPC700::ReadAtPC(void)
++{
++
++ return ReadMem(PC);
+ }
+ 
+ INLINE void SPC700::IO(void)
+ {
+ 
+  cycle_counter--;
+- SPC700_IOHandler();
+ }
+ 
+ //
+@@ -1072,6 +1121,8 @@ INLINE void SPC700::Instr_DirIdx_Rel_CBNE(void)
+   IO();
+ 
+   PC += r;
++  if(r < 0)
++   Again();
+  }
+ }
+ 
+@@ -1092,6 +1143,8 @@ INLINE void SPC700::Instr_Dir_Rel_CBNE(void)
+   IO();
+ 
+   PC += r;
++  if(r < 0)
++   Again();
+  }
+ }
+ 
+@@ -1113,6 +1166,8 @@ INLINE void SPC700::Instr_Y_Rel_DBNZ(void)
+   IO();
+ 
+   PC += r;
++  if(r < 0)
++   Again();
+  }
+ }
+ 
+@@ -1135,6 +1190,8 @@ INLINE void SPC700::Instr_Dir_Rel_DBNZ(void)
+   IO();
+ 
+   PC += r;
++  if(r < 0)
++   Again();
+  }
+ }
+ 
+@@ -1153,7 +1210,9 @@ INLINE void SPC700::Instr_Bxx(bool cond)
+   IO();
+   IO();
+ 
+-  PC += r; 
++  PC += r;
++  if(r < 0)
++   Again();
+  }
+ }
+ 
+@@ -1180,6 +1239,8 @@ INLINE void SPC700::Instr_BBx(void)
+   IO();
+ 
+   PC += r;
++  if(r < 0)
++   Again();
+  }
+ }
+ 
+@@ -1872,6 +1933,8 @@ INLINE void SPC700::Run(int32 cycles)
+ {
+  SPC700 l = *this;
+  l.cycle_counter += cycles;
++ if(l.round_len && l.round_doings == Doings)
++  l.SkipRounds();
+  l.RunReal();
+  *this = l;
+ }
+@@ -1889,6 +1952,7 @@ void SPC700::Reset(bool powering_up)
+  Halted = false;
+  opcode_saver = -1;
+  cycle_counter = 0;
++ round_len = 0;
+ }
+ 
+ void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only)
+@@ -1913,6 +1977,8 @@ void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only
+ 
+  if(load)
+  {
++  round_len = 0;
++  Doings++;
+   if(cycle_counter < -1000 || cycle_counter > 1000)	// Sanity check.
+    cycle_counter = 0;
+  }
 diff --git a/mednafen/types.h b/mednafen/types.h
 index 0a35d43..eca680e 100644
 --- a/mednafen/types.h
