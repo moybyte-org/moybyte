@@ -72,7 +72,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "9708c198"
+        "match": "75473740"
       },
       "sms": {
         "types": [
@@ -85,7 +85,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "90bb8875"
+        "match": "4e2d33ea"
       },
       "pce": {
         "types": [
@@ -97,7 +97,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "a62e8458"
+        "match": "88870e7d"
       },
       "gba": {
         "types": [
@@ -109,7 +109,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "1b33dc8c",
+        "match": "1f2c03c5",
         "heap": [
           7900,
           4160,
@@ -127,7 +127,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "23ffb18c",
+        "match": "e8e296d2",
         "heap": [
           2100,
           4160,
@@ -147,7 +147,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "c4cff82b",
+        "match": "61129ea5",
         "heap": [
           14000,
           2176
