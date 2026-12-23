@@ -6,7 +6,7 @@
   {"wait": 1500},
   {"js": "window.__zip ? window.__zip.n+' '+window.__zip.b.byteLength : 'NO ZIP'"},
   {"note": "the zip's own bytes back in: a real unzip, a real collision-safe name"},
-  {"js": "WORKER.postMessage({t:'import',name:'copy.moy.zip',buf:window.__zip.b}),'sent'"},
+  {"js": "WORKER.postMessage({t:'import',name:'copy.moy.zip',file:new File([window.__zip.b],'copy.moy.zip')}),'sent'"},
   {"wait": 2500},
   {"js": "window.__moyImported || 'nothing imported'"},
   {"note": "let the sweep persist the imported cart too"},

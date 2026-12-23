@@ -1126,6 +1126,27 @@ def test_files_json_serves_the_kinds_and_nothing_else(tmp_path):
                         "Recordings/take_1/part0.json": "[1]"}
 
 
+def test_files_json_leaves_a_disc_on_the_board(tmp_path):
+    """A PlayStation disc is a `.bin`, which the wire carries as bytes: the
+    page a console serves pulled every one on its card, whole, in base64."""
+    files = tmp_path / "files"
+    (files / "Roms").mkdir(parents=True)
+    (files / "Roms" / "disc.bin").write_bytes(b"\0\xff" * (512 * 1024) + b"\0")
+    (files / "Roms" / "disc.img").write_bytes(b"\0" * (1024 * 1024 + 1))
+    (files / "Roms" / "small.bin").write_bytes(b"\0\xff" * 1000)
+    (files / "Documents").mkdir()
+    (files / "Documents" / "long.txt").write_text("a line\n" * 20000)
+    (files / "Documents" / "all.txt").write_text("x" * (1024 * 1024))
+    got = wh.pack_store(str(files), tops=("Roms", "Documents"))
+    assert sorted(got) == ["Documents/all.txt", "Documents/long.txt", "Roms/small.bin"]
+    assert got["Documents/long.txt"] == "a line\n" * 20000
+    # A cart's own data has no such bound.
+    cart = tmp_path / "carts" / "x.moy"
+    cart.mkdir(parents=True)
+    (cart / "data.bin").write_bytes(b"\xff" * (1024 * 1024 + 1))
+    assert "x.moy/data.bin" in wh.pack_store(str(tmp_path / "carts"))
+
+
 def test_files_json_answers_on_a_board_that_has_made_nothing_yet(tmp_path):
     """An empty object, NEVER a 404: the 404 is what tells the browser this
     board predates files sync, and returning it for a store that merely holds

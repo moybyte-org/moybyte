@@ -696,7 +696,8 @@ def _build_watchers(carts_root, site, seeded=None):
                 continue                 # not seeded -> not watched
             out[root.id] = moy_sync_watch.StoreWatcher(
                 path, root_id=root.id, skip=root.watch_skip(site),
-                top=root.watch_top(site), read=moy_sync_watch.watch_read(root))
+                top=root.watch_top(site), read=moy_sync_watch.watch_read(root),
+                keeps=root.watch_keeps(site))
     except Exception as exc:  # noqa: BLE001 -- sync must never block a boot
         print("sync watcher unavailable:", exc)
         return {}
@@ -1852,6 +1853,14 @@ def sync_poll_json():
             _S["sync_took"] = w.root_id
             return body
     return ""
+
+
+def sync_kept_json():
+    """The files that changed and no batch carries, by root id, for a
+    site-mode page to write into its store by their bytes
+    (StoreWatcher.take_kept); "" for none."""
+    out = {w.root_id: w.take_kept() for w in _watchers() if w.kept}
+    return json.dumps(out) if out else ""
 
 
 def sync_root():

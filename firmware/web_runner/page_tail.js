@@ -280,11 +280,10 @@ var a=document.createElement("a");a.href=url;a.download=name;document.body.appen
 document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},4000);
 window.__moySaved=name;pzSay("Saved "+name,false);}
 // An import is work going on: its notice's tile says so (a PICO-8 cart's
-// converter says its stages over it, worker.js THE CONVERTER).
+// converter says its stages over it, worker.js THE CONVERTER). The File crosses
+// as itself: the worker reads the bytes it needs, a big one's in pieces.
 function pzImport(file){if(!WORKER||!file)return;send({type:"page",say:["Importing "+file.name,"","busy"]});
-file.arrayBuffer().then(function(buf){
-WORKER.postMessage({t:"import",name:file.name,buf:buf},[buf]);})
-.catch(function(e){pzSay("Could not read that file",true);console.error(e);});}
+WORKER.postMessage({t:"import",name:file.name,file:file});}
 // Drop a .moy zip or a PICO-8 cart (.p8 / .p8.png, #194) anywhere on the page.
 // In every mode, once the worker has reported one. On a board-served page the
 // new cart lands in the VFS like any other change and the sweep ships it to the
