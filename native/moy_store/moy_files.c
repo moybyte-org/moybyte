@@ -12,7 +12,7 @@
 #define DONE "~done"
 #define SUFFIX 5                        // strlen(PART), strlen(DONE)
 #define FULL 512                        // the longest full path a session composes
-#define STAGE_PIECE 8192u               // a staged write's bytes between two looks at who waits
+#define STAGE_PIECE 4096u               // a staged write's bytes between two looks at who waits
 #define MOUNT_PREFIX 24
 
 // -- the folder grants ---------------------------------------------------------
@@ -717,6 +717,7 @@ static int32_t stage(const char *part, const uint8_t *data, uint32_t len) {
             uint32_t n = len - at < STAGE_PIECE ? len - at : STAGE_PIECE;
             wr = moy_vol_write(fh, data + at, n);
         }
+        moy_store_yield();              // the close writes the entry and the chain
         int cl = moy_vol_close(fh);
         rc = wr != 0 ? wr : cl;
     }
