@@ -240,7 +240,8 @@ is its run grant's, `moy_app_grant_folder`).
   rate (44,100 Hz on a P4, 22,050 on the T-Deck: a reader takes `rate()`)
   from the ES7210 on the kernel's I²C bus, on the T-Deck's own I2S1, on
   a P4 the speaker's I2S0 opened full duplex, the ES7210's four inputs in
-  TDM and the two slots' mean (`moy_mic.c` says why).
+  TDM and the two slots' mean (`moy_mic.c` says why). Its DMA ring is
+  internal SRAM, held only while a process records.
   `moybyte.mic.holder()` names the process recording. While one holds it
   the **recording indicator** stands at the glass's top right, a dot in the
   theme's `danger` (native/moy_ui's `moy_ui_rec`): the shell's `rec`
