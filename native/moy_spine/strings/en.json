@@ -62,6 +62,7 @@
     "fit.this_cart": "This cart",
     "fit.megabytes": "%u.%u MB",
     "fit.restart": " Restarting the console might free enough.",
+    "fit.native": "Turn on native code in Settings, then try again. ",
     "fit.unknown": "%s needs more memory than this console has free.%s",
     "fit.needs": "%s needs %s of memory to run. This console has %s free.%s",
     "fit.block": "%s needs %s of memory in one piece. The biggest piece this console has free is %s.%s",

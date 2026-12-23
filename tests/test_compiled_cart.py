@@ -490,3 +490,27 @@ def test_a_native_wallpaper_is_scaled_from_its_own_memory(tmp_path, monkeypatch)
     finally:
         ws.look.select_wallpaper(None, persist=False)   # its game's thread ends here
         ws.spine.exit()
+
+
+def test_a_cart_with_no_room_names_the_switch_before_the_memory(tmp_path, monkeypatch):
+    """A cart too big for the interpreter's memory whose native module is
+    here and switched off (Retro on an S3): the switch comes first, and the
+    stop card's button opens the page it is on."""
+    from runtime import moy_wasm
+    ws = _ws(tmp_path)
+    try:
+        cart = next(c for c in ws.carts.all if c["title"] == "Dual C")
+        cart["native"] = ["host"]
+        monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 1024)
+        ws.open(cart)
+        said = ws.run.player.notice
+        assert said.startswith("Turn on native code in Settings, then try again. Dual C needs "), said
+        assert ws.pause.stopped and ws.pause.rows[:2] == ("Open Settings", "Home")
+        ws.pause.choose(0)
+        assert ws.settings_layer.page == "permissions"
+        cart["native"] = ["esp32p4"]
+        ws.open(cart)
+        assert ws.run.player.notice.startswith("Dual C needs "), ws.run.player.notice
+        assert "Open Settings" not in ws.pause.rows
+    finally:
+        ws.spine.exit()

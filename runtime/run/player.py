@@ -329,6 +329,7 @@ class Player(PlayerDiag):
                                       # while cart_error still holds it (`notice`)
         self.notice_title = None  # ...and the title it is drawn under (None: the fit's)
         self._detail = None           # ...and its cause exact, under Details
+        self._native_off = False      # ...and it asks for native code (`_fit_said`)
         self.crash_line = None        # 1-based cart line of the last runtime crash (#24)
         self.crash_file = None        # WHICH of the cart's scripts that line is in
                                       # (SPEC.md 4), or None for main/no crash
@@ -1412,9 +1413,16 @@ class Player(PlayerDiag):
             self._detail = text
             cart = self.ws.cart or {}
             fit = _cart_fit(make, cart)
-            self._notice = self.cart_error = fit_notice(
-                cart.get("title"), fit[:2] if fit else None, fit[2:] if fit else None)
+            self._notice = self.cart_error = self._fit_said(runtime, fit_notice(
+                cart.get("title"), fit[:2] if fit else None, fit[2:] if fit else None))
             self.notice_title = _ch.say_title(_ch.SAY_FIT)
+
+    def _fit_said(self, runtime, text):
+        """The fit notice `text`, behind what the person can change where
+        this console has the cart's native module and Settings' switch for it
+        is off (`native_off`: the stop card's way there)."""
+        self._native_off = runtime == "wasm" and _perms.native_choice(self.ws.cart)
+        return _ui_draw.s("fit.native") + text if self._native_off else text
 
     def _stopped_failed(self, make, runtime, say, text):
         """The panel of a run the kernel stopped the VM for that was refused
@@ -1422,6 +1430,8 @@ class Player(PlayerDiag):
         `say` the kernel gave them (a notice), else read as a load that failed
         with the VM up reads. Nothing of the cart loads; False."""
         if say >= 0:
+            if say == _ch.SAY_FIT:
+                text = self._fit_said(runtime, text)
             self._refuse_notice(text, _ch.say_title(say))
         else:
             exc = RuntimeError(text)
@@ -2108,7 +2118,8 @@ class Player(PlayerDiag):
                         fit = _cart_fit(make, cart, room=True)
                     if not reserved or not _fits(fit):
                         _mem.need_end()
-                        raise _NoRoom(fit_notice(cart.get("title"), fit[:2], fit[2:]),
+                        raise _NoRoom(self._fit_said(runtime, fit_notice(
+                                          cart.get("title"), fit[:2], fit[2:])),
                                       _ch.say_title(_ch.SAY_FIT))
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's
@@ -2775,6 +2786,12 @@ class Player(PlayerDiag):
         """The notice up's cause exact, for the stop card's Details (a
         parent's or the cart's author's), else None."""
         return self._detail if self.notice is not None else None
+
+    @property
+    def native_off(self):
+        """True while the notice up asks for the cart's native code to be
+        turned on (`_fit_said`)."""
+        return self.notice is not None and self._native_off
 
     @property
     def newer(self):

@@ -187,8 +187,10 @@ class PauseMenu:
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
     SEE_CODE, DETAILS = "See the code", "Details"
     TELL = "Tell its maker"
+    NATIVE = "Open Settings"        # App permissions, which has the native code switch
     _STOP_ICONS = {"See why": "code", "Restart": "rotate", "Home": "home",
-                   "Open Updates": "settings", "See the code": "code", "Details": "doc",
+                   "Open Updates": "settings", "Open Settings": "settings",
+                   "See the code": "code", "Details": "doc",
                    "Tell its maker": "bubble"}
 
     def __init__(self, ws):
@@ -325,7 +327,8 @@ class PauseMenu:
         self._own = None
         cart = ws.cart or {}
         if player.notice is not None:
-            rows = (self.UPDATES, self.HOME) if player.newer else (self.HOME,)
+            rows = ((self.UPDATES, self.HOME) if player.newer else
+                    (self.NATIVE, self.HOME) if player.native_off else (self.HOME,))
             if player.notice_detail:
                 rows += (self.DETAILS,)
         elif ws.run.project is None:
@@ -625,7 +628,8 @@ class PauseMenu:
     def choose_row(self, row, aside=False):
         """A stop card's row: See why throws into the Code tab on the line,
         See the code opens a compiled cart's `src/` there to read, Restart
-        runs the cart again, Open Updates opens Settings' Updates, Home
+        runs the cart again, Open Updates opens Settings' Updates and Open
+        Settings its App permissions, Home
         leaves by the run's own door (`Spine.end_run`: for its caller, a
         module's run for its cart's main), and Details shows or hides the
         error exact, the card staying up. `aside`: the run only ends, for
@@ -656,6 +660,9 @@ class PauseMenu:
         if row == self.UPDATES:
             ws.open_settings()
             ws.settings_layer.show_row("ota_channel")
+        elif row == self.NATIVE:
+            ws.open_settings()
+            ws.settings_layer.open_page("permissions")
 
     def choose(self, i):
         ws = self.ws
