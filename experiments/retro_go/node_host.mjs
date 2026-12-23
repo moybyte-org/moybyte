@@ -38,6 +38,7 @@ let mem, blits = 0, snd = 0, t0 = Date.now(), quit = false, pmem = new Int32Arra
 const str = (p, n) => Buffer.from(mem.buffer, p, n).toString();
 const imports = { moy: {
   btn: (b, p) => (held[p] >> b) & 1, key: () => 0, cls: () => 0, print: () => 0,
+  rect: () => 0, cfg: () => -1, write: () => -3,
   players: () => players,
   time: () => clock ? cartMs : Date.now() - t0,
   pmem: (slot, v, write) => { if (write) pmem[slot] = v; return pmem[slot]; },
@@ -61,7 +62,8 @@ const imports = { moy: {
     b.copy(Buffer.from(mem.buffer, dst, cap), 0, 0, Math.min(cap, b.length));
     return b.length;
   },
-}, 'moybyte.app': { moybyte_lobby: () => 0, moybyte_log: () => 0 }};
+}, 'moybyte.app': { moybyte_lobby: () => 0, moybyte_log: () => 0,
+  moybyte_menuitem: () => 0, moybyte_on: () => 0, moybyte_recv: () => 0 }};
 let lastFrame = null;
 const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), imports);
 const ex = instance.exports; mem = ex.memory;
