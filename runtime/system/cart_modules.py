@@ -32,7 +32,10 @@ A module that takes a large part of a console's memory once it runs states
 it, `"heap": [KB, KB]`: beside its file, what its native build takes in all
 (its zeroed data and the blocks it asks for) and the largest block of it, the
 loaded module among them. A third number is for one that holds the file it was
-opened with: the most of it. The Player holds the start to
+opened with: the most of it, counted at the file's own size; a fourth, for
+one that plays with less of it in memory, the least. Its run is then asked
+the most the console can make room for, which it reads as
+`cfg("opened_kib")`. The Player holds the start to
 it before anything loads, as it holds a module's file and screen
 (runtime/run/elf_run.py's `footprint`), and refuses one there is no room for
 with the notice that names both amounts.
@@ -100,10 +103,11 @@ def _number(text):
 
 def _heap(got):
     """A manifest's `heap` in bytes, (total, largest block, the most of the
-    opened file); None for what is none."""
+    opened file, the least); None for what is none."""
     try:
-        total, block, of_file = (list(got) + [0])[:3]
-        return int(total) * 1024, int(block) * 1024, int(of_file) * 1024
+        got = [int(n) * 1024 for n in got] + [0]
+        total, block, most = (got[:-1] + [0])[:3]
+        return total, block, most, got[3] if len(got) > 4 else most
     except (TypeError, ValueError):
         return None
 

@@ -496,9 +496,9 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     assert c["main"] == "main.wasm", "the catalogue's cart changed"
     nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")
     assert nes["native"] == [] and "memory" not in nes
-    assert nes["heap"] == (2000 * 1024, 900 * 1024, 0)
+    assert nes["heap"] == (2000 * 1024, 900 * 1024, 0, 0)
     assert cart_modules.run_of(c, "application/x-genesis-rom", "/f/x.gen")["heap"] == (
-        2100 * 1024, 2048 * 1024, 8192 * 1024)
+        2100 * 1024, 2048 * 1024, 8192 * 1024, 8192 * 1024)
     assert cart_modules.run_of(c, "application/x-pc-engine-rom", "/f/x.pce")["heap"] is None
     assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
     assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",

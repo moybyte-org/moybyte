@@ -103,11 +103,12 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "b273504d",
+        "match": "98cfced6",
         "heap": [
           7900,
           4160,
-          8192
+          8192,
+          1024
         ]
       },
       "gen": {

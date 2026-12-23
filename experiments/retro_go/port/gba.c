@@ -456,6 +456,14 @@ extern uint32_t gamepak_buffer_count;   // gba_memory.c: the blocks it got
 static void rom_limit(void) {
     int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
     unsigned mib = size > 0 ? ((unsigned)size + 0xFFFFFu) >> 20 : 1u;
+    // What the console made room for (runtime/system/cart_modules.py's heap).
+    char kib[12];
+    int32_t n = moy_cfg("opened_kib", 10, kib, sizeof kib - 1);
+    if (n > 0 && n < (int32_t)sizeof kib) {
+        kib[n] = 0;
+        unsigned held = ((unsigned)atoi(kib) + 1023u) / 1024u;
+        mib = held > 0 && held < mib ? held : mib;
+    }
     gpsp_set_rom_buffer_limit(mib < ROM_MIB_MAX ? mib : ROM_MIB_MAX);
 }
 
