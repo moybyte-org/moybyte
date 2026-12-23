@@ -16,6 +16,8 @@ never does. Nothing is drawn.
     save.sms         Master System, the Sega mapper's RAM at $8000
     save.gba         Game Boy Advance, SRAM (the ROM names SRAM_V113)
     save-flash.gba   the same on 128 KB flash (FLASH1M_V103): the largest save
+    save.iso         PlayStation, a disc whose program counts in sector CARD_SECTOR
+                     of memory card 1, by the BIOS's calls
 """
 
 import os
@@ -175,8 +177,107 @@ def gba(flash):
     return bytes(rom)
 
 
+CARD_SECTOR = 64                        # 128 bytes each: past the card's directory
+
+
+def ps1():
+    text, data, pads = 0x80010000, 0x80012000, 0x80012100
+    v0, a0, a1, a2, a3, t0, t1, t2, s0, s1, s2 = 2, 4, 5, 6, 7, 8, 9, 10, 16, 17, 18
+    code = []
+
+    def imm(op, rs, rt, n):
+        code.append(op << 26 | rs << 21 | rt << 16 | n & 0xFFFF)
+
+    def load(rt, n):
+        imm(0x0F, 0, rt, n >> 16)               # lui
+        imm(0x0D, rt, rt, n)                    # ori
+
+    def branch(op, rs, rt, to):
+        imm(op, rs, rt, 0 if to is None else to - len(code) - 1)
+        code.append(0)                          # the delay slot
+        return len(code) - 2
+
+    def here(at):
+        code[at] |= (len(code) - at - 1) & 0xFFFF
+
+    def bios(fn):                               # B(fn), its arguments in a0 to a3
+        imm(0x09, 0, t2, 0xB0)
+        code.append(t2 << 21 | 31 << 11 | 0x09)     # jalr t2
+        imm(0x09, 0, t1, fn)
+
+    def card(fn):                               # _card_write or _card_read (port 0, the sector, data)
+        imm(0x09, 0, a0, 0)
+        imm(0x09, 0, a1, CARD_SECTOR)
+        imm(0x09, s0, a2, 0)
+        bios(fn)
+
+    def bump(offset):
+        imm(0x24, s0, t0, offset)               # lbu
+        code.append(0)
+        imm(0x09, t0, t0, 1)
+        imm(0x28, s0, t0, offset)               # sb
+        card(0x4E)
+
+    def pad():
+        imm(0x24, s1, s2, 3)                    # the pad's second byte of buttons, 0 a button down
+        code.append(0)
+
+    load(s0, data)
+    load(s1, pads)
+    imm(0x09, s1, a0, 0)
+    imm(0x09, 0, a1, 34)
+    imm(0x09, s1, a2, 34)
+    imm(0x09, 0, a3, 34)
+    bios(0x12)                                  # InitPAD
+    bios(0x13)                                  # StartPAD
+    card(0x4F)
+    bump(0)
+    loop = len(code)
+    pad()
+    branch(0x04, s2, 0, loop)                   # beq: no pad read yet
+    imm(0x0C, s2, t0, 0x40)                     # andi: cross, the console's B
+    up = branch(0x05, t0, 0, None)
+    bump(1)
+    here(up)
+    imm(0x0C, s2, t0, 0x20)                     # circle, its A
+    branch(0x05, t0, 0, loop)
+    bump(0)
+    held = len(code)
+    pad()
+    imm(0x0C, s2, t0, 0x20)
+    branch(0x04, t0, 0, held)
+    branch(0x04, 0, 0, loop)
+    body = struct.pack("<%dI" % len(code), *code).ljust(2048, b"\0")
+    exe = bytearray(2048)
+    exe[0:8] = b"PS-X EXE"
+    exe[0x10:0x20] = struct.pack("<4I", text, 0, text, len(body))
+    exe[0x30:0x34] = struct.pack("<I", 0x801FFF00)
+
+    def both(n):
+        return struct.pack("<I", n) + struct.pack(">I", n)
+
+    def record(name, at, size, folder=False):
+        r = bytes([0, 0]) + both(at) + both(size) + bytes(7) + bytes([2 if folder else 0, 0, 0]) \
+            + struct.pack("<H", 1) + struct.pack(">H", 1) + bytes([len(name)]) + name
+        r += bytes(len(r) & 1)
+        return bytes([len(r)]) + r[1:]
+
+    cnf = b"BOOT = cdrom:\\PSX.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n"
+    root = record(b"\0", 18, 2048, True)
+    disc = bytearray(64 * 2048)
+    volume = b"\x01CD001\x01\0" + b"PLAYSTATION".ljust(32) + b"MOYSAVE".ljust(32) + bytes(8) + both(64)
+    volume = volume.ljust(120, b"\0") + struct.pack("<HHHH", 1, 0x100, 1, 0x100) + struct.pack("<HH", 2048, 8)
+    volume = volume.ljust(156, b"\0") + root
+    for at, what in ((16, volume), (17, b"\xFFCD001\x01"),
+                     (18, root + record(b"\1", 18, 2048, True) + record(b"PSX.EXE;1", 21, 4096)
+                      + record(b"SYSTEM.CNF;1", 20, len(cnf))),
+                     (20, cnf), (21, exe), (22, body)):
+        disc[at * 2048:at * 2048 + len(what)] = what
+    return bytes(disc)
+
+
 ROMS = {"save.gb": gb, "save-clock.gb": lambda: gb(True), "save.nes": nes, "save.sms": sms,
-        "save.gba": lambda: gba(False), "save-flash.gba": lambda: gba(True)}
+        "save.gba": lambda: gba(False), "save-flash.gba": lambda: gba(True), "save.iso": ps1}
 
 
 def main():
