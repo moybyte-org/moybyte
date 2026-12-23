@@ -161,7 +161,8 @@ def test_perf_p8_bench(board):
     """The PICO-8 bench (tools/p8_bench.py): each cart this machine's corpus
     holds, imported, driven into play by its scenario and measured uncapped
     as a roster cart, within its history band; one the corpus lacks is
-    ABSENT, its metrics None and gating nothing."""
+    ABSENT, its metrics None and gating nothing. With none held the test
+    skips."""
     import p8_bench
     st = perf.stage(board)
     taken = perf.Taken(st)
@@ -175,6 +176,7 @@ def test_perf_p8_bench(board):
         st.end()
     worse = perf.gate(st, taken)
     assert not worse, perf.worse_text(worse)
+    perf.skip_absent(st, "p8_absent", len(p8_bench.BENCH))
 
 
 @needs("console", "elf")
@@ -182,7 +184,8 @@ def test_perf_retro_bench(board):
     """The Retro bench (tools/retro_bench.py): one homebrew ROM a system,
     opened with Retro and measured on the native tier, within its history
     band; a system this checkout lacks a module or a ROM for is ABSENT,
-    its metrics None and gating nothing. What the console holds at the idle
+    its metrics None and gating nothing, and with none present the test
+    skips. What the console holds at the idle
     desk after the bench, against before, is a condition of the record."""
     import retro_bench
     st = perf.stage(board)
@@ -201,6 +204,7 @@ def test_perf_retro_bench(board):
         st.end()
     worse = perf.gate(st, taken)
     assert not worse, perf.worse_text(worse)
+    perf.skip_absent(st, "retro_absent", len(retro_bench.BENCH))
     # A system that is present and drew no frame fails before it has a
     # history too, which is all the gate holds it to.
     failed = {}
