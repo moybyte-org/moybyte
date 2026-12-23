@@ -1723,6 +1723,22 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
     assert verb(cv4, Layer(), 1280, 0) is False, "nothing of it on the glass"
 
 
+@pytest.mark.parametrize("rotated, freed", [(False, 1), (True, 0)])
+def test_a_runs_end_gives_the_copy_engine_back_where_the_desk_does_not_copy(rotated, freed):
+    """`moy_ppa.copy_release`: only a game's frames use the engine on a flat
+    P4; on a rotated one every desk frame's bands do."""
+    spec = importlib.util.spec_from_file_location("p4_canvas_under_test",
+                                                  DEVICE / "p4_canvas.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    calls = []
+    ppa = types.SimpleNamespace(copy_release=lambda: calls.append(1))
+    cv = types.SimpleNamespace(_ppa=ppa, _comp=types.SimpleNamespace(rotated=rotated),
+                               _view_crop=None, _snap_scratch=None, _view_scratch=None)
+    mod.P4SystemCanvas.release_fold(cv)
+    assert calls == [1] * freed
+
+
 def test_only_the_cpu_painted_destination_gets_the_cache_writeback():
     """`wb` is the op's destination cache writeback, and it costs a walk of
     the rows per submit. Only the PAINT buffer is CPU-painted (the drag stamp

@@ -93,7 +93,8 @@ CONTROL_BLOCK = 1024
 @needs("console", "wasm")
 def test_a_compiled_run_leaves_no_task_stack_in_internal_sram(board):
     """A cart whose frames the glass takes from its own memory starts what
-    composites them; what of that outlives the cart holds no internal stack."""
+    composites them; what of that outlives the cart holds no internal stack,
+    and on a flat P4 the engine that copied its frames goes with it."""
     jet_push(board, glass.BOARD_DIR)
     reply = board.cmd("run %s" % JET_TITLE.lower(), wait_for="REMOTE run")
     assert reply is not None and "no cart match" not in reply, reply
@@ -109,6 +110,11 @@ def test_a_compiled_run_leaves_no_task_stack_in_internal_sram(board):
             if part not in ("system", "radio") and n not in INTERNAL_STACKS
             and held > CONTROL_BLOCK]
     assert not kept, "tasks with a stack in internal SRAM on the desk: %r" % (kept,)
+    if glass.has("esp32p4") and not glass.fact("panel", "rotated"):
+        before = free(board)
+        assert board.pyval("__import__('moy_ppa').copy_release()", timeout=10, strict=True)
+        left = free(board) - before
+        assert left < CONTROL_BLOCK, "the run's end left its copy engine: %d bytes" % left
 
 
 @needs("console", "lua", "net")
