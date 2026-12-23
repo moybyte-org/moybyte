@@ -1129,10 +1129,10 @@ index c81ffe3..e8bdf63 100644
   es->DisplayRect.w = 256;
   es->DisplayRect.y = SLDRY;
 diff --git a/mednafen/snes_faust/ppu_mt.cpp b/mednafen/snes_faust/ppu_mt.cpp
-index 0595b2f..21faa3a 100644
+index 0595b2f..b3b1701 100644
 --- a/mednafen/snes_faust/ppu_mt.cpp
 +++ b/mednafen/snes_faust/ppu_mt.cpp
-@@ -226,154 +226,27 @@ static struct
+@@ -226,154 +226,28 @@ static struct
   GLBVAR(SLDRH)
  #undef GLBVAR
  
@@ -1160,7 +1160,8 @@ index 0595b2f..21faa3a 100644
 +#include "objs.h"
 +static ObjLines Objs;
  
-+// What a game reads of a line's sprites, whether it is drawn or not.
++// What a game reads of a line's sprites, whether it is drawn or not: that they
++// are too many, whichever is in front.
  static INLINE void FetchSpriteData(signed line_y)
  {
 - static struct
@@ -1275,7 +1276,7 @@ index 0595b2f..21faa3a 100644
 - }
 - ExitTileLoop: ;
 + if(INIDisp & 0x80) return;
-+ Objs.Line(OAM, OAMHI, OBSEL >> 5, ObjLines::First(OAMADDH, OAM_Addr, line_y), line_y);
++ Objs.Line(OAM, OAMHI, OBSEL >> 5, 0, line_y);
 + Status[0] |= Objs.Over[line_y];
  }
 -#endif
@@ -1295,7 +1296,7 @@ index 0595b2f..21faa3a 100644
  #define PPUMTVAR(x) memcpy(&PPU_MTRENDER::x, &x, sizeof(x))
    PPUMTVAR(Status);
  
-@@ -433,6 +306,8 @@ static INLINE void CopyStateToRenderer(void)
+@@ -433,6 +307,8 @@ static INLINE void CopyStateToRenderer(void)
    PPUMTVAR(OAM);
    PPUMTVAR(OAMHI);
  #undef PPUMTVAR

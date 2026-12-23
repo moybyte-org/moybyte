@@ -14,7 +14,7 @@ struct ObjLines
 {
  enum { RANGE_OVER = 0x40, BUILDS = 3 };
  bool Known;
- unsigned Key, Built;
+ unsigned Key, Built, Last;
  uint8 Count[256], Over[256];
  uint8 List[256][32];
 
@@ -39,7 +39,8 @@ struct ObjLines
  void Line(const uint8* oam, const uint8* hi, unsigned size, unsigned first, unsigned line)
  {
   const unsigned key = size | first << 3;
-  if(line == 0) Built = 0;
+  if(line <= Last) Built = 0;   // another picture
+  Last = line;
   if(Known && Key == key) return;
   // Changed on line after line: this one alone.
   const bool one = Built == BUILDS;
