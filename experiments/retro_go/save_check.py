@@ -98,6 +98,8 @@ def session(args):
         if args.allow and n == args.allow:
             os.chmod(os.path.join(args.root, "apps", "retro_go"), 0o755)
         frame(presses.get(n, []))
+        if n >= args.frames - 60:
+            time.sleep(1.0 / 60.0)      # the module's writer polls by the wall's clock
         c = ws.run.canvas
         row = bytes(c._buf)[2 * c.w * NOTICE_ROWS[0]:2 * c.w * NOTICE_ROWS[1]]
         said += row[:2 * c.w] == bytes(2 * c.w) and any(row)
