@@ -290,6 +290,32 @@ function idbPut(db, row) {
     return idbDone(tx);
 }
 
+// A file's bytes as its row holds them: from BLOB_MIN on a Blob, which leaves
+// them in the storage when the row is read or listed.
+const BLOB_MIN = 65536;
+const idbData = (bytes) => bytes.length < BLOB_MIN ? bytes : new Blob([bytes]);
+
+// Every big row that holds its bytes themselves made a Blob, once for a
+// browser: the row with no path says it is done. A listing read them all
+// whole. One row at a time, read and written in one transaction, so another
+// tab's rename or delete of it stands.
+async function idbBlobs(db) {
+    if (await idbGet(db, "")) return;
+    const keys = await idbReq(db.transaction(IDB_STORE, "readonly").objectStore(IDB_STORE).getAllKeys());
+    let left = false;
+    for (const path of keys) {
+        try {
+            const tx = db.transaction(IDB_STORE, "readwrite"), os = tx.objectStore(IDB_STORE);
+            const done = idbDone(tx);
+            const r = await idbReq(os.get(path));
+            if (r && r.data instanceof Uint8Array && r.data.length >= BLOB_MIN)
+                os.put({ ...r, data: idbData(r.data) });
+            await done;
+        } catch (e) { left = true; }     // no room for it: as it is, asked again next time
+    }
+    if (!left) await idbPut(db, { path: "", kind: "dir" }).catch(() => { });
+}
+
 function idbFile(db, path, name) {
     return {
         kind: "file", name,
@@ -309,7 +335,12 @@ function idbFile(db, path, name) {
                     const data = new Uint8Array(n);
                     n = 0;
                     for (const b of parts) { data.set(b, n); n += b.length; }
-                    await idbPut(db, { path, kind: "file", data, mtime: Date.now() });
+                    const row = { path, kind: "file", data, mtime: Date.now() };
+                    try { await idbPut(db, { ...row, data: idbData(data) }); }
+                    catch (e) {              // a private window may keep no Blob
+                        if (e && e.name === "QuotaExceededError") throw e;
+                        await idbPut(db, row);
+                    }
                 },
             };
         },
@@ -383,7 +414,7 @@ function idbNav(idb) {
     const db = () => open || (open = new Promise((ok, no) => {
         const r = idb.open(IDB_NAME, 1);
         r.onupgradeneeded = () => r.result.createObjectStore(IDB_STORE, { keyPath: "path" });
-        r.onsuccess = () => ok(r.result);
+        r.onsuccess = () => idbBlobs(r.result).then(() => ok(r.result), no);
         r.onerror = () => no(r.error);
     }));
     return { storage: { getDirectory: async () => idbDir(await db(), "", "") } };
