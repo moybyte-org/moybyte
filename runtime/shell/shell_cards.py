@@ -132,7 +132,10 @@ class PauseMenu:
     (Esc goes back). The game's own rows follow Resume, each its label
     under the game's icon (`moybyte.menuitem`, five at most, `Player.menu`):
     one chosen gives the run back, which hears `moy_menu(index)` before its
-    next tick. A match's card has none: the pause is outside the lockstep,
+    next tick. Where the card would not hold them whole on what it centres
+    on (`_holds`), they stand behind one row, Game menu: a second page of
+    the card with the game's rows alone, B back to the first. A match's
+    card has none: the pause is outside the lockstep,
     and a choice is no button of the input frame. The card is
     runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
     drawn on the system canvas over the frozen frame; its keys and taps are
@@ -176,6 +179,11 @@ class PauseMenu:
     DESK_ITEMS = ("Resume", WINDOW, "Restart", "Options", "Quit")
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
     OWN_ICON = "game"               # a row of the game's own
+    GAME_MENU = "Game menu"         # the row the game's own stand behind where they do not fit
+    # The card's height but for its rows, at font scale 1: the handheld's
+    # and the desk's (tests/test_menuitem.py holds both to the card drawn),
+    # and what a chrome scale over the font's adds to the handheld's.
+    CARD_REST, CARD_REST_DESK, CARD_REST_CHROME = 86, 126, 16
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
     SEE_CODE, DETAILS = "See the code", "Details"
     TELL = "Tell its maker"
@@ -232,7 +240,7 @@ class PauseMenu:
             return
         ws.run.player.pace.pause()
         self.stopped = False
-        self._own = None
+        self._own = self._more = self._first = None
         np = ws.netplay
         if np is not None:
             np.pause(True)
@@ -254,17 +262,59 @@ class PauseMenu:
 
     def _own_rows(self, own):
         """The game's own rows into the card, after Resume, in their order;
-        a label the card already has is left out."""
+        a label the card already has is left out. Rows the card would not
+        hold whole stand behind Game menu, its second page."""
         if not own:
             return
         rows, by = [], {}
         for index, label in own:
-            if label not in self.rows and label not in by:
+            if label not in self.rows and label not in by and label != self.GAME_MENU:
                 by[label] = index
                 rows.append(label)
+        if not rows:
+            return
+        self._own = by
+        if not self._holds(len(self.rows) + len(rows)):
+            self._more = tuple(rows)
+            rows = [self.GAME_MENU]
         self.rows = self.rows[:1] + tuple(rows) + self.rows[1:]
         self.icons = self.icons[:1] + (self.OWN_ICON,) * len(rows) + self.icons[1:]
-        self._own = by
+
+    def card_h(self, n):
+        """The height of the menu card with `n` rows, as the toolkit lays
+        it out: its rows at the row metric's pitch under what the card is
+        without them (CARD_REST)."""
+        lay = self.ws.layout
+        fs = lay.fs
+        row = _ui_draw.metrics("row")
+        if _desk_class():
+            return (self.CARD_REST_DESK + n * (row[6] + row[7])) * fs
+        return (self.CARD_REST * fs + self.CARD_REST_CHROME * (getattr(lay, "cs", fs) - fs)
+                + n * (row[5] + row[7]) * fs)
+
+    def _holds(self, n):
+        """Whether the menu card holds `n` rows whole on what it centres on
+        (`surface`), under the bar where one shows over the paused game."""
+        ws = self.ws
+        room = self.surface()[3]
+        if self._bar_over():
+            room -= ws.layout.cy
+        return self.card_h(n) <= room
+
+    def _game_menu(self, on):
+        """The card's second page, the game's own rows alone (`on`), or the
+        first again, the keys on Game menu. None of a page's rows is on the
+        other, so the page opens again on them, as the card's open does."""
+        if on:
+            self._first = (self.rows, self.icons)
+            self.rows, self.icons = self._more, (self.OWN_ICON,) * len(self._more)
+            self.page, self._new_rows = 2, self.rows[0]
+        else:
+            self.rows, self.icons = self._first
+            self.page, self._new_rows = 0, self.GAME_MENU
+        self._fresh = True
+        self._page.open(hook="put")
+        self.ws.pause_touch()
 
     def stop(self):
         """Open the stop card over the run that stopped (its error, or its
@@ -319,11 +369,11 @@ class PauseMenu:
         ws = self.ws
         cart = ws.cart
         s.title = str((cart.get("title") if cart else "") or "Cart")
-        s.card = "stop" if self.stopped else ("options" if self.page else "menu")
+        s.card = "stop" if self.stopped else ("options" if self.page == 1 else "menu")
         focus = None
         if self._fresh or self._new_rows:   # an open: its rows, the keys on the first
             s.rows = [{"id": r, "icon": i} for r, i in zip(self.rows, self.icons)]
-            s.sel = self.rows[0] if self._fresh else self._new_rows
+            s.sel = self._new_rows or self.rows[0]
             focus = None if self._fresh else self._new_rows
             self._fresh = False
             self._new_rows = None
@@ -470,7 +520,9 @@ class PauseMenu:
     def away(self):
         """A press outside the card: Options back to the menu, the menu
         back to the game (at the frame's tail); the stop card stays."""
-        if self.page:
+        if self.page == 2:
+            self.ws.defer(self.back, toast=False)   # its rows change: outside the page's run
+        elif self.page:
             self.back()
         elif not self.stopped:
             self.chosen("Resume")
@@ -489,8 +541,9 @@ class PauseMenu:
 
     def step_aside(self):
         """A press on another window: a paused game resumes beside it, as a
-        playtest runs beside the Editor typed in; a stopped run ends, as
-        its card's Home ends it."""
+        playtest runs beside the Editor typed in; a stopped run ends for
+        its caller, and no main of its cart opens in the window the press
+        turned from (`choose_row`'s `aside`)."""
         if self.stopped:
             self.choose_row(self.HOME, aside=True)
         else:
@@ -545,6 +598,8 @@ class PauseMenu:
             self._untell()
         elif self.details and self.stopped:
             self._details()
+        elif self.page == 2:
+            self._game_menu(False)
         elif self.page:
             self.page = 0
             self._put()
@@ -611,6 +666,9 @@ class PauseMenu:
         if row == "Resume":
             self.close()
             return
+        if row == self.GAME_MENU and self._more and not self.page:
+            self._game_menu(True)
+            return
         own = self._own
         if own and row in own:
             self.close()                  # the run again, which hears its row
@@ -667,8 +725,11 @@ class PauseMenu:
         """Whether the bar shows over the paused game (owner, 2026-11-05):
         on a handheld, over a game full screen, so the status cluster and
         the control center are reachable while it is paused."""
+        return self.open and self._bar_over()
+
+    def _bar_over(self):
         ws = self.ws
-        return (self.open and not self.stopped and ws.wm.top_is_player()
+        return (not self.stopped and ws.wm.top_is_player()
                 and not ws.windowed_chrome and not _desk_class())
 
     def at_top(self):

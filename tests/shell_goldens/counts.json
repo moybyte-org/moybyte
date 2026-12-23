@@ -1236,6 +1236,7 @@
   },
   "tdeck_320x240_fs1_moy_menus": {
     "pause": [11, 12],
+    "pause_game_menu": [11, 14],
     "pause_rows": [11, 14],
     "sysmenu": [3, 12]
   },

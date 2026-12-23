@@ -73,13 +73,148 @@ def _pause(ws, drv):
     return ws.pause
 
 
+def _own(card):
+    """The game's rows as the card offers them: on it after Resume, or
+    behind Game menu."""
+    if card._more:
+        assert card.rows[1] == card.GAME_MENU and card.icons[1] == "game"
+        return card._more
+    return tuple(r for r, i in zip(card.rows, card.icons) if i == "game")
+
+
+def _onto(drv, card, label):
+    """The keys onto row `label`, through Game menu where it stands there."""
+    if label not in card.rows:
+        _onto(drv, card, card.GAME_MENU)
+        _key(drv, "a")
+        assert card.open and label in card.rows, card.rows
+    for _ in range(len(card.rows)):
+        if card.focused() == label:
+            return
+        _key(drv, "down")
+    assert card.focused() == label, card.focused()
+
+
 def test_the_games_rows_follow_resume_in_their_order(tmp_path):
-    ws, drv = _py(tmp_path)
+    ws, drv = _py(tmp_path, desk=True)
     card = _pause(ws, drv)
-    assert card.rows == ("Resume", "Choose another game", "Swap sides",
-                         "Minimise", "Restart", "Quit")
+    assert card.rows[:3] == ("Resume", "Choose another game", "Swap sides")
+    assert card.rows[3:] == card.DESK_ITEMS[1:]
     assert card.icons[1:3] == ("game", "game")
     assert card.focused() == "Resume"
+
+
+def test_one_row_stands_on_the_handhelds_card(tmp_path):
+    ws, drv = _py(tmp_path, src=PY.replace('    moybyte.menuitem(2, "Swap sides")\n', "", 1))
+    card = _pause(ws, drv)
+    assert card.rows == ("Resume", "Choose another game", "Minimise", "Restart", "Quit")
+    assert not card._more
+
+
+FIVE = ("Choose another game", "Swap sides", "Fast forward", "Save the state", "Load the state")
+PY5 = PY.replace('    moybyte.menuitem(2, "Swap sides")\n    moybyte.menuitem(1, "Choose another game")\n',
+                 "".join('    moybyte.menuitem(%d, "%s")\n' % (i + 1, w) for i, w in enumerate(FIVE)))
+
+# The glasses a card is held to: the T-Deck's, its 320x240 held upright, a
+# handheld held upright with its tap floor, the same on its side, a big
+# glass at font scale 3, and the desk's game in a window and full screen.
+GLASSES = {
+    "tdeck": {},
+    "tdeck_upright": dict(sys_size=(240, 320), font_scale=1),
+    "upright": dict(sys_size=(320, 480), font_scale=1, panel_diagonal_in=3.5),
+    "side": dict(sys_size=(480, 320), font_scale=1, panel_diagonal_in=3.5),
+    "big": dict(sys_size=(960, 720), font_scale=3),
+    "desk_window": dict(sys_size=(1024, 600), font_scale=1, windowed=True, panel_diagonal_in=7.0),
+    "desk_full": dict(sys_size=(1024, 600), font_scale=1, windowed=True, panel_diagonal_in=7.0),
+}
+
+
+def _on(tmp_path, glass, src):
+    from runtime import host_app
+    root = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(root)
+    host_app.moy_carts.create("Rows", root, src=src, type="game")
+    ws = build_ws(tmp_path, **GLASSES[glass])
+    drv = make_drv(ws)
+    if glass.startswith("desk"):
+        ws.home.open_desk()
+    open_cart(ws, "Rows")
+    _frames(drv, 3)
+    if glass == "desk_window":
+        ws.wm.play_in_window()
+        _frames(drv, 3)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    if ws.plays_fullscreen():
+        drv.system_key()
+    else:
+        ws.pause.show()
+    _frames(drv, 4)
+    assert ws.pause.open
+    return ws, drv, ws.pause
+
+
+@pytest.mark.parametrize("glass", list(GLASSES))
+@pytest.mark.parametrize("src", [PY, PY5], ids=["two", "five"])
+def test_the_card_is_as_tall_as_it_is_reckoned_and_lies_on_its_glass(tmp_path, glass, src):
+    """`PauseMenu.card_h` is the card the toolkit lays out, whatever the
+    glass, the scale and the rows; the card drawn lies whole on what it
+    centres on, under the bar where one shows, with the game's rows on it
+    or behind Game menu, and the second page lies there too."""
+    ws, drv, card = _on(tmp_path, glass, src)
+    own = FIVE if src is PY5 else ("Choose another game", "Swap sides")
+    assert _own(card) == own
+
+    def lies():
+        x, y, w, h = card._host.box("Pause")
+        assert h == card.card_h(len(card.rows)), (h, card.rows)
+        sx, sy, sw, sh = card.surface()
+        top = sy + (ws.layout.cy if card.shows_bar() else 0)
+        # the card's edge may tuck under the bar; its title row may not
+        assert y + h <= sy + sh and y + 9 * ws.layout.fs >= top - 9 * ws.layout.fs, (y, h, top)
+
+    lies()
+    if card._more:
+        _onto(drv, card, own[-1])
+        _frames(drv, 3)
+        assert card.rows == own and card.page == 2
+        lies()
+
+
+def test_rows_the_handhelds_card_cannot_hold_stand_behind_game_menu(tmp_path):
+    ws, drv = _py(tmp_path, src=PY5)
+    ns = ws.run.player.ns
+    card = _pause(ws, drv)
+    assert card.rows == ("Resume", "Game menu", "Minimise", "Restart", "Quit")
+    assert card._more == FIVE
+    _key(drv, "down")
+    _key(drv, "a")
+    assert card.open and card.rows == FIVE and card.focused() == FIVE[0]
+    assert card._page.s._v["title"] == "Rows" and card._page.s._v["back_word"] == "Back"
+    _key(drv, "b")                  # B: the first page again, the keys on Game menu
+    assert card.open and card.rows[1] == "Game menu" and card.focused() == "Game menu"
+    _key(drv, "a")
+    for _ in range(3):
+        _key(drv, "down")
+    assert card.focused() == "Save the state"
+    _key(drv, "a")
+    assert not card.open and [g[0] for g in ns["got"]] == [4]
+    card = _pause(ws, drv)          # a new pause opens on the first page
+    assert card.page == 0 and card.rows[1] == "Game menu"
+    _key(drv, "b")
+    assert not card.open
+
+
+def test_touch_reaches_a_row_behind_game_menu(tmp_path):
+    ws, drv = _py(tmp_path, src=PY5)
+    card = _pause(ws, drv)
+    _frames(drv, 2)
+    for label in ("Game menu", "Load the state"):
+        b = card._host.box(label)
+        assert b is not None, label
+        drv.click(b[0] + b[2] // 2, b[1] + b[3] // 2)
+        _frames(drv, 3)
+    assert not card.open
+    assert [g[0] for g in ws.run.player.ns["got"]] == [5]
 
 
 def test_the_pad_chooses_a_row_and_the_game_hears_it_before_its_next_tick(tmp_path):
@@ -87,9 +222,7 @@ def test_the_pad_chooses_a_row_and_the_game_hears_it_before_its_next_tick(tmp_pa
     ns = ws.run.player.ns
     card = _pause(ws, drv)
     at = ns["ticks"][0]
-    _key(drv, "down")
-    _key(drv, "down")
-    assert card.focused() == "Swap sides"
+    _onto(drv, card, "Swap sides")
     _key(drv, "a")
     assert not card.open and not ws.run.player.pace.paused
     assert ns["got"] == [(2, at)], "heard once, no tick of the game's between"
@@ -106,10 +239,11 @@ def test_touch_chooses_a_row(tmp_path, desk):
     ws, drv = _py(tmp_path, desk)
     card = _pause(ws, drv)
     _frames(drv, 2)
-    b = card._host.box("Choose another game")
-    assert b is not None
-    drv.click(b[0] + b[2] // 2, b[1] + b[3] // 2)
-    _frames(drv, 2)
+    for label in ("Game menu", "Choose another game") if card._more else ("Choose another game",):
+        b = card._host.box(label)
+        assert b is not None, label
+        drv.click(b[0] + b[2] // 2, b[1] + b[3] // 2)
+        _frames(drv, 3)
     assert not card.open
     assert [g[0] for g in ws.run.player.ns["got"]] == [1]
 
@@ -193,9 +327,8 @@ def test_a_lua_game_holds_the_same_rows_and_hears_its_choice(tmp_path):
     assert pl.cart_error is None and pl.lua is not None, pl.cart_error
     assert pl.menu == {1: "Choose another game", 2: "Swap sides"}
     card = _pause(ws, drv)
-    assert card.rows[1:3] == ("Choose another game", "Swap sides")
-    _key(drv, "down")
-    _key(drv, "down")
+    assert _own(card) == ("Choose another game", "Swap sides")
+    _onto(drv, card, "Swap sides")
     _key(drv, "a")
     _frames(drv, 2)
     assert not card.open and pl.cart_error is None, pl.cart_error
@@ -247,16 +380,15 @@ def test_a_native_game_holds_rows_and_its_hook_hears_the_choice(tmp_path):
     cv = ws.run.canvas
     assert cv.pix(5, 5) == 1
     card = _pause(ws, drv)
-    assert card.rows[1:3] == ("Choose another game", "Swap sides")
-    _key(drv, "down")
-    _key(drv, "down")
+    assert _own(card) == ("Choose another game", "Swap sides")
+    _onto(drv, card, "Swap sides")
     _key(drv, "a")
     _frames(drv, 4)
     assert not card.open and pl.cart_error is None, pl.cart_error
     assert cv.pix(5, 5) == 11, "row 2 was not heard"
     assert pl.menu == {1: "Choose another game"}, "the row it took away"
     card = _pause(ws, drv)
-    _key(drv, "down")
+    _onto(drv, card, "Choose another game")
     _key(drv, "a")
     _frames(drv, 4)
     assert cv.pix(5, 5) == 8, "row 1 was not heard"
@@ -268,8 +400,8 @@ def test_a_wasm_game_holds_rows_through_the_app_imports(tmp_path):
     ws, drv, pl = _compiled(tmp_path, False)
     assert pl.menu == {1: "Choose another game", 2: "Swap sides"}
     card = _pause(ws, drv)
-    assert card.rows[1:3] == ("Choose another game", "Swap sides")
-    _key(drv, "down")
+    assert _own(card) == ("Choose another game", "Swap sides")
+    _onto(drv, card, "Choose another game")
     _key(drv, "a")
     _frames(drv, 3)
     assert not card.open and pl.cart_error is None, pl.cart_error
@@ -292,7 +424,7 @@ def test_a_native_game_that_only_reads_its_pmem_keeps_it(tmp_path):
     assert ws.run.project.pmem.cell(5) == 77, "the first run's end wiped the cells"
     # a run that writes hands its whole image: the cell it read stays, with its own
     card = _pause(ws, drv)
-    _key(drv, "down")
+    _onto(drv, card, "Choose another game")
     _key(drv, "a")
     _frames(drv, 4)
     ws.spine.exit_to_caller()

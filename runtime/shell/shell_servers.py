@@ -849,7 +849,7 @@ class ConsoleCalls:
     def lobby(self, g):
         return int(bool(self._as(g, _moybyte.lobby)))
 
-    def menuitem(self, g, index, label):
+    def menuitem(self, g, index, label=None):
         return int(bool(self._as(g, _moybyte.menuitem, index, label)))
 
     def item_read(self, g, h, cap):

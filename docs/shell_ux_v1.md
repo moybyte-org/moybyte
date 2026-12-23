@@ -571,6 +571,9 @@ the cart its next frame as if no time passed. The console's settings are the bar
 which shows over the paused game: its system menu's Settings and the control
 center's Volume (owner, 2026-11-30). The desk shows no bar over a paused game, so
 there the menu keeps Options, the console's Volume.
+A game's own rows follow Resume (`moybyte.menuitem`, `docs/moy_cart_api.md`);
+those the card would not hold whole on its glass stand behind **Game menu**,
+the card's second page, which B leaves for the first.
 On a board with a desk, in console mode and on the desk alike, the menu over a
 game full screen, or docked in the Editor's Run slot, has **Play in a window**
 after Resume (owner, 2026-10-31): the run goes on where it stood in a desk

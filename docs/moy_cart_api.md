@@ -1119,8 +1119,13 @@ index)` (`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`); a wasm
 module reads the message `moy_menu` itself (`moybyte_on`, `moybyte_recv`).
 The rows are the run's: a restart starts with none. A match's card shows
 none (the pause is outside the lockstep, and a choice is no button of the
-input frame), nor does the card of a run the kernel stopped the VM for.
-A handheld's card holds two such rows whole and scrolls with more. Retro's
+input frame). Rows the card would not hold whole on its glass stand behind
+one row of it, Game menu, a second page with the game's rows alone, B back
+to the first (`PauseMenu._holds`: a handheld's 320x240 card holds one such
+row beside its own). The row is the Python console's, so a compiled cart
+that imports it keeps the VM (`native/moy_play/moy_play_rule.c`,
+WHY_IMPORT), as a native module's run does; a run the kernel stopped the
+VM for has no pause card. Retro's
 games put up Choose another game (`experiments/retro_go/port/moy_rg_match.c`).
 
 ```python

@@ -1236,6 +1236,7 @@
   },
   "tdeck_320x240_fs1_moy_menus": {
     "pause": "54f70cc349201d8754b7d27c8498797ab90adf39c8f93e47d402cc31d282a603",
+    "pause_game_menu": "23dab8d81d78cbce1d614ca7e7fbf466a78c5a41ceedf31a766e5d93f1d4d2a1",
     "pause_rows": "17349b1dd7b9be8967aed0c9b1c05e61cae47c473778ec2c4fb7bf5c0fabadb5",
     "sysmenu": "3c50608e17b0a687e71dca13baca0ef29586259d6823fb283cdbc70a1ee46c09"
   },
