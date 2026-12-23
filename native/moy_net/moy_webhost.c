@@ -102,10 +102,14 @@
 // {"<top>/<rel>": {"b": base64}} for a cover and for every file of the apps
 // root (the apps' private folders, all bytes), in chunks through one 8 KB
 // buffer, a file read in 4 KB pieces, so a pull's cost never scales with the
-// biggest file. What the wire skips (moy_store_skip) stays home, a files root
-// is walked through its kinds alone (which keeps .history and trash home), a
-// file that does not read as UTF-8 is absent, and one that stops reading as it
-// mid-way ends its value.
+// biggest file. What the wire skips (moy_store_skip) stays home, and a files
+// root is walked through its kinds alone (which keeps .history and trash home).
+// A file the page does not get whole is null: one that is not UTF-8 to its
+// last byte, one past FILE_MAX, one the card gave up on, a folder that did not
+// list. That shows only once some of a value is out, so the null may follow a
+// value cut short under the same name, and JSON.parse keeps the last. The page
+// then has nothing to write back, and writes nothing over that name
+// (moy_sync_watch.py's `theirs`).
 //
 // THE MEDIA ROUTE carries what the pull cannot: a song's bytes, for the
 // Music a board-served page plays in the browser. `GET /media` answers the
@@ -226,9 +230,7 @@ static const moy_htab_mem_t STORE_MEM = { moy_store_alloc, moy_store_free };
 #define READ_CHUNK 4096
 #define BIN_CHUNK 3072              // READ_CHUNK * 3 / 4: whole base64 quanta
 // The largest of a person's files the pull carries. A disc (`game.bin`) is
-// hundreds of MB the page would hold whole, and one that starts as text (a
-// disc's zeros) would arrive cut where its text ends. The page never names a
-// file it was not sent, so what stays here is safe from its edits.
+// hundreds of MB the page would hold whole.
 #define FILE_MAX (1024u * 1024u)
 // A request's head, and a body that fits beside it, are read into these kept
 // bytes; a longer body gets a buffer sized to its request (cut at
@@ -1152,23 +1154,58 @@ static int read_next(const char *path, moy_vol_file_t **f, uint32_t pos,
     return read_some(*f, W->io + at, cap, got);
 }
 
-static void text_value(out_t *o, const char *path, const char *rel, int *first) {
-    moy_vol_file_t *f;
-    size_t carry = 0, got = 0, whole = 0;
-    uint32_t pos = 0;
-    if (open_first(path, READ_CHUNK, &f, &got) != 0) {
-        return;                     // the card gave up: skip, never fail the pull
-    }
-    whole = moy_utf8_whole(W->io, got);
-    if (!moy_utf8_valid(W->io, whole)) {
-        moy_vol_close(f);
-        return;                     // not text: absent, never present and empty
-    }
+static void key(out_t *o, const char *rel, int *first) {
     if (!*first) {
         body(o, ",", 1);
     }
     *first = 0;
     jstr(o, rel, strlen(rel));
+}
+
+// `rel` is here and the page has no bytes of it: null, after any value cut
+// short (THE PULLS: the last value of a name is the one that counts).
+static void not_whole(out_t *o, const char *rel, int *first) {
+    key(o, rel, first);
+    body(o, ":null", 5);
+}
+
+// The first `cap` bytes of the file at `path` and its size: 0, or an error,
+// a file longer than `max` (0 for any) one of them.
+static int open_whole(const char *path, size_t cap, uint32_t max,
+                      moy_vol_file_t **f, size_t *got, uint32_t *size) {
+    int rc = open_first(path, cap, f, got);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = moy_vol_size(*f, size);
+    if (rc == 0 && max && *size > max) {
+        rc = MOY_EIO;
+    }
+    if (rc != 0) {
+        moy_vol_close(*f);
+        *f = NULL;
+    }
+    return rc;
+}
+
+// Text is what is UTF-8 to its last byte, which a file streamed 4 KB at a
+// time shows only at its end.
+static void text_value(out_t *o, const char *path, const char *rel, uint32_t max,
+                       int *first) {
+    moy_vol_file_t *f;
+    size_t carry = 0, got = 0, whole = 0;
+    uint32_t pos = 0, size = 0;
+    if (open_whole(path, READ_CHUNK, max, &f, &got, &size) != 0) {
+        not_whole(o, rel, first);
+        return;
+    }
+    whole = moy_utf8_whole(W->io, got);
+    if (!moy_utf8_valid(W->io, whole) || (got < READ_CHUNK && whole != got)) {
+        moy_vol_close(f);
+        not_whole(o, rel, first);
+        return;
+    }
+    key(o, rel, first);
     body(o, ":\"", 2);
     for (;;) {
         esc(o, W->io, whole);
@@ -1186,28 +1223,28 @@ static void text_value(out_t *o, const char *path, const char *rel, int *first) 
         got = carry + k;
         whole = moy_utf8_whole(W->io, got);
         if (!moy_utf8_valid(W->io, whole)) {
-            break;                  // not text past here: end the value
+            break;                  // not text
         }
     }
     if (f != NULL) {
         moy_vol_close(f);
     }
     body(o, "\"", 1);
+    if (pos != size) {
+        not_whole(o, rel, first);
+    }
 }
 
 static void binary_value(out_t *o, const char *path, const char *rel,
-                         int *first) {
+                         uint32_t max, int *first) {
     moy_vol_file_t *f;
     size_t got = 0;
-    uint32_t pos = 0;
-    if (open_first(path, BIN_CHUNK, &f, &got) != 0) {
+    uint32_t pos = 0, size = 0;
+    if (open_whole(path, BIN_CHUNK, max, &f, &got, &size) != 0) {
+        not_whole(o, rel, first);
         return;
     }
-    if (!*first) {
-        body(o, ",", 1);
-    }
-    *first = 0;
-    jstr(o, rel, strlen(rel));
+    key(o, rel, first);
     body(o, ":{\"b\":\"", 7);
     while (got > 0 && !o->err) {
         body(o, W->b64, moy_b64_encode((const uint8_t *)W->io, got, W->b64, 0));
@@ -1221,6 +1258,9 @@ static void binary_value(out_t *o, const char *path, const char *rel,
         moy_vol_close(f);
     }
     body(o, "\"}", 2);
+    if (pos != size) {
+        not_whole(o, rel, first);
+    }
 }
 
 // moy_pmem.h's (weak: an image without the pmem record links none).
@@ -1258,19 +1298,15 @@ typedef struct {
     uint32_t max;                   // the largest file sent, 0 for any
 } walk_t;
 
-static int too_big(const char *path, uint32_t max) {
-    moy_vol_stat_t st;
-    return max && moy_fs_stat(path, &st) == 0 && st.size > max;
-}
-
 static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
                  int *first) {
-    if (depth > WALK_DEPTH || o->err) {
+    if (o->err) {
         return;
     }
     names_t l;
     const char **ix;
-    if (!list_sorted(w->path, &l, &ix)) {
+    if (depth > WALK_DEPTH || !list_sorted(w->path, &l, &ix)) {
+        not_whole(o, w->rel, first);        // the folder's name, for all it holds
         return;
     }
     for (size_t i = 0; i < l.count && !o->err; i++) {
@@ -1288,19 +1324,17 @@ static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
         memcpy(w->rel + rn + 1u, name, len + 1u);
         if (is_dir_of(name)) {
             walk(o, w, pn + 1u + len, rn + 1u + len, depth + 1, first);
-        } else if (too_big(w->path, w->max)) {
-            // stays on the board
         } else if (w->bytes || is_binary(name)) {
             if (strcmp(name, "pmem.bin") == 0 && moy_pmem_settle != NULL) {
                 moy_pmem_settle(w->path);   // the file holds the newest save
             }
-            binary_value(o, w->path, w->rel, first);
+            binary_value(o, w->path, w->rel, w->max, first);
             if (w->bytes && depth == 0 && moy_prefs_served != NULL
                 && strcmp(name, "%prefs") == 0) {
                 moy_prefs_served(w->rel, rn, w->path);
             }
         } else {
-            text_value(o, w->path, w->rel, first);
+            text_value(o, w->path, w->rel, w->max, first);
         }
         w->path[pn] = '\0';
         w->rel[rn] = '\0';

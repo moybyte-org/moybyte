@@ -697,7 +697,8 @@ def _build_watchers(carts_root, site, seeded=None):
             out[root.id] = moy_sync_watch.StoreWatcher(
                 path, root_id=root.id, skip=root.watch_skip(site),
                 top=root.watch_top(site), read=moy_sync_watch.watch_read(root),
-                keeps=root.watch_keeps(site))
+                keeps=root.watch_keeps(site),
+                theirs=None if site else (_S.get("theirs") or {}).get(root.id, ()))
     except Exception as exc:  # noqa: BLE001 -- sync must never block a boot
         print("sync watcher unavailable:", exc)
         return {}
@@ -1765,7 +1766,7 @@ def _gamepad(on):
         ws.input_left(web_input.GAMEPAD_SOURCE)
 
 
-def store_mode(mode=None, seeded=None):
+def store_mode(mode=None, seeded=None, theirs=None):
     """Which world this page is in, told to us by the worker BEFORE boot().
 
     The worker decides it (moy_store.probeMode) before anything is written,
@@ -1783,9 +1784,12 @@ def store_mode(mode=None, seeded=None):
 
     `seeded` is the ids of the roots the worker seeded (None: unknown, every
     present root): a board-mode page watches only what its board served.
+    `theirs` is what the board holds and did not send whole, as JSON: the names
+    by root id (StoreWatcher's `theirs`).
     """
     _S["store_mode"] = mode or None
     _S["seeded"] = None if seeded is None else tuple(seeded)
+    _S["theirs"] = json.loads(theirs) if theirs else {}
     return ""
 
 
@@ -1863,6 +1867,22 @@ def sync_kept_json():
     return json.dumps(out) if out else ""
 
 
+def sync_theirs(root_id, theirs, prefix=""):
+    """The board's files of `root_id` under `prefix` came again: `theirs`, a
+    JSON list, names those it did not send whole (StoreWatcher.pulled)."""
+    w = (_S.get("watchers") or {}).get(root_id)
+    if w is not None:
+        w.pulled(json.loads(theirs), prefix)
+    return ""
+
+
+def sync_blocked_json():
+    """The names a person wrote here that the board holds a file under which
+    this page does not have whole, so nothing was sent; "" for none."""
+    out = [rel for w in _watchers() for rel in w.take_blocked()]
+    return json.dumps(out) if out else ""
+
+
 def sync_root():
     """The root id of the batch `sync_poll_json` last handed out: the store a
     site-mode page applies it into."""
@@ -1870,16 +1890,17 @@ def sync_root():
     return _S.get("sync_took") or moy_sync.CARTS_ROOT_ID
 
 
-def sync_ack(ok):
+def sync_ack(ok, answer=None):
     """Settle the in-flight batch: the worker's POST got an answer (ok=True
-    clears it; anything else requeues every path it carried). Routed to the
+    clears it, `answer` its body, saying which ops were refused; anything else
+    requeues every path it carried). Routed to the
     watcher that TOOK it -- acking the wrong root would strand its batch in
     flight forever and requeue nothing."""
     import moy_sync
     watchers = _S.get("watchers") or {}
     w = watchers.get(_S.get("sync_took") or moy_sync.CARTS_ROOT_ID)
     if w is not None:
-        w.ack(bool(ok))
+        w.ack(bool(ok), answer)
     if ok:
         _S["sync_acked"] = _S.get("sync_acked", 0) + 1
     return ""
