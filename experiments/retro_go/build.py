@@ -100,14 +100,15 @@ CLOWN_CORE = ["source/" + f for f in (
     "bus-common.c", "bus-sub-m68k.c", "cdc.c", "cdda.c",
     "controller.c", "controller-manager.c", "controller-multitap-ea.c",
     "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c", "fm-operator.c",
-    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "psg.c", "sync.c",
-    "vdp.c")] + ["libraries/clownz80/unity.c"]
+    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "psg.c", "sync.c")] + [
+        "libraries/clownz80/unity.c"]
 # Its 68000 is Musashi (.musashi/, fetch.sh), MIT, under port/gen_m68k.c, in
 # the place of the core's own (clown68000), which needs setjmp: the SDK's C
 # library has none, and wasm has it only with exceptions.
 MUSASHI = os.path.join(HERE, ".musashi")
 # Its bus-main-m68k.c, bus-z80.c and clownmdemu.c are compiled in
-# port/gen_core.c, their calls to draw a line the frontend's.
+# port/gen_core.c, their calls to draw a line the frontend's, and its vdp.c
+# in port/gen_lines.c.
 
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
@@ -150,11 +151,18 @@ def sources(core, wasm):
 
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
 PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
+GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.c's P_
 # What the Mega Drive module does in place of its core, each by its own switch
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
-# the 68000's and the Z80's direct way to memory (port/gen_bus.h).
+# the 68000's and the Z80's direct way to memory (port/gen_bus.h), a line
+# drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
+# chip of its own, whose silent notes cost little, and the thread that makes
+# it and draws the lines (port/gen_beside.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
-            "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"])}
+            "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"]),
+            "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
+            "fm": (["-DCLOWNMDEMU_FM_SILENCE"], ["-DGEN_PLAIN_FM"]),
+            "beside": ([], ["-DGEN_PLAIN_BESIDE"])}
 PLAIN = []
 
 
@@ -327,7 +335,7 @@ def musashi_ops():
 
 
 def gen_sources(chip):
-    own = ["gen.c", "gen_core.c", "gen_m68k.c", "moy_rg_match.c"] + (
+    own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_lines.c", "gen_m68k.c", "moy_rg_match.c"] + (
         ["moy_wasi.c"] if chip == "wasm" else [])
     return [os.path.join(CLOWN, f) for f in CLOWN_CORE] + [
         os.path.join(MUSASHI, "m68kcpu.c"), os.path.join(musashi_ops(), "m68kops.c")] + [
@@ -439,8 +447,9 @@ def main():
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
-    ap.add_argument("--prof", action="store_true",
-                    help="the Mega Drive module's log says where a frame's time goes")
+    ap.add_argument("--prof", nargs="?", const=",".join(GEN_PARTS[1:]), metavar="PART,...",
+                    help="the Mega Drive module's log says where a frame's time goes: in these of "
+                    + ", ".join(GEN_PARTS[1:]))
     ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
                     help="the Mega Drive module with its core's own way for this part")
     args = ap.parse_args()
@@ -448,7 +457,8 @@ def main():
     if args.state:
         STATE.append("-DMOY_RG_STATE")
     if args.prof:
-        PROF.append("-DGEN_PROF")
+        PROF.extend(["-DGEN_PROF", "-DGEN_PROF_ONLY=%d" % (
+            1 | sum(1 << GEN_PARTS.index(p) for p in args.prof.split(",")))])
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba", "gen"]

@@ -1,14 +1,18 @@
 // check_gen.py's program: the Mega Drive module's frontend (gen.c) and its
 // core over stand-ins for the cart's verbs, with no console. It runs UPDATES
 // updates and prints after each a hash of the machine (the two CPUs' memory,
-// the video memory, the palette and the sprites' registers), one of the
-// picture shown and one of the sound so far.
+// the video memory, the palette and the scroll memory), one of the picture
+// shown and what the FM chip would answer a game, and at the end one of all
+// the sound.
 //
 //     gen_check ROM UPDATES [FROM-TO:BUTTON ...]
 //
 // GEN_FRAMES=N makes an update N frames long, which draws one frame in N.
+// GEN_LAG=N holds the second thread's work up by 0 to N microseconds a piece,
+// so it trails the emulator as a busy core makes it.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
 // RAM at the end, and GEN_PPM=FILE writes the last picture.
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +38,7 @@ static struct {
 } g_press[64];
 static int g_presses;
 static uint64_t g_sound = FNV;
+static unsigned g_samples;
 static const uint16_t *g_picture;
 static int g_picture_w, g_picture_h;
 
@@ -94,6 +99,7 @@ int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *ds
 }
 
 int32_t moy_snd(const int16_t *pcm, int32_t n) {
+    g_samples += (unsigned)n;
     for (int32_t i = 0; i < n; i++) {
         g_sound = (g_sound ^ (uint16_t)pcm[i]) * FNV_PRIME;
     }
@@ -114,6 +120,64 @@ static uint64_t hash(uint64_t h, const void *data, size_t n) {
         h = (h ^ p[i]) * FNV_PRIME;
     }
     return h;
+}
+
+// The two things the second thread does (gen_beside.c), held up there.
+static pthread_t g_emulator;
+static unsigned g_lag;
+
+static void lag(void) {
+    static _Thread_local unsigned seed = 12345;
+    if (g_lag != 0 && !pthread_equal(pthread_self(), g_emulator)) {
+        seed = seed * 1103515245u + 12345u;
+        usleep((seed >> 8) % g_lag);
+    }
+}
+
+// What the lines drawn the fast way had in them, and how many the core drew,
+// so a cartridge that stopped asking for a thing is seen (check_gen.py).
+static struct {
+    unsigned lines, shaded, windowed, columns, scrolled, interlaced, narrow, pixels, masked, core;
+} g_had;
+
+static void had(const VDP *vdp, const gen_line_t *line) {
+    const VDP_State *r = (const VDP_State *)(const void *)line->head.regs;
+    const VDP_SpriteRowCacheRow *row = &vdp->state.sprite_row_cache.rows[line->y];
+    unsigned table = r->sprite_table_address & (~0x1FFu << r->h40_enabled), wide = 0, hides = 0;
+    for (unsigned i = 0; i < row->total; i++) {
+        const uint8_t *x = &vdp->state.vram[(table + row->sprites[i].table_index * 8u + 6u) & 0xFFFFu];
+        wide += row->sprites[i].width * 8u;
+        hides += i > 0 && ((x[0] & 1u) << 8 | x[1]) == 0;
+    }
+    g_had.lines++;
+    g_had.shaded += r->shadow_highlight_enabled;
+    g_had.windowed += r->window.horizontal_boundary != 0 || r->window.aligned_right;
+    g_had.columns += r->vscroll_mode == VDP_VSCROLL_MODE_2CELL;
+    g_had.scrolled += r->hscroll_mask == 0xFF;
+    g_had.interlaced += r->double_resolution_enabled;
+    g_had.narrow += !r->h40_enabled;
+    g_had.pixels += wide > VDP_GetScreenWidthInPixels(r);
+    g_had.masked += hides != 0;
+}
+
+void __real_gen_line_draw(VDP *vdp, const gen_line_t *line);
+void __wrap_gen_line_draw(VDP *vdp, const gen_line_t *line) {
+    lag();
+    had(vdp, line);
+    __real_gen_line_draw(vdp, line);
+}
+
+int __real_gen_line_can(const VDP *vdp);
+int __wrap_gen_line_can(const VDP *vdp) {
+    int can = __real_gen_line_can(vdp);
+    g_had.core += !can;
+    return can;
+}
+
+void __real_gen_fm_made(const cc_s16l *samples, uint32_t n);
+void __wrap_gen_fm_made(const cc_s16l *samples, uint32_t n) {
+    lag();
+    __real_gen_fm_made(samples, n);
 }
 
 int main(int argc, char **argv) {
@@ -140,6 +204,8 @@ int main(int argc, char **argv) {
             }
         }
     }
+    g_lag = getenv("GEN_LAG") != NULL ? (unsigned)atoi(getenv("GEN_LAG")) : 0;
+    g_emulator = pthread_self();
     init();
     for (g_update = 0; g_ready && g_update < updates; g_update++) {
         g_picture = NULL;
@@ -151,11 +217,19 @@ int main(int argc, char **argv) {
             m = hash(m, g_emu->vdp.state.vram, sizeof g_emu->vdp.state.vram);
             m = hash(m, g_emu->vdp.state.cram, sizeof g_emu->vdp.state.cram);
             m = hash(m, g_emu->vdp.state.vsram, sizeof g_emu->vdp.state.vsram);
-            printf("%d %016llx %016llx %016llx\n", g_update, (unsigned long long)m,
+            printf("%d %016llx %016llx %02x\n", g_update, (unsigned long long)m,
                    (unsigned long long)(g_picture == NULL ? 0 : hash(FNV, g_picture,
-                       (size_t)g_picture_w * (size_t)g_picture_h * 2)), (unsigned long long)g_sound);
+                       (size_t)g_picture_w * (size_t)g_picture_h * 2)), (unsigned)g_emu->fm.state.status);
         }
     }
+#ifndef GEN_PLAIN_FM
+    gen_fm_flush(1);
+#endif
+    sound_out();
+    fprintf(stderr, "had lines %u shaded %u windowed %u columns %u scrolled %u interlaced %u narrow %u "
+            "pixels %u masked %u core %u\n", g_had.lines, g_had.shaded, g_had.windowed, g_had.columns,
+            g_had.scrolled, g_had.interlaced, g_had.narrow, g_had.pixels, g_had.masked, g_had.core);
+    printf("sound %u %016llx\n", g_samples, (unsigned long long)g_sound);
     for (int i = 0; g_ready && getenv("GEN_RAM") != NULL && i < atoi(getenv("GEN_RAM")); i++) {
         printf("ram %d %04x\n", i, (unsigned)g_emu->state.m68k.ram[i]);
     }

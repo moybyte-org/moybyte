@@ -1,0 +1,302 @@
+// The Mega Drive module's second thread: a drawn frame's lines, and the FM
+// chip's sound, on the core the emulator is not on.
+//
+// WHAT A GAME CAN READ STAYS. The emulator owns every state a game sees. A
+// line is a record of the video registers its hblank found, and is drawn
+// from it and the video memory; the emulator waits for every line given
+// before it changes a byte of that memory (gen_vram_write, which the core
+// calls first), so a line is the same whenever it is drawn. The FM chip is
+// two: the emulator's has every write and runs its timers and its busy flag
+// at the emulated time, which is all a game reads of it, and a second one,
+// here, takes the same writes in the same order with the samples between
+// them counted, and makes the sound. So neither the game nor the sound
+// knows which thread did what, or when, and a match stays in step.
+//
+// ONE AT A TIME, IN ORDER. A line's sprites leave a word for the next line's
+// and an FM sample is made of the last, so each of the two is done by one
+// thread at once, under its lock, and a thread that must wait for work does
+// it itself where the other is not at it. With the thread kept off its core
+// by the console's tasks, or with none, the emulator does it all.
+//
+// The thread sleeps with nothing to do, and is woken for WAKE_LINES lines or
+// WAKE_SAMPLES samples, so the core it runs on is the console's whenever it
+// is idle.
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gen_beside.h"
+#ifndef __wasm__
+#include <pthread.h>
+#endif
+
+static ClownMDEmu *g_emu;
+static int g_thread;                    // there is a second thread
+
+static int try_lock(uint32_t *lock) {
+    return !__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE);
+}
+
+static void unlock(uint32_t *lock) {
+    __atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+}
+
+// -- the thread's sleep: a mutex held empty, whose unlock is its wake (the
+// SDK has no condition variable, and its mutex any thread may give) --------
+#ifndef __wasm__
+static uint32_t g_asleep;
+static pthread_mutex_t g_wake = PTHREAD_MUTEX_INITIALIZER;
+
+static void wake(void) {
+    if (g_thread && __atomic_load_n(&g_asleep, __ATOMIC_SEQ_CST) &&
+        __atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&g_wake);
+    }
+}
+#else
+static void wake(void) {
+}
+#endif
+
+// -- the lines ----------------------------------------------------------------
+#define LINES 256                       // over a frame's 240
+#define WAKE_LINES 8
+static gen_line_t *g_line;
+static uint32_t g_given, g_drawn;       // counts, the emulator's and the drawer's
+uint32_t g_gen_lines_behind;
+static uint32_t g_drawing;              // the lock
+
+// Draws the first line nobody has, where there is one and nobody is at it.
+static int line_draw(void) {
+    int did = 0;
+    if (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_SEQ_CST) != 0 && try_lock(&g_drawing)) {
+        if (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_SEQ_CST) != 0) {
+            gen_line_draw(&g_emu->vdp, &g_line[g_drawn % LINES]);
+            g_drawn++;
+            __atomic_sub_fetch(&g_gen_lines_behind, 1, __ATOMIC_SEQ_CST);
+            did = 1;
+        }
+        unlock(&g_drawing);
+    }
+    return did;
+}
+
+void gen_lines_settle(void) {
+    while (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_SEQ_CST) != 0) {
+        line_draw();
+    }
+}
+
+gen_line_t *gen_line_next(void) {
+    while (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_SEQ_CST) >= LINES) {
+        line_draw();
+    }
+    return &g_line[g_given % LINES];
+}
+
+void gen_line_give(void) {
+    g_given++;
+    uint32_t behind = __atomic_add_fetch(&g_gen_lines_behind, 1, __ATOMIC_SEQ_CST);
+    if (!g_thread) {
+        gen_lines_settle();
+    } else if (behind >= WAKE_LINES) {
+        wake();
+    }
+}
+
+// The core's, before each byte it writes to video memory (clownmdemu.patch).
+void gen_vram_write(void) {
+    if (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_ACQUIRE) != 0) {
+        gen_lines_settle();
+    }
+}
+
+// -- the FM chip ----------------------------------------------------------------
+//
+// A ring of what the second chip is to do: a kind in the low two bits, then
+// the samples to make, or the port and byte written.
+enum { DO_RUN, DO_ADDRESS, DO_DATA, DO_RESET };
+#define DOS 8192
+#define WAKE_SAMPLES 128
+#define TRAIL_MAX 1776                  // the samples an update may leave to make: two frames' worth
+#define PIECE 32                        // samples made before the lines are looked at again
+static uint32_t *g_do;
+static uint32_t g_asked, g_done;        // counts: the emulator's, and the maker's
+static uint32_t g_making;               // the lock
+static uint32_t g_unasked;              // the samples run since the last asked for
+static uint32_t g_since;                // and those asked for since a wake
+static uint32_t g_owed;                 // samples asked for and not made
+static uint32_t g_left;                 // the maker's: what is left of the run it is in
+static FM g_fm;                         // the second chip
+
+// Does the next thing, or a piece of it, where nobody is at it.
+static int fm_make(void) {
+    int did = 0;
+    if (__atomic_load_n(&g_asked, __ATOMIC_ACQUIRE) == __atomic_load_n(&g_done, __ATOMIC_ACQUIRE) ||
+        !try_lock(&g_making)) {
+        return 0;
+    }
+    uint32_t done = __atomic_load_n(&g_done, __ATOMIC_RELAXED), asked = __atomic_load_n(&g_asked, __ATOMIC_ACQUIRE);
+    for (uint32_t made = 0; done != asked && made < PIECE;) {
+        uint32_t what = g_do[done % DOS], value = what >> 2;
+        did = 1;
+        if ((what & 3u) == DO_RUN) {
+            cc_s16l out[PIECE * 2];
+            g_left = g_left != 0 ? g_left : value;
+            uint32_t n = g_left < PIECE - made ? g_left : PIECE - made;
+            memset(out, 0, n * 2 * sizeof out[0]);
+            FM_OutputSamples(&g_fm, out, n);
+            gen_fm_made(out, n);
+            made += n;
+            g_left -= n;
+            __atomic_sub_fetch(&g_owed, n, __ATOMIC_RELEASE);
+            if (g_left != 0) {
+                break;
+            }
+        } else if ((what & 3u) == DO_ADDRESS) {
+            FM_DoAddress(&g_fm, value >> 8, value & 0xFFu);
+        } else if ((what & 3u) == DO_DATA) {
+            FM_DoData(&g_fm, (cc_u8f)value);
+        } else {
+            FM_Initialise(&g_fm);
+        }
+        done++;
+        __atomic_store_n(&g_done, done, __ATOMIC_RELEASE);
+    }
+    unlock(&g_making);
+    return did;
+}
+
+static void ask(uint32_t what) {
+    while (g_asked - __atomic_load_n(&g_done, __ATOMIC_ACQUIRE) >= DOS) {
+        wake();
+        fm_make();
+    }
+    g_do[g_asked % DOS] = what;
+    __atomic_store_n(&g_asked, g_asked + 1, __ATOMIC_RELEASE);
+}
+
+static void ask_run(void) {
+    if (g_unasked != 0) {
+        __atomic_add_fetch(&g_owed, g_unasked, __ATOMIC_RELAXED);
+        ask(g_unasked << 2 | DO_RUN);
+        g_since += g_unasked;
+        g_unasked = 0;
+        if (g_since >= WAKE_SAMPLES) {
+            g_since = 0;
+            wake();
+        }
+    }
+}
+
+// What FM_OutputSamples does to the chip that a game can read: each timer
+// counts a sample, and one that ends sets its flag and starts again.
+void gen_fm_run(FM *fm, uint32_t n) {
+    for (unsigned t = 0; t < CC_COUNT_OF(fm->state.timers); t++) {
+        FM_Timer *timer = &fm->state.timers[t];
+        uint32_t left = n;
+        while (left >= timer->counter) {        // a counter is never 0: 1 at its shortest
+            left -= timer->counter;
+            fm->state.status |= timer->enabled ? 1u << t : 0;
+            timer->counter = timer->value;
+        }
+        timer->counter -= left;
+    }
+    g_unasked += n;
+    if (g_unasked >= WAKE_SAMPLES) {
+        ask_run();
+    }
+}
+
+void gen_fm_flush(int all) {
+    ask_run();
+    wake();
+    uint32_t most = all || !g_thread ? 0 : TRAIL_MAX;
+    while (__atomic_load_n(&g_owed, __ATOMIC_ACQUIRE) > most) {
+        fm_make();
+    }
+}
+
+// The core's writes to its chip (gen_core.c), which the second chip owes.
+void gen_fm_address(FM *fm, cc_u8f port, cc_u8f address) {
+    ask_run();
+    ask((uint32_t)(port << 8 | (address & 0xFFu)) << 2 | DO_ADDRESS);
+    FM_DoAddress(fm, port, address);
+}
+
+void gen_fm_data(FM *fm, cc_u8f data) {
+    ask_run();
+    ask((uint32_t)(data & 0xFFu) << 2 | DO_DATA);
+    FM_DoData(fm, data);
+}
+
+void gen_fm_reset(FM *fm) {
+    if (g_do != NULL) {                 // not the console's own start, which is before ours
+        ask_run();
+        ask(DO_RESET);
+    }
+    FM_Initialise(fm);
+}
+
+// -- the thread -------------------------------------------------------------------
+#ifdef GEN_PROF
+#include <time.h>
+static int64_t g_slept, g_slept_from;   // microseconds; since when, or 0
+
+static int64_t clock_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+int64_t gen_beside_awake(int64_t now) {
+    return g_thread ? now - g_slept - (g_slept_from != 0 ? now - g_slept_from : 0) : 0;
+}
+#define SLEEP_FROM() (g_slept_from = clock_us())
+#define SLEEP_TO() (g_slept += clock_us() - g_slept_from, g_slept_from = 0)
+#else
+#define SLEEP_FROM() ((void)0)
+#define SLEEP_TO() ((void)0)
+#endif
+
+#ifndef __wasm__
+// The lines first, the emulator waiting on them. A wake is given once for
+// each time the thread says it sleeps, and always taken, so the mutex is
+// never unlocked twice. One missed (the thread saw no work as the emulator
+// saw it awake) is the next one's.
+static void *beside(void *arg) {
+    (void)arg;
+    for (;;) {
+        while (line_draw() || fm_make()) {
+        }
+        __atomic_store_n(&g_asleep, 1, __ATOMIC_SEQ_CST);
+        int work = __atomic_load_n(&g_gen_lines_behind, __ATOMIC_SEQ_CST) != 0 ||
+                   __atomic_load_n(&g_asked, __ATOMIC_SEQ_CST) != __atomic_load_n(&g_done, __ATOMIC_SEQ_CST);
+        if (!work || !__atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
+            SLEEP_FROM();
+            pthread_mutex_lock(&g_wake);    // asleep, or to take the wake that is on its way
+            SLEEP_TO();
+        }
+    }
+    return NULL;
+}
+#endif
+
+int gen_beside_start(ClownMDEmu *emu) {
+    g_emu = emu;
+    g_line = calloc(LINES, sizeof *g_line);
+    g_do = calloc(DOS, sizeof *g_do);
+    if (g_line == NULL || g_do == NULL) {
+        return 0;
+    }
+    g_fm = emu->fm;
+#if !defined __wasm__ && !defined GEN_PLAIN_BESIDE
+    pthread_t thread;
+    pthread_mutex_lock(&g_wake);
+    if (pthread_create(&thread, NULL, beside, NULL) == 0) {
+        pthread_detach(thread);
+        g_thread = 1;
+    }
+#endif
+    return 1;
+}

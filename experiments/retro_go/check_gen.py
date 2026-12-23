@@ -3,26 +3,35 @@
     python3 experiments/retro_go/check_gen.py [ROM [--updates N] [--press FROM-TO:BUTTON ...]]
 
 Builds port/gen_check.c with port/gen.c and the core (.clownmdemu/ and
-.musashi/, fetch.sh) for this machine, with no console: once plain, every CPU
-access the core's own bus, and once for each fast way build.py has
-(GEN_FAST), with that one alone and with them all. Each plays the same game
-over the same presses, and the machine's memory, every picture and the sound
-must be the same update by update.
+.musashi/, fetch.sh) for this machine, with no console: once plain, the core
+as it is and one thread, and once for each fast way build.py has (GEN_FAST),
+with that one alone and with them all. Each plays the same game over the same
+presses, the last once more with its second thread held up by up to --lag
+microseconds a piece of work, so it trails the emulator. The machine's memory,
+what its FM chip would answer, every picture and the sound must be the same.
 
-With no ROM it plays Dragon's Castle, and a cartridge it writes itself, whose
-program does in turn what a direct way to memory could get wrong: it writes
+With no ROM it plays Dragon's Castle, and cartridges it writes itself.
+
+One does in turn what a direct way to memory could get wrong: it writes
 video memory and reads it back; switches the cartridge's banks, under data,
 under the code that switches them and under the Z80's window; reads past the
-cartridge's end; maps save RAM
-over the cartridge, writes it, and maps it out and in again; takes the Z80's
-bus and gives it back; and starts a DMA, from work RAM just written and from
-a bank just switched, which stops the 68000 while it runs. Each leaves what
-it read in work RAM, and the plain core's answers are held to what the
-console does, so a test that stopped testing fails too.
+cartridge's end; maps save RAM over the cartridge, writes it, and maps it out
+and in again; takes the Z80's bus and gives it back; starts a DMA, from work
+RAM just written and from a bank just switched, which stops the 68000 while it
+runs; and plays the FM chip a note, reads its timer, and resets it. Each leaves what it read in work RAM, and the plain core's
+answers are held to what the console does, so a test that stopped testing
+fails too.
+
+The others draw random pictures: tiles, maps, sprites and scrolls at random
+under random registers, with more changed while the beam is on its way.
+Shadow and highlight, the window, scrolling by the line and by the column,
+sprites past the line's limit and ones that hide the rest, interlace, the
+narrow screen, and the modes the core itself must draw, each must have come up.
 """
 
 import argparse
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -190,6 +199,26 @@ def cartridge(banks=BANKS):
     p.byte(3, 0xA130F3)
     p.dma(WINDOW + MARK, 0x800, 0x4000)
     p.vram_read("DMA from bank 3", 0x4000)
+    # The FM chip: a timer that ends and is read, a note, and the Z80's reset,
+    # which is the chip's too and ends the note.
+    p.z80_bus(True)
+    fm = Z80_RAM + 0x4000
+    note = [(0x24, 0xFF), (0x25, 0), (0x27, 5), (0xB0, 7), (0xB4, 0xC0), (0xA4, 0x22), (0xA0, 0x69)]
+    for op in range(0, 16, 4):
+        note += [(0x30 + op, 1), (0x40 + op, 0x10), (0x50 + op, 0x1F), (0x60 + op, 0), (0x70 + op, 0),
+                 (0x80 + op, 0x0F)]
+    for register, value in note + [(0x28, 0xF0)]:
+        p.byte(register, fm)
+        p.wait(20)
+        p.byte(value, fm + 1)
+        p.wait(20)
+    p.wait(20000)
+    p.keep_byte("the FM chip's timer", fm)
+    p.word(0, Z80_RESET)
+    p.wait(50)
+    p.word(0x0100, Z80_RESET)
+    p.keep_byte("the FM chip after its reset", fm)
+    p.z80_bus(False)
     # Then a count in RAM for as long as it plays.
     p.put(0x5279, 0x00FF, 0x4000, 0x60F8)           # addq.w #1,($FF4000).l; bra back
     # A fault's handler: every vector's but the reset's.
@@ -217,13 +246,143 @@ def cartridge(banks=BANKS):
     return bytes(rom[:-CUT]), p.names
 
 
+# The second cartridge's program plays a list of words in pairs, a kind and a
+# value, and starts the list again at its end.
+TO_CTRL, TO_DATA, PAUSE, AGAIN = range(4)
+LIST = 0x1000
+PLANE_A, WINDOW_MAP, SPRITES, HSCROLL, PLANE_B = 0xC000, 0xB000, 0xD800, 0xDC00, 0xE000
+
+
+def pictures(seed, scenes=150):
+    """A cartridge that draws what the video chip can do: from random tiles,
+    maps and sprites, a scene of two frames or so in random registers after
+    another, each changed again a few times while the beam is on its way."""
+    rnd = random.Random(seed)
+    out = []
+
+    def reg(r, v):
+        out.append((TO_CTRL, 0x8000 | r << 8 | v))
+
+    def at(address, code=0x40000000):               # video memory; 0xC0000000 colours, 0x40000010 scroll
+        out.append((TO_CTRL, (code >> 16) | address & 0x3FFF))
+        out.append((TO_CTRL, code & 0xFFFF | address >> 14))
+
+    def data(*words):
+        out.extend((TO_DATA, w) for w in words)
+
+    def word():
+        return rnd.getrandbits(16)
+
+    def tile():
+        """Half of them all clear, or clear in part, as a game's are."""
+        kind = rnd.random()
+        for _row in range(8):
+            a, b = word(), word()
+            if kind < 0.3 or rnd.random() < 0.2:
+                a = b = 0
+            elif kind < 0.7:
+                a, b = a & word() & 0xF0F0, b & 0x0FFF
+            data(a, b)
+
+    def sprites(first, n):
+        at(SPRITES + 8 * first)
+        band = rnd.randrange(128, 330)
+        for i in range(first, first + n):
+            y = rnd.randrange(band, band + 24) if rnd.random() < 0.6 else word() & 0x3FF
+            link = i + 1 if rnd.random() < 0.97 else rnd.randrange(128)
+            x = 0 if rnd.random() < 0.06 else rnd.randrange(90, 460)
+            data(y, rnd.randrange(16) << 8 | link, word(), x)
+
+    def colours(first, n):
+        at(first * 2, 0xC0000000)
+        data(*(word() & 0xEEE for _ in range(n)))
+
+    def scroll(first, n):
+        at(first * 2, 0x40000010)
+        data(*(word() & 0x7FF for _ in range(n)))
+
+    def lines(first, n):
+        at(HSCROLL + first * 4)
+        data(*(word() & 0x3FF for _ in range(2 * n)))
+
+    def pause(most):
+        out.append((PAUSE, rnd.randrange(most)))
+
+    def modes():
+        wide, tall = rnd.random() < 0.7, rnd.random() < 0.15
+        reg(0x01, 0x44 | 8 * tall | (0 if rnd.random() < 0.95 else 0x80))   # ...and its 128 KB mode
+        reg(0x0C, (0x81 if wide else 0) | 8 * (rnd.random() < 0.4) | rnd.choice((0, 0, 0, 2, 6)))
+        reg(0x0B, rnd.choice((0, 2, 3, 4, 6, 7)))
+        reg(0x10, rnd.choice((0x00, 0x01, 0x10, 0x11, 0x03, 0x30)))
+        edges()
+
+    def edges():
+        reg(0x11, rnd.choice((0, 0, 0x80, 0)) | rnd.choice((0, rnd.randrange(32))))
+        reg(0x12, rnd.choice((0, 0, 0x80)) | rnd.choice((0, rnd.randrange(32))))
+
+    for r, v in ((0x00, 4), (0x01, 4), (0x02, PLANE_A >> 10), (0x03, WINDOW_MAP >> 10), (0x04, PLANE_B >> 13),
+                 (0x05, SPRITES >> 9), (0x06, 0), (0x07, 0), (0x0A, 0xFF), (0x0D, HSCROLL >> 10), (0x0F, 2)):
+        reg(r, v)
+    at(0)
+    for _ in range(0xB000 // 32):
+        tile()
+    at(0xB000)
+    data(*(word() & rnd.choice((0xFFFF, 0x7FFF, 0xF8FF)) for _ in range(0x5000 // 2)))
+    colours(0, 64)
+    scroll(0, 40)
+    sprites(0, 80)
+    changes = (lambda: colours(rnd.randrange(60), rnd.randrange(1, 5)), lambda: scroll(rnd.randrange(38), 2),
+               lambda: lines(rnd.randrange(200), rnd.randrange(1, 30)), lambda: reg(0x07, word() & 0x3F), edges,
+               lambda: sprites(rnd.randrange(60), 4), lambda: reg(0x0B, rnd.choice((0, 2, 3, 4, 6, 7))),
+               lambda: (at(rnd.randrange(0x4000 // 32) * 32), tile()),
+               lambda: (reg(0x01, 4), pause(300), reg(0x01, 0x44)),
+               lambda: (at(PLANE_A + 2 * rnd.randrange(2000)), data(word(), word(), word())),
+               lambda: reg(0x02, rnd.choice((PLANE_A, PLANE_A, PLANE_B)) >> 10),
+               lambda: [(colours(rnd.randrange(64), 1), pause(50)) for _ in range(40)],
+               lambda: reg(0x0C, rnd.choice((0x81, 0x89, 0x00, 0x08))))
+    for _ in range(scenes):
+        modes()
+        for _ in range(rnd.randrange(3)):
+            rnd.choice(changes)()
+        sprites(0, 80)
+        if rnd.random() < 0.3:
+            lines(0, 240)
+        for _ in range(rnd.randrange(4, 14)):
+            pause(6000)
+            rnd.choice(changes)()
+    out.append((AGAIN, 0))
+
+    p = Program(0x400)
+    p.put(0x46FC, 0x2700)                           # move #$2700,sr
+    p.put(0x43F9, 0x00C0, 0x0004, 0x45F9, 0x00C0, 0)                        # lea ($C00004).l,a1; lea ($C00000).l,a2
+    start = p.pc()
+    p.put(0x41F9, 0, LIST)                          # lea (LIST).l,a0
+    top = p.pc()
+    p.put(0x3018, 0x3218, 0x5340)                   # move.w (a0)+,d0; move.w (a0)+,d1; subq.w #1,d0
+    p.put(0x6A04, 0x3281)                           # bpl on; move.w d1,(a1)
+    p.put(0x6000 | top - (p.pc() + 2) & 0xFF)       # bra top
+    p.put(0x6604, 0x3481)                           # bne on; move.w d1,(a2)
+    p.put(0x6000 | top - (p.pc() + 2) & 0xFF)
+    p.put(0x5340, 0x6606, 0x51C9, 0xFFFE)           # subq.w #1,d0; bne on; dbra d1,self
+    p.put(0x6000 | top - (p.pc() + 2) & 0xFF)
+    p.put(0x6000 | start - (p.pc() + 2) & 0xFF)     # the list again
+
+    rom = bytearray(LIST + 4 * len(out))
+    for a, words in ((0, [0x00FF, 0xFE00] + [0, 0x400] * 63), (0x400, p.words), (LIST, [w for c in out for w in c])):
+        for i, w in enumerate(words):
+            rom[a + 2 * i:a + 2 * i + 2] = bytes((w >> 8, w & 0xFF))
+    rom[0x100:0x110] = b"SEGA MEGA DRIVE "
+    rom[0x1F0] = ord("U")
+    return bytes(rom)
+
+
 ANSWERS = {
     "bank 1 says": 0xA001, "bank 5 goes on as": 0xC007, "vram 0": 0x1234, "vram 2": 0x5678,
     "window, bank 1": 0xB001, "window, bank 5": 0xB005, "window, bank 7": 0xB007,
     "last window, bank 8": 0xB008, "past the cartridge's end": 0, "the cartridge at the save RAM": 0xB004, "save RAM": 0x5A,
     "the cartridge again": 0xB004, "save RAM again": 0x5A, "Z80 memory with the bus": 0x31,
     "Z80 memory without the bus": 0, "the Z80's window, bank 7": 7, "DMA from RAM": 0xCAFE,
-    "DMA from bank 3": 0xB003,
+    "DMA from bank 3": 0xB003, "the FM chip's timer": 1, "the FM chip after its reset": 0,
 }
 
 
@@ -255,7 +414,8 @@ def compile_all(out_dir, plain):
     if any([j.wait() for j in jobs]):
         sys.exit("gen_check did not compile")
     exe = os.path.join(out_dir, "gen_check")
-    subprocess.check_call([os.environ.get("CC", "cc"), "-o", exe, *objects, "-lm"])
+    subprocess.check_call([os.environ.get("CC", "cc"), "-o", exe, *objects, "-lm", "-pthread",
+                           "-Wl,--wrap=gen_line_draw,--wrap=gen_line_can,--wrap=gen_fm_made"])
     return exe
 
 
@@ -264,6 +424,8 @@ def main():
     ap.add_argument("rom", nargs="?")
     ap.add_argument("--updates", type=int, default=1800)
     ap.add_argument("--press", action="append")
+    ap.add_argument("--lag", type=int, default=60, help="microseconds the late run's thread is held up")
+    ap.add_argument("--pictures", type=int, default=6, help="how many cartridges of random pictures")
     args = ap.parse_args()
     if not os.path.isdir(build.CLOWN) or not os.path.isdir(build.MUSASHI):
         sys.exit("experiments/retro_go/.clownmdemu or .musashi is missing: run fetch.sh")
@@ -273,27 +435,42 @@ def main():
         builds.update({"fast " + p: [q for q in parts if q != p] for p in parts})
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
+        # The second thread held up, so it trails, and the game's writes meet
+        # lines not drawn yet.
+        runs = [(n, exe, "0") for n, exe in exes.items()] + [("fast and late", exes["fast"], str(args.lag))]
 
-        def play(rom, updates, presses, ram=0):
-            """Every build over the game; the plain one's lines."""
-            runs = {n: subprocess.Popen([exe, rom, str(updates)] + presses, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL, text=True,
-                                        env=dict(os.environ, GEN_RAM=str(ram)))
-                    for n, exe in exes.items()}
-            out = {n: r.communicate()[0].splitlines() for n, r in runs.items()}
-            for n, r in runs.items():
+        def play(rom, updates, presses, ram=0, frames=1):
+            """Every build over the game; the plain one's lines, and what the
+            fast one's pictures had in them."""
+            env = dict(os.environ, GEN_RAM=str(ram), GEN_FRAMES=str(frames))
+            going = [(n, subprocess.Popen([exe, rom, str(updates)] + presses, stdout=subprocess.PIPE,
+                                          stderr=open(os.path.join(tmp, "said"), "w") if n == "fast"
+                                          else subprocess.DEVNULL, text=True, env=dict(env, GEN_LAG=lag)))
+                     for n, exe, lag in runs]
+            out = {n: r.communicate()[0].splitlines() for n, r in going}
+            for n, r in going:
                 if r.returncode != 0:
                     sys.exit("%s: the %s build ended with %d" % (os.path.basename(rom), n, r.returncode))
                 differ = [a.split()[0] for a, b in zip(out["plain"], out[n]) if a != b]
                 if differ or len(out[n]) != len(out["plain"]):
-                    sys.exit("%s: the %s build leaves the core's own at update %s, on %d of %d" % (
+                    sys.exit("%s: the %s build leaves the core's own at %s, on %d of %d updates" % (
                         os.path.basename(rom), n, (differ or ["?"])[0], len(differ), updates))
-            print("%s: %d updates the same in %s" % (os.path.basename(rom), updates, ", ".join(exes)))
-            return out["plain"]
+            print("%s: %d updates of %d the same in %s" % (
+                os.path.basename(rom), updates, frames, ", ".join(n for n, _exe, _lag in runs)))
+            with open(os.path.join(tmp, "said")) as f:
+                had = next(ln.split()[1:] for ln in f if ln.startswith("had "))
+            return out["plain"], dict(zip(had[::2], map(int, had[1::2])))
 
         if args.rom:
             play(args.rom, args.updates, args.press or [])
             return
+        for seed in range(args.pictures):
+            path = os.path.join(tmp, "pictures-%d.md" % seed)
+            with open(path, "wb") as f:
+                f.write(pictures(seed))
+            _lines, had = play(path, 600, [], frames=1 + seed % 3)
+            if not all(had.values()):
+                sys.exit("the pictures never had: " + ", ".join(k for k, v in had.items() if not v))
         # At nine banks, then at two, where save RAM is over the cartridge
         # from the start and most banks are past its end.
         for banks in (BANKS, 2):
@@ -301,13 +478,14 @@ def main():
             path = os.path.join(tmp, "written-%d.md" % banks)
             with open(path, "wb") as f:
                 f.write(rom)
-            lines = play(path, 60, [], len(names))
+            lines, _had = play(path, 60, [], len(names))
             if banks == BANKS:
                 bad = wrong(names, [int(ln.split()[2], 16) for ln in lines if ln.startswith("ram ")])
                 if bad:
                     sys.exit("the written cartridge's own answers are not the console's: " + "; ".join(bad))
                 print("the written cartridge: %d answers, each the console's" % len(names))
         play(DRAGON, args.updates, args.press or PRESSES)
+        play(DRAGON, args.updates // 3, ["130-140:run", "166-172:run", "200-400:right"], frames=3)
 
 
 if __name__ == "__main__":

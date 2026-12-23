@@ -24,6 +24,7 @@
 #include "moybyte/os.h"                 // ...a native module's: moy_lobby, the OS table's row
 #define open_lobby moy_lobby
 #endif
+#include "gen_beside.h"
 #include "moy_rg.h"
 
 #define W 320
@@ -42,7 +43,9 @@
 // The time between two calls of gen_prof is the part's that was running:
 // the 68000 with the bus it drives, the Z80, the lines' drawing, the FM
 // chip's samples, the PSG's, both brought to the stream's rate, and the rest
-// (the core between them, and this file). A line of the log every
+// (the core between them, and this file), on the emulator's thread: a line's
+// or the FM chip's part is what it did there, its waits with it, and the
+// second thread's is the time it did not sleep. A line of the log every
 // PROF_FRAMES frames gives each a frame, and what the timer itself took.
 enum { P_REST, P_68K, P_Z80, P_VDP, P_FM, P_PSG, P_MIX, P_N };
 #ifdef GEN_PROF
@@ -74,7 +77,17 @@ static inline uint32_t prof_tick(void) {
 }
 #endif
 
+// The parts timed, a bit each (build.py --prof PART,...): a P4 module may
+// read no cycle counter and its clock call takes 4 us, so there a few are
+// timed at a time, and the rest is the part's they run inside.
+#ifndef GEN_PROF_ONLY
+#define GEN_PROF_ONLY 0x7F
+#endif
+
 int gen_prof(int part) {
+    if (part == g_part || !(GEN_PROF_ONLY >> part & 1)) {
+        return g_part;
+    }
     uint32_t now = prof_tick();
     int was = g_part;
     g_part_ticks[was] += now - g_part_from;
@@ -194,6 +207,7 @@ static void region(ClownMDEmu_Configuration *c) {
 // console too slow to draw sixty a second still runs sixty.
 
 static uint16_t g_pal[VDP_TOTAL_COLOURS];
+static int g_pal_moved;                 // a colour changed since a line last kept them
 static uint16_t g_pic[2][W * H];
 static uint16_t g_screen[W * H];
 static int g_cur;                       // the picture the emulator draws into
@@ -208,6 +222,7 @@ static float g_secs;
 static void colour(void *user, cc_u16f index, cc_u16f c) {
     (void)user;
     unsigned r = c & 0xFu, g = (c >> 4) & 0xFu, b = (c >> 8) & 0xFu;
+    g_pal_moved = 1;
     g_pal[index] = (uint16_t)((r << 12 | r >> 3 << 11) | (g << 7 | g >> 2 << 5) | (b << 1 | b >> 3));
 }
 
@@ -237,13 +252,72 @@ static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f 
     }
 }
 
+#ifndef GEN_PLAIN_VDP
+// The colours each line taken has: a copy a line shares with the last until
+// one changes, of PALS in turn.
+#define PALS 16
+static uint16_t g_pals[PALS][VDP_TOTAL_COLOURS];
+static uint32_t g_pal_at, g_pals_used;
+
+static const uint16_t *line_pal(void) {
+    if (g_pal_moved) {
+        if (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_ACQUIRE) == 0) {
+            g_pals_used = 0;
+        } else if (++g_pals_used == PALS) {
+            gen_lines_settle();         // the next copy is one a line may still want
+            g_pals_used = 0;
+        }
+        g_pal_at = (g_pal_at + 1) % PALS;
+        memcpy(g_pals[g_pal_at], g_pal, sizeof g_pal);
+        g_pal_moved = 0;
+    }
+    return g_pals[g_pal_at];
+}
+
+// Where line `y` of a picture w by h goes, as line() has it.
+static uint16_t *line_place(unsigned y, unsigned w, unsigned h) {
+    if (h > H) {
+        if (y & 1u) {
+            return NULL;
+        }
+        y >>= 1;
+        h >>= 1;
+    }
+    if (y == 0 || g_pw == 0) {
+        g_pw = w > W ? W : (int)w;
+        g_ph = (int)h;
+    }
+    return (int)y < g_ph ? g_pic[g_cur] + (size_t)y * (size_t)g_pw : NULL;
+}
+
+static void line_post(VDP *vdp, unsigned y) {
+    const VDP_State *s = &vdp->state;
+    unsigned w = VDP_GetScreenWidthInPixels(s);
+    gen_line_t *l = gen_line_next();
+    gen_line_take(vdp, l, y, gen_lines_settle);
+    l->dst = line_place(y, w, (VDP_GetScreenHeightInTiles(s) * 8u) << s->double_resolution_enabled);
+    l->room = (uint16_t)g_pw;
+    l->pal = line_pal();
+    gen_line_give();
+}
+#endif
+
 // The core's call to draw a line (gen_core.c).
 void gen_vdp_end_scanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user) {
-    if (g_drawn) {
-        int was = gen_prof(P_VDP);
-        VDP_EndScanline(vdp, scanline, done, user);
-        gen_prof(was);
+    if (!g_drawn) {
+        return;
     }
+    int was = gen_prof(P_VDP);
+#ifndef GEN_PLAIN_VDP
+    if (gen_line_can(vdp)) {
+        line_post(vdp, (unsigned)scanline);
+        gen_prof(was);
+        return;
+    }
+    gen_lines_settle();
+#endif
+    VDP_EndScanline(vdp, scanline, done, user);
+    gen_prof(was);
 }
 
 // The picture at the canvas's width, centred in its height: 256 columns
@@ -278,8 +352,8 @@ static void scale(void) {
 typedef struct {
     uint32_t rate, phase;               // the chip's samples a second
     int32_t sum, n;
-    int16_t out[SND_RING];
-    uint32_t out_n;
+    int16_t out[SND_RING];              // a ring: the FM chip's is made on another thread
+    uint32_t put, got;                  // counts, the maker's and the stream's
 } voice_t;
 
 static voice_t g_fm, g_psg;
@@ -290,8 +364,9 @@ static void voice_put(voice_t *v, int32_t s) {
     v->phase += SND_RATE;
     if (v->phase >= v->rate) {
         v->phase -= v->rate;
-        if (v->out_n < SND_RING) {
-            v->out[v->out_n++] = (int16_t)(v->sum / v->n);
+        if (v->put - __atomic_load_n(&v->got, __ATOMIC_ACQUIRE) < SND_RING) {
+            v->out[v->put % SND_RING] = (int16_t)(v->sum / v->n);
+            __atomic_store_n(&v->put, v->put + 1, __ATOMIC_RELEASE);
         }
         v->sum = v->n = 0;
     }
@@ -299,22 +374,31 @@ static void voice_put(voice_t *v, int32_t s) {
 
 #define CHUNK 256
 
+void gen_fm_made(const cc_s16l *s, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) {
+        voice_put(&g_fm, (s[2 * i] + s[2 * i + 1]) / (2 * CLOWNMDEMU_FM_VOLUME_DIVISOR));
+    }
+}
+
 static void fm_due(void *user, ClownMDEmu *emu, size_t frames,
                    void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
     (void)user;
-    cc_s16l buf[CHUNK * CLOWNMDEMU_FM_CHANNEL_COUNT];
     int was = gen_prof(P_FM);
+#ifndef GEN_PLAIN_FM
+    (void)make;
+    gen_fm_run(&emu->fm, (uint32_t)frames);
+#else
+    cc_s16l buf[CHUNK * CLOWNMDEMU_FM_CHANNEL_COUNT];
     while (frames > 0) {
         size_t n = frames < CHUNK ? frames : CHUNK;
         memset(buf, 0, sizeof buf);
         make(emu, buf, n);
         int chip = gen_prof(P_MIX);
-        for (size_t i = 0; i < n; i++) {
-            voice_put(&g_fm, (buf[2 * i] + buf[2 * i + 1]) / (2 * CLOWNMDEMU_FM_VOLUME_DIVISOR));
-        }
+        gen_fm_made(buf, (uint32_t)n);
         gen_prof(chip);
         frames -= n;
     }
+#endif
     gen_prof(was);
 }
 
@@ -337,22 +421,22 @@ static void psg_due(void *user, ClownMDEmu *emu, size_t frames,
     gen_prof(was);
 }
 
-// What both chips have made, mixed, to the stream.
+// What both chips have made, mixed, to the stream. The FM chip's may trail
+// the frame it is of (gen_beside.c), and the other's waits for it.
 static void sound_out(void) {
     static int16_t mix[SND_RING];
-    uint32_t n = g_fm.out_n < g_psg.out_n ? g_fm.out_n : g_psg.out_n;
+    uint32_t fm = __atomic_load_n(&g_fm.put, __ATOMIC_ACQUIRE) - g_fm.got, psg = g_psg.put - g_psg.got;
+    uint32_t n = fm < psg ? fm : psg;
     if (n == 0) {
         return;
     }
     for (uint32_t i = 0; i < n; i++) {
-        int32_t s = g_fm.out[i] + g_psg.out[i];
+        int32_t s = g_fm.out[(g_fm.got + i) % SND_RING] + g_psg.out[(g_psg.got + i) % SND_RING];
         mix[i] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
     }
+    __atomic_store_n(&g_fm.got, g_fm.got + n, __ATOMIC_RELEASE);
+    g_psg.got += n;
     moy_snd(mix, (int32_t)n);
-    memmove(g_fm.out, g_fm.out + n, (g_fm.out_n - n) * sizeof g_fm.out[0]);
-    memmove(g_psg.out, g_psg.out + n, (g_psg.out_n - n) * sizeof g_psg.out[0]);
-    g_fm.out_n -= n;
-    g_psg.out_n -= n;
 }
 
 // -- the pads ----------------------------------------------------------------------
@@ -520,6 +604,10 @@ void init(void) {
     ClownMDEmu_Initialise(g_emu, &config, &CALLBACKS);
     ClownMDEmu_SetCartridge(g_emu, g_words, g_word_n);
     ClownMDEmu_HardReset(g_emu, cc_true, cc_false);
+    if (!gen_beside_start(g_emu)) {
+        g_why = "No memory for the console.";
+        return;
+    }
     g_ready = 1;
 }
 
@@ -577,9 +665,10 @@ void update(float dt) {
     due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
 #ifdef GEN_PROF
     static uint32_t frames, drawn;
-    static int64_t idle, left;
+    static int64_t idle, left, awake;
     int64_t from = prof_now();
     idle += left != 0 ? from - left : 0;
+    awake = left != 0 ? awake : gen_beside_awake(from);
     g_part_from = prof_tick();
 #endif
     for (int i = 0; i < n; i++) {
@@ -602,10 +691,11 @@ void update(float dt) {
         uint32_t shown = drawn ? drawn : 1;
 #define EACH(p) (unsigned)(g_part_ticks[p] / PROF_TICKS / frames)
         fprintf(stderr, "gen prof: %u frames %u drawn; us a frame: 68k %u z80 %u fm %u psg %u mix %u rest %u; "
-                "vdp %u a drawn frame; outside %u an update; timer %u x %u ns\n", (unsigned)frames,
+                "vdp %u a drawn frame; outside %u an update; beside %u a frame; timer %u x %u ns\n", (unsigned)frames,
                 (unsigned)drawn, EACH(P_68K), EACH(P_Z80), EACH(P_FM), EACH(P_PSG), EACH(P_MIX), EACH(P_REST),
                 (unsigned)(g_part_ticks[P_VDP] / PROF_TICKS / shown), (unsigned)(idle / shown),
-                (unsigned)(switches / frames), (unsigned)ns);
+                (unsigned)((uint32_t)(gen_beside_awake(t) - awake) / frames), (unsigned)(switches / frames), (unsigned)ns);
+        awake = gen_beside_awake(t);
         g_part_calls = 0;
         memset(g_part_ticks, 0, sizeof g_part_ticks);
         frames = drawn = 0;
@@ -613,6 +703,7 @@ void update(float dt) {
     }
     left = prof_now();
 #endif
+    gen_lines_settle();                 // the picture is whole
     if (n > 0 && g_pw > 0) {
         g_own = g_pic[g_cur];
         g_ow = g_pw;
@@ -629,6 +720,7 @@ void update(float dt) {
         g_emulated = g_shown = 0;
         g_secs = 0;
     }
+    gen_fm_flush(0);
     sound_out();
 }
 

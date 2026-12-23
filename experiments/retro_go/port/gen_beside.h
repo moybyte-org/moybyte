@@ -1,0 +1,38 @@
+// What runs beside the emulator (gen_beside.c): the picture's lines and the
+// FM chip's sound.
+#ifndef GEN_BESIDE_H
+#define GEN_BESIDE_H
+
+#include "clownmdemu.h"
+#include "gen_lines.h"
+
+// The console is up, its FM chip as it starts: a thread, where there is one
+// to be had, does the work from here; the emulator does it all where not.
+// False with no memory.
+int gen_beside_start(ClownMDEmu *emu);
+
+// -- the lines
+// A record to fill for the next line, then the line is given to be drawn.
+gen_line_t *gen_line_next(void);
+void gen_line_give(void);
+// Waits until every line given is drawn, drawing them too.
+void gen_lines_settle(void);
+// True while a line given is not drawn.
+extern uint32_t g_gen_lines_behind;
+
+// -- the FM chip
+// The emulator's own chip has moved on n samples: its timers and what they
+// leave a game to read go here, and the sound is owed.
+void gen_fm_run(FM *fm, uint32_t n);
+// An update's end: what is owed is asked for, and made down to two frames'
+// worth, which the thread may trail by, or with `all` to the last.
+void gen_fm_flush(int all);
+// The samples made, for gen.c to bring to the stream's rate: stereo, on
+// whichever thread made them, one at a time and in order.
+void gen_fm_made(const cc_s16l *samples, uint32_t n);
+
+// A --prof build's: the microseconds the second thread has not slept, the
+// clock `now`.
+int64_t gen_beside_awake(int64_t now);
+
+#endif

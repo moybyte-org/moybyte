@@ -1,6 +1,7 @@
-// clownmdemu's files that call its VDP's drawing and its Z80, compiled here
-// with those calls renamed, so they come to the frontend first (gen.c): a
-// line that is not shown is not drawn, and a --prof build times each part.
+// clownmdemu's files that call its VDP's drawing, its FM chip and its Z80,
+// compiled here with those calls renamed, so they come to the frontend first
+// (gen.c): a line that is not shown is not drawn, and a --prof build times
+// each part.
 // A linker's --wrap would do the same, but not across a module that is
 // compiled as one program.
 #include "clownmdemu.h"
@@ -8,6 +9,17 @@
 
 void gen_vdp_end_scanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user);
 #define VDP_EndScanline gen_vdp_end_scanline
+
+// The FM chip is two (gen_beside.c), and what the core does to its own comes
+// by there.
+#ifndef GEN_PLAIN_FM
+void gen_fm_address(FM *fm, cc_u8f port, cc_u8f address);
+void gen_fm_data(FM *fm, cc_u8f data);
+void gen_fm_reset(FM *fm);
+#define FM_DoAddress gen_fm_address
+#define FM_DoData gen_fm_data
+#define FM_Initialise gen_fm_reset
+#endif
 
 // The Z80 runs where bus-z80.c catches it up, its one call to SyncCPUCommon.
 #ifdef GEN_PROF
