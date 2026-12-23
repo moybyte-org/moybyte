@@ -28,3 +28,4 @@ native/moy_store/moy_kvfs.c  moy_kvol_vm_mount  1  vm: internal flash mounted at
 native/moy_net/modmoy_net.c  loads  1  binding: a sync batch's JSON decoded for the Python caller
 native/moy_input/modmoy_input.c  attr_or  1  binding: the pointer a Python cart reads, from its own input object
 native/moy_input/modmoy_input.c  input_pointer_state  1  binding: the same
+native/moy_play/modmoy_play.c  mod_guest  2  binding: a Python run's start, tick or event, which the Player calls under the runaway watch

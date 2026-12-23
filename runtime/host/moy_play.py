@@ -56,6 +56,8 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
+import threading
 
 import host_native
 import native_build
@@ -842,9 +844,69 @@ def serve(pid):
     return int(_set().moy_play_serve(int(pid)))
 
 
-def ticking(pid):
-    """Python run `pid` ticks: the crash record names it (moy_play_ticking)."""
-    _set().moy_play_ticking(int(pid))
+class Stuck(BaseException):
+    """What the runaway watch stops a Python run with (moy_play.h, A PYTHON
+    RUN IS A GUEST): no Exception, so a cart's own handlers let it by."""
+
+
+_RAISE = ctypes.pythonapi.PyThreadState_SetAsyncExc
+_RAISE.argtypes = [ctypes.c_ulong, ctypes.c_void_p]     # a class by its address, None: drop it
+_GUEST = [0, False]         # the thread being watched, whether it was stopped
+
+
+def _debugged(tid):
+    """Whether a debugger holds thread `tid` (a prompt, a breakpoint)."""
+    f = sys._current_frames().get(tid)
+    while f is not None:
+        if f.f_globals.get("__name__") in ("pdb", "bdb"):
+            return True
+        f = f.f_back
+    return False
+
+
+def _guest_stop(stage):
+    """The watcher's thread: the exception, raised at the run's next
+    bytecode; again as the second stage, CPython having no abort."""
+    if stage == 0:
+        return False
+    if not _debugged(_GUEST[0]):
+        _GUEST[1] = True
+        _RAISE(_GUEST[0], id(Stuck))
+    return True
+
+
+_GUEST_STOP = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_int)(_guest_stop)
+
+
+def guest(pid, rate, fn, *args):
+    """fn(*args) as one tick of Python run `pid`, which the crash record
+    names, under the runaway watch (moy_play_watch_guest): `rate` its frames
+    a second (0: unpaced), or -1 its start. Raises Stuck where the watch
+    ended it. A plain call off the main thread, inside a tick already
+    watched, and while a debugger traces this one."""
+    d = _set()
+    d.moy_play_ticking(int(pid))
+    if (threading.current_thread() is not threading.main_thread()
+            or sys.gettrace() is not None):
+        return fn(*args)
+    if not d.moy_play_watch_guest.argtypes:
+        d.moy_play_watch_guest.argtypes = [ctypes.c_int, type(_GUEST_STOP)]
+        d.moy_play_watch_guest.restype = _U32
+        d.moy_play_watch_guest_end.restype = ctypes.c_int
+    _GUEST[0], _GUEST[1] = threading.get_ident(), False
+    budget = d.moy_play_watch_guest(int(rate), _GUEST_STOP)
+    if not budget:
+        return fn(*args)
+    try:
+        try:
+            return fn(*args)
+        finally:
+            d.moy_play_watch_guest_end()
+            if _GUEST[1]:
+                _RAISE(_GUEST[0], None)     # one not raised yet, dropped
+    except Stuck as exc:
+        exc.args = (_say("moy_chrome_stuck_text", budget),)
+        raise
 
 
 def named():
