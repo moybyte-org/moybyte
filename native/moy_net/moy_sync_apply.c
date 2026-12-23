@@ -625,6 +625,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
     }
     if (truthy(op, op_end, "d")) {
         moy_fs_remove(full);
+        moy_fs_forget_bak(full);        // a save's marker does not outlive its file
         prefs_landed(o, 1);
         *shelf = o->root == MOY_SYNC_CARTS && is_shelf(last);
         return 0;
