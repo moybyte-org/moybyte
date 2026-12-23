@@ -1406,13 +1406,14 @@ class EspNowLink:
         if ws is not None:
             ws.netplay = None
 
-    def lobby_leave(self, ws=None):
-        """Leave or cancel the lobby."""
+    def lobby_leave(self, ws=None, module=False):
+        """Leave or cancel the lobby; `module`: over this console's module
+        for the lobby's file, which the host's lobby then says."""
         if self._m is not None:
             if self._view is not None:
                 self._view.release()
                 self._view = None
-            self._m.lobby_leave()
+            self._m.lobby_leave(module)
         if ws is not None:
             ws.netplay = None
 

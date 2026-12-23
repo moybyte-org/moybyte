@@ -713,7 +713,8 @@ builds, and the ROSTER ends with the number of the host's module for the
 file. A guest compares it with its own module's for that file as the ROSTER
 first names it, before it looks for the file or is asked about one, and
 where they differ, or only one of the two states a number, it leaves the
-lobby: "Both consoles need the same version of <title>". Two carts that
+lobby: "Both consoles need the same version of <title>", which its LEAVE has the
+host's lobby say too. Two carts that
 state none are matched by the file alone. A console on protocol 4 has no
 such field and never reaches it: its beacon is listed as "needs an update",
 and it ignores a protocol 5 one.

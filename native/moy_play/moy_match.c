@@ -816,7 +816,7 @@ void moy_match_end(moy_match_t *m) {
 }
 
 void moy_match_stop(moy_match_t *m) {
-    moy_match_lobby_leave(m);
+    moy_match_lobby_leave(m, MOY_LEAVE_PLAIN);
     moy_match_end(m);
     moy_match_beam_end(m);
     memset(m->peers, 0, sizeof(m->peers));
@@ -1128,9 +1128,9 @@ static void send_lobby_ready(moy_match_t *m) {
 }
 
 // What leaving the lobby says (moy_match_lobby_leave): a host's CLOSE, a
-// guest's LEAVE while its host has not closed, into p[13]; its length, 0
-// with nothing to say.
-static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[13]) {
+// guest's LEAVE while its host has not closed, `why` a MOY_LEAVE_*, into
+// p[14]; its length, 0 with nothing to say.
+static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[14], uint8_t why) {
     if (m->lobby.role != MOY_LOBBY_HOST
             && (m->lobby.role != MOY_LOBBY_GUEST || m->lobby.closed)) {
         return 0;
@@ -1144,12 +1144,16 @@ static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[13]) {
     }
     p[2] = MOY_LOBBY_LEAVE;
     memcpy(p + 7, m->lobby.host_mac, 6);
-    return 13;
+    if (why == MOY_LEAVE_PLAIN) {
+        return 13;
+    }
+    p[13] = why;
+    return 14;
 }
 
-static void send_lobby_leave(moy_match_t *m) {
-    uint8_t p[13];
-    size_t n = lobby_leave_frame(m, p);
+static void send_lobby_leave(moy_match_t *m, uint8_t why) {
+    uint8_t p[14];
+    size_t n = lobby_leave_frame(m, p, why);
     for (int i = 0; n > 0 && i < MOY_MATCH_BYE_SENDS; i++) {
         broadcast(m, p, n);
     }
@@ -1170,8 +1174,8 @@ static size_t goodbye_put(uint8_t *out, size_t cap, size_t at, const uint8_t *f,
 }
 
 size_t moy_match_goodbye(const moy_match_t *m, uint8_t *out, size_t cap) {
-    uint8_t f[13];
-    size_t at = goodbye_put(out, cap, 0, f, lobby_leave_frame(m, f), MOY_MATCH_BYE_SENDS);
+    uint8_t f[14];
+    size_t at = goodbye_put(out, cap, 0, f, lobby_leave_frame(m, f, MOY_LEAVE_PLAIN), MOY_MATCH_BYE_SENDS);
     return goodbye_put(out, cap, at, f, bye_frame(m, f), MOY_MATCH_BYE_SENDS);
 }
 
@@ -1371,8 +1375,8 @@ void moy_match_lobby_back(moy_match_t *m) {
     }
 }
 
-void moy_match_lobby_leave(moy_match_t *m) {
-    send_lobby_leave(m);
+void moy_match_lobby_leave(moy_match_t *m, uint8_t why) {
+    send_lobby_leave(m, why);
     if (m->s.live) {
         moy_match_end(m);
     }
@@ -1910,8 +1914,13 @@ static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
                     || !m->lobby.has_guest || memcmp(mac, m->lobby.guest_mac, 6) != 0) {
                 return;
             }
-            snprintf(m->lobby.note, sizeof(m->lobby.note), "%s left",
-                     m->lobby.guest_name[0] ? m->lobby.guest_name : "Guest");
+            if (n >= 14 && msg[13] == MOY_LEAVE_MODULE) {
+                snprintf(m->lobby.note, sizeof(m->lobby.note),
+                         "Both consoles need the same version of %s", m->cart);
+            } else {
+                snprintf(m->lobby.note, sizeof(m->lobby.note), "%s left",
+                         m->lobby.guest_name[0] ? m->lobby.guest_name : "Guest");
+            }
             m->lobby.has_guest = false;
             m->lobby.guest_ready = false;
             memset(m->lobby.guest_mac, 0, 6);

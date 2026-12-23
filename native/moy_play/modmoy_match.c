@@ -171,11 +171,13 @@ static mp_obj_t mt_lobby_back(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_back_obj, mt_lobby_back);
 
-static mp_obj_t mt_lobby_leave(mp_obj_t self) {
-    moy_match_lobby_leave(M(self));
+// lobby_leave([module]): `module` true when the guest leaves over its module.
+static mp_obj_t mt_lobby_leave(size_t n, const mp_obj_t *a) {
+    moy_match_lobby_leave(M(a[0]), n > 1 && mp_obj_is_true(a[1]) ? MOY_LEAVE_MODULE
+                                                                 : MOY_LEAVE_PLAIN);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_leave_obj, mt_lobby_leave);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_leave_obj, 1, 2, mt_lobby_leave);
 
 // goodbye() -> bytes: what stopping would say now (moy_match_goodbye).
 static mp_obj_t mt_goodbye(mp_obj_t self) {

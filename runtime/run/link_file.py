@@ -291,6 +291,7 @@ class LobbyFile:
             self.path, self.hash, self.sheet = None, None, None
             title = m.cart
             if self._module(ws, title, lob.file) != lob.file_module:
+                self.link.lobby_leave(ws, module=True)
                 self._leave(ws, "Both consoles need the same version of %s" % title)
                 return
             root = files_root(ws.carts_root) if getattr(ws, "carts_root", None) else None

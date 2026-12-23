@@ -174,6 +174,9 @@ enum {
     MOY_LOBBY_CLOSE  = 5,
     MOY_LOBBY_BACK   = 6,
 };
+// Why a guest leaves, a byte after LEAVE's MAC where it is not its person's
+// wish: its module for the lobby's file is another version of the host's.
+enum { MOY_LEAVE_PLAIN = 0, MOY_LEAVE_MODULE = 1 };
 enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 
 // The lockstep clock and its levers (configuration; docs/netplay_v1.md has
@@ -622,7 +625,7 @@ typedef struct {
     uint32_t cart_version;
     uint32_t cart_size;
     uint32_t heard_at;                  // last packet from lobby partner
-    char note[48];                      // last lobby event message
+    char note[80];                      // last lobby event message
     // THE LOBBY'S FILE: "" for none; the guest's from the ROSTER.
     char file[MOY_MATCH_FILE + 1];
     uint32_t file_size;
@@ -764,8 +767,9 @@ void moy_match_lobby_has(moy_match_t *m, bool has);
 int moy_match_lobby_start(moy_match_t *m, uint32_t now, bool has_seed, uint32_t seed);
 // Either side in a match: return both consoles to the lobby with slots intact.
 void moy_match_lobby_back(moy_match_t *m);
-// Leave or cancel the lobby (host says CLOSE, guest says LEAVE).
-void moy_match_lobby_leave(moy_match_t *m);
+// Leave or cancel the lobby (host says CLOSE, guest says LEAVE and `why`, a
+// MOY_LEAVE_*, which the host's lobby then shows).
+void moy_match_lobby_leave(moy_match_t *m, uint8_t why);
 // Pause / resume this console in a live match (§3.5).
 void moy_lockstep_pause(moy_match_t *m, bool on);
 // The frame's tail: the parked frames, the ring, and on the beacon tick the

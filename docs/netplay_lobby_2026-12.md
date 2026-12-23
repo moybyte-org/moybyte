@@ -284,7 +284,7 @@ protocol 4 the beacon says what the console is doing, and forms nothing:
 | LOBBY (9) ROSTER | host → its guests | lobby id, each slot's MAC, name and ready flag, the lobby's file (§3.7) | on every change and every beacon tick |
 | LOBBY FULL | host → a joiner | lobby id | once per JOIN |
 | LOBBY READY | guest → host | lobby id | until the ROSTER shows the slot ready |
-| LOBBY LEAVE | guest → host | lobby id | `MOY_MATCH_BYE_SENDS` times |
+| LOBBY LEAVE | guest → host | lobby id, host MAC, and why where its module is another version (`MOY_LEAVE_MODULE`) | `MOY_MATCH_BYE_SENDS` times |
 | LOBBY CLOSE | host → its guests | lobby id | `MOY_MATCH_BYE_SENDS` times |
 | LOBBY BACK | either → the other, in a match | lobby id, session | `MOY_MATCH_BYE_SENDS` times: the session ends, the lobby stays |
 | INVITE (10) ASK | host → one console | lobby id, host name, title, id, version, size, channel | until answered or `MOY_MATCH_INVITE_WAIT_MS` |
