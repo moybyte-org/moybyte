@@ -27,6 +27,8 @@ uint32_t faust_drawn(void);
 int faust_drawer(void);
 // The cartridge's battery memory, NULL for none.
 uint8_t *faust_save(uint32_t *size);
+// The console's work RAM, or the sound CPU's.
+const uint8_t *faust_ram(int sound, uint32_t *size);
 // All the machine has, as one number.
 uint64_t faust_state(void);
 

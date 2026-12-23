@@ -926,7 +926,8 @@ def test_the_room_line_is_each_heaps_room_in_kib_and_none_where_absent():
     assert got["heap psram room"]["min_move"] == pp.ROOM_PAGES_MOVE
     assert (got["heap gc free"]["value"], got["heap gc largest"]["value"]) == (512.0, 128.0)
     assert all(m["better"] == pp.HIGHER for m in got.values())
-    assert not pp.gated(got["heap gc free"]) and pp.gated(got["heap gc largest"])
+    assert pp.gated(got["heap psram room"])
+    assert not pp.gated(got["heap gc free"]) and not pp.gated(got["heap gc largest"])
     for line in ("ROOM psram=- sram=1/1 gc=-/-", "REMOTE what?", None):
         assert all(m["value"] is None for m in pp.room_metrics(line).values())
     # every figure the end probe records again is one a probe reads
@@ -1212,36 +1213,67 @@ def _probe(free, room, caches, spare=None, pages=None):
     return {k: pp.metric(v, "KiB", pp.HIGHER, n=1) for k, v in out.items()}
 
 
-def test_the_ends_free_and_room_count_the_spare_and_no_held_cache():
-    """A Guition S3's end with 1,337 KiB of caches: free and room as if the
-    spare ones were dropped, a held one counted as memory in use. The probe's
-    own figures stay as read."""
+def test_the_ends_free_counts_the_spare_and_no_held_cache():
+    """A Guition S3's end with 1,337 KiB of caches: free as if the spare ones
+    were dropped, a held one counted as memory in use, and the room and the
+    largest block as they lie, information. The probe's own stay as read."""
     st = _probe(3503.0, 1984.0, 1337.0, 1237.0, 1152.0)
-    got = pp.end_metrics(st, ("heap psram free", "heap psram room", "code free"))
-    assert got["end heap psram free"]["value"] == 4740.0
-    assert got["end heap psram room"]["value"] == 3136.0
-    assert set(got) == {"end heap psram free", "end heap psram room"}
-    assert st["heap psram free"]["value"] == 3503.0
+    st["heap psram largest"] = pp.metric(544.0, "KiB", pp.HIGHER, n=1)
+    got = pp.end_metrics(st, ("heap psram free", "heap psram room", "heap psram largest",
+                              "code free"))
+    assert {n: m["value"] for n, m in got.items()} == {
+        "end heap psram free": 4740.0, "end heap psram room": 1984.0,
+        "end heap psram largest": 544.0}
+    assert [n for n, m in got.items() if pp.gated(m)] == ["end heap psram free"]
+    assert st["heap psram free"]["value"] == 3503.0 and pp.gated(st["heap psram room"])
 
 
-def test_an_older_records_room_takes_no_cache_it_cannot_call_pages():
-    """A T-Deck's 900 KiB of caches hold no whole page: its room is the same
-    before and after the spare was told apart, and a real loss is WORSE."""
-    def old(i):
-        r = rec("c%07d" % i)
-        r["metrics"] = {"end heap psram room": pp.metric(2752.0, "KiB", pp.HIGHER, n=1),
-                        "session ledger caches": pp.metric(937.0, "KiB", pp.LOWER, n=1)}
+class _RoomBoard:
+    """A board whose caches hold `held` KiB of whole pages until the drop."""
+
+    def __init__(self, room, held):
+        self.kib, self.held, self.said, self.left = room, held, [], 0
+
+    def pyval(self, expr, **_kw):
+        self.said.append(expr)
+        if expr == pp.DROP_CACHES:
+            self.kib, self.held = self.kib + self.held, 0
+        return self.left
+
+    def cmd(self, word, **_kw):
+        self.said.append(word)
+        return "ROOM psram=4880720/1933312/%d sram=89683/31744 gc=655232/75357" % (
+            self.kib * 1024)
+
+
+def test_the_room_a_load_finds_is_read_once_the_caches_are_gone():
+    """guition_s3's two long sessions of 2026-12-23: 2,240 and 2,112 KiB as
+    the caches lay, 3,712 and 3,584 with them dropped. More caches at the end
+    fail nothing; blocks that stay between the free ones do."""
+    name = pp.END + pp.ROOM_DROPPED
+
+    def end(room, held, commit="new"):
+        b = _RoomBoard(room, held)
+        st = pp.Stage(b, "guition_s3", "firmware/x", log=lambda *a: None)
+        st.room_dropped()
+        assert b.said == [pp.DROP_CACHES, "room", "chaos off"], "dropped first, then read"
+        got = pp.end_metrics(st.metrics, (pp.ROOM_DROPPED,))
+        assert list(got) == [name] and pp.gated(got[name])
+        r = rec(commit)
+        r["metrics"] = got
         return r
-    olds = [old(i) for i in range(6)]
-    for room, flag in ((2752.0, ""), (2112.0, pp.WORSE)):
-        now = rec("new")
-        now["metrics"] = dict(pp.end_metrics(_probe(3000.0, room, 937.0, 937.0, 0.0),
-                                             ("heap psram room",)),
-                              **{"session ledger spare": pp.metric(937.0, "KiB", pp.LOWER, n=1)})
-        v = pp.verdict(olds, now, "end heap psram room")
-        assert v["baseline"] == 2752.0 and v["flag"] == flag, v
-    assert pp.end_metrics(_probe(3000.0, 2752.0, 937.0), ("heap psram room",))[
-        "end heap psram room"]["value"] == 2752.0
+    olds = [end(2240 - 64 * (i % 3), 1472, "c%07d" % i) for i in range(6)]
+    for room, held, flag in ((2112, 1472, ""), (544, 3168, ""), (2240, 600, pp.WORSE)):
+        v = pp.verdict(olds, end(room, held), name)
+        assert v["flag"] == flag, (room, held, v)
+
+
+def test_a_drop_that_left_caches_is_no_reading_and_the_lever_goes_back():
+    b = _RoomBoard(2240, 1472)
+    b.left = 65536
+    with pytest.raises(RuntimeError, match="65536"):
+        pp.Stage(b, "guition_s3", "firmware/x", log=lambda *a: None).room_dropped()
+    assert b.said == [pp.DROP_CACHES, "chaos off"]
 
 
 def test_the_gate_reads_an_older_records_end_with_its_caches():

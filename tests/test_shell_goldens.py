@@ -3309,6 +3309,17 @@ def _updating(request):
 _CAPTURED = {}          # config -> {surface: hash}, filled only while updating
 
 
+@pytest.fixture(autouse=True)
+def _ssh_service_back():
+    """The SSH server a net config fakes is the process's one: left serving,
+    it lights the shell's status item in every later test's console."""
+    from runtime import ssh_service
+    was, state = ssh_service._N, dict(ssh_service._state)
+    yield
+    ssh_service._N = was
+    ssh_service._state.update(state)
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _write_goldens_on_teardown(request):
     """Write the re-baselined file ONCE, after the last test in this module.

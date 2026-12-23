@@ -3,10 +3,11 @@ source is. The licences' texts are LICENSES.txt, beside this file.
 
 Each module of this cart is a program of its own, a file of its own, under its
 own licence. The library (main.*) is under the MIT licence. Every emulator
-module is built with a core under the GNU General Public License, so the
-module as a whole is under that licence, the parts in it that are under the
-MIT licence too. You may copy each, change it and give it away, sold or free,
-under its licence. There is no warranty.
+module is built with a core under the GNU General Public License, the Mega
+Drive's under the GNU Affero General Public License, so the module as a whole
+is under that licence, the parts in it that are under the MIT licence too. You
+may copy each, change it and give it away, sold or free, under its licence.
+There is no warranty.
 
 THE GAME BOY, NES, MASTER SYSTEM AND PC ENGINE MODULES (gbc.*, nes.*, sms.*,
 pce.*) are works based on Retro-Go, each under the GNU General Public
@@ -81,12 +82,39 @@ BIOS file: the core's own stands in for it.
     the Shinonome font, by /efont/ and Yasuyuki Furukawa, in the public
       domain.
 
+THE MEGA DRIVE MODULE (gen.*) is a work based on clownmdemu, under the GNU
+Affero General Public License, version 3. It has no Retro-Go code in it.
+
+  clownmdemu, by Clownacy, the Affero GPL version 3 or any later version:
+    https://github.com/Clownacy/clownmdemu-core
+    commit f6af78d392f0068f4fb5ac066a7df0c1fb081e48
+  and, at the commits that one names:
+    clownz80, his Z80, the Affero GPL version 3:
+      https://github.com/Clownacy/clownz80
+      commit 8217d3ff41dc180e10d38f9902ff13ba71000d61
+    clown68000, his 68000, the Affero GPL version 3 or any later version, of
+      which the module has the interface alone (its clown68000.h):
+      https://github.com/Clownacy/clown68000
+      commit d1fc5e36e47cf2e288d8eda4e82a1e500e8a0f92
+    clowncommon, his, 0BSD:
+      https://github.com/Clownacy/clowncommon
+      commit db1bb0cfd4399e734687dd95b16183301bba828f
+  Its Mega CD boot ROM is taken out: the module plays cartridges.
+  The module's 68000 is Musashi, by Karl Stenerud, MIT, without its FPU and
+  MMU:
+    https://github.com/kstenerud/Musashi
+    commit 313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd
+  Its Z80 is MAME's, the Master System module's (above), BSD-3-Clause;
+  clownz80 is in the module only when it is built with `--plain z80`.
+
 MOYBYTE'S OWN PART: the library, the port and its build scripts, copyright (C)
 2026 Nikola Jovicic, MIT, so that each module may take them under its own
 licence, whichever that is. Not in it, for they have an emulator's lines in
 them and stay under its licence:
   port/ps1.c and port/ps1_regs.S, partly from pcsx-esp32, GPL version 3 or
     any later version;
+  port/gen_core.c, port/gen_fm.c, port/gen_lines.c and port/gen_psg.c, partly
+    from clownmdemu, the Affero GPL version 3 or any later version;
   port/moy_z80.cpp, port/mame/z80.h and port/cpu/z80.h, partly from MAME,
     BSD-3-Clause;
   each patch to a program above, under the licence of the file it changes.
@@ -104,9 +132,9 @@ experiments/retro_go of
     https://github.com/moybyte-org/moybyte
 
 Its fetch.sh takes each program above at the commit named here, applies
-moybyte.patch, gpsp.patch, faust.patch and pcsx.patch and takes out what is not to be given
-away; port/ is the port, and build.py builds every module, with that
-repository's sdk/ and tools/:
+moybyte.patch, gpsp.patch, pcsx.patch, clownmdemu.patch, musashi.patch and faust.patch and takes
+out what is not to be given away; port/ is the port, and build.py builds
+every module, with that repository's sdk/ and tools/:
 
     sh experiments/retro_go/fetch.sh
     python3 experiments/retro_go/build.py
@@ -119,6 +147,6 @@ repository's sdk/ and tools/:
 and its licences.py lists every file that goes into each module, with its
 licence.
 
-Game Boy, NES, Super Nintendo, Master System, PC Engine, PlayStation and the other names of
-consoles are their makers' trademarks. No maker had a part in this cart or
+Game Boy, NES, Super Nintendo, Master System, PC Engine, Mega Drive, PlayStation and the other
+names of consoles are their makers' trademarks. No maker had a part in this cart or
 stands behind it, and it comes with no games.

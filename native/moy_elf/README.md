@@ -115,7 +115,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   A game's threads besides its first (its par lane) have no core on a P4
   or an S3: FreeRTOS SMP runs them on whichever core is free, at the VM
   task's priority, under the compositor and present tasks
-  (`moy_os_caps_t`'s lane; owner, 2026-11-19).
+  (`moy_os_caps_t`'s lane; owner, 2026-11-19). On a P4 the VM is raised one
+  above them while a game is live, so a lane that is busy takes what the VM
+  leaves of its core and never a turn from it (`moy_os_proc.c`, THE VM OVER
+  A GAME'S LANES).
   `pthread_create` is the one thread verb; the table has no task, timer or
   ISR primitive.
 - A service is `main` on its own task, a loop blocked in `poll` on its
@@ -411,6 +414,15 @@ present must verify, and an unsigned module runs only with the loader's
 UNSIGNED flag, which `runtime/run/elf_run.py` sets from the cart's consent to
 `full_access` (`app_perms.run_admits_unsigned`).
 `tools/elf_cart.py` signs as `tools/wasm_module.py` does.
+
+**A signed module runs by default (owner, 2026-12-23).** A compiled cart whose
+native modules for the chip all carry a trailer made with a key of the image
+runs them on the S3s too, with no consent and so without the UNSIGNED flag
+(`app_perms.native_on`; `docs/os_2026-11/tiers.md` §1 has the decision). The
+console reads a file's last MOY_OTA_TAIL bytes for it
+(`moy_ota_signed_tail`); the load's admission is what verifies the module, and
+one it refuses does not run. On an S3 this module is unconfined: its fault
+resets the board, and a file it parses reaches code at the kernel's trust.
 
 ## A crash's core dump
 

@@ -221,4 +221,8 @@ size_t moy_kpool_size(const void *p);
 // take); false, the size and high water 0, when there is no pool.
 bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses);
 
+// Whether a Python thread beside the VM's own lives, by the port's name for
+// them (mpthreadport.c).
+bool moy_kernel_py_threads(void);
+
 #endif // MOY_KERNEL_H

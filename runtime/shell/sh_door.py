@@ -586,7 +586,7 @@ class ShellDoor:
         import app_perms
         tier = app_perms.tier_of(cart)
         if tier in ("wasm", "elf"):
-            return self.run_compiled(cart, name, argv, bg, tier, job)
+            return self.run_compiled(cart, name, argv, bg, job)
         got = _sched.prepared(self.ws, cart)
         if got is None:
             self.err(name, "no source")
@@ -665,10 +665,10 @@ class ShellDoor:
             return rec
         consent = self.ws.consent
         aid = app_perms.app_id(run)
-        consent.record(aid, list(run.get("permissions") or ()))
+        consent.record(aid, app_perms.perms_of(run))
         return consent.get(aid)
 
-    def run_compiled(self, cart, name, argv, bg, tier, job=None):
+    def run_compiled(self, cart, name, argv, bg, job=None):
         """Compiled command `cart` run as `argv`: a WASI module's `_start`
         through the wasm runtime's `command` (native/moy_wasm/moy_wasi.h), a
         native module's `main` through the native runtime's
@@ -681,16 +681,17 @@ class ShellDoor:
         id and its manifest's `receives`), which the program reads as its
         event descriptor (native/moy_kernel/moy_evq.h) and its end closes."""
         import app_perms
-        rt = (getattr(self.ws, "runtimes", None) or {}).get(tier)
-        if rt is None or not hasattr(rt, "command"):
-            self.err(name, "needs the %s tier, which this console lacks"
-                     % ("compiled" if tier == "wasm" else "native"))
-            return NOT_RUN
         carts = getattr(self.ws, "carts", None)
         run = carts.rehydrate(cart) if carts is not None else cart
         consent = getattr(self.ws, "consent", None)
         rec = self._first_run(run, consent.for_run(run), bg) if consent is not None else None
         if rec is ASKED:
+            return NOT_RUN
+        tier = app_perms.tier_of(run, rec)
+        rt = (getattr(self.ws, "runtimes", None) or {}).get(tier)
+        if rt is None or not hasattr(rt, "command"):
+            self.err(name, "needs the %s tier, which this console lacks"
+                     % ("compiled" if tier == "wasm" else "native"))
             return NOT_RUN
         have = app_perms.services(self.ws) if consent is not None else ()
         granted, _absent, refusal = app_perms.check(run, rec, have)

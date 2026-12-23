@@ -3,6 +3,7 @@
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
 #   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_publishes_code, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
+#   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
 #   -- a cart that runs out of native stack  wasm_deep_recursion_traps_with_its_numbers
@@ -574,6 +575,7 @@ def elf_commands_run(board, board_dir):
     runs("export ELF_ON=glass; elf.probe/probe env ELF_ON", (0, ["glass"]))
     runs("elf.probe/probe exit 3", (3, []))
     runs("elf.probe/probe threads", (0, ["count 4000", "joined 6"]))
+    runs("elf.probe/probe hand", (4, ["empty 1", "turns 100", "destroyed 1", "busy 1"]))
     st, out = _sh(board, "elf.newer/newer", timeout=60)
     assert st == 126 and "needs a console update" in " ".join(out), (st, out)
     n0 = len(board.lines)
@@ -1493,6 +1495,90 @@ def wasm_unsigned_cart_follows_its_consent(board, board_dir):
     print("\nWASM unsigned cart: %r notice without \"native\", native with it"
           % (notice,))
     return notice
+
+
+# -- a native module Moybyte signed (native/moy_elf/README.md, Signing) ------
+#
+# tests/fixtures/wasm/dual.moy, one C source as a wasm and a native module:
+# the native one runs by default where it is signed (app_perms.native_on),
+# whatever the board confines, and the switch off wins.
+
+_DUAL = "next(c for c in ws.carts.all if c.get('title') == 'Dual C')"
+_P = "__import__('app_perms')"
+
+
+def signed_native_runs_by_default(board, board_dir):
+    """The dual cart, its native module signed: the native run with no word
+    from the user, the wasm one with the switch off. Changed under its
+    signature it is refused by name; unsigned, a board that does not confine
+    it runs the wasm one until the user says so. Prints what the decision's
+    first read of the folder takes, and one after it."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    if board.pyval("%s._HERE['chip']" % _P, strict=True) != chip:
+        pytest.skip("no native tier on this board")
+    confines = chip in board.pyval("%s.CONFINING" % _P, strict=True)
+    src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_dual_")
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
+    aid = "%s.app_id(%s)" % (_P, _DUAL)
+    module = "main.%s.elf" % chip
+
+    def push(name, signed=True, change=None):
+        out = os.path.join(tmp, name, "dual.moy")
+        wasm_cart.build(src, out, chips=())
+        elf_cart.build(out, out, [chip], signed=signed)
+        if change is not None:
+            change(os.path.join(out, module))
+        _push_one_shot(board, board_dir, out, dest)
+        board.pyval(RESCAN, timeout=60)
+
+    def runs(kind):
+        def tier(b):
+            assert b.pyval("type(ws.run.player.lua).__name__", strict=True) == kind
+        _runs_clean(board, "Dual C", check=tier)
+
+    def flip(path):
+        with open(path, "r+b") as f:
+            f.seek(0x200)
+            b = f.read(1)
+            f.seek(0x200)
+            f.write(bytes([b[0] ^ 1]))
+
+    try:
+        push("signed")
+        board.pyexec("%s.forget_signed()" % _P, strict=True)
+        board.pyexec("def _signed_us(c):\n    import time, app_perms\n    t = time.ticks_us()\n"
+                     "    app_perms.signed_native(c)\n"
+                     "    return time.ticks_diff(time.ticks_us(), t)\n", strict=True)
+        cost = [board.pyval("ws._g['_signed_us'](%s)" % _DUAL, strict=True) for _ in range(2)]
+        assert board.pyval("%s.signed_native(%s)" % (_P, _DUAL), strict=True) is True
+        runs("ElfGame")
+        board.pyexec("ws.consent.turn(%s, 'full_access', False)" % aid, strict=True)
+        board.cmd("run dual c", wait_for="REMOTE run")
+        try:
+            cart_up(board)
+            assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "WasmRun"
+        finally:
+            board.leave_cart()
+        board.pyexec("ws.consent.turn(%s, 'full_access', True)" % aid, strict=True)
+        push("changed", change=flip)
+        err = _wasm_run_error(board, "Dual C")
+        assert "bad signature" in err, err
+        push("unsigned", signed=False)
+        assert board.pyval("%s.signed_native(%s)" % (_P, _DUAL), strict=True) is False
+        board.cmd("run dual c", wait_for="REMOTE run")
+        try:
+            cart_up(board)
+            assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == (
+                "ElfGame" if confines else "WasmRun")
+        finally:
+            board.leave_cart()
+    finally:
+        board.pyexec("ws.consent.forget(%s)" % aid)
+    print("\nSIGNED native: read %d us, kept %d us" % tuple(cost))
 
 
 # -- a cart too big for the board (native/moy_wasm/README.md) --------------
@@ -2758,6 +2844,11 @@ def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_car
 
 
 @needs("console", "wasm")
+def test_a_native_module_moybyte_signed_runs_by_default(board):
+    signed_native_runs_by_default(board, glass.BOARD_DIR)
+
+
+@needs("console", "wasm")
 @chaos
 def test_a_compiled_cart_too_big_for_the_board_opens_the_notice(board, wasm_carts):
     wasm_too_big_cart_opens_the_notice(board, glass.BOARD_DIR)
@@ -3253,3 +3344,94 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
 @pytest.mark.parametrize("sized", (False, True))
 def test_the_pause_card_shows_over_a_native_game(board, sized):
     the_pause_card_shows_over_a_native_game(board, glass.BOARD_DIR, sized)
+
+
+_TWO_GAMES = (("Two Games Back", 1), ("Two Games Front", 8))
+
+
+def _two_games_push(board, board_dir):
+    """Two Python games whose picture is one colour, the next every frame:
+    the back's of palette 1..6, the front's of 8..13."""
+    import tempfile
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    for title, first in _TWO_GAMES:
+        name = title.lower().replace(" ", "_")
+        out = os.path.join(tempfile.mkdtemp(prefix="moy_two_"), name + ".moy")
+        os.makedirs(out)
+        with open(os.path.join(out, "manifest.json"), "w") as f:
+            json.dump({"format": "moy-1", "version": 1, "title": title, "id": "test." + name,
+                       "fps": "free", "runtime": "python", "main": "main.py",
+                       "canvas": "320x240", "moybyte": {"type": "game",
+                                                        "permissions": ["graphics"]}}, f)
+        with open(os.path.join(out, "main.py"), "w") as f:
+            f.write("n = 0\n\ndef _draw():\n    global n\n    n += 1\n"
+                    "    cls(%d + n %% 6)\n" % first)
+        _push_folder(board, board_dir, out, root + "/" + name + ".moy")
+    board.pyval(RESCAN, timeout=60)
+
+
+def two_games_both_show(board, board_dir):
+    """Two games in desk windows, side by side and one over the other: each
+    one's picture is on the panel's buffer and moves, the back's where the
+    front leaves it. Returns {placing: (the front's draws a second, the back's)}."""
+    _two_games_push(board, board_dir)
+    rates = {}
+    fps_was = board.pyval("bool(ws.show_fps)", strict=True)
+    board.pyexec("ws.show_fps = False", strict=True)       # its chip is drawn in the game
+    try:
+        for title, _ in _TWO_GAMES:
+            assert board.pyexec("ws.open([c for c in ws.carts.all if c['title'] == %r][0])"
+                                % title), board.last_error
+            _until(board, "ws.cart and ws.cart.get('title') == %r" % title,
+                   title + " did not open")
+            board.drain(1.0)
+            assert board.pyexec("w = ws.wm.windows['desktop']\n"
+                                "if w.saved is not None: ws.wm.toggle_max(w)"), board.last_error
+        assert board.pyval("len(ws.procs.list)", strict=True) == 1, "the first game closed"
+        assert board.pyexec(_OVER_PROOF, strict=True)
+        _quiet_from(board)
+        W, H = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True)
+        x, y, w, h = W // 32, H // 8, 7 * W // 16, 11 * H // 20
+        for what, fx, fy in (("side by side", W // 2, y),
+                             ("overlapping", x + W // 5, y + H // 8),
+                             ("apart again", W // 2, y)):
+            assert board.pyexec(
+                "for k, v in ws.wm.windows.items():\n"
+                "    if v.kind == 'desktop':\n"
+                "        v.w, v.h = %d, %d\n"
+                "        v.x, v.y = (%d, %d) if k == 'desktop' else (%d, %d)\n"
+                "ws.wm._win_sig = None\n"
+                "ws.mark_dirty()" % (w, h, fx, fy, x, y)), board.last_error
+            board.drain(1.5)
+            boxes = board.pyval("[tuple(map(int, ws.wm._game_rect(v))) for v in "
+                                "(ws.wm.windows[ws.procs.list[0].key], ws.wm.windows['desktop'])]",
+                                strict=True)
+            seen = [set(), set()]
+            for r in range(12):
+                for i, (bx, by, bw, bh) in enumerate(boxes):
+                    if i == 0 and fx < bx + bw:
+                        bw = fx - 8 - bx                   # what the front leaves of it
+                    words = _over(board, "words", bx + 8, by + 8, bw - 16, bh - 16, 8)
+                    assert len(words) == 1, "%s: %s's picture is not one colour: %r" % (
+                        what, _TWO_GAMES[i][0], words)
+                    seen[i].update(words)
+                board.drain(0.1 + 0.011 * r)       # out of step with the colours
+            assert not seen[0] & seen[1] and min(map(len, seen)) > 2, (
+                "%s: a game's picture does not move on the glass, or is the other's: %r"
+                % (what, seen))
+            at = ("(__import__('time').ticks_ms(), ws.run.player.ns['n'], "
+                  "ws.procs.list[0].run.player.ns['n'])")
+            a = board.pyval(at, strict=True)
+            board.drain(4.0)
+            b = board.pyval(at, strict=True)
+            rates[what] = tuple((q - p) * 1000 / (b[0] - a[0]) for p, q in zip(a[1:], b[1:]))
+    finally:
+        board.leave_cart()
+        board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]")
+        board.pyexec("ws.show_fps = %r" % fps_was)
+    return rates
+
+
+@needs("console", "esp32p4")
+def test_two_game_windows_both_show(board):
+    two_games_both_show(board, glass.BOARD_DIR)

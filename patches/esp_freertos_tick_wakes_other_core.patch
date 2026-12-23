@@ -1,0 +1,50 @@
+diff --git a/components/freertos/FreeRTOS-Kernel/tasks.c b/components/freertos/FreeRTOS-Kernel/tasks.c
+--- a/components/freertos/FreeRTOS-Kernel/tasks.c
++++ b/components/freertos/FreeRTOS-Kernel/tasks.c
+@@ -3210,6 +3210,10 @@
+     TCB_t * pxTCB;
+     TickType_t xItemValue;
+     BaseType_t xSwitchRequired = pdFALSE;
++    #if ( configNUMBER_OF_CORES > 1 )
++        /* Moybyte: a tick interrupts the core whose task it made ready. */
++        BaseType_t xYieldOtherCore = pdFALSE;
++    #endif /* configNUMBER_OF_CORES > 1 */
+     #if ( configUSE_TICK_HOOK == 1 )
+         BaseType_t xCallTickHook;
+     #endif /* configUSE_TICK_HOOK == 1 */
+@@ -3335,6 +3339,7 @@
+                                         if( pxTCB->uxPriority > pxCurrentTCBs[ 1 ]->uxPriority )
+                                         {
+                                             xYieldPending[ 1 ] = pdTRUE;
++                                            xYieldOtherCore = pdTRUE;
+                                         }
+                                         else
+                                         {
+@@ -3354,6 +3359,7 @@
+                                     if( pxTCB->uxPriority > pxCurrentTCBs[ 1 ]->uxPriority )
+                                     {
+                                         xYieldPending[ 1 ] = pdTRUE;
++                                        xYieldOtherCore = pdTRUE;
+                                     }
+                                     else
+                                     {
+@@ -3429,6 +3435,19 @@
+      * the kernel data structures. */
+     prvEXIT_CRITICAL_SAFE_SMP_ONLY( &xKernelLock );
+ 
++    #if ( configNUMBER_OF_CORES > 1 )
++    {
++        /* Core 1 looks at xYieldPending in its own tick, which runs half a
++         * period after this one (port_systick.c), so it is interrupted now, the
++         * kernel lock released. The pended ticks of xTaskResumeAll() are unwound
++         * under that lock: what they make ready waits for core 1's tick. */
++        if( ( xYieldOtherCore != pdFALSE ) && ( xPendedTicks == ( TickType_t ) 0 ) )
++        {
++            taskYIELD_CORE( 1 );
++        }
++    }
++    #endif /* configNUMBER_OF_CORES > 1 */
++
+     #if ( configUSE_TICK_HOOK == 1 )
+     {
+         if( xCallTickHook == pdTRUE )

@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 142
+#define MOYBYTE_APP_VERSION 143
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -219,6 +219,9 @@ int32_t moybyte_lobby(void) MOYBYTE_APP_IMPORT(moybyte_lobby);
 // moybyte.menuitem
 int32_t moybyte_menuitem(int32_t index, const char *label,
                          uint32_t label_n) MOYBYTE_APP_IMPORT(moybyte_menuitem);
+// moybyte.match_digest
+int32_t moybyte_match_digest(int32_t ticks,
+                             int32_t digest) MOYBYTE_APP_IMPORT(moybyte_match_digest);
 // uitree.state
 int32_t uitree_state(const char *name, uint32_t name_n, int32_t type, const char *values,
                      uint32_t values_n) MOYBYTE_APP_IMPORT(uitree_state);

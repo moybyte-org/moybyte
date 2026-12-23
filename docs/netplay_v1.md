@@ -192,10 +192,14 @@ and the first that disagrees prints `Moybyte link: OUT OF SYNC at frame N
 (inputs|worlds differ)` and puts "Out of sync" over whatever screen is up (the
 kernel's notice for a run it drives, the console's otherwise); the match plays
 on. The input half is always on and is C alone. The world half is the
-frame-aligned probe of §5 built in, and a diag: `link check on` on the dev
-channel of BOTH consoles, a digest only being compared against another (a
-Python cart's data globals as text, `players.world_text`; a Lua cart's by
-`moycore_lua_digest`; a compiled cart gives none). A cart that reads local
+frame-aligned probe of §5 built in, and for a Python or a Lua cart a diag:
+`link check on` on the dev channel of BOTH consoles, a digest only being
+compared against another (a Python cart's data globals as text,
+`players.world_text`; a Lua cart's by `moycore_lua_digest`). A game that knows
+its own world says it with no diag asked for, a compiled one as any other:
+`moybyte.match_digest(ticks, digest)`, a word over its state after `ticks` of
+the match (`docs/moy_cart_api.md`), which the checkpoint takes for the tick
+`MOY_MATCH_TOLD_LAG` before it. A cart that reads local
 state on purpose -- Harpoon Pop's high score is each console's own `pmem` --
 reads as a world desync there. The check rides the input packet, so
 `MOY_MATCH_PROTO` went to 2 with it (3 with the step down's notice), and
@@ -511,7 +515,7 @@ one parser of its own (`native/moy_lua/moy_strtof.c`).
 T-Deck, the Guition S3, the CoreS3 SE, the Waveshare P4, and the page either Zero serves,
 which plays on its board's radio (below). The Guition P4's C6 runs Guition's
 factory slave with no ESP-NOW shim, so its link comes up inactive (its
-README). The three S3s talk to their own silicon. The Waveshare P4 has none of its
+README) and Multiplayer says "This console can't play over the radio". The three S3s talk to their own silicon. The Waveshare P4 has none of its
 own and reaches the C6 over ESP-Hosted 2.12.12's custom RPC through
 `native/p4/moy_c6` — seventeen
 `esp_now_*` wrappers plus the rate lever, under the same link protocol the S3s
@@ -699,6 +703,21 @@ receive state its person opened never holds it, and the guest's person is
 asked ("Get <name>?") before a byte crosses; it lands where the host keeps
 it among the person's files, beside a different file of that name
 (`tests/test_lobby_file.py`).
+
+**The file's module is the same on both consoles, or there is no match**
+(2026-12-23). Equal bytes are one game only where what plays them is one
+too: two versions of an emulator's module differ by a few cycles, and the
+two games drift apart with nothing said. So a module states a number in its
+cart's manifest (`match`, `runtime/system/cart_modules.py`), one for all its
+builds, and the ROSTER ends with the number of the host's module for the
+file. A guest compares it with its own module's for that file as the ROSTER
+first names it, before it looks for the file or is asked about one, and
+where they differ, or only one of the two states a number, it leaves the
+lobby: "Both consoles need the same version of <title>", which its LEAVE has the
+host's lobby say too. Two carts that
+state none are matched by the file alone. A console on protocol 4 has no
+such field and never reaches it: its beacon is listed as "needs an update",
+and it ignores a protocol 5 one.
 
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one

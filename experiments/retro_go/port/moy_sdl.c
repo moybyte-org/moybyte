@@ -119,9 +119,7 @@ void moy_rg_sample(void) {
         g_keys[c] = (Uint8)(down[c] && !stale[c]);
     }
     g_pad2 = read_pad2();
-#ifdef MOY_RG_STATE
-    moy_rg_state_put(moy_rg_state());
-#endif
+    moy_rg_stand();
 }
 
 // -- the window: the cart's frame --------------------------------------------
@@ -286,24 +284,13 @@ void init(void) {
     step_start();
 }
 
-// The cart is paced free (manifest.json's "fps"), so an update comes once a
-// drawn frame with the time since the last: the emulator runs the frames that
-// time is worth, as Doom's port runs the tics due, and the core draws only
-// the last of them (moy_rg_draws), the one this frame shows. A board that
-// draws 30 a second emulates 60 and renders 30. The time is counted in
-// whole millionths of a frame, so a match's ticks (dt exactly 1/60 or 1/30)
-// are one or two frames each on every console: one multiply and a cut,
-// nothing a compiler may fuse or round otherwise. A native module's update
-// with no frame due waits for it (moy_wait.h, THE PACE), but a match's, whose
-// frames are its ticks' alone.
-#define RATE 60
-#define BATCH_MAX 4
-#define PART 1000000
-
+// An update runs the frames its time is worth (moy_wait.h, THE PACE), as
+// Doom's port runs the tics due, and the core draws only the last of them
+// (moy_rg_draws), the one this frame shows: a board that draws 30 a second
+// emulates 60 and renders 30.
 void update(float dt) {
-    static int64_t due;
     static int asked;
-    moy_rg_rows();
+    moy_rg_update();
     if (!asked) {
         // A ROM the library opened to host a match with (LOBBY_CELL): the
         // console's Multiplayer screen over the game this run booted.
@@ -313,17 +300,7 @@ void update(float dt) {
             open_lobby();
         }
     }
-    float parts = dt * (float)(RATE * PART);
-    due += parts > 0.0f ? (int64_t)parts : 0;
-    int n = (int)(due / PART);
-#ifndef __wasm__
-    if (n == 0 && !g_match) {
-        moy_rg_wait((float)(PART - due) / (float)((int64_t)RATE * PART));
-        n = 1;
-    }
-#endif
-    n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
+    int n = moy_rg_frames(dt, 60);
     if (n > 0) {
         step_frames(n);
     }

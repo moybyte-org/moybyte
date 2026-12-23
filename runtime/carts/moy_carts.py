@@ -1029,7 +1029,9 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 # `type=="game"` so a kid's brand-new creation is a real game project with
 # "Make it mine" cards, not a wallpaper. Its state is actors it makes with
 # add_actor, so no function writes a module-level name and none says `global`
-# (owner, 2026-12-16). A new project has no sheet, so it draws them itself.
+# (owner, 2026-12-16). The dot starts left of where any star is put, so no
+# star is taken before the first press. A new project has no sheet, so it
+# draws them itself.
 NEW_TEMPLATE = {
     "type": "game",
     "src": (
@@ -1043,7 +1045,7 @@ NEW_TEMPLATE = {
         "\n"
         "def _init():\n"
         "    stars()\n"
-        "    add_actor('dot', 0, W // 2, H // 2)\n"
+        "    add_actor('dot', 0, 4, H // 2)\n"
         "\n"
         "\n"
         "def _update(dt):\n"

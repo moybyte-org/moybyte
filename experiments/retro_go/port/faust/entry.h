@@ -10,6 +10,7 @@ static Px Surface;
 static int32 Widths[256];
 static uint8 Pads[2][8];
 
+const uint8* APU_RAM(void);             // port/faust/voices.h
 namespace PPU_MTRENDER                  // port/faust/drawer.h
 {
 void MTIF_Go(void);
@@ -57,6 +58,12 @@ uint8_t *faust_save(uint32_t *size)
  *size = 0;
  uint8 *mem = GetNV(size);
  return *size ? mem : NULL;
+}
+
+const uint8_t *faust_ram(int sound, uint32_t *size)
+{
+ *size = sound ? 65536 : sizeof(WRAM);
+ return sound ? APU_RAM() : WRAM;
 }
 
 uint64_t faust_state(void)

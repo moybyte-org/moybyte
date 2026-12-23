@@ -23,6 +23,7 @@ over the code area and empties, and the give-back the mount runs
 (`moy_code.give`) returns the area to within a step of where it was.
 """
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -48,26 +49,18 @@ def _fits(fit):
     return fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3])
 
 
-# Every unheld cache of the PSRAM ledger dropped: the room its fit check
-# makes (moy_mem.room) for PSRAM's free bytes and every cache's, which the
-# drops reach only once each unheld one is gone. A cache is the ledger's
-# headroom, given back to the take that needs it (memory_budget.md section
-# 2), so the room a load finds is the room with them gone.
-DROP = "(lambda s: __import__('moy_mem').room(s[0] + s[15], 0))(__import__('moy_mem').stats())"
-
-
 def read(st):
     """{name: KiB or None} of every figure SOAK holds, at the idle desk, the
-    ledger's caches dropped first (DROP)."""
+    ledger's caches dropped (perf_pass.caches_dropped): a cache is headroom,
+    given back to the take that needs it (memory_budget.md section 2)."""
     b = st.b
-    if glass.has("caches"):
-        b.pyval(DROP, strict=True, timeout=30)
     got = {}
-    for word, parse in (("heapcaps", perf_pass.heap_metrics),
-                        ("room", perf_pass.room_metrics),
-                        ("code", perf_pass.code_metrics),
-                        ("owners", perf_pass.owners_metrics)):
-        got.update(parse(b.cmd(word, wait_for=word.upper(), timeout=20.0)))
+    with perf_pass.caches_dropped(b) if glass.has("caches") else contextlib.nullcontext():
+        for word, parse in (("heapcaps", perf_pass.heap_metrics),
+                            ("room", perf_pass.room_metrics),
+                            ("code", perf_pass.code_metrics),
+                            ("owners", perf_pass.owners_metrics)):
+            got.update(parse(b.cmd(word, wait_for=word.upper(), timeout=20.0)))
     return {name: (got.get(name) or {}).get("value") for name in perf_drift.SOAK}
 
 

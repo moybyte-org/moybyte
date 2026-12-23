@@ -8,6 +8,7 @@ list on the ROM picked, and Quit there leaves the cart.
     python3 experiments/retro_go/build.py library gbc --chip wasm
     python3 experiments/retro_go/leave_check.py --wasm
     python3 experiments/retro_go/leave_check.py --roms arm.gba,ucity-advance.gba
+    python3 experiments/retro_go/leave_check.py --roms arm.gba,dragons-castle.md
 
 `--out` keeps a picture of the pause card and of the library after it;
 `--wasm` plays the wasm module, as the browser does, which reads the row's

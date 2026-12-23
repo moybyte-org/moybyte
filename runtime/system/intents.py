@@ -71,12 +71,17 @@ TYPES = {
     ".gg": "application/x-gamegear-rom",
     ".pce": "application/x-pc-engine-rom",
     ".gba": "application/x-gba-rom",
+    ".gen": "application/x-genesis-rom",
+    ".smd": "application/x-genesis-rom",
     # a game disc: its sheet or its image (DISCS)
     ".cue": "application/x-cue",
     ".chd": "application/x-chd",
     ".iso": "application/x-iso9660-image",
     ".pbp": "application/x-psp-eboot",
 }
+# A Mega Drive ROM also goes by a note's name (.md) and by any raw file's
+# (.bin): in the Roms folder those are ROMs, anywhere else what TYPES says.
+ROM_NAMES = {".md": "application/x-genesis-rom", ".bin": "application/x-genesis-rom"}
 OCTET = "application/octet-stream"
 SCHEME = "x-scheme-handler/"
 KEY = "open_with"                 # system/settings' row: {mime: app key}
@@ -188,7 +193,8 @@ def folder_for(name):
 
 def mime_of(item):
     """The MIME type of `item`: a URL's scheme handler, a Grant's own type,
-    a user file's by its stored name's extension."""
+    a user file's by its stored name's extension, and for a name two kinds
+    of file share (ROM_NAMES) by its folder."""
     if isinstance(item, Grant):
         return item.mime
     if not isinstance(item, str) or not item:
@@ -196,7 +202,10 @@ def mime_of(item):
     k = item.find("://")
     if k > 0:
         return SCHEME + item[:k].lower()
-    return TYPES.get(_ext(item), OCTET)
+    ext = _ext(item)
+    if ext in ROM_NAMES and (item.startswith("Roms/") or "/Roms/" in item):
+        return ROM_NAMES[ext]
+    return TYPES.get(ext, OCTET)
 
 
 def matches(pattern, mime):

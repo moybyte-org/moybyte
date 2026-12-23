@@ -1,8 +1,9 @@
 /* What MAME's z80.cpp takes from MAME, in front of it as port/SDL2/SDL.h is
  * in front of Retro-Go (port/moy_z80.cpp includes it all in a namespace):
- * its CPU device with no machine round it. Memory and ports are SMS Plus's
- * (port/cpu/z80.h); the debugger, the log, the save items and the state
- * table are nothing. */
+ * its CPU device with no machine round it. Memory, ports and the interrupt's
+ * vector are the includer's: bus_read, bus_write, port_read, port_write and
+ * irq_vector, which it defines before this. The debugger, the log, the save
+ * items and the state table are nothing. */
 #define TRUE 1
 #define FALSE 0
 #define FUNC(f) &f
@@ -16,17 +17,16 @@ enum address_spacenum { AS_PROGRAM, AS_IO, AS_DECRYPTED_OPCODES };
 template <class... T> inline void logerror(T...) {}
 template <class... T> inline void fatalerror(T...) {}
 
-/* Memory: a read is its page's byte, a write the mapper's. */
 struct direct_read_data {
-    static UINT8 read_byte(offs_t a) { return cpu_readmap[a >> 10][a & 0x3ff]; }
+    static UINT8 read_byte(offs_t a) { return bus_read((UINT16)a); }
 };
 struct program_space : direct_read_data {
-    static void write_byte(offs_t a, UINT8 v) { z80_regs->mem_write(a, v); }
+    static void write_byte(offs_t a, UINT8 v) { bus_write((UINT16)a, v); }
     direct_read_data &direct() { return *this; }
 };
 struct io_space {
-    static UINT8 read_byte(offs_t a) { return z80_regs->port_read(a); }
-    static void write_byte(offs_t a, UINT8 v) { z80_regs->port_write(a, v); }
+    static UINT8 read_byte(offs_t a) { return port_read((UINT16)a); }
+    static void write_byte(offs_t a, UINT8 v) { port_write((UINT16)a, v); }
 };
 /* The space a device asks its machine for: whichever its pointer is of. */
 struct any_space {
@@ -77,8 +77,8 @@ struct cpu_device {
     template <class... T> static state_row state_add(T...) { return state_row(); }
     static int standard_irq_callback_member(cpu_device &, int) { return 0xff; }
 };
-/* The vector an interrupt reads off the bus: SMS Plus's answer. */
+/* The vector an interrupt reads off the bus. */
 struct device_irq_acknowledge_delegate {
     template <class... T> device_irq_acknowledge_delegate(T...) {}
-    int operator()(cpu_device &, int line) const { return z80_regs->irq_callback(line); }
+    int operator()(cpu_device &, int line) const { return irq_vector(line); }
 };

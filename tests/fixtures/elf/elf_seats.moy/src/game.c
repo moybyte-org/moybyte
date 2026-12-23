@@ -5,13 +5,16 @@
 // eight pixels, low byte first, then presents. Run as a cart whose id ends in
 // ".slow", it sleeps 80 ms on every tenth frame before it presents: a
 // console whose game falls behind. One whose id ends in ".hang" stops taking
-// frames after its thirtieth, until it is stopped.
+// frames after its thirtieth, until it is stopped. In a match it says the
+// hash as its world (moy_match_digest) where the consoles look at one; a
+// copy whose id ends in ".parted" says another from its hundredth frame.
 #include <poll.h>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
 
 #include "moybyte/game.h"
+#include "moybyte/os.h"
 
 static int ends(const char *s, const char *end) {
     size_t n = strlen(s), k = strlen(end);
@@ -49,6 +52,7 @@ int main(int argc, char **argv) {
     }
     int slow = argc > 0 && ends(argv[0], ".slow");
     int hangs = argc > 0 && ends(argv[0], ".hang");
+    int parted = argc > 0 && ends(argv[0], ".parted");
     moy_frame_t f;
     while (moy_game_frame(&f, NULL)) {
         int32_t players = moy_frame_players(&f);
@@ -60,6 +64,9 @@ int main(int argc, char **argv) {
         h = fold(h, f.ms);
         h = fold(h, (uint32_t)f.in[MOY_FRAME_SEED]);
         frames++;
+        if (frames % 32u == 28u) {
+            moy_match_digest((int32_t)frames, (int32_t)(h + (parted && frames > 100u ? 1u : 0u)));
+        }
         if (slow && frames % 10u == 0u) {
             struct timespec ts = {0, 80 * 1000 * 1000};
             nanosleep(&ts, NULL);

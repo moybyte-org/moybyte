@@ -278,6 +278,12 @@ class P4SystemCanvas(SystemCanvas):
 
     # -- the native composite hooks (probed via getattr by the shared code) ----
 
+    def _land_marked(self):
+        """A game this frame marked already (another window's) lands before
+        the next one's frame takes the scratch it is painted from."""
+        if getattr(self._comp, "rotated", False):
+            self._comp.disarm_scale_fold()
+
     def blit_game(self, gc, ox, oy, scale, defer=None, src=None):
         # A cart-declared VIEW (`view(w, h)`, e.g. celeste's 128x128 p8 screen):
         # crop the source rect into a scratch layer via one dest-clipped blit565
@@ -285,6 +291,7 @@ class P4SystemCanvas(SystemCanvas):
         # scratch through the normal path below -- the PPA's scaled-fit check
         # passes and the composite reads a SMALLER source than the full canvas.
         if src is not None and self._gfx is not None:
+            self._land_marked()
             fb0 = getattr(gc, "flush_batch", None)
             if fb0 is not None:
                 fb0()
@@ -307,7 +314,9 @@ class P4SystemCanvas(SystemCanvas):
         """A run's end (SystemCanvas.release_fold), and this canvas's own
         buffers sized to the game: the cart view's crop and the rotated
         compositor's copy of the game (`drop_scratch`), each waited out
-        first and made again by the next game frame that needs it."""
+        first and made again by the next game frame that needs it. The PPA's
+        copy engine goes with them (`moy_ppa.copy_release`), but on the
+        rotated compositor, whose desk frames copy with it too."""
         SystemCanvas.release_fold(self)
         scr = self._view_crop
         if scr is not None:
@@ -318,6 +327,9 @@ class P4SystemCanvas(SystemCanvas):
         drop = getattr(self._comp, "drop_scratch", None)
         if drop is not None:
             drop()
+        free = getattr(self._ppa, "copy_release", None)
+        if free is not None and not getattr(self._comp, "rotated", False):
+            free()
 
     def _blit_game_full(self, gc, ox, oy, scale, defer=None):
         """wm_paint._blit_game's device path (#58/#73): integer-scale the
@@ -474,6 +486,7 @@ class P4SystemCanvas(SystemCanvas):
         if (ox < 0 or oy < 0 or ox + vw * scale > self.w
                 or oy + vh * scale > self.h):
             return False
+        self._land_marked()
         base = self._snap_room(n)
         pic_n = 2 * gw * self.PATCH_ROWS
         scr = cf.scratch(base + pic_n)

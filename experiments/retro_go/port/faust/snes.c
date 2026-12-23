@@ -13,16 +13,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef __wasm__
-#include "moy_wait.h"
-#endif
 
 #include "faust.h"
 #include "moy_rg.h"
+#include "moy_wait.h"
 #include "moybyte/cart.h"
+#include "moybyte/os.h"                 // the console's Multiplayer screen: moy_lobby
 #include "snes_chip.h"
 
-enum { PW = 256, PH = 240, TOP = 8, LINES = 224, W = 320, H = 240, RATE = 22050, CORE_RATE = 32000, BATCH_MAX = 4 };
+enum { PW = 256, PH = 240, TOP = 8, LINES = 224, W = 320, H = 240, RATE = 22050, CORE_RATE = 32000 };
 
 // One shown, one drawn, one asked for and one to spare: a picture's place is
 // taken again four pictures later.
@@ -37,6 +36,14 @@ static const char *g_why = "This ROM did not load.";
 
 int moy_rg_readable(const char *name) {
     return !moy_rg_match() || strcmp(name, g_rom) == 0;
+}
+
+// The console's work RAM and the sound CPU's, which everything it does comes
+// through (moy_rg.h, WHAT THE CONSOLES COMPARE).
+uint32_t moy_rg_state(void) {
+    uint32_t work = 0, sound = 0;
+    const uint8_t *ram = faust_ram(0, &work), *apu = faust_ram(1, &sound);
+    return moy_rg_hash(moy_rg_ram(ram, work), apu, sound);
 }
 
 // The next frame, drawn or not.
@@ -166,15 +173,18 @@ static void sound(const int16_t *pcm, int n) {
     moy_snd(out, made);
 }
 
-static void run(int n) {
+static void pads(void) {
     static const uint8_t MAP[12] = {    // the core's B Y Select Start Up Down Left Right A X L R
         MOY_B, MOY_Y, MOY_SELECT, MOY_START, MOY_UP, MOY_DOWN, MOY_LEFT, MOY_RIGHT, MOY_A, MOY_X, MOY_L, MOY_R};
-    static int16_t pcm[2 * 1024];
     for (int p = 0; p < 2; p++) {
         unsigned pad = 0;
         for (int b = 0; b < 12; b++) pad |= (unsigned)(moy_btn(MAP[b], p) != 0) << b;
         faust_pad(p, pad);
     }
+}
+
+static void run(int n) {
+    static int16_t pcm[2 * 1024];
     for (int i = 0; i < n; i++) {
         sound(pcm, frame(i == n - 1 && faust_asked() - faust_drawn() <= 1, pcm));
         moy_rg_save_frame();
@@ -184,23 +194,25 @@ static void run(int n) {
 #endif
 
 void update(float dt) {
-    moy_rg_rows();
+    moy_rg_update();
     if (!g_ready) return;
 #ifdef SNES_BENCH
     (void)dt;
     bench();
 #else
-    static float due;
-    due += dt * (float)g_rate;
-    int n = (int)due;
-#ifndef __wasm__
-    if (n == 0) {                       // moy_wait.h, THE PACE
-        moy_rg_wait((1.0f - due) / (float)g_rate);
-        n = 1;
+    static int asked;
+    if (!asked) {
+        // A ROM the library opened to host a match with (LOBBY_CELL): the
+        // console's Multiplayer screen over the game this run booted.
+        asked = 1;
+        if (!moy_rg_match() && moy_pmem(LOBBY_CELL, 0, 0)) {
+            moy_pmem(LOBBY_CELL, 0, 1);
+            moy_lobby();
+        }
     }
-#endif
-    n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (float)n;
+    pads();
+    moy_rg_stand();
+    int n = moy_rg_frames(dt, g_rate);
     run(n);
     static uint32_t emulated, drawn;    // a line a minute of full-speed play (`dmesg`)
     static float secs;

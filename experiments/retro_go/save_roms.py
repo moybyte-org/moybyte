@@ -16,6 +16,7 @@ never does. Nothing is drawn.
     save.sms         Master System, the Sega mapper's RAM at $8000
     save.gba         Game Boy Advance, SRAM (the ROM names SRAM_V113)
     save-flash.gba   the same on 128 KB flash (FLASH1M_V103): the largest save
+    save.md          Mega Drive, a cartridge RAM of 16 KB on the whole bus
     save.iso         PlayStation, a disc whose program counts in sector CARD_SECTOR
                      of memory card 1, by the BIOS's calls
 """
@@ -177,6 +178,35 @@ def gba(flash):
     return bytes(rom)
 
 
+def md():
+    code = [0x41F9, 0x0020, 0x0000,         # lea ($200000).l,a0        the cartridge's RAM
+            0x43F9, 0x00A1, 0x0003,         # lea ($A10003).l,a1        the first pad
+            0x137C, 0x0040, 0x0006,         # move.b #$40,6(a1)         its TH an output...
+            0x12BC, 0x0040,                 # move.b #$40,(a1)          ...and high: B and C read
+            0x5210]                         # addq.b #1,(a0)
+
+    def branch(op, to):
+        code.append(op | (2 * (to - len(code) - 1) & 0xFF))
+
+    loop = len(code)
+    code += [0x1011, 0x0800, 0x0004, 0x6604,    # move.b (a1),d0; btst #4,d0; bne.s +4     B up
+             0x5228, 0x0001,                    # addq.b #1,1(a0)
+             0x0800, 0x0005]                    # btst #5,d0
+    branch(0x6600, loop)                        # bne.s loop                               C up
+    code += [0x5210]
+    held = len(code)
+    code += [0x1011, 0x0800, 0x0005]
+    branch(0x6700, held)                        # beq.s held
+    branch(0x6000, loop)                        # bra.s loop
+    rom = bytearray(0x400)
+    rom[0:256] = struct.pack(">64I", 0x00FFFE00, *[0x200] * 63)
+    rom[0x100:0x110] = b"SEGA MEGA DRIVE "
+    rom[0x1B0:0x1BC] = b"RA" + struct.pack(">HII", 0xE020, 0x200000, 0x203FFF)
+    rom[0x1F0:0x1F3] = b"JUE"
+    rom[0x200:0x200 + 2 * len(code)] = struct.pack(">%dH" % len(code), *code)
+    return bytes(rom)
+
+
 CARD_SECTOR = 64                        # 128 bytes each: past the card's directory
 
 
@@ -277,7 +307,7 @@ def ps1():
 
 
 ROMS = {"save.gb": gb, "save-clock.gb": lambda: gb(True), "save.nes": nes, "save.sms": sms,
-        "save.gba": lambda: gba(False), "save-flash.gba": lambda: gba(True), "save.iso": ps1}
+        "save.gba": lambda: gba(False), "save-flash.gba": lambda: gba(True), "save.md": md, "save.iso": ps1}
 
 
 def main():

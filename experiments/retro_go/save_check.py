@@ -3,7 +3,7 @@
 library, played, and closed or killed, one process a run, the console's
 folders kept between them, and the save file is read after each.
 
-    python3 experiments/retro_go/save_check.py [gb nes sms gba iso] [--wasm] [--keep]
+    python3 experiments/retro_go/save_check.py [gb nes sms gba md iso] [--wasm] [--keep]
 
 With no system it plays every one whose module is built.
 
@@ -53,13 +53,13 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "runtime")
 import save_roms  # noqa: E402
 
 BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
-MODULE = {"gb": "gbc", "nes": "nes", "sms": "sms", "gba": "gba", "iso": "ps1"}
+MODULE = {"gb": "gbc", "nes": "nes", "sms": "sms", "gba": "gba", "md": "gen", "iso": "ps1"}
 # The console's button a system's ROM reads as its first (save_roms.py's "A")
 # and its second.
-FIRST = {"gb": "a", "nes": "a", "sms": "b", "gba": "a", "iso": "a"}
-SECOND = {"gb": "b", "nes": "b", "sms": "a", "gba": "b", "iso": "b"}
+FIRST = {"gb": "a", "nes": "a", "sms": "b", "gba": "a", "md": "a", "iso": "a"}
+SECOND = {"gb": "b", "nes": "b", "sms": "a", "gba": "b", "md": "b", "iso": "b"}
 # What a cartridge's fresh save memory holds, which the ROM counts up from.
-FRESH = {"gb": 0xFF, "nes": 0x00, "sms": 0x00, "gba": 0xFF, "iso": 0x00}
+FRESH = {"gb": 0xFF, "nes": 0x00, "sms": 0x00, "gba": 0xFF, "md": 0x00, "iso": 0x00}
 # Where the ROM counts in its save: a disc in a sector of its memory card.
 AT = {"iso": save_roms.CARD_SECTOR * 128}
 LEAVES = ("Quit", "Choose another game", "another cart")

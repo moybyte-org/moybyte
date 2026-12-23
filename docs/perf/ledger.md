@@ -379,7 +379,7 @@ The desk at rest (drawn fps, the loop's work a frame, the collector's stops), th
 
 ## Memory (#320)
 
-The code area at the idle desk (its size, the live extents' sectors, the sectors no extent holds and their longest run, those run since the reset, and the live ones by kind), the cart's Lua heap, internal and PSRAM, the app services' Lua states and the buffer registry; the heaps themselves are the desk's `heap` rows, and the PSRAM each kind of the ledger's rows holds. The `end` rows are every heap's free bytes, largest block and room at the session's end (`perf_pass.ROOM_END`, #389), the desk's rows those at its boot. Under it, what one cart per runtime left behind when opened and closed `perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): each figure's last read less its best, `-` where the board lacks the runtime, a figure the board lacks no row.
+The code area at the idle desk (its size, the live extents' sectors, the sectors no extent holds and their longest run, those run since the reset, and the live ones by kind), the cart's Lua heap, internal and PSRAM, the app services' Lua states and the buffer registry; the heaps themselves are the desk's `heap` rows, and the PSRAM each kind of the ledger's rows holds. The `end` rows are every heap's free bytes, largest block and room at the session's end (`perf_pass.ROOM_END`, #389), the desk's rows those at its boot; `room dropped` is PSRAM's room once every cache nobody holds is dropped, and it is the room's gate (`perf_pass.ROOM_DROPPED`). Under it, what one cart per runtime left behind when opened and closed `perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): each figure's last read less its best, `-` where the board lacks the runtime, a figure the board lacks no row.
 
 ### cores3
 

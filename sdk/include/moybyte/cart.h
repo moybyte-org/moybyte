@@ -217,6 +217,18 @@ int32_t game_prefs_clear(const char *key, uint32_t key_n) MOYBYTE_PREFS(clear);
 int32_t moybyte_menuitem(int32_t index, const char *label,
                          uint32_t label_n) MOYBYTE_APP_ROW(moybyte_menuitem);
 
+// A match's two consoles compare their worlds: `digest`, a word of the
+// game's own over everything its next ticks depend on, after `ticks` of the
+// match's updates, each update a tick. They look at the one of every
+// MOYBYTE_MATCH_CHECK ticks where `ticks % MOYBYTE_MATCH_CHECK ==
+// MOYBYTE_MATCH_AT`, so a game need make no other, and where the two differ
+// both screens say "Out of sync". It may be said up to two updates later: the
+// call waits for the console, so a game with threads makes it from the one
+// that runs update(). 1 where a match took it.
+#define MOYBYTE_MATCH_CHECK 32
+#define MOYBYTE_MATCH_AT 28
+int32_t moybyte_match_digest(int32_t ticks, int32_t digest) MOYBYTE_APP_ROW(moybyte_match_digest);
+
 #ifdef __cplusplus
 }
 #endif

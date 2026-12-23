@@ -886,6 +886,7 @@ def _rot_lib():
                            ("moy_rot_set_angle", [R, ctypes.c_int]),
                            ("moy_rot_note_damage", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_paint_game", [R]),
+                           ("moy_rot_next_game", [R] + [ctypes.c_int] * 5),
                            ("moy_rot_note_beside", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_strip_moved", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_set_strips", [R, ctypes.POINTER(_Rect), ctypes.c_int]),
@@ -1088,6 +1089,8 @@ class RotatedCompositor:
         _rot_lib().moy_rot_set_angle(ctypes.byref(self._r), angle)
 
     def mark_game(self, src, sw, sh, ox, oy, scale, paint, quiet, direct, frame=None):
+        _rot_lib().moy_rot_next_game(ctypes.byref(self._r), int(sw), int(sh), int(ox),
+                                     int(oy), int(scale))
         g = self._r.game
         g.sw, g.sh, g.ox, g.oy, g.scale = int(sw), int(sh), int(ox), int(oy), int(scale)
         if paint is None:

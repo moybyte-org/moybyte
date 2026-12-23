@@ -111,6 +111,18 @@ EM_JS(int, web_open, (const uint8_t *bytes, uint32_t len, char *err, int errlen)
     return 1;
 });
 
+// A copy of one of the browser's big files (worker.js, THE BIG FILES): 0, or -1
+// for a file whose bytes are here, which the caller copies.
+EM_JS(int, web_clone, (const char *src, const char *dst), {
+    return Module.moyClone && Module.moyClone(UTF8ToString(src), UTF8ToString(dst)) ? 0 : -1;
+});
+
+int moy_fs_clone(const char *src, const char *dst);
+int moy_fs_clone(const char *src, const char *dst)
+{
+    return web_clone(src, dst);
+}
+
 EM_JS(void, web_bind, (void *binding), {
     Module.moyEngine.bind(binding);
 });

@@ -627,3 +627,5 @@ static INLINE void Store(const uint16 A, const uint8 V, const uint32 now)
  APURAM[A] = V;
  Doings++;
 }
+
+const uint8* APU_RAM(void) { return APURAM; }

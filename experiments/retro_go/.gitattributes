@@ -1,0 +1,2 @@
+# A patch over files whose lines end in CR LF, which it must match.
+clownmdemu.patch -text

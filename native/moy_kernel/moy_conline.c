@@ -18,7 +18,10 @@
 #include "hal/usb_serial_jtag_ll.h"
 #endif
 
+#include "extmod/misc.h"
 #include "py/mphal.h"
+#include "py/mpthread.h"
+#include "py/runtime.h"
 
 _Static_assert((MOY_CONLINE_RING & (MOY_CONLINE_RING - 1u)) == 0, "the ring is a power of two");
 
@@ -228,13 +231,17 @@ void moy_conline_init(void) {
     esp_log_set_vprintf(moy_conline_vprintf);
 }
 
-// Python's stdout: every `print`, every reply of the dev channel's.
-mp_uint_t __real_mp_hal_stdout_tx_strn(const char *str, size_t len);
-
-static size_t stdout_write(const char *s, size_t n) {
-    return (size_t)__real_mp_hal_stdout_tx_strn(s, n);
-}
-
+// Python's stdout: every `print`, every reply of the dev channel's. The port's
+// own body, but for where it lets the GIL go (moy_conline.h, THE GIL).
 mp_uint_t __wrap_mp_hal_stdout_tx_strn(const char *str, size_t len) {
-    return (mp_uint_t)moy_conline_console(str, len, stdout_write);
+    bool long_one = len > MICROPY_PY_STRING_TX_GIL_THRESHOLD;
+    if (long_one) {
+        MP_THREAD_GIL_EXIT();
+    }
+    mp_uint_t n = (mp_uint_t)moy_conline_console(str, len, moy_k_wire);
+    if (long_one) {
+        MP_THREAD_GIL_ENTER();
+    }
+    int dup = mp_os_dupterm_tx_strn(str, len);
+    return dup >= 0 && (mp_uint_t)dup < n ? (mp_uint_t)dup : n;
 }

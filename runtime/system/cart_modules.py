@@ -16,6 +16,13 @@ by its own door (the pause card's Quit, the stop card's Home, its `quit()`)
 it ends at the main, run again (`follows`, `Spine.end_run`); a file another
 app opened ends where that app's opens end.
 
+A module two consoles play a match on states its number, `"match": "<8 hex
+digits>"`: the same for its build of every chip and the wasm one, another
+wherever what it computes may be another. A lobby for a file says its host's
+(link_file.py), and a guest whose module has another does not play it: the
+two would drift apart unseen. A cart that states none is matched by its file
+alone.
+
 A module whose wasm build is too slow for a board's wasm tier names
 `"wasm": "browser"`: its wasm module runs in the browser alone, and a board
 whose chip its `native` does not name refuses it before anything loads
@@ -25,7 +32,7 @@ whose chip its `native` does not name refuses it before anything loads
 import json
 
 # A module's fields (tools/api_level.py's manifest table holds them).
-FIELDS = ("types", "native", "memory", "wasm")
+FIELDS = ("types", "native", "memory", "wasm", "match")
 
 # A module's run that took the place of its cart's own main carries this
 # mark: left by its own door, it ends at that main (`Spine.end_run`).
@@ -66,8 +73,18 @@ def run_of(cart, mime, path):
                     run["memory"] = int(m["memory"])
                 if m.get("wasm") == "browser":
                     run["wasm"] = "browser"
+                if m.get("match"):
+                    run["match"] = _number(m["match"])
                 return run
     return None
+
+
+def _number(text):
+    """A manifest's `match` as its number; 0 for what is none."""
+    try:
+        return int(str(text), 16) & 0xFFFFFFFF
+    except ValueError:
+        return 0
 
 
 def follows(run, front):

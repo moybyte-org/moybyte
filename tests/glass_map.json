@@ -920,6 +920,15 @@
   {"test": "tests/glass/test_compiled.py::test_a_frame_overwritten_after_its_present_is_shown_whole", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_a_frame_overwritten_after_its_present_is_shown_whole"},
   {"test": "tests/glass/test_compiled.py::test_a_sized_frame_overwritten_after_its_present_is_shown_whole", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_a_sized_frame_overwritten_after_its_present_is_shown_whole"},
   {"test": "tests/glass/test_sram.py::test_a_compiled_run_leaves_no_task_stack_in_internal_sram", "board": "p4", "target": "glass:tests/glass/test_sram.py::test_a_compiled_run_leaves_no_task_stack_in_internal_sram"},
-  {"test": "tests/glass/test_compiled.py::test_the_pause_card_shows_over_a_native_game", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_the_pause_card_shows_over_a_native_game"}
+  {"test": "tests/glass/test_compiled.py::test_the_pause_card_shows_over_a_native_game", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_the_pause_card_shows_over_a_native_game"},
+  {"test": "tests/glass/test_compiled.py::test_two_game_windows_both_show", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_two_game_windows_both_show"},
+  {"test": "tests/glass/test_input.py::test_a_recording_gives_its_ring_back", "board": "cores3", "target": "glass:tests/glass/test_input.py::test_a_recording_gives_its_ring_back"},
+  {"test": "tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_a_native_module_moybyte_signed_runs_by_default"},
+  {"test": "tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front"},
+  {"test": "tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front"},
+  {"test": "tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it"},
+  {"test": "tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it"},
+  {"test": "tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once"},
+  {"test": "tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once"}
  ]
 }

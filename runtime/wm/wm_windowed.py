@@ -297,6 +297,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # `_repeating` says this frame repeats the last one. The scrim
         # counts its own (`_wash_seq`): a card still settling under a
         # scrim that is not changes the card's rect alone (`_wash_repeats`).
+        self._pop_up = False         # a popover was open at its last change (popover_changed)
         self._pop_seq = 0
         self._pop_seq_f = 0
         self._repeating = False
@@ -2641,8 +2642,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         still = self._still() and not ended
         # A window over the game's casts its shadow on it and must stay over
         # it: the quiet stack repaints the game window alone, so not then.
+        # Nor under a popover that found no room to ride (`_pop_reset`): it is
+        # painted by the whole frame alone.
         quiet = (still and "desktop" in self.windows and not self._player_under
-                 and (not up or self._scrim_rides()))
+                 and (not up or self._scrim_rides())
+                 and (self._pop_cur is not None or not ws.sysmenu.open))
         if self._wash_all:
             if quiet and pop:
                 # The frame before held all but the game and the wash: its

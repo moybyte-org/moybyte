@@ -141,6 +141,12 @@ def clear_same_screen(ws):
         ble.set_player(-1)
 
 
+# A link's bring-up error where the console's radio carries no match at all
+# (ESP_ERR_NOT_SUPPORTED: a P4's C6 with no ESP-NOW, docs/netplay_v1.md §5).
+_NO_ESPNOW = "262"
+_CANT = "This console can't play over the radio"
+
+
 def nearby_info(ws, cart):
     """`(shown, live, reason)` for the NEARBY CONSOLE row. A cart that
     needs touches (moy-spec SPEC.md 7.3) is never offered it: a linked match
@@ -154,7 +160,8 @@ def nearby_info(ws, cart):
         return True, False, "Transfer in progress"
     avail = getattr(link, "available", None)
     if callable(avail) and not avail():
-        return True, False, "Radio unavailable"
+        none = str(getattr(link, "error", None)) == _NO_ESPNOW
+        return True, False, _CANT if none else "Radio unavailable"
     return True, True, ""
 
 
@@ -314,6 +321,8 @@ class PlaySheet:
             if not nb_live:
                 rows.append(_row("nb_off", nb_why or "No radio on this console",
                                  icon="wifi_off", tone="dim", live=False))
+            elif str(link_err) == _NO_ESPNOW:
+                rows.append(_row("nb_off", _CANT, icon="wifi_off", tone="dim", live=False))
             elif link_err and not getattr(link, "active", False):
                 rows.append(_row("nb_off", "Radio couldn't start",
                                  sub="Low memory — close other tasks" if str(link_err) == "257" else str(link_err),
@@ -563,7 +572,7 @@ class PlaySheet:
             if not getattr(link, "active", False):
                 ws.spine.wifi_release("link")
 
-    def cancel(self):
+    def cancel(self, why=""):
         if not self.open:
             return
         if self.card == "host":
@@ -576,7 +585,7 @@ class PlaySheet:
             link = getattr(self.ws, "link", None)
             if link is not None and hasattr(link, "lobby_leave"):
                 link.lobby_leave(self.ws)
-            self._enter_multiplayer()
+            self._enter_multiplayer(note=why)
             return
         if self.card == "multiplayer":
             self._drop_radio()

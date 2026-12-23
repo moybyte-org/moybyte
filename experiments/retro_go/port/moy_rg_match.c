@@ -2,10 +2,8 @@
 // consoles start one machine (moy_rg.h, THE SAME GAME ON TWO CONSOLES): the
 // run is known for a match's, and on a chip memory from malloc is zeroed.
 // A game has a row of its own on the pause card, Choose another game
-// (moy_rg_rows).
-// The wall clock's pin is the clock's own (moy_time.c, moy_wasi.c). In a
-// --state build it also publishes a libretro core's state, as
-// moy_rg_state.c does a Retro-Go core's.
+// (rows), and in a match the console is told the emulator's state.
+// The wall clock's pin is the clock's own (moy_time.c, moy_wasi.c).
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,12 +38,12 @@ void moy_menu(int32_t index) {
     }
 }
 
-void moy_rg_rows(void) {
-    static int rows = -1;
-    if (rows < 0) {
-        rows = !moy_rg_match() && moybyte_menuitem(1, ROW, sizeof ROW - 1) > 0;
+static void rows(void) {
+    static int up = -1;
+    if (up < 0) {
+        up = !moy_rg_match() && moybyte_menuitem(1, ROW, sizeof ROW - 1) > 0;
         #ifdef __wasm__
-        if (rows) {
+        if (up) {
             moybyte_on("moy_menu", 8, 1);
         }
         #endif
@@ -60,7 +58,7 @@ void moy_rg_rows(void) {
         } ev;
         char b[128];
     } m;
-    while (rows && moybyte_recv(m.b, sizeof m.b - 1) > 0) {
+    while (up && moybyte_recv(m.b, sizeof m.b - 1) > 0) {
         const char *args = m.b + sizeof m.ev;
         if (strcmp(m.ev.name, "moy_menu") == 0 && args[0] == '[') {
             moy_menu(args[1] - '0');
@@ -79,11 +77,41 @@ void *__wrap_malloc(size_t n) {
 }
 #endif
 
+// -- the emulator's state (moy_rg.h, WHAT THE CONSOLES COMPARE) ------------------
+
+static int32_t g_done = -1;             // the updates before this one
+static uint32_t g_world;                // the state this update's start left, to be told
+
+uint32_t moy_rg_hash(uint32_t h, const void *p, size_t n) {
+    const uint8_t *b = p;
+    for (; n >= 4; n -= 4, b += 4) {
+        uint32_t w;
+        memcpy(&w, b, 4);
+        h = (h ^ w) * 16777619u;
+    }
+    for (; n > 0; n--) {
+        h = (h ^ *b++) * 16777619u;
+    }
+    return h;
+}
+
+uint32_t moy_rg_ram(const void *ram, size_t n) {
+    size_t at = 0;
+#ifndef MOY_RG_STATE
+    size_t parts = (n + MOY_RG_PART - 1) / MOY_RG_PART;
+    if (parts > 1) {
+        at = (size_t)g_done / MOYBYTE_MATCH_CHECK % parts * MOY_RG_PART;
+        n = n - at < MOY_RG_PART ? n - at : MOY_RG_PART;
+    }
+#endif
+    return ram != NULL ? moy_rg_hash(MOY_RG_HASH, (const uint8_t *)ram + at, n) : 0;
+}
+
+// The tick last: a reader that sees it finds its hash there.
 #ifdef MOY_RG_STATE
 #include <stdio.h>
 
-// The tick last: a reader that sees it finds its hash there.
-void moy_rg_state_put(uint32_t state) {
+static void state_put(uint32_t state) {
     static int32_t ticks;
     moy_pmem(STATE_MATCH, moy_rg_match(), 1);
     moy_pmem(STATE_HASH, (int32_t)state, 1);
@@ -92,29 +120,25 @@ void moy_rg_state_put(uint32_t state) {
         printf("RGS %d %d %08x\n", moy_rg_match(), (int)ticks, (unsigned)state);
     }
 }
-
-void *retro_get_memory_data(unsigned id);
-size_t retro_get_memory_size(unsigned id);
-#define SYSTEM_RAM 2                    // RETRO_MEMORY_SYSTEM_RAM
-
-__attribute__((weak)) void *retro_get_memory_data(unsigned id) {
-    (void)id;
-    return NULL;
-}
-
-__attribute__((weak)) size_t retro_get_memory_size(unsigned id) {
-    (void)id;
-    return 0;
-}
-
-// FNV-1a over the RAM the updates before left, a word at a time.
-void moy_rg_ram_state(void) {
-    const uint32_t *ram = retro_get_memory_data(SYSTEM_RAM);
-    size_t n = ram != NULL ? retro_get_memory_size(SYSTEM_RAM) / 4u : 0;
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < n; i++) {
-        h = (h ^ ram[i]) * 16777619u;
-    }
-    moy_rg_state_put(h);
-}
 #endif
+
+void moy_rg_stand(void) {
+#ifdef MOY_RG_STATE
+    state_put(moy_rg_state());
+#endif
+    if (moy_rg_match() && g_done % MOYBYTE_MATCH_CHECK == MOYBYTE_MATCH_AT) {
+        uint32_t h = moy_rg_state();
+        g_world = h != 0 ? h : 1;
+    }
+}
+
+// The state the update before took is told here: the call waits for the
+// console, and here the emulator runs beside it on a chip.
+void moy_rg_update(void) {
+    rows();
+    g_done++;
+    if (g_world != 0) {
+        moybyte_match_digest(g_done - 1, (int32_t)g_world);
+        g_world = 0;
+    }
+}

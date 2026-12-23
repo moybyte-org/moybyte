@@ -117,17 +117,69 @@ static uint32_t b_us(void) {
 #include "moy_play.h"
 #else
 bool moy_play_front_live(void);
+bool moy_play_interrupt_pending(void);
 #endif
 #pragma weak moy_play_front_live
+#pragma weak moy_play_interrupt_pending
+
+#if MOY_ON_BOARD
+#include "moy_front_wait.h"
+
+// A pending Ctrl-C is the front's next frame's to take, never a callback's.
+static bool f_due(void) {
+    return MP_STATE_VM(sched_state) == MP_SCHED_PENDING
+           && !(moy_play_interrupt_pending != NULL && moy_play_interrupt_pending());
+}
+
+static void f_run(void) {
+    mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_ONLY);
+}
+
+// The interrupt that schedules a callback notifies this task (the port's
+// mp_hal_wake_main_task_from_isr); Python's other threads have the GIL
+// meanwhile.
+static bool f_wait(uint32_t ms) {
+    MP_THREAD_GIL_EXIT();
+    bool woken = ulTaskNotifyTake(pdTRUE, moy_ticks_by(ms)) != 0;
+    MP_THREAD_GIL_ENTER();
+    return woken;
+}
+
+static const moy_front_wait_t FRONT_WAIT = { b_ms, f_due, f_run, f_wait };
+
+// A frame with no time left (a P4's waits for its glass) lets Python's other
+// threads in once, at their priority where a game raised this task's. Asked
+// for by the port's name for them ten times a second: with none the frame
+// gives nothing up. With one, a native game's busy thread is level with this
+// task for the yield, and may take a tick of it.
+#define PY_THREADS_MS 100
+
+static void f_threads(void) {
+    static uint32_t asked;
+    static bool any;
+    uint32_t now = b_ms();
+    if (now - asked >= PY_THREADS_MS) {
+        asked = now;
+        any = moy_kernel_py_threads();
+    }
+    if (!any) {
+        return;
+    }
+    MP_THREAD_GIL_EXIT();
+    UBaseType_t prio = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, ESP_TASK_PRIO_MIN + 1);      // mpthreadport.c's MP_THREAD_PRIORITY
+    taskYIELD();
+    vTaskPrioritySet(NULL, prio);
+    MP_THREAD_GIL_ENTER();
+}
+#endif
 
 static void b_sleep(uint32_t ms) {
     #if MOY_ON_BOARD
-    // A run in the kernel's front runs no Python while it paces: the port's
-    // delay would run the scheduler's callbacks and raise a pending Ctrl-C
-    // from inside the sleep, where the front's next frame takes it instead.
     if (moy_play_front_live != NULL && moy_play_front_live()) {
-        if (ms > 0) {
-            vTaskDelay(moy_ticks_by((uint32_t)ms));
+        moy_front_wait(ms, &FRONT_WAIT);
+        if (ms == 0) {
+            f_threads();
         }
         return;
     }
