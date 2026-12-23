@@ -30,7 +30,7 @@ import glass
 from glass import perf
 import perf_pass
 from glass import needs
-from on_glass import cart_up, station_up
+from on_glass import JET_TITLE, cart_up, jet_push, station_up
 
 MARGIN_KB = glass.floor("SRAM_MARGIN_KB", 16)
 
@@ -80,6 +80,35 @@ def grown(board, title):
 # state a cart is in front of names no radio holders.
 NET_OPEN = ("any(type(x).__name__ == '_Net' for d in "
             "__import__('dev_handles').HANDLES.values() for x in d.values())")
+
+
+# Our tasks that keep a stack in internal SRAM past a cart: the VM's, the
+# speaker's feeder, the input's and a panel's flush feeder. The system's and
+# the radio's are ESP-IDF's and NimBLE's. Every other lasting task's stack is
+# PSRAM (native/moy_kernel/moy_tasks.h), and reads as its control block.
+INTERNAL_STACKS = {"mp_task", "moy_audio", "moy_input", "moy_lcd_feed", "moy_axs_feed"}
+CONTROL_BLOCK = 1024
+
+
+@needs("console", "wasm")
+def test_a_compiled_run_leaves_no_task_stack_in_internal_sram(board):
+    """A cart whose frames the glass takes from its own memory starts what
+    composites them; what of that outlives the cart holds no internal stack."""
+    jet_push(board, glass.BOARD_DIR)
+    reply = board.cmd("run %s" % JET_TITLE.lower(), wait_for="REMOTE run")
+    assert reply is not None and "no cart match" not in reply, reply
+    try:
+        assert cart_up(board, JET_TITLE, most=15.0).get("cart") == JET_TITLE
+        board.drain(2.0)                # its first frames are on the glass
+    finally:
+        board.leave_cart()
+    board.drain(2.0)
+    got = perf_pass.parse_sram(board.cmd("sram", wait_for="SRAM", timeout=15))
+    assert got is not None, "no SRAM line"
+    kept = [(n, held) for n, part, held in got[1]
+            if part not in ("system", "radio") and n not in INTERNAL_STACKS
+            and held > CONTROL_BLOCK]
+    assert not kept, "tasks with a stack in internal SRAM on the desk: %r" % (kept,)
 
 
 @needs("console", "lua", "net")
