@@ -42,7 +42,7 @@ TREES = {
 }
 # The build's switches that play the same game: the state match_check.py
 # reads, what a log says, the blocks room_check.py refuses, and the frames run ahead, which no match does.
-SAME_GAME = ("-DMOY_RG_STATE", "-DMOY_RG_ROOM", "-DGEN_PROF", "-DGEN_PROOF", "-DGEN_AHEAD")
+SAME_GAME = ("-DMOY_RG_STATE", "-DMOY_RG_ROOM", "-DSTATS_FRAMES", "-DGEN_PROF", "-DGEN_PROOF", "-DGEN_AHEAD")
 
 COMMENT = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|//[^\n]*|/\*.*?\*/', re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)

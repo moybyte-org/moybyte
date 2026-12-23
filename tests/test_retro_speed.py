@@ -1,0 +1,163 @@
+"""The speed table's tool (tools/retro_speed.py): how a run's log is summed,
+what a game's file may say, what is pushed, and the table made of it."""
+
+import json
+import os
+import shutil
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import retro_bench  # noqa: E402
+import retro_speed as rs  # noqa: E402
+
+LOG = ["[gbc] 60 s", "gbc: 300 frames, 100 drawn in 9000 ms", "gbc: 300 frames, 150 drawn in 5000 ms",
+       "nes: 300 frames, 300 drawn in 1000 ms", "stderr gbc: 303 frames, 151 drawn in 5050 ms"]
+
+
+def test_a_window_is_the_lines_that_began_in_it():
+    assert rs.speed(LOG, "gbc") == (60.0, 30.0, 10.1)
+    assert rs.speed(LOG, "nes") is None         # its one line began before the window
+    assert rs.speed([], "ps1") is None
+
+
+def test_each_module_logs_the_line_the_tool_reads():
+    """The three with a frontend of their own name themselves; the rest
+    through moy_sdl.c take the core's name."""
+    port = os.path.join(ROOT, "experiments", "retro_go", "port")
+    for name, who in (("gba.c", '"gba: '), ("gen.c", '"gen: '), ("ps1.c", '"ps1: '),
+                      ("moy_sdl.c", 'MOY_RG_CORE ": ')):
+        text = open(os.path.join(port, name), encoding="utf-8").read()
+        assert who + "%u frames, %u drawn in %u ms" in text, name
+        assert "#ifndef STATS_FRAMES" in text, name
+
+
+def test_a_game_of_ones_own_is_named_by_its_kind(tmp_path):
+    own = tmp_path / "games.json"
+    own.write_text(json.dumps({"gen": {"rom": "/x/Some Name.MD", "kind": "a platformer",
+                                       "press": [[5, "run"]], "hold": ["right"]}}))
+    got = rs.games(str(own))
+    assert sorted(got) == sorted(e["system"] for e in retro_bench.BENCH)
+    assert got["gen"]["kind"] == "a platformer" and got["gen"]["hold"] == ["right"]
+    assert got["gbc"]["kind"] == "homebrew: ucity.gbc"
+    assert rs.name_of(got["gen"]["rom"]) == "speed.gen"
+    own.write_text('{"gen": {"rom": "/x/Some Name.md"}}')
+    with pytest.raises(SystemExit, match="kind"):
+        rs.games(str(own))
+
+
+def _built(tmp_path, monkeypatch, names):
+    src = tmp_path / "retro_go.moy"
+    src.mkdir()
+    for n in ("main.wasm", "SOURCE.txt", "LICENSES.txt"):
+        (src / n).write_bytes(b"x")
+    shutil.copy(os.path.join(retro_bench.CART, "manifest.json"), src)
+    monkeypatch.setattr(retro_bench, "CART", str(src))
+    monkeypatch.setattr(rs, "OUT", str(tmp_path / "build"))
+    out = tmp_path / "build" / "stats"
+    out.mkdir(parents=True)
+    for n in names:
+        (out / n).write_bytes(b"signed")
+
+
+def test_the_cart_pushed_is_its_own_with_what_the_chip_runs(tmp_path, monkeypatch):
+    _built(tmp_path, monkeypatch, ["main.esp32s3.elf", "gbc.esp32s3.elf", "nes.esp32s3.elf",
+                                   "sms.esp32s3.elf"])
+    man = rs.manifest("esp32s3")
+    assert man["id"] != "local.retro" and man["title"] != retro_bench.TITLE
+    assert sorted(man["moybyte"]["modules"]) == ["gbc", "nes", "pce", "sms"]
+    dst = tmp_path / "out"
+    assert rs.cart("esp32s3", "stats", man, str(dst)) == ["pce"]
+    assert sorted(os.listdir(dst)) == sorted(
+        ["LICENSES.txt", "SOURCE.txt", "main.wasm", "manifest.json", "main.esp32s3.elf",
+         "gbc.esp32s3.elf", "nes.esp32s3.elf", "sms.esp32s3.elf"])
+
+
+class _Console:
+    """A board as Board.play drives it: the game's log grows by one line each
+    five seconds of the clock, which `drain` moves on."""
+
+    def __init__(self, clock, fail=None):
+        self.clock, self.fail, self.cart, self.held = clock, fail, None, []
+        self.opened = self.asked = 0
+
+    def state(self):
+        return {"cart": self.cart}
+
+    def leave_cart(self):
+        self.cart = None
+
+    def drain(self, s):
+        self.clock[0] += s
+
+    def pyexec(self, src, **_kw):
+        self.held.append(src)
+
+    def pyval(self, src, **_kw):
+        if "files_root" in src:
+            return "/sd/files"
+        if "_give(" in src:
+            self.cart, self.opened = "RetroSpeed", self.clock[0]
+            return True
+        if ".read(" in src:
+            n = int((self.clock[0] - self.opened) / 5) if self.opened else 0
+            return [(i + 1, "gbc: 300 frames, 100 drawn in 5000 ms") for i in range(n)][-60:]
+        if "_speed_read" in src:
+            t = int(self.clock[0] * 1000)
+            return [((t, t, t // 100, 0, 1, 0), 3), (1 << 18, 1 << 17, 15 << 20, 14 << 20)]
+        if ".load()" in src:
+            return (0, 0, 0, 0, 0, 2, 0)
+        if ".mem()" in src:
+            return (1, 1, 19 << 20, 15 << 20)
+        if "cart_error" in src:
+            return self.fail
+        raise AssertionError(src)
+
+
+@pytest.fixture
+def board(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(rs.time, "monotonic", lambda: clock[0])
+
+    def make(fail=None):
+        d = os.path.join(ROOT, "firmware", "guition_jc3248w535")
+        return rs.Board(_Console(clock, fail), "guition_s3", d)
+    return make
+
+
+GAME = {"rom": "/x/a.gbc", "kind": "a city builder", "press": [], "hold": ["right"]}
+
+
+def test_a_play_is_two_windows_with_nothing_held_after(board):
+    bd = board()
+    rec = bd.play("gbc", GAME, 2, 40.0)
+    assert "error" not in rec, rec
+    assert rec["where"] == "flash" and len(rec["runs"]) == 2
+    for r in rec["runs"]:
+        assert (r["emulated"], r["drawn"]) == (60.0, 20.0) and r["secs"] >= 40.0
+        assert r["sound_short"] == pytest.approx(0.99, abs=0.02) and r["underruns"] == 0
+    assert bd.b.cart is None and "False" in bd.b.held[-1]
+
+
+def test_a_game_that_stopped_is_said_and_left(board):
+    bd = board("RuntimeError: stuck")
+    rec = bd.play("gbc", GAME, 2, 40.0)
+    assert rec["error"] == "RuntimeError: stuck" and bd.b.cart is None
+    assert "failed: RuntimeError: stuck" in rs.row(rec)
+
+
+def test_the_table_sets_flash_beside_psram(tmp_path):
+    def rec(where, drawn, **more):
+        r = {"emulated": 60.0, "drawn": drawn, "sound_short": None, "underruns": None,
+             "psram_free": 15 << 20, "psram_block": 14 << 20}
+        return dict({"board": "p4", "system": "nes", "game": "g", "where": where,
+                     "runs": [r, dict(r, drawn=drawn + 1)]}, **more)
+    f = tmp_path / "p4.json"
+    f.write_text(json.dumps([rec("flash", 45.5), rec("PSRAM (in place)", 49.5)]))
+    text = rs.table([str(f)]).splitlines()
+    assert len(text) == 6 and text[0].count("|") == text[2].count("|") == len(rs.HEAD) + 1
+    assert "| flash | 60.0 | 45.5 / 46.5 | - | - | 15.0 MB | 14.0 MB |" in text[2]
+    assert text[5] == "- p4 nes: 46.0 drawn/s from flash, 50.0 from PSRAM (-8.0 %)"
