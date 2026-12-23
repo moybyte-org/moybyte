@@ -439,14 +439,21 @@ class Running:
         self.mount = mount
         self.lib = lib
 
+    def modules(self):
+        """(name, module) of every module imported from the cart's folder."""
+        if self.lib is None:
+            return []
+        at = self.lib + "/"
+        return [(name, mod) for name, mod in list(sys.modules.items())
+                if str(getattr(mod, "__file__", "")).startswith(at)]
+
     def release(self):
+        for name, _mod in self.modules():
+            del sys.modules[name]
         lib, self.lib = self.lib, None
         if lib is not None:
             while lib in sys.path:
                 sys.path.remove(lib)
-            for name, mod in list(sys.modules.items()):
-                if str(getattr(mod, "__file__", "")).startswith(lib + "/"):
-                    del sys.modules[name]
         mount, self.mount = self.mount, None
         if mount is not None:
             _vfs.umount(mount)
