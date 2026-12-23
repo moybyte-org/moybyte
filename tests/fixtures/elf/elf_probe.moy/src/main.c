@@ -62,6 +62,24 @@ static void *bump(void *arg) {
     return arg;
 }
 
+// Two mutexes held empty, each one thread's wake for the other.
+static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_done = PTHREAD_MUTEX_INITIALIZER;
+
+static void *answer(void *arg) {
+    for (int i = 0; i < 100; i++) {
+        pthread_mutex_lock(&g_go);
+        g_count = g_count * 2 % 1009 + 1;
+        pthread_mutex_unlock(&g_done);
+    }
+    return arg;
+}
+
+static void *stuck(void *arg) {
+    pthread_mutex_lock(&g_go);          // held by the first thread to the end
+    return arg;
+}
+
 static void *nap(void *arg) {
     (void)arg;
     for (;;) {
@@ -157,6 +175,28 @@ int main(int argc, char **argv) {
         }
         line("count", g_count);
         line("joined", sum);
+    } else if (strcmp(mode, "hand") == 0) {
+        pthread_mutex_lock(&g_go);
+        pthread_mutex_lock(&g_done);
+        line("empty", pthread_mutex_trylock(&g_go) != 0);
+        pthread_t t;
+        pthread_create(&t, NULL, answer, NULL);
+        long want = 0;
+        int same = 0;
+        for (int i = 0; i < 100; i++) {
+            pthread_mutex_unlock(&g_go);
+            pthread_mutex_lock(&g_done);
+            want = want * 2 % 1009 + 1;
+            same += g_count == want;
+        }
+        pthread_join(t, NULL);
+        line("turns", same);
+        line("destroyed", pthread_mutex_destroy(&g_done) == 0);  // held, nobody waiting
+        pthread_create(&t, NULL, stuck, NULL);
+        pthread_detach(t);
+        usleep(50000);
+        line("busy", pthread_mutex_destroy(&g_go) != 0);
+        return 4;                       // it ends with one held and waited for
     } else if (strcmp(mode, "leak") == 0) {
         int fd = open(arg, O_WRONLY | O_CREAT, 0644);
         DIR *d = opendir(".");

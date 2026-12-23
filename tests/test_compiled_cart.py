@@ -14,7 +14,8 @@ to a native module a chip, both in one .moy, and the console picks which runs
     indices, and the audio verbs and the stream on the run's session;
   * the routing: the native module where the console confines it (the P4s)
     unless Settings turned its full access off, the wasm one elsewhere unless
-    the user chose the native one, the other where one is missing, and the
+    the user chose the native one (or Moybyte signed it,
+    tests/test_signed_native.py), the other where one is missing, and the
     wasm one in the browser;
   * the consent: full access is asked for only where the native module runs;
   * `moy app build` writes main.wasm and a module a chip it is asked for, and
@@ -367,6 +368,29 @@ def test_every_verb_of_the_header_has_a_native_body():
         assert re.search(r"^[\w ]+\*?\b%s\(" % v, body, re.M), v
 
 
+@pytest.mark.parametrize("native, sub", [(["host"], "slow.off"), (["esp32p4"], "slow.missing")])
+def test_running_slowly_names_the_switch_that_is_off(tmp_path, native, sub):
+    """A cart on the interpreter says what the person can do: its native
+    module is here and Settings' switch for it is off, or there is none."""
+    with open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json"), encoding="utf-8") as f:
+        said = json.load(f)["strings"]
+    ws = _ws(tmp_path)
+    try:
+        next(c for c in ws.carts.all if c["title"] == "Dual C")["native"] = native
+        make = ws.runtimes["wasm"]
+
+        def slow(ns, src):
+            run = make(ns, src)
+            run.interp, run.interp_cause = True, "missing"
+            return run
+
+        ws.runtimes["wasm"] = slow
+        assert _frame(ws, "Dual C")[0] == "WasmRun"
+        assert ws.notice_up[:2] == ("Running slowly", said[sub])
+    finally:
+        ws.spine.exit()
+
+
 def test_settings_switch_runs_the_native_module_and_remembers(tmp_path):
     """On a console that does not confine a native module (the host's chip, as
     an S3's), App permissions carries the cart's switch, off; turning it on
@@ -382,8 +406,8 @@ def test_settings_switch_runs_the_native_module_and_remembers(tmp_path):
         import perms_ui
         rows = {}
         for r in perms_ui.s.grants:           # the page's model: a row per switch
-            rows[r.app] = rows.get(r.app, ()) + ((r.perm, r.line),)
-        assert rows["Dual C"] == (("native", app_perms.NATIVE_LINE),)
+            rows[r.app] = rows.get(r.app, ()) + ((r.perm, r.line, r.note),)
+        assert rows["Dual C"] == (("native", "Native code in Dual C", app_perms.NATIVE_NOTE),)
         sid = aid + " native" + "/on"           # the switch on that row
         x, y, w, h = sl._sub.box(sid)
         for down in (True, False):
@@ -465,4 +489,28 @@ def test_a_native_wallpaper_is_scaled_from_its_own_memory(tmp_path, monkeypatch)
         assert len(set(memoryview(new._buf).cast("H"))) > 16
     finally:
         ws.look.select_wallpaper(None, persist=False)   # its game's thread ends here
+        ws.spine.exit()
+
+
+def test_a_cart_with_no_room_names_the_switch_before_the_memory(tmp_path, monkeypatch):
+    """A cart too big for the interpreter's memory whose native module is
+    here and switched off (Retro on an S3): the switch comes first, and the
+    stop card's button opens the page it is on."""
+    from runtime import moy_wasm
+    ws = _ws(tmp_path)
+    try:
+        cart = next(c for c in ws.carts.all if c["title"] == "Dual C")
+        cart["native"] = ["host"]
+        monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 1024)
+        ws.open(cart)
+        said = ws.run.player.notice
+        assert said.startswith("Turn on its native code in Settings, then try again. Dual C needs "), said
+        assert ws.pause.stopped and ws.pause.rows[:2] == ("Open Settings", "Home")
+        ws.pause.choose(0)
+        assert ws.settings_layer.page == "permissions"
+        cart["native"] = ["esp32p4"]
+        ws.open(cart)
+        assert ws.run.player.notice.startswith("Dual C needs "), ws.run.player.notice
+        assert "Open Settings" not in ws.pause.rows
+    finally:
         ws.spine.exit()

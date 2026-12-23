@@ -107,7 +107,7 @@ ELF_H = os.path.join(ROOT, "native", "moy_elf", "moy_elf.h")
 CHIPS = {
     "esp32s3": {"tools": "xtensa-esp-elf", "prefix": "xtensa-esp32s3-elf-",
                 "opt": "-O2", "lto": True,
-                "flags": ["-mlongcalls"], "link": ["-Wl,--no-keep-memory"],
+                "flags": ["-mlongcalls"], "link": ["-Wl,--no-keep-memory", "-Wl,-q"],
                 "strip": [".xt.lit", ".xt.prop", ".xtensa.info"], "libm": False,
                 "bare_libgcc": True, "xip": "or relocated", "xip_min": 0x10000},
     # A P4 module runs in place too (tools/elf_xip.py, native/moy_elf/README.md,
@@ -458,7 +458,21 @@ def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, car
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     _run(cmd + ["-o", out])
     if "xip_min" in CHIPS[chip]:
-        xtensa_xip(cmd, chip, out)
+        from tools import elf_xip
+        pad = out + ".pad.o"
+        try:
+            reach = before_rodata(out)
+            if reach:
+                cmd.insert(1, rodata_pad(chip, pad, reach))
+                _run(cmd + ["-o", out])
+                if before_rodata(out):
+                    raise ToolError("%s: an address formed before its constants falls in its code"
+                                    % os.path.basename(out))
+            xtensa_xip(cmd, chip, out)
+        finally:
+            if os.path.exists(pad):
+                os.unlink(pad)
+        elf_xip.plain(out, _tool(chip, "objcopy"))
     elif CHIPS[chip].get("xip") and relocated and CHIPS[chip]["xip"] is not True:
         from tools import elf_xip
         elf_xip.plain(out, _tool(chip, "objcopy"))
@@ -471,6 +485,37 @@ def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, car
                 raise ToolError("%s: %s" % (os.path.basename(out), e))
             elf_xip.plain(out, _tool(chip, "objcopy"))
     return finish(out, chip, signed=signed, sign_with=sign_with)
+
+
+def before_rodata(path):
+    """How far below `.rodata` the S3 module `path` (linked with -q) names an
+    address for a constant, 0 for never. A compiler forms such an address for
+    a table it reads from a later entry (&tab[-1] of a loop that counts from
+    1), and there it is the end of the code, which a console holds elsewhere
+    and reads over another bus."""
+    from tools import elf_xip
+    with open(path, "rb") as f:
+        e = elf_xip.Elf(f.read())
+    ro = e.section(".rodata")
+    if ro is None:
+        return 0
+    reach = 0
+    for sec, _name, rel, syms in e.relas():
+        if sec[2] & 2 and sec[1] != 8:                  # allocated, and in the file
+            for off, typ, sym, _add in rel:
+                shndx = syms[sym][2]
+                if elf_xip.XT_R.get(typ) == "32" and shndx < len(e.sh) and e.sh[shndx] == ro:
+                    reach = max(reach, ro[3] - e.word(off))
+    return reach
+
+
+def rodata_pad(chip, obj, reach):
+    """`obj`, which a link takes first so `.rodata` starts with `reach` bytes
+    that no address of a constant falls below."""
+    c = ("__attribute__((section(\".rodata\"), used, aligned(16))) "
+         "const char moy_rodata_pad[%d] = {0};\n" % ((reach + 15) & ~15))
+    subprocess.run([toolchain(chip)[0], "-c", "-x", "c", "-", "-o", obj], input=c.encode(), check=True)
+    return obj
 
 
 def xtensa_xip(cmd, chip, out):

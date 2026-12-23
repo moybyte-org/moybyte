@@ -16,6 +16,11 @@ says it holds it. Its START names the file by its hash's first bytes, and a
 guest without those bytes does not launch, so the match ends rather than
 playing two games.
 
+The lobby says the number of the module that plays the file too
+(`cart_modules`, `match`): a guest whose own module for that file states
+another, or only one of the two states any, leaves the lobby with the
+reason, before it looks for the file or is sent it.
+
 A disc's sheet (`.cue`) is its tracks too (`parts`): the lobby names the
 sheet, and its size and hash are those of the sheet and every track file it
 names beside it, in its order, so two consoles never start on different
@@ -213,11 +218,11 @@ class LobbyFile:
         size = _op(ws, lambda: _size(path)) if item else None
         h = _op(ws, lambda: digest(path)) if size else None
         if h is None:
-            m.lobby_file(None, 0, None)
+            m.lobby_file(None, 0, None, 0)
             return False
         self.path, self.hash = path, h
         self.parts = _op(ws, lambda: parts(path))
-        m.lobby_file(item, size, h)
+        m.lobby_file(item, size, h, (cart or {}).get("match") or 0)
         return True
 
     def launch_path(self, h):
@@ -256,6 +261,24 @@ class LobbyFile:
         else:
             self.beam_at = self.link._ticks_ms()
 
+    @staticmethod
+    def _module(ws, title, item):
+        """The number of this console's module that plays the lobby's file
+        `item`: 0 where its cart states none, or has none for it."""
+        import cart_modules
+        import intents
+        from players import cart_titled
+        run = cart_modules.run_of(cart_titled(ws, title)[1], intents.mime_of(item), item)
+        return (run or {}).get("match") or 0
+
+    def _leave(self, ws, why=""):
+        """The guest leaves the lobby, its screen saying `why`."""
+        ps = getattr(ws, "play_sheet", None)
+        if ps is not None and ps.open:
+            ps.cancel(why)
+        else:
+            self.link.lobby_leave(ws)
+
     def _guest(self, ws, lob, beam):
         m = self.link._m
         want = (lob.file, lob.file_size, bytes(lob.file_hash))
@@ -266,6 +289,10 @@ class LobbyFile:
             # A file named (or named again): this console's copy looked for.
             self.checked = want
             self.path, self.hash, self.sheet = None, None, None
+            title = m.cart
+            if self._module(ws, title, lob.file) != lob.file_module:
+                self._leave(ws, "Both consoles need the same version of %s" % title)
+                return
             root = files_root(ws.carts_root) if getattr(ws, "carts_root", None) else None
             got = None
             if root is not None and ok_item(lob.file):
@@ -294,11 +321,7 @@ class LobbyFile:
             self.beaming = False
             self.beam_at = self.link._ticks_ms()
             if item is False:               # its person said no: the lobby left
-                ps = getattr(ws, "play_sheet", None)
-                if ps is not None and ps.open:
-                    ps.cancel()
-                else:
-                    self.link.lobby_leave(ws)
+                self._leave(ws)
                 return
             if item is None:
                 return

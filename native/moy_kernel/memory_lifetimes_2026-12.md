@@ -311,5 +311,6 @@ once with `tools/perf_accept.py` and its reason. #456 carries the checklist.
   retry.
 - **3a.** The snapshot and pad faces, if phase 2 leaves them as residue sites.
   **3b.** The WAMR fork's hook books its blocks (`make vendor-wamr`).
-- **4. The gc heap** (section 7), on `runtime/`, gated by the P4s' `end heap
-  gc largest`.
+- **4. The gc heap** (section 7), on `runtime/`, gated by
+  `tests/test_lasting_state.py`; the P4s' `end heap gc largest` is a record,
+  not a gate (`tools/perf_pass.py`, THE GC HEAP'S LONGEST RUN).

@@ -158,6 +158,7 @@ int moy_lockstep_begin(moy_match_t *m, int index, uint32_t seed, uint8_t session
     s->frame_seed = seed;
     s->hist = MOY_LOCKSTEP_HASH0;
     s->world_f = -1;
+    s->told_f = -1;
     s->ck_last = -1;
     s->peer_ck_f = -1;
     s->peer_ck_cmp = -1;
@@ -358,6 +359,16 @@ void moy_lockstep_world(moy_match_t *m, int32_t frame, uint32_t digest) {
     }
 }
 
+bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest) {
+    moy_lockstep_t *s = &m->s;
+    if (!s->live || ticks <= 0 || ticks > s->frame) {
+        return false;
+    }
+    s->told_f = ticks;
+    s->told_d = digest;
+    return true;
+}
+
 // One checkpoint against another: the first disagreement is the match's
 // desync, said once.
 static void compare(moy_match_t *m, int32_t f, uint32_t in_a, uint32_t w_a, uint32_t in_b,
@@ -399,7 +410,7 @@ static void checkpoint(moy_match_t *m) {
     unsigned i = (unsigned)(f / MOY_MATCH_CHECK_EVERY) % MOY_MATCH_CHECKS;
     s->ck_f[i] = f;
     s->ck_in[i] = s->hist;
-    s->ck_w[i] = s->world_f == f ? s->world_d : 0u;
+    s->ck_w[i] = s->told_f == f - MOY_MATCH_TOLD_LAG ? s->told_d : s->world_f == f ? s->world_d : 0u;
     s->ck_last = f;
     check_peer(m);
 }
@@ -1057,8 +1068,8 @@ static void send_roster(moy_match_t *m) {
         return;
     }
     // [.., count, flags, guest mac (6), name length, name, file length,
-    // file, file size (4), file hash (FILE_HASH)]
-    uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH];
+    // file, file size (4), file hash (FILE_HASH), its module's number (4)]
+    uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH + 4];
     _Static_assert(sizeof(r) <= MOY_MATCH_FRAME, "a ROSTER is one frame");
     r[0] = MOY_MATCH_PROTO;
     r[1] = MOY_MATCH_T_LOBBY;
@@ -1087,6 +1098,8 @@ static void send_roster(moy_match_t *m) {
     at += 4;
     memcpy(r + at, m->lobby.file_hash, MOY_MATCH_FILE_HASH);
     at += MOY_MATCH_FILE_HASH;
+    put32(r + at, m->lobby.file_module);
+    at += 4;
     broadcast(m, r, at);
 }
 
@@ -1252,13 +1265,15 @@ void moy_match_lobby_ready(moy_match_t *m, bool ready) {
     }
 }
 
-void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash) {
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash,
+                          uint32_t module) {
     if (m->lobby.role != MOY_LOBBY_HOST) {
         return;
     }
     size_t fl = file != NULL ? strlen(file) : 0u;
     copy_str(m->lobby.file, sizeof(m->lobby.file), file, fl > MOY_MATCH_FILE ? MOY_MATCH_FILE : fl);
     m->lobby.file_size = fl ? size : 0u;
+    m->lobby.file_module = fl ? module : 0u;
     memset(m->lobby.file_hash, 0, MOY_MATCH_FILE_HASH);
     if (fl && hash != NULL) {
         memcpy(m->lobby.file_hash, hash, MOY_MATCH_FILE_HASH);
@@ -1825,6 +1840,7 @@ static void roster_file(moy_match_t *m, const uint8_t *msg, size_t n) {
     if (at >= n || at + 1u + fl + 4u + MOY_MATCH_FILE_HASH > n || fl > MOY_MATCH_FILE) {
         m->lobby.file[0] = 0;
         m->lobby.file_size = 0;
+        m->lobby.file_module = 0;
         memset(m->lobby.file_hash, 0, MOY_MATCH_FILE_HASH);
         return;
     }
@@ -1833,6 +1849,8 @@ static void roster_file(moy_match_t *m, const uint8_t *msg, size_t n) {
     at += fl;
     m->lobby.file_size = get32(msg + at);
     memcpy(m->lobby.file_hash, msg + at + 4, MOY_MATCH_FILE_HASH);
+    at += 4u + MOY_MATCH_FILE_HASH;
+    m->lobby.file_module = at + 4u <= n ? get32(msg + at) : 0u;
 }
 
 static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n,

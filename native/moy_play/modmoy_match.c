@@ -13,7 +13,7 @@
 //   port_drops(port), port_sent(port), port_refused(port), port_waiting(port)
 //   -> n|-1, ports_open() -> n, port_gather(port, on) -> 0|code,
 //   channel_note(now) -> (kind, name, ch)|None,
-//   lobby_file(file, size, hash), lobby_has(has),
+//   lobby_file(file, size, hash, module), lobby_has(has),
 //   action() -> (kind, title, why, file hash)|None, dispatch(mac, msg, now), peers(),
 //   candidate(cart, now), begin(index, seed, session, cfg), close(),
 //   pending(now), due(now), advance(held[, now]) -> 1|0|-1, resend(),
@@ -145,10 +145,11 @@ static mp_obj_t mt_lobby_file(size_t n, const mp_obj_t *a) {
         memcpy(h, hb.buf, hb.len < sizeof(h) ? hb.len : sizeof(h));
     }
     moy_match_lobby_file(M(a[0]), a[1] == mp_const_none ? NULL : mp_obj_str_get_str(a[1]),
-                         (uint32_t)mp_obj_get_int_truncated(a[2]), h);
+                         (uint32_t)mp_obj_get_int_truncated(a[2]), h,
+                         (uint32_t)mp_obj_get_int_truncated(a[4]));
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_file_obj, 4, 4, mt_lobby_file);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_file_obj, 5, 5, mt_lobby_file);
 
 static mp_obj_t mt_lobby_has(mp_obj_t self, mp_obj_t has) {
     moy_match_lobby_has(M(self), mp_obj_is_true(has));
@@ -188,7 +189,7 @@ static mp_obj_t mt_lobby_info(mp_obj_t self) {
     if (l->role == MOY_LOBBY_NONE) {
         return mp_const_none;
     }
-    mp_obj_t t[20] = {
+    mp_obj_t t[21] = {
         MP_OBJ_NEW_SMALL_INT(l->role), mp_obj_new_int_from_uint(l->id),
         mp_obj_new_bytes(l->host_mac, 6), mp_obj_new_bytes(l->guest_mac, 6),
         mp_obj_new_bool(l->has_guest), mp_obj_new_bool(l->guest_ready),
@@ -198,9 +199,9 @@ static mp_obj_t mt_lobby_info(mp_obj_t self) {
         mp_obj_new_int_from_uint(l->cart_version), MP_OBJ_NEW_SMALL_INT(l->host_ch),
         str_of(l->file), mp_obj_new_int_from_uint(l->file_size),
         mp_obj_new_bytes(l->file_hash, MOY_MATCH_FILE_HASH), mp_obj_new_bool(l->file_has),
-        mp_obj_new_bool(l->file_want),
+        mp_obj_new_bool(l->file_want), mp_obj_new_int_from_uint(l->file_module),
     };
-    return mp_obj_new_tuple(20, t);
+    return mp_obj_new_tuple(21, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_info_obj, mt_lobby_info);
 
@@ -568,6 +569,12 @@ static mp_obj_t mt_world(mp_obj_t self, mp_obj_t data) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_world_obj, mt_world);
 
+static mp_obj_t mt_told(mp_obj_t self, mp_obj_t ticks, mp_obj_t digest) {
+    return mp_obj_new_bool(moy_lockstep_told(M(self), mp_obj_get_int(ticks),
+                                             (uint32_t)mp_obj_get_int_truncated(digest)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mt_told_obj, mt_told);
+
 static mp_obj_t mt_tps(mp_obj_t self, mp_obj_t now) {
     return mp_obj_new_int_from_uint(moy_lockstep_tps(M(self), now_of(now)));
 }
@@ -706,6 +713,7 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_gate), MP_ROM_PTR(&mt_gate_obj) },
     { MP_ROM_QSTR(MP_QSTR_ms), MP_ROM_PTR(&mt_ms_obj) },
     { MP_ROM_QSTR(MP_QSTR_world), MP_ROM_PTR(&mt_world_obj) },
+    { MP_ROM_QSTR(MP_QSTR_told), MP_ROM_PTR(&mt_told_obj) },
     { MP_ROM_QSTR(MP_QSTR_expand), MP_ROM_PTR(&mt_expand_obj) },
     { MP_ROM_QSTR(MP_QSTR_beam_send), MP_ROM_PTR(&mt_beam_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_beam_room), MP_ROM_PTR(&mt_beam_room_obj) },

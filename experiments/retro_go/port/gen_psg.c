@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Partly clownmdemu's, Copyright Clownacy.
+//
 // The Mega Drive's PSG: clownmdemu's psg.c, compiled here, and a way of
 // making its samples (PSG_Update) a level at a time, to the same samples and
 // leaving the chip the same.

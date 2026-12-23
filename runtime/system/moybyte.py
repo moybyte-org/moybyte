@@ -373,6 +373,7 @@ class Wakes:
         self.lobby = None           # fn() -> open the fullscreen OS multiplayer lobby
         self.menu = None            # fn(pid, index, label) -> a row of the run's
                                     # own on the pause card (`menuitem`)
+        self.digest = None          # fn(pid, ticks, digest) -> `match_digest`
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
         self._rbuf = None
@@ -992,6 +993,15 @@ def menuitem(index, label=None):
     or a process with no run."""
     fn = WAKES.menu
     return 1 if (fn is not None and fn(_pid(), index, label)) else 0
+
+
+def match_digest(ticks, digest):
+    """The world of the calling run's match, in a word, as `ticks` of its
+    ticks left it (`digest`, 0 none): the two consoles compare what each said
+    for the 28th of every 32 ticks, and one that differs is said on both, Out
+    of sync (docs/netplay_v1.md section 2). 1 where a match took it."""
+    fn = WAKES.digest
+    return 1 if (fn is not None and fn(_pid(), ticks, digest)) else 0
 
 
 def _keys(verb, name, peer=None):

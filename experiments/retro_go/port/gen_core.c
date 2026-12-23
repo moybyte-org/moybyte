@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Partly clownmdemu's, Copyright Clownacy.
+//
 // clownmdemu's files that call its VDP's drawing, its FM chip and its Z80,
 // compiled here with those calls renamed, so they come to the frontend first
 // (gen.c): a line that is not shown is not drawn, and a --prof build times

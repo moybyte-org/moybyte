@@ -5,7 +5,7 @@ list on the ROM picked, and Quit there leaves the cart.
 
     python3 experiments/retro_go/build.py library gbc
     python3 experiments/retro_go/leave_check.py [--out DIR]
-    python3 experiments/retro_go/build.py gbc --chip wasm
+    python3 experiments/retro_go/build.py library gbc --chip wasm
     python3 experiments/retro_go/leave_check.py --wasm
     python3 experiments/retro_go/leave_check.py --roms arm.gba,ucity-advance.gba
     python3 experiments/retro_go/leave_check.py --roms arm.gba,dragons-castle.md
@@ -68,7 +68,7 @@ def main():
         for f in os.listdir(dst):
             if f.endswith(".elf"):
                 os.remove(os.path.join(dst, f))
-        for m in man["moybyte"]["modules"].values():
+        for m in [man["moybyte"], *man["moybyte"]["modules"].values()]:
             m["native"] = [c for c in m["native"] if c != "host"]
             m.pop("wasm", None)         # the host stands in for the browser
         with open(os.path.join(dst, "manifest.json"), "w") as f:

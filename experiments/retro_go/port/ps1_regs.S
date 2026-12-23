@@ -1,4 +1,7 @@
-/* The PS1's registers with the memory the RV32 recompiler takes on both
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * From pcsx-esp32's main/cpu0_stack.S, Copyright (C) 2026 Midworld Kim.
+ *
+ * The PS1's registers with the memory the RV32 recompiler takes on both
  * sides of them (rv32rec.h, RV32REC_SLOTS and RV32REC_KNOWN_AT), which the
  * core's own firmware lays out in main/cpu0_stack.S: generated code runs with
  * sp RV32REC_SLOTS below psxRegs, pushes into RV32REC_LOW bytes under that,

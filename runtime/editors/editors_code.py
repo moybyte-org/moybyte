@@ -7,6 +7,7 @@ lines, caret, selection and view, its runs of typing and their undo, the
 same on the Code tab, an editor handle and a UI tree app's `ui.doc`."""
 
 from moy_uitree import Doc as CodeEditor
+from ticks import whole_ms
 
 
 class TextMouse:
@@ -40,6 +41,7 @@ class TextMouse:
         self.latched = False
         self._moved = False
         self._acc = 0               # milli-rows not yet scrolled
+        self._us = [0]              # microseconds not yet in them (whole_ms)
 
     # -- the left button -------------------------------------------------------
 
@@ -124,7 +126,7 @@ class TextMouse:
         v = past * self.SPEED * 1000 // lh
         if v > self.MAX * 1000:
             v = self.MAX * 1000
-        self._acc += v * int(dt * 1000) // 1000
+        self._acc += v * whole_ms(dt, self._us) // 1000
         rows = self._acc // 1000
         if not rows:
             return 0

@@ -181,6 +181,7 @@ class CartManager:
             # nothing (what this did before #209 landing C) let slim()'s bake
             # hit the STALE entry and make it permanent.
             ws.covers.invalidate(paths)
+            _perms().forget_signed(paths)  # a changed folder's native modules are read again
             self.slim(paths)               # #66: bake the new entries' icons, mark them lazy
             ws.launcher.set_items(ws.home.launcher_view_items())   # #105: keep an active filter
             if ws.projects_grid is not None:

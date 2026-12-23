@@ -13,7 +13,15 @@
 // last picked, which the pmem cell PICK_CELL names by its name's hash.
 #include <string.h>
 
+#ifdef __wasm__
 #include "moybyte/app.h"
+#define open_with(item) moybyte_open_with(item, strlen(item), 0)
+#define open_lobby moybyte_lobby
+#else
+#include "moybyte/os.h"                 // a native module's: the OS table's rows
+#define open_with(item) moy_open_with(item, 0)
+#define open_lobby moy_lobby
+#endif
 #include "moybyte/cart.h"
 #include "moy_rg.h"
 
@@ -124,7 +132,7 @@ MOY_EXPORT("_update") void update(float dt) {
         if (!multi) {
             multi = 1;
         } else {
-            moybyte_lobby();
+            open_lobby();
         }
         if (count == 0) scan();
         return;
@@ -134,7 +142,7 @@ MOY_EXPORT("_update") void update(float dt) {
     strcat(item, names[sel - 1]);
     if (multi) moy_pmem(LOBBY_CELL, 1, 1);
     moy_pmem(PICK_CELL, name_hash(names[sel - 1]), 1);
-    opening = moybyte_open_with(item, strlen(item), 0) > 0;
+    opening = open_with(item) > 0;
     if (!opening && multi) moy_pmem(LOBBY_CELL, 0, 1);
 }
 

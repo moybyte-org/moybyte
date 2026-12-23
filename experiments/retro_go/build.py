@@ -1,5 +1,5 @@
-"""Build the Retro-Go cart, retro_go.moy: its library (main.wasm) and a
-module for each core, native per chip or wasm.
+"""Build the Retro-Go cart, retro_go.moy: its library and a module for each
+core, native per chip or wasm.
 
     python3 experiments/retro_go/build.py [library|gbc|nes ...] [--chip host|esp32s3|esp32p4|wasm]
 
@@ -11,7 +11,8 @@ tools/elf_cart.py links with the SDK's adapter; the wasm module is
 <core>.wasm, built by wasi-sdk's clang as a compiled cart's is
 (tools/wasm_cart.py) and then run through Binaryen's Asyncify, which the
 port's coroutines are made of (port/step_coro.c). The library, port/library.c,
-is wasm alone, and every chip runs it.
+is main.<chip>.elf the same way, and main.wasm for the browser and a console
+whose user keeps native code off (built with the host's).
 """
 
 import argparse
@@ -421,6 +422,12 @@ def strip(out):
         f.write(blob)
 
 
+def build_library_native(chip, out):
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           os.path.join(PORT, "library.c"), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    return subprocess.call(cmd, cwd=ROOT)
+
+
 def build_library(out):
     if clang(out, ["-Wl,--allow-undefined", os.path.join(PORT, "library.c")]) != 0:
         return 1
@@ -504,7 +511,11 @@ def main():
     names = args.names or ["library"] + sorted(CORES) + ["gba", "gen"]
     for name in names:
         if name == "library":
-            r = build_library(os.path.join(CART, "main.wasm"))
+            r = 0
+            if args.chip in ("host", "wasm"):
+                r = build_library(os.path.join(CART, "main.wasm"))
+            if args.chip != "wasm":
+                r = r or build_library_native(args.chip, os.path.join(CART, "main.%s.elf" % args.chip))
         elif name == "ps1":
             if not os.path.isdir(PCSX):
                 sys.exit("no pcsx-esp32: run fetch.sh first")

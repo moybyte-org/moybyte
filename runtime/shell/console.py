@@ -1289,6 +1289,7 @@ class Workstation:
         self.play_sheet = PlaySheet(self)    # #350: fullscreen OS Multiplayer Lobby
         _moybyte.WAKES.lobby = self.play_sheet.open_lobby
         _moybyte.WAKES.menu = self.procs.menu_item
+        _moybyte.WAKES.digest = self.procs.match_digest
         self.last_input_src = None
         self.same_screen_armed = None
         self._marks_held = False      # a modal turned the focus marks off

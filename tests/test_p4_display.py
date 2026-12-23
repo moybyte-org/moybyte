@@ -12,6 +12,7 @@ against the stubbed `moy_dsi`/`moy_ppa` below exactly as they do on glass.
 
 import contextlib
 import ctypes
+import gc
 import importlib.util
 import sys
 import types
@@ -1028,6 +1029,7 @@ def test_the_copy_of_the_game_is_one_buffer_and_goes_back_on_demand():
     copy takes the smaller one's place, and drop_scratch (a run's end, the
     canvas's release_fold) gives it back, made again by the next."""
     with rotated() as (mod, comp, dsi, ppa, lit):
+        gc.collect()                    # an earlier test's buffers, or their end is counted here
         rows0 = len(glass_binding.rows())
         converge(comp)
         game(comp)
@@ -1362,6 +1364,42 @@ def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
         assert painted == [1] and len(ppa.direct) == 2, "over the game: the whole buffer"
 
 
+def test_a_frames_second_game_leaves_the_first_on_the_glass():
+    """Two game windows: the compositor holds one marked game, so marking the
+    front's lands the one behind first and notes its rect beside it. Apart,
+    the frame stays quiet, the front direct. Over it, each lands under what
+    its window draws next, and the frame rotates whole."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        game(comp)
+        step(comp)
+        game(comp)
+        step(comp)                                     # converged: direct
+        order = []
+
+        def mark(name, ox, oy):
+            comp.mark_game(GAME, 320, 240, ox, oy, 1, lambda: order.append(name),
+                           lambda: True, True)
+
+        fulls = comp.rotate_stats()[0]
+        mark("back", 800, 50)
+        mark("front", 100, 50)
+        assert order == ["back"], "the one behind lands as the next is marked"
+        comp.flush()
+        assert order == ["back"] and len(ppa.direct) == 2, "the front stays direct"
+        assert (800, 50, 320, 240) in [r[4:8] for r in ppa.rotates if r[8] == 90]
+        assert comp.rotate_stats()[0] == fulls
+        comp.present_pending()
+        del order[:]
+        mark("back", 300, 100)                         # under the front's window
+        comp.disarm_scale_fold()
+        mark("front", 100, 50)
+        comp.disarm_scale_fold()
+        assert order == ["back", "front"], "each in turn, before its chrome"
+        comp.flush()
+        assert order == ["back", "front"] and comp.rotate_stats()[0] == fulls + 1
+
+
 def test_damage_is_clipped_and_an_empty_rect_is_nothing():
     with rotated() as (mod, comp, dsi, ppa, lit):
         step(comp)
@@ -1683,6 +1721,22 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
     assert flat._stamp_pending == (buf, 1280, 800, 900, -30, WIN, 512, 480,
                                    0, 30, 380, 450)
     assert verb(cv4, Layer(), 1280, 0) is False, "nothing of it on the glass"
+
+
+@pytest.mark.parametrize("rotated, freed", [(False, 1), (True, 0)])
+def test_a_runs_end_gives_the_copy_engine_back_where_the_desk_does_not_copy(rotated, freed):
+    """`moy_ppa.copy_release`: only a game's frames use the engine on a flat
+    P4; on a rotated one every desk frame's bands do."""
+    spec = importlib.util.spec_from_file_location("p4_canvas_under_test",
+                                                  DEVICE / "p4_canvas.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    calls = []
+    ppa = types.SimpleNamespace(copy_release=lambda: calls.append(1))
+    cv = types.SimpleNamespace(_ppa=ppa, _comp=types.SimpleNamespace(rotated=rotated),
+                               _view_crop=None, _snap_scratch=None, _view_scratch=None)
+    mod.P4SystemCanvas.release_fold(cv)
+    assert calls == [1] * freed
 
 
 def test_only_the_cpu_painted_destination_gets_the_cache_writeback():
@@ -2348,6 +2402,38 @@ def test_the_rotated_paint_route_composites_the_snapshot_blocking():
             ("snap_wait",),
             ("blit_scale", cv._buf, 1280, 800, 160, 50, ("kept", 24, 2 * 320 * 240),
              320, 240, 2, 0, 0, 320, 240)]
+
+
+@pytest.mark.parametrize("told", ["console", "window"])
+def test_what_the_console_paints_over_a_rotated_frame_shows_over_it(told):
+    """A frame the console paints over -- the pause card and its wash over a
+    native game -- lands in the paint buffer at its composite, under what
+    follows, and the flush composites nothing over that: the windowed WM
+    passes defer=False, the console's own overlays say so afterwards
+    (`disarm_scale_fold`). The canvas's half is tests/test_rotated_canvas.py."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        fp = FramePpa()
+        P, cv = _frame_canvas(comp, fp, 1280, 800)
+        cv._buf = comp.framebuffer()
+        cv._gates_unchanged = lambda: False           # the card drew
+        cf = FrameStub()
+        view = memoryview(bytearray(2 * 320 * 240))
+        if told == "window":
+            assert cv.present_frame(cf, view, FGC, 160, 50, 2, None, False) is True
+        else:
+            assert cv.present_frame(cf, view, FGC, 160, 50, 2) is True
+            assert not any(c[0].startswith("blit") for c in fp.calls), "the flush's to place"
+            comp.disarm_scale_fold()
+        assert fp.calls[-2:] == [
+            ("snap_wait",),
+            ("blit_scale", cv._buf, 1280, 800, 160, 50, ("kept", 24, 2 * 320 * 240),
+             320, 240, 2, 0, 0, 320, 240)], "the game is not under the card yet"
+        assert cf.presented_with is not None
+        n, direct = len(fp.calls), len(ppa.direct)
+        comp.flush()                                  # the card is painted by now
+        assert len(fp.calls) == n, "the game was composited over the card"
+        assert len(ppa.direct) == direct, "the game alone was sent to the glass"
 
 
 def test_the_frame_snapshot_fences_before_it_reuses_the_scratch():

@@ -443,12 +443,35 @@ static int esp_elf_load_section(esp_elf_t *elf, const elf_source_t *src,
         return -ENOMEM;
     }
 
+    /* The data sections keep the spacing they were linked at, on each side of
+     * .text: a relocation names an address and not its section, and a compiler
+     * forms addresses outside the object they are for (&tab[-1] of a loop that
+     * counts from 1, &tab[N] of its end), which may be the next section's or
+     * no section's. */
     uint64_t data_size = 0;
-    for (size_t j = 0; j < sizeof(data_sections) / sizeof(data_sections[0]); j++) {
-        uint32_t i = data_sections[j];
-        if (elf->sec[i].size) {
-            data_size += elf->sec[i].size;
-            data_size += sec_align[i] - 1;
+    uint32_t run_align[2] = {1, 1};
+    for (int run = 0; run < 2; run++) {
+        uint64_t lo = UINT64_MAX;
+        uint64_t hi = 0;
+        for (size_t j = 0; j < sizeof(data_sections) / sizeof(data_sections[0]); j++) {
+            const esp_elf_sec_t *sec = &elf->sec[data_sections[j]];
+            if (!sec->size || (sec->v_addr > elf->sec[ELF_SEC_TEXT].v_addr) != run) {
+                continue;
+            }
+            lo = sec->v_addr < lo ? sec->v_addr : lo;
+            hi = (uint64_t)sec->v_addr + sec->size > hi ? (uint64_t)sec->v_addr + sec->size : hi;
+            if (sec_align[data_sections[j]] > run_align[run]) {
+                run_align[run] = sec_align[data_sections[j]];
+            }
+        }
+        if (hi > UINT32_MAX) {
+            hi = 0;
+            data_size = UINT64_MAX;
+        }
+        elf->data_run[run].v_addr = hi ? (uint32_t)lo : 0;
+        elf->data_run[run].size = hi ? (uint32_t)(hi - lo) : 0;
+        if (hi) {
+            data_size += hi - lo + run_align[run] - 1;
         }
     }
     if (data_size > UINT32_MAX) {
@@ -521,38 +544,29 @@ static int esp_elf_load_section(esp_elf_t *elf, const elf_source_t *src,
      */
 
     if (size) {
-        uint8_t *pdata = elf->pdata;
-        uint32_t remaining = size;
-        memset(pdata, 0, size);
+        uintptr_t at = (uintptr_t)elf->pdata;
+        memset(elf->pdata, 0, size);
+        for (int run = 0; run < 2; run++) {
+            at += (elf->data_run[run].v_addr - at) & (run_align[run] - 1);
+            elf->data_run[run].addr = at;
+            at += elf->data_run[run].size;
+        }
 
         for (size_t i = 0; i < sizeof(data_sections) / sizeof(data_sections[0]); i++) {
             uint32_t sec = data_sections[i];
-            uint32_t sec_size = elf->sec[sec].size;
-            if (!sec_size) {
+            if (!elf->sec[sec].size) {
                 continue;
             }
-
-            uint32_t padding = (uint32_t)(-(uintptr_t)pdata) & (sec_align[sec] - 1);
-            if (padding > remaining || sec_size > remaining - padding) {
-                ESP_LOGE(TAG, "Section %" PRIu32 " exceeds allocated data buffer", sec);
-                esp_elf_free(elf->pdata);
-                esp_elf_free(elf->ptext);
-                elf->pdata = NULL;
-                elf->ptext = NULL;
-                return -EOVERFLOW;
-            }
-
-            pdata += padding;
-            remaining -= padding;
-            elf->sec[sec].addr = (uintptr_t)pdata;
+            int run = elf->sec[sec].v_addr > elf->sec[ELF_SEC_TEXT].v_addr;
+            elf->sec[sec].addr = elf->data_run[run].addr
+                                 + (elf->sec[sec].v_addr - elf->data_run[run].v_addr);
             if (sec != ELF_SEC_BSS) {
-                ret = elf_source_read(src, elf->sec[sec].offset, pdata, sec_size);
+                ret = elf_source_read(src, elf->sec[sec].offset, (void *)elf->sec[sec].addr,
+                                      elf->sec[sec].size);
                 if (ret) {
                     goto err_free_text_data;
                 }
             }
-            pdata += sec_size;
-            remaining -= sec_size;
         }
     }
 
@@ -769,11 +783,20 @@ uintptr_t esp_elf_map_sym(esp_elf_t *elf, uintptr_t sym)
         return 0;
     }
 #if CONFIG_ELF_LOADER_BUS_ADDRESS_MIRROR
-    for (int i = 0; i < ELF_SECS; i++) {
-        if (elf->sec[i].addr && sym >= elf->sec[i].v_addr &&
-                sym - elf->sec[i].v_addr < elf->sec[i].size) {
-            return sym - elf->sec[i].v_addr + elf->sec[i].addr;
-        }
+    /* .text, else the run of data on the address's side of it, from .text's
+     * end to one past the run's: a gap below the first section is where an
+     * address before its first table lies, and the literal pool (.got.loc),
+     * which moved with .text, is named by nothing but its own loads, so an
+     * address there is the end of the .rodata below it. */
+    const esp_elf_sec_t *text = &elf->sec[ELF_SEC_TEXT];
+    if (text->addr && sym >= text->v_addr && sym - text->v_addr < text->size) {
+        return sym - text->v_addr + text->addr;
+    }
+    const int above = sym > text->v_addr;
+    const uint32_t lo = elf->data_run[above].v_addr;
+    if (elf->data_run[above].size && (above || sym >= lo) &&
+            (sym < lo || sym - lo <= elf->data_run[above].size)) {
+        return elf->data_run[above].addr + sym - lo;
     }
 #else
     if (elf->psegment && sym >= elf->svaddr &&

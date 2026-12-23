@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Partly clownmdemu's, Copyright Clownacy.
+//
 // The Mega Drive's FM chip: clownmdemu's fm-operator.c, compiled here, and a
 // way of making its samples (FM_OutputSamples) many at a time, to the same
 // samples and leaving the chip the same, for the second chip (gen_beside.c).

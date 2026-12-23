@@ -6,11 +6,14 @@ is left by each door there is, and the change is in the file before the next
 cart opens and in the same game opened again. The cart is
 tests/fixtures/retro/keeper.c with the port's own save and pause row,
 built as the host's native module; experiments/retro_go/save_check.py plays
-the same over the emulators.
+the same over the emulators. A wasm module, a browser's, hears of no end
+but its own quit, so what it has to be is quick: a change a third of a second
+old is in the file whatever comes next.
 """
 
 import json
 import os
+import subprocess
 
 import pytest
 
@@ -37,7 +40,27 @@ def module(tmp_path_factory):
                                  signed=False, cart=True)
 
 
+@pytest.fixture(scope="module")
+def wasm(tmp_path_factory):
+    from runtime import moy_wasm
+    from tools import jet_cart
+    sdk = jet_cart.wasi_sdk()
+    if sdk is None or not moy_wasm.available():
+        pytest.skip("no wasi-sdk, or no host wasm tier")
+    out = str(tmp_path_factory.mktemp("keeper_wasm") / "main.wasm")
+    subprocess.run(
+        [os.path.join(sdk, "bin", "clang"), "--target=wasm32-wasip1", "-mexec-model=reactor",
+         "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"), "-O2", "-w",
+         "-Wl,--initial-memory=262144", "-Wl,--max-memory=262144",
+         "-Wl,--export=__stack_pointer", "-I", os.path.join(ROOT, "sdk", "include"),
+         "-I", PORT, "-o", out] + SOURCES + [os.path.join(PORT, "moy_wasi.c")], check=True)
+    return out
+
+
 class _Console:
+    """A console with the cart on its shelf, `module` its host's native
+    module, or its wasm one, as a page's is."""
+
     def __init__(self, tmp_path, module, **kw):
         import app_perms
         import shutil
@@ -46,18 +69,20 @@ class _Console:
         host_app.moy_carts.ensure_dirs(str(root))
         cart = root / "keeper.moy"
         cart.mkdir()
-        shutil.copy(module, str(cart / "main.host.elf"))
+        self.tier = "WasmRun" if module.endswith(".wasm") else "ElfGame"
+        native = [] if self.tier == "WasmRun" else ["host"]
         man = {"format": "moy-3", "title": TITLE, "id": "local.keeper", "runtime": "wasm",
                "main": "main.wasm", "memory": 4, "canvas": "320x240", "input": ["buttons"],
                "writable": ["saves/"], "extensions": ["moybyte.app"],
-               "moybyte": {"type": "game", "native": ["host"], "permissions": [], "handles": [ROM],
-                           "modules": {"main": {"types": [ROM], "native": ["host"]}}}}
+               "moybyte": {"type": "game", "native": native, "permissions": [], "handles": [ROM],
+                           "modules": {"main": {"types": [ROM], "native": native}}}}
         (cart / "manifest.json").write_text(json.dumps(man))
         (cart / "main.wasm").write_bytes(b"\0asm\1\0\0\0")
+        shutil.copy(module, str(cart / os.path.basename(module)))
         self.kept = tmp_path / "apps" / "keeper"
         self.ws = ws = no_unlock_banner(host_app.build_workstation(str(root), **kw))
-        if "elf" not in ws.runtimes:
-            pytest.skip("no host native tier")
+        if ("elf" if native else "wasm") not in ws.runtimes:
+            pytest.skip("no host tier for the module")
         ws.consent.opt(app_perms.app_id(man), "full_access", True)
         quiesce(ws)
         for i in range(2):
@@ -90,7 +115,7 @@ class _Console:
         self.frames()
         c = self.ws.cart
         assert str(c.get("opened") or "").endswith("/Roms/rom%d.gb" % rom)
-        assert type(self.ws.run.player.lua).__name__ == "ElfGame"
+        assert type(self.ws.run.player.lua).__name__ == self.tier
         return self.ws.run.canvas.pix(0, 0)
 
     def on_library(self):
@@ -239,3 +264,34 @@ def test_another_cart_opened_beside_a_game_on_the_desk_keeps_the_save(desk):
     assert desk.saved() == 1
     desk.frames()
     _again(desk, 1)
+
+
+@pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart", "another ROM",
+                                 "a page that closes"])
+def test_a_wasm_game_saved_a_moment_ago_has_its_save(tmp_path, wasm, way):
+    """A person sees the game save, then leaves: by then a wasm module has
+    written it, for nothing tells it of an end (a page that closes tells no
+    one). Played on, it writes nothing more."""
+    c = _Console(tmp_path, wasm)
+    try:
+        ws = c.ws
+        c.library()
+        assert c.pick() == 0
+        c.key("a")
+        c.frames(18)                    # with the press's, a third of a second of a game's frames
+        if way == "a page that closes":
+            assert c.saved() == 1       # nothing after it runs
+            c.frames(60)
+            assert c.saved() == 1
+            return
+        if way == "another cart":
+            open_cart(ws, OTHER)
+        elif way == "another ROM":
+            assert I.INTENTS.open_with(I.SHELL, "Roms/rom1.gb")
+        else:
+            c.card(way)
+        assert c.saved() == 1
+        c.frames()
+        _again(c, 1)
+    finally:
+        c.end()

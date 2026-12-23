@@ -19,6 +19,11 @@
   "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
+    "native": [
+      "host",
+      "esp32s3",
+      "esp32p4"
+    ],
     "permissions": [
       "files:roms",
       "multiplayer"
@@ -49,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "212bb685"
+        "match": "1f33f1ee"
       },
       "nes": {
         "types": [
@@ -61,7 +66,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "be38a041"
+        "match": "8a18aa36"
       },
       "sms": {
         "types": [
@@ -74,7 +79,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "50eca9a2"
+        "match": "e7962333"
       },
       "pce": {
         "types": [
@@ -86,7 +91,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "df28b75c"
+        "match": "ff9d49fe"
       },
       "gba": {
         "types": [
@@ -98,7 +103,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "d1f751fa"
+        "match": "8139030e"
       },
       "gen": {
         "types": [
@@ -110,7 +115,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "cbd36e8b"
+        "match": "965ddaf1"
       },
       "ps1": {
         "types": [
@@ -125,7 +130,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "1ba83e1e"
+        "match": "808e3acc"
       }
     },
     "api": 18

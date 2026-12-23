@@ -1106,6 +1106,11 @@ static uint32_t *mutex_word(pthread_mutex_t *m) {
     return (uint32_t *)(void *)m;
 }
 
+// A module's mutex is a binary semaphore, given at its making: any thread may
+// give what another took, which is a module's one way to wait for a wake
+// (sdk/src/moycart.c's par lane holds two empty between calls). Never a FreeRTOS
+// mutex: that has an owner, an owner of any keeps every priority lent to it,
+// and a row's own lock lends one (moy_game_snd takes the audio feeder's).
 // The mutex `m` names, held for the row (mutex_let) so no destroy frees it
 // under a wait: its slot in *k.
 static sem_t_ *mutex_of(thr_t *t, pthread_mutex_t *m, bool make, int *k) {
@@ -1118,7 +1123,8 @@ static sem_t_ *mutex_of(thr_t *t, pthread_mutex_t *m, bool make, int *k) {
     if (h < 0 && make) {
         sem_t_ *s = moy_os_alloc(sizeof *s);
         if (s != NULL) {
-            moy_os_sem_init(s, true);
+            moy_os_sem_init(s, false);
+            moy_os_sem_give(s);
             h = moy_os_handle_new(t->p, H_MUTEX, s, -1);
             if (h < 0) {
                 moy_os_sem_fini(s);
@@ -1473,7 +1479,8 @@ static void gfile_body(void *arg) {
 // thread cannot write the file's volume (internal flash) the second hop is the
 // whole write, in the console's frame. The
 // thread is inside a row from the first hop to the last, so a stop waits for
-// it and never deletes it with the lock held (moy_os.h, ENDING).
+// it and never deletes it with the lock held (moy_os.h, ENDING). The medium's
+// part runs at the idle priority.
 typedef struct {
     gfile_t *c;
     char *part;
@@ -1512,7 +1519,17 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
         p->here++;
         moy_os_unlock();
         int64_t t0 = moy_now_us();
+#ifdef MOY_ON_BOARD
+        // Below every frame: the card's driver polls, and at the frame's
+        // priority its turns are whole ticks of the core the frame is on.
+        // Whoever waits for the store's lock lends its holder its own.
+        UBaseType_t prio = uxTaskPriorityGet(NULL);
+        vTaskPrioritySet(NULL, tskIDLE_PRIORITY);
+#endif
         w.wrote = moycore_files_write_bytes(w.part, c->buf, (uint32_t)c->len);
+#ifdef MOY_ON_BOARD
+        vTaskPrioritySet(NULL, prio);
+#endif
         int64_t took = moy_now_us() - t0;
         moy_os_lock();
         p->here--;

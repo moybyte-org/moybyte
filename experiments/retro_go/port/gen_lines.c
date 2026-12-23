@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Partly clownmdemu's, Copyright Clownacy.
+//
 // The Mega Drive's video chip: clownmdemu's vdp.c, compiled here, and a way
 // of drawing a line beside its own (VDP_EndScanline), to the same pixels.
 //

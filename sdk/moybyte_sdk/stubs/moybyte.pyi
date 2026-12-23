@@ -138,3 +138,6 @@ def lobby(*args: Any, **kwargs: Any) -> Any:
 
 def menuitem(*args: Any, **kwargs: Any) -> Any:
     """moybyte.menuitem(index: int, label: str?): the row moybyte.menuitem"""
+
+def match_digest(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.match_digest(ticks: int, digest: int): the row moybyte.match_digest"""

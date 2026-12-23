@@ -26,7 +26,11 @@ so a core is a row in `build.py`'s `CORES` and one in the manifest's
 console's `Roms/` folder as the cart's own `Roms/` files
 (`native/moy_store/moy_files.h`, A FOLDER GRANT), and lists the ROMs' types
 in `handles` and under each module in `modules`
-(`runtime/system/cart_modules.py`). The library opens a pick with
+(`runtime/system/cart_modules.py`). The library is a module of its own the
+same way (the manifest's `native`), so the list is native where its systems
+are: on a P4, and on an S3 where Moybyte signed every module of the cart for
+it or the user turned its native code on (`runtime/shell/app_perms.py`'s
+`native_on`). It opens a pick with
 `moybyte.open_with`; the console routes it back to this cart, which re-runs
 with that system's module as its main, on the chips the module names, the
 ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
@@ -65,20 +69,22 @@ it follows a ROM that moved or was renamed and two ROMs of one name keep one
 each; its bytes are the memory as other emulators keep it (a Game Boy's
 clock after its RAM as VBA does, a GBA's cut to its backup chip's size).
 The memory is looked at every half second of play and written a second
-after a change came to rest, every five where it never rests; a write the
+after a change came to rest (in wasm within a quarter of a second), every
+five where it never rests; a write the
 storage refuses is said over the game ("Save not kept: storage is full")
 and tried again. A native module writes from a thread of its own, a copy
 the look took, and the console puts a native game's write on a card on the
-thread that made it (`native/moy_elf/moy_os.c`, THE WRITE OFF THE FRAME), so
+thread that made it, below every frame's priority
+(`native/moy_elf/moy_os.c`, THE WRITE OFF THE FRAME), so
 neither the emulator nor the console's frame waits for the bytes (a write to
-a board's internal flash is made in the frame); that thread looks while a paused game's emulator stands, and what is
-unwritten is written as the console closes the game. A save the storage
+a board's internal flash is made in the frame); that thread looks while a
+paused game's emulator stands, and what is unwritten is written as the console closes the game. A save the storage
 fails to read whole is said ("Save not read") and nothing of that run goes
 over it. A wasm module hears of no end but its own quit, Choose another
 game, which writes first (a compiled cart exports `_init`,
-`_update` and `_draw` alone), so a change made in the last second and a
-half before it is closed any other way or paused for good is lost there. The Game Boy's
-clock is its save's: a load moves it on by the time the console's clock has
+`_update` and `_draw` alone), so a change made in the last quarter of a
+second before it is closed any other way or paused for good is lost there.
+The Game Boy's clock is its save's: a load moves it on by the time the console's clock has
 run since the write, where the console's was set at both ends, and a wasm
 module's, whose clock is its run's own, goes on from where it stood. PC
 Engine keeps none: its core emulates a HuCard, which has no such memory. A
@@ -107,13 +113,14 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/ps1_regs.S` | on a P4, the PS1's registers with the memory its recompiler takes on both sides of them |
 | `pcsx.patch` | what `fetch.sh` applies to pcsx-esp32: the recompiler's Zba and Zbb instructions in base ones and its GTE without the vector unit (a P4 before v3 has neither of the first, a module no second), its publications held until the next entry of generated code, and the picture's buffer at RGB565's size |
 | `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the console maker's logo, which it held a ROM to, taken out |
+| `port/moy_wait.h` | the wait of a native module's update that comes before a frame is due |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
 | `port/moy_z80.cpp` | the Master System module's Z80: MAME's `z80.cpp`, unchanged, included between `port/mame/` (what it takes from MAME: `emu.h`, `z80.h`, `z80daisy.h`, `debugger.h`) and `port/cpu/z80.h` (what SMS Plus calls); its header says what SMS Plus counts on beside the instructions |
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens, and `saves/`, the folder it writes |
 | `retro_go.moy/SOURCE.txt` | whose each part of each module is, its licence, and where the complete source is |
 | `retro_go.moy/LICENSES.txt` | the licences' texts, which a copy of the cart carries (`licences.py --texts`, run with the library's build; ignored by git) |
-| `licences.py` | every file each module is made of, with its licence as the file or its project says it; fails on terms the GPL does not go with, on a licence that does not go with its module's, and on a project or pin `SOURCE.txt` leaves out |
+| `licences.py` | every file each module is made of, with its licence as the file or its project says it; judges each module alone: fails on a licence that does not go with its module's, on a file for non-commercial use in a module with a GPL one, and on a project or pin `SOURCE.txt` leaves out |
 | `nes_database.py` | nofrendo's `database.h` from Nestopia UE's database |
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with`, and its Multiplayer row (below) |
 | `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, a bank past the first two, which every game starts in, is read in only while the heap keeps room beside it (256 KB of a wasm module's memory at the preload; 1 MB of a chip's heap always, which is the console's own, for its radio and the screens it draws over a game; asked for in eight pieces, since a heap in use has it but not in one block), an eviction draws from the whole ROM, never bank 0 or the bank being loaded, and a bank with no memory and none to take the place of ends the module; SMS Plus's 32-bit types 32 bits on a 64-bit host (its tables overran their buffers there); PC Engine's sound made each frame on the emulator's thread, where its own task made it as fast as a sink took it; each core draws the frame its batch shows and no other; a NES game's row that names no mirroring leaves its header's; the Game Boy, NES and Master System front ends open the game's save once the ROM is in (`port/save_core.c`), and the Game Boy's clock is no longer set from the console's date at each start |
@@ -134,7 +141,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
 | `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |
-| `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
+| `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm` (with `--chip host` or `wasm`) and `main.<chip>.elf`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
 | `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
 | `match_number.py` | the number the manifest gives each module (`"match"`), over everything that decides its emulated game: a match's two consoles compare it, and one that differs is refused. The build writes it, `tests/test_retro_match_number.py` holds the manifest to it |
@@ -146,7 +153,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `gen_z80_check.py`, `port/gen_z80_check.cpp` | the Mega Drive's two Z80s, MAME's and the core's own, every opcode from random registers and memory: what they do not agree on is a list with names, and which side the Z80's papers are on |
 | `check_gen.py`, `port/gen_check.c` | the Mega Drive frontend and core built for this machine with no console, once with every fast way off and once with each, over the core's own Z80 and over MAME's: a homebrew game and cartridges it writes itself (video memory, bank switches, save RAM, the Z80's bus, a DMA that stops the 68000, the FM chip's timer and reset; and random pictures in every mode, changed mid-frame) play the same, memory, pictures and sound, the second thread held up or not, and built to run ahead, in a match or out of one, where the picture the console shows stands while the emulator runs |
 | `check_lines.py`, `port/lines_check.c` | the GBA frontend and core built for this machine with no console, a homebrew game played twice over the same presses, the emulator drawing every line and the thread drawing them late: every picture and the sound the same |
-| `port/check_none.c` | the verbs those two never call, a match's run keeping no save: one that does ends them |
+| `port/check_none.c` | the cart's verbs a match's run never calls, a match keeping no save, which `check_lines.py` and `check_gen.py` link so a frontend builds with no console: each ends the check |
 
 ```
 sh experiments/retro_go/fetch.sh
@@ -169,7 +176,10 @@ paced free (`"fps": "free"`), so `update(dt)` comes once a drawn frame and
 lets the emulator run the frames `dt` is worth at 60 a second (a few at
 most), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
 the core draws only the last of them (`moy_rg_draws`, the patch). A board that draws 30
-emulates 60 and renders 30, and the game keeps its speed. Every gamepad
+emulates 60 and renders 30, and the game keeps its speed. A console that
+comes round faster than 60 times a second finds updates with no frame due: a
+native module's waits for the frame, a match's never (`port/moy_wait.h`), so
+each picture is shown once. Every gamepad
 read of the emulator thread (the top of each core's loop, and of Retro-Go's
 menus) ends a frame (`step_boundary`), the batch's last waiting for the next
 update, so the console paces the emulator and a paused cart pauses it;

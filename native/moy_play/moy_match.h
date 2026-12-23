@@ -26,7 +26,8 @@
 //   3. A MISSING INPUT STALLS THE SIM. Advancing on a guess desyncs the two
 //      consoles permanently and invisibly.
 // A DESYNC IS SAID: every CHECK_EVERY frames each console stamps the hash of
-// the inputs it applied (and its tier's world digest while the world check is
+// the inputs it applied (and its world's digest: the game's own where it says
+// one, moy_lockstep_told, else its tier's while the world check is
 // armed), every input packet carries the newest stamp, and the first that
 // disagrees is printed and noticed on the screen.
 // Determinism: every frame's tick is the match's (TICK_FAST when both consoles
@@ -138,7 +139,10 @@
 // whether it holds them (moy_match_lobby_has), and is ready only once it
 // does; one that lacks them is beamed the file by its host (BEAMING A FILE,
 // each side dealing with the other alone: moy_match_beam_send_to,
-// _listen_from), the JOIN being the guest's consent.
+// _listen_from), the JOIN being the guest's consent. The ROSTER ends with the
+// number of the module that plays the file (cart_modules.py's `match`, 0 where
+// the cart states none): a guest whose own module for the file has another
+// leaves before it looks for the file, since the two would not stay in step.
 //
 // INSTANCES. The protocol is an instance so the host's tests run two consoles
 // in one process; a board has one, the kernel's (moy_match_kernel), allocated
@@ -201,8 +205,8 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_SLEW_TARGET_MS 12
 #define MOY_MATCH_SLEW_BAND_MS 4
 // The desync check: every CHECK_EVERY frames each console stamps a checkpoint
-// (the hash of every input it applied, and the world digest its tier gave
-// it), and every input packet carries the sender's newest one.
+// (the hash of every input it applied, and the world digest its game or its
+// tier gave it), and every input packet carries the sender's newest one.
 #define MOY_MATCH_CHECK_EVERY 32
 #define MOY_MATCH_CHECKS 4
 #define MOY_MATCH_IN_HDR 23             // an input packet's header (22 + flags byte)
@@ -534,6 +538,8 @@ typedef struct {
     uint32_t hist;
     int32_t world_f;
     uint32_t world_d;
+    int32_t told_f;                     // the ticks a game last gave a digest for, -1 none
+    uint32_t told_d;
     int32_t ck_f[MOY_MATCH_CHECKS];
     uint32_t ck_in[MOY_MATCH_CHECKS], ck_w[MOY_MATCH_CHECKS];
     int32_t ck_last;                    // the newest checkpoint's frame, -1 none
@@ -622,6 +628,7 @@ typedef struct {
     uint32_t file_size;
     uint8_t file_hash[MOY_MATCH_FILE_HASH];
     bool file_has, file_want;           // the guest holds it, or lacks it (HOST: as it says)
+    uint32_t file_module;               // the number of the host's module that plays it, 0 unsaid
 } moy_lobby_t;
 
 typedef struct {
@@ -749,7 +756,8 @@ void moy_match_lobby_ready(moy_match_t *m, bool ready);
 // said in the next ROSTER; its guest is ready only once it says it holds
 // them. The guest's: whether it holds the file the ROSTER named (false: it
 // lacks it, and wants it), said in its READY.
-void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash);
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash,
+                          uint32_t module);
 void moy_match_lobby_has(moy_match_t *m, bool has);
 // Host starts the match (or restarts a live match from frame zero: RESTART MATCH).
 // Returns 1 if started, 0 if not ready or not host.
@@ -905,6 +913,14 @@ uint32_t moy_lockstep_seed_of(uint32_t seed, int32_t f);
 bool moy_lockstep_world_due(const moy_match_t *m);
 void moy_match_world_check(moy_match_t *m, bool on);
 void moy_lockstep_world(moy_match_t *m, int32_t frame, uint32_t digest);
+// A game's own digest of its world after `ticks` of the match's ticks
+// (`moybyte.match_digest`), with no diag asked for: checkpoint f takes the
+// one said for f - MOY_MATCH_TOLD_LAG, late enough that a game on threads of
+// its own has said it whenever its call comes (the match never runs more
+// than a message past what the game has read). Two consoles compare the
+// same tick's, whatever tier each is on.
+#define MOY_MATCH_TOLD_LAG 4
+bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest);
 // FNV-1a over `n` bytes, folded into `h` (start from MOY_LOCKSTEP_HASH0).
 #define MOY_LOCKSTEP_HASH0 2166136261u
 uint32_t moy_lockstep_hash(uint32_t h, const uint8_t *p, size_t n);

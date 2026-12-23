@@ -59,15 +59,17 @@ def _console(path):
     return ws
 
 
-def _install(ws, src, cid=None):
-    """Cart `src` into console `ws`'s store, its id `cid` where given."""
+def _install(ws, src, cid=None, fields=None):
+    """Cart `src` into console `ws`'s store, its id `cid` where given and
+    `fields` over its manifest's."""
     dst = os.path.join(ws.carts_root, os.path.basename(src))
     shutil.copytree(src, dst)
-    if cid is not None:
+    if cid is not None or fields:
         mp = os.path.join(dst, "manifest.json")
         with open(mp) as f:
             m = json.load(f)
-        m["id"] = cid
+        m["id"] = cid or m["id"]
+        m.update(fields or {})
         with open(mp, "w") as f:
             json.dump(m, f)
     ws.carts.rescan()
@@ -79,7 +81,7 @@ def _state(ws):
     return int.from_bytes(px[4:8], "little"), int.from_bytes(px[:4], "little")
 
 
-def _match(tmp_path, monkeypatch, built, ids):
+def _match(tmp_path, monkeypatch, built, ids, fields=None):
     """Two consoles over a fake air, each with the seats game under its id in
     `ids`, in a match the first hosted through the lobby."""
     import runtime.player as player_mod
@@ -95,7 +97,12 @@ def _match(tmp_path, monkeypatch, built, ids):
         ws.link = link_mod.EspNowLink(board="b%d" % i, name="n%d" % i, ticks_ms=clock,
                                       radio=radio, wlan=radio.wlan,
                                       launch=link_mod.launch_cart)
-        _install(ws, built["elf_seats"], ids[i])
+        _install(ws, built["elf_seats"], ids[i], fields)
+        if fields:                  # a wasm cart's native module is the user's choice
+            import app_perms
+            aid = app_perms.app_id({"id": ids[i] or "elf.seats"})
+            ws.consent.record(aid, ["full_access", "multiplayer"])
+            ws.consent.opt(aid, "full_access", True)
         ws.spine.wifi_hold("link")
         wss.append(ws)
     a, b = wss
@@ -122,8 +129,22 @@ def _match(tmp_path, monkeypatch, built, ids):
         elif b.run.player.netplay is not None:
             break
     assert a.run.player.netplay is not None and b.run.player.netplay is not None, \
-        "the match formed through the lobby"
+        "the match formed through the lobby: %r %r" % (a.cart_error, b.cart_error)
     return clock, wss
+
+
+def _calls_served(monkeypatch, wss, doors):
+    """Each console of the two in this process answers its own game's calls:
+    the kernel's loop holds one console's door (`moy_loop.role`)."""
+    import moy_loop
+    from runtime import moybyte, scheduler
+    for ws in wss:
+        def frame(dt, ws=ws, real=ws.frame):
+            moy_loop.role(next(d for d in doors if d._ws is ws))
+            monkeypatch.setattr(moybyte.WAKES, "digest", ws.procs.match_digest)
+            real(dt)
+            scheduler.SCHED.poll()
+        monkeypatch.setattr(ws, "frame", frame)
 
 
 def _play(clock, wss, frames, step=17, seen=None, real=False):
@@ -169,6 +190,33 @@ def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, b
     slow = wss[1].run.player.netplay
     assert slow.stall_ticks > 0, "the premise: the slow game held the match"
     assert max(both) <= min(ws.run.player.netplay.frame for ws in wss) + 1
+
+
+@pytest.mark.parametrize("ids, parted", (((None, "elf.slow"), None), ((None, "elf.parted"), 128)))
+def test_two_native_games_worlds_are_compared_and_one_that_parted_is_said(
+        tmp_path, monkeypatch, built, ids, parted):
+    """Each game says its world for the 28th of every 32 ticks
+    (moy_match_digest), with no check asked for: every checkpoint compares
+    the two, a slow game's too, and the first after one differs (its
+    hundredth frame, so checkpoint 128) names the frame on both consoles."""
+    import moy_loop
+    doors, role = [], moy_loop.role
+    monkeypatch.setattr(moy_loop, "role", lambda door: (doors.append(door), role(door))[1])
+    # A compiled cart that declares the app extension holds an app run, which
+    # the OS rows answer under (Player._app_run).
+    clock, wss = _match(tmp_path, monkeypatch, built, ids,
+                        {"runtime": "wasm", "memory": 2, "extensions": ["moybyte.app"]})
+    monkeypatch.setattr(moy_loop, "role", role)
+    _calls_served(monkeypatch, wss, doors)
+    nps = [ws.run.player.netplay for ws in wss]
+    assert not any(ws.link._m.world_check for ws in wss)
+    _play(clock, wss, 260, step=33, real=True)
+    for np in nps:
+        assert np.frame > 192 and all(np._m._m.s.ck_w), "the premise: every checkpoint holds a world"
+        if parted is None:
+            assert np.checks >= 4 and np.desync < 0, (np.checks, np.desync)
+        else:
+            assert (np.desync, np.desync_kind) == (parted, 2)
 
 
 def test_a_game_that_stops_taking_its_ticks_ends_the_match_on_both_consoles(

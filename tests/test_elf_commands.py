@@ -23,7 +23,7 @@ if native_build.cc() is None:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "elf")
 NAMES = ("elf_hello", "elf_cat", "elf_probe", "elf_svc", "elf_nc", "elf_head", "elf_libc",
-         "elf_app", "elf_crypto")
+         "elf_app", "elf_crypto", "elf_edge")
 
 
 @pytest.fixture(scope="module")
@@ -443,6 +443,14 @@ def test_cat_through_pipes_redirections_and_files(term, tmp_path):
         "cat: missing.txt: No such file or directory", "status 1"]
 
 
+def test_tables_are_read_from_one_before_and_to_their_end(term):
+    """What the glass's run of the same fixture must print."""
+    _ws, app = term
+    assert out(app, "elf.edge/edge") == [
+        "zeroed 0 0", "filled 0 0", "fixed 0 0", "names 0 0",
+        "ad1r1p1bd2r2p2cd3r3p3dd4r4p4ed5r5p5"]
+
+
 def test_files_are_made_written_listed_moved_and_removed(term, tmp_path):
     _ws, app = term
     assert out(app, "elf.probe/probe files /files/Documents") == [
@@ -487,6 +495,34 @@ def test_exit_codes_from_main_and_from_a_thread(term):
 def test_threads_and_a_mutex(term):
     _ws, app = term
     assert out(app, "elf.probe/probe threads") == ["count 4000", "joined 6"]
+
+
+def test_a_mutex_one_thread_takes_another_gives(term):
+    from runtime import elf_binding
+    _ws, app = term
+    before = elf_binding.stats()
+    assert out(app, "elf.probe/probe hand; echo status $?") == [
+        "empty 1", "turns 100", "destroyed 1", "busy 1", "status 4"]
+    assert elf_binding.stats()["leaked"] == before["leaked"]
+
+
+def test_a_module_s_mutex_has_no_owner_on_a_board():
+    """A FreeRTOS mutex has one, which keeps a priority lent to it for as long
+    as it holds any: a game that held one empty and played a sound kept the
+    audio feeder's (moy_os.c, mutex_of). The kernel's own locks, taken and
+    given by one thread within a row, are the two that are mutexes."""
+    import glob
+    import re
+    made = {}
+    for path in sorted(glob.glob(os.path.join(ROOT, "native", "moy_elf", "moy_os*.c"))):
+        with open(path) as f:
+            text = f.read()
+        for what, mutex in re.findall(r"moy_os_sem_init\(([^,]+), (\w+)\);", text):
+            made[(os.path.basename(path), what)] = mutex
+        assert "CreateMutex" not in text.replace("xSemaphoreCreateMutexStatic(&s->buf)", "")
+    owned = {k for k, mutex in made.items() if mutex != "false"}
+    assert owned == {("moy_os.c", "&g_lock"), ("moy_os_proc.c", "&p->hop_lock")}
+    assert made[("moy_os.c", "s")] == "false"          # mutex_of's
 
 
 def test_what_a_command_left_held_is_swept(term):

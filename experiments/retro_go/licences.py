@@ -10,10 +10,12 @@ and the SDK's runtime a native module links. A file's licence is what its own
 comments say; a file that says nothing is under its project's (PROJECTS,
 which names where the project says it), and a file of no known project fails.
 
-It fails on terms no GPL program takes in (REFUSED), on a licence that does
-not go with the module's own (MODULES), and on a project or a commit of
-fetch.sh's that SOURCE.txt does not name. It reads, and decides nothing a person should: a new project here is a
-row somebody read the terms for.
+Each module is a program of its own and is judged alone (judge): it fails on
+a licence that does not go with the module's (MODULES), on a file for
+non-commercial use in a module that has a GPL one, on terms that give nothing
+away (REFUSED), and on a project or a commit of fetch.sh's that SOURCE.txt
+does not name. It reads, and decides nothing a person should: a new project
+here is a row somebody read the terms for.
 """
 
 import argparse
@@ -66,8 +68,18 @@ PROJECTS = {
     ".clownmdemu/libraries/clown68000/libraries/clowncommon/": ("clowncommon", "0BSD", "its licence.txt"),
     ".musashi/": ("Musashi", "MIT", "its headers"),
     "build/musashi/": ("Musashi", "MIT", "its m68kmake makes them from m68k_in.c"),
-    "port/": ("Moybyte", "GPL-2.0-or-later", "SOURCE.txt"),
-    "build/pcsx/": ("Moybyte", "GPL-2.0-or-later", "SOURCE.txt: build.py writes them"),
+    # Moybyte's own, but for the files with an emulator's lines in them.
+    "port/": ("Moybyte", "MIT", "SOURCE.txt"),
+    "port/ps1.c": ("pcsx-esp32", "GPL-3.0-or-later", "its header"),
+    "port/ps1_regs.S": ("pcsx-esp32", "GPL-3.0-or-later", "its header"),
+    "port/gen_core.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
+    "port/gen_fm.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
+    "port/gen_lines.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
+    "port/gen_psg.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
+    "port/moy_z80.cpp": ("MAME", "BSD-3-Clause", "its header"),
+    "port/mame/z80.h": ("MAME", "BSD-3-Clause", "its header"),
+    "port/cpu/z80.h": ("MAME", "BSD-3-Clause", "its header"),
+    "build/pcsx/": ("Moybyte", "MIT", "SOURCE.txt: build.py writes them"),
     "../../sdk/": ("Moybyte", "MIT", "LICENSE.md: the SDK"),
     "../../native/moy_gfx/libmoy/": ("moy-spec", "MIT", "LICENSE.md: moy-spec"),
     "../../sdk/libc/m/libm/": ("fdlibm", "SunPro", "its headers"),
@@ -77,7 +89,7 @@ PROJECTS = {
 # What a file's comments say, the first of each group that matches.
 SAYS = (
     (("AGPL-3.0-or-later", r"Affero General Public License as published by the Free Software Foundation,? "
-                           r"either version 3 of the License,? or \(?at your option"),
+                           r"either version 3 of the License,? or \(?at your option|AGPL-3\.0-or-later"),
      ("GPL-3.0-or-later", r"version 3 of the License,? or \(?at your option|GPL-3\.0-or-later"),
      ("LGPL-2.0-only", r"version 2 of the GNU Library General Public License as published"),
      ("GPL-2.0-or-later", r"version 2 of the License,? or \(?at your option|GPL-2\.0-or-later"
@@ -91,8 +103,9 @@ SAYS = (
     (("Unlicense", r"unlicense\.org"),),
     (("public domain", r"License: Public Domain|\(Public Domain\)"),),
 )
-REFUSED = (r"(?<!commercial or )non-?commercial|freeware|not be sold|ask (the )?author|written permission of the author"
-           r"|personal use|all rights reserved(?!.{0,400}(granted|permitted))")
+NON_COMMERCIAL = r"(?<!commercial or )non-?commercial|freeware|not be sold|personal use"
+REFUSED = (r"ask (the )?author|written permission of the author"
+           r"|all rights reserved(?!.{0,400}(granted|permitted))")
 
 FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.0-only", "LGPL-2.1-or-later", "MIT", "BSD-3-Clause",
         "Zlib", "Unlicense", "public domain", "Bitstream-Vera", "SunPro", "0BSD"}
@@ -101,7 +114,7 @@ FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.0-only", "LGPL-2.1-or-later", "MI
 # each).
 GPL2, GPL3 = ("GPL-2.0-only", FREE | {"GPL-2.0-only"}), ("GPL-3.0-or-later", FREE | {"GPL-3.0-or-later"})
 AGPL3 = ("AGPL-3.0-only", FREE | {"GPL-3.0-or-later", "AGPL-3.0-or-later", "AGPL-3.0-only"})
-MODULES = {"library": ("GPL-2.0-or-later", FREE), "gbc": GPL2, "nes": GPL2, "sms": GPL2, "pce": GPL2,
+MODULES = {"library": ("MIT", {"MIT", "SunPro"}), "gbc": GPL2, "nes": GPL2, "sms": GPL2, "pce": GPL2,
            "gba": GPL3, "gen": AGPL3, "ps1": GPL3}
 
 
@@ -138,10 +151,9 @@ def files(module):
             jobs += [(s, build.flags(module)) for s in build.sources(module, chip == "wasm")]
     with ThreadPoolExecutor() as pool:
         found = set().union(*pool.map(lambda j: reads(*j), jobs))
-    if module != "library":                         # what a native module links of the SDK
-        for folder in ("sdk/src", "sdk/libc", "native/moy_gfx/libmoy"):
-            for at, _, names in os.walk(os.path.join(build.ROOT, folder)):
-                found |= {os.path.join(at, n) for n in names if n.endswith((".c", ".h", ".S"))}
+    for folder in ("sdk/src", "sdk/libc", "native/moy_gfx/libmoy"):     # what a native module links of the SDK
+        for at, _, names in os.walk(os.path.join(build.ROOT, folder)):
+            found |= {os.path.join(at, n) for n in names if n.endswith((".c", ".h", ".S"))}
     return sorted(os.path.relpath(f, HERE) for f in found)
 
 
@@ -168,7 +180,23 @@ def licence(path):
         return (project, [own], where), None
     said = [next((n for n, pat in group if re.search(pat, words, re.I)), None) for group in SAYS]
     said = [n for n in said if n]
+    if re.search(NON_COMMERCIAL, words, re.I):
+        said.append("non-commercial")
     return (project, said or [own], "its comments" if said else where), wrong
+
+
+def judge(own, takes, said):
+    """What is wrong with a module under `own`, which takes the licences
+    `takes`, made of the files `said` (path: its licences): {path: why}."""
+    gpl = sorted(p for p, names in said.items() if any("GPL" in n for n in names))
+    wrong = {}
+    for path, names in said.items():
+        strange = [n for n in names if n not in takes]
+        if "non-commercial" in names and gpl:
+            wrong[path] = "for non-commercial use, in one module with %s, under the GPL" % gpl[0]
+        elif strange:
+            wrong[path] = "%s does not go into a %s module" % (", ".join(strange), own)
+    return wrong
 
 
 def notices():
@@ -200,7 +228,7 @@ def notices():
         ("LodePNG (Zlib)", comment(RG + "libs/lodepng/lodepng.c", "as-is")),
         ("libretro-common (MIT)", comment(common, "Permission is hereby")),
         ("The DejaVu and Bitstream Vera fonts", text(RG + "fonts", "LICENSE")),
-        ("Moybyte's SDK (MIT)", text("..", "..", "LICENSES", "MIT.md")),
+        ("Moybyte's own part, and its SDK (MIT)", text("..", "..", "LICENSES", "MIT.md")),
         ("The SDK's mathematics: fdlibm", comment("../../sdk/libc/m/libm/ef_sqrt.c", "Sun")),
         ("The SDK's mathematics: musl (MIT)",
          text("..", "..", "sdk", "libc", "m", "libm_dbl", "README").split("-" * 70)[1].strip("\n")),
@@ -230,17 +258,17 @@ def main():
         pins = re.findall(r"^\w*PIN=([0-9a-f]{40})$", f.read(), re.M)
     problems = {pin: "SOURCE.txt does not name it" for pin in pins if pin not in source}
     for module, (own, takes) in MODULES.items():
-        table = {}
+        table, all_said = {}, {}
         for path in files(module):
             (project, said, where), wrong = licence(path)
             table.setdefault((project, " and ".join(said), where), []).append(path)
-            strange = [n for n in said if n not in takes]
-            if strange:
-                wrong = "%s does not go into a %s module" % (", ".join(strange), own)
+            all_said[path] = said
             if wrong:
-                problems[path] = wrong
+                problems["%s, in %s" % (path, module)] = wrong
             if project not in source:
                 problems[project] = "SOURCE.txt does not name it"
+        for path, why in judge(own, takes, all_said).items():
+            problems["%s, in %s" % (path, module)] = why
         print("%s, %s: %d files" % (module, own, sum(len(v) for v in table.values())))
         for (project, said, where), paths in sorted(table.items()):
             print("  %-16s %-34s %3d  %s" % (project, said, len(paths), where))

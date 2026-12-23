@@ -294,6 +294,10 @@ _IMPORT_TYPE = "at that type"
 # other non-tamper refusal (a corrupt or foreign-chip key despite a matching
 # file name) reads the same as "missing": this console's copy is not one it
 # can use, whatever the reason.
+# "off" is the console's own, before any of these: the cart carries a native
+# module for this chip and Settings' switch for it is off, turned off or, for
+# one Moybyte did not sign, never turned on (app_perms.native_choice), which
+# is what the person can change.
 # The sub-lines are the shell's strings (`slow.<cause>`), in a kid's words:
 # the cause's detail is the cart log's (moycore_glue's interp line).
 INTERP_NOTICE_TITLE = "Running slowly"
@@ -301,6 +305,7 @@ INTERP_NOTICE_SUB = {
     "missing": "slow.missing",
     "unsigned": "slow.unsigned",
     "firmware": "slow.firmware",
+    "off": "slow.off",
 }
 INTERP_NOTICE_SUB_DEFAULT = INTERP_NOTICE_SUB["missing"]
 

@@ -208,10 +208,14 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
 - **Which runs** is the console's (`runtime/shell/app_perms.py`'s
   `tier_of`, the Player's and the wallpaper's routing): the native module
   on a P4, which confines it, unless Settings turned its `full_access` off;
-  the wasm one on an S3 unless the user turned on Settings' "Run as native
-  code" for the cart (`full_access`, remembered in its consent record); the
-  wasm one in the browser; the other where the wanted one is missing. The
-  install prompt asks `full_access` only where the native module runs.
+  on an S3 the native one where every native module the cart carries for the
+  chip is signed by the key its image holds, or the user turned on the
+  cart's "Native code" in Settings (`full_access`, remembered in its consent
+  record), and else the wasm one; Settings' switch off wins on both. The
+  wasm one runs in the browser, and the other where the wanted one is
+  missing. The install prompt asks `full_access` only where the native
+  module runs by that consent, and says so of one that runs by its
+  signature.
 - **The kernel's front draws a game with no Python a frame**: a compiled
   or native game that full screen takes the console loop's foreground
   (`native/moy_play/moy_play.h`, THE NATIVE GAME IN FRONT), where its

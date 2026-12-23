@@ -238,15 +238,20 @@ def install_check(inst, stage, folder, shelf, entry=None):
         man = json.loads(moy_store.read(stage + "/manifest.json"))
     except (OSError, ValueError):
         man = {}
-    return manifest_check(inst, man, folder, shelf, entry)
+    return manifest_check(inst, man, folder, shelf, entry, stage)
 
 
-def manifest_check(inst, man, folder, shelf, entry=None):
+def manifest_check(inst, man, folder, shelf, entry=None, stage=None):
     """`install_check` over the checked build's parsed manifest `man`: what
     a page asks of a console with no screen, whose install is the board's
-    and whose manifest the board hands it (web_addon.OfficialCarts)."""
+    and whose manifest the board hands it (web_addon.OfficialCarts). `stage`
+    is the build's folder, where the console holds one: its native modules'
+    signatures are read there (app_perms.signed_native)."""
     man = man if isinstance(man, dict) else {}
     cart = _perms.manifest_cart(man, folder, inst.root())
+    if stage is not None:
+        _perms.forget_signed((stage,))      # another install's, the last time
+        cart["path"] = stage
     consent = inst.consent()
     _g, _a, refusal = consent.check(cart, install=True)
     if refusal is not None:

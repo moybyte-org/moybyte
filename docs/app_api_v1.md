@@ -211,7 +211,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
 | `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`) | §10 |
-| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads | §5 |
+| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2) | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
@@ -278,7 +278,10 @@ level 17 the OS row `moy_present_size` (a native module's frames of another
 size than its screen, scaled by the console into a rectangle of it:
 `native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME); level 18 a game's
 own rows on the pause card: the row `moybyte.menuitem` and the event
-`moy_menu(index)` (`docs/moy_cart_api.md`, The pause card's rows). A console
+`moy_menu(index)` (`docs/moy_cart_api.md`, The pause card's rows); level 19
+a module's `match` (`runtime/system/cart_modules.py`: the number a match's
+two consoles compare); level 20 the row `moybyte.match_digest`
+(`docs/moy_cart_api.md`, A match's world, compared). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -2062,6 +2065,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.clock` | none | `moybyte.clock` | `moybyte.clock` | `moybyte_clock`, `moybyte.os.clock` | `moy_clock` |
 | `moybyte.lobby` | none | `moybyte.lobby` | `moybyte.lobby` | `moybyte_lobby`, `moybyte.os.lobby` | `moy_lobby` |
 | `moybyte.menuitem` | none | `moybyte.menuitem` | `moybyte.menuitem` | `moybyte_menuitem`, `moybyte.os.menuitem` | `moy_menuitem` |
+| `moybyte.match_digest` | none | `moybyte.match_digest` | `moybyte.match_digest` | `moybyte_match_digest`, `moybyte.os.match_digest` | `moy_match_digest` |
 <!-- END GENERATED -->
 
 Reading the table: the Python column names a shipped app's `ctx` role first
