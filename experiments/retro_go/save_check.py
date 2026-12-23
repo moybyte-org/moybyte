@@ -14,6 +14,11 @@ What a system must show, in order:
               thing lost: the file is the last one that rested
   closed      a change made a third of a second before the console closes
               the game is kept (a native module; a wasm one hears of no end)
+  left        a change made a third of a second before the game is left by
+              the pause card's Quit, by its Choose another game or by
+              another cart opened over it is on the storage by the time the
+              next cart opens, and the game opened again from there has it
+              (a wasm module hears only of the row, its own quit)
   same name   another ROM under the same file name starts its own save and
               leaves the first's alone
   moved       the first ROM, in another folder and under another name,
@@ -57,6 +62,7 @@ SECOND = {"gb": "b", "nes": "b", "sms": "a", "gba": "b", "iso": "b"}
 FRESH = {"gb": 0xFF, "nes": 0x00, "sms": 0x00, "gba": 0xFF, "iso": 0x00}
 # Where the ROM counts in its save: a disc in a sector of its memory card.
 AT = {"iso": save_roms.CARD_SECTOR * 128}
+LEAVES = ("Quit", "Choose another game", "another cart")
 NOTICE_ROWS = (226, 240)
 
 
@@ -89,12 +95,16 @@ def session(args):
         if ws.run.player.cart_error is not None:
             sys.exit("cart error: %s" % ws.run.player.cart_error)
 
-    # The library: DOWN from its Multiplayer row to the ROM, then A until
-    # the console runs the ROM's module.
+    # The library: DOWN to the ROM where its list opens on the Multiplayer
+    # row (it opens on the ROM last picked), then A until the console runs
+    # the ROM's module.
+    down = []
     for n in range(600):
+        if n == 10 and ws.run.canvas.pix(318, 16 + 9) != 2:     # library.c's bar
+            down = ["down"]
         if (ws.cart or {}).get("opened"):
             break
-        frame(["down"] if 10 <= n < 14 else ["a"] if n >= 30 and n % 8 == 0 else [])
+        frame(down if 10 <= n < 14 else ["a"] if n >= 30 and n % 8 == 0 else [])
     else:
         sys.exit("the library did not open the ROM")
     for _ in range(8):
@@ -114,11 +124,73 @@ def session(args):
         from run_host import png
         png(ws.run.canvas, args.png)
     sys.stdout.flush()
-    if args.end == "kill":
+    if args.end in LEAVES:
+        leave(args, ws, drv, frame, man["title"])
+    if args.end in LEAVES + ("kill",):
+        sys.stdout.flush()
         os._exit(0)
     ws.input.cart_quit = True
     drv.frame(1.0 / 60.0)
     ws.spine.exit()
+
+
+def leave(args, ws, drv, frame, title):
+    """The game left the way args.end says; the save's bytes as the next cart
+    opens, a LEFT line; then the game opened again from the library."""
+    from ws_helpers import open_cart
+    saves = os.path.join(args.root, "apps", "retro_go")
+    seen, opens = [], ws.open
+
+    def opened(*a, **k):
+        for f in sorted(os.listdir(saves)):
+            if not f.endswith("~part"):
+                with open(os.path.join(saves, f), "rb") as h:
+                    seen.append(h.read().hex())
+        return opens(*a, **k)
+
+    def library():
+        c = ws.cart
+        return c is not None and c.get("title") == title and not c.get("opened")
+
+    def press(name):
+        for held in ([name], [], []):
+            frame(held)
+
+    if args.end == "another cart":
+        open_cart(ws, "Star Catcher")       # ends the game itself: read after it
+        ws.open = opened
+        open_cart(ws, title)
+    else:
+        ws.open = opened
+        drv.system_key()
+        frame([])
+        frame([])
+        rows = ws.pause.rows
+        if not ws.pause.open or args.end not in rows:
+            sys.exit("the pause card: %r" % (rows,))
+        for _ in range(rows.index(args.end)):
+            press("down")
+        press("a")
+    for n in range(300):
+        if library():
+            break
+        frame([])
+        time.sleep(0.005)
+    else:
+        sys.exit("%s did not end at the library" % args.end)
+    ws.open = opens
+    print("LEFT " + seen[0])
+    for _ in range(10):
+        frame([])
+    for n in range(300):
+        if (ws.cart or {}).get("opened"):
+            break
+        frame(["a"] if n % 8 == 0 else [])
+    else:
+        sys.exit("the library did not open the ROM again")
+    for _ in range(150):
+        frame([])
+        time.sleep(1.0 / 60.0)
 
 
 class Console:
@@ -162,6 +234,8 @@ class Console:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
             sys.exit("the run failed:\n%s\n%s" % (r.stdout[-2000:], r.stderr[-4000:]))
+        left = [line for line in r.stdout.splitlines() if line.startswith("LEFT ")]
+        self.left = bytes.fromhex(left[-1].split()[1]) if left else None
         said = [line for line in r.stdout.splitlines() if line.startswith("SAID ")]
         return int(said[-1].split()[1])
 
@@ -211,6 +285,13 @@ def check(system, wasm, keep):
         con.run(140, "clean", ["120:%s:4" % a])
         count = 3 if wasm else 4
         expect("closed", only()[0], counted(count))
+
+        for way in LEAVES:
+            con.run(170, way, ["150:%s:4" % a])
+            count += 2 - (wasm and way != "Choose another game")
+            expect("left by %s" % way, con.left[at], counted(count))
+            count += 1                      # it counts as it boots
+            expect("...and opened again", only()[0], counted(count))
 
         con.rom(other, "elsewhere/" + name)
         con.run(150, "kill")

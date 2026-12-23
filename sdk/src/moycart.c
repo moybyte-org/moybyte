@@ -39,7 +39,6 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "moy.h"
 #include "moybyte/frame.h"
