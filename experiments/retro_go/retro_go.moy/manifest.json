@@ -142,7 +142,7 @@
           "esp32p4"
         ],
         "wasm": "browser",
-        "match": "0ec556af"
+        "match": "badaa323"
       }
     },
     "api": 19

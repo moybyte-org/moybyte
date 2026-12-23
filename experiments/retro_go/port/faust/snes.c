@@ -29,6 +29,7 @@ enum { PICS = 4 };
 static uint16_t g_pics[PICS][PW * PH];
 static uint16_t g_screen[W * H];        // a picture on a console that scales none
 static const uint16_t *g_own;           // the newest finished one
+static uint32_t g_newest;               // how many are finished
 static int g_sized = 1;
 static int g_ready, g_rate = 60;
 static char g_rom[64] = "rom.sfc";
@@ -52,8 +53,9 @@ static int frame(int shown, int16_t *sound) {
 }
 
 static void newest(void) {
-    if (faust_drawn() != 0) {
-        g_own = g_pics[(faust_drawn() - 1) % PICS];
+    g_newest = faust_drawn();
+    if (g_newest != 0) {
+        g_own = g_pics[(g_newest - 1) % PICS];
     }
 }
 
@@ -240,14 +242,19 @@ void draw(void) {
         return;
     }
     const uint16_t *pic = g_own + TOP * PW;
+    static uint32_t shown;
 #ifndef __wasm__
     // The console's dots are 8:7 wide. A save's notice is drawn over a frame of
     // the canvas's size: nothing draws over one the console scales.
     int said = moy_rg_save_said();
     if (g_sized && !said) {
+        // The picture on the glass stays: a present waits for the console.
+        if (shown == g_newest) return;
+        shown = g_newest;
         if (moy_cart_blit565_sized(pic, PW, LINES, 14, TOP, 292, LINES)) return;
         g_sized = 0;
     }
+    shown = 0;
 #endif
     for (int y = 0; y < LINES; y++) memcpy(g_screen + (y + TOP) * W + (W - PW) / 2, pic + y * PW, PW * 2);
     moy_blit565(g_screen);
