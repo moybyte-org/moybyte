@@ -221,6 +221,20 @@ def test_a_vm_free_game_takes_the_front_through_the_boards_binder(tmp_path, mp, 
             "the bands hold the pad: no bezel cleared"
 
 
+@pytest.mark.parametrize("over", ("Star Catcher", "Brick Siege Lua"))
+def test_a_cart_opened_over_a_run_in_the_front_plays(tmp_path, mp, over):
+    """A launch with no pause before it (a link's, the cable's `run`): the
+    run the kernel had in front ends, and the next one, Python's with no run
+    of the kernel's or a VM-free one, is what plays."""
+    ws, drv, _glass = _console("320x240", tmp_path, mp)
+    open_cart(ws, "Bullet Storm")
+    assert _until_front(ws, drv).front and mp.front_live()
+    open_cart(ws, over)
+    _frames(ws, drv, 4)
+    assert (ws.cart or {}).get("title") == over and ws.wm.top_is_player()
+    assert ws.run.player.cart_error is None
+
+
 @pytest.mark.parametrize("shape", ("guition_s3", "p4"))
 def test_the_glass_a_bind_keeps_is_this_plays(tmp_path, mp, shape):
     """The front keeps the glass around the game as the console last drew

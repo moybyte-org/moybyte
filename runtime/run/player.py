@@ -1046,6 +1046,7 @@ class Player(PlayerDiag):
         _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
+        self.front = self._front_want = False   # the last run's, which has ended
         self.run.cart_buttons = cart.get("buttons") or 0
         self.follow_buttons()
         ws.say_start_select()
