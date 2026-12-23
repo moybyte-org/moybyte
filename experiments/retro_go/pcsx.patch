@@ -15,8 +15,11 @@ a thread (gpu_async.c) held to what the emulator's own drawing does in a
 skipped frame: a copy within video memory that begins a buffer is copied,
 where the queue's way skipped it (a game that blurs each frame from the
 last showed a stale one), and a list marks the frame drawn whatever it
-drew, so the same frames are shown. And its picture's buffer at RGB565's
-size (VOUT_RGB565), all port/ps1.c takes.
+drew, so the same frames are shown. A sprite's cycles its whole size's
+where the emulator draws it, and a quad's its own where it is drawn as
+sprites, as a skipped frame's and the queue's are: a game's time is the same
+however its picture is drawn. And its
+picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
 
 diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
 index 7bacbd5..243bfb2 100644
@@ -34,6 +37,91 @@ index 7bacbd5..243bfb2 100644
  #ifdef _3DS
     // Place psx vram in linear mem to take advantage of its supersection mapping.
     // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
+diff --git a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp b/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
+index 8ff79e6..4d784f9 100644
+--- a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
++++ b/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
+@@ -258,6 +258,16 @@ static inline bool need_lighting(u32 rgb_raw)
+   return (rgb_raw & HTOLE32(0xF8F8F8)) != HTOLE32(0x808080);
+ }
+ 
++// A sprite's cycles are its whole size's, and a quad's its own where it is
++// drawn as sprites, as gpulib counts one it skips or queues for a thread: a
++// game runs the same however its picture is drawn (Moybyte; the draw
++// functions give the size left inside the drawing area).
++static inline void sprite_size(int word, s32 &w, s32 &h)
++{
++  w = le16_to_u16(gpu_unai.PacketBuffer.U2[word * 2]) & 0x3ff;
++  h = le16_to_u16(gpu_unai.PacketBuffer.U2[word * 2 + 1]) & 0x1ff;
++}
++
+ template <bool IL>
+ static inline void textured_sprite(int &cpu_cycles_sum, int &cpu_cycles)
+ {
+@@ -283,6 +293,7 @@ static inline void textured_sprite(int &cpu_cycles_sum, int &cpu_cycles)
+   PS driver = gpuSpriteDrivers[driver_idx];
+   PtrUnion packet = { .ptr = (void*)&gpu_unai.PacketBuffer };
+   gpuDrawS<IL>(packet, driver, &w, &h);
++  sprite_size(3, w, h);
+   gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+ }
+ 
+@@ -455,12 +466,14 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+               gpu_unai.PacketBuffer.U4)))
+         {
+           poly_clut = ~0u;  // textured_sprite() sets the CLUT
++          int sprite_sum = 0, sprite_last = 0;  // the quad's count, as gpulib's (Moybyte)
+           for (i = 0;; ) {
+-            textured_sprite<IL>(cpu_cycles_sum, cpu_cycles);
++            textured_sprite<IL>(sprite_sum, sprite_last);
+             if (++i >= simplified_count)
+               break;
+             memcpy(&gpu_unai.PacketBuffer.U4[0], &gpu_unai.PacketBuffer.U4[i * 4], 16);
+           }
++          gput_sum(cpu_cycles_sum, cpu_cycles, gput_quad_base_t());
+           break;
+         }
+         poly_set_clut(le32_to_u32(gpu_unai.PacketBuffer.U4[2]) >> 16);
+@@ -588,12 +601,14 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+               gpu_unai.PacketBuffer.U4)))
+         {
+           poly_clut = ~0u;  // textured_sprite() sets the CLUT
++          int sprite_sum = 0, sprite_last = 0;  // the quad's count, as gpulib's (Moybyte)
+           for (i = 0;; ) {
+-            textured_sprite<IL>(cpu_cycles_sum, cpu_cycles);
++            textured_sprite<IL>(sprite_sum, sprite_last);
+             if (++i >= simplified_count)
+               break;
+             memcpy(&gpu_unai.PacketBuffer.U4[0], &gpu_unai.PacketBuffer.U4[i * 4], 16);
+           }
++          gput_sum(cpu_cycles_sum, cpu_cycles, gput_quad_base_gt());
+           break;
+         }
+         poly_set_clut(le32_to_u32(gpu_unai.PacketBuffer.U4[2]) >> 16);
+@@ -716,6 +731,7 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+         PT driver = gpuTileDrivers[(Blending_Mode | gpu_unai.Masking | Blending | (gpu_unai.PixelMSB>>3)) >> 1];
+         s32 w = 0, h = 0;
+         gpuDrawT<IL>(packet, driver, &w, &h);
++        sprite_size(2, w, h);
+         gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+       } break;
+ 
+@@ -745,6 +761,7 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+         PT driver = gpuTileDrivers[(Blending_Mode | gpu_unai.Masking | Blending | (gpu_unai.PixelMSB>>3)) >> 1];
+         s32 w = 0, h = 0;
+         gpuDrawT<IL>(packet, driver, &w, &h);
++        sprite_size(2, w, h);
+         gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+       } break;
+ 
+@@ -764,6 +781,7 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+         PT driver = gpuTileDrivers[(Blending_Mode | gpu_unai.Masking | Blending | (gpu_unai.PixelMSB>>3)) >> 1];
+         s32 w = 0, h = 0;
+         gpuDrawT<IL>(packet, driver, &w, &h);
++        sprite_size(2, w, h);
+         gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+       } break;
+ 
 diff --git a/components/pcsx/core/plugins/gpulib/gpu.c b/components/pcsx/core/plugins/gpulib/gpu.c
 index c515719..b9ebbae 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu.c
