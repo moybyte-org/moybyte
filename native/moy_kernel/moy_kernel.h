@@ -121,6 +121,11 @@ const char *moy_kernel_reset_name(int reason);
 void moy_kernel_feed(void);
 void moy_kernel_rest(void);
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset);
+// A wait on the VM task that ends by itself, may outlast the timeout and has
+// no turn to feed in (lwIP's name lookup): off the watchdog around it. False
+// where the caller's task is not the watched one, which then calls no `on`.
+bool moy_kernel_watch_off(void);
+void moy_kernel_watch_on(void);
 
 // Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now, or
 // `after_us` from now while the caller goes on (from the esp_timer task).
