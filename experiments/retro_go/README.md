@@ -119,6 +119,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `leave_check.py` | the library, a game, its pause card's row and Quit back to the library on the ROM picked, on the host console, native or `--wasm`, over the two ROMs `--roms` names |
 | `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 | `check_lines.py`, `port/lines_check.c` | the GBA frontend and core built for this machine with no console, a homebrew game played twice over the same presses, the emulator drawing every line and the thread drawing them late: every picture and the sound the same |
+| `port/check_none.c` | the cart's verbs a match's run never calls, which `check_lines.py` links so the GBA frontend builds with no console: each ends the check |
 
 ```
 sh experiments/retro_go/fetch.sh
