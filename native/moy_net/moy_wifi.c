@@ -487,7 +487,7 @@ uint32_t moy_sram_free(void);
 int32_t moy_notes_system(const char *summary, size_t sn, const char *body, size_t bn);
 #if SOC_WIFI_SUPPORTED
 static const char NO_SRAM[] = "Can't start Wi-Fi: not enough memory";
-static const char NO_SRAM_WHY[] = "Close an app or stop the music or a service, then try again.";
+static const char NO_SRAM_WHY[] = "Close an app, or turn off Bluetooth, then try again.";
 
 // Told once until a start passes the check again: a refused start is
 // asked again by every holder's retry.

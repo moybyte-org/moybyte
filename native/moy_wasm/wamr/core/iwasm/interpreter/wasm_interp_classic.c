@@ -1533,6 +1533,15 @@ wasm_interp_call_func_import(WASMModuleInstance *module_inst,
 
 #endif /* end of WASM_ENABLE_LABELS_AS_VALUES */
 
+/* wasm_runtime_terminate() sets the instance's exception from another
+   thread: read at every branch back to a loop, a loop that calls no import
+   function ends there too */
+#define CHECK_LOOP_EDGE()                                    \
+    do {                                                     \
+        if (*(char volatile *)module->cur_exception != '\0') \
+            goto got_exception;                              \
+    } while (0)
+
 static inline uint8 *
 get_global_addr(uint8 *global_data, WASMGlobalInstance *global)
 {
@@ -2233,6 +2242,9 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
                         goto got_exception;
                     }
                     frame_ip = end_addr;
+                }
+                else { /* a loop's label */
+                    CHECK_LOOP_EDGE();
                 }
                 HANDLE_OP_END();
             }

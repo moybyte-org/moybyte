@@ -175,6 +175,7 @@ def _lib(real="float"):
                 ("moy_sram_floor", [ctypes.c_char_p], _U32),
                 ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
+                ("moy_sram_spent", [_U8, _U32], _U32),
                 ("moy_sram_free", [], _U32),
                 ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8),
                 ("moy_play_cart_module", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,
@@ -326,6 +327,12 @@ def sram_fit(row, free=None):
     if free is None:
         free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
     return d.moy_sram_fit(row, free) == 0
+
+
+def sram_spent(row, free):
+    """Host only: `free` with `row`'s bytes added back, what a start whose
+    owner holds them already is asked with (moy_sram_spent)."""
+    return _lib().moy_sram_spent(row, free)
 
 
 def _b(s):
@@ -1229,7 +1236,7 @@ _MSIGS = (
     ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
     ("moy_match_drain_input", [ctypes.c_void_p, _U32, ctypes.c_int], ctypes.c_int),
-    ("moy_match_end_why", [ctypes.c_void_p, _B], None),
+    ("moy_match_end_why", [ctypes.c_void_p, _U8], None),
     ("moy_match_broadcast", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], _B),
     ("moy_match_send_msg", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_take_msg", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),

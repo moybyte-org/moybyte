@@ -21,16 +21,30 @@ BOARDS = {
 }
 
 
-@pytest.mark.parametrize("board", sorted(BOARDS))
-def test_a_recording_takes_its_ring_and_gives_it_back_under_a_playing_speaker(board, tmp_path):
+@pytest.fixture(params=sorted(BOARDS))
+def exe(request, tmp_path):
     cc = shutil.which("cc") or shutil.which("gcc")
     if cc is None:
         pytest.skip("no C compiler")
-    exe = tmp_path / "aud_out"
+    out = tmp_path / "aud_out"
     subprocess.run(
         [cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
          "-DMOY_ON_BOARD=1", "-DMOY_HAS_SPEAKER_BCK=1", "-DMOY_API_MIC=1", "-DMOY_HAS_MIC_DIN=1",
-         *BOARDS[board], "-I", str(HARNESS / "stubs"), "-I", str(ROOT / "native" / "moy_audio"),
-         str(HARNESS / "main.c"), "-o", str(exe)], check=True)
-    out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+         *BOARDS[request.param], "-I", str(HARNESS / "stubs"),
+         "-I", str(ROOT / "native" / "moy_audio"), str(HARNESS / "main.c"), "-o", str(out)],
+        check=True)
+    return out
+
+
+def _passes(*argv):
+    out = subprocess.run([str(a) for a in argv], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0 and out.stdout == "PASS\n", out.stdout + out.stderr
+
+
+def test_a_recording_takes_its_ring_and_gives_it_back_under_a_playing_speaker(exe):
+    """...after a start that found no memory, which the next one makes good."""
+    _passes(exe)
+
+
+def test_a_codec_that_does_not_answer_is_asked_once(exe):
+    _passes(exe, "no codec")

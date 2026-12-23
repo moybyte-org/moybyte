@@ -77,6 +77,43 @@ void step_boundary(void);
 void step_lock(void);
 void step_unlock(void);
 
+// THE ROOM A CORE STARTS IN (moy_rg_room.c, a chip's modules). moy_rg_start
+// runs a core's `start`, and answers 0 where it ended at a block the console
+// had no room for. A core that boots on a thread of its own has
+// moy_rg_starting instead: from then on such a block calls `end` on that
+// thread, which does not return, until moy_rg_starting(NULL) as the core
+// plays, when each caller has its NULL again. moy_rg_room_short is a block of `n` bytes that did not come from
+// malloc or calloc and failed; moy_rg_room_spare names a size a core asks for
+// until there is no more, whose NULL is its own to answer; moy_rg_room_draw, in draw(), says on the
+// screen what was wanted and what there was, and answers whether it did.
+// moy_rg_opened_kib is how much of the game's file the console made room for
+// (runtime/system/cart_modules.py's `heap`), in KB; -1 where it did not say.
+#ifdef __wasm__
+static inline int moy_rg_opened_kib(void) {
+    return -1;
+}
+static inline int moy_rg_start(void (*start)(void)) {
+    start();
+    return 1;
+}
+static inline void moy_rg_room_short(size_t n) {
+    (void)n;
+}
+static inline void moy_rg_room_spare(size_t n) {
+    (void)n;
+}
+static inline int moy_rg_room_draw(void) {
+    return 0;
+}
+#else
+int moy_rg_opened_kib(void);
+int moy_rg_start(void (*start)(void));
+void moy_rg_starting(void (*end)(void));
+void moy_rg_room_short(size_t n);
+void moy_rg_room_spare(size_t n);
+int moy_rg_room_draw(void);
+#endif
+
 // THE SAVE (moy_rg_save.c; README.md, Saves): a game's battery memory, kept
 // as one written file of the cart's, `saves/<name>.<id>.sav`. `mem` is that
 // memory, `cap` its most bytes; `tail`, where a core has one, `tail_n` bytes

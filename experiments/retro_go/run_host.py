@@ -53,6 +53,7 @@ def main():
     ap.add_argument("--wasm", action="store_true", help="the wasm module, not the native one")
     ap.add_argument("--module", help="run this module as the cart's main, the first ROM its "
                                      "own rom.<ext>, instead of the library")
+    ap.add_argument("--beside", metavar="FILE", help="a file put in the cart's folder")
     ap.add_argument("--fast", action="store_true", help="unpaced, as fast as the host runs")
     ap.add_argument("--out", default=os.path.join(HERE, "build", "frames"))
     args = ap.parse_args()
@@ -82,6 +83,8 @@ def main():
         shutil.copy(args.roms[0], os.path.join(dst, "rom" + os.path.splitext(args.roms[0])[1]))
         with open(os.path.join(dst, "manifest.json"), "w") as f:
             json.dump(man, f)
+    if args.beside:
+        shutil.copy(args.beside, dst)
     if args.wasm:
         for f in os.listdir(dst):
             if f.endswith(".elf"):
@@ -127,8 +130,11 @@ def main():
         drv.frame(1.0 / 60.0)
     finally:
         import moy_log
-        for e in moy_log.read(0, 64):
-            print("log:", e)
+        got = moy_log.read(0, 64)
+        while got:
+            for e in got:
+                print("log:", e)
+            got = moy_log.read(got[-1][0] + 1, 64)
         ws.spine.exit()
         shutil.rmtree(tmp, ignore_errors=True)
 

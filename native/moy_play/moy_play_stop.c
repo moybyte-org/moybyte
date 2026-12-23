@@ -519,7 +519,8 @@ static int load(uint32_t run, const char *path, bool *notice) {
         return 1;
     }
     S->cfg_len = moy_play_cfg(path, S->cfg, sizeof(S->cfg));
-    S->snap[SNAP_PLAYERS] = 1;
+    uint8_t seats[MOY_INPUT_SOURCES];
+    S->snap[SNAP_PLAYERS] = moy_input_players(moy_input_kernel(), seats);   // as its init may ask
     int w, h;
     uint16_t *fb = k_canvas(NULL, &w, &h);
     uint32_t flags = moy_play_flags();

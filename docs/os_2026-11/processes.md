@@ -221,9 +221,9 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (137), since a suspension cannot hold a wake that is still running; a
   start that reaches no poll within its stop time is killed too. Native
   code is not aborted mid-wake, so an ELF wake is killed where it stands; a
-  WASI one's instance is terminated (`wasm_runtime_terminate`), which its
-  `_start` reads at its next import call, so a loop that calls none runs on
-  until it does.
+  WASI one's instance is terminated (`wasm_runtime_terminate`), and
+  when its `_start` reads that is `native/moy_wasm/README.md`'s "Stopping a
+  run".
 - **The VM's queue** (`native/moy_kernel/moy_vmq.h`): the one way a process
   on its own task enters the console. A HOP runs C on the VM's task while
   the poster waits (a role row of its app's run); a CALL is a console call

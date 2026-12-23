@@ -86,6 +86,8 @@ SOUND_OPS = (0, 1, 2, 3, 4, 5)
 SOUND_MAX = 32
 SOUND_ROW = 5
 NET_TAG = "native"
+MIB = 1024 * 1024
+SPARE = 21              # moy_mem.stats()' spare_bytes (moy_mem.h's moy_mem_stats_t)
 STACK = 16 * 1024       # moy_os_default_caps' stack: a game's one thread
 # The longest a tick waits for a present, so a game that falls behind costs
 # the console a frame at its slowest.
@@ -99,9 +101,11 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
 from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
 from moy_store_base import run_writable
+from players import start_players
 import moy_play as _moy_play
 from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
+import moy_mem as _mem
 
 from array import array
 
@@ -181,16 +185,6 @@ def scene_rows(text):
     return out
 
 
-def start_players(ws):
-    """The players a run starts with: a match's two, else the router's."""
-    run = getattr(ws, "run", None)
-    if getattr(getattr(run, "player", None), "netplay", None) is not None:
-        return 2
-    pr = getattr(getattr(ws, "input", None), "players", None)
-    n = pr.count() if pr is not None else 1
-    return 1 if n < 1 else PLAYERS_MAX if n > PLAYERS_MAX else n
-
-
 def game_data(ws, cart, ns):
     """What a compiled cart's native module reads at its start (moy_game_data,
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
@@ -240,7 +234,7 @@ def game_data(ws, cart, ns):
     wire = getattr(getattr(getattr(ws, "run", None), "canvas", None), "_wire", None)
     if wire is not None and len(wire) >= 64:
         put(D_WIRE, "", struct.pack("<64H", *[int(wire[i]) for i in range(64)]))
-    put(D_SEATS, "", struct.pack("<I", start_players(ws)))
+    put(D_SEATS, "", struct.pack("<I", min(start_players(ws), PLAYERS_MAX)))
     total = 12 + sum(len(p) for p in parts)
     out = bytearray(b"MOYG" + struct.pack("<II", total, len(parts) // 2))
     for p in parts:
@@ -487,6 +481,8 @@ class ElfRuntime:
         cart = ws.cart or {}
         if cart.get("type") in ("command", "service"):
             raise RuntimeError("a native %s runs in the Terminal" % cart["type"])
+        if cart.get("opened_kib") is not None:
+            ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, opened_kib=cart["opened_kib"])
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)
 
     def wants_layout(self, cart):
@@ -504,8 +500,9 @@ class ElfRuntime:
     def footprint(self, cart, w=320, h=240):
         """(total, block) a game's start takes: its module (its file bounds
         what loads), its `w` x `h` screen twice (the module's and the
-        process's frame), at two bytes a pixel for an app, and its thread's
-        stack (an app's twice a game's); None with no module."""
+        process's frame), at two bytes a pixel for an app, its thread's
+        stack (an app's twice a game's), and what its module states it takes
+        once it runs (cart_modules.py's `heap`); None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -520,7 +517,20 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        return size + 2 * px + stack, max(size, px, stack)
+        heap, most, rom, least = cart.get("heap") or (0, 0, 0, 0)
+        total = size + 2 * px + stack + heap
+        if rom:
+            try:
+                rom = min(rom, os.stat(cart["opened"])[6])
+            except (KeyError, OSError):
+                rom = 0
+            if least < rom:
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
+                room = self.memory()[0] + _mem.stats()[SPARE] - total
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
+                cart["opened_kib"] = rom // 1024
+        return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
         """(need, need_block, free, largest): `footprint` against `memory`,

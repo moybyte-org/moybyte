@@ -46,6 +46,9 @@ permission is a client of.
                      ring's counts since open, in frames at the output's
                      rate: `decoded`, `pulled` by the mix and `starved`
                      (the mix found it empty while it played: silence)
+                     `tries` while "opening": how many times a stream that
+                     played and was lost has been asked for again, 0 for a
+                     first connection
   stamp() -> int | None  one small int that moves when what now() shows
                      does (its place by the second): a poll that finds it
                      still reads nothing else and allocates nothing
@@ -131,7 +134,7 @@ _HOST = _N is not None and hasattr(_N, "PART")
 _STEP = _N is not None and getattr(_N, "TASK", 1) == 0     # no task: the C's job runs the loop
 (_STATE, _PAUSED, _PID, _GEN, _ENTRY, _ENTRIES, _KIND, _ARMED, _RATE, _CH, _KBPS,
  _VOL, _INB, _INR, _PCM, _DEC, _PLAYED, _STARVED, _ERR, _TGEN, _IDLE, _AT_MS,
- _LEN_MS, _FEED_AT, _CLIENT, _SRAM, _DEC_US) = range(27)
+ _LEN_MS, _FEED_AT, _CLIENT, _SRAM, _DEC_US, _TRIES) = range(28)
 
 # The run the face follows and what the face's wake holds for it.
 _s = {"pid": 0, "wake": None, "every": 0, "file": None, "gen": 0, "eof": False,
@@ -659,6 +662,7 @@ def now():
         "at": st[_AT_MS] // 1000 if fed else 0, "len": st[_LEN_MS] // 1000 if fed else 0,
         "sram": st[_SRAM], "dec_us": st[_DEC_US],
         "decoded": st[_DEC], "pulled": st[_PLAYED], "starved": st[_STARVED],
+        "tries": st[_TRIES] if STATES[st[_STATE]] == "opening" else 0,
     }
 
 

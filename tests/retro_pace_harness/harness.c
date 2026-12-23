@@ -11,6 +11,11 @@
 #include "rg_audio.h"
 #include "moy_rg.h"
 
+// Every start has its room.
+int moy_rg_room_draw(void) {
+    return 0;
+}
+
 extern const rg_audio_driver_t rg_audio_driver_sdl2;
 int h_frames, h_match;
 int64_t h_snd;
