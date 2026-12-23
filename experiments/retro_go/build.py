@@ -352,12 +352,17 @@ def gen_sources(chip):
         os.path.join(PORT, f) for f in own]
 
 
+# An S3's code loads its constants from at most 256 KB below it, which is less
+# than this module's: they lie among its functions.
+S3_LITERALS = ["-mtext-section-literals"]
+
+
 def gen_flags(chip):
     fast = [f for name, (on, off) in GEN_FAST.items() for f in (off if name in PLAIN else on)]
     return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-DCLOWNMDEMU_NO_MEGA_CD",
             "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
             "-I" + musashi_ops(), "-I" + os.path.join(PORT, "mame"), "-I" + MAME] + fast + AHEAD + STATE + PROF + (
-        [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
+        [P4_ISA, P4_OPT] if chip == "esp32p4" else S3_LITERALS if chip == "esp32s3" else [])
 
 
 def build_gen(chip, out):

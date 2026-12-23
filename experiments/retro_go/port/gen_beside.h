@@ -17,8 +17,11 @@ gen_line_t *gen_line_next(void);
 void gen_line_give(void);
 // Waits until every line given is drawn, drawing them too.
 void gen_lines_settle(void);
-// True while a line given is not drawn.
-extern uint32_t g_gen_lines_behind;
+// The lines given and not drawn.
+extern uint32_t g_gen_lines_given, g_gen_lines_drawn;
+static inline uint32_t gen_lines_behind(void) {
+    return __atomic_load_n(&g_gen_lines_given, __ATOMIC_SEQ_CST) - __atomic_load_n(&g_gen_lines_drawn, __ATOMIC_SEQ_CST);
+}
 
 // -- the FM chip
 // The emulator's own chip has moved on n samples: its timers and what they

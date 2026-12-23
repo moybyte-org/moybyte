@@ -292,7 +292,7 @@ static uint32_t g_pal_at, g_pals_used;
 
 static const uint16_t *line_pal(void) {
     if (g_pal_moved) {
-        if (__atomic_load_n(&g_gen_lines_behind, __ATOMIC_ACQUIRE) == 0) {
+        if (gen_lines_behind() == 0) {
             g_pals_used = 0;
         } else if (++g_pals_used == PALS) {
             gen_lines_settle();         // the next copy is one a line may still want
