@@ -116,6 +116,7 @@ static struct {
     bool (*post)(void (*fn)(void *arg), void *arg);   // the shortfall's way to the VM's task
     cache_t *caches;            // MOY_MEM_CACHES of them, or none
     uint32_t seq, epoch;
+    size_t none_n, none_free;           // the last cache admitted but not made: its size, PSRAM's free bytes then
     int chaos;
     who_t vm;                   // the task that drops, or none yet
     bool elsewhere;             // the host's tests: the caller is not the VM's task
@@ -847,6 +848,28 @@ static void drop_all(void) {
     unlock();
 }
 
+// Why a cache of `n` bytes is not to be made now, or NULL. `free` gets
+// PSRAM's free bytes.
+static const char *cache_no(size_t n, size_t *free) {
+    size_t line = reserve() + M.step, big = SIZE_MAX;
+    size_t f = *free = psram_free();
+    if (f != SIZE_MAX && f >= n && f - n < line + 2u * M.step) {
+        big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
+    }
+    return M.caches == NULL ? "this board keeps no caches"
+        : M.chaos == MOY_MEM_CHAOS_REFUSE ? "the chaos lever refuses every cache"
+        : f != SIZE_MAX && (f < n || f - n < line) ? "PSRAM's free bytes"
+        : big != SIZE_MAX && (big >= n ? big - n : big) < M.step ? "PSRAM's largest block"
+        : NULL;
+}
+
+bool moy_mem_cache_fits(size_t n) {
+    size_t free;
+    ensure();
+    return cache_no(n, &free) == NULL
+        && !(M.none_n != 0u && n >= M.none_n && free <= M.none_free);
+}
+
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx) {
     uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
@@ -857,15 +880,9 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
             (unsigned)MOY_MEM_BLOCK_MAX);
         return NULL;
     }
-    size_t free = psram_free(), line = reserve() + M.step, big = SIZE_MAX;
-    if (free != SIZE_MAX && free >= n && free - n < line + 2u * M.step) {
-        big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
-    }
-    const char *no = M.caches == NULL ? "this board keeps no caches"
-        : M.chaos == MOY_MEM_CHAOS_REFUSE ? "the chaos lever refuses every cache"
-        : free != SIZE_MAX && (free < n || free - n < line) ? "PSRAM's free bytes"
-        : big != SIZE_MAX && (big >= n ? big - n : big) < M.step ? "PSRAM's largest block"
-        : NULL;
+    size_t free;
+    const char *no = cache_no(n, &free);
+    const bool admitted = no == NULL;
     void *p = NULL;
     if (no == NULL) {
         p = take(moy_mem_kind_row(MOY_MEM_CACHE), n, 64u, kmem_flags, ra, true);
@@ -874,6 +891,10 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
     lock();
     if (p != NULL && cache_put((uintptr_t)p, (uint32_t)n, order, drop, ctx) == UINT32_MAX) {
         no = "every cache slot is taken";
+    }
+    if (admitted) {
+        M.none_n = no != NULL ? n : 0u;
+        M.none_free = no != NULL ? free : 0u;
     }
     if (no != NULL) {
         M.st.cache_refused++;

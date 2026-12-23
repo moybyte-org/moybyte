@@ -178,7 +178,7 @@ class _CoverJob:
         # The picture is a ledger cache (moy_mem.COVER), held while it
         # decodes, asked before the decode starts: where the ledger has no
         # headroom for it there is no cover this time, and the size is not
-        # asked for again until a layer is released (`take`,
+        # asked for again until there is room for it (`take`,
         # DeviceCanvas.cache_bytes).
         out = take(cover_png.out_size(div, fmt))
         self.refused = not out.live
@@ -511,7 +511,7 @@ class CoverCache:
 
     def _take(self, n):
         """A COVER cache of `n` bytes, asked through the system canvas, which
-        asks no more for a size the ledger refused until a layer is released
+        asks no more for a size the ledger refused until it has room for it
         (DeviceCanvas.cache_bytes)."""
         return self.ws.sys_canvas.cache_bytes(n, _mem.COVER)
 

@@ -5204,7 +5204,7 @@ def test_the_frame_path_is_found_on_the_class_or_its_first_base():
 def _refused(make, w, h, order, asks=None):
     """A cache layer the ledger refused (moy_mem's chaos lever), noted in
     `asks` where the ledger was asked (`new_cache` asks no more for a size
-    it was refused at until a layer is released)."""
+    it was refused at until the ledger has room for it)."""
     was = mm.stats()[9]
     mm.chaos(mm.CHAOS_REFUSE)
     try:
@@ -5269,21 +5269,26 @@ def test_a_snapshot_with_no_room_repaints_whole_instead_of_failing_every_frame(t
 
 def test_an_idle_snapshot_mint_with_no_room_is_asked_once(tmp_path):
     """The system menu's scrim snapshot is minted on idle frames. Refused, it
-    is not asked for again until the WM gives a layer back."""
+    is not asked for again until the WM gives a layer back, and not of the
+    ledger while there is no room for it; with the room back it is minted."""
     ws, drv, ring = _scrim_desk(tmp_path, windows=True)
     wm = ws.wm
     wm._release_layer(wm._pop_wash[0])
     wm._pop_wash[0] = None
+    room = ws.sys_canvas.new_cache
     asks = _no_room_over(ws, ws.layout.cw * ws.layout.ch * 2)
     for _ in range(12):
         drv.frame(1 / 30)
     assert len(asks) == 1, asks
-    ws.close_app(ws.app("handbook")) if hasattr(ws, "close_app") else \
-        wm.close_window_kind("handbook")
-    for _ in range(12):
-        _quiesce(ws)
-        drv.frame(1 / 30)
-    assert len(asks) == 2, asks
+    for room_back in (False, True):
+        if room_back:
+            ws.sys_canvas.new_cache = room
+        wm._release_layer(ws.sys_canvas.new_layer(8, 8))
+        for _ in range(12):
+            _quiesce(ws)
+            drv.frame(1 / 30)
+        assert len(asks) == 1, asks
+        assert (wm._pop_wash[0] is not None) is room_back
 
 
 def test_a_desk_tile_the_keys_moved_to_opens(tmp_path):
