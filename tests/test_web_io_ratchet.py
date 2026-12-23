@@ -54,6 +54,7 @@ INTERNAL = (
     "settleFiles", "POURED", "pouredAt", "dropPoured",
     # OPFS's shape over IndexedDB, where a context has no OPFS (plain http)
     "IDB_NAME", "idbErr", "idbReq", "idbChildren", "idbGet", "idbDone", "idbPut",
+    "BLOB_MIN", "idbData", "idbBlobs",
     "idbFile", "idbDir", "idbNav", "pageNav",
 )
 
@@ -82,6 +83,7 @@ CHANNEL_WORD = r"/^[a-z][a-z0-9-]{0,31}$/"
 NUMBERS = {
     "0", "1",
     "0x8000",                       # base64's chunk of bytes
+    "65536",                        # a row's bytes kept as a Blob (BLOB_MIN)
     "4194304",                      # a big file's bytes in memory at a time
     "1048576", "10",                # a size in MB, one decimal below ten
     "403", "404", "405", "501",     # the mode probe's HTTP statuses

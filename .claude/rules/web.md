@@ -277,8 +277,19 @@ nor those docs will warn you about:
     it too, so new bytes land through `moy_store.keepFile`, poured beside
     the stores and moved in. In a second tab a file the first one moved or
     deleted fails to read (EIO) until that tab loads again.
+  - **IndexedDB holds a big file as a Blob, never as an array**
+    (`moy_store.mjs`, `idbData`): a listing reads every row it lists. The
+    first start over a store of arrays makes them Blobs (`idbBlobs`).
   - **A small file the wire cannot carry is kept by its bytes** by the same
     call (`StoreWatcher.take_kept`): a cartridge of 32 KB, a recording.
+- **A page never writes over, nor deletes, what its board did not send it
+  whole.** A pull answers null for such a file (`moy_webhost.c`, THE PULLS: not
+  UTF-8 to its last byte, past `FILE_MAX`, a card error), perhaps after a value
+  cut short under the same name, and the watcher keeps the name in `theirs`.
+  A new way for a file's bytes to reach the page answers null the same way
+  where they are not all there. A deletion that came in one sweep with a new
+  file waits until that file has landed, and stays home if it was refused or
+  no batch carries it (`moy_sync_watch.py`, NOTHING THE FAR SIDE HOLDS).
 - **A channel's site keeps its own storage.** The stable site (`/`) and the
   dev site (`/dev/`, both from `tools/site_local.sh`) share the
   origin os.moybyte.com, so they share its OPFS. So does My consoles

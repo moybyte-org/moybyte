@@ -151,7 +151,8 @@ let fbAddr = null, fbLen = null;
 // for is inside the body, chosen by web_boot, and the disable-on-404 above is
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
-let syncPoll = null, syncKept = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
+let syncPoll = null, syncKept = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null,
+    syncTheirs = null, syncBlocked = null, rescan = null;
 let openJson = null, openSaid = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
@@ -1013,6 +1014,8 @@ let opfsNav = navigator;
 let bigs = null;
 // The roots initStore seeded, which web_boot builds its watchers over.
 let seededRoots = null;
+// What the board's first pulls did not send whole, by root id (writePull).
+const theirs = {};
 
 function writeStore(root, files) {
     // mkdirs(root) even for an empty set: a root with no files YET (a board's
@@ -1030,6 +1033,23 @@ function writeStore(root, files) {
         mkdirs(full.slice(0, full.lastIndexOf("/")));
         mp.FS.writeFile(full, data);
     }
+}
+
+// A pull of root `r` a board answered, `doc`, into the VFS, or of what lies
+// under `pre` alone. A null is a file the board holds and did not send whole
+// (moy_webhost.c, THE PULLS): an older copy here goes, and the VM is told its
+// name, so no batch writes over it (StoreWatcher's `theirs`).
+function writePull(r, doc, pre = "") {
+    const files = {}, held = [];
+    for (const rel in doc) {
+        if (!rel.startsWith(pre)) continue;
+        if (doc[rel] !== null) { files[rel] = doc[rel]; continue; }
+        held.push(rel);
+        try { mp.FS.unlink(r.vfs + "/" + rel); } catch (e) { /* no copy here */ }
+    }
+    writeStore(r.vfs, files);
+    if (syncTheirs) syncTheirs(r.id, JSON.stringify(held), pre);
+    else theirs[r.id] = held;                // the watchers' at their start (store_mode)
 }
 
 // `d` is the DETAIL -- how many files moved and how long it took. It rides the
@@ -1084,7 +1104,7 @@ function keptAnswer(state) {
 async function seedRoot(root, data, site) {
     data = data || {};
     if (!site) {                             // board mode: the console owns it
-        writeStore(root.vfs, data);
+        writePull(root, data);
         return "board";
     }
     const s = await store.openStore(opfsNav, root.id);
@@ -2097,7 +2117,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         // `mode || ""` and not `mode`: JSON.stringify(null) is the token `null`,
         // which is a NameError in the Python this string becomes.
         + "web_boot.store_mode(" + JSON.stringify(mode || "") + ", "
-        + JSON.stringify(seededRoots || []) + ")\n"
+        + JSON.stringify(seededRoots || []) + ", " + JSON.stringify(JSON.stringify(theirs)) + ")\n"
         // indexes.json: the shelves Get Carts lists and the release it lists
         // official carts from, chosen by whoever SERVES this page.
         + (shelves ? "web_boot.site_sources(" + JSON.stringify(VFS.carts) + ", "
@@ -2136,6 +2156,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
         + "sync_poll_json, sync_kept_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
+        + "sync_theirs, sync_blocked_json, "
         + "open_json, open_said, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
@@ -2159,6 +2180,8 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     syncOff = mp.globals.get("sync_off");
     syncTooBusy = mp.globals.get("sync_busy");
     syncRoot = mp.globals.get("sync_root");
+    syncTheirs = mp.globals.get("sync_theirs");
+    syncBlocked = mp.globals.get("sync_blocked_json");
     openJson = mp.globals.get("open_json");
     openSaid = mp.globals.get("open_said");
     rescan = mp.globals.get("rescan_store");
@@ -2382,7 +2405,7 @@ async function storePull() {
                 if (!Object.keys(docs[0]).some((rel) => rel.startsWith(pre))) rmTree(r.vfs + "/" + n);
             }
         }
-        writeStore(r.vfs, docs[i]);
+        writePull(r, docs[i]);
     });
     HINTS.pulls++;
     try { storePulled(); } catch (e) { }
@@ -3193,7 +3216,7 @@ async function pumpLocal(body) {
                 + JSON.stringify(r.errors[0]));
         persistFails = 0;
         persistBatches++;
-        try { syncAck(1); } catch (e) { }
+        try { syncAck(1, JSON.stringify({ ok: r.applied, err: r.errors })); } catch (e) { }
         sitePersist(rootId + " " + ops.length + " ops in "
                     + (performance.now() - t0).toFixed(1) + "ms");
     } catch (e) {
@@ -3455,9 +3478,7 @@ async function cartsRefold(j) {
         return;
     }
     rmTree(j.root + "/" + j.folder);
-    const files = {}, pre = j.folder + "/";
-    for (const rel in doc) if (rel.startsWith(pre)) files[rel] = doc[rel];
-    writeStore(j.root, files);
+    writePull(store.rootById("carts"), doc, j.folder + "/");
     cartsSay({ id: j.id, kept: 1 });
 }
 
@@ -3739,6 +3760,7 @@ function syncPump() {
     try { body = syncPoll(); } catch (e) { return; }
     if (LOOP) longest("sweep", performance.now() - now);
     if (bigs) keptPump();
+    if (mode === "board") blockedSaid();
     if (!body) { heartbeat(now); holdsSay(now); return; }
     outstanding = true;
     syncBusy = true;
@@ -3790,7 +3812,7 @@ function syncPump() {
             else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
             else if (r.status === 503) { syncOk(now); busySaid(); return; }
             else syncFailed(now);
-            try { syncAck(ok ? 1 : 0); } catch (e) { }
+            try { syncAck(ok ? 1 : 0, r.text); } catch (e) { }
         })
         .catch(() => {
             // The board is unreachable, not merely unhappy: no status at all.
@@ -3877,6 +3899,18 @@ function openRefusedSaid(text) {
     self.postMessage({ t: "imported", ok: false,
         s: "That cart is open on the console: what you changed here was not saved "
            + "on it. Close it there and edit it again." });
+}
+
+// A file saved under a name the console has one under that this page was not
+// sent whole (writePull) goes nowhere: the console's stays.
+function blockedSaid() {
+    let doc = "";
+    try { doc = syncBlocked(); } catch (e) { return; }
+    if (!doc) return;
+    const names = JSON.parse(doc).map((rel) => rel.slice(rel.lastIndexOf("/") + 1));
+    self.postMessage({ t: "imported", ok: false,
+        s: "The console has another " + names.join(", ") + " that this page cannot open: "
+           + "yours was not saved on it. Save it under another name." });
 }
 
 // WHAT AN IDLE PAGE ASKS. With nothing to push there is no POST, and with no
@@ -4160,7 +4194,7 @@ self.onmessage = async (ev) => {
             if (got[0].wait >= 0) { say(signInWaitSays(got[0].wait)); return; }
             const docs = got.map((r) => r.status === 200 ? sealedJson(r) : null);
             if (!docs[0]) { say("the console did not send its carts"); return; }
-            roots.forEach((r, i) => { if (docs[i]) writeStore(r.vfs, docs[i]); });
+            roots.forEach((r, i) => { if (docs[i]) writePull(r, docs[i]); });
             reload();
             self.postMessage({ t: "assets", json: assets() });
         } else if (m.t === "pod") {

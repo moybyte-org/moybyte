@@ -76,6 +76,10 @@ _WAT = """(module
 """ % (SIZE - 100)
 
 
+_WANT = [SIZE, 2352, _byte(12345678), _byte(12345678 + 2351),
+         1500000, _byte(50000001), _byte(50000001 + 1499999), 100, _byte(SIZE - 1)]
+
+
 def _cart(tmp_path):
     src = tmp_path / "src" / "discs.moy"
     (src / "src").mkdir(parents=True)
@@ -172,10 +176,7 @@ def test_a_disc_in_the_store_is_read_where_a_cart_asks(tmp_path):
         reading = peak.done()
         st = json.loads(js[0])
         assert st["cart"] == "Discs" and st["err"] is None, (st, out[-3000:])
-        assert st["pmem"][:9] == [
-            SIZE, 2352, _byte(12345678), _byte(12345678 + 2351),
-            1500000, _byte(50000001), _byte(50000001 + 1499999),
-            100, _byte(SIZE - 1)], st["pmem"]
+        assert st["pmem"][:9] == _WANT, st["pmem"]
         print("\npage MB: %d empty, %d taking a 100 MB drop, %d reading it; %s"
               % (empty, dropping, reading, js[1]))
         # Before, the disc was in the page once at its start and once more
@@ -187,3 +188,58 @@ def test_a_disc_in_the_store_is_read_where_a_cart_asks(tmp_path):
         server.terminate()
         server.wait(timeout=10)
         shutil.rmtree(profile, ignore_errors=True)       # the disc is in it
+
+
+# A disc as a page kept one before big files stayed in the storage: its bytes
+# in its row, and no row saying they were moved out.
+_RAW = """(async () => {
+  const b = new Uint8Array(%d);
+  for (let i = 0; i < 4 << 20; i++) b[i] = Math.imul(i, 2654435761) >>> 24;
+  for (let i = 4 << 20; i < b.length; i += 4 << 20) b.copyWithin(i, 0, 4 << 20);
+  const db = await new Promise((ok) => { const r = indexedDB.open('moy-files', 1); r.onsuccess = () => ok(r.result); });
+  const tx = db.transaction('fs', 'readwrite'), os = tx.objectStore('fs');
+  os.put({ path: 'files/Roms', kind: 'dir' });
+  os.put({ path: 'files/Roms/disc.iso', kind: 'file', data: b, mtime: 1700000000000 });
+  os.delete('');
+  await new Promise((ok, no) => { tx.oncomplete = ok; tx.onabort = () => no(tx.error); });
+  return 'kept raw';
+})()""" % SIZE
+_ROW = """(async () => {
+  const db = await new Promise((ok) => { const r = indexedDB.open('moy-files', 1); r.onsuccess = () => ok(r.result); });
+  const get = (k) => new Promise((ok) => { const r = db.transaction('fs').objectStore('fs').get(k); r.onsuccess = () => ok(r.result); });
+  const r = await get('files/Roms/disc.iso');
+  return JSON.stringify([r.data instanceof Blob, r.data.size, r.mtime, !!await get('')]);
+})()"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads the browser's memory from /proc")
+def test_a_disc_an_older_page_kept_in_its_row_moves_out_of_it(tmp_path):
+    """Over plain http, which has IndexedDB alone: the first start moves the
+    disc's bytes out of its row, and every start after has none of them."""
+    web_e2e.require("store")
+    ip = web_e2e.lan_address()
+    if ip is None:
+        pytest.skip("this machine has no address but loopback")
+    server, base = web_e2e.serve(_site(tmp_path, [_cart(tmp_path)]), web_e2e.free_port())
+    base = base.replace("127.0.0.1", ip)
+    profile = tmp_path / "chrome"
+    q = "?handheld=1&dev=1"
+    try:
+        out, js = web_e2e.run(tmp_path, "old", q, [{"wait": 2000}, {"js": _RAW}], base, profile)
+        assert js == ["kept raw"], out[-3000:]
+        steps = [{"waitFor": "__moyState().then(s => s.cart)"}, {"wait": 4000},
+                 {"js": _STATE}, {"js": _ROW}]
+        mb = []
+        for name in ("moves", "after"):
+            peak = _Peak(profile)
+            out, js = web_e2e.run(tmp_path, name, q + "&cart=discs.moy", steps, base, profile)
+            mb.append(peak.done())
+            st = json.loads(js[0])
+            assert st["err"] is None and st["pmem"][:9] == _WANT, (name, st, out[-3000:])
+            assert json.loads(js[1]) == [True, SIZE, 1700000000000, True], js[1]
+        print("\npage MB: %d as it moves, %d after" % tuple(mb))
+        assert mb[1] < 200, "a start holds the disc in memory"
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+        shutil.rmtree(profile, ignore_errors=True)
