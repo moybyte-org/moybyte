@@ -1552,6 +1552,16 @@ def cart_titled(ws, title):
     return None, None
 
 
+def start_players(ws):
+    """The players a run starts with, which `players()` answers in its
+    `_init`: a match's two, else the router's."""
+    run = getattr(ws, "run", None)
+    if getattr(getattr(run, "player", None), "netplay", None) is not None:
+        return 2
+    pr = getattr(getattr(ws, "input", None), "players", None)
+    return max(1, pr.count()) if pr is not None else 1
+
+
 def launch_cart(ws, title, path=None):
     """The guest's half: open the cart the host named, opened with this
     console's copy of the lobby's file at `path` where it names one
