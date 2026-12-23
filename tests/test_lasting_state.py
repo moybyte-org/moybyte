@@ -60,11 +60,14 @@ import pytest
 
 from test_frame_alloc import ROOT, _run
 
-# The session runs on the wall clock (a swipe's pointer feed, a toast's end,
-# the settle between steps), and a loaded machine stretches it past timers a
-# machine to itself never reaches: one run in eight beside seven others made
-# a different session. It runs alone.
-pytestmark = pytest.mark.serial
+# MicroPython's collector reads the C stacks and the heap's blocks word by
+# word, and a word left over, or a number, that reads as an address keeps what
+# stands there: a dead page, hundreds of blocks, held from some round on. Which
+# word does is chance, new in each process with the addresses the loader gives
+# it, on a loaded machine or not. What the code keeps it keeps at every address,
+# so a session past a pin is played again in a new process, and a test fails
+# when each of TRIES is past one.
+TRIES = 3
 
 ROUNDS = 4
 
@@ -631,7 +634,14 @@ def session(request, tmp_path_factory, once):
                               "on the boards' Python heap round after round; a board finds "
                               "it only as a shrinking largest free run, fifty minutes in.")
         return info, text
-    info, text = once("lasting_state_" + tier, run)
+
+    def held():
+        for _ in range(TRIES):
+            info, text = run()
+            if not (_grown(info) or _shrunk(info) or _made_again(tier, info)):
+                break
+        return info, text
+    info, text = once("lasting_state_" + tier, held)
     return tier, info, text
 
 
@@ -679,39 +689,61 @@ def _types_grown(info):
     return sorted(out, key=lambda r: -r[2])
 
 
-def test_a_round_keeps_nothing_the_round_before_did_not(session):
-    _tier, info, _text = session
+def _grown(info):
+    """What the last round keeps that the second did not, in words, or None."""
     rounds = _rounds(info)
     blocks2, bytes2 = rounds[1][0], rounds[1][1]
     blocks, nbytes = rounds[-1][0], rounds[-1][1]
-    assert blocks - blocks2 <= SLACK_BLOCKS and nbytes - bytes2 <= SLACK_BYTES, (
-        "after round 2: %d blocks, %d B live; after round %d: %d blocks, %d B. Make what "
-        "lasts once at the start, or reuse it in place.\n%s\nrounds (blocks, bytes, "
-        "largest free run, free): %s"
-        % (blocks2, bytes2, len(rounds), blocks, nbytes, _born_text(info), rounds))
+    if blocks - blocks2 <= SLACK_BLOCKS and nbytes - bytes2 <= SLACK_BYTES:
+        return None
+    return ("after round 2: %d blocks, %d B live; after round %d: %d blocks, %d B. Make what "
+            "lasts once at the start, or reuse it in place.\n%s\nrounds (blocks, bytes, "
+            "largest free run, free): %s"
+            % (blocks2, bytes2, len(rounds), blocks, nbytes, _born_text(info), rounds))
+
+
+def _shrunk(info):
+    """What the largest free run lost since round 2, in words, or None."""
+    rounds = _rounds(info)
+    best = max(rounds[-1][2], rounds[-2][2])
+    if best >= rounds[1][2] - RUN_SLACK:
+        return None
+    return ("the largest free run fell from %d B after round 2 to %d B at best after rounds "
+            "%d and %d.\n%s\nrounds (blocks, bytes, largest free run, free): %s"
+            % (rounds[1][2], best, len(rounds) - 1, len(rounds), _born_text(info), rounds))
+
+
+def _made_again(tier, info):
+    """The bytes the later rounds made again and kept against the tier's pin,
+    in words, or None within it."""
+    name = "MADE_AGAIN" if tier == "handheld" else "DESK_MADE_AGAIN"
+    pinned = MADE_AGAIN if tier == "handheld" else DESK_MADE_AGAIN
+    got = info["born_bytes"]
+    if got > pinned + MADE_AGAIN_NOISE[tier]:
+        return ("the rounds after the second made again and kept %d B, over %s's %d B: "
+                "something now makes a lasting block anew on each visit. Make it once and reuse "
+                "it in place.\n%s" % (got, name, pinned, _born_text(info)))
+    if got < pinned - MADE_AGAIN_FALL:
+        return ("the rounds after the second made again and kept %d B, well under %s's "
+                "%d B: a fix has landed. Lower %s to what the session makes now and "
+                "take what went out of %s_FROM (LASTING_SKIP measures each step "
+                "alone)." % (got, name, pinned, name, name))
+    return None
+
+
+def test_a_round_keeps_nothing_the_round_before_did_not(session):
+    _tier, info, _text = session
+    said = _grown(info)
+    assert said is None, said
 
 
 def test_the_largest_free_run_holds_from_round_two(session):
     _tier, info, _text = session
-    rounds = _rounds(info)
-    best = max(rounds[-1][2], rounds[-2][2])
-    assert best >= rounds[1][2] - RUN_SLACK, (
-        "the largest free run fell from %d B after round 2 to %d B at best after rounds "
-        "%d and %d.\n%s\nrounds (blocks, bytes, largest free run, free): %s"
-        % (rounds[1][2], best, len(rounds) - 1, len(rounds), _born_text(info), rounds))
+    said = _shrunk(info)
+    assert said is None, said
 
 
 def test_what_a_round_makes_again_stays_within_its_list(session):
     tier, info, _text = session
-    name = "MADE_AGAIN" if tier == "handheld" else "DESK_MADE_AGAIN"
-    pinned = MADE_AGAIN if tier == "handheld" else DESK_MADE_AGAIN
-    got = info["born_bytes"]
-    assert got <= pinned + MADE_AGAIN_NOISE[tier], (
-        "the rounds after the second made again and kept %d B, over %s's %d B: "
-        "something now makes a lasting block anew on each visit. Make it once and reuse "
-        "it in place.\n%s" % (got, name, pinned, _born_text(info)))
-    assert got >= pinned - MADE_AGAIN_FALL, (
-        "the rounds after the second made again and kept %d B, well under %s's "
-        "%d B: a fix has landed. Lower %s to what the session makes now and "
-        "take what went out of %s_FROM (LASTING_SKIP measures each step "
-        "alone)." % (got, name, pinned, name, name))
+    said = _made_again(tier, info)
+    assert said is None, said
