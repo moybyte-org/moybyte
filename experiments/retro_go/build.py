@@ -452,6 +452,8 @@ def main():
     ap.add_argument("--prof", nargs="?", const=",".join(GEN_PARTS[1:]), metavar="PART,...",
                     help="the Mega Drive module's log says where a frame's time goes: in these of "
                     + ", ".join(GEN_PARTS[1:]))
+    ap.add_argument("--proof", action="store_true",
+                    help="the Mega Drive module's log says what it played (port/gen.c, GEN_PROOF)")
     ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
                     help="the Mega Drive module with its core's own way for this part")
     args = ap.parse_args()
@@ -461,6 +463,8 @@ def main():
             ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
+    if args.proof:
+        PROF.append("-DGEN_PROOF")
     if args.prof:
         PROF.extend(["-DGEN_PROF", "-DGEN_PROF_ONLY=%d" % (
             1 | sum(1 << GEN_PARTS.index(p) for p in args.prof.split(",")))])

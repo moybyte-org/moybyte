@@ -421,6 +421,10 @@ static void psg_due(void *user, ClownMDEmu *emu, size_t frames,
     gen_prof(was);
 }
 
+#ifdef GEN_PROOF
+static void proof_sound(const int16_t *pcm, uint32_t n);
+#endif
+
 // What both chips have made, mixed, to the stream. The FM chip's may trail
 // the frame it is of (gen_beside.c), and the other's waits for it.
 static void sound_out(void) {
@@ -436,6 +440,9 @@ static void sound_out(void) {
     }
     __atomic_store_n(&g_fm.got, g_fm.got + n, __ATOMIC_RELEASE);
     g_psg.got += n;
+#ifdef GEN_PROOF
+    proof_sound(mix, n);
+#endif
     moy_snd(mix, (int32_t)n);
 }
 
@@ -593,6 +600,42 @@ static void save_open(void) {
     moy_rg_save_open(g_rom, &save);
 }
 
+#ifdef GEN_PROOF
+// A --proof build (build.py) says what it played, so a board's log is held to
+// this machine's: every PROOF_FRAMES frames the machine's memory and the
+// frame's picture, which is always drawn, and every PROOF_SAMPLES samples all
+// the sound so far. With no button pressed both play the same.
+#define PROOF_FRAMES 200
+#define PROOF_SAMPLES 80000
+static uint32_t g_proof_frame;
+
+static uint32_t proof_hash(uint32_t h, const void *p, size_t n) {
+    const uint8_t *b = p;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ b[i]) * 16777619u;
+    }
+    return h;
+}
+
+static void proof_picture(const uint16_t *pic, int w, int h) {
+    uint32_t m = proof_hash(2166136261u, g_emu->state.m68k.ram, sizeof g_emu->state.m68k.ram);
+    m = proof_hash(m, g_emu->state.z80.ram, sizeof g_emu->state.z80.ram);
+    m = proof_hash(m, g_emu->vdp.state.vram, sizeof g_emu->vdp.state.vram);
+    fprintf(stderr, "gen proof: frame %u memory %08x picture %dx%d %08x\n", (unsigned)g_proof_frame, (unsigned)m, w, h,
+            (unsigned)proof_hash(2166136261u, pic, (size_t)(w * h) * sizeof *pic));
+}
+
+static void proof_sound(const int16_t *pcm, uint32_t n) {
+    static uint32_t h = 2166136261u, had;
+    for (uint32_t i = 0; i < n; i++) {
+        h = proof_hash(h, &pcm[i], sizeof pcm[i]);
+        if (++had % PROOF_SAMPLES == 0) {
+            fprintf(stderr, "gen proof: sound %u %08x\n", (unsigned)had, (unsigned)h);
+        }
+    }
+}
+#endif
+
 void init(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.md` where none (run_host.py).
@@ -678,6 +721,11 @@ void update(float dt) {
 #endif
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
+#ifdef GEN_PROOF
+    uint32_t to = PROOF_FRAMES - g_proof_frame % PROOF_FRAMES;
+    n = (uint32_t)n > to ? (int)to : n;
+    g_proof_frame += (uint32_t)n;
+#endif
 #ifdef GEN_PROF
     static uint32_t frames, drawn;
     static int64_t idle, left, awake;
@@ -710,7 +758,8 @@ void update(float dt) {
                 "vdp %u a drawn frame; outside %u an update; beside %u a frame; timer %u x %u ns\n", (unsigned)frames,
                 (unsigned)drawn, EACH(P_68K), EACH(P_Z80), EACH(P_FM), EACH(P_PSG), EACH(P_MIX), EACH(P_REST),
                 (unsigned)(g_part_ticks[P_VDP] / PROF_TICKS / shown), (unsigned)(idle / shown),
-                (unsigned)((uint32_t)(gen_beside_awake(t) - awake) / frames), (unsigned)(switches / frames), (unsigned)ns);
+                (unsigned)((uint32_t)(gen_beside_awake(t) - awake) / frames), (unsigned)(switches / frames),
+                (unsigned)ns);
         awake = gen_beside_awake(t);
         g_part_calls = 0;
         memset(g_part_ticks, 0, sizeof g_part_ticks);
@@ -720,6 +769,11 @@ void update(float dt) {
     left = prof_now();
 #endif
     gen_lines_settle();                 // the picture is whole
+#ifdef GEN_PROOF
+    if (g_proof_frame % PROOF_FRAMES == 0 && n > 0) {
+        proof_picture(g_pic[g_cur], g_pw, g_pw > 0 ? g_ph : 0);
+    }
+#endif
     if (n > 0 && g_pw > 0) {
         g_own = g_pic[g_cur];
         g_ow = g_pw;
