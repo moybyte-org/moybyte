@@ -82,6 +82,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/ps1_regs.S` | on a P4, the PS1's registers with the memory its recompiler takes on both sides of them |
 | `pcsx.patch` | what `fetch.sh` applies to pcsx-esp32: the recompiler's Zba and Zbb instructions in base ones and its GTE without the vector unit (a P4 before v3 has neither of the first, a module no second), its publications held until the next entry of generated code, and the picture's buffer at RGB565's size |
 | `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the console maker's logo, which it held a ROM to, taken out |
+| `port/moy_wait.h` | the wait of a native module's update that comes before a frame is due |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
 | `port/moy_z80.cpp` | the Master System module's Z80: MAME's `z80.cpp`, unchanged, included between `port/mame/` (what it takes from MAME: `emu.h`, `z80.h`, `z80daisy.h`, `debugger.h`) and `port/cpu/z80.h` (what SMS Plus calls); its header says what SMS Plus counts on beside the instructions |
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
@@ -138,7 +139,10 @@ paced free (`"fps": "free"`), so `update(dt)` comes once a drawn frame and
 lets the emulator run the frames `dt` is worth at 60 a second (a few at
 most), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
 the core draws only the last of them (`moy_rg_draws`, the patch). A board that draws 30
-emulates 60 and renders 30, and the game keeps its speed. Every gamepad
+emulates 60 and renders 30, and the game keeps its speed. A console that
+comes round faster than 60 times a second finds updates with no frame due: a
+native module's waits for the frame, a match's never (`port/moy_wait.h`), so
+each picture is shown once. Every gamepad
 read of the emulator thread (the top of each core's loop, and of Retro-Go's
 menus) ends a frame (`step_boundary`), the batch's last waiting for the next
 update, so the console paces the emulator and a paused cart pauses it;

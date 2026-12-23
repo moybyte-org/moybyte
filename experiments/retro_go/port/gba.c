@@ -22,6 +22,7 @@
 #include "libretro.h"
 #include "moybyte/cart.h"
 #include "moy_rg.h"
+#include "moy_wait.h"
 
 size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip's bytes, 0 unknown
 
@@ -496,21 +497,6 @@ void init(void) {
 #endif
 }
 
-#ifndef __wasm__
-// Waits `s` seconds: asleep for all but its end (a board's sleep ends on a
-// scheduler tick), then on the clock.
-static void wait_for(float s) {
-    struct timespec from, now;
-    clock_gettime(CLOCK_MONOTONIC, &from);
-    if (s > 0.003f) {
-        usleep((useconds_t)((s - 0.003f) * 1e6f));
-    }
-    do {
-        clock_gettime(CLOCK_MONOTONIC, &now);
-    } while ((float)(now.tv_sec - from.tv_sec) + (float)(now.tv_nsec - from.tv_nsec) * 1e-9f < s);
-}
-#endif
-
 void update(float dt) {
     static float due;
     moy_rg_rows();
@@ -524,12 +510,8 @@ void update(float dt) {
     due += dt * RATE;
     int n = (int)due;
 #ifndef __wasm__
-    // An update that comes before a frame is due waits for the frame, and
-    // the wait is part of the next update's time: a console faster than the
-    // game shows each of its sixty pictures once, none of them twice in the
-    // place of the next.
-    if (n == 0) {
-        wait_for((1.0f - due) / RATE);
+    if (n == 0) {                       // moy_wait.h, THE PACE
+        moy_rg_wait((1.0f - due) / RATE);
         n = 1;
     }
 #endif
