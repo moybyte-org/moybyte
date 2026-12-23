@@ -19,6 +19,11 @@
   "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
+    "native": [
+      "host",
+      "esp32s3",
+      "esp32p4"
+    ],
     "permissions": [
       "files:roms",
       "multiplayer"

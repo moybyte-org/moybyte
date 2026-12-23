@@ -22,7 +22,9 @@ so a core is a row in `build.py`'s `CORES` and one in the manifest's
 console's `Roms/` folder as the cart's own `Roms/` files
 (`native/moy_store/moy_files.h`, A FOLDER GRANT), and lists the ROMs' types
 in `handles` and under each module in `modules`
-(`runtime/system/cart_modules.py`). The library opens a pick with
+(`runtime/system/cart_modules.py`). The library is a module of its own the
+same way (the manifest's `native`), so the list is native where its systems
+are: by the user's choice on an S3, always on a P4. It opens a pick with
 `moybyte.open_with`; the console routes it back to this cart, which re-runs
 with that system's module as its main, on the chips the module names, the
 ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
@@ -110,7 +112,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
 | `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |
-| `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
+| `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm` (with `--chip host` or `wasm`) and `main.<chip>.elf`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
 | `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
 | `match_check.py` | two host consoles in a match over Retro's native module, the guest beamed the ROM: their emulators' state update by update, the frames they present, and no file written by either |

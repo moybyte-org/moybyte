@@ -210,7 +210,7 @@ class Console:
                 man = json.load(f)
             for f in glob.glob(os.path.join(dst, "*.elf")):
                 os.remove(f)
-            for m in man["moybyte"]["modules"].values():
+            for m in [man["moybyte"], *man["moybyte"]["modules"].values()]:
                 m["native"] = [c for c in m["native"] if c != "host"]
                 m.pop("wasm", None)     # the host stands in for the browser
             with open(os.path.join(dst, "manifest.json"), "w") as f:
