@@ -3311,7 +3311,7 @@ def two_games_both_show(board, board_dir):
                                 "(ws.wm.windows[ws.procs.list[0].key], ws.wm.windows['desktop'])]",
                                 strict=True)
             seen = [set(), set()]
-            for _ in range(12):
+            for r in range(12):
                 for i, (bx, by, bw, bh) in enumerate(boxes):
                     if i == 0 and fx < bx + bw:
                         bw = fx - 8 - bx                   # what the front leaves of it
@@ -3319,7 +3319,7 @@ def two_games_both_show(board, board_dir):
                     assert len(words) == 1, "%s: %s's picture is not one colour: %r" % (
                         what, _TWO_GAMES[i][0], words)
                     seen[i].update(words)
-                board.drain(0.13)
+                board.drain(0.1 + 0.011 * r)       # out of step with the colours
             assert not seen[0] & seen[1] and min(map(len, seen)) > 2, (
                 "%s: a game's picture does not move on the glass, or is the other's: %r"
                 % (what, seen))
