@@ -937,6 +937,15 @@
   {"test": "tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart"},
   {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"},
   {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"},
-  {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"}
+  {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"},
+  {"test": "tests/glass/test_compiled.py::test_ordinary_use_leaves_psram_whole", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_ordinary_use_leaves_psram_whole"},
+  {"test": "tests/glass/test_compiled.py::test_ordinary_use_leaves_psram_whole", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_ordinary_use_leaves_psram_whole"},
+  {"test": "tests/glass/test_compiled.py::test_ordinary_use_leaves_psram_whole", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_ordinary_use_leaves_psram_whole"},
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "guition_s3", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "cores3", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"}
  ]
 }

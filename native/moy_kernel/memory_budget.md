@@ -176,7 +176,6 @@ bool moy_mem_post(size_t total, size_t block);                    // the shortfa
 bool moy_mem_post_pages(size_t total);                            // the same, in whole pages
 void moy_mem_poster(bool (*post)(void (*fn)(void *), void *));    // the kernel's way to the VM
 void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
-size_t moy_mem_heap_floor(void);                                  // the reserve and a step
 const char *moy_mem_why(void);  // the last refusal, with its fix
 void moy_mem_stats(moy_mem_stats_t *out);
 ```
@@ -245,11 +244,7 @@ today's reserve, tightening the heap exactly where the failures were.
 Each board's two figures are its `mpconfigboard.h`'s, which the kernel
 hands the ledger at boot (`moy_mem_heap_reserve`); the P4s keep no desk
 reserve (decided 2026-12-13), so their reserve is their runs' reservations
-alone. A hold that passes in a few allocations leaves the reserve and a
-growth step free too (`moy_mem_heap_floor`): a pad that would place a run of
-pages at the top of PSRAM's largest block (`native/moy_pages/moy_pages_esp.c`)
-is taken only where it leaves that free, since the gc grows and the other
-core allocates while it is held. The run in front reserves on the PROCS row. On
+alone. The run in front reserves on the PROCS row. On
 a board with the VM stop the kernel's verdict that a cart fits counts what the
 run takes ahead of its load too, the audio session and the frame's scratch
 (two bytes a pixel, or one for a module that imports no `blit565`), and reserves it with the footprint as it is given
