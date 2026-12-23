@@ -45,7 +45,7 @@
 //                    unique name, its sidecar with it; a restore moves it back;
 //                    past MOY_UF_TRASH_KEEP entries those deleted longest
 //                    ago go, never the one just deleted. `files/.Trash/.order`
-//                    is when: a `<kind>/<name>` line a delete, oldest first,
+//                    is when: each delete's path under `.Trash`, oldest first,
 //                    since a rename keeps the file's own time and a board may
 //                    have no clock. An item with no line is older than every
 //                    one that has, by its file's time.

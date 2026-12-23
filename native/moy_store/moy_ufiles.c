@@ -1497,10 +1497,12 @@ static int order_apply(const char *root, entries_t *es) {
         const char *nl = memchr(p, '\n', (size_t)(end - p));
         size_t n = (size_t)((nl != NULL ? nl : end) - p);
         for (size_t i = 0; i < es->n; i++) {
-            const char *kind = KINDS[es->e[i].kind].name, *name = es->e[i].name;
-            size_t kn = strlen(kind);
-            if (n == kn + 1u + strlen(name) && memcmp(p, kind, kn) == 0 && p[kn] == '/'
-                && memcmp(p + kn + 1u, name, n - kn - 1u) == 0) {
+            int k = es->e[i].kind;
+            const char *kind = KINDS[k].name, *name = es->e[i].name, *ext = item_ext(k, name);
+            size_t kn = strlen(kind), nn = strlen(name);
+            if (n == kn + 1u + nn + strlen(ext) && memcmp(p, kind, kn) == 0 && p[kn] == '/'
+                && memcmp(p + kn + 1u, name, nn) == 0
+                && memcmp(p + kn + 1u + nn, ext, strlen(ext)) == 0) {
                 es->e[i].mtime = at;
                 break;
             }
@@ -1548,6 +1550,7 @@ static int order_line(moy_vol_file_t *f, int kind, const char *name) {
     int rc = moy_vol_write(f, KINDS[kind].name, strlen(KINDS[kind].name));
     rc = rc ? rc : moy_vol_write(f, "/", 1);
     rc = rc ? rc : moy_vol_write(f, name, strlen(name));
+    rc = rc ? rc : moy_vol_write(f, item_ext(kind, name), strlen(item_ext(kind, name)));
     return rc ? rc : moy_vol_write(f, "\n", 1);
 }
 
