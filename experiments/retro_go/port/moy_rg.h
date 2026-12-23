@@ -84,7 +84,9 @@ void step_unlock(void);
 // thread, which does not return, until moy_rg_starting(NULL) as the core
 // plays, when each caller has its NULL again. moy_rg_room_short is a block of `n` bytes that did not come from
 // malloc or calloc and failed; moy_rg_room_spare names a size a core asks for
-// until there is no more, whose NULL is its own to answer; moy_rg_room_draw, in draw(), says on the
+// until there is no more, whose NULL is its own to answer; moy_rg_room_try is
+// a block a core asks for to see whether it is there, not cleared, and its
+// NULL ends no start; moy_rg_room_draw, in draw(), says on the
 // screen what was wanted and what there was, and answers whether it did.
 // moy_rg_opened_kib is how much of the game's file the console made room for
 // (runtime/system/cart_modules.py's `heap`), in KB; -1 where it did not say.
@@ -111,6 +113,7 @@ int moy_rg_start(void (*start)(void));
 void moy_rg_starting(void (*end)(void));
 void moy_rg_room_short(size_t n);
 void moy_rg_room_spare(size_t n);
+void *moy_rg_room_try(size_t n);
 int moy_rg_room_draw(void);
 #endif
 

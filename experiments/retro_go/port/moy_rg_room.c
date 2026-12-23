@@ -17,6 +17,7 @@
 #include "moy_rg.h"
 
 void *__real_calloc(size_t n, size_t size);
+void *__real_malloc(size_t n);
 
 static void (*g_end)(void);             // ends the start, while there is one
 static pthread_t g_starter;
@@ -126,6 +127,11 @@ void *__wrap_calloc(size_t n, size_t size) {
 // zeroed).
 void *__wrap_malloc(size_t n) {
     return block(1, n);
+}
+
+// The SDK's realloc of nothing is a malloc, and so one of the above.
+void *moy_rg_room_try(size_t n) {
+    return __real_malloc(n);
 }
 
 // `n` bytes as the console's notice writes them: one decimal of a megabyte,
