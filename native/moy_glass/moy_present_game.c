@@ -81,19 +81,6 @@ int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int d
     return out;
 }
 
-bool moy_sized_place(const int *g, int ox, int oy, int scale, moy_sized_t *p) {
-    int bw = g[4] * scale, bh = g[5] * scale;
-    int sx = bw * 16 / g[0], sy = bh * 16 / g[1];
-    int w = g[0] * sx / 16, h = g[1] * sy / 16;
-    if (sx < 1 || sy < 1 || w < 1 || h < 1) {
-        return false;
-    }
-    *p = (moy_sized_t){ (int16_t)(ox + g[2] * scale + (bw - w) / 2),
-                        (int16_t)(oy + g[3] * scale + (bh - h) / 2), (int16_t)w, (int16_t)h,
-                        (int16_t)sx, (int16_t)sy };
-    return true;
-}
-
 void moy_sized_box(uint16_t *dst, int stride, int x, int y, int w, int h, const moy_sized_t *p) {
     int x1 = x + w, px1 = p->x + p->w;
     for (int r = y; r < y + h; r++) {

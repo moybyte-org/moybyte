@@ -3054,6 +3054,17 @@ def _scribble_proof(sized, every):
                         or fb[p + 2 * ow:a + 2 * bw] != black[:a + 2 * bw - p - 2 * ow])
         out.append((word[0] | word[1] << 8, bad))
     return out
+
+def _scribble_rows():
+    import moy_evq
+    _, _, scale = _ff_rect()
+    px = moy_evq.screen_pixels(ws.run.player.lua.pid)
+    lit = [y for y in range(240) if any(px[640 * y:640 * y + 640])]
+    rh = 213 * scale
+    h = 160 * (rh * 16 // 160) // 16
+    y0 = 13 * scale + (rh - h) // 2
+    near = lambda v: (v + scale // 2) // scale
+    return (lit[0], lit[-1] + 1), (near(y0), near(y0 + h))
 """
 
 _GREENS = frozenset(k << 5 for k in range(1, 63))
@@ -3130,6 +3141,9 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
             while "tasks" not in (board.state(keys=("stack",)).get("stack") or ()):
                 assert time.monotonic() < end, "the task manager never opened"
                 board.drain(0.3)
+            if sized and fmt == 3:      # the console's picture is where the glass had it
+                rows, want = board.pyval("ws._g['_scribble_rows']()", timeout=60, strict=True)
+                assert rows == want, "the slot's copy lies in other rows than the glass's picture"
         finally:
             assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
         assert board.pyexec("ws.close_tasks()"), board.last_error

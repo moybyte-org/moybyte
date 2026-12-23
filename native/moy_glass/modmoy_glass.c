@@ -1153,6 +1153,7 @@ typedef struct {
     bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
     void (*frame_show)(void *ctx);
     bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
+    int sized_scale;
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 
@@ -1813,6 +1814,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
             G.ops.frame_fence = front_dsi_frame_fence;
             G.ops.frame_show = front_dsi_frame_show;
             G.ops.frame_sized = front_dsi_frame_sized;
+            G.ops.sized_scale = G.scale;
         }
         // The bezel: every scan buffer in its colour once, so none shows
         // what the screen before the run left around the game -- unless the
@@ -1857,6 +1859,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
             G.ops.frame_fence = front_rot_frame_fence;
             if (moy_ppa_k_snap != NULL && moy_ppa_k_sync != NULL && c->ops.rotate_sized != NULL) {
                 G.ops.frame_sized = front_rot_frame_sized;
+                G.ops.sized_scale = G.scale;
             }
         }
         // The bezel: every scan and paint buffer in its colour once, every
