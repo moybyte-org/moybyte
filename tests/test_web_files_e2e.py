@@ -15,6 +15,7 @@ page: 100 MB, byte i a function of i.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -185,3 +186,4 @@ def test_a_disc_in_the_store_is_read_where_a_cart_asks(tmp_path):
     finally:
         server.terminate()
         server.wait(timeout=10)
+        shutil.rmtree(profile, ignore_errors=True)       # the disc is in it
