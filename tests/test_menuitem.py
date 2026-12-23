@@ -273,3 +273,31 @@ def test_a_wasm_game_holds_rows_through_the_app_imports(tmp_path):
     _key(drv, "a")
     _frames(drv, 3)
     assert not card.open and pl.cart_error is None, pl.cart_error
+
+
+def test_a_native_game_that_only_reads_its_pmem_keeps_it(tmp_path):
+    """A native game leaves its pmem image with the console where it moved
+    (native/moy_elf/moy_os.h, THE PMEM). One that wrote nothing has left
+    none, and its end keeps the cart's cells as they are: the record's
+    empty image was written over them, so a run that only read lost what an
+    earlier one kept (Retro's library names its last pick in a cell its
+    games never write)."""
+    ws, drv, pl = _compiled(tmp_path, True)
+    cells = ws.run.project.pmem
+    cells.cell(5, 77)
+    ws.spine.exit_to_caller()
+    _frames(drv)
+    open_cart(ws, "Menu C")
+    _frames(drv, 3)
+    assert ws.run.project.pmem.cell(5) == 77, "the first run's end wiped the cells"
+    # a run that writes hands its whole image: the cell it read stays, with its own
+    card = _pause(ws, drv)
+    _key(drv, "down")
+    _key(drv, "a")
+    _frames(drv, 4)
+    ws.spine.exit_to_caller()
+    _frames(drv)
+    open_cart(ws, "Menu C")
+    _frames(drv, 3)
+    pm = ws.run.project.pmem
+    assert (pm.cell(0), pm.cell(5)) == (1, 77)

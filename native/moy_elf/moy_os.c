@@ -1424,7 +1424,7 @@ int moy_os_moy_game_pmem(const int32_t *cells, size_t n) {
         memcpy(img, cells, k * sizeof(int32_t));    // read once: its memory is its own
         moy_os_lock();
         memcpy(ch->pmem, img, k * sizeof(int32_t));
-        ch->pmem_moved = 1;
+        ch->pmem_moved = PMEM_MOVED;
         moy_os_unlock();
         r = 0;
     }
@@ -1832,10 +1832,12 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]) {
     }
     moy_os_lock();
     int moved = p->ch->pmem_moved;
-    memcpy(out, p->ch->pmem, sizeof p->ch->pmem);
-    p->ch->pmem_moved = 0;
+    if (moved != PMEM_NONE) {
+        memcpy(out, p->ch->pmem, sizeof p->ch->pmem);
+        p->ch->pmem_moved = PMEM_READ;
+    }
     moy_os_unlock();
-    return moved;
+    return moved == PMEM_NONE ? -1 : moved == PMEM_MOVED;
 }
 
 const uint8_t *moy_os_game_screen(uint32_t pid, int *w, int *h, int *depth) {

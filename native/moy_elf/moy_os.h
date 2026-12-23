@@ -263,7 +263,8 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 // - THE PMEM. moy_game_pmem(cells, n) leaves the module's pmem image (n cells,
 //   256 at most) in the record, marked moved; moy_os_game_pmem copies the
 //   record's 256 cells into `out`: 1 where they moved since the last ask, 0
-//   where not, -1 for no such game.
+//   where not, -1 for no such game and for one that has left no image (a
+//   game that only read its pmem), `out` then as it was.
 // - THE FILES. moy_game_read, moy_game_write, moy_game_erase and
 //   moy_game_list are SPEC.md 9.1's verbs over the cart's files
 //   (native/moycore/moycore_files.h: its folder and the written copies the
