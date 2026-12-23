@@ -34,6 +34,7 @@ def _kernel_host():
     nb.web_stop()
     nb.web_task(False)
     nb.web_events()
+    nb.web_shelf()                              # the names with it: the next test's host reads them
     nb._bake({})
 
 
