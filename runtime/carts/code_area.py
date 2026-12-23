@@ -479,6 +479,25 @@ def run(cart, ns):
     return run
 
 
+def run_source(cart, main, gate):
+    """`cart` run from its source: `main()` runs it, with its own `lib/` on
+    the path as its compiled copy's run has it. Its Running, or None for a
+    cart with no modules. The folder is read, and its modules imported,
+    through `gate`, the store's own (`ws.with_sd`)."""
+    lib = gate(lambda: _source_lib(cart))
+    if lib is None:
+        main()
+        return None
+    run = Running(None, "ram", lib=lib)
+    sys.path.insert(0, lib)
+    try:
+        gate(main)
+    except BaseException:
+        run.release()
+        raise
+    return run
+
+
 def _source_lib(cart):
     """A copy's cart's own modules folder (`lib/`, source), or None."""
     if cart.get("main") == MAIN or not cart.get("path"):
