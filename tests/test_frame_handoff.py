@@ -34,6 +34,8 @@ half is DeviceCanvas.present_frame, driven below over a fake compositor.
 from array import array
 from types import SimpleNamespace
 
+import pytest
+
 from runtime import host_app
 from runtime.console import Workstation
 from runtime.wm_windowed import WindowedWM
@@ -359,9 +361,9 @@ class KeptCartFrame(FakeCartFrame):
         self.kept = False
 
 
-def _desk_playing(tmp_path):
+def _desk_playing(tmp_path, **kw):
     from ws_helpers import build_desktop_ws, open_cart
-    ws = build_desktop_ws(tmp_path)
+    ws = build_desktop_ws(tmp_path, **kw)
     drv = host_app.ConsoleDriver(ws)
     drv.frame(DT)
     ws.home.open_desk()
@@ -410,6 +412,33 @@ def test_the_player_window_shows_the_frame_where_the_cart_made_it(tmp_path):
     assert calls[-1] == ("present", ox, oy, scale, None, True, 2 * 320 * 240, 0)
     assert ("blit_game",) not in calls
     assert "settle" not in cf.log and cf.log[-2:] == ["take", "presented"]
+
+
+@pytest.mark.parametrize("room", (True, False))
+def test_the_window_frame_lands_now_under_an_open_popover(tmp_path, room):
+    """The control center over a playing window rides the quiet frame,
+    painted after the game: the composite is then not the frame's last write
+    and is not deferred, or it would land over the panel. Beside a game that
+    left its snapshot no `room` it does not ride, and every frame draws it."""
+    ws, drv = _desk_playing(tmp_path, sys_size=(1024, 600), panel_diagonal_in=7.0)
+    cf = ws.run.cart_frame = KeptCartFrame()
+    calls = _window_spy(ws)
+    if not room:
+        ws.wm._room = lambda s, rect: False
+    drew = []
+    draw = ws.menu_ui._draw_sysmenu
+    ws.menu_ui._draw_sysmenu = lambda *a, **k: (drew.append(1), draw(*a, **k))[1]
+    ws.toggle_popover("control")
+    assert (ws.wm._pop_cur is not None) is room
+    for _ in range(6):
+        del drew[:]
+        _frame(ws, drv, cf)
+        assert calls[-1][0] == "present" and calls[-1][5] is False, calls[-1]
+        assert drew or room, "the game's frame went over the panel"
+    ws.toggle_popover("control")
+    for _ in range(6):
+        _frame(ws, drv, cf)
+    assert calls[-1][5] is True, "the game alone moves again"
 
 
 def test_a_window_frame_it_declines_is_settled_then_composited(tmp_path):
