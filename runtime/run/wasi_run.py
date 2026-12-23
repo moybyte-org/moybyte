@@ -19,7 +19,8 @@ from array import array
 
 import moy_evq as _E
 import moybyte as _moybyte
-from elf_run import IN_WORDS, RunInput, key_ring, key_sent, sent, whole_ms
+from elf_run import IN_WORDS, RunInput, key_ring, key_sent, sent
+from ticks import whole_ms
 
 # The longest a tick waits for a present (elf_run.WAIT_US_MAX's).
 WAIT_MS_MAX = 50

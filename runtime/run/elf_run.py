@@ -100,7 +100,7 @@ from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_r
 from moy_input import pointer_state
 from moy_store_base import run_writable
 import moy_play as _moy_play
-from ticks import _ticks_us, _ticks_diff
+from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
 
 from array import array
@@ -649,17 +649,6 @@ def make_elf_runtime(ws):
     except ImportError:
         return None
     return ElfRuntime(ws, moy_elf)
-
-
-def whole_ms(dt, left):
-    """The whole milliseconds of an update's `dt` seconds for a program's
-    frame message, the microseconds under one kept in `left` ([us]) for the
-    next: a board's float of 0.033 is a little under it, and its cut a
-    millisecond the program would lose for good."""
-    us = int(dt * 1000000 + 0.5) + left[0]
-    ms = us // 1000
-    left[0] = us - ms * 1000
-    return ms
 
 
 class ElfGame(RunInput):
