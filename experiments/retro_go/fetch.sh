@@ -1,7 +1,7 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
-# gpSP at its pin, and the homebrew ROMs the spike plays, into .src/,
-# .gpsp/, .pcsx/ and roms/ (all ignored). No copy is edited: a fix to
+# gpSP and pcsx-esp32 and MAME's Z80 at theirs, and the homebrew ROMs the
+# spike plays, into .src/, .gpsp/, .pcsx/, .mame/ and roms/ (all ignored). No copy is edited: a fix to
 # Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
 # pcsx.patch.
 set -eu
@@ -16,6 +16,22 @@ if [ ! -d .src ]; then
     # the cart plays no ColecoVision, so it goes.
     echo 'const unsigned char ColecoVision_BIOS[1];' \
         > .src/retro-core/components/smsplus/coleco_bios.h
+fi
+# SMS PLUS'S Z80. The one it came with (cpu/) is Juergen Buchmueller's as
+# freeware "for non-commercial purposes", which no GPL program may take in:
+# it goes. In its place the same author's Z80 as MAME gives it, BSD-3-Clause:
+# the file as it is in MAME 0.172, the first release under these terms
+# ("This license does not apply to prior versions of MAME", its LICENSE.md),
+# which port/moy_z80.cpp fits to SMS Plus.
+rm -rf .src/retro-core/components/smsplus/cpu
+MAME_PIN=f67cb62dbcd3f6158e3c9187b1bd8719c8c5a955
+if [ ! -f .mame/z80.cpp ]; then
+    mkdir -p .mame
+    curl -fsSL -o .mame/z80.cpp.new \
+        "https://raw.githubusercontent.com/mamedev/mame/$MAME_PIN/src/devices/cpu/z80/z80.cpp"
+    echo "a51ba7359adabf39fc75de06126800a09633ed4a7d699a6bc80059f406e4d487  .mame/z80.cpp.new" \
+        | sha256sum -c --quiet
+    mv .mame/z80.cpp.new .mame/z80.cpp
 fi
 # midworld/gpsp: libretro's gpSP with the RV32 JIT (GPL-2.0-or-later, its
 # RV32 headers GPL-3.0-or-later), the GBA module's core (port/gba.c).
@@ -51,6 +67,17 @@ mkdir -p roms
 # 2048 (BSD-3-Clause), a homebrew Master System game, for the SMS core.
 [ -f roms/2048.sms ] || curl -sSL -o roms/2048.sms \
     https://raw.githubusercontent.com/grz0zrg/2048-sms/master/2048.sms
+# ZEXALL for the Master System (GPL-2.0-or-later), which tries the Z80's
+# instructions and their flags, for z80_check.py.
+if [ ! -f roms/zexall.sms ]; then
+    t=$(mktemp -d)
+    curl -fsSL -o "$t/zexall.zip" \
+        https://github.com/maxim-zhao/zexall-sms/releases/download/v0.21/ZEXALL-SMS-0.21.zip
+    echo "704e39402516fba832b923395c7579b617896e1f00d2f036696342ab4b5fde7c  $t/zexall.zip" \
+        | sha256sum -c --quiet
+    unzip -q "$t/zexall.zip" zexall.sms -d roms
+    rm -rf "$t"
+fi
 # PCE Mouse Test (MIT), a homebrew PC Engine program, for the PC Engine core.
 [ -f roms/pce_mouse.pce ] || curl -sSL -o roms/pce_mouse.pce \
     https://raw.githubusercontent.com/dshadoff/PCE_Mouse_Test/main/src/pce_mouse.pce

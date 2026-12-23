@@ -37,12 +37,17 @@ CORES = {
     "nes": (["components/nofrendo/*.c", "components/nofrendo/nes/*.c",
              "components/nofrendo/mappers/*.c", "main/main_nes.c"],
             ["components/nofrendo", "main"]),
-    "sms": (["components/smsplus/*.c", "components/smsplus/cpu/*.c",
-             "components/smsplus/sound/*.c", "main/main_sms.c"],
-            ["components/smsplus", "components/smsplus/cpu", "components/smsplus/sound", "main"]),
+    "sms": (["components/smsplus/*.c", "components/smsplus/sound/*.c", "main/main_sms.c"],
+            ["components/smsplus", "components/smsplus/sound", "main"]),
     "pce": (["components/pce-go/*.c", "main/main_pce.c"], ["components/pce-go", "main"]),
 }
 CART = os.path.join(HERE, "retro_go.moy")
+
+# The Master System module's Z80, MAME's (.mame/, fetch.sh) under
+# port/moy_z80.cpp, in the place of the one SMS Plus came with, whose terms
+# do not let it be given away with GPL code.
+MAME = os.path.join(HERE, ".mame")
+PORT_OF = {"sms": (["moy_z80.cpp"], [os.path.join(PORT, "mame"), MAME])}
 
 # The GBA module: midworld/gpsp (.gpsp/, fetch.sh), libretro's gpSP, under
 # port/gba.c as its frontend; its RV32 JIT on the P4, its interpreter
@@ -119,7 +124,7 @@ def sources(core, wasm):
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
            "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "main_core.c"] + (
-        WASM if wasm else NATIVE)
+        WASM if wasm else NATIVE) + PORT_OF.get(core, ([], []))[0]
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -128,7 +133,7 @@ STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_r
 
 def flags(core):
     inc = [PORT, RG] + [os.path.join(RG, "libs", lib) for lib in ("cJSON", "lodepng", "miniz")] + [
-        os.path.join(CORE, d) for d in CORES[core][1]]
+        os.path.join(CORE, d) for d in CORES[core][1]] + PORT_OF.get(core, ([], []))[1]
     return ["-DRG_TARGET_SDL2", "-DRETRO_GO", "-DCJSON_HIDE_SYMBOLS",
             '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME",
             '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_CORE_%s" % core.upper(),

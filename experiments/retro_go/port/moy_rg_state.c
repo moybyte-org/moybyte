@@ -75,7 +75,7 @@ uint32_t moy_rg_state(void) {
     }
     h = fnv(h, vdp.cram, sizeof vdp.cram);
     h = fnv(h, vdp.reg, sizeof vdp.reg);
-    h = fnv(h, &Z80, offsetof(Z80_Regs, daisy));
+    h = fnv(h, &Z80, offsetof(Z80_Regs, irq_callback));
     return h;
 }
 #elif defined(MOY_RG_CORE_PCE)
