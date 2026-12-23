@@ -104,7 +104,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/moy_files.c` | on a chip, the cart's own files as read-only POSIX files over `moy_read`, linked with `--wrap` (a compiled game has no file root) |
 | `port/moy_rg_save.c` | a game's save, for every core: its name, its load, and when it is written (Saves) |
 | `port/save_core.c` | where each Retro-Go core's battery memory is, and the Game Boy cartridge's clock in its save |
-| `save_roms.py` | makes a ROM for each system that saves (Game Boy on an MBC1 and on an MBC3 with its clock, NES, Master System, GBA on SRAM and on 128 KB flash): a few instructions that count in the cartridge's save memory, at each start, at a press of A and while B is held |
+| `save_roms.py` | makes a ROM for each system that saves (Game Boy on an MBC1 and on an MBC3 with its clock, NES, Master System, GBA on SRAM and on 128 KB flash, PlayStation on a disc of its own): a few instructions that count in the cartridge's save memory, at each start, at a press of A and while B is held |
 | `save_check.py` | those ROMs through Retro on the host console, a process a run: killed, closed, the ROM moved, renamed and replaced by another of its name, a write torn by a power cut, storage that refuses, and the Game Boy's clock from one run to the next; `--wasm` the wasm modules |
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
 | `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |

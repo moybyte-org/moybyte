@@ -3,7 +3,9 @@
 library, played, and closed or killed, one process a run, the console's
 folders kept between them, and the save file is read after each.
 
-    python3 experiments/retro_go/save_check.py [gb nes sms gba] [--wasm] [--keep]
+    python3 experiments/retro_go/save_check.py [gb nes sms gba iso] [--wasm] [--keep]
+
+With no system it plays every one whose module is built.
 
 What a system must show, in order:
   killed      a run killed two and a half seconds in has its save, written
@@ -43,14 +45,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "runtime"), HERE]
 
+import save_roms  # noqa: E402
+
 BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
-MODULE = {"gb": "gbc", "nes": "nes", "sms": "sms", "gba": "gba"}
+MODULE = {"gb": "gbc", "nes": "nes", "sms": "sms", "gba": "gba", "iso": "ps1"}
 # The console's button a system's ROM reads as its first (save_roms.py's "A")
 # and its second.
-FIRST = {"gb": "a", "nes": "a", "sms": "b", "gba": "a"}
-SECOND = {"gb": "b", "nes": "b", "sms": "a", "gba": "b"}
+FIRST = {"gb": "a", "nes": "a", "sms": "b", "gba": "a", "iso": "a"}
+SECOND = {"gb": "b", "nes": "b", "sms": "a", "gba": "b", "iso": "b"}
 # What a cartridge's fresh save memory holds, which the ROM counts up from.
-FRESH = {"gb": 0xFF, "nes": 0x00, "sms": 0x00, "gba": 0xFF}
+FRESH = {"gb": 0xFF, "nes": 0x00, "sms": 0x00, "gba": 0xFF, "iso": 0x00}
+# Where the ROM counts in its save: a disc in a sector of its memory card.
+AT = {"iso": save_roms.CARD_SECTOR * 128}
 NOTICE_ROWS = (226, 240)
 
 
@@ -174,6 +180,7 @@ def check(system, wasm, keep):
     other = rom[:-1] + bytes([rom[-1] ^ 0x5A])         # another ROM: its last byte differs
     con = Console(wasm)
     a, b = FIRST[system], SECOND[system]
+    at = AT.get(system, 0)
     name = "save." + system
     done = []
 
@@ -186,7 +193,7 @@ def check(system, wasm, keep):
     def only():
         files = con.files()
         assert len(files) == 1, files.keys()
-        return next(iter(files.values()))
+        return next(iter(files.values()))[at:]
 
     def counted(n):
         return (FRESH[system] + n) & 0xFF
@@ -209,29 +216,29 @@ def check(system, wasm, keep):
         con.run(150, "kill")
         files = con.files()
         expect("same name: two saves", len(files), 2)
-        expect("same name: the first's", files[first][0], counted(count))
-        expect("same name: its own", next(v for k, v in files.items() if k != first)[0], counted(1))
+        expect("same name: the first's", files[first][at], counted(count))
+        expect("same name: its own", next(v for k, v in files.items() if k != first)[at], counted(1))
 
         con.rom(rom, "moved/Renamed (v2)." + system)
         con.run(150, "kill")
         files = con.files()
         expect("moved: no third save", len(files), 2)
-        expect("moved", files[first][0], counted(count + 1))
+        expect("moved", files[first][at], counted(count + 1))
 
         con.run(480, "kill", ["100:%s:370" % b])
-        expect("restless", con.files()[first][1] != FRESH[system], True)
+        expect("restless", con.files()[first][at + 1] != FRESH[system], True)
 
         with open(os.path.join(con.saves, first + "~part"), "wb") as f:
             f.write(b"\xEE" * 100)
         con.run(150, "kill")
         files = con.files()
         expect("torn: the half is gone", sorted(files), sorted(set(files) - {first + "~part"}))
-        expect("torn", files[first][0], counted(count + 3))
+        expect("torn", files[first][at], counted(count + 3))
 
         os.chmod(con.saves, 0o555)
         said = con.run(900, "kill", allow=200)
         expect("refused: said", said > 0, True)
-        expect("refused: kept once storage takes it", con.files()[first][0], counted(count + 4))
+        expect("refused: kept once storage takes it", con.files()[first][at], counted(count + 4))
         print("%s%s: %s" % (system, " (wasm)" if wasm else "", ", ".join(done)))
     finally:
         if os.path.isdir(con.saves):
@@ -282,7 +289,10 @@ def main():
     args = ap.parse_args()
     if args.root:
         return session(args)
-    for system in args.systems or list(MODULE):
+    kind = "wasm" if args.wasm else "host.elf"
+    built = [s for s, m in MODULE.items()
+             if os.path.exists(os.path.join(HERE, "retro_go.moy", "%s.%s" % (m, kind)))]
+    for system in args.systems or built:
         check(system, args.wasm, args.keep)
         if system == "gb":
             check_clock(args.wasm, args.keep)
