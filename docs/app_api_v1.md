@@ -211,7 +211,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
 | `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`) | §10 |
-| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads | §5 |
+| `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
@@ -276,7 +276,9 @@ published code, `native/moy_elf/README.md`, Code a module makes); level 16 a
 module's `wasm` (`"browser"`: its wasm module runs in the browser alone);
 level 17 the OS row `moy_present_size` (a native module's frames of another
 size than its screen, scaled by the console into a rectangle of it:
-`native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME). A console
+`native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME); level 18 a game's
+own rows on the pause card: the row `moybyte.menuitem` and the event
+`moy_menu(index)` (`docs/moy_cart_api.md`, The pause card's rows). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -2059,6 +2061,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.key_shared` | none | `moybyte.key_shared` | `moybyte.key_shared` |  |  |
 | `moybyte.clock` | none | `moybyte.clock` | `moybyte.clock` | `moybyte_clock`, `moybyte.os.clock` | `moy_clock` |
 | `moybyte.lobby` | none | `moybyte.lobby` | `moybyte.lobby` | `moybyte_lobby`, `moybyte.os.lobby` | `moy_lobby` |
+| `moybyte.menuitem` | none | `moybyte.menuitem` | `moybyte.menuitem` | `moybyte_menuitem`, `moybyte.os.menuitem` | `moy_menuitem` |
 <!-- END GENERATED -->
 
 Reading the table: the Python column names a shipped app's `ctx` role first
@@ -2074,7 +2077,8 @@ calls its function in the app's state as each of its frames starts, and
 and `INFO`: the one C table a Lua service holds too
 (`native/moycore/moycore_moybyte.h`). The theme's reads (`theme.token(role)`, `gen`, `light`,
 `name`, `variant`) are every Lua app's, as Python's `theme()` is; a Lua app
-hears `_minimise`, `_restore`, `moy_action(id, key)` and `moy_open(item)`,
+hears `_minimise`, `_restore`, `moy_action(id, key)`, `moy_menu(index)` (a
+row of its own on the pause card, `moybyte.menuitem`) and `moy_open(item)`,
 the item a table whose `read()` answers its text and whose `write(text)`
 writes it back under an `"rw"` grant. Python holds the leases, the device
 APIs and a status item as objects (`moybyte.lease`, `moybyte.http` and the
@@ -2147,8 +2151,8 @@ answered as the app's process under the permission the call names, as a
 Python app's is (`notifications`, `alarms`, the front's gate): a refused
 `notify` or `at` answers DENIED (`-4`), and `open_with`, `share` and
 `pick` answer 0 where Python's answer False. It hears what a Python app is called back for as
-messages from `"system"`: `_minimise`, `_restore`, `moy_action` (id, key)
-and `moy_open`, which it listens on with `moybyte_on`, and its wakes,
+messages from `"system"`: `_minimise`, `_restore`, `moy_action` (id, key),
+`moy_menu` (index) and `moy_open`, which it listens on with `moybyte_on`, and its wakes,
 `moybyte.at` and `moybyte.timer` (the wake's id, §9), which it listens on
 by asking for one. `moy_open` carries the item's handle, its type, its
 mode and its name (a cancelled pick's handle 0), the item read and written by its handle with

@@ -8,6 +8,9 @@
 // library, `moybyte.lobby()`), and a ROM picked there opens with LOBBY_CELL
 // set, so its module opens that screen over the game it booted, hosting a
 // lobby for that ROM (moy_sdl.c, runtime/run/link_file.py). B goes back.
+//   A game the library opened ends at the library, run again
+// (runtime/system/cart_modules.py's `follows`): the list opens on the ROM
+// last picked, which the pmem cell PICK_CELL names by its name's hash.
 #include <string.h>
 
 #include "moybyte/app.h"
@@ -18,6 +21,7 @@
 #define NAME 96
 #define ROWS 24
 #define PREFIX "Roms/"
+#define PICK_CELL 1                     // beside moy_rg.h's LOBBY_CELL
 
 static char names[MAX][NAME];
 static int count, sel, top, opening;
@@ -64,7 +68,26 @@ static void scan(void) {
     }
 }
 
-MOY_EXPORT("_init") void init(void) { scan(); }
+// A name as PICK_CELL holds it: FNV-1a folded to 20 bits, never 0 (the
+// cell's "none").
+static int32_t name_hash(const char *s) {
+    uint32_t h = 2166136261u;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    h = (h ^ (h >> 20)) & 0xfffffu;
+    return h ? (int32_t)h : 1;
+}
+
+MOY_EXPORT("_init") void init(void) {
+    scan();
+    int32_t last = moy_pmem(PICK_CELL, 0, 0);
+    for (int i = 0; last && i < count; i++) {
+        if (name_hash(names[i]) == last) {
+            sel = i + 1;
+            top = sel >= ROWS ? sel - ROWS / 2 : 0;
+            break;
+        }
+    }
+}
 
 // The rows: one above the ROMs (MULTIPLAYER, or in a match's list JOIN),
 // then the ROMs; a ROM's row is `sel - 1`.
@@ -96,6 +119,7 @@ MOY_EXPORT("_update") void update(float dt) {
     strcpy(item, PREFIX);
     strcat(item, names[sel - 1]);
     if (multi) moy_pmem(LOBBY_CELL, 1, 1);
+    moy_pmem(PICK_CELL, name_hash(names[sel - 1]), 1);
     opening = moybyte_open_with(item, strlen(item), 0) > 0;
     if (!opening && multi) moy_pmem(LOBBY_CELL, 0, 1);
 }

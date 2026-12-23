@@ -106,7 +106,8 @@ keeps the matrix a clean product instead of a pile of special cases.
                            (docs/history/look_2026-10.md step 25a) in the `moy` seed's
                            Day, and only those surfaces (a config's `plan`):
                            the system menu over the home (the T-Deck) or the
-                           desk (the P4), and the pause menu and its Options
+                           desk (the P4), and the pause menu, the same with a
+                           row of the game's own, and its Options
                            page over Star Catcher, held after a fixed run of
                            frames from a seeded `rnd` (the P4's in console
                            mode, where a game plays fullscreen).
@@ -1520,9 +1521,11 @@ def _after_appearance(ws, enter):
 
 # The game the pause menu holds, and the frames it plays first.
 _PAUSE_CART, _PAUSE_FRAMES = "Star Catcher", 30
-MENU_SURFACES = ("sysmenu", "pause", "pause_options")
+MENU_SURFACES = ("sysmenu", "pause", "pause_rows", "pause_options")
 # Options is the desk's card's alone: a handheld's bar shows over its game.
-HAND_MENU_SURFACES = ("sysmenu", "pause")
+# ...and the game's rows it cannot hold stand behind Game menu, a page of
+# their own.
+HAND_MENU_SURFACES = ("sysmenu", "pause", "pause_rows", "pause_game_menu")
 # The badges the About surfaces show found, with the targets' two days.
 # The System log page's ring: (t_us, level, process, text), levels syslog's.
 GOLDEN_LOG = (
@@ -1544,6 +1547,10 @@ GOLDEN_BADGES = (("first_open", 20261001), ("first_run", 20261001), ("first_pain
                  ("toolbox", 20261001), ("konami", 20261001), ("clock_tinker", 20261001))
 
 
+_OWN_ROWS = ("Choose another game", "Swap sides", "Fast forward", "Save the state",
+             "Load the state")
+
+
 def _menus_plan(ws, cfg):
     """The system menu over the home (or the desk), then the pause menu and
     its Options page over a game held after a fixed run: the seed's `rnd`
@@ -1558,7 +1565,7 @@ def _menus_plan(ws, cfg):
         ws.system_key()
         assert ws.sysmenu.open and ws.menu_ui.looked()
 
-    def pause(options):
+    def pause(options, own=0):
         def enter():
             ws._golden_popover = False
             ws.sysmenu.close()
@@ -1572,14 +1579,20 @@ def _menus_plan(ws, cfg):
             for _ in range(_PAUSE_FRAMES):
                 _quiesce(ws)
                 ws.frame(_DT)
+            for i in range(own):     # rows of the game's own (`moybyte.menuitem`)
+                ws.run.player.menu_item(i + 1, _OWN_ROWS[i])
             ws.system_key()
             assert ws.pause.open
             if options:
                 ws.pause.choose(ws.pause.rows.index("Options"))
+            if own > 1:              # the five stand behind Game menu: its page
+                ws.pause.choose(ws.pause.rows.index(ws.pause.GAME_MENU))
+                assert ws.pause.rows == _OWN_ROWS
         return enter
 
-    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
-    return plan if cfg["windowed"] else plan[:2]
+    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_rows", pause(False, 1))]
+    return plan + [("pause_options", pause(True)) if cfg["windowed"]
+                   else ("pause_game_menu", pause(False, 5))]
 
 
 PROCS_SURFACES = ("desk_two_games", "desk_close_refusal")

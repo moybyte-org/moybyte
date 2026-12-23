@@ -289,7 +289,7 @@ RESERVED_EXTENSIONS = ("moybyte.world",)
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 17
+API_LEVEL = 18
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -308,9 +308,11 @@ API_LEVEL = 17
 # native/moy_elf/README.md); level 16 a module's "wasm" (cart_modules.py:
 # "browser", its wasm module the browser's alone); level 17 the OS row
 # moy_present_size (a native module's frame of another size than its screen,
-# native/moy_kernel/moy_screen_slot.h).
+# native/moy_kernel/moy_screen_slot.h); level 18 a game's own rows on the
+# pause card (the OS row moybyte.menuitem and the event moy_menu,
+# runtime/shell/shell_cards.py's PauseMenu).
 API_FROZEN = True
-# API fingerprint: level 17 sha256 5415ccd0c5b5d38b6086204b17511191189063eb77187240ff5200c1bd78faf1
+# API fingerprint: level 18 sha256 b3131d7183b3a659feb3e47862494c7800ef47577ba61971e1459ecd5872da86
 API_LOWEST = 1
 
 
