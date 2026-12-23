@@ -312,7 +312,7 @@ def test_the_game_links_libmoy_for_each_chip_under_the_loader_s_rules(tmp_path, 
     with open(os.path.join(dst, "manifest.json")) as f:
         assert json.load(f)["moybyte"]["native"] == [chip]
 
-ALLOC_SCRIPT = r'''
+PLAYER_SCRIPT = r'''
 import gc
 import sys
 sys.path.insert(0, @TREE@)
@@ -384,6 +384,9 @@ class Runtime:
 
 g = elf_run.ElfGame(Runtime(), WS(), {"id": "elf.game"}, None)
 upd, drw = g.update, g.draw
+'''
+
+ALLOC_SCRIPT = PLAYER_SCRIPT + r'''
 dt = 1 / 30
 for _ in range(20):
     upd(dt)
@@ -417,3 +420,32 @@ def test_a_native_game_s_frame_allocates_nothing(tmp_path):
     done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "ALLOC 0\n" in done.stdout, done.stdout
+
+
+CLOCK_SCRIPT = PLAYER_SCRIPT + r'''
+Engine.frame = lambda self, pid, held, pressed, ms, wait, words=None: (
+    told.append(ms), 3)[1]              # every message taken
+for ms in range(1, 101):
+    told = []
+    for _ in range(50):
+        upd(ms / 1000.0)
+    print("CLOCK", ms, sum(told))
+'''
+
+
+def test_a_native_game_is_told_all_the_time_that_passed(tmp_path):
+    """The loop's frames are whole milliseconds and reach the game as a
+    board's floats, a little under them (0.033 is 0.0329999): fifty frames
+    of each length come to their milliseconds, none cut off."""
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(board_model=True, why="the native game's clock: a board's floats "
+                          "are short of the 64-bit build's")
+    script = tmp_path / "clock.py"
+    script.write_text(CLOCK_SCRIPT.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    got = {int(k): int(v) for _, k, v in
+           (line.split() for line in done.stdout.splitlines() if line.startswith("CLOCK"))}
+    assert len(got) == 100
+    lost = {ms: 50 * ms - n for ms, n in got.items() if abs(50 * ms - n) > 1}
+    assert not lost, "frames of so many ms lost so many ms in fifty: %r" % lost
