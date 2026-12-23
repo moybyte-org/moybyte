@@ -374,8 +374,14 @@ def test_the_step_rows_cells_are_reached_by_keys_among_the_buttons(hh):
     drv.press("b")
     drv.frame(DT)
     assert mu.ctrl and mu.page._focus_key() == "new_sound"
+    sx, sy, sw, sh = mu.page.rect_of("step_row")
+    wave = next(r for r in mu.view.hits["step"] if r[4] == "wave+")
+    wx, wy = sx + wave[0], sy + wave[1] + wave[3] // 2          # its ring's left edge
+    above, edge = _px(ws, sx + sw // 2, sy - 3), _px(ws, wx, wy)
     while mu.page._focus_key() != "step_row":
         _key(drv, _DOWN)
+    assert _px(ws, sx + sw // 2, sy - 3) == above, "mark=False: the engine rings no row round the cells"
+    assert _px(ws, wx, wy) != edge, "the wave cell wears the ring the moment the keys come onto it"
     st = me.cur_step()
     w0, v0 = st[1], st[2]
     drv.press("a")
@@ -415,6 +421,13 @@ def _click(drv, x, y):
     drv.click(x, y)
     for _ in range(3):
         drv.frame(DT)
+
+
+def _px(ws, x, y):
+    """The glass's pixel at (x, y), as its two bytes."""
+    cv = ws.glass_canvas
+    i = 2 * (y * cv.w + x)
+    return bytes(cv._buf[i:i + 2])
 
 
 def _glass_moves(ws, drv, x, y):
