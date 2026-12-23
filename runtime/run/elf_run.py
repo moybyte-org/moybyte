@@ -651,6 +651,17 @@ def make_elf_runtime(ws):
     return ElfRuntime(ws, moy_elf)
 
 
+def whole_ms(dt, left):
+    """The whole milliseconds of an update's `dt` seconds for a program's
+    frame message, the microseconds under one kept in `left` ([us]) for the
+    next: a board's float of 0.033 is a little under it, and its cut a
+    millisecond the program would lose for good."""
+    us = int(dt * 1000000 + 0.5) + left[0]
+    ms = us // 1000
+    left[0] = us - ms * 1000
+    return ms
+
+
 class ElfGame(RunInput):
     """A native game's run in the Player (A GAME in this module's head)."""
 
@@ -729,8 +740,8 @@ class ElfGame(RunInput):
         self._player = player
         self._pressed = 0
         self._ms = 0                    # the time since the last frame message
-        self._us = 0                    # the microseconds not yet in a message,
-        self._match_us = 0              # and a match's
+        self._us = [0]                  # the microseconds not yet in a message (whole_ms),
+        self._match_us = [0]            # and a match's
         self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
         self.presented = 0              # the frames it has presented
@@ -826,23 +837,15 @@ class ElfGame(RunInput):
         self._shown = False             # the call lets the last frame go
         np = self._player.netplay if self._player is not None else None
         words = self._words
-        # The message's whole milliseconds, the rest carried to the next: a
-        # board's float of 0.033 is a little under it, and its cut a
-        # millisecond the game would lose for good.
-        us = int(dt * 1000000 + 0.5)
         if np is None:
-            us += self._us
-            tick = us // 1000
-            self._us = us - tick * 1000
+            tick = whole_ms(dt, self._us)
             words[IN_SEED] = 0
         else:
             # A match's ticks are whole frames of fixed dt (1/60 s: 16, 17,
             # 17, ...), counted from the match's own start, the same on both
             # consoles, and its frame starts the random stream from the
             # match's seed.
-            us += self._match_us
-            tick = us // 1000
-            self._match_us = us - tick * 1000
+            tick = whole_ms(dt, self._match_us)
             words[IN_SEED] = np.frame_seed or 1
         self._ms += tick
         wait = tick * 1000

@@ -19,7 +19,7 @@ from array import array
 
 import moy_evq as _E
 import moybyte as _moybyte
-from elf_run import IN_WORDS, RunInput, key_ring, key_sent, sent
+from elf_run import IN_WORDS, RunInput, key_ring, key_sent, sent, whole_ms
 
 # The longest a tick waits for a present (elf_run.WAIT_US_MAX's).
 WAIT_MS_MAX = 50
@@ -63,7 +63,8 @@ class WasiApp(RunInput):
         self._ptr = [0, 0, 0, 0]
         self._keys = key_ring()
         self._pressed = 0
-        self._ms = 0                    # the time since the last frame message
+        self._ms = 0                    # the time since the last frame message,
+        self._us = [0]                  # and the microseconds not yet in it (whole_ms)
         self._shown = False
         self.presented = 0              # the frames it has presented
         self._live = True
@@ -91,7 +92,7 @@ class WasiApp(RunInput):
             return
         out = self._input()
         self._shown = False             # the call lets the last frame go
-        tick = int(dt * 1000)
+        tick = whole_ms(dt, self._us)
         self._ms += tick
         got = _E.screen_frame(self.pid, out[0], self._pressed, self._ms,
                               tick if tick < WAIT_MS_MAX else WAIT_MS_MAX, self._words)
