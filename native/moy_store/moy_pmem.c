@@ -220,6 +220,14 @@ int moy_pmem_settle(const char *path) {
     return rc;
 }
 
+int moy_pmem_unsettled(const char *path) {
+    char prefix[MOY_PLOG_KEY + 1], key[MOY_PLOG_KEY + 1];
+    moy_store_lock();
+    int is = prefix_of(path, prefix, sizeof prefix) != NULL && moy_plog_next(prefix, key);
+    moy_store_unlock();
+    return is;
+}
+
 void moy_pmem_forget(const char *path) {
     char prefix[MOY_PLOG_KEY + 1], key[MOY_PLOG_KEY + 1];
     moy_store_lock();

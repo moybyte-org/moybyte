@@ -141,7 +141,13 @@
 // THE SERVER'S TASK (moy_web_task): on a console the passes below are a
 // task's of its own, so a page load, a sign-in or a slow client never
 // holds the console's frame; the VM takes and answers what is parked for
-// it and reads the events and the shelf, under the webhost's own lock.
+// it and reads the events and the shelf, under the webhost's own lock. That
+// task's stack is in PSRAM, so what it writes to the store (a batch, a paired
+// browser's key, the password, a certificate, a save the log holds) goes
+// through moy_web_write_on (moy_vol.h, THE WRITER'S TASK): on the internal
+// flash the VM's task runs it whole at its next poll, or the kernel's frame
+// while no VM runs. A request the VM had no time for in MOY_WEB_DEFER_MS is
+// answered 503 with nothing written.
 //
 // THE GOODBYE: a stop with a reason answers every request, ahead of the sign-in,
 // with {"error":"closing","why":...} for MOY_WEB_CLOSING_MS before the socket
@@ -334,7 +340,7 @@ typedef struct {
     moy_mutex_t run, mu;
     uint8_t want_task;              // the passes are the task's (moy_web_task)
     uint8_t tasked;                 // ...and it runs
-    uint8_t ask;                    // a control call waits for `run`: the pass ends its request
+    int ask;                        // a control call waits for `run`: the pass ends its request
     uint8_t park;                   // (mu) a parked request waits for the VM
     uint32_t taken_at;              // (mu) when the VM took it
     char *ans;                      // (mu) the VM's answer to it, for the pass to send
@@ -501,6 +507,10 @@ static void unhold(void) {
     moy_mutex_unlock(&W->run);
 }
 
+int moy_web_write_on(const char *path, void (*fn)(void *), void *arg) {
+    return moy_vol_write_on(path, fn, arg, MOY_WEB_DEFER_MS, &W->ask);
+}
+
 static void task_spawn(void);
 
 static int start(const moy_web_cfg_t *cfg);
@@ -608,6 +618,7 @@ void moy_web_stop(const char *why) {
         return;
     }
     hold();
+    moy_wa_flush();
     if (why == NULL) {
         stop_now();
     } else {
@@ -1272,6 +1283,12 @@ static void binary_value(out_t *o, const char *path, const char *rel,
 // moy_pmem.h's (weak: an image without the pmem record links none).
 int moy_pmem_settle(const char *path);
 #pragma weak moy_pmem_settle
+int moy_pmem_unsettled(const char *path);
+#pragma weak moy_pmem_unsettled
+
+static void settle_run(void *arg) {
+    moy_pmem_settle(arg);
+}
 
 // runtime/carts/moy_sync.py's is_binary: a cart's cover by name, a theme
 // package's fonts and sheets and a cart's recorded sounds, data and saves and
@@ -1331,8 +1348,11 @@ static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
         if (is_dir_of(name)) {
             walk(o, w, pn + 1u + len, rn + 1u + len, depth + 1, first);
         } else if (w->bytes || is_binary(name)) {
-            if (strcmp(name, "pmem.bin") == 0 && moy_pmem_settle != NULL) {
-                moy_pmem_settle(w->path);   // the file holds the newest save
+            if (strcmp(name, "pmem.bin") == 0 && moy_pmem_unsettled != NULL
+                && moy_pmem_unsettled(w->path)
+                && moy_web_write_on(w->path, settle_run, w->path) != 0) {
+                not_whole(o, w->rel, first);    // the file is older than the cart's save
+                continue;
             }
             binary_value(o, w->path, w->rel, w->max, first);
             if (w->bytes && depth == 0 && moy_prefs_served != NULL
@@ -1774,14 +1794,65 @@ static void page_root(out_t *o, const char *t, size_t tn) {
     o->status = 302;
 }
 
+// moy_wa_auth, with what it keeps kept (moy_webauth.h, THE KEPT FILES) before
+// its answer goes. A browser's key the VM's task had no time for in
+// MOY_WEB_DEFER_MS works meanwhile, and the VM's next poll writes it; a
+// password it had no time for is refused 503, nothing set.
+typedef struct {
+    uint32_t peer;
+    const char *b;
+    size_t n;
+    char *doc;
+    size_t cap;
+    int st;
+} auth_t;
+
+static void auth_run(void *arg) {
+    auth_t *a = arg;
+    a->st = moy_wa_auth(a->peer, a->b, a->n, a->doc, a->cap);
+}
+
+static void flush_run(void *arg) {
+    (void)arg;
+    moy_wa_flush();
+}
+
+static void auth_keep(void) {
+    if (moy_wa_owes()) {
+        moy_web_write_on(moy_wa_dir(), flush_run, NULL);
+    }
+}
+
+static int auth_on(uint32_t peer, const char *b, size_t n, char *doc, size_t cap) {
+    auth_t a = { peer, b, n, doc, cap, 0 };
+    auth_run(&a);
+    if (a.st == MOY_WA_ELSEWHERE && moy_web_write_on(moy_wa_dir(), auth_run, &a) != 0) {
+        snprintf(doc, cap, "{\"error\":\"busy\"}");
+        return 503;
+    }
+    auth_keep();
+    return a.st;
+}
+
 // THE SYSTEM ROOT IS THE VM'S. Which of a browser's Settings a board takes,
 // and what changing one sets off, are the console's own (runtime/carts/moy_sync.py,
 // merge_system), so a signed-in system batch is parked for the VM -- the one that
 // serves its pull, /console.json -- and refused where no VM answers it.
 static const char SYSTEM_PULL[] = "/console.json";
 
+// A batch being applied, on the task that may write its store (moy_vol.h, THE
+// WRITER'S TASK), and its answer.
+typedef struct {
+    moy_sync_batch_t batch;
+    int mine;
+    char doc[64 + MOY_SYNC_ERRS * 56];
+} apply_t;
+
+static void sync_run(void *arg);
+
 // 1 when answered, 0 when the batch is parked for the VM.
 static int sync_post(out_t *o, const char *b, size_t n) {
+    apply_t a;
     moy_sync_batch_t batch;
     if (moy_sync_batch(b, n, &batch) != MOY_SYNC_OK) {
         json(o, 400, "{\"error\":\"bad batch\"}");
@@ -1797,6 +1868,22 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         json(o, 400, "{\"error\":\"no such store\"}");
         return 1;
     }
+    // the live socket's own page's changes are no news to it (moy_live.c, THE HINTS)
+    a.mine = moy_live_store_mine != NULL && moy_wa_holds(MOY_WA_LIVE, o->seal);
+    a.batch = batch;
+    if (moy_web_write_on(batch.root == MOY_SYNC_FILES ? W->files
+                         : batch.root == MOY_SYNC_APPS ? W->apps : W->carts, sync_run, &a) != 0) {
+        json(o, 503, "{\"error\":\"busy\"}");      // nothing of it was applied: sent again
+        return 1;
+    }
+    json(o, 200, a.doc);
+    return 1;
+}
+
+static void sync_run(void *arg) {
+    apply_t *a = arg;
+    moy_sync_batch_t batch = a->batch;
+    int mine = a->mine;
     char shelf[MOY_WEB_SHELF_BYTES] = "";
     moy_sync_store_t s = {
         .carts = W->carts,
@@ -1811,8 +1898,6 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         .held = board_held,
     };
     moy_sync_result_t r;
-    // the live socket's own page's changes are no news to it (moy_live.c, THE HINTS)
-    int mine = moy_live_store_mine != NULL && moy_wa_holds(MOY_WA_LIVE, o->seal);
     store_gate();
     if (mine) {
         moy_live_store_mine(1);
@@ -1829,18 +1914,15 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         printf("SYNC %u applied, %u refused: %s\n", (unsigned)r.applied,
                (unsigned)r.refused, r.err[0].why);
     }
-    char doc[64 + MOY_SYNC_ERRS * 56];
-    int k = snprintf(doc, sizeof(doc), "{\"ok\": %u, \"err\": [",
-                     (unsigned)r.applied);
-    for (uint32_t i = 0; i < r.nerr && (size_t)k < sizeof(doc); i++) {
-        k += snprintf(doc + k, sizeof(doc) - (size_t)k, "%s[%u, \"%s\"]",
+    const size_t cap = sizeof(a->doc);
+    int k = snprintf(a->doc, cap, "{\"ok\": %u, \"err\": [", (unsigned)r.applied);
+    for (uint32_t i = 0; i < r.nerr && (size_t)k < cap; i++) {
+        k += snprintf(a->doc + k, cap - (size_t)k, "%s[%u, \"%s\"]",
                       i ? ", " : "", (unsigned)r.err[i].index, r.err[i].why);
     }
-    if ((size_t)k < sizeof(doc)) {
-        snprintf(doc + k, sizeof(doc) - (size_t)k, "]}");
+    if ((size_t)k < cap) {
+        snprintf(a->doc + k, cap - (size_t)k, "]}");
     }
-    json(o, 200, doc);
-    return 1;
 }
 
 static void pull(out_t *o, const char *root, const char *kinds, int bytes) {
@@ -2139,7 +2221,7 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     }
     if (post && path_is(t, pn, "/auth")) {
         char doc[DOC_MAX];
-        int st = moy_wa_auth(W->peer, b, bn, doc, sizeof doc);
+        int st = auth_on(W->peer, b, bn, doc, sizeof doc);
         if (st == 0) {
             return ROUTE_LATER;
         }
@@ -2799,7 +2881,7 @@ static void signin_request(int i, const uint8_t *p, size_t n) {
         signin_answer(s, id, 503, doc);
         return;
     }
-    int st = moy_wa_auth(s->peer, q + an, n - an, doc, sizeof doc);
+    int st = auth_on(s->peer, q + an, n - an, doc, sizeof doc);
     if (st == 0) {
         close_conn(&W->afd);
         W->asi = (int8_t)i;
@@ -3052,6 +3134,9 @@ static void via_take(int fd) {
 static void later(void) {
     char doc[DOC_MAX];
     int st = moy_wa_later(doc, sizeof doc);
+    if (st != 0) {
+        auth_keep();
+    }
     if (st != 0 && W->afd >= 0) {
         out_t o = {.fd = W->afd};
         json(&o, st, doc);
@@ -3336,6 +3421,7 @@ int moy_web_poll(void) {
         moy_mutex_lock(&W->mu);
         int waits = W->park && !W->taken;
         moy_mutex_unlock(&W->mu);
+        moy_wa_flush();
         return waits;               // the task's passes: the VM's part is the take
     }
     moy_mutex_lock(&W->run);

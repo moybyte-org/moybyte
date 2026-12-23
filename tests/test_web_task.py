@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import seal_client
 from net_ports import free_port
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +23,7 @@ sys.path.insert(0, str(ROOT / "device"))
 
 import moy_webhost as wh                                       # noqa: E402
 from runtime import net_binding as nb                           # noqa: E402
+import ssh_service                                             # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -280,3 +282,145 @@ def test_a_stop_ends_the_task_and_a_start_makes_it_again(tmp_path):
         assert b'"sync":1' in _ask(h.port, b"GET /sync HTTP/1.1\r\n\r\n")
     finally:
         h.stop()
+
+
+# -- the writer's task (moy_vol.h): a board's flash refuses a write from a task
+# whose stack is in PSRAM, the server's among them; the host refuses it from
+# any thread but the one said to be the VM's.
+
+@pytest.fixture
+def flash():
+    lib = nb._lib()
+    lib.moy_vol_host_vm(1)
+    yield lib
+    lib.moy_vol_host_vm(0)
+
+
+def _served(lib, fn, seconds=5):
+    """fn() on a thread while this one is the VM's: its polls, and the calls
+    queued for it."""
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("r", fn()))
+    t.start()
+    end = time.monotonic() + seconds
+    while t.is_alive() and time.monotonic() < end:
+        lib.moy_vmq_serve()
+        nb.web_poll()
+        time.sleep(0.002)
+    t.join(1)
+    return out.get("r")
+
+
+def test_the_store_refuses_a_write_off_the_vms_task(tmp_path, flash):
+    """The refusal itself, or the tests below prove nothing."""
+    p = str(tmp_path / "x").encode()
+    got = {}
+    t = threading.Thread(target=lambda: got.setdefault("rc", flash.moy_fs_publish(p, b"x", 1)))
+    t.start()
+    t.join()
+    assert got["rc"] == 5 and not (tmp_path / "x").exists()
+    assert flash.moy_fs_publish(p, b"x", 1) == 0 and (tmp_path / "x").exists()
+
+
+@pytest.mark.parametrize("root", ["carts", "files", "apps"])
+def test_a_batch_is_written_on_the_vms_task(tmp_path, flash, root):
+    h = _host(tmp_path)
+    p = "new.moy/main.py" if root == "carts" else "Documents/hello.md" if root == "files" \
+        else "io.example.app/state.json"
+    (tmp_path / "files").mkdir(exist_ok=True)
+    body = json.dumps({"v": 1 if root == "carts" else 2, "root": root, "ops": [
+        {"p": p, "b": "eCA9IDEK"} if root == "apps" else {"p": p, "t": "x = 1\n"}]}).encode()
+    try:
+        got = _served(flash, lambda: _ask(h.port, _post("/sync", body)))
+        assert got and b'{"ok": 1, "err": []}' in got, got
+        assert (Path({"carts": h.carts_root, "files": h.files_root, "apps": h.apps_root}[root]) / p).read_text() == "x = 1\n"
+    finally:
+        h.stop()
+
+
+def test_a_batch_the_vm_has_no_time_for_is_a_503_and_nothing_lands(tmp_path, flash):
+    h = _host(tmp_path)
+    try:
+        t0 = time.monotonic()
+        got = _ask(h.port, _post("/sync", _batch({"p": "new.moy/main.py", "t": "x"})), timeout=10)
+        assert b" 503 " in got.split(b"\r\n", 1)[0] and b"busy" in got, got
+        assert 2.5 < time.monotonic() - t0 < 6
+        flash.moy_vmq_serve()                       # the VM is back: too late, never later
+        assert not (tmp_path / "carts" / "new.moy").exists()
+        got = _served(flash, lambda: _ask(h.port, _post("/sync", _batch(
+            {"p": "new.moy/main.py", "t": "x"}))))
+        assert b'"ok": 1' in got
+        assert (tmp_path / "carts" / "new.moy" / "main.py").read_text() == "x"
+    finally:
+        h.stop()
+
+
+def test_a_stop_does_not_wait_for_a_write_that_waits_for_it(tmp_path, flash):
+    """The VM's stop waits for the pass in hand, whose write waits for the
+    VM: the write gives way at once."""
+    h = _host(tmp_path)
+    t = threading.Thread(target=lambda: _ask(h.port, _post("/sync", _batch(
+        {"p": "new.moy/main.py", "t": "x"}))))
+    try:
+        t.start()
+        time.sleep(0.3)
+        t0 = time.monotonic()
+    finally:
+        h.stop()
+    assert time.monotonic() - t0 < 1.0
+    t.join(5)
+    assert not (tmp_path / "carts" / "new.moy").exists()
+
+
+def _browser(h):
+    def ask(method, target, body):
+        return _ask(h.port, b"%s %s HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s" % (
+            method.encode(), target.encode(), len(body), body), timeout=10)
+    return seal_client.Browser(ask)
+
+
+@pytest.fixture
+def signed(tmp_path, flash):
+    (tmp_path / "system").mkdir()
+    h = wh.WebHost(str(_store(tmp_path)), port=free_port(), auth=str(tmp_path / "system"),
+                   task=True)
+    h.start(ip="127.0.0.1")
+    yield h
+    h.stop()
+
+
+def test_a_paired_browser_is_kept(tmp_path, flash, signed):
+    """Its key is in system/webkeys, so it signs in after a restart."""
+    page, token = _browser(signed), nb.web_token()
+    assert _served(flash, lambda: page.pair_token(token) or True)
+    kept = (tmp_path / "system" / "webkeys").read_text().splitlines()
+    assert len(kept) == 2, "the board's line and the browser's"
+    nb.web_auth(None)                           # a restart: the keys are the file's
+    nb.web_auth(str(tmp_path / "system"))
+    assert _served(flash, lambda: page.sign_in() or True)
+    assert _served(flash, lambda: page.json("GET", "/carts.json"))[0] == 200
+
+
+def test_a_browser_paired_while_the_vm_is_held_is_kept_at_its_next_poll(
+        tmp_path, flash, signed):
+    page, token = _browser(signed), nb.web_token()
+    t = threading.Thread(target=lambda: page.pair_token(token))
+    t.start()
+    t.join(10)                                  # nobody serves: it pairs all the same
+    assert not t.is_alive() and len(nb.web_keys()) == 1
+    assert len((tmp_path / "system" / "webkeys").read_text().splitlines()) == 1
+    nb.web_poll()
+    assert len((tmp_path / "system" / "webkeys").read_text().splitlines()) == 2
+
+
+def test_a_claim_sets_the_password_on_the_vms_task_or_says_busy(tmp_path, flash, signed):
+    claim = nb.web_claim()
+    body = json.dumps({"op": "claim", "claim": claim,
+                       "record": ssh_service.hashed("correct horse", "c1a1m")}).encode()
+    got = _ask(signed.port, _post("/auth", body), timeout=10)
+    assert b" 503 " in got.split(b"\r\n", 1)[0], got
+    assert not (tmp_path / "system" / "password").exists() and nb.web_claim() == claim
+    got = _served(flash, lambda: _ask(signed.port, _post("/auth", body), timeout=10))
+    assert b" 200 " in got.split(b"\r\n", 1)[0], got
+    assert (tmp_path / "system" / "password").read_text().startswith("$moy2$")
+    assert not (tmp_path / "system" / "claim").exists()

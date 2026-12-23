@@ -1963,12 +1963,11 @@ def trash_pulled(rel):
 
 def trash_listed(names):
     """The board's Trash, a JSON list newest first, into the page's
-    (trash_link.Trash.listed): the page's paths in that order as JSON."""
+    (trash_link.Trash.listed)."""
     bin = _trash()
     out = None if bin is None or bin.none else bin.listed(json.loads(names) or [])
     if out is not None and _S.get("ws") is not None:
         _files_moved(_S["ws"])
-    return json.dumps(out or [])
 
 
 def sync_blocked_json():

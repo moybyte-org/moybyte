@@ -437,6 +437,11 @@ class Trash:
                 self.bin[t] = b
                 self.far.add(t)
             out.append(t)
+        if out:
+            # the board's order, all of it before anything deleted here
+            with open(self._path(".Trash/.order"), "w") as f:
+                for t in reversed(out):
+                    f.write(t[len(".Trash/"):] + "\n")
         return out
 
     def _stand_in(self, t):

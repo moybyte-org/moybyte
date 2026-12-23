@@ -374,9 +374,10 @@ class Site:
                 self.w.ack(True, json.dumps({"ok": len(ops) - len(err), "err": err}))
 
     def same(self):
-        """The storage holds what the VFS shows, its Trash too."""
+        """The storage holds what the VFS shows, its Trash too, whose order
+        there is its files' times."""
         return self.store == {rel: d for rel, d in _tree(self.here).items()
-                              if ".history" not in rel}
+                              if ".history" not in rel and rel != ".Trash/.order"}
 
 
 ROM = b"\xff\xfe" + BIN                      # small, and no text a batch carries

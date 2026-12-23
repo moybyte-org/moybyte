@@ -594,7 +594,10 @@ nor those docs will warn you about:
   console its passes are its own task's (`moy_web`, THE SERVER'S TASK), so no
   frame waits on a page, a pairing or a slow client: a connection waits in
   the task's set until its bytes come, its head within `MOY_HTTP_RECV_MS`
-  and its body within `MOY_HTTP_BODY_MS` of it. `device/moy_webhost.py`
+  and its body within `MOY_HTTP_BODY_MS` of it. What the page writes into
+  the internal flash runs on the VM's task (`moy_vol.h`, THE WRITER'S TASK):
+  the request waits `MOY_WEB_DEFER_MS` for it, then answers 503 with nothing
+  written, which the page sends again. `device/moy_webhost.py`
   is its Settings contract and answers the routes the VM owns (`/run`,
   `/update`), which the C parks for the frame's poll to take; the Zero's `/gpio` is
   the C's own route over its pin table, and its setup form rides the same
