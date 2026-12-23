@@ -15,7 +15,24 @@ void gen_z80_sync(ClownMDEmu *clownmdemu, SyncCPUState *sync, cc_u32f target_cyc
                   SyncCPUCommonCallback callback, const void *user_data);
 #define SyncCPUCommon gen_z80_sync
 #endif
+// Its reads of the cartridge, through the 68000's bus, take the direct path
+// (gen_bus.h) where there is one, as the bus's own would leave things.
+#ifndef GEN_PLAIN_Z80
+#include "bus-main-m68k.h"
+#include "gen_bus.h"
+static cc_u16f gen_z80_bus_read(const void *user, cc_u32f address_word, cc_bool high, cc_bool low,
+                                cc_bool *terminate_early, CycleMegaDrive target) {
+    const cc_u16l *word = gen_bus_word((unsigned int)address_word * 2);
+    if (word == NULL) {
+        return M68kReadCallbackWithCycle(user, address_word, high, low, terminate_early, target);
+    }
+    ((CPUCallbackUserData *)user)->m68k_terminate_early = terminate_early;
+    return *word;
+}
+#define M68kReadCallbackWithCycle gen_z80_bus_read
+#endif
 #include "bus-z80.c"
+#undef M68kReadCallbackWithCycle
 #undef SyncCPUCommon
 
 #include "bus-main-m68k.c"

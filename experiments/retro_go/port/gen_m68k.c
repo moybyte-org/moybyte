@@ -11,7 +11,10 @@
 #include <stddef.h>
 
 #include "libraries/clown68000/source/interpreter/clown68000.h"
+#include "bus-common.h"
+#include "gen_bus.h"
 #include "m68k.h"
+#include "gen_m68kconf.h"
 
 #define P_68K 1
 #ifdef GEN_PROF
@@ -26,9 +29,14 @@ static cc_u32f g_before;                // this call's cycles before the slice t
 static cc_bool g_end;                   // the bus ended the call
 static int g_level, g_raised;
 
+static const ClownMDEmu *emu_of(void) {
+    return ((const CPUCallbackUserData *)g_bus->user_data)->clownmdemu;
+}
+
 static cc_u16f bus_read(unsigned int address, cc_bool high, cc_bool low) {
     cc_u16f word = g_bus->read_callback(g_bus->user_data, (address >> 1) & 0x7FFFFF, high, low,
                                         g_before + (cc_u32f)m68k_cycles_run(), &g_end);
+    gen_bus_map(emu_of());
     if (g_end) {
         m68k_end_timeslice();
     }
@@ -38,18 +46,31 @@ static cc_u16f bus_read(unsigned int address, cc_bool high, cc_bool low) {
 static void bus_write(unsigned int address, cc_bool high, cc_bool low, cc_u16f word) {
     g_bus->write_callback(g_bus->user_data, (address >> 1) & 0x7FFFFF, high, low,
                           g_before + (cc_u32f)m68k_cycles_run(), &g_end, word);
+    gen_bus_map(emu_of());
     if (g_end) {
         m68k_end_timeslice();
     }
 }
 
+// THE DIRECT PATH (gen_bus.h). A GEN_PLAIN_68K build has none: every access
+// is the core's bus, the reference check_gen.py holds this one to.
+#ifndef GEN_PLAIN_68K
+#define direct(address) gen_bus_word(address)
+#define direct_ram(address) ((address) >= 0xE00000u ? g_gen_bus.ram + ((address) / 2 & 0x7FFFu) : NULL)
+#else
+#define direct(address) ((const cc_u16l *)NULL)
+#define direct_ram(address) ((cc_u16l *)NULL)
+#endif
+
 unsigned int m68k_read_memory_8(unsigned int address) {
     cc_bool odd = (address & 1u) != 0;
-    return (bus_read(address, !odd, odd) >> (odd ? 0 : 8)) & 0xFFu;
+    const cc_u16l *word = direct(address);
+    return ((word != NULL ? *word : bus_read(address, !odd, odd)) >> (odd ? 0 : 8)) & 0xFFu;
 }
 
 unsigned int m68k_read_memory_16(unsigned int address) {
-    return bus_read(address, cc_true, cc_true) & 0xFFFFu;
+    const cc_u16l *word = direct(address);
+    return word != NULL ? *word : bus_read(address, cc_true, cc_true) & 0xFFFFu;
 }
 
 unsigned int m68k_read_memory_32(unsigned int address) {
@@ -57,19 +78,69 @@ unsigned int m68k_read_memory_32(unsigned int address) {
     return high << 16 | m68k_read_memory_16(address + 2);
 }
 
+#if M68K_SEPARATE_READS
+unsigned int m68k_read_immediate_16(unsigned int address) {
+    const cc_u16l *word = direct(address);
+    return word != NULL ? *word : bus_read(address, cc_true, cc_true) & 0xFFFFu;
+}
+
+unsigned int m68k_read_immediate_32(unsigned int address) {
+    unsigned int high = m68k_read_immediate_16(address);
+    return high << 16 | m68k_read_immediate_16(address + 2);
+}
+
+unsigned int m68k_read_pcrelative_8(unsigned int address) {
+    return m68k_read_memory_8(address);
+}
+
+unsigned int m68k_read_pcrelative_16(unsigned int address) {
+    return m68k_read_memory_16(address);
+}
+
+unsigned int m68k_read_pcrelative_32(unsigned int address) {
+    return m68k_read_memory_32(address);
+}
+#endif
+
 void m68k_write_memory_8(unsigned int address, unsigned int value) {
     cc_bool odd = (address & 1u) != 0;
+    cc_u16l *word = direct_ram(address);
     value &= 0xFFu;
+    if (word != NULL) {
+        *word = (cc_u16l)(odd ? (*word & 0xFF00u) | value : (*word & 0xFFu) | value << 8);
+        return;
+    }
     bus_write(address, !odd, odd, (cc_u16f)(value | value << 8));
 }
 
 void m68k_write_memory_16(unsigned int address, unsigned int value) {
+    cc_u16l *word = direct_ram(address);
+    if (word != NULL) {
+        *word = (cc_u16l)value;
+        return;
+    }
     bus_write(address, cc_true, cc_true, (cc_u16f)(value & 0xFFFFu));
 }
 
 void m68k_write_memory_32(unsigned int address, unsigned int value) {
     m68k_write_memory_16(address, value >> 16);
     m68k_write_memory_16(address + 2, value);
+}
+
+gen_bus_t g_gen_bus;
+
+void gen_bus_remap(const ClownMDEmu *emu) {
+    cc_u32f rom = emu->cartridge_buffer_length * 2;
+    memcpy(g_gen_bus.banks, emu->state.cartridge_bankswitch, sizeof g_gen_bus.banks);
+    g_gen_bus.save = emu->state.external_ram.mapped_in;
+    g_gen_bus.in = emu->state.cartridge_inserted;
+    g_gen_bus.ram = (cc_u16l *)emu->state.m68k.ram;
+    for (unsigned int w = 0; w < 8; w++) {
+        cc_u32f from = g_gen_bus.banks[w] * (cc_u32f)GEN_WINDOW;
+        cc_bool ours = g_gen_bus.in && from < rom && !(w >= 4 && g_gen_bus.save);
+        g_gen_bus.words[w] = ours ? emu->cartridge_buffer + from / 2 : NULL;
+        g_gen_bus.bytes[w] = !ours ? 0 : rom - from < GEN_WINDOW ? (cc_u32l)(rom - from) : GEN_WINDOW;
+    }
 }
 
 // What Musashi's later CPUs call, none of them here.
@@ -104,6 +175,7 @@ void Clown68000_Reset(Clown68000_State *state, const Clown68000_ReadWriteCallbac
         return;
     }
     g_bus = callbacks;
+    gen_bus_map(emu_of());
     g_before = 0;
     g_end = cc_false;
     m68k_pulse_reset();
@@ -127,6 +199,7 @@ cc_u32f Clown68000_DoCycles(Clown68000_State *state, const Clown68000_ReadWriteC
     }
     int was = gen_prof(P_68K);
     g_bus = callbacks;
+    gen_bus_map(emu_of());
     g_before = 0;
     g_end = cc_false;
     while (g_before < cycles_to_do && !g_end) {

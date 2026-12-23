@@ -4,13 +4,13 @@
 # at theirs, and the homebrew ROMs the spike plays, into .src/, .gpsp/,
 # .pcsx/, .clownmdemu/, .musashi/, .mame/, .nestopia/ and roms/ (all
 # ignored). No copy is edited: a fix to Retro-Go is moybyte.patch, one to
-# gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to Musashi
-# musashi.patch.
+# gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to clownmdemu
+# clownmdemu.patch, one to Musashi musashi.patch.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
 changed() {     # the tree, what changed it
-    for f in $(git -C "$1" diff --name-only); do
+    for f in $(git -C "$1" diff --ignore-submodules --name-only); do
         printf '\n/* Changed for Moybyte by %s, December 2026. */\n' "$2" >> "$1/$f"
     done
 }
@@ -88,14 +88,18 @@ fi
 # clownz80, his and under the same licence, and clowncommon, 0BSD. The Mega
 # CD boot ROM it carries goes: a built program whose source is not in it,
 # which the core reads only with a Mega CD, and the cart plays none.
+# clownmdemu.patch changes nothing until its two defines are set (build.py).
 CLOWN_PIN=f6af78d392f0068f4fb5ac066a7df0c1fb081e48
 if [ ! -d .clownmdemu ]; then
     git init -q .clownmdemu
     git -C .clownmdemu fetch -q --depth 1 https://github.com/Clownacy/clownmdemu-core.git "$CLOWN_PIN"
     git -C .clownmdemu checkout -q FETCH_HEAD
     git -C .clownmdemu submodule -q update --init --recursive --depth 1
-    echo 0 > .clownmdemu/source/mega-cd-boot-rom.c
-    changed .clownmdemu fetch.sh
+    git -C .clownmdemu apply ../clownmdemu.patch
+    changed .clownmdemu clownmdemu.patch
+    changed .clownmdemu/libraries/clownz80 clownmdemu.patch
+    printf '0\n\n/* Changed for Moybyte by fetch.sh, December 2026. */\n' \
+        > .clownmdemu/source/mega-cd-boot-rom.c
 fi
 # Musashi, Karl Stenerud's 68000 (MIT), the Mega Drive module's CPU
 # (port/gen_m68k.c), with musashi.patch applied. Its FPU and MMU go with the

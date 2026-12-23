@@ -110,7 +110,7 @@ experiments/retro_go of
     https://github.com/moybyte-org/moybyte
 
 Its fetch.sh takes each program above at the commit named here, applies
-moybyte.patch, gpsp.patch, pcsx.patch and musashi.patch and takes out what is
+moybyte.patch, gpsp.patch, pcsx.patch, clownmdemu.patch and musashi.patch and takes out what is
 not to be given away; port/ is the port, and build.py builds every module,
 with that repository's sdk/ and tools/:
 

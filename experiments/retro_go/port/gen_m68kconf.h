@@ -10,6 +10,11 @@
 #define M68K_EMULATE_030 0
 #define M68K_EMULATE_040 0
 #define M68K_EMULATE_PMMU 0
+#define M68K_CYCLE_TYPES 1              // the 68000's cycles alone (musashi.patch)
+
+#ifndef GEN_PLAIN_68K
+#define M68K_SEPARATE_READS 1           // an instruction's own words apart from its data
+#endif
 
 int gen_m68k_ack(int level);
 #define M68K_EMULATE_INT_ACK 2

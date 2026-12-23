@@ -150,7 +150,12 @@ def sources(core, wasm):
 
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
 PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
-
+# What the Mega Drive module does in place of its core, each by its own switch
+# (--plain NAME takes it out, which is the reference check_gen.py plays):
+# the 68000's and the Z80's direct way to memory (port/gen_bus.h).
+GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
+            "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"])}
+PLAIN = []
 
 
 def flags(core):
@@ -330,8 +335,10 @@ def gen_sources(chip):
 
 
 def gen_flags(chip):
-    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
-            "-I" + musashi_ops()] + STATE + PROF + (
+    fast = [f for name, (on, off) in GEN_FAST.items() for f in (off if name in PLAIN else on)]
+    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-DCLOWNMDEMU_NO_MEGA_CD",
+            "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
+            "-I" + musashi_ops()] + fast + STATE + PROF + (
         [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
 
 
@@ -434,7 +441,10 @@ def main():
                     help="each update's emulator state into pmem (match_check.py)")
     ap.add_argument("--prof", action="store_true",
                     help="the Mega Drive module's log says where a frame's time goes")
+    ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
+                    help="the Mega Drive module with its core's own way for this part")
     args = ap.parse_args()
+    PLAIN.extend(args.plain)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
     if args.prof:

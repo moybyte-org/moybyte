@@ -1,0 +1,206 @@
+diff --git a/source/bus-z80.c b/source/bus-z80.c
+index e31fcb7..882e957 100644
+--- a/source/bus-z80.c
++++ b/source/bus-z80.c
+@@ -35,6 +35,9 @@ void SyncZ80(ClownMDEmu* const clownmdemu, CPUCallbackUserData* const other_stat
+ 	z80_read_write_callbacks.write = Z80WriteCallback;
+ 	z80_read_write_callbacks.log = Z80LogCallback;
+ 	z80_read_write_callbacks.user_data = other_state;
++#ifdef CLOWNZ80_DIRECT_RAM
++	z80_read_write_callbacks.ram = clownmdemu->state.z80.ram;
++#endif
+ 
+ 	SyncCPUCommon(clownmdemu, &other_state->sync.z80, target_cycle.cycle, z80_not_running, SyncZ80Callback, &z80_read_write_callbacks);
+ }
+diff --git a/source/clownmdemu.h b/source/clownmdemu.h
+index 192d810..b56f099 100644
+--- a/source/clownmdemu.h
++++ b/source/clownmdemu.h
+@@ -196,14 +196,22 @@ typedef struct ClownMDEmu_State
+ 
+ 		struct
+ 		{
++#ifdef CLOWNMDEMU_NO_MEGA_CD
++			cc_u16l buffer[1]; /* A cartridge alone: nothing reads it. */
++#else
+ 			cc_u16l buffer[0x40000];
++#endif
+ 			cc_u8l bank;
+ 			cc_u8l write_protect;
+ 		} prg_ram;
+ 
+ 		struct
+ 		{
++#ifdef CLOWNMDEMU_NO_MEGA_CD
++			cc_u16l buffer[1];
++#else
+ 			cc_u16l buffer[0x20000];
++#endif
+ 			cc_bool in_1m_mode;
+ 			cc_bool dmna, ret;
+ 		} word_ram;
+diff --git a/libraries/clownz80/source/common.h b/libraries/clownz80/source/common.h
+index eb06048..c608c22 100644
+--- a/libraries/clownz80/source/common.h
++++ b/libraries/clownz80/source/common.h
+@@ -167,6 +167,9 @@ typedef struct ClownZ80_InstructionMetadata
+ 	cc_u8l condition;   /* ClownZ80_Condition */
+ 	cc_u8l embedded_literal;
+ 	cc_bool has_displacement;
++#ifdef CLOWNZ80_DIRECT_RAM
++	cc_bool is_plain; /* One byte long and no indirect operand: decoded by its metadata alone. */
++#endif
+ } ClownZ80_InstructionMetadata;
+ 
+ void ClownZ80_DecodeInstructionMetadata(ClownZ80_InstructionMetadata *metadata, ClownZ80_InstructionMode instruction_mode, ClownZ80_RegisterMode register_mode, cc_u8l opcode);
+diff --git a/libraries/clownz80/source/interpreter.c b/libraries/clownz80/source/interpreter.c
+index 4b5b7d7..6431b8a 100644
+--- a/libraries/clownz80/source/interpreter.c
++++ b/libraries/clownz80/source/interpreter.c
+@@ -88,6 +88,11 @@ static cc_u16f MemoryRead(ClownZ80_State* const state, const ClownZ80_ReadAndWri
+ 	/* Memory accesses take 3 cycles. */
+ 	state->cycles += 3;
+ 
++#ifdef CLOWNZ80_DIRECT_RAM
++	if (address < 0x4000)
++		return callbacks->ram[address & 0x1FFF];
++#endif
++
+ 	return callbacks->read((void*)callbacks->user_data, address);
+ }
+ 
+@@ -96,6 +101,14 @@ static void MemoryWrite(ClownZ80_State* const state, const ClownZ80_ReadAndWrite
+ 	/* Memory accesses take 3 cycles. */
+ 	state->cycles += 3;
+ 
++#ifdef CLOWNZ80_DIRECT_RAM
++	if (address < 0x4000)
++	{
++		callbacks->ram[address & 0x1FFF] = data;
++		return;
++	}
++#endif
++
+ 	callbacks->write((void*)callbacks->user_data, address, data);
+ }
+ 
+@@ -383,6 +396,14 @@ static void DecodeInstruction(ClownZ80_State* const state, const ClownZ80_ReadAn
+ 	Z80_DecodeInstructionMetadata(instruction->metadata, CLOWNZ80_INSTRUCTION_MODE_NORMAL, (ClownZ80_RegisterMode)state->register_mode, opcode);
+ #endif
+ 
++#ifdef CLOWNZ80_DIRECT_RAM
++	if (instruction->metadata->is_plain)
++	{
++		instruction->double_prefix_mode = cc_false;
++		return;
++	}
++#endif
++
+ 	/* Obtain displacement byte if one exists. */
+ 	if (instruction->metadata->has_displacement)
+ 	{
+@@ -1960,6 +1981,22 @@ void ClownZ80_Constant_Initialise(void)
+ 		ClownZ80_DecodeInstructionMetadata(&instruction_metadata_lookup_bits[CLOWNZ80_REGISTER_MODE_IY][i], CLOWNZ80_INSTRUCTION_MODE_BITS, CLOWNZ80_REGISTER_MODE_IY, i);
+ 
+ 		ClownZ80_DecodeInstructionMetadata(&instruction_metadata_lookup_misc[i], CLOWNZ80_INSTRUCTION_MODE_MISC, CLOWNZ80_REGISTER_MODE_HL, i);
++
++	#ifdef CLOWNZ80_DIRECT_RAM
++		{
++			cc_u8f mode;
++
++			for (mode = 0; mode < 3; ++mode)
++			{
++				ClownZ80_InstructionMetadata* const metadata = &instruction_metadata_lookup_normal[mode][i];
++
++				/* The indirect and literal operands are the enum's last eight, from here on. */
++				metadata->is_plain = !metadata->has_displacement
++					&& metadata->opcode != CLOWNZ80_OPCODE_CB_PREFIX && metadata->opcode != CLOWNZ80_OPCODE_ED_PREFIX
++					&& metadata->operands[0] < CLOWNZ80_OPERAND_BC_INDIRECT && metadata->operands[1] < CLOWNZ80_OPERAND_BC_INDIRECT;
++			}
++		}
++	#endif
+ 	}
+ #endif
+ }
+diff --git a/libraries/clownz80/source/interpreter.h b/libraries/clownz80/source/interpreter.h
+index b6fa648..dac6392 100644
+--- a/libraries/clownz80/source/interpreter.h
++++ b/libraries/clownz80/source/interpreter.h
+@@ -1,37 +1,40 @@
+-#ifndef CLOWNZ80_INTERPRETER_H
+-#define CLOWNZ80_INTERPRETER_H
+-
+-/* If enabled, a lookup table is used to optimise opcode decoding. Disable this to save RAM. */
+-#define CLOWNZ80_PRECOMPUTE_INSTRUCTION_METADATA
+-
+-#include "../libraries/clowncommon/clowncommon.h"
+-
+-typedef struct ClownZ80_State
+-{
+-	cc_u8l register_mode; /* ClownZ80_RegisterMode */
+-	cc_u16l cycles;
+-	cc_u16l program_counter;
+-	cc_u16l stack_pointer;
+-	cc_u8l a, f, b, c, d, e, h, l;
+-	cc_u8l a_, f_, b_, c_, d_, e_, h_, l_; /* Backup registers. */
+-	cc_u8l ixh, ixl, iyh, iyl;
+-	cc_u8l r, i;
+-	cc_bool interrupts_enabled;
+-	cc_bool interrupt_pending;
+-} ClownZ80_State;
+-
+-typedef struct ClownZ80_ReadAndWriteCallbacks
+-{
+-	cc_u16f (*read)(void *user_data, cc_u16f address);
+-	void (*write)(void *user_data, cc_u16f address, cc_u16f value);
+-	CC_ATTRIBUTE_PRINTF(2, 3) void (*log)(void *user_data, const char* const format, ...);
+-	const void *user_data;
+-} ClownZ80_ReadAndWriteCallbacks;
+-
+-void ClownZ80_Constant_Initialise(void);
+-void ClownZ80_State_Initialise(ClownZ80_State *state);
+-void ClownZ80_Reset(ClownZ80_State *state);
+-void ClownZ80_Interrupt(ClownZ80_State *state, cc_bool assert_interrupt);
+-cc_u16f ClownZ80_DoInstruction(ClownZ80_State *state, const ClownZ80_ReadAndWriteCallbacks *callbacks);
+-
+-#endif /* CLOWNZ80_INTERPRETER_H */
++#ifndef CLOWNZ80_INTERPRETER_H
++#define CLOWNZ80_INTERPRETER_H
++
++/* If enabled, a lookup table is used to optimise opcode decoding. Disable this to save RAM. */
++#define CLOWNZ80_PRECOMPUTE_INSTRUCTION_METADATA
++
++#include "../libraries/clowncommon/clowncommon.h"
++
++typedef struct ClownZ80_State
++{
++	cc_u8l register_mode; /* ClownZ80_RegisterMode */
++	cc_u16l cycles;
++	cc_u16l program_counter;
++	cc_u16l stack_pointer;
++	cc_u8l a, f, b, c, d, e, h, l;
++	cc_u8l a_, f_, b_, c_, d_, e_, h_, l_; /* Backup registers. */
++	cc_u8l ixh, ixl, iyh, iyl;
++	cc_u8l r, i;
++	cc_bool interrupts_enabled;
++	cc_bool interrupt_pending;
++} ClownZ80_State;
++
++typedef struct ClownZ80_ReadAndWriteCallbacks
++{
++	cc_u16f (*read)(void *user_data, cc_u16f address);
++	void (*write)(void *user_data, cc_u16f address, cc_u16f value);
++	CC_ATTRIBUTE_PRINTF(2, 3) void (*log)(void *user_data, const char* const format, ...);
++	const void *user_data;
++#ifdef CLOWNZ80_DIRECT_RAM
++	cc_u8l *ram; /* 8 KiB, at 0x0000 and again at 0x2000: no callback for it. */
++#endif
++} ClownZ80_ReadAndWriteCallbacks;
++
++void ClownZ80_Constant_Initialise(void);
++void ClownZ80_State_Initialise(ClownZ80_State *state);
++void ClownZ80_Reset(ClownZ80_State *state);
++void ClownZ80_Interrupt(ClownZ80_State *state, cc_bool assert_interrupt);
++cc_u16f ClownZ80_DoInstruction(ClownZ80_State *state, const ClownZ80_ReadAndWriteCallbacks *callbacks);
++
++#endif /* CLOWNZ80_INTERPRETER_H */
