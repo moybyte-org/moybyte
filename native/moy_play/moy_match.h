@@ -138,7 +138,10 @@
 // whether it holds them (moy_match_lobby_has), and is ready only once it
 // does; one that lacks them is beamed the file by its host (BEAMING A FILE,
 // each side dealing with the other alone: moy_match_beam_send_to,
-// _listen_from), the JOIN being the guest's consent.
+// _listen_from), the JOIN being the guest's consent. The ROSTER ends with the
+// number of the module that plays the file (cart_modules.py's `match`, 0 where
+// the cart states none): a guest whose own module for the file has another
+// leaves before it looks for the file, since the two would not stay in step.
 //
 // INSTANCES. The protocol is an instance so the host's tests run two consoles
 // in one process; a board has one, the kernel's (moy_match_kernel), allocated
@@ -622,6 +625,7 @@ typedef struct {
     uint32_t file_size;
     uint8_t file_hash[MOY_MATCH_FILE_HASH];
     bool file_has, file_want;           // the guest holds it, or lacks it (HOST: as it says)
+    uint32_t file_module;               // the number of the host's module that plays it, 0 unsaid
 } moy_lobby_t;
 
 typedef struct {
@@ -749,7 +753,8 @@ void moy_match_lobby_ready(moy_match_t *m, bool ready);
 // said in the next ROSTER; its guest is ready only once it says it holds
 // them. The guest's: whether it holds the file the ROSTER named (false: it
 // lacks it, and wants it), said in its READY.
-void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash);
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash,
+                          uint32_t module);
 void moy_match_lobby_has(moy_match_t *m, bool has);
 // Host starts the match (or restarts a live match from frame zero: RESTART MATCH).
 // Returns 1 if started, 0 if not ready or not host.

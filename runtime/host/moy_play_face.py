@@ -285,6 +285,7 @@ class moy_lobby_t(_c.Structure):
         ("file_hash", _c.c_uint8 * 32),
         ("file_has", _c.c_bool),
         ("file_want", _c.c_bool),
+        ("file_module", _c.c_uint32),
     ]
 
 

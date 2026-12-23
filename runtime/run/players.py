@@ -702,7 +702,8 @@ class Lobby:
          self.has_guest, self.guest_ready, self.joined, self.closed,
          self.full, self.host_name, self.guest_name, self.note,
          self.cart_id, self.cart_version, self.host_ch,
-         self.file, self.file_size, self.file_hash, self.file_has, self.file_want) = row
+         self.file, self.file_size, self.file_hash, self.file_has, self.file_want,
+         self.file_module) = row
 
 
 class EspNowNet(NetService):
@@ -1532,6 +1533,18 @@ def _cart_buttons():
     return CART_BUTTONS
 
 
+def cart_titled(ws, title):
+    """(its place, the shelf's entry of the cart titled `title`), the one a
+    match's START names; (None, None) for none."""
+    want = (title or "").lower()
+    items = getattr(getattr(ws, "launcher", None), "items", ())
+    for i in range(len(items)):
+        it = items[i]
+        if it.get("path") and want and want == str(it.get("title") or "").lower():
+            return i, it
+    return None, None
+
+
 def launch_cart(ws, title, path=None):
     """The guest's half: open the cart the host named, opened with this
     console's copy of the lobby's file at `path` where it names one
@@ -1555,24 +1568,20 @@ def launch_cart(ws, title, path=None):
             and open_now.get("opened") == path \
             and (procs is None or procs.front_shown()):
         return bool(ws.start(plan="nearby"))
-    items = getattr(ws.launcher, "items", [])
-    for i in range(len(items)):
-        it = items[i]
-        if not it.get("path"):
-            continue
-        if want == str(it.get("title") or "").lower():
-            if path is not None:
-                import cart_modules
-                import intents
-                it = cart_modules.run_of(it, intents.mime_of(path), path)
-                if it is None:
-                    return False
-                if procs is None or procs.front_shown():
-                    cart_modules.follows(it, open_now)
-            ws.launcher.sel = i
-            ws.open(it, plan="nearby")
-            return True
-    return False
+    i, it = cart_titled(ws, title)
+    if it is None:
+        return False
+    if path is not None:
+        import cart_modules
+        import intents
+        it = cart_modules.run_of(it, intents.mime_of(path), path)
+        if it is None:
+            return False
+        if procs is None or procs.front_shown():
+            cart_modules.follows(it, open_now)
+    ws.launcher.sel = i
+    ws.open(it, plan="nearby")
+    return True
 
 
 def on_match_lobby(ws, title, why):

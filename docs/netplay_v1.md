@@ -700,6 +700,20 @@ asked ("Get <name>?") before a byte crosses; it lands where the host keeps
 it among the person's files, beside a different file of that name
 (`tests/test_lobby_file.py`).
 
+**The file's module is the same on both consoles, or there is no match**
+(2026-12-23). Equal bytes are one game only where what plays them is one
+too: two versions of an emulator's module differ by a few cycles, and the
+two games drift apart with nothing said. So a module states a number in its
+cart's manifest (`match`, `runtime/system/cart_modules.py`), one for all its
+builds, and the ROSTER ends with the number of the host's module for the
+file. A guest compares it with its own module's for that file as the ROSTER
+first names it, before it looks for the file or is asked about one, and
+where they differ, or only one of the two states a number, it leaves the
+lobby: "Both consoles need the same version of <title>". Two carts that
+state none are matched by the file alone. A console on protocol 4 has no
+such field and never reaches it: its beacon is listed as "needs an update",
+and it ignores a protocol 5 one.
+
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one
 store op a frame, a cart's folders and empty files crossing with nothing

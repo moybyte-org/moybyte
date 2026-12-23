@@ -4,9 +4,14 @@ lobby for that ROM, the guest finds its own copy of the same bytes or is
 beamed them, and the match launches on that copy or not at all. Two
 consoles over test_espnow_link's fake air and test_link_beam's stores."""
 
+import json
 import os
 import random
+import types
 
+import pytest
+
+from runtime import cart_modules
 from runtime import link_beam
 from runtime import link_file
 from runtime import players as players_mod
@@ -334,3 +339,65 @@ def test_the_launch_opens_the_cart_s_module_with_the_guest_s_copy(tmp_path):
     assert not players_mod.launch_cart(ws, "Retro", "/f/Roms/x.txt"), \
         "a file no module opens launches nothing"
     assert link_beam.FILE == 2
+
+
+# -- the number of the module that plays the file (cart_modules.py's `match`) --
+
+def _retro(ws, match=None):
+    """A Retro on `ws`'s shelf whose module for Game Boy Color states `match`."""
+    path = str(ws.carts_root) + "/retro.moy"
+    os.makedirs(path, exist_ok=True)
+    row = {"types": ["application/x-gameboy-color-rom"], "native": ["esp32s3"]}
+    if match is not None:
+        row["match"] = match
+    with open(path + "/manifest.json", "w") as f:
+        json.dump({"title": TITLE, "moybyte": {"modules": {"gbc": row}}}, f)
+    ws.launcher = types.SimpleNamespace(items=[{"path": path, "title": TITLE}], sel=0)
+    return ws.launcher.items[0]
+
+
+class _Sheet:
+    open, said = True, None
+
+    def __init__(self, link, ws):
+        self.link, self.ws = link, ws
+
+    def cancel(self, why=""):
+        self.said = why
+        self.link.lobby_leave(self.ws)
+
+
+def _numbered(tmp_path, host, guest, rom=True):
+    """A lobby for a ROM whose host's module states `host` and guest's `guest`."""
+    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
+    path = _rom(wsa)
+    if rom:
+        _rom(wsb)
+    _retro(wsb, guest)
+    wsb.play_sheet = _Sheet(b, wsb)
+    run = cart_modules.run_of(_retro(wsa, host), "application/x-gameboy-color-rom", path)
+    assert a.lobby_host(wsa, TITLE, cart_id="local.retro", version=1, cart=run)
+    b.looking(TITLE)
+    clock.advance(10)
+    b.poll(wsb)
+    p = b.sessions_for("local.retro", TITLE)[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    tlb._run(a, b, wsa, wsb, clock, 2000)
+    return a, b, wsb
+
+
+@pytest.mark.parametrize("number", (None, "3f2a9c01", "FFFFFFFF"))
+def test_two_modules_of_one_number_play(tmp_path, number):
+    a, b, wsb = _numbered(tmp_path, number, number)
+    assert a.lobby_info().guest_ready and wsb.play_sheet.said is None
+    assert b.lobby_info().file_module == int(number or "0", 16)
+
+
+@pytest.mark.parametrize("host, guest", (("3f2a9c01", "3f2a9c02"), ("3f2a9c01", None),
+                                         (None, "3f2a9c01")))
+@pytest.mark.parametrize("rom", (True, False))
+def test_a_guest_whose_module_has_another_number_leaves_with_the_reason(tmp_path, host, guest, rom):
+    a, b, wsb = _numbered(tmp_path, host, guest, rom)
+    assert wsb.play_sheet.said == "Both consoles need the same version of Retro"
+    assert b.lobby_info() is None and not a.lobby_info().has_guest
+    assert not wsb.confirm.asked and b.beam_role() is None, "refused before the ROM is offered"

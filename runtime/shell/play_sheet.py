@@ -563,7 +563,7 @@ class PlaySheet:
             if not getattr(link, "active", False):
                 ws.spine.wifi_release("link")
 
-    def cancel(self):
+    def cancel(self, why=""):
         if not self.open:
             return
         if self.card == "host":
@@ -576,7 +576,7 @@ class PlaySheet:
             link = getattr(self.ws, "link", None)
             if link is not None and hasattr(link, "lobby_leave"):
                 link.lobby_leave(self.ws)
-            self._enter_multiplayer()
+            self._enter_multiplayer(note=why)
             return
         if self.card == "multiplayer":
             self._drop_radio()

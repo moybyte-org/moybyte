@@ -1057,8 +1057,8 @@ static void send_roster(moy_match_t *m) {
         return;
     }
     // [.., count, flags, guest mac (6), name length, name, file length,
-    // file, file size (4), file hash (FILE_HASH)]
-    uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH];
+    // file, file size (4), file hash (FILE_HASH), its module's number (4)]
+    uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH + 4];
     _Static_assert(sizeof(r) <= MOY_MATCH_FRAME, "a ROSTER is one frame");
     r[0] = MOY_MATCH_PROTO;
     r[1] = MOY_MATCH_T_LOBBY;
@@ -1087,6 +1087,8 @@ static void send_roster(moy_match_t *m) {
     at += 4;
     memcpy(r + at, m->lobby.file_hash, MOY_MATCH_FILE_HASH);
     at += MOY_MATCH_FILE_HASH;
+    put32(r + at, m->lobby.file_module);
+    at += 4;
     broadcast(m, r, at);
 }
 
@@ -1252,13 +1254,15 @@ void moy_match_lobby_ready(moy_match_t *m, bool ready) {
     }
 }
 
-void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash) {
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash,
+                          uint32_t module) {
     if (m->lobby.role != MOY_LOBBY_HOST) {
         return;
     }
     size_t fl = file != NULL ? strlen(file) : 0u;
     copy_str(m->lobby.file, sizeof(m->lobby.file), file, fl > MOY_MATCH_FILE ? MOY_MATCH_FILE : fl);
     m->lobby.file_size = fl ? size : 0u;
+    m->lobby.file_module = fl ? module : 0u;
     memset(m->lobby.file_hash, 0, MOY_MATCH_FILE_HASH);
     if (fl && hash != NULL) {
         memcpy(m->lobby.file_hash, hash, MOY_MATCH_FILE_HASH);
@@ -1825,6 +1829,7 @@ static void roster_file(moy_match_t *m, const uint8_t *msg, size_t n) {
     if (at >= n || at + 1u + fl + 4u + MOY_MATCH_FILE_HASH > n || fl > MOY_MATCH_FILE) {
         m->lobby.file[0] = 0;
         m->lobby.file_size = 0;
+        m->lobby.file_module = 0;
         memset(m->lobby.file_hash, 0, MOY_MATCH_FILE_HASH);
         return;
     }
@@ -1833,6 +1838,8 @@ static void roster_file(moy_match_t *m, const uint8_t *msg, size_t n) {
     at += fl;
     m->lobby.file_size = get32(msg + at);
     memcpy(m->lobby.file_hash, msg + at + 4, MOY_MATCH_FILE_HASH);
+    at += 4u + MOY_MATCH_FILE_HASH;
+    m->lobby.file_module = at + 4u <= n ? get32(msg + at) : 0u;
 }
 
 static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n,
