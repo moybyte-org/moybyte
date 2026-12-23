@@ -7,6 +7,9 @@ lock is free after it.
 """
 
 import os
+import shutil
+import subprocess
+import sys
 import threading
 import time
 
@@ -182,3 +185,58 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
         time.sleep(0.01)
     assert stat.S_ISFIFO(os.stat(save).st_mode) and not os.path.exists(part)
     assert _lock_is_free(ws)
+
+
+# A board that booted with no card, as the module's thread finds it: every
+# path is the internal flash's (littlefs), which only the console's task may
+# write (native/moy_store/moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK). Laid
+# over the host library's own moy_vol_at. No littlefs stands behind it, so a
+# module's thread that writes there is refused, as on a board.
+FLASH = """
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "moy_vol.h"
+int moy_vol_at(const char *path, moy_vol_t *v, const char **rest) {
+    int console = syscall(SYS_gettid) == getpid();
+    v->kind = console ? MOY_VOL_KIND_POSIX : MOY_VOL_KIND_LFS2;
+    v->fs = NULL;
+    *rest = path;
+    const char *seen = console ? NULL : getenv("FLASH_SEEN");
+    FILE *f = seen != NULL ? fopen(seen, "a") : NULL;
+    if (f != NULL) {
+        fprintf(f, "%s\\n", path);
+        fclose(f);
+    }
+    return 0;
+}
+"""
+
+
+def test_a_write_to_internal_flash_is_the_console_s_task_s(tmp_path):
+    """With no card the store is the internal flash, which a thread whose
+    stack is in PSRAM never writes itself: the game's write is made whole by
+    the console's task, and is the file. Played by this file's own tests of a
+    write and of a stop, in a process where the flash stands in."""
+    cc = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if cc is None or not sys.platform.startswith("linux") or os.environ.get("MOYHOST_ASAN"):
+        pytest.skip("no C compiler, or no library to lay over the host's")
+    (tmp_path / "flash.c").write_text(FLASH)
+    lib, seen = tmp_path / "flash.so", tmp_path / "seen"
+    subprocess.run([cc, "-shared", "-fPIC", "-I", os.path.join(ROOT, "native", "moy_store"),
+                    "-I", os.path.join(ROOT, "native", "moy_kernel"),
+                    str(tmp_path / "flash.c"), "-o", str(lib)], check=True)
+    me = os.path.relpath(os.path.abspath(__file__), ROOT)
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
+         "--basetemp", str(tmp_path / "runs"), "-rs",
+         me + "::test_its_thread_s_write_is_the_file",
+         me + "::test_a_stop_with_a_write_on_its_way_leaves_the_file_whole"],
+        cwd=ROOT, capture_output=True, text=True, timeout=240,
+        env=dict(os.environ, LD_PRELOAD=str(lib), FLASH_SEEN=str(seen)))
+    if "skipped" in r.stdout and "failed" not in r.stdout:
+        pytest.skip(r.stdout[-300:])
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
+    assert "~part" in seen.read_text(), "no thread of the module's asked for the file's volume"
