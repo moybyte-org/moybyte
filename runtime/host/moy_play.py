@@ -1149,7 +1149,7 @@ _MSIGS = (
     ("moy_match_lobby_has", [ctypes.c_void_p, _B], None),
     ("moy_match_lobby_start", [ctypes.c_void_p, _U32, _B, _U32], ctypes.c_int),
     ("moy_match_lobby_back", [ctypes.c_void_p], None),
-    ("moy_match_lobby_leave", [ctypes.c_void_p], None),
+    ("moy_match_lobby_leave", [ctypes.c_void_p, ctypes.c_uint8], None),
     ("moy_match_goodbye", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t),
     ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
@@ -1449,8 +1449,8 @@ class Match:
     def lobby_back(self):
         self._d.moy_match_lobby_back(self._p)
 
-    def lobby_leave(self):
-        self._d.moy_match_lobby_leave(self._p)
+    def lobby_leave(self, module=False):
+        self._d.moy_match_lobby_leave(self._p, 1 if module else 0)
 
     def goodbye(self):
         buf = ctypes.create_string_buffer(96)

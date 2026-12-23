@@ -400,4 +400,5 @@ def test_a_guest_whose_module_has_another_number_leaves_with_the_reason(tmp_path
     a, b, wsb = _numbered(tmp_path, host, guest, rom)
     assert wsb.play_sheet.said == "Both consoles need the same version of Retro"
     assert b.lobby_info() is None and not a.lobby_info().has_guest
+    assert a.lobby_info().note == wsb.play_sheet.said
     assert not wsb.confirm.asked and b.beam_role() is None, "refused before the ROM is offered"
