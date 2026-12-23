@@ -259,7 +259,7 @@ def ps1_flags(chip):
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
             "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + [
                 "-I" + d for d in inc] + (
-        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
