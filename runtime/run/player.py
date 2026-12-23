@@ -132,6 +132,10 @@ SUPPORTED_EXTENSIONS = (
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
 )
 APP_EXT = "moybyte.app"
+# A run's own rows on the pause card (`moybyte.menuitem`): how many, and the
+# characters of a label the card shows.
+MENU_ROWS = 5
+MENU_LABEL = 24
 PREFS_EXT = "moybyte.prefs"
 
 
@@ -337,6 +341,8 @@ class Player(PlayerDiag):
         self._front_want = False      # ...not yet, and the console's frames ask again
         self._stopping = False        # the kernel stops the VM for the run
         self._stop_again = False      # ...once its load here has found no room
+        self.menu = None              # the run's own rows on the pause card,
+                                      # {index: label} (`menu_item`)
         # (path, say, text): a run the kernel stopped the VM for that failed,
         # which the next start of that cart shows instead of loading it
         # (Pace.reopen_failed).
@@ -816,6 +822,7 @@ class Player(PlayerDiag):
         self._front_want = False
         self.paused_at = 0
         self.pace.audio_held = 0
+        self.menu = None
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
@@ -1030,6 +1037,7 @@ class Player(PlayerDiag):
         ws = self.ws
         self._run_seq += 1
         self._playtest = playtest
+        self.menu = None
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
@@ -2676,9 +2684,10 @@ class Player(PlayerDiag):
         return True
 
     def window_event(self, name, *args):
-        """Tell a Python cart its window was minimised or restored, or that
-        a notification it posted was acted on: its `_minimise()`,
-        `_restore()` or `moy_action(id, key)`, where it defines one
+        """Tell a Python cart its window was minimised or restored, that
+        a notification it posted was acted on, or that a row of its own was
+        chosen on the pause card: its `_minimise()`, `_restore()`,
+        `moy_action(id, key)` or `moy_menu(index)`, where it defines one
         (docs/os_2026-11/processes.md §1 and §7). What it raises is its
         crash, as a frame's is. A Lua run hears each through its
         namespace's `_moy_events` (lua_ext.LUA_EVENTS). False when the run
@@ -2707,6 +2716,41 @@ class Player(PlayerDiag):
             self.us_upd += _ticks_diff(_ticks_us(), t0)
         _cart_text(_was)
         return True
+
+    # -- the run's own rows on the pause card (`moybyte.menuitem`) -------------
+
+    def menu_item(self, index, label):
+        """Row `index` (1 to MENU_ROWS) of the run's own rows on the pause
+        card: `label` its words (MENU_LABEL characters at most shown), None
+        or empty the row taken away. True where `index` names a row."""
+        if not isinstance(index, int) or not 1 <= index <= MENU_ROWS:
+            return False
+        label = str(label or "").strip()[:MENU_LABEL]
+        if label:
+            if self.menu is None:
+                self.menu = {}
+            self.menu[index] = label
+        elif self.menu is not None:
+            self.menu.pop(index, None)
+        return True
+
+    def menu_rows(self):
+        """The run's own rows in their order, [(index, label)]."""
+        m = self.menu
+        return [(i, m[i]) for i in sorted(m)] if m else []
+
+    def menu_chosen(self, index):
+        """A row of the run's own was chosen on the pause card, the run
+        given back: its `moy_menu(index)` hears it before its next tick, a
+        native game as the message `moy_menu` on its queue, which its
+        frame loop reads before the frame's (sdk/src/moycart.c)."""
+        if not self.menu or index not in self.menu:
+            return
+        ns = self.ns
+        if ns and (ns.get("moy_menu") is not None or ns.get("_moy_events") is not None):
+            self.window_event("moy_menu", index)
+        elif self.pid:
+            _moybyte.WAKES.post(self.pid, "moy_menu", (index,))
 
     # -- crash chrome (the Player's own UX) -----------------------------------
 

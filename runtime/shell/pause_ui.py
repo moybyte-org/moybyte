@@ -3,7 +3,7 @@ hosts over the held game: a popover with nothing to hang from, centred on
 the glass.
 
 - Paused (`card` "menu"): the game's title and Paused, then its rows (the
-  host's: Resume, Restart, Quit and the rows a tier adds).
+  host's: Resume, the game's own, Restart, Quit and the rows a tier adds).
 - Options (`card` "options", the desk's card): the console's Volume.
 - Stopped (`card` "stop"): the cart's title and Stopped (a notice's: no
   state), the sentence, on the desk a crash's error exact under it, then

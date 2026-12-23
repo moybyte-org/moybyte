@@ -1287,6 +1287,7 @@ class Workstation:
         self.confirm = DeleteConfirm(self)   # the question before a cart is deleted
         self.play_sheet = PlaySheet(self)    # #350: fullscreen OS Multiplayer Lobby
         _moybyte.WAKES.lobby = self.play_sheet.open_lobby
+        _moybyte.WAKES.menu = self.procs.menu_item
         self.last_input_src = None
         self.same_screen_armed = None
         self._marks_held = False      # a modal turned the focus marks off

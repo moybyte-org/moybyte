@@ -1092,6 +1092,17 @@ class Procs:
             return sp.granted
         return ()
 
+    def menu_item(self, pid, index, label):
+        """`moybyte.menuitem` from process `pid`: its run's own row on the
+        pause card (`Player.menu_item`). False for a process with no run."""
+        pl = self.ws.run.player
+        if pl is None or pl.pid != pid:
+            pl = None
+            for p in self.list:
+                if p.player.pid == pid:
+                    pl = p.player
+        return pl is not None and pid is not None and pl.menu_item(index, label)
+
     def pid_of(self, g):
         """The pid of the run whose app grant is `g` (a role's caller), the
         shell's for a shell app's grant, a service's or a compiled command's

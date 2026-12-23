@@ -849,6 +849,9 @@ class ConsoleCalls:
     def lobby(self, g):
         return int(bool(self._as(g, _moybyte.lobby)))
 
+    def menuitem(self, g, index, label):
+        return int(bool(self._as(g, _moybyte.menuitem, index, label)))
+
     def item_read(self, g, h, cap):
         it = _moybyte._ITEMS.get(self.__ws.procs.pid_of(g), {}).get(h)
         if it is None:
@@ -964,6 +967,7 @@ DOOR_ARGS = {
     "moybyte.name": "i",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
+    "moybyte.menuitem": "io",
 }
 # END GENERATED
 

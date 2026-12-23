@@ -129,7 +129,11 @@ class PauseMenu:
     shows over the paused game (`shows_bar`; owner, 2026-11-30): its system
     menu and control center (Volume). The desk shows no bar over a paused
     game, so its card keeps Options, a second page with the console's Volume
-    (Esc goes back). The card is
+    (Esc goes back). The game's own rows follow Resume, each its label
+    under the game's icon (`moybyte.menuitem`, five at most, `Player.menu`):
+    one chosen gives the run back, which hears `moy_menu(index)` before its
+    next tick. A match's card has none: the pause is outside the lockstep,
+    and a choice is no button of the input frame. The card is
     runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
     drawn on the system canvas over the frozen frame; its keys and taps are
     its engine's, and a row chosen acts at the frame's tail.
@@ -171,6 +175,7 @@ class PauseMenu:
     # Options only here: the desk shows no bar over a paused game (`shows_bar`)
     DESK_ITEMS = ("Resume", WINDOW, "Restart", "Options", "Quit")
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
+    OWN_ICON = "game"               # a row of the game's own
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
     SEE_CODE, DETAILS = "See the code", "Details"
     TELL = "Tell its maker"
@@ -200,6 +205,7 @@ class PauseMenu:
         self._new_rows = None       # the row the next `put` hands the page the rows on
         self.rows = self.ITEMS      # the card's rows
         self.icons = self.ICONS
+        self._own = None            # the game's own among them, {label: index}
         self._chosen = None         # the row a handler chose, taken at the frame's tail
         self._fresh = False         # the next `put` is an open's
         self._painting = False      # inside the card's draw (`all`)
@@ -226,6 +232,7 @@ class PauseMenu:
             return
         ws.run.player.pace.pause()
         self.stopped = False
+        self._own = None
         np = ws.netplay
         if np is not None:
             np.pause(True)
@@ -242,7 +249,22 @@ class PauseMenu:
             self.rows, self.icons = self.HAND_ITEMS, self.HAND_ICONS
         else:
             self.rows, self.icons = self.ITEMS, self.ICONS
+        self._own_rows(ws.run.player.menu_rows())
         self._open()
+
+    def _own_rows(self, own):
+        """The game's own rows into the card, after Resume, in their order;
+        a label the card already has is left out."""
+        if not own:
+            return
+        rows, by = [], {}
+        for index, label in own:
+            if label not in self.rows and label not in by:
+                by[label] = index
+                rows.append(label)
+        self.rows = self.rows[:1] + tuple(rows) + self.rows[1:]
+        self.icons = self.icons[:1] + (self.OWN_ICON,) * len(rows) + self.icons[1:]
+        self._own = by
 
     def stop(self):
         """Open the stop card over the run that stopped (its error, or its
@@ -250,6 +272,7 @@ class PauseMenu:
         ws = self.ws
         player = ws.run.player
         self.stopped = True
+        self._own = None
         cart = ws.cart or {}
         if player.notice is not None:
             rows = (self.UPDATES, self.HOME) if player.newer else (self.HOME,)
@@ -587,6 +610,12 @@ class PauseMenu:
             return
         if row == "Resume":
             self.close()
+            return
+        own = self._own
+        if own and row in own:
+            self.close()                  # the run again, which hears its row
+            ws.run.player.menu_chosen(own[row])
+            ws.mark_dirty()
             return
         if row == self.WINDOW:
             self.close()

@@ -10,8 +10,8 @@
 
 #include <stdint.h>
 
-#define MOY_OS_VERSION 141u
-#define MOY_OS_ROWS 141u
+#define MOY_OS_VERSION 142u
+#define MOY_OS_ROWS 142u
 
 typedef struct {
     uint32_t version;     // bumped on every append; never on anything else
@@ -161,6 +161,7 @@ enum {
     MOY_OS_ROW_moy_game_sfx = 138,
     MOY_OS_ROW_moy_code_publish = 139,
     MOY_OS_ROW_moy_present_size = 140,
+    MOY_OS_ROW_moy_menuitem = 141,
 };
 
 extern const moy_os_table_t moy_os_table;

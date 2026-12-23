@@ -106,7 +106,8 @@ keeps the matrix a clean product instead of a pile of special cases.
                            (docs/history/look_2026-10.md step 25a) in the `moy` seed's
                            Day, and only those surfaces (a config's `plan`):
                            the system menu over the home (the T-Deck) or the
-                           desk (the P4), and the pause menu and its Options
+                           desk (the P4), and the pause menu, the same with a
+                           row of the game's own, and its Options
                            page over Star Catcher, held after a fixed run of
                            frames from a seeded `rnd` (the P4's in console
                            mode, where a game plays fullscreen).
@@ -1520,9 +1521,9 @@ def _after_appearance(ws, enter):
 
 # The game the pause menu holds, and the frames it plays first.
 _PAUSE_CART, _PAUSE_FRAMES = "Star Catcher", 30
-MENU_SURFACES = ("sysmenu", "pause", "pause_options")
+MENU_SURFACES = ("sysmenu", "pause", "pause_rows", "pause_options")
 # Options is the desk's card's alone: a handheld's bar shows over its game.
-HAND_MENU_SURFACES = ("sysmenu", "pause")
+HAND_MENU_SURFACES = ("sysmenu", "pause", "pause_rows")
 # The badges the About surfaces show found, with the targets' two days.
 # The System log page's ring: (t_us, level, process, text), levels syslog's.
 GOLDEN_LOG = (
@@ -1558,7 +1559,7 @@ def _menus_plan(ws, cfg):
         ws.system_key()
         assert ws.sysmenu.open and ws.menu_ui.looked()
 
-    def pause(options):
+    def pause(options, own=False):
         def enter():
             ws._golden_popover = False
             ws.sysmenu.close()
@@ -1572,14 +1573,17 @@ def _menus_plan(ws, cfg):
             for _ in range(_PAUSE_FRAMES):
                 _quiesce(ws)
                 ws.frame(_DT)
+            if own:                  # a row of the game's own (`moybyte.menuitem`)
+                ws.run.player.menu_item(1, "Choose another game")
             ws.system_key()
             assert ws.pause.open
             if options:
                 ws.pause.choose(ws.pause.rows.index("Options"))
         return enter
 
-    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
-    return plan if cfg["windowed"] else plan[:2]
+    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_rows", pause(False, True)),
+            ("pause_options", pause(True))]
+    return plan if cfg["windowed"] else plan[:3]
 
 
 PROCS_SURFACES = ("desk_two_games", "desk_close_refusal")

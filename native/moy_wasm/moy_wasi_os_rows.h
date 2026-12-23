@@ -51,6 +51,7 @@
     X(item_write, "(i*~)i") \
     X(lobby, "()i") \
     X(log, "(i*~)i") \
+    X(menuitem, "(i*~)i") \
     X(name, "(*~)i") \
     X(nav_open_app, "(*~)i") \
     X(notify, "(*~*~)i") \
@@ -482,6 +483,12 @@ static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {
 
 static int32_t w_os_lobby(wasm_exec_env_t e) {
     return os_call(e, "moybyte.lobby", NULL, 0);
+}
+
+static int32_t w_os_menuitem(wasm_exec_env_t e, int32_t index, const char *label,
+                             uint32_t label_n) {
+    const os_arg_t a[2] = { OS_I(index), OS_O(label, label_n) };
+    return os_call(e, "moybyte.menuitem", a, 2);
 }
 
 #endif // MOY_WASI_OS_BODIES

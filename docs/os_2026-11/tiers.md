@@ -367,7 +367,7 @@ and a new call in each engine's glue (a board's, the host's, the browser's);
 the poll is one more generated import, cart-shaped as `btn` is (an app reads
 it in `_update`), and the same record a WASI or ELF service reads, so a
 compiled program parses messages one way. Its window events and its wakes are
-the system's messages (`_minimise`, `_restore`, `moy_action`, `moy_open`;
+the system's messages (`_minimise`, `_restore`, `moy_action`, `moy_menu`, `moy_open`;
 `moybyte.at` and `moybyte.timer`, the wake's id), an item handed to it a handle its `moybyte_item_read` and
 `item_write` take (`runtime/system/moybyte.py`: `hand_item`, which hands an
 item to any process with a queue, a native command's and a service's too, and
