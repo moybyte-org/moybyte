@@ -1167,7 +1167,7 @@ void moy_play_front_ops(const moy_front_ops_t *ops);
 #else
 int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void *src, int sw, int sh, int scale);
 long moy_ppa_k_snap(uint8_t *scr, size_t len, const uint8_t *frame, size_t n);
-long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr, size_t len, const uint8_t *frame, int sw, int sh, int s16);
+long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr, size_t len, const uint8_t *frame, int sw, int sh, int s16x, int s16y);
 void moy_ppa_k_copied(void);
 void moy_ppa_k_sync(void);
 #endif
@@ -1404,7 +1404,7 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
     long off = -1;
     if (moy_ppa_k_copy_scale != NULL && moy_ppa_k_copied != NULL && c->d.nfbs >= 3) {
         off = moy_ppa_k_copy_scale(dst, (int)c->w, (int)c->h, G.ox, G.oy, G.fr, G.fr_len, px,
-                                   G.gw, G.gh, G.scale * 16);
+                                   G.gw, G.gh, G.scale * 16, G.scale * 16);
     }
     s_dsi_copied = off >= 0;
     if (!s_dsi_copied) {
@@ -1436,8 +1436,8 @@ static void front_dsi_frame_fence(void *ctx) {
 
 // A game's SIZED frame (moy_play.h's frame_sized), by the copy-first route
 // alone: the PPA scales the frame's own pixels into its rectangle of the
-// game's box on the glass, by the largest step of a sixteenth that fits it,
-// centred. THE BOX AROUND IT is black: a buffer comes to a frame with
+// game's box on the glass, each way by the largest step of a sixteenth that
+// fits it, centred (moy_sized_place). THE BOX AROUND IT is black: a buffer comes to a frame with
 // whatever was last drawn in it (a canvas frame under a banner, the console's
 // own frame, another size's picture), so the box around the picture is
 // painted before the job is queued, in each buffer once (`G.boxed`, a bit a
@@ -1452,7 +1452,7 @@ static bool front_dsi_frame_sized(void *ctx, const uint8_t *px, const int *g,
         return false;
     }
     moy_sized_t p;
-    if (!moy_sized_place(g, G.ox, G.oy, G.scale, true, &p)) {
+    if (!moy_sized_place(g, G.ox, G.oy, G.scale, &p)) {
         return false;
     }
     size_t n;
@@ -1470,7 +1470,7 @@ static bool front_dsi_frame_sized(void *ctx, const uint8_t *px, const int *g,
         G.boxed |= bit;
     }
     long off = moy_ppa_k_copy_scale(dst, W, (int)c->h, p.x, p.y, G.fr, G.fr_len, px, g[0], g[1],
-                                    p.sx);
+                                    p.sx, p.sy);
     if (off < 0) {
         return false;                   // the canvas's present draws the box
     }
@@ -1615,7 +1615,7 @@ static bool front_rot_frame_sized(void *ctx, const uint8_t *px, const int *g,
                                   const uint8_t **kept) {
     glass_rot_obj_t *c = ctx;
     moy_sized_t p;
-    if (!moy_sized_place(g, G.ox, G.oy, G.scale, false, &p)) {
+    if (!moy_sized_place(g, G.ox, G.oy, G.scale, &p)) {
         return false;
     }
     size_t n = (size_t)g[0] * (size_t)g[1] * 2u;

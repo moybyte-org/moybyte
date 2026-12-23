@@ -3006,9 +3006,8 @@ def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
 # With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
 # the screen's rows 13 to 226: where the board scales such a frame itself
 # (`front_stats`' layout 3, a DSI board keeping three buffers and the rotated
-# one) the picture is the PPA's, the largest sixteenth that fits those rows,
-# centred (the rotated board's each way its own), and the game's box around it
-# is black on EVERY buffer, also after a notice, the task manager and the
+# one) the picture is the PPA's, each way the largest sixteenth that fits
+# those rows, centred, and the game's box around it is black on EVERY buffer, also after a notice, the task manager and the
 # pause drew over it from the canvas. A rotated board's buffers are read
 # turned, each landscape row a column of the panel's.
 
@@ -3027,8 +3026,6 @@ def _scribble_proof(sized, every):
     if sized and moy_glass.front_stats()[2] == 3:
         rh = 213 * scale
         sx, sy = bw * 16 // 240, rh * 16 // 160
-        if not pw:
-            sx = sy = min(sx, sy)
         ow, oh = 240 * sx // 16, 160 * sy // 16
         x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
     elif sized:

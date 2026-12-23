@@ -81,12 +81,9 @@ int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int d
     return out;
 }
 
-bool moy_sized_place(const int *g, int ox, int oy, int scale, bool even, moy_sized_t *p) {
+bool moy_sized_place(const int *g, int ox, int oy, int scale, moy_sized_t *p) {
     int bw = g[4] * scale, bh = g[5] * scale;
     int sx = bw * 16 / g[0], sy = bh * 16 / g[1];
-    if (even) {
-        sx = sy = sx < sy ? sx : sy;
-    }
     int w = g[0] * sx / 16, h = g[1] * sy / 16;
     if (sx < 1 || sy < 1 || w < 1 || h < 1) {
         return false;

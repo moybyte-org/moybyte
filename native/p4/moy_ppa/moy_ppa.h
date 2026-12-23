@@ -29,7 +29,8 @@ int moy_ppa_k_crisp(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_
                     int sh, int scale, bool defer);
 long moy_ppa_k_snap(uint8_t *scr, size_t len, const uint8_t *frame, size_t n);
 long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr,
-                          size_t len, const uint8_t *frame, int sw, int sh, int s16);
+                          size_t len, const uint8_t *frame, int sw, int sh, int s16x,
+                          int s16y);
 int moy_ppa_k_rotate_sized(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src,
                            int sw, int sh, int s16x, int s16y, int angle, bool nb);
 void moy_ppa_k_copied(void);

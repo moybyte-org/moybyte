@@ -32,7 +32,7 @@ class Sized(ctypes.Structure):
 def _lib():
     lib = gb._rot_lib()
     lib.moy_sized_place.argtypes = [ctypes.POINTER(ctypes.c_int)] + [ctypes.c_int] * 3 + [
-        ctypes.c_bool, ctypes.POINTER(Sized)]
+        ctypes.POINTER(Sized)]
     lib.moy_sized_place.restype = ctypes.c_bool
     lib.moy_sized_box.argtypes = [ctypes.c_void_p] + [ctypes.c_int] * 5 + [ctypes.POINTER(Sized)]
     lib.moy_sized_box.restype = None
@@ -42,21 +42,22 @@ def _lib():
     return lib
 
 
-def place(g, even=False, scale=SCALE, ox=OX, oy=OY):
+def place(g, scale=SCALE, ox=OX, oy=OY):
     p = Sized()
-    ok = _lib().moy_sized_place((ctypes.c_int * 6)(*g), ox, oy, scale, even, ctypes.byref(p))
+    ok = _lib().moy_sized_place((ctypes.c_int * 6)(*g), ox, oy, scale, ctypes.byref(p))
     return p if ok else None
 
 
-@pytest.mark.parametrize("g, even, want", [
+@pytest.mark.parametrize("g, want", [
     # Retro's on the 10.1 inch: the canvas 320 x 240, three times, at (160, 40)
-    ((256, 224, 14, 8, 292, 224), False, (208, 64, 864, 672, 54, 48)),
-    ((240, 160, 0, 13, 320, 213), False, (160, 83, 960, 630, 64, 63)),
-    ((320, 224, 0, 8, 320, 224), False, (160, 64, 960, 672, 48, 48)),
-    ((240, 160, 0, 13, 320, 213), True, (167, 83, 945, 630, 63, 63)),
+    ((256, 224, 14, 8, 292, 224), (208, 64, 864, 672, 54, 48)),
+    ((240, 160, 0, 13, 320, 213), (160, 83, 960, 630, 64, 63)),
+    ((320, 224, 0, 8, 320, 224), (160, 64, 960, 672, 48, 48)),
+    ((320, 240, 0, 0, 320, 240), (160, 40, 960, 720, 48, 48)),
+    ((160, 120, 0, 0, 320, 240), (160, 40, 960, 720, 96, 96)),
 ])
-def test_the_picture_is_the_largest_sixteenths_centred(g, even, want):
-    p = place(g, even, 3, 160, 40)
+def test_the_picture_is_the_largest_sixteenths_centred(g, want):
+    p = place(g, 3, 160, 40)
     assert (p.x, p.y, p.w, p.h, p.sx, p.sy) == want
 
 

@@ -362,14 +362,15 @@ int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int d
 // THE SIZED FRAME (moy_present_game.c; moy_screen_slot.h's A SIZED FRAME): a
 // game's frame of g[0] x g[1] words, shown in the rectangle (g[2], g[3],
 // g[4], g[5]) of its canvas, on a P4's glass, where the canvas lies at (ox,
-// oy), `scale` times. The PPA scales by sixteenths, so the picture is the
-// largest of them that fits the rectangle, centred in it: `even` takes the
-// smaller of the two scales for both. False: smaller than the engine's step.
+// oy), `scale` times. The PPA scales by sixteenths, so the picture is, each
+// way, the largest of them that fits the rectangle, centred in it: the
+// rectangle's shape is the module's word (a console's dots are not square).
+// False: smaller than the engine's step.
 typedef struct {
     int16_t x, y, w, h;                 // where the picture is on the glass
     int16_t sx, sy;                     // its scales, in sixteenths
 } moy_sized_t;
-bool moy_sized_place(const int *g, int ox, int oy, int scale, bool even, moy_sized_t *p);
+bool moy_sized_place(const int *g, int ox, int oy, int scale, moy_sized_t *p);
 // The canvas's box (x, y, w, h) of a picture `stride` pixels a row, black
 // around the frame's place in it.
 void moy_sized_box(uint16_t *dst, int stride, int x, int y, int w, int h, const moy_sized_t *p);
