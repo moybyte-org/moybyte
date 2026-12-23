@@ -122,10 +122,12 @@ static int64_t now_us(void) {
 // Blocks of 120 frames as fast as they go: undrawn and drawn with no drawer,
 // whose difference is what the drawing takes; then with it, an update EVERY
 // frames with a picture asked for, each shown by the console, and one block of
-// none. `warm.txt`, a number, is the frame it starts at.
+// none; `away` is the time from an update to the next. `warm.txt`, a number, is
+// the frame it starts at.
 static void bench(void) {
     static int at, in, block, warm = -1;
-    static int64_t from, busy;
+    static int64_t from, busy, left, away;
+    static int updates;
     static uint32_t drawn;
     static int16_t snd[2 * 1024];
     if (warm < 0) {
@@ -134,7 +136,8 @@ static void bench(void) {
     }
     int ready = at >= warm, every = !ready ? 10 : block < 2 ? block : (block - 1) % 5;
     if (ready && block == 2 && in == 0) faust_drawer();
-    if (ready && in == 0) { from = now_us(); drawn = faust_drawn(); busy = 0; }
+    if (ready && in == 0) { from = now_us(); drawn = faust_drawn(); busy = away = updates = 0; }
+    else if (ready) { away += now_us() - left; updates++; }
     for (int i = 0, n = every ? every : 10; i < n; i++, at++, in += ready) {
         int shown = every && i == n - 1;
         faust_pad(0, script(at));
@@ -144,11 +147,13 @@ static void bench(void) {
         busy += now_us() - t;
     }
     newest();
+    left = now_us();
     if (in < 120) return;
     int ms = (int)((now_us() - from) / 1000);
     uint64_t s = faust_state();
-    fprintf(stderr, "bench: %d %s 1 in %d: %d us a frame; %d pictures in %d ms; state %08x%08x\n", at,
+    fprintf(stderr, "bench: %d %s 1 in %d: %d us a frame; %d pictures in %d ms; %d us away; state %08x%08x\n", at,
             block < 2 ? "alone" : "beside", every, (int)(busy / 120), (int)(faust_drawn() - drawn), ms,
+            updates ? (int)(away / updates) : 0,
             (unsigned)(s >> 32), (unsigned)s);
     in = 0;
     block++;
