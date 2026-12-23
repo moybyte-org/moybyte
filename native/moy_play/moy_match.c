@@ -2047,7 +2047,8 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
     if (m->follow_ch != 0 && memcmp(mac, m->follow_mac, 6) == 0) {
         m->follow_at = now;             // any frame of a pinned peer says it is still there
     }
-    if (msg[0] == MOY_MATCH_PROTO_OLD && msg[1] == MOY_MATCH_T_BEACON && n <= MOY_MATCH_FRAME) {
+    if (msg[0] >= MOY_MATCH_PROTO_OLD && msg[0] < MOY_MATCH_PROTO
+            && msg[1] == MOY_MATCH_T_BEACON && n <= MOY_MATCH_FRAME) {
         on_beacon(m, mac, msg, n, now, has_rssi, rssi);
         return;
     }

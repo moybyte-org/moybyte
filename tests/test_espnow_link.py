@@ -2319,20 +2319,21 @@ def test_lobby_close_and_silence_end_lobby_cleanly():
     assert b.lobby_info().closed is True and "Lost" in b.lobby_info().note
 
 
-def test_protocol_3_beacon_is_listed_as_needs_update_and_never_answered():
+@pytest.mark.parametrize("proto", range(moy_espnow.PROTO_OLD, moy_espnow.PROTO))
+def test_an_older_beacon_is_listed_as_needing_an_update_and_never_answered(proto):
     air, clock, a, b = _pair()
     wsa = _Ws()
     a.looking("Brick Siege")
     old_mac = b"\x09" * 6
-    old_beacon = bytes([moy_espnow.PROTO_OLD, netplay.T_BEACON, 1]) + b"Old|tdeck|Brick Siege|30|1"
+    old_beacon = bytes([proto, netplay.T_BEACON, 1]) + b"Old|tdeck|Brick Siege|30|1"
     sent_before = air.sent
     a._dispatch(wsa, old_mac, old_beacon, rssi=-55)
     found = a.sessions_for("moybyte.brick_siege", "Brick Siege")
     assert len(found) == 1
-    assert found[0].proto == moy_espnow.PROTO_OLD
+    assert found[0].proto == proto
     assert found[0].name == "Old"
     assert found[0].rssi == -55
-    assert air.sent == sent_before, "protocol-3 beacon is never answered"
+    assert air.sent == sent_before, "an older beacon is never answered"
 
 
 def test_rssi_recorded_and_smoothed_when_present_and_none_when_absent():

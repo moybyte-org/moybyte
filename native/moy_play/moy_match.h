@@ -155,8 +155,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_MATCH_PROTO 5
-#define MOY_MATCH_PROTO_OLD 4           // beacons parsed to list "needs an update", never answered
+#define MOY_MATCH_PROTO 6
+#define MOY_MATCH_PROTO_OLD 4           // from this one on, an older beacon is parsed to list "needs an update", never answered
 #define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
@@ -465,7 +465,7 @@ typedef struct {
     uint32_t cart_size;                 // Download Play bytes (0 if unavailable)
     uint8_t have, want;                 // lobby slots filled / total (e.g. 1/2)
     uint8_t state;                      // 0 idle, 1 looking, 2 playing, 3 hosting
-    uint8_t proto;                      // MOY_MATCH_PROTO (4) or MOY_MATCH_PROTO_OLD (3)
+    uint8_t proto;                      // MOY_MATCH_PROTO, or an older one from MOY_MATCH_PROTO_OLD on
     int8_t rssi;                        // smoothed dBm when has_rssi
     bool has_rssi;                      // false when radio reports no signal
     uint32_t seen;

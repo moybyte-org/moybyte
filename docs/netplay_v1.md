@@ -283,8 +283,8 @@ a live match is bound to its peer's address, and an input frame, a BYE or a
 `net` message from any other console is dropped; outside a match a `net`
 message is taken from a console heard beaconing this cart. A START or ROSTER is
 taken only from the host whose lobby this console joined and only with that
-lobby's id (`MOY_MATCH_PROTO = 4`); sitting on the same cart never auto-pairs,
-and protocol-3 beacons are listed in Nearby as `"needs an update"` and never
+lobby's id; sitting on the same cart never auto-pairs, and the beacons of an
+older protocol (from `MOY_MATCH_PROTO_OLD` on) are listed in Nearby as `"needs an update"` and never
 answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
 resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
@@ -715,9 +715,9 @@ first names it, before it looks for the file or is asked about one, and
 where they differ, or only one of the two states a number, it leaves the
 lobby: "Both consoles need the same version of <title>", which its LEAVE has the
 host's lobby say too. Two carts that
-state none are matched by the file alone. A console on protocol 4 has no
-such field and never reaches it: its beacon is listed as "needs an update",
-and it ignores a protocol 5 one.
+state none are matched by the file alone. A console before protocol 6 has
+no such field and never reaches it: its beacon is listed as "needs an
+update", and it ignores a protocol 6 one.
 
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one

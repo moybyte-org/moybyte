@@ -335,8 +335,8 @@ import json
 
 import moy_play as _mp
 
-PROTO = 5
-PROTO_OLD = 4
+PROTO = 6
+PROTO_OLD = 4           # the oldest whose beacon is listed, as needing an update
 PORT_PROTO = 3          # what a port frame says (moy_match.h, THE PORT WIRE)
 T_BEACON, T_JOIN, T_START, T_INPUT, T_MSG, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 5, 6, 7, 8
 T_LOBBY, T_INVITE = 9, 10
@@ -1432,11 +1432,11 @@ class EspNowLink:
         return None if r is None else Lobby(r)
 
     def sessions_for(self, cart_id="", title=""):
-        """Hosted lobbies matching `cart_id` / `title`, plus proto-3 peers on
+        """Hosted lobbies matching `cart_id` / `title`, plus older peers on
         the same cart so Nearby can show them as needing an update."""
         out = []
         for p in self.peers.values():
-            if p.proto == PROTO_OLD:
+            if PROTO_OLD <= p.proto < PROTO:
                 if not title or p.cart == title:
                     out.append(p)
                 continue
