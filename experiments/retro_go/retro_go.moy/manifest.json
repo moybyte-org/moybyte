@@ -48,7 +48,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 32
+        "memory": 32,
+        "match": "212bb685"
       },
       "nes": {
         "types": [
@@ -59,7 +60,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 40
+        "memory": 40,
+        "match": "be38a041"
       },
       "sms": {
         "types": [
@@ -71,7 +73,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 32
+        "memory": 32,
+        "match": "50eca9a2"
       },
       "pce": {
         "types": [
@@ -82,7 +85,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 40
+        "memory": 40,
+        "match": "df28b75c"
       },
       "gba": {
         "types": [
@@ -93,7 +97,8 @@
           "esp32p4"
         ],
         "memory": 160,
-        "wasm": "browser"
+        "wasm": "browser",
+        "match": "d1f751fa"
       },
       "gen": {
         "types": [
@@ -104,7 +109,8 @@
           "esp32p4"
         ],
         "memory": 128,
-        "wasm": "browser"
+        "wasm": "browser",
+        "match": "cbd36e8b"
       },
       "ps1": {
         "types": [
@@ -118,7 +124,8 @@
           "esp32p4"
         ],
         "memory": 128,
-        "wasm": "browser"
+        "wasm": "browser",
+        "match": "1ba83e1e"
       }
     },
     "api": 18

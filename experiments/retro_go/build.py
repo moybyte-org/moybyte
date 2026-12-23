@@ -132,7 +132,24 @@ WASM_OPT = os.environ.get("WASM_OPT") or os.path.join(
     ROOT, "firmware", "web_runner", ".build", "emsdk", "upstream", "bin", "wasm-opt")
 
 
-def sources(core, wasm):
+def port_files(stem, chip):
+    """The port's own files `stem`'s module for `chip` compiles."""
+    if stem == "gba":
+        own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"]
+    elif stem == "ps1":
+        own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["ps1_regs.S"] if chip == "esp32p4" else [])
+    elif stem == "gen":
+        own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
+               "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
+        return own + (["moy_wasi.c"] if chip == "wasm" else [])
+    else:
+        return ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
+                "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
+                "main_core.c"] + (WASM if chip == "wasm" else NATIVE) + PORT_OF.get(stem, ([], []))[0]
+    return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+
+
+def sources(core, chip):
     files = []
     for pat in ("*.c", "drivers/audio/*.c", "fonts/*.c", "libs/cJSON/*.c",
                 "libs/lodepng/*.c", "libs/miniz/*.c"):
@@ -146,11 +163,7 @@ def sources(core, wasm):
         files.remove(os.path.join(RG, f))
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
-    own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
-           "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
-           "main_core.c"] + (
-        WASM if wasm else NATIVE) + PORT_OF.get(core, ([], []))[0]
-    return files + [os.path.join(PORT, f) for f in own]
+    return files + [os.path.join(PORT, f) for f in port_files(core, chip)]
 
 
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
@@ -209,8 +222,7 @@ def gba_sources(chip):
     else:
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))
-    own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
-    return files + [os.path.join(PORT, f) for f in own]
+    return files + [os.path.join(PORT, f) for f in port_files("gba", chip)]
 
 
 def gba_flags(chip):
@@ -274,9 +286,7 @@ PCSX_REC = ["rv32rec/" + f for f in (
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
-    own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
-    own += ["ps1_regs.S"] if chip == "esp32p4" else []
-    return files + [os.path.join(PORT, f) for f in own]
+    return files + [os.path.join(PORT, f) for f in port_files("ps1", chip)]
 
 
 def revision_h():
@@ -296,22 +306,25 @@ def revision_h():
     return out
 
 
-def ps1_flags(chip):
-    inc = [revision_h()] + [os.path.join(PCSX, d) for d in (
-        "core/deps/libretro-common/include", "core/include", "core/libpcsxcore",
-        "core/deps/libchdr/deps/miniz-3.1.2", "unai")]
+def ps1_defs(chip):
     return ["-DHAVE_LIBRETRO", "-DHAVE_NO_LANGEXTRA", "-DNO_FRONTEND", "-DNO_DYLIB",
             "-DGPU_UNAI", "-DGPU_UNAI_NO_OLD", "-DUSE_GPULIB=1", "-DGPULIB_USE_MMAP=1",
             "-DREARMED", "-DBUILTIN_GPU=unai", "-DUSE_MINIZ", "-DVOUT_RGB565", "-DP_HAVE_MMAP=0",
             "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
-            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + [
-                "-I" + d for d in inc] + (
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + (
         [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
+
+
+def ps1_flags(chip):
+    inc = [revision_h()] + [os.path.join(PCSX, d) for d in (
+        "core/deps/libretro-common/include", "core/include", "core/libpcsxcore",
+        "core/deps/libchdr/deps/miniz-3.1.2", "unai")]
+    return ps1_defs(chip) + STATE + ["-I" + d for d in inc]
 
 
 def build_ps1(chip, out):
@@ -344,12 +357,9 @@ def musashi_ops():
 
 
 def gen_sources(chip):
-    own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
-           "moy_rg_match.c", "moy_rg_save.c"] + (
-        ["moy_wasi.c"] if chip == "wasm" else []) + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
     return [os.path.join(CLOWN, f) for f in CLOWN_CORE + ([CLOWN_Z80] if "z80" in PLAIN else [])] + [
         os.path.join(MUSASHI, "m68kcpu.c"), os.path.join(musashi_ops(), "m68kops.c")] + [
-        os.path.join(PORT, f) for f in own]
+        os.path.join(PORT, f) for f in port_files("gen", chip)]
 
 
 # An S3's code loads its constants from at most 256 KB below it, which is less
@@ -357,12 +367,16 @@ def gen_sources(chip):
 S3_LITERALS = ["-mtext-section-literals"]
 
 
-def gen_flags(chip):
+def gen_defs(chip):
     fast = [f for name, (on, off) in GEN_FAST.items() for f in (off if name in PLAIN else on)]
-    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-DCLOWNMDEMU_NO_MEGA_CD",
-            "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
-            "-I" + musashi_ops(), "-I" + os.path.join(PORT, "mame"), "-I" + MAME] + fast + AHEAD + STATE + PROF + (
+    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-DCLOWNMDEMU_NO_MEGA_CD"] + fast + (
         [P4_ISA, P4_OPT] if chip == "esp32p4" else S3_LITERALS if chip == "esp32s3" else [])
+
+
+def gen_flags(chip):
+    return gen_defs(chip) + AHEAD + STATE + PROF + [
+        "-I" + d for d in (PORT, CLOWN, os.path.join(CLOWN, "source"), MUSASHI, musashi_ops(),
+                           os.path.join(PORT, "mame"), MAME)]
 
 
 def build_gen(chip, out):
@@ -377,7 +391,7 @@ def build_gen(chip, out):
 
 def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *sources(core, False), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *sources(core, chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in flags(core)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
     return subprocess.call(cmd, cwd=ROOT)
@@ -443,7 +457,7 @@ def build_gen_wasm(out):
 
 def build_wasm(core, out):
     raw = out + ".raw"
-    if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)],
+    if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, "wasm")],
              core) != 0:
         return 1
     # The scheduler stays as it is (port/step_coro.c): an unwind stops at it.
@@ -522,6 +536,10 @@ def main():
             r = build_native(name, args.chip, os.path.join(CART, "%s.%s.elf" % (name, args.chip)))
         if r != 0:
             sys.exit("%s: failed" % name)
+        if name != "library":
+            sys.modules["build"] = sys.modules[__name__]        # this one, with its switches
+            import match_number
+            match_number.write([name])
 
 
 if __name__ == "__main__":

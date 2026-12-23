@@ -137,6 +137,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
 | `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
+| `match_number.py` | the number the manifest gives each module (`"match"`), over everything that decides its emulated game: a match's two consoles compare it, and one that differs is refused. The build writes it, `tests/test_retro_match_number.py` holds the manifest to it |
 | `match_check.py` | two host consoles in a match over Retro's native module, the guest beamed the ROM: their emulators' state update by update, the frames they present, and no file written by either |
 | `port/moy_rg_utils.c` | Retro-Go's `rg_utils.c` with its sleep a yield: it waits on the frames the emulator has run, which a frame never moves (PC Engine paces itself by it) |
 | `port/moy_rg_state.c` | the emulator's memory and registers as one number, for a `--state` build |
@@ -206,7 +207,11 @@ frames in six ticks on every console. A native module's match is the console's
 `lockstep_check.py` holds the wasm module to it under node, and
 `match_check.py` the native one on two host consoles in a match (a build
 with `--state` hands each update's emulator state over, `port/moy_rg_state.c`,
-and the two must agree update by update). A run that starts with two players (a match's launch, or a shared
+and the two must agree update by update). Two consoles with different builds of
+a module may still not play one game, so each module has a number over its
+sources, patches, port and switches (`match_number.py`), the same for a
+chip's build and the wasm one, and the console refuses a match between two
+(`docs/netplay_v1.md`). A run that starts with two players (a match's launch, or a shared
 screen) reads its ROM and no other file (no save, state, settings or BIOS
 a console happens to hold), writes none, and its wall clock stands at
 `MOY_RG_MATCH_TIME`; the Game Boy's clock starts at zero and counts frames. The match starts
