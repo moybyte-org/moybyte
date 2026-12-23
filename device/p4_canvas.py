@@ -440,19 +440,21 @@ class P4SystemCanvas(SystemCanvas):
         return (n + 3 * line - 1) & -line
 
     def present_frame(self, cf, view, gc, ox, oy, scale, src=None,
-                      defer=False):
+                      defer=None):
         """Show a compiled cart's blit565 frame where blit_game would have
         composited the game canvas: `view` is the frame the CartFrame `cf`
         owes or keeps (the game canvas `gc`'s size), `src` the cart's view
-        rect, `defer` blit_game's -- the composite may be the frame's last
-        write. The Waveshare scales `view` itself: its deferred composite
-        is a "game" show, fenced before the cart's next hook as the canvas's
-        is. The rotated compositor's quiet-frame op outlives that fence, so
-        it scales the snapshot. CRISP PIXELS does not apply: the bilinear
-        scale is the frame's either way. False when it cannot take the
-        frame -- a palette frame, a geometry the PPA cannot place, more patch
-        rows than the picture holds, no scratch: the caller settles it into
-        the canvas and composites as ever."""
+        rect, `defer` blit_game's: True, the composite may be the frame's last
+        write; False, the console paints over it, so it lands now; None,
+        whoever paints over it says so (`disarm_scale_fold`). The Waveshare
+        scales `view` itself: its deferred composite is a "game" show, fenced
+        before the cart's next hook as the canvas's is. The rotated
+        compositor's quiet-frame op outlives that fence, so it scales the
+        snapshot. CRISP PIXELS does not apply: the bilinear scale is the
+        frame's either way. False when it cannot take the frame -- a palette
+        frame, a geometry the PPA cannot place, more patch rows than the
+        picture holds, no scratch: the caller settles it into the canvas and
+        composites as ever."""
         ppa = self._ppa
         gw = gc.w
         gh = gc.h
@@ -506,6 +508,8 @@ class P4SystemCanvas(SystemCanvas):
                                True, frame=(sx, sy, vw, vh, self._pic,
                                             self.PATCH_ROWS,
                                             self._fr_patches, npatch))
+                if defer is False:
+                    comp.disarm_scale_fold()
         except (OSError, ValueError) as exc:
             print("Moybyte P4 frame composite refused -> canvas:", exc)
             ppa.sync()

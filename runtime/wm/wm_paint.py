@@ -579,9 +579,11 @@ class WindowPaint:
     def play_viewport(self, trim=False):
         """The game rect, (ox, oy, scale), a run the kernel drives in front
         composes (native/moy_play's front): console mode's fullscreen game
-        (FullscreenStackWM's one body, this tier's z-order empty), or on the desk a game full screen at the top of the windows, once
-        the console has drawn the glass around it into every buffer it
-        scans (the front keeps that glass and draws only the game), the
+        (FullscreenStackWM's one body, this tier's z-order empty), or on
+        the desk a game full screen at the top of the windows, once the
+        console has drawn the glass around it into every buffer it scans
+        since anything stood over it (`draw_stack`; the front keeps that
+        glass and draws only the game), the
         touch pad standing in it included once it stands still
         (`TouchPad.still`). None otherwise, and for a cart-declared view,
         which the console composes, but in console mode a trim a `trim`
@@ -649,13 +651,13 @@ class WindowPaint:
             self._bezel_paints = 0
         self._bezel_frame = drawn
         ws = self.ws
-        if ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.play_sheet.open or ws.about \
-                or self.popover_takes_keys():
+        over = (ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.play_sheet.open
+                or ws.about or self.popover_takes_keys())
+        if over or self._bezel_paints < self.retained_n():
             # A card over the game washes the frame each frame: the bezel is
-            # painted under it each frame, or the wash compounds on it.
-            self._bezel_paints = 0
-        if self._bezel_paints < self.retained_n():
-            self._bezel_paints += 1
+            # painted under it each frame, or the wash compounds on it, and no
+            # buffer the card was painted over holds the bezel.
+            self._bezel_paints = 0 if over else self._bezel_paints + 1
             sc.cls(bezel(self.ws))    # letterbox fill
             ws.tpad.under_painted()
         # the touch pad in the bands beside the game, before the composite

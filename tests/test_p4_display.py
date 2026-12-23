@@ -12,6 +12,7 @@ against the stubbed `moy_dsi`/`moy_ppa` below exactly as they do on glass.
 
 import contextlib
 import ctypes
+import gc
 import importlib.util
 import sys
 import types
@@ -1028,6 +1029,7 @@ def test_the_copy_of_the_game_is_one_buffer_and_goes_back_on_demand():
     copy takes the smaller one's place, and drop_scratch (a run's end, the
     canvas's release_fold) gives it back, made again by the next."""
     with rotated() as (mod, comp, dsi, ppa, lit):
+        gc.collect()                    # an earlier test's buffers, or their end is counted here
         rows0 = len(glass_binding.rows())
         converge(comp)
         game(comp)
@@ -2348,6 +2350,38 @@ def test_the_rotated_paint_route_composites_the_snapshot_blocking():
             ("snap_wait",),
             ("blit_scale", cv._buf, 1280, 800, 160, 50, ("kept", 24, 2 * 320 * 240),
              320, 240, 2, 0, 0, 320, 240)]
+
+
+@pytest.mark.parametrize("told", ["console", "window"])
+def test_what_the_console_paints_over_a_rotated_frame_shows_over_it(told):
+    """A frame the console paints over -- the pause card and its wash over a
+    native game -- lands in the paint buffer at its composite, under what
+    follows, and the flush composites nothing over that: the windowed WM
+    passes defer=False, the console's own overlays say so afterwards
+    (`disarm_scale_fold`). The canvas's half is tests/test_rotated_canvas.py."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        fp = FramePpa()
+        P, cv = _frame_canvas(comp, fp, 1280, 800)
+        cv._buf = comp.framebuffer()
+        cv._gates_unchanged = lambda: False           # the card drew
+        cf = FrameStub()
+        view = memoryview(bytearray(2 * 320 * 240))
+        if told == "window":
+            assert cv.present_frame(cf, view, FGC, 160, 50, 2, None, False) is True
+        else:
+            assert cv.present_frame(cf, view, FGC, 160, 50, 2) is True
+            assert not any(c[0].startswith("blit") for c in fp.calls), "the flush's to place"
+            comp.disarm_scale_fold()
+        assert fp.calls[-2:] == [
+            ("snap_wait",),
+            ("blit_scale", cv._buf, 1280, 800, 160, 50, ("kept", 24, 2 * 320 * 240),
+             320, 240, 2, 0, 0, 320, 240)], "the game is not under the card yet"
+        assert cf.presented_with is not None
+        n, direct = len(fp.calls), len(ppa.direct)
+        comp.flush()                                  # the card is painted by now
+        assert len(fp.calls) == n, "the game was composited over the card"
+        assert len(ppa.direct) == direct, "the game alone was sent to the glass"
 
 
 def test_the_frame_snapshot_fences_before_it_reuses_the_scratch():

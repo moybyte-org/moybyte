@@ -82,7 +82,7 @@ here, with the window table, the modes and the window verbs.
 
 import moy_mem as _mem
 
-from wm import FullscreenStackWM
+from wm import FullscreenStackWM, _COVERS
 from widgets import _err_text
 from wm_desk import _BackdropLayer
 from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
@@ -2590,6 +2590,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # painted frame (a live wallpaper, an unlock's banner, a notice) and
         # is still now has left it: this frame is a change, never a copy of
         # that one, and the desk renders whole and is cached again.
+        order = self.z_order
+        if (self.cache_sig & _COVERS or self._pop_live() or not order
+                or order[-1] != "desktop"):
+            self._pv_since = -1           # not the game's glass alone (play_viewport)
         moved = self.desk_moves(1 / 60)
         ended = self._moved_f == f - 1 and not moved
         if moved:
