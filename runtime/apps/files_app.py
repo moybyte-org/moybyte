@@ -25,9 +25,9 @@ the places; `FilesAppLayer.move_kinds`), DUPLICATE, WALLPAPER / USE IN GAME / US
 drawing (`picture_copies.PictureCopies`), SEND to a console nearby where the
 console's radio link can come up (`intents.Intents.send`,
 runtime/run/link_beam.py), and DELETE, which moves it to the restorable
-Trash and never destroys -- the Trash restores, Ctrl+Z takes the last
-Deletes back out in turn, and emptying the Trash is the one verb that asks
-first.
+Trash -- the Trash restores, Ctrl+Z takes the last Deletes back out in turn.
+Two things ask first, because they destroy: emptying the Trash, and a Delete
+of what can't go into it ("Delete for good?").
 
 A `.moy` cartridge identity on the launcher (`moybyte.files.moy`) backed by
 a SYSTEM process. Projects is a place beside the file kinds but never a store
@@ -38,7 +38,7 @@ Themes are the store's theme packages, whose rows open the Appearance app.
 import uitree as ui
 import uitree_app
 from picture_copies import PictureCopies
-from app_shell import ListShellApp
+from app_shell import ListShellApp, NO_STORE
 import text_modes as _modes
 import intents as _intents
 
@@ -171,7 +171,8 @@ s = ui.state(
     none_line="",                   # what an empty place says
     view=ui.enum("places", "files", init="places"),     # what a handheld shows (the desk shows both)
     status="",                      # what the last verb did, at the foot's start
-    asking=ui.enum("none", "rename", "empty", "game", "used", "move", init="none"),
+    asking=ui.enum("none", "rename", "empty", "final", "game", "used", "move", init="none"),
+    final_line="",                  # what can't go into the Trash, as its dialog says it
     typed="",                       # the rename dialog's name
     empty_line="",                  # the Trash's count, as emptying it says it
     targets=ui.model(key="id", id="", title=""),        # Use in game's projects
@@ -238,6 +239,10 @@ def empty_it():
     _f()._empty_trash()
 
 
+def delete_it():
+    _f()._delete_final()
+
+
 def add(row):
     f = _f()
     f._game_pick(int(row.id))
@@ -294,6 +299,7 @@ ui.action("close_menu", "Close", close_menu)
 ui.action("cancel", "Cancel", cancel)
 ui.action("rename_it", "Rename", rename_it)
 ui.action("empty_it", "Empty", empty_it)
+ui.action("delete_it", "Delete", delete_it)
 ui.action("add", "Add", add, takes="row", row="target", off="hide")
 ui.action("close_used", "Close", cancel)
 ui.action("resend", "Send again", resend, takes="row", row="use", off="hide")
@@ -350,6 +356,8 @@ def files_page():
             ui.field("Name", "typed", ListShellApp.RENAME_MAX, on="rename_it", edit="open")
         with ui.dialog("Empty the Trash?", ["cancel", "empty_it"], kind="danger", shown="asking=empty"):
             ui.label("{empty_line}", wrap="word")
+        with ui.dialog("Delete for good?", ["cancel", "delete_it"], kind="danger", shown="asking=final"):
+            ui.label("{final_line}", wrap="word")
         with ui.dialog("Use in a game", ["cancel", "add"], shown="asking=game"):
             with ui.rows("targets", cur="target"):
                 ui.link("add", icon="game", label="{.title}")
@@ -419,6 +427,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self.counts = {}
         self.trash = ()
         self._trashed = []            # (kind, name in the Trash) each Delete put there
+        self._final = None            # (kind, name) the "Delete for good?" dialog is about
         self._save_failed = False
         self.project_names = ()       # Use in game's targets
         self.used_rows = ()           # provenance "used in:" rows (#108 phase 2)
@@ -472,7 +481,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
 
     @property
     def dialog(self):
-        """None | rename | empty | game | used: the dialog that is up."""
+        """None | rename | empty | final | game | used | move: the dialog that is up."""
         d = self._get("asking")
         return None if d == "none" else d
 
@@ -942,14 +951,36 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             s.use = "0" if self.used_rows else ""
             s.asking = "used"
         elif verb == "DEL":
-            res = self._store.delete(kind, name)
-            if self._persist(res):
+            self._delete(kind, name)
+
+    def _delete(self, kind, name, final=False):
+        """`name` into the Trash; where it can't go there a person is asked
+        first, and `final` is that answer: gone for good, unless the Trash
+        takes it by then."""
+        res = self._store.delete(kind, name, True) if final else self._store.delete(kind, name)
+        if res[1] is not None and res[1] is not NO_STORE and not final:
+            self.status = ""
+            self._final = (kind, name)
+            s.final_line = "%s can't go into the Trash." % name
+            s.asking = "final"
+        elif self._persist(res):
+            if final and not res[0]:
+                self.status = "Deleted"
+            else:
                 self._trashed.append((kind, res[0] or name))
                 s.untrash = True
                 self.status = "Moved to the Trash"
-                cur = self.cur
-                self._refresh()
-                self.cur = min(cur, len(self.rows) - 1)
+            cur = self.cur
+            self._refresh()
+            self.cur = min(cur, len(self.rows) - 1)
+
+    @_inside
+    def _delete_final(self):
+        s.asking = "none"
+        if self._final is not None:
+            (kind, name), self._final = self._final, None
+            self._delete(kind, name, True)
+        self._focus_cur()
 
     def _uses(self):
         self.used_rows = tuple(self._copies.usage(self.used_name))

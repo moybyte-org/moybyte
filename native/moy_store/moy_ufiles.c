@@ -1445,6 +1445,28 @@ static int item_move(const char *root, int k, const char *name, const char *as,
     return 0;
 }
 
+// The item where `at` keeps it removed for good, and its sidecar.
+static int item_remove(const char *root, int k, const char *name, path_fn at, path_fn at_h) {
+    char *p = at(root, k, name), *h = at_h(root, k, name);
+    int rc = path_pair(&p, &h);
+    if (rc != 0) {
+        return rc;
+    }
+    if (is_dir(p)) {
+        moy_cat_rmtree(p);
+        rc = exists(p) ? MOY_EIO : 0;
+    } else {
+        rc = moy_fs_remove(p);
+    }
+    if (rc == 0) {
+        moy_fs_forget_bak(p);
+        moy_fs_remove(h);
+    }
+    str_free(p);
+    str_free(h);
+    return rc;
+}
+
 static int trashed(const char *root, int k, const char *name, const char *as) {
     int rc = ensure_history_trash_dir(root, k);
     return rc != 0 ? rc : item_move(root, k, name, as, file_path, trash_path,
@@ -1496,7 +1518,18 @@ int moy_uf_delete(const char *root, const char *kind, const char *name,
         return rc;
     }
     log_add('i', k, name, name_out);
-    return moy_uf_prune_trash(root, MOY_UF_TRASH_KEEP);
+    moy_uf_prune_trash(root, MOY_UF_TRASH_KEEP);    // its trouble is no failure: the item is there
+    return 0;
+}
+
+int moy_uf_delete_final(const char *root, const char *kind, const char *name,
+                        char *name_out) {
+    int rc = moy_uf_delete(root, kind, name, name_out);
+    if (rc > 0) {
+        rc = item_remove(root, moy_uf_kind_of(kind), name, file_path, history_path);
+        name_out[0] = 0;
+    }
+    return rc;
 }
 
 int moy_uf_restore(const char *root, const char *kind, const char *name,
@@ -1559,21 +1592,7 @@ int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count) {
 }
 
 static void remove_trash_entry(const char *root, int k, const char *name) {
-    char *p = trash_path(root, k, name);
-    char *h = history_trash_path(root, k, name);
-    if (p != NULL) {
-        if (is_dir(p)) {
-            moy_cat_rmtree(p);
-        } else {
-            moy_fs_remove(p);
-        }
-        moy_fs_forget_bak(p);
-    }
-    if (h != NULL) {
-        moy_fs_remove(h);
-    }
-    str_free(p);
-    str_free(h);
+    item_remove(root, k, name, trash_path, history_trash_path);
 }
 
 int moy_uf_prune_trash(const char *root, uint32_t keep) {
@@ -2611,6 +2630,7 @@ int moy_uf_copy_save(const char *root, const char *data, size_t n) {
 const moy_uf_ops_t moy_uf_ops = {
     moy_uf_list, moy_uf_count, moy_uf_load, moy_uf_save, moy_uf_new_name,
     moy_uf_free_name, moy_uf_rename, moy_uf_duplicate, moy_uf_delete,
+    moy_uf_delete_final,
     moy_uf_restore, moy_uf_trash_list, moy_uf_prune_trash, moy_uf_history,
     moy_uf_history_ops, moy_uf_history_commit, moy_uf_sig, moy_uf_stamp,
     moy_uf_provenance, moy_uf_encode_image, moy_uf_decode_image,

@@ -419,6 +419,37 @@ def test_del_on_the_list_moves_the_current_file_to_the_trash_and_backspace_is_no
     assert app.status == "Moved to the Trash"
 
 
+def test_a_delete_that_cannot_go_into_the_trash_asks_and_cancel_keeps_the_file(tmp_path):
+    """A file stands where the Trash's folder goes: Files asks "Delete for
+    good?", Cancel keeps the drawing, Delete removes it and its history, and
+    once the Trash takes it again the same answer puts it there."""
+    carts = str(tmp_path / "carts")
+    ws = _ws(tmp_path)
+    for name in ("dragon", "castle"):
+        _seed_drawing(carts, name)
+    app, drv = _files(ws)
+    _art(ws, drv)
+    trash = tmp_path / "files" / ".Trash"
+    trash.mkdir(exist_ok=True)
+    (trash / "drawings").write_text("")
+    app._act("DEL", "dragon")
+    _frames(drv)
+    assert app.dialog == "final" and _focus(app) == "Cancel"
+    assert app._get("final_line") == "dragon can't go into the Trash." and not app.status
+    _press(drv, "a")
+    assert app.dialog is None and moy_carts.load_file("drawings", "dragon", carts) is not None
+    app._act("DEL", "dragon")
+    _frames(drv)
+    _press(drv, "right", "a")
+    assert app.dialog is None and app.status == "Deleted"
+    assert moy_carts.load_file("drawings", "dragon", carts) is None
+    assert app.names_shown() == ["castle"] and not app._get("untrash")
+    app._act("DEL", "castle")
+    (trash / "drawings").unlink()
+    app._delete_final()
+    assert app.status == "Moved to the Trash" and app.trash == (("drawings", "castle"),)
+
+
 def test_emptying_the_trash_asks_first_and_cancel_is_where_focus_opens(tmp_path):
     carts = str(tmp_path / "carts")
     ws = _ws(tmp_path)

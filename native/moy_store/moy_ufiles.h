@@ -163,6 +163,10 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
 // delete: NONE where `name` names nothing.
 int moy_uf_delete(const char *root, const char *kind, const char *name,
                   char *name_out);
+// ...and where it can't go into the trash (no room, a file in the way), removed
+// for good: `name_out` is "" then. For a person who was asked.
+int moy_uf_delete_final(const char *root, const char *kind, const char *name,
+                        char *name_out);
 int moy_uf_restore(const char *root, const char *kind, const char *name,
                    char *name_out);
 // move: the file into kind `to` under the name that kind keeps it by (a
@@ -279,6 +283,7 @@ typedef struct moy_uf_ops {
     int (*rename)(const char *, const char *, const char *, const char *, char *);
     int (*duplicate)(const char *, const char *, const char *, char *);
     int (*del)(const char *, const char *, const char *, char *);
+    int (*del_final)(const char *, const char *, const char *, char *);
     int (*restore)(const char *, const char *, const char *, char *);
     int (*trash_list)(const char *, moy_buf_t *, uint32_t *);
     int (*prune_trash)(const char *, uint32_t);
