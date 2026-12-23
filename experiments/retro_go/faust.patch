@@ -704,10 +704,121 @@ index 22c66cc..d31c47e 100644
      }
      else if(r == 0x2F)
 diff --git a/mednafen/snes_faust/cart/dsp1chip.h b/mednafen/snes_faust/cart/dsp1chip.h
-index 2a7c4d3..175b1f9 100644
+index 2a7c4d3..2d0b642 100644
 --- a/mednafen/snes_faust/cart/dsp1chip.h
 +++ b/mednafen/snes_faust/cart/dsp1chip.h
-@@ -343,7 +343,7 @@ NO_INLINE void DSP1Chip::Run(int32 cycles)
+@@ -228,55 +228,33 @@ static INLINE float Inverse(float v)
+  return 1.0f / v;
+ }
+ 
+-static float Cos(int16 angle)
++// Sines and arctangents of sums, products and one division alone, rounded as
++// they come: the same on every machine, as a library's are not. The compiler
++// is told to make no two of them in one (-ffp-contract=off).
++static float SinCos(unsigned angle, const bool cosine)
+ {
+-#if 0
+- bool neg = false;
+-
+- if(angle >= 16384)
+- {
+-  angle = 32768 - angle;
+-  neg = true;
+- }
+-
+- if(angle <= -16384)
+- {
+-  angle = -32768 - angle;
+-  neg = true;
+- }
+-
+- int ret;
+- int x = (((int64)angle * 105414357) + 32768) >> 16;
+- int x_2 = ((int64)x*x + (1 << 23)) >> 24;
+- int x_4 = ((int64)x_2*x_2 + (1 << 23)) >> 24;
+- int x_6 = ((int64)x_4*x_2 + (1 << 23)) >> 24;
+- int x_8 = ((int64)x_4*x_4 + (1 << 23)) >> 24;
+- int x_10 = ((int64)x_6*x_4 + (1 << 23)) >> 24;
+-
+- //printf("%d %d %d %d %d %d\n", x, x_2, x_4, x_6, x_8, x_10);
+-
+- ret = 16777216 - ((x_2 + 1) >> 1);
+- ret += ((int64)x_4 * 178956971) >> 32;
+- ret -= x_6 / 720;
+- ret += ((int64)x_8 * 106522) >> 32;
+- ret -= ((int64)x_10 * 302996) >> 40; // / 3628800;
++ // To an eighth of a turn either way of a quarter's end
++ const unsigned quarter = ((angle + 8192) >> 14) + cosine;
++ const float x = (int16)(((angle + 8192) & 16383) - 8192) * (float)(M_PI * 2 / 65536);
++ const float z = x * x;
++ float v;
++
++ if(quarter & 1)
++  v = (1.0f - 0.5f * z) + z * z * (4.1666667908e-02f + z * (-1.3888889225e-03f + z * 2.4801587642e-05f));
++ else
++  v = x + x * z * (-1.6666667163e-01f + z * (8.3333337680e-03f + z * (-1.9841270114e-04f + z * 2.7557314297e-06f)));
+ 
+- if(neg)
+-  ret = -ret;
++ return (quarter & 2) ? -v : v;
++}
+ 
+- return ret * (1.0f / 16777216);
+-#else
+- return cosf(angle * M_PI * 2 / 65536);
+-#endif
++static INLINE float Cos(int16 angle)
++{
++ return SinCos((uint16)angle, true);
+ }
+ 
+ static INLINE float Sin(uint16 angle)
+ {
+-#if 0
+- return Cos(DSP1Chip::ANGLE_HALF_PI - angle);
+-#else
+- return sinf(angle * M_PI * 2 / 65536);
+-#endif
++ return SinCos(angle, false);
+ }
+ 
+ static INLINE float Tan(uint16 angle)
+@@ -284,9 +262,32 @@ static INLINE float Tan(uint16 angle)
+  return Sin(angle) * Inverse(Cos(angle));
+ }
+ 
+-static INLINE uint16 ATan2(float y, float x)
++static uint16 ATan2(float y, float x)
+ {
+- return (int)((65536.0f / (float)(M_PI * 2)) * atan2f(y, x));
++ const float ax = fabsf(x), ay = fabsf(y);
++ const bool steep = ay > ax;
++ float t = steep ? ax : ay, base = 0;
++ const float by = steep ? ay : ax;
++
++ if(by == 0)
++  return 0;
++
++ if(t > by * 0.41421356f)
++ {
++  t = (t - by) / (t + by);
++  base = (float)(M_PI / 4);
++ }
++ else
++  t = t / by;
++
++ const float z = t * t;
++ float v = base + (t + t * z * (-3.33329491539e-1f + z * (1.99777106478e-1f + z * (-1.38776856032e-1f + z * 8.05374449538e-2f))));
++
++ if(steep) v = (float)(M_PI / 2) - v;
++ if(x < 0) v = (float)M_PI - v;
++ if(y < 0) v = -v;
++
++ return (int)((65536.0f / (float)(M_PI * 2)) * v);
+ }
+ 
+ NO_INLINE void DSP1Chip::Run(int32 cycles)
+@@ -343,7 +344,7 @@ NO_INLINE void DSP1Chip::Run(int32 cycles)
      //
      //gnuplot> plot [x=0:32767] 32768 / (1 + x / 32768)
      const int16* invtable = &DataROM[101];

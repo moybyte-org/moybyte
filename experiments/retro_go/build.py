@@ -306,7 +306,7 @@ def snes_flags(chip):
     inc = [os.path.join(PORT, "faust"), os.path.join(PORT, "faust", "mednafen"), PORT, os.path.dirname(FAUST), FAUST]
     return ["-I" + d for d in inc] + [
         "-DLSB_FIRST", "-DNDEBUG", "-DMDFN_DISABLE_PICPIE_ERRWARN", "-DFAUST_SMALL", "-fsigned-char", "-fwrapv",
-        "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-w"] + BENCH + (
+        "-ffp-contract=off", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-w"] + BENCH + (
         [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
 
 

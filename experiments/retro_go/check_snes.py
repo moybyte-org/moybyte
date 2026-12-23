@@ -8,9 +8,11 @@ plays each ROM on both over the same buttons. Every tenth frame the pictures
 and the sound are to be the same, and the whole machine and the picture the
 same again with every second frame undrawn, and with the drawing on a thread.
 
-The library is built with the one thing the module draws otherwise: where a
+The library is built with the two things the module does otherwise. Where a
 window cuts a layer from the main screen, the core's own way also took from
-that layer's dots on the other screen that they may be halved.
+that layer's dots on the other screen that they may be halved. And a DSP-1
+game's sines and arctangents are the module's, not the C library's, whose last
+bit differs from machine to machine.
 """
 
 import argparse
@@ -27,6 +29,7 @@ import build  # noqa: E402
 
 OUT = os.path.join(HERE, "build", "snes_check")
 CHECK = os.path.join(build.PORT, "faust", "check.c")
+DSP1 = os.path.join("mednafen", "snes_faust", "cart", "dsp1chip.h")
 CUT = ("masker[1] &= ~0x00FF;", "masker[1] &= ~0x00FD;")
 
 
@@ -44,6 +47,13 @@ def library():
         sys.exit("check_snes.py: the core's window is not where it was")
     with open(path, "w") as f:
         f.write(s.replace(*CUT))
+    with open(os.path.join(os.path.dirname(build.FAUST), DSP1)) as f:
+        ours = f.read()
+    with open(os.path.join(out, DSP1)) as f:
+        s = f.read()
+    end = "NO_INLINE void DSP1Chip::Run"
+    with open(os.path.join(out, DSP1), "w") as f:
+        f.write(s[:s.index("static float Cos(")] + ours[ours.index("static float SinCos("):ours.index(end)] + s[s.index(end):])
     subprocess.run(["make", "-j8", "-C", out], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return out
 
