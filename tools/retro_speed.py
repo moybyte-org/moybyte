@@ -313,6 +313,19 @@ class Board:
             self.b.drain(min(0.5, max(0.05, at - clock.now())))
             clock.hear(self.log())
 
+    def picture(self, path):
+        """A picture of the game, or a line saying why there is none: the
+        figures are taken by now, and stand without it."""
+        import board as bt
+        try:
+            # an S3 paints its game on the glass past the screen's buffer
+            px, w, h = bt.grab(self.b, "game" if self.chip == "esp32s3" else "screen", deflate=False)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            print("no picture: %s" % exc)
+            return
+        with open(path, "wb") as f:
+            f.write(bt.png_of(px, w, h))
+
     def press(self, button):
         for down in (True, False):
             self.b.pyexec("ws.input.source('perf').set_button(%r, %s)" % (button, down), strict=True)
@@ -368,11 +381,7 @@ class Board:
                     raise RuntimeError(err)
                 rec["runs"].append(self.window(speed(log, system), s0, s1, time.monotonic() - t))
             if shot:
-                import board as bt
-                # an S3 paints its game on the glass past the screen's buffer
-                px, w, h = bt.grab(b, "game" if self.chip == "esp32s3" else "screen", deflate=False)
-                with open(shot, "wb") as f:
-                    f.write(bt.png_of(px, w, h))
+                self.picture(shot)
         except Exception as exc:  # noqa: BLE001 -- the other systems still play
             rec["error"] = str(exc)[:300]
             rec["said"] = self.said
