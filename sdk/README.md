@@ -101,6 +101,10 @@ standing only where it lists the reason.
   `docs/app_api_v1.md`'s call table), all from
   `native/os_calls.json`. The POSIX rows are declared by the toolchain's own
   headers (`unistd.h`, `fcntl.h`, `pthread.h`, ...).
+- `include/moybyte/atomics.h`: what two threads may share on an ESP32-S3: an
+  atomic exchange, add or compare-and-swap is not atomic between its cores in
+  external RAM, where a module's data is, and the build refuses one. Use a
+  pthread mutex, or a word that one thread alone writes.
 - `include/moybyte/app.h` (generated): a C app compiled to wasm's
   `moybyte.app` imports, each under its import name, which a compiled game
   that declares the extension imports too.
