@@ -56,7 +56,7 @@ export function makeDir(sync) {
         async getDirectoryHandle(name, opts) {
             let c = children.get(name);
             if (!c) {
-                if (!opts || !opts.create) throw new Error("NotFoundError: " + name);
+                if (!opts || !opts.create) throw new DOMException(name, "NotFoundError");
                 change();
                 c = makeDir(sync);
                 children.set(name, c);
@@ -67,7 +67,7 @@ export function makeDir(sync) {
         async getFileHandle(name, opts) {
             let c = children.get(name);
             if (!c) {
-                if (!opts || !opts.create) throw new Error("NotFoundError: " + name);
+                if (!opts || !opts.create) throw new DOMException(name, "NotFoundError");
                 change();
                 c = makeFile(sync);
                 dir._put(name, c);
@@ -77,7 +77,7 @@ export function makeDir(sync) {
         },
         async removeEntry(name, opts) {
             const c = children.get(name);
-            if (!c) throw new Error("NotFoundError: " + name);
+            if (!c) throw new DOMException(name, "NotFoundError");
             if (c.kind === "directory" && !(opts && opts.recursive) && c._size())
                 throw new Error("InvalidModificationError");
             // A recursive removal is not atomic on a real filesystem: entry by

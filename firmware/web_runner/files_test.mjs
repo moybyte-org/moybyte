@@ -306,6 +306,26 @@ got = await drop("new.gb", rom(huge.length, 12));
 ok("a file dropped over one takes its place", got.ok && same(at("Roms/new.gb", 5000000, 100),
    rom(huge.length, 12).subarray(5000000, 5000100)));
 
+// ---- another tab ----------------------------------------------------------------------
+// What a second tab does to the storage under this one: it renames a file.
+await put("files/Roms/two.bin", rom(200000, 7));
+await put("files/Roms/three.bin", rom(200000, 8));
+page.close();
+page = await load();
+const roms = await (await root.getDirectoryHandle("files")).getDirectoryHandle("Roms");
+await (await roms.getFileHandle("two.bin")).move(roms, "theirs.bin");
+let eio = "";
+try { at("Roms/two.bin", 0, 100); } catch (e) { eio = String(e.errno); }
+ok("a file another tab renamed is not read here, and says so", eio === "29", eio);
+page.py("uf.rename_file('roms', 'two.bin', 'mine', '/moy/carts')");
+page.py("uf.rename_file('roms', 'three.bin', 'four', '/moy/carts')");
+await page.settle();
+ok("nor renamed again, and the ones beside it are", same(await stored("Roms/theirs.bin"), rom(200000, 7))
+   && await stored("Roms/mine") === null && same(await stored("Roms/four") || [], rom(200000, 8)));
+page.close();
+page = await load();
+ok("the next start has the other tab's name", left("Roms/theirs.bin") && left("Roms/mine") === null);
+
 // ---- a tab closed in the middle ----------------------------------------------------
 crash.at = { left: 2 };
 got = await drop("cut.gb", huge);

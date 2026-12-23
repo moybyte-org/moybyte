@@ -3314,10 +3314,16 @@ async function bigMoved(n) {
         return;
     }
     if (!mayPlace(at)) return;       // a name the store does not take: it keeps the old one
-    await clearPlace(s, at);
-    const got = await store.moveFile(s, place, at);
-    n.file = got.file;
-    bigs.held.set(n, at);
+    try {
+        await clearPlace(s, at);
+        const got = await store.moveFile(s, place, at);
+        n.file = got.file;
+        bigs.held.set(n, at);
+    } catch (e) {
+        console.log("[moy] persist: " + place + " not moved to " + at + " -- " + e);
+        // another tab took it: no later sweep finds it either
+        if (e && e.name === "NotFoundError") bigs.held.delete(n);
+    }
 }
 
 // Whether a node's bytes stand at `rel` of the store.
