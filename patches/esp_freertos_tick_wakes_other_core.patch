@@ -34,10 +34,10 @@ diff --git a/components/freertos/FreeRTOS-Kernel/tasks.c b/components/freertos/F
  
 +    #if ( configNUMBER_OF_CORES > 1 )
 +    {
-+        /* Core 1 looks at xYieldPending in its own tick, which comes up to a
-+         * period after this one, so it is interrupted now, the kernel lock
-+         * released. The pended ticks of xTaskResumeAll() are unwound under that
-+         * lock: what they make ready waits for core 1's tick. */
++        /* Core 1 looks at xYieldPending in its own tick, which runs half a
++         * period after this one (port_systick.c), so it is interrupted now, the
++         * kernel lock released. The pended ticks of xTaskResumeAll() are unwound
++         * under that lock: what they make ready waits for core 1's tick. */
 +        if( ( xYieldOtherCore != pdFALSE ) && ( xPendedTicks == ( TickType_t ) 0 ) )
 +        {
 +            taskYIELD_CORE( 1 );
