@@ -115,7 +115,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   A game's threads besides its first (its par lane) have no core on a P4
   or an S3: FreeRTOS SMP runs them on whichever core is free, at the VM
   task's priority, under the compositor and present tasks
-  (`moy_os_caps_t`'s lane; owner, 2026-11-19).
+  (`moy_os_caps_t`'s lane; owner, 2026-11-19). On a P4 the VM is raised one
+  above them while a game is live, so a lane that is busy takes what the VM
+  leaves of its core and never a turn from it (`moy_os_proc.c`, THE VM OVER
+  A GAME'S LANES).
   `pthread_create` is the one thread verb; the table has no task, timer or
   ISR primitive.
 - A service is `main` on its own task, a loop blocked in `poll` on its

@@ -201,6 +201,7 @@ struct moy_os_proc {
     moy_os_module_t mod;
     moy_os_caps_t caps;
     uint8_t service;
+    uint8_t over;               // the VM is raised for it (moy_os_proc.c)
     volatile uint8_t ending;
     volatile uint8_t main_done;
     int code;
