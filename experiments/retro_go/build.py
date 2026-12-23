@@ -530,6 +530,15 @@ def build_gen_wasm(out):
     return 0
 
 
+def build_snes_wasm(out):
+    """The Super Nintendo module in wasm, on the cart's own thread: each frame
+    draws its own picture (port/faust/drawer.h)."""
+    if clang(out, [*snes_flags("wasm"), *snes_sources("wasm")], "snes") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
 def build_wasm(core, out):
     raw = out + ".raw"
     if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, "wasm")],
@@ -620,9 +629,12 @@ def main():
         elif name == "snes":
             if not os.path.isdir(FAUST):
                 sys.exit("no Supafaust: run fetch.sh first")
-            if args.chip in ("esp32s3", "wasm"):
-                continue                # a P4's, and the host's (README.md)
-            r = build_snes(args.chip, os.path.join(CART, "snes.%s.elf" % args.chip))
+            if args.chip == "wasm":
+                r = build_snes_wasm(os.path.join(CART, "snes.wasm"))
+            elif args.chip == "esp32s3":
+                continue                # an S3 is too slow for it (README.md)
+            else:
+                r = build_snes(args.chip, os.path.join(CART, "snes.%s.elf" % args.chip))
         elif name == "gba":
             if not os.path.isdir(GPSP):
                 sys.exit("no gpSP: run fetch.sh first")

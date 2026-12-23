@@ -16,7 +16,7 @@
   "writable": [
     "saves/"
   ],
-  "description": "Game Boy, Game Boy Color, NES, Super Nintendo, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
+  "description": "Game Boy, Game Boy Color, NES, Super Nintendo, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go) and Supafaust (github.com/libretro/supafaust), GPL-2.0, gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
     "native": [
@@ -162,8 +162,9 @@
           "host",
           "esp32p4"
         ],
+        "memory": 192,
         "wasm": "browser",
-        "match": "456e09b9",
+        "match": "a427eafb",
         "heap": [
           3000,
           4160,

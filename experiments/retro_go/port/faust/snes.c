@@ -18,10 +18,16 @@
 #include "moy_rg.h"
 #include "moy_wait.h"
 #include "moybyte/cart.h"
-#include "moybyte/os.h"                 // the console's Multiplayer screen: moy_lobby
+#ifdef __wasm__
+#include "moybyte/app.h"                // the console's Multiplayer screen: moybyte_lobby
+#define open_lobby moybyte_lobby
+#else
+#include "moybyte/os.h"                 // ...a native module's: moy_lobby, the OS table's row
+#define open_lobby moy_lobby
+#endif
 #include "snes_chip.h"
 
-enum { PW = 256, PH = 240, TOP = 8, LINES = 224, W = 320, H = 240, RATE = 22050, CORE_RATE = 32000 };
+enum { PW = 256, PH = 240, TOP = 8, LINES = 224, W = 320, H = 240, RATE = 22050 };
 
 // One shown, one drawn, one asked for and one to spare: a picture's place is
 // taken again four pictures later.
@@ -34,6 +40,14 @@ static int g_sized = 1;
 static int g_ready, g_rate = 60;
 static char g_rom[64] = "rom.sfc";
 static const char *g_why = "This ROM did not load.";
+
+#ifdef __wasm__
+// The core's end (moy_wasi.c's proc_exit and abort): the run stops with it.
+_Noreturn void moy_rg_halt(int32_t code) {
+    fprintf(stderr, "snes: the core ended (%d)\n", (int)code);
+    __builtin_trap();
+}
+#endif
 
 int moy_rg_readable(const char *name) {
     return !moy_rg_match() || strcmp(name, g_rom) == 0;
@@ -91,7 +105,7 @@ static void start(void) {
         moy_rg_save_open(g_rom, &save);
     }
 #endif
-#ifndef SNES_BENCH
+#if !defined SNES_BENCH && !defined __wasm__        // wasm has one thread
     if (!faust_drawer()) fprintf(stderr, "snes: no drawer's thread\n");
 #endif
     g_ready = 1;
@@ -166,8 +180,12 @@ static void bench(void) {
 }
 #else
 // The core's stereo sound as the console's stream takes it: one voice, at its
-// rate, each sample the mean of what it stands for.
+// rate, each sample the mean of what it stands for. An update runs 60 (50)
+// frames for a second, and the console's own frames are a little shorter, so
+// its 32040 samples a second are this many of theirs: told 32000, the stream
+// would run dry.
 static void sound(const int16_t *pcm, int n) {
+    const int32_t core = g_rate == 60 ? 31990 : 32036;
     static int16_t out[1024];
     static int32_t sum, have, phase;
     int made = 0;
@@ -175,8 +193,8 @@ static void sound(const int16_t *pcm, int n) {
         sum += pcm[2 * i] + pcm[2 * i + 1];
         have += 2;
         phase += RATE;
-        if (phase >= CORE_RATE) {
-            phase -= CORE_RATE;
+        if (phase >= core) {
+            phase -= core;
             out[made++] = (int16_t)(sum / have);
             sum = have = 0;
         }
@@ -218,7 +236,7 @@ void update(float dt) {
         asked = 1;
         if (!moy_rg_match() && moy_pmem(LOBBY_CELL, 0, 0)) {
             moy_pmem(LOBBY_CELL, 0, 1);
-            moy_lobby();
+            open_lobby();
         }
     }
     pads();
