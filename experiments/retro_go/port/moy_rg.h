@@ -86,7 +86,12 @@ void step_unlock(void);
 // malloc or calloc and failed; moy_rg_room_spare names a size a core asks for
 // until there is no more, whose NULL is its own to answer; moy_rg_room_draw, in draw(), says on the
 // screen what was wanted and what there was, and answers whether it did.
+// moy_rg_opened_kib is how much of the game's file the console made room for
+// (runtime/system/cart_modules.py's `heap`), in KB; -1 where it did not say.
 #ifdef __wasm__
+static inline int moy_rg_opened_kib(void) {
+    return -1;
+}
 static inline int moy_rg_start(void (*start)(void)) {
     start();
     return 1;
@@ -101,6 +106,7 @@ static inline int moy_rg_room_draw(void) {
     return 0;
 }
 #else
+int moy_rg_opened_kib(void);
 int moy_rg_start(void (*start)(void));
 void moy_rg_starting(void (*end)(void));
 void moy_rg_room_short(size_t n);

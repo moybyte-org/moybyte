@@ -534,10 +534,10 @@ class ElfRuntime:
             except (KeyError, OSError):
                 rom = 0
             if least < rom:
-                # What the ledger's drops could make room for, whole
-                # megabytes of it, one kept back.
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
                 room = self.memory()[0] + _mem.stats()[SPARE] - total
-                rom = min(rom, max(least, (room // MIB - 1) * MIB))
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
                 cart["opened_kib"] = rom // 1024
         return total + rom, max(size, px, stack, most)
 
