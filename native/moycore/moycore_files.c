@@ -225,20 +225,20 @@ int32_t moycore_files_write_begin(moycore_files_t *s, const char *path, size_t n
     return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
 }
 
-int32_t moycore_files_write_stage(const char *part, const uint8_t *data, uint32_t len) {
+int32_t moycore_files_write_bytes(const char *part, const uint8_t *data, uint32_t len) {
     int gated = moy_vol_gate_enter(part);
     if (gated < 0) return MOYCORE_FILES_NEEDS_VM;
-    int32_t r = moy_files_stage(part, data, len);
+    int32_t r = moy_files_write_bytes(part, data, len);
     moy_vol_gate_leave(gated);
     return r;
 }
 
 int32_t moycore_files_write_end(moycore_files_t *s, const char *path, size_t n,
-                                int32_t staged) {
+                                int32_t wrote) {
     char buf[MOY_FILE_PATH_MAX + 1];
     const char *p = s ? moy_path_written(s->writable, (const uint8_t *)path, n, buf) : NULL;
     if (p == NULL) return MOY_FILE_NOT_WRITABLE;
-    fop_t q = { OP_END, s, p, NULL, 0, (uint32_t)staged, NULL, 0, MOY_FILES_FAILED };
+    fop_t q = { OP_END, s, p, NULL, 0, (uint32_t)wrote, NULL, 0, MOY_FILES_FAILED };
     int32_t r = fop(&q);
     return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
 }

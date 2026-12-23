@@ -485,7 +485,7 @@ def _files_lib():
                 ("moy_files_where", [_P, _C, _S, _C, _S], ctypes.c_int),
                 ("moy_files_write", [_P, _C, _S, _C, _U32], ctypes.c_int32),
                 ("moy_files_write_begin", [_P, _C, _S, _C, _S], ctypes.c_int32),
-                ("moy_files_stage", [_C, _C, _U32], ctypes.c_int32),
+                ("moy_files_write_bytes", [_C, _C, _U32], ctypes.c_int32),
                 ("moy_files_write_end", [_P, _C, _S, ctypes.c_int32], ctypes.c_int32),
                 ("moy_vol_gate_enter", [_C], ctypes.c_int),
                 ("moy_vol_gate_leave", [ctypes.c_int], None),
@@ -563,23 +563,23 @@ class Files:
         return self._d.moy_files_write(self._f, path, len(path), bytes(data), len(data))
 
     def write_begin(self, path):
-        """The first half of a write in two (moy_files.h): its answer and the
-        staging file's path."""
+        """The first of a write's three steps (moy_files.h): its answer and
+        the staging file's path."""
         part = ctypes.create_string_buffer(1024)
         r = self._d.moy_files_write_begin(self._f, path, len(path), part, len(part))
         return r, part.value
 
-    def stage(self, part, data):
-        """The staging file written as a task off the session's writes it:
-        under the store's lock for its volume."""
+    def write_bytes(self, part, data):
+        """The write's work on the medium, as a task off the session's does
+        it: under the store's lock for its volume."""
         gate = self._d.moy_vol_gate_enter(part)
         try:
-            return self._d.moy_files_stage(part, bytes(data), len(data))
+            return self._d.moy_files_write_bytes(part, bytes(data), len(data))
         finally:
             self._d.moy_vol_gate_leave(gate)
 
-    def write_end(self, path, staged):
-        return self._d.moy_files_write_end(self._f, path, len(path), staged)
+    def write_end(self, path, wrote):
+        return self._d.moy_files_write_end(self._f, path, len(path), wrote)
 
     def erase(self, path):
         return self._d.moy_files_erase(self._f, path, len(path))

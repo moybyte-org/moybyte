@@ -136,11 +136,11 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
     """The medium holds the write (the staging file is a FIFO nobody reads):
     the game's thread waits in it with the store's lock, and the console's
     frames go on until one needs the store. A stop cannot end that thread on
-    a host: it gives the thread up, and when the medium lets go the lock is
-    free and the file is the one before, or the staged one where the
-    thread's last hop was served."""
+    a host: it gives the thread up with the file the one before, and when
+    the medium lets go the thread ends its write (the staged file is the
+    file) and the lock is free."""
     import stat
-    from runtime import elf_binding, moy_play
+    from runtime import elf_binding
     _start(ws)
     _frames(ws, 1, press="a")
     _until(ws, KEPT)
@@ -156,8 +156,8 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
     assert time.monotonic() - t0 < 2.0, "the frames waited for the write"
     assert len(seen) >= 8 and _state(ws) == ON_ITS_WAY
     assert not _lock_is_free(ws)
-    assert _save(ws) == b"\x01" * N
     left = elf_binding.stats()["leaked"]
+    old = []
 
     def medium():
         # It lets go once the stop has given the thread up.
@@ -165,6 +165,7 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
             if elf_binding.stats()["leaked"] > left:
                 break
             time.sleep(0.01)
+        old.append(_save(ws))
         with open(part, "rb") as f:
             f.read()
 
@@ -173,13 +174,11 @@ def test_frames_go_on_while_the_bytes_wait_and_a_stop_comes_back(ws):
     _quit(ws)                               # its frame's store read waits for the lock
     t.join(5)
     assert elf_binding.stats()["leaked"] == left + 1
+    assert old == [b"\x01" * N]
     assert ws.screen == "launcher", ws.screen
-    for _ in range(200):
-        if _lock_is_free(ws):
+    for _ in range(500):
+        if stat.S_ISFIFO(os.stat(save).st_mode):
             break
         time.sleep(0.01)
+    assert stat.S_ISFIFO(os.stat(save).st_mode) and not os.path.exists(part)
     assert _lock_is_free(ws)
-    if not stat.S_ISFIFO(os.stat(save).st_mode):
-        moy_play.Files(ws.saver_cart).close()       # the next open
-        assert os.listdir(ws.saver_kept) == ["saves%2fa.sav"]
-        assert _save(ws) == b"\x01" * N

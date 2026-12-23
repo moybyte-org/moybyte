@@ -186,9 +186,9 @@ int32_t moycore_files_write(struct moycore_files *s, const char *path, size_t n,
                             const uint8_t *data, uint32_t len);
 int32_t moycore_files_write_begin(struct moycore_files *s, const char *path, size_t n,
                                   uint32_t len, char *part, size_t cap);
-int32_t moycore_files_write_stage(const char *part, const uint8_t *data, uint32_t len);
+int32_t moycore_files_write_bytes(const char *part, const uint8_t *data, uint32_t len);
 int32_t moycore_files_write_end(struct moycore_files *s, const char *path, size_t n,
-                                int32_t staged);
+                                int32_t wrote);
 #define MOYCORE_FILES_NEEDS_VM 1        // moycore_files.h's
 #define MOYCORE_FILES_PART 512
 int32_t moycore_files_erase(struct moycore_files *s, const char *path, size_t n);
@@ -199,7 +199,7 @@ int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n
 #pragma weak moycore_files_read
 #pragma weak moycore_files_write
 #pragma weak moycore_files_write_begin
-#pragma weak moycore_files_write_stage
+#pragma weak moycore_files_write_bytes
 #pragma weak moycore_files_write_end
 #pragma weak moycore_files_erase
 #pragma weak moycore_files_list

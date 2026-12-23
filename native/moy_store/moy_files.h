@@ -84,22 +84,26 @@ int moy_files_where(moy_files_t *f, const uint8_t *path, size_t n, char *out, si
 // or MOY_FILES_FAILED.
 int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
                         const uint8_t *data, uint32_t len);
-// A WRITE IN TWO HALVES, for a caller that keeps the data's write off the
-// task the cart's other file calls run on (a native game's, native/moy_elf/
-// moy_os.c): moy_files_write_begin readies the folder and names the staging
-// file, "<key>~part", in `part`; moy_files_stage writes `data` there, on any
-// task that holds the store's lock for the file's volume (moy_vol_gate_enter)
-// and touching no session, a piece at a time with the lock let go between
-// two where a task waits for it (moy_store_yield), and until it ends the
-// staging file is its own: a second stage of it is refused and an open does
-// not take it away; moy_files_write_end, handed the stage's answer,
-// makes the staged file the written copy as moy_files_write does, or answers
-// the stage's refusal. moy_files_write is the three in a row. A stage that
-// no end follows leaves a "~part", which the next open takes away.
+// A WRITE IN THREE STEPS, for a caller that keeps a write's work on the
+// medium off the task the cart's other file calls run on (a native game's,
+// native/moy_elf/moy_os.c): moy_files_write_begin, on the session's task,
+// readies the folder and names the staging file, "<key>~part", in `part`,
+// and from it to the end the session holds no file open (a read opens and
+// closes its own); moy_files_write_bytes, on any task that holds the store's
+// lock for the file's volume (moy_vol_gate_enter), touches no session: it
+// writes `data` to the staging file a piece at a time, the lock let go
+// between two where a task waits for it (moy_store_yield), and makes it the
+// written copy as moy_files_write does, and until it ends the staging file
+// is its own: a second write of it is refused and an open does not take it
+// away; moy_files_write_end, on the session's task and handed the bytes'
+// answer, puts a new path in the session's list, or answers the refusal.
+// moy_files_write is the three in a row. A write whose process ended before
+// its end is on the medium as far as it got: a "~part" the next open takes
+// away, or the written copy.
 int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, char *part,
                               size_t cap);
-int32_t moy_files_stage(const char *part, const uint8_t *data, uint32_t len);
-int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t staged);
+int32_t moy_files_write_bytes(const char *part, const uint8_t *data, uint32_t len);
+int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t wrote);
 // read (SPEC.md 16.12) on `name` in the cart's own folder: its bytes from
 // `offset`, at most `len` of them into `dst`, or with `len` 0 how many remain;
 // 0 when it is absent or unreadable.

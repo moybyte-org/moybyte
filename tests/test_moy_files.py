@@ -175,41 +175,44 @@ def test_opening_finishes_what_a_power_loss_left(tmp_path):
     assert moy_play.files_live() == held
 
 
-def test_a_write_in_two_halves_is_the_write(tmp_path):
-    """A WRITE IN TWO HALVES (moy_files.h): begin names the staging file, the
-    stage writes it touching no session (a native game's thread makes it,
-    native/moy_elf/moy_os.c), and the end makes it the written copy. Until
-    the end the copy before stands, a stage no end follows is a half the next
-    open takes away, and a stage that failed is the end's answer."""
+def test_a_write_in_three_steps_is_the_write(tmp_path):
+    """A WRITE IN THREE STEPS (moy_files.h): begin names the staging file,
+    the bytes are written there and made the written copy touching no
+    session (a native game's thread does it, native/moy_elf/moy_os.c), and
+    the end puts a new path in the session's list. A write whose process
+    ended before its end is on the medium as far as it got: the file, which
+    the next open lists; a refusal of the bytes is the end's answer, and
+    between the begin and the end a read holds no file open."""
     _lib_or_skip()
     cart = _store(tmp_path)
     f = moy_play.Files(cart)
     assert f.write(b"save", b"one") == 0
     r, part = f.write_begin(b"save")
     assert r == 0 and part.decode().endswith("/apps/game/save~part")
-    assert f.stage(part, b"two!") == 0
-    assert f.read(b"save", 0, 16) == b"one"
-    assert moy_play.Files(cart).read(b"save", 0, 16) == b"one"     # a power loss here
-    assert not os.path.exists(part.decode())
-    r, part = f.write_begin(b"save")
-    assert f.stage(part, b"two!") == 0 and f.write_end(b"save", 0) == 0
-    assert f.read(b"save", 0, 16) == b"two!" and f.name(b"", 0) is not None
-    assert sorted(os.listdir(os.path.dirname(part.decode()))) == ["save"]
+    assert f.read(b"save", 0, 16) == b"one"         # read, and not held
+    assert f.write_bytes(part, b"two!") == 0
+    folder = os.path.dirname(part.decode())
+    assert sorted(os.listdir(folder)) == ["save"]
+    assert f.read(b"save", 0, 16) == b"two!"
+    assert f.write_end(b"save", 0) == 0
     r, part = f.write_begin(b"new")
     assert f.write_end(b"new", -3) == -3
-    assert f.read(b"new", 0, 16) is None
+    assert f.read(b"new", 0, 16) is None and f.name(b"new", 0) is None
     r, part = f.write_begin(b"new")
-    assert f.stage(part, b"n") == 0 and f.write_end(b"new", 0) == 0
-    assert f.read(b"new", 0, 16) == b"n"
+    assert f.write_bytes(part, b"n") == 0
+    assert f.name(b"new", 0) is None                   # not the session's yet
+    assert moy_play.Files(cart).read(b"new", 0, 16) == b"n"     # its process ended here
+    assert f.write_end(b"new", 0) == 0
+    assert f.read(b"new", 0, 16) == b"n" and f.name(b"new", 0) == b"new"
 
 
-def test_a_stage_on_its_way_keeps_its_file(tmp_path):
-    """A stage lets the store's lock go between its pieces where a task
-    waits for it (moy_files.h): what takes the lock then (a second write of
-    the file, a session opened on the folder: the same game opened again
-    while its last run's write is on its way) leaves the staging file alone.
-    The second stage is refused, the open takes no half away, and the first
-    stage's file is whole."""
+def test_a_write_on_its_way_keeps_its_file(tmp_path):
+    """The bytes' step lets the store's lock go between its pieces where a
+    task waits for it (moy_files.h): what takes the lock then (a second
+    write of the file, a session opened on the folder: the same game opened
+    again while its last run's write is on its way) leaves the staging file
+    alone. The second write is refused, the open takes no half away, and the
+    first write's file is whole."""
     import threading
     _lib_or_skip()
     cart = _store(tmp_path)
@@ -217,15 +220,16 @@ def test_a_stage_on_its_way_keeps_its_file(tmp_path):
     assert f.write(b"save", b"old") == 0
     r, part = f.write_begin(b"save")
     assert r == 0
+    save = part[:-5]
     big = bytes(range(256)) * 4096
     enter, leave = f._d.moy_vol_gate_enter, f._d.moy_vol_gate_leave
 
     def first(got):
-        # One hold from the stage's last piece to the look at its file.
+        # One hold from the write's last piece to the look at its file.
         gate = enter(part)
         try:
-            got.append(f.stage(part, big))
-            with open(part, "rb") as fh:
+            got.append(f.write_bytes(part, big))
+            with open(save, "rb") as fh:
                 got.append(fh.read() == big)
         finally:
             leave(gate)
@@ -236,7 +240,7 @@ def test_a_stage_on_its_way_keeps_its_file(tmp_path):
         t = threading.Thread(target=first, args=(got,))
         t.start()
         while t.is_alive():
-            refused += f.stage(part, b"second") != 0
+            refused += f.write_bytes(part, b"second") != 0
             gate = enter(part)
             moy_play.Files(cart).close()
             leave(gate)
@@ -244,9 +248,8 @@ def test_a_stage_on_its_way_keeps_its_file(tmp_path):
         assert got == [0, True], got
         if refused:
             break
-    assert refused, "no second stage met the first on its way"
-    assert f.read(b"save", 0, 16) == b"old"
-    assert f.stage(part, big) == 0 and f.write_end(b"save", 0) == 0
+    assert refused, "no second write met the first on its way"
+    assert f.write_bytes(part, big) == 0 and f.write_end(b"save", 0) == 0
     assert f.read(b"save", 0, 0) == len(big)
 
 

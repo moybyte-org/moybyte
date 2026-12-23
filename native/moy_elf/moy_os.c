@@ -1465,19 +1465,18 @@ static void gfile_body(void *arg) {
     }
 }
 
-// THE WRITE OFF THE FRAME. A write's bytes go to the medium on the calling
-// thread, under the store's lock, so the console's frame does not wait for
-// them: a hop readies the folder and names the staging file, the thread
-// writes it (its time the console's, as a here row's is), and a second hop
-// makes it the file (moycore_files.h). Where the thread cannot reach the
-// file's volume the whole write is one hop. The thread is inside a row from
-// the first hop to the last, so a stop waits for it and never deletes it
-// with the lock held (moy_os.h, ENDING); a process ended between the two
-// hops leaves the staging file, which the folder's next open takes away.
+// THE WRITE OFF THE FRAME. A write's work on the medium is the calling
+// thread's, under the store's lock, so the console's frame does not wait for
+// it: a hop readies the folder and names the staging file, the thread writes
+// it and makes it the file (its time the console's, as a here row's is), and
+// a second hop puts it in the session's list (moycore_files.h). Where the
+// thread cannot reach the file's volume the whole write is one hop. The
+// thread is inside a row from the first hop to the last, so a stop waits for
+// it and never deletes it with the lock held (moy_os.h, ENDING).
 typedef struct {
     gfile_t *c;
     char *part;
-    int32_t staged;
+    int32_t wrote;
 } gwrite_t;
 
 static void gwrite_begin(void *arg) {
@@ -1490,7 +1489,7 @@ static void gwrite_begin(void *arg) {
 static void gwrite_end(void *arg) {
     gwrite_t *w = arg;
     gfile_t *c = w->c;
-    c->r = moycore_files_write_end(c->ch->files, c->name, c->n, w->staged);
+    c->r = moycore_files_write_end(c->ch->files, c->name, c->n, w->wrote);
 }
 
 static bool game_write(moy_os_proc_t *p, gfile_t *c) {
@@ -1507,7 +1506,7 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
         p->here++;
         moy_os_unlock();
         int64_t t0 = moy_now_us();
-        w.staged = moycore_files_write_stage(w.part, c->buf, (uint32_t)c->len);
+        w.wrote = moycore_files_write_bytes(w.part, c->buf, (uint32_t)c->len);
         int64_t took = moy_now_us() - t0;
         moy_os_lock();
         p->here--;
@@ -1517,7 +1516,7 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
             p->started_us += took;
         }
         moy_os_unlock();
-        ok = w.staged == MOYCORE_FILES_NEEDS_VM ? vm_hop(p, gfile_body, c)
+        ok = w.wrote == MOYCORE_FILES_NEEDS_VM ? vm_hop(p, gfile_body, c)
                                                 : vm_hop(p, gwrite_end, &w);
     }
     moy_os_free(w.part);
