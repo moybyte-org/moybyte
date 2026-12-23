@@ -6661,9 +6661,11 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
         int32_t one = 1;
         moy_ui_over_put(&o, MOY_UI_OV_BARE, &one);       // a bare page's canvases, and a foot's, sink no well
     }
-    if (NODE(k)->lit & CV_KEYS)
+    if (NODE(k)->lit & CV_KEYS) {
+        if (NODE(k)->lit & CV_NOMARK)
+            moy_ui_over_put(&o, MOY_UI_OV_MARK, &(int32_t){0});    // mark=False: no ring, as in a flowing page
         id_put(e, k, model, row, key);  // a stop while it takes the keys, as in a flowing page (`draw`)
-    else
+    } else
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &(int32_t){1});
     moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, 0, &o, got);
     int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
