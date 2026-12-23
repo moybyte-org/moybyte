@@ -399,6 +399,34 @@ def test_the_step_rows_cells_are_reached_by_keys_among_the_buttons(hh):
     assert not mu.ctrl, "down past the buttons: the grid's keys"
 
 
+def test_the_tdecks_enter_opens_a_slot_and_its_backspace_steps_out_a_level(lanes):
+    """On the T-Deck's keyboard Enter is `run` and Backspace is back
+    (`InputPolicy.back`): Enter opens the slot's notes, Backspace goes back
+    to the lanes, then lifts the keys to the buttons, and only from there
+    leaves the Editor."""
+    from test_system_key import tdeck_keys
+    ws, drv, mu, me = lanes
+    _ui.input_kind("tdeck")
+    try:
+        key = tdeck_keys(ws)
+
+        def press(**k):
+            key(**k)
+            key()
+            for _ in range(2):
+                drv.frame(DT)
+        press(d3=0x08)
+        assert mu.s.mode == "notes", "Enter on a slot: its notes"
+        press(d4=0x08)
+        assert mu.s.mode == "song" and ws.screen == "menu", "Backspace from the notes: the lanes"
+        press(d4=0x08)
+        assert mu.ctrl and ws.screen == "menu", "Backspace from the lanes: the buttons"
+        press(d4=0x08)
+        assert ws.screen != "menu", "Backspace from the buttons leaves the Editor"
+    finally:
+        _ui.input_kind("keys")
+
+
 def test_sounds_shows_the_bank_new_makes_a_blank_sound_and_song_drops_it_in(lanes):
     ws, drv, mu, me = lanes
     mu.act("to_sounds")

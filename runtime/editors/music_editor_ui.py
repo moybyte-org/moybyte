@@ -1643,16 +1643,7 @@ class MusicEditorUI(_Music):
                 ws.mark_dirty()
             ws.home.leave_or_home(ws.spine.exit)
             return
-        if me is not None and i.pressed("b"):
-            # B steps out: the loop's handle let go, a slot's notes to the lanes, the grid or the lanes
-            # to the buttons
-            if self.view.loop_focus:
-                self.view.loop_focus = False
-                ws.mark_dirty()
-            elif self.hh == "notes":
-                self.set_view("song")
-            else:
-                self.lift()
+        if i.pressed("b") and self.back():
             return
         key = i.last_key or 0
         ch = chr(key).lower() if 0x20 < key < 0x7F else ""
@@ -1683,18 +1674,34 @@ class MusicEditorUI(_Music):
                 self.open_menu()
         ws.home.leave_or_home(ws.spine.exit)
 
-    _a_at = None                # when A (the T-Deck's Enter) went down, while it is held
+    def back(self):
+        """B's and the T-Deck's Backspace's step out (`InputPolicy.back`,
+        the Music layer's `back`): the loop's handle let go, a slot's notes
+        to the lanes, the grid or the lanes to the buttons. False from the
+        buttons, which the Editor is left from."""
+        if self.musicedit is None or self.ctrl or self.popped():
+            return False
+        if self.view.loop_focus:
+            self.view.loop_focus = False
+            self.ws.mark_dirty()
+        elif self.hh == "notes":
+            self.set_view("song")
+        else:
+            self.lift()
+        return True
+
+    _a_at = None                # when A (the T-Deck's Enter, `run`) went down, while it is held
     _a_held = False             # ...and whether its hold opened the slot menu
 
     def _confirm(self, i):
         """A: let go, the step's note put or taken off; held, the slot menu
         (`HOLD_MS`)."""
         now = _ticks_ms()
-        if i.pressed("a"):
+        if i.pressed("a") or i.pressed("run"):
             self._a_at, self._a_held = now, False
         if self._a_at is None:
             return
-        if i.held("a"):
+        if i.held("a") or i.held("run"):
             if not self._a_held and _ticks_diff(now, self._a_at) >= HOLD_MS:
                 self._a_held = True
                 if self.musicedit.in_song():
