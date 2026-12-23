@@ -307,7 +307,9 @@ class P4SystemCanvas(SystemCanvas):
         """A run's end (SystemCanvas.release_fold), and this canvas's own
         buffers sized to the game: the cart view's crop and the rotated
         compositor's copy of the game (`drop_scratch`), each waited out
-        first and made again by the next game frame that needs it."""
+        first and made again by the next game frame that needs it. The PPA's
+        copy engine goes with them (`moy_ppa.copy_release`), but on the
+        rotated compositor, whose desk frames copy with it too."""
         SystemCanvas.release_fold(self)
         scr = self._view_crop
         if scr is not None:
@@ -318,6 +320,9 @@ class P4SystemCanvas(SystemCanvas):
         drop = getattr(self._comp, "drop_scratch", None)
         if drop is not None:
             drop()
+        free = getattr(self._ppa, "copy_release", None)
+        if free is not None and not getattr(self._comp, "rotated", False):
+            free()
 
     def _blit_game_full(self, gc, ox, oy, scale, defer=None):
         """wm_paint._blit_game's device path (#58/#73): integer-scale the
