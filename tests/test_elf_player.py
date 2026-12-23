@@ -312,7 +312,7 @@ def test_the_game_links_libmoy_for_each_chip_under_the_loader_s_rules(tmp_path, 
     with open(os.path.join(dst, "manifest.json")) as f:
         assert json.load(f)["moybyte"]["native"] == [chip]
 
-ALLOC_SCRIPT = r'''
+PLAYER_SCRIPT = r'''
 import gc
 import sys
 sys.path.insert(0, @TREE@)
@@ -384,6 +384,9 @@ class Runtime:
 
 g = elf_run.ElfGame(Runtime(), WS(), {"id": "elf.game"}, None)
 upd, drw = g.update, g.draw
+'''
+
+ALLOC_SCRIPT = PLAYER_SCRIPT + r'''
 dt = 1 / 30
 for _ in range(20):
     upd(dt)
@@ -417,3 +420,111 @@ def test_a_native_game_s_frame_allocates_nothing(tmp_path):
     done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "ALLOC 0\n" in done.stdout, done.stdout
+
+
+CLOCK_SCRIPT = PLAYER_SCRIPT + r'''
+import editors_code
+import uitree_app
+import wasi_run
+
+
+class Slot:
+    """moy_evq's half a WASI app's screen is."""
+
+    def has(self, pid):
+        return True
+
+    def listen(self, pid, kind, on):
+        return True
+
+    def screen_open(self, pid, w, h, depth):
+        return 0
+
+    def screen_pixels(self, pid):
+        return bytearray(64)
+
+    def screen_frame(self, pid, held, pressed, ms, wait, words):
+        told.append(ms)
+        return 3                        # every message taken
+
+
+class Services:
+    def service(self, cart, pid, run):
+        return None
+
+    def keep(self, pid):
+        pass
+
+    def done(self, pid):
+        return False
+
+
+wasi_run._E = Slot()
+Engine.frame = lambda self, pid, held, pressed, ms, wait, words=None: (
+    told.append(ms), 3)[1]
+app = wasi_run.WasiApp(Services(), WS(), {"id": "wasi.app"}, None)
+app._input = lambda: app._masks         # no console to read the input words from
+for name, upd in (("game", upd), ("app", app.update)):
+    for ms in range(1, 101):
+        told = []
+        for _ in range(50):
+            upd(ms / 1000.0)
+        print("CLOCK", name, ms, sum(told))
+
+
+class Tree(uitree_app.Engine):
+    def __init__(self):
+        self.frame_no = self.clock = 0
+        self.clock_us = [0]
+        self.timers = ()
+
+    def _posts(self):
+        pass
+
+
+for ms in range(1, 101):
+    page = Tree()
+    for _ in range(50):
+        page._start(ms / 1000.0)
+    print("CLOCK", "page", ms, page.clock)
+
+
+class Text:
+    top = 0
+
+    def scroll(self, rows, cols):
+        self.top += rows
+
+
+for ms in range(1, 101):
+    mouse, text = editors_code.TextMouse(), Text()
+    mouse.middle(0, 0, True)
+    for _ in range(50):
+        mouse.autoscroll(text, 0, 5000, ms / 1000.0, 10)
+    # at its fastest: MAX rows a second, so MAX thousandths of one a ms
+    print("CLOCK", "scroll", ms, (text.top * 1000 + mouse._acc) // mouse.MAX)
+'''
+
+
+def test_a_program_is_told_all_the_time_that_passed(tmp_path):
+    """The loop's frames are whole milliseconds and reach a native game
+    (elf_run.ElfGame), a WASI app (wasi_run.WasiApp), the clock a page's
+    timers go by (uitree_app) and a text's autoscroll (editors_code) as a
+    board's floats, a little under them (0.033 is 0.0329999): fifty frames of
+    each length come to their milliseconds, none cut off."""
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(board_model=True, why="a program's clock: a board's floats are "
+                          "short of the 64-bit build's")
+    script = tmp_path / "clock.py"
+    script.write_text(CLOCK_SCRIPT.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    lost, seen = {}, 0
+    for line in done.stdout.splitlines():
+        if line.startswith("CLOCK"):
+            _, name, ms, told = line.split()
+            seen += 1
+            if abs(50 * int(ms) - int(told)) > 1:
+                lost.setdefault(name, {})[int(ms)] = 50 * int(ms) - int(told)
+    assert seen == 400, done.stdout
+    assert not lost, "frames of so many ms lost so many ms in fifty: %r" % lost

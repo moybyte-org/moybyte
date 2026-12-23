@@ -50,6 +50,17 @@ def _ticks_add(t, d):
         return t + d
 
 
+def whole_ms(dt, left):
+    """The whole milliseconds of a frame's `dt` seconds for a clock that
+    counts them, the microseconds under one kept in `left` ([us]) for the
+    next frame: a board's float of 0.033 is a little under it, and its cut a
+    millisecond the clock would lose for good."""
+    us = int(dt * 1000000 + 0.5) + left[0]
+    ms = us // 1000
+    left[0] = us - ms * 1000
+    return ms
+
+
 def _since_ms(start):
     """Milliseconds from tick `start` to now. A cart's clock is this from the
     Player's `cart_start_ms` stamp, on every tier and every runtime."""
