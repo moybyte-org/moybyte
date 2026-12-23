@@ -297,6 +297,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # `_repeating` says this frame repeats the last one. The scrim
         # counts its own (`_wash_seq`): a card still settling under a
         # scrim that is not changes the card's rect alone (`_wash_repeats`).
+        self._pop_up = False         # a popover was open at its last change (popover_changed)
         self._pop_seq = 0
         self._pop_seq_f = 0
         self._repeating = False

@@ -522,3 +522,47 @@ def test_console_mode_shows_the_frame_over_its_bezel(tmp_path):
     assert calls == [("present", ox, oy, scale, None)]
     assert clears, "the bezel is painted before the frame"
     assert cf.log == ["take", "presented"]
+
+
+def _glass(ws):
+    return bytes(ws.sys_canvas._buf)
+
+
+@pytest.mark.parametrize("room", ("always", "never", "later"))
+def test_a_closed_popover_leaves_nothing_over_a_game_window(tmp_path, room):
+    """The control center over a playing window, opened, changed and closed:
+    the glass is what it was before, whether its snapshot had room, had none,
+    or found it only once the card stood on the glass."""
+    ws, drv = _desk_playing(tmp_path, sys_size=(1024, 600), panel_diagonal_in=7.0)
+    if ws.wm.windows["desktop"].saved is not None:
+        ws.wm.toggle_max(ws.wm.windows["desktop"])
+    ws.wm.windows["desktop"].x, ws.wm.windows["desktop"].y = 300, 44     # under the panel
+    cf = ws.run.cart_frame = KeptCartFrame()
+    _window_spy(ws)
+    spy, sc = ws.sys_canvas.present_frame, ws.sys_canvas
+
+    def present(cf, view, gc, ox, oy, scale, src, defer):   # the game's own pixels, one colour
+        sc.rect(ox, oy, gc.w * scale, gc.h * scale, 3)
+        return spy(cf, view, gc, ox, oy, scale, src, defer)
+
+    sc.present_frame = present
+    ws.wm._pf_for = None
+    real = ws.wm._room
+    for _ in range(6):
+        _frame(ws, drv, cf)
+    before = _glass(ws)
+    if room != "always":
+        ws.wm._room = lambda s, rect: False
+    ws.toggle_popover("control")
+    for _ in range(4):
+        _frame(ws, drv, cf)
+    assert _glass(ws) != before
+    ws.wm._room = real if room != "never" else ws.wm._room
+    ws.popover_touch()                  # its cursor moved
+    for _ in range(4):
+        _frame(ws, drv, cf)
+    ws.toggle_popover("control")
+    for _ in range(6):
+        _frame(ws, drv, cf)
+    left = sum(a != b for a, b in zip(_glass(ws), before))
+    assert not left, "%d bytes of the glass are still the control center's" % left

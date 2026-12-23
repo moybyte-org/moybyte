@@ -56,13 +56,19 @@ class WindowOverlays:
     def popover_changed(self):
         """The popover opened, moved its cursor or closed. Riding: owe its
         rect to every retained buffer -- a paint while it is open, the
-        snapshot put back once it is closed. Otherwise the frame repaints."""
+        snapshot put back once it is closed. Otherwise the frame repaints,
+        as it does after a popover that did not ride: whole frames painted
+        it, and no snapshot holds what is under it."""
+        m = self.ws.sysmenu
+        if self._pop_up and self._pop_cur is None:
+            self._desk_whole()
+            self.ws.mark_dirty()
+        self._pop_up = m.open
         if not self._pop_rides():
             self._icon_tile = self.ws.bar_layer.tile_on()
             self.ws.mark_dirty()
             return
         self._pop_seq += 1
-        m = self.ws.sysmenu
         n = self._pop_n()
         self._pop_icons(n)
         self._pop_face_ok = False
