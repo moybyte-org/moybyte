@@ -57,6 +57,9 @@
 //                   whether a root's store reads folder `rel` back, one a
 //                   sweep walks (moy_sync.local_folder)
 //   song(rel)       a files store's song (moy_sync.local_song)
+//   big(root id, rel, size)
+//                   whether the file there stays in the storage while the
+//                   console runs (moy_sync.local_big)
 //   plain(name)     a name an install may write (cart_index.plain_name)
 //   record, stage   the names of Get Carts' record and of the folder an
 //                   install is built in, beside the carts store
@@ -86,9 +89,9 @@ export function toBase64(bytes) {
 // One bundle value as what a file holds: a string for text, the bytes of a
 // `{b: base64}` value, raw bytes as they are (`readAll`'s form for a file that
 // is not text -- an installed cart's module or game data), or null for a
-// value that is none of those.
+// value that is none of those. A big file is itself, a File of the storage.
 export function fileData(v) {
-    if (typeof v === "string") return v;
+    if (typeof v === "string" || v instanceof Blob) return v;
     if (v instanceof Uint8Array) return v;
     if (v && typeof v.b === "string") return fromBase64(v.b);
     return null;
@@ -272,8 +275,19 @@ function idbGet(db, path) {
     return idbReq(db.transaction(IDB_STORE, "readonly").objectStore(IDB_STORE).get(path));
 }
 
+// A change is made once its transaction is: a full storage refuses it there,
+// after the request it was asked by succeeded.
+function idbDone(tx) {
+    return new Promise((ok, no) => {
+        tx.oncomplete = () => ok();
+        tx.onabort = tx.onerror = () => no(tx.error);
+    });
+}
+
 function idbPut(db, row) {
-    return idbReq(db.transaction(IDB_STORE, "readwrite").objectStore(IDB_STORE).put(row));
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).put(row);
+    return idbDone(tx);
 }
 
 function idbFile(db, path, name) {
@@ -299,13 +313,23 @@ function idbFile(db, path, name) {
                 },
             };
         },
+        async move(dir, to) {
+            const tx = db.transaction(IDB_STORE, "readwrite"), os = tx.objectStore(IDB_STORE);
+            const done = idbDone(tx);
+            const r = await idbReq(os.get(path));
+            if (!r || r.kind !== "file") throw idbErr("NotFoundError");
+            r.path = dir.at(to);
+            os.put(r);
+            os.delete(path);
+            await done;
+        },
     };
 }
 
 function idbDir(db, path, name) {
     const at = (n) => (path ? path + "/" : "") + n;
     return {
-        kind: "directory", name,
+        kind: "directory", name, at,
         async getDirectoryHandle(n, o) {
             const r = await idbGet(db, at(n));
             if (r && r.kind !== "dir") throw idbErr("TypeMismatchError");
@@ -324,6 +348,11 @@ function idbDir(db, path, name) {
             }
             return idbFile(db, at(n), n);
         },
+        // A Blob kept as one, which OPFS has no call for: its row is listed,
+        // sized and read at an offset with its bytes left in the storage.
+        async keep(n, blob) {
+            await idbPut(db, { path: at(n), kind: "file", data: blob, mtime: Date.now() });
+        },
         async removeEntry(n, o) {
             const p = at(n), r = await idbGet(db, p);
             if (!r) throw idbErr("NotFoundError");
@@ -335,7 +364,7 @@ function idbDir(db, path, name) {
                 os.delete(under);
             }
             os.delete(p);
-            await new Promise((ok, no) => { tx.oncomplete = ok; tx.onerror = () => no(tx.error); });
+            await idbDone(tx);
         },
         async *entries() {
             for (const r of await idbChildren(db, path)) {
@@ -520,10 +549,12 @@ async function applyOne(store, op) {
 }
 
 // Every syncable file in the local store as {rel: text, or its bytes when it
-// is not UTF-8}: what a site-mode boot writes into the VFS before the VM
-// decides what of the served bundle to add.
+// is not UTF-8, or for a big one its File}: what a site-mode boot writes into
+// the VFS before the VM decides what of the served bundle to add. Only a
+// file's size is asked of a big one.
 export async function readAll(store) {
     const out = {};
+    if (store.root.songs) await dropPoured(store);
     if (store.root.top) {
         // A write a reload interrupted is finished or discarded first, in
         // each folder a named file sits in.
@@ -559,7 +590,7 @@ function asValue(bytes) {
 
 // Each file of root `rootId`'s store under `dir` the VM's rules keep: a
 // folder `rules.folder` reads, a file `rules.path` keeps (the journal comes
-// BACK too), none `leave` names.
+// BACK too) or a big one, none `leave` names.
 async function walk(rootId, dir, prefix, out, leave) {
     const entries = [];
     for await (const [name, handle] of dir.entries()) entries.push([name, handle]);
@@ -570,8 +601,10 @@ async function walk(rootId, dir, prefix, out, leave) {
             if (rules.folder(rootId, rel)) await walk(rootId, handle, rel, out, leave);
             continue;
         }
-        if ((leave && leave(rel)) || !partsIn(rootId, rel)) continue;
-        out[rel] = asValue(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+        if (leave && leave(rel)) continue;
+        const f = await handle.getFile();
+        if (rules.big(rootId, rel, f.size)) out[rel] = f;
+        else if (partsIn(rootId, rel)) out[rel] = asValue(new Uint8Array(await f.arrayBuffer()));
     }
 }
 
@@ -602,29 +635,84 @@ export async function songFile(store, name) {
     } catch (e) { return null; }
 }
 
-// A dropped song kept: its name, or null for one that is not a song.
-export async function keepSong(store, name, bytes) {
-    const base = String(name).slice(String(name).lastIndexOf("/") + 1);
-    if (!rules.song(store.root.songs + "/" + base)) return null;
-    await writeText(store, [store.root.songs, base], bytes);
-    return base;
+// A FILE HANDED OVER BY ITS BYTES, a Blob of any size: one dropped on the page,
+// or one the console wrote that no batch carries. It is poured into a file of
+// its own beside the stores, PIECE bytes at a time (`said(done)` after each),
+// so it is never whole in memory; what comes back puts it at `rel`, over
+// what was there, and answers the File it is there. So a reload, a browser
+// with no room left or a file that cannot be read leaves the store as it
+// was. Null where the store keeps no file at `rel`.
+const POURED = "poured", PIECE = 4194304;
+
+export async function keepFile(store, rel, blob, said) {
+    if (!partsIn(store.root.id, rel)) return null;
+    const [dir, name] = await pouredAt(store);
+    try {
+        if (dir.keep) await dir.keep(name, blob);
+        else {
+            const h = await (await dir.getFileHandle(name, { create: true })).createSyncAccessHandle();
+            try {
+                for (let at = 0; at < blob.size; at += PIECE) {
+                    const b = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer());
+                    const n = b.length;
+                    if (h.write(b, { at }) !== n) throw idbErr("QuotaExceededError");
+                    if (said) said(at + n);
+                    // given back now, not at a collection a few hundred MB on
+                    if (b.buffer.transfer) b.buffer.transfer(0);
+                }
+                await h.flush();
+            } finally { await h.close(); }
+        }
+        const fh = await dir.getFileHandle(name);
+        return async () => (await moveFile(store, fh, rel)).file;
+    } catch (e) {
+        try { await dir.removeEntry(name); } catch (e2) { /* the next start's */ }
+        throw e;
+    }
 }
 
-// A file's bytes kept at `rel` of the store: one dropped on the page, where
-// the VM placed it (web_boot.drop_file_json), or one the console wrote that no
-// batch carries. False where the store keeps no file there.
-export async function keepFile(store, rel, bytes) {
-    const parts = partsIn(store.root.id, rel);
-    if (!parts) return false;
-    await writeText(store, parts, bytes);
-    return true;
+// The folder files are poured into, and a name there no other has.
+async function pouredAt(store) {
+    return [await store.dir.getDirectoryHandle(POURED, { create: true }),
+            Date.now() + "-" + Math.random()];
 }
 
-// One file of a cart store removed; one already gone is no error.
+// What a reload left half poured. One another tab is pouring is locked by it.
+async function dropPoured(store) {
+    const [dir] = await pouredAt(store);
+    const files = [];
+    for await (const [name, fh] of dir.entries()) files.push([name, fh]);
+    for (const [name, fh] of files) {
+        try {
+            if (!dir.keep) await (await fh.createSyncAccessHandle()).close();
+            await dir.removeEntry(name);
+        } catch (e) { /* in use */ }
+    }
+}
+
+// The file at `from`, a path or the handle a park gave, moved to `to`, over
+// what is there, or parked out of every path's way when `to` is null:
+// {file, at}, the File it is now and what names it. A File dies with its path,
+// so whoever reads one takes the new one.
+export async function moveFile(store, from, to) {
+    let fh = from;
+    if (typeof from === "string") {
+        const [dir, name] = await namedAt(store, from, false);
+        fh = await dir.getFileHandle(name);
+    }
+    const [dir, name] = to === null ? await pouredAt(store) : await namedAt(store, to, true);
+    await fh.move(dir, name);
+    const got = await dir.getFileHandle(name);
+    return { file: await got.getFile(), at: to === null ? got : to };
+}
+
+// One file of a store removed, or one parked; one already gone is no error.
 export async function removeFile(store, rel) {
-    const parts = partsIn(store.root.id, rel);
-    if (!parts) return;
-    try { await removeAt(store, parts, false); } catch (e) { /* already gone */ }
+    try {
+        if (typeof rel !== "string")
+            await (await store.dir.getDirectoryHandle(POURED)).removeEntry(rel.name);
+        else if (partsIn(store.root.id, rel)) await removeAt(store, rel.split("/"), false);
+    } catch (e) { /* already gone */ }
 }
 
 // First visit: adopt the served carts.json as the local baseline.

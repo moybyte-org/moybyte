@@ -62,6 +62,10 @@ int moy_fs_exists(const char *path);
 int moy_fs_stat(const char *path, moy_vol_stat_t *st);
 int moy_fs_mkdir(const char *path);
 int moy_fs_remove(const char *path);
+// `src` copied to `dst` with none of its bytes read, where the medium can: 0,
+// or -1 and the caller copies them. Weak: the browser's build defines it
+// (native/moy_wasm_web, a big file of the browser's storage), no board does.
+int moy_fs_clone(const char *src, const char *dst);
 // os.rename: `dst` must not exist (EEXIST where it does, as on FAT); EXDEV
 // across volumes.
 int moy_fs_rename(const char *src, const char *dst);

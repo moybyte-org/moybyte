@@ -28,7 +28,7 @@ try:
 except ImportError:  # pragma: no cover - host package lane
     from runtime.net_binding import encode_batch
 from moy_store_base import store_path, FILE_KIND_DIRS
-from moy_sync import (BATCH_BUDGET, BINARY_FILES, BINARY_PART, BINARY_SUFFIXES,
+from moy_sync import (BATCH_BUDGET, BIG, BINARY_FILES, BINARY_PART, BINARY_SUFFIXES,
                       CARTS_ROOT, CARTS_ROOT_ID, FILES_ROOT_ID, PART_MAX, PROTOCOL_V,
                       WALK_DEPTH, _skip, file_folders, root_by_id)
 
@@ -252,7 +252,8 @@ class StoreWatcher:
     of record: a browser that keeps its own files writes one into its store
     by its bytes. Its path is then in `kept` once it is new or has changed,
     for the page to take (`take_kept`), and its deletion is an op as any
-    file's.
+    file's. A big one (moy_sync.BIG) is named so whatever it holds, never
+    read here, and its rename, move and deletion are the page's to follow.
     """
 
     def __init__(self, root, listdir=None, isdir=None, read=None,
@@ -297,10 +298,12 @@ class StoreWatcher:
         self._hot = ()
         self._newest = None
         for rel, size, mtime in self._walk():
-            self._snap[rel] = (size, mtime, self._crc_of(rel))
+            self._snap[rel] = (size, mtime, self._crc_of(rel, size))
 
-    def _crc_of(self, rel):
-        """The crc of `rel`'s payload, or None for one the wire cannot carry."""
+    def _crc_of(self, rel, size):
+        """The crc of `rel`'s payload, or None for one no batch carries."""
+        if self.keeps and size >= BIG:
+            return None
         text = self._read(store_path(self.root, rel))
         return None if text is None else _crc(text)
 
@@ -320,7 +323,7 @@ class StoreWatcher:
             if rel.startswith(prefix):
                 del self._snap[rel]
         for rel, size, mtime in self._walk_dir(store_path(self.root, unit), unit, 0):
-            self._snap[rel] = (size, mtime, self._crc_of(rel))
+            self._snap[rel] = (size, mtime, self._crc_of(rel, size))
 
     # -- change detection ----------------------------------------------------
 
@@ -361,7 +364,7 @@ class StoreWatcher:
             self._sweep_known += 1
             if old[0] == size and old[1] == mtime and rel not in self._sweep_hot:
                 return                        # the fast path: nothing moved
-        c = self._crc_of(rel)
+        c = self._crc_of(rel, size)
         if c is None:                         # unreadable, or binary: not synced
             self._snap[rel] = (size, mtime, None)
             if self.keeps:
@@ -389,7 +392,7 @@ class StoreWatcher:
                 continue
             gone = self._snap.pop(rel)
             self._pending.pop(rel, None)
-            if gone[2] is None and not self.keeps:
+            if gone[2] is None and (not self.keeps or gone[0] >= BIG):
                 continue                      # never crossed: nothing to delete
             unit = self._unit(rel)
             if unit is not None and unit not in units:

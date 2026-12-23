@@ -37,7 +37,7 @@
 //   {t:"kept", state}    the page's answer to {t:"keep"}: "granted" | "denied"
 //   {t:"carts"}          list the cart folders (the export picker)
 //   {t:"export", cart}   zip one cart out of the VFS
-//   {t:"import", name, buf}  a dropped file into the store: an MP3 (Music), a .moy zip, a
+//   {t:"import", name, file}  a dropped File into the store: an MP3 (Music), a .moy zip, a
 //                        PICO-8 .p8 / .p8.png, which is CONVERTED first (#194), or
 //                        any other file, into its shared folder (a ROM into Roms)
 //   {t:"edit", cart, tab}  open a cart in the Editor (the import report's
@@ -586,6 +586,23 @@ export function installCartEngine(M) {
         }
         return out;
     }
+    // The table's `read`, a long one made in pieces, so a game's file is in the
+    // page once, in the cart's memory, and never whole in the VM's beside it.
+    function pieced(table) {
+        const read = table.read;
+        if (read) table.read = (name, n, at, dst, len) => {
+            let got = 0;
+            do {
+                const k = len > WINDOW ? Math.min(WINDOW, len - got) : len;
+                const r = read(name, n, at + got, dst + got, k);
+                if (r <= 0) return got || r;
+                got += r;
+                if (r < k) break;
+            } while (got < len);
+            return got;
+        };
+        return table;
+    }
     M.moyEngine = {
         // Compile and instantiate the cart (the session's load, which the host
         // half has already checked against SPEC.md 16's shape). "" when it
@@ -607,7 +624,7 @@ export function installCartEngine(M) {
                 // first malloc.
                 const module = new WebAssembly.Module(bytes);
                 if (!imports) {
-                    imports = { moy: adapters(C.natives) };
+                    imports = { moy: pieced(adapters(C.natives)) };
                     if (C.appNatives) imports["moybyte.app"] = adapters(C.appNatives);
                     for (let i = 0; C.extModule && C.extModule(i); i++)
                         imports[cstr(C.extModule(i))] = adapters((cp) => C.extNatives(i, cp));
@@ -811,6 +828,161 @@ export function installCommandEngine(M) {
     };
 }
 
+// THE BIG FILES. A person's file of moy_sync.BIG or more (a ROM, a disc, a
+// recording, a long text) stays in the browser's storage while the console
+// runs: the VFS holds a node with its name, size and date and none of its
+// bytes, and a read takes them from the storage at the place it asks for. The
+// node is MEMFS's own with its `read` turned to the store's File
+// (FileReaderSync: the VM cannot wait, and a File is read by any number of
+// tabs at once, OPFS's and IndexedDB's alike, where a sync access handle is
+// made asynchronously and is one tab's), so a listing, a stat, a rename, a move
+// and a delete are the VFS's as any file's.
+//
+//   A READ goes through one WINDOW a file holds while it is open: a disc read
+//     by the sector asks the storage once every WINDOW bytes. One as long as
+//     the window goes straight to who asked.
+//   A WRITE makes the node an ordinary memory file again: emptied first, as
+//     every whole-file write does, without reading it, else read whole
+//     (WARM_MAX at most: EFBIG). The sweep names it changed and it goes back
+//     to the storage (keepOne).
+//   A COPY (moy_fs_clone: Files' Duplicate, the shell's cp) is a node over the
+//     same File until the pump has copied it in the storage.
+//   THE PLACES. `held` has each node's place in the store; the pump (bigPump)
+//     follows a node the VFS moved or let go, before the sweep's batch goes
+//     out. A File dies with its path, so a move gives the node the new one
+//     with the frame loop held (still), and a file still open is deleted once
+//     it is closed.
+const WINDOW = 262144, WARM_MAX = 33554432;
+const E_FBIG = 22, E_IO = 29;             // emscripten's errno values
+
+function bigFiles(FS, vfs) {
+    // node -> its place in the store: a path, a parked file's handle, or null
+    // for a copy the store has yet to make
+    const held = new Map();
+    const empty = new Uint8Array(0);
+    let own = null;                      // MEMFS's ops for a file
+    const node = (path) => {
+        try { return FS.lookupPath(path).node; } catch (e) { return null; }
+    };
+    const bytes = (file, at, n) => {
+        try {
+            const b = new Uint8Array(new FileReaderSync().readAsArrayBuffer(file.slice(at, at + n)));
+            if (b.length === n) return b;
+        } catch (e) { console.log("[moy] files: " + file.name + " not read -- " + e); }
+        throw new FS.ErrnoError(E_IO);
+    };
+    const warm = (n, whole) => {
+        if (whole && n.usedBytes > WARM_MAX) throw new FS.ErrnoError(E_FBIG);
+        n.contents = whole ? bytes(n.file, 0, n.usedBytes) : empty;
+        if (!whole) n.usedBytes = 0;
+        n.file = n.win = null;
+        n.node_ops = own.node;
+        n.stream_ops = own.stream;
+    };
+    const ops = () => ({
+        node: Object.assign({}, own.node, {
+            setattr(n, a) {
+                if (n.file && a.size !== undefined) warm(n, a.size > 0);
+                own.node.setattr(n, a);
+            },
+        }),
+        // An open stream keeps the ops it opened with, so each asks the node.
+        stream: Object.assign({}, own.stream, {
+            read(st, buf, off, len, pos) {
+                const n = st.node;
+                if (!n.file) return own.stream.read(st, buf, off, len, pos);
+                const end = Math.min(pos + len, n.usedBytes);
+                let at = pos;
+                while (at < end) {
+                    if (end - at >= WINDOW) {
+                        buf.set(bytes(n.file, at, WINDOW), off + at - pos);
+                        at += WINDOW;
+                        continue;
+                    }
+                    let w = n.win;
+                    if (!w || at < w.at || at >= w.at + w.b.length) {
+                        const from = at - at % 65536;
+                        w = n.win = { at: from, b: bytes(n.file, from,
+                                                         Math.min(WINDOW, n.usedBytes - from)) };
+                    }
+                    const k = Math.min(end, w.at + w.b.length) - at;
+                    buf.set(w.b.subarray(at - w.at, at - w.at + k), off + at - pos);
+                    at += k;
+                }
+                return Math.max(0, end - pos);
+            },
+            write(st, ...a) {
+                if (st.node.file) warm(st.node, true);
+                return own.stream.write(st, ...a);
+            },
+            mmap(st, ...a) {
+                if (st.node.file) warm(st.node, true);
+                return own.stream.mmap(st, ...a);
+            },
+            close(st) { st.node.win = null; },
+        }),
+    });
+    let mine = null;
+    const big = {
+        held, node: (rel) => node(vfs + "/" + rel),
+        // `n`'s bytes left to `file`, which the store has at `rel`.
+        leave(n, rel, file) {
+            if (!own) {
+                own = { node: n.node_ops, stream: n.stream_ops };
+                mine = ops();
+            }
+            n.contents = empty;
+            n.usedBytes = file.size;
+            n.mtime = n.ctime = file.lastModified;
+            n.file = file;
+            n.win = null;
+            n.node_ops = mine.node;
+            n.stream_ops = mine.stream;
+            held.set(n, rel);
+        },
+        // `file` at `rel` of the VFS and of the store.
+        put(rel, file) {
+            const path = vfs + "/" + rel;
+            mkdirs(dirOf(path));
+            FS.writeFile(path, empty);
+            big.leave(node(path), rel, file);
+        },
+        // Where the VFS has `n`: its path under the root, null once it is
+        // gone, "" anywhere else.
+        at(n) {
+            const top = node(vfs);
+            let rel = "";
+            for (; n !== top; n = n.parent) {
+                if (n.parent === n) return "";
+                if (n.parent.contents[n.name] !== n) return null;
+                rel = rel ? n.name + "/" + rel : n.name;
+            }
+            return rel;
+        },
+        open: (n) => FS.streams.some((st) => st && st.node === n),
+        warm(n) { if (n.file) warm(n, true); },
+        // A copy of the big file at `from`, or false for any other.
+        clone(from, to) {
+            const src = node(from);
+            if (!src || !src.file || node(to) === src) return false;
+            try { FS.writeFile(to, empty); } catch (e) { return false; }
+            const n = node(to);
+            if (!big.at(n)) return false;       // not among the files: bytes
+            big.leave(n, null, src.file);
+            return true;
+        },
+        // Every node out of the VFS, and back (siteDoor).
+        away() {
+            const out = [...held].map(([n, rel]) => [rel, n.file]);
+            for (const [rel] of out) FS.unlink(vfs + "/" + rel);
+            held.clear();
+            return out;
+        },
+        back(files) { for (const [rel, file] of files) big.put(rel, file); },
+    };
+    return big;
+}
+
 function mkdirs(p) {
     let cur = "";
     for (const part of p.split("/")) {
@@ -837,6 +1009,8 @@ let installRecord = null;
 // the page's channel's within it (moy_store.channelNav), set by init before
 // anything is seeded.
 let opfsNav = navigator;
+// The files root's big files (bigFiles), in a page that keeps its own.
+let bigs = null;
 // The roots initStore seeded, which web_boot builds its watchers over.
 let seededRoots = null;
 
@@ -851,6 +1025,7 @@ function writeStore(root, files) {
     for (const rel in files) {
         const data = store.fileData(files[rel]);   // text, or a cover's bytes
         if (data === null) continue;
+        if (data instanceof Blob) { bigs.put(rel, data); continue; }
         const full = root + "/" + rel;
         mkdirs(full.slice(0, full.lastIndexOf("/")));
         mp.FS.writeFile(full, data);
@@ -949,6 +1124,10 @@ async function seedRoot(root, data, site) {
 // order -- each cart's manifest last, so a reload part-way is seeded again.
 // "seed" (a first visit) vs "load" is the evidence the E2E reads back.
 async function seedLocal(root, s, data) {
+    if (root.songs) {
+        bigs = bigFiles(mp.FS, root.vfs);
+        mp._module.moyClone = bigs.clone;
+    }
     writeStore(root.vfs, await store.readAll(s));
     writeStore(VFS.seed, data);
     mp.runPython("import moy_sync, moy_seed, json\n_moy_seeded = json.dumps(moy_sync.seed_store("
@@ -981,6 +1160,7 @@ function bindStore() {
         path: (id, rel, dc) => sync.local_segs(id, rel, dc),
         folder: (id, rel) => sync.local_folder(id, rel),
         song: (rel) => sync.local_song(rel),
+        big: (id, rel, size) => sync.local_big(id, rel, size),
         plain: (name) => ci.plain_name(name),
         record: installRecord,
         stage: ci.STAGE_DIR,
@@ -1038,13 +1218,23 @@ async function initStore(fetched) {
     }
 }
 
+// moy_sync's rules for a big file of the files root: whether one stays in the
+// storage, and where the store keeps it.
+function isBig(rel, size) { return mp.pyimport("moy_sync").local_big("files", rel, size); }
+function mayPlace(rel) { return mp.pyimport("moy_sync").local_segs("files", rel) > 0; }
+
 // The store's format door (moy_sync.site_door: moy_seed's steps, the backup
 // export first), run once every root is in the VFS and before the console
 // boots; each file it wrote goes into its root's store of record, in the
 // order written, so a reload part-way steps again from where the store is.
+// The big files are out of the VFS meanwhile: they never left the storage, so
+// no step touches them and the export need not hold them.
 async function siteDoor() {
-    mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
-                 + JSON.stringify(VFS.carts) + "))\n");
+    const away = bigs ? bigs.away() : [];
+    try {
+        mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
+                     + JSON.stringify(VFS.carts) + "))\n");
+    } finally { if (bigs) bigs.back(away); }
     const wrote = JSON.parse(mp.globals.get("_moy_door"));
     mp.runPython("del _moy_door");
     for (const [id, rel] of wrote) {
@@ -1167,40 +1357,69 @@ function exportZip(cart) {
 
 // A dropped song into this browser's music folder, where Music finds it; a
 // board-served page's songs are the board's own.
-async function importSong(name, buf) {
+async function importSong(name, file) {
     if (mode === "board") throw new Error("songs play from the console's own music folder");
     const s = opfsStores.files;
     if (!s) throw new Error("this browser keeps no songs");
-    const kept = await opfsSerial(() => store.keepSong(s, name, new Uint8Array(buf)));
-    if (!kept) throw new Error("not a song: " + name);
+    const base = String(name).slice(String(name).lastIndexOf("/") + 1);
+    const land = await pour(s, s.root.songs + "/" + base, base, file);
+    await opfsSerial(land);
     await mediaList(siteSongs);
-    return "added " + kept + " to your music";
+    return "added " + base + " to your music";
 }
 
 // A user file into its shared folder, as the VM names it (web_boot.drop_file_json):
-// kept in the files store, which the sweep cannot carry a binary file to, and
-// written into the VFS, so the console has it now. A page a board serves
-// keeps no files of its own.
-async function importFile(name, buf) {
+// kept in the files store, and in the VFS, so the console has it now: a big
+// one's name there, a small one's bytes. A page a board serves keeps no files
+// of its own.
+async function importFile(name, file) {
     if (mode === "board") throw new Error("a file goes onto the console from the console");
     if (!dropFile) throw new Error("this console cannot import files yet");
     const s = opfsStores.files;
     if (!s) throw new Error("this browser keeps no files");
     const t = JSON.parse(dropFile(String(name || "")));
     if (t.error) throw new Error(t.error);
-    const bytes = new Uint8Array(buf);
-    const kept = await opfsSerial(() => store.keepFile(s, t.folder + "/" + t.name, bytes));
-    if (!kept) throw new Error("a file cannot be named " + t.name);
-    mkdirs(dirOf(t.path));
-    mp.FS.writeFile(t.path, bytes);
+    const rel = t.folder + "/" + t.name;
+    const land = await pour(s, rel, t.name, file);
+    await opfsSerial(() => still(async () => {
+        await clearPlace(s, rel);
+        const f = await land();
+        writeStore(s.root.vfs, { [rel]: isBig(rel, f.size) ? f : new Uint8Array(await f.arrayBuffer()) });
+    }));
     return "added " + t.name + " to " + t.folder;
+}
+
+// A dropped file's bytes into the store, the console running on and saying how
+// far it is; the step that puts it in its place. One the browser has no room
+// for leaves nothing behind: refused by the browser's own estimate before a
+// byte is copied, or by its storage on the way.
+async function pour(s, rel, name, file) {
+    const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+    const full = (left) => new Error("no room in this browser for " + name + " (" + mb(file.size)
+                                     + (left === undefined ? ")" : ", " + mb(left) + " left)"));
+    let est = null;
+    try { est = await navigator.storage.estimate(); } catch (e) { /* none on plain http */ }
+    if (est && est.quota && est.quota - est.usage < file.size)
+        throw full(Math.max(0, est.quota - est.usage));
+    let at = 0;
+    const said = (done) => {
+        const now = performance.now();
+        if (now - at < P8_BEAT_MS / 2) return;
+        at = now;
+        p8Say("Adding " + name, Math.floor(100 * done / file.size) + "% of " + mb(file.size), P8_SAY_MS);
+    };
+    let land;
+    try { land = await store.keepFile(s, rel, file, said); }
+    catch (e) { throw e && e.name === "QuotaExceededError" ? full() : e; }
+    if (!land) throw new Error("a file cannot be named " + name);
+    return land;
 }
 
 // Which importer a dropped file goes to: the VM's call, from its name and
 // its first bytes (web_boot.drop_kind).
-function dropped(name, buf) {
+async function dropped(name, file) {
     if (!dropKind) throw new Error("this console cannot import yet");
-    const head = buf ? new Uint8Array(buf, 0, Math.min(8, buf.byteLength)) : [];
+    const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
     return dropKind(String(name || ""), JSON.stringify(Array.from(head)));
 }
 
@@ -2995,34 +3214,128 @@ async function pumpLocal(body) {
 }
 
 // The files the sweep found changed that no batch carries (a ROM moved or
-// renamed in Files, a recording), written into their store by their bytes,
-// before the batch that takes the old name out. One the browser has no room
-// for is said once and stays in this tab.
+// renamed in Files, a recording, whatever is big), written into their store by
+// their bytes, before the batch that takes the old name out. A big one then
+// leaves the VFS its name alone, once nothing has it open. One the browser has
+// no room for is said once and stays in this tab.
+const keptLate = new Set();              // the big ones open or changed meanwhile
 function keptPump() {
     let doc = "";
     try { doc = syncKept(); }
     catch (e) { console.log("[moy] persist: " + e); return; }
-    if (!doc) return;
-    const by = JSON.parse(doc);
-    for (const id in by) for (const rel of by[id]) opfsSerial(() => keepOne(id, rel));
+    const files = doc ? JSON.parse(doc).files || [] : [];
+    for (const rel of new Set([...files, ...keptLate])) opfsSerial(() => keepOne(rel));
+    keptLate.clear();
 }
 
-async function keepOne(id, rel) {
-    const s = opfsStores[id];
+async function keepOne(rel) {
+    const s = opfsStores.files;
     if (!s) return;
     const t0 = performance.now();
-    let data;
-    try { data = mp.FS.readFile(store.rootById(id).vfs + "/" + rel); }
-    catch (e) { return; }                // gone again: the next sweep's
+    const n = bigs.node(rel);
+    if (!n) {                            // gone again: a big one's older copy goes
+        if (!placed(rel)) await store.removeFile(s, rel);
+        return;
+    }
+    if (n.file) return;                  // the storage has it: bigPump's
+    const size = n.usedBytes, big = isBig(rel, size), was = n.mtime;
+    if (big && bigs.open(n)) { keptLate.add(rel); return; }
     try {
-        if (!await store.keepFile(s, rel, data)) return;
+        const land = await store.keepFile(s, rel, new Blob([n.contents.subarray(0, size)]));
+        if (!land) return;
+        await still(async () => {
+            await clearPlace(s, rel);
+            const f = await land();
+            if (bigs.at(n) !== rel) {
+                if (!bigs.node(rel)) await store.removeFile(s, rel);
+            } else if (n.mtime !== was || n.usedBytes !== size) keptLate.add(rel);
+            else if (big && !bigs.open(n)) bigs.leave(n, rel, f);
+            else if (big) keptLate.add(rel);
+        });
         persistBatches++;
-        sitePersist(id + " kept " + rel + " in " + (performance.now() - t0).toFixed(1) + "ms");
+        sitePersist("files kept " + rel + " in " + (performance.now() - t0).toFixed(1) + "ms");
     } catch (e) {
         console.log("[moy] persist: " + rel + " not kept -- " + e);
         self.postMessage({ t: "imported", ok: false,
             s: "this browser could not keep " + rel.slice(rel.lastIndexOf("/") + 1) });
     }
+}
+
+// The frame loop held over `fn`: no step runs while a File is between two
+// paths.
+let stillN = 0;
+async function still(fn) {
+    stillN++;
+    try { return await fn(); } finally { stillN--; }
+}
+
+// The big files the VFS copied, moved or let go since the last sweep, in the
+// store: the copies first, while the File each is made from is there.
+function bigPump() {
+    for (const [n, place] of bigs.held)
+        if (place === null) opfsSerial(() => bigCopied(n));
+    for (const [n, place] of bigs.held)
+        if (place !== null && bigs.at(n) !== place) opfsSerial(() => still(() => bigMoved(n)));
+}
+
+async function bigCopied(n) {
+    const s = opfsStores.files, at = bigs.at(n);
+    if (!s || bigs.held.get(n) !== null) return;
+    if (!n.file || !at || !mayPlace(at)) { bigs.held.delete(n); return; }
+    try {
+        const land = await store.keepFile(s, at, n.file);
+        await still(async () => {
+            await clearPlace(s, at);
+            const f = await land();
+            if (n.file) n.file = f;
+            bigs.held.set(n, at);        // where it went meanwhile is bigMoved's
+        });
+    } catch (e) {
+        console.log("[moy] persist: " + at + " not copied -- " + e);
+        bigs.held.delete(n);
+        if (bigs.at(n) !== null) mp.FS.unlink(mp.FS.getPath(n));
+        self.postMessage({ t: "imported", ok: false,
+            s: "this browser could not copy to " + at.slice(at.lastIndexOf("/") + 1) });
+    }
+}
+
+async function bigMoved(n) {
+    const s = opfsStores.files, place = bigs.held.get(n), at = bigs.at(n);
+    if (!s || place === undefined || place === null || at === place) return;
+    if (at === "") {                     // out of the files: that root's to keep
+        try { bigs.warm(n); } catch (e) { return; }
+    }
+    if (!n.file || at === null) {
+        // Gone, or written over: the store's copy goes, unless a file the
+        // sweep keeps stands there now.
+        if (bigs.open(n) && n.file) return;
+        bigs.held.delete(n);
+        if (typeof place !== "string" || !bigs.node(place)) await store.removeFile(s, place);
+        return;
+    }
+    if (!mayPlace(at)) return;       // a name the store does not take: it keeps the old one
+    await clearPlace(s, at);
+    const got = await store.moveFile(s, place, at);
+    n.file = got.file;
+    bigs.held.set(n, at);
+}
+
+// Whether a node's bytes stand at `rel` of the store.
+function placed(rel) {
+    for (const [n, place] of bigs.held) if (place === rel) return n;
+    return null;
+}
+
+// `rel` of the store free for other bytes: a node whose bytes stand there and
+// that the VFS has elsewhere (two files that swapped names), or that is gone and
+// still read, is parked until its own turn.
+async function clearPlace(s, rel) {
+    const n = placed(rel);
+    if (!n || bigs.at(n) === rel) return;
+    if (!n.file || (bigs.at(n) === null && !bigs.open(n))) { bigs.held.delete(n); return; }
+    const got = await store.moveFile(s, rel, null);
+    n.file = got.file;
+    bigs.held.set(n, got.at);
 }
 
 function cartsPump() {
@@ -3415,10 +3728,11 @@ function syncPump() {
         syncPoll = null;
         return;
     }
+    if (bigs) bigPump();
     let body = "";
     try { body = syncPoll(); } catch (e) { return; }
     if (LOOP) longest("sweep", performance.now() - now);
-    if (mode === "site") keptPump();
+    if (bigs) keptPump();
     if (!body) { heartbeat(now); holdsSay(now); return; }
     outstanding = true;
     syncBusy = true;
@@ -3649,6 +3963,7 @@ function expected(head, body, go) {
 let nextAt = 0, lastStep = 0, simTime = 0, wallFrom = 0;
 function loop() {
     if (!running) return;
+    if (stillN) { setTimeout(loop, 1); return; }
     const now = performance.now();
     if (nextAt && now < nextAt - 1) {
         setTimeout(loop, Math.max(0, nextAt - now));
@@ -3861,15 +4176,15 @@ self.onmessage = async (ev) => {
             }
         } else if (m.t === "import") {
             try {
-                const kind = dropped(m.name, m.buf);
+                const kind = await dropped(m.name, m.file);
                 if (kind === "song") {
-                    const s = await importSong(m.name, m.buf);
+                    const s = await importSong(m.name, m.file);
                     self.postMessage({ t: "imported", ok: true, s: s });
                 } else if (kind === "file") {
-                    const s = await importFile(m.name, m.buf);
+                    const s = await importFile(m.name, m.file);
                     self.postMessage({ t: "imported", ok: true, s: s });
                 } else if (kind === "p8") {
-                    const r = await importP8(m.name, m.buf);
+                    const r = await importP8(m.name, await m.file.arrayBuffer());
                     if (!r.ok) {
                         self.postMessage({ t: "imported", ok: false,
                             s: "could not import " + m.name, report: r.report });
@@ -3883,7 +4198,7 @@ self.onmessage = async (ev) => {
                             report: r.report, dir: r.dir });
                     }
                 } else {
-                    const r = await importZip(m.name, m.buf);
+                    const r = await importZip(m.name, await m.file.arrayBuffer());
                     self.postMessage({ t: "imported", ok: true,
                         s: "imported " + r.dir + " into your carts" });
                 }

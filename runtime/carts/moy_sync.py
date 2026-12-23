@@ -539,6 +539,20 @@ def local_folder(root_id, rel):
     return 0 < n <= WALK_DEPTH + 1
 
 
+# The size from which a person's file stays in the browser's storage while the
+# console runs (firmware/web_runner/worker.js, THE BIG FILES): the VFS holds
+# its name, size and date and reads its bytes from there, whatever the file is.
+# Smaller ones are the console's memory's.
+BIG = 64 * 1024
+
+
+def local_big(root_id, rel, size):
+    """Whether the file of `size` bytes at `rel` stays in the storage: in the
+    files root, its Trash too, whose big files take the browser's room until
+    it is emptied (a small one there goes with the tab: no sweep walks it)."""
+    return root_id == FILES_ROOT_ID and size >= BIG and local_segs(root_id, rel) > 0
+
+
 def local_song(rel):
     """Whether `rel` of a files store is a song of its music folder, which
     the browser's store keeps out of the VFS (`MUSIC`, moy_sync_song)."""
