@@ -4736,8 +4736,9 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
 
 
 # The console's side of the Trash check: a bench file in a place that holds
-# nothing on this board, there and in its Trash, so no row a key falls on is a
-# person's.
+# nothing on this board, so no row a key falls on is a person's, and a Trash of
+# the check's own, the console's put aside for it (`_zaside`): a full one lets
+# its oldest item go for each the check deletes.
 CONSOLE_TRASH = """
 import os as _zos, binascii as _zba
 def _zst(fn):
@@ -4765,9 +4766,21 @@ _zroot = __import__('moy_sync').files_root(ws.carts_root)
 _ztrash = _zroot + '/.Trash'
 def _zfree():
     for kind, d in (('downloads', 'Downloads'), ('roms', 'Roms')):
-        if not _zls(_zroot + '/' + d) and not _zls(_ztrash + '/' + kind):
-            made = [p for p in (_zroot + '/' + d, _ztrash, _ztrash + '/' + kind) if _zls(p) is None]
-            return kind, d, made
+        if not _zls(_zroot + '/' + d):
+            return kind, d, [_zroot + '/' + d] if _zls(_zroot + '/' + d) is None else []
+def _zaside():
+    if _zls(_ztrash + '_kept') is not None:
+        raise OSError(_ztrash + '_kept: a run that died left the Trash there, to be put back')
+    if _zls(_ztrash) is not None:
+        _zos.rename(_ztrash, _ztrash + '_kept')
+def _zunside():
+    def drop(p):
+        for n in _zls(p) or ():
+            drop(p + '/' + n)
+        _zrm(p)
+    drop(_ztrash)
+    if _zls(_ztrash + '_kept') is not None:
+        _zos.rename(_ztrash + '_kept', _ztrash)
 def _zmake(d, name, n):
     try:
         _zos.mkdir(_zroot + '/' + d)
@@ -4868,6 +4881,7 @@ def test_the_page_and_the_console_share_one_trash(board, tmp_path):
         board.tap(at[0], at[1], settle=1.0)
 
     on("g['_zkeep']()")                     # the paired browsers, less this one after
+    on("g['_zaside']()")
     page = None
     try:
         crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
@@ -4903,8 +4917,8 @@ def test_the_page_and_the_console_share_one_trash(board, tmp_path):
         if page is not None:
             page.close()
             _web_off(board)
-        for p in (here, there, "g['_ztrash'] + '/%s'" % kind):
-            on("g['_zrm'](%s)" % p)
+        on("g['_zrm'](%s)" % here)
+        on("g['_zunside']()")
         for p in reversed(made):
             on("g['_zrm'](%r)" % p)
         on("g['_zback']()")
