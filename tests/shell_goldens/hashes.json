@@ -550,6 +550,7 @@
   "p4_1024x600_cs2_fs1_moy_menus": {
     "pause": "082acd0a41fdbf0e3c64faab02a8d4521b7f91fb3b9cf2c9f5d3dad230e00d26",
     "pause_options": "beb5ebc2ce8a033ef49bbfe214b1e92962e647835e8b3fc243b40f8d28f5c91e",
+    "pause_rows": "d31d9b22877c4e22fc94075e50b823f92d429ce704f1e6cc2d16c306a35c4f70",
     "sysmenu": "07ca7733306e5bac404b1da811ead1616dd4b22905f14cc4e9406e60db039fa4"
   },
   "p4_1024x600_cs2_fs1_moy_night": {
@@ -1235,6 +1236,8 @@
   },
   "tdeck_320x240_fs1_moy_menus": {
     "pause": "54f70cc349201d8754b7d27c8498797ab90adf39c8f93e47d402cc31d282a603",
+    "pause_game_menu": "23dab8d81d78cbce1d614ca7e7fbf466a78c5a41ceedf31a766e5d93f1d4d2a1",
+    "pause_rows": "17349b1dd7b9be8967aed0c9b1c05e61cae47c473778ec2c4fb7bf5c0fabadb5",
     "sysmenu": "3c50608e17b0a687e71dca13baca0ef29586259d6823fb283cdbc70a1ee46c09"
   },
   "tdeck_320x240_fs1_moy_night": {

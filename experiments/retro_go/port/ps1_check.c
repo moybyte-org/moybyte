@@ -78,6 +78,31 @@ int32_t moy_players(void) {
     return 1;
 }
 
+// The save and the pause card's row (moy_rg_save.c, moy_rg_match.c): no card
+// is there to open, and one written is taken and let go.
+int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
+    (void)index, (void)label, (void)label_n;
+    return 1;
+}
+
+int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
+    (void)key, (void)key_len, (void)dst, (void)n;
+    return 0;
+}
+
+int32_t moy_write(const char *name, int32_t name_len, const void *data, int32_t n) {
+    (void)name, (void)name_len, (void)data;
+    return n;
+}
+
+void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) {
+    (void)x, (void)y, (void)w, (void)h, (void)c;
+}
+
+void moy_quit(void) {
+    exit(0);
+}
+
 void moy_blit565(const uint16_t *frame) {
     g_picture = frame;
 }
@@ -111,7 +136,7 @@ int32_t moy_snd(const int16_t *pcm, int32_t n) {
 int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *dst, int32_t n) {
     int32_t len = (int32_t)strlen(g_disc);
     if (index != 0 || len > n || strncmp(prefix, "open.", (size_t)prefix_len) != 0) {
-        return 0;
+        return -1;
     }
     memcpy(dst, g_disc, (size_t)len);
     return len;
@@ -143,6 +168,12 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, long off) {
 
 int munmap(void *addr, size_t len) {
     return (int)sys6(215, (long)addr, (long)len, 0, 0, 0, 0);
+}
+
+// The save's waits (moy_rg_save.c), whose thread is refused with the others.
+int nanosleep(const struct timespec *req, struct timespec *rem) {
+    (void)req, (void)rem;
+    return 0;
 }
 
 // newlib's simulator target opens, seeks and stats by calls the machine

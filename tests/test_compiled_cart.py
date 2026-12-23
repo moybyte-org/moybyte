@@ -367,6 +367,30 @@ def test_every_verb_of_the_header_has_a_native_body():
         assert re.search(r"^[\w ]+\*?\b%s\(" % v, body, re.M), v
 
 
+@pytest.mark.parametrize("native, sub", [(["host"], "slow.off"), (["esp32p4"], "slow.missing")])
+def test_running_slowly_names_the_switch_that_is_off(tmp_path, native, sub):
+    """A cart on the interpreter says what the person can do: its native
+    module is here and Settings' switch for it is off, or there is none."""
+    with open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json"), encoding="utf-8") as f:
+        said = json.load(f)["strings"]
+    ws = _ws(tmp_path)
+    try:
+        next(c for c in ws.carts.all if c["title"] == "Dual C")["native"] = native
+        make = ws.runtimes["wasm"]
+
+        def slow(ns, src):
+            run = make(ns, src)
+            run.interp, run.interp_cause = True, "missing"
+            return run
+
+        ws.runtimes["wasm"] = slow
+        assert _frame(ws, "Dual C")[0] == "WasmRun"
+        assert ws.notice_up[:2] == ("Running slowly", said[sub])
+        assert len(said["slow.off"]) <= len(said["slow.missing"])
+    finally:
+        ws.spine.exit()
+
+
 def test_settings_switch_runs_the_native_module_and_remembers(tmp_path):
     """On a console that does not confine a native module (the host's chip, as
     an S3's), App permissions carries the cart's switch, off; turning it on

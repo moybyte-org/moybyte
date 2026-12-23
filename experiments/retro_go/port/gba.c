@@ -23,6 +23,8 @@
 #include "moybyte/cart.h"
 #include "moy_rg.h"
 
+size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip's bytes, 0 unknown
+
 #define GW 240
 #define GH 160
 #define W 320
@@ -260,8 +262,10 @@ static void lines_settle(void) {
     claim_unlock();
 }
 
-// A wake the thread misses (it saw no line as the emulator saw it awake) is
-// the next line's, and a wake too many is one turn of this loop.
+// A wake is given once for each time the thread says it sleeps, and always
+// taken, so the mutex is never unlocked twice (which ends a host's program).
+// One missed (the thread saw no line as the emulator saw it awake) is the
+// next line's.
 static void *lines_thread(void *arg) {
     (void)arg;
     for (;;) {
@@ -270,8 +274,9 @@ static void *lines_thread(void *arg) {
             __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
         }
         __atomic_store_n(&g_asleep, 1, __ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0) {
-            pthread_mutex_lock(&g_wake);
+        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0 ||
+            !__atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
+            pthread_mutex_lock(&g_wake);        // asleep, or to take the wake that is on its way
         }
     }
     return NULL;
@@ -481,6 +486,11 @@ void init(void) {
         fprintf(stderr, "gba: %s did not load\n", g_rom);
         return;
     }
+    // The cartridge's backup memory (moy_rg.h, THE SAVE), as libretro hands
+    // it: 128 KB, of which the core's backup type says how much is the save.
+    moy_rg_save_t save = {retro_get_memory_data(RETRO_MEMORY_SAVE_RAM),
+                          (uint32_t)retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), NULL, 0, NULL};
+    moy_rg_save_open(g_rom, &save);
     struct retro_system_av_info av;
     retro_get_system_av_info(&av);
     g_snd_rate = (uint32_t)av.timing.sample_rate;
@@ -506,6 +516,7 @@ static void wait_for(float s) {
 
 void update(float dt) {
     static float due;
+    moy_rg_rows();
     if (!g_ready) {
         return;
     }
@@ -532,6 +543,8 @@ void update(float dt) {
             g_behind(true, 50, i + 1 < n);
         }
         retro_run();
+        moy_rg_save_size((uint32_t)gpsp_backup_size());
+        moy_rg_save_frame();
     }
 #ifndef __wasm__
     if (g_frame != NULL && g_sized && g_pitch == GW * sizeof *g_frame) {
@@ -564,11 +577,16 @@ void draw(void) {
         return;
     }
 #ifndef __wasm__
-    if (g_own != NULL && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
+    // A save's notice is drawn over a frame of the canvas's size: nothing
+    // draws over one the console scales.
+    int said = moy_rg_save_said();
+    if (g_own != NULL && !said && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
         return;
     }
     if (g_own != NULL) {
-        g_sized = 0;                    // this console scales none: the CPU's from here
+        if (!said) {
+            g_sized = 0;                // this console scales none: the CPU's from here
+        }
         g_frame = g_own;
         g_pitch = GW * sizeof *g_own;
         scale();
@@ -576,4 +594,5 @@ void draw(void) {
     }
 #endif
     moy_blit565(g_screen);
+    moy_rg_save_draw();
 }

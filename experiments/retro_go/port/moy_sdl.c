@@ -78,6 +78,7 @@ static uint32_t g_emu_frames;
 
 void moy_rg_frame(void) {
     g_emu_frames++;
+    moy_rg_save_frame();
 }
 
 int64_t moy_rg_clock(void) {
@@ -299,6 +300,7 @@ void init(void) {
 void update(float dt) {
     static int64_t due;
     static int asked;
+    moy_rg_rows();
     if (!asked) {
         // A ROM the library opened to host a match with (LOBBY_CELL): the
         // console's Multiplayer screen over the game this run booted.
@@ -385,6 +387,7 @@ void draw(void) {
         moy_rg_scale(g_canvas[g_on]);
     }
     moy_blit565(g_canvas[g_on]);
+    moy_rg_save_draw();
 }
 
 // Retro-Go's SDL2 target sends its log to stdout.txt and stderr.txt in the

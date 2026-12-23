@@ -18,6 +18,7 @@
 
 #include "moy_ppa.h"
 #include "moy_present.h"
+#include "moy_tasks.h"
 
 #include <string.h>
 #include "py/obj.h"
@@ -580,8 +581,6 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_rotate_obj, 13, 15, moy_ppa_r
 //   first use and released with the crisp bands; a refusal latches.
 #define RB_BAND_BYTES (40 * 1024)
 #define RB_QUEUE_LEN 8
-#define RB_TASK_PRIO 10
-#define RB_TASK_CORE 1
 
 // A job is a bounced rotate (RB_BANDS) or a copy_scale (RB_COPY_SCALE):
 // `src` copied whole into `scr` by the GDMA, then `scr` rotate-scaled by
@@ -680,7 +679,9 @@ static bool rb_task_setup(void) {
         return false;
     }
     if (s_rb_q == NULL) {
-        s_rb_q = xQueueCreate(RB_QUEUE_LEN, sizeof(rb_job_t));
+        // in PSRAM as the worker's stack is (moy_tasks.h): only tasks touch it
+        s_rb_q = xQueueCreateWithCaps(RB_QUEUE_LEN, sizeof(rb_job_t),
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         s_rb_dma_sem = xSemaphoreCreateBinary();
         // BINARY, not counting: a completion the worker was not waiting for
         // must not bank a wake-up, or a backlog of them makes every later
@@ -694,8 +695,7 @@ static bool rb_task_setup(void) {
         }
     }
     if (s_rb_task == NULL) {
-        if (xTaskCreatePinnedToCore(rb_worker, "moy_rb", 4096, NULL, RB_TASK_PRIO,
-                                    &s_rb_task, RB_TASK_CORE) != pdPASS) {
+        if (!moy_task_spawn(MOY_TASK_BOUNCE, rb_worker, NULL, &s_rb_task)) {
             s_rb_task = NULL;
             s_rb_task_dead = true;
             return false;

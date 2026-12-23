@@ -1,0 +1,30 @@
+// The cart's verbs that no build of check_gen.py's or check_lines.py's calls:
+// it is a match's run, which keeps no save and has no row on the pause card
+// (moy_rg_save.c, moy_rg_match.c).
+#include <stdlib.h>
+
+#include "moybyte/cart.h"
+
+int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
+    (void)index, (void)label, (void)label_n;
+    abort();
+}
+
+int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
+    (void)key, (void)key_len, (void)dst, (void)n;
+    abort();
+}
+
+int32_t moy_write(const char *name, int32_t name_len, const void *data, int32_t n) {
+    (void)name, (void)name_len, (void)data, (void)n;
+    abort();
+}
+
+void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) {
+    (void)x, (void)y, (void)w, (void)h, (void)c;
+    abort();
+}
+
+void moy_quit(void) {
+    abort();
+}

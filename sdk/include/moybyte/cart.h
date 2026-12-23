@@ -9,8 +9,9 @@
 //     void update(float dt) { }
 //     void draw(void) { moy_cls(1); }
 //
-// Its hooks are `init`, `update(dt)` and `draw`, and `par_item(i, arg)` where
-// it calls moy_par. Built for wasm (`__wasm__`) the verbs are moy-spec's "moy"
+// Its hooks are `init`, `update(dt)` and `draw`, `par_item(i, arg)` where
+// it calls moy_par, and `moy_menu(index)` where it puts rows of its own on
+// the pause card. Built for wasm (`__wasm__`) the verbs are moy-spec's "moy"
 // imports and the extension rows the imports of the module of their name,
 // which the manifest declares ("extensions": ["moybyte.scenes"], ...; the
 // rows are native/moycore/moycore_wasm_ext.h's). Built for a chip they are
@@ -121,12 +122,14 @@
 #define MOYBYTE_SCENES(name) __attribute__((import_module("moybyte.scenes"), import_name(#name)))
 #define MOYBYTE_IMAGES(name) __attribute__((import_module("moybyte.images"), import_name(#name)))
 #define MOYBYTE_PREFS(name) __attribute__((import_module("moybyte.prefs"), import_name(#name)))
+#define MOYBYTE_APP_ROW(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 #else
 #undef MOY_EXPORT
 #define MOY_EXPORT(name)
 #define MOYBYTE_SCENES(name)
 #define MOYBYTE_IMAGES(name)
 #define MOYBYTE_PREFS(name)
+#define MOYBYTE_APP_ROW(name)
 #endif
 
 #ifdef __cplusplus
@@ -138,6 +141,12 @@ MOY_EXPORT("_init") void init(void);
 MOY_EXPORT("_update") void update(float dt);
 MOY_EXPORT("_draw") void draw(void);
 MOY_EXPORT("_par") void par_item(int32_t i, int32_t arg);
+// A row of the game's own on the console's pause card (moybyte/app.h's
+// moybyte_menuitem), chosen: the run is given back and hears the row's index
+// before its next update. The native module's adapter calls it for the
+// console's message `moy_menu`; a wasm module reads that message itself
+// (moybyte_on, moybyte_recv).
+MOY_EXPORT("moy_menu") void moy_menu(int32_t index);
 
 #ifndef __wasm__
 // A native module's frame of another size than its screen (the OS row
@@ -199,6 +208,14 @@ int32_t game_prefs_set(const char *key, uint32_t key_n, const char *json,
                   uint32_t json_n) MOYBYTE_PREFS(set);
 // `key` gone: 0, or -8 for a key never set.
 int32_t game_prefs_clear(const char *key, uint32_t key_n) MOYBYTE_PREFS(clear);
+
+// The game's own rows on the console's pause card (moybyte.menuitem,
+// docs/moy_cart_api.md): row `index` (1 to 5), after Resume, its words
+// `label`, or with no label the row taken away. 1 where the console holds
+// the row, 0 for an index it has none for. A wasm module imports it from
+// moybyte.app, which its manifest's "extensions" then list.
+int32_t moybyte_menuitem(int32_t index, const char *label,
+                         uint32_t label_n) MOYBYTE_APP_ROW(moybyte_menuitem);
 
 #ifdef __cplusplus
 }

@@ -53,6 +53,10 @@ int32_t moy_btn(int32_t b, int32_t player) {
     return 0;
 }
 
+int32_t moy_cart_players(void) {
+    return 2;                           // a match's run, which keeps no save (check_none.c)
+}
+
 void moy_blit565(const uint16_t *frame) {
     (void)frame;
 }

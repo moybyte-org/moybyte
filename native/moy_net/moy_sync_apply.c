@@ -24,6 +24,7 @@
 
 #include "moy_sb.h"
 #include "moy_codec.h"
+#include "moy_files.h"
 #include "moy_fs.h"
 #include "moy_journal.h"
 #include "moy_json.h"
@@ -538,6 +539,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             }
         }
         memcpy(o->tree, full, strlen(full) + 1u);
+        if (o->root == MOY_SYNC_APPS) {
+            moy_files_settle(o->tree);
+        }
         rmtree(o, strlen(full), 0);
         *shelf = o->root == MOY_SYNC_CARTS;
         return 0;

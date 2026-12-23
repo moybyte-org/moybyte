@@ -68,7 +68,7 @@ OWNERS = {
 HARNESS = "a host test harness: never in an image"
 FLUSH = ("the panel flush: tests/moy_flush_harness compiles it with no board, "
          "stubbing the clock and the semaphores")
-P4 = "the P4 silicon tier (native/p4): its drivers own their DMA, locks and tasks"
+P4 = "the P4 silicon tier (native/p4): its drivers own their DMA and locks"
 
 # (glob, rule): why it stays raw.
 ALLOWED = {
@@ -82,7 +82,7 @@ ALLOWED = {
     ("p4/*", "clock"): P4,
     ("p4/*", "mutex"): P4,
     ("p4/*", "alloc"): P4,
-    ("p4/*", "task"): P4,
+    ("p4/moy_c6/*", "task"): "the C6 driver's transmit task",
     ("moy_sh/moy_sh_cmds.c", "clock"):
         "built under dash's shim, whose macros collide with the FreeRTOS headers "
         "moy_platform.h brings",

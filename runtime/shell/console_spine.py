@@ -2,6 +2,7 @@
 #   Spine                the run and exit verbs, apps, the WiFi lease
 #   Spine.load_system    read the system settings and apply them
 #   Spine.play           show the front run's cart, recording its caller
+#   Spine.end_run        the front run left by its own door: a module's to its main
 #   Spine.exit           the taskbar app's X: back toward the launcher
 #   Spine.register_app   a system app into the registry
 #   Spine.built          a registered app, built at its first ask
@@ -264,7 +265,10 @@ class Spine:
         # fits). Stamped BEFORE the push that creates the window.
         ws.wm.set_play_intent("dev" if kind == EDITOR else "play")
         if keys or not ws.wm.stack.has("desktop"):
-            ws.wm.goto("desktop")    # Stage 6e: push the Player process onto the back-stack
+            # Stage 6e: the Player process pushed onto the back-stack; on a
+            # desk its window, where it has one, comes forward and the
+            # windows over it stay (the caller's: Files).
+            ws.wm.activate("desktop")
 
     def _caller_kind(self, caller):
         """The kind a run started by `caller` records: the Editor's for the
@@ -340,6 +344,25 @@ class Spine:
         if route == ROUTE_APP and self._return_to_app(caller):
             return
         self._go_home_or_back()
+
+    def end_run(self):
+        """The front run ends by its own door: the pause card's Quit, the
+        stop card's Home, the lobby's Quit over it, the cart's `quit()`. A
+        module's run that took the place of its cart's own main
+        (cart_modules.follows: a library's pick) lands on that main, run
+        again where the module ran; any other run goes back to its caller
+        (`exit_to_caller`), as a window's X and the running set's close
+        send every run."""
+        ws = self.ws
+        import cart_modules
+        main = cart_modules.main_of(ws.run.project.cart, ws.carts.all)
+        if main is not None:
+            ws.run.player.release_world()
+            ws.pause.dismiss()
+            ws.open(main)
+            if ws.run.project.cart is main:
+                return
+        self.exit_to_caller()
 
     def _return_to_app(self, app_id):
         """Land back on registered app `app_id`'s own surface, on the row it was

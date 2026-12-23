@@ -101,5 +101,6 @@ enum {
     X("key_shared") \
     X("clock") \
     X("lobby") \
+    X("menuitem") \
 
 #endif // MOY_APP_LUA_ROWS_H

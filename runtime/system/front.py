@@ -31,7 +31,9 @@ queue the same way: a shell app asks from inside its input handler, and a
 run started there is that much deeper on the VM's stack (Files opening a
 note in Notes overflowed the T-Deck's 16 KB; from the frame's start the
 same open peaks near 10 KB). Every request runs at once while no console
-frame drains the queue (`bind`'s `frames`).
+frame drains the queue (`bind`'s `frames`). A run the kernel drives has no
+console frame (native/moy_play/moy_play.h, THE KERNEL RUN AS THE LOOP'S
+FOREGROUND), so `take` asks it for one (`bind`'s `ask`).
 
 What the console supplies: `on_screen()`, the pid of the run the user is
 in (None where they are in the shell), and `bring(pid)`, which brings
@@ -59,10 +61,12 @@ class Front:
         self.on_screen = None       # fn() -> the pid of the run on screen, or None
         self.bring = None           # fn(pid) -> True where its run is now the front
         self.due = None             # what processes asked, run at the frame's start
+        self.ask = None             # fn(): the console's frame runs next, or None
 
-    def bind(self, on_screen, bring, frames=False):
-        """The console's hooks; `frames`: its frame runs `run_due()`."""
-        self.on_screen, self.bring = on_screen, bring
+    def bind(self, on_screen, bring, frames=False, ask=None):
+        """The console's hooks; `frames`: its frame runs `run_due()`; `ask`
+        brings that frame where the kernel drives the run in front."""
+        self.on_screen, self.bring, self.ask = on_screen, bring, ask
         self.due = [] if frames else None
 
     def may(self, pid):
@@ -83,6 +87,8 @@ class Front:
             if self.due is None:
                 return then()
             self.due.append(then)
+            if self.ask is not None:
+                self.ask()
             return wait
         _notes().request(pid, summary, then)
         return wait

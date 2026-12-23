@@ -135,3 +135,6 @@ def clock(*args: Any, **kwargs: Any) -> Any:
 
 def lobby(*args: Any, **kwargs: Any) -> Any:
     """moybyte.lobby(): the row moybyte.lobby"""
+
+def menuitem(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.menuitem(index: int, label: str?): the row moybyte.menuitem"""

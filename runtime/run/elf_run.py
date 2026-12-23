@@ -907,14 +907,18 @@ class ElfGame(RunInput):
         """The game's pmem image into the console's Pmem, if it moved, as a
         wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it
         is, moved or not: the run's end, after the kernel's front may have
-        saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
+        saved what moved while it had the run (THE NATIVE GAME IN FRONT). A
+        game that left no image keeps the console's cells as they are."""
         img = self._pmem
         if img is None or not self._live:
             return False
         pmem = getattr(self._ws.run.project, "pmem", None)
         cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or (self._e.game_pmem(self.pid, img) != 1 and not whole):
+        if cell is None:
             return False
+        got = self._e.game_pmem(self.pid, img)
+        if got < 0 or (got != 1 and not whole):
+            return False        # no image of its own (it only read), or none new
         for i in range(256):
             cell(i, int(img[i]))
         return True

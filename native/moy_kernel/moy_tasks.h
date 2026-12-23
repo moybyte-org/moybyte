@@ -11,8 +11,7 @@
 //
 // Outside the table: MicroPython's own mp_task (moy_kernel.c's pinned copy of
 // the port's), the panel flush's feeder (native/moy_flush, whose harness builds
-// it with no board) and the P4 silicon tier's (native/p4), but for its USB
-// host's daemon and client (USBLIB, USBCLI: native/moy_usb/moy_usb_host.c).
+// it with no board) and the P4 C6 driver's transmit task (native/p4/moy_c6).
 
 #ifndef MOY_TASKS_H
 #define MOY_TASKS_H
@@ -125,6 +124,9 @@
 // The ESP-NOW link's service (native/moy_net/moy_link.c, THE SERVICE) runs
 // on core 0 above lwIP's task and below the WiFi driver's, its stack in
 // PSRAM: it touches no flash, and the radio copies every frame it is handed.
+// The PPA's bounce worker (native/p4/moy_ppa, P4 boards) runs on the VM's
+// core, above it, its stack in PSRAM: it queues copies and scales, touches no
+// flash, and lives from the first frame that needs it to the reboot.
 // The webhost's server (native/moy_net/moy_webhost.c, THE SERVER'S TASK) runs
 // on core 0 at the bottom, its stack in PSRAM as the saver's and a shell
 // runner's are: it reaches the store only through the store's lock and bus
@@ -137,6 +139,7 @@
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
+    X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
     X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0) \
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \

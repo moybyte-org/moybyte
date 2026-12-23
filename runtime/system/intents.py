@@ -231,6 +231,7 @@ class Grant:
         self.file = file
         self._data = data
         self._io = None           # the Intents whose store reads a file
+        self.by = None            # the process that asked for it to be opened
         self.live = True
 
     def read(self):
@@ -391,6 +392,7 @@ class Intents:
         cands, pick = self.route(g.mime)
         if not cands:
             return False
+        g.by = pid
         app = None if pick is None or choose else str(pick.get("title") or "an app")
         if g.name:
             what = "Wants to open " + g.name + (" in " + app if app else "")

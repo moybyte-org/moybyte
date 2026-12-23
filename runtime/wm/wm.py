@@ -53,6 +53,12 @@ def bezel(ws):
 _VIEWPORT_IDENTITY = (0, 0, 1)   # the degradation viewport: one canvas IS the glass
 
 
+# The overlays (`overlay_sig`'s bits) that paint over the glass around a
+# full-screen game: the system menu and a popover, ABOUT, the pause card, the
+# delete confirm, the recording mark, the Multiplayer screen, the keyboard.
+_COVERS = 64 | 128 | 512 | 1024 | 4096 | 8192 | 16384
+
+
 class FullscreenStackWM:
     """The fullscreen back-stack window manager (S3 + host). Holds a `ws` back-ref to
     the console it composites for; owns the game<->system viewport composite (#39), the
@@ -110,9 +116,11 @@ class FullscreenStackWM:
         self._pf_for = None           # ...and its present_frame probe
         self._pf_fn = None
         self._bg_fn = None
-        # the frame whose composite last drew the bands, and at what rect
-        # (`_bezel_held`)
+        # the frame whose composite last drew the bands, the first of the
+        # frames in a row that did, and at what rect (None: a card came over
+        # them) (`_bezel_held`)
         self._bands_at = -2
+        self._bands_from = 0
         self._bands_vp = None
         # a fold's kept bands (`_pad`): frames in a row that laid or kept
         # them, -1 while the composite fills them every frame; the
@@ -653,11 +661,16 @@ class FullscreenStackWM:
 
     def _bezel_held(self):
         """Whether the glass holds this play's bands and what stands in
-        them: the last frame drawn composited the game at this rect, and
-        where the fold keeps the bands, every buffer holds them (`_pad`)."""
-        return (self.ws.frame_state.frames_drawn - self._bands_at <= 1
-                and self._bands_vp == FullscreenStackWM.viewport(self)
-                and (self._bands_laid < 0 or self._bands_laid >= self.retained_n()))
+        them: the last frame drawn composited the game at this rect with
+        no card over it, and every buffer holds them, laid where the fold
+        keeps the bands and painted a frame at a time where it does not
+        (`_pad`)."""
+        drawn = self.ws.frame_state.frames_drawn
+        laid = self._bands_laid
+        if laid < 0:
+            laid = drawn - self._bands_from
+        return (drawn - self._bands_at <= 1 and laid >= self.retained_n()
+                and self._bands_vp == FullscreenStackWM.viewport(self))
 
     def _pad_takes(self, vp):
         """Whether the touch pad stands beside the full-screen game at
@@ -871,7 +884,10 @@ class FullscreenStackWM:
                 and bv[0] == ox and bv[1] == oy and bv[2] == scale)
         if not same:
             self._bands_vp = (ox, oy, scale)
+            self._bands_from = drawn
         self._bands_at = drawn
+        if self.cache_sig & _COVERS:
+            self._bands_vp = None         # what comes over this frame covers its bands
         tp = ws.tpad
         if not tp.on:
             self._bands_laid = -1
