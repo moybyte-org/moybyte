@@ -331,7 +331,7 @@ struct moy_files {
     bset_t shipped;                     // the cart folder's own, walked once
     bset_t names;                       // shipped and written, built on demand
     uint8_t walked, listed, made;
-    uint8_t writing;                    // between a write's begin and its end: no file is held
+    uint8_t writing;                    // the writes between their begin and their end: no file is held
     moy_vol_file_t *held;               // the file the last read opened
     uint32_t held_size;                 // its size, read once at its open
     char held_path[FULL];
@@ -424,29 +424,38 @@ static int join(char *out, size_t cap, const char *dir, const char *name, size_t
 // file at a time, so a row a raised stage left is its task's next stage's to
 // take; with every row taken a stage is refused.
 #define STAGES 4
+#define SETTLE_RESTS 512                // a settle's most: past the longest write's pieces
 
 static struct {
     uintptr_t who;                      // the staging task, 0 for a free row
-    uint32_t part;                      // its staging file's path, hashed
+    uint32_t part, dir;                 // its staging file's path and its folder's, hashed
 } s_staging[STAGES];
 
-static uint32_t part_hash(const char *part) {
+static uint32_t hash(const char *s, size_t n) {
     uint32_t h = 2166136261u;
-    for (; *part; part++) {
-        h = (h ^ (uint8_t)*part) * 16777619u;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ (uint8_t)s[i]) * 16777619u;
     }
     return h;
 }
 
-static int staging(const char *part) {
-    uint32_t h = part_hash(part);
+// Whether another task stages the file `part`, or with `dir` one in it.
+static int staging(const char *part, const char *dir) {
+    uint32_t h = dir != NULL ? hash(dir, strlen(dir)) : hash(part, strlen(part));
     uintptr_t me = moy_store_me();
     for (int i = 0; i < STAGES; i++) {
-        if (s_staging[i].who != 0 && s_staging[i].who != me && s_staging[i].part == h) {
+        if (s_staging[i].who != 0 && s_staging[i].who != me
+            && (dir != NULL ? s_staging[i].dir : s_staging[i].part) == h) {
             return 1;
         }
     }
     return 0;
+}
+
+void moy_files_settle(const char *dir) {
+    for (int i = 0; i < SETTLE_RESTS && staging(NULL, dir); i++) {
+        moy_store_rest();
+    }
 }
 
 static int ends(const uint8_t *s, size_t n, const char *suffix) {
@@ -457,6 +466,7 @@ static int ends(const uint8_t *s, size_t n, const char *suffix) {
 static void recover(moy_files_t *f) {
     bset_t names = { 0 }, dirs = { 0 };
     char a[FULL], b[FULL];
+    moy_files_settle(f->dir);
     if (list_dir(f->dir, &names, &dirs) != 0) {
         bset_free(&names);
         bset_free(&dirs);
@@ -470,12 +480,12 @@ static void recover(moy_files_t *f) {
             // b the staging file's name first: a write on its way ends its own.
             if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0
                 && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, PART) == 0
-                && !staging(b)
+                && !staging(b, NULL)
                 && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, "") == 0) {
                 fs_replace(a, b);
             }
         } else if (ends(e, n, PART)) {
-            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a)) {
+            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a, NULL)) {
                 fs_remove(a);
             }
         }
@@ -670,8 +680,7 @@ static int32_t answer(int err) {
     return err == MOY_ENOSPC ? MOY_FILES_NO_ROOM : MOY_FILES_FAILED;
 }
 
-int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, char *part,
-                              size_t cap) {
+static int32_t ready(moy_files_t *f, const uint8_t *path, size_t n, char *part, size_t cap) {
     char k[3 * MOY_FILES_PATH + 1];
     size_t kn = moy_files_key(path, n, k, sizeof(k));
     if (kn == 0 || join(part, cap, f->dir, k, kn, PART) != 0) {
@@ -679,11 +688,14 @@ int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, cha
     }
     forget(f);
     int rc = ensure(f);
-    if (rc != 0) {
-        return answer(rc);
-    }
-    f->writing = 1;
-    return 0;
+    return rc != 0 ? answer(rc) : 0;
+}
+
+int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, char *part,
+                              size_t cap) {
+    int32_t r = ready(f, path, n, part, cap);
+    f->writing += r == 0;
+    return r;
 }
 
 static int32_t stage(const char *part, const uint8_t *data, uint32_t len) {
@@ -750,10 +762,12 @@ int32_t moy_files_write_bytes(const char *part, const uint8_t *data, uint32_t le
             at = i;
         }
     }
-    if (at < 0 || staging(part)) {
+    if (at < 0 || staging(part, NULL)) {
         return MOY_FILES_FAILED;        // another write of the file is on its way
     }
-    s_staging[at].part = part_hash(part);
+    const char *name = strrchr(part, '/');
+    s_staging[at].part = hash(part, strlen(part));
+    s_staging[at].dir = hash(part, name != NULL ? (size_t)(name - part) : 0u);
     s_staging[at].who = me;
     int32_t got = stage(part, data, len);
     if (got == 0) {
@@ -763,8 +777,7 @@ int32_t moy_files_write_bytes(const char *part, const uint8_t *data, uint32_t le
     return got;
 }
 
-int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t wrote) {
-    f->writing = 0;
+static int32_t listed(moy_files_t *f, const uint8_t *path, size_t n, int32_t wrote) {
     if (wrote != 0) {
         return wrote;
     }
@@ -777,11 +790,16 @@ int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32
     return 0;
 }
 
+int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t wrote) {
+    f->writing -= f->writing != 0;
+    return listed(f, path, n, wrote);
+}
+
 int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
                         const uint8_t *data, uint32_t len) {
     char part[FULL];
-    int32_t r = moy_files_write_begin(f, path, n, part, sizeof(part));
-    return r != 0 ? r : moy_files_write_end(f, path, n, moy_files_write_bytes(part, data, len));
+    int32_t r = ready(f, path, n, part, sizeof(part));
+    return r != 0 ? r : listed(f, path, n, moy_files_write_bytes(part, data, len));
 }
 
 int32_t moy_files_erase(moy_files_t *f, const uint8_t *path, size_t n) {

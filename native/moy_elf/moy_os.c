@@ -1470,7 +1470,7 @@ static void gfile_body(void *arg) {
 // it: a hop readies the folder and names the staging file, the thread writes
 // it and makes it the file (its time the console's, as a here row's is), and
 // a second hop puts it in the session's list (moycore_files.h). Where the
-// thread cannot reach the file's volume the whole write is one hop. The
+// thread cannot reach the file's volume the second hop is the whole write. The
 // thread is inside a row from the first hop to the last, so a stop waits for
 // it and never deletes it with the lock held (moy_os.h, ENDING).
 typedef struct {
@@ -1489,7 +1489,12 @@ static void gwrite_begin(void *arg) {
 static void gwrite_end(void *arg) {
     gwrite_t *w = arg;
     gfile_t *c = w->c;
-    c->r = moycore_files_write_end(c->ch->files, c->name, c->n, w->wrote);
+    int32_t r = moycore_files_write_end(c->ch->files, c->name, c->n, w->wrote);
+    if (w->wrote == MOYCORE_FILES_NEEDS_VM) {
+        gfile_body(c);
+    } else {
+        c->r = r;
+    }
 }
 
 static bool game_write(moy_os_proc_t *p, gfile_t *c) {
@@ -1516,8 +1521,7 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
             p->started_us += took;
         }
         moy_os_unlock();
-        ok = w.wrote == MOYCORE_FILES_NEEDS_VM ? vm_hop(p, gfile_body, c)
-                                                : vm_hop(p, gwrite_end, &w);
+        ok = vm_hop(p, gwrite_end, &w);
     }
     moy_os_free(w.part);
     return ok;
