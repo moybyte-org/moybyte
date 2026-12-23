@@ -245,6 +245,10 @@ from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
 from crash_guard import cart_proof as _cart_proof
 from binascii import crc32 as _crc32
+try:
+    from moy_kernel import end_irqs as _end_irqs, threads as _threads
+except ImportError:             # no board: no machine.Timer, no pin, no arena
+    _end_irqs = _threads = None
 import moy_carts as _carts
 
 
@@ -259,7 +263,10 @@ _CODE_CACHE = {}
 def _free_native_code():
     """Give the esp32 port's exec arena back (#66): every native blob, which
     only a code object no one runs may hold. False where a build has no
-    reclaim (the host, a bench build)."""
+    reclaim (the host, a bench build), and while a `_thread` lives: a closed
+    cart's may be inside a blob, and the next reclaim takes them."""
+    if _threads is not None and _threads():
+        return False
     try:
         import moy_gfx
         return moy_gfx.native_code_free_all()
@@ -754,6 +761,21 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001 -- a leaving step must never raise
                 pass
 
+    def _close_irqs(self, code):
+        """End the run's own machine.Timers and pin interrupts, those of its
+        main and of the modules it brought (moy_kernel.end_irqs): the port
+        knows no runs, and their callbacks would go on in an emptied world,
+        a module's in code already let go. A `_thread` it started cannot be
+        ended from outside: it stops at the first name it no longer finds."""
+        if _end_irqs is None or not self.ns:
+            return
+        try:
+            _end_irqs(self.ns)
+            for _name, mod in (code.modules() if code is not None else ()):
+                _end_irqs(mod)
+        except Exception as exc:  # noqa: BLE001 -- teardown must not raise
+            print("Moybyte run irqs:", exc)
+
     def _close_lua(self):
         """Tear down the previous run's Lua state (#67), if any. Idempotent and
         exception-proof: a close() failure must never block the next start or
@@ -889,6 +911,7 @@ class Player(PlayerDiag):
         tp = getattr(self.ws, "tpad", None)
         if tp is not None:
             tp.release()
+        self._close_irqs(code)
         ns = self.ns
         # Was there a world to drop? The collect below and the exit diags are
         # for the heap a RUN leaves behind; go_home reaches here from the desk
@@ -1481,6 +1504,7 @@ class Player(PlayerDiag):
         self.run.view = None      # the `view(w, h)` verb is per-run (cart_quit
                                        # pattern): a cart re-declares it each start
         self._flag_put = self._xor_play_flag   # a Python run's flags; a Lua run's below
+        self._close_irqs(self.code)    # ...and its interrupts, before its world is let go
         self._close_lua()              # a re-run replaces the previous run's Lua state
         # #63 leak fix: the PREVIOUS cart is dead and moycore has let go of it
         # -- return everything on loan to it (its make_layer worlds, its run
