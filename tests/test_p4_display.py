@@ -12,6 +12,7 @@ against the stubbed `moy_dsi`/`moy_ppa` below exactly as they do on glass.
 
 import contextlib
 import ctypes
+import gc
 import importlib.util
 import sys
 import types
@@ -1028,6 +1029,7 @@ def test_the_copy_of_the_game_is_one_buffer_and_goes_back_on_demand():
     copy takes the smaller one's place, and drop_scratch (a run's end, the
     canvas's release_fold) gives it back, made again by the next."""
     with rotated() as (mod, comp, dsi, ppa, lit):
+        gc.collect()                    # an earlier test's buffers, or their end is counted here
         rows0 = len(glass_binding.rows())
         converge(comp)
         game(comp)
