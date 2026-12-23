@@ -72,7 +72,10 @@ static volatile uint32_t s_seq[MOY_EVQ_PROCS];
 static moy_sync_who_t s_who[MOY_EVQ_PROCS];
 static uint32_t s_turn;
 static volatile uint32_t s_want;    // THE VM'S WAKE's bits
+#if !defined(MOY_ON_BOARD) || defined(MOY_HAS_PSRAM)
 static uint32_t s_asked[MOY_EVQ_PROCS + 1u];    // moy_evq_asked's counts, the console's last
+#define ASKED_KEPT 1
+#endif
 static uint32_t s_id;               // the last wake id handed out (EVERY WAKE'S ID)
 static uint64_t (*s_clock)(void);   // the timers' clock, NULL: moy_now_ms (moy_evq_clock_source)
 static uint32_t s_timers;           // timers held, every queue's
@@ -287,7 +290,9 @@ int moy_evq_open(uint32_t pid, const char *app, const char *recv, uint32_t flags
     fresh->left = -1;
     copy_name(fresh->app, sizeof fresh->app, app);
     s_pid[i] = pid;
+#ifdef ASKED_KEPT
     s_asked[i] = 0;
+#endif
     s_who[i] = NULL;
     s_q[i] = fresh;
     MOY_SYNC_UNLOCK(&s_lock);
@@ -737,6 +742,7 @@ uint32_t moy_evq_live(void) {
     return n;
 }
 
+#ifdef ASKED_KEPT
 // The slot a process's wants are counted in, the console's where it has no
 // queue. Without the lock, which some of moy_evq_want's callers hold: the
 // words are read whole, and a queue closing under it miscounts one want.
@@ -747,9 +753,14 @@ static uint32_t asked_slot(uint32_t pid) {
     }
     return i;
 }
+#endif
 
 void moy_evq_want(uint32_t pid, uint32_t bits) {
+#ifdef ASKED_KEPT
     __atomic_fetch_add(&s_asked[asked_slot(pid)], 1u, __ATOMIC_RELAXED);
+#else
+    (void)pid;
+#endif
     __atomic_fetch_or(&s_want, bits, __ATOMIC_RELEASE);
 }
 
@@ -758,7 +769,12 @@ uint32_t moy_evq_wants(void) {
 }
 
 uint32_t moy_evq_asked(uint32_t pid) {
+#ifdef ASKED_KEPT
     return __atomic_load_n(&s_asked[asked_slot(pid)], __ATOMIC_RELAXED);
+#else
+    (void)pid;
+    return 0;
+#endif
 }
 
 uint32_t moy_evq_wanted(uint32_t mask) {

@@ -260,7 +260,8 @@ uint32_t moy_evq_live(void);
 void moy_evq_want(uint32_t pid, uint32_t bits);
 // How often `pid` has wanted it since its queue opened; the count of the
 // console's own wants, and of those of a process with no queue, where it has
-// none: whose a MOY_SVC_TASKS crossing was.
+// none: whose a MOY_SVC_TASKS crossing was. 0 on a board without PSRAM, which
+// plays no run to ask it of and keeps no counts.
 uint32_t moy_evq_asked(uint32_t pid);
 // What is wanted, left set (the loop's question).
 uint32_t moy_evq_wants(void);
