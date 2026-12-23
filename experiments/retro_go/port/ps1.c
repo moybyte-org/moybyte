@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Its memory hooks and parts of its environment are from pcsx-esp32's
+// main/pcsx_map.c and main/pcsx_frontend.c, Copyright (C) 2026 Midworld Kim.
+//
 // The PlayStation module: PCSX ReARMed as midworld/pcsx-esp32 carries it,
 // over the cart's hooks. The core is a libretro core, so this file is its
 // frontend, as port/gba.c is gpSP's: the environment it asks (the HLE BIOS,

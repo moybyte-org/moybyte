@@ -1,9 +1,12 @@
 Retro, a Moybyte cart: whose each part is, under what licence, and where its
 source is. The licences' texts are LICENSES.txt, beside this file.
 
-Each module of this cart is a program of its own, under its own licence. You
-may copy the cart, change it and give it away, sold or free, under the GNU
-General Public License. There is no warranty.
+Each module of this cart is a program of its own, a file of its own, under its
+own licence. The library (main.*) is under the MIT licence. Every emulator
+module is built with a core under the GNU General Public License, so the
+module as a whole is under that licence, the parts in it that are under the
+MIT licence too. You may copy each, change it and give it away, sold or free,
+under its licence. There is no warranty.
 
 THE GAME BOY, NES, MASTER SYSTEM AND PC ENGINE MODULES (gbc.*, nes.*, sms.*,
 pce.*) are works based on Retro-Go, each under the GNU General Public
@@ -68,13 +71,18 @@ BIOS file: the core's own stands in for it.
     the Shinonome font, by /efont/ and Yasuyuki Furukawa, in the public
       domain.
 
-MOYBYTE'S OWN PART: the library (main.wasm), the port, its build scripts and
-its patches to the programs above, copyright (C) 2026 Nikola Jovicic, GPL
-version 2 or any later version, so that each module may take them under its
-own licence; a patch is under the licence of the file it changes. The SDK each
-module is linked with (sdk/, and moy-spec's libmoy) is MIT, but for its
-mathematics, which are fdlibm's, by Sun Microsystems, and musl's, by Rich
-Felker and others, MIT. A module also has in it what its compiler puts in every program: for a board,
+MOYBYTE'S OWN PART: the library, the port and its build scripts, copyright (C)
+2026 Nikola Jovicic, MIT, so that each module may take them under its own
+licence, whichever that is. Not in it, for they have an emulator's lines in
+them and stay under its licence:
+  port/ps1.c and port/ps1_regs.S, partly from pcsx-esp32, GPL version 3 or
+    any later version;
+  port/moy_z80.cpp, port/mame/z80.h and port/cpu/z80.h, partly from MAME,
+    BSD-3-Clause;
+  each patch to a program above, under the licence of the file it changes.
+The SDK each module is linked with (sdk/, and moy-spec's libmoy) is MIT, but
+for its mathematics, which are fdlibm's, by Sun Microsystems, and musl's, by
+Rich Felker and others, MIT. A module also has in it what its compiler puts in every program: for a board,
 pieces of GCC's libgcc, under the GPL with the GCC Runtime Library Exception,
 and of its C library, newlib or picolibc, under their BSD-style licences; in
 wasm, of wasi-libc and LLVM's runtime, under the MIT and Apache licences, the

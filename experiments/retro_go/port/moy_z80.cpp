@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// The loop in z80_device::run is MAME's execute_run, Copyright Juergen
+// Buchmueller, changed.
+//
 // SMS Plus's Z80: MAME's (.mame/z80.cpp, fetch.sh; BSD-3-Clause, Juergen
 // Buchmueller), as MAME has it, between port/mame/, what it takes from MAME,
 // and port/cpu/z80.h, what SMS Plus calls. In a namespace of its own, so what

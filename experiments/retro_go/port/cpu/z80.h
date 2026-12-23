@@ -1,4 +1,8 @@
-/* The Z80 as SMS Plus calls it (its files include "cpu/z80.h"), over MAME's
+/* SPDX-License-Identifier: BSD-3-Clause
+ * The sized types, PAIR and the register file's names are MAME's, Copyright
+ * Juergen Buchmueller.
+ *
+ * The Z80 as SMS Plus calls it (its files include "cpu/z80.h"), over MAME's
  * core: port/moy_z80.cpp. The Z80 file SMS Plus came with, and its headers,
  * are not here (fetch.sh, SMS PLUS'S Z80): this is written from what SMS
  * Plus's own files name. */

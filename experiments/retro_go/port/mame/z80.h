@@ -1,4 +1,7 @@
-/* MAME's Z80 device as its z80.cpp defines it, on port/mame/emu.h's CPU: its
+/* SPDX-License-Identifier: BSD-3-Clause
+ * The device's members and methods are MAME's, Copyright Juergen Buchmueller.
+ *
+ * MAME's Z80 device as its z80.cpp defines it, on port/mame/emu.h's CPU: its
  * registers are SMS Plus's Z80_Regs (port/cpu/z80.h), and nothing in it is
  * virtual, so what no caller here reaches (the NSC800, the debugger's) is
  * dropped by the compiler. */
