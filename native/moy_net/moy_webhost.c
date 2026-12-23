@@ -12,7 +12,8 @@
 //   POST /tls                                  open, where the board takes the secure door:
 //                                              it opens (moy_net.h, HTTPS on demand),
 //                                              {"tls":1} while it starts, {"tls":2} up
-//   GET  /carts.json, /files.json, /apps.json  sealed: the store, streamed
+//   GET  /carts.json, /files.json, /apps.json  sealed: the store, streamed; of the
+//                                              files, none past FILE_MAX
 //   GET  /media                                sealed: the music folder's songs, the
 //                                              bytes a browser's Music plays (below)
 //   POST /sync                                 sealed: a batch applied
@@ -224,6 +225,11 @@ static const moy_htab_mem_t STORE_MEM = { moy_store_alloc, moy_store_free };
 #define DOC_MAX 512
 #define READ_CHUNK 4096
 #define BIN_CHUNK 3072              // READ_CHUNK * 3 / 4: whole base64 quanta
+// The largest of a person's files the pull carries. A disc (`game.bin`) is
+// hundreds of MB the page would hold whole, and one that starts as text (a
+// disc's zeros) would arrive cut where its text ends. The page never names a
+// file it was not sent, so what stays here is safe from its edits.
+#define FILE_MAX (1024u * 1024u)
 // A request's head, and a body that fits beside it, are read into these kept
 // bytes; a longer body gets a buffer sized to its request (cut at
 // MOY_HTTP_REQ_MAX) that goes back when the request ends, so an idle host
@@ -1249,7 +1255,13 @@ typedef struct {
     char path[MOY_WEB_PATH_MAX + 512];
     char rel[512];
     int bytes;                      // every file as bytes (the apps root)
+    uint32_t max;                   // the largest file sent, 0 for any
 } walk_t;
+
+static int too_big(const char *path, uint32_t max) {
+    moy_vol_stat_t st;
+    return max && moy_fs_stat(path, &st) == 0 && st.size > max;
+}
 
 static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
                  int *first) {
@@ -1276,6 +1288,8 @@ static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
         memcpy(w->rel + rn + 1u, name, len + 1u);
         if (is_dir_of(name)) {
             walk(o, w, pn + 1u + len, rn + 1u + len, depth + 1, first);
+        } else if (too_big(w->path, w->max)) {
+            // stays on the board
         } else if (w->bytes || is_binary(name)) {
             if (strcmp(name, "pmem.bin") == 0 && moy_pmem_settle != NULL) {
                 moy_pmem_settle(w->path);   // the file holds the newest save
@@ -1321,6 +1335,7 @@ static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
     walk_t *w = moy_store_alloc(sizeof(walk_t));
     if (w != NULL) {
         w->bytes = bytes;
+        w->max = kinds != NULL ? FILE_MAX : 0;
     }
     names_t l;
     const char **ix;
