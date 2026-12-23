@@ -135,6 +135,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -147,7 +148,7 @@ import glass
 from glass import needs, check
 import web_e2e
 import zero_glass as Z
-from on_glass import ROOT, web_console_add_on_fits_the_image
+from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
 
 RUNNER = ROOT / "firmware" / "web_runner"
 SERVING = re.compile(r"ZERO serving (\S+)\s+\(mDNS (\S+)\)")
@@ -2480,7 +2481,9 @@ def _in_files(page, place, verb):
     the foot's button of that name)."""
     _walk(page, "Tab", place + "/open_place")
     page.run([{"key": "Enter"}, {"wait": 1000}], quiet=True)
-    _walk(page, "Tab", "r0/open")
+    # On the place's first row at once, or on nothing: a walk from an empty
+    # place comes to another's rows, which are a person's.
+    _walk(page, "Tab", "r0/open", most=1)
     if verb == "Delete":
         page.run([{"shot": "before"}, {"key": verb}, {"wait": 1000}])
         return
@@ -4647,3 +4650,181 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
     other = next(json.loads(j[6:]) for j in js if isinstance(j, str) and j.startswith("BOARD "))
     assert other["edited"] == "Open on the console", (other, seen)
     assert other["notice"] and other["notice"][0] == "Open on the console", other
+
+
+# The console's side of the Trash check: a bench file in a place that holds
+# nothing on this board, there and in its Trash, so no row a key falls on is a
+# person's.
+CONSOLE_TRASH = """
+import os as _zos, binascii as _zba
+def _zst(fn):
+    g = getattr(ws, 'with_sd', None)
+    return fn() if g is None else g(fn)
+def _zls(p):
+    try:
+        return _zos.listdir(p)
+    except OSError:
+        return None
+def _zrm(p):
+    for fn in (_zos.remove, _zos.rmdir):
+        try:
+            fn(p)
+            return
+        except OSError:
+            pass
+def _zsum(p):
+    try:
+        with open(p, 'rb') as f:
+            return _zba.crc32(f.read())
+    except OSError:
+        return None
+_zroot = __import__('moy_sync').files_root(ws.carts_root)
+_ztrash = _zroot + '/.Trash'
+def _zfree():
+    for kind, d in (('downloads', 'Downloads'), ('roms', 'Roms')):
+        if not _zls(_zroot + '/' + d) and not _zls(_ztrash + '/' + kind):
+            made = [p for p in (_zroot + '/' + d, _ztrash, _ztrash + '/' + kind) if _zls(p) is None]
+            return kind, d, made
+def _zmake(d, name, n):
+    try:
+        _zos.mkdir(_zroot + '/' + d)
+    except OSError:
+        pass
+    with open(_zroot + '/' + d + '/' + name, 'wb') as f:
+        f.write(b'the bench file of the one Trash\\n' * n)      # text: a page gets no binary
+    return _zsum(_zroot + '/' + d + '/' + name)
+def _zblock(kind):
+    _zrm(_ztrash + '/' + kind)
+    with open(_ztrash + '/' + kind, 'w') as f:
+        f.write('')
+def _zfiles(place, name):
+    a = ws.app('files')
+    if ws.wm.top_kind() != 'files':
+        ws.spine.open_app(a)
+    a.open_place(place)
+    a.select(name)
+    return a.sel_name()
+def _zbox(key):
+    r = ws.app('files').engine.box(key)
+    if r is None:
+        return None
+    w = getattr(ws.wm, 'windows', {}).get('files')
+    ox, oy = w.content_rect()[:2] if w is not None and ws.wm.has_desk else (0, 0)
+    k = getattr(ws, 'render_scale', 1)
+    return ((r[0] + ox + r[2] // 2) * k, (r[1] + oy + r[3] // 2) * k)
+_zkf = ws.carts_root[:ws.carts_root.rfind('/')] + '/system/webkeys'
+def _zkeep():
+    try:
+        with open(_zkf, 'rb') as f:
+            ws._g['_zkept'] = f.read()
+    except OSError:
+        ws._g['_zkept'] = None
+def _zback():
+    if _zkept is None:
+        return _zrm(_zkf)
+    with open(_zkf, 'wb') as f:
+        f.write(_zkept)
+"""
+
+
+def _paired_page(board, tmp_path):
+    """The console's own page in headless Chrome, paired by its QR's token:
+    (the browser, a function that loads the page again with Files open)."""
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
+        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
+        time.sleep(1)
+    if "#" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    base, frag = url.split("#", 1)
+    page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
+    frags = ["#" + frag]                    # spent by the first load
+
+    def load():
+        page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
+                              "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
+                 + OPEN_FILES, query=FILES_DESK + (frags.pop() if frags else ""),
+                 boot_ms=180000, strict=True, quiet=True)
+    return page, load
+
+
+@needs("console", "http")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_page_and_the_console_share_one_trash(board, tmp_path):
+    """A file deleted in the served page's Files is in this console's Trash,
+    where its own Files restores it; deleted in its own Files, the page
+    restores it, byte for byte each time. Where the Trash cannot take it, the
+    console asks "Delete for good?" on its screen: a tap on Cancel keeps it,
+    one on Delete removes it."""
+    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
+        pytest.skip("no browser console add-on that fits this image on the board")
+    board.pyexec(CONSOLE_TRASH, strict=True)
+
+    def on(expr):
+        return board.pyval("ws._g['_zst'](lambda g=ws._g: %s)" % expr, timeout=30, strict=True)
+
+    free = on("g['_zfree']()")
+    if free is None:
+        pytest.skip("Roms and Downloads both hold files here: no place of the check's own")
+    kind, folder, made = free
+    name = "zbench.txt"
+    here, there = "g['_zroot'] + '/%s/%s'" % (folder, name), "g['_ztrash'] + '/%s/%s'" % (kind, name)
+
+    def where():
+        return on("(g['_zsum'](%s), g['_zsum'](%s))" % (here, there))
+
+    def act(place, verb):
+        assert board.pyval("ws._g['_zfiles'](%r, %r)" % (place, name), strict=True) == name
+        board.pyexec("ws.app('files')._act(%r, %r)" % (verb, name), strict=True)
+        board.drain(1.0)
+
+    def tap(key):
+        at = board.pyval("ws._g['_zbox'](%r)" % key, strict=True)
+        assert at, "%s is not on the glass" % key
+        board.tap(at[0], at[1], settle=1.0)
+
+    on("g['_zkeep']()")                     # the paired browsers, less this one after
+    page = None
+    try:
+        crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
+        page, load = _paired_page(board, tmp_path)
+        load()
+        _in_files(page, kind, "Delete")
+        page.run(FILES_SENT, quiet=True)
+        assert where() == (None, crc), "deleted on the page"
+        act("trash", "RESTORE")
+        assert where() == (crc, None), "restored on the console"
+        act(kind, "DEL")
+        assert where() == (None, crc), "deleted on the console"
+        first = board.pyval("ws.app('files').trash[0]", strict=True)
+        assert tuple(first) == (kind, name), "the Trash's first row is not the check's: %r" % (first,)
+        load()
+        _in_files(page, "trash", "v_restore")
+        page.run(FILES_SENT, quiet=True)
+        assert where() == (crc, None), "restored on the page"
+        page.close()
+        _web_off(board)
+
+        on("g['_zblock'](%r)" % kind)
+        act(kind, "DEL")
+        asked = "[ws.app('files').dialog, ws.app('files').engine.focus_key, ws.app('files').status]"
+        assert board.pyval(asked, strict=True)[:2] == ["final", "cancel"]
+        tap("cancel")
+        assert board.pyval("ws.app('files').dialog") is None and where()[0] == crc, "Cancel"
+        act(kind, "DEL")
+        tap("delete_it")
+        assert where() == (None, None), "Delete"
+        assert board.pyval(asked, strict=True)[::2] == [None, "Deleted"]
+    finally:
+        if page is not None:
+            page.close()
+            _web_off(board)
+        for p in (here, there, "g['_ztrash'] + '/%s'" % kind):
+            on("g['_zrm'](%s)" % p)
+        for p in reversed(made):
+            on("g['_zrm'](%r)" % p)
+        on("g['_zback']()")
+        board.pyexec("for _k in [k for k in ws._g if k[:2] == '_z']:\n    del ws._g[_k]")
+        _home_desk(board)
+        board.cmd("state", wait_for="STATE ", timeout=120.0)
