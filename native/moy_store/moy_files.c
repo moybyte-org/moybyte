@@ -467,7 +467,10 @@ static void recover(moy_files_t *f) {
         const uint8_t *e = names.v[i] + 2;
         size_t n = blen(names.v[i]);
         if (ends(e, n, DONE)) {
+            // b the staging file's name first: a write on its way ends its own.
             if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0
+                && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, PART) == 0
+                && !staging(b)
                 && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, "") == 0) {
                 fs_replace(a, b);
             }
@@ -724,9 +727,13 @@ static int32_t publish(const char *part) {
     base[n - SUFFIX] = 0;
     memcpy(done, base, n - SUFFIX);
     memcpy(done + n - SUFFIX, DONE, SUFFIX + 1);
+    // The lock let go between the steps as between the pieces: on a card
+    // behind the panel's bus (the T-Deck) a frame waits for one, not for all.
+    moy_store_yield();
     fs_remove(done);
     int rc = fs_rename(part, done);
     if (rc == 0) {
+        moy_store_yield();
         rc = fs_replace(done, base);
     }
     return rc != 0 ? answer(rc) : 0;
