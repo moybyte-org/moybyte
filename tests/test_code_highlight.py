@@ -219,6 +219,7 @@ def test_the_unbound_hint_reads_the_source_where_the_error_names_nothing():
 def test_the_starter_cart_plays_clean_and_keeps_its_state_in_actors(tmp_path):
     # The Python starter (moy_carts.NEW_TEMPLATE) plays clean, and its dot
     # and stars are actors it makes: no function writes a module-level name.
+    # Wherever rnd puts them, no star lies on the dot as it starts.
     from runtime import moy_carts
     src = moy_carts.NEW_TEMPLATE["src"]
     assert "global" not in src
@@ -226,8 +227,18 @@ def test_the_starter_cart_plays_clean_and_keeps_its_state_in_actors(tmp_path):
     for _ in range(5):
         ws.frame(1 / 30)
     assert ws.cart_error is None
-    actors = ws.run.player.ns["actors"]
+    ns = ws.run.player.ns
+    actors = ns["actors"]
     assert [a.tag for a in actors()] == ["star"] * 5 + ["dot"]
+    dot = actors("dot")[0]
+    at = iter([v for x in range(0, ns["W"] - 32, 7) for y in range(0, ns["H"] - 40, 7)
+               for v in (x, y)])
+    ns["rnd"] = lambda n: next(at)
+    for _ in range(200):                # five spots a call, over the whole canvas
+        ns["stars"]()
+        for star in actors("star"):
+            assert not ns["touching"](star, dot), (star.x, star.y)
+            ns["remove_actor"](star)
 
 
 def test_clean_cart_has_no_crash_line(tmp_path):
