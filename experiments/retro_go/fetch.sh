@@ -97,7 +97,6 @@ if [ ! -d .clownmdemu ]; then
     git -C .clownmdemu submodule -q update --init --recursive --depth 1
     git -C .clownmdemu apply ../clownmdemu.patch
     changed .clownmdemu clownmdemu.patch
-    changed .clownmdemu/libraries/clownz80 clownmdemu.patch
     printf '0\n\n/* Changed for Moybyte by fetch.sh, December 2026. */\n' \
         > .clownmdemu/source/mega-cd-boot-rom.c
 fi

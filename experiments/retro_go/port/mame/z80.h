@@ -1,5 +1,5 @@
 /* MAME's Z80 device as its z80.cpp defines it, on port/mame/emu.h's CPU: its
- * registers are SMS Plus's Z80_Regs (port/cpu/z80.h), and nothing in it is
+ * registers are Z80_Regs (port/cpu/z80.h), and nothing in it is
  * virtual, so what no caller here reaches (the NSC800, the debugger's) is
  * dropped by the compiler. */
 #include "z80daisy.h"
@@ -65,7 +65,9 @@ struct z80_device : cpu_device {
     void execute_set_input(int inputnum, int state);
     void take_interrupt();
     void take_nmi();
-    void run(int cycles);               /* port/moy_z80.cpp's */
+    void run(int cycles);               /* port/moy_z80.cpp's, and port/gen_z80.cpp's: */
+    int step();
+    void run_op(unsigned op), run_dd(unsigned op), run_fd(unsigned op);
 
     void z80_set_cycle_tables(const UINT8 *op, const UINT8 *cb, const UINT8 *ed, const UINT8 *xy,
                               const UINT8 *xycb, const UINT8 *ex);

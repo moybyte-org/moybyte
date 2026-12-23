@@ -100,12 +100,15 @@ CLOWN_CORE = ["source/" + f for f in (
     "bus-common.c", "bus-sub-m68k.c", "cdc.c", "cdda.c",
     "controller.c", "controller-manager.c", "controller-multitap-ea.c",
     "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c",
-    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "sync.c")] + [
-        "libraries/clownz80/unity.c"]
+    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "sync.c")]
+CLOWN_Z80 = "libraries/clownz80/unity.c"        # its own, which only `--plain z80` builds
 # Its 68000 is Musashi (.musashi/, fetch.sh), MIT, under port/gen_m68k.c, in
 # the place of the core's own (clown68000), which needs setjmp: the SDK's C
 # library has none, and wasm has it only with exceptions.
 MUSASHI = os.path.join(HERE, ".musashi")
+# Its Z80 is MAME's, as the Master System module's is, under
+# port/gen_z80.cpp: it has the instructions the core's own leaves out, and
+# is far quicker.
 # Its bus-main-m68k.c, bus-z80.c and clownmdemu.c are compiled in
 # port/gen_core.c, their calls to draw a line the frontend's, its vdp.c in
 # port/gen_lines.c and its psg.c in port/gen_psg.c.
@@ -155,13 +158,15 @@ PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (po
 GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.c's P_
 # What the Mega Drive module does in place of its core, each by its own switch
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
-# the 68000's and the Z80's direct way to memory (port/gen_bus.h), a line
+# the 68000's direct way to memory (port/gen_bus.h), MAME's Z80
+# (port/gen_z80.cpp, the one part that is not to the core's own result, but to
+# the chip's: gen_z80_check.py), a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
 # chip of its own, a run of samples at a time (port/gen_fm.c), the PSG's a
 # level at a time (port/gen_psg.c), and the thread that makes the FM's and
 # draws the lines (port/gen_beside.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
-            "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"]),
+            "z80": ([], ["-DGEN_PLAIN_Z80"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
             "fm": ([], ["-DGEN_PLAIN_FM"]),
             "psg": ([], ["-DGEN_PLAIN_PSG"]),
@@ -341,8 +346,8 @@ def musashi_ops():
 def gen_sources(chip):
     own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
            "moy_rg_match.c", "moy_rg_save.c"] + (
-        ["moy_wasi.c"] if chip == "wasm" else [])
-    return [os.path.join(CLOWN, f) for f in CLOWN_CORE] + [
+        ["moy_wasi.c"] if chip == "wasm" else []) + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
+    return [os.path.join(CLOWN, f) for f in CLOWN_CORE + ([CLOWN_Z80] if "z80" in PLAIN else [])] + [
         os.path.join(MUSASHI, "m68kcpu.c"), os.path.join(musashi_ops(), "m68kops.c")] + [
         os.path.join(PORT, f) for f in own]
 
@@ -351,7 +356,7 @@ def gen_flags(chip):
     fast = [f for name, (on, off) in GEN_FAST.items() for f in (off if name in PLAIN else on)]
     return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-DCLOWNMDEMU_NO_MEGA_CD",
             "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
-            "-I" + musashi_ops()] + fast + AHEAD + STATE + PROF + (
+            "-I" + musashi_ops(), "-I" + os.path.join(PORT, "mame"), "-I" + MAME] + fast + AHEAD + STATE + PROF + (
         [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
 
 

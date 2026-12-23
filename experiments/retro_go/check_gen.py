@@ -11,6 +11,13 @@ microseconds a piece of work, so it trails the emulator, and again as in a
 match, where the update runs the frames and not the emulator's thread. The machine's memory,
 what its FM chip would answer, every picture and the sound must be the same.
 
+The Z80 is the one part that plays another game than the core's own: MAME's
+has the instructions the core leaves out, and the right times where the
+core's are wrong (gen_z80_check.py, instruction by instruction). So the core
+as it is, is held to every fast way over its own Z80, and the core with
+MAME's Z80 to every fast way over that; and it says how far the two games are
+the same picture and sound.
+
 With no ROM it plays Dragon's Castle, and cartridges it writes itself.
 
 One does in turn what a direct way to memory could get wrong: it writes
@@ -432,12 +439,13 @@ def main():
     ap.add_argument("--lag", type=int, default=60, help="microseconds the late run's thread is held up")
     ap.add_argument("--pictures", type=int, default=6, help="how many cartridges of random pictures")
     args = ap.parse_args()
-    if not os.path.isdir(build.CLOWN) or not os.path.isdir(build.MUSASHI):
-        sys.exit("experiments/retro_go/.clownmdemu or .musashi is missing: run fetch.sh")
+    if not all(os.path.isdir(d) for d in (build.CLOWN, build.MUSASHI, build.MAME)):
+        sys.exit("experiments/retro_go/.clownmdemu, .musashi or .mame is missing: run fetch.sh")
     parts = sorted(build.GEN_FAST)
     with tempfile.TemporaryDirectory(prefix="check_gen_") as tmp:
-        builds = {"plain": parts, "fast": []}
-        builds.update({"fast " + p: [q for q in parts if q != p] for p in parts})
+        slow = [p for p in parts if p != "z80"]
+        builds = {"plain": parts, "fast, its own Z80": ["z80"], "MAME's Z80": slow, "fast": []}
+        builds.update({"fast " + p: [q for q in slow if q != p] for p in slow})
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
         exes["fast ahead"] = compile_all(os.path.join(tmp, "fast_ahead"), [], ahead=True)
@@ -466,15 +474,21 @@ def main():
             for n, r in going:
                 if r.returncode != 0:
                     sys.exit("%s: the %s build ended with %d" % (os.path.basename(rom), n, r.returncode))
-                differ = [a.split()[0] for a, b in zip(out["plain"], out[n]) if a != b]
-                if differ or len(out[n]) != len(out["plain"]):
-                    sys.exit("%s: the %s build leaves the core's own at %s, on %d of %d updates" % (
-                        os.path.basename(rom), n, (differ or ["?"])[0], len(differ), updates))
+                own = "plain" if n in ("plain", "fast, its own Z80") else "MAME's Z80"
+                differ = [a.split()[0] for a, b in zip(out[own], out[n]) if a != b]
+                if differ or len(out[n]) != len(out[own]):
+                    sys.exit("%s: the %s build leaves the %s one at %s, on %d of %d updates" % (
+                        os.path.basename(rom), n, own, (differ or ["?"])[0], len(differ), updates))
+            both = [(a.split(), b.split()) for a, b in zip(out["plain"], out["MAME's Z80"])]
+            print("%s: the two Z80s give %d of %d pictures and the sound %s" % (
+                os.path.basename(rom), sum(a[2] == b[2] for a, b in both if a[0].isdigit()),
+                sum(a[0].isdigit() for a, _b in both),
+                "the same" if all(a == b for a, b in both if a[0] == "sound") else "not the same"))
             print("%s: %d updates of %d the same in %s" % (
                 os.path.basename(rom), updates, frames, ", ".join(n for n, _exe, _way in runs)))
             with open(os.path.join(tmp, "said")) as f:
                 had = next(ln.split()[1:] for ln in f if ln.startswith("had "))
-            return out["plain"], dict(zip(had[::2], map(int, had[1::2])))
+            return out["MAME's Z80"], dict(zip(had[::2], map(int, had[1::2])))
 
         if args.rom:
             play(args.rom, args.updates, args.press or [])

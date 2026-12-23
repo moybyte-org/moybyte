@@ -14,7 +14,8 @@
 // the last picture is shown, which must stand meanwhile; GEN_MATCH=1 has the
 // update run them itself, as in a match.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
-// RAM at the end, and GEN_PPM=FILE writes the last picture.
+// RAM at the end, GEN_PPM=FILE writes the last picture, and GEN_PCM=FILE the
+// sound, as the console was given it.
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -102,6 +103,13 @@ int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *ds
 }
 
 int32_t moy_snd(const int16_t *pcm, int32_t n) {
+    static FILE *out;
+    if (out == NULL && getenv("GEN_PCM") != NULL) {
+        out = fopen(getenv("GEN_PCM"), "wb");
+    }
+    if (out != NULL) {
+        fwrite(pcm, sizeof *pcm, (size_t)n, out);
+    }
     g_samples += (unsigned)n;
     for (int32_t i = 0; i < n; i++) {
         g_sound = (g_sound ^ (uint16_t)pcm[i]) * FNV_PRIME;

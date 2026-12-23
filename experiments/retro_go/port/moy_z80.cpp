@@ -26,6 +26,12 @@ unsigned char *cpu_readmap[64], *cpu_writemap[64];
 int z80_cycle_count;
 
 namespace {
+// A read is its page's byte, a write the mapper's.
+inline UINT8 bus_read(UINT16 a) { return cpu_readmap[a >> 10][a & 0x3ff]; }
+inline void bus_write(UINT16 a, UINT8 v) { z80_regs->mem_write(a, v); }
+inline UINT8 port_read(UINT16 a) { return z80_regs->port_read(a); }
+inline void port_write(UINT16 a, UINT8 v) { z80_regs->port_write(a, v); }
+inline int irq_vector(int line) { return z80_regs->irq_callback(line); }
 #include "z80.cpp"
 
 z80_device cpu(machine_config(), "", nullptr, 0);

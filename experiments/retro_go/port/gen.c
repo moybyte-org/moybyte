@@ -103,12 +103,14 @@ int gen_prof(int part) {
     return was;
 }
 
+#ifdef GEN_PLAIN_Z80
 void gen_z80_sync(ClownMDEmu *clownmdemu, SyncCPUState *sync, cc_u32f target_cycle, cc_bool cpu_not_running,
                   SyncCPUCommonCallback callback, const void *user_data) {
     int was = gen_prof(P_Z80);
     SyncCPUCommon(clownmdemu, sync, target_cycle, cpu_not_running, callback, user_data);
     gen_prof(was);
 }
+#endif
 #else
 #define gen_prof(part) (part)
 #endif
