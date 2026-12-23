@@ -18,6 +18,16 @@
 #include "moy_rg.h"
 #include "psxmem_map.h"
 
+#ifdef PS1_SCRIPT                       // a check or measuring build (ps1_script.c)
+void ps1_script_run(void);
+int32_t ps1_script_btn(int32_t b, int32_t player);
+int64_t ps1_now(void);
+void ps1_waited(int64_t since);
+#undef moy_btn
+#define moy_btn ps1_script_btn
+#define retro_run ps1_script_run
+#endif
+
 #define W 320
 #define H 240
 #define SND_RATE 22050
@@ -359,9 +369,15 @@ void scond_free(struct scond *c) {
 // wake for its signal: none comes without one.
 void scond_wait(struct scond *c, struct slock *l) {
     c->waiting = 1;
+#ifdef PS1_BUDGET
+    int64_t since = ps1_now();
+#endif
     pthread_mutex_unlock(&l->mutex);
     pthread_mutex_lock(&c->given);
     pthread_mutex_lock(&l->mutex);
+#ifdef PS1_BUDGET
+    ps1_waited(since);
+#endif
 }
 
 void scond_signal(struct scond *c) {

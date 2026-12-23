@@ -139,9 +139,6 @@ STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_r
 # drawn by the emulator.
 FLIPS = []
 PLAIN = []     # ["-DPS1_PLAIN"]: the core's own polygons (check_ps1.py's reference)
-SCRIPT_WRAP = "-Wl,--wrap=moy_cart_btn,--wrap=retro_run"
-BUDGET_WRAP = "-Wl,--wrap=GPUdmaChain,--wrap=GPUwriteDataMem,--wrap=SPUasync,--wrap=renderer_do_cmd_list" \
-    ",--wrap=scond_wait"
 
 
 def flags(core):
@@ -269,9 +266,13 @@ def revision_h():
         f.write('#define REV "%s"\n' % rev)
     # What the C files take from their firmware's build, and an .S does not;
     # and what an .S takes for the chip (port/ps1_zb.inc).
+    # A budget build's drawing goes through ps1_script.c's meter: the core's
+    # callers, in C, name it, and its definition, in C++, keeps its name.
     with open(os.path.join(out, "pcsx_prefix.h"), "w") as f:
-        f.write('#ifndef __ASSEMBLER__\n#include <stdio.h>\n#else\n#include "%s"\n#endif\n'
-                % os.path.join(PORT, "ps1_zb.inc"))
+        f.write('#ifndef __ASSEMBLER__\n#include <stdio.h>\n'
+                '#if defined(PS1_BUDGET) && !defined(__cplusplus)\n'
+                '#define renderer_do_cmd_list ps1_timed_draw\n#endif\n'
+                '#else\n#include "%s"\n#endif\n' % os.path.join(PORT, "ps1_zb.inc"))
     return out
 
 
@@ -295,11 +296,6 @@ def ps1_flags(chip):
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU"])
 
 
-def script_wraps():
-    """What a check or measuring build wraps at its link."""
-    return [w for d, w in (("-DPS1_SCRIPT", SCRIPT_WRAP), ("-DPS1_BUDGET", BUDGET_WRAP)) if d in FLIPS]
-
-
 def build_ps1(chip, out):
     """The PlayStation module: the RV32 recompiler on a P4, relocated as
     GBA's is, the interpreter elsewhere."""
@@ -309,7 +305,6 @@ def build_ps1(chip, out):
            *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
-    cmd += ["--cflag=" + w for w in script_wraps()]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))

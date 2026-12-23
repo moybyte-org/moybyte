@@ -28,7 +28,11 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "libretro.h"
 #include "moybyte/cart.h"
+#ifdef PS1_BUDGET
+#include "plugins.h"
+#endif
 #include "../frontend/plugin_lib.h"
 #include "ps1_vram.h"
 
@@ -88,6 +92,10 @@ static void flip(const void *vram, int vram_offset, int bgr24, int x, int y, int
     __atomic_fetch_add(&g_shown, 1, __ATOMIC_RELAXED);
 }
 
+#ifdef PS1_BUDGET
+static void meters(void);
+#endif
+
 static void start(void) {
     g_since = now();
     int32_t size = moy_read(REF, sizeof REF - 1, 0, NULL, 0);
@@ -104,6 +112,9 @@ static void start(void) {
     }
     g_flip = pl_rearmed_cbs.pl_vout_flip;
     pl_rearmed_cbs.pl_vout_flip = flip;
+#ifdef PS1_BUDGET
+    meters();
+#endif
 }
 
 #ifdef PS1_BUDGET
@@ -138,8 +149,7 @@ static void line(void) {
 }
 
 // An emulated frame, the pad's presses those of frame g_frame.
-void __real_retro_run(void);
-void __wrap_retro_run(void) {
+void ps1_script_run(void) {
     if (g_flip == NULL) {
         start();
     }
@@ -147,7 +157,7 @@ void __wrap_retro_run(void) {
 #ifdef PS1_BUDGET
     g_top = (uintptr_t)&t;
 #endif
-    __real_retro_run();
+    retro_run();
     g_core += (uint32_t)(now() - t);
     g_frame++;
     if (g_frame % SCRIPT_LINE == 0 || (g_ref != NULL && g_frame == g_frames)) {
@@ -155,10 +165,9 @@ void __wrap_retro_run(void) {
     }
 }
 
-int32_t __real_moy_cart_btn(int32_t b, int32_t player);
-int32_t __wrap_moy_cart_btn(int32_t b, int32_t player) {
+int32_t ps1_script_btn(int32_t b, int32_t player) {
     if (g_ref == NULL) {
-        return __real_moy_cart_btn(b, player);
+        return moy_btn(b, player);
     }
     for (uint32_t i = 0; i < g_presses; i++) {
         const uint32_t *p = g_ref + 2 + 3 * i;
@@ -170,52 +179,64 @@ int32_t __wrap_moy_cart_btn(int32_t b, int32_t player) {
 }
 
 // -- where a frame's time goes ---------------------------------------------------
+//
+// The GPU's commands and the sound at the core's own hooks for them, the
+// drawing by the name its callers have for it (build.py's pcsx_prefix.h),
+// and ps1.c says when the emulator waits: a module's own code is linked as
+// one (LTO), where a linker's --wrap reaches nothing.
 
 #ifdef PS1_BUDGET
-long __real_GPUdmaChain(uint32_t *rambase, uint32_t start, uint32_t *progress, int32_t *cycles);
-long __wrap_GPUdmaChain(uint32_t *rambase, uint32_t start, uint32_t *progress, int32_t *cycles) {
+static GPUdmaChain g_chain;
+static GPUwriteDataMem g_write;
+static SPUasync g_async;
+
+static long chain(uint32_t *rambase, uint32_t start_addr, uint32_t *progress, int32_t *cycles) {
     int64_t t = now();
-    long r = __real_GPUdmaChain(rambase, start, progress, cycles);
+    long r = g_chain(rambase, start_addr, progress, cycles);
     g_gpu += (uint32_t)(now() - t);
     return r;
 }
 
-void __real_GPUwriteDataMem(uint32_t *mem, int count);
-void __wrap_GPUwriteDataMem(uint32_t *mem, int count) {
+static void write_mem(uint32_t *mem, int count) {
     int64_t t = now();
-    __real_GPUwriteDataMem(mem, count);
+    g_write(mem, count);
     g_gpu += (uint32_t)(now() - t);
 }
 
-void __real_SPUasync(unsigned int cycle, unsigned int flags);
-void __wrap_SPUasync(unsigned int cycle, unsigned int flags) {
+static void async(unsigned int cycle, unsigned int flags) {
     int64_t t = now();
-    __real_SPUasync(cycle, flags);
+    g_async(cycle, flags);
     g_spu += (uint32_t)(now() - t);
 }
 
-int __real_renderer_do_cmd_list(uint32_t *list, int count, uint32_t *ex_regs, int *cycles_sum, int *cycles_last,
-                                int *last_cmd);
-int __wrap_renderer_do_cmd_list(uint32_t *list, int count, uint32_t *ex_regs, int *cycles_sum, int *cycles_last,
-                                int *last_cmd) {
+static void meters(void) {
+    g_chain = GPU_dmaChain;
+    GPU_dmaChain = chain;
+    g_write = GPU_writeDataMem;
+    GPU_writeDataMem = write_mem;
+    g_async = SPU_async;
+    SPU_async = async;
+}
+
+#undef renderer_do_cmd_list
+int renderer_do_cmd_list(uint32_t *list, int count, uint32_t *ex_regs, int *cycles_sum, int *cycles_last,
+                         int *last_cmd);
+int ps1_timed_draw(uint32_t *list, int count, uint32_t *ex_regs, int *cycles_sum, int *cycles_last, int *last_cmd) {
     int64_t t = now();
-    int r = __real_renderer_do_cmd_list(list, count, ex_regs, cycles_sum, cycles_last, last_cmd);
+    int r = renderer_do_cmd_list(list, count, ex_regs, cycles_sum, cycles_last, last_cmd);
     __atomic_fetch_add(&g_draw, (uint32_t)(now() - t), __ATOMIC_RELAXED);
     return r;
 }
 
-#ifdef USE_ASYNC_GPU
-// A wait of the emulator's, whose stack (ps1.c's, 64 KB) the frame began
-// on: the renderer's thread waits here too, for work.
-struct scond;
-struct slock;
-void __real_scond_wait(struct scond *c, struct slock *l);
-void __wrap_scond_wait(struct scond *c, struct slock *l) {
-    int64_t t = now();
-    __real_scond_wait(c, l);
-    if (g_top - (uintptr_t)&t < 65536u) {
-        g_waits += (uint32_t)(now() - t);
+// A wait since `since` that ended now: the emulator's, whose stack (ps1.c's,
+// 64 KB) the frame began on. The renderer's thread waits too, for work.
+void ps1_waited(int64_t since) {
+    if (g_top - (uintptr_t)&since < 65536u) {
+        g_waits += (uint32_t)(now() - since);
     }
 }
-#endif
+
+int64_t ps1_now(void) {
+    return now();
+}
 #endif

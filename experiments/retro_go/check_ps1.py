@@ -80,7 +80,7 @@ def compile_all(out_dir, cc, cxx, flags, sources, link):
     if any(j.wait() for j in jobs):
         sys.exit("ps1_check did not compile")
     exe = os.path.join(out_dir, "ps1_check")
-    wraps = build.script_wraps() or [WRAP]
+    wraps = [] if build.FLIPS else [WRAP]       # with ps1_script.c, ps1.c calls its run itself
     if subprocess.call([cxx, "-o", exe, *objects, *wraps, "-Wl,--wrap=malloc"] + link):
         sys.exit("ps1_check did not link")
     return exe
