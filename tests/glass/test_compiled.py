@@ -574,6 +574,7 @@ def elf_commands_run(board, board_dir):
     runs("export ELF_ON=glass; elf.probe/probe env ELF_ON", (0, ["glass"]))
     runs("elf.probe/probe exit 3", (3, []))
     runs("elf.probe/probe threads", (0, ["count 4000", "joined 6"]))
+    runs("elf.probe/probe hand", (4, ["empty 1", "turns 100", "destroyed 1", "busy 1"]))
     st, out = _sh(board, "elf.newer/newer", timeout=60)
     assert st == 126 and "needs a console update" in " ".join(out), (st, out)
     n0 = len(board.lines)
