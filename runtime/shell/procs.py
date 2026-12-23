@@ -439,8 +439,6 @@ class Procs:
         hand = self.handheld()
         if not hand and getattr(ws.wm, "mode", None) != "desktop":
             return True
-        if not hand:
-            ws.pause.go_behind()
         p = self.find(cart)
         if p is not None and _other_file(p, cart):
             # One run a cart: the held one ends as a close ends it (a
@@ -467,6 +465,8 @@ class Procs:
             return True
         if front is not None and front.get("path") == cart.get("path"):
             return True             # the front's own cart: a re-run, as ever
+        if not hand:
+            self._uncover()
         running = self.running()
         held = self.held()
         if not running and not held:
@@ -630,6 +630,12 @@ class Procs:
         if _loop is not None:
             _loop.tick(self.ws.run.player.tick_ms)
 
+    def _uncover(self):
+        """The front run goes behind another on the desk: what held it (its
+        pause card, the Multiplayer screen it opened) closes and it goes on."""
+        self.ws.pause.go_behind()
+        self.ws.play_sheet.go_behind()
+
     def detach(self):
         """The front run joins the running set: its window keeps its place
         under a Proc's key, and a fresh Run is the front for the run about
@@ -768,7 +774,7 @@ class Procs:
         wm = ws.wm
         live = FRONT in getattr(wm, "windows", {})
         if live:
-            ws.pause.go_behind()
+            self._uncover()
         held = p.state == MINIMISED
         front = ws.run
         ws.run = p.run

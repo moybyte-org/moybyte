@@ -205,3 +205,19 @@ def test_a_stop_card_goes_with_its_run_too(paused):
     ws.frames()
     assert not ws.pause.open
     _plays(ws, OTHER)
+
+
+@pytest.mark.parametrize("way", (*ENDS, *STARTS))
+def test_the_multiplayer_screen_a_game_opened_goes_with_it(paused, way):
+    ws = paused
+    ws.pause.close()
+    assert ws.play_sheet.open_lobby()
+    ws.frames()
+    assert ws.play_sheet.open and ws.run.player.pace.paused
+    (ENDS.get(way) or STARTS[way])(ws)
+    ws.frames()
+    assert not ws.play_sheet.open, "the Multiplayer screen outlived its game"
+    if way in ENDS:
+        open_cart(ws, OTHER)
+        ws.frames()
+    _plays(ws, GAME if "gain" in way else OTHER)
