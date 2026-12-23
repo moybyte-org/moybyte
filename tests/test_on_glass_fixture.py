@@ -404,6 +404,51 @@ def test_a_state_whose_reply_went_missing_is_asked_again():
     assert ser.asked == 2
 
 
+class _EndpointSerial(_ChunkedSerial):
+    """A USB board whose last driver closed in the middle of a reply: the
+    packet nobody read comes at the open, then each answer."""
+
+    HELD = 'STATE {"uncap": null, "psave": [false, 300], "costs": {}, "parke'
+
+    def __init__(self, held=HELD):
+        super().__init__((held,) if held else ())
+        self.told = []
+
+    def write(self, data):
+        self.told.append(data)
+        self.reads.append({b"state\n": b'STATE {"stack": ["launcher", "desk"]}\n',
+                           b"py 1\n": b"PY 1\n"}[data])
+        return len(data)
+
+
+def test_the_rest_of_an_earlier_drivers_reply_is_not_the_first_answers_head():
+    """The Guition P4 after each reboot, 2026-12-23: the wait for the desk
+    closed the port on a `state` reply, and the next command's stood behind
+    its first 64 bytes on one line, which no reader took for an answer."""
+    ser = _EndpointSerial()
+    assert len(ser.HELD) == 64
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=ser)
+    assert b.state(timeout=0.2) == {"stack": ["launcher", "desk"]}
+    assert ser.told == [b"state\n"]                 # the first question was answered
+    assert b.lines[0] == ser.HELD                   # the transcript keeps it
+
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_EndpointSerial())
+    assert b.pyval("1", timeout=0.2) == 1
+
+
+def test_a_reply_still_on_its_way_is_not_cut_by_the_next_question():
+    """Past the port's first question an unended line is a reply arriving: a
+    push writes its next line while an answer is half read."""
+    ser = _EndpointSerial(held="")
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=ser)
+    assert b.pyval("1", timeout=0.2) == 1
+    ser.reads.append(b"PY hal")
+    b.drain(0.01)
+    b._write_line("state")
+    ser.reads.insert(0, b"f\n")
+    assert b.wait_line("PY ", 0.2, head=True) == "PY half"
+
+
 def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
     """A front run's end on the windowed tier brings the desk back with the
     cart still named (its open project): leave_cart is done once the front
@@ -454,20 +499,33 @@ def test_records_the_suite_left_alone_are_not_written(monkeypatch):
     assert ("consent written",) not in b.calls
 
 
+class _AnsweringSerial(_ChunkedSerial):
+    """A board that says nothing until it is asked."""
+
+    def __init__(self, reads):
+        super().__init__(())
+        self.answer = [r.encode() for r in reads]
+
+    def write(self, data):
+        self.reads += self.answer
+        self.answer = []
+        return len(data)
+
+
 def test_a_reply_is_the_line_its_token_heads_never_one_that_contains_it():
     """`cmd` waits for the line its `wait_for` heads: the VM coming back up
     prints `MPY: soft reboot`, which contains "PY", and a `py` read that took
     it for its reply failed as unparseable. The same line ahead of a real
     reply is passed over, and a substring wait (`wait_line`) still finds it."""
     burst = ("MPY: soft reboot\nPYX 1\nPY 2\n",)
-    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_ChunkedSerial(burst))
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_AnsweringSerial(burst))
     assert b.pyval("1+1", timeout=0.3, strict=True) == 2
     b = p4_autotest.P4Board("fake", board_dir=GUITION,
-                            ser=_ChunkedSerial(("MPY: soft reboot\nPY ERR no VM: stopped\n",)))
+                            ser=_AnsweringSerial(("MPY: soft reboot\nPY ERR no VM: stopped\n",)))
     assert b.pyval("1+1", timeout=0.3) is None
     assert b.last_error == "PY ERR no VM: stopped"
     b = p4_autotest.P4Board("fake", board_dir=GUITION,
-                            ser=_ChunkedSerial(("MPY: soft reboot\nSYNCED=True\n",)))
+                            ser=_AnsweringSerial(("MPY: soft reboot\nSYNCED=True\n",)))
     assert b.cmd("py print('SYNCED=')", wait_for="SYNCED=", timeout=0.3) == "SYNCED=True"
     b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_ChunkedSerial(burst))
     assert b.wait_line("PY", 0.3) == "MPY: soft reboot"
