@@ -83,6 +83,9 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "unai/unai_fill.c", "core/frontend/libretro.c", "core/frontend/main.c",
     "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
+# The core's GPU drawn on a thread of its own (port/ps1.c, THE RENDERER),
+# where a module has threads.
+PCSX_ASYNC = ["core/plugins/gpulib/gpu_async.c"]
 
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
@@ -224,7 +227,8 @@ PCSX_REC = ["rv32rec/" + f for f in (
 
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
-        PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
+        PCSX_REC if chip == "esp32p4" else PCSX_INTERP) + (
+        [] if chip == "wasm" else PCSX_ASYNC)]
     own = ["ps1.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
     return files + [os.path.join(PORT, f) for f in own]
@@ -262,7 +266,7 @@ def ps1_flags(chip):
         [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
-        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
+        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU"])
 
 
 def build_ps1(chip, out):

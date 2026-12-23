@@ -10,8 +10,13 @@ back when a run ends with that one instruction: a jump whose delay slot
 loads (a script interpreter's dispatch) enters its target's code, where
 each such entry was an instruction or two run on their own. A switch
 (RV32REC_NO_RVC) for generated code with no compressed instruction, for a
-machine without Zcb. And its picture's buffer at RGB565's size
-(VOUT_RGB565), all port/ps1.c takes.
+machine without Zcb. Its GPU's queue for
+a thread (gpu_async.c) held to what the emulator's own drawing does in a
+skipped frame: a copy within video memory that begins a buffer is copied,
+where the queue's way skipped it (a game that blurs each frame from the
+last showed a stale one), and a list marks the frame drawn whatever it
+drew, so the same frames are shown. And its picture's buffer at RGB565's
+size (VOUT_RGB565), all port/ps1.c takes.
 
 diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
 index 7bacbd5..243bfb2 100644
@@ -29,6 +34,48 @@ index 7bacbd5..243bfb2 100644
  #ifdef _3DS
     // Place psx vram in linear mem to take advantage of its supersection mapping.
     // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
+diff --git a/components/pcsx/core/plugins/gpulib/gpu.c b/components/pcsx/core/plugins/gpulib/gpu.c
+index c515719..b9ebbae 100644
+--- a/components/pcsx/core/plugins/gpulib/gpu.c
++++ b/components/pcsx/core/plugins/gpulib/gpu.c
+@@ -896,8 +896,13 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+         cmd = -1; // incomplete cmd, can't consume yet
+         break;
+       }
+-      if (gpu_async_enabled(gpu))
+-        break;
++      if (gpu_async_enabled(gpu)) {
++        // queued in its place, in a skipped frame too, as it is copied below
++        int dirty = 0;
++        pos += gpu_async_do_cmd_list(gpu, data + pos, 4, cycles_sum, cycles_last,
++                 &cmd, &dirty);
++        continue;
++      }
+       *cycles_sum += *cycles_last;
+       *cycles_last = 0;
+       if (do_vram_copy_pre(gpu, data + pos, cycles_last))
+@@ -919,6 +924,8 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+     else if (gpu_async_enabled(gpu)) {
+       pos += gpu_async_do_cmd_list(gpu, data + pos, count - pos,
+                cycles_sum, cycles_last, &cmd, &vram_dirty);
++      // as below, whatever the list drew: the frames shown are the same ones
++      vram_dirty = 1;
+     }
+     else {
+       pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
+diff --git a/components/pcsx/core/plugins/gpulib/gpu_async.c b/components/pcsx/core/plugins/gpulib/gpu_async.c
+index 5e821d1..9fcca76 100644
+--- a/components/pcsx/core/plugins/gpulib/gpu_async.c
++++ b/components/pcsx/core/plugins/gpulib/gpu_async.c
+@@ -666,7 +666,7 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
+ 
+       pos_added += words;
+       space -= words;
+-      dirty |= rendered;
++      dirty = 1; // as do_cmd_buffer(), whatever the words drew
+       BARRIER();
+       WRPOS(agpu->pos_added, pos_added);
+       if (rendered)
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
 index 7d900ed..31f43ad 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
