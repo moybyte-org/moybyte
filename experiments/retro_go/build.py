@@ -157,13 +157,15 @@ GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's and the Z80's direct way to memory (port/gen_bus.h), a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
-# chip of its own, whose silent notes cost little, and the thread that makes
-# it and draws the lines (port/gen_beside.c).
+# chip of its own, whose silent notes cost little, the thread that makes
+# it and draws the lines (port/gen_beside.c), and the emulator's own, which
+# runs while the console shows the frames before (port/gen.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
             "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
             "fm": (["-DCLOWNMDEMU_FM_SILENCE"], ["-DGEN_PLAIN_FM"]),
-            "beside": ([], ["-DGEN_PLAIN_BESIDE"])}
+            "beside": ([], ["-DGEN_PLAIN_BESIDE"]),
+            "ahead": ([], ["-DGEN_PLAIN_AHEAD"])}
 PLAIN = []
 
 

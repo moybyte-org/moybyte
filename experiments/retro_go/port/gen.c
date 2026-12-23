@@ -6,7 +6,11 @@
 //
 // The step is the one Retro-Go's modules take (README.md, The step): the
 // cart is paced free, and an update runs the frames its time is worth, on
-// the cart's own thread, drawing the last of them alone (THE BATCH).
+// a thread beside the cart's (THE FRAMES OF AN UPDATE), drawing the last of
+// them alone (THE BATCH).
+#ifndef __wasm__
+#include <pthread.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +54,7 @@
 enum { P_REST, P_68K, P_Z80, P_VDP, P_FM, P_PSG, P_MIX, P_N };
 #ifdef GEN_PROF
 #define PROF_FRAMES 300
+static int64_t g_end_us[2];             // a batch's end: the lines', the FM chip's
 static int g_part;
 static uint32_t g_part_from, g_part_calls;
 static uint64_t g_part_ticks[P_N];
@@ -197,8 +202,9 @@ static void region(ClownMDEmu_Configuration *c) {
 // line is turned to RGB565 as it comes, with the palette as it stands at
 // that line, into a picture of the game's own size, which the console
 // scales to the canvas's width (cart.h's blit565_sized) or, where it takes
-// none, scale() does. A drawn frame has a picture to itself of two in turn,
-// so the one draw() holds stands while the next is drawn. An interlaced
+// none, scale() does. A drawn frame has a picture to itself of three in
+// turn: the one draw() holds, the one before, which the console may still be
+// showing, and the one the emulator draws into. An interlaced
 // frame's two fields are 448 lines: the even ones make the picture.
 //
 // THE BATCH. An update runs the frames its time is worth and shows the last:
@@ -208,7 +214,8 @@ static void region(ClownMDEmu_Configuration *c) {
 
 static uint16_t g_pal[VDP_TOTAL_COLOURS];
 static int g_pal_moved;                 // a colour changed since a line last kept them
-static uint16_t g_pic[2][W * H];
+#define PICS 3
+static uint16_t g_pic[PICS][W * H];
 static uint16_t g_screen[W * H];
 static int g_cur;                       // the picture the emulator draws into
 static int g_pw, g_ph;                  // its size, the frame's first line's
@@ -587,19 +594,6 @@ static void state_put(void) {
 }
 #endif
 
-// The cartridge's battery memory (moy_rg.h, THE SAVE), where its header says
-// it has one: the core's own, as the 68000 addresses it, so a RAM on one half
-// of the bus keeps the other half's bytes 0. The core has no EEPROM, and a
-// game that saves to one keeps nothing.
-static void save_open(void) {
-    if (!g_emu->state.external_ram.non_volatile || g_emu->state.external_ram.data_size == 1 ||
-        g_emu->state.external_ram.device_type == 2) {
-        return;
-    }
-    moy_rg_save_t save = {g_emu->state.external_ram.buffer, g_emu->state.external_ram.size, NULL, 0, NULL};
-    moy_rg_save_open(g_rom, &save);
-}
-
 #ifdef GEN_PROOF
 // A --proof build (build.py) says what it played, so a board's log is held to
 // this machine's: every PROOF_FRAMES frames the machine's memory and the
@@ -636,6 +630,167 @@ static void proof_sound(const int16_t *pcm, uint32_t n) {
 }
 #endif
 
+#ifdef GEN_PROF
+static void prof_batch(int n, int64_t from) {
+    static uint32_t frames, drawn;
+    static int64_t idle, left, awake;
+    idle += left != 0 ? from - left : 0;
+    awake = left != 0 ? awake : gen_beside_awake(from);
+    left = prof_now();
+    frames += (uint32_t)n;
+    drawn++;
+    if (frames < PROF_FRAMES) {
+        return;
+    }
+    // Each part's microseconds an emulated frame, the drawing's a drawn one,
+    // the batch's end, and the time the emulator stood between two.
+    int64_t t = prof_now();
+    for (int i = 0; i < 1000; i++) {
+        gen_prof(P_REST);
+    }
+    uint32_t ns = (uint32_t)(prof_now() - t), switches = g_part_calls - 1000;
+#define EACH(p) (unsigned)(g_part_ticks[p] / PROF_TICKS / frames)
+    fprintf(stderr, "gen prof: %u frames %u drawn; us a frame: 68k %u z80 %u fm %u psg %u mix %u rest %u; "
+            "vdp %u a drawn frame; an update: lines %u fm %u, stood %u; beside %u a frame; timer %u x %u ns\n",
+            (unsigned)frames, (unsigned)drawn, EACH(P_68K), EACH(P_Z80), EACH(P_FM), EACH(P_PSG), EACH(P_MIX),
+            EACH(P_REST), (unsigned)(g_part_ticks[P_VDP] / PROF_TICKS / drawn), (unsigned)(g_end_us[0] / drawn),
+            (unsigned)(g_end_us[1] / drawn), (unsigned)(idle / drawn),
+            (unsigned)((uint32_t)(gen_beside_awake(t) - awake) / frames), (unsigned)(switches / frames), (unsigned)ns);
+    awake = gen_beside_awake(t);
+    g_part_calls = 0;
+    memset(g_part_ticks, 0, sizeof g_part_ticks);
+    memset(g_end_us, 0, sizeof g_end_us);
+    frames = drawn = 0;
+    idle = 0;
+    left = prof_now();
+}
+#endif
+
+// THE FRAMES OF AN UPDATE. On a chip the emulator has a thread of its own:
+// an update takes the frames the one before asked for, their picture and
+// their sound, and asks for its own, which run while the console draws and
+// shows the ones taken. So what a button does is seen an update later, as
+// with the cart's other cores (step_pthread.c). In a match, in wasm, or with
+// no thread to be had, an update runs its frames itself. The frames are the
+// same either way, each with its own update's buttons.
+static int g_asked;                     // the frames the emulator is to run
+static int g_ran;                       // and those it has, that no update took
+
+static void batch_run(void) {
+#ifdef GEN_PROF
+    int64_t from = prof_now();
+    g_part_from = prof_tick();
+#endif
+    for (int i = 0; i < g_asked; i++) {
+        g_drawn = i + 1 == g_asked;
+        g_pw = g_drawn ? 0 : g_pw;
+        ClownMDEmu_Iterate(g_emu);
+        moy_rg_save_frame();
+    }
+#ifdef GEN_PROF
+    gen_prof(P_REST);
+    int64_t lines = prof_now();
+#endif
+    gen_lines_settle();                 // the picture is whole
+#ifdef GEN_PROF
+    int64_t fm = prof_now();
+#endif
+    gen_fm_flush(0);
+#ifdef GEN_PROF
+    g_end_us[0] += fm - lines;
+    g_end_us[1] += prof_now() - fm;
+    prof_batch(g_asked, from);
+#endif
+#ifdef GEN_PROOF
+    if (g_proof_frame % PROOF_FRAMES == 0) {
+        proof_picture(g_pic[g_cur], g_pw, g_pw > 0 ? g_ph : 0);
+    }
+#endif
+    g_ran = g_asked;
+}
+
+static int g_ahead;                     // the emulator has its thread
+#if !defined __wasm__ && !defined GEN_PLAIN_AHEAD
+// Held empty, an unlock the wake (step_pthread.c): the emulator's for frames
+// to run, and the update's for them to have run.
+static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER, g_done = PTHREAD_MUTEX_INITIALIZER;
+static int g_out;                       // frames asked for and not waited for
+
+static void *emulator(void *arg) {
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&g_go);
+        batch_run();
+        pthread_mutex_unlock(&g_done);
+    }
+    return NULL;
+}
+
+static void batch_start(void) {
+    g_out = 1;
+    pthread_mutex_unlock(&g_go);
+}
+
+// Also as the module ends, before its save is looked at a last time.
+static void batch_wait(void) {
+    if (g_out) {
+        pthread_mutex_lock(&g_done);
+        g_out = 0;
+    }
+}
+
+static void ahead_start(void) {
+    pthread_t thread;
+    pthread_mutex_lock(&g_go);
+    pthread_mutex_lock(&g_done);
+    if (pthread_create(&thread, NULL, emulator, NULL) == 0) {
+        pthread_detach(thread);
+        g_ahead = 1;
+        atexit(batch_wait);
+    }
+}
+#else
+static void batch_start(void) {
+}
+
+static void batch_wait(void) {
+}
+
+static void ahead_start(void) {
+}
+#endif
+
+// The frames that ran, for draw() and the stream.
+static void batch_take(void) {
+    batch_wait();
+    if (g_ran == 0) {
+        return;
+    }
+    if (g_pw > 0) {
+        g_own = g_pic[g_cur];
+        g_ow = g_pw;
+        g_oh = g_ph;
+        g_cur = (g_cur + 1) % PICS;
+        g_shown++;
+    }
+    g_emulated += (uint32_t)g_ran;
+    g_ran = 0;
+    sound_out();
+}
+
+// The cartridge's battery memory (moy_rg.h, THE SAVE), where its header says
+// it has one: the core's own, as the 68000 addresses it, so a RAM on one half
+// of the bus keeps the other half's bytes 0. The core has no EEPROM, and a
+// game that saves to one keeps nothing.
+static void save_open(void) {
+    if (!g_emu->state.external_ram.non_volatile || g_emu->state.external_ram.data_size == 1 ||
+        g_emu->state.external_ram.device_type == 2) {
+        return;
+    }
+    moy_rg_save_t save = {g_emu->state.external_ram.buffer, g_emu->state.external_ram.size, NULL, 0, NULL};
+    moy_rg_save_open(g_rom, &save);
+}
+
 void init(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.md` where none (run_host.py).
@@ -665,6 +820,9 @@ void init(void) {
         return;
     }
     save_open();
+    if (!moy_rg_match()) {
+        ahead_start();
+    }
     g_ready = 1;
 }
 
@@ -702,6 +860,7 @@ void update(float dt) {
             open_lobby();
         }
     }
+    batch_take();
     read_pads();
 #ifdef MOY_RG_STATE
     state_put();
@@ -726,63 +885,16 @@ void update(float dt) {
     n = (uint32_t)n > to ? (int)to : n;
     g_proof_frame += (uint32_t)n;
 #endif
-#ifdef GEN_PROF
-    static uint32_t frames, drawn;
-    static int64_t idle, left, awake;
-    int64_t from = prof_now();
-    idle += left != 0 ? from - left : 0;
-    awake = left != 0 ? awake : gen_beside_awake(from);
-    g_part_from = prof_tick();
-#endif
-    for (int i = 0; i < n; i++) {
-        g_drawn = i + 1 == n;
-        g_pw = g_drawn ? 0 : g_pw;
-        ClownMDEmu_Iterate(g_emu);
-        moy_rg_save_frame();
-    }
-#ifdef GEN_PROF
-    gen_prof(P_REST);
-    frames += (uint32_t)n;
-    drawn += n > 0;
-    if (frames >= PROF_FRAMES) {
-        // Each part's microseconds an emulated frame, the drawing's a drawn
-        // one, and the time between this hook's frames (the console's).
-        int64_t t = prof_now();
-        for (int i = 0; i < 1000; i++) {
-            gen_prof(P_REST);
+    if (n > 0) {
+        g_asked = n;
+        if (g_ahead) {
+            batch_start();
+        } else {
+            batch_run();
+            batch_take();
         }
-        uint32_t ns = (uint32_t)(prof_now() - t), switches = g_part_calls - 1000;
-        uint32_t shown = drawn ? drawn : 1;
-#define EACH(p) (unsigned)(g_part_ticks[p] / PROF_TICKS / frames)
-        fprintf(stderr, "gen prof: %u frames %u drawn; us a frame: 68k %u z80 %u fm %u psg %u mix %u rest %u; "
-                "vdp %u a drawn frame; outside %u an update; beside %u a frame; timer %u x %u ns\n", (unsigned)frames,
-                (unsigned)drawn, EACH(P_68K), EACH(P_Z80), EACH(P_FM), EACH(P_PSG), EACH(P_MIX), EACH(P_REST),
-                (unsigned)(g_part_ticks[P_VDP] / PROF_TICKS / shown), (unsigned)(idle / shown),
-                (unsigned)((uint32_t)(gen_beside_awake(t) - awake) / frames), (unsigned)(switches / frames),
-                (unsigned)ns);
-        awake = gen_beside_awake(t);
-        g_part_calls = 0;
-        memset(g_part_ticks, 0, sizeof g_part_ticks);
-        frames = drawn = 0;
-        idle = 0;
-    }
-    left = prof_now();
-#endif
-    gen_lines_settle();                 // the picture is whole
-#ifdef GEN_PROOF
-    if (g_proof_frame % PROOF_FRAMES == 0 && n > 0) {
-        proof_picture(g_pic[g_cur], g_pw, g_pw > 0 ? g_ph : 0);
-    }
-#endif
-    if (n > 0 && g_pw > 0) {
-        g_own = g_pic[g_cur];
-        g_ow = g_pw;
-        g_oh = g_ph;
-        g_cur ^= 1;
-        g_shown++;
     }
     // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
-    g_emulated += (uint32_t)n;
     g_secs += dt;
     if (g_emulated >= STATS_FRAMES) {
         fprintf(stderr, "gen: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
@@ -790,8 +902,6 @@ void update(float dt) {
         g_emulated = g_shown = 0;
         g_secs = 0;
     }
-    gen_fm_flush(0);
-    sound_out();
 }
 
 void draw(void) {

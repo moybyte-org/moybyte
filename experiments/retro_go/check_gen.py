@@ -6,8 +6,9 @@ Builds port/gen_check.c with port/gen.c and the core (.clownmdemu/ and
 .musashi/, fetch.sh) for this machine, with no console: once plain, the core
 as it is and one thread, and once for each fast way build.py has (GEN_FAST),
 with that one alone and with them all. Each plays the same game over the same
-presses, the last once more with its second thread held up by up to --lag
-microseconds a piece of work, so it trails the emulator. The machine's memory,
+presses, the last again with its second thread held up by up to --lag
+microseconds a piece of work, so it trails the emulator, and again as in a
+match, where the update runs the frames and not the emulator's thread. The machine's memory,
 what its FM chip would answer, every picture and the sound must be the same.
 
 With no ROM it plays Dragon's Castle, and cartridges it writes itself.
@@ -437,7 +438,11 @@ def main():
                 for n, plain in builds.items()}
         # The second thread held up, so it trails, and the game's writes meet
         # lines not drawn yet.
-        runs = [(n, exe, "0") for n, exe in exes.items()] + [("fast and late", exes["fast"], str(args.lag))]
+        # In a match the update runs its frames itself.
+        runs = [(n, exe, {}) for n, exe in exes.items()] + [
+            ("fast and late", exes["fast"], {"GEN_LAG": str(args.lag)}),
+            ("fast in a match", exes["fast"], {"GEN_MATCH": "1"}),
+            ("fast in a match and late", exes["fast"], {"GEN_MATCH": "1", "GEN_LAG": str(args.lag)})]
 
         def play(rom, updates, presses, ram=0, frames=1):
             """Every build over the game; the plain one's lines, and what the
@@ -445,8 +450,8 @@ def main():
             env = dict(os.environ, GEN_RAM=str(ram), GEN_FRAMES=str(frames))
             going = [(n, subprocess.Popen([exe, rom, str(updates)] + presses, stdout=subprocess.PIPE,
                                           stderr=open(os.path.join(tmp, "said"), "w") if n == "fast"
-                                          else subprocess.DEVNULL, text=True, env=dict(env, GEN_LAG=lag)))
-                     for n, exe, lag in runs]
+                                          else subprocess.DEVNULL, text=True, env=dict(env, **way)))
+                     for n, exe, way in runs]
             out = {n: r.communicate()[0].splitlines() for n, r in going}
             for n, r in going:
                 if r.returncode != 0:
@@ -456,7 +461,7 @@ def main():
                     sys.exit("%s: the %s build leaves the core's own at %s, on %d of %d updates" % (
                         os.path.basename(rom), n, (differ or ["?"])[0], len(differ), updates))
             print("%s: %d updates of %d the same in %s" % (
-                os.path.basename(rom), updates, frames, ", ".join(n for n, _exe, _lag in runs)))
+                os.path.basename(rom), updates, frames, ", ".join(n for n, _exe, _way in runs)))
             with open(os.path.join(tmp, "said")) as f:
                 had = next(ln.split()[1:] for ln in f if ln.startswith("had "))
             return out["plain"], dict(zip(had[::2], map(int, had[1::2])))

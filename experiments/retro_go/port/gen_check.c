@@ -10,6 +10,9 @@
 // GEN_FRAMES=N makes an update N frames long, which draws one frame in N.
 // GEN_LAG=N holds the second thread's work up by 0 to N microseconds a piece,
 // so it trails the emulator as a busy core makes it.
+// GEN_MATCH=1 has the update run its frames itself, as in a match; without
+// it the emulator's thread runs them while the last picture is shown, which
+// must stand meanwhile.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
 // RAM at the end, and GEN_PPM=FILE writes the last picture.
 #include <pthread.h>
@@ -180,6 +183,10 @@ void __wrap_gen_fm_made(const cc_s16l *samples, uint32_t n) {
     __real_gen_fm_made(samples, n);
 }
 
+static uint64_t picture(void) {
+    return g_picture == NULL ? 0 : hash(FNV, g_picture, (size_t)g_picture_w * (size_t)g_picture_h * 2);
+}
+
 int main(int argc, char **argv) {
     static const char *const NAMES[] = {"left", "right", "up",     "down",  "a", "b", "run",
                                         "x",    "y",     "l",      "r",     "select", "start"};
@@ -207,10 +214,25 @@ int main(int argc, char **argv) {
     g_lag = getenv("GEN_LAG") != NULL ? (unsigned)atoi(getenv("GEN_LAG")) : 0;
     g_emulator = pthread_self();
     init();
+    if (g_ready && getenv("GEN_MATCH") == NULL) {
+        ahead_start();
+    }
+    uint64_t shown = 0;
     for (g_update = 0; g_ready && g_update < updates; g_update++) {
         g_picture = NULL;
         update(dt);
         draw();
+        if (g_ahead) {
+            uint64_t before = picture();
+            batch_take();
+            if (before != shown || picture() != shown) {
+                fprintf(stderr, "update %d: the picture shown moved under the console\n", g_update);
+                return 3;
+            }
+            g_picture = NULL;
+            draw();
+            shown = picture();
+        }
         if (!quiet) {
             uint64_t m = hash(FNV, g_emu->state.m68k.ram, sizeof g_emu->state.m68k.ram);
             m = hash(m, g_emu->state.z80.ram, sizeof g_emu->state.z80.ram);
@@ -218,8 +240,7 @@ int main(int argc, char **argv) {
             m = hash(m, g_emu->vdp.state.cram, sizeof g_emu->vdp.state.cram);
             m = hash(m, g_emu->vdp.state.vsram, sizeof g_emu->vdp.state.vsram);
             printf("%d %016llx %016llx %02x\n", g_update, (unsigned long long)m,
-                   (unsigned long long)(g_picture == NULL ? 0 : hash(FNV, g_picture,
-                       (size_t)g_picture_w * (size_t)g_picture_h * 2)), (unsigned)g_emu->fm.state.status);
+                   (unsigned long long)picture(), (unsigned)g_emu->fm.state.status);
         }
     }
 #ifndef GEN_PLAIN_FM
