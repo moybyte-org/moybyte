@@ -41,7 +41,9 @@ def test_the_library_takes_no_gpl_file():
 def test_the_ports_files_with_an_emulators_lines_keep_its_licence():
     want = {"port/ps1.c": "GPL-3.0-or-later", "port/ps1_regs.S": "GPL-3.0-or-later",
             "port/moy_z80.cpp": "BSD-3-Clause", "port/mame/z80.h": "BSD-3-Clause",
-            "port/cpu/z80.h": "BSD-3-Clause", "port/library.c": "MIT", "port/moy_rg.h": "MIT"}
+            "port/cpu/z80.h": "BSD-3-Clause", "port/gen_core.c": "AGPL-3.0-or-later",
+            "port/gen_fm.c": "AGPL-3.0-or-later", "port/gen_lines.c": "AGPL-3.0-or-later",
+            "port/gen_psg.c": "AGPL-3.0-or-later", "port/gen.c": "MIT", "port/library.c": "MIT", "port/moy_rg.h": "MIT"}
     for path, name in want.items():
         (_project, said, _where), wrong = licences.licence(path)
         assert said == [name] and wrong is None, (path, said, wrong)

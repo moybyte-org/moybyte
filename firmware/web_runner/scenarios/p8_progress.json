@@ -3,7 +3,7 @@
   {"wait": 3000},
   {"js": "window.__moyKept || 'no mode'"},
   {"file": "$MOY_DROP", "as": "__drop"},
-  {"js": "(function(){window.__S=[];var t0=window.__t0=performance.now(),busy=0;window.__iv=setInterval(function(){if(busy)return;busy=1;var a=performance.now(),done=!!window.__moyImported;window.__moyState().then(function(s){busy=0;window.__S.push([Math.round(a-t0),Math.round(performance.now()-a),s.frames,s.notice_up?s.notice_up[0]+' / '+s.notice_up[1]:'',done,s.notice_up?s.notice_up[2]:'']);});},250);WORKER.postMessage({t:'import',name:window.__dropName,buf:window.__drop},[window.__drop]);return window.__dropName;})()"},
+  {"js": "(function(){window.__S=[];var t0=window.__t0=performance.now(),busy=0;window.__iv=setInterval(function(){if(busy)return;busy=1;var a=performance.now(),done=!!window.__moyImported;window.__moyState().then(function(s){busy=0;window.__S.push([Math.round(a-t0),Math.round(performance.now()-a),s.frames,s.notice_up?s.notice_up[0]+' / '+s.notice_up[1]:'',done,s.notice_up?s.notice_up[2]:'']);});},250);WORKER.postMessage({t:'import',name:window.__dropName,file:new File([window.__drop],window.__dropName)});return window.__dropName;})()"},
   {"wait": 1500},
   {"shot": "p8_converting"},
   {"waitFor": "window.__moyImported", "timeout": 60000},

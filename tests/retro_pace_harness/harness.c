@@ -39,7 +39,8 @@ void moy_snd(const int16_t *s, int32_t n) { (void)s; h_snd += n; }
 void moy_blit565(const uint16_t *px) { (void)px; }
 int32_t moy_lobby(void) { return 0; }
 int moy_rg_match(void) { return h_match; }
-void moy_rg_rows(void) {}
+void moy_rg_update(void) {}
+void moy_rg_stand(void) {}
 void moy_rg_save_frame(void) {}
 void moy_rg_save_draw(void) {}
 int moy_rg_take(void) { int n = g_new; g_new = 0; return n; }

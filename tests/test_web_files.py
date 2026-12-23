@@ -1,0 +1,69 @@
+"""A person's own files in a page that keeps its own store: a rename, a move, a
+delete and what a program writes stand at the next start, whatever the file
+holds. Page loads of the REAL console (dist/worker.js and its wasm) over one
+fake OPFS (firmware/web_runner/files_test.mjs, which says the cases); the
+sweep's half is tests/test_moy_sync.py's. And a board's files in the page it
+serves, over the board's own C (board_files_test.mjs): whatever is done to one
+the page was not sent whole, the board's bytes are as they were.
+
+Needs a built dist/ (firmware/web_runner/build.sh) and node; skipped without
+them, like the worker protocol suite.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+import web_e2e
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_RUNNER = os.path.abspath(os.path.join(_HERE, os.pardir, "firmware", "web_runner"))
+
+
+needs_page = pytest.mark.skipif(
+    shutil.which("node") is None or not all(
+        os.path.isfile(os.path.join(_RUNNER, "dist", n))
+        for n in ("worker.js", "carts.json", "micropython.mjs")),
+    reason="no node, or web_runner dist/ not built")
+
+
+@needs_page
+def test_a_persons_files_stand_at_the_next_start():
+    p = subprocess.run(["node", "files_test.mjs"], cwd=_RUNNER,
+                       capture_output=True, text=True, timeout=300)
+    assert p.returncode == 0, p.stdout[-6000:] + p.stderr[-3000:]
+
+
+@needs_page
+def test_a_boards_files_are_whole_after_a_page_had_them(tmp_path):
+    rom = bytes(range(256)) * 400
+    held = {"Roms/cut%d.gb" % n: b"t" * n + b"\xff" + rom[:n] for n in (4090, 4095, 4096, 4097, 9000)}
+    held["Roms/tail.gb"] = b"t" * 4095 + b"\xe2\x82"       # it ends inside a character
+    held["Roms/disc.bin"] = rom * 11                       # past the pull's largest
+    sent = {"Roms/game.bin": rom, "Roms/small.bin": rom[:9000],
+            "Roms/zeros.gb": bytes(5000), "Documents/note.md": b"hello"}
+    files = tmp_path / "files"
+    for rel, data in dict(held, **sent).items():
+        (files / rel).parent.mkdir(parents=True, exist_ok=True)
+        (files / rel).write_bytes(data)
+    cart = tmp_path / "carts" / "local.x.moy"
+    cart.mkdir(parents=True)
+    (cart / "manifest.json").write_text('{"title": "X", "main": "main.lua"}')
+    (cart / "main.lua").write_text("function _draw() cls(1) end\n")
+    server, base = web_e2e.serve("dist", web_e2e.free_port(), "--carts", str(tmp_path / "carts"))
+    try:
+        p = subprocess.run(["node", "board_files_test.mjs", base, str(files), json.dumps(sorted(held))],
+                           cwd=_RUNNER, capture_output=True, text=True, timeout=200)
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    assert p.returncode == 0, p.stdout[-6000:] + p.stderr[-3000:]
+    now = {q.relative_to(files).as_posix(): q.read_bytes() for q in files.rglob("*")
+           if q.is_file() and not q.name.endswith(".moybak")}
+    assert {rel: now.get(rel) == data for rel, data in held.items()} == dict.fromkeys(held, True)
+    assert now["Roms/game.bin"] == rom, "a rename whose new name cannot cross took the board's only copy"
+    assert set(now) - set(held) == {"Roms/game.bin", "Roms/zeros.gb", "Roms/little.bin", "Documents/letter.md"}
+    assert now["Roms/little.bin"] == rom[:9000] and now["Documents/letter.md"] == b"hello"

@@ -3,6 +3,7 @@
 # (tests/test_preflight_web_filter.py), since nothing else runs them.
 tests/test_web_sync_e2e.py
 tests/test_web_persist_e2e.py
+tests/test_web_files_e2e.py
 tests/test_web_board_system_e2e.py
 tests/test_web_term_e2e.py
 tests/test_web_two_writers_e2e.py

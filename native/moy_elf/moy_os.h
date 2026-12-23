@@ -133,7 +133,9 @@ typedef struct {
 // S3 has no core (-1, tskNO_AFFINITY), so FreeRTOS SMP runs it on whichever
 // core is free, at the VM task's priority (owner, 2026-11-19): the
 // compositor and present tasks, far above it, always win a contended core,
-// and the VM waits out its par call while the lane runs. One below the VM
+// and the VM waits out its par call while the lane runs. On a P4 the VM is
+// one above that while the game is live (moy_os_proc.c, THE VM OVER A GAME'S
+// LANES). One below the VM
 // would be the idle task's priority on these boards, sharing each tick with
 // idle (configIDLE_SHOULD_YIELD 0), so half a free core. IDF pins a task to the core it first
 // uses the FPU on, so a lane that computes in float keeps that core.

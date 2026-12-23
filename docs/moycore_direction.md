@@ -186,8 +186,9 @@ caveat — "teeth on the dev machine and none in bare CI" — is closed; keeping
   probe and the sync link's reading of a board's answers (requeue, off,
   refused, closing; the heartbeat), the sign-in (its crypto is
   `moy_seal_web.c`), the OPFS keeper's crash-safety (`~part`/`~done` and the
-  install's `.commit` marker: OPFS has no rename, and the keeper is its one
-  reader), the install's room check (twice the bytes, the keeper's own
+  install's `.commit` marker: OPFS renames no folder, and the keeper is its
+  one reader), the big files' reads and copies (`worker.js`, THE BIG FILES;
+  which file is big is `moy_sync.local_big`'s), the install's room check (twice the bytes, the keeper's own
   staging cost), a station's fetch (the https upgrade, the CORS probe), the
   channel's word and the page's own sentences. `web_boot.py` holds no copy:
   it reads `moy_sync`'s registry and rules.

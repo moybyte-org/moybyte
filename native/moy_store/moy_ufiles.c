@@ -514,9 +514,18 @@ static int ensure_history_trash_dir(const char *root, int kind) {
     return mkdirs(root, 0, TRASH_DIR, HISTORY_DIR, KINDS[kind].name);
 }
 
+#pragma weak moy_fs_clone
+
+static int cloned(const char *src, const char *dst) {
+    return moy_fs_clone != NULL && moy_fs_clone(src, dst) == 0;
+}
+
 // A plain copy, read whole and written over `dst` in place (moy_fs._copy).
 static int copy_file(const char *src, const char *dst) {
     moy_buf_t b;
+    if (cloned(src, dst)) {
+        return 0;
+    }
     int rc = moy_fs_read_file(src, (size_t)-1, &b);
     if (rc == 0) {
         rc = moy_fs_write(dst, b.p, b.n);
@@ -1324,7 +1333,7 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     }
     if (KINDS[k].folder) {
         rc = copy_tree(src, dst);
-    } else {
+    } else if (!cloned(src, dst)) {
         moy_buf_t b;
         rc = moy_fs_read(src, NULL, &b);
         if (rc == 0) {

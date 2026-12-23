@@ -6,6 +6,7 @@
 #   -- a Lua app on the UI tree     a_lua_tree_app_runs_on_the_engine
 #   a_lua_run_folds_to_the_glass_in_front  a Lua run folded to banded glass
 #   test_a_cart_runs_and_exits      the tests start here
+#   test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front  Python's due callbacks behind it
 #   test_the_console_s_atan2_is_the_wasm_s  the numbers a match's two sides agree on
 """Python and Lua carts really running: launched through the launcher and
 left by the tier's door, the pause menu's heap, the VM-free frames, a run
@@ -496,6 +497,51 @@ def test_a_vm_free_frame_makes_no_crossing(board, spec, title):
 @pytest.mark.parametrize("spec,title", VM_FREE_SEEDS)
 def test_a_front_run_makes_no_crossing(board, spec, title):
     a_front_run_makes_no_crossing(board, spec, title, clear=_door()["clear"])
+
+
+# A one-shot timer 700 ms into a silent game, and a thread asleep as long:
+# when each came, in ms from the ask. A `py` word is a console frame, which
+# runs what is held whatever the loop's sleep does, so nothing is sent until
+# both are long due.
+LATE = """def _late():
+    import machine, time, _thread
+    t0 = time.ticks_ms(); at = ws._g['_late_at'] = {}
+    def mark(k):
+        at[k] = time.ticks_diff(time.ticks_ms(), t0)
+    def nap():
+        time.sleep_ms(700)
+        mark('thread')
+    ws._g['_late_t'] = machine.Timer(2)
+    if THREAD:
+        _thread.start_new_thread(nap, ())
+    else:
+        ws._g['_late_t'].init(mode=machine.Timer.ONE_SHOT, period=700, callback=lambda t: mark('timer'))
+ws._g['_late'] = _late"""
+
+
+@needs("console", "lua")
+def test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front(board):
+    """What Python has due while the kernel drives a game (moy_front_wait.h):
+    asked one at a time, since a thread awake runs the timer's callback."""
+    if not can_front(board):
+        pytest.skip("no kernel front: Python runs every frame")
+    _clear_to_console(board, _door()["clear"])
+    line = board.cmd("run sakura lua", wait_for="REMOTE run")
+    assert line is not None and "no cart match" not in line, line
+    try:
+        launched(board, "Sakura Lua", True)
+        for what in ("timer", "thread"):
+            assert board.pyval("exec(%r, dict(ws=ws)) or 1" % LATE.replace(
+                "THREAD", str(what == "thread")), strict=True) == 1
+            board.pyexec("ws._g['_late']()")
+            board.drain(2.0)
+            at = board.pyval("ws._g['_late_at']", strict=True)
+            board.pyexec("ws._g['_late_t'].deinit()")
+            assert 690 <= at.get(what, 0) <= 800, "%s due at 700 ms came at %r" % (what, at)
+        assert board.state().get("front"), "the game was not in front"
+    finally:
+        board.cmd("end", wait_for="REMOTE")
+        run_gone(board)
 
 
 @needs("console", "lua", "check:touch")

@@ -8,3 +8,5 @@ build/
 *.moy/*.elf
 *.moy/*.wasm
 retro_go.moy/LICENSES.txt
+.clownmdemu/
+.musashi/

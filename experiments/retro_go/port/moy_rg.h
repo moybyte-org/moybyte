@@ -6,6 +6,7 @@
 #ifndef MOY_RG_H
 #define MOY_RG_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulator's thread
@@ -23,17 +24,29 @@ void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulato
 // Multiplayer screen (library.c, moy_sdl.c).
 #define LOBBY_CELL 0
 int moy_rg_match(void);
-void moy_rg_rows(void);                 // at each update: the game's own row on the pause card (moy_rg_match.c)
+// As each update starts (moy_rg_match.c): the game's own row on the pause
+// card, and in a match the emulator's state, told the console.
+void moy_rg_update(void);
 int moy_rg_readable(const char *name);
 void moy_rg_sample(void);
-// The emulator's state as one number (moy_rg_state.c), and where a --state
-// build (build.py) puts it each update.
+// WHAT THE CONSOLES COMPARE. The emulator's state as one number, each
+// module's own (moy_rg_state.c, gba.c, gen.c, ps1.c): what the game stands on,
+// and nothing that differs between a drawn frame and a skipped one. As an
+// update has taken its buttons and the emulator waits, moy_rg_stand
+// (moy_rg_match.c) takes the state the updates before left: in a match of every
+// MOYBYTE_MATCH_CHECK the one the consoles look at (cart.h's
+// moybyte_match_digest), and in a --state build (build.py) of each, into the
+// cells below, with whether the module took the run for a match's, and every
+// STATE_LINE updates as a line of the run's log ("RGS <match> <update>
+// <state>"), which a board's `dmesg` shows.
+void moy_rg_stand(void);
 uint32_t moy_rg_state(void);
-void moy_rg_ram_state(void);     // a libretro core's, its system RAM (moy_rg_match.c)
-// An update's state into the cells, with whether the module took the run for
-// a match's, and every STATE_LINE updates as a line of the run's log
-// ("RGS <match> <update> <state>"), which a board's `dmesg` shows.
-void moy_rg_state_put(uint32_t state);
+#define MOY_RG_HASH 2166136261u
+uint32_t moy_rg_hash(uint32_t h, const void *p, size_t n);      // FNV-1a, a word at a time
+// A large RAM's: MOY_RG_PART of it a call, the next part at the next check
+// (all of it in a --state build), so a check costs no more than one.
+#define MOY_RG_PART (128u * 1024u)
+uint32_t moy_rg_ram(const void *ram, size_t n);
 #define STATE_MATCH 253
 #define STATE_TICK 254
 #define STATE_HASH 255

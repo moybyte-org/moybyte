@@ -309,11 +309,16 @@ static int lscmd(int argc, char **argv) {
     return status;
 }
 
+#pragma weak moy_fs_clone
+
 static int copy_file(const char *from, const char *to) {
     char dest[MOY_SH_PATH_MAX];
     if (is_dir(to)) {
         snprintf(dest, sizeof dest, "%s/%s", to, base_name(from));
         to = dest;
+    }
+    if (moy_fs_clone != NULL && moy_fs_clone(from, to) == 0) {
+        return 0;
     }
     int in = open(from, O_RDONLY);
     if (in < 0) {

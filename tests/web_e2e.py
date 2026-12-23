@@ -294,10 +294,11 @@ class Host:
         self.httpd.server_close()
 
 
-def serve(site, port):
-    """serve.py over a static `site` (the page's own host), and its base URL."""
+def serve(site, port, *more):
+    """serve.py over a static `site` (the page's own host), and its base URL;
+    `more` its other arguments."""
     import pytest
-    p = subprocess.Popen([sys.executable, "serve.py", str(port), str(site)],
+    p = subprocess.Popen([sys.executable, "serve.py", str(port), str(site), *more],
                          cwd=RUNNER, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     base = "http://127.0.0.1:%d" % port
     for _ in range(50):
@@ -310,6 +311,21 @@ def serve(site, port):
             time.sleep(0.1)
     p.terminate()
     pytest.fail("serve.py never answered")
+
+
+def lan_address():
+    """This machine's address on its network (not loopback), or None: a page
+    there is not a secure context, as a dev server on the LAN is not."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+    return None if ip.startswith("127.") else ip
 
 
 # What the page's audio played: a tap on its output after the sink

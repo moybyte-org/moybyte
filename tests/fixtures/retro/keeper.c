@@ -35,7 +35,7 @@ void update(float dt) {
     if (!game) {
         return;
     }
-    moy_rg_rows();
+    moy_rg_update();
     if (moy_btnp(MOY_A, 0)) {
         memset(mem, mem[0] + 1, sizeof mem);
     }

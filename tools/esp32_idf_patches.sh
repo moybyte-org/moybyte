@@ -188,6 +188,24 @@ moybyte_patch_p4_usb_hcd_buffer_flash() {
   fi
 }
 
+# A tick's wake reaches the other core at once (every two-core board). Core 0
+# alone counts ticks. For a task pinned to core 1 whose delay or timeout ends,
+# ESP-IDF's xTaskIncrementTick sets a flag that core 1 reads in its own tick,
+# which runs half a period after core 0's: 5 ms at the boards' 100 Hz, in which
+# core 1 goes on with its idle task or a task of lower priority. Every other
+# wake in the kernel interrupts the core it is for, and with the patch the
+# tick's does too: one interrupt a tick at most, only for a task that goes
+# before what core 1 runs, sent when the kernel's lock is released. ESP-IDF has
+# the wait in every branch from 5.3 to master (looked at 2026-12-23) and its
+# documents do not name it.
+moybyte_patch_tick_wakes_other_core() {
+  local f="${IDF_DIR}/components/freertos/FreeRTOS-Kernel/tasks.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a tick interrupts the core" "${f}"; then
+    echo "== applying FreeRTOS tick-wakes-the-other-core patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_freertos_tick_wakes_other_core.patch" || exit 1
+  fi
+}
+
 # PSRAM temperature retune, un-gated by flash vendor (#169). REQUIRED by the
 # 120MHz octal MSPI profile, not optional beside it: IDF only starts the retune
 # for verified flash vendor IDs (0xC8/0x20) and otherwise returns
@@ -276,6 +294,7 @@ moybyte_patch_esp_lcd_tx_color() {
 moybyte_idf_patches() {
   moybyte_patch_esp_lcd_tx_color
   moybyte_patch_psram_retune
+  moybyte_patch_tick_wakes_other_core
   moybyte_patch_sdspi_stack_bounce
   moybyte_patch_aes_dma_psram_bounce
   moybyte_patch_p4_dsi_underrun

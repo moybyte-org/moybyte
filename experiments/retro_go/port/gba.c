@@ -34,7 +34,6 @@ size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip'
 #define TOP ((H - SH) / 2)
 #define SND_RATE 22050
 #define SND_RING 8192
-#define RATE 60
 #define BATCH_MAX 4
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
@@ -460,6 +459,11 @@ int moy_rg_readable(const char *name) {
     return !moy_rg_match() || strcmp(name, g_rom) == 0;
 }
 
+uint32_t moy_rg_state(void) {
+    return moy_rg_ram(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM),
+                      retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
+}
+
 void init(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.gba` where none (run_host.py).
@@ -501,25 +505,13 @@ void init(void) {
 }
 
 void update(float dt) {
-    static float due;
-    moy_rg_rows();
+    moy_rg_update();
     if (!g_ready) {
         return;
     }
     read_pad();
-#ifdef MOY_RG_STATE
-    moy_rg_ram_state();
-#endif
-    due += dt * RATE;
-    int n = (int)due;
-#ifndef __wasm__
-    if (n == 0) {                       // moy_wait.h, THE PACE
-        moy_rg_wait((1.0f - due) / RATE);
-        n = 1;
-    }
-#endif
-    n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (float)n;
+    moy_rg_stand();
+    int n = moy_rg_frames(dt, 60);
     for (int i = 0; i < n; i++) {
         if (g_behind != NULL) {
             g_behind(true, 50, i + 1 < n);

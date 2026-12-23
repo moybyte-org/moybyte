@@ -6,8 +6,8 @@
 // THE TABLE (MOY_TASKS, board only): X(id, name, stack bytes, priority, core,
 // stack in PSRAM, on a board that has it: moy_platform.h). A value the table leaves to the spawner is MOY_TASK_GIVEN
 // (moy_task_spawn_as passes it: a name, a stack, a priority or a core);
-// MOY_TASK_CALLER takes the spawning task's priority or core. A row whose
-// stack the spawner hands in whole is moy_task_spawn_static's.
+// MOY_TASK_CALLER takes the spawning task's core. A row whose stack the
+// spawner hands in whole is moy_task_spawn_static's.
 //
 // Outside the table: MicroPython's own mp_task (moy_kernel.c's pinned copy of
 // the port's), the panel flush's feeder (native/moy_flush, whose harness builds
@@ -86,6 +86,12 @@
 #include "esp_task.h"
 #include "sdkconfig.h"
 
+// The VM's task, and the kernel loop's that stands in for it (moy_kernel_int.h's
+// MP_TASK_PRIORITY). On a P4 the VM's is one more while a native game is live
+// (native/moy_elf/moy_os_proc.c, THE VM OVER A GAME'S LANES), so what runs
+// beside the VM names this and never the caller's.
+#define MOY_VM_PRIO (ESP_TASK_PRIO_MIN + 1)
+
 #define MOY_TASK_GIVEN (-2)
 #define MOY_TASK_CALLER (-1)
 
@@ -136,7 +142,7 @@
 // neither touches flash, the radio's SPI moves its own buffers (never one
 // on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
-    X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
+    X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
@@ -151,7 +157,7 @@
     X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
     X(USBCLI, "usb_cli", 4096, 5, 0, 1) \
     X(SVC, "moy_svc", MOYCORE_SVC_STACK, MOYCORE_SVC_PRIO, MOY_TASK_SVC_CORE, MOY_TASK_SVC_PSRAM) \
-    X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_TASK_CALLER, MOY_TASK_CALLER, 1) \
+    X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
     X(PAKE, "moy_pake", MOY_PAKE_STACK, 1, 0, 1) \
     X(LIVE, "moy_live", MOY_LIVE_STACK, 2, 0, 0) \

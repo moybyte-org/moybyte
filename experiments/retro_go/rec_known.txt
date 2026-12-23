@@ -1,0 +1,109 @@
+# The tests of pcsx-esp32's own host suite (tools/tests/test_rv32rec.py) that
+# pcsx.patch fails on purpose, each group under its reason. rec_check.py
+# reads this: `Class::test`, a `#` to the end of a line a comment.
+
+# Publications are held until generated code is next entered. These assert
+# the moment and the range of a publication (pub_calls, pub_code), or fail
+# one on purpose and expect the interpreter to take over, where a held
+# publication that fails at an entry ends the run: nothing falls back from
+# there.
+Rv32JitSmallLinksTest::test_publication_failure_in_recovery
+Rv32JitSmallRoomTest::test_bios_callbacks
+Rv32JitSmallRoomTest::test_built_slow_paths_when_nested
+Rv32JitSmallRoomTest::test_conditional_fix_exit
+Rv32JitSmallRoomTest::test_cop2_transfers_match_interpreter
+Rv32JitSmallRoomTest::test_failed_publish_in_revival_keeps_records_listed
+Rv32JitSmallRoomTest::test_kept_link_of_a_page_moves_at_revival
+Rv32JitSmallRoomTest::test_kept_link_to_the_same_place_is_not_written
+Rv32JitSmallRoomTest::test_linked_head_pc_and_unlinked_exit
+Rv32JitSmallRoomTest::test_link_patches_stop_at_a_failed_publication
+Rv32JitSmallRoomTest::test_loop_fast_forward_matches_interpreter
+Rv32JitSmallRoomTest::test_request_only_blocks_run_directly
+Rv32JitSmallRoomTest::test_slow_paths_left_to_the_dispatcher
+Rv32JitSmallRoomTest::test_stub_seen_old_after_a_failed_publication
+Rv32JitSmallRoomTest::test_tick_counterexamples
+Rv32JitT1FailTest::test_bios_callbacks
+Rv32JitT1FailTest::test_built_slow_paths_when_nested
+Rv32JitT1FailTest::test_compressed_code_on_and_off
+Rv32JitT1FailTest::test_conditional_fix_exit
+Rv32JitT1FailTest::test_cop2_transfers_match_interpreter
+Rv32JitT1FailTest::test_failed_publish_in_revival_keeps_records_listed
+Rv32JitT1FailTest::test_kept_link_of_a_page_moves_at_revival
+Rv32JitT1FailTest::test_kept_link_to_the_same_place_is_not_written
+Rv32JitT1FailTest::test_linked_head_pc_and_unlinked_exit
+Rv32JitT1FailTest::test_link_patches_stop_at_a_failed_publication
+Rv32JitT1FailTest::test_loop_fast_forward_matches_interpreter
+Rv32JitT1FailTest::test_request_only_blocks_run_directly
+Rv32JitT1FailTest::test_slow_paths_left_to_the_dispatcher
+Rv32JitT1FailTest::test_slow_paths_written_in_full
+Rv32JitT1FailTest::test_stub_seen_old_after_a_failed_publication
+Rv32JitT1FailTest::test_tick_counterexamples
+Rv32JitT1Test::test_bios_callbacks
+Rv32JitT1Test::test_built_slow_paths_when_nested
+Rv32JitT1Test::test_compressed_code_on_and_off
+Rv32JitT1Test::test_conditional_fix_exit
+Rv32JitT1Test::test_cop2_transfers_match_interpreter
+Rv32JitT1Test::test_failed_publish_in_revival_keeps_records_listed
+Rv32JitT1Test::test_kept_link_of_a_page_moves_at_revival
+Rv32JitT1Test::test_kept_link_to_the_same_place_is_not_written
+Rv32JitT1Test::test_linked_head_pc_and_unlinked_exit
+Rv32JitT1Test::test_link_patches_stop_at_a_failed_publication
+Rv32JitT1Test::test_loop_fast_forward_matches_interpreter
+Rv32JitT1Test::test_request_only_blocks_run_directly
+Rv32JitT1Test::test_slow_paths_left_to_the_dispatcher
+Rv32JitT1Test::test_slow_paths_written_in_full
+Rv32JitT1Test::test_stub_seen_old_after_a_failed_publication
+Rv32JitT1Test::test_tick_counterexamples
+Rv32JitTest::test_bios_callbacks
+Rv32JitTest::test_built_slow_paths_when_nested
+Rv32JitTest::test_compressed_code_on_and_off
+Rv32JitTest::test_conditional_fix_exit
+Rv32JitTest::test_cop2_transfers_match_interpreter
+Rv32JitTest::test_failed_publish_in_revival_keeps_records_listed
+Rv32JitTest::test_kept_link_of_a_page_moves_at_revival
+Rv32JitTest::test_kept_link_to_the_same_place_is_not_written
+Rv32JitTest::test_linked_head_pc_and_unlinked_exit
+Rv32JitTest::test_link_patches_stop_at_a_failed_publication
+Rv32JitTest::test_loop_fast_forward_matches_interpreter
+Rv32JitTest::test_request_only_blocks_run_directly
+Rv32JitTest::test_slow_paths_left_to_the_dispatcher
+Rv32JitTest::test_slow_paths_written_in_full
+Rv32JitTest::test_stub_seen_old_after_a_failed_publication
+Rv32JitTest::test_tick_counterexamples
+
+# A load pending at an entry is landed before a normal body where the
+# instruction there leaves its register (ready_body). Each of these counts
+# the step blocks or interpreter calls such an entry used to take; with
+# that one count taken out its case passes, the comparisons with the
+# interpreter in it among them.
+
+# the case `entry`: of a pending load's 408 ways into a block, those with the load in
+# the later slot must run a step block (`rec.stats.steps >= 1`), and now run none. It fails
+# for the reason above as well; over the pin with the landing alone this count is all it fails.
+Rv32JitT1FailTest::test_pending_entry
+Rv32JitT1Test::test_pending_entry
+Rv32JitTest::test_pending_entry
+
+# the case `cop2_edges`: an MFC2 and a CFC2 of odd encodings, each followed by a nop, must
+# be one call of the interpreter (`exec_calls == 1`); the nop after the first is entered
+# as a block with its load landed, and the second is a call of its own.
+Rv32JitSmallRoomTest::test_cop2_stall_events_encodings_and_precise
+Rv32JitT1FailTest::test_cop2_stall_events_encodings_and_precise
+Rv32JitT1Test::test_cop2_stall_events_encodings_and_precise
+Rv32JitTest::test_cop2_stall_events_encodings_and_precise
+
+# the case `regions`: every third block jumps with a load in the slot, "which the next block
+# takes in a step block" (`rec.stats.steps > 0`); the next block takes it landed.
+Rv32JitSmallRoomTest::test_code_regions_drop_in_turn
+Rv32JitT1FailTest::test_code_regions_drop_in_turn
+Rv32JitT1Test::test_code_regions_drop_in_turn
+Rv32JitTest::test_code_regions_drop_in_turn
+
+# the case `emit_bound`, in a 96-byte room: a translation must be dropped at the room's end
+# (`rv32rec_emit_drops > drops`); with the landing none is.
+Rv32JitSmallRoomTest::test_translations_dropped_at_the_output_end
+
+# the case `link_step_loop`: two jumps with a load in each slot must run each other as step
+# blocks with no ordinary block made (`rec.block_count == blocks`, `steps > 1000`); each is
+# now an ordinary block entered with its load landed.
+Rv32JitSmallLinksTest::test_step_blocks_alone

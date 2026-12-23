@@ -138,6 +138,23 @@ def test_a_cart_the_corpus_lacks_is_absent(tmp_path, monkeypatch):
     assert not st.errors
 
 
+def test_a_bench_with_nothing_to_measure_skips(tmp_path, monkeypatch):
+    """Both benches' tests: with every entry absent the test skips with what
+    is missing, and with one present it does not."""
+    monkeypatch.syspath_prepend(str(ROOT / "tests"))
+    import retro_bench
+    from glass import perf
+    st = perf_pass.Stage(None, "xiao", str(tmp_path))
+    st.conditions["p8_absent"] = ["a-1", "b-2"]
+    perf.skip_absent(st, "p8_absent", 3)
+    with pytest.raises(pytest.skip.Exception, match="p8_absent: a-1; b-2"):
+        perf.skip_absent(st, "p8_absent", 2)
+    perf.skip_absent(st, "retro_absent", len(retro_bench.BENCH))
+    st.conditions["retro_absent"] = {e["system"]: "no ROM" for e in retro_bench.BENCH}
+    with pytest.raises(pytest.skip.Exception, match="retro_absent: no ROM"):
+        perf.skip_absent(st, "retro_absent", len(retro_bench.BENCH))
+
+
 def test_the_bench_is_one_table_of_known_buttons():
     lids = [e["lid"] for e in p8_bench.BENCH]
     assert len(set(lids)) == len(lids)

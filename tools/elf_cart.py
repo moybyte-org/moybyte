@@ -1,4 +1,25 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   ToolError        what stops a build, said in one line
+#   toolchain        a chip's compiler, archiver and strip
+#   available        whether a chip's toolchain is here
+#   module_name      `main.<chip>.elf`
+#   module_flags     the flags a module's own C is compiled with
+#   includes         the SDK's include paths
+#   libmoyos         the SDK's runtime and its stubs, built once per chip
+#   moycart          the adapter a compiled cart links
+#   pure_libc        the toolchain's C library members that call no OS
+#   libs             what every module links, in order
+#   is_cart          whether a manifest is a compiled cart's
+#   build_module     C sources into one signed module
+#   before_rodata    room in front of constants read from below their start
+#   xtensa_xip       the link of a big S3 module that runs in place
+#   external_cas     the atomics an S3 module may not hold in PSRAM
+#   finish           strip, check and sign a linked module
+#   keep_symbols     the unstripped twin a core dump is read with
+#   service_entry    the service a manifest names
+#   build            a cart folder into a `.moy` with its modules
+#   sdk              the flags another build takes
 """Build a native (ELF) cart: its C, compiled once per chip against the OS
 table, into a `.moy` a console runs (docs/os_2026-11/tiers.md section 1,
 sdk/README.md).
@@ -104,12 +125,15 @@ ELF_H = os.path.join(ROOT, "native", "moy_elf", "moy_elf.h")
 # "xip_min", the 64 KB PSRAM page in place costs instead (its literal pool),
 # is linked again with XIP_LD and carries .moy.xip; a smaller one, and one
 # the pass refuses, is linked as any module and relocated.
+# "ram_cas" is the compare-and-set instruction that is not atomic between the
+# chip's cores in external RAM, where a module's data is (external_cas).
 CHIPS = {
     "esp32s3": {"tools": "xtensa-esp-elf", "prefix": "xtensa-esp32s3-elf-",
                 "opt": "-O2", "lto": True,
                 "flags": ["-mlongcalls"], "link": ["-Wl,--no-keep-memory", "-Wl,-q"],
                 "strip": [".xt.lit", ".xt.prop", ".xtensa.info"], "libm": False,
-                "bare_libgcc": True, "xip": "or relocated", "xip_min": 0x10000},
+                "bare_libgcc": True, "xip": "or relocated", "xip_min": 0x10000,
+                "ram_cas": "s32c1i"},
     # A P4 module runs in place too (tools/elf_xip.py, native/moy_elf/README.md,
     # In place on the P4s) where the rewrite takes it, and is relocated where
     # it does not ("xip": "or relocated": an object that calls back into the
@@ -492,20 +516,23 @@ def before_rodata(path):
     address for a constant, 0 for never. A compiler forms such an address for
     a table it reads from a later entry (&tab[-1] of a loop that counts from
     1), and there it is the end of the code, which a console holds elsewhere
-    and reads over another bus."""
+    and reads over another bus. A word the loader fills by its symbol's name
+    (a constant other modules see, std::nothrow) holds nothing in the file:
+    its address is the symbol's and the addend, as the loader writes it."""
     from tools import elf_xip
     with open(path, "rb") as f:
         e = elf_xip.Elf(f.read())
     ro = e.section(".rodata")
     if ro is None:
         return 0
+    named = {o: value + add for o, _typ, (name, value, _shndx), add in elf_xip.dynamic_relas(e) if name}
     reach = 0
     for sec, _name, rel, syms in e.relas():
         if sec[2] & 2 and sec[1] != 8:                  # allocated, and in the file
             for off, typ, sym, _add in rel:
                 shndx = syms[sym][2]
                 if elf_xip.XT_R.get(typ) == "32" and shndx < len(e.sh) and e.sh[shndx] == ro:
-                    reach = max(reach, ro[3] - e.word(off))
+                    reach = max(reach, ro[3] - named.get(off, e.word(off)))
     return reach
 
 
@@ -547,11 +574,48 @@ def xtensa_xip(cmd, chip, out):
     return True
 
 
+ATOMICS_SAID = "moybyte_atomics_not_shared"      # sdk/include/moybyte/atomics.h
+
+
+def external_cas(module, chip):
+    """The functions of `module`, not yet stripped, with the chip's "ram_cas"
+    in them, which a C atomic's exchange, add or compare-and-swap is made of.
+    On an ESP32-S3 it is atomic between the two cores in internal RAM alone:
+    ESP-IDF's esp_cpu_compare_and_set takes a lock of its own for an address
+    in external RAM, and a module's data and heap are there, so a lock made
+    of it is lost now and then. A module's symbols and its code's map
+    (.xt.prop) are what tell its instructions from its literals. None for a
+    module that says it is no matter to it (sdk/include/moybyte/atomics.h)."""
+    cas = CHIPS[chip].get("ram_cas")
+    if cas is None or ATOMICS_SAID in _run([_tool(chip, "nm"), module]).split():
+        return []
+    code = subprocess.run([_tool(chip, "objdump"), "-d", "--no-show-raw-insn", module],
+                          capture_output=True, text=True, check=True).stdout
+    out, name = [], "?"
+    for line in code.splitlines():
+        m = re.match(r"[0-9a-f]+ <(.+)>:$", line)
+        if m:
+            name = m.group(1)
+        elif cas in line.split() and name not in out:
+            out.append(name)
+    return out
+
+
 def finish(out, chip, signed=True, sign_with=None):
     """A linked module made one a console loads: stripped and, unless
-    `signed` is False, signed (the host's is neither). Returns `out`."""
+    `signed` is False, signed (the host's is neither). One with an
+    external_cas is refused. Returns `out`."""
     strip = toolchain(chip)[2]
     if chip != "host":
+        cas = external_cas(out, chip)
+        if cas:
+            raise ToolError(
+                "%s: an atomic exchange, add or compare-and-swap in %s. A module's data is in "
+                "external RAM, where an ESP32-S3's is not atomic between its two cores: use a pthread "
+                "mutex, or a word that one thread alone writes, with atomic loads and stores "
+                "(sdk/include/moybyte/atomics.h, which also has the word for a module this is no "
+                "matter to)"
+                % (os.path.basename(out), ", ".join(cas)))
         with open(out, "rb") as f:
             linked = f.read()
         args = [strip, "--strip-unneeded", "--remove-section=.comment"]

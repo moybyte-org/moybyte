@@ -10,7 +10,8 @@
 // match's tick, --players answers players(), --script holds buttons for
 // both players drawn from SEED, --clock makes the cart's clock jump by
 // random amounts (another console's), and --digests prints each update's
-// shown frame's SHA-256 prefix.
+// shown frame's SHA-256 prefix, and what the module told its console of its
+// emulator's state (moybyte_match_digest).
 import crypto from 'crypto';
 import fs from 'fs';
 
@@ -63,6 +64,10 @@ const imports = { moy: {
     return b.length;
   },
 }, 'moybyte.app': { moybyte_lobby: () => 0, moybyte_log: () => 0,
+  moybyte_match_digest: (ticks, d) => {
+    if (digests) console.log('told ' + ticks + ' ' + (d >>> 0).toString(16).padStart(8, '0'));
+    return 1;
+  },
   moybyte_menuitem: () => 0, moybyte_on: () => 0, moybyte_recv: () => 0 }};
 let lastFrame = null;
 const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), imports);

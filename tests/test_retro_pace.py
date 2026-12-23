@@ -90,20 +90,20 @@ def test_a_console_faster_than_the_game_shows_each_picture_once(library, work_us
     assert set(ran) == {1}, "an update ran no frame, and the last picture was shown again"
 
 
-def test_a_match_runs_its_ticks_and_never_waits(library):
-    """A match's update is its tick, 16 or 17 ms: the frames it runs are the
-    ticks' alone, the same on two consoles whatever each one's clock does."""
-    runs = []
-    for work_us in (3000, 16000):
-        g = Game(library, match=1)
-        now = ctypes.c_int64.in_dll(g.lib, "h_now")
-        ran = []
-        for tick in range(600):
-            now.value += work_us
-            before, at = g.frames, g.now
-            g.lib.update((16 + (tick % 3 > 0)) / 1000.0)
-            g.lib.draw()
-            assert g.now == at, "a match's update waited"
-            ran.append(g.frames - before)
-        runs.append(ran)
-    assert runs[0] == runs[1] and 599 <= sum(runs[0]) <= 600
+@pytest.mark.parametrize("hz, ms", ((60, (16, 17, 17)), (30, (33, 33, 34))))
+def test_a_match_runs_its_ticks_and_never_waits(library, hz, ms):
+    """A match's update is its tick, which a native module is told in whole
+    milliseconds and a wasm module as a fraction: each runs the tick's own
+    frames, no more and no fewer, whatever its console's clock does."""
+    told = {"native": lambda tick: ms[tick % 3] / 1000.0, "wasm": lambda tick: 1.0 / hz}
+    for said, dt in told.items():
+        for work_us in (3000, 16000):
+            g = Game(library, match=1)
+            now = ctypes.c_int64.in_dll(g.lib, "h_now")
+            for tick in range(600):
+                now.value += work_us
+                before, at = g.frames, g.now
+                g.lib.update(dt(tick))
+                g.lib.draw()
+                assert g.now == at, "a match's update waited"
+                assert g.frames - before == 60 // hz, (said, tick)
