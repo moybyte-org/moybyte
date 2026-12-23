@@ -114,10 +114,10 @@ class _Console:
         if "_give(" in src:
             self.cart, self.opened = "RetroSpeed", self.clock[0]
             return True
-        if ".read(" in src:
+        if "_speed_log" in src:
+            seen = int(src.split("(")[1].rstrip(")"))
             n = int((self.clock[0] - self.opened) / self.line) if self.opened and self.line else 0
-            return [(i + 1, "gbc: 300 frames, 100 drawn in %d ms" % (self.line * 1000))
-                    for i in range(n)][-60:]
+            return n, ["gbc: 300 frames, 100 drawn in %d ms" % (self.line * 1000)] * (n - seen), ["[x]"]
         if "_speed_read" in src:
             t = int(self.clock[0] * 1000)
             return [((t, t // 2, t // 100, 0, 1, 0), t, 3), (1 << 18, 1 << 17, 15 << 20, 14 << 20)]
@@ -196,6 +196,19 @@ def test_the_boards_own_copy_of_a_game_is_found_and_saves_go(tmp_path):
     (tmp_path / "saves%2fa.sav").write_bytes(b"x")
     shutil.rmtree(top)
     assert env["_speed_fresh"](str(tmp_path)) == 1 and env["_speed_fresh"](str(tmp_path)) == 0
+
+
+def test_the_log_is_read_to_its_end_in_plain_text(monkeypatch):
+    ring = [(i, 0, 3, 3, "\x1b[34m[debug] %d" % i) for i in range(1, 100)]
+    ring[90] = (91, 0, 3, 3, "gbc: 300 frames, 0 drawn in 5000 ms")
+    monkeypatch.setitem(sys.modules, "moy_log", type("L", (), {
+        "read": staticmethod(lambda seen, n: [e for e in ring if e[0] > seen][:n])}))
+    env = {}
+    exec(rs._HELPER, env)
+    seen, ours, last = env["_speed_log"](5)
+    assert seen == 99 and ours == ["gbc: 300 frames, 0 drawn in 5000 ms"]
+    assert len(last) == 6 and last[-1] == " [34m[debug] 99"
+    assert env["_speed_log"](99) == (99, [], [])
 
 
 def test_missing_sound_is_of_the_frames_written():

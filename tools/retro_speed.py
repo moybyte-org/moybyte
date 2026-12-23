@@ -201,7 +201,7 @@ def cart(chip, kind, man, dst):
 _OPEN = ("(lambda I, item: (lambda g: (setattr(g, 'by', I.SHELL), I.INTENTS._give("
          "[c for c in ws.carts.all if c.get('title') == %r][0], g))[1])"
          "(I.INTENTS.grant_for(item)))(__import__('intents'), %r)")
-_LOG = "[(e[0], e[-1]) for e in __import__('moy_log').read(%d, 60)]"
+_LOG = "ws._g['_speed_log'](%d)"
 # What a run is read by: the sound's (queued, played, starved, ...), the
 # output's frames written and underruns, None where the image has no audio, and the heap's
 # (internal free, largest, PSRAM free, largest).
@@ -213,6 +213,19 @@ def _speed_read():
     except (ImportError, AttributeError):
         snd = None
     return [snd, __import__('moy_elf').mem()]
+def _speed_log(seen):
+    # All of the log past `seen`, in printable ASCII: the modules' lines of
+    # frames, and the last few of any, which say why a game stopped.
+    from moy_log import read
+    ours, last = [], []
+    while True:
+        got = read(seen, 16)
+        if not got: return seen, ours, last
+        seen = got[-1][0]
+        for e in got:
+            t = ''.join(c if ' ' <= c <= '~' else ' ' for c in e[-1][-160:])
+            if ' drawn in ' in t: ours.append(t)
+            else: last = last[-5:] + [t]
 def _speed_find(top, name, size):
     import os
     def go(d, deep):
@@ -261,17 +274,17 @@ class Board:
         self.b, self.name, self.dir = b, name, board_dir
         self.cfg = board_config.load(board_dir)
         self.chip = self.cfg["board"]["chip"]
-        self.seen = 0
+        self.seen, self.said = 0, []
         self.root = str(b.pyval("__import__('moy_store_base').files_root(str(ws.carts_root))",
                                 timeout=20, strict=True)).rstrip("/")
         self.saves = b.pyval("__import__('cart_files').folder_of(str(ws.carts_root) + %r)" % (
             "/" + FOLDER), timeout=20, strict=True)
 
     def log(self):
-        got = self.b.pyval(_LOG % self.seen, timeout=30) or []
-        new = [text for at, text in got if at > self.seen]
-        self.seen = max([at for at, _t in got] + [self.seen])
-        return new
+        """The modules' lines of frames since the last call."""
+        self.seen, lines, last = self.b.pyval(_LOG % self.seen, timeout=30, strict=True)
+        self.said = last or self.said
+        return lines
 
     def leave(self):
         for _ in range(3):
@@ -343,7 +356,7 @@ class Board:
             rec["where"] = _WAY.get((b.pyval("__import__('moy_elf').load()", timeout=20) or
                                      [None] * 7)[5], "?")
             for _ in range(runs):
-                rec["said"] = self.log()[-3:]
+                self.log()
                 s0 = b.pyval(_READ, timeout=20)
                 t = time.monotonic()
                 # a line of STATS frames more, for the one that began before the window
@@ -356,12 +369,13 @@ class Board:
                 rec["runs"].append(self.window(speed(log, system), s0, s1, time.monotonic() - t))
             if shot:
                 import board as bt
-                px, w, h = bt.grab(b, "screen", deflate=False)
+                # an S3 paints its game on the glass past the screen's buffer
+                px, w, h = bt.grab(b, "game" if self.chip == "esp32s3" else "screen", deflate=False)
                 with open(shot, "wb") as f:
                     f.write(bt.png_of(px, w, h))
         except Exception as exc:  # noqa: BLE001 -- the other systems still play
             rec["error"] = str(exc)[:300]
-            rec["said"] = self.log()[-6:]
+            rec["said"] = self.said
         finally:
             for button in held:
                 b.pyexec("ws.input.source('perf').set_button(%r, False)" % button)
