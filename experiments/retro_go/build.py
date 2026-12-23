@@ -91,6 +91,24 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 
+# The Mega Drive module: clownmdemu (.clownmdemu/, fetch.sh), every part of
+# it one author's, under port/gen.c as its frontend. The sources are its
+# CMakeLists.txt's and its two CPUs' (each of those a unity file), without
+# the Mega CD's boot ROM, which fetch.sh takes out.
+CLOWN = os.path.join(HERE, ".clownmdemu")
+CLOWN_CORE = ["source/" + f for f in (
+    "bus-common.c", "bus-main-m68k.c", "bus-sub-m68k.c", "bus-z80.c", "cdc.c", "cdda.c",
+    "clownmdemu.c", "controller.c", "controller-manager.c", "controller-multitap-ea.c",
+    "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c", "fm-operator.c",
+    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "psg.c", "sync.c",
+    "vdp.c")] + ["libraries/clownz80/unity.c"]
+# Its 68000 is Musashi (.musashi/, fetch.sh), MIT, under port/gen_m68k.c, in
+# the place of the core's own (clown68000), which needs setjmp: the SDK's C
+# library has none, and wasm has it only with exceptions.
+MUSASHI = os.path.join(HERE, ".musashi")
+# What the frontend stands in front of, by the linker's --wrap (port/gen.c).
+CLOWN_WRAP = "-Wl,--wrap=VDP_EndScanline"
+
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
 P4_ISA = "-march=rv32imafc_zicsr_zifencei_zcb"
@@ -286,6 +304,44 @@ def build_ps1(chip, out):
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
 
+def musashi_ops():
+    """Musashi's instructions as C, which its own m68kmake writes from
+    m68k_in.c: build/musashi/m68kops.c and m68kops.h."""
+    out = os.path.join(HERE, "build", "musashi")
+    os.makedirs(out, exist_ok=True)
+    make = os.path.join(out, "m68kmake")
+    src = os.path.join(MUSASHI, "m68k_in.c")
+    done = os.path.join(out, "m68kops.c")
+    if not os.path.exists(done) or os.path.getmtime(done) < os.path.getmtime(src):
+        subprocess.check_call([os.environ.get("CC", "cc"), "-w", "-o", make,
+                               os.path.join(MUSASHI, "m68kmake.c")])
+        subprocess.check_call([make, out, src], stdout=subprocess.DEVNULL)
+    return out
+
+
+def gen_sources(chip):
+    own = ["gen.c", "gen_m68k.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else [])
+    return [os.path.join(CLOWN, f) for f in CLOWN_CORE] + [
+        os.path.join(MUSASHI, "m68kcpu.c"), os.path.join(musashi_ops(), "m68kops.c")] + [
+        os.path.join(PORT, f) for f in own]
+
+
+def gen_flags(chip):
+    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-I" + PORT, "-I" + CLOWN,
+            "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI, "-I" + musashi_ops()] + STATE + (
+        [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
+
+
+def build_gen(chip, out):
+    """The Mega Drive module."""
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    cmd += ["--cflag=" + f for f in gen_flags(chip) + [CLOWN_WRAP]]
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+
+
 def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *sources(core, False), "--chip", chip, "--cart", "--unsigned", "-o", out]
@@ -344,6 +400,14 @@ def build_ps1_wasm(out):
     return 0
 
 
+def build_gen_wasm(out):
+    """The Mega Drive module in wasm, on the cart's own thread."""
+    if clang(out, gen_flags("wasm") + [CLOWN_WRAP] + gen_sources("wasm"), "gen") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
 def build_wasm(core, out):
     raw = out + ".raw"
     if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, True)],
@@ -361,7 +425,7 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", choices=["library", "gba", "ps1"] + sorted(CORES))
+    ap.add_argument("names", nargs="*", choices=["library", "gba", "gen", "ps1"] + sorted(CORES))
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
@@ -370,7 +434,7 @@ def main():
         STATE.append("-DMOY_RG_STATE")
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
-    names = args.names or ["library"] + sorted(CORES) + ["gba"]
+    names = args.names or ["library"] + sorted(CORES) + ["gba", "gen"]
     for name in names:
         if name == "library":
             r = build_library(os.path.join(CART, "main.wasm"))
@@ -383,6 +447,13 @@ def main():
                 continue                # no PlayStation on an S3 (README.md)
             else:
                 r = build_ps1(args.chip, os.path.join(CART, "ps1.%s.elf" % args.chip))
+        elif name == "gen":
+            if not os.path.isdir(CLOWN) or not os.path.isdir(MUSASHI):
+                sys.exit("no clownmdemu or Musashi: run fetch.sh first")
+            if args.chip == "wasm":
+                r = build_gen_wasm(os.path.join(CART, "gen.wasm"))
+            else:
+                r = build_gen(args.chip, os.path.join(CART, "gen.%s.elf" % args.chip))
         elif name == "gba":
             if not os.path.isdir(GPSP):
                 sys.exit("no gpSP: run fetch.sh first")

@@ -13,7 +13,11 @@ and the core's interpreter on the host and in wasm. Its PlayStation module
 is PCSX ReARMed as midworld/pcsx-esp32 carries it
 (https://github.com/midworld/pcsx-esp32), under `port/ps1.c`, booting a
 disc with the core's HLE BIOS (no BIOS file), on its RV32
-recompiler on a P4 and its interpreter on the host and in wasm. Retro-Go compiles UNMODIFIED as its
+recompiler on a P4 and its interpreter on the host and in wasm. Its Mega
+Drive module is Clownacy's clownmdemu
+(https://github.com/Clownacy/clownmdemu-core), a core with no frontend of
+its own, under `port/gen.c`, its 68000 Karl Stenerud's Musashi
+(https://github.com/kstenerud/Musashi). Retro-Go compiles UNMODIFIED as its
 own desktop target (`RG_TARGET_SDL2`) on both: the port stands in for SDL2,
 so a core is a row in `build.py`'s `CORES` and one in the manifest's
 `modules`.
@@ -26,10 +30,17 @@ in `handles` and under each module in `modules`
 `moybyte.open_with`; the console routes it back to this cart, which re-runs
 with that system's module as its main, on the chips the module names, the
 ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
+A Mega Drive ROM is a `.gen` or `.smd` file anywhere, and in the Roms folder
+a `.md` or `.bin` one too (`runtime/system/intents.py`'s `ROM_NAMES`: those
+are a note's name and any raw file's); the library lists a `.md` or `.bin`
+that has a cartridge's header.
 
 | file | what it is |
 |---|---|
-| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, SMS Plus's ColecoVision BIOS taken out (not its to license; the cart plays no ColecoVision) and its Z80 too (freeware "for non-commercial purposes"), MAME's `z80.cpp` as MAME 0.172 has it (the same author's, BSD-3-Clause) into `.mame/`, nofrendo's table of games made anew by `nes_database.py` (from Nestopia UE's, GPL-2.0-or-later; its own was Mesen's, GPL-3.0), a line in each file changed that says so, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; 2048, BSD-3-Clause; ZEXALL for the Master System, GPL-2.0-or-later; PCE Mouse Test, MIT; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 animated-triangle, MIT, on a disc of its own made with genisoimage), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with |
+| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, SMS Plus's ColecoVision BIOS taken out (not its to license; the cart plays no ColecoVision) and its Z80 too (freeware "for non-commercial purposes"), MAME's `z80.cpp` as MAME 0.172 has it (the same author's, BSD-3-Clause) into `.mame/`, nofrendo's table of games made anew by `nes_database.py` (from Nestopia UE's, GPL-2.0-or-later; its own was Mesen's, GPL-3.0), a line in each file changed that says so, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; 2048, BSD-3-Clause; ZEXALL for the Master System, GPL-2.0-or-later; PCE Mouse Test, MIT; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 animated-triangle, MIT, on a disc of its own made with genisoimage), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with; clownmdemu at its pin into `.clownmdemu/` with its submodules, its Mega CD boot ROM taken out (a built program with no source beside it; the cart plays no Mega CD), Musashi at its pin into `.musashi/` with `musashi.patch` applied and its FPU, MMU and SoftFloat taken out, and Dragon's Castle (zlib), a homebrew Mega Drive game |
+| `port/gen.c` | the Mega Drive module: clownmdemu's frontend over the cart (the cartridge as the 68000's words, a copier's `.smd` un-interleaved; the console the game's header asks for, Europe's at 50 frames a second; each line turned to RGB565 as the core draws it, into a picture of the game's own size, 256 or 320 by 224 or 240, handed to the console with `moy_cart_blit565_sized` or scaled to the canvas's width here; the two sound chips averaged down to the stream; a six-button pad for each of two players), the lines of a frame that is not shown never drawn (the build wraps the core's `VDP_EndScanline`) |
+| `port/gen_m68k.c`, `port/gen_m68kconf.h` | the Mega Drive module's 68000: Musashi behind the interface clownmdemu asks its own CPU for (`clown68000.h`), which is not compiled: it leaves a faulting instruction by `longjmp`, and a module has no `setjmp` |
+| `musashi.patch` | what `fetch.sh` applies to Musashi: its FPU, its MMU and the SoftFloat they are made of out (a 68000 has neither, and SoftFloat's terms are its own), and its bus error's `setjmp` with the registers it saved every instruction |
 | `port/ps1.c` | the PlayStation module: PCSX ReARMed's libretro frontend over the cart (the HLE BIOS, each other option's default, the frame stretched to the canvas, the sound to the stream, a digital pad), its memory the heap's; a disc read a sector at a time through the port's file layer |
 | `port/ps1_regs.S` | on a P4, the PS1's registers with the memory its recompiler takes on both sides of them |
 | `pcsx.patch` | what `fetch.sh` applies to pcsx-esp32: the recompiler's Zba and Zbb instructions in base ones and its GTE without the vector unit (a P4 before v3 has neither of the first, a module no second), its publications held until the next entry of generated code, and the picture's buffer at RGB565's size |
@@ -71,6 +82,7 @@ sh experiments/retro_go/fetch.sh
 python3 experiments/retro_go/build.py
 python3 experiments/retro_go/build.py gbc nes gba --chip wasm
 python3 experiments/retro_go/build.py gba --chip esp32p4
+python3 experiments/retro_go/build.py gen --chip esp32s3
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/ps1-triangle.iso --press 30:a
 python3 experiments/retro_go/check_lines.py
 python3 experiments/retro_go/z80_check.py
@@ -114,7 +126,10 @@ sprite-0 hit differs between a drawn frame and a skipped one); in wasm the emula
 boots to its first frame at `init`, as a chip's thread does beside the
 console, and a delay on its thread yields once instead of waiting on the
 cart's clock; a boot takes the same frames however its threads meet, only
-the gamepad read ending one. A native module's match is the console's
+the gamepad read ending one. The Mega Drive module's pads are the
+buttons its update took, whenever in a frame the game reads them, and a
+match's update never waits for a frame to come due: a 50 Hz game plays five
+frames in six ticks on every console. A native module's match is the console's
 (`docs/netplay_v1.md`: one tick a message, every player's buttons in it).
 `lockstep_check.py` holds the wasm module to it under node, and
 `match_check.py` the native one on two host consoles in a match (a build

@@ -474,6 +474,13 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     assert I.mime_of("Roms/x.gbc") == "application/x-gameboy-color-rom"
     assert I.mime_of("Roms/x.gb") == "application/x-gameboy-rom"
     assert I.mime_of("Roms/x.nes") == "application/x-nes-rom"
+    # A Mega Drive ROM's names: two of its own, and two it shares with a note
+    # and with any raw file, which are ROMs in the Roms folder alone.
+    assert I.mime_of("Roms/x.gen") == I.mime_of("Roms/x.smd") == "application/x-genesis-rom"
+    assert I.mime_of("Roms/Mega Drive/x.md") == I.mime_of("/f/Roms/x.BIN") == "application/x-genesis-rom"
+    assert I.mime_of("Documents/x.md") == "text/markdown"
+    assert I.mime_of("Downloads/x.bin") == I.OCTET
+    assert I.folder_for("x.gen") == "Roms" and I.folder_for("x.md") == "Documents"
     cart = tmp_path / "emu.moy"
     cart.mkdir()
     (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {

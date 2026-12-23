@@ -13,7 +13,7 @@
   "extensions": [
     "moybyte.app"
   ],
-  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0; this port's source and patch: SOURCE.txt.",
+  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
     "permissions": [
@@ -28,6 +28,7 @@
       "application/x-gamegear-rom",
       "application/x-pc-engine-rom",
       "application/x-gba-rom",
+      "application/x-genesis-rom",
       "application/x-cue",
       "application/x-chd",
       "application/x-iso9660-image",
@@ -91,6 +92,18 @@
         "memory": 160,
         "wasm": "browser"
       },
+      "gen": {
+        "types": [
+          "application/x-genesis-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 128,
+        "wasm": "browser"
+      },
       "ps1": {
         "types": [
           "application/x-cue",
@@ -109,6 +122,8 @@
     "api": 17
   },
   "buttons": [
+    "x",
+    "y",
     "l",
     "r",
     "select",

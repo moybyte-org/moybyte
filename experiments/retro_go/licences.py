@@ -58,6 +58,14 @@ PROJECTS = {
     PCSX + "core/libpcsxcore/gte_divider.c": ("smf", "BSD-3-Clause", "the file's header"),
     PCSX + "core/deps/libretro-common/": ("libretro-common", "MIT", "its headers"),
     PCSX + "core/deps/libchdr/deps/miniz": ("miniz", "MIT", "its header"),
+    ".clownmdemu/": ("clownmdemu", "AGPL-3.0-or-later", "its README.md: AGPLv3 or any later version"),
+    ".clownmdemu/libraries/clown68000/": ("clown68000", "AGPL-3.0-or-later", "its header"),
+    ".clownmdemu/libraries/clownz80/": ("clownz80", "AGPL-3.0-only", "its README.md and LICENCE.txt: AGPLv3"),
+    ".clownmdemu/libraries/clowncommon/": ("clowncommon", "0BSD", "its licence.txt"),
+    ".clownmdemu/libraries/clownz80/libraries/clowncommon/": ("clowncommon", "0BSD", "its licence.txt"),
+    ".clownmdemu/libraries/clown68000/libraries/clowncommon/": ("clowncommon", "0BSD", "its licence.txt"),
+    ".musashi/": ("Musashi", "MIT", "its headers"),
+    "build/musashi/": ("Musashi", "MIT", "its m68kmake makes them from m68k_in.c"),
     "port/": ("Moybyte", "GPL-2.0-or-later", "SOURCE.txt"),
     "build/pcsx/": ("Moybyte", "GPL-2.0-or-later", "SOURCE.txt: build.py writes them"),
     "../../sdk/": ("Moybyte", "MIT", "LICENSE.md: the SDK"),
@@ -68,7 +76,9 @@ PROJECTS = {
 
 # What a file's comments say, the first of each group that matches.
 SAYS = (
-    (("GPL-3.0-or-later", r"version 3 of the License,? or \(?at your option|GPL-3\.0-or-later"),
+    (("AGPL-3.0-or-later", r"Affero General Public License as published by the Free Software Foundation,? "
+                           r"either version 3 of the License,? or \(?at your option"),
+     ("GPL-3.0-or-later", r"version 3 of the License,? or \(?at your option|GPL-3\.0-or-later"),
      ("LGPL-2.0-only", r"version 2 of the GNU Library General Public License as published"),
      ("GPL-2.0-or-later", r"version 2 of the License,? or \(?at your option|GPL-2\.0-or-later"
                           r"|GNU GPL ?v?,? ?(version )?2 or later|version 2,? or \(at your option\) any later"),
@@ -85,11 +95,14 @@ REFUSED = (r"(?<!commercial or )non-?commercial|freeware|not be sold|ask (the )?
            r"|personal use|all rights reserved(?!.{0,400}(granted|permitted))")
 
 FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.0-only", "LGPL-2.1-or-later", "MIT", "BSD-3-Clause",
-        "Zlib", "Unlicense", "public domain", "Bitstream-Vera", "SunPro"}
-# Each module's own licence and what goes into it.
+        "Zlib", "Unlicense", "public domain", "Bitstream-Vera", "SunPro", "0BSD"}
+# Each module's own licence and what goes into it. The Affero GPL's version 3
+# takes in what the GPL's version 3 does, and the other way (section 13 of
+# each).
 GPL2, GPL3 = ("GPL-2.0-only", FREE | {"GPL-2.0-only"}), ("GPL-3.0-or-later", FREE | {"GPL-3.0-or-later"})
+AGPL3 = ("AGPL-3.0-only", FREE | {"GPL-3.0-or-later", "AGPL-3.0-or-later", "AGPL-3.0-only"})
 MODULES = {"library": ("GPL-2.0-or-later", FREE), "gbc": GPL2, "nes": GPL2, "sms": GPL2, "pce": GPL2,
-           "gba": GPL3, "ps1": GPL3}
+           "gba": GPL3, "gen": AGPL3, "ps1": GPL3}
 
 
 def reads(source, flags):
@@ -116,9 +129,10 @@ def files(module):
     for chip in ("esp32p4", "wasm"):
         if module == "library":
             jobs.append((os.path.join(build.PORT, "library.c"), []))
-        elif module in ("gba", "ps1"):
-            srcs, flags = (build.gba_sources, build.gba_flags) if module == "gba" else (
-                build.ps1_sources, build.ps1_flags)
+        elif module in ("gba", "gen", "ps1"):
+            srcs, flags = {"gba": (build.gba_sources, build.gba_flags),
+                           "gen": (build.gen_sources, build.gen_flags),
+                           "ps1": (build.ps1_sources, build.ps1_flags)}[module]
             jobs += [(s, flags(chip)) for s in srcs(chip)]
         else:
             jobs += [(s, build.flags(module)) for s in build.sources(module, chip == "wasm")]
@@ -175,6 +189,9 @@ def notices():
     parts = (
         ("The GNU General Public License, version 2", text(".src", "COPYING")),
         ("The GNU General Public License, version 3", text(".pcsx", "COPYING")),
+        ("The GNU Affero General Public License, version 3", text(".clownmdemu", "LICENCE.txt")),
+        ("Musashi (MIT)", comment(".musashi/m68k.h", "Permission is hereby")),
+        ("clowncommon (0BSD)", text(".clownmdemu", "libraries", "clowncommon", "licence.txt")),
         ("MAME's Z80, by Juergen Buchmueller (BSD-3-Clause)",
          bsd.replace("Copyright 2003-2013 smf", "Copyright Juergen Buchmueller")),
         ("The PlayStation's GTE divider, by smf (BSD-3-Clause)", bsd),

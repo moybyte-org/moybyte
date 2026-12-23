@@ -1,10 +1,11 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
-# gpSP and pcsx-esp32, MAME's Z80 and Nestopia's games at theirs, and the
-# homebrew ROMs the spike plays, into .src/, .gpsp/, .pcsx/, .mame/,
-# .nestopia/ and roms/ (all ignored). No copy is edited: a fix to
-# Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
-# pcsx.patch.
+# gpSP and pcsx-esp32, clownmdemu, Musashi, MAME's Z80 and Nestopia's games
+# at theirs, and the homebrew ROMs the spike plays, into .src/, .gpsp/,
+# .pcsx/, .clownmdemu/, .musashi/, .mame/, .nestopia/ and roms/ (all
+# ignored). No copy is edited: a fix to Retro-Go is moybyte.patch, one to
+# gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to Musashi
+# musashi.patch.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
@@ -82,6 +83,32 @@ if [ ! -d .pcsx ]; then
     git -C .pcsx apply ../pcsx.patch
     changed .pcsx pcsx.patch
 fi
+# clownmdemu, Clownacy's Mega Drive emulator (AGPL-3.0-or-later), the Mega
+# Drive module's core (port/gen.c), with its submodules: clown68000 and
+# clownz80, his and under the same licence, and clowncommon, 0BSD. The Mega
+# CD boot ROM it carries goes: a built program whose source is not in it,
+# which the core reads only with a Mega CD, and the cart plays none.
+CLOWN_PIN=f6af78d392f0068f4fb5ac066a7df0c1fb081e48
+if [ ! -d .clownmdemu ]; then
+    git init -q .clownmdemu
+    git -C .clownmdemu fetch -q --depth 1 https://github.com/Clownacy/clownmdemu-core.git "$CLOWN_PIN"
+    git -C .clownmdemu checkout -q FETCH_HEAD
+    git -C .clownmdemu submodule -q update --init --recursive --depth 1
+    echo 0 > .clownmdemu/source/mega-cd-boot-rom.c
+    changed .clownmdemu fetch.sh
+fi
+# Musashi, Karl Stenerud's 68000 (MIT), the Mega Drive module's CPU
+# (port/gen_m68k.c), with musashi.patch applied. Its FPU and MMU go with the
+# SoftFloat they are made of, whose terms are its own: a 68000 has neither.
+MUSASHI_PIN=313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd
+if [ ! -d .musashi ]; then
+    git init -q .musashi
+    git -C .musashi fetch -q --depth 1 https://github.com/kstenerud/Musashi.git "$MUSASHI_PIN"
+    git -C .musashi checkout -q FETCH_HEAD
+    git -C .musashi apply ../musashi.patch
+    changed .musashi musashi.patch
+fi
+rm -rf .musashi/softfloat .musashi/m68kfpu.c .musashi/m68kmmu.h
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
     https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc
@@ -134,4 +161,14 @@ if [ ! -f roms/ps1-triangle.iso ]; then
         > "$t/disc/SYSTEM.CNF"
     genisoimage -quiet -V TRIANGLE -o roms/ps1-triangle.iso "$t/disc"
     rm -rf "$t"
+fi
+# Dragon's Castle (zlib), Javier Degirolmo's homebrew Mega Drive platformer,
+# its sound driver his Echo (zlib), for the Mega Drive module.
+DRAGON=72ef51b648ee1e5bd1a7e9c6731b95f16cce7f28
+if [ ! -f roms/dragons-castle.md ]; then
+    curl -fsSL -o roms/dragons-castle.md.new \
+        "https://raw.githubusercontent.com/sikthehedgehog/dragon/$DRAGON/witch.bin"
+    echo "c44c1d349ac7835b9a410ef3f58e9800897726c72be646208cf62dc9c8e0b975  roms/dragons-castle.md.new" \
+        | sha256sum -c --quiet
+    mv roms/dragons-castle.md.new roms/dragons-castle.md
 fi

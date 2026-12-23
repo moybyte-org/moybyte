@@ -27,6 +27,10 @@ static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
     { ".sms", "SMS", 12 }, { ".gg", "GG", 14 }, { ".pce", "PCE", 8 },
     { ".gba", "GBA", 10 },
+    // The Mega Drive's: its last two are also a note's and any raw file's
+    // (a PlayStation disc's tracks among them), so a file of either is
+    // listed where it has a cartridge's header (is_cartridge).
+    { ".gen", "MD", 4 }, { ".smd", "MD", 4 }, { ".md", "MD", 4 }, { ".bin", "MD", 4 },
     { ".cue", "PS1", 13 }, { ".chd", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
 };
 
@@ -48,6 +52,14 @@ static int system_of(const char *name) {
     return -1;
 }
 
+// Whether the file at `path` starts as a Mega Drive cartridge does: "SEGA"
+// at 0x100, where the console's lock looks for it.
+static int is_cartridge(const char *path) {
+    char at[5] = { 0 };
+    if (moy_read(path, (int32_t)strlen(path), 0x100, at, 5) != 5) return 0;
+    return memcmp(at, "SEGA", 4) == 0 || memcmp(at, " SEGA", 5) == 0;
+}
+
 static void scan(void) {
     char path[NAME + sizeof PREFIX];
     count = 0;
@@ -60,6 +72,8 @@ static void scan(void) {
         // Anywhere under Roms: a collection kept a folder per system lists
         // as it is, grouped, the listing being in order.
         if (strlen(name) >= NAME || system_of(name) < 0) continue;
+        size_t len = strlen(name);
+        if ((ends_with(name, len, ".md") || ends_with(name, len, ".bin")) && !is_cartridge(path)) continue;
         strcpy(names[count++], name);
     }
 }
@@ -131,7 +145,7 @@ MOY_EXPORT("_draw") void draw(void) {
     if (count == 0) {
         text("No ROMs yet.", 4, 40, 7);
         text("Put games (.gb .gbc .nes .sms .gg .pce", 4, 56, 6);
-        text(".gba, or a PlayStation disc) in the", 4, 66, 6);
-        text("Roms folder, then press A.", 4, 76, 6);
+        text(".gba .md .gen, or a PlayStation disc)", 4, 66, 6);
+        text("in the Roms folder, then press A.", 4, 76, 6);
     }
 }

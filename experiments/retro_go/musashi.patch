@@ -1,0 +1,124 @@
+diff --git a/m68kcpu.c b/m68kcpu.c
+index 4c9981f..9940111 100644
+--- a/m68kcpu.c
++++ b/m68kcpu.c
+@@ -48,8 +48,6 @@ extern void m68ki_build_opcode_table(void);
+ #include "m68kops.h"
+ #include "m68kcpu.h"
+ 
+-#include "m68kfpu.c"
+-#include "m68kmmu.h" // uses some functions from m68kfpu.c which are static !
+ 
+ /* ======================================================================== */
+ /* ================================= DATA ================================= */
+@@ -92,7 +90,6 @@ uint    m68ki_aerr_address;
+ uint    m68ki_aerr_write_mode;
+ uint    m68ki_aerr_fc;
+ 
+-jmp_buf m68ki_bus_error_jmp_buf;
+ 
+ /* Used by shift & rotate instructions */
+ const uint8 m68ki_shift_8_table[65] =
+@@ -997,11 +994,6 @@ int m68k_execute(int num_cycles)
+ 			/* Record previous program counter */
+ 			REG_PPC = REG_PC;
+ 
+-			/* Record previous D/A register state (in case of bus error) */
+-			for (i = 15; i >= 0; i--){
+-				REG_DA_SAVE[i] = REG_DA[i];
+-			}
+-
+ 			/* Read an instruction and call its handler */
+ 			REG_IR = m68ki_read_imm_16();
+ 			m68ki_instruction_jump_table[REG_IR]();
+@@ -1109,10 +1101,6 @@ void m68k_init(void)
+ }
+ 
+ /* Trigger a Bus Error exception */
+-void m68k_pulse_bus_error(void)
+-{
+-	m68ki_exception_bus_error();
+-}
+ 
+ /* Pulse the RESET line on the CPU */
+ void m68k_pulse_reset(void)
+diff --git a/m68kcpu.h b/m68kcpu.h
+index a743cdb..19149ed 100644
+--- a/m68kcpu.h
++++ b/m68kcpu.h
+@@ -42,7 +42,10 @@ extern "C" {
+ #include <assert.h>
+ #include <limits.h>
+ 
+-#include <setjmp.h>
++/* The names SoftFloat's types gave these. */
++typedef signed char int8;
++typedef signed short int16;
++typedef signed int int32;
+ 
+ /* ======================================================================== */
+ /* ==================== ARCHITECTURE-DEPENDANT DEFINES ==================== */
+@@ -96,8 +99,6 @@ typedef uint32 uint64;
+ #define S64(val) val
+ #endif
+ 
+-#include "softfloat/milieu.h"
+-#include "softfloat/softfloat.h"
+ 
+ 
+ /* Allow for architectures that don't have 8-bit sizes */
+@@ -950,7 +951,6 @@ typedef struct
+ 	uint cacr;         /* Cache Control Register (m68020, unemulated) */
+ 	uint caar;         /* Cache Address Register (m68020, unemulated) */
+ 	uint ir;           /* Instruction Register */
+-	floatx80 fpr[8];     /* FPU Data Register (m68030/040) */
+ 	uint fpiar;        /* FPU Instruction Address Register (m68040) */
+ 	uint fpsr;         /* FPU Status Register (m68040) */
+ 	uint fpcr;         /* FPU Control Register (m68040) */
+@@ -1929,45 +1929,7 @@ static inline void m68ki_exception_privilege_violation(void)
+ 	USE_CYCLES(CYC_EXCEPTION[EXCEPTION_PRIVILEGE_VIOLATION] - CYC_INSTRUCTION[REG_IR]);
+ }
+ 
+-extern jmp_buf m68ki_bus_error_jmp_buf;
+-
+-#define m68ki_check_bus_error_trap() setjmp(m68ki_bus_error_jmp_buf)
+-
+-/* Exception for bus error */
+-static inline void m68ki_exception_bus_error(void)
+-{
+-	int i;
+-
+-	/* If we were processing a bus error, address error, or reset,
+-	 * while writing the stack frame, this is a catastrophic failure.
+-	 * Halt the CPU
+-	 */
+-	if(CPU_RUN_MODE == RUN_MODE_BERR_AERR_RESET_WSF)
+-	{
+-		m68k_read_memory_8(0x00ffff01);
+-		CPU_STOPPED = STOP_LEVEL_HALT;
+-		return;
+-	}
+-	CPU_RUN_MODE = RUN_MODE_BERR_AERR_RESET_WSF;
+-
+-	/* Use up some clock cycles and undo the instruction's cycles */
+-	USE_CYCLES(CYC_EXCEPTION[EXCEPTION_BUS_ERROR] - CYC_INSTRUCTION[REG_IR]);
+-
+-	for (i = 15; i >= 0; i--){
+-		REG_DA[i] = REG_DA_SAVE[i];
+-	}
+-
+-	uint sr = m68ki_init_exception();
+-
+-	/* Note: This is implemented for 68010 only! */
+-	m68ki_stack_frame_1000(REG_PPC, sr, EXCEPTION_BUS_ERROR);
+-
+-	m68ki_jump_vector(EXCEPTION_BUS_ERROR);
+-
+-	CPU_RUN_MODE = RUN_MODE_BERR_AERR_RESET;
+-
+-	longjmp(m68ki_bus_error_jmp_buf, 1);
+-}
++#define m68ki_check_bus_error_trap()
+ 
+ extern int cpu_log_enabled;
+ 

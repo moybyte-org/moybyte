@@ -21,7 +21,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE_OF = {".gb": "gbc", ".gbc": "gbc", ".nes": "nes", ".sms": "sms", ".gg": "sms", ".pce": "pce",
-           ".gba": "gba", ".iso": "ps1"}
+           ".gba": "gba", ".iso": "ps1", ".md": "gen"}
 
 
 def frames_of(rom, hz, frames, clock):

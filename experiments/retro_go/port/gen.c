@@ -1,0 +1,554 @@
+// The Mega Drive module: clownmdemu's core (Clownacy's, AGPL-3.0-or-later;
+// .clownmdemu/, fetch.sh) over the cart's hooks. The core is a library with
+// no frontend of its own, so this file is one: the cartridge it is handed,
+// the picture it gives a line at a time, the two sound chips' samples and
+// the pads it asks for, each the cart's. No Retro-Go code is in the module.
+//
+// The step is the one Retro-Go's modules take (README.md, The step): the
+// cart is paced free, and an update runs the frames its time is worth, on
+// the cart's own thread, drawing the last of them alone (THE BATCH).
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "clownmdemu.h"
+#include "moybyte/cart.h"
+#ifdef __wasm__
+#include "moybyte/app.h"                // the console's Multiplayer screen: moybyte_lobby
+#define open_lobby moybyte_lobby
+#else
+#include "moybyte/os.h"                 // ...a native module's: moy_lobby, the OS table's row
+#define open_lobby moy_lobby
+#endif
+#include "moy_rg.h"
+
+#define W 320
+#define H 240
+#define SND_RATE 22050
+#define SND_RING 4096
+#define BATCH_MAX 4
+#define PART 1000000                    // an update's time, in millionths of a frame
+#define ROM_MAX (8u << 20)
+#ifndef STATS_FRAMES
+#define STATS_FRAMES 3600
+#endif
+
+static ClownMDEmu *g_emu;
+static char g_rom[64] = "rom.md";
+static int g_ready;                     // a game loaded
+static const char *g_why = "This ROM did not load.";
+static int g_rate = 60;                 // the console's frames a second: 50 for a PAL game
+
+// -- the cartridge -------------------------------------------------------------
+//
+// The core reads a cartridge as the 68000's words, in this machine's byte
+// order. A file is the ROM as it is (.md, .gen, .bin), or a copier's (.smd):
+// a 512-byte header, then 16 KB blocks, each the block's odd bytes and then
+// its even ones.
+
+#define SMD_HEAD 512
+#define SMD_BLOCK 16384
+
+static cc_u16l *g_words;
+static uint32_t g_word_n;
+
+static int32_t rom_read(uint32_t at, uint8_t *dst, uint32_t n) {
+    int32_t got = moy_read(g_rom, (int32_t)strlen(g_rom), (int32_t)at, dst, (int32_t)n);
+    return got < 0 ? 0 : got;
+}
+
+static int rom_load(void) {
+    int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
+    uint8_t head[SMD_HEAD];
+    if (size < 0x200 || (uint32_t)size > ROM_MAX || rom_read(0, head, sizeof head) != sizeof head) {
+        g_why = "This is not a Mega Drive ROM.";
+        return 0;
+    }
+    int smd = size % SMD_BLOCK == SMD_HEAD && head[8] == 0xAA && head[9] == 0xBB;
+    uint32_t bytes = smd ? (uint32_t)size - SMD_HEAD : (uint32_t)size;
+    g_word_n = (bytes + 1) / 2;
+    g_words = calloc(g_word_n, sizeof *g_words);
+    uint8_t *block = malloc(SMD_BLOCK);
+    if (g_words == NULL || block == NULL) {
+        g_why = "No memory for this ROM.";
+        return 0;
+    }
+    for (uint32_t at = 0; at < bytes; at += SMD_BLOCK) {
+        uint32_t n = (uint32_t)rom_read(at + (smd ? SMD_HEAD : 0), block, SMD_BLOCK);
+        cc_u16l *out = g_words + at / 2;
+        for (uint32_t i = 0; i < SMD_BLOCK / 2 && at / 2 + i < g_word_n; i++) {
+            unsigned hi = smd ? block[SMD_BLOCK / 2 + i] : block[2 * i];
+            unsigned lo = smd ? block[i] : block[2 * i + 1];
+            out[i] = (cc_u16l)(2 * i < n ? hi << 8 | lo : 0);
+        }
+    }
+    free(block);
+    // A cartridge's header says "SEGA" where the console's lock looks for it.
+    if ((g_words[0x100 / 2] != 0x5345 || g_words[0x102 / 2] != 0x4741) &&
+        (g_words[0x100 / 2] != 0x2053 || g_words[0x102 / 2] != 0x4547)) {
+        g_why = "This is not a Mega Drive ROM.";
+        return 0;
+    }
+    return 1;
+}
+
+// The consoles a cartridge says it plays on, at its header's 0x1F0: the
+// letters J, U and E, or one hex digit of the same three (1, 4 and 8). The
+// console here is the Americas' where the game takes it, then Europe's (50
+// frames a second), then Japan's.
+static void region(ClownMDEmu_Configuration *c) {
+    unsigned at = 0;
+    for (int i = 0; i < 3; i++) {
+        unsigned ch = (g_words[(0x1F0 + i) / 2] >> (i & 1 ? 0 : 8)) & 0xFFu;
+        at |= ch == 'J' ? 1u : ch == 'U' ? 4u : ch == 'E' ? 8u : 0u;
+    }
+    if (at == 0) {
+        unsigned ch = g_words[0x1F0 / 2] >> 8;
+        at = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10u : 0u;
+    }
+    c->region = CLOWNMDEMU_REGION_OVERSEAS;
+    c->tv_standard = CLOWNMDEMU_TV_STANDARD_NTSC;
+    if ((at & 4u) == 0 && (at & 8u) != 0) {
+        c->tv_standard = CLOWNMDEMU_TV_STANDARD_PAL;
+        g_rate = 50;
+    } else if ((at & 4u) == 0 && (at & 1u) != 0) {
+        c->region = CLOWNMDEMU_REGION_DOMESTIC;
+    }
+}
+
+// -- the picture ---------------------------------------------------------------
+//
+// The core draws a line at a time, in the console's colour indices, at the
+// width the game set: 256 or 320, by 224 lines, or 240 on a PAL console. A
+// line is turned to RGB565 as it comes, with the palette as it stands at
+// that line, into a picture of the game's own size, which the console
+// scales to the canvas's width (cart.h's blit565_sized) or, where it takes
+// none, scale() does. A drawn frame has a picture to itself of two in turn,
+// so the one draw() holds stands while the next is drawn. An interlaced
+// frame's two fields are 448 lines: the even ones make the picture.
+//
+// THE BATCH. An update runs the frames its time is worth and shows the last:
+// the core draws the lines of that frame alone (the build wraps its
+// VDP_EndScanline, whose drawing moves nothing a game can read), so a
+// console too slow to draw sixty a second still runs sixty.
+
+static uint16_t g_pal[VDP_TOTAL_COLOURS];
+static uint16_t g_pic[2][W * H];
+static uint16_t g_screen[W * H];
+static int g_cur;                       // the picture the emulator draws into
+static int g_pw, g_ph;                  // its size, the frame's first line's
+static const uint16_t *g_own;           // the last picture drawn, for draw(), g_ow by g_oh
+static int g_ow, g_oh;
+static int g_drawn;                     // the frame the emulator runs is one that is shown
+static int g_sized = 1;                 // the console scales a picture of another size
+static uint32_t g_emulated, g_shown;
+static float g_secs;
+
+static void colour(void *user, cc_u16f index, cc_u16f c) {
+    (void)user;
+    unsigned r = c & 0xFu, g = (c >> 4) & 0xFu, b = (c >> 8) & 0xFu;
+    g_pal[index] = (uint16_t)((r << 12 | r >> 3 << 11) | (g << 7 | g >> 2 << 5) | (b << 1 | b >> 3));
+}
+
+// A piece of a line: its pixels from `left` to `right` (the window plane's
+// part, then the scrolling plane's).
+static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f right, cc_u16f w,
+                 cc_u16f h) {
+    (void)user;
+    if (h > H) {
+        if (y & 1u) {
+            return;
+        }
+        y >>= 1;
+        h >>= 1;
+    }
+    if (y == 0 || g_pw == 0) {
+        g_pw = w > W ? W : (int)w;
+        g_ph = (int)h;
+    }
+    if ((int)y >= g_ph) {
+        return;
+    }
+    uint16_t *dst = g_pic[g_cur] + (size_t)y * (size_t)g_pw;
+    unsigned end = right > (unsigned)g_pw ? (unsigned)g_pw : right;
+    for (unsigned x = left; x < end; x++) {
+        dst[x] = g_pal[px[x]];
+    }
+}
+
+#ifndef MOY_GEN_NO_WRAP
+void __real_VDP_EndScanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user);
+void __wrap_VDP_EndScanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user) {
+    if (g_drawn) {
+        __real_VDP_EndScanline(vdp, scanline, done, user);
+    }
+}
+#endif
+
+// The picture at the canvas's width, centred in its height: 256 columns
+// make 320, four pixels five, the first doubled.
+static void scale(void) {
+    int top = (H - g_oh) / 2;
+    memset(g_screen, 0, sizeof g_screen);
+    for (int y = 0; y < g_oh; y++) {
+        const uint16_t *src = g_own + (size_t)y * (size_t)g_ow;
+        uint16_t *dst = g_screen + (size_t)(top + y) * W;
+        if (g_ow == W) {
+            memcpy(dst, src, W * sizeof *dst);
+            continue;
+        }
+        for (int x = 0; x + 4 <= g_ow && x / 4 * 5 + 5 <= W; x += 4, dst += 5) {
+            dst[0] = src[x];
+            dst[1] = src[x];
+            dst[2] = src[x + 1];
+            dst[3] = src[x + 2];
+            dst[4] = src[x + 3];
+        }
+    }
+}
+
+// -- the sound: each chip at its own rate in, mono at the stream's out ---------
+//
+// The core asks for the samples a chip owes before each write to it, the
+// YM2612's in stereo at 53 kHz and the SN76489's at 224 kHz. Each is
+// averaged down to the stream's rate, the mean of the samples an output one
+// spans, and the two are mixed at the levels the core names.
+
+typedef struct {
+    uint32_t rate, phase;               // the chip's samples a second
+    int32_t sum, n;
+    int16_t out[SND_RING];
+    uint32_t out_n;
+} voice_t;
+
+static voice_t g_fm, g_psg;
+
+static void voice_put(voice_t *v, int32_t s) {
+    v->sum += s;
+    v->n++;
+    v->phase += SND_RATE;
+    if (v->phase >= v->rate) {
+        v->phase -= v->rate;
+        if (v->out_n < SND_RING) {
+            v->out[v->out_n++] = (int16_t)(v->sum / v->n);
+        }
+        v->sum = v->n = 0;
+    }
+}
+
+#define CHUNK 256
+
+static void fm_due(void *user, ClownMDEmu *emu, size_t frames,
+                   void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
+    (void)user;
+    cc_s16l buf[CHUNK * CLOWNMDEMU_FM_CHANNEL_COUNT];
+    while (frames > 0) {
+        size_t n = frames < CHUNK ? frames : CHUNK;
+        memset(buf, 0, sizeof buf);
+        make(emu, buf, n);
+        for (size_t i = 0; i < n; i++) {
+            voice_put(&g_fm, (buf[2 * i] + buf[2 * i + 1]) / (2 * CLOWNMDEMU_FM_VOLUME_DIVISOR));
+        }
+        frames -= n;
+    }
+}
+
+static void psg_due(void *user, ClownMDEmu *emu, size_t frames,
+                    void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
+    (void)user;
+    cc_s16l buf[CHUNK];
+    while (frames > 0) {
+        size_t n = frames < CHUNK ? frames : CHUNK;
+        memset(buf, 0, sizeof buf);
+        make(emu, buf, n);
+        for (size_t i = 0; i < n; i++) {
+            voice_put(&g_psg, buf[i] / CLOWNMDEMU_PSG_VOLUME_DIVISOR);
+        }
+        frames -= n;
+    }
+}
+
+// What both chips have made, mixed, to the stream.
+static void sound_out(void) {
+    static int16_t mix[SND_RING];
+    uint32_t n = g_fm.out_n < g_psg.out_n ? g_fm.out_n : g_psg.out_n;
+    if (n == 0) {
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        int32_t s = g_fm.out[i] + g_psg.out[i];
+        mix[i] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+    }
+    moy_snd(mix, (int32_t)n);
+    memmove(g_fm.out, g_fm.out + n, (g_fm.out_n - n) * sizeof g_fm.out[0]);
+    memmove(g_psg.out, g_psg.out + n, (g_psg.out_n - n) * sizeof g_psg.out[0]);
+    g_fm.out_n -= n;
+    g_psg.out_n -= n;
+}
+
+// -- the pads ----------------------------------------------------------------------
+//
+// A six-button pad in each port, which the core's pad always is. The
+// console's B is the pad's B and its A the pad's C, the two a game is played
+// with, side by side as they are on the pad; Y, beside B, is the pad's A.
+// The pad's upper row is L, X and R for X, Y and Z, and Select is its Mode.
+// A game reads the buttons its update took, whenever in the frame it asks.
+
+static uint32_t g_pad[2];
+
+static void read_pads(void) {
+    static const struct {
+        int btn, id;
+    } MAP[] = {
+        {MOY_UP, CLOWNMDEMU_BUTTON_UP},       {MOY_DOWN, CLOWNMDEMU_BUTTON_DOWN},
+        {MOY_LEFT, CLOWNMDEMU_BUTTON_LEFT},   {MOY_RIGHT, CLOWNMDEMU_BUTTON_RIGHT},
+        {MOY_Y, CLOWNMDEMU_BUTTON_A},         {MOY_B, CLOWNMDEMU_BUTTON_B},
+        {MOY_A, CLOWNMDEMU_BUTTON_C},         {MOY_L, CLOWNMDEMU_BUTTON_X},
+        {MOY_X, CLOWNMDEMU_BUTTON_Y},         {MOY_R, CLOWNMDEMU_BUTTON_Z},
+        {MOY_START, CLOWNMDEMU_BUTTON_START}, {MOY_RUN, CLOWNMDEMU_BUTTON_START},
+        {MOY_SELECT, CLOWNMDEMU_BUTTON_MODE},
+    };
+    for (int p = 0; p < 2; p++) {
+        uint32_t pad = 0;
+        for (size_t i = 0; i < sizeof MAP / sizeof MAP[0]; i++) {
+            if (moy_btn(MAP[i].btn, p)) {
+                pad |= 1u << MAP[i].id;
+            }
+        }
+        g_pad[p] = pad;
+    }
+}
+
+static cc_bool pad(void *user, cc_u8f player, ClownMDEmu_Button button) {
+    (void)user;
+    return player < 2 && (g_pad[player] >> button & 1u) != 0;
+}
+
+// -- what a cartridge alone never asks for: a Mega CD's disc and its saves ---------
+
+static void cd_seeked(void *user, cc_u32f sector) {
+    (void)user, (void)sector;
+}
+
+static void cd_sector(void *user, cc_u16l *out) {
+    (void)user, (void)out;
+}
+
+static cc_bool cd_track(void *user, cc_u16f track, ClownMDEmu_CDDAMode mode) {
+    (void)user, (void)track, (void)mode;
+    return cc_false;
+}
+
+static size_t cd_audio(void *user, cc_s16l *out, size_t frames) {
+    (void)user, (void)out, (void)frames;
+    return 0;
+}
+
+static void cd_due(void *user, ClownMDEmu *emu, size_t frames,
+                   void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
+    (void)user, (void)emu, (void)frames, (void)make;
+}
+
+static cc_bool file_named(void *user, const char *name) {
+    (void)user, (void)name;
+    return cc_false;
+}
+
+static cc_s16f file_read(void *user) {
+    (void)user;
+    return -1;
+}
+
+static void file_written(void *user, cc_u8f byte) {
+    (void)user, (void)byte;
+}
+
+static void file_closed(void *user) {
+    (void)user;
+}
+
+static cc_bool file_size(void *user, const char *name, size_t *size) {
+    (void)user, (void)name, (void)size;
+    return cc_false;
+}
+
+static const ClownMDEmu_Callbacks CALLBACKS = {
+    .colour_updated = colour,
+    .scanline_rendered = line,
+    .input_requested = pad,
+    .fm_audio_to_be_generated = fm_due,
+    .psg_audio_to_be_generated = psg_due,
+    .pcm_audio_to_be_generated = cd_due,
+    .cdda_audio_to_be_generated = cd_due,
+    .cd_seeked = cd_seeked,
+    .cd_sector_read = cd_sector,
+    .cd_track_seeked = cd_track,
+    .cd_audio_read = cd_audio,
+    .save_file_opened_for_reading = file_named,
+    .save_file_read = file_read,
+    .save_file_opened_for_writing = file_named,
+    .save_file_written = file_written,
+    .save_file_closed = file_closed,
+    .save_file_removed = file_named,
+    .save_file_size_obtained = file_size,
+};
+
+// -- the cart's hooks ----------------------------------------------------------------
+
+#ifdef __wasm__
+// The core's exit or abort (moy_wasi.c): a trap, which the console shows as
+// the cart's error, its log line before it.
+_Noreturn void moy_rg_halt(int32_t code) {
+    fprintf(stderr, "gen: the core ended (%d)\n", (int)code);
+    __builtin_trap();
+}
+#endif
+
+// A match's emulator reads its ROM and nothing else (moy_rg.h).
+int moy_rg_readable(const char *name) {
+    return !moy_rg_match() || strcmp(name, g_rom) == 0;
+}
+
+#ifdef MOY_RG_STATE
+// The machine's memory as one number (moy_rg.h): the 68000's RAM, the
+// Z80's, and the video memory.
+static void state_put(void) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < sizeof g_emu->state.m68k.ram / sizeof g_emu->state.m68k.ram[0]; i++) {
+        h = (h ^ g_emu->state.m68k.ram[i]) * 16777619u;
+    }
+    for (size_t i = 0; i < sizeof g_emu->state.z80.ram; i++) {
+        h = (h ^ g_emu->state.z80.ram[i]) * 16777619u;
+    }
+    for (size_t i = 0; i < sizeof g_emu->vdp.state.vram; i++) {
+        h = (h ^ g_emu->vdp.state.vram[i]) * 16777619u;
+    }
+    moy_rg_state_put(h);
+}
+#endif
+
+void init(void) {
+    // The file the console opened the cart with, `open.<ext>`
+    // (runtime/system/cart_modules.py); `rom.md` where none (run_host.py).
+    int32_t n = moy_list("open.", 5, 0, g_rom, sizeof(g_rom) - 1);
+    g_rom[n > 0 && n < (int32_t)sizeof(g_rom) ? n : (int32_t)strlen(g_rom)] = 0;
+    (void)moy_rg_match();               // as the run started
+    g_emu = calloc(1, sizeof *g_emu);
+    if (g_emu == NULL) {
+        g_why = "No memory for the console.";
+        return;
+    }
+    if (!rom_load()) {
+        fprintf(stderr, "gen: %s: %s\n", g_rom, g_why);
+        return;
+    }
+    static ClownMDEmu_InitialConfiguration config;
+    region(&config.general);
+    config.general.low_pass_filter_disabled = cc_true;      // voice_put's mean is the filter
+    g_fm.rate = g_rate == 50 ? CLOWNMDEMU_FM_SAMPLE_RATE_PAL : CLOWNMDEMU_FM_SAMPLE_RATE_NTSC;
+    g_psg.rate = g_rate == 50 ? CLOWNMDEMU_PSG_SAMPLE_RATE_PAL : CLOWNMDEMU_PSG_SAMPLE_RATE_NTSC;
+    ClownMDEmu_Constant_Initialise();
+    ClownMDEmu_Initialise(g_emu, &config, &CALLBACKS);
+    ClownMDEmu_SetCartridge(g_emu, g_words, g_word_n);
+    ClownMDEmu_HardReset(g_emu, cc_true, cc_false);
+    g_ready = 1;
+}
+
+#ifndef __wasm__
+// Waits `us` microseconds: asleep for all but its end (a board's sleep ends
+// on a scheduler tick), then on the clock.
+static void wait_for(int64_t us) {
+    struct timespec from, now;
+    clock_gettime(CLOCK_MONOTONIC, &from);
+    if (us > 3000) {
+        usleep((useconds_t)(us - 3000));
+    }
+    do {
+        clock_gettime(CLOCK_MONOTONIC, &now);
+    } while ((int64_t)(now.tv_sec - from.tv_sec) * 1000000 + (now.tv_nsec - from.tv_nsec) / 1000 < us);
+}
+#endif
+
+// The time is counted in whole millionths of a frame, so a match's ticks
+// are the same frames on every console: one multiply and a cut, nothing a
+// compiler may fuse or round otherwise (moy_sdl.c's update).
+void update(float dt) {
+    static int64_t due;
+    static int asked;
+    if (!g_ready) {
+        return;
+    }
+    if (!asked) {
+        // A ROM the library opened to host a match with (LOBBY_CELL): the
+        // console's Multiplayer screen over the game this run booted.
+        asked = 1;
+        if (!moy_rg_match() && moy_pmem(LOBBY_CELL, 0, 0)) {
+            moy_pmem(LOBBY_CELL, 0, 1);
+            open_lobby();
+        }
+    }
+    read_pads();
+#ifdef MOY_RG_STATE
+    state_put();
+#endif
+    float parts = dt * (float)(g_rate * PART);
+    due += parts > 0.0f ? (int64_t)parts : 0;
+    int n = (int)(due / PART);
+#ifndef __wasm__
+    // An update that comes before a frame is due waits for the frame, and
+    // the wait is part of the next update's time: a console faster than the
+    // game shows each of its pictures once. A match's update never waits:
+    // its ticks are its frames.
+    if (n == 0 && !moy_rg_match()) {
+        wait_for((PART - due) / g_rate);
+        n = 1;
+    }
+#endif
+    n = n > BATCH_MAX ? BATCH_MAX : n;
+    due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
+    for (int i = 0; i < n; i++) {
+        g_drawn = i + 1 == n;
+        g_pw = g_drawn ? 0 : g_pw;
+        ClownMDEmu_Iterate(g_emu);
+    }
+    if (n > 0 && g_pw > 0) {
+        g_own = g_pic[g_cur];
+        g_ow = g_pw;
+        g_oh = g_ph;
+        g_cur ^= 1;
+        g_shown++;
+    }
+    // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
+    g_emulated += (uint32_t)n;
+    g_secs += dt;
+    if (g_emulated >= STATS_FRAMES) {
+        fprintf(stderr, "gen: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+                (unsigned)(g_secs * 1000.0f));
+        g_emulated = g_shown = 0;
+        g_secs = 0;
+    }
+    sound_out();
+}
+
+void draw(void) {
+    if (!g_ready) {
+        moy_cls(0);
+        moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);
+        return;
+    }
+    if (g_own == NULL) {
+        moy_cls(0);
+        return;
+    }
+#ifndef __wasm__
+    if (g_sized && moy_cart_blit565_sized(g_own, g_ow, g_oh, 0, (H - g_oh) / 2, W, g_oh)) {
+        return;
+    }
+    g_sized = 0;                        // this console scales none: the CPU's from here
+#endif
+    scale();
+    moy_blit565(g_screen);
+}
