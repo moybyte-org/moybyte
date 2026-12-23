@@ -254,6 +254,11 @@ typedef struct esp_elf {
     unsigned char   *ptext;             /*!< instruction buffer pointer */
     size_t           text_alloc_size;   /*!< executable allocation including PLT literals */
     unsigned char   *pdata;             /*!< data buffer pointer */
+    struct {
+        uint32_t     v_addr;            /*!< the lowest address of its sections, as linked */
+        uint32_t     size;              /*!< from there to the end of its last section */
+        uintptr_t    addr;              /*!< where v_addr sits in pdata */
+    } data_run[2];                      /*!< the data sections below .text and above it */
 #else
     unsigned char   *psegment;          /*!< segment buffer pointer */
     uint32_t         svaddr;            /*!< start virtual address of segment */

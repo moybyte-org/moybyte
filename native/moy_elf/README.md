@@ -225,6 +225,14 @@ fba7f028b's every module relocated; built in 8b64791d5.
   (`elf_cart.CHIPS`' `xip_min`), and a smaller one stays relocated. The
   flash it costs is the extent's alignment: up to a page less a sector of
   the area below it stays free.
+- **Relocated**, a module is two PSRAM blocks: its text, with its literal
+  pool behind it, and its data sections at the spacing they were linked at
+  (about a page more than their sizes: the gap the linker leaves before the
+  writable ones). A block the heap cannot give fails the load, which the
+  console's log says ("Failed to malloc") and the run answers.
+- **An address below `.rodata`** (a table of constants read from `&tab[-1]`)
+  would lie in the text, which moves apart from the data, so the build puts
+  room for it in front (`elf_cart.before_rodata`).
 - **Where it cannot**: a text whose last `l32r` cannot reach back to its
   pool (256 KB, less the pool), or one the pass refuses, links as an
   ordinary module;

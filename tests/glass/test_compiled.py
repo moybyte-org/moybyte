@@ -543,7 +543,7 @@ def elf_commands_run(board, board_dir):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     fixtures = ROOT / "tests" / "fixtures" / "elf"
-    for name in ("elf_hello", "elf_cat", "elf_probe", "elf_head", "elf_libc", "elf_nc"):
+    for name in ("elf_hello", "elf_cat", "elf_probe", "elf_head", "elf_libc", "elf_nc", "elf_edge"):
         out = os.path.join(tmp, name + ".moy")
         elf_cart.build(str(fixtures / (name + ".moy")), out, [chip], signed=signed)
         _push_folder(board, board_dir, out, root + "/" + name + ".moy")
@@ -587,6 +587,9 @@ def elf_commands_run(board, board_dir):
     board._write_line("sh ^C")
     assert _said_since(board, n0, "SH end 130", 30), board.lines[n0:]
     runs("elf.head/head -n 1 elf.txt", (0, ["one"]))
+    # a table's address one entry before it and one past its end, in each section
+    runs("elf.edge/edge", (0, ["zeroed 0 0", "filled 0 0", "fixed 0 0", "names 0 0",
+                               "ad1r1p1bd2r2p2cd3r3p3dd4r4p4ed5r5p5"]))
     args = "-a -b x -a op1 op2"
     # The probe's own status first: a probe that dies leaves an empty file,
     # which the cat alone would read as a clean run.
