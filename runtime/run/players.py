@@ -372,14 +372,14 @@ START_TRIES = 12
 # (a live change desyncs the ring for good); not the default 526 (64 of 200
 # messages arrived at the default while every send said True), and room for a
 # bound beam's whole window between two polls (MOY_MATCH_BEAM_DRAIN); then
-# the PHY rate, after active() (an activation resets it to 1M; `phy`). The
+# the PHY rate, after active() (an activation resets it to 1M). The
 # station's power save is none on every board and is the idle ladder's to
 # rest (native/moy_net/moy_net.h), never the link's.
 RXBUF = 163840
-# The PHY rates (moy_net's names): a match's frames leave at 24M, a beam's at
-# 12M (docs/netplay_v1.md §4).
-MATCH_RATE = "RATE_24M"
-BEAM_RATE = "RATE_12M"
+# The PHY rate every frame leaves at (moy_net's name): above it whether a
+# frame arrives depends on its bytes, and a stalled match repeats the same
+# ones (docs/netplay_v1.md §4).
+LINK_RATE = "RATE_12M"
 DRAIN_MAX = 24
 
 
@@ -893,8 +893,6 @@ class EspNowLink:
     _beaming = False                    # ...and a beam (link_beam.Beam)
     _beam = None
     _ble_paused = False                 # idle BLE paused to free internal SRAM for Wi-Fi
-    _rate_match = None                  # the PHY rates the radio offers: a match's
-    _rate_beam = None                   # ...and a beam's (`phy`)
 
     # -- lifecycle --
     def start(self):
@@ -904,25 +902,7 @@ class EspNowLink:
         self._game = True
         if self._beaming and self._m is not None:
             self._m.beam_end()
-        up = self._up()
-        self.phy(False)
-        return up
-
-    def phy(self, beam):
-        """The PHY rate every frame leaves at: the match's MATCH_RATE or a
-        beam's BEAM_RATE. At 54M a frame's delivery depends on its bytes
-        and its pair of boards: from a Guition S3 some full frames never
-        arrive however often they are sent, and a T-Deck's match frames
-        reached a CoreS3 less often than at 24M (docs/netplay_v1.md §4)."""
-        rate = self._rate_beam if beam else self._rate_match
-        if rate is None or rate == self._rate:
-            return
-        self._rate = rate
-        if self.active and self.radio is not None:
-            try:
-                self.radio.config(rate=rate)
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte espnow rate:", exc)
+        return self._up()
 
     def _pause_idle_ble(self):
         """If NimBLE is running with no connected device, stop it to reclaim
@@ -969,10 +949,7 @@ class EspNowLink:
                 if kernel:
                     import moy_net
                     self.radio = moy_net.Link()
-                    self._rate_match = getattr(moy_net, MATCH_RATE, None)
-                    self._rate_beam = getattr(moy_net, BEAM_RATE, None)
-                if self._rate is None or self._game:
-                    self._rate = self._rate_match
+                    self._rate = getattr(moy_net, LINK_RATE, None)
                 try:
                     self.radio.config(rxbuf=RXBUF)      # BEFORE active(), never after
                 except Exception as exc:  # noqa: BLE001

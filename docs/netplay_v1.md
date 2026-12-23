@@ -436,17 +436,21 @@ either field, and the kernel's loop writes both from its own match
   in BEFORE `active(True)` — reconfiguring the ring live desyncs it until a full
   activation cycle — and the PHY rate after. At the 526-byte default, 64 of 200
   messages arrived while `send(sync=True)` answered True for every one.
-- **A match sends at 24M** (2026-11-27, on glass). A bench of 26-byte
-  frames of varied bytes, the size of a match's inputs, from a T-Deck to a
-  CoreS3 delivered 89–90% at 54M against 99–100% at 24M and 97% at 12M; the
-  other way every rate delivered all but a frame or two. In a Brick Siege
-  match at 54M the T-Deck's losses came in bursts, and both consoles
-  stalled together through them. `players.MATCH_RATE` names it, and
-  `BEAM_RATE` the beam's 12M below. Between a CoreS3 and a Waveshare P4
-  (2026-12-16, #350's table, `tools/link_bench.py`), no PHY rate from 1M
-  to 54M and no transmit ceiling from 8.5 to 20 dBm moved delivery past
-  the bench's spread, and 24M at the radio's full power kept over 95% both
-  ways, so a match keeps it. **A station whose join lowered its
+- **Every frame leaves at 12M** (`players.LINK_RATE`, 2026-12-23, on glass).
+  Above it whether a frame arrives depends on its bytes. A Guition S3's 54M
+  frames reach a T-Deck and a Waveshare P4 by content: a given full frame
+  arrives nearly every time or never, whatever the number of sends, and the
+  same frames all arrive at 12M and at 6M (2026-11-19, #7). At 24M a match
+  between that S3 and that P4 ended "Lost" in four of eight: two consoles that
+  wait for each other repeat the same few bytes, the S3's no longer arrived
+  while its beacons did and it heard the P4 throughout, and the match gave up
+  some five seconds later; the S3's rate changed to 12M in such a stall, the
+  match went on within 0.3 s. Between a T-Deck and a CoreS3 varied 26-byte
+  frames arrived 97% of the time at 12M against 99–100% at 24M (2026-11-27),
+  a loss the inputs' redundancy heals, and between a CoreS3 and a Waveshare
+  P4 no PHY rate from 1M to 54M and no transmit ceiling from 8.5 to 20 dBm
+  moved delivery past the bench's spread (2026-12-16, #350's table,
+  `tools/link_bench.py`). **A station whose join lowered its
   transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
   `moy_link_rate`): a C3 Super Mini that had joined below full power sent
   24M and 12M frames a T-Deck on its channel all but never heard while its
@@ -463,16 +467,6 @@ either field, and the kernel's loop writes both from its own match
   and under half at 17 and 16, all of them from 15 dBm down, and its 1M
   frames all arrived at 20 dBm; so a page it served could beam to no
   console. Its station keeps full power, which its router needs.
-- **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
-  (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
-  Waveshare P4 by content: a given full frame arrives nearly every time or
-  never, whatever the number of sends, and the same frames all arrive at 12M
-  and at 6M. A match's frame carries the inputs the last one did, so a lost
-  one costs a stall at worst, but a beam resends the same bytes: a report
-  whose bitmap was all ones never bound its sender, and a chunk of the wrong
-  bytes would stall a file for good. `EspNowLink.phy` gives the radio
-  `RATE_12M` while a beam holds it and the match's `RATE_24M` back when a
-  game takes it; at a beam's pace the air time of 12M is not what bounds it.
 - **The receive ring is the kernel's** (`native/moy_net/moy_link.c`, since
   2026-10-07). The port's modespnow committed a record in three ring puts while
   its reader waited only for the header, so a busy drain catching one
@@ -717,7 +711,10 @@ lobby: "Both consoles need the same version of <title>", which its LEAVE has the
 host's lobby say too. Two carts that
 state none are matched by the file alone. A console before protocol 6 has
 no such field and never reaches it: its beacon is listed as "needs an
-update", and it ignores a protocol 6 one.
+update", and it ignores a protocol 6 one. So two consoles of
+different protocols play no game together, the ones with no file included,
+until both are updated: a refusal that says so is the price of never drifting
+apart in silence.
 
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one
