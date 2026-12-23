@@ -183,6 +183,72 @@ void __wrap_gen_fm_made(const cc_s16l *samples, uint32_t n) {
     __real_gen_fm_made(samples, n);
 }
 
+#ifndef GEN_PLAIN_FM
+// Two FM chips given the same random writes, one's samples the core's and
+// the other's gen_fm.c's: the samples and the chips after them. 0 when a
+// thing differed. A write is as often a note's or a level's as a game's is,
+// and every register comes.
+static int fm_same(unsigned runs) {
+    static FM a, b;
+    static cc_s16l out[2][2 * 800];
+    unsigned seed = 1, sounded = 0, modes[8] = {0};
+    #define ANY(n) ((seed = seed * 1103515245u + 12345u) >> 12 & 0x7FFFFu) % (n)
+    FM_Initialise(&a);
+    b = a;
+    for (unsigned r = 0; r < runs; r++) {
+        if (r % 4000 == 0) {
+            FM_Initialise(&a);
+            FM_Initialise(&b);
+        }
+        for (unsigned w = ANY(r % 4000 == 0 ? 400 : 6); w > 0; w--) {
+            unsigned port = ANY(2), kind = ANY(20), reg = 0x30 + ANY(0x88), data = ANY(256);
+            if (kind < 5) {
+                port = 0, reg = 0x28;                   // keys
+            } else if (kind < 8) {
+                reg = 0x40 + ANY(16), data = ANY(40);   // loud
+            } else if (kind == 8) {
+                port = 0, reg = 0x22 + ANY(11);         // the oscillator, the timers, the DAC, the tests
+                data = reg == 0x27 && ANY(4) != 0 ? data & 0x7F : reg == 0x2C ? data & 0xDF : data;
+            } else if (reg >= 0x90 && reg < 0xA0 && ANY(3) != 0) {
+                data &= 7;                              // no SSG envelope
+            }
+            FM_DoAddress(&a, port, reg), FM_DoAddress(&b, port, reg);
+            FM_DoData(&a, data), FM_DoData(&b, data);
+        }
+        unsigned n = 1 + ANY(r % 7 == 0 ? 800 : 60);
+        memset(out, 0, sizeof out);
+        FM_OutputSamples(&a, out[0], n);
+        gen_fm_samples(&b, out[1], n, NULL);
+        for (unsigned i = 0; i < 2 * n; i++) {
+            sounded += out[0][i] > 200 || out[0][i] < -200;
+            if (out[0][i] != out[1][i]) {
+                fprintf(stderr, "fm: run %u, sample %u of %u: %d, the core's %d\n", r, i / 2, n, out[1][i], out[0][i]);
+                return 0;
+            }
+        }
+        for (unsigned c = 0; c < 6; c++) {
+            for (unsigned o = 0; o < 4; o++) {
+                const FM_Operator *x = &a.state.channels[c].state.operators[o];
+                const FM_Operator *y = &b.state.channels[c].state.operators[o];
+                modes[x->envelope_mode]++, modes[4] += x->ssgeg.enabled, modes[5] += x->amplitude_modulation_on;
+                if (memcmp(x, y, sizeof *x) != 0) {
+                    fprintf(stderr, "fm: run %u, channel %u operator %u is not the core's\n", r, c, o);
+                    return 0;
+                }
+            }
+        }
+        modes[6] += a.state.channel_3_metadata.csm_mode_enabled, modes[7] += a.state.lfo.enabled;
+        if (memcmp(&a, &b, sizeof a) != 0) {
+            fprintf(stderr, "fm: run %u, the chip is not the core's\n", r);
+            return 0;
+        }
+    }
+    printf("fm %u runs the same: %u samples loud, attack %u decay %u sustain %u release %u ssg %u am %u csm %u lfo %u\n",
+           runs, sounded, modes[0], modes[1], modes[2], modes[3], modes[4], modes[5], modes[6], modes[7]);
+    return 1;
+}
+#endif
+
 static uint64_t picture(void) {
     return g_picture == NULL ? 0 : hash(FNV, g_picture, (size_t)g_picture_w * (size_t)g_picture_h * 2);
 }
@@ -195,6 +261,11 @@ int main(int argc, char **argv) {
     }
     g_file = argv[1];
     int updates = atoi(argv[2]);
+#ifndef GEN_PLAIN_FM
+    if (argc == 3 && strcmp(argv[1], "--fm") == 0) {
+        return fm_same((unsigned)atoi(argv[2])) ? 0 : 1;
+    }
+#endif
     int quiet = getenv("GEN_QUIET") != NULL;
     float dt = (float)(getenv("GEN_FRAMES") != NULL ? atoi(getenv("GEN_FRAMES")) : 1) * 1.001f / 60.0f;
     for (int i = 3; i < argc && g_presses < 64; i++) {

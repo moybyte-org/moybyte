@@ -23,6 +23,9 @@ runs; and plays the FM chip a note, reads its timer, and resets it. Each leaves 
 answers are held to what the console does, so a test that stopped testing
 fails too.
 
+The FM chip is also given random notes, levels, envelopes and modes with no
+cartridge, and its samples and all it holds compared after each few.
+
 The others draw random pictures: tiles, maps, sprites and scrolls at random
 under random registers, with more changed while the beam is on its way.
 Shadow and highlight, the window, scrolling by the line and by the column,
@@ -436,6 +439,10 @@ def main():
         builds.update({"fast " + p: [q for q in parts if q != p] for p in parts})
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
+        # The FM chip alone: random writes, the samples and the chip the core's.
+        if subprocess.call([exes["fast"], "--fm", "40000"]) != 0:
+            sys.exit("the FM chip leaves the core's own")
+
         # The second thread held up, so it trails, and the game's writes meet
         # lines not drawn yet.
         # In a match the update runs its frames itself.

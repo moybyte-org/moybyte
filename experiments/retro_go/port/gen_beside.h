@@ -31,6 +31,12 @@ void gen_fm_flush(int all);
 // whichever thread made them, one at a time and in order.
 void gen_fm_made(const cc_s16l *samples, uint32_t n);
 
+// Adds `frames` samples of the chip to `out`, as FM_OutputSamples (gen_fm.c),
+// each with its own byte played (the chip's dac_sample) where `dac` has them.
+// They are made up to GEN_FM_RUN at a time, and cost least so.
+#define GEN_FM_RUN 64
+void gen_fm_samples(FM *fm, cc_s16l *out, uint32_t frames, const uint16_t *dac);
+
 // A --prof build's: the microseconds the second thread has not slept, the
 // clock `now`.
 int64_t gen_beside_awake(int64_t now);

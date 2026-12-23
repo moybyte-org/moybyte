@@ -99,7 +99,7 @@ CLOWN = os.path.join(HERE, ".clownmdemu")
 CLOWN_CORE = ["source/" + f for f in (
     "bus-common.c", "bus-sub-m68k.c", "cdc.c", "cdda.c",
     "controller.c", "controller-manager.c", "controller-multitap-ea.c",
-    "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c", "fm-operator.c",
+    "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c",
     "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "psg.c", "sync.c")] + [
         "libraries/clownz80/unity.c"]
 # Its 68000 is Musashi (.musashi/, fetch.sh), MIT, under port/gen_m68k.c, in
@@ -157,13 +157,13 @@ GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's and the Z80's direct way to memory (port/gen_bus.h), a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
-# chip of its own, whose silent notes cost little, the thread that makes
+# chip of its own, a run of samples at a time (port/gen_fm.c), the thread that makes
 # it and draws the lines (port/gen_beside.c), and the emulator's own, which
 # runs while the console shows the frames before (port/gen.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
             "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
-            "fm": (["-DCLOWNMDEMU_FM_SILENCE"], ["-DGEN_PLAIN_FM"]),
+            "fm": ([], ["-DGEN_PLAIN_FM"]),
             "beside": ([], ["-DGEN_PLAIN_BESIDE"]),
             "ahead": ([], ["-DGEN_PLAIN_AHEAD"])}
 PLAIN = []
@@ -338,7 +338,7 @@ def musashi_ops():
 
 
 def gen_sources(chip):
-    own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_lines.c", "gen_m68k.c", "moy_rg_match.c",
+    own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "moy_rg_match.c",
            "moy_rg_save.c"] + (
         ["moy_wasi.c"] if chip == "wasm" else [])
     return [os.path.join(CLOWN, f) for f in CLOWN_CORE] + [

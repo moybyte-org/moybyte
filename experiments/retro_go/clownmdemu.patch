@@ -39,27 +39,6 @@ index 192d810..b56f099 100644
  			cc_bool in_1m_mode;
  			cc_bool dmna, ret;
  		} word_ram;
-diff --git a/source/fm-operator.c b/source/fm-operator.c
-index 9fa8c4b..c9b0fa2 100644
---- a/source/fm-operator.c
-+++ b/source/fm-operator.c
-@@ -409,6 +409,16 @@ static cc_u16f UpdateEnvelope(FM_Operator* const state, const cc_u8f amplitude_m
- 
- cc_u16f FM_Operator_Process(FM_Operator* const state, const cc_u8f amplitude_modulation, const cc_u8f amplitude_modulation_shift, const cc_u16f phase_modulation)
- {
-+#ifdef CLOWNMDEMU_FM_SILENCE
-+	/* A note that has died away is silent, and stays so until its key: only its clocks move. */
-+	if (state->attenuation == 0x3FF && state->envelope_mode == FM_OPERATOR_ENVELOPE_MODE_RELEASE && !state->ssgeg.enabled)
-+	{
-+		FM_Phase_Increment(&state->phase);
-+		GetEnvelopeDelta(state);
-+		return 0;
-+	}
-+#endif
-+
- 	/* Update and obtain phase and make it 10-bit (the upper bits are discarded later). */
- 	const cc_u16f phase = FM_Phase_Increment(&state->phase) >> 10;
- 
 diff --git a/source/vdp.c b/source/vdp.c
 index 363d91d..563df7b 100644
 --- a/source/vdp.c
