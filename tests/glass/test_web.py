@@ -2453,6 +2453,81 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
         _remove(ssh, folder)
 
 
+FILES = STORE + "/files"
+FILES_DESK = "?dev=1&desktop=1&size=1024x600"
+OPEN_FILES = [{"wait": 3000},
+              {"js": "WORKER.postMessage({t: 'open', cart: 'moybyte.files.moy'}), 1"},
+              {"wait": 4000}]
+FILES_SENT = [{"wait": 5000}, {"waitFor": "window.__moyState().then(function (s) "
+                                          "{ return !s.sync.busy; })", "timeout": 60000},
+              {"wait": 3000}, {"shot": "after"}]
+
+
+def _walk(page, key, stop, most=30):
+    """`key` pressed until the page's focus rests on `stop`: where a button
+    lies differs with the board's desk and radios, its name does not."""
+    seen = []
+    for _ in range(most):
+        seen.append(_tagged(page.run([{"js": STOP}], quiet=True), "STOP"))
+        if seen[-1] == stop:
+            return
+        page.run([{"key": key}, {"wait": 300}], quiet=True)
+    pytest.fail("the focus never rested on %s; it passed %s" % (stop, seen))
+
+
+def _in_files(page, place, verb):
+    """In the open Files: `place`'s first row, then `verb` (Delete's key, or
+    the foot's button of that name)."""
+    _walk(page, "Tab", place + "/open_place")
+    page.run([{"key": "Enter"}, {"wait": 1000}], quiet=True)
+    _walk(page, "Tab", "r0/open")
+    if verb == "Delete":
+        page.run([{"shot": "before"}, {"key": verb}, {"wait": 1000}])
+        return
+    _walk(page, "ArrowRight", verb)
+    page.run([{"shot": "before"}, {"key": "Enter"}, {"wait": 1500}])
+    if verb == "empty":                     # asked first, on Cancel
+        page.run([{"shot": "asked"}, {"key": "ArrowRight"}, {"wait": 300}, {"key": "Enter"},
+                  {"wait": 1000}])
+
+
+@needs("headless")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_delete_in_the_page_s_files_is_in_the_board_s_trash(zero, mirror, ssh, tmp_path):
+    """Files on the page deletes a file: the board has it in its own Trash,
+    byte for byte. A page loaded after that restores it by name alone; the
+    board's shell takes it out of the Trash and the next page has it back;
+    emptied on the page, the board's Trash is empty."""
+    body = _text_file(5000, "trash")
+    here, there = FILES + "/Downloads/zbench.txt", FILES + "/.Trash/downloads/zbench.txt"
+    held = [ln for ln in ssh.run("find %s/.Trash" % FILES)[1].decode().splitlines()
+            if ln.startswith(FILES) and "." in ln.rsplit("/", 1)[1].lstrip(".")]
+    assert ssh.run("mkdir -p %s/Downloads; cat > %s" % (FILES, here), stdin=body)[0] == 0
+    assert _cat(ssh, here) == body
+
+    def page(name, place, verb):
+        _browse(zero, zero.url, sign_in(zero) + OPEN_FILES, tmp_path / name, query=FILES_DESK)
+        _in_files(zero.browser(), place, verb)
+        zero.browser().run(FILES_SENT)
+        zero.browser().leave()
+
+    page("delete", "downloads", "Delete")
+    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted on the page"
+    page("restore", "trash", "v_restore")
+    assert _cat(ssh, there) is None and _cat(ssh, here) == body, "restored on the page"
+    page("again", "downloads", "Delete")
+    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted again"
+    rc, out, err = ssh.run("mv %s %s" % (there, here))
+    assert rc == 0, out + err
+    page("last", "downloads", "Delete")
+    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "the board's own restore, deleted"
+    if held:
+        print("%s: its Trash held %d before: not emptied" % (zero.name, len(held)))
+        return
+    page("empty", "trash", "empty")
+    assert _cat(ssh, here) is None and _cat(ssh, there) is None, "emptied on the page"
+
+
 def _pmem(ssh, folder, tmp):
     """The cart's pmem cells as the board keeps them, None with no record."""
     data = _cat(ssh, "%s/%s/pmem.bin" % (CARTS, folder))
