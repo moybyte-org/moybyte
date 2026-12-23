@@ -262,8 +262,10 @@ static void lines_settle(void) {
     claim_unlock();
 }
 
-// A wake the thread misses (it saw no line as the emulator saw it awake) is
-// the next line's, and a wake too many is one turn of this loop.
+// A wake is given once for each time the thread says it sleeps, and always
+// taken, so the mutex is never unlocked twice (which ends a host's program).
+// One missed (the thread saw no line as the emulator saw it awake) is the
+// next line's.
 static void *lines_thread(void *arg) {
     (void)arg;
     for (;;) {
@@ -272,8 +274,9 @@ static void *lines_thread(void *arg) {
             __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
         }
         __atomic_store_n(&g_asleep, 1, __ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0) {
-            pthread_mutex_lock(&g_wake);
+        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0 ||
+            !__atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
+            pthread_mutex_lock(&g_wake);        // asleep, or to take the wake that is on its way
         }
     }
     return NULL;
