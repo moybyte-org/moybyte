@@ -1,0 +1,11 @@
+{
+  "title": "Vector Native",
+  "id": "elf.vec",
+  "moybyte": {
+    "type": "command",
+    "permissions": [
+      "full_access",
+      "files"
+    ]
+  }
+}
