@@ -53,7 +53,8 @@ RUNS, SECS = 2, 40.0
 CHIPS = ("esp32p4", "esp32s3")
 OUT = os.path.join(retro_bench.RETRO, "build")
 FOLDER, TITLE, ID = "retro_speed.moy", "RetroSpeed", "local.retrospeed"
-SETTLE_S = 5.0                          # after the last press, before the first window
+SETTLE_S = 5.0                          # after the last press, before the first window...
+START_S = 25.0                          # ...which no game's loading reaches: a disc's is silent
 OPEN_S = 60.0                           # a disc's start from a card is slow
 
 # The presses that take each homebrew into play, seconds after it opened.
@@ -252,7 +253,7 @@ class Board:
             for button in game["hold"]:
                 b.pyexec("ws.input.source('perf').set_button(%r, True)" % button, strict=True)
                 held.append(button)
-            self.wait(time.monotonic(), SETTLE_S)
+            self.wait(t0, max(START_S, time.monotonic() - t0 + SETTLE_S))
             rec["where"] = _WAY.get((b.pyval("__import__('moy_elf').load()", timeout=20) or
                                      [None] * 7)[5], "?")
             for _ in range(runs):
@@ -287,8 +288,11 @@ class Board:
                "secs": got[2] if got else None, "psram_free": s1[1][2], "psram_block": s1[1][3],
                "internal_free": s1[1][0]}
         a, z = s0[0], s1[0]
-        if a and z and z[0] and z[0][1] > a[0][1]:      # an output that plays: None on a board with none
-            played, starved = z[0][1] - a[0][1], z[0][2] - a[0][2]
+        # The game's own sound: what its stream lacked of what the output
+        # asked of it. The output's underruns say nothing of that.
+        played, starved = ((z[0][i] - a[0][i] for i in (1, 2)) if a and z and a[0] and z[0]
+                           else (0, 0))
+        if played + starved > 0:                # an output that asks: none on a board without one
             out["sound_short"] = round(100.0 * starved / (played + starved), 2)
             out["underruns"] = z[1] - a[1]
         else:
@@ -385,7 +389,7 @@ def put(a):
 
 # -- the table -------------------------------------------------------------------
 
-HEAD = ("board", "system", "game", "code runs from", "emulated/s", "drawn/s", "sound short",
+HEAD = ("board", "system", "game", "code runs from", "emulated/s", "drawn/s", "sound missing",
         "underruns", "PSRAM free in play", "largest block")
 
 

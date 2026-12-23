@@ -142,6 +142,19 @@ def test_a_play_is_two_windows_with_nothing_held_after(board):
     assert bd.b.cart is None and "False" in bd.b.held[-1]
 
 
+def test_missing_sound_is_the_games_own():
+    """A silent game is all missing, not a board with no output, whose
+    stream nothing asks (or was never opened)."""
+    def read(played, starved, under=0):
+        return [((0, played, starved, 0, 1, 0), under), (1, 1, 1, 1)]
+    short = lambda a, z: rs.Board.window(None, a, z, 40)["sound_short"]  # noqa: E731
+    assert short(read(1942919, 2019762), read(2042879, 2268478)) == 71.33
+    assert short(read(5, 100), read(5, 9100)) == 100.0
+    assert short(read(5, 0), read(5, 0)) is None
+    assert short([(None, 0), (1, 1, 1, 1)], [(None, 0), (1, 1, 1, 1)]) is None
+    assert short([None, (1, 1, 1, 1)], [None, (1, 1, 1, 1)]) is None
+
+
 def test_a_game_that_stopped_is_said_and_left(board):
     bd = board("RuntimeError: stuck")
     rec = bd.play("gbc", GAME, 2, 40.0)
