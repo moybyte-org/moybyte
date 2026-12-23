@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Partly Supafaust's, Copyright Mednafen Team.
+//
 // Who draws the picture (ppu_mtrender.cpp includes this). The emulator logs
 // every write to the picture's registers and memory, each line and each
 // picture's start, and the drawer plays the log into a copy of its own, so what

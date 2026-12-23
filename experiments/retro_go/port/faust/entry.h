@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Partly Supafaust's, Copyright Mednafen Team.
+//
 // The core's calls (port/faust/faust.h), at the end of its snes.cpp, whose own
 // functions they are over.
 #include "faust.h"

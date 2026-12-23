@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// Partly Supafaust's, Copyright Mednafen Team.
 //
 // The sound chips run late (after Supafaust's dsp.inc and apu.cpp, which
 // includes this). The sound CPU only counts its cycles; the DSP and the timers

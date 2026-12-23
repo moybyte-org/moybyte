@@ -115,6 +115,8 @@ them and stay under its licence:
     any later version;
   port/gen_core.c, port/gen_fm.c, port/gen_lines.c and port/gen_psg.c, partly
     from clownmdemu, the Affero GPL version 3 or any later version;
+  port/faust/voices.h, lines.h, objs.h, drawer.h and entry.h, partly from
+    Supafaust, GPL version 2 or any later version;
   port/moy_z80.cpp, port/mame/z80.h and port/cpu/z80.h, partly from MAME,
     BSD-3-Clause;
   each patch to a program above, under the licence of the file it changes.

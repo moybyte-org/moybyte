@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Partly Supafaust's, Copyright Mednafen Team.
+//
 // Which sprites each line of the SNES's picture has, found once for all lines
 // after a change to the sprites' memory, in the place of a look at all 128 of
 // them on every line: for the side a game reads (more than 32 sprites on a

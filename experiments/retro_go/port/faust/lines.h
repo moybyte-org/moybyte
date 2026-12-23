@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Partly Supafaust's, Copyright Mednafen Team.
+//
 // The SNES's picture a line at a time, on the state Supafaust's renderer keeps
 // (ppu_mtrender.cpp, which includes this): the same dots as the core's own way,
 // a tile's row and then four dots at a time.
