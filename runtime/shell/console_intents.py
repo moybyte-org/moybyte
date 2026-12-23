@@ -43,7 +43,8 @@ class Intents:
                       self._intent_ask, self._intent_read, self._intent_write,
                       ws.system, self._intent_list, self._intent_ask_pick,
                       self._intent_hand)
-        _FRONT.bind(self._front_pid, ws.notices._bring, True)
+        _FRONT.bind(self._front_pid, ws.notices._bring, True,
+                    getattr(_P, "front_back", None))
         _INTENTS.bind_beam(self._beam_send, self._beam_ok)
 
     def _beam_ok(self):
