@@ -467,6 +467,8 @@ extern int esp_crt_verify_callback(void *buf, mbedtls_x509_crt *crt, int depth,
 #include "moy_kernel.h"
 #pragma weak moy_kernel_watchdog
 #pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watch_off
+#pragma weak moy_kernel_watch_on
 
 static void tick(void) {
     static uint32_t last;
@@ -658,8 +660,14 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    tick();
-    if (getaddrinfo(host, ps, &hints, &ai) != 0 || ai == NULL) {
+    // lwIP gives a server that does not answer about 7 s and asks up to
+    // three, in one call: past the watchdog's 15 s.
+    bool off = moy_kernel_watch_off != NULL && moy_kernel_watch_off();
+    int found = getaddrinfo(host, ps, &hints, &ai);
+    if (off) {
+        moy_kernel_watch_on();
+    }
+    if (found != 0 || ai == NULL) {
         return -EHOSTUNREACH;
     }
     conn_t *c = moy_net_alloc(sizeof(conn_t));

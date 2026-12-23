@@ -67,6 +67,7 @@
 //   moy_crash.arm(role, id)        the ledger's OPEN id (None clears), into RTC
 //   moy_crash.last()               the last record this board made, or None
 //   moy_crash.take()               this boot's fresh record, once, or None
+//   moy_crash.armed()             (role, id, pid) a crash now would name, or None
 //   moy_crash.crash_limit([n])     (limit, crashes): the console's crashes in a
 //                                  row that open the recovery console, set first
 //   moy_crash.dump()               the core dump's size in flash, or None
@@ -790,6 +791,20 @@ static mp_obj_t mod_arm(mp_obj_t role, mp_obj_t id) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_arm_obj, mod_arm);
 
+static mp_obj_t mod_armed(void) {
+    const char *id;
+    uint32_t pid;
+    int role = moy_kernel_armed(&id, &pid);
+    if (role == MOY_ROLE_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = { mp_obj_new_str_from_cstr(moy_crash_role_name(role)),
+                      mp_obj_new_str_from_cstr(id),
+                      mp_obj_new_int_from_uint(pid) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_armed_obj, mod_armed);
+
 static mp_obj_t mod_last(void) {
     return rec_dict(moy_kernel_last_crash());
 }
@@ -837,6 +852,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_panic_obj, 1, 2, mod_panic);
 static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_crash) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&mod_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_armed), MP_ROM_PTR(&mod_armed_obj) },
     { MP_ROM_QSTR(MP_QSTR_last), MP_ROM_PTR(&mod_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&mod_take_obj) },
     { MP_ROM_QSTR(MP_QSTR_panic), MP_ROM_PTR(&mod_panic_obj) },

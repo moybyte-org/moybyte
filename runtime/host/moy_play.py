@@ -807,6 +807,8 @@ def _set():
                 ("moy_play_close", [_U32, ctypes.c_char_p], ctypes.c_int),
                 ("moy_play_serve", [_U32], _U32),
                 ("moy_play_front_pid", [], _U32),
+                ("moy_play_ticking", [_U32], None),
+                ("moy_play_host_named", [ctypes.POINTER(_U32)], ctypes.c_char_p),
                 ("moy_play_set_at", [_U32, ctypes.POINTER(_U32), ctypes.POINTER(ctypes.c_uint8)],
                  _B),
                 ("moy_play_set_reset", [], None)):
@@ -838,6 +840,17 @@ def close(pid, why="exit"):
 
 def serve(pid):
     return int(_set().moy_play_serve(int(pid)))
+
+
+def ticking(pid):
+    """Python run `pid` ticks: the crash record names it (moy_play_ticking)."""
+    _set().moy_play_ticking(int(pid))
+
+
+def named():
+    """The host's crash record: (id, pid) of the run it names, ("", 0) none."""
+    pid = _U32(0)
+    return _set().moy_play_host_named(ctypes.byref(pid)).decode(), pid.value
 
 
 def front_pid():

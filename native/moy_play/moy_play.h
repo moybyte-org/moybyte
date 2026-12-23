@@ -68,9 +68,11 @@
 // runtime row turns open, tick and draw into APP upcalls.
 //
 // THE CRASH RECORD. `launch` arms the
-// record's GAME role with a game's id (its folder's stem) before the runtime
-// opens, and `end` clears it: a fault or a hang inside a run names its cart,
-// and a game earns no strikes (no ledger counts the role). The board's kernel
+// record's GAME role with the cart's id (its folder's stem) before the runtime
+// opens, and `end` clears it; a Python run's is its process's name
+// (moy_play_ticking), from its start to its end. A fault or a hang inside a
+// run names its cart and is not counted as the console's own (moy_crash.h's
+// THE CRASH COUNT), and the role earns no strikes (no ledger counts it). The board's kernel
 // is what arms it (moy_kernel_arm); an image without one arms nothing.
 //
 // THE PLAYER (moy_play.c). MOY_PLAY_RUNS runs at once, each a row named by a
@@ -814,6 +816,11 @@ int moy_play_begin(const char *name, uint8_t at, uint32_t *pid);
 int moy_play_detach(uint32_t pid);
 // Run `pid` is the front one; the run that was goes BACK. 0: none is.
 int moy_play_promote(uint32_t pid);
+// Run `pid` ticks, or starts: the crash record names it, by its name in the OS
+// log. How a Python run is named, whose ticks are the VM's, not moy_play_frame.
+void moy_play_ticking(uint32_t pid);
+// The host's crash record (moy_play_host.c): the id named, and its process.
+const char *moy_play_host_named(uint32_t *pid);
 // Process `pid` ended, `why` its record ("exit", "restart", "declined"): its
 // row out, the sweep above. STALE where it had no row (swept all the same).
 int moy_play_close(uint32_t pid, const char *why);
