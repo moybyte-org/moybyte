@@ -222,6 +222,30 @@ def test_transients_past_the_free_pieces_grow_the_heap_once(tmp_path):
     assert "LEFT 0" in done.stdout.splitlines(), done.stdout
 
 
+def test_a_request_past_the_longest_run_fails_only_where_no_area_can_come(tmp_path):
+    """Why the gc heap's longest run gates nothing (tools/perf_pass.py): half
+    a megabyte free in 1 KB runs, and a request of any size is made while the
+    board can give the heap an area. Where it can give none the same requests
+    fail, so what is held to the boards' history is PSRAM's room."""
+    exe = require_unix_mp(board_model=True)
+    code = ("import gc\n"
+            "hold = [bytearray(1000) for _ in range(980)]\n"
+            "for i in range(0, 980, 2):\n    hold[i] = None\n"
+            "gc.collect()\n"
+            "for n in (20000, 60000, 200000, 500000):\n"
+            "    try:\n        x = bytearray(n)\n        print('MADE', n)\n"
+            "    except MemoryError:\n        print('REFUSED', n)\n"
+            "    x = None\n")
+    said = []
+    for room in (4 * 1024 * KIB, 0):
+        done = subprocess.run([exe, "-X", "heapsize=%d" % (1024 * KIB), "-c", code],
+                              capture_output=True, text=True, timeout=60,
+                              env={"MOY_GC_ROOM": str(room)})
+        assert done.returncode == 0, done.stderr[-1000:]
+        said.append([line.split()[0] for line in done.stdout.splitlines()])
+    assert said == [["MADE"] * 4, ["REFUSED"] * 4]
+
+
 def test_a_grown_area_whose_one_live_object_is_its_first_block_stays(tmp_path):
     """The sweep reads an area's last used block, and 0 is both none and the
     first: MicroPython freed the area under a live one-block object, and the

@@ -417,7 +417,8 @@ def test_perf_drift_room(end_probe):
     (perf_pass.ROOM_DROPPED), each within its band of the board's history: a
     heap whose free total holds while its room falls is cut into pieces too
     small for what a session asks of it (#389). A heap the board lacks reads
-    None, and PSRAM's largest block is information."""
+    None, and PSRAM's largest block and the gc heap's longest run are
+    information."""
     worse = perf.gate_keys([perf_pass.END + n for n in
                             perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,)])
     assert not worse, perf.worse_text(worse)

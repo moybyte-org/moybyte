@@ -1012,11 +1012,19 @@ def heap_metrics(line):
 # A free heap's room moves by what the session's last blocks happened to
 # split: the floors are a page window's worth on PSRAM's room (ROOM_PAGES_MOVE)
 # and a few gc blocks' runs on the gc heap's.
+#
+# THE GC HEAP'S LONGEST RUN gates nowhere: no allocation needs one. Where no
+# run fits a request the heap collects and adds an area at least the request's
+# size (its own size from MOYBYTE_GC_SOLO_MIN up, tools/patch_gc_solo.py), so
+# a Python allocation fails where PSRAM gives no such area, never on a short
+# run; a T-Deck's desk idles at 13 to 24 KiB. What a short run costs is the
+# collect and the growth (`session gc grow stall`), and what may cut the runs
+# for good is tests/test_lasting_state.py's.
 ROOM_PAGES_MOVE = 256.0
 ROOM_GC_MOVE = 64.0
 ROOM_SPEC = (("heap psram room", "psram", 2, ROOM_PAGES_MOVE, True),
              ("heap gc free", "gc", 0, ROOM_GC_MOVE, False),
-             ("heap gc largest", "gc", 1, ROOM_GC_MOVE, True))
+             ("heap gc largest", "gc", 1, ROOM_GC_MOVE, False))
 # The figures the end probe records again as `end <name>`: every heap's free,
 # largest and room at the session's end. PSRAM's largest block and its room as
 # they lie then are information (END_INFO): the caches a session ends with

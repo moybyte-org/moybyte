@@ -927,7 +927,7 @@ def test_the_room_line_is_each_heaps_room_in_kib_and_none_where_absent():
     assert (got["heap gc free"]["value"], got["heap gc largest"]["value"]) == (512.0, 128.0)
     assert all(m["better"] == pp.HIGHER for m in got.values())
     assert pp.gated(got["heap psram room"])
-    assert not pp.gated(got["heap gc free"]) and pp.gated(got["heap gc largest"])
+    assert not pp.gated(got["heap gc free"]) and not pp.gated(got["heap gc largest"])
     for line in ("ROOM psram=- sram=1/1 gc=-/-", "REMOTE what?", None):
         assert all(m["value"] is None for m in pp.room_metrics(line).values())
     # every figure the end probe records again is one a probe reads
