@@ -687,13 +687,14 @@ static void prof_batch(int n, int64_t from) {
 }
 #endif
 
-// THE FRAMES OF AN UPDATE. On a chip the emulator has a thread of its own:
-// an update takes the frames the one before asked for, their picture and
-// their sound, and asks for its own, which run while the console draws and
-// shows the ones taken. So what a button does is seen an update later, as
-// with the cart's other cores (step_pthread.c). In a match, in wasm, or with
-// no thread to be had, an update runs its frames itself. The frames are the
-// same either way, each with its own update's buttons.
+// THE FRAMES OF AN UPDATE. An update runs its frames itself, then shows the
+// last of them. With GEN_AHEAD (`build.py --ahead`) the emulator has a thread
+// of its own on a chip: an update takes the frames the one before asked for,
+// their picture and their sound, and asks for its own, which run while the
+// console draws and shows the ones taken, so what a button does is seen an
+// update later, as with the cart's other cores (step_pthread.c); in a match,
+// or with no thread to be had, an update runs them itself there too. The
+// frames are the same either way, each with its own update's buttons.
 static int g_asked;                     // the frames the emulator is to run
 static int g_ran;                       // and those it has, that no update took
 
@@ -732,7 +733,7 @@ static void batch_run(void) {
 }
 
 static int g_ahead;                     // the emulator has its thread
-#if !defined __wasm__ && !defined GEN_PLAIN_AHEAD
+#if defined GEN_AHEAD && !defined __wasm__
 // Held empty, an unlock the wake (step_pthread.c): the emulator's for frames
 // to run, and the update's for them to have run.
 static pthread_mutex_t g_go = PTHREAD_MUTEX_INITIALIZER, g_done = PTHREAD_MUTEX_INITIALIZER;

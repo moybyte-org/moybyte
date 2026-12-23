@@ -10,9 +10,9 @@
 // GEN_FRAMES=N makes an update N frames long, which draws one frame in N.
 // GEN_LAG=N holds the second thread's work up by 0 to N microseconds a piece,
 // so it trails the emulator as a busy core makes it.
-// GEN_MATCH=1 has the update run its frames itself, as in a match; without
-// it the emulator's thread runs them while the last picture is shown, which
-// must stand meanwhile.
+// Built with GEN_AHEAD, the emulator's thread runs an update's frames while
+// the last picture is shown, which must stand meanwhile; GEN_MATCH=1 has the
+// update run them itself, as in a match.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
 // RAM at the end, and GEN_PPM=FILE writes the last picture.
 #include <pthread.h>

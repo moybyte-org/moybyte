@@ -157,16 +157,15 @@ GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's and the Z80's direct way to memory (port/gen_bus.h), a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
-# chip of its own, a run of samples at a time (port/gen_fm.c), the thread that makes
-# it and draws the lines (port/gen_beside.c), and the emulator's own, which
-# runs while the console shows the frames before (port/gen.c).
+# chip of its own, a run of samples at a time (port/gen_fm.c), and the thread
+# that makes it and draws the lines (port/gen_beside.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
             "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
             "fm": ([], ["-DGEN_PLAIN_FM"]),
-            "beside": ([], ["-DGEN_PLAIN_BESIDE"]),
-            "ahead": ([], ["-DGEN_PLAIN_AHEAD"])}
+            "beside": ([], ["-DGEN_PLAIN_BESIDE"])}
 PLAIN = []
+AHEAD = []     # --ahead: ["-DGEN_AHEAD"], the emulator on a thread of its own (port/gen.c)
 
 
 def flags(core):
@@ -350,7 +349,7 @@ def gen_flags(chip):
     fast = [f for name, (on, off) in GEN_FAST.items() for f in (off if name in PLAIN else on)]
     return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-DCLOWNMDEMU_NO_MEGA_CD",
             "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
-            "-I" + musashi_ops()] + fast + STATE + PROF + (
+            "-I" + musashi_ops()] + fast + AHEAD + STATE + PROF + (
         [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
 
 
@@ -458,8 +457,12 @@ def main():
                     help="the Mega Drive module's log says what it played (port/gen.c, GEN_PROOF)")
     ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
                     help="the Mega Drive module with its core's own way for this part")
+    ap.add_argument("--ahead", action="store_true",
+                    help="the Mega Drive module runs an update's frames while the console shows the last ones")
     args = ap.parse_args()
     PLAIN.extend(args.plain)
+    if args.ahead:
+        AHEAD.append("-DGEN_AHEAD")
     for name in args.names:
         if name not in ("library", "gba", "gen", "ps1") and name not in CORES:
             ap.error("no module %r" % name)

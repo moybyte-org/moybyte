@@ -403,10 +403,11 @@ def wrong(names, words):
     return bad
 
 
-def compile_all(out_dir, plain):
+def compile_all(out_dir, plain, ahead=False):
     """gen_check in out_dir, built with the `plain` parts the core's own."""
     os.makedirs(out_dir)
     build.PLAIN[:] = plain
+    build.AHEAD[:] = ["-DGEN_AHEAD"] if ahead else []
     flags = build.gen_flags("host") + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
     sources = [s for s in build.gen_sources("host") if os.path.basename(s) != "gen.c"]
     sources += [os.path.join(build.PORT, f) for f in ("gen_check.c", "check_none.c")]
@@ -439,17 +440,18 @@ def main():
         builds.update({"fast " + p: [q for q in parts if q != p] for p in parts})
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
+        exes["fast ahead"] = compile_all(os.path.join(tmp, "fast_ahead"), [], ahead=True)
         # The FM chip alone: random writes, the samples and the chip the core's.
         if subprocess.call([exes["fast"], "--fm", "40000"]) != 0:
             sys.exit("the FM chip leaves the core's own")
 
         # The second thread held up, so it trails, and the game's writes meet
         # lines not drawn yet.
-        # In a match the update runs its frames itself.
+        # In a match an update runs its frames itself, though it was built to run ahead.
         runs = [(n, exe, {}) for n, exe in exes.items()] + [
             ("fast and late", exes["fast"], {"GEN_LAG": str(args.lag)}),
-            ("fast in a match", exes["fast"], {"GEN_MATCH": "1"}),
-            ("fast in a match and late", exes["fast"], {"GEN_MATCH": "1", "GEN_LAG": str(args.lag)})]
+            ("fast ahead and late", exes["fast ahead"], {"GEN_LAG": str(args.lag)}),
+            ("fast ahead in a match", exes["fast ahead"], {"GEN_MATCH": "1"})]
 
         def play(rom, updates, presses, ram=0, frames=1):
             """Every build over the game; the plain one's lines, and what the
