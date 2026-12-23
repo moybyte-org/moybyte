@@ -89,7 +89,10 @@ int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
 // moy_os.c): moy_files_write_begin readies the folder and names the staging
 // file, "<key>~part", in `part`; moy_files_stage writes `data` there, on any
 // task that holds the store's lock for the file's volume (moy_vol_gate_enter)
-// and touching no session; moy_files_write_end, handed the stage's answer,
+// and touching no session, a piece at a time with the lock let go between
+// two where a task waits for it (moy_store_yield), and until it ends the
+// staging file is its own: a second stage of it is refused and an open does
+// not take it away; moy_files_write_end, handed the stage's answer,
 // makes the staged file the written copy as moy_files_write does, or answers
 // the stage's refusal. moy_files_write is the three in a row. A stage that
 // no end follows leaves a "~part", which the next open takes away.

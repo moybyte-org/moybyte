@@ -12,6 +12,7 @@
 #define DONE "~done"
 #define SUFFIX 5                        // strlen(PART), strlen(DONE)
 #define FULL 512                        // the longest full path a session composes
+#define STAGE_PIECE 8192u               // a staged write's bytes between two looks at who waits
 #define MOUNT_PREFIX 24
 
 // -- the folder grants ---------------------------------------------------------
@@ -416,6 +417,37 @@ static int join(char *out, size_t cap, const char *dir, const char *name, size_t
     return w < 0 || (size_t)w >= cap ? -1 : 0;
 }
 
+// THE STAGES ON THEIR WAY (moy_files.h, A WRITE IN TWO HALVES), under the
+// store's lock: a stage lets the lock go between its pieces, and the file it
+// has open is no other op's to remove or to open meanwhile. A task stages one
+// file at a time, so a row a raised stage left is its task's next stage's to
+// take; with every row taken a stage is refused.
+#define STAGES 4
+
+static struct {
+    uintptr_t who;                      // the staging task, 0 for a free row
+    uint32_t part;                      // its staging file's path, hashed
+} s_staging[STAGES];
+
+static uint32_t part_hash(const char *part) {
+    uint32_t h = 2166136261u;
+    for (; *part; part++) {
+        h = (h ^ (uint8_t)*part) * 16777619u;
+    }
+    return h;
+}
+
+static int staging(const char *part) {
+    uint32_t h = part_hash(part);
+    uintptr_t me = moy_store_me();
+    for (int i = 0; i < STAGES; i++) {
+        if (s_staging[i].who != 0 && s_staging[i].who != me && s_staging[i].part == h) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int ends(const uint8_t *s, size_t n, const char *suffix) {
     return n >= SUFFIX && memcmp(s + n - SUFFIX, suffix, SUFFIX) == 0;
 }
@@ -439,7 +471,7 @@ static void recover(moy_files_t *f) {
                 fs_replace(a, b);
             }
         } else if (ends(e, n, PART)) {
-            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0) {
+            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a)) {
                 fs_remove(a);
             }
         }
@@ -634,7 +666,7 @@ int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, cha
     return rc != 0 ? answer(rc) : 0;
 }
 
-int32_t moy_files_stage(const char *part, const uint8_t *data, uint32_t len) {
+static int32_t stage(const char *part, const uint8_t *data, uint32_t len) {
     moy_vol_t v;
     const char *r;
     moy_vol_file_t *fh = NULL;
@@ -643,7 +675,16 @@ int32_t moy_files_stage(const char *part, const uint8_t *data, uint32_t len) {
         rc = moy_vol_open(&v, r, MOY_VOL_WRITE, &fh);
     }
     if (rc == 0) {
-        int wr = len ? moy_vol_write(fh, data, len) : 0;
+        // A piece at a time, the lock let go between two where a task waits
+        // for it (moy_vol.h): a long write holds no one for more than a piece.
+        int wr = 0;
+        for (uint32_t at = 0; wr == 0 && at < len; at += STAGE_PIECE) {
+            if (at != 0) {
+                moy_store_yield();
+            }
+            uint32_t n = len - at < STAGE_PIECE ? len - at : STAGE_PIECE;
+            wr = moy_vol_write(fh, data + at, n);
+        }
         int cl = moy_vol_close(fh);
         rc = wr != 0 ? wr : cl;
     }
@@ -652,6 +693,27 @@ int32_t moy_files_stage(const char *part, const uint8_t *data, uint32_t len) {
         return answer(rc);
     }
     return 0;
+}
+
+int32_t moy_files_stage(const char *part, const uint8_t *data, uint32_t len) {
+    uintptr_t me = moy_store_me();
+    int at = -1;
+    for (int i = 0; i < STAGES; i++) {
+        if (s_staging[i].who == me) {
+            s_staging[i].who = 0;
+        }
+        if (s_staging[i].who == 0 && at < 0) {
+            at = i;
+        }
+    }
+    if (at < 0 || staging(part)) {
+        return MOY_FILES_FAILED;        // another write of the file is on its way
+    }
+    s_staging[at].part = part_hash(part);
+    s_staging[at].who = me;
+    int32_t got = stage(part, data, len);
+    s_staging[at].who = 0;
+    return got;
 }
 
 int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t staged) {

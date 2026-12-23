@@ -203,6 +203,53 @@ def test_a_write_in_two_halves_is_the_write(tmp_path):
     assert f.read(b"new", 0, 16) == b"n"
 
 
+def test_a_stage_on_its_way_keeps_its_file(tmp_path):
+    """A stage lets the store's lock go between its pieces where a task
+    waits for it (moy_files.h): what takes the lock then (a second write of
+    the file, a session opened on the folder: the same game opened again
+    while its last run's write is on its way) leaves the staging file alone.
+    The second stage is refused, the open takes no half away, and the first
+    stage's file is whole."""
+    import threading
+    _lib_or_skip()
+    cart = _store(tmp_path)
+    f = moy_play.Files(cart)
+    assert f.write(b"save", b"old") == 0
+    r, part = f.write_begin(b"save")
+    assert r == 0
+    big = bytes(range(256)) * 4096
+    enter, leave = f._d.moy_vol_gate_enter, f._d.moy_vol_gate_leave
+
+    def first(got):
+        # One hold from the stage's last piece to the look at its file.
+        gate = enter(part)
+        try:
+            got.append(f.stage(part, big))
+            with open(part, "rb") as fh:
+                got.append(fh.read() == big)
+        finally:
+            leave(gate)
+
+    refused = 0
+    for _ in range(20):
+        got = []
+        t = threading.Thread(target=first, args=(got,))
+        t.start()
+        while t.is_alive():
+            refused += f.stage(part, b"second") != 0
+            gate = enter(part)
+            moy_play.Files(cart).close()
+            leave(gate)
+        t.join()
+        assert got == [0, True], got
+        if refused:
+            break
+    assert refused, "no second stage met the first on its way"
+    assert f.read(b"save", 0, 16) == b"old"
+    assert f.stage(part, big) == 0 and f.write_end(b"save", 0) == 0
+    assert f.read(b"save", 0, 0) == len(big)
+
+
 def test_a_folder_grant_reads_as_the_cart_s_own_files(tmp_path):
     """A shared folder a permission grants (`files:roms`) and the one file a
     run was opened with ride its "writable" entries (moy_store_base.

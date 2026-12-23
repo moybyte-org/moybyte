@@ -1470,7 +1470,10 @@ static void gfile_body(void *arg) {
 // them: a hop readies the folder and names the staging file, the thread
 // writes it (its time the console's, as a here row's is), and a second hop
 // makes it the file (moycore_files.h). Where the thread cannot reach the
-// file's volume the whole write is one hop.
+// file's volume the whole write is one hop. The thread is inside a row from
+// the first hop to the last, so a stop waits for it and never deletes it
+// with the lock held (moy_os.h, ENDING); a process ended between the two
+// hops leaves the staging file, which the folder's next open takes away.
 typedef struct {
     gfile_t *c;
     char *part;

@@ -487,6 +487,8 @@ def _files_lib():
                 ("moy_files_write_begin", [_P, _C, _S, _C, _S], ctypes.c_int32),
                 ("moy_files_stage", [_C, _C, _U32], ctypes.c_int32),
                 ("moy_files_write_end", [_P, _C, _S, ctypes.c_int32], ctypes.c_int32),
+                ("moy_vol_gate_enter", [_C], ctypes.c_int),
+                ("moy_vol_gate_leave", [ctypes.c_int], None),
                 ("moy_files_erase", [_P, _C, _S], ctypes.c_int32),
                 ("moy_files_name", [_P, _C, _S, _U32, _C, _U32], ctypes.c_int32),
                 ("moy_files_read", [_P, _C, _U32, _C, _U32], ctypes.c_int32),
@@ -568,7 +570,13 @@ class Files:
         return r, part.value
 
     def stage(self, part, data):
-        return self._d.moy_files_stage(part, bytes(data), len(data))
+        """The staging file written as a task off the session's writes it:
+        under the store's lock for its volume."""
+        gate = self._d.moy_vol_gate_enter(part)
+        try:
+            return self._d.moy_files_stage(part, bytes(data), len(data))
+        finally:
+            self._d.moy_vol_gate_leave(gate)
 
     def write_end(self, path, staged):
         return self._d.moy_files_write_end(self._f, path, len(path), staged)
