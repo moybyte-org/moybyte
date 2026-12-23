@@ -469,7 +469,7 @@ class PauseMenu:
         playtest runs beside the Editor typed in; a stopped run ends, as
         its card's Home ends it."""
         if self.stopped:
-            self.choose_row(self.HOME)
+            self.choose_row(self.HOME, aside=True)
         else:
             self.close()
 
@@ -544,12 +544,14 @@ class PauseMenu:
         self.ws.pause_touch()
         self.ws.mark_dirty()
 
-    def choose_row(self, row):
+    def choose_row(self, row, aside=False):
         """A stop card's row: See why throws into the Code tab on the line,
         See the code opens a compiled cart's `src/` there to read, Restart
         runs the cart again, Open Updates opens Settings' Updates, Home
-        leaves for the run's caller, and Details shows or hides the error
-        exact, the card staying up."""
+        leaves by the run's own door (`Spine.end_run`: for its caller, a
+        module's run for its cart's main), and Details shows or hides the
+        error exact, the card staying up. `aside`: the run only ends, for
+        its caller (`step_aside`)."""
         ws = self.ws
         if row == self.DETAILS:
             self._details()
@@ -569,7 +571,10 @@ class PauseMenu:
         ws.cart_error = None
         ws.reset_canvas_state()
         if ws.wm.top_is_player():
-            ws.spine.exit_to_caller()
+            if row == self.HOME and not aside:
+                ws.spine.end_run()
+            else:
+                ws.spine.exit_to_caller()
         if row == self.UPDATES:
             ws.open_settings()
             ws.settings_layer.show_row("ota_channel")
@@ -620,7 +625,7 @@ class PauseMenu:
             else:
                 self.close()
             ws.reset_canvas_state()
-            ws.spine.exit_to_caller()
+            ws.spine.end_run()
         ws.mark_dirty()
 
     def handle_input(self, i):

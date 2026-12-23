@@ -187,7 +187,11 @@ class Pace:
         resume = getattr(moy_kernel, "resume", None)
         if rec is not None and resume is not None:
             try:
-                resume(rec(cart.get("path")))
+                main = False
+                if cart.get("opened"):
+                    import cart_modules     # loaded: it made this run
+                    main = bool(cart.get(cart_modules.FROM_MAIN))
+                resume(rec(cart.get("path"), main))
             except Exception as exc:  # noqa: BLE001 -- a lost place is not a lost run
                 print("PLAY resume:", exc)
         # The VM's heap goes with the stop: every Python service TERMed now,
@@ -219,6 +223,25 @@ class Pace:
         if cart is None:
             return False
         self.pl._stopped = (path, info[15], info[7])
+        ws.open(cart)
+        return True
+
+    def reopen_main(self, path):
+        """The return start's half of a module's run the kernel stopped the
+        VM for that took the place of its cart's own main (the resume
+        record's `main`, cart_modules.follows) and ended by its own door,
+        its quit() or the hold's Quit: the main of the cart at `path` opens
+        again, as `Spine.end_run` opens it with the VM up. A run that ended
+        any other way leaves the launcher. True when it opened."""
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+        if (info is None or len(info) < 13 or not info[12]
+                or info[10] not in (_moy_play.END_QUIT, _moy_play.END_MENU)):
+            return False
+        ws = self.pl.ws
+        cart = next((c for c in ws.carts.all if path and c.get("path") == path), None)
+        if cart is None:
+            return False
         ws.open(cart)
         return True
 
@@ -322,7 +345,7 @@ class Pace:
                 pl._front_want = True
             return False
         ws.reset_canvas_state()
-        ws.spine.exit_to_caller()
+        ws.spine.end_run()
         return True
 
     # -- the pause menu's hold (docs/history/look_2026-10.md step 25a) -----------------

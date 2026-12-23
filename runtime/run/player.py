@@ -2602,7 +2602,7 @@ class Player(PlayerDiag):
             if self.detached:
                 self.quit_asked = True      # the running set closes it
                 return
-            ws.spine.exit_to_caller()
+            ws.spine.end_run()
             return
         if self.detached:
             ws.reset_canvas_state()

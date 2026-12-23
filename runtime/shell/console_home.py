@@ -174,11 +174,13 @@ class Home:
 
     # -- the resume record (docs/history/kernel_cartpath_2026-10.md 5.4) --------------
 
-    def resume_record(self, run=None):
+    def resume_record(self, run=None, main=False):
         """The launcher's place as the resume record's text: the selection,
         the shelf's scroll, the search and the selected cart's folder (the
         selection is found by it again, in case the shelf moved), the folder
-        of the cart `run` the VM stops for (Pace.reopen_failed), the paths
+        of the cart `run` the VM stops for (Pace.reopen_failed), with `main`
+        that its run is a module's that ends at the cart's own main
+        (Pace.reopen_main), the paths
         of the Python services running, which the console after the stop
         starts again (scheduler.pause), and the services on tasks of their
         own, which run on through it and that console takes back
@@ -191,12 +193,16 @@ class Home:
                "search": ws.search_query, "path": sel.get("path"), "run": run,
                "svc": _scheduler.SCHED.running_paths(),
                "keep": _scheduler.SCHED.kept_rows()}
+        if main:
+            rec["main"] = 1
         return _with_cron(rec, json)
 
     def resume_launcher(self, text):
         """Land the launcher where the resume record left it, and open the
         cart the VM was stopped for on its panel when its run failed
-        (Pace.reopen_failed). A record that will not read changes nothing."""
+        (Pace.reopen_failed), or its own main where the run was a module's
+        that ends there (Pace.reopen_main). A record that will not read
+        changes nothing."""
         ws = self.ws
         import json
         try:
@@ -225,7 +231,9 @@ class Home:
         except (ValueError, TypeError, AttributeError) as exc:
             print("Moybyte resume: %s" % exc)
             return
-        ws.run.player.pace.reopen_failed(rec.get("run"))
+        pace = ws.run.player.pace
+        if not pace.reopen_failed(rec.get("run")) and rec.get("main"):
+            pace.reopen_main(rec.get("run"))
 
     # -- the desk (the windowed tier's DESKTOP mode, and the way to console) --
 

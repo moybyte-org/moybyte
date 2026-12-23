@@ -670,7 +670,7 @@ class PlaySheet:
                 self._done()
                 if was_game:
                     ws.run.player.pace.resume()
-                ws.defer(lambda: (ws.reset_canvas_state(), ws.spine.exit_to_caller()), toast=False)
+                ws.defer(lambda: (ws.reset_canvas_state(), ws.spine.end_run()), toast=False)
 
     def handle_input(self, i):
         if (i.pressed("b") or i.pressed("stop") or i.pressed("home")

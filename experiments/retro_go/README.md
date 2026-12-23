@@ -26,6 +26,9 @@ in `handles` and under each module in `modules`
 `moybyte.open_with`; the console routes it back to this cart, which re-runs
 with that system's module as its main, on the chips the module names, the
 ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
+A game the library opened ends at the library (the pause card's Quit, the
+stop card's Home, the lobby's Quit, on a desk board in the game's window;
+`Spine.end_run`), the library run again; a ROM Files opened ends at Files.
 
 | file | what it is |
 |---|---|

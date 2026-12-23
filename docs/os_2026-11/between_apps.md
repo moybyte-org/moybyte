@@ -14,7 +14,11 @@ here" seam (`docs/app_api_v1.md`); intents are the one an app reaches
 catalogue entry carries; a game's may too, an emulator's ROMs. A compiled
 cart's `modules` name a module for some of those types
 (`runtime/system/cart_modules.py`): opened with a file of one, the cart runs
-that module as its main, the file read as its own `open.<ext>`. An app calls `moybyte.open_with(item)` (a URL, a user
+that module as its main, the file read as its own `open.<ext>`. Where the
+cart's own main asked (a library's pick), the module's run takes the main's
+place and, left by its own door (the pause card's Quit, the stop card's
+Home, its `quit()`), ends at that main, run again; a file another app asked
+the shell to open ends at that app (Files). An app calls `moybyte.open_with(item)` (a URL, a user
 file named by its path in the shared folders, `"Documents/todo.md"` (§2), or
 a grant it was handed) or
 `moybyte.share(data, mime)`; the OS routes to the one app that matches, or,
