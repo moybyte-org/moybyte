@@ -58,7 +58,9 @@ General Public License, version 3. It has no Retro-Go code in it.
 
 THE SUPER NINTENDO MODULE (snes.*) is a work based on Supafaust, under the GNU
 General Public License, version 2. It has no Retro-Go code in it, and needs no
-console's own program: the sound chip's start-up is the core's.
+console's own program: the sound chip's start-up is the core's. A game whose
+cartridge has a Super FX or an SA-1 chip is refused, and the core's code for
+those chips is not in the module.
 
   Supafaust, the libretro port of Mednafen's snes_faust, by the Mednafen Team
   and its contributors, GPL version 2 or any later version; the files of it
@@ -122,11 +124,12 @@ them and stay under its licence:
   each patch to a program above, under the licence of the file it changes.
 The SDK each module is linked with (sdk/, and moy-spec's libmoy) is MIT, but
 for its mathematics, which are fdlibm's, by Sun Microsystems, and musl's, by
-Rich Felker and others, MIT. A module also has in it what its compiler puts in every program: for a board,
-pieces of GCC's libgcc, under the GPL with the GCC Runtime Library Exception,
-and of its C library, newlib or picolibc, under their BSD-style licences; in
-wasm, of wasi-libc and LLVM's runtime, under the MIT and Apache licences, the
-latter with the LLVM exception.
+Rich Felker and others, MIT. A module also has in it what its compiler puts in every program: for a
+board, pieces of GCC's libgcc and, where the core is C++, of libstdc++'s
+headers, under the GPL with the GCC Runtime Library Exception, and of its C
+library, newlib or picolibc, under their BSD-style licences; in wasm, of
+wasi-libc and LLVM's runtime and C++ headers, under the MIT and Apache
+licences, the latter with the LLVM exception.
 
 THE COMPLETE SOURCE, with the scripts that build it, is the folder
 experiments/retro_go of
@@ -145,10 +148,11 @@ every module, with that repository's sdk/ and tools/:
     python3 experiments/retro_go/build.py --chip esp32p4
     python3 experiments/retro_go/build.py ps1 --chip esp32p4
     python3 experiments/retro_go/build.py snes --chip esp32p4
+    python3 experiments/retro_go/build.py ps1 snes --chip wasm
 
 and its licences.py lists every file that goes into each module, with its
 licence.
 
-Game Boy, NES, Super Nintendo, Master System, PC Engine, Mega Drive, PlayStation and the other
-names of consoles are their makers' trademarks. No maker had a part in this cart or
-stands behind it, and it comes with no games.
+Game Boy, NES, Super Nintendo, Master System, PC Engine, Mega Drive,
+PlayStation and the other names of consoles are their makers' trademarks. No
+maker had a part in this cart or stands behind it, and it comes with no games.
