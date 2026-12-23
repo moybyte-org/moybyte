@@ -33,7 +33,10 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 A Mega Drive ROM is a `.gen` or `.smd` file anywhere, and in the Roms folder
 a `.md` or `.bin` one too (`runtime/system/intents.py`'s `ROM_NAMES`: those
 are a note's name and any raw file's); the library lists a `.md` or `.bin`
-that has a cartridge's header.
+that has a cartridge's header. Mega Drive, Game Boy Advance and PlayStation
+games run natively on the P4s alone, and an S3 says it needs a faster
+console: the manifest names no `esp32s3` module for them (`build.py gen
+--chip esp32s3` still builds one, to measure with).
 
 | file | what it is |
 |---|---|
@@ -86,7 +89,7 @@ sh experiments/retro_go/fetch.sh
 python3 experiments/retro_go/build.py
 python3 experiments/retro_go/build.py gbc nes gba --chip wasm
 python3 experiments/retro_go/build.py gba --chip esp32p4
-python3 experiments/retro_go/build.py gen --chip esp32s3
+python3 experiments/retro_go/build.py gen --chip esp32p4
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/ps1-triangle.iso --press 30:a
 python3 experiments/retro_go/check_lines.py
 python3 experiments/retro_go/check_gen.py

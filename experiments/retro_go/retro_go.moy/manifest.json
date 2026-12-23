@@ -98,7 +98,6 @@
         ],
         "native": [
           "host",
-          "esp32s3",
           "esp32p4"
         ],
         "memory": 128,
