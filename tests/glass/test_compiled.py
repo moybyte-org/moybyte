@@ -621,6 +621,7 @@ def elf_umode_isolates(board, board_dir):
     console's tasks take the core in turn, and every wild access -- a store
     into the console's memory, internal RAM or PSRAM, a jump into kernel
     text, a row handed a kernel pointer, an ecall past the table, a CSR, a
+    hardware loop, a
     stack run off its end -- ends the process alone with a fault record
     naming it, the console's frames going on."""
     import tempfile
@@ -654,7 +655,7 @@ def elf_umode_isolates(board, board_dir):
     wild = (("store 0x%x" % psram, 139, 7), ("store 0x4ff40000", 139, 7),
             ("load 0x4ff40000", 139, 5), ("jump 0x4ff00100", 139, 1),
             ("jump 0x40000100", 139, 1), ("row 0x4ff40000", 139, 0x200 | 3),
-            ("ecall", 159, 0x100), ("csr", 132, 2), ("stack", 139, 7))
+            ("ecall", 159, 0x100), ("csr", 132, 2), ("hwloop", 132, 2), ("stack", 139, 7))
     for args, status, cause in wild:
         f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, got = _sh(board, "elf.wild/wild " + args, timeout=60)

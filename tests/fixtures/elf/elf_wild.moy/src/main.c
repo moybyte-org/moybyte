@@ -1007,6 +1007,10 @@ int main(int argc, char **argv) {
         num((unsigned long)s);
         put("\n");
         return 0;
+    } else if (strcmp(mode, "hwloop") == 0) {
+#ifdef __riscv
+        __asm__ volatile("li a4, 3\n.word 0x0007202b\n" ::: "a4");     // esp.lp.count 0, a4
+#endif
     } else if (strcmp(mode, "fregs") == 0) {        // what a process finds in the FPU
         uint32_t w[33];
         unsigned long left = 0;
@@ -1096,7 +1100,7 @@ int main(int argc, char **argv) {
         put("\n");
         return 0;
     } else {
-        put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, fregs, ffill, spin N SEED, "
+        put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, fregs, ffill, hwloop, spin N SEED, "
             "spins N SEED, rows N, cases [FOREIGN], sweep CASE PSRAM FOREIGN, nulls, zeros, "
             "handles THREAD MUTEX MAP [PARTS], unmapped, pivot ADDR ecall|ill|spin|sib, churn MS, "
             "code N, code_race N, code_cross, code_unpublished, code_wx\n");

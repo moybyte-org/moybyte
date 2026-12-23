@@ -471,8 +471,9 @@ static IRAM_ATTR void guard_on(const moy_uctx_t *u) {
 }
 
 // Every way into U-mode, interrupts off: an ending process's thread parks, the
-// core's windows become the thread's, and the stack guard (which watches sp,
-// U-mode's too) stops until the next trap.
+// core's windows become the thread's, the hardware loops go off (THE HARDWARE
+// LOOPS), and the stack guard (which watches sp, U-mode's too) stops until the
+// next trap.
 IRAM_ATTR void moy_u_return(uint32_t *f) {
     moy_u_space_t *s = uctx_of(f)->space;
     if (*s->ending) {
@@ -485,6 +486,7 @@ IRAM_ATTR void moy_u_return(uint32_t *f) {
     if (moy_u_behind(s->proc, s_gen[core]) || s_id[core] != s->id) {
         windows_load(s, core);
     }
+    RV_WRITE_CSR(MOY_U_CSR_HWLP, 0);
     assist_debug_ll_sp_spill_monitor_disable((uint32_t)core);
 }
 

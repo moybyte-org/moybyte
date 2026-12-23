@@ -120,6 +120,13 @@ static inline int moy_u_fpu_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus) 
     return (insn & 0x7fu) == 0x73u && (insn >> 20) >= 1u && (insn >> 20) <= 3u;
 }
 
+// THE HARDWARE LOOPS. A loop's start, end and count are registers of the core,
+// and ESP-IDF turns the unit on (CSR 0x7F1) at every context switch without
+// zeroing them, so a module could leave a loop armed over the addresses the
+// next process's code is loaded at. Every way into U-mode turns the unit off:
+// its instructions are illegal there. The kernel has none of its own.
+#define MOY_U_CSR_HWLP 0x7f1
+
 // THE CODE's two turns, over the extent table alone (moy_umode.c holds its
 // lock around them). Extent `lo` turned code, RX when `rx`, else RW: 0, or
 // -1 when the process has no extent there. An extent that stands that way
