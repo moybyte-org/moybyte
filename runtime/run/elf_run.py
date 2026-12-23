@@ -101,6 +101,7 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
 from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
 from moy_store_base import run_writable
+from players import start_players
 import moy_play as _moy_play
 from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
@@ -184,16 +185,6 @@ def scene_rows(text):
     return out
 
 
-def start_players(ws):
-    """The players a run starts with: a match's two, else the router's."""
-    run = getattr(ws, "run", None)
-    if getattr(getattr(run, "player", None), "netplay", None) is not None:
-        return 2
-    pr = getattr(getattr(ws, "input", None), "players", None)
-    n = pr.count() if pr is not None else 1
-    return 1 if n < 1 else PLAYERS_MAX if n > PLAYERS_MAX else n
-
-
 def game_data(ws, cart, ns):
     """What a compiled cart's native module reads at its start (moy_game_data,
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
@@ -243,7 +234,7 @@ def game_data(ws, cart, ns):
     wire = getattr(getattr(getattr(ws, "run", None), "canvas", None), "_wire", None)
     if wire is not None and len(wire) >= 64:
         put(D_WIRE, "", struct.pack("<64H", *[int(wire[i]) for i in range(64)]))
-    put(D_SEATS, "", struct.pack("<I", start_players(ws)))
+    put(D_SEATS, "", struct.pack("<I", min(start_players(ws), PLAYERS_MAX)))
     total = 12 + sum(len(p) for p in parts)
     out = bytearray(b"MOYG" + struct.pack("<II", total, len(parts) // 2))
     for p in parts:
@@ -534,10 +525,10 @@ class ElfRuntime:
             except (KeyError, OSError):
                 rom = 0
             if least < rom:
-                # What the ledger's drops could make room for, whole
-                # megabytes of it, one kept back.
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
                 room = self.memory()[0] + _mem.stats()[SPARE] - total
-                rom = min(rom, max(least, (room // MIB - 1) * MIB))
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
                 cart["opened_kib"] = rom // 1024
         return total + rom, max(size, px, stack, most)
 

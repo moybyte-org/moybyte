@@ -367,9 +367,17 @@ class _Sheet:
         self.link.lobby_leave(self.ws)
 
 
-def _numbered(tmp_path, host, guest, rom=True):
+class _NoJoin(tel._Air):
+    """An air that loses every JOIN: the guest hears the host's ROSTERs alone."""
+
+    def carry(self, src, dst, payload):
+        if payload[1] != players_mod.T_JOIN:
+            super().carry(src, dst, payload)
+
+
+def _numbered(tmp_path, host, guest, rom=True, air=None):
     """A lobby for a ROM whose host's module states `host` and guest's `guest`."""
-    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path)
+    air, clock, a, b, wsa, wsb, launched = _pair(tmp_path, air)
     path = _rom(wsa)
     if rom:
         _rom(wsb)
@@ -401,4 +409,11 @@ def test_a_guest_whose_module_has_another_number_leaves_with_the_reason(tmp_path
     assert wsb.play_sheet.said == "Both consoles need the same version of Retro"
     assert b.lobby_info() is None and not a.lobby_info().has_guest
     assert a.lobby_info().note == wsb.play_sheet.said
+
+
+def test_the_host_says_the_reason_of_a_guest_whose_join_it_never_heard(tmp_path):
+    a, b, wsb = _numbered(tmp_path, "3f2a9c01", "3f2a9c02", air=_NoJoin())
+    assert b.lobby_info() is None and not a.lobby_info().has_guest
+    assert a.lobby_info().note == wsb.play_sheet.said \
+        == "Both consoles need the same version of Retro"
     assert not wsb.confirm.asked and b.beam_role() is None, "refused before the ROM is offered"

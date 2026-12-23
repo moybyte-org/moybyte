@@ -596,11 +596,11 @@ uint32_t moy_play_last(void);          // the last run launched, live or ended
 // thread has none -- polls every MOY_PLAY_WATCH_POLL_MS while a run is live,
 // and ends a tick past its budget through moycore_stuck: a Lua run's count
 // hook, installed from C outside the cart's reach, raises at its next
-// instruction on the line it is on; a compiled cart is terminated and stops
-// at its next import call. The run then reads as raised with `stuck` set,
-// its error the panel's stuck words (moy_chrome_stuck_text) and the panel
+// instruction on the line it is on; a wasm cart is terminated and stops at
+// its next import call or, on the interpreter, its next branch back to a
+// loop. The run then reads as raised with `stuck` set, its error the panel's stuck words (moy_chrome_stuck_text) and the panel
 // titled "stuck" (moy_chrome_crash_title), and the board says
-// "PLAY stuck: <id>: <error>". A compiled loop that calls no import cannot be
+// "PLAY stuck: <id>: <error>". A compiled loop that calls none cannot be
 // stopped (native/moy_wasm/README.md): the task watchdog resets the board,
 // and the crash record names the cart through the GAME role armed above.
 // A Python cart's tick is not watched (#212).

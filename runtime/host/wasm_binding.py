@@ -618,7 +618,8 @@ class HostWasmRun:
         if not self._r:
             raise RuntimeError("host wasm: could not open a run (canvas %dx%d "
                                "needs %d bytes, got %d)" % (w, h, w * h * 2, len(buf)))
-        self.snap[SNAP_PLAYERS] = 1
+        if snap is None:
+            self.snap[SNAP_PLAYERS] = 1
         self._sheet_ref = self._map_ref = None
         if sheet is not None:
             pix = sheet.pix if hasattr(sheet, "pix") else sheet
