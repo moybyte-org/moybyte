@@ -1473,7 +1473,8 @@ static void gfile_body(void *arg) {
 // thread cannot write the file's volume (internal flash) the second hop is the
 // whole write, in the console's frame. The
 // thread is inside a row from the first hop to the last, so a stop waits for
-// it and never deletes it with the lock held (moy_os.h, ENDING).
+// it and never deletes it with the lock held (moy_os.h, ENDING). The medium's
+// part runs at the idle priority.
 typedef struct {
     gfile_t *c;
     char *part;
@@ -1512,7 +1513,17 @@ static bool game_write(moy_os_proc_t *p, gfile_t *c) {
         p->here++;
         moy_os_unlock();
         int64_t t0 = moy_now_us();
+#ifdef MOY_ON_BOARD
+        // Below every frame: the card's driver polls, and at the frame's
+        // priority its turns are whole ticks of the core the frame is on.
+        // Whoever waits for the store's lock lends its holder its own.
+        UBaseType_t prio = uxTaskPriorityGet(NULL);
+        vTaskPrioritySet(NULL, tskIDLE_PRIORITY);
+#endif
         w.wrote = moycore_files_write_bytes(w.part, c->buf, (uint32_t)c->len);
+#ifdef MOY_ON_BOARD
+        vTaskPrioritySet(NULL, prio);
+#endif
         int64_t took = moy_now_us() - t0;
         moy_os_lock();
         p->here--;

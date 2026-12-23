@@ -60,7 +60,8 @@ five where it never rests; a write the
 storage refuses is said over the game ("Save not kept: storage is full")
 and tried again. A native module writes from a thread of its own, a copy
 the look took, and the console puts a native game's write on a card on the
-thread that made it (`native/moy_elf/moy_os.c`, THE WRITE OFF THE FRAME), so
+thread that made it, below every frame's priority
+(`native/moy_elf/moy_os.c`, THE WRITE OFF THE FRAME), so
 neither the emulator nor the console's frame waits for the bytes (a write to
 a board's internal flash is made in the frame); that thread looks while a
 paused game's emulator stands, and what is unwritten is written as the console closes the game. A save the storage
