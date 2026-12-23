@@ -442,7 +442,7 @@ void nlr_jump_fail(void *val) {
 // The kernel's serial and its screens' scratch (moy_kernel_int.h)
 // ---------------------------------------------------------------------------
 
-static size_t moy_k_wire(const char *s, size_t n) {
+size_t moy_k_wire(const char *s, size_t n) {
     #if MICROPY_HW_ESP_USB_SERIAL_JTAG
     usb_serial_jtag_tx_strn(s, n);
     #endif

@@ -13,6 +13,7 @@ cards (`PauseMenu`), the delete confirm (`DeleteConfirm`), the system menu
 
 from widgets import DANGER_ICON as _DANGER_ICON
 import chrome_ops as _ch
+from chrome import finger_px as _finger_px
 import ui_draw as _ui_draw
 import layout_base as _lb
 import shell_layout as _shell_layout
@@ -161,7 +162,11 @@ class PauseMenu:
     stands under the sentence; on the handheld, and for a notice's cause,
     it waits under Details, the card's last row: chosen, it stands where
     the words were, and chosen again, the words come back. A compiled cart that ships
-    `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
+    `src/` has See the code, its `src/` to read (`Workstation.see_code`).
+
+    Either card belongs to the run it opened over and goes with it: a run
+    that ends, or that another starts in the place of, takes its own card
+    down (`ended`, from `Player`), whichever way it ends."""
 
     ITEMS = ("Resume", "Restart", "Quit")
     ICONS = ("play", "rotate", "close")
@@ -180,10 +185,10 @@ class PauseMenu:
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
     OWN_ICON = "game"               # a row of the game's own
     GAME_MENU = "Game menu"         # the row the game's own stand behind where they do not fit
-    # The card's height but for its rows, at font scale 1: the handheld's
-    # and the desk's (tests/test_menuitem.py holds both to the card drawn),
-    # and what a chrome scale over the font's adds to the handheld's.
-    CARD_REST, CARD_REST_DESK, CARD_REST_CHROME = 86, 126, 16
+    # The card's height but for its rows, at font scale 1, its head a row of
+    # the metric: the handheld's and the desk's (tests/test_menuitem.py holds
+    # both to the card drawn).
+    CARD_REST, CARD_REST_DESK = 86, 126
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
     SEE_CODE, DETAILS = "See the code", "Details"
     TELL = "Tell its maker"
@@ -206,6 +211,7 @@ class PauseMenu:
         # whole. Where the game is composited, its frame repaints under it.
         self._hold = _ui_draw.Hold()
         self._capture = False       # keep that frame before the card first draws
+        self._of = None             # the Player it is open over
         self.stopped = False        # the stop card, over a run that stopped
         self.details = False        # ...its Details shown: the error exact
         self.code = None            # ...the report's code shown (its index), or None
@@ -284,24 +290,52 @@ class PauseMenu:
 
     def card_h(self, n):
         """The height of the menu card with `n` rows, as the toolkit lays
-        it out: its rows at the row metric's pitch under what the card is
-        without them (CARD_REST)."""
+        it out: its rows (`_row_px`) under what the card is without them
+        (CARD_REST: its head is a row too)."""
+        return self._card_at(n, self._row_px(n))
+
+    def _card_at(self, n, px):
+        """...with its rows `px` tall."""
         lay = self.ws.layout
         fs = lay.fs
         row = _ui_draw.metrics("row")
         if _desk_class():
-            return (self.CARD_REST_DESK + n * (row[6] + row[7])) * fs
-        return (self.CARD_REST * fs + self.CARD_REST_CHROME * (getattr(lay, "cs", fs) - fs)
-                + n * (row[5] + row[7]) * fs)
+            rest = self.CARD_REST_DESK * fs + px - row[6] * fs
+        else:
+            rest = self.CARD_REST * fs + px - row[5] * fs
+        return rest + n * (px + row[7] * fs)
 
-    def _holds(self, n):
-        """Whether the menu card holds `n` rows whole on what it centres on
-        (`surface`), under the bar where one shows over the paused game."""
+    def _row_px(self, n):
+        """How tall a card of `n` rows has each: the row metric; a finger's
+        (`ui_draw.TAP_ROW`) where the board's tap floor stands and on a desk
+        whose own rows are under a finger's size (`chrome.finger_px`, the
+        7-inch P4); and there no less than that size where the card would
+        not hold them otherwise (the 3.5-inch glass on its side)."""
         ws = self.ws
-        room = self.surface()[3]
+        desk = _desk_class()
+        px = _ui_draw.metrics("row")[6 if desk else 5] * ws.layout.fs
+        w, h = ws.panel_wh
+        least = _finger_px(w, h, ws.panel_diagonal_in)
+        if not (_ui_draw.tap_floor() or desk and least > px):
+            return px
+        tall = max(px, _ui_draw.TAP_ROW)
+        return tall if self._card_at(n, tall) <= self._room() else max(px, least)
+
+    def _room(self):
+        """The height a card may take: what it centres on, under the bar
+        where one shows over the paused game (there less the gap a popover
+        keeps, where a tap floor's card may take it whole: `surface`)."""
+        ws = self.ws
+        room = self._ground()[3]
         if self._bar_over():
             room -= ws.layout.cy
-        return self.card_h(n) <= room
+            if _ui_draw.tap_floor():
+                room -= 8 * ws.layout.fs
+        return room
+
+    def _holds(self, n):
+        """Whether the menu card holds `n` rows whole."""
+        return self.card_h(n) <= self._room()
 
     def _game_menu(self, on):
         """The card's second page, the game's own rows alone (`on`), or the
@@ -350,6 +384,7 @@ class PauseMenu:
     def _open(self):
         ws = self.ws
         self.open = True
+        self._of = ws.run.player
         self.page = 0
         self._chosen = None
         self._fresh = True
@@ -610,12 +645,26 @@ class PauseMenu:
             self.close()
 
     def dismiss(self):
-        """Close a stop card a run left, if one is up (its run gone)."""
-        if self.open and self.stopped:
+        """Close the card, if one is up: what it was open over is left."""
+        if self.open:
             self._shut()
 
+    def ended(self, player):
+        """`player`'s run ended, or another starts in its place: a card
+        open over it goes. Another run's stays."""
+        if self.open and self._of is player:
+            self._shut()
+
+    def go_behind(self):
+        """The front run goes behind another on the desk: a paused one goes
+        on there, its card down."""
+        if self.stopped:
+            self.dismiss()
+        else:
+            self.close()
+
     def _shut(self):
-        """The stop card goes, the run's last frame put back."""
+        """The card goes, the run's last frame put back."""
         self.open = False
         self.stopped = False
         self._hold.unsnap(self.ws, self.ws.sys_canvas)
@@ -751,8 +800,20 @@ class PauseMenu:
         self._page.point(px, py, click)
 
     def surface(self):
-        """The rect the card centres on: the paused game's window content on
-        the windowed desk, else the glass."""
+        """The rect the card centres on: `_ground`, or on a tap floor's
+        glass what the bar leaves of it, where the card would lie under
+        the bar."""
+        x, y, w, h = self._ground()
+        if (_ui_draw.tap_floor() and not self.stopped and self.page != 1
+                and self._bar_over()):
+            cy = self.ws.layout.cy
+            if (h - self.card_h(len(self.rows))) // 2 < cy:
+                return (x, y + cy, w, h - cy)
+        return (x, y, w, h)
+
+    def _ground(self):
+        """The paused game's window content on the windowed desk, else the
+        glass."""
         ws = self.ws
         wm = ws.wm
         if getattr(wm, "mode", None) == "desktop":
@@ -886,6 +947,9 @@ class PauseMenu:
         ws = self.ws
         cv = ws.sys_canvas
         rect, desk = self.surface(), _desk_class()
+        px = self._row_px(len(self.rows))
+        self._host.finger = desk and px > _ui_draw.metrics("row")[6] * ws.layout.fs
+        self._host.finger_row = px
         self._host.begin(cv, ws.theme_colors, rect, desk)
         self._painting, self._grew = True, False
         try:

@@ -439,14 +439,21 @@ class Running:
         self.mount = mount
         self.lib = lib
 
+    def modules(self):
+        """(name, module) of every module imported from the cart's folder."""
+        if self.lib is None:
+            return []
+        at = self.lib + "/"
+        return [(name, mod) for name, mod in list(sys.modules.items())
+                if str(getattr(mod, "__file__", "")).startswith(at)]
+
     def release(self):
+        for name, _mod in self.modules():
+            del sys.modules[name]
         lib, self.lib = self.lib, None
         if lib is not None:
             while lib in sys.path:
                 sys.path.remove(lib)
-            for name, mod in list(sys.modules.items()):
-                if str(getattr(mod, "__file__", "")).startswith(lib + "/"):
-                    del sys.modules[name]
         mount, self.mount = self.mount, None
         if mount is not None:
             _vfs.umount(mount)
@@ -473,6 +480,25 @@ def run(cart, ns):
         sys.path.insert(0, run.lib)
     try:
         _code.run(cart["path"] + "/" + files[0], ns)
+    except BaseException:
+        run.release()
+        raise
+    return run
+
+
+def run_source(cart, main, gate):
+    """`cart` run from its source: `main()` runs it, with its own `lib/` on
+    the path as its compiled copy's run has it. Its Running, or None for a
+    cart with no modules. The folder is read, and its modules imported,
+    through `gate`, the store's own (`ws.with_sd`)."""
+    lib = gate(lambda: _source_lib(cart))
+    if lib is None:
+        main()
+        return None
+    run = Running(None, "ram", lib=lib)
+    sys.path.insert(0, lib)
+    try:
+        gate(main)
     except BaseException:
         run.release()
         raise

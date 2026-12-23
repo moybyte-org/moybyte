@@ -224,6 +224,7 @@ class PlaySheet:
         self.rows = []
         self.sel = ""
         self._from_game = False # True when opened from inside a running game (moybyte.lobby / Pause)
+        self._of = None         # ...that game's Player
         self._peers = {}        # "join:<hex>" -> Peer snapshot
         self._snap = None       # last rendered snapshot tuple (for redraw-on-change)
         self._host = _ui_draw.AppHost()
@@ -268,6 +269,7 @@ class PlaySheet:
         self._fresh = True
         was_open = self.open
         self.open = True
+        self._of = ws.run.player if self._from_game else None
         self._ensure_page()
         if not was_open:
             ws.input.spend_key()
@@ -552,7 +554,26 @@ class PlaySheet:
         if was_game:
             self.ws.run.player.pace.resume()
 
+    def ended(self, player, left):
+        """`player`'s run ended (`left`: it leaves its lobby and the radio)
+        or starts again, as a match does: the screen a game opened goes with
+        it."""
+        if self.open and self._of is player:
+            self._from_game = False
+            if left:
+                self._drop_radio()
+            self._done()
+
+    def go_behind(self):
+        """The game that opened the screen goes behind another on the desk:
+        it goes on there, the screen closed and its lobby left."""
+        pl = self._of
+        if self.open and pl is not None:
+            self.ended(pl, True)
+            pl.pace.resume()
+
     def _done(self):
+        self._of = None
         self.open = False
         self.ws.defer(self._release, toast=False)
         self.ws.mark_dirty()

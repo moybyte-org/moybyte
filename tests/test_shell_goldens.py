@@ -1585,7 +1585,7 @@ def _menus_plan(ws, cfg):
             assert ws.pause.open
             if options:
                 ws.pause.choose(ws.pause.rows.index("Options"))
-            if own > 1:              # the five stand behind Game menu: its page
+            if ws.pause.GAME_MENU in ws.pause.rows:     # its page, where the card cannot hold the five
                 ws.pause.choose(ws.pause.rows.index(ws.pause.GAME_MENU))
                 assert ws.pause.rows == _OWN_ROWS
         return enter
@@ -3307,6 +3307,17 @@ def _updating(request):
 
 
 _CAPTURED = {}          # config -> {surface: hash}, filled only while updating
+
+
+@pytest.fixture(autouse=True)
+def _ssh_service_back():
+    """The SSH server a net config fakes is the process's one: left serving,
+    it lights the shell's status item in every later test's console."""
+    from runtime import ssh_service
+    was, state = ssh_service._N, dict(ssh_service._state)
+    yield
+    ssh_service._N = was
+    ssh_service._state.update(state)
 
 
 @pytest.fixture(scope="module", autouse=True)
