@@ -5,6 +5,7 @@
 #   paint_saves_a_stroke_on_leaving  Paint's save on leaving
 #   -- a Lua app on the UI tree     a_lua_tree_app_runs_on_the_engine
 #   a_lua_run_folds_to_the_glass_in_front  a Lua run folded to banded glass
+#   a_pause_card_goes_with_its_run  a paused run left, or started over, from outside its card
 #   test_a_cart_runs_and_exits      the tests start here
 #   test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front  Python's due callbacks behind it
 #   test_a_thread_and_the_console_print_at_once  the wire and the GIL, never waited for in a ring
@@ -473,9 +474,72 @@ def a_lua_run_folds_to_the_glass_in_front(board, title="Brick Siege Lua", second
     return f1 - f0
 
 
+def a_pause_card_goes_with_its_run(board, title="Star Catcher", other="Tap Only Red"):
+    """`title` paused, then left and started over from outside the card (the
+    dev channel's `leave`, Home, `run`): the card is off the console's state
+    and off the glass, where the screen is what a run left unpaused leaves,
+    and the run that comes next is not held."""
+    import board as tool
+
+    def run(name):
+        line = board.cmd("run %s" % name.lower(), wait_for="REMOTE run", timeout=60)
+        assert line is not None and "no cart match" not in line, line
+        board.drain(2.0)
+
+    def picture(rect):
+        px, w, _h = tool.grab(board, "screen")
+        x, y, rw, rh = rect
+        return [px[r * w + c] for r in range(y, y + rh, 3) for c in range(x, x + rw, 3)]
+
+    ways = {"leave": board.leave_cart,
+            "Home": lambda: board.pyexec("ws.home.go_home()", strict=True)}
+    try:
+        for way, go in ways.items():
+            run(title)
+            assert board.pyexec("ws.pause.show()"), board.last_error
+            board.drain(1.0)
+            rect = board.pyval("ws.pause.open and tuple(map(int, ws.pause.card_rect()))",
+                               strict=True)
+            assert rect, "the pause card did not open"
+            card = picture(rect)
+            assert board.pyexec("ws.pause.close()"), board.last_error
+            board.drain(0.5)
+            go()
+            board.drain(2.0)
+            plain = picture(rect)                       # as an unpaused run leaves it
+            assert sum(a != b for a, b in zip(card, plain)) > len(card) // 10, (
+                "%s: the card's place looks alike with and without it" % way)
+            run(title)
+            assert board.pyexec("ws.pause.show()"), board.last_error
+            board.drain(1.0)
+            go()
+            board.drain(2.0)
+            assert not board.pyval("ws.pause.open", strict=True), (
+                "%s: the pause card outlived its run" % way)
+            off = sum(a != b for a, b in zip(picture(rect), plain))
+            assert off <= len(plain) // 20, (
+                "%s: %d of %d pixels read in the card's place are not the screen's"
+                % (way, off, len(plain)))
+        run(title)
+        assert board.pyexec("ws.pause.show()"), board.last_error
+        board.drain(1.0)
+        run(other)
+        got = board.pyval("(ws.cart['title'], ws.pause.open, ws.run.player.pace.paused)",
+                          strict=True)
+        assert tuple(got) == (other, False, False), "run over a paused game: %r" % (got,)
+    finally:
+        board.leave_cart()
+        board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]")
+
+
 @needs("console")
 def test_a_cart_runs_and_exits(board):
     cart_runs_and_exits(board, "Star Catcher", title="Star Catcher", **_door())
+
+
+@needs("console")
+def test_a_pause_card_goes_with_its_run(board):
+    a_pause_card_goes_with_its_run(board)
 
 
 @needs("console", "lua")

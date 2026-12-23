@@ -2173,7 +2173,6 @@ class Workstation:
         if procs.handheld():
             self.tasks_layer.held = False
             self.run.player.release_world()
-            self.pause.dismiss()
             if self.wm.stack.remove("desktop"):
                 self.wm.on_nav()
             if self._tasks_return == "desktop":

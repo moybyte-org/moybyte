@@ -429,6 +429,8 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
     h->stand = 0;
     in[MOY_UI_IN_DT] = pf[MOY_UI_PF_DT];
     int settled = moy_ui_api_begin(c, in, surface, flags, fs);
+    int tr = hp[MOY_UI_HP_TAP_ROW];
+    c->tap_row = (uint8_t)(tr < 0 ? 0 : tr > 255 ? 255 : tr);
     mua_kept_begin(c, f, hp[MOY_UI_HP_RETAINED]);
     h->shifting = 0;
     h->dy = 0;

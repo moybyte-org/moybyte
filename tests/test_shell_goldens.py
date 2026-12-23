@@ -1585,7 +1585,7 @@ def _menus_plan(ws, cfg):
             assert ws.pause.open
             if options:
                 ws.pause.choose(ws.pause.rows.index("Options"))
-            if own > 1:              # the five stand behind Game menu: its page
+            if ws.pause.GAME_MENU in ws.pause.rows:     # its page, where the card cannot hold the five
                 ws.pause.choose(ws.pause.rows.index(ws.pause.GAME_MENU))
                 assert ws.pause.rows == _OWN_ROWS
         return enter
