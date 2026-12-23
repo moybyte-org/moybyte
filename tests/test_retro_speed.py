@@ -107,7 +107,7 @@ class _Console:
             return [(i + 1, "gbc: 300 frames, 100 drawn in 5000 ms") for i in range(n)][-60:]
         if "_speed_read" in src:
             t = int(self.clock[0] * 1000)
-            return [((t, t, t // 100, 0, 1, 0), 3), (1 << 18, 1 << 17, 15 << 20, 14 << 20)]
+            return [((t, t // 2, t // 100, 0, 1, 0), t, 3), (1 << 18, 1 << 17, 15 << 20, 14 << 20)]
         if ".load()" in src:
             return (0, 0, 0, 0, 0, 2, 0)
         if ".mem()" in src:
@@ -138,20 +138,21 @@ def test_a_play_is_two_windows_with_nothing_held_after(board):
     assert rec["where"] == "flash" and len(rec["runs"]) == 2
     for r in rec["runs"]:
         assert (r["emulated"], r["drawn"]) == (60.0, 20.0) and r["secs"] >= 40.0
-        assert r["sound_short"] == pytest.approx(0.99, abs=0.02) and r["underruns"] == 0
+        assert r["sound_short"] == pytest.approx(1.0, abs=0.02) and r["underruns"] == 0
     assert bd.b.cart is None and "False" in bd.b.held[-1]
 
 
-def test_missing_sound_is_the_games_own():
-    """A silent game is all missing, not a board with no output, whose
-    stream nothing asks (or was never opened)."""
-    def read(played, starved, under=0):
-        return [((0, played, starved, 0, 1, 0), under), (1, 1, 1, 1)]
+def test_missing_sound_is_of_the_frames_written():
+    """`starved` is in output frames and `played` in the game's own, so the
+    two do not add up (a 22,050 Hz game measured on a 44,100 Hz output,
+    2026-12-23). A silent game is all missing, not a board with no output."""
+    def read(played, starved, written):
+        return [((0, played, starved, 0, 1, 0), written, 0), (1, 1, 1, 1)]
     short = lambda a, z: rs.Board.window(None, a, z, 40)["sound_short"]  # noqa: E731
-    assert short(read(1942919, 2019762), read(2042879, 2268478)) == 71.33
-    assert short(read(5, 100), read(5, 9100)) == 100.0
-    assert short(read(5, 0), read(5, 0)) is None
-    assert short([(None, 0), (1, 1, 1, 1)], [(None, 0), (1, 1, 1, 1)]) is None
+    assert short(read(0, 0, 0), read(102581, 235156, 440320)) == 53.41
+    assert short(read(5, 100, 0), read(5, 9100, 9000)) == 100.0
+    assert short(read(5, 0, 7), read(5, 0, 7)) is None
+    assert short([(None, 0, 0), (1, 1, 1, 1)], [(None, 9, 0), (1, 1, 1, 1)]) is None
     assert short([None, (1, 1, 1, 1)], [None, (1, 1, 1, 1)]) is None
 
 

@@ -185,14 +185,14 @@ _OPEN = ("(lambda I, item: (lambda g: (setattr(g, 'by', I.SHELL), I.INTENTS._giv
          "[c for c in ws.carts.all if c.get('title') == %r][0], g))[1])"
          "(I.INTENTS.grant_for(item)))(__import__('intents'), %r)")
 _LOG = "[(e[0], e[-1]) for e in __import__('moy_log').read(%d, 60)]"
-# What a run is read by: the sound's (queued, played, starved, ...) and the
-# output's underruns, None where the image has no audio, and the heap's
+# What a run is read by: the sound's (queued, played, starved, ...), the
+# output's frames written and underruns, None where the image has no audio, and the heap's
 # (internal free, largest, PSRAM free, largest).
 _HELPER = """
 def _speed_read():
     try:
         import moy_audio as a
-        snd = (a.snd_counts(), a.stats()[2])
+        snd = (a.snd_counts(),) + a.stats()[1:3]
     except (ImportError, AttributeError):
         snd = None
     return [snd, __import__('moy_elf').mem()]
@@ -288,13 +288,13 @@ class Board:
                "secs": got[2] if got else None, "psram_free": s1[1][2], "psram_block": s1[1][3],
                "internal_free": s1[1][0]}
         a, z = s0[0], s1[0]
-        # The game's own sound: what its stream lacked of what the output
-        # asked of it. The output's underruns say nothing of that.
-        played, starved = ((z[0][i] - a[0][i] for i in (1, 2)) if a and z and a[0] and z[0]
-                           else (0, 0))
-        if played + starved > 0:                # an output that asks: none on a board without one
-            out["sound_short"] = round(100.0 * starved / (played + starved), 2)
-            out["underruns"] = z[1] - a[1]
+        # The game's own sound: the output's frames mixed with its stream
+        # empty, of the frames written ("played" counts the game's samples, at
+        # its own rate). The output's underruns say nothing of that.
+        opened = a and z and a[0] and z[0]
+        if opened and z[1] > a[1]:              # an output that writes: none on a board without one
+            out["sound_short"] = round(100.0 * (z[0][2] - a[0][2]) / (z[1] - a[1]), 2)
+            out["underruns"] = z[2] - a[2]
         else:
             out["sound_short"] = out["underruns"] = None
         return out
