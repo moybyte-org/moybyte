@@ -261,12 +261,15 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
     ws.open(dict(run))
     assert p.lua is not None and p.notice is None, p.cart_error
     p.lua.close()
-    # One that plays with a megabyte of it: the most there is room for.
+    # One that plays with a megabyte of it: the most there is room for, what
+    # the ledger can drop (an earlier test's picture) counted in.
+    from runtime.run import elf_run
+    spare = elf_run._mem.stats()[elf_run.SPARE]
     paged = dict(run, heap=run["heap"][:3] + (1024 * 1024,))
-    for free, mib in ((9000000, 3), (alone[0] + (2048 + 3 * 1024) * 1024 + 5, 2), (4000000, 1)):
-        monkeypatch.setattr(type(rt), "memory", lambda self, free=free: (free, 4000000))
+    for free, kib in ((9000000, 3072), (alone[0] + (2048 + 2688) * 1024 + 5, 1664), (4000000, 1024)):
+        monkeypatch.setattr(type(rt), "memory", lambda self, free=free: (free - spare, 4000000))
         total, _block = rt.footprint(paged)
-        assert (total - alone[0], paged["opened_kib"]) == ((2 + mib) * 1024 * 1024, mib * 1024)
+        assert (total - alone[0], paged["opened_kib"]) == ((2048 + kib) * 1024, kib)
 
 
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):

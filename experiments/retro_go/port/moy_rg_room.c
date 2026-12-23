@@ -20,6 +20,17 @@ void *__real_calloc(size_t n, size_t size);
 
 static void (*g_end)(void);             // ends the start, while there is one
 static pthread_t g_starter;
+int moy_rg_opened_kib(void) {
+    static int kib = -2;
+    if (kib == -2) {
+        char s[12];
+        int32_t n = moy_cfg("opened_kib", 10, s, sizeof s - 1);
+        s[n > 0 && n < (int32_t)sizeof s ? n : 0] = 0;
+        kib = s[0] ? atoi(s) : -1;
+    }
+    return kib;
+}
+
 static size_t g_spare;                  // a block the core may do without
 static size_t g_want, g_most;           // the block there was no room for, the largest there was
 

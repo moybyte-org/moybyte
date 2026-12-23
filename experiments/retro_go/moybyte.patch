@@ -57,10 +57,10 @@ index 9f077a6..9730332 100644
      // task->blocked = false;
      return success;
 diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnuboy/gnuboy.c
-index 5e9bc73..e287c6e 100644
+index 5e9bc73..a21c479 100644
 --- a/retro-core/components/gnuboy/gnuboy.c
 +++ b/retro-core/components/gnuboy/gnuboy.c
-@@ -174,21 +174,65 @@ int gnuboy_load_bios_file(const char *file)
+@@ -174,21 +174,80 @@ int gnuboy_load_bios_file(const char *file)
  }
  
  
@@ -70,17 +70,32 @@ index 5e9bc73..e287c6e 100644
 +// radio and whose screens over the game take theirs from what a game
 +// leaves: a bank past the room takes another bank's place. The room is
 +// asked for in ROOM_PARTS pieces, since a heap in use for a while has it
-+// but not in one block.
++// but not in one block. A console that says how much of the ROM it made room
++// for (moy_rg.h) is held to that instead, and nothing is asked for: a P4
++// keeps what a running game gives back until the game ends. An S3 gives it
++// back, and what it has free moves while a game plays, so there it is asked.
 +#ifdef __wasm__
 +#define BANK_ROOM (256 * 1024)
 +#else
 +#define BANK_ROOM (1024 * 1024)
 +#endif
 +#define ROOM_PARTS 8
++int moy_rg_opened_kib(void);
 +static bool bank_room(void)
 +{
 +	void *part[ROOM_PARTS + 1];
 +	int n = 0;
++
++#if !defined(__wasm__) && !defined(__XTENSA__)
++	int kib = moy_rg_opened_kib();
++	if (kib >= 0)
++	{
++		int held = 0;
++		for (int i = 0; i < cart.romsize; i++)
++			held += cart.rombanks[i] != NULL;
++		return (held + 1) * (BANK_SIZE / 1024) <= kib;
++	}
++#endif
 +
 +	while (n < ROOM_PARTS && (part[n] = realloc(NULL, BANK_ROOM / ROOM_PARTS))) // the port zeroes a malloc
 +		n++;
@@ -128,7 +143,7 @@ index 5e9bc73..e287c6e 100644
  		{
  			MESSAGE_INFO("reclaiming bank %d.\n", i);
  			cart.rombanks[bank] = cart.rombanks[i];
-@@ -447,6 +491,14 @@ int gnuboy_load_rom_file(const char *file)
+@@ -447,6 +506,14 @@ int gnuboy_load_rom_file(const char *file)
  	MESSAGE_INFO("Preloading the first %d banks\n", preload);
  	for (int i = 0; i < preload; i++)
  	{
