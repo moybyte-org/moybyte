@@ -159,6 +159,7 @@ def _play(clock, wss, frames, step=17, seen=None, real=False):
             time.sleep(step / 1000)
 
 
+@pytest.mark.serial  # its games run on the wall clock
 def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, built):
     """The guest's copy sleeps 80 ms every tenth frame, longer than a frame call waits for its present: each console's game
     still reads exactly the match's ticks, one a message, and the hash of
@@ -178,6 +179,7 @@ def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, b
     assert max(both) <= min(ws.run.player.netplay.frame for ws in wss) + 1
 
 
+@pytest.mark.serial  # its games run on the wall clock
 @pytest.mark.parametrize("ids, parted", (((None, "elf.slow"), None), ((None, "elf.parted"), 128)))
 def test_two_native_games_worlds_are_compared_and_one_that_parted_is_said(
         tmp_path, monkeypatch, built, ids, parted):
@@ -188,11 +190,18 @@ def test_two_native_games_worlds_are_compared_and_one_that_parted_is_said(
     # A compiled cart that declares the app extension holds an app run, which
     # the OS rows answer under (Player._app_run).
     from ws_helpers import own_calls
-    clock, wss = own_calls(lambda: _match(tmp_path, monkeypatch, built, ids,
-                                          {"runtime": "wasm", "memory": 2, "extensions": ["moybyte.app"]}))
-    nps = [ws.run.player.netplay for ws in wss]
-    assert not any(ws.link._m.world_check for ws in wss)
-    _play(clock, wss, 260, step=33, real=True)
+    # A machine busy enough to hold the slow game back past a checkpoint leaves
+    # that one with no world to compare, so such a match is played again.
+    for go in range(3):
+        clock, wss = own_calls(lambda: _match(tmp_path / str(go), monkeypatch, built, ids,
+                                              {"runtime": "wasm", "memory": 2, "extensions": ["moybyte.app"]}))
+        nps = [ws.run.player.netplay for ws in wss]
+        assert not any(ws.link._m.world_check for ws in wss)
+        _play(clock, wss, 260, step=33, real=True)
+        if all(all(np._m._m.s.ck_w) for np in nps):
+            break
+        for ws in wss:
+            ws.spine.exit()
     for np in nps:
         assert np.frame > 192 and all(np._m._m.s.ck_w), "the premise: every checkpoint holds a world"
         if parted is None:

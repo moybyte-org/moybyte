@@ -412,7 +412,7 @@ def test_nearby_signal_omitted_when_none_and_proto3_row_is_grey(tmp_path):
     cart_a = next(c for c in a.carts.all if c["title"] == "Brick Siege")
     a.open(cart_a)
     a.play_sheet.open_lobby()
-    old = bytes([P.PROTO_OLD, P.T_BEACON, 1]) + b"OldBox|tdeck|Brick Siege|30|1"
+    old = bytes([P.PROTO - 1, P.T_BEACON, 1]) + b"OldBox|tdeck|Brick Siege|30|1"
     full = (bytes([P.PROTO, P.T_BEACON, 3])
             + b"FullBox|tdeck|Brick Siege|30|1|moybyte.brick_siege|1|00001234|2/2|0")
     a.link._dispatch(a, b"\x08" * 6, old, rssi=None)

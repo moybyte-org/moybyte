@@ -70,6 +70,7 @@ from lua_ext import (run_prelude, NO_START, cart_chunks,
                      drain_audio, wants_layout)
 from moy_input import pointer_state
 from moy_store_base import SPRITES_NAME, run_writable
+from players import start_players
 
 try:
     import moycore as _moycore
@@ -340,15 +341,19 @@ def _new_arrays():
             array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
 
 
-def _run_arrays():
-    """(snap, aq) for a run, zeroed: the spare ones, else new."""
+def _run_arrays(ws):
+    """(snap, aq) for a run, zeroed: the spare ones, else new; and the
+    players it starts with, which its `_init` may ask before the first
+    frame's refresh says them."""
     if _SPARE:
         arrs = _SPARE.pop()
         for a in arrs:
             for i in range(len(a)):
                 a[i] = 0
-        return arrs
-    return _new_arrays()
+    else:
+        arrs = _new_arrays()
+    arrs[0][_moycore.SNAP_PLAYERS] = start_players(ws)
+    return arrs
 
 
 def _give_arrays(run):
@@ -420,7 +425,7 @@ class MoycoreRun:
         tilemap, flags = _world(project)
 
         _bind_slots()
-        self.snap, self.aq = _run_arrays()
+        self.snap, self.aq = _run_arrays(ws)
 
         # The wire table: what an index looks like in THIS canvas's buffer.
         # Read from the canvas rather than assumed, for the same reason
@@ -547,7 +552,6 @@ class MoycoreRun:
             finally:
                 raise RuntimeError(err)
 
-        self.snap[_moycore.SNAP_PLAYERS] = 1   # refreshed every frame by _refresh
         self._view = None
         self._sync_view()          # a view declared in _init must land now
         # init already ran inside load (libmoy's moy_lua_init), after
@@ -1268,7 +1272,7 @@ class WasmRun(MoycoreRun):
         sheet_pix = _sheet_of(project)
         tilemap, flags = _world(project)
         _bind_slots()
-        self.snap, self.aq = _run_arrays()
+        self.snap, self.aq = _run_arrays(ws)
         wire = getattr(canvas, "_wire", None)
         import device_canvas
         if wire is None:
@@ -1287,7 +1291,6 @@ class WasmRun(MoycoreRun):
         self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self, sheet_pix)
-        self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are
         # moycore's C over the kernel's volume, inside the board's bus gate
         # (native/moy_store/moy_files.h). The cart's consent, as it stands at

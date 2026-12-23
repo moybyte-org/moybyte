@@ -375,8 +375,6 @@ class Beam:
         self.parting = None
         self.part_ms = PART_MS
         if self.link._up():
-            if getattr(ws, "netplay", None) is None:
-                self.link.phy(True)
             return True
         self._let_go(ws, True)
         return False
@@ -396,7 +394,6 @@ class Beam:
         link = self.link
         self.parting = None
         link._beaming = False
-        link.phy(False)
         if link._game:
             return
         if link._m is None or not link._m.ports_open():

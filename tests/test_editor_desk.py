@@ -2041,6 +2041,9 @@ def test_a_reference_map_pick_inserts_its_mget_call(desk):
 
 
 def test_the_log_names_an_error_and_takes_the_caret_to_its_line(desk):
+    """Beside the Code pane, whose frame draws that pane alone: an error is
+    outside it, and no toast draws the desk for it."""
+    desk[0].toast_until = 0
     ws, drv, d = _reference(desk, "log")
     ws.run.player.cart_error = "NameError: foo"
     ws.run.player.crash_line = 12

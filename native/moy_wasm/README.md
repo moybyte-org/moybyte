@@ -375,8 +375,9 @@ ones once a frame as a job of the kernel loop's while one lives, and
 that returned, answering its exit status (a trap's is 134, its line in
 the OS log); `service_info()` reads its linear memory and its wakes' time.
 A killed service's instance is terminated, which its `_start` reads at its
-next import call ("Stopping a run" below), so a wake that calls none runs
-on until it does. The task is on core 0 on the P4s and core 1 on the S3s
+next import call or, interpreted, at its next branch back to a loop
+("Stopping a run" below), so a compiled wake that calls none runs on until it
+does. The task is on core 0 on the P4s and core 1 on the S3s
 (`MOY_WASM_SVC_CORE`, as a Lua service's). The host runs the same C, each service's
 `_start` on a pthread of its own, apart from the command's one job
 (`runtime/host/moyhost_wasm.c`'s `hw_wasi_service`).
@@ -864,16 +865,23 @@ start, so a start that is slow by right (a big cart read from a card) has
 all the time the board can give it. The console's task waits for them and
 feeds no task watchdog meanwhile: a cart that boots inside `_init` (Retro's emulators do) on an
 interpreter too slow for it ends on the stuck panel, stopped at its next
-import as a tick is, where the task watchdog would restart the board.
+import or branch back as a tick is, where the task watchdog would restart
+the board.
 
-**A runaway export cannot be stopped mid-loop.** `terminate()` calls
+**A compiled module's loop cannot be stopped mid-loop; an interpreted one's
+can.** `terminate()` calls
 `wasm_runtime_terminate`, which raises "terminated by user" in the instance —
 and AOT code reads the instance's exception only when an import call returns
 (`aot_emit_function.c`, with bounds checks on, which the key pins). Measured on
 the Guition S3 on 2026-09-25: `spin(400000000)` calls no import, ran its whole 1.7 s after
 `terminate()`, and then returned the termination. A cart that calls any verb
 would stop at its next verb; a loop that calls none runs until it returns.
-WAMR's loop-edge checks (`check_suspend_flags`) are emitted only for
+The fork's interpreters read the exception at every branch back to a loop too
+(`CHECK_LOOP_EDGE`), so a module with no compiled code for the chip ends
+within the runaway watch's poll whatever it calls: Retro's NES module, which
+a P4's interpreter boots for longer than the task watchdog waits, ends on the
+stuck panel (2026-12-23).
+In compiled code WAMR's loop-edge checks (`check_suspend_flags`) are emitted only for
 shared-memory modules under `--enable-multi-thread`, so stopping such a loop
 takes a compiler change in the fork — a flag the key would then carry — or the
 board restarting. `tests/on_glass.py`'s `wasm_runaway_runs_to_its_end` pins the

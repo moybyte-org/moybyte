@@ -9,8 +9,8 @@ What each check watches for:
   * pcall inside the cart does not swallow it;
   * a tick that does come back is never ended, however long the frames
     between ticks are;
-  * a compiled cart's loop that calls an import is terminated at that call,
-    in `_init` as in a tick;
+  * a compiled cart's loop is terminated, at the import it calls or at its
+    branch back, in `_init` as in a tick;
   * the budget's rule: MOY_PLAY_STUCK_SLOTS of the pacing slot, clamped.
 """
 
@@ -140,7 +140,14 @@ SPIN = """(module
 """
 
 
-def test_a_compiled_loop_that_calls_an_import_is_terminated_there(tmp_path, watch):
+CALL = "(drop (call $btn (i32.const 0) (i32.const 0)))"
+
+
+@pytest.mark.parametrize("wat_src", (SPIN, SPIN.replace(CALL, "")), ids=("import", "none"))
+def test_a_compiled_loop_that_never_ends_is_terminated(tmp_path, watch, wat_src):
+    """At its import call or, on the interpreter, at the loop's own branch
+    back: Retro's NES module boots without a call for longer than a P4's task
+    watchdog waits, and the board restarted."""
     from runtime import moy_wasm, wasm_binding
     if not moy_wasm.available():
         pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
@@ -152,7 +159,7 @@ def test_a_compiled_loop_that_calls_an_import_is_terminated_there(tmp_path, watc
         f.write('{"format": "moy-1", "title": "Spin Wasm", "runtime": "wasm", '
                 '"main": "main.wasm", "memory": 1}')
     with open(os.path.join(d, "main.wasm"), "wb") as f:
-        f.write(wat.assemble(SPIN))
+        f.write(wat.assemble(wat_src))
     ws = host_app.build_workstation(root)
     cart = next(c for c in ws.carts.all if c["title"] == "Spin Wasm")
     for i, c in enumerate(ws.launcher.items):
@@ -301,3 +308,40 @@ def test_a_stuck_compiled_run_paints_its_stop_card_on_the_next_frame(tmp_path, w
     assert ws.frame_state.dirty, "the frame that opened the stop card owes the next one"
     ws.frame(1 / 30)
     assert painted, "the next frame paints the stop card"
+
+
+def test_a_stuck_guest_leaves_the_match_and_the_host_is_told(tmp_path, monkeypatch, watch):
+    """The guest's compiled cart loops without an import call in a match: its
+    console shows its own stuck panel and leaves, and the host's End card says
+    the game stopped there, where it waited and then said "Lost"."""
+    from runtime import moy_wasm, wasm_binding
+    from tests import test_elf_seats as pair
+    if not moy_wasm.available():
+        pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
+    plays = SPIN.replace(CALL, "").replace("(i32.const 2)", "(i32.const 1000000)")
+    dirs = {}
+    for name, src in (("good.moy", plays), ("bad.moy", SPIN.replace(CALL, ""))):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "manifest.json").write_text(
+            '{"format": "moy-1", "id": "elf.seats", "title": "Seats Native", "runtime": "wasm", '
+            '"main": "main.wasm", "memory": 1, "players": [1, 2]}')
+        (d / "main.wasm").write_bytes(wat.assemble(src))
+        dirs[name] = str(d)
+    real, left = pair._install, ["good.moy", "bad.moy"]
+    monkeypatch.setattr(pair, "_install",
+                        lambda ws, _src, *a: real(ws, dirs[left.pop(0)], *a))
+    clock, (a, b) = pair._match(tmp_path, monkeypatch, {"elf_seats": None}, (None, None),
+                                {"moybyte": {"permissions": ["multiplayer"]}})
+    said = []
+    a.link._on_end = lambda ws, title, why: said.append(why)
+    for _ in range(60):
+        clock.advance(17)
+        for ws in (a, b):
+            ws.input.begin_frame()
+            ws.link.poll(ws)
+            ws.frame(0.017)
+    assert "stuck: one frame ran over 1 s" in b.run.player.cart_error
+    assert b.netplay is None and b.run.player.netplay is None and b.link.session is None
+    assert said == ["n1's game stopped"], said
+    assert a.netplay is None and a.run.player.cart_error is None

@@ -36,8 +36,8 @@
     "native/moy_wasm/wamr/core/iwasm/include/wasm_export.h": "549d6d9fd375fe6862a86bd608b32e0dee3bb1515aca0b7c5ed20450f2b6551f",
     "native/moy_wasm/wamr/core/iwasm/interpreter/wasm.h": "169c7c207f0595c6e736d734bdd5eff510890eff737a2c4c0eebc7d8e20be559",
     "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_interp.h": "2a30ae85f8b52d9a10f4a222164a5e06c35e4645862955269d72367c73d79411",
-    "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_interp_classic.c": "0fbb845ce4f8cc5633493d96a00e2ecd5222906b492c1ed29a50795169a5c3b4",
-    "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_interp_fast.c": "a7f4144168ff6e838d268b7b0b8425c7fa06482fa2f464c3f5d7f9a8ea72cb32",
+    "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_interp_classic.c": "fe07dcb1f6fde8f6aef7aa71ee71392d4c28be6dd8188f685cc170248f05076a",
+    "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_interp_fast.c": "7ea606774a8f81bfb360a9fc4b2086f6203dd6ec18170688af2dee0348ee336c",
     "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_loader.c": "8feed994b121d382c0c5a2ddbd7b8391e2a6196e3c11adfe78640b70ac5ed1c5",
     "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_loader.h": "ec1b800bc78c2f0180f8b0043928e93a810ee785487a14c22dbb001ed5942398",
     "native/moy_wasm/wamr/core/iwasm/interpreter/wasm_opcode.h": "f490e2617466f37b7dcf96f811218b0a2402196f05b3fb5d1c3ed49ca2a281e2",
@@ -92,8 +92,8 @@
   },
   "upstream": {
     "branch": "moybyte-2.4.5",
-    "commit": "8fc4a2c160e6e17eedb91a7e9a1a86e44a8e5ffc",
-    "date": "2026-12-20",
+    "commit": "afec0be178b2f5ff20870b4413e12705d75762bf",
+    "date": "2026-12-23",
     "repo": "moybyte-org/wasm-micro-runtime"
   }
 }
