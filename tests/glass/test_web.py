@@ -4411,12 +4411,18 @@ def _zw(path):
             return None
     g = getattr(ws, 'with_sd', None)
     return read() if g is None else g(read)
-def _zroots(carts, files, auth):
+_zwas = []
+def _zroots(root):
     wh = ws.webhost
-    was = (wh.carts_root, wh.files_root, wh.auth)
-    wh.carts_root, wh.files_root, wh.auth = carts, files, auth
+    _zwas.append((wh.carts_root, wh.files_root, wh.auth, wh._auth_source))
+    wh.carts_root, wh.files_root, wh.auth = root + '/carts', root + '/files', root + '/system'
+    wh._auth_source = lambda: root + '/system'
     wh._configure(wh.port)
-    return was
+def _zback():
+    wh = ws.webhost
+    if _zwas:
+        wh.carts_root, wh.files_root, wh.auth, wh._auth_source = _zwas.pop()
+        wh._configure(wh.port)
 def _zmake(root):
     for d in ('', '/carts', '/files', '/system'):
         try:
@@ -4525,22 +4531,19 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
         finally:
             on("__import__('moy_net').web_key_drop(%r)" % kid)
 
-    was = None
     try:
         board.pyexec(WEB_BENCH, strict=True)
         own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
         round_trip(*own, token(), home=True)
         if own[0].startswith("/sd"):
             on("g['_zmake'](%r)" % FLASH_STORE)
-            was = on("g['_zroots'](%r, %r, %r)" % tuple(
-                FLASH_STORE + d for d in ("/carts", "/files", "/system")))
+            on("g['_zroots'](%r)" % FLASH_STORE)
             round_trip(*(FLASH_STORE + d for d in ("/carts", "/files", "/system")),
                        token(), home=False)
     finally:
-        if was is not None:
-            on("g['_zroots'](*%r)" % (was,))
-        on("(g['_zdrop'](%r), [g.pop(k, None) for k in "
-           "('_zw', '_zroots', '_zmake', '_zdrop', '_zos')]) and None" % FLASH_STORE)
+        on("(g['_zback'](), g['_zdrop'](%r), [g.pop(k, None) for k in "
+           "('_zw', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
+           % FLASH_STORE)
         _web_off(board)
 
 
