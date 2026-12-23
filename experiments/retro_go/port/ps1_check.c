@@ -37,6 +37,7 @@
 
 #include "moybyte/cart.h"
 #include "../frontend/plugin_lib.h"
+#include "ps1_vram.h"
 
 #define W 320
 #define H 240
@@ -284,9 +285,8 @@ static void settle(void) {
 }
 #endif
 
-// Every picture the core hands over, hashed as it leaves video memory (2048
-// bytes a row, which wraps at its megabyte) on whichever thread hands it
-// over: the pictures a thread behind converts are the emulator's own, each
+// Every picture the core hands over, hashed as it leaves video memory on
+// whichever thread hands it over: the pictures a thread behind converts are the emulator's own, each
 // and in order, also the ones no update shows.
 static uint64_t g_handed = FNV;
 static unsigned g_handed_n;
@@ -297,9 +297,8 @@ static void flip(const void *vram, int vram_offset, int bgr24, int x, int y, int
     if (vram != NULL) {
         int halves = (bgr24 ? w * 3 + 1 : w * 2) / 2;
         for (int row = 0; row < h; row++) {
-            const uint16_t *p = (const uint16_t *)((const uint8_t *)vram + ((vram_offset + row * 2048) & 0xffffe));
             for (int i = 0; i < halves; i++) {
-                hash = (hash ^ p[i]) * FNV_PRIME;
+                hash = (hash ^ ps1_vram_at(vram, vram_offset, row, i)) * FNV_PRIME;
             }
         }
     }

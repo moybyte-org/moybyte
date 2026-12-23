@@ -30,6 +30,7 @@
 
 #include "moybyte/cart.h"
 #include "../frontend/plugin_lib.h"
+#include "ps1_vram.h"
 
 #define MAGIC 0x46315350u               // "PS1F"
 #define FLIPS_MAX 32768u
@@ -55,16 +56,13 @@ static int64_t now(void) {
 }
 
 #ifdef PS1_FLIPS
-// The rows as the core's conversion takes them: 2048 bytes a row of video
-// memory, which wraps at its megabyte.
 static void held(const void *vram, int vram_offset, int bgr24, int w, int h) {
     uint32_t hash = 2166136261u ^ (uint32_t)(w << 16 | h);
     if (vram != NULL) {
         int halves = (bgr24 ? w * 3 + 1 : w * 2) / 2;
         for (int row = 0; row < h; row++) {
-            const uint16_t *p = (const uint16_t *)((const uint8_t *)vram + ((vram_offset + row * 2048) & 0xffffe));
             for (int i = 0; i < halves; i++) {
-                hash = (hash ^ p[i]) * 16777619u;
+                hash = (hash ^ ps1_vram_at(vram, vram_offset, row, i)) * 16777619u;
             }
         }
     }

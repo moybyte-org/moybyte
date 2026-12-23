@@ -18,7 +18,9 @@ last showed a stale one), and a list marks the frame drawn whatever it
 drew, so the same frames are shown. A sprite's cycles its whole size's
 where the emulator draws it, and a quad's its own where it is drawn as
 sprites, as a skipped frame's and the queue's are: a game's time is the same
-however its picture is drawn. And its
+however its picture is drawn. The polygon rows'
+assembly (unai_poly_rows.S, unai_poly_gt.S) where a macro cannot stand in
+for a Zba, Zbb or Zbs instruction (port/ps1_zb.inc has the rest). And its
 picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
 
 diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
@@ -488,3 +490,66 @@ index 78f71e4..201f1a0 100644
  /* Moves sp by n bytes in generated code; state offsets follow. */
  static void sp_move(struct gen *g, int n)
  {
+diff --git a/components/pcsx/unai/unai_poly_gt.S b/components/pcsx/unai/unai_poly_gt.S
+index a513cb3..ab09bbb 100644
+--- a/components/pcsx/unai/unai_poly_gt.S
++++ b/components/pcsx/unai/unai_poly_gt.S
+@@ -265,7 +265,13 @@
+ 	or	t0, t0, t2
+ 	sh	t0, 0(a0)
+ 1:	addi	a0, a0, 2
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	srli	t0, a6, 8
++	slli	a6, a6, 24
++	or	a6, a6, t0
++#else
+ 	rori	a6, a6, 8
++#endif
+ 	add	a4, a4, s5
+ 	add	a5, a5, s6
+ .endm
+@@ -761,7 +767,14 @@ unai_poly_gt_rv:
+ 	srli	t1, a0, 1
+ 	andi	t1, t1, 3
+ 	slli	t1, t1, 3
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	srl	t0, a6, t1
++	neg	t1, t1
++	sll	a6, a6, t1
++	or	a6, a6, t0
++#else
+ 	ror	a6, a6, t1
++#endif
+ 	pix_regs
+ #ifdef PCSX_UNAI_PIE
+ 	/* the PIE pass as unai_poly_4bpp_gd(): from 16 pixels after an odd
+diff --git a/components/pcsx/unai/unai_poly_rows.S b/components/pcsx/unai/unai_poly_rows.S
+index 00228b2..a872a55 100644
+--- a/components/pcsx/unai/unai_poly_rows.S
++++ b/components/pcsx/unai/unai_poly_rows.S
+@@ -632,7 +632,12 @@ unai_poly_ft_rv:
+ 	add	t1, t1, t0
+ 	add	t2, t3, t5
+ 	xori	t2, t2, 3
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	slli	t4, t2, 1
++	add	t2, t2, t4
++#else
+ 	sh1add	t2, t2, t2
++#endif
+ 	slli	t2, t2, 2
+ 	add	t2, t2, t0
+ 	sh1add	t4, t5, t5
+@@ -1132,7 +1137,12 @@ fill:
+ 	mul	a5, a5, t2		/* b */
+ 	lui	t2, 0x8
+ 	and	t6, t6, t2
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	lui	t0, 0x80000
++	or	t6, t6, t0		/* LIT_ON | s & 0x8000 */
++#else
+ 	bseti	t6, t6, 31		/* LIT_ON | s & 0x8000 */
++#endif
+ 	addi	a2, a2, -64		/* dither value of the first row */
+ 	/* products in 64..4047: with dither values -64..48 no clamp acts */
+ 	li	t2, 4048 - 64

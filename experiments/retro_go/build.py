@@ -82,6 +82,11 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "core/plugins/gpu_unai/gpulib_if.cpp", "core/frontend/cspace.c", "unai/unai_sprite.c",
     "unai/unai_fill.c", "core/frontend/libretro.c", "core/frontend/main.c",
     "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
+# Its polygons by pcsx-esp32's own spans, and on a P4 its rows of them in
+# assembly, in place of the core's (left out in a PLAIN build).
+PCSX_POLYS = ["unai/unai_poly.c", "cspace/cspace_rgb565.c"]
+PCSX_ROWS = ["unai/unai_poly_rows.S", "unai/unai_poly_gt.S", "unai/unai_poly_rows_il.S",
+             "unai/unai_poly_gt_il.S"]
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 # The core's GPU drawn on a thread of its own (port/ps1.c, THE RENDERER),
 # where a module has threads.
@@ -133,6 +138,7 @@ STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_r
 # frame an update and each picture held to the list's; --inline, ["-DPS1_INLINE"], the GPU
 # drawn by the emulator.
 FLIPS = []
+PLAIN = []     # ["-DPS1_PLAIN"]: the core's own polygons (check_ps1.py's reference)
 SCRIPT_WRAP = "-Wl,--wrap=moy_cart_btn,--wrap=retro_run"
 BUDGET_WRAP = "-Wl,--wrap=GPUdmaChain,--wrap=GPUwriteDataMem,--wrap=SPUasync,--wrap=renderer_do_cmd_list" \
     ",--wrap=scond_wait"
@@ -237,7 +243,8 @@ PCSX_REC = ["rv32rec/" + f for f in (
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP) + (
-        [] if chip == "wasm" else PCSX_ASYNC)]
+        [] if chip == "wasm" else PCSX_ASYNC) + (
+        [] if PLAIN else PCSX_POLYS + (PCSX_ROWS if chip == "esp32p4" else []))]
     own = ["ps1.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
     own += ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else []
@@ -255,9 +262,11 @@ def revision_h():
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "revision.h"), "w") as f:
         f.write('#define REV "%s"\n' % rev)
-    # What the C files take from their firmware's build, and an .S does not.
+    # What the C files take from their firmware's build, and an .S does not;
+    # and what an .S takes for the chip (port/ps1_zb.inc).
     with open(os.path.join(out, "pcsx_prefix.h"), "w") as f:
-        f.write("#ifndef __ASSEMBLER__\n#include <stdio.h>\n#endif\n")
+        f.write('#ifndef __ASSEMBLER__\n#include <stdio.h>\n#else\n#include "%s"\n#endif\n'
+                % os.path.join(PORT, "ps1_zb.inc"))
     return out
 
 
@@ -271,7 +280,9 @@ def ps1_flags(chip):
             "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
-            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + FLIPS + [
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + FLIPS + PLAIN + (
+                [] if PLAIN else ["-DPCSX_UNAI_FAST_POLYS", "-DPCSX_VRAM_STRIDE=1056", "-DHAVE_bgr555_to_rgb565"] + (
+                    ["-DPCSX_UNAI_ROWS_ASM"] if chip == "esp32p4" else [])) + [
                 "-I" + d for d in inc] + (
         [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]

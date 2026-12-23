@@ -6,8 +6,10 @@
 Builds port/ps1_check.c with port/ps1.c and the core (.pcsx/, fetch.sh) for
 this machine, with no console, and plays each DISC (the homebrew discs
 fetch.sh makes, roms/ps1-*.iso) over the same presses, the interpreter
-running the PlayStation's CPU and the emulator's thread drawing its GPU: the
-picture each update shows and the sound are what the other ways are held to.
+running the PlayStation's CPU and the emulator's thread drawing its GPU with
+the core's own polygons (build.py, PLAIN): the picture each update shows and
+the sound are what the other ways are held to, which draw with pcsx-esp32's
+(on a P4 its rows in assembly) in a video memory of its padded rows.
 
 The GPU drawn on its own thread (port/ps1.c, THE RENDERER), twice. Waited
 for after every frame, it shows every update the same picture and makes the
@@ -89,9 +91,9 @@ def sources(chip):
         os.path.join(build.PORT, "ps1_check.c")]
 
 
-def host(tmp, defines):
+def host(tmp, defines, name="host"):
     flags = build.ps1_flags("host") + defines + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
-    return compile_all(os.path.join(tmp, "host"), os.environ.get("CC", "cc"), os.environ.get("CXX", "c++"),
+    return compile_all(os.path.join(tmp, name), os.environ.get("CC", "cc"), os.environ.get("CXX", "c++"),
                        flags, sources("host"),
                        ["-pthread", "-Wl,--wrap=pthread_create,--wrap=renderer_do_cmd_list"])
 
@@ -116,6 +118,16 @@ def riscv(tmp, defines, chip):
         "-I" + os.path.join(build.ROOT, "sdk", "include")] + defines
     return compile_all(os.path.join(tmp, "riscv_" + chip), cc, cc[:-3] + "g++", flags, sources(chip) + [reent],
                        ["--specs=sim.specs"] + elf_cart.CHIPS["esp32p4"]["flags"])
+
+
+def plain(make, *args):
+    """What `make` makes, with the core's own polygons and video memory
+    (build.py, PLAIN): what the module's are held to."""
+    build.PLAIN.append("-DPS1_PLAIN")
+    try:
+        return make(*args)
+    finally:
+        build.PLAIN.clear()
 
 
 def play(cmd, cwd):
@@ -199,11 +211,11 @@ def main():
             os.makedirs(args.keep)
             tmp = os.path.abspath(args.keep)
         if args.flips:
-            interp = riscv(tmp, defines, "host")
+            interp = plain(riscv, tmp, defines, "host")
         elif args.rec:
-            rec, interp = riscv(tmp, defines, "esp32p4"), riscv(tmp, defines, "host")
+            rec, interp = riscv(tmp, defines, "esp32p4"), plain(riscv, tmp, defines, "host")
         else:
-            exe = host(tmp, defines)
+            exe, own = host(tmp, defines), plain(host, tmp, defines, "plain")
         for i, disc in enumerate(discs):
             name = os.path.basename(disc)
             # The frontend's name for its disc is short: a link beside the program.
@@ -215,18 +227,18 @@ def main():
                 print("%s: %d frames' pictures listed in %s" % (name, len(out[0]), args.flips))
                 continue
             if args.rec:
-                plain = play([qemu, interp] + tail, tmp)
-                same(name, "the recompiler", plain, play([qemu, rec] + tail, tmp))
-                print("%s: %d pictures and the sound, the recompiler's the interpreter's" % (name, len(plain[0])))
+                want = play([qemu, interp] + tail, tmp)
+                same(name, "the recompiler", want, play([qemu, rec] + tail, tmp))
+                print("%s: %d pictures and the sound, the recompiler's the interpreter's" % (name, len(want[0])))
                 continue
-            plain = play([exe] + tail + ["inline"], tmp)
-            same(name, "the thread, waited for,", plain, play([exe] + tail + ["settle", "lag=%d" % args.lag], tmp))
+            want = play([own] + tail + ["inline"], tmp)
+            same(name, "the thread, waited for,", want, play([exe] + tail + ["settle", "lag=%d" % args.lag], tmp))
             behind = play([exe] + tail + ["lag=%d" % args.lag], tmp)
-            same_made(name, "the thread, behind,", plain, behind)
+            same_made(name, "the thread, behind,", want, behind)
             said = "%s: %d updates' pictures and the sound, the thread's the emulator's own; behind, each of the %s" \
-                " it hands over" % (name, len(plain[0]), plain[1].split()[1])
+                " it hands over" % (name, len(want[0]), want[1].split()[1])
             if args.batch == 1:
-                said += ", and %d of %d shown" % in_order(name, "the thread, behind,", plain, behind)
+                said += ", and %d of %d shown" % in_order(name, "the thread, behind,", want, behind)
             print(said)
 
 
