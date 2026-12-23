@@ -1296,9 +1296,12 @@ class Player(PlayerDiag):
                         print("Moybyte code: %s's copy is another console's: its source runs"
                               % (cart.get("id") or cart.get("title")))
                         _code_area.drop_copy(cart)
-                        exec(compile(_carts.source_text(cart), "<cart>", "exec"), ns)
+                        code = compile(_carts.source_text(cart), "<cart>", "exec")
+                        self.code = _code_area.run_source(
+                            cart, lambda: exec(code, ns), ws.with_sd)
                 else:
-                    exec(code, ns)
+                    self.code = _code_area.run_source(
+                        cart, lambda: exec(code, ns), ws.with_sd)
                 t_exec = _ticks_diff(_ticks_ms(), t5)
                 t6 = _ticks_ms()
                 # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so
