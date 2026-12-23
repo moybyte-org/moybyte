@@ -219,6 +219,9 @@ uint32_t moy_u_new_id(void);
 // = `sp` and s11 its process's, until it returns to `ret` (the gate's
 // return): its a0.
 int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]);
+// As moy_u_run, for a call on the VM's own task (BIND): the FPU zeroed for the
+// module, and the VM's registers back after it.
+int moy_u_run_vm(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]);
 
 // The process's extents: an add answers 0, or -1 when it has MOY_U_EXTENTS.
 int moy_u_add(moy_u_proc_t *p, uint32_t lo, uint32_t hi, uint32_t perm);

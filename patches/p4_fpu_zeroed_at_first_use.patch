@@ -1,0 +1,77 @@
+--- a/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S
++++ b/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S
+@@ -47,10 +47,11 @@
+  * @param enable_coproc Macro that takes a scratch register as a parameter and  enables the coprocessor.
+  * @param save_coproc_regs Macro that takes a frame as a parameter and saves all the coprocessors' registers in that frame.
+  * @param restore_coproc_regs Macro that takes a frame as a parameter and restores all the coprocessors' registers from that.
++ * @param clear_coproc_regs Macro that zeroes all the coprocessor's registers, or nothing.
+  *
+  * Note: macros given as parameters can freely use temporary registers
+  */
+-.macro generate_coprocessor_routine name, coproc_idx, enable_coproc, save_coproc_regs, restore_coproc_regs
++.macro generate_coprocessor_routine name, coproc_idx, enable_coproc, save_coproc_regs, restore_coproc_regs, clear_coproc_regs
+ 
+     .global rtos_save_\name\()_coproc
+     .type rtos_save_\name\()_coproc, @function
+@@ -114,10 +115,15 @@
+     sw    a2, RV_COPROC_ENABLE(a0)
+     /* Check if the former coprocessor enable bit was set */
+     andi  a2, a1, 1 << \coproc_idx
+-    beqz  a2, rtos_save_\name\()_coproc_norestore
++    beqz  a2, rtos_save_\name\()_coproc_first
+     /* Enable bit was set, restore the coprocessor context */
+     lw    a0, RV_COPROC_SA+\coproc_idx*4(a0)      /* a0 = RvCoprocSaveArea->sa_coprocs[\coproc_idx] */
+     \restore_coproc_regs a0
++    jr    s0
++rtos_save_\name\()_coproc_first:
++    /* Moybyte P4: a task's first use finds the registers zeroed, not what their
++     * last owner left in them */
++    \clear_coproc_regs
+ rtos_save_\name\()_coproc_norestore:
+     /* Return from routine via s0, instead of ra */
+     jr    s0
+@@ -436,7 +442,43 @@
+     csrc   mstatus, \reg
+ .endm
+ 
+-generate_coprocessor_routine fpu, FPU_COPROC_IDX, fpu_enable, fpu_save_regs, fpu_restore_regs
++.macro fpu_clear_regs
++    fmv.w.x ft0, zero
++    fmv.w.x ft1, zero
++    fmv.w.x ft2, zero
++    fmv.w.x ft3, zero
++    fmv.w.x ft4, zero
++    fmv.w.x ft5, zero
++    fmv.w.x ft6, zero
++    fmv.w.x ft7, zero
++    fmv.w.x ft8, zero
++    fmv.w.x ft9, zero
++    fmv.w.x ft10, zero
++    fmv.w.x ft11, zero
++    fmv.w.x fs0, zero
++    fmv.w.x fs1, zero
++    fmv.w.x fs2, zero
++    fmv.w.x fs3, zero
++    fmv.w.x fs4, zero
++    fmv.w.x fs5, zero
++    fmv.w.x fs6, zero
++    fmv.w.x fs7, zero
++    fmv.w.x fs8, zero
++    fmv.w.x fs9, zero
++    fmv.w.x fs10, zero
++    fmv.w.x fs11, zero
++    fmv.w.x fa0, zero
++    fmv.w.x fa1, zero
++    fmv.w.x fa2, zero
++    fmv.w.x fa3, zero
++    fmv.w.x fa4, zero
++    fmv.w.x fa5, zero
++    fmv.w.x fa6, zero
++    fmv.w.x fa7, zero
++    csrw    fcsr, zero
++.endm
++
++generate_coprocessor_routine fpu, FPU_COPROC_IDX, fpu_enable, fpu_save_regs, fpu_restore_regs, fpu_clear_regs
+ 
+ #endif /* SOC_CPU_HAS_FPU */
+ 

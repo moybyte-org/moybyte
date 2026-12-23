@@ -615,7 +615,8 @@ def elf_commands_run(board, board_dir):
 
 def elf_umode_isolates(board, board_dir):
     """A P4 runs a native module in RISC-V U-mode, confined by PMP to its own
-    memory (native/moy_elf/moy_umode.h): the FPU's lazy enable reaches it, its
+    memory (native/moy_elf/moy_umode.h): the FPU's lazy enable reaches it, no
+    process finds another's values in its registers, its
     mappings outnumber the PMP's slots while three of its threads and the
     console's tasks take the core in turn, and every wild access -- a store
     into the console's memory, internal RAM or PSRAM, a jump into kernel
@@ -642,6 +643,9 @@ def elf_umode_isolates(board, board_dir):
         assert got == want, "%s -> %r" % (line, got)
 
     runs("elf.wild/wild float 1000", (0, ["1000"]))
+    for _ in range(3):                          # no process finds another's FPU registers
+        runs("elf.wild/wild ffill", (0, ["filled"]))
+        runs("elf.wild/wild fregs", (0, ["left 0"]))
     runs("elf.wild/wild spin 20000 7", (0, ["ok 7"]))
     runs("elf.wild/wild spins 200000 11", (0, ["ok"]))
     psram = board.pyval("id(ws)", strict=True) & 0xffffffff

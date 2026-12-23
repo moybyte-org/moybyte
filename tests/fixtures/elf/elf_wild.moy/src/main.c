@@ -950,6 +950,29 @@ static int code_cross(void) {
     return 0;
 }
 
+// The FPU's registers as this thread finds them (`load` 0: stored to `w`, 33
+// words, fcsr last), or left holding `w`.
+#ifdef __riscv
+#define EACH_F(op) \
+    op " f0, 0(a0)\n" op " f1, 4(a0)\n" op " f2, 8(a0)\n" op " f3, 12(a0)\n" \
+    op " f4, 16(a0)\n" op " f5, 20(a0)\n" op " f6, 24(a0)\n" op " f7, 28(a0)\n" \
+    op " f8, 32(a0)\n" op " f9, 36(a0)\n" op " f10, 40(a0)\n" op " f11, 44(a0)\n" \
+    op " f12, 48(a0)\n" op " f13, 52(a0)\n" op " f14, 56(a0)\n" op " f15, 60(a0)\n" \
+    op " f16, 64(a0)\n" op " f17, 68(a0)\n" op " f18, 72(a0)\n" op " f19, 76(a0)\n" \
+    op " f20, 80(a0)\n" op " f21, 84(a0)\n" op " f22, 88(a0)\n" op " f23, 92(a0)\n" \
+    op " f24, 96(a0)\n" op " f25, 100(a0)\n" op " f26, 104(a0)\n" op " f27, 108(a0)\n" \
+    op " f28, 112(a0)\n" op " f29, 116(a0)\n" op " f30, 120(a0)\n" op " f31, 124(a0)\n"
+__attribute__((naked)) static void fregs_store(uint32_t *w) {
+    __asm__(EACH_F("fsw") "csrr a1, fcsr\nsw a1, 128(a0)\nret\n");
+}
+__attribute__((naked)) static void fregs_load(const uint32_t *w) {
+    __asm__(EACH_F("flw") "lw a1, 128(a0)\ncsrw fcsr, a1\nret\n");
+}
+#else
+static void fregs_store(uint32_t *w) { memset(w, 0, 33 * 4); }
+static void fregs_load(const uint32_t *w) { (void)w; }
+#endif
+
 int main(int argc, char **argv) {
     if (argc == 1 && strcmp(argv[0], "elf.wild") == 0) {
         return hold();                  // started as a service
@@ -983,6 +1006,26 @@ int main(int argc, char **argv) {
         }
         num((unsigned long)s);
         put("\n");
+        return 0;
+    } else if (strcmp(mode, "fregs") == 0) {        // what a process finds in the FPU
+        uint32_t w[33];
+        unsigned long left = 0;
+        fregs_store(w);
+        for (int i = 0; i < 33; i++) {
+            left += w[i] != 0;
+        }
+        put("left ");
+        num(left);
+        put("\n");
+        return 0;
+    } else if (strcmp(mode, "ffill") == 0) {        // leaves every register of it full
+        uint32_t w[33];
+        for (int i = 0; i < 33; i++) {
+            w[i] = 0x3f800001u + (uint32_t)i;
+        }
+        w[32] = 0x1f;
+        fregs_load(w);
+        put("filled\n");
         return 0;
     } else if (strcmp(mode, "spin") == 0) {
         int bad = spin(a, b);
@@ -1053,7 +1096,7 @@ int main(int argc, char **argv) {
         put("\n");
         return 0;
     } else {
-        put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, spin N SEED, "
+        put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, fregs, ffill, spin N SEED, "
             "spins N SEED, rows N, cases [FOREIGN], sweep CASE PSRAM FOREIGN, nulls, zeros, "
             "handles THREAD MUTEX MAP [PARTS], unmapped, pivot ADDR ecall|ill|spin|sib, churn MS, "
             "code N, code_race N, code_cross, code_unpublished, code_wx\n");
