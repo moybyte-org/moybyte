@@ -151,7 +151,6 @@ static int rom_load(void) {
     g_words = calloc(g_word_n, sizeof *g_words);
     uint8_t *block = malloc(SMD_BLOCK);
     if (g_words == NULL || block == NULL) {
-        g_why = "No memory for this ROM.";
         return 0;
     }
     for (uint32_t at = 0; at < bytes; at += SMD_BLOCK) {
@@ -834,7 +833,7 @@ static void save_open(void) {
     moy_rg_save_open(g_rom, &save);
 }
 
-void init(void) {
+static void start(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.md` where none (run_host.py).
     int32_t n = moy_list("open.", 5, 0, g_rom, sizeof(g_rom) - 1);
@@ -842,7 +841,6 @@ void init(void) {
     (void)moy_rg_match();               // as the run started
     g_emu = calloc(1, sizeof *g_emu);
     if (g_emu == NULL) {
-        g_why = "No memory for the console.";
         return;
     }
     if (!rom_load()) {
@@ -859,7 +857,6 @@ void init(void) {
     ClownMDEmu_SetCartridge(g_emu, g_words, g_word_n);
     ClownMDEmu_HardReset(g_emu, cc_true, cc_false);
     if (!gen_beside_start(g_emu)) {
-        g_why = "No memory for the console.";
         return;
     }
     save_open();
@@ -867,6 +864,12 @@ void init(void) {
         ahead_start();
     }
     g_ready = 1;
+}
+
+void init(void) {
+    if (!moy_rg_start(start)) {
+        g_ready = 0;
+    }
 }
 
 void update(float dt) {
@@ -913,6 +916,9 @@ void update(float dt) {
 }
 
 void draw(void) {
+    if (moy_rg_room_draw()) {
+        return;
+    }
     if (!g_ready) {
         moy_cls(0);
         moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);

@@ -46,7 +46,7 @@ def compile_all(out_dir):
         sys.exit("lines_check did not compile")
     exe = os.path.join(out_dir, "lines_check")
     subprocess.check_call([os.environ.get("CXX", "c++"), "-o", exe, *objects, "-pthread",
-                           "-Wl,--wrap=pthread_create,--wrap=video_line_draw"])
+                           "-Wl,--wrap=pthread_create,--wrap=video_line_draw,--wrap=malloc,--wrap=calloc"])
     return exe
 
 

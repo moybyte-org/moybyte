@@ -59,34 +59,59 @@ static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_
 #define CODE_BYTES ((size_t)1024 * (GPSP_RV32_ROM_CACHE_KIB + GPSP_RV32_RAM_CACHE_KIB))
 #define CHUNK ((size_t)1024 * GPSP_RV32_CODE_CHUNK_KIB)
 #define CHUNKS (CODE_BYTES / CHUNK)
+#define CODE_ALIGN ((size_t)64)         // what the core asks a chunk aligned to
 
-static uint8_t *g_code;                 // the mapping, CODE_BYTES from a CHUNK boundary
-static void *g_code_map;
-static size_t g_code_len;
+// The code is one mapping where the console has such a piece free, else the
+// largest pieces there are, no smaller than a PART: the core's chunks may lie
+// anywhere (rv32_code_arena.h). A piece is kept once it is had, since the
+// console keeps what a running game unmaps (native/moy_elf/moy_os.c's u_free).
+#define PARTS 4
+#define PART (CODE_BYTES / PARTS)
+
+static uint8_t *g_part[PARTS];          // each part's code, CODE_ALIGN-aligned
+static void *g_map[PARTS];              // the mapping it starts, NULL for one within another's
+static size_t g_map_n[PARTS];
+static size_t g_parts;                  // the parts mapped
 static uint8_t g_used[CHUNKS];
 
-static void *exec_alloc(size_t alignment, size_t size) {
-    if (size != CHUNK || alignment > CHUNK) {
-        return NULL;
-    }
-    if (g_code == NULL) {
-        // A mapping is 128-aligned; the core asks a chunk's start aligned
-        // to its own alignment, which the chunk's size is a multiple of.
-        g_code_len = CODE_BYTES + alignment;
-        g_code_map = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (g_code_map == MAP_FAILED) {
-            g_code_map = NULL;
-            fprintf(stderr, "gba: no %u KB for the JIT's code: interpreting\n",
-                    (unsigned)(g_code_len / 1024));
-            return NULL;
+static uint8_t *chunk_at(size_t i) {
+    return g_part[i * CHUNK / PART] + i * CHUNK % PART;
+}
+
+// Mapped before the core takes its ROM's blocks (start), which it asks for
+// until there is no more: the interpreter that would stand in for the JIT is
+// no speed to play at.
+static int code_map(void) {
+    for (size_t n = PARTS; g_parts < PARTS;) {
+        size_t len = n * PART + CODE_ALIGN;
+        void *m = n <= PARTS - g_parts
+            ? mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
+        if (m != MAP_FAILED) {
+            g_map[g_parts] = m;
+            g_map_n[g_parts] = len;
+            uint8_t *at = (uint8_t *)(((uintptr_t)m + CODE_ALIGN - 1) & ~(uintptr_t)(CODE_ALIGN - 1));
+            for (size_t i = 0; i < n; i++) {
+                g_part[g_parts++] = at + i * PART;
+            }
+        } else if (n > 1) {
+            n /= 2;
+        } else {
+            moy_rg_room_short(len);
+            fprintf(stderr, "gba: no memory for the JIT's code: interpreting\n");
+            return 0;
         }
-        g_code = (uint8_t *)(((uintptr_t)g_code_map + alignment - 1) & ~(uintptr_t)(alignment - 1));
+    }
+    return 1;
+}
+
+static void *exec_alloc(size_t alignment, size_t size) {
+    if (size != CHUNK || alignment > CODE_ALIGN || !code_map()) {
+        return NULL;
     }
     for (size_t i = 0; i < CHUNKS; i++) {
         if (!g_used[i]) {
             g_used[i] = 1;
-            return g_code + i * CHUNK;
+            return chunk_at(i);
         }
     }
     return NULL;
@@ -95,15 +120,17 @@ static void *exec_alloc(size_t alignment, size_t size) {
 static void exec_free(void *code) {
     size_t left = 0;
     for (size_t i = 0; i < CHUNKS; i++) {
-        if (g_code + i * CHUNK == (uint8_t *)code) {
+        if (g_parts == PARTS && chunk_at(i) == (uint8_t *)code) {
             g_used[i] = 0;
         }
         left += g_used[i];
     }
-    if (left == 0 && g_code_map != NULL) {
-        munmap(g_code_map, g_code_len);
-        g_code_map = NULL;
-        g_code = NULL;
+    for (size_t k = 0; left == 0 && k < PARTS; k++) {
+        if (g_map[k] != NULL) {
+            munmap(g_map[k], g_map_n[k]);
+            g_map[k] = NULL;
+        }
+        g_parts = 0;
     }
 }
 
@@ -422,7 +449,10 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
 // ROM, up to its limit or until memory runs out: the limit is the ROM's own
 // size, and past ROM_MIB_MAX the rest is paged in from the file, so the
 // JIT's code and the console keep theirs.
+#define ROM_BLOCK (1024u * 1024u)
 #define ROM_MIB_MAX (ROM_BUFFER_SIZE < 8 ? ROM_BUFFER_SIZE : 8)
+extern uint32_t gamepak_buffer_count;   // gba_memory.c: the blocks it got
+
 static void rom_limit(void) {
     int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
     unsigned mib = size > 0 ? ((unsigned)size + 0xFFFFFu) >> 20 : 1u;
@@ -464,7 +494,7 @@ uint32_t moy_rg_state(void) {
                       retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
 }
 
-void init(void) {
+static void start(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.gba` where none (run_host.py).
     int32_t n = moy_list("open.", 5, 0, g_rom, sizeof(g_rom) - 1);
@@ -484,7 +514,15 @@ void init(void) {
         return;
     }
     rom_limit();
+#if defined(GPSP_RV32_JIT)
+    code_map();
+#endif
+    moy_rg_room_spare(ROM_BLOCK);
     retro_init();
+    if (gamepak_buffer_count == 0) {
+        moy_rg_room_short(ROM_BLOCK);
+        return;
+    }
     struct retro_game_info game = {g_rom, NULL, 0, NULL};
     g_ready = retro_load_game(&game);
     if (!g_ready) {
@@ -502,6 +540,12 @@ void init(void) {
 #ifndef __wasm__
     lines_start();
 #endif
+}
+
+void init(void) {
+    if (!moy_rg_start(start)) {
+        g_ready = 0;
+    }
 }
 
 void update(float dt) {
@@ -545,6 +589,9 @@ void update(float dt) {
 }
 
 void draw(void) {
+    if (moy_rg_room_draw()) {
+        return;
+    }
     if (!g_ready) {
         moy_cls(0);
         moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);

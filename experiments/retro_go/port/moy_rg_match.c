@@ -67,16 +67,6 @@ static void rows(void) {
     #endif
 }
 
-#ifndef __wasm__
-// The cores take a console's RAM from malloc and not all clear it, so a game
-// that reads RAM before it writes it would play on what this console's heap
-// held, and a match on two different heaps (build.py links with
-// --wrap=malloc; a wasm module's memory starts zeroed).
-void *__wrap_malloc(size_t n) {
-    return calloc(1, n);
-}
-#endif
-
 // -- the emulator's state (moy_rg.h, WHAT THE CONSOLES COMPARE) ------------------
 
 static int32_t g_done = -1;             // the updates before this one
