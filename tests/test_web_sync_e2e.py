@@ -160,8 +160,9 @@ def test_a_delete_in_the_pages_files_lands_in_the_boards_trash(tmp_path):
             out = _browsershot("sync_trash.json", base, tmp_path / case / "shots")
         left = sorted(p.relative_to(files).as_posix() for p in files.rglob("*")
                       if p.is_file() and ".moybak" not in p.name)
-        assert left == ([".Trash/.order", ".Trash/docs/letter.md"] if case == "takes"
-                        else [".Trash/docs"]), out[-2000:]
+        # the record is written before the move, so a move that failed has its line too
+        assert left == [".Trash/.order", ".Trash/docs/letter.md" if case == "takes"
+                        else ".Trash/docs"], out[-2000:]
         if case == "takes":
             assert (files / ".Trash/docs/letter.md").read_text() == "dear"
 
