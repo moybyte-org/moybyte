@@ -197,13 +197,18 @@ def gba_flags(chip):
     return out
 
 
-def runs_in_u_mode(out):
-    """0 when the P4 module at `out` reads no counter (U-mode has none, so a
-    read ends the process on a path a short run may not take), else 1."""
+def runs_on_p4(out):
+    """0 when the console loads the P4 module at `out` and it reads no
+    counter, else 1: the loader takes code in .text alone, and U-mode has no
+    counter, so a read ends the process on a path a short run may not take."""
     from tools import elf_cart
     strip = elf_cart.toolchain("esp32p4")[2]
     text = subprocess.run([strip[:-len("strip")] + "objdump", "-d", out],
                           capture_output=True, text=True, check=True).stdout
+    code = re.findall(r"^Disassembly of section (\S+):", text, re.M)
+    if code != [".text"]:
+        print("%s has code outside .text: %s" % (out, " ".join(code)), file=sys.stderr)
+        return 1
     bad = [x for x in text.splitlines() if re.search(r"\brd(cycle|time|instret)h?\b", x)]
     if bad:
         print("%s reads a counter U-mode does not have:\n%s" % (out, "\n".join(bad[:8])),
@@ -225,7 +230,7 @@ def build_gba(chip, out):
         # The JIT's assembly calls its own global helpers with compressed
         # jumps, which a shared object takes only bound to itself.
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
-    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
 # The recompiler's code cache. Upstream's 8 MB is a firmware's with nothing
@@ -307,7 +312,7 @@ def build_ps1(chip, out):
     cmd += ["--cflag=" + w for w in script_wraps()]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
-    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
 def build_native(core, chip, out):
