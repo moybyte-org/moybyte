@@ -4,6 +4,7 @@ plays."""
 
 import pytest
 
+import test_menuitem as _menu
 from ws_helpers import boot_on_fixture, build_desktop_ws, build_ws, make_drv, open_cart
 
 DT = 1 / 30
@@ -112,6 +113,34 @@ def _plays(ws, title):
     pl.update = lambda *a: (ups.__setitem__(0, ups[0] + 1), real(*a))[1]
     ws.frames(3)
     assert ups[0] > 0, "the run that came next does not move"
+
+
+@pytest.mark.parametrize("way", ("leave (dev channel)", "Home", "run by name (page, dev channel)"))
+@pytest.mark.parametrize("tier", ("lua", "wasm", "native"))
+def test_the_card_ends_with_its_run_on_every_tier(tmp_path, tier, way):
+    if tier == "lua":
+        ws = build_ws(tmp_path)
+        drv = make_drv(ws)
+        open_cart(ws, "Brick Siege Lua")
+    else:
+        ws, drv, _pl = _menu._compiled(tmp_path, tier == "native")
+    ws.frames = lambda n=4: [drv.frame(DT) for _ in range(n)]
+    ws.frames()
+    first = ws.run.player.lua
+    assert first is not None and ws.run.player.cart_error is None
+    ws.pause.show()
+    ws.frames(2)
+    assert ws.pause.open and ws.run.player.pace.paused
+    (ENDS.get(way) or STARTS[way])(ws)
+    ws.frames()
+    assert not ws.pause.open, "the pause card outlived its run"
+    title = OTHER if way in STARTS else GAME
+    if way in ENDS:
+        open_cart(ws, title)
+        ws.frames()
+        assert not ws.pause.open
+    assert ws.run.player.lua is not first
+    _plays(ws, title)
 
 
 def test_a_run_closed_behind_the_paused_one_leaves_its_card(tmp_path):
