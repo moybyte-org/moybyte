@@ -133,20 +133,6 @@ def _match(tmp_path, monkeypatch, built, ids, fields=None):
     return clock, wss
 
 
-def _calls_served(monkeypatch, wss, doors):
-    """Each console of the two in this process answers its own game's calls:
-    the kernel's loop holds one console's door (`moy_loop.role`)."""
-    import moy_loop
-    from runtime import moybyte, scheduler
-    for ws in wss:
-        def frame(dt, ws=ws, real=ws.frame):
-            moy_loop.role(next(d for d in doors if d._ws is ws))
-            monkeypatch.setattr(moybyte.WAKES, "digest", ws.procs.match_digest)
-            real(dt)
-            scheduler.SCHED.poll()
-        monkeypatch.setattr(ws, "frame", frame)
-
-
 def _play(clock, wss, frames, step=17, seen=None, real=False):
     """`frames` loop frames of `step` ms on both consoles, the kids changing
     buttons; each frame also `step` ms of the wall clock where `real` (a
@@ -199,15 +185,11 @@ def test_two_native_games_worlds_are_compared_and_one_that_parted_is_said(
     (moy_match_digest), with no check asked for: every checkpoint compares
     the two, a slow game's too, and the first after one differs (its
     hundredth frame, so checkpoint 128) names the frame on both consoles."""
-    import moy_loop
-    doors, role = [], moy_loop.role
-    monkeypatch.setattr(moy_loop, "role", lambda door: (doors.append(door), role(door))[1])
     # A compiled cart that declares the app extension holds an app run, which
     # the OS rows answer under (Player._app_run).
-    clock, wss = _match(tmp_path, monkeypatch, built, ids,
-                        {"runtime": "wasm", "memory": 2, "extensions": ["moybyte.app"]})
-    monkeypatch.setattr(moy_loop, "role", role)
-    _calls_served(monkeypatch, wss, doors)
+    from ws_helpers import own_calls
+    clock, wss = own_calls(lambda: _match(tmp_path, monkeypatch, built, ids,
+                                          {"runtime": "wasm", "memory": 2, "extensions": ["moybyte.app"]}))
     nps = [ws.run.player.netplay for ws in wss]
     assert not any(ws.link._m.world_check for ws in wss)
     _play(clock, wss, 260, step=33, real=True)
