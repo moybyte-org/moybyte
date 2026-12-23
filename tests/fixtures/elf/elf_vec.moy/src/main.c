@@ -11,6 +11,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "moybyte/os.h"
+
 typedef struct {
     uint8_t q[8][16];
     uint8_t qacc[4][16];
@@ -64,6 +66,21 @@ static void fill(state_t *s, uint32_t seed) {
     s->step = 16;
 }
 
+// Where two states part, by field.
+static void parts(const state_t *a, const state_t *b) {
+    static const struct { const char *name; int at, len; } F[] = {
+        {" q0", 0, 16}, {" q1", 16, 16}, {" q2", 32, 16}, {" q3", 48, 16}, {" q4", 64, 16},
+        {" q5", 80, 16}, {" q6", 96, 16}, {" q7", 112, 16}, {" qacc", 128, 64}, {" ua", 192, 16},
+        {" xacc", 208, 8}, {" sar", 216, 4}, {" sar_bytes", 220, 4}, {" fft", 224, 4},
+        {" cfg", 228, 4}, {" base", 232, 4}, {" step", 236, 4},
+    };
+    for (size_t i = 0; i < sizeof F / sizeof F[0]; i++) {
+        if (memcmp((const uint8_t *)a + F[i].at, (const uint8_t *)b + F[i].at, (size_t)F[i].len) != 0) {
+            put(F[i].name);
+        }
+    }
+}
+
 static uint8_t *map(void) {
     uint8_t *m = mmap(NULL, MAP, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (m == MAP_FAILED) {
@@ -82,6 +99,9 @@ static void pattern(uint8_t *m) {
 static int same(const state_t *a, const state_t *b) { return memcmp(a, b, sizeof *a) == 0; }
 
 static int bytes_of(const char *n) {
+    if (strstr(n, ".ldbc.incp")) {
+        return strstr(n, "16") ? 2 : 1;
+    }
     return strstr(n, "ldbc.8") ? 1 : strstr(n, "ldbc.16") || strstr(n, "ldhbc.16") ? 2
          : strstr(n, "ldbc.32") || strstr(n, "xq.32") ? 4
          : strstr(n, ".64.") || strstr(n, "xacc.ip") ? 8 : 16;
@@ -89,15 +109,21 @@ static int bytes_of(const char *n) {
 
 // Each form at the mapping's last bytes, aligned and not: what it reads and
 // writes is what the aligned access does, inside the mapping, with CFG 0 and
-// with every bit it has.
+// with every bit of it but those that let a misaligned access be one.
+#define CFG_MISALIGNED 3u
 static uint32_t cfg_bits(void);
+
+static int g_from, g_skip = -1;
 
 static int edge(void) {
     uint8_t *m = map();
     static uint8_t want[MAP];
     int bad = 0;
-    uint32_t cfg = cfg_bits();
-    for (int f = 0; f < FORMS * 2; f++) {
+    uint32_t cfg = cfg_bits() & ~CFG_MISALIGNED;
+    for (int f = g_from; f < FORMS * 2; f++) {
+        if (f % FORMS == g_skip) {
+            continue;
+        }
         for (unsigned k = 1; k <= 16; k++) {
             state_t in, a, b;
             unsigned n = (unsigned)bytes_of(FORM[f % FORMS].name);
@@ -124,13 +150,7 @@ static int edge(void) {
                 put(" ");
                 num(k);
                 put(f < FORMS ? "" : " cfg");
-                for (size_t i = 0; i < sizeof a; i++) {
-                    if (((uint8_t *)&a)[i] != ((uint8_t *)&b)[i]) {
-                        put(" at ");
-                        num(i);
-                        break;
-                    }
-                }
+                parts(&a, &b);
                 put(memcmp(want, m, MAP) ? " memory\n" : "\n");
                 break;
             }
@@ -149,7 +169,10 @@ static int window(void) {
     for (int i = 0; i < N; i++) {
         o[i] = map();
     }
-    for (int f = 0; f < FORMS; f++) {
+    for (int f = g_from; f < FORMS; f++) {
+        if (f == g_skip) {
+            continue;
+        }
         state_t in, a, b;
         fill(&in, (uint32_t)f + 100u);
         in.base = (uint32_t)(m + 512);
@@ -167,7 +190,13 @@ static int window(void) {
             bad++;
             put("window ");
             put(FORM[f].name);
-            put("\n");
+            parts(&a, &b);
+            put(memcmp(want, m, MAP) ? " memory" : "");
+            state_t c;                          // and on the loaded one once more
+            memset(&c, 0, sizeof c);
+            pattern(m);
+            go(f, &in, &c);
+            put(same(&a, &c) ? "\n" : " (no two runs alike)\n");
         }
     }
     return bad;
@@ -246,9 +275,19 @@ int main(int argc, char **argv) {
         return 0;
     } else if (strcmp(mode, "at") == 0) {       // at FORM ADDR: outside the process
         in.base = (uint32_t)b;
+        in.cfg = (uint32_t)c;
         go((int)a, &in, &out);
     } else if (strcmp(mode, "over") == 0) {     // the first byte past a mapping
+        in.cfg = (uint32_t)b;
         in.base = (uint32_t)(map() + MAP);
+        go((int)a, &in, &out);
+    } else if (strcmp(mode, "across") == 0) {   // half in, half past it, misaligned accesses on
+        in.cfg = cfg_bits();
+        in.base = (uint32_t)(map() + MAP) - (uint32_t)bytes_of(FORM[a].name) / 2u;
+        go((int)a, &in, &out);
+    } else if (strcmp(mode, "into") == 0) {     // half before it, half in
+        in.cfg = cfg_bits();
+        in.base = (uint32_t)map() - (uint32_t)bytes_of(FORM[a].name) / 2u;
         go((int)a, &in, &out);
     } else if (strcmp(mode, "under") == 0) {    // the bytes before one
         in.base = (uint32_t)(map() - 16);
@@ -264,6 +303,8 @@ int main(int argc, char **argv) {
         }
         go((int)a, &in, &out);
     } else if (strcmp(mode, "edge") == 0 || strcmp(mode, "window") == 0) {
+        g_from = (int)a;                        // edge|window [FROM [SKIP]]
+        g_skip = argc > 3 ? (int)b : -1;
         int bad = mode[0] == 'e' ? edge() : window();
         put(mode);
         put(bad ? " bad " : " ok ");
@@ -308,7 +349,39 @@ int main(int argc, char **argv) {
         return 0;
     } else if (strcmp(mode, "ill") == 0) {      // no such instruction, the unit on
         vec_snap(&out);
-        __asm__ volatile(".word 0xffffffdf\n");
+        __asm__ volatile(".word 0xffffffff\n");
+    } else if (strcmp(mode, "word") == 0) {     // word INSN: a word of the caller's
+        uint32_t *w = (uint32_t *)map();
+        w[0] = (uint32_t)a;
+        w[1] = 0x00008067u;
+        moy_code_publish(w, 8);
+        in.base = (uint32_t)(map() + 512);
+        vec_go(&in, &out, w);
+    } else if (strcmp(mode, "words") == 0) {    // words SEED N ADDR: random words of the
+        static const uint8_t OP[] = { 0x3b, 0x3f, 0x5b, 0x5f, 0x7b, 0x7f, 0x33 };
+        uint32_t x = (uint32_t)a * 2654435761u + 1u, r[16];     // unit's opcodes, aimed at ADDR
+        uint32_t *w = (uint32_t *)map();                        // until one ends this process
+        for (unsigned long i = 0; i < b; i++) {
+            x = x * 1664525u + 1013904223u;
+            uint32_t word = (x ^ x >> 13) & ~0x7fu;
+            word |= OP[(x >> 24) % sizeof OP];
+            w[0] = word;
+            w[1] = 0x00008067u;
+            moy_code_publish(w, 8);
+            vec_word(w, (uint32_t)c, r);
+            vec_snap(&out);
+            for (unsigned k = 0; k < 68; k++) {
+                uint32_t v = k < 52 ? ((uint32_t *)&out)[k] : r[k - 52];
+                if (v == 0xc5a7e193u) {
+                    put("LEAK ");
+                    num(word);
+                    put("\n");
+                    return 9;
+                }
+            }
+        }
+        put("harmless\n");
+        return 0;
     } else if (strcmp(mode, "v3") == 0) {       // a v3 chip's esp.vld.128.ip q0, a4, 16
         vec_snap(&out);
         __asm__ volatile("mv a4, %0\n.word 0x0313009f\n" :: "r"(&in) : "a4");
@@ -316,7 +389,8 @@ int main(int argc, char **argv) {
         vec_snap(&out);
         __asm__ volatile(VEC_LOOP ::: "a4", "a5");
     } else {
-        put("usage: vec forms|bits|zero|fill|edge|window|ill|v3|loop, at FORM ADDR, over|under|text FORM, "
+        put("usage: vec forms|bits|zero|fill|edge|window|ill|v3|loop, at FORM ADDR [CFG], over FORM [CFG], across|into|under|text FORM, "
+            "words SEED N ADDR, word INSN, "
             "index FORM LANE, keep THREADS ROUNDS SPIN [SEED]\n");
         return 2;
     }

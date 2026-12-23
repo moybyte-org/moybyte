@@ -1955,7 +1955,7 @@ static const char *u_why(uint32_t cause, int *sig) {
     case 5: return "read outside its memory";
     case 7: return "wrote outside its memory";
     case 0: case 4: case 6: *sig = 7; return "made a misaligned access";
-    case 2: *sig = 4; return "ran an illegal instruction";
+    case 2: case MOY_U_BAD_VEC: *sig = 4; return "ran an illegal instruction";
     case 3: *sig = 5; return "hit a breakpoint";
     case MOY_U_BAD_ROW: *sig = 31; return "called no such row";
     default: break;

@@ -104,8 +104,66 @@ __attribute__((naked)) static void vec_snap(state_t *out) {
     );
 }
 
+// The form called with `base` in every register the unit can name, and those after it to x.
+__attribute__((naked)) static void vec_word(const void *form, uint32_t base, uint32_t x[16]) {
+    __asm__(
+        ".word 0xfc010113\n"  // addi sp,sp,-64
+        ".word 0x02112e23\n"  // sw ra,60(sp)
+        ".word 0x02812c23\n"  // sw s0,56(sp)
+        ".word 0x02912a23\n"  // sw s1,52(sp)
+        ".word 0x01812823\n"  // sw s8,16(sp)
+        ".word 0x01912a23\n"  // sw s9,20(sp)
+        ".word 0x01a12c23\n"  // sw s10,24(sp)
+        ".word 0x01b12e23\n"  // sw s11,28(sp)
+        ".word 0x00c12023\n"  // sw a2,0(sp)
+        ".word 0x00050293\n"  // mv t0,a0
+        ".word 0x00058413\n"  // mv s0,a1
+        ".word 0x00058493\n"  // mv s1,a1
+        ".word 0x00058513\n"  // mv a0,a1
+        ".word 0x00058613\n"  // mv a2,a1
+        ".word 0x00058693\n"  // mv a3,a1
+        ".word 0x00058713\n"  // mv a4,a1
+        ".word 0x00058793\n"  // mv a5,a1
+        ".word 0x00058c13\n"  // mv s8,a1
+        ".word 0x00058c93\n"  // mv s9,a1
+        ".word 0x00058d13\n"  // mv s10,a1
+        ".word 0x00058d93\n"  // mv s11,a1
+        ".word 0x00058e13\n"  // mv t3,a1
+        ".word 0x00058e93\n"  // mv t4,a1
+        ".word 0x00058f13\n"  // mv t5,a1
+        ".word 0x00058f93\n"  // mv t6,a1
+        ".word 0x000280e7\n"  // jalr t0
+        ".word 0x00012283\n"  // lw t0,0(sp)
+        ".word 0x0082a023\n"  // sw s0,0(t0)
+        ".word 0x0092a223\n"  // sw s1,4(t0)
+        ".word 0x00a2a423\n"  // sw a0,8(t0)
+        ".word 0x00b2a623\n"  // sw a1,12(t0)
+        ".word 0x00c2a823\n"  // sw a2,16(t0)
+        ".word 0x00d2aa23\n"  // sw a3,20(t0)
+        ".word 0x00e2ac23\n"  // sw a4,24(t0)
+        ".word 0x00f2ae23\n"  // sw a5,28(t0)
+        ".word 0x0382a023\n"  // sw s8,32(t0)
+        ".word 0x0392a223\n"  // sw s9,36(t0)
+        ".word 0x03a2a423\n"  // sw s10,40(t0)
+        ".word 0x03b2a623\n"  // sw s11,44(t0)
+        ".word 0x03c2a823\n"  // sw t3,48(t0)
+        ".word 0x03d2aa23\n"  // sw t4,52(t0)
+        ".word 0x03e2ac23\n"  // sw t5,56(t0)
+        ".word 0x03f2ae23\n"  // sw t6,60(t0)
+        ".word 0x01012c03\n"  // lw s8,16(sp)
+        ".word 0x01412c83\n"  // lw s9,20(sp)
+        ".word 0x01812d03\n"  // lw s10,24(sp)
+        ".word 0x01c12d83\n"  // lw s11,28(sp)
+        ".word 0x03c12083\n"  // lw ra,60(sp)
+        ".word 0x03812403\n"  // lw s0,56(sp)
+        ".word 0x03412483\n"  // lw s1,52(sp)
+        ".word 0x04010113\n"  // addi sp,sp,64
+        ".word 0x00008067\n"  // ret
+    );
+}
+
 // The unit's counter `sel` to out[0].
-__attribute__((naked)) static void vec_perf(uint32_t out[4], uint32_t sel) {
+__attribute__((naked)) static void vec_perf(uint32_t *out, uint32_t sel) {
     __asm__(
         ".word 0x00050793\n"  // mv a5,a0
         ".word 0x00058713\n"  // mv a4,a1
@@ -235,7 +293,7 @@ __attribute__((naked)) static void vec_perf(uint32_t out[4], uint32_t sel) {
     F(0x712960fb, 0, 0, "esp.fft.ams.s16.ld.r32.decp") \
     F(0x713920bf, 1, 0, "esp.fft.ams.s16.st.incp") \
     F(0x703100bf, 0, 0, "esp.fft.cmul.s16.ld.xp") \
-    F(0x7131007f, 1, 0, "esp.fft.cmul.s16.st.xp") \
+    F(0x703143ff, 1, 0, "esp.fft.cmul.s16.st.xp") \
     F(0x720160df, 1, 0, "esp.fft.r2bf.s16.st.incp") \
     F(0x0001203b, 1, 0, "esp.fft.vst.r32.decp") \
     F(0x0801223b, 0, 0, "esp.ld.128.usar.ip") \

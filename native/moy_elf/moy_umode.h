@@ -63,7 +63,10 @@
 #define MOY_U_UP(n) (((uint32_t)(n) + MOY_U_ALIGN - 1u) & ~(MOY_U_ALIGN - 1u))
 #define MOY_U_DOWN(n) ((uint32_t)(n) & ~(MOY_U_ALIGN - 1u))
 
-// A fault's cause beyond the core's mcause codes (0..15).
+// A fault's cause beyond the standard's mcause codes (0..15): the P4's own for
+// an instruction of the vector unit's opcodes that it does not have, and the
+// kernel's.
+#define MOY_U_BAD_VEC 31u
 #define MOY_U_BAD_ROW 0x100u     // an ecall with no such row
 #define MOY_U_BAD_ARG 0x200u     // a row's pointer outside the process (| the row)
 
@@ -106,12 +109,15 @@ typedef struct {
 // traps again with its unit off; only a trap taken with the unit ON is an
 // illegal instruction.
 //
-// THE VECTOR UNIT IS GRANTED (owner, 2026-12-23, #467) on what the glass
-// proves (tests/glass, elf_vectors): each of its memory instructions goes
-// through the PMP as a scalar one does, at a window's edge too, and one that
-// faults on a window not loaded yet has changed nothing, so the retry is the
-// whole instruction. A call on the VM's task (BIND) has none. Hardware loops,
-// IDF's other coprocessor, are refused.
+// THE VECTOR UNIT. Each of its memory instructions goes through the PMP as a
+// scalar one does, at a window's edge and misaligned too (tests/glass,
+// elf_vectors, on a v1.3 P4). One that faults on a window not loaded yet is
+// run again whole, which 49 of the 175 do not survive: the multiply-accumulates
+// that also load or store (esp.v[cs]mulas.*.qacc|xacc.*.ld|st|ldbc.*) have
+// added to their accumulator before the trap and add again, and
+// esp.fft.ams.s16.st.incp stores another value. A module that uses one of
+// those gets a wrong result, in its own memory alone, whenever the kernel
+// loads a window under it. A call on the VM's task (BIND) has no vector unit.
 #define MOY_U_MSTATUS_FS (3u << 13)
 #define MOY_U_CSR_PIE 0x7f2         // bits 1:0: off, initial, clean, dirty
 #define MOY_U_CSR_ILL 0x7f0         // EXT_ILL, why an instruction was illegal
