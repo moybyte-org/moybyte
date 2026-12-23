@@ -8,6 +8,7 @@
 
 #include "moy_log.h"
 
+#include "moy_codec.h"
 #include "moy_kmem.h"
 
 #define HDR ((uint32_t)sizeof(moy_log_rec_t))
@@ -134,6 +135,20 @@ static void drop_oldest(void) {
     G.first++;
 }
 
+// `text` put at `at`, each byte that is no part of a UTF-8 sequence a '?'.
+static void put_text(uint32_t at, const char *text, size_t n) {
+    size_t from = 0;
+    for (size_t i = 0; i < n;) {
+        size_t was = i;
+        if (moy_utf8_next(text, n, &i) < 0) {
+            put(wrap(at + (uint32_t)from), text + from, (uint32_t)(was - from));
+            put(wrap(at + (uint32_t)was), "?", 1);
+            from = i;
+        }
+    }
+    put(wrap(at + (uint32_t)from), text + from, (uint32_t)(n - from));
+}
+
 void moy_log_write(int level, uint32_t pid, const char *text, size_t n) {
     if (G.buf == NULL) {
         moy_log_reserve();
@@ -141,12 +156,11 @@ void moy_log_write(int level, uint32_t pid, const char *text, size_t n) {
             return;
         }
     }
-    if (n > MOY_LOG_TEXT_MAX) {
-        n = MOY_LOG_TEXT_MAX;
+    size_t most = MOY_LOG_TEXT_MAX < G.cap - HDR ? MOY_LOG_TEXT_MAX : G.cap - HDR;
+    if (n > most) {
+        n = moy_utf8_whole(text, most);
     }
-    if (n > G.cap - HDR) {
-        n = G.cap - HDR;
-    }
+    bool plain = moy_utf8_valid(text, n);       // looked at before the lock: nearly every text is
     moy_log_rec_t r;
     r.t_us = now_us();
     r.pid = pid == MOY_LOG_CURRENT ? G.current : pid;
@@ -161,8 +175,10 @@ void moy_log_write(int level, uint32_t pid, const char *text, size_t n) {
     r.seq = G.next++;
     uint32_t at = wrap(G.head + G.used);
     put(at, &r, HDR);
-    if (n) {
+    if (n && plain) {
         put(wrap(at + HDR), text, (uint32_t)n);
+    } else if (n) {
+        put_text(wrap(at + HDR), text, n);
     }
     G.used += need;
     UNLOCK();
@@ -177,7 +193,8 @@ void moy_log_say(int level, uint32_t pid, const char *fmt, ...) {
     if (k < 0) {
         return;
     }
-    moy_log_write(level, pid, buf, (size_t)k < sizeof(buf) ? (size_t)k : sizeof(buf) - 1u);
+    moy_log_write(level, pid, buf, (size_t)k < sizeof(buf) ? (size_t)k
+                                                           : moy_utf8_whole(buf, sizeof(buf) - 1u));
 }
 
 bool moy_log_read(moy_log_cursor_t *c, moy_log_rec_t *rec, char *text, size_t cap) {
