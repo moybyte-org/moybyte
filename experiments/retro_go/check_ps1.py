@@ -81,7 +81,7 @@ def compile_all(out_dir, cc, cxx, flags, sources, link):
         sys.exit("ps1_check did not compile")
     exe = os.path.join(out_dir, "ps1_check")
     wraps = [] if build.FLIPS else [WRAP]       # with ps1_script.c, ps1.c calls its run itself
-    if subprocess.call([cxx, "-o", exe, *objects, *wraps, "-Wl,--wrap=malloc"] + link):
+    if subprocess.call([cxx, "-o", exe, *objects, *wraps, "-Wl,--wrap=malloc,--wrap=calloc"] + link):
         sys.exit("ps1_check did not link")
     return exe
 
