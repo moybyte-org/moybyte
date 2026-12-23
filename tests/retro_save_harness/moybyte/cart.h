@@ -16,5 +16,9 @@ void moy_print(const char *s, int32_t len, int32_t x, int32_t y, int32_t c);
 // The module's end is the test's to call (harness_end), not this process's.
 int harness_atexit(void (*fn)(void));
 #define atexit harness_atexit
+// The writer's sleep, where the test ends its thread (harness_stop).
+#include <unistd.h>
+int harness_usleep(useconds_t us);
+#define usleep harness_usleep
 
 #endif

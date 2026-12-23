@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <pthread.h>
+
 #include "moybyte/cart.h"
 #include "moy_rg.h"
 
@@ -61,6 +63,25 @@ int harness_atexit(void (*fn)(void)) {
 void harness_end(void) {
     if (g_end != NULL) {
         g_end();
+    }
+}
+
+#undef usleep
+static volatile int g_stop;
+
+int harness_usleep(useconds_t us) {
+    if (g_stop == 1) {
+        g_stop = 2;
+        pthread_exit(NULL);
+    }
+    return usleep(us);
+}
+
+// The writer's thread ended, before what it reads goes.
+void harness_stop(void) {
+    g_stop = 1;
+    while (g_stop != 2) {
+        usleep(1000);
     }
 }
 

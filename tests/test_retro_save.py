@@ -15,6 +15,7 @@ import itertools
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -61,10 +62,12 @@ def library(tmp_path_factory):
         moy_play._files_lib()
     except ImportError as exc:
         pytest.skip(str(exc))
-    out = tmp_path_factory.mktemp("retro_save") / "save.so"
-    subprocess.run([cc] + CFLAGS + ["-I", HARNESS, "-I", PORT] + list(SOURCES)
-                   + ["-o", str(out), "-lpthread"], check=True)
-    return out
+    folder = tmp_path_factory.mktemp("retro_save")
+    # threaded.so is the module as a chip has it, its writer a thread.
+    for out, flags in (("save.so", CFLAGS), ("threaded.so", CFLAGS[:-1])):
+        subprocess.run([cc] + flags + ["-I", HARNESS, "-I", PORT] + list(SOURCES)
+                       + ["-o", str(folder / out), "-lpthread"], check=True)
+    return folder / "save.so"
 
 
 LOADS = itertools.count()
@@ -82,6 +85,7 @@ class Console:
         (self.cart / "manifest.json").write_text('{"writable": ["saves/"]}')
         self.saves = root / "apps" / "local.retro"
         self.refuse = 0                 # what the next writes answer, where not 0
+        self.short = None               # the most bytes a read of a save gives, where not None
         self.writes = []                # (path, bytes), each one that was kept
 
     def saved(self):
@@ -124,6 +128,8 @@ class Run:
             if length == 0:
                 return len(data)
             data = data[:length]
+            if con.short is not None and nm.startswith(b"saves/"):
+                data = data[:con.short]
             ctypes.memmove(dst, data, len(data))
             return len(data)
 
@@ -273,6 +279,51 @@ def test_an_interrupted_write_keeps_the_save_before_it(con):
     again.mem[0] = 2
     again.frames(CHECK + SETTLE)
     assert con.saved()[path] == good
+
+
+def test_a_save_that_does_not_read_is_never_written_over(con):
+    run = con.run(ROM)
+    run.mem[0] = 1
+    run.frames(CHECK + SETTLE)
+    before = con.saved()
+    for con.short in (0, 16):           # the storage fails at once, or part way
+        again = con.run(ROM)
+        assert again.loaded == 0 and bytes(again.mem) == bytes(64)
+        assert again.lib.moy_rg_save_said()
+        again.lib.moy_rg_save_draw()
+        assert again.said == ["Save not read: storage failed"]
+        again.mem[0] = 9
+        again.frames(CEILING * 2)
+        again.end()
+        assert con.saved() == before
+    con.short = None
+    assert con.run(ROM).mem[0] == 1
+
+
+def _until(what, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < end, "not within %s s" % seconds
+        time.sleep(0.01)
+
+
+def test_a_game_saved_and_then_paused_is_written(con):
+    """A paused game runs no frame, so no look of the emulator's: the
+    writer's thread looks while it stands, and writes once."""
+    con.library = con.library.with_name("threaded.so")
+    run = con.run(ROM)
+    time.sleep(1.5)                     # it stands with nothing changed
+    assert con.writes == []
+    run.mem[0] = 1
+    run.frames(1)
+    _until(lambda: con.writes)
+    assert con.writes[0][1] == bytes(run.mem)
+    time.sleep(1.5)
+    assert len(con.writes) == 1
+    con.refuse = -3                     # and a failure is tried again there
+    run.mem[0] = 2
+    _until(run.lib.moy_rg_save_said)
+    run.lib.harness_stop()
 
 
 def test_two_roms_of_one_file_name_keep_a_save_each(con):

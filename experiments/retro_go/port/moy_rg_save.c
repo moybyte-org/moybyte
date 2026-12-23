@@ -15,15 +15,18 @@
 // stood SETTLE looks unchanged, or CEILING looks after it was first seen
 // where it never rests; a write that failed is tried again every RETRY looks
 // and said on the screen. Nothing is written while the memory is what the
-// file holds. A native module writes what is unwritten once more as it ends
-// (atexit: the console's stop lets main return); a wasm module has no end to
-// hear of.
+// file holds, nor over a file that did not read whole. A native module writes
+// what is unwritten once more as it ends (atexit: the console's stop lets
+// main return); a wasm module has no end to hear of.
 //
 // THE WRITER. A native module's write is a thread's of its own, of a copy the
 // look took: the emulator goes on, and the console's frame too, whose task
 // the bytes do not pass through (native/moy_elf/moy_os.c, THE WRITE OFF THE
 // FRAME). One write is on its way at a time; a look that finds one leaves
-// its change for the next. A wasm module, one thread, writes where it looks.
+// its change for the next. While the emulator stands (a paused game, one
+// behind the desk) its thread looks in the emulator's place, so a game saved
+// and then paused is on the medium when the power goes. A wasm module, one
+// thread, writes where it looks.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,9 +41,6 @@
 static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&g_mutex)
 #define UNLOCK() pthread_mutex_unlock(&g_mutex)
-// Held empty, the writer's wait for a write: the SDK's mutex is a semaphore
-// any thread gives (step_pthread.c).
-static pthread_mutex_t g_wake = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_writer;
 #else
 #define LOCK() (void)0
@@ -59,6 +59,8 @@ static pthread_t g_writer;
 #define RETRY 20
 #define SAY_EVERY 6                     // failed writes between two notices
 #define NOTICE 300                      // the draws a notice stands for
+#define POLL_US 50000                   // the writer's wait between two looks for a job
+#define STANDS 10                       // the polls without a frame that are an emulator standing
 
 static struct {
     char path[PATH_MAX_ + 1];
@@ -67,11 +69,15 @@ static struct {
     uint8_t *whole;                     // the memory and its tail as one, a write's own copy
     uint32_t seen, kept;                // the memory as last looked at, and as the file holds it
     int writer;                         // whether the writer's thread is up
+    volatile uint32_t ran;              // the frames emulated
     uint32_t job, job_seen;             // the bytes of `whole` on their way to the file, and their look
     int frames, quiet, waited, retry, failed;
     int notice;
     int32_t why;
+    const char *what;                   // what a notice says the save is not
 } g;
+
+#define FNV 2166136261u
 
 static uint32_t fnv(uint32_t h, const void *p, size_t n) {
     const uint8_t *b = p;
@@ -91,7 +97,7 @@ static uint32_t rom_id(const char *rom) {
     static uint8_t block[BLOCK];
     int32_t n = (int32_t)strlen(rom);
     int32_t size = moy_read(rom, n, 0, NULL, 0);
-    uint32_t h = fnv(2166136261u, &size, sizeof size);
+    uint32_t h = fnv(FNV, &size, sizeof size);
     int whole = size <= SAMPLES * BLOCK;
     for (int i = 0; i < SAMPLES; i++) {
         int32_t at = whole ? i * BLOCK
@@ -161,7 +167,7 @@ static void find(const char *rom) {
 }
 
 static uint32_t look_at(void) {
-    return fnv(2166136261u, g.s.mem, g.s.cap);
+    return fnv(FNV, g.s.mem, g.s.cap);
 }
 
 // A write's answer: the file holds the memory as `seen` saw it, or a failure
@@ -174,15 +180,18 @@ static void wrote(int32_t r, uint32_t seen) {
     }
     fprintf(stderr, "save: %s not written (%d)\n", g.path, (int)r);
     g.why = r;
+    g.what = "kept";
     g.retry = RETRY;
     if (g.failed++ % SAY_EVERY == 0) {
         g.notice = NOTICE;
     }
 }
 
+enum { FRAME, STANDING, ENDING };       // who looks: the emulator, the writer in its place, the end
+
 // The memory as it stands to the file: the writer's where there is one and
 // the module is not ending, else here.
-static void put(int ending) {
+static void put(int from) {
     uint32_t n = g.size;
     if (n == 0 || g.job != 0) {
         return;                         // the core does not know its save's size yet, or a write is on its way
@@ -193,6 +202,9 @@ static void put(int ending) {
             g.s.fill();
         }
         memcpy(g.whole, g.s.mem, n);
+        if (from == STANDING && memcmp(g.whole, g.s.mem, n) != 0) {
+            return;                     // the emulator went on under the copy
+        }
         if (g.s.tail_n > 0) {
             memcpy(g.whole + n, g.s.tail, g.s.tail_n);
         }
@@ -200,39 +212,17 @@ static void put(int ending) {
         n += g.s.tail_n;
     }
 #ifndef __wasm__
-    if (g.writer && !ending) {
+    if (g.writer && from != ENDING) {
         g.job = n;
         g.job_seen = g.seen;
-        pthread_mutex_unlock(&g_wake);
         return;
     }
 #endif
     wrote(moy_write(g.path, (int32_t)strlen(g.path), data, (int32_t)n), g.seen);
 }
 
-#ifndef __wasm__
-static void *writer(void *arg) {
-    (void)arg;
-    for (;;) {
-        pthread_mutex_lock(&g_wake);
-        LOCK();
-        uint32_t n = g.job, seen = g.job_seen;
-        UNLOCK();
-        if (n == 0) {
-            continue;
-        }
-        int32_t r = moy_write(g.path, (int32_t)strlen(g.path), g.whole, (int32_t)n);
-        LOCK();
-        wrote(r, seen);
-        g.job = 0;
-        UNLOCK();
-    }
-    return NULL;
-}
-#endif
-
-// One look at the memory; `ending` writes what is unwritten without waiting.
-static void look(int ending) {
+// One look at the memory; ENDING writes what is unwritten without waiting.
+static void look(int from) {
     LOCK();
     if (g.s.mem != NULL) {
         uint32_t h = look_at();
@@ -240,19 +230,44 @@ static void look(int ending) {
         g.seen = h;
         if (g.seen == g.kept) {
             g.waited = 0;
-        } else if (ending) {
-            put(1);
+        } else if (from == ENDING) {
+            put(from);
         } else if (g.retry > 0) {
             g.retry--;
         } else if (g.quiet >= SETTLE || ++g.waited >= CEILING) {
             g.waited = 0;
-            put(0);
+            put(from);
         }
     }
     UNLOCK();
 }
 
 #ifndef __wasm__
+static void *writer(void *arg) {
+    (void)arg;
+    uint32_t ran = g.ran;
+    for (int still = 0;;) {
+        usleep(POLL_US);
+        still = g.ran == ran ? still + 1 : 0;
+        ran = g.ran;
+        if (still >= STANDS) {
+            still = 0;
+            look(STANDING);
+        }
+        LOCK();
+        uint32_t n = g.job, seen = g.job_seen;
+        UNLOCK();
+        if (n != 0) {
+            int32_t r = moy_write(g.path, (int32_t)strlen(g.path), g.whole, (int32_t)n);
+            LOCK();
+            wrote(r, seen);
+            g.job = 0;
+            UNLOCK();
+        }
+    }
+    return NULL;
+}
+
 // The module's end: a write on its way is waited for, a second and a half at
 // most of the two the console's stop gives, then what is unwritten goes.
 static void ending(void) {
@@ -265,7 +280,7 @@ static void ending(void) {
         }
         usleep(1000);
     }
-    look(1);
+    look(ENDING);
 }
 #endif
 
@@ -287,8 +302,20 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
     LOCK();
     find(rom);
     int32_t pn = (int32_t)strlen(g.path);
+    int32_t kept = moy_read(g.path, pn, 0, NULL, 0);
     int32_t got = moy_read(g.path, pn, 0, s->mem, (int32_t)s->cap);
     got = got > 0 ? got : 0;
+    if (got < kept && (uint32_t)got < s->cap) {
+        // The storage failed under the read: the game starts with none, and
+        // nothing of it goes over the file.
+        memset(s->mem, 0, (size_t)got);
+        UNLOCK();
+        free(whole);
+        g.why = -3;
+        g.what = "read";
+        g.notice = NOTICE;
+        return 0;
+    }
     if ((uint32_t)got == s->cap && s->tail_n > 0) {
         int32_t more = moy_read(g.path, pn, got, s->tail, (int32_t)s->tail_n);
         got += more > 0 ? more : 0;
@@ -304,7 +331,6 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
         asked = 1;
         atexit(ending);
         if (threaded && whole != NULL) {
-            pthread_mutex_lock(&g_wake);
             g.writer = pthread_create(&g_writer, NULL, writer, NULL) == 0;
         }
     }
@@ -319,9 +345,10 @@ void moy_rg_save_size(uint32_t n) {
 }
 
 void moy_rg_save_frame(void) {
+    g.ran++;
     if (g.s.mem != NULL && ++g.frames >= CHECK) {
         g.frames = 0;
-        look(0);
+        look(FRAME);
     }
 }
 
@@ -334,8 +361,9 @@ void moy_rg_save_draw(void) {
         return;
     }
     g.notice--;
-    const char *text = g.why == -2 ? "Save not kept: storage is full"
-                                   : "Save not kept: storage failed";
+    char text[48];
+    int n = snprintf(text, sizeof text, "Save not %s: storage %s", g.what,
+                     g.why == -2 ? "is full" : "failed");
     moy_rect(0, 226, 320, 14, 0);
-    moy_print(text, (int32_t)strlen(text), 4, 230, 8);
+    moy_print(text, n, 4, 230, 8);
 }
