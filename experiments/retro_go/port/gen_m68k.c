@@ -28,12 +28,14 @@ static Clown68000_State *g_cpu;         // the console's 68000: the first one re
 static cc_u32f g_before;                // this call's cycles before the slice that runs
 static cc_bool g_end;                   // the bus ended the call
 static int g_level, g_raised;
+unsigned int g_gen_touched;              // gen_m68kconf.h
 
 static const ClownMDEmu *emu_of(void) {
     return ((const CPUCallbackUserData *)g_bus->user_data)->clownmdemu;
 }
 
 static cc_u16f bus_read(unsigned int address, cc_bool high, cc_bool low) {
+    g_gen_touched++;
     cc_u16f word = g_bus->read_callback(g_bus->user_data, (address >> 1) & 0x7FFFFF, high, low,
                                         g_before + (cc_u32f)m68k_cycles_run(), &g_end);
     gen_bus_map(emu_of());
@@ -44,6 +46,7 @@ static cc_u16f bus_read(unsigned int address, cc_bool high, cc_bool low) {
 }
 
 static void bus_write(unsigned int address, cc_bool high, cc_bool low, cc_u16f word) {
+    g_gen_touched++;
     g_bus->write_callback(g_bus->user_data, (address >> 1) & 0x7FFFFF, high, low,
                           g_before + (cc_u32f)m68k_cycles_run(), &g_end, word);
     gen_bus_map(emu_of());
@@ -107,6 +110,7 @@ void m68k_write_memory_8(unsigned int address, unsigned int value) {
     cc_u16l *word = direct_ram(address);
     value &= 0xFFu;
     if (word != NULL) {
+        g_gen_touched++;
         *word = (cc_u16l)(odd ? (*word & 0xFF00u) | value : (*word & 0xFFu) | value << 8);
         return;
     }
@@ -116,6 +120,7 @@ void m68k_write_memory_8(unsigned int address, unsigned int value) {
 void m68k_write_memory_16(unsigned int address, unsigned int value) {
     cc_u16l *word = direct_ram(address);
     if (word != NULL) {
+        g_gen_touched++;
         *word = (cc_u16l)value;
         return;
     }
@@ -129,12 +134,35 @@ void m68k_write_memory_32(unsigned int address, unsigned int value) {
 
 gen_bus_t g_gen_bus;
 
+const unsigned short *g_gen_code;       // the window code runs in, and where it is
+unsigned int g_gen_code_at, g_gen_code_bytes;
+
+// A word of code outside the window: the window moves to it, where it has one.
+unsigned int gen_fetch(unsigned int address) {
+    const cc_u16l *word = direct(address);
+    if (word == NULL) {
+        return bus_read(address, cc_true, cc_true) & 0xFFFFu;
+    }
+    if (address < 0x400000u) {
+        unsigned int w = address / GEN_WINDOW;
+        g_gen_code_at = w * GEN_WINDOW;
+        g_gen_code_bytes = g_gen_bus.bytes[w];
+        g_gen_code = g_gen_bus.words[w];
+    } else {
+        g_gen_code_at = address & 0xFF0000u;
+        g_gen_code_bytes = 0x10000;
+        g_gen_code = g_gen_bus.ram;
+    }
+    return *word;
+}
+
 void gen_bus_remap(const ClownMDEmu *emu) {
     cc_u32f rom = emu->cartridge_buffer_length * 2;
     memcpy(g_gen_bus.banks, emu->state.cartridge_bankswitch, sizeof g_gen_bus.banks);
     g_gen_bus.save = emu->state.external_ram.mapped_in;
     g_gen_bus.in = emu->state.cartridge_inserted;
     g_gen_bus.ram = (cc_u16l *)emu->state.m68k.ram;
+    g_gen_code_bytes = 0;
     for (unsigned int w = 0; w < 8; w++) {
         cc_u32f from = g_gen_bus.banks[w] * (cc_u32f)GEN_WINDOW;
         cc_bool ours = g_gen_bus.in && from < rom && !(w >= 4 && g_gen_bus.save);

@@ -28,12 +28,21 @@ int gen_prof(int part);                 // gen.c
 #else
 #define gen_prof(part) (part)
 #endif
+// What it writes through the 68000's bus the 68000 has to know of: a loop of
+// its may be waiting for it (gen_m68kconf.h).
+#include "bus-main-m68k.h"
+extern unsigned int g_gen_touched;
+static void gen_z80_bus_write(const void *user, cc_u32f address_word, cc_bool high, cc_bool low,
+                              cc_bool *terminate_early, cc_u16f value, CycleMegaDrive target) {
+    g_gen_touched++;
+    M68kWriteCallbackWithCycle(user, address_word, high, low, terminate_early, value, target);
+}
+#define M68kWriteCallbackWithCycle gen_z80_bus_write
 #ifndef GEN_PLAIN_Z80
 // It is MAME's (gen_z80.cpp) in the core's own place, behind the calls the
 // core makes of that one. Its reads of the cartridge, through the 68000's
 // bus, take the direct path (gen_bus.h) where there is one, as the bus's own
 // would leave things.
-#include "bus-main-m68k.h"
 #include "gen_bus.h"
 #include "gen_z80.h"
 static cc_u16f gen_z80_bus_read(const void *user, cc_u32f address_word, cc_bool high, cc_bool low,
@@ -117,6 +126,7 @@ void gen_z80_sync(ClownMDEmu *clownmdemu, SyncCPUState *sync, cc_u32f target_cyc
 #include "bus-z80.c"
 #endif
 #undef SyncCPUCommon
+#undef M68kWriteCallbackWithCycle
 
 #include "bus-main-m68k.c"
 #include "clownmdemu.c"

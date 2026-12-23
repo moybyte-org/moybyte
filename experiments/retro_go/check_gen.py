@@ -26,7 +26,8 @@ under the code that switches them and under the Z80's window; reads past the
 cartridge's end; maps save RAM over the cartridge, writes it, and maps it out
 and in again; takes the Z80's bus and gives it back; starts a DMA, from work
 RAM just written and from a bank just switched, which stops the 68000 while it
-runs; and plays the FM chip a note, reads its timer, and resets it. Each leaves what it read in work RAM, and the plain core's
+runs; and plays the FM chip a note, reads its timer, and resets it. Another
+mostly waits (waits()), which is where the 68000's fast way skips. Each leaves what it read in work RAM, and the plain core's
 answers are held to what the console does, so a test that stopped testing
 fails too.
 
@@ -255,6 +256,123 @@ def cartridge(banks=BANKS):
         go.put(0x4E75)
         put(at + SWITCH, go.words)
     return bytes(rom[:-CUT]), p.names
+
+
+# The waits' work RAM: the byte the Z80 counts, the ones the two interrupts
+# count, what a loop turns over, where the beam was as each wait ended, and code run from there.
+BY_Z80, BY_VINT, BY_HINT, COUNT, ENDED, RAM_CODE = 0xFF9000, 0xFF9010, 0xFF9020, 0xFF9030, 0xFFA000, 0xFFB000
+
+
+def waits():
+    """(a cartridge whose 68000 mostly waits, its results' names): in loops of
+    a few instructions, and one longer than a slice, on a byte the Z80 changes
+    through its window or one of the two interrupts does; on the beam and the
+    video chip's status, which the bus answers; on the Z80's bus; in delays on
+    themselves and round others; from the cartridge and from work RAM; and
+    over DMAs. Some leave how many turns they took, in work RAM or in the
+    video chip's place. As each ends it notes the beam's place, so one that ends a turn
+    early or late leaves another memory."""
+    p = Program(0x400)
+    p.put(0x46FC, 0x2700)
+    # Display and both interrupts on, one of them every 24 lines.
+    for v in (0x8014, 0x8174, 0x8230, 0x8407, 0x8578, 0x8700, 0x8A17, 0x8B00, 0x8C81, 0x8D3F, 0x8F02, 0x9001):
+        p.word(v, VDP_CTRL)
+    for at in (BY_Z80, BY_VINT, BY_HINT):
+        p.word(0, at)
+    p.long(0x40000000, VDP_CTRL)                    # every word of video memory its own
+    p.put(0x303C, 0x7FFF, 0x33C0, VDP_DATA >> 16, VDP_DATA & 0xFFFF, 0x51C8, 0xFFF8)
+    p.word(0x0100, Z80_RESET)
+    p.z80_bus(True)
+    to = 0x80 | BY_Z80 >> 8 & 0x7F                  # in a window on the RAM's upper half
+    z80 = [0xF3, 0x3E, 0x01]                        # di; ld a,1
+    z80 += [0x32, 0x00, 0x60] * 9                   # ld ($6000),a: every bit of the window's place
+    loop = len(z80)
+    z80 += [0x79, 0x32, BY_Z80 & 0xFF, to, 0x0C, 0x41, 0x10, 0xFE, 0x10, 0xFE,     # ld a,c; ld (nn),a; inc c; ld b,c;
+            0xC3, loop & 0xFF, loop >> 8]           # djnz itself, twice; jp loop
+    for i, b in enumerate(z80):
+        p.byte(b, Z80_RAM + i)
+    p.word(0, Z80_RESET)
+    p.wait(50)
+    p.z80_bus(False)
+    p.word(0x0100, Z80_RESET)
+
+    def ended():                                    # move.w (HV).l,(a0)+
+        p.put(0x30F9, HV >> 16, HV & 0xFFFF)
+
+    def changes(at, op):
+        """Waits for the byte at `at` to change, in the loop `op` names."""
+        high, low = at >> 16, at & 0xFFFF
+        p.put(0x1239, high, low)                    # move.b (at).l,d1
+        if op == "cmp":                             # cmp.b (at).l,d1; beq back
+            p.put(0xB239, high, low, 0x67F8)
+        elif op == "word":                          # the same, the branch a word
+            p.put(0xB239, high, low, 0x6700, 0xFFF8)
+        elif op == "long":                          # and 70 nops, so a turn is longer than a slice
+            p.put(*[0x4E71] * 70, 0xB239, high, low, 0x6700, -(2 * 70 + 8) & 0xFFFF)
+        else:                                       # move.b (at).l,d2; andi.b #255,d2; cmp.b d1,d2; beq back
+            p.put(0x1439, high, low, 0x0202, 0x00FF, 0xB401, 0x67F2)
+        ended()
+
+    ram = [0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF, 0x67F8, 0x4E75]     # tst.b (BY_VINT).l; beq back; rts
+    for i, w in enumerate(ram):
+        p.word(w, RAM_CODE + 2 * i)
+    p.put(0x46FC, 0x2300)                           # both interrupts taken
+    again = p.pc()
+    p.put(0x41F9, ENDED >> 16, ENDED & 0xFFFF)      # lea (ENDED).l,a0
+    for op in ("cmp", "word", "long", "three"):
+        for at in (BY_Z80, BY_HINT, BY_Z80, BY_VINT):
+            changes(at, op)
+    p.byte(0, BY_VINT)
+    p.call(RAM_CODE)
+    ended()
+    for count in (1, 2, 7, 40, 900, 5000):          # a delay, over interrupts too
+        p.wait(count)
+        ended()
+    p.put(0x303C, 700, 0x4E71, 0x4E71, 0x51C8, 0xFFFA)      # one round two nops
+    ended()
+    p.put(0x3639, HV >> 16, HV & 0xFFFF, 0x0C43, 0x6000, 0x65F4)    # move.w (HV).l,d3; cmpi.w #$6000,d3; bcs back
+    ended()
+    p.put(0x46FC, 0x2700)                           # with no interrupt, for the frame's end by the chip's status:
+    p.put(0x3639, VDP_CTRL >> 16, VDP_CTRL & 0xFFFF, 0x0243, 0x0008, 0x67F4)    # move.w; andi.w #8,d3; beq back
+    ended()
+    p.put(0x46FC, 0x2300)
+    # Until the frame's interrupt, with nothing to tell the turns apart but
+    # what each turns over in RAM, or where the video chip reads next.
+    p.long(0x00000000, VDP_CTRL)
+    for op, at in ((0x4639, COUNT), (0x4679, COUNT + 2), (0x4A79, VDP_DATA)):
+        p.byte(0, BY_VINT)                          # not.b, not.w or tst.w; tst.b (BY_VINT).l; beq back
+        p.put(op, at >> 16, at & 0xFFFF, 0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF, 0x67F2)
+        p.put(0x30F9, at >> 16, at & 0xFFFF)        # move.w (at).l,(a0)+
+    p.z80_bus(True)
+    ended()
+    p.wait(300)
+    p.z80_bus(False)
+    changes(BY_Z80, "cmp")
+    p.word(0x8154, VDP_CTRL)
+    p.dma(0xFF8000, 0x800, 0x2000)
+    changes(BY_HINT, "cmp")
+    p.word(0x8174, VDP_CTRL)
+    changes(BY_Z80, "three")
+    ended()
+    p.put(0x6000, again - (p.pc() + 2) & 0xFFFF)    # bra again
+    count = {}
+    for at in (BY_VINT, BY_HINT):                   # addq.b #1,(at).l; rte
+        count[at] = p.pc()
+        p.put(0x5239, at >> 16, at & 0xFFFF, 0x4E73)
+    fault = p.pc()
+    p.word(0xDEAD, RESULTS)
+    p.put(0x60FE)
+
+    rom = bytearray(BANK)
+    vectors = [0x00FFFE00, 0x400] + [fault] * 62
+    vectors[28], vectors[30] = count[BY_HINT], count[BY_VINT]
+    for i, v in enumerate(vectors):
+        rom[4 * i:4 * i + 4] = v.to_bytes(4, "big")
+    rom[0x100:0x110] = b"SEGA MEGA DRIVE "
+    rom[0x1F0] = ord("U")
+    for i, w in enumerate(p.words):
+        rom[0x400 + 2 * i:0x402 + 2 * i] = w.to_bytes(2, "big")
+    return bytes(rom), p.names
 
 
 # The second cartridge's program plays a list of words in pairs, a kind and a
@@ -513,6 +631,14 @@ def main():
                 if bad:
                     sys.exit("the written cartridge's own answers are not the console's: " + "; ".join(bad))
                 print("the written cartridge: %d answers, each the console's" % len(names))
+        rom, names = waits()
+        path = os.path.join(tmp, "waits.md")
+        with open(path, "wb") as f:
+            f.write(rom)
+        lines, _had = play(path, 900, [], len(names))
+        if len({ln.split()[1] for ln in lines if ln[0].isdigit()}) < 900 or any(
+                ln.split()[2] == "dead" for ln in lines if ln.startswith("ram ")):
+            sys.exit("the waits' cartridge does not get round its waits")
         play(DRAGON, args.updates, args.press or PRESSES)
         play(DRAGON, args.updates // 3, ["130-140:run", "166-172:run", "200-400:right"], frames=3)
 

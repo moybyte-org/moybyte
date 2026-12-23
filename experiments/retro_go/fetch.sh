@@ -14,6 +14,18 @@ changed() {     # the tree, what changed it
         printf '\n/* Changed for Moybyte by %s, December 2026. */\n' "$2" >> "$1/$f"
     done
 }
+# A tree is fetched once, so one made with another patch than today's would
+# build what nobody means: it is said, and the tree left to whoever edits it.
+patched() {     # the tree, its patch
+    sum=$(sha256sum < "$2")
+    if [ -d "$1" ] && [ "$(cat "$1/.git/patched" 2>/dev/null)" != "$sum" ]; then
+        echo "fetch.sh: $1 was made with another $2: delete it and run this again" >&2
+        exit 1
+    fi
+}
+made() {
+    sha256sum < "$2" > "$1/.git/patched"
+}
 PIN=4ced120669750ca7228fd0414211430c1d923166
 if [ ! -d .src ]; then
     git init -q .src
@@ -90,6 +102,7 @@ fi
 # which the core reads only with a Mega CD, and the cart plays none.
 # clownmdemu.patch changes nothing until its two defines are set (build.py).
 CLOWN_PIN=f6af78d392f0068f4fb5ac066a7df0c1fb081e48
+patched .clownmdemu clownmdemu.patch
 if [ ! -d .clownmdemu ]; then
     git init -q .clownmdemu
     git -C .clownmdemu fetch -q --depth 1 https://github.com/Clownacy/clownmdemu-core.git "$CLOWN_PIN"
@@ -99,17 +112,21 @@ if [ ! -d .clownmdemu ]; then
     changed .clownmdemu clownmdemu.patch
     printf '0\n\n/* Changed for Moybyte by fetch.sh, December 2026. */\n' \
         > .clownmdemu/source/mega-cd-boot-rom.c
+    made .clownmdemu clownmdemu.patch
 fi
 # Musashi, Karl Stenerud's 68000 (MIT), the Mega Drive module's CPU
-# (port/gen_m68k.c), with musashi.patch applied. Its FPU and MMU go with the
+# (port/gen_m68k.c), with musashi.patch applied, whose quicker ways change
+# nothing until gen_m68kconf.h sets their defines. Its FPU and MMU go with the
 # SoftFloat they are made of, whose terms are its own: a 68000 has neither.
 MUSASHI_PIN=313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd
+patched .musashi musashi.patch
 if [ ! -d .musashi ]; then
     git init -q .musashi
     git -C .musashi fetch -q --depth 1 https://github.com/kstenerud/Musashi.git "$MUSASHI_PIN"
     git -C .musashi checkout -q FETCH_HEAD
     git -C .musashi apply ../musashi.patch
     changed .musashi musashi.patch
+    made .musashi musashi.patch
 fi
 rm -rf .musashi/softfloat .musashi/m68kfpu.c .musashi/m68kmmu.h
 mkdir -p roms
