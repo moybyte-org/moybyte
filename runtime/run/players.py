@@ -343,7 +343,7 @@ T_LOBBY, T_INVITE = 9, 10
 LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
 LOBBY_NONE, LOBBY_HOST, LOBBY_GUEST = 0, 1, 2
 ACT_NONE, ACT_LAUNCH, ACT_LOBBY, ACT_END = 0, 1, 2, 3
-BYE_LEFT, BYE_NO_START = 0, 1          # moy_match.h's MOY_MATCH_BYE_*: what a BYE says
+BYE_LEFT, BYE_NO_START, BYE_STOPPED = 0, 1, 2   # moy_match.h's MOY_MATCH_BYE_*
 # A process's port (moy_match.h, PORTS): the sender rule it opens with, and
 # what the port calls answer where they fail.
 FROM_ANY, FROM_MATCH = 0, 1

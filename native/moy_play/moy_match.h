@@ -784,6 +784,7 @@ void moy_match_end(moy_match_t *m);
 // the BYE names, which a console that does not know it reads as a leave.
 #define MOY_MATCH_BYE_LEFT 0            // the console left: no byte
 #define MOY_MATCH_BYE_NO_START 1        // its cart did not load at the match's start
+#define MOY_MATCH_BYE_STOPPED 2         // its cart raised, or the runaway watch ended it
 void moy_match_end_why(moy_match_t *m, uint8_t why);
 // One frame to every console in range: false when the link is down or the
 // radio refused it.

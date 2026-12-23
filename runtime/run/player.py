@@ -56,7 +56,8 @@ import chrome_ops as _ch
 
 # #65 Phase 2: the lockstep frame's local-input packer. The BUTTON ORDER comes
 # from cart_api (its one author) and is handed to the session.
-from players import mask_of as _netplay_mask, world_text as _world_text
+from players import (BYE_STOPPED as _BYE_STOPPED, mask_of as _netplay_mask,
+                     world_text as _world_text)
 from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
 import os_log as _os_log
@@ -2616,6 +2617,9 @@ class Player(PlayerDiag):
         # now, so this is its last chance to persist. Guarded: the panel must
         # paint even if SD is gone.
         self._pmem_flush()
+        if self.netplay is not None:    # nothing here ticks the match: the peer is told
+            self.netplay = None
+            ws.link.end_match(ws, _BYE_STOPPED)
         ws.reset_canvas_state()
 
     def _pmem_flush(self):

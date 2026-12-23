@@ -308,3 +308,40 @@ def test_a_stuck_compiled_run_paints_its_stop_card_on_the_next_frame(tmp_path, w
     assert ws.frame_state.dirty, "the frame that opened the stop card owes the next one"
     ws.frame(1 / 30)
     assert painted, "the next frame paints the stop card"
+
+
+def test_a_stuck_guest_leaves_the_match_and_the_host_is_told(tmp_path, monkeypatch, watch):
+    """The guest's compiled cart loops without an import call in a match: its
+    console shows its own stuck panel and leaves, and the host's End card says
+    the game stopped there, where it waited and then said "Lost"."""
+    from runtime import moy_wasm, wasm_binding
+    from tests import test_elf_seats as pair
+    if not moy_wasm.available():
+        pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
+    plays = SPIN.replace(CALL, "").replace("(i32.const 2)", "(i32.const 1000000)")
+    dirs = {}
+    for name, src in (("good.moy", plays), ("bad.moy", SPIN.replace(CALL, ""))):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "manifest.json").write_text(
+            '{"format": "moy-1", "id": "elf.seats", "title": "Seats Native", "runtime": "wasm", '
+            '"main": "main.wasm", "memory": 1, "players": [1, 2]}')
+        (d / "main.wasm").write_bytes(wat.assemble(src))
+        dirs[name] = str(d)
+    real, left = pair._install, ["good.moy", "bad.moy"]
+    monkeypatch.setattr(pair, "_install",
+                        lambda ws, _src, *a: real(ws, dirs[left.pop(0)], *a))
+    clock, (a, b) = pair._match(tmp_path, monkeypatch, {"elf_seats": None}, (None, None),
+                                {"moybyte": {"permissions": ["multiplayer"]}})
+    said = []
+    a.link._on_end = lambda ws, title, why: said.append(why)
+    for _ in range(60):
+        clock.advance(17)
+        for ws in (a, b):
+            ws.input.begin_frame()
+            ws.link.poll(ws)
+            ws.frame(0.017)
+    assert "stuck: one frame ran over 1 s" in b.run.player.cart_error
+    assert b.netplay is None and b.run.player.netplay is None and b.link.session is None
+    assert said == ["n1's game stopped"], said
+    assert a.netplay is None and a.run.player.cart_error is None

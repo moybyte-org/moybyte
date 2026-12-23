@@ -2095,9 +2095,11 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
             // A BYE names its session (a sender older than that sends none).
             if (from_partner(m, mac) && (n < 3 || msg[2] == m->s.session)) {
                 char why[48];
+                uint8_t bye = n > 3 ? msg[3] : MOY_MATCH_BYE_LEFT;
                 snprintf(why, sizeof(why),
-                         n > 3 && msg[3] == MOY_MATCH_BYE_NO_START ? "%s couldn't start the game"
-                                                                   : "%s left the game",
+                         bye == MOY_MATCH_BYE_NO_START  ? "%s couldn't start the game"
+                         : bye == MOY_MATCH_BYE_STOPPED ? "%s's game stopped"
+                                                        : "%s left the game",
                          partner_name(m));
                 end_match_card(m, why);
             }
