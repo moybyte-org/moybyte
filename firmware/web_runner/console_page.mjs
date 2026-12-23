@@ -44,8 +44,9 @@ def ls(*dirs):
 `;
 
 // One page load: {mp, posted, send, py, settle, close}. `still` is what must
-// stop changing for the store to have settled.
-export async function load(still) {
+// stop changing for the store to have settled, `more` what else the page says
+// as it starts (its `auth`).
+export async function load(still, more = {}) {
     loads++;
     const posted = [];
     let onmsg = null;
@@ -57,7 +58,7 @@ export async function load(still) {
     await import(DIST + "worker.js?load=" + loads);
     const send = (data) => onmsg({ data });
     await send({ t: "init", search: "?desktop=1",
-                 assets: { "micropython.mjs": door(loads), "moy_store.mjs": DIST + "moy_store.mjs" } });
+                 assets: { "micropython.mjs": door(loads), "moy_store.mjs": DIST + "moy_store.mjs" }, ...more });
     const err = posted.filter((m) => m.t === "error");
     if (err.length) { console.log("FAIL boot " + JSON.stringify(err)); process.exit(1); }
     const mp = globalThis.__vm;
