@@ -25,6 +25,7 @@
 //   open(run)                    the row's check that its runtime is open
 //   frame(run, ticks, dt, render, x, y, touch) -> QUIT | VIEW
 //   end(run[, why]), info([run]), current(), runs(), mute(run, on), stack()
+//   ticking(pid)                 Python run `pid` ticks: the crash record's
 //   watch(ms)                    the runaway watch's budget for the next
 //                                launch, 0 its slots' rule (a test's lever)
 //   QUIT, VIEW (a frame's bits); END_QUIT, END_CRASH (an end's why)
@@ -526,6 +527,12 @@ static mp_obj_t mod_watch(mp_obj_t ms) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_watch_obj, mod_watch);
 
+static mp_obj_t mod_ticking(mp_obj_t pid) {
+    moy_play_ticking((uint32_t)mp_obj_get_int(pid));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_ticking_obj, mod_ticking);
+
 // lockstep(run) -> 1 the frame simulates, 0 it stalls or waits, None: no
 // match (moy_play_lockstep).
 static mp_obj_t mod_lockstep(mp_obj_t run_obj) {
@@ -886,6 +893,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_END_SERIAL), MP_ROM_INT(MOY_PLAY_END_SERIAL) },
     { MP_ROM_QSTR(MP_QSTR_stack), MP_ROM_PTR(&mod_stack_obj) },
     { MP_ROM_QSTR(MP_QSTR_watch), MP_ROM_PTR(&mod_watch_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ticking), MP_ROM_PTR(&mod_ticking_obj) },
     { MP_ROM_QSTR(MP_QSTR_QUIT), MP_ROM_INT(MOY_PLAY_QUIT) },
     { MP_ROM_QSTR(MP_QSTR_HOME), MP_ROM_INT(MOY_PLAY_HOME) },
     { MP_ROM_QSTR(MP_QSTR_UNSIGNED), MP_ROM_INT(MOY_PLAY_UNSIGNED) },

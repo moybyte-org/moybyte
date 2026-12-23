@@ -2328,6 +2328,8 @@ class Player(PlayerDiag):
             # The cart's code prints and measures in petme128, whatever the
             # theme names (docs/theme_and_shell_2026-11.md §3.7).
             _was = _cart_text(self._boundary)
+            if self.lua is None:
+                _moy_play.ticking(self.pid)     # the crash record names this run
             try:
                 # A RESPONSIVE app cart follows its surface (#181): a window
                 # resize, a font-scale change or a mode switch re-runs `_layout`

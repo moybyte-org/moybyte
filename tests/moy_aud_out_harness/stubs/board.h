@@ -29,6 +29,7 @@ static inline SemaphoreHandle_t xSemaphoreCreateMutex(void) { return malloc(1); 
 static inline BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t) { (void)s; (void)t; return pdTRUE; }
 static inline void xSemaphoreGive(SemaphoreHandle_t s) { (void)s; }
 static inline void vTaskDelete(TaskHandle_t t) { (void)t; }
+static inline void moy_task_delete(int id, TaskHandle_t t) { (void)id; (void)t; }
 
 // -- GPIO
 typedef int gpio_num_t;

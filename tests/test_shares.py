@@ -3,6 +3,7 @@ line, the fit check a taker of each row asks, and the kill threshold the rows
 derive, on the host's build of the C (runtime/host/moy_play.py) standing in
 for each board's line."""
 
+import itertools
 import pytest
 
 from runtime import moy_play as mp
@@ -169,6 +170,39 @@ def test_a_start_fits_while_it_leaves_the_floor_and_not_one_byte_past(board, nam
     assert not mp.sram_fit(r, floor + need - 1)
     assert not mp.sram_fit(r, floor - 1)
     assert not mp.sram_fit(r, 0)
+
+
+# DMA-capable internal bytes measured on glass (moy_kernel.sram_dip, 2026-12-23,
+# the T-Deck, the S3 with the least of them): free at the idle desk, and what
+# each start took of them.
+DESK, TAKES = 115795, {"radio": 38748, "ble": 49544, "audio": 7964, "svcs": 356}
+
+
+@pytest.mark.parametrize("name", ("tdeck", "cores3"))
+@pytest.mark.parametrize("order", sorted(itertools.permutations(TAKES)))
+def test_every_start_fits_whatever_the_order(board, name, order):
+    """Both radios, music and an app's service together, from any of them
+    first to any of them last: a refusal that turned on the order was the
+    fault (Bluetooth first refused Wi-Fi, both radios refused music)."""
+    board(name)
+    free = DESK
+    for what in order:
+        if what != "ble":                       # Bluetooth's start has no row
+            assert mp.sram_fit(SRAM_ROWS[what], free), (what, free, order)
+        free -= TAKES[what]
+    assert free >= mp.sram()[0], free           # the floor, still there
+    # Music again, the speaker running: its row is taken, so it takes nothing.
+    assert mp.sram_fit(mp.SRAM_AUDIO, mp.sram_spent(mp.SRAM_AUDIO, free))
+
+
+def test_a_start_over_its_own_row_still_leaves_the_floor(board):
+    board("cores3")
+    floor, need = mp.sram()[0], mp.sram()[1 + mp.SRAM_AUDIO]
+    fits = lambda free: mp.sram_fit(mp.SRAM_AUDIO, mp.sram_spent(mp.SRAM_AUDIO, free))
+    assert fits(floor) and not fits(floor - 1) and not mp.sram_fit(mp.SRAM_AUDIO, floor)
+    assert need
+    board("guition_s3")                         # no speaker: nothing to add back
+    assert mp.sram_spent(mp.SRAM_AUDIO, 5) == 5
 
 
 def test_a_lua_run_that_may_start_the_radio_leaves_the_radio_its_start():

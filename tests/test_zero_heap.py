@@ -52,7 +52,7 @@ C3_FREE = zero_glass.IDLE_PY_FREE
 KEPT = 1536
 TORN = 2 * zero_host.GC_STEP
 ROUNDS = 6
-HOLD_MS = 200                       # zero_wifi.NETS_HOLD_MS here
+HANG_S = 180                        # an answer later than this is a hang, on any machine
 BLOCK = 16                          # a 32-bit heap's block
 PASSWORD = "twin-bench-1"
 
@@ -217,7 +217,6 @@ class Twin:
         conf = tmp_path / "twin.json"
         conf.write_text(json.dumps({
             "port": self.port, "keys": TEST_KEYS, "free": free, "step": step,
-            "hold_ms": HOLD_MS,
             "password": PASSWORD, "shelf": self.shelf,
             "manifest": base + "/release/ota.json"}))
         self.store = tmp_path / "moy"
@@ -228,13 +227,13 @@ class Twin:
              str(ROOT / "device"), str(conf)],
             cwd=str(tmp_path), stdin=subprocess.PIPE, stdout=self.logf,
             stderr=subprocess.STDOUT)
-        self.wait("READY", timeout=60)
+        self.wait("READY")
 
     def log(self):
         return self.logpath.read_text(errors="replace")
 
-    def wait(self, line, timeout=20.0):
-        end = time.monotonic() + timeout
+    def wait(self, line):
+        end = time.monotonic() + HANG_S
         while True:
             text = self.log()
             if any(ln.strip() == line for ln in text.splitlines()):
@@ -243,7 +242,7 @@ class Twin:
             time.sleep(0.02)
 
     def send(self, method, target, body=b""):
-        with socket.create_connection(("127.0.0.1", self.port), timeout=20) as c:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=HANG_S) as c:
             c.sendall(("%s %s HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n"
                        % (method, target, len(body))).encode() + body)
             data = b""
@@ -271,8 +270,8 @@ class Twin:
         self.web.server_close()
 
 
-def _until(page, path, done, timeout=30.0):
-    end = time.monotonic() + timeout
+def _until(page, path, done):
+    end = time.monotonic() + HANG_S
     while True:
         st, doc = page.json("GET", path)
         assert st == 200, doc
@@ -329,6 +328,7 @@ def _round(page, twin, k):
     assert not (twin.store / "carts" / "target.moy").exists()
     # the Wi-Fi panel's scan
     _ask(page, "/wifi", {"action": "scan"})
+    time.sleep(0.4)
     wifi = _until(page, "/wifi", lambda d: not d["scanning"])
     assert len(wifi["nets"]) == 12 and wifi["signal"] is None
     # an update check
@@ -352,7 +352,6 @@ def _session(tmp_path, rounds, **kw):
             out[0][0], out[0][2])
         for k in range(rounds):
             _round(page, twin, k)
-            time.sleep(2 * HOLD_MS / 1000)           # the panel closed
             out.append(twin.heap("round%d" % k))
         assert "MemoryError" not in twin.log(), twin.log()[-3000:]
         return out

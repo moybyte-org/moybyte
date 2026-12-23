@@ -50,9 +50,18 @@ static const struct retro_core_option_v2_definition *g_options;
 
 // -- the core's memory: zeroed blocks of the heap ------------------------------
 
+// The core asks for its RAM at the PlayStation's own address first, and lets
+// go of what it was given anywhere else to ask again: no such address is a
+// module's, and a console keeps what a running game unmaps until it ends
+// (native/moy_elf/moy_os.c's u_free), so that first ask is given nothing.
+#define RAM_AT 0x80000000ul
+
 static void *map(unsigned long addr, size_t size, enum psxMapTag tag, int *can_retry_addr) {
-    (void)addr, (void)tag;
+    (void)tag;
     *can_retry_addr = 0;
+    if (addr == RAM_AT) {
+        return (void *)-1;
+    }
     void *p = calloc(1, size);
     return p != NULL ? p : (void *)-1;
 }
@@ -78,6 +87,7 @@ void *rv32rec_exec_alloc(size_t size) {
     g_code_len = size + 256u;
     void *m = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (m == MAP_FAILED) {
+        moy_rg_room_short(g_code_len);
         return NULL;
     }
     g_code_map = m;
@@ -701,8 +711,14 @@ uint32_t moy_rg_state(void) {
                       retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
 }
 
+static void start_in_room(void) {
+    if (!moy_rg_start(start)) {
+        g_ready = 0;
+    }
+}
+
 void init(void) {
-    core_call(start);
+    core_call(start_in_room);
 }
 
 static int g_due;                       // the frames this update runs
@@ -754,6 +770,9 @@ void update(float dt) {
 }
 
 void draw(void) {
+    if (moy_rg_room_draw()) {
+        return;
+    }
     if (!g_ready) {
         moy_cls(0);
         moy_print("This disc did not load.", 23, 4, 4, 8);

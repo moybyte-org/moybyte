@@ -37,6 +37,7 @@ class moy_media_status_t(_c.Structure):
         ("feed_at", _c.c_uint32),
         ("sram", _c.c_uint32),
         ("dec_us", _c.c_uint32),
+        ("tries", _c.c_int),
     ]
 
 
