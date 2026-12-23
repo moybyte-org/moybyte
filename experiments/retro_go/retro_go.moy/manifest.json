@@ -16,7 +16,7 @@
   "writable": [
     "saves/"
   ],
-  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0; this port's source and patch: SOURCE.txt.",
+  "description": "Game Boy, Game Boy Color, NES, Super Nintendo, Master System, Game Gear, PC Engine, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp), Supafaust (github.com/libretro/supafaust) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-2.0 and GPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
     "native": [
@@ -32,6 +32,7 @@
       "application/x-gameboy-rom",
       "application/x-gameboy-color-rom",
       "application/x-nes-rom",
+      "application/x-snes-rom",
       "application/x-sms-rom",
       "application/x-gamegear-rom",
       "application/x-pc-engine-rom",
@@ -111,6 +112,16 @@
           "esp32p4"
         ],
         "memory": 128,
+        "wasm": "browser"
+      },
+      "snes": {
+        "types": [
+          "application/x-snes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
         "wasm": "browser"
       }
     },

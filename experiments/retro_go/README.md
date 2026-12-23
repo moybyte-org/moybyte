@@ -13,7 +13,9 @@ and the core's interpreter on the host and in wasm. Its PlayStation module
 is PCSX ReARMed as midworld/pcsx-esp32 carries it
 (https://github.com/midworld/pcsx-esp32), under `port/ps1.c`, booting a
 disc with the core's HLE BIOS (no BIOS file), on its RV32
-recompiler on a P4 and its interpreter on the host and in wasm. Retro-Go compiles UNMODIFIED as its
+recompiler on a P4 and its interpreter on the host and in wasm. Its Super
+Nintendo module is Supafaust (https://github.com/libretro/supafaust), under
+`port/faust/`, on the P4s and the host. Retro-Go compiles UNMODIFIED as its
 own desktop target (`RG_TARGET_SDL2`) on both: the port stands in for SDL2,
 so a core is a row in `build.py`'s `CORES` and one in the manifest's
 `modules`.
@@ -88,6 +90,13 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the console maker's logo, which it held a ROM to, taken out |
 | `port/moy_wait.h` | the wait of a native module's update that comes before a frame is due |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
+| `port/faust/snes.c` | the Super Nintendo module: Supafaust, libretro's port of Mednafen's SNES core, over the cart (its header says how it is paced). The P4s and the host have it, an S3 is too slow for it, and it has no wasm module. `--bench 0` builds one that plays a script of buttons from the frame in its cart's `warm.txt` and logs what frames take, undrawn, drawn, and drawn beside the emulator |
+| `port/faust/lines.h`, `port/faust/objs.h` | the picture a line at a time: a line of each background's tiles and of the sprites, laid over one another four dots at a time, to the core's own dots; modes 5 and 6, the half dots and direct colour the core draws. Which sprites a line has is found once after a change to them |
+| `port/faust/drawer.h`, `port/faust/entry.h`, `port/faust/faust.h` | the thread that draws from the core's log of what the picture needs, woken every 64 lines and at a picture's end; the core's calls |
+| `port/faust/mednafen/`, `port/faust/rt.c` | what the core takes from Mednafen (its types, states, surfaces) and from a C++ runtime, as little of each as it needs |
+| `port/snes_chip.h` | the chips in Super Nintendo cartridges, by a ROM's header: the DSP-1, DSP-2, S-DD1 and Cx4 play; a Super FX or SA-1 game, whose chip is a computer of its own, is refused by the library and by the module, as is a chip the core does not have |
+| `faust.patch` | what `fetch.sh` applies to Supafaust: the core without Mednafen's settings, cheats, run-ahead, MSU-1 and resampler; an address looked up by its page in 128 KB and a few rows, where the published table is 16 MB; the cartridge held once, as long as it is; the one renderer that reads a log, with our lines; whether a frame is drawn decided before its first line's sprites are fetched; and a layer that a window cuts from the main screen still halved where the other screen shows it |
+| `check_snes.py`, `port/faust/check.c` | that core against the published one with no console, on the ROMs it is given: pictures and sound the same, and the whole machine and the pictures the same again with every second frame undrawn and with the drawing on its thread |
 | `port/moy_z80.cpp` | the Master System module's Z80: MAME's `z80.cpp`, unchanged, included between `port/mame/` (what it takes from MAME: `emu.h`, `z80.h`, `z80daisy.h`, `debugger.h`) and `port/cpu/z80.h` (what SMS Plus calls); its header says what SMS Plus counts on beside the instructions |
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens, and `saves/`, the folder it writes |

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
-# gpSP and pcsx-esp32, MAME's Z80 and Nestopia's games at theirs, and the
-# homebrew ROMs the spike plays, into .src/, .gpsp/, .pcsx/, .mame/,
-# .nestopia/ and roms/ (all ignored). No copy is edited: a fix to
-# Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
-# pcsx.patch.
+# gpSP and pcsx-esp32, Supafaust, MAME's Z80 and Nestopia's games at
+# theirs, and the homebrew ROMs the spike plays, into .src/, .gpsp/, .pcsx/,
+# .faust/, .mame/, .nestopia/ and roms/ (all ignored). No copy is
+# edited: a fix to Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to
+# pcsx-esp32 pcsx.patch, one to Supafaust faust.patch.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
@@ -82,6 +82,17 @@ if [ ! -d .pcsx ]; then
     git -C .pcsx apply ../pcsx.patch
     changed .pcsx pcsx.patch
 fi
+# libretro/supafaust: Mednafen's snes_faust core (GPL-2.0-or-later; the files
+# of it that say nothing GPL-2.0, its COPYING), the Super Nintendo module's
+# (port/faust/).
+FAUST_PIN=642d1d1b6684aa7e306a02a89885f3f5456a5157
+if [ ! -d .faust ]; then
+    git init -q .faust
+    git -C .faust fetch -q --depth 1 https://github.com/libretro/supafaust.git "$FAUST_PIN"
+    git -C .faust checkout -q FETCH_HEAD
+    git -C .faust apply ../faust.patch
+    changed .faust faust.patch
+fi
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
     https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc
@@ -104,6 +115,17 @@ if [ ! -f roms/zexall.sms ]; then
     echo "704e39402516fba832b923395c7579b617896e1f00d2f036696342ab4b5fde7c  $t/zexall.zip" \
         | sha256sum -c --quiet
     unzip -q "$t/zexall.zip" zexall.sms -d roms
+    rm -rf "$t"
+fi
+# inidisp_hammer_0f of undisbeliever's SNES test ROMs (MIT): a background and
+# sprites, for the Super Nintendo's core.
+if [ ! -f roms/snes_hammer.sfc ]; then
+    t=$(mktemp -d)
+    curl -fsSL -o "$t/tests.zip" \
+        https://github.com/undisbeliever/snes-test-roms/releases/download/v20210217/snes-test-roms-20210217.zip
+    echo "00945927bee494317663accaeb21d854b6cdfef674813e6c119877a8eeacb1c4  $t/tests.zip" \
+        | sha256sum -c --quiet
+    unzip -q -p "$t/tests.zip" snes-test-roms/inidisp_hammer_0f.sfc > roms/snes_hammer.sfc
     rm -rf "$t"
 fi
 # PCE Mouse Test (MIT), a homebrew PC Engine program, for the PC Engine core.

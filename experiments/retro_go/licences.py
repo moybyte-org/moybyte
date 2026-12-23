@@ -55,6 +55,10 @@ PROJECTS = {
     ".gpsp/bios/": ("Normmatt", "GPL-2.0-or-later", "bios/source/"),
     ".gpsp/libretro/libretro-common/": ("libretro-common", "MIT", "its headers"),
     "build/gba_bios.c": ("Normmatt", "GPL-2.0-or-later", "the bytes of .gpsp/bios/"),
+    # Nearly every file states version 2 or later; those that state nothing
+    # (types.h, config.h, ppu_common.h, ppu_common.inc, ppu_mtrender.h,
+    # cart/dsp1-datarom-synth.h) are under the repository's COPYING.
+    ".faust/": ("Supafaust", "GPL-2.0-only", "its COPYING: GPL version 2"),
     PCSX: ("pcsx-esp32", "GPL-3.0-or-later", "its README.md"),
     PCSX + "core/": ("PCSX ReARMed", "GPL-any", "its COPYING"),
     PCSX + "core/libpcsxcore/gte_divider.c": ("smf", "BSD-3-Clause", "the file's header"),
@@ -98,7 +102,7 @@ FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.0-only", "LGPL-2.1-or-later", "MI
 # Each module's own licence and what goes into it.
 GPL2, GPL3 = ("GPL-2.0-only", FREE | {"GPL-2.0-only"}), ("GPL-3.0-or-later", FREE | {"GPL-3.0-or-later"})
 MODULES = {"library": ("MIT", {"MIT", "SunPro"}), "gbc": GPL2, "nes": GPL2, "sms": GPL2, "pce": GPL2,
-           "gba": GPL3, "ps1": GPL3}
+           "gba": GPL3, "ps1": GPL3, "snes": GPL2}
 
 
 def reads(source, flags):
@@ -129,6 +133,8 @@ def files(module):
             srcs, flags = (build.gba_sources, build.gba_flags) if module == "gba" else (
                 build.ps1_sources, build.ps1_flags)
             jobs += [(s, flags(chip)) for s in srcs(chip)]
+        elif module == "snes":
+            jobs += [(s, build.snes_flags(chip)) for s in build.snes_sources(chip)]
         else:
             jobs += [(s, build.flags(module)) for s in build.sources(module, chip == "wasm")]
     with ThreadPoolExecutor() as pool:
@@ -235,7 +241,8 @@ def main():
         source = f.read()
     with open(os.path.join(HERE, "fetch.sh")) as f:
         pins = re.findall(r"^\w*PIN=([0-9a-f]{40})$", f.read(), re.M)
-    problems = {pin: "SOURCE.txt does not name it" for pin in pins if pin not in source}
+    problems = {pin: "SOURCE.txt does not name it" for pin in pins
+                if pin not in source}
     for module, (own, takes) in MODULES.items():
         table, all_said = {}, {}
         for path in files(module):

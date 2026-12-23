@@ -65,6 +65,8 @@ TYPES = {
     ".gb": "application/x-gameboy-rom",
     ".gbc": "application/x-gameboy-color-rom",
     ".nes": "application/x-nes-rom",
+    ".sfc": "application/x-snes-rom",
+    ".smc": "application/x-snes-rom",
     ".sms": "application/x-sms-rom",
     ".gg": "application/x-gamegear-rom",
     ".pce": "application/x-pc-engine-rom",

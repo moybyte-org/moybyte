@@ -288,6 +288,38 @@ def build_ps1(chip, out):
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
 
+BENCH = []     # --bench: a Super Nintendo module plays a script and logs a frame's time
+
+# The Super Nintendo module: Supafaust (.faust/, fetch.sh), Mednafen's SNES
+# core, under port/faust/snes.c as its frontend, with no Retro-Go code in it.
+FAUST = os.path.join(HERE, ".faust", "mednafen")
+FAUST_CORE = ["apu.cpp", "cart.cpp", "cpu.cpp", "input.cpp", "ppu.cpp", "ppu_mt.cpp", "ppu_mtrender.cpp", "snes.cpp"] + [
+    "cart/" + f for f in ("cx4.cpp", "dsp1.cpp", "dsp2.cpp", "sa1.cpp", "sa1cpu.cpp", "sdd1.cpp", "superfx.cpp")]
+
+
+def snes_sources(chip):
+    own = ["faust/snes.c", "faust/rt.c", "moy_rg_match.c", "moy_rg_save.c", "moy_files.c", "moy_time.c"]
+    return [os.path.join(FAUST, "snes_faust", f) for f in FAUST_CORE] + [os.path.join(PORT, f) for f in own]
+
+
+def snes_flags(chip):
+    inc = [os.path.join(PORT, "faust"), os.path.join(PORT, "faust", "mednafen"), PORT, os.path.dirname(FAUST), FAUST]
+    return ["-I" + d for d in inc] + [
+        "-DLSB_FIRST", "-DNDEBUG", "-DMDFN_DISABLE_PICPIE_ERRWARN", "-DFAUST_SMALL", "-fsigned-char", "-fwrapv",
+        "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-w"] + BENCH + (
+        [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
+
+
+def build_snes(chip, out):
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *snes_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    cmd += ["--cflag=" + f for f in snes_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+
+
 def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *sources(core, False), "--chip", chip, "--cart", "--unsigned", "-o", out]
@@ -369,17 +401,21 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", metavar="library|gba|ps1|" + "|".join(sorted(CORES)))
+    ap.add_argument("names", nargs="*", metavar="library|gba|ps1|snes|" + "|".join(sorted(CORES)))
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
+    ap.add_argument("--bench", metavar="FRAMES", type=int,
+                    help="the Super Nintendo module plays a script this far, then logs what a frame takes")
     args = ap.parse_args()
     for name in args.names:
-        if name not in ("library", "gba", "ps1") and name not in CORES:
+        if name not in ("library", "gba", "ps1", "snes") and name not in CORES:
             ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
-    if not os.path.isdir(SRC):
+    if args.bench is not None:
+        BENCH.extend(["-DSNES_BENCH", "-DBENCH_WARM=%d" % args.bench])
+    if not os.path.isdir(SRC) and args.names != ["snes"]:
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba"]
     for name in names:
@@ -398,6 +434,12 @@ def main():
                 continue                # no PlayStation on an S3 (README.md)
             else:
                 r = build_ps1(args.chip, os.path.join(CART, "ps1.%s.elf" % args.chip))
+        elif name == "snes":
+            if not os.path.isdir(FAUST):
+                sys.exit("no Supafaust: run fetch.sh first")
+            if args.chip in ("esp32s3", "wasm"):
+                continue                # a P4's, and the host's (README.md)
+            r = build_snes(args.chip, os.path.join(CART, "snes.%s.elf" % args.chip))
         elif name == "gba":
             if not os.path.isdir(GPSP):
                 sys.exit("no gpSP: run fetch.sh first")

@@ -1,0 +1,2386 @@
+diff --git a/mednafen/snes_faust/apu.cpp b/mednafen/snes_faust/apu.cpp
+index 53b4526..4a3fa83 100644
+--- a/mednafen/snes_faust/apu.cpp
++++ b/mednafen/snes_faust/apu.cpp
+@@ -505,13 +505,6 @@ double APU_Init(const bool IsPAL, double master_clock)
+  return (master_clock * clock_multiplier) / (65536.0 * 32.0);
+ }
+ 
+-bool APU_StartFrame(double master_clock, double rate, int32* apu_clock_multiplier, int32* resamp_num, int32* resamp_denom)
+-{
+- *apu_clock_multiplier = clock_multiplier;
+-
+- return DSP_StartFrame((master_clock * clock_multiplier) / (65536.0 * 32.0), rate, resamp_num, resamp_denom);
+-}
+-
+ uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
+ {
+  APU_Update(master_timestamp);
+diff --git a/mednafen/snes_faust/cart-private.h b/mednafen/snes_faust/cart-private.h
+index e2733ce..c017e3d 100644
+--- a/mednafen/snes_faust/cart-private.h
++++ b/mednafen/snes_faust/cart-private.h
+@@ -58,7 +58,8 @@ struct CartInfo
+  size_t ROM_Size;
+  unsigned ROMLayout;
+  //
+- uint8 ROM[8192 * 1024];
++ uint8* ROM;	// a power of two long, the cartridge repeated in it as the console sees it
++ size_t ROM_Mask;
+ };
+ 
+  MDFN_HIDE extern CartInfo Cart;
+diff --git a/mednafen/snes_faust/cart.cpp b/mednafen/snes_faust/cart.cpp
+index 863b941..4bee205 100644
+--- a/mednafen/snes_faust/cart.cpp
++++ b/mednafen/snes_faust/cart.cpp
+@@ -29,8 +29,6 @@
+ #include "cart/sa1.h"
+ #include "cart/superfx.h"
+ 
+-#include <mednafen/FileStream.h>
+-#include <mednafen/hash/sha1.h>
+ 
+ namespace MDFN_IEN_SNES_FAUST
+ {
+@@ -42,7 +40,7 @@ static DEFREAD(CartRead_LoROM)
+ {
+  if(MDFN_UNLIKELY(DBG_InHLRead))
+  {
+-  return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
++  return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
+  }
+ 
+  if(cyc >= 0)
+@@ -50,7 +48,7 @@ static DEFREAD(CartRead_LoROM)
+  else
+   CPUM.timestamp += CPUM.MemSelectCycles;
+ 
+- return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
++ return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
+ }
+ 
+ template<signed cyc, unsigned rom_offset = 0>
+@@ -58,7 +56,7 @@ static DEFREAD(CartRead_HiROM)
+ {
+  if(MDFN_UNLIKELY(DBG_InHLRead))
+  {
+-  return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
++  return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
+  }
+ 
+  if(cyc >= 0)
+@@ -66,7 +64,7 @@ static DEFREAD(CartRead_HiROM)
+  else
+   CPUM.timestamp += CPUM.MemSelectCycles;
+ 
+- return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
++ return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
+ }
+ 
+ template<signed cyc>
+@@ -127,32 +125,30 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
+  return SNES_EVENT_MAXTS;
+ }
+ 
+-bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int32 superfx_ocmultiplier, const bool superfx_enable_icache)
++int CART_Init(const uint8* rom, uint32 raw_size, const int32 cx4_ocmultiplier, const int32 superfx_ocmultiplier, const bool superfx_enable_icache)
+ {
+  bool IsPAL = false;
+- static const uint64 max_rom_size = 8192 * 1024;
+- const uint64 raw_size = fp->size();
++ static const uint32 max_rom_size = 8192 * 1024;
+  const unsigned copier_header_adjust = ((raw_size & 0x7FFF) == 512) ? 512 : 0;
+- const uint64 size = raw_size - copier_header_adjust;
++ const uint32 size = raw_size - copier_header_adjust;
+ 
+  //printf("%llu\n", (unsigned long long)size);
+ 
+  if(size > max_rom_size)
+-  throw MDFN_Error(0, _("SNES ROM image is too large."));
++  return -1;
+ 
+- fp->seek(copier_header_adjust, SEEK_SET);
+- fp->read(Cart.ROM, size);
++ uint32 whole = 0x8000;
++ while(whole < size) whole <<= 1;
++ // The caller's own block is kept where it is the whole cartridge already.
++ Cart.ROM = (whole == raw_size) ? (uint8 *)rom : (uint8 *)malloc(whole);
++ if(!Cart.ROM) return -1;
++ Cart.ROM_Mask = whole - 1;
++ if(Cart.ROM != rom) { memcpy(Cart.ROM, rom + copier_header_adjust, size); free((void *)rom); }
+ 
+- {
+-  sha1_digest sd = sha1(Cart.ROM, size);
+-  memcpy(id, &sd[0], 16);
+- }
+-
+- for(uint32 s = size, i = 0; s < 8192 * 1024; i++)
++ for(uint32 s = size, i = 0; s < whole; i++)
+  {
+   if(s & (1U << i))
+   {
+-   SNES_DBG("[CART] Copy 0x%08x bytes from 0x%08x to 0x%08x\n", 1U << i, s - (1U << i), s);
+    memcpy(Cart.ROM + s, Cart.ROM + s - (1U << i), 1U << i);
+    s += (1U << i);
+   }
+@@ -178,7 +174,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+   SPECIAL_CHIP_ST011
+  };
+  const bool maybe_exrom = (size >= 4 * 1024 * 1024 + 32768);
+- const unsigned rv[4] = { MDFN_de16lsb(&Cart.ROM[0x7FFC]), MDFN_de16lsb(&Cart.ROM[0xFFFC]), MDFN_de16lsb(&Cart.ROM[0x407FFC]), MDFN_de16lsb(&Cart.ROM[0x40FFFC]) };
++ const unsigned rv[4] = { MDFN_de16lsb(&Cart.ROM[0x7FFC & Cart.ROM_Mask]), MDFN_de16lsb(&Cart.ROM[0xFFFC & Cart.ROM_Mask]), MDFN_de16lsb(&Cart.ROM[0x407FFC & Cart.ROM_Mask]), MDFN_de16lsb(&Cart.ROM[0x40FFFC & Cart.ROM_Mask]) };
+  unsigned ram_size = 0;
+  unsigned special_chip = SPECIAL_CHIP_NONE;
+  unsigned rom_layout = ROM_LAYOUT_INVALID;
+@@ -193,7 +189,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+ 
+  for(unsigned s = 0; s < 4 && header_found <= 0; s++)
+  {
+-  uint8* tmp = &Cart.ROM[(s & 1) * 0x8000 + ((s & 2) ? 0x400000 : 0x000000)];
++  uint8* tmp = &Cart.ROM[((s & 1) * 0x8000 + ((s & 2) ? 0x400000 : 0x000000)) & Cart.ROM_Mask];
+ 
+   if(rv[s] >= 0x8000)
+   {
+@@ -373,7 +369,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+     // For "Light Fantasy" and "Ys III"
+     if(header_developer == 0xC6 || header_developer == 0x53)
+     {
+-     for(uint64 i = 0; i < (1024 * 1024 - 7); i++)
++     for(uint64 i = 0; i < (1024 * 1024 - 7) && i + 7 < whole; i++)
+      {
+       uint8* const p = &Cart.ROM[i];
+       bool isd = false;
+@@ -412,7 +408,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+ 
+  if(ram_size)
+  {
+-  Cart.RAM = new uint8[ram_size];
++  Cart.RAM = (uint8 *)malloc(ram_size);
++  if(!Cart.RAM) return -1;
+   memset(Cart.RAM, 0x00, ram_size);
+  }
+ 
+@@ -603,7 +600,7 @@ void CART_Kill(void)
+ 
+  if(Cart.RAM)
+  {
+-  delete[] Cart.RAM;
++  free(Cart.RAM);
+   Cart.RAM = nullptr;
+  }
+ }
+diff --git a/mednafen/snes_faust/cart.h b/mednafen/snes_faust/cart.h
+index d274834..b91bc4e 100644
+--- a/mednafen/snes_faust/cart.h
++++ b/mednafen/snes_faust/cart.h
+@@ -27,7 +27,7 @@ namespace MDFN_IEN_SNES_FAUST
+ //
+ //
+ //
+- bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int32 superfx_ocmultiplier, const bool superfx_enable_icache) MDFN_COLD;
++ int CART_Init(const uint8* rom, uint32 raw_size, const int32 cx4_ocmultiplier, const int32 superfx_ocmultiplier, const bool superfx_enable_icache) MDFN_COLD;
+  void CART_Kill(void) MDFN_COLD;
+  void CART_Reset(bool powering_up) MDFN_COLD;
+  void CART_StateAction(StateMem* sm, const unsigned load, const bool data_only);
+diff --git a/mednafen/snes_faust/cart/cx4.cpp b/mednafen/snes_faust/cart/cx4.cpp
+index 22c66cc..d31c47e 100644
+--- a/mednafen/snes_faust/cart/cx4.cpp
++++ b/mednafen/snes_faust/cart/cx4.cpp
+@@ -282,8 +282,8 @@ static void LoadCache(unsigned EffP)
+   //assert(rom_addr & 0x8000);
+   rom_addr = (rom_addr & 0x7FFF) + ((rom_addr >> 1) & 0x7F8000);
+ 
+-  tmp = Cart.ROM[(rom_addr + 0) & (sizeof(Cart.ROM) - 1)];
+-  tmp |= Cart.ROM[(rom_addr + 1) & (sizeof(Cart.ROM) - 1)] << 8;
++  tmp = Cart.ROM[(rom_addr + 0) & Cart.ROM_Mask];
++  tmp |= Cart.ROM[(rom_addr + 1) & Cart.ROM_Mask] << 8;
+ 
+   Cache_Active->Data[i] = tmp;
+ 
+@@ -592,7 +592,7 @@ static NO_INLINE void Update(uint32 master_timestamp)
+      }
+     }
+ 
+-    tmp = Cart.ROM[((DMASource & 0x7FFF) | ((DMASource >> 1) & 0x7F8000)) & (sizeof(Cart.ROM) - 1)];
++    tmp = Cart.ROM[((DMASource & 0x7FFF) | ((DMASource >> 1) & 0x7F8000)) & Cart.ROM_Mask];
+     cycle_counter -= 1 + (WSControl >> 4);
+     {
+      const size_t index = DMADest & 0xFFF;
+@@ -799,8 +799,8 @@ static NO_INLINE void Update(uint32 master_timestamp)
+     {
+      // Read cart ROM
+      //printf("MAR: %08x\n", MAR);
+-     MBR = Cart.ROM[((MAR & 0x7FFF) | ((MAR >> 1) & 0x7F8000)) & (sizeof(Cart.ROM) - 1)];
+-     //MBR = Cart.ROM[MAR & (sizeof(Cart.ROM) - 1)];
++     MBR = Cart.ROM[((MAR & 0x7FFF) | ((MAR >> 1) & 0x7F8000)) & Cart.ROM_Mask];
++     //MBR = Cart.ROM[MAR & Cart.ROM_Mask];
+      // MBR_ReadyDelay = 
+     }
+     else if(r == 0x2F)
+diff --git a/mednafen/snes_faust/cart/dsp1chip.h b/mednafen/snes_faust/cart/dsp1chip.h
+index 2a7c4d3..175b1f9 100644
+--- a/mednafen/snes_faust/cart/dsp1chip.h
++++ b/mednafen/snes_faust/cart/dsp1chip.h
+@@ -343,7 +343,7 @@ NO_INLINE void DSP1Chip::Run(int32 cycles)
+     //
+     //gnuplot> plot [x=0:32767] 32768 / (1 + x / 32768)
+     const int16* invtable = &DataROM[101];
+-    const unsigned l2 = log2(in_sig);
++    const unsigned l2 = MDFN_log2((uint32)in_sig);
+     //const unsigned p2 = 1U << l2;
+ 
+     //const int rawshift = 7 - l2;
+diff --git a/mednafen/snes_faust/cart/sa1.cpp b/mednafen/snes_faust/cart/sa1.cpp
+index e94c460..ad7ec1d 100644
+--- a/mednafen/snes_faust/cart/sa1.cpp
++++ b/mednafen/snes_faust/cart/sa1.cpp
+@@ -173,8 +173,8 @@ GLBVAR(SA1CPUBoundTS)
+ //
+ static INLINE void RecalcROMPtr(unsigned w)
+ {
+- ROMPtr[0 + w] = (uintptr_t)&Cart.ROM[(ROMBank[w] & 0x80) ? ((ROMBank[w] & 0x7) << 20) : (w << 20)];
+- ROMPtr[4 + w] = (uintptr_t)&Cart.ROM[(ROMBank[w] & 0x7) << 20] - ((0xC0 + (w << 4)) << 16);
++ ROMPtr[0 + w] = (uintptr_t)&Cart.ROM[((ROMBank[w] & 0x80) ? ((ROMBank[w] & 0x7) << 20) : (w << 20)) & Cart.ROM_Mask];
++ ROMPtr[4 + w] = (uintptr_t)&Cart.ROM[((ROMBank[w] & 0x7) << 20) & Cart.ROM_Mask] - ((0xC0 + (w << 4)) << 16);
+ }
+ 
+ static void AdjustTS(int32 delta)
+diff --git a/mednafen/snes_faust/cart/sdd1.cpp b/mednafen/snes_faust/cart/sdd1.cpp
+index 214763f..69100bf 100644
+--- a/mednafen/snes_faust/cart/sdd1.cpp
++++ b/mednafen/snes_faust/cart/sdd1.cpp
+@@ -37,8 +37,8 @@ static uintptr_t ROMPtr[8];
+ 
+ static INLINE void RecalcROMPtr(size_t rbi)
+ {
+- ROMPtr[0 + rbi] = (uintptr_t)&Cart.ROM[(ROMBank[rbi] & 0x80) ? ((ROMBank[rbi] & 0x7) << 20) : (rbi << 20)];
+- ROMPtr[4 + rbi] = (uintptr_t)&Cart.ROM[(ROMBank[rbi] & 0x7) << 20] - ((0xC0 + (rbi << 4)) << 16);
++ ROMPtr[0 + rbi] = (uintptr_t)&Cart.ROM[((ROMBank[rbi] & 0x80) ? ((ROMBank[rbi] & 0x7) << 20) : (rbi << 20)) & Cart.ROM_Mask];
++ ROMPtr[4 + rbi] = (uintptr_t)&Cart.ROM[((ROMBank[rbi] & 0x7) << 20) & Cart.ROM_Mask] - ((0xC0 + (rbi << 4)) << 16);
+ }
+ 
+ static uint8 DMAEnable[2];
+diff --git a/mednafen/snes_faust/cart/superfx.cpp b/mednafen/snes_faust/cart/superfx.cpp
+index 3eb23c2..379f276 100644
+--- a/mednafen/snes_faust/cart/superfx.cpp
++++ b/mednafen/snes_faust/cart/superfx.cpp
+@@ -1785,7 +1785,7 @@ static DEFREAD(MainCPU_ReadLoROM)
+ {
+  //if(MDFN_UNLIKELY(DBG_InHLRead))
+  //{
+- // return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
++ // return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
+  //}
+  if(MDFN_LIKELY(!DBG_InHLRead))
+  {
+@@ -1795,7 +1795,7 @@ static DEFREAD(MainCPU_ReadLoROM)
+    CPUM.timestamp += CPUM.MemSelectCycles;
+  }
+ 
+- return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
++ return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
+ }
+ 
+ template<signed cyc, unsigned rom_offset = 0>
+@@ -1803,7 +1803,7 @@ static DEFREAD(MainCPU_ReadHiROM)
+ {
+  //if(MDFN_UNLIKELY(DBG_InHLRead))
+  //{
+-  //return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
++  //return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
+  //}
+ 
+  if(MDFN_LIKELY(!DBG_InHLRead))
+@@ -1814,7 +1814,7 @@ static DEFREAD(MainCPU_ReadHiROM)
+    CPUM.timestamp += CPUM.MemSelectCycles;
+  }
+ 
+- return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
++ return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
+ }
+ 
+ static DEFREAD(MainCPU_ReadRAM8K)
+@@ -2207,12 +2207,12 @@ void CART_SuperFX_Init(const int32 master_clock, const int32 ocmultiplier, const
+ 
+   if(bank < 0x40)
+   {
+-   p = &Cart.ROM[bank << 15];
++   p = &Cart.ROM[(bank << 15) & Cart.ROM_Mask];
+    m = 0x7FFF;
+   }
+   else if(bank < 0x60)
+   {
+-   p = &Cart.ROM[((bank - 0x40) & 0x1F) << 16];
++   p = &Cart.ROM[(((bank - 0x40) & 0x1F) << 16) & Cart.ROM_Mask];
+    m = 0xFFFF;
+   }
+   else if(bank < 0x80)
+diff --git a/mednafen/snes_faust/cpu.h b/mednafen/snes_faust/cpu.h
+index dca56b3..0e3fd80 100644
+--- a/mednafen/snes_faust/cpu.h
++++ b/mednafen/snes_faust/cpu.h
+@@ -30,6 +30,11 @@ class CPU65816;
+ typedef uint8 (MDFN_FASTCALL *readfunc)(uint32 A);
+ typedef void (MDFN_FASTCALL *writefunc)(uint32 A, uint8 V);
+ 
++#ifdef FAUST_SMALL
++#define FAUST_ACCESS NO_INLINE
++#else
++#define FAUST_ACCESS INLINE
++#endif
+ struct CPU_Misc
+ {
+  uint32 timestamp;
+@@ -71,11 +76,20 @@ struct CPU_Misc
+  // +1 so we can avoid a masking for 16-bit reads/writes(note that this
+  // may result in the address passed to the read/write handlers being
+  // 0x1000000 instead of 0x000000 in some cases, so code with that in mind.
+- uint8 RWIndex[256 * 65536 + 1];
++ // A page's handler where it has one, 256 and up a row of a handler an address.
++ uint16 PageIndex[65536 + 1];
++ uint8 *Rows;
++ unsigned RowCount;
++ INLINE unsigned RW(uint32 A) const
++ {
++  const unsigned p = PageIndex[A >> 8];
++  return MDFN_LIKELY(p < 256) ? p : Rows[((p - 256) << 8) | (A & 0xFF)];
++ }
++ void MapSet(uint32 A1, uint32 A2, uint8 index);
+ 
+  INLINE uint8 ReadA(uint32 A)
+  {
+-  uint8 ret = ReadFuncsA[RWIndex[A]](A);
++  uint8 ret = ReadFuncsA[RW(A)](A);
+ 
+   mdr = ret;
+ 
+@@ -85,7 +99,7 @@ struct CPU_Misc
+  INLINE void WriteA(uint32 A, uint8 V)
+  {
+   mdr = V;
+-  WriteFuncsA[RWIndex[A]](A, V);
++  WriteFuncsA[RW(A)](A, V);
+  }
+ 
+  INLINE uint8 ReadB(uint8 A)
+@@ -110,19 +124,19 @@ struct CPU_Misc
+  void EventHandler(void) MDFN_HOT;
+  //
+  //
+- INLINE uint8 CPU_Read(uint32 A)
++ FAUST_ACCESS uint8 CPU_Read(uint32 A)
+  {
+-  uint8 ret = ReadFuncs[RWIndex[A]](A);
++  uint8 ret = ReadFuncs[RW(A)](A);
+ 
+   mdr = ret;
+ 
+   return ret;
+  }
+ 
+- INLINE void CPU_Write(uint32 A, uint8 V)
++ FAUST_ACCESS void CPU_Write(uint32 A, uint8 V)
+  {
+   mdr = V;
+-  WriteFuncs[RWIndex[A]](A, V);
++  WriteFuncs[RW(A)](A, V);
+  }
+ 
+  INLINE void CPU_IO(void)
+diff --git a/mednafen/snes_faust/dsp.inc b/mednafen/snes_faust/dsp.inc
+index eb416ac..bab8735 100644
+--- a/mednafen/snes_faust/dsp.inc
++++ b/mednafen/snes_faust/dsp.inc
+@@ -247,7 +247,6 @@ static struct
+  //
+  int16 OutputL; // To avoid distortion, since L and R aren't updated at the same time(and the emulation frame can end between them).
+  unsigned OutputBufPos;
+- OwlResampler* Resampler;
+  double ResampLastRate;
+  OwlBuffer ResampBuf[2];
+ } DSP;
+@@ -262,7 +261,6 @@ static struct
+  GLBVAR(ResampHalfImp)
+  GLBVAR(OutputL)
+  GLBVAR(OutputBufPos)
+- GLBVAR(Resampler)
+  GLBVAR(ResampLastRate)
+  GLBVAR(ResampBuf)
+ #undef GLBVAR
+@@ -1072,73 +1070,16 @@ static MDFN_COLD void DSP_Init(void)
+  memcpy(RateCompares, RateCompares_Init, sizeof(RateCompares));
+  memcpy(weights, weights_init, sizeof(weights));
+ 
+- Resampler = NULL;
+- ResampLastRate = 0;
+ }
+ 
+ static MDFN_COLD void DSP_Kill(void)
+ {
+- if(Resampler)
+- {
+-  delete Resampler;
+-  Resampler = NULL;
+- }
+-}
+-
+-static bool DSP_StartFrame(double dsp_rate, double rate, int32* resamp_num, int32* resamp_denom)
+-{
+- bool ret = false;
+-
+- *resamp_num = 0;
+- *resamp_denom = 0;
+- //
+- if(ResampLastRate != rate)
+- {
+-  ret = true;
+-  //
+-  if(Resampler)
+-  {
+-   delete Resampler;
+-   Resampler = NULL;
+-  }
+-
+-  if(rate)
+-  {
+-   const double resamp_rate_error = MDFN_GetSettingF("snes_faust.resamp_rate_error");
+-
+-   if(fabs(1.0 - (dsp_rate / rate)) <= resamp_rate_error) { }
+-   else
+-   {
+-    Resampler = new OwlResampler(dsp_rate, rate, resamp_rate_error, 10, MDFN_GetSettingUI("snes_faust.resamp_quality"), 1.1);
+-
+-    for(unsigned i = 0; i < 2; i++)
+-     Resampler->ResetBufResampState(&ResampBuf[i]);
+-   }
+-  }
+-
+-  ResampLastRate = rate;
+- }
+- //
+- if(Resampler)
+- {
+-  Resampler->GetRatio(resamp_num, resamp_denom);
+- }
+-
+- return ret;
+ }
+ 
+ static int32 DSP_EndFrame(int16* SoundBuf)
+ {
+  int32 ret = 0;
+ 
+- if(SoundBuf && Resampler)
+- {
+-  for(unsigned i = 0; i < 2; i++)
+-  {
+-   ret = Resampler->Resample(&ResampBuf[i], OutputBufPos, SoundBuf + i, 0xFFFF);	// FIXME 0xFFFF
+-  }
+- }
+- else
+  {
+   if(SoundBuf)
+   {
+diff --git a/mednafen/snes_faust/input.cpp b/mednafen/snes_faust/input.cpp
+index bc109e3..a6686ef 100644
+--- a/mednafen/snes_faust/input.cpp
++++ b/mednafen/snes_faust/input.cpp
+@@ -529,51 +529,4 @@ void INPUT_UpdatePhysicalState(void)
+   Devices[vport]->UpdatePhysicalState(DeviceData[vport]);
+ }
+ 
+-static const IDIISG GamepadIDII =
+-{
+- IDIIS_ButtonCR("b", "B (center, lower)", 7, NULL),
+- IDIIS_ButtonCR("y", "Y (left)", 6, NULL),
+- IDIIS_Button("select", "SELECT", 4, NULL),
+- IDIIS_Button("start", "START", 5, NULL),
+- IDIIS_Button("up", "UP ↑", 0, "down"),
+- IDIIS_Button("down", "DOWN ↓", 1, "up"),
+- IDIIS_Button("left", "LEFT ←", 2, "right"),
+- IDIIS_Button("right", "RIGHT →", 3, "left"),
+- IDIIS_ButtonCR("a", "A (right)", 9, NULL),
+- IDIIS_ButtonCR("x", "X (center, upper)", 8, NULL),
+- IDIIS_Button("l", "Left Shoulder", 10, NULL),
+- IDIIS_Button("r", "Right Shoulder", 11, NULL),
+-};
+-
+-static const std::vector<InputDeviceInfoStruct> InputDeviceInfo =
+-{
+- // None
+- { 
+-  "none",
+-  "none",
+-  NULL,
+-  IDII_Empty
+- },
+-
+- // Gamepad
+- {
+-  "gamepad",
+-  "Gamepad",
+-  NULL,
+-  GamepadIDII
+- },
+-};
+-
+-const std::vector<InputPortInfoStruct> INPUT_PortInfo =
+-{
+- { "port1", "Virtual Port 1", InputDeviceInfo, "gamepad" },
+- { "port2", "Virtual Port 2", InputDeviceInfo, "gamepad" },
+- { "port3", "Virtual Port 3", InputDeviceInfo, "gamepad" },
+- { "port4", "Virtual Port 4", InputDeviceInfo, "gamepad" },
+- { "port5", "Virtual Port 5", InputDeviceInfo, "gamepad" },
+- { "port6", "Virtual Port 6", InputDeviceInfo, "gamepad" },
+- { "port7", "Virtual Port 7", InputDeviceInfo, "gamepad" },
+- { "port8", "Virtual Port 8", InputDeviceInfo, "gamepad" }
+-};
+-
+ }
+diff --git a/mednafen/snes_faust/input.h b/mednafen/snes_faust/input.h
+index a0be3e7..4c60a20 100644
+--- a/mednafen/snes_faust/input.h
++++ b/mednafen/snes_faust/input.h
+@@ -34,7 +34,6 @@ namespace MDFN_IEN_SNES_FAUST
+ 
+  void INPUT_AutoRead(void) MDFN_HOT;
+ 
+- MDFN_HIDE extern const std::vector<InputPortInfoStruct> INPUT_PortInfo;
+ }
+ 
+ #endif
+diff --git a/mednafen/snes_faust/ppu.cpp b/mednafen/snes_faust/ppu.cpp
+index 9cbee1e..fbf3094 100644
+--- a/mednafen/snes_faust/ppu.cpp
++++ b/mednafen/snes_faust/ppu.cpp
+@@ -26,7 +26,7 @@ namespace MDFN_IEN_SNES_FAUST
+ {
+ 
+ static unsigned ppu_renderer = ~0U;
+-#define WHATEVER(s) assert(ppu_renderer == PPU_RENDERER_ST || ppu_renderer == PPU_RENDERER_MT); return ((ppu_renderer == PPU_RENDERER_MT) ? PPU_MT::s : PPU_ST::s)
++#define WHATEVER(s) return PPU_MT::s
+ 
+ void PPU_Init(const unsigned Renderer, const bool IsPAL, const bool IsPALPPUBit, const bool WantFrameBeginVBlank, const uint64 affinity)
+ {
+@@ -48,7 +48,7 @@ void PPU_Init(const unsigned Renderer, const bool IsPAL, const bool IsPALPPUBit,
+ void PPU_Kill(void)
+ {
+  if(ppu_renderer == PPU_RENDERER_ST)
+-  PPU_ST::PPU_Kill();
++  ;
+  else if(ppu_renderer == PPU_RENDERER_MT)
+   PPU_MT::PPU_Kill();
+  //
+@@ -122,42 +122,4 @@ uint32 PPU_GetRegister(const unsigned id, char* const special, const uint32 spec
+ {
+  WHATEVER(PPU_GetRegister)(id, special, special_len);
+ }
+-//
+-//
+-//
+-void PPU_PokeVRAM(uint32 addr, uint16 val)
+-{
+- assert(ppu_renderer == PPU_RENDERER_ST);
+- //
+- PPU_ST::PPU_PokeVRAM(addr, val);
+-}
+-
+-void PPU_PokeCGRAM(uint32 addr, uint16 val)
+-{
+- assert(ppu_renderer == PPU_RENDERER_ST);
+- //
+- PPU_ST::PPU_PokeCGRAM(addr, val);
+-}
+-
+-void PPU_PokeOAM(uint32 addr, uint8 val)
+-{
+- assert(ppu_renderer == PPU_RENDERER_ST);
+- //
+- PPU_ST::PPU_PokeOAM(addr, val);
+-}
+-
+-void PPU_PokeOAMHI(uint32 addr, uint8 val)
+-{
+- assert(ppu_renderer == PPU_RENDERER_ST);
+- //
+- PPU_ST::PPU_PokeOAMHI(addr, val);
+-}
+-
+-void PPU_SetRegister(const unsigned id, const uint32 value)
+-{
+- assert(ppu_renderer == PPU_RENDERER_ST);
+- //
+- PPU_ST::PPU_SetRegister(id, value);
+-}
+-
+ }
+diff --git a/mednafen/snes_faust/ppu_common.inc b/mednafen/snes_faust/ppu_common.inc
+index c81ffe3..e8bdf63 100644
+--- a/mednafen/snes_faust/ppu_common.inc
++++ b/mednafen/snes_faust/ppu_common.inc
+@@ -59,11 +59,14 @@ static DEFWRITE(Write_OAMDATA)
+  if(MDFN_UNLIKELY(scanline == 112) && MDFN_UNLIKELY(!(INIDisp & 0x80)))
+  {
+   OAMHI[0x18] = V;
++  Objs.Known = false;
+   //
+   PPU_MTRENDER::MTIF_Write(0x3F, V);	// HAX
+   return;
+  }
+ 
++ Objs.Known = false;
++
+  if(OAM_Addr & 0x200)
+   OAMHI[OAM_Addr & 0x1F] = V;
+  else if(OAM_Addr & 1)
+@@ -928,6 +931,8 @@ static uint32 PPU_Update(uint32 timestamp)
+     Status[0] &= ~0xC0;	// Reset Time Over and Range Over flags.
+     Status[1] ^= 0x80;
+     InterlaceOnSample = ScreenMode & 0x1;
++    // Known before this line's end fetches the first line's sprites.
++    SkipFrame = es->skip;
+     //
+     //
+     //
+@@ -998,7 +1003,6 @@ static uint32 PPU_Update(uint32 timestamp)
+   {
+    if(scanline == 1)
+    {
+-    SkipFrame = ((bool)es->skip & !InterlaceOnSample) | (es->skip < 0);
+     // FIXME: Should technically sample Status[1] earlier, in vblank?
+     if(!SkipFrame)
+      PPU_MTRENDER::MTIF_ResetLineTarget(PAL, InterlaceOnSample, (bool)(Status[1] & 0x80));
+@@ -1032,9 +1036,7 @@ static uint32 PPU_Update(uint32 timestamp)
+     InHDMA = timestamp;
+     DMA_RunHDMA();
+     InHDMA = 0x80000000U;
+-#ifndef MDFN_SNES_FAUST_SKETCHYPPUOPT
+     FetchSpriteData(scanline);
+-#endif
+     if(!SkipFrame)
+      PPU_MTRENDER::MTIF_FetchSpriteData(scanline);
+    }
+@@ -1348,12 +1350,9 @@ void PPU_StartFrame(EmulateSpecStruct* espec)
+  //
+  //
+  //
+- unsigned sls = MDFN_GetSettingUI(PAL ? "snes_faust.slstartp" : "snes_faust.slstart");
+- unsigned sle = MDFN_GetSettingUI(PAL ? "snes_faust.slendp" : "snes_faust.slend");
+- SLDRH = sle + 1 - sls;
++ SLDRH = PAL ? 239 : 224;
+  //
+  //
+- es->InterlaceOn = false;
+  es->DisplayRect.x = 0;
+  es->DisplayRect.w = 256;
+  es->DisplayRect.y = SLDRY;
+diff --git a/mednafen/snes_faust/ppu_mt.cpp b/mednafen/snes_faust/ppu_mt.cpp
+index 0595b2f..21faa3a 100644
+--- a/mednafen/snes_faust/ppu_mt.cpp
++++ b/mednafen/snes_faust/ppu_mt.cpp
+@@ -226,154 +226,27 @@ static struct
+  GLBVAR(SLDRH)
+ #undef GLBVAR
+ 
+-#ifdef MDFN_SNES_FAUST_SKETCHYPPUOPT
+- #warning "Compiling with sketchy PPU optimization."
+-#else
+-static const struct
+-{
+- uint8 w;
+- uint8 h;
+-} Sprite_WHTab[8][2] =
+-{
+- { {  8,  8 }, { 16, 16 } },
+- { {  8,  8 }, { 32, 32 } },
+- { {  8,  8 }, { 64, 64 } },
+-
+- { { 16, 16 }, { 32, 32 } },
+- { { 16, 16 }, { 64, 64 } },
+-
+- { { 32, 32 }, { 64, 64 } },
+-
+- { { 16, 32 }, { 32, 64 } },
+- { { 16, 32 }, { 32, 32 } },
+-};
++#include "objs.h"
++static ObjLines Objs;
+ 
++// What a game reads of a line's sprites, whether it is drawn or not.
+ static INLINE void FetchSpriteData(signed line_y)
+ {
+- static struct
+- {
+-  int16 x;
+-  uint8 y_offset;
+-  uint8 w;
+-  uint8 h;
+- } SpriteList[32];
+- unsigned SpriteTileCount = 0;
+- unsigned SpriteIndex = 0;
+- unsigned SpriteCount = 0;
+- uint8 whtab[2][2];
+-
+- if(INIDisp & 0x80)
+- {
+-  SpriteTileCount = 0;
+-  return;
+- }
+-
+- if(OAMADDH & 0x80)
+- {
+-  if((OAM_Addr & 0x3) == 0x3)
+-   SpriteIndex = ((OAM_Addr >> 2) + line_y) & 0x7F;
+-  else
+-   SpriteIndex = (OAM_Addr >> 2) & 0x7F;
+- }
+-
+- {
+-  const auto* tp = Sprite_WHTab[(OBSEL >> 5) & 0x7];
+-
+-  for(unsigned i = 0; i < 2; i++)
+-  {
+-   whtab[i][0] = tp[i].w;
+-   whtab[i][1] = tp[i].h;
+-  }
+- }
+-
+- for(unsigned i = 0; i < 128; i++, SpriteIndex = (SpriteIndex + 1) & 0x7F)
+- {
+-  const uint8* const oa = &OAM[SpriteIndex << 2];
+-  const uint8 hob = OAMHI[SpriteIndex >> 2] >> ((SpriteIndex & 0x3) << 1);
+-  const bool sizebit = hob & 0x2;
+-  const signed x = sign_x_to_s32(9, oa[0] | ((hob & 1) << 8));
+-  uint8 y_offset = line_y - oa[1];
+-  uint8 w = whtab[sizebit][0];
+-  uint8 h = whtab[sizebit][1];
+-
+-  if(y_offset >= h)
+-   continue;
+-
+-  //printf("Line %d, Sprite: %d:%d, %d:%d\n", line_y, x, y_offset, w, h);
+-  if(w <= sign_x_to_s32(9, -x))
+-   continue;
+-
+-  if(SpriteCount == 32)
+-  {
+-   //printf("Sprite count over on %u\n", line_y);
+-   Status[0] |= 0x40;
+-   break;
+-  }
+-
+-  //
+-  //
+-  //
+-  auto* l = &SpriteList[SpriteCount];   
+-
+-  if(oa[3] & 0x80)
+-   y_offset ^= (h - 1) & ~w;
+-
+-  l->x = x;
+-  l->y_offset = y_offset;
+-  l->w = w;
+-  l->h = h;
+-  SpriteCount++;
+- }
+-
+- SpriteTileCount = 0;
+- for(int i = SpriteCount - 1; i >= 0; i--)
+- {
+-  const auto* const l = &SpriteList[i];
+-
+-  if(MDFN_UNLIKELY(l->x == -256))
+-  {
+-   for(int ht = 0; ht < l->w; ht += 8)
+-   {
+-    if(SpriteTileCount == 34)
+-    {
+-     //printf("Sprite tile overflow on %u\n", line_y);
+-     Status[0] |= 0x80;
+-     goto ExitTileLoop;
+-    }
+-   }
+-  }
+-  else
+-  {
+-   for(int ht = 0; ht < l->w; ht += 8)
+-   {
+-    int xo = l->x + ht;
+-
+-    if(xo <= -8 || xo >= 256) //rof > (255 + 7))
+-     continue;
+-
+-    if(SpriteTileCount == 34)
+-    {
+-     //printf("Sprite tile overflow on %u\n", line_y);
+-     Status[0] |= 0x80;
+-     goto ExitTileLoop;
+-    }
+-   }
+-  }
+- }
+- ExitTileLoop: ;
++ if(INIDisp & 0x80) return;
++ Objs.Line(OAM, OAMHI, OBSEL >> 5, ObjLines::First(OAMADDH, OAM_Addr, line_y), line_y);
++ Status[0] |= Objs.Over[line_y];
+ }
+-#endif
+ 
+ #include "ppu_common.inc"
+ 
+ void PPU_SyncMT(void)
+ {
+- PPU_MTRENDER::MTIF_Sync();
++ PPU_MTRENDER::MTIF_Settle();
+ }
+ 
+ static INLINE void CopyStateToRenderer(void)
+ {
+- //PPU_MTRENDER::MTIF_Sync();
++ PPU_MTRENDER::MTIF_Settle();
+ #define PPUMTVAR(x) memcpy(&PPU_MTRENDER::x, &x, sizeof(x))
+   PPUMTVAR(Status);
+ 
+@@ -433,6 +306,8 @@ static INLINE void CopyStateToRenderer(void)
+   PPUMTVAR(OAM);
+   PPUMTVAR(OAMHI);
+ #undef PPUMTVAR
++ PPU_MTRENDER::MTIF_Forget();
++ Objs.Known = false;
+ }
+ 
+ void PPU_Reset(bool powering_up)
+diff --git a/mednafen/snes_faust/ppu_mtrender.cpp b/mednafen/snes_faust/ppu_mtrender.cpp
+index aa8f725..9b57fa0 100644
+--- a/mednafen/snes_faust/ppu_mtrender.cpp
++++ b/mednafen/snes_faust/ppu_mtrender.cpp
+@@ -23,7 +23,7 @@
+ #include "ppu.h"
+ #include "ppu_mtrender.h"
+ 
+-#include <mednafen/hash/sha256.h>
++#include "objs.h"
+ 
+ #ifdef HAVE_MMX_INTRINSICS
+  #include <mmintrin.h>
+@@ -97,6 +97,8 @@ static PPUMT_DEFWRITE(Write_OAMDATA)
+   OAM[(size_t)OAM_Addr + 0] = V;
+  }
+ 
++ Objs.Known = false;
++
+  if(!(OAM_Addr & 1))
+   OAM_Buffer = V;
+ 
+@@ -106,6 +108,7 @@ static PPUMT_DEFWRITE(Write_OAMDATA)
+ static PPUMT_DEFWRITE(Write_OAMDATA_Uniracers)
+ {
+  OAMHI[0x18] = V;
++ Objs.Known = false;
+ }
+ 
+ static PPUMT_DEFWRITE(Write_2105)
+@@ -235,6 +238,7 @@ static PPUMT_DEFWRITE(Write_CGDATA)
+  if(CGRAM_Toggle)
+  {
+   CGRAM[CGRAM_Addr] = ((V & 0x7F) << 8) | CGRAM_Buffer;
++  LinesColor(CGRAM_Addr);
+   CGRAM_Addr++;
+  }
+  else
+@@ -415,15 +419,15 @@ void MTIF_Reset(bool powering_up)
+  RenderCommon_Reset(powering_up);
+ }
+ 
+-static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+-{
+- bool ret = true;
++static uint32 Taken;             // the pictures begun
++static INLINE void PictureDone(void);
++static INLINE void PictureTake(unsigned which);
+ 
+- if(Command == COMMAND_EXIT)
+-  ret = false;
+- else if(Command == COMMAND_FETCH_SPRITE_DATA)
++static INLINE void DoCommand(uint8 Command, uint8 Arg8)
++{
++ if(Command == COMMAND_FETCH_SPRITE_DATA)
+  {
+-  FetchSpriteData(Arg8);
++  LinesFetchObjs(Arg8);
+  }
+  else if(Command == COMMAND_RENDER_LINE)
+  {
+@@ -437,12 +441,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+   const bool skip = (bool)(Arg8 & 0x80);
+ 
+   if(!skip)
++  {
+    RenderZero(PAL ? 239 : 232);
++   PictureDone();
++  }
+   //assert(es->DisplayRect.y != 0);
+ 
+   if(!(INIDisp & 0x80))
+    OAM_Addr = (OAMADDL | ((OAMADDH & 0x1) << 8)) << 1;
+  }
++ else if(Command == COMMAND_PICTURE)
++  PictureTake(Arg8);
+  else if(Command == COMMAND_RESET_LINE_TARGET)
+  {
+   const bool PAL = Arg8 & 0x1;
+@@ -452,32 +461,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+   Status[1] = field << 7;
+   RenderCommon_ResetLineTarget(PAL, ilaceon, field);
+  }
+-
+- return ret;
+ }
+ 
+ alignas(32) ITC_S ITC;
+ 
+-static MDFN_HOT int RThreadEntry(void* data)
++// The log so far, played.
++static MDFN_HOT void Drain(void)
+ {
+- bool Running = true;
+- size_t WritePos = 0;
+- size_t ReadPos = 0;
+-
+- while(MDFN_LIKELY(Running))
++ size_t ReadPos = ITC.TMP_ReadPos.load(std::memory_order_relaxed);
++ const size_t WritePos = ITC.TMP_WritePos.load(std::memory_order_acquire);
+  {
+-  ITC.TMP_ReadPos.store(ReadPos, std::memory_order_release);
+-  WritePos = ITC.TMP_WritePos.load(std::memory_order_acquire);
+-
+-  while(ReadPos == WritePos)
+-  {
+-   MThreading::Sem_Post(ITC.WakeupSem);
+-   MThreading::Sem_TimedWait(ITC.RT_WakeupSem, 1);
+-   WritePos = ITC.TMP_WritePos.load(std::memory_order_acquire);
+-  }
+-  //
+-  //
+-  //
+   uint8 Command;
+   uint8 Arg8;
+ 
+@@ -498,14 +491,19 @@ static MDFN_HOT int RThreadEntry(void* data)
+    }
+    else
+    {
+-    Running &= DoCommand(Command, Arg8);
++    DoCommand(Command, Arg8);
+    }
+   }
+  }
+-
+- return 0;
++ ITC.TMP_ReadPos.store(ReadPos, std::memory_order_seq_cst);
+ }
+ 
++#include "drawer.h"
++
++static INLINE void PictureTake(unsigned which) { es->surface->pixels = Pictures[which]; Taken++; }
++static INLINE void PictureDone(void) { Drawn.store(Taken, std::memory_order_release); }
++void MTIF_Forget(void) { LinesForget(); }
++
+ void MTIF_Init(const uint64 affinity)
+ {
+  RenderCommon_Init();
+@@ -516,36 +514,10 @@ void MTIF_Init(const uint64 affinity)
+  ITC.ReadPos = 0;
+  ITC.TMP_WritePos = 0;
+  ITC.TMP_ReadPos = 0;
+- //
+- ITC.RT_WakeupSem = MThreading::Sem_Create();
+- ITC.WakeupSem = MThreading::Sem_Create();
+- //
+- ITC.RThread = MThreading::Thread_Create(RThreadEntry, NULL, "PPU Render");
+- if(affinity)
+-  MThreading::Thread_SetAffinity(ITC.RThread, affinity);
+ }
+ 
+ void MTIF_Kill(void)
+ {
+- if(ITC.RThread)
+- {
+-  WWQ(COMMAND_EXIT);
+-  Wakeup(false);
+-  MThreading::Thread_Wait(ITC.RThread, NULL);
+-  ITC.RThread = NULL;
+- }
+-
+- if(ITC.RT_WakeupSem)
+- {
+-  MThreading::Sem_Destroy(ITC.RT_WakeupSem);
+-  ITC.RT_WakeupSem = NULL;
+- }
+-
+- if(ITC.WakeupSem)
+- {
+-  MThreading::Sem_Destroy(ITC.WakeupSem);
+-  ITC.WakeupSem = NULL;
+- }
+ }
+ 
+ 
+diff --git a/mednafen/snes_faust/ppu_mtrender.h b/mednafen/snes_faust/ppu_mtrender.h
+index dd27e2f..54fe430 100644
+--- a/mednafen/snes_faust/ppu_mtrender.h
++++ b/mednafen/snes_faust/ppu_mtrender.h
+@@ -1,5 +1,4 @@
+ #include <atomic>
+-#include <mednafen/MThreading.h>
+ 
+ namespace MDFN_IEN_SNES_FAUST
+ {
+@@ -70,41 +69,11 @@ struct PPU_S
+  uint8 OAMHI[32];
+ 
+  uint16 VRAM[32768];
+- //
+- //
+- //
+- union
+- {
+-  struct
+-  {
+-   int16 x;
+-   uint8 y_offset;
+-   uint8 tilebase;
+-   uint8 paloffs;
+-   uint8 prio;
+-   uint8 w;
+-   uint8 h;
+-   uint8 hfxor;
+-   bool n;
+-  } SpriteList[32];
+-
+-  uint32 objbuf[8 + 256 + 8];
+- };
+-
+- unsigned SpriteTileCount;
++ uint32 objbuf[8 + 256 + 8];
+  uint16 SpriteTileTab[16];
+- struct
+- {
+-  //uint64 td;	// 4bpp->8bpp, |'d with palette offset + 128; 8-bits * 8
+-  uint32 tda;
+-  uint32 tdb;
+-  int32 x;
+-  uint32 prio_or;
+- } SpriteTileList[34];
+  //
+  //
+  //
+- uint8 Sprite_WHTab[8][2][2];
+  uint8 inctab[4];
+  uint32 ttab[4][3];
+  //
+@@ -182,7 +151,8 @@ enum
+  COMMAND_RENDER_LINE,
+  COMMAND_RESET_LINE_TARGET,
+  COMMAND_ENTER_VBLANK,
+- COMMAND_FETCH_SPRITE_DATA
++ COMMAND_FETCH_SPRITE_DATA,
++ COMMAND_PICTURE
+ };
+ 
+ struct WQ_Entry
+@@ -203,33 +173,18 @@ struct ITC_S
+  std::atomic_int_least32_t TMP_WritePos;
+  std::atomic_int_least32_t TMP_ReadPos;
+ 
+- MThreading::Sem* RT_WakeupSem;
+- MThreading::Sem* WakeupSem;
+- MThreading::Thread* RThread;
+ };
+ 
+ MDFN_HIDE extern struct ITC_S ITC;
+ 
+-static void Wakeup(bool wait_until_empty = false)
+-{
+- //printf("Sending wakeup.\n");
+- ITC.TMP_WritePos.store(ITC.WritePos, std::memory_order_release);
+- ITC.ReadPos = ITC.TMP_ReadPos.load(std::memory_order_acquire);
+-
+- if(ITC.ReadPos != ITC.WritePos)
+- {
+-  MThreading::Sem_Post(ITC.RT_WakeupSem);
+-
+-  if(wait_until_empty)
+-  {
+-   do
+-   {
+-    MThreading::Sem_TimedWait(ITC.WakeupSem, 1);
+-    ITC.ReadPos = ITC.TMP_ReadPos.load(std::memory_order_acquire);
+-   } while(ITC.ReadPos != ITC.WritePos);
+-  }
+- }
+-}
++void MTIF_Settle(void);
++enum { WAKE_LINES = 64 };       // the drawer is woken with so many lines to draw
++void MTIF_Go(void);
++bool MTIF_Beside(void);
++void MTIF_Forget(void);
++void MTIF_Picture(uint16* pic);
++uint32 MTIF_Asked(void);
++uint32 MTIF_Drawn(void);
+ 
+ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
+ {
+@@ -239,20 +194,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
+  e->Arg8 = Arg8;
+  //
+  size_t nwp = (ITC.WritePos + 1) % ITC.WQ.size();
+-/*
+- while(MDFN_UNLIKELY(nwp == ITC.ReadPos))
+- {
+-  SNES_DBG("[PPUMT] fifo full\n");
+-  // FIXME, more efficient solution
+-  Wakeup();
+-  MThreading::WaitSemTimeout(ITC.WakeupSem, 15);
+- }
+-*/
+  if(MDFN_UNLIKELY(nwp == ITC.ReadPos))
+  {
+   SNES_DBG("[PPUMT] fifo full\n");
+-  // FIXME, more efficient solution
+-  Wakeup(true);
++  MTIF_Settle();
+  }
+  //
+  ITC.WritePos = nwp;
+@@ -267,29 +212,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
+ static INLINE void MTIF_EnterVBlank(bool PAL, const bool skip)
+ {
+  WWQ(COMMAND_ENTER_VBLANK, PAL | (skip << 7));
+- if(skip)
+-  Wakeup();
+-}
+-
+-static INLINE void MTIF_Sync(void)
+-{
+- //uint64 st = Time::MonoUS();
+- //unsigned borp = 0;
+- Wakeup(true);
+- //printf("End frame: %lld, %u\n", (long long)(Time::MonoUS() - st), borp);
+ }
+ 
+ static INLINE void MTIF_RenderLine(uint32 l)
+ {
+  //printf("RenderLine %d\n", l);
+  WWQ(COMMAND_RENDER_LINE, l);
+- if((l & 0x3) == 0x1 || l == 0xE0 || l == 0xEF)
+-  Wakeup();
+- else
+- {
+-  ITC.TMP_WritePos.store(ITC.WritePos, std::memory_order_release);
+-  ITC.ReadPos = ITC.TMP_ReadPos.load(std::memory_order_acquire);
+- }
++ if(!(l % WAKE_LINES))
++  MTIF_Go();
+ }
+ 
+ static INLINE void MTIF_FetchSpriteData(signed line_y)
+diff --git a/mednafen/snes_faust/ppu_render_common.inc b/mednafen/snes_faust/ppu_render_common.inc
+index dcd06d4..cefac77 100644
+--- a/mednafen/snes_faust/ppu_render_common.inc
++++ b/mednafen/snes_faust/ppu_render_common.inc
+@@ -20,249 +20,6 @@
+ */
+ 
+ 
+-static INLINE void FetchSpriteData(signed line_y)
+-{
+- unsigned SpriteIndex = 0;
+- unsigned SpriteCount = 0;
+- uint8 whtab[2][2];
+-
+- if(INIDisp & 0x80)
+- {
+-  PPU.SpriteTileCount = 0;
+-  return;
+- }
+-
+- if(OAMADDH & 0x80)
+- {
+-  if((OAM_Addr & 0x3) == 0x3)
+-   SpriteIndex = ((OAM_Addr >> 2) + line_y) & 0x7F;
+-  else
+-   SpriteIndex = (OAM_Addr >> 2) & 0x7F;
+- }
+-
+- {
+-  const auto* tp = PPU.Sprite_WHTab[(OBSEL >> 5) & 0x7];
+-
+-  for(unsigned i = 0; i < 2; i++)
+-  {
+-   whtab[i][0] = tp[i][0];
+-   whtab[i][1] = tp[i][1];
+-  }
+- }
+-
+- for(unsigned i = 0; i < 128; i++, SpriteIndex = (SpriteIndex + 1) & 0x7F)
+- {
+-  const uint8* const oa = &OAM[SpriteIndex << 2];
+-  const uint8 hob = OAMHI[SpriteIndex >> 2] >> ((SpriteIndex & 0x3) << 1);
+-  const bool sizebit = hob & 0x2;
+-  const signed x = sign_x_to_s32(9, oa[0] | ((hob & 1) << 8));
+-  uint8 y_offset = line_y - oa[1];
+-  uint8 w = whtab[sizebit][0];
+-  uint8 h = whtab[sizebit][1];
+-
+-  if(y_offset >= h)
+-   continue;
+-
+-  //printf("Line %d, Sprite: %d:%d, %d:%d\n", line_y, x, y_offset, w, h);
+-  if(w <= sign_x_to_s32(9, -x))
+-   continue;
+-
+-  if(SpriteCount == 32)
+-  {
+-   //printf("Sprite count over on %u\n", line_y);
+-   Status[0] |= 0x40;
+-   break;
+-  }
+-
+-  //
+-  //
+-  //
+-  auto* l = &PPU.SpriteList[SpriteCount];   
+-
+-  if(oa[3] & 0x80)
+-   y_offset ^= (h - 1) & ~w;
+-
+-  l->x = x;
+-  l->y_offset = y_offset;
+-  l->tilebase = oa[2];
+-  l->paloffs = 0x80 + ((oa[3] & 0xE) << 3);
+-  l->prio = (oa[3] >> 4) & 0x3;
+-  l->w = w;
+-  l->h = h;
+-  l->hfxor = (oa[3] & 0x40) ? (w - 1) : 0;
+-  l->n = oa[3] & 0x01;	
+-  SpriteCount++;
+- }
+-
+- uint16* chrbase[2];
+-
+- for(unsigned i = 0; i < 2; i++)
+- {
+-  unsigned offs = ((OBSEL & 0x7) << 13);
+-
+-  if(i)
+-   offs += ((OBSEL & 0x18) + 0x8) << 9;
+-
+-  chrbase[i] = &VRAM[offs & 0x7000];
+- }
+- //
+- PPU.SpriteTileCount = 0;
+- for(int i = SpriteCount - 1; i >= 0; i--)
+- {
+-  const auto* const l = &PPU.SpriteList[i];
+-
+-  if(MDFN_UNLIKELY(l->x == -256))
+-  {
+-   for(int ht = 0; ht < l->w; ht += 8)
+-   {
+-    if(PPU.SpriteTileCount == 34)
+-    {
+-     //printf("Sprite tile overflow on %u\n", line_y);
+-     Status[0] |= 0x80;
+-     goto ExitTileLoop;
+-    }
+-
+-    // TODO: initialize the other members if we ever make PPU.SpriteTileList temporarily allocated
+-    PPU.SpriteTileList[PPU.SpriteTileCount].tda = 0;
+-    PPU.SpriteTileList[PPU.SpriteTileCount].tdb = 0;
+-    //
+-    PPU.SpriteTileCount++;
+-   }
+-  }
+-  else
+-  {
+-   for(int ht = 0; ht < l->w; ht += 8)
+-   {
+-    int xo = l->x + ht;
+-
+-    if(xo <= -8 || xo >= 256) //rof > (255 + 7))
+-     continue;
+-
+-    if(PPU.SpriteTileCount == 34)
+-    {
+-     //printf("Sprite tile overflow on %u\n", line_y);
+-     Status[0] |= 0x80;
+-     goto ExitTileLoop;
+-    }
+-    auto* const t = &PPU.SpriteTileList[PPU.SpriteTileCount++];
+-
+-    t->x = xo;
+-    t->prio_or = (l->prio + 1) * 0x3030 | ((l->paloffs & 0x40) >> 6) | 2;
+-
+-    uint8 wt;
+-
+-    unsigned rof = (ht ^ l->hfxor) >> 3;
+-
+-    wt = ((l->tilebase & 0xF0) + (l->y_offset << 1)) & 0xF0;
+-    wt |= (l->tilebase + rof) & 0x0F;
+-
+-    uint16* chr = chrbase[l->n] + (wt << 4) + (l->y_offset & 0x7);
+-    const uint16* tab = PPU.SpriteTileTab;
+-    uint32 bpa = chr[0];
+-    uint32 bpb = chr[8];
+-    uint32 hm = (tab[bpa & 0xF] << 0) + (tab[(bpa >> 4) & 0xF] << 16) + (tab[(bpa >> 8) & 0xF] << 1) + (tab[(bpa >> 12) & 0xF] << 17) + (tab[bpb & 0xF] << 2) + (tab[(bpb >> 4) & 0xF] << 18) + (tab[(bpb >> 8) & 0xF] << 3) + (tab[(bpb >> 12) & 0xF] << 19);
+-    uint32 paloffs;
+-    uint32 tda, tdb;
+-
+-    paloffs = l->paloffs;
+-    paloffs |= paloffs << 8;
+-    tda = tdb = paloffs | (paloffs << 16);
+-
+-#if 0
+-    if(!l->hfxor)
+-    {
+-     tda |= (hm >> 28) & (0xF <<  0);
+-     tda |= (hm >> 16) & (0xF <<  8);
+-     tda |= (hm >>  4) & (0xF << 16);
+-     tda |= (hm <<  8) & (0xF << 24);
+-     tdb |= (hm >> 12) & (0xF <<  0);	// >>12
+-     tdb |= (hm <<  0) & (0xF <<  8);	// >>8
+-     tdb |= (hm << 12) & (0xF << 16);	// >>4
+-     tdb |= (hm << 24) & (0xF << 24);	// >>0
+-    }
+-    else
+-    {
+-     tda |= (hm <<  0) & (0xF <<  0);
+-     tda |= (hm <<  4) & (0xF <<  8);
+-     tda |= (hm <<  8) & (0xF << 16);
+-     tda |= (hm << 12) & (0xF << 24);
+-     tdb |= (hm >> 16) & (0xF <<  0);
+-     tdb |= (hm >> 12) & (0xF <<  8);
+-     tdb |= (hm >>  8) & (0xF << 16);
+-     tdb |= (hm >>  4) & (0xF << 24);
+-    }
+-#else
+-    if(!l->hfxor)
+-    {
+-     tda |= ((hm >> 28) & 0xF) <<  0;
+-     tda |= ((hm >> 24) & 0xF) <<  8;
+-     tda |= ((hm >> 20) & 0xF) << 16;
+-     tda |= ((hm >> 16) & 0xF) << 24;
+-     tdb |= ((hm >> 12) & 0xF) <<  0;
+-     tdb |= ((hm >>  8) & 0xF) <<  8;
+-     tdb |= ((hm >>  4) & 0xF) << 16;
+-     tdb |= ((hm >>  0) & 0xF) << 24;
+-    }
+-    else
+-    {
+-     tda |= ((hm >>  0) & 0xF) <<  0;
+-     tda |= ((hm >>  4) & 0xF) <<  8;
+-     tda |= ((hm >>  8) & 0xF) << 16;
+-     tda |= ((hm >> 12) & 0xF) << 24;
+-     tdb |= ((hm >> 16) & 0xF) <<  0;
+-     tdb |= ((hm >> 20) & 0xF) <<  8;
+-     tdb |= ((hm >> 24) & 0xF) << 16;
+-     tdb |= ((hm >> 28) & 0xF) << 24;
+-    }
+-#endif
+-    t->tda = tda;
+-    t->tdb = tdb;
+-   }
+-  }
+- }
+- ExitTileLoop: ;
+-}
+-
+-static INLINE void DrawSprites(void)
+-{
+- unsigned prio_or_mask = 0xFFFF;
+-
+- memset(PPU.objbuf + 8, 0, sizeof(PPU.objbuf[0]) * 256);
+-
+- if(!(CGADSUB & 0x10))
+-  prio_or_mask &= ~0x0001;
+-
+- if(!(SSEnable & 0x10))
+-  prio_or_mask &= ~0xF000;
+-
+- if(!(MSEnable & 0x10))
+-  prio_or_mask &= ~0x00F0;
+-
+- for(unsigned i = 0; i < PPU.SpriteTileCount; i++)
+- {
+-  auto* const t = &PPU.SpriteTileList[i];
+-  uint32 tda = t->tda;
+-  uint32 tdb = t->tdb;
+-  uint32* tb = PPU.objbuf + 8 + t->x;
+-  uint32 prio_or = t->prio_or & prio_or_mask;
+-
+-  for(unsigned x = 0; x < 4; x++)
+-  {
+-   if(tda & 0xF)
+-    tb[x] = (CGRAM[(uint8)tda] << 16) | prio_or;
+-
+-   if(tdb & 0xF)
+-    tb[4 + x] = (CGRAM[(uint8)tdb] << 16) | prio_or;
+-
+-   tda >>= 8;
+-   tdb >>= 8;
+-  }
+- }
+-
+- PPU.SpriteTileCount = 0;
+-}
+-
+-
+ static struct
+ {
+  uint32 OutputLUT[384];
+@@ -824,7 +581,8 @@ static MDFN_HOT MDFN_FASTCALL void DoWindow(unsigned layernum, uint32* MDFN_REST
+  {
+   if(WMMainEnable & (1U << layernum))
+   {
+-   masker[1] &= ~0x00FF;
++   // the layer's dot on the other screen is still one to halve
++   masker[1] &= ~0x00FD;
+   }
+ 
+   if(WMSubEnable & (1U << layernum))
+@@ -1580,6 +1338,8 @@ static MDFN_HOT uint32 T_DoHFilter(void* const t_in, const uint32 w, const bool
+  }
+ }
+ 
++#include "lines.h"
++
+ template<bool rgb565, typename T>
+ static NO_INLINE MDFN_HOT void RenderLine(void)
+ {
+@@ -1587,8 +1347,10 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
+   LineTarget = 239;
+ 
+  const int32 out_line = (LineTarget << es->InterlaceOn) + (es->InterlaceOn & es->InterlaceField);
+- T* const out_target = es->surface->pix<T>() + out_line * es->surface->pitchinpix;
+  const uint32 w = ((BGMode & 0x7) == 0x5 || (BGMode & 0x7) == 0x6 || (ScreenMode & 0x08)) ? 512 : 256;
++ static T wide[512];
++ T* const shown = es->surface->pix<T>() + out_line * es->surface->pitchinpix;
++ T* const out_target = MDFN_UNLIKELY(w == 512) ? wide : shown;
+ 
+  es->LineWidths[out_line] = w;
+  //
+@@ -1611,11 +1373,17 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
+     MosaicYOffset = 0;
+   }
+ 
++  if(LinesTake())
++  {
++   LinesDraw((uint16*)shown);
++   return;
++  }
++
+   CalcWindowPieces();
+   //
+   //
+   //
+-  DrawSprites();
++  LinesObjsToCore();
+   DoWindow(4, &PPU.objbuf[8]);
+ 
+   DrawBGAndMixToMS();
+@@ -1633,31 +1401,9 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
+   }
+  }
+ 
+- if(MDFN_UNLIKELY(DoHFilter))
+- {
+-  const uint32 hfw = DoHFilter(out_target, w, (BGMode & 0x7) == 0x5 || (BGMode & 0x7) == 0x6);
+-
+-  es->LineWidths[out_line] = hfw;
+-
+-  if(HFilter_Auto512)
+-  {
+-   if(MDFN_UNLIKELY(hfw > HFilter_PrevW))
+-   {
+-    DoHFilter = T_DoHFilter<rgb565, T, PPU_HFILTER_PHR256BLEND_512>;
+-    HFilter_Auto512 = false;
+-
+-    //printf("DERP: %u %d\n", LineTarget - 1, es->DisplayRect.y);
+-    for(uint32 lt = es->DisplayRect.y >> es->InterlaceOn; lt < (LineTarget - 1); lt++)
+-    {
+-     const int32 ol = (lt << es->InterlaceOn) + (es->InterlaceOn & es->InterlaceField);
+-     T* const ot = es->surface->pix<T>() + ol * es->surface->pitchinpix;
+-
+-     es->LineWidths[ol] = DoHFilter(ot, es->LineWidths[ol], false);
+-    }
+-   }
+-   HFilter_PrevW = hfw;
+-  }
+- }
++ // 512 dots shown as 256: each pair's mean
++ if(MDFN_UNLIKELY(w == 512))
++  for(unsigned i = 0; i < 256; i++) shown[i] = ((wide[i * 2] & 0xF7DE) >> 1) + ((wide[i * 2 + 1] & 0xF7DE) >> 1) + (wide[i * 2] & wide[i * 2 + 1] & 0x0821);
+ }
+ 
+ template<typename T>
+@@ -1667,27 +1413,11 @@ static MDFN_HOT void T_RenderZero(uint32 bound)
+  {
+   const int32 out_line = (LineTarget << es->InterlaceOn) + (es->InterlaceOn & es->InterlaceField);
+ 
+-  if(MDFN_LIKELY(out_line >= es->DisplayRect.y && out_line < (es->DisplayRect.y + es->DisplayRect.h)))
++  if(MDFN_LIKELY(out_line < 240))
+   {
+    T* const out_target = es->surface->pix<T>() + out_line * es->surface->pitchinpix;
+ 
+-   if(MDFN_UNLIKELY(DoHFilter))
+-   {
+-    const unsigned w = HFilter_Out512 ? 512 : 256;
+-
+-    //printf("BORP: %d\n", LineTarget);
+-
+-    es->LineWidths[out_line] = w;
+-
+-    for(unsigned i = 0; i < w; i++)
+-     out_target[i] = 0;
+-   }
+-   else
+-   {
+-    es->LineWidths[out_line] = 2;
+-    out_target[0] = 0;
+-    out_target[1] = 0;
+-   }
++   memset(out_target, 0, 256 * sizeof(T));
+   }
+ 
+   LineTarget++;
+@@ -1704,17 +1434,6 @@ static INLINE void RenderZero(uint32 bound)
+ 
+ static INLINE void RenderCommon_ResetLineTarget(const bool pal, const bool ilaceon, const bool field)
+ {
+- if(ilaceon)
+- {
+-  if(!es->InterlaceOn)
+-  {
+-   es->DisplayRect.y <<= 1;
+-   es->DisplayRect.h <<= 1;
+-  }
+-
+-  es->InterlaceOn = true;
+-  es->InterlaceField = field;
+- }
+  es->LineWidths[0] = 0;
+ 
+  LineTarget = 0;
+@@ -1796,45 +1515,15 @@ static INLINE void RenderCommon_StartFrame(EmulateSpecStruct* espec, const unsig
+ 
+  #define HFILTH(n) { DoHFilter = (f.opp == 2) ? ((f.Gprec == 6) ? T_DoHFilter<true, uint16, n> : T_DoHFilter<false, uint16, n> ) : T_DoHFilter<false, uint32, n>; }
+ 
+- switch(hfilter)
+- {
+-  default:
+-	assert(0);
+-	break;
+-
+-  case PPU_HFILTER_NONE:
+-	DoHFilter = NULL;
+-	break;
+-
+-  case PPU_HFILTER_512:
+-	HFilter_Out512 = true;
+-	HFILTH(PPU_HFILTER_512);
+-	break;
+-
+-  case PPU_HFILTER_PHR256BLEND_AUTO512:
+-	HFilter_Auto512 = true;
+-	// Fallthrough
+-  case PPU_HFILTER_PHR256BLEND:
+-	HFILTH(PPU_HFILTER_PHR256BLEND);
+-	break;
+-
+-  case PPU_HFILTER_PHR256BLEND_512:
+-	HFilter_Out512 = true;
+-	HFILTH(PPU_HFILTER_PHR256BLEND_512);
+-	break;
+-
+-  case PPU_HFILTER_512_BLEND:
+-	HFilter_Out512 = true;
+-	HFILTH(PPU_HFILTER_512_BLEND);
+-	break;
+- }
++ DoHFilter = NULL;
+  #undef HFILTH
+ }
+ 
+ 
+ static INLINE void RenderCommon_Reset(bool powering_up)
+ {
+- PPU.SpriteTileCount = 0;
++ LinesForget();
++ ObjUsed = 0;
+ }
+ 
+ static INLINE void RenderCommon_Init(void)
+@@ -1855,22 +1544,6 @@ static INLINE void RenderCommon_Init(void)
+  {
+   PPU.SpriteTileTab[i] = (i & 0x1) | ((i & 0x2) << 3) | ((i & 0x4) << 6) | ((i & 0x8) << 9);
+  }
+- static const uint8 Sprite_WHTab_Init[8][2][2] =
+- {
+-  { {  8,  8 }, { 16, 16 } },
+-  { {  8,  8 }, { 32, 32 } },
+-  { {  8,  8 }, { 64, 64 } },
+-
+-  { { 16, 16 }, { 32, 32 } },
+-  { { 16, 16 }, { 64, 64 } },
+-
+-  { { 32, 32 }, { 64, 64 } },
+-
+-  { { 16, 32 }, { 32, 64 } },
+-  { { 16, 32 }, { 32, 32 } },
+- };
+-
+- memcpy(PPU.Sprite_WHTab, Sprite_WHTab_Init, sizeof(PPU.Sprite_WHTab));
+  //
+  static const uint8 inctab_init[4] = { 1, 32, 128, 128 };
+  static const uint32 ttab_init[4][3] =
+diff --git a/mednafen/snes_faust/snes.cpp b/mednafen/snes_faust/snes.cpp
+index 10db70e..f0fc253 100644
+--- a/mednafen/snes_faust/snes.cpp
++++ b/mednafen/snes_faust/snes.cpp
+@@ -22,39 +22,12 @@
+ #include "snes.h"
+ #include "input.h"
+ #include "cart.h"
+-#include "msu1.h"
+ #include "apu.h"
+ #include "ppu.h"
+ 
+ #include <mednafen/mednafen.h>
+-#include <mednafen/mempatcher.h>
+-#include <mednafen/hash/sha1.h>
+-#include <mednafen/cheat_formats/snes.h>
+-
+-#include <bitset>
+-
+ namespace MDFN_IEN_SNES_FAUST
+ {
+-static bool SpecEx, SpecExSoundToo;
+-static MemoryStream* SpecExSS = NULL;
+-static int32 SpecExAudioExpected;
+-
+-struct ReadPatchInfoStruct
+-{
+- bool operator<(const ReadPatchInfoStruct& o) const
+- {
+-  return address < o.address;
+- }
+- ReadPatchInfoStruct() { }
+- ReadPatchInfoStruct(const uint32 a) : address(a) { }
+-
+- uint32 address;
+- uint8 value;
+- int compare;
+- uint8 prev_mapping;
+-};
+-static std::vector<ReadPatchInfoStruct> ReadPatchInfo;
+-
+ static void InitEvents(void) MDFN_COLD;
+ 
+ 
+@@ -71,10 +44,10 @@ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc w
+  else
+  {
+   if(!read_handler)
+-   read_handler = CPUM.ReadFuncs[CPUM.RWIndex[A1]];
++   read_handler = CPUM.ReadFuncs[CPUM.RW(A1)];
+ 
+   if(!write_handler)
+-   write_handler = CPUM.WriteFuncs[CPUM.RWIndex[A1]];
++   write_handler = CPUM.WriteFuncs[CPUM.RW(A1)];
+  }
+ 
+  while(index < 255 && CPUM.ReadFuncs[index] && CPUM.WriteFuncs[index] && (CPUM.ReadFuncs[index] != read_handler || CPUM.WriteFuncs[index] != write_handler))
+@@ -95,25 +68,62 @@ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc w
+   {
+    if(bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF))
+    {
+-    for(uint32 baddr = A1; baddr <= A2; baddr++)
++    for(uint32 baddr = A1; baddr <= A2 && !bank; baddr++)
+     {
+      CPUM.DM_ReadFuncsB[baddr] = read_handler;
+      CPUM.DM_WriteFuncsB[baddr] = write_handler;
+-
+-     CPUM.RWIndex[(bank << 16) + 0x2100 + baddr] = index;
+     }
++    CPUM.MapSet((bank << 16) + 0x2100 + A1, (bank << 16) + 0x2100 + A2, index);
+    }
+   }
+  }
+  else
+  {
+-  for(uint32 addr = A1; addr <= A2; addr++)
++  CPUM.MapSet(A1, A2, index);
++ }
++
++ CPUM.PageIndex[65536] = CPUM.PageIndex[0];
++}
++
++// While the map is made each page of registers has a row of its own; MapDone
++// leaves one of each kind, and a page written after it gets one again.
++static bool MapMade;
++enum { ROWS_MAX = 0x700 };
++void CPU_Misc::MapSet(uint32 A1, uint32 A2, uint8 index)
++{
++ for(uint32 page = A1 >> 8; page <= A2 >> 8; page++)
++ {
++  const unsigned lo = (page == A1 >> 8) ? A1 & 0xFF : 0, hi = (page == A2 >> 8) ? A2 & 0xFF : 0xFF;
++  if(lo == 0 && hi == 0xFF) { PageIndex[page] = index; continue; }
++  if(PageIndex[page] < 256 || MapMade)
+   {
+-   CPUM.RWIndex[addr] = index;
++   uint8 row[256];
++   for(unsigned i = 0; i < 256; i++) row[i] = RW((page << 8) | i);
++   if(RowCount == ROWS_MAX) abort();
++   memcpy(Rows + (RowCount << 8), row, 256);
++   PageIndex[page] = 256 + RowCount++;
+   }
++  memset(Rows + ((PageIndex[page] - 256) << 8) + lo, index, hi - lo + 1);
+  }
+-
+- CPUM.RWIndex[256 * 65536] = CPUM.RWIndex[0];
++}
++static MDFN_COLD void MapDone(void)
++{
++ unsigned n = 0;
++ for(unsigned page = 0; page < 65536; page++)
++ {
++  if(CPUM.PageIndex[page] < 256) continue;
++  uint8 *row = CPUM.Rows + ((CPUM.PageIndex[page] - 256) << 8);
++  unsigned k = 0;
++  while(k < n && memcmp(CPUM.Rows + ((ROWS_MAX + k) << 8), row, 256)) k++;
++  if(k == n) { if(n == 64) abort(); memcpy(CPUM.Rows + ((ROWS_MAX + n++) << 8), row, 256); }
++  CPUM.PageIndex[page] = 256 + k;
++ }
++ uint8 *rows = (uint8 *)malloc((n + 16) << 8);
++ memcpy(rows, CPUM.Rows + (ROWS_MAX << 8), n << 8);
++ free(CPUM.Rows);
++ CPUM.Rows = rows;
++ CPUM.RowCount = n;
++ CPUM.PageIndex[65536] = CPUM.PageIndex[0];
+ }
+ 
+ void Set_A_Handlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc write_handler)
+@@ -373,36 +383,6 @@ static DEFREAD(Read_2180)
+  return ret;
+ }
+ 
+-static INLINE ReadPatchInfoStruct FindRPie(uint32 A)
+-{
+- A &= 0xFFFFFF;
+- //
+- std::vector<ReadPatchInfoStruct>::const_iterator it = std::lower_bound(ReadPatchInfo.begin(), ReadPatchInfo.end(), A);
+-
+- assert(it != ReadPatchInfo.end() && it->address == A);
+-
+- return *it;
+-}
+-
+-template<bool ForceA>
+-static DEFREAD_NOHOT(Read_CheatHook)
+-{
+- ReadPatchInfoStruct rpie = FindRPie(A);
+- uint8 ret = (ForceA ? CPUM.ReadFuncsA : CPUM.ReadFuncs)[rpie.prev_mapping](A);
+-
+- if(rpie.compare < 0 || ret == rpie.compare)
+-  ret = rpie.value;
+-
+- return ret;
+-}
+-
+-template<bool ForceA>
+-static DEFWRITE_NOHOT(Write_CheatHook)
+-{
+- ReadPatchInfoStruct rpie = FindRPie(A);
+- (ForceA ? CPUM.WriteFuncsA : CPUM.WriteFuncs)[rpie.prev_mapping](A, V);
+-}
+-
+ //
+ //
+ //
+@@ -426,7 +406,6 @@ static MDFN_COLD void Reset(bool powering_up)
+  APU_Reset(powering_up);
+  PPU_Reset(powering_up);
+  CART_Reset(powering_up);
+- MSU1_Reset(powering_up);
+  INPUT_Reset(powering_up);
+ 
+  //
+@@ -440,32 +419,6 @@ static MDFN_COLD void Reset(bool powering_up)
+ //
+ //
+ 
+-static MDFN_COLD bool TestMagic(GameFile* gf)
+-{
+- if(gf->ext == "sfc" || gf->ext == "smc" || gf->ext == "swc" || gf->ext == "fig")
+-  return true;
+-
+- return false;
+-}
+-
+-static MDFN_COLD void Cleanup(void)
+-{
+-   ReadPatchInfo.clear();
+-
+-   if(SpecExSS)
+-   {
+-      delete SpecExSS;
+-      SpecExSS = NULL;
+-   }
+-
+-   APU_Kill();
+-
+-   PPU_Kill();
+-   INPUT_Kill();
+-   CART_Kill();
+-   MSU1_Kill();
+-}
+-
+ enum
+ {
+  REGION_AUTO = 0,
+@@ -477,15 +430,8 @@ enum
+  REGION_PAL_LIE_NTSC
+ };
+ 
+-static MDFN_COLD void LoadReal(GameFile* gf)
++static MDFN_COLD bool LoadReal(const uint8* rom, uint32 rom_size, MDFNGI* MDFNGameInfo)
+ {
+- SpecEx = MDFN_GetSettingB("snes_faust.spex");
+- SpecExSoundToo = MDFN_GetSettingB("snes_faust.spex.sound");
+- SpecExAudioExpected = -1;
+-
+- MDFNMP_Init(8192, (1U << 24) / 8192);
+- MDFNMP_RegSearchable(0x7E0000, 0x20000);
+-
+  DBG_Init();
+ 
+  CPU_Init(&CPUM);
+@@ -496,12 +442,11 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+  memset(CPUM.ReadFuncsA, 0, sizeof(CPUM.ReadFuncsA));
+  memset(CPUM.WriteFuncsA, 0, sizeof(CPUM.WriteFuncsA));
+ 
+- CPUM.ReadFuncs[0xFF] = Read_CheatHook<false>;
+- CPUM.WriteFuncs[0xFF] = Write_CheatHook<false>;
+-
+- CPUM.ReadFuncsA[0xFF] = Read_CheatHook<true>;
+- CPUM.WriteFuncsA[0xFF] = Write_CheatHook<true>;
+-
++ CPUM.Rows = (uint8 *)calloc(ROWS_MAX + 64, 256);
++ if(!CPUM.Rows) return false;
++ memset(CPUM.PageIndex, 0, sizeof(CPUM.PageIndex));
++ CPUM.RowCount = 0;
++ MapMade = false;
+  //
+  // Map in open bus.
+  //
+@@ -559,11 +504,10 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+  DMA_Init();
+  //
+  //
+- const int32 cx4_ocmultiplier = ((MDFN_GetSettingUI("snes_faust.cx4.clock_rate") << 16) + 50) / 100;
+- const int32 superfx_ocmultiplier = ((MDFN_GetSettingUI("snes_faust.superfx.clock_rate") << 16) + 50) / 100;
+- const bool superfx_enable_icache = MDFN_GetSettingB("snes_faust.superfx.icache");
+- const bool CartIsPAL = CART_Init(gf->stream, MDFNGameInfo->MD5, cx4_ocmultiplier, superfx_ocmultiplier, superfx_enable_icache);
+- const unsigned region = MDFN_GetSettingUI("snes_faust.region");
++ const int is_pal = CART_Init(rom, rom_size, 65536, 65536, false);
++ if(is_pal < 0) return false;
++ const bool CartIsPAL = is_pal;
++ const unsigned region = REGION_AUTO;
+  bool IsPAL, IsPALPPUBit;
+ 
+  CART_LoadNV();
+@@ -608,119 +552,28 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+  //
+  INPUT_Init();
+  {
+-  const bool mte[2] = { MDFN_GetSettingB("snes_faust.input.sport1.multitap"), MDFN_GetSettingB("snes_faust.input.sport2.multitap") };
++  const bool mte[2] = { false, false };
+   INPUT_SetMultitap(mte);
+  }
+ 
+  MDFNGameInfo->MasterClock = IsPAL ? MDFN_MASTERCLOCK_FIXED(21281370.0) : MDFN_MASTERCLOCK_FIXED(21477272.7);
+- MDFNGameInfo->VideoSystem = IsPAL ? VIDSYS_PAL : VIDSYS_NTSC;
+-
+- PPU_Init(MDFN_GetSettingUI("snes_faust.renderer"), IsPAL, IsPALPPUBit, MDFN_GetSettingB("snes_faust.frame_begin_vblank"), MDFN_GetSettingUI("snes_faust.affinity.ppu"));
++ PPU_Init(PPU_RENDERER_MT, IsPAL, IsPALPPUBit, true, 0);
+  //
+- unsigned sls = MDFN_GetSettingUI(IsPAL ? "snes_faust.slstartp" : "snes_faust.slstart");
+- unsigned sle = MDFN_GetSettingUI(IsPAL ? "snes_faust.slendp" : "snes_faust.slend");
+-
++ unsigned sls = 0, sle = IsPAL ? 238 : 223;
+  if(sle < sls)
+   std::swap(sls, sle);
+ 
+- PPU_SetGetVideoParams(MDFNGameInfo, MDFN_GetSettingUI("snes_faust.correct_aspect"), MDFN_GetSettingUI("snes_faust.h_filter"), sls, sle);
++ PPU_SetGetVideoParams(MDFNGameInfo, PPU_CASPECT_DISABLED, PPU_HFILTER_NONE, sls, sle);
+ 
+- MDFNGameInfo->IdealSoundRate = APU_Init(IsPAL, (double)MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1));
+- MSU1_Init(gf, &MDFNGameInfo->IdealSoundRate, MDFN_GetSettingUI("snes_faust.affinity.msu1.audio"), MDFN_GetSettingUI("snes_faust.affinity.msu1.data"));
++ APU_Init(IsPAL, (double)MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1));
++ MapDone();
++ MapMade = true;
+  //
+  //
+  //
+  //
+  Reset(true);
+-}
+-
+-static MDFN_COLD void Load(GameFile* gf)
+-{
+-   LoadReal(gf);
+-}
+-
+-static MDFN_COLD void CloseGame(void)
+-{
+-   CART_SaveNV();
+-   Cleanup();
+-}
+-
+-static MDFN_COLD uint8* CheatMemGetPointer(uint32 A)
+-{
+- A &= (1U << 24) - 1;
+-
+- const uint8 bank = A >> 16;
+- const uint16 offset = A & 0xFFFF;
+-
+- if(bank == 0x7E || bank == 0x7F)
+-  return &WRAM[A & 0x1FFFF];
+- else if(bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF))
+- {
+-  if(offset >= 0x0000 && offset <= 0x1FFF)
+-   return &WRAM[A & 0x1FFF];
+- }
+-
+- return nullptr;
+-}
+-
+-static MDFN_COLD uint8 CheatMemRead(uint32 A)
+-{
+- const uint8* p = CheatMemGetPointer(A);
+-
+- if(p)
+-  return *p;
+-
+- return 0x00;
+-}
+-
+-static MDFN_COLD void CheatMemWrite(uint32 A, uint8 V)
+-{
+- uint8* p = CheatMemGetPointer(A);
+-
+- if(p)
+-  *p = V;
+-}
+-
+-static MDFN_COLD void CheatInstallReadPatch(uint32 address, uint8 value, int compare)
+-{
+- address &= 0xFFFFFF;
+- {
+-  std::vector<ReadPatchInfoStruct>::iterator it = std::lower_bound(ReadPatchInfo.begin(), ReadPatchInfo.end(), address);
+-
+-  if(it != ReadPatchInfo.end() && it->address == address)
+-  {
+-   it->value = value;
+-   it->compare = compare;
+-  }
+-  else
+-  {
+-   assert(it == ReadPatchInfo.end() || it->address > address);
+-   //
+-   ReadPatchInfoStruct rpi;
+-
+-   rpi.address = address;
+-   rpi.value = value;
+-   rpi.compare = compare;
+-   rpi.prev_mapping = CPUM.RWIndex[address];
+-   assert(rpi.prev_mapping != 0xFF);
+-
+-   ReadPatchInfo.insert(it, rpi);
+-  }
+- }
+- //
+- CPUM.RWIndex[address] = 0xFF;
+-}
+-
+-static MDFN_COLD void CheatRemoveReadPatches(void)
+-{
+- for(auto const& rpie : ReadPatchInfo)
+- {
+-  assert(CPUM.RWIndex[rpie.address] == 0xFF);
+-  assert(rpie.prev_mapping != 0xFF);
+-  CPUM.RWIndex[rpie.address] = rpie.prev_mapping;
+- }
+-
+- ReadPatchInfo.clear();
++ return true;
+ }
+ 
+ event_list_entry events[SNES_EVENT__COUNT];
+@@ -744,7 +597,7 @@ static MDFN_COLD void InitEvents(void)
+  events[SNES_EVENT_PPU_LINEIRQ].event_handler = PPU_GetLineIRQEventHandler();
+  events[SNES_EVENT_DMA_DUMMY].event_handler = DMA_Update;
+  events[SNES_EVENT_CART].event_handler = CART_GetEventHandler();
+- events[SNES_EVENT_MSU1].event_handler = MSU1_GetEventHandler();
++ events[SNES_EVENT_MSU1].event_handler = [](uint32) -> uint32 { return SNES_EVENT_MAXTS; };
+ }
+ 
+ static void RebaseTS(const uint32 timestamp)
+@@ -756,7 +609,6 @@ static void RebaseTS(const uint32 timestamp)
+  }
+ 
+  CART_AdjustTS(-timestamp);
+- MSU1_AdjustTS(-timestamp);
+ 
+  CPUM.next_event_ts = events[SNES_EVENT__SYNFIRST].next->event_time;
+ }
+@@ -855,13 +707,6 @@ void CPU_Misc::EventHandler(void)
+ 
+ static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
+ {
+- int32 apu_clock_multiplier;
+- int32 resamp_num;
+- int32 resamp_denom;
+- const double master_clock = (double)MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1);
+- const bool resamp_clear_buf = APU_StartFrame(master_clock, espec->SoundRate, &apu_clock_multiplier, &resamp_num, &resamp_denom);
+-
+- MSU1_StartFrame(master_clock, espec->SoundRate, apu_clock_multiplier, resamp_num, resamp_denom, resamp_clear_buf);
+ 
+  {
+   const bool skip_save = espec->skip;
+@@ -877,94 +722,11 @@ static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
+  espec->MasterCycles = CPUM.timestamp;
+ 
+  espec->SoundBufSize = APU_EndFrame(espec->SoundBuf);
+- MSU1_EndFrame(espec->SoundBuf, espec->SoundBufSize);
+  PPU_ResetTS();
+  RebaseTS(CPUM.timestamp);
+  CPUM.timestamp = 0;
+ }
+ 
+-#ifdef SNES_DBG_ENABLE
+-static sha1_digest doggy;
+-#endif
+-
+-static void Emulate(EmulateSpecStruct* espec)
+-{
+- if(!SpecEx)
+- {
+-  EmulateReal(espec);
+-  MDFN_MidSync(espec, MIDSYNC_FLAG_NONE);
+-  PPU_SyncMT();
+- }
+- else
+- {
+-  EmulateSpecStruct tmp_espec = *espec;
+-
+-  if(espec->SoundFormatChanged)
+-   SpecExAudioExpected = -1;
+-
+-  tmp_espec.skip = -1;
+-  assert(tmp_espec.skip == -1);
+-  tmp_espec.VideoFormatChanged = false;
+-  tmp_espec.SoundFormatChanged = false;
+-
+-  if(!SpecExSS)
+-   SpecExSS = new MemoryStream(524288);
+-
+-  EmulateReal(&tmp_espec);
+-
+-  MDFNSS_SaveSM(SpecExSS, true);
+-  SpecExSS->rewind();
+-
+-  if(!espec->SoundBuf)
+-   EmulateReal(espec);
+-  else if(!SpecExSoundToo)
+-  {
+-   espec->SoundBuf += tmp_espec.SoundBufSize * 2;
+-   EmulateReal(espec);
+-   espec->SoundBuf -= tmp_espec.SoundBufSize * 2;
+-   espec->SoundBufSize = tmp_espec.SoundBufSize;
+-  }
+-  else
+-  {
+-   const int expected_delta = (SpecExAudioExpected >= 0) ? SpecExAudioExpected - tmp_espec.SoundBufSize : 0;
+-   const int sbo = (expected_delta < 0) ? -expected_delta : 0;
+-
+-   memmove(espec->SoundBuf, espec->SoundBuf + (tmp_espec.SoundBufSize - sbo) * 2, sbo * 2 * sizeof(int16));
+-   espec->SoundBuf += sbo * 2;
+-
+-   EmulateReal(espec);
+-#ifdef SNES_DBG_ENABLE
+-   doggy = sha1(espec->SoundBuf, espec->SoundBufSize * 2 * sizeof(int16));
+-#endif
+-   SpecExAudioExpected = espec->SoundBufSize;
+-
+-   espec->SoundBuf -= sbo * 2;
+-   espec->SoundBufSize += sbo;
+-
+-   if(expected_delta > 0 && espec->SoundBufSize >= expected_delta)
+-   {
+-    espec->SoundBufSize -= expected_delta;
+-    memmove(espec->SoundBuf, espec->SoundBuf + expected_delta * 2, espec->SoundBufSize * 2 * sizeof(int16));
+-   }
+-  }
+-  //
+-  MDFN_MidSync(espec, MIDSYNC_FLAG_NONE);
+-  PPU_SyncMT();
+-  //
+-  MDFNSS_LoadSM(SpecExSS, true);
+-  SpecExSS->rewind();
+- }
+-}
+-
+-static MDFN_COLD void DoSimpleCommand(int cmd)
+-{
+- switch(cmd)
+- {
+-  case MDFN_MSC_POWER: Reset(true); break;
+-  case MDFN_MSC_RESET: Reset(false); break;
+- }
+-}
+-
+ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
+ {
+  bool MemSelect = (CPUM.MemSelectCycles == MEMCYC_FAST);
+@@ -995,7 +757,6 @@ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
+  APU_StateAction(sm, load, data_only);
+  PPU_StateAction(sm, load, data_only);
+  CART_StateAction(sm, load, data_only);
+- MSU1_StateAction(sm, load, data_only);
+  INPUT_StateAction(sm, load, data_only);
+ 
+  if(load)
+@@ -1054,182 +815,5 @@ void PokeWRAM(uint32 addr, uint8 val)
+  WRAM[addr & 0x1FFFF] = val;
+ }
+ 
+-static const FileExtensionSpecStruct KnownExtensions[] =
+-{
+- { ".smc", 0, "Super Magicom ROM Image" },
+- { ".swc", 0, "Super Wildcard ROM Image" },
+- { ".sfc", 0, "SNES/SFC ROM Image" },
+- { ".fig", -10, "SNES/SFC ROM Image" },
+-
+- { NULL, 0, NULL }
+-};
+-
+-static const MDFNSetting_EnumList HFilter_List[] =
+-{
+- { "none", PPU_HFILTER_NONE, gettext_noop("None") },
+- { "512", PPU_HFILTER_512, gettext_noop("Force 512."), gettext_noop("Double width of line if it's 256.") },
+- { "phr256blend", PPU_HFILTER_PHR256BLEND, gettext_noop("Pseudo-hires halve-blend."), gettext_noop("Blend line down to 256 pixels if it's pseudo-hires.") },
+- { "phr256blend_auto512", PPU_HFILTER_PHR256BLEND_AUTO512, gettext_noop("Pseudo-hires halve-blend and force 512 if necessary."), gettext_noop("Blend line down to 256 pixels if it's pseudo-hires.  After, double width of line if any other lines use hires mode.") },
+- { "phr256blend_512", PPU_HFILTER_PHR256BLEND_512, gettext_noop("Pseudo-hires halve-blend and force 512."), gettext_noop("Blend line down to 256 pixels if it's pseudo-hires.  After, double width of line if it's 256.") },
+- { "512_blend", PPU_HFILTER_512_BLEND, gettext_noop("Force 512 and blend."), gettext_noop("Double width of line if it's 256.  After, blend line.") },
+-
+- { NULL, 0 },
+-};
+-
+-static const MDFNSetting_EnumList Region_List[] =
+-{
+- { "auto", REGION_AUTO, gettext_noop("Auto") },
+-
+- { "ntsc", REGION_NTSC, gettext_noop("NTSC(North America/Japan)") },
+- { "pal", REGION_PAL, gettext_noop("PAL(Europe)") },
+-
+- { "ntsc_lie_auto", REGION_NTSC_LIE_AUTO, gettext_noop("NTSC, but PPU bit as if \"auto\".") },
+- { "pal_lie_auto", REGION_PAL_LIE_AUTO, gettext_noop("PAL, but PPU bit as if \"auto\".") },
+-
+- { "ntsc_lie_pal", REGION_NTSC_LIE_PAL, gettext_noop("NTSC, but PPU bit as if PAL.") },
+- { "pal_lie_ntsc", REGION_PAL_LIE_NTSC, gettext_noop("PAL, but PPU bit as if NTSC.") },
+-
+- { NULL, 0 }
+-};
+-
+-static const MDFNSetting_EnumList CAspect_List[] =
+-{
+- { "0", PPU_CASPECT_DISABLED, gettext_noop("Disabled") },
+- { "1", PPU_CASPECT_ENABLED, gettext_noop("Enabled") },
+-
+- { "force_ntsc", PPU_CASPECT_FORCE_NTSC, gettext_noop("Enabled, force NTSC PAR.") },
+- { "force_pal", PPU_CASPECT_FORCE_PAL, gettext_noop("Enabled, force PAL PAR.") },
+- //
+- //
+- //
+- { "disabled", PPU_CASPECT_DISABLED },
+- { "enabled", PPU_CASPECT_ENABLED },
+-
+- { NULL, 0 }
+-};
+-
+-static const MDFNSetting_EnumList Renderer_List[] =
+-{
+- { "st", PPU_RENDERER_ST, gettext_noop("Single-threaded"), gettext_noop("PPU rendering is performed in the main emulation thread.") },
+- { "mt", PPU_RENDERER_MT, gettext_noop("Multi-threaded"), gettext_noop("PPU rendering is performed in a dedicated thread.") },
+-
+- { NULL, 0 }
+-};
+-
+-static const MDFNSetting Settings[] =
+-{
+- { "snes_faust.renderer", MDFNSF_NOFLAGS, gettext_noop("PPU renderer."), gettext_noop("If you have only one CPU with one physical CPU core, select the single-threaded renderer for better performance."), MDFNST_ENUM, "st", NULL, NULL, NULL, NULL, Renderer_List },
+-
+- { "snes_faust.affinity.ppu", MDFNSF_NOFLAGS, gettext_noop("PPU rendering thread CPU affinity mask."), gettext_noop("Set to 0 to disable changing affinity."), MDFNST_UINT, "0", "0x0000000000000000", "0xFFFFFFFFFFFFFFFF" },
+- { "snes_faust.affinity.msu1.audio", MDFNSF_NOFLAGS, gettext_noop("MSU1 audio read thread CPU affinity mask."), gettext_noop("Set to 0 to disable changing affinity."), MDFNST_UINT, "0", "0x0000000000000000", "0xFFFFFFFFFFFFFFFF" },
+- { "snes_faust.affinity.msu1.data", MDFNSF_NOFLAGS, gettext_noop("MSU1 data read thread CPU affinity mask."), gettext_noop("Set to 0 to disable changing affinity."), MDFNST_UINT, "0", "0x0000000000000000", "0xFFFFFFFFFFFFFFFF" },
+-
+- { "snes_faust.frame_begin_vblank", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE | MDFNSF_SUPPRESS_DOC | MDFNSF_NONPERSISTENT, gettext_noop("Begin frame in emulated VBlank."), gettext_noop("Disabling will make the multithreaded PPU renderer more effective, but will also increase latency."), MDFNST_BOOL, "1" },
+-
+- { "snes_faust.msu1.resamp_quality", MDFNSF_NOFLAGS, gettext_noop("MSU1 sound quality."), gettext_noop("Higher values correspond to better SNR and better preservation of higher frequencies(\"brightness\"), at the cost of increased computational complexity and a negligible increase in latency.\n\nHigher values will also slightly increase the probability of sample clipping(relevant if Mednafen's volume control settings are set too high), due to increased (time-domain) ringing."), MDFNST_INT, "4", "0", "5" },
+- { "snes_faust.resamp_quality", MDFNSF_NOFLAGS, gettext_noop("Sound quality."), gettext_noop("Higher values correspond to better SNR and better preservation of higher frequencies(\"brightness\"), at the cost of increased computational complexity and a negligible increase in latency.\n\nHigher values will also slightly increase the probability of sample clipping(relevant if Mednafen's volume control settings are set too high), due to increased (time-domain) ringing."), MDFNST_INT, "3", "0", "5" },
+- { "snes_faust.resamp_rate_error", MDFNSF_NOFLAGS, gettext_noop("Sound output rate tolerance."), gettext_noop("Lower values correspond to better matching of the output rate of the resampler to the actual desired output rate, at the expense of increased RAM usage and poorer CPU cache utilization."), MDFNST_FLOAT, "0.000035", "0.0000001", "0.0015" },
+-
+- { "snes_faust.spex", MDFNSF_NOFLAGS, gettext_noop("Enable 1-frame speculative execution for video output."), gettext_noop("Hack to reduce input->output video latency by 1 frame.  Enabling will increase CPU usage, and may cause video glitches(such as \"jerkiness\") in some oddball games, but most commercially-released games should be fine."), MDFNST_BOOL, "0" },
+- { "snes_faust.spex.sound", MDFNSF_NOFLAGS, gettext_noop("Enable speculative execution for sound output too."), gettext_noop("Only has an effect when speculative-execution for video output is enabled.  Will cause minor sound glitches in some games."), MDFNST_BOOL, "1" },
+-
+- { "snes_faust.input.sport1.multitap", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Enable multitap on SNES port 1."), NULL, MDFNST_BOOL, "0" },
+- { "snes_faust.input.sport2.multitap", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Enable multitap on SNES port 2."), NULL, MDFNST_BOOL, "0" },
+-
+- { "snes_faust.region", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Region of SNES to emulate."), NULL, MDFNST_ENUM, "auto", NULL, NULL, NULL, NULL, Region_List },
+-
+- { "snes_faust.correct_aspect", MDFNSF_NOFLAGS, gettext_noop("Correct aspect ratio."), NULL, MDFNST_ENUM, "1", NULL, NULL, NULL, NULL, CAspect_List },
+-
+- { "snes_faust.slstart", MDFNSF_NOFLAGS, gettext_noop("First displayed scanline in NTSC mode."), NULL, MDFNST_INT, "0", "0", "223" },
+- { "snes_faust.slend", MDFNSF_NOFLAGS, gettext_noop("Last displayed scanline in NTSC mode."), NULL, MDFNST_INT, "223", "0", "223" },
+-
+- { "snes_faust.slstartp", MDFNSF_NOFLAGS, gettext_noop("First displayed scanline in PAL mode."), NULL, MDFNST_INT, "0", "0", "238" },
+- { "snes_faust.slendp", MDFNSF_NOFLAGS, gettext_noop("Last displayed scanline in PAL mode."), NULL, MDFNST_INT, "238", "0", "238" },
+-
+- { "snes_faust.h_filter", MDFNSF_NOFLAGS, gettext_noop("Horizontal blending/doubling filter."), NULL, MDFNST_ENUM, "none", NULL, NULL, NULL, NULL, HFilter_List },
+-
+- { "snes_faust.cx4.clock_rate", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("CX4 clock rate, specified in percentage of normal."), gettext_noop("Overclocking the CX4 will cause or worsen attract mode desynchronization."), MDFNST_UINT, "100", "100", "500" },
+- { "snes_faust.superfx.clock_rate", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Super FX clock rate, specified in percentage of normal."), gettext_noop("Overclocking the Super FX will cause or worsen attract mode desynchronization."), MDFNST_UINT, "100", "25", "500" },
+- { "snes_faust.superfx.icache", MDFNSF_EMU_STATE | MDFNSF_UNTRUSTED_SAFE, gettext_noop("Enable SuperFX instruction cache emulation."), gettext_noop("Enabling will likely increase CPU usage."), MDFNST_BOOL, "0" },
+-
+- { NULL }
+-};
+-
+-static const CheatInfoStruct CheatInfo =
+-{
+- CheatInstallReadPatch,
+- CheatRemoveReadPatches,
+-
+- CheatMemRead,
+- CheatMemWrite,
+-
+- CheatFormats_SNES,
+- false
+-};
+-
+ }
+-
+-using namespace MDFN_IEN_SNES_FAUST;
+-
+-MDFN_HIDE extern const MDFNGI EmulatedSNES_Faust =
+-{
+- "snes_faust",
+- "Super Nintendo Entertainment System/Super Famicom",
+- KnownExtensions,
+- MODPRIO_INTERNAL_LOW,
+- #ifdef SNES_DBG_ENABLE
+- &DBG_DBGInfo,
+- #else
+- NULL,
+- #endif
+- INPUT_PortInfo,
+- Load,
+- TestMagic,
+- CloseGame,
+-
+- NULL,	//ToggleLayer,
+- NULL,
+-
+- NULL,
+- NULL,
+-
+- CheatInfo,
+-
+- false,
+- StateAction,
+- Emulate,
+- SetInput,
+- NULL,
+- DoSimpleCommand,
+-/*
+- Reset,
+- GetNV,
+-*/
+- NULL,
+- Settings,
+- 0,
+- 0,
+-
+- EVFSUPPORT_RGB555 | EVFSUPPORT_RGB565,
+-
+- true, // Multires possible?
+-
+- //
+- // Note: Following video settings may be overwritten during game load.
+- //
+- 0,	// lcm_width
+- 0,	// lcm_height
+- NULL,  // Dummy
+-
+- 292,   // Nominal width
+- 224,   // Nominal height
+-
+- 0,	// Framebuffer width
+- 0,	// Framebuffer height
+- //
+- //
+- //
+-
+- 2,     // Number of output sound channels
+-};
+-
++#include "entry.h"
+diff --git a/mednafen/types.h b/mednafen/types.h
+index 0a35d43..eca680e 100644
+--- a/mednafen/types.h
++++ b/mednafen/types.h
+@@ -48,24 +48,15 @@
+ #include <stdlib.h>
+ #include <stdarg.h>
+ #include <string.h>
+-#include <errno.h>
+ #include <math.h>
+ 
+ #ifdef __cplusplus
+ #include <cmath>
+ #include <limits>
+-#include <exception>
+-#include <stdexcept>
+ #include <type_traits>
+-#include <initializer_list>
+ #include <utility>
+-#include <memory>
+ #include <algorithm>
+-#include <string>
+-#include <vector>
+ #include <array>
+-#include <list>
+-#include <map>
+ #endif
+ 
+ typedef signed char int8;
+@@ -335,7 +326,6 @@ namespace Mednafen
+ {
+ template<typename T> static INLINE typename std::remove_all_extents<T>::type* MDAP(T* v) { return (typename std::remove_all_extents<T>::type*)v; }
+ }
+-#include "error.h"
+ #include "math_ops.h"
+ #include "mednafen-endian.h"
+ 
