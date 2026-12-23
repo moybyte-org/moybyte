@@ -112,6 +112,31 @@ CASES = {
 }
 
 
+SEEN = """
+#include <stdint.h>
+typedef struct { char s[96]; } row_t;
+__attribute__((visibility("default"))) extern const row_t seen[5];
+const row_t seen[5] = {{{1}}, {{2}}};
+__attribute__((noinline)) static const void *at(int n) { return (const char *)seen %s + n; }
+int main(int argc, char **argv) { (void)argv; return (int)(intptr_t)at(argc); }
+"""
+
+
+@pytest.mark.parametrize("off,rows", [("", 5), ("- sizeof(row_t)", 6)])
+def test_a_constant_the_loader_names_is_placed_by_its_symbol(tmp_path, off, rows):
+    """A constant other modules see is a word the loader fills by name, zero
+    in the file: no address before the constants, unless its addend is one."""
+    if not elf_cart.available("esp32s3"):
+        pytest.skip("no esp32s3 toolchain")
+    src = tmp_path / "seen.c"
+    src.write_text(SEEN % off)
+    out = elf_cart.build_module([str(src)], "esp32s3", str(tmp_path / "seen.elf"), signed=False)
+    with open(out, "rb") as f:
+        e = elf_xip.Elf(f.read())
+    assert [n for _o, _t, (n, _v, _s), _a in elf_xip.dynamic_relas(e) if n == "seen"]
+    assert e.section(".rodata")[5] == rows * ROW
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_a_built_module_reads_its_tables_from_one_before(tmp_path, load, case):
     """The same through the S3's compiler and linker, whose words are what
