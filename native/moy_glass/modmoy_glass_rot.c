@@ -416,6 +416,8 @@ static mp_obj_t rot_mark_game(size_t n_args, const mp_obj_t *a, mp_map_t *kw) {
     if (kf != NULL) {
         frame = kf->value;
     }
+    moy_rot_next_game(&c->r, mp_obj_get_int(a[2]), mp_obj_get_int(a[3]),
+                      mp_obj_get_int(a[4]), mp_obj_get_int(a[5]), mp_obj_get_int(a[6]));
     moy_rot_game_t *g = &c->r.game;
     g->sw = mp_obj_get_int(a[2]);
     g->sh = mp_obj_get_int(a[3]);

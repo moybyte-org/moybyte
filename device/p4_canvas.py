@@ -278,6 +278,12 @@ class P4SystemCanvas(SystemCanvas):
 
     # -- the native composite hooks (probed via getattr by the shared code) ----
 
+    def _land_marked(self):
+        """A game this frame marked already (another window's) lands before
+        the next one's frame takes the scratch it is painted from."""
+        if getattr(self._comp, "rotated", False):
+            self._comp.disarm_scale_fold()
+
     def blit_game(self, gc, ox, oy, scale, defer=None, src=None):
         # A cart-declared VIEW (`view(w, h)`, e.g. celeste's 128x128 p8 screen):
         # crop the source rect into a scratch layer via one dest-clipped blit565
@@ -285,6 +291,7 @@ class P4SystemCanvas(SystemCanvas):
         # scratch through the normal path below -- the PPA's scaled-fit check
         # passes and the composite reads a SMALLER source than the full canvas.
         if src is not None and self._gfx is not None:
+            self._land_marked()
             fb0 = getattr(gc, "flush_batch", None)
             if fb0 is not None:
                 fb0()
@@ -474,6 +481,7 @@ class P4SystemCanvas(SystemCanvas):
         if (ox < 0 or oy < 0 or ox + vw * scale > self.w
                 or oy + vh * scale > self.h):
             return False
+        self._land_marked()
         base = self._snap_room(n)
         pic_n = 2 * gw * self.PATCH_ROWS
         scr = cf.scratch(base + pic_n)
