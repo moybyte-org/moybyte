@@ -224,7 +224,11 @@ int moy_shelf_written(const char *root, const char *folder, char *out, size_t ca
     if (c <= 0 || (size_t)c >= sizeof cart) {
         return MOY_EINVAL;
     }
-    return moy_files_folder(cart, out, cap) == 0 ? 0 : MOY_EINVAL;
+    if (moy_files_folder(cart, out, cap) != 0) {
+        return MOY_EINVAL;
+    }
+    moy_files_settle(out);              // its caller deletes the folder
+    return 0;
 }
 
 int moy_shelf_remove(const char *root, const char *folder, const char *text, size_t n) {

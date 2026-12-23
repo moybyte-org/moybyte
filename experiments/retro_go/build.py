@@ -1,5 +1,5 @@
-"""Build the Retro-Go cart, retro_go.moy: its library (main.wasm) and a
-module for each core, native per chip or wasm.
+"""Build the Retro-Go cart, retro_go.moy: its library and a module for each
+core, native per chip or wasm.
 
     python3 experiments/retro_go/build.py [library|gbc|nes ...] [--chip host|esp32s3|esp32p4|wasm]
 
@@ -11,7 +11,8 @@ tools/elf_cart.py links with the SDK's adapter; the wasm module is
 <core>.wasm, built by wasi-sdk's clang as a compiled cart's is
 (tools/wasm_cart.py) and then run through Binaryen's Asyncify, which the
 port's coroutines are made of (port/step_coro.c). The library, port/library.c,
-is wasm alone, and every chip runs it.
+is main.<chip>.elf the same way, and main.wasm for the browser and a console
+whose user keeps native code off (built with the host's).
 """
 
 import argparse
@@ -37,12 +38,19 @@ CORES = {
     "nes": (["components/nofrendo/*.c", "components/nofrendo/nes/*.c",
              "components/nofrendo/mappers/*.c", "main/main_nes.c"],
             ["components/nofrendo", "main"]),
-    "sms": (["components/smsplus/*.c", "components/smsplus/cpu/*.c",
-             "components/smsplus/sound/*.c", "main/main_sms.c"],
-            ["components/smsplus", "components/smsplus/cpu", "components/smsplus/sound", "main"]),
+    # The sound folder's other files are its FM chip's, all of them `#if 0`.
+    "sms": (["components/smsplus/*.c", "components/smsplus/sound/sn76489.c",
+             "components/smsplus/sound/sound.c", "main/main_sms.c"],
+            ["components/smsplus", "components/smsplus/sound", "main"]),
     "pce": (["components/pce-go/*.c", "main/main_pce.c"], ["components/pce-go", "main"]),
 }
 CART = os.path.join(HERE, "retro_go.moy")
+
+# The Master System module's Z80, MAME's (.mame/, fetch.sh) under
+# port/moy_z80.cpp, in the place of the one SMS Plus came with, whose terms
+# do not let it be given away with GPL code.
+MAME = os.path.join(HERE, ".mame")
+PORT_OF = {"sms": (["moy_z80.cpp"], [os.path.join(PORT, "mame"), MAME])}
 
 # The GBA module: midworld/gpsp (.gpsp/, fetch.sh), libretro's gpSP, under
 # port/gba.c as its frontend; its RV32 JIT on the P4, its interpreter
@@ -118,8 +126,9 @@ def sources(core, wasm):
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     own = ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
-           "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "main_core.c"] + (
-        WASM if wasm else NATIVE)
+           "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
+           "main_core.c"] + (
+        WASM if wasm else NATIVE) + PORT_OF.get(core, ([], []))[0]
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -128,7 +137,7 @@ STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_r
 
 def flags(core):
     inc = [PORT, RG] + [os.path.join(RG, "libs", lib) for lib in ("cJSON", "lodepng", "miniz")] + [
-        os.path.join(CORE, d) for d in CORES[core][1]]
+        os.path.join(CORE, d) for d in CORES[core][1]] + PORT_OF.get(core, ([], []))[1]
     return ["-DRG_TARGET_SDL2", "-DRETRO_GO", "-DCJSON_HIDE_SYMBOLS",
             '-DRG_BUILD_INFO="moybyte"', "-Dfreopen=moy_rg_freopen", "-DMINIZ_NO_TIME",
             '-DMOY_RG_CORE="%s"' % core, "-DMOY_RG_CORE_%s" % core.upper(),
@@ -160,7 +169,7 @@ def gba_sources(chip):
     else:
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))
-    own = ["gba.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -225,7 +234,7 @@ PCSX_REC = ["rv32rec/" + f for f in (
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
-    own = ["ps1.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
+    own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
     return files + [os.path.join(PORT, f) for f in own]
 
@@ -311,10 +320,18 @@ def strip(out):
         f.write(blob)
 
 
+def build_library_native(chip, out):
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           os.path.join(PORT, "library.c"), "--chip", chip, "--cart", "--unsigned", "-o", out]
+    return subprocess.call(cmd, cwd=ROOT)
+
+
 def build_library(out):
     if clang(out, ["-Wl,--allow-undefined", os.path.join(PORT, "library.c")]) != 0:
         return 1
     strip(out)
+    import licences
+    licences.write_texts()              # what a copy of the cart carries (SOURCE.txt)
     return 0
 
 
@@ -352,11 +369,14 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", choices=["library", "gba", "ps1"] + sorted(CORES))
+    ap.add_argument("names", nargs="*", metavar="library|gba|ps1|" + "|".join(sorted(CORES)))
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
     args = ap.parse_args()
+    for name in args.names:
+        if name not in ("library", "gba", "ps1") and name not in CORES:
+            ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
     if not os.path.isdir(SRC):
@@ -364,7 +384,11 @@ def main():
     names = args.names or ["library"] + sorted(CORES) + ["gba"]
     for name in names:
         if name == "library":
-            r = build_library(os.path.join(CART, "main.wasm"))
+            r = 0
+            if args.chip in ("host", "wasm"):
+                r = build_library(os.path.join(CART, "main.wasm"))
+            if args.chip != "wasm":
+                r = r or build_library_native(args.chip, os.path.join(CART, "main.%s.elf" % args.chip))
         elif name == "ps1":
             if not os.path.isdir(PCSX):
                 sys.exit("no pcsx-esp32: run fetch.sh first")

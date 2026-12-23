@@ -4,7 +4,10 @@
 #   asked                             the permissions a prompt asks for, on a tier
 #   wire_tiers                        which tiers this console runs
 #   tier_of                           the one router: the tier a cart runs on here
-#   native_choice                     whether Settings offers 'Run as native code'
+#   signed_native                     whether a cart's native modules carry Moybyte's signature
+#   native_on                         whether a compiled cart runs its native module: the one decision
+#   native_choice                     whether running its native module is the user's choice here
+#   native_switch                     whether Settings offers the cart's native code switch
 #   run_tier                          tier_of with the cart's consent record
 #   perms_of                          the permissions a cart needs where it runs
 #   tiers_of                          the tiers a cart's permissions are read on
@@ -91,9 +94,14 @@ no removal (runtime/carts/web_addon.py), so a record of one would outlive it;
 the records read drop any they find and are written again.
 
 A compiled cart carrying a native module beside its wasm one (`is_dual`)
-asks for `full_access` too where its native module runs (`perms_of`,
-`tier_of`); where that is the user's choice (`native_choice`), the record's
-`full_access`, consented and on, is the choice (`native_opted`)."""
+runs it here or not by one decision, `native_on`: Settings' switch off wins;
+a console that confines it runs it; elsewhere it runs by the user's choice,
+the record's `full_access`, consented and on (`native_opted`), or by
+Moybyte's signature on it (`signed_native`; owner, 2026-12-23: whoever holds
+that key owns the console by its updates already). A run by the consent asks
+for `full_access` (`perms_of`); one by the signature alone (`_by_signature`)
+is granted none, so an unsigned module is never admitted for it, and its
+prompt says so in a line of its own (`SIGNED`)."""
 
 import moy_app as _moy_app
 from moy_spine import Settings as _Rows
@@ -272,9 +280,16 @@ _HERE = {"chip": None, "wasm": False}
 CONFINING = ("esp32p4",)
 
 # Settings' switch for a compiled cart's native module on a console that does
-# not confine it (perms_ui): the user's choice, remembered as consent to
-# `full_access` (`Consent.opt`).
-NATIVE_LINE = "Run as native code: faster, with full access to the console"
+# not confine it (perms_ui), `%s` the cart's title, and the words under it, by
+# whether Moybyte signed it: on unless turned off (`Consent.turn`), or off
+# until the user consents to `full_access` (`Consent.opt`).
+NATIVE_LINE = "Native code in %s"
+NATIVE_NOTE = "Faster, but not signed by Moybyte. It has full access to the console."
+SIGNED_NOTE = "Faster, and signed by Moybyte. It has full access to the console."
+
+# The install prompt's line for a cart that runs its native module by the
+# signature: said where the prompt asks something, never the reason it asks.
+SIGNED = "Run native code signed by Moybyte, with full access to the console"
 
 
 def wire_tiers(runtimes):
@@ -299,13 +314,96 @@ def native_opted(rec):
             and "full_access" in rec["perms"] and "full_access" not in rec["off"])
 
 
-def _wants_native(rec, chip):
-    """A compiled cart's native module is wanted on a console that confines
-    it, unless Settings turned its `full_access` off, and elsewhere only by
-    the user's choice (`native_opted`)."""
-    if chip in CONFINING:
-        return not (isinstance(rec, dict) and "full_access" in rec["off"])
-    return native_opted(rec)
+# {cart folder: `signed_native`'s answer}, until the shelf changes
+# (`forget_signed`).
+_SIGNED = {}
+
+
+def _net():
+    """The kernel's moy_net (a board) or its ctypes twin (the host)."""
+    try:
+        import moy_net
+        return moy_net
+    except ImportError:
+        from runtime import net_binding
+        return net_binding
+
+
+def signed_native(cart):
+    """Whether every native module of `cart`'s folder for this console's chip
+    ends in a trailer the image's own keys made (native/moy_net/moy_ota.h's
+    moy_ota_signed_tail over KEYS_HEX: the key that signs the updates, never
+    the review key an index is signed with, cart_index.REVIEW_KEYS). One
+    answer a cart, its main and its modules (cart_modules.py) alike. It reads
+    each file's last bytes and hashes none: the load's admission says whether
+    the module is the one signed, and refuses it where it is not."""
+    path = cart.get("path") if cart else None
+    chip = _HERE["chip"]
+    if not path or chip is None:
+        return False
+    if path not in _SIGNED:
+        try:
+            _SIGNED[path] = _signed_folder(path, ".%s.elf" % chip)
+        except OSError:
+            return False                # unread, so not said: asked again next time
+    return _SIGNED[path]
+
+
+def _signed_folder(path, ending):
+    import os
+    signed = getattr(_net(), "ota_signed_tail", None)
+    if signed is None:
+        return False
+    n = 0
+    for name in os.listdir(path):
+        if not name.endswith(ending):
+            continue
+        with open(path + "/" + name, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - TAIL))
+            if not signed(f.read()):
+                return False
+        n += 1
+    return n > 0
+
+
+# A trailer's bytes: moy_ota.h's MOY_OTA_TAIL.
+TAIL = 256 + 4 + 12
+
+
+def forget_signed(paths=None):
+    """The answers `signed_native` keeps for the folders `paths`, dropped;
+    None: every one (a store re-scan, CartManager.apply)."""
+    if paths is None:
+        _SIGNED.clear()
+        return
+    for p in paths:
+        _SIGNED.pop(p, None)
+
+
+def _off(rec):
+    return isinstance(rec, dict) and "full_access" in rec["off"]
+
+
+def native_on(cart, rec=None):
+    """Whether `cart`'s native module is wanted here under its consent
+    record `rec`: THE ONE DECISION, which a launch, a service, a command and
+    a cart's modules route by (`tier_of`) and Settings' switch shows. Off in
+    Settings wins; a console that confines native code runs it; elsewhere
+    the user's choice (`native_opted`) or Moybyte's signature
+    (`signed_native`) does."""
+    if _off(rec):
+        return False
+    return _HERE["chip"] in CONFINING or native_opted(rec) or signed_native(cart)
+
+
+def _by_signature(cart, rec):
+    """Whether compiled cart `cart`'s native module runs here by its
+    signature, under a record `rec` that does not consent to
+    `full_access`."""
+    chip = _HERE["chip"]
+    return (is_dual(cart) and chip is not None and chip in cart["native"]
+            and not _off(rec) and not native_opted(rec) and signed_native(cart))
 
 
 def tier_of(cart, rec=None):
@@ -313,7 +411,7 @@ def tier_of(cart, rec=None):
     for a native cart (its manifest's `"moybyte": {"native": [chips]}`),
     else its runtime, Python by default. A compiled cart that carries both
     modules (`is_dual`) runs its native one where it is wanted
-    (`_wants_native`) and this console has it, else its wasm one, else its
+    (`native_on`) and this console has it, else its wasm one, else its
     native one; with neither here, the one the console would want, whose
     absence the Player says. The Player, the wallpaper and the consent all
     route by this."""
@@ -325,7 +423,7 @@ def tier_of(cart, rec=None):
         return "elf"
     chip = _HERE["chip"]
     elf = chip is not None and chip in cart["native"]
-    if elf and _wants_native(rec, chip):
+    if elf and native_on(cart, rec):
         return "elf"
     if _HERE["wasm"] or not elf:
         return "wasm"
@@ -345,10 +443,25 @@ def plays_here(cart):
 def native_choice(cart):
     """Whether running `cart`'s native module is the user's choice here: a
     compiled cart carrying a module for this console's chip, on a console
-    that does not confine it (`NATIVE_LINE`, Settings' switch)."""
+    that does not confine it. One that runs its wasm module has the switch
+    off (`native_on`)."""
     chip = _HERE["chip"]
     return (is_dual(cart) and chip is not None and chip not in CONFINING
             and chip in cart["native"])
+
+
+def native_switch(cart):
+    """Whether Settings offers `cart`'s native code switch: its own module's
+    (`native_choice`), or one of its modules' (cart_modules.py) where its
+    main has none for this chip."""
+    chip = _HERE["chip"]
+    if native_choice(cart) or chip is None or chip in CONFINING:
+        return native_choice(cart)
+    if not cart or cart.get("runtime") != "wasm" or not cart.get("handles"):
+        return False
+    import cart_modules
+    return any(isinstance(m, dict) and chip in (m.get("native") or ())
+               for m in cart_modules.modules(cart).values())
 
 
 def run_tier(ws, cart):
@@ -362,9 +475,10 @@ def run_tier(ws, cart):
 def perms_of(cart, rec=None):
     """The permissions `cart` asks for here: its manifest's, and
     `full_access` where it is a compiled cart running its native module
-    (`tier_of`), the consent that module runs under."""
+    (`tier_of`) by consent, not by its signature alone (`_by_signature`)."""
     perms = list((cart.get("permissions") if cart else None) or ())
-    if is_dual(cart) and "full_access" not in perms and tier_of(cart, rec) == "elf":
+    if (is_dual(cart) and "full_access" not in perms and tier_of(cart, rec) == "elf"
+            and (_HERE["chip"] in CONFINING or not _by_signature(cart, rec))):
         perms.append("full_access")
     return perms
 
@@ -513,7 +627,10 @@ def check(cart, rec, have):
     the message naming the first `required` permission that is absent, or
     the first that no tier of the cart's serves (`_served`: a Lua or wasm
     cart's `network`, whose door is `http`), else None. A cart whose `api`
-    names a console API level above this one's is refused first."""
+    names a console API level above this one's is refused first. A native
+    module needs `full_access` granted, or to run by its signature alone
+    (`_by_signature`): its run then holds none, and its load admits only a
+    signature that verifies (`admits_unsigned`)."""
     perms = perms_of(cart, rec if rec is not UNASKED else None)
     newer = api_above(cart.get("api")) if cart else None
     if newer is not None:
@@ -540,7 +657,8 @@ def check(cart, rec, have):
             if p not in perms:
                 refusal = 'requires "%s" but does not ask for it' % p
                 break
-    if refusal is None and tier == "elf" and "full_access" not in granted:
+    if (refusal is None and tier == "elf" and "full_access" not in granted
+            and not _by_signature(cart, rec)):
         refusal = (_refusal("full_access", _why_absent("full_access", tier, have, rec), tier)
                    if "full_access" in perms else 'a native cart must ask for "full_access"')
     return granted, absent, refusal
@@ -625,7 +743,9 @@ def prompt(cart, rec=None, origin=None):
     `origin` is where an install comes from (`pkg.origin_of`: `publisher`,
     `reviewed`, `index`), None for a cart that arrived as files: with one,
     the first line names the publisher (FROM), and a Python cart from an
-    index that is not reviewed carries UNREVIEWED in place of TRUSTED."""
+    index that is not reviewed carries UNREVIEWED in place of TRUSTED. A
+    cart that runs native code by Moybyte's signature says so (SIGNED), and
+    is not asked for that alone."""
     perms = perms_of(cart, rec)
     tiers = tiers_of(cart, rec)
     want = asked(perms, tiers)
@@ -639,6 +759,8 @@ def prompt(cart, rec=None, origin=None):
         return None
     lines = [FROM % origin["publisher"]] if origin and origin.get("publisher") else []
     lines.extend(line(p) for p in want)
+    if "full_access" not in want and _by_signature(cart, rec):
+        lines.append(SIGNED)
     if want and (cart.get("type") == "service" or _has_service(cart)):
         lines.append(BACKGROUND)
     if unreviewed:
@@ -768,7 +890,7 @@ def regrant(ws, aid):
     if cart.get("type") != "service":
         import scheduler
         got = scheduler.entry_of(cart)
-        if got is not None and got[1] != tier_of(cart):
+        if got is not None and got[1] != run_tier(ws, cart):
             # its service runs on a tier of its own, which may grant less
             own = dict(cart, runtime=got[1], native=True if got[1] == "elf" else None)
             svc = _moy_app.policy(consent.check(own)[0])[0]
@@ -918,12 +1040,13 @@ class Consent:
 
     def record_steps(self, aid, perms, unreviewed=None):
         """`record`, its write stepped (`yield from` it). The user's choice of
-        a compiled cart's native module (`native_opted`) outlives a reinstall."""
+        a compiled cart's native module (`native_opted`), and the switch
+        turned off, outlive a reinstall."""
         old = self.get(aid)
         perms = list(perms)
         if native_opted(old) and "full_access" not in perms:
             perms.append("full_access")
-        off = [p for p in (old["off"] if old else ()) if p in perms]
+        off = [p for p in (old["off"] if old else ()) if p in perms or p == "full_access"]
         rec = {"perms": perms, "off": off}
         if unreviewed:
             rec["unreviewed"] = unreviewed
@@ -987,7 +1110,7 @@ class Consent:
 
     def opt(self, aid, perm, on, asked=()):
         """Settings' switch for a permission app `aid` holds by the user's
-        choice rather than its manifest (`NATIVE_LINE`'s `full_access`): on
+        choice rather than its manifest (`full_access`, NATIVE_LINE's): on
         consents to it, off turns it off. A record that consents to nothing
         in particular (a cart made here) consents to `asked`, its manifest's,
         beside it."""

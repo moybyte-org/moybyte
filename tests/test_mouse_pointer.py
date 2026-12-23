@@ -141,11 +141,11 @@ def test_the_autoscroll_speed_grows_past_a_dead_zone_and_is_capped():
     # one line past it: 8 rows a second, 33 ms frames -> 264 milli-rows each
     got = [m.autoscroll(ed, 50, 120, DT, 10) for _ in range(8)]
     assert got == [0, 0, 0, 1, 0, 0, 0, 1], got
-    # far past it: capped at 60 rows a second (1980 milli-rows a frame)
+    # far past it: capped at 60 rows a second, a second of frames
     m.stop()
     m.middle(50, 100, True)
-    got = [m.autoscroll(ed, 50, 600, DT, 10) for _ in range(4)]
-    assert got == [1, 2, 2, 2], got
+    got = [m.autoscroll(ed, 50, 600, DT, 10) for _ in range(30)]
+    assert sum(got) in (59, 60) and set(got) <= {1, 2, 3}, got
     # above the anchor scrolls up
     top = ed.top
     assert m.autoscroll(ed, 50, -400, DT, 10) < 0 and ed.top < top

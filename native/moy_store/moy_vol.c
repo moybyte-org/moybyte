@@ -701,13 +701,14 @@ enum { GATE_BUS = 1, GATE_LOCK = 2 };
 // The lock holder's bus gates (under the lock).
 static int s_bus;
 
-void moy_store_yield(void) {
-    if (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) == 0u
-        && __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) == 0u) {
-        return;
-    }
+// The caller's holds let go and taken back at the same depth: once a waiter
+// has had the lock, or with `rest` a tick later at least.
+static void let_go(int rest) {
     int depth = moy_store_lock_depth();
     if (depth <= 0) {
+        if (rest) {
+            nap();
+        }
         return;
     }
     uintptr_t me = moy_store_me();
@@ -725,6 +726,9 @@ void moy_store_yield(void) {
     moy_store_unlock_to(0);
     // A mutex hands the lock to whoever asks next, this task included: it
     // waits until a waiter has taken it, or none waits any more.
+    if (rest) {
+        nap();
+    }
     while (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) != 0u
            && __atomic_load_n(&s_takes, __ATOMIC_ACQUIRE) == took) {
         nap();
@@ -736,6 +740,17 @@ void moy_store_yield(void) {
         gate(1);
     }
     s_bus = bus;
+}
+
+void moy_store_yield(void) {
+    if (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) != 0u
+        || __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) != 0u) {
+        let_go(0);
+    }
+}
+
+void moy_store_rest(void) {
+    let_go(1);
 }
 
 int moy_vol_gate_enter(const char *path) {

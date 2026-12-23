@@ -100,7 +100,7 @@ from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_r
 from moy_input import pointer_state
 from moy_store_base import run_writable
 import moy_play as _moy_play
-from ticks import _ticks_us, _ticks_diff
+from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
 
 from array import array
@@ -729,7 +729,8 @@ class ElfGame(RunInput):
         self._player = player
         self._pressed = 0
         self._ms = 0                    # the time since the last frame message
-        self._us = 0                    # a match's microseconds not yet in a message
+        self._us = [0]                  # the microseconds not yet in a message (whole_ms),
+        self._match_us = [0]            # and a match's
         self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
         self.presented = 0              # the frames it has presented
@@ -826,16 +827,14 @@ class ElfGame(RunInput):
         np = self._player.netplay if self._player is not None else None
         words = self._words
         if np is None:
-            tick = int(dt * 1000)
+            tick = whole_ms(dt, self._us)
             words[IN_SEED] = 0
         else:
-            # A match's ticks are whole frames of fixed dt: its milliseconds
-            # carry the fraction a tick leaves (1/60 s: 16, 17, 17, ...), the
-            # same on both consoles, and its frame starts the random stream
-            # from the match's seed.
-            self._us += int(dt * 1000000 + 0.5)
-            tick = self._us // 1000
-            self._us -= tick * 1000
+            # A match's ticks are whole frames of fixed dt (1/60 s: 16, 17,
+            # 17, ...), counted from the match's own start, the same on both
+            # consoles, and its frame starts the random stream from the
+            # match's seed.
+            tick = whole_ms(dt, self._match_us)
             words[IN_SEED] = np.frame_seed or 1
         self._ms += tick
         wait = tick * 1000
@@ -907,14 +906,18 @@ class ElfGame(RunInput):
         """The game's pmem image into the console's Pmem, if it moved, as a
         wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it
         is, moved or not: the run's end, after the kernel's front may have
-        saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
+        saved what moved while it had the run (THE NATIVE GAME IN FRONT). A
+        game that left no image keeps the console's cells as they are."""
         img = self._pmem
         if img is None or not self._live:
             return False
         pmem = getattr(self._ws.run.project, "pmem", None)
         cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or (self._e.game_pmem(self.pid, img) != 1 and not whole):
+        if cell is None:
             return False
+        got = self._e.game_pmem(self.pid, img)
+        if got < 0 or (got != 1 and not whole):
+            return False        # no image of its own (it only read), or none new
         for i in range(256):
             cell(i, int(img[i]))
         return True

@@ -221,6 +221,14 @@ def _poster(cart, granted):
     return (str((cart or {}).get("title") or "App"), cart, NOTIFY in (granted or ()))
 
 
+def _other_file(p, cart):
+    """`cart` is a module's run of a file (cart_modules.run_of) that Proc
+    `p`, a run of the same cart, does not play: its own main, or the
+    module's run of another file."""
+    opened = (cart or {}).get("opened")
+    return opened is not None and (p.run.project.cart or {}).get("opened") != opened
+
+
 class Proc:
     """A running game beside the front one: its window's key and its Run."""
 
@@ -424,12 +432,20 @@ class Procs:
         """Called by `Workstation.open` before it opens `cart` in the front
         run: True when it goes on (the front run detached into the
         running set when one plays), False when it was handled here -- a
-        Proc already running it brought to the front, or a refusal."""
+        Proc already running it brought to the front, or a refusal. A Proc
+        of the cart that plays another file than `cart` opens is closed,
+        and the launch goes on."""
         ws = self.ws
         hand = self.handheld()
         if not hand and getattr(ws.wm, "mode", None) != "desktop":
             return True
         p = self.find(cart)
+        if p is not None and _other_file(p, cart):
+            # One run a cart: the held one ends as a close ends it (a
+            # native module's main returns, so what it saves is written)
+            # and the file opens in a run of its own.
+            self.close(p)
+            p = None
         if p is not None:
             if hand:
                 self.switch(p)
@@ -1091,6 +1107,17 @@ class Procs:
         if sp is not None and sp.kind in _GRANTED and sp.state != _sched.EXITED:
             return sp.granted
         return ()
+
+    def menu_item(self, pid, index, label):
+        """`moybyte.menuitem` from process `pid`: its run's own row on the
+        pause card (`Player.menu_item`). False for a process with no run."""
+        pl = self.ws.run.player
+        if pl is None or pl.pid != pid:
+            pl = None
+            for p in self.list:
+                if p.player.pid == pid:
+                    pl = p.player
+        return pl is not None and pid is not None and pl.menu_item(index, label)
 
     def pid_of(self, g):
         """The pid of the run whose app grant is `g` (a role's caller), the

@@ -287,7 +287,8 @@ def game_snd(pid, s):
 
 def game_pmem(pid, out):
     """1 where game `pid`'s pmem moved since the last ask, its 256 cells into
-    the array('i') `out`; 0 where not, -1 for no such game."""
+    the array('i') `out`; 0 where not, -1 for no such game and for one that
+    has left no image, `out` as it was."""
     if len(out) < 256:
         raise ValueError("pmem holds 256 cells")
     return _lib().moy_os_game_pmem(int(pid), out.buffer_info()[0])

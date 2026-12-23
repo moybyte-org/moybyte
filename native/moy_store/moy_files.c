@@ -12,6 +12,7 @@
 #define DONE "~done"
 #define SUFFIX 5                        // strlen(PART), strlen(DONE)
 #define FULL 512                        // the longest full path a session composes
+#define STAGE_PIECE 4096u               // a staged write's bytes between two looks at who waits
 #define MOUNT_PREFIX 24
 
 // -- the folder grants ---------------------------------------------------------
@@ -330,6 +331,7 @@ struct moy_files {
     bset_t shipped;                     // the cart folder's own, walked once
     bset_t names;                       // shipped and written, built on demand
     uint8_t walked, listed, made;
+    uint8_t writing;                    // the writes between their begin and their end: no file is held
     moy_vol_file_t *held;               // the file the last read opened
     uint32_t held_size;                 // its size, read once at its open
     char held_path[FULL];
@@ -416,6 +418,46 @@ static int join(char *out, size_t cap, const char *dir, const char *name, size_t
     return w < 0 || (size_t)w >= cap ? -1 : 0;
 }
 
+// THE STAGES ON THEIR WAY (moy_files.h, A WRITE IN THREE STEPS), under the
+// store's lock: a stage lets the lock go between its pieces, and the file it
+// has open is no other op's to remove or to open meanwhile. A task stages one
+// file at a time, so a row a raised stage left is its task's next stage's to
+// take; with every row taken a stage is refused.
+#define STAGES 4
+#define SETTLE_RESTS 512                // a settle's most: past the longest write's pieces
+
+static struct {
+    uintptr_t who;                      // the staging task, 0 for a free row
+    uint32_t part, dir;                 // its staging file's path and its folder's, hashed
+} s_staging[STAGES];
+
+static uint32_t hash(const char *s, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ (uint8_t)s[i]) * 16777619u;
+    }
+    return h;
+}
+
+// Whether another task stages the file `part`, or with `dir` one in it.
+static int staging(const char *part, const char *dir) {
+    uint32_t h = dir != NULL ? hash(dir, strlen(dir)) : hash(part, strlen(part));
+    uintptr_t me = moy_store_me();
+    for (int i = 0; i < STAGES; i++) {
+        if (s_staging[i].who != 0 && s_staging[i].who != me
+            && (dir != NULL ? s_staging[i].dir : s_staging[i].part) == h) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void moy_files_settle(const char *dir) {
+    for (int i = 0; i < SETTLE_RESTS && staging(NULL, dir); i++) {
+        moy_store_rest();
+    }
+}
+
 static int ends(const uint8_t *s, size_t n, const char *suffix) {
     return n >= SUFFIX && memcmp(s + n - SUFFIX, suffix, SUFFIX) == 0;
 }
@@ -424,6 +466,7 @@ static int ends(const uint8_t *s, size_t n, const char *suffix) {
 static void recover(moy_files_t *f) {
     bset_t names = { 0 }, dirs = { 0 };
     char a[FULL], b[FULL];
+    moy_files_settle(f->dir);
     if (list_dir(f->dir, &names, &dirs) != 0) {
         bset_free(&names);
         bset_free(&dirs);
@@ -434,12 +477,15 @@ static void recover(moy_files_t *f) {
         const uint8_t *e = names.v[i] + 2;
         size_t n = blen(names.v[i]);
         if (ends(e, n, DONE)) {
+            // b the staging file's name first: a write on its way ends its own.
             if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0
+                && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, PART) == 0
+                && !staging(b, NULL)
                 && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, "") == 0) {
                 fs_replace(a, b);
             }
         } else if (ends(e, n, PART)) {
-            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0) {
+            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a, NULL)) {
                 fs_remove(a);
             }
         }
@@ -519,8 +565,20 @@ int moy_files_where(moy_files_t *f, const uint8_t *path, size_t n, char *out, si
 // read's contract on the file at `full`, through the held file: its bytes from
 // `offset`, at most `len`, or with `len` 0 how many remain. -1 when the file
 // will not open; a failed read reads 0.
+static int32_t held_read_(moy_files_t *f, const char *full, uint32_t offset, uint8_t *dst,
+                          uint32_t len);
+
 static int32_t held_read(moy_files_t *f, const char *full, uint32_t offset, uint8_t *dst,
                          uint32_t len) {
+    int32_t got = held_read_(f, full, offset, dst, len);
+    if (f->writing) {
+        forget(f);                      // the write's bytes may replace it off this task
+    }
+    return got;
+}
+
+static int32_t held_read_(moy_files_t *f, const char *full, uint32_t offset, uint8_t *dst,
+                          uint32_t len) {
     if (f->held == NULL || strcmp(f->held_path, full) != 0) {
         moy_vol_t v;
         const char *r;
@@ -622,29 +680,44 @@ static int32_t answer(int err) {
     return err == MOY_ENOSPC ? MOY_FILES_NO_ROOM : MOY_FILES_FAILED;
 }
 
-int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
-                        const uint8_t *data, uint32_t len) {
-    char k[3 * MOY_FILES_PATH + 1], base[FULL], part[FULL], done[FULL];
+static int32_t ready(moy_files_t *f, const uint8_t *path, size_t n, char *part, size_t cap) {
+    char k[3 * MOY_FILES_PATH + 1];
     size_t kn = moy_files_key(path, n, k, sizeof(k));
-    if (kn == 0 || join(base, sizeof(base), f->dir, k, kn, "") != 0
-        || join(part, sizeof(part), f->dir, k, kn, PART) != 0
-        || join(done, sizeof(done), f->dir, k, kn, DONE) != 0) {
+    if (kn == 0 || join(part, cap, f->dir, k, kn, PART) != 0) {
         return MOY_FILES_FAILED;
     }
     forget(f);
     int rc = ensure(f);
-    if (rc != 0) {
-        return answer(rc);
-    }
+    return rc != 0 ? answer(rc) : 0;
+}
+
+int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, char *part,
+                              size_t cap) {
+    int32_t r = ready(f, path, n, part, cap);
+    f->writing += r == 0;
+    return r;
+}
+
+static int32_t stage(const char *part, const uint8_t *data, uint32_t len) {
     moy_vol_t v;
     const char *r;
     moy_vol_file_t *fh = NULL;
-    rc = vol(part, &v, &r);
+    int rc = vol(part, &v, &r);
     if (rc == 0) {
         rc = moy_vol_open(&v, r, MOY_VOL_WRITE, &fh);
     }
     if (rc == 0) {
-        int wr = len ? moy_vol_write(fh, data, len) : 0;
+        // A piece at a time, the lock let go between two where a task waits
+        // for it (moy_vol.h): a long write holds no one for more than a piece.
+        int wr = 0;
+        for (uint32_t at = 0; wr == 0 && at < len; at += STAGE_PIECE) {
+            if (at != 0) {
+                moy_store_yield();
+            }
+            uint32_t n = len - at < STAGE_PIECE ? len - at : STAGE_PIECE;
+            wr = moy_vol_write(fh, data + at, n);
+        }
+        moy_store_yield();              // the close writes the entry and the chain
         int cl = moy_vol_close(fh);
         rc = wr != 0 ? wr : cl;
     }
@@ -652,13 +725,62 @@ int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
         fs_remove(part);
         return answer(rc);
     }
+    return 0;
+}
+
+// The staged file made the written copy: "<key>~part" to "<key>~done", then
+// over "<key>".
+static int32_t publish(const char *part) {
+    char base[FULL], done[FULL];
+    size_t n = strlen(part);
+    if (n < SUFFIX || n >= FULL || !ends((const uint8_t *)part, n, PART)) {
+        return MOY_FILES_FAILED;
+    }
+    memcpy(base, part, n - SUFFIX);
+    base[n - SUFFIX] = 0;
+    memcpy(done, base, n - SUFFIX);
+    memcpy(done + n - SUFFIX, DONE, SUFFIX + 1);
+    // The lock let go between the steps as between the pieces: on a card
+    // behind the panel's bus (the T-Deck) a frame waits for one, not for all.
+    moy_store_yield();
     fs_remove(done);
-    rc = fs_rename(part, done);
+    int rc = fs_rename(part, done);
     if (rc == 0) {
+        moy_store_yield();
         rc = fs_replace(done, base);
     }
-    if (rc != 0) {
-        return answer(rc);
+    return rc != 0 ? answer(rc) : 0;
+}
+
+int32_t moy_files_write_bytes(const char *part, const uint8_t *data, uint32_t len) {
+    uintptr_t me = moy_store_me();
+    int at = -1;
+    for (int i = 0; i < STAGES; i++) {
+        if (s_staging[i].who == me) {
+            s_staging[i].who = 0;
+        }
+        if (s_staging[i].who == 0 && at < 0) {
+            at = i;
+        }
+    }
+    if (at < 0 || staging(part, NULL)) {
+        return MOY_FILES_FAILED;        // another write of the file is on its way
+    }
+    const char *name = strrchr(part, '/');
+    s_staging[at].part = hash(part, strlen(part));
+    s_staging[at].dir = hash(part, name != NULL ? (size_t)(name - part) : 0u);
+    s_staging[at].who = me;
+    int32_t got = stage(part, data, len);
+    if (got == 0) {
+        got = publish(part);
+    }
+    s_staging[at].who = 0;
+    return got;
+}
+
+static int32_t listed(moy_files_t *f, const uint8_t *path, size_t n, int32_t wrote) {
+    if (wrote != 0) {
+        return wrote;
     }
     if (!bset_has(&f->written, path, n)) {
         if (bset_add(&f->written, path, n) != 0) {
@@ -667,6 +789,18 @@ int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
         f->listed = 0;
     }
     return 0;
+}
+
+int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t wrote) {
+    f->writing -= f->writing != 0;
+    return listed(f, path, n, wrote);
+}
+
+int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
+                        const uint8_t *data, uint32_t len) {
+    char part[FULL];
+    int32_t r = ready(f, path, n, part, sizeof(part));
+    return r != 0 ? r : listed(f, path, n, moy_files_write_bytes(part, data, len));
 }
 
 int32_t moy_files_erase(moy_files_t *f, const uint8_t *path, size_t n) {

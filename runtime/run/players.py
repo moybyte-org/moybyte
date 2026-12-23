@@ -1537,7 +1537,9 @@ def launch_cart(ws, title, path=None):
     console's copy of the lobby's file at `path` where it names one
     (link_file.py; its module's run, runtime/system/cart_modules.py). The
     kid may already be playing it -- a match start or host restart re-runs
-    it from frame zero, where it shows. A cart that is only the open project
+    it from frame zero, where it shows, and a module's run that takes the
+    place of its cart's own main ends there (cart_modules.follows: the
+    guest joined from the library). A cart that is only the open project
     (its run ended to its caller, which on the desk closes its window) is
     opened again: a re-run there has no place on screen, and nothing ticks
     its match."""
@@ -1565,6 +1567,8 @@ def launch_cart(ws, title, path=None):
                 it = cart_modules.run_of(it, intents.mime_of(path), path)
                 if it is None:
                     return False
+                if procs is None or procs.front_shown():
+                    cart_modules.follows(it, open_now)
             ws.launcher.sel = i
             ws.open(it, plan="nearby")
             return True

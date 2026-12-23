@@ -22,6 +22,7 @@
 #include "rg_system.h"
 #include "rg_audio.h"
 #include "moy_rg.h"
+#include "moy_wait.h"
 
 #define W 320
 #define H 240
@@ -78,6 +79,7 @@ static uint32_t g_emu_frames;
 
 void moy_rg_frame(void) {
     g_emu_frames++;
+    moy_rg_save_frame();
 }
 
 int64_t moy_rg_clock(void) {
@@ -291,7 +293,9 @@ void init(void) {
 // draws 30 a second emulates 60 and renders 30. The time is counted in
 // whole millionths of a frame, so a match's ticks (dt exactly 1/60 or 1/30)
 // are one or two frames each on every console: one multiply and a cut,
-// nothing a compiler may fuse or round otherwise.
+// nothing a compiler may fuse or round otherwise. A native module's update
+// with no frame due waits for it (moy_wait.h, THE PACE), but a match's, whose
+// frames are its ticks' alone.
 #define RATE 60
 #define BATCH_MAX 4
 #define PART 1000000
@@ -299,6 +303,7 @@ void init(void) {
 void update(float dt) {
     static int64_t due;
     static int asked;
+    moy_rg_rows();
     if (!asked) {
         // A ROM the library opened to host a match with (LOBBY_CELL): the
         // console's Multiplayer screen over the game this run booted.
@@ -311,6 +316,12 @@ void update(float dt) {
     float parts = dt * (float)(RATE * PART);
     due += parts > 0.0f ? (int64_t)parts : 0;
     int n = (int)(due / PART);
+#ifndef __wasm__
+    if (n == 0 && !g_match) {
+        moy_rg_wait((float)(PART - due) / (float)((int64_t)RATE * PART));
+        n = 1;
+    }
+#endif
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
     if (n > 0) {
@@ -385,6 +396,7 @@ void draw(void) {
         moy_rg_scale(g_canvas[g_on]);
     }
     moy_blit565(g_canvas[g_on]);
+    moy_rg_save_draw();
 }
 
 // Retro-Go's SDL2 target sends its log to stdout.txt and stderr.txt in the

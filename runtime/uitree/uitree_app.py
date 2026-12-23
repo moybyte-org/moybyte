@@ -20,6 +20,7 @@ import moy_ui as _C
 import ui_font as _ui_font
 from layers import AppLayer
 from layout_base import bar_rows, content_of, ground_round, metric_class, DESK
+from ticks import whole_ms
 
 import uitree as S
 from uitree import _NOW
@@ -303,7 +304,7 @@ class Engine(S.Builder):
         is placed."""
         self.frame_no += 1
         self._posts()
-        self.clock += int(dt * 1000)
+        self.clock += whole_ms(dt, self.clock_us)
         if self.timers:
             self._timers_due()
 

@@ -189,7 +189,7 @@ one lockstep world.
 | a guest LEAVEs a lobby | back to Nearby | the slot reads "Ben left", then "waiting…" |
 | the host CANCELs | back to the Players sheet | "Ana closed the game", back to Nearby |
 | a lobby member goes silent (`MOY_MATCH_LOBBY_HOLD_MS`, `docs/netplay_v1.md` §2) | — | guest: "Lost Ana's T-Deck", back to Nearby; host: the slot frees |
-| Quit in a match (pause menu) | home | the end card: "Ana left the game" |
+| Quit in a match (pause menu) | home, or the cart's own main where the match's run took its place (a library's game, `runtime/system/cart_modules.py`'s `follows`) | the end card: "Ana left the game" |
 | a console vanishes in a match (reboot, power, range) | it boots to its desk; nothing forms again, because nothing forms by itself | the give-up (`docs/netplay_v1.md` §3), then the end card: "Lost Ana's T-Deck" |
 | BACK TO LOBBY in a match (pause menu, either side) | both consoles return to the lobby with the same slots | the host can START again (a rematch), a guest can LEAVE |
 | RESTART MATCH (pause menu, host only) | a new START in the same lobby: both run from frame zero | a notice: "Ana restarted the match" |

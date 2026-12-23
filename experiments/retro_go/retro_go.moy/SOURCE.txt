@@ -1,38 +1,113 @@
-Retro, a Moybyte cart
+Retro, a Moybyte cart: whose each part is, under what licence, and where its
+source is. The licences' texts are LICENSES.txt, beside this file.
 
-Each module of this cart is a program of its own, under its own licence.
+Each module of this cart is a program of its own, a file of its own, under its
+own licence. The library (main.*) is under the MIT licence. Every emulator
+module is built with a core under the GNU General Public License, so the
+module as a whole is under that licence, the parts in it that are under the
+MIT licence too. You may copy each, change it and give it away, sold or free,
+under its licence. There is no warranty.
 
-The Game Boy, Game Boy Color and NES modules (gbc.*, nes.*) are
-Retro-Go's emulators (https://github.com/ducalex/retro-go), by ducalex and
-its contributors, under the GNU General Public License, version 2
-(https://www.gnu.org/licenses/old-licenses/gpl-2.0.html). Each is a work
-based on Retro-Go, under the same licence.
+THE GAME BOY, NES, MASTER SYSTEM AND PC ENGINE MODULES (gbc.*, nes.*, sms.*,
+pce.*) are works based on Retro-Go, each under the GNU General Public
+License, version 2:
 
-The Game Boy Advance module (gba.*) is gpSP as midworld/gpsp carries it
-(https://github.com/midworld/gpsp): gpSP by Exophase, notaz, davidgfnet and
-its contributors, under the GNU General Public License, version 2 or any
-later version; its RV32 recompiler by Midworld Kim, under version 2 or
-later, and its frontend's headers under version 3 or later; its open BIOS
-by Normmatt and the VBA/VBA-M team, under the GPL version 2; and
-libretro-common by the RetroArch team, under the MIT licence. The module is
-a work based on it, under the GNU General Public License, version 3
-(https://www.gnu.org/licenses/gpl-3.0.html). It links no Retro-Go code.
+  Retro-Go, by Alex Duchesne (ducalex) and its contributors, GPL version 2:
+    https://github.com/ducalex/retro-go
+    commit 4ced120669750ca7228fd0414211430c1d923166
+  and in it:
+    gnuboy (Game Boy, Game Boy Color), by Laguna, Gilgamesh and others, GPL
+      version 2;
+    nofrendo (NES), by Matthew Conte and others, GNU Library General Public
+      License, version 2, which lets it be taken under the GPL;
+    SMS Plus (Master System, Game Gear), by Charles MacDonald and Eke-Eke,
+      GPL version 2 or any later version; its sound chip by Maxim, from his
+      in_vgm (https://github.com/maxim-zhao/in_vgm), the Unlicense, with
+      changes by Charles MacDonald;
+    PCE-GO (PC Engine), from HuExpress and Hu-Go!, by Zeograd, BERO, Alexander
+      von Gluck IV and others, GPL version 2;
+    cJSON, by Dave Gamble and its contributors, and miniz, by Rich Geldreich,
+      RAD Game Tools and Valve Software, both MIT; LodePNG, by Lode
+      Vandevenne, zlib licence; the DejaVu and Bitstream Vera fonts, drawn as
+      bitmaps, under their own licence; font8x8, by Daniel Hepper, in the
+      public domain.
+  The Master System module's Z80 is MAME's, by Juergen Buchmueller,
+  BSD-3-Clause:
+    https://github.com/mamedev/mame, src/devices/cpu/z80/z80.cpp
+    commit f67cb62dbcd3f6158e3c9187b1bd8719c8c5a955
+  The NES module's table of games is made from Nestopia UE's NstDatabase.xml,
+  by Martin Freij and its contributors, GPL version 2 or any later version:
+    https://github.com/0ldsk00l/nestopia
+    commit 7b5c87d8dc3c817211545449683d1fcd897324ca
 
-The PlayStation module (ps1.*) is PCSX ReARMed as midworld/pcsx-esp32
-carries it (https://github.com/midworld/pcsx-esp32): PCSX ReARMed by notaz
-and its contributors, under the GNU General Public License, version 2 or
-any later version (its files without a notice under its COPYING, version
-2), its GTE divider by smf (from MAME), miniz and libretro-common under the
-MIT licence, and midworld's port and RV32 recompiler under version 3 or
-later. The module is a work based on it, under the GNU General Public
-License, version 3. It links no Retro-Go code, and needs no BIOS file:
-the core's HLE BIOS boots a disc.
+THE GAME BOY ADVANCE MODULE (gba.*) is a work based on gpSP, under the GNU
+General Public License, version 3. It has no Retro-Go code in it.
 
-The library (main.wasm) and the port's own files in port/ are Moybyte's,
-under the GNU General Public License, version 2 or any later version, so
-each module may take them under its own licence.
+  gpSP, by Exophase, notaz, David Guillen Fandos and its contributors, GPL
+  version 2 or any later version, as Midworld Kim's fork carries it, with his
+  RV32 recompiler, version 2 or later, and frontend headers, version 3 or
+  later:
+    https://github.com/midworld/gpsp
+    commit 3f112aec2417bc0bf9656f265b29e62516b42fac
+  and in it:
+    an open BIOS, by Normmatt and the VBA and VBA-M teams, GPL version 2 or
+      any later version, its source in that repository's bios/source; no
+      console's own BIOS is here;
+    libretro-common, by the RetroArch team, MIT.
 
-The source of every module is the folder this cart is built in: Retro-Go,
-gpSP and pcsx-esp32 at the commits its fetch.sh pins, with its
-moybyte.patch, gpsp.patch and pcsx.patch applied, and the port in its
-port/ folder, built by its build.py.
+THE PLAYSTATION MODULE (ps1.*) is a work based on PCSX ReARMed, under the GNU
+General Public License, version 3. It has no Retro-Go code in it, and needs no
+BIOS file: the core's own stands in for it.
+
+  pcsx-esp32, by Midworld Kim, his port and its RV32 recompiler, GPL version 3
+  or any later version:
+    https://github.com/midworld/pcsx-esp32
+    commit dd84609b375ce9064125cc8558df673862d76758
+  and in it:
+    PCSX ReARMed, by notaz, from PCSX, PCSX-df and PCSX-Reloaded, by their
+      teams, GPL version 2 or any later version;
+    its GTE divider, by smf, from MAME, BSD-3-Clause;
+    miniz, as above, and libretro-common, by the RetroArch team, both MIT;
+    the Shinonome font, by /efont/ and Yasuyuki Furukawa, in the public
+      domain.
+
+MOYBYTE'S OWN PART: the library, the port and its build scripts, copyright (C)
+2026 Nikola Jovicic, MIT, so that each module may take them under its own
+licence, whichever that is. Not in it, for they have an emulator's lines in
+them and stay under its licence:
+  port/ps1.c and port/ps1_regs.S, partly from pcsx-esp32, GPL version 3 or
+    any later version;
+  port/moy_z80.cpp, port/mame/z80.h and port/cpu/z80.h, partly from MAME,
+    BSD-3-Clause;
+  each patch to a program above, under the licence of the file it changes.
+The SDK each module is linked with (sdk/, and moy-spec's libmoy) is MIT, but
+for its mathematics, which are fdlibm's, by Sun Microsystems, and musl's, by
+Rich Felker and others, MIT. A module also has in it what its compiler puts in every program: for a board,
+pieces of GCC's libgcc, under the GPL with the GCC Runtime Library Exception,
+and of its C library, newlib or picolibc, under their BSD-style licences; in
+wasm, of wasi-libc and LLVM's runtime, under the MIT and Apache licences, the
+latter with the LLVM exception.
+
+THE COMPLETE SOURCE, with the scripts that build it, is the folder
+experiments/retro_go of
+
+    https://github.com/moybyte-org/moybyte
+
+Its fetch.sh takes each program above at the commit named here, applies
+moybyte.patch, gpsp.patch and pcsx.patch and takes out what is not to be given
+away; port/ is the port, and build.py builds every module, with that
+repository's sdk/ and tools/:
+
+    sh experiments/retro_go/fetch.sh
+    python3 experiments/retro_go/build.py
+    python3 experiments/retro_go/build.py --chip wasm
+    python3 experiments/retro_go/build.py --chip esp32s3
+    python3 experiments/retro_go/build.py --chip esp32p4
+    python3 experiments/retro_go/build.py ps1 --chip esp32p4
+
+and its licences.py lists every file that goes into each module, with its
+licence.
+
+Game Boy, NES, Master System, PC Engine, PlayStation and the other names of
+consoles are their makers' trademarks. No maker had a part in this cart or
+stands behind it, and it comes with no games.

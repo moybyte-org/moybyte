@@ -1,0 +1,16 @@
+{
+  "format": "moy-3",
+  "title": "Saver C",
+  "id": "local.saver",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "320x240",
+  "input": ["buttons"],
+  "writable": ["saves/"],
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": []
+  }
+}

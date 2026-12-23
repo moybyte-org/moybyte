@@ -170,12 +170,44 @@ costs are #227's.
 **One source, two targets (owner, 2026-11-18, #261).** A compiled cart's C
 builds to a wasm module and to a native module per chip from one header
 (`sdk/README.md`, "A compiled cart"): the P4s run the native one, the S3s the
-wasm one unless the user chose the native one for the cart ("risk it": its
-full access is the user's choice, in plain words, remembered), the browser the
-wasm one, and a console lacking the wanted one runs the other. The routing is
-`runtime/shell/app_perms.py`'s `tier_of`, which the Player, the wallpaper and
-the consent share; `full_access` is asked for only where the native module
-runs.
+native one Moybyte signed (below) or the user chose for the cart ("risk it":
+its full access is the user's choice, in plain words, remembered) and else the
+wasm one, the browser the wasm one, and a console lacking the wanted one runs
+the other. The routing is `runtime/shell/app_perms.py`'s `tier_of` over its
+one decision, `native_on`, which the Player, a service, a command, a cart's
+modules, the wallpaper, the consent, Settings' switch and the "Running slowly"
+notice share.
+
+**A cart Moybyte signed runs native by default (owner, 2026-12-23)**, on
+every board and without a switch: its modules' signature is made with the key
+that signs the console's updates, so whoever holds that key owns the console
+either way. Everybody else's native module still needs the user's consent on
+the S3s, which confine none.
+
+- **The keys** are the image's own (`KEYS_HEX` in `native/moy_net/moy_ota.c`,
+  the updater's). moybyte-org/carts' review key (`cart_index.REVIEW_KEYS`)
+  vouches for an index and signs no module the console admits. A console
+  takes no key at run time; an image somebody builds with a key of their own
+  trusts that key for its updates and so for its modules.
+- **One answer a cart**: every native module in its folder for the chip is
+  signed, or none of them runs by default. It reads the end of each file: the
+  trailer's signature opens under a key of the image (`moy_ota_signed_tail`),
+  and no module is hashed. The answer is kept until the shelf changes.
+- **The load is what verifies.** A run by the signature holds no
+  `full_access`, so its load admits only a signature that verifies over the
+  module's bytes: a module changed under its trailer is refused by name,
+  never run and never run as wasm instead.
+- **Settings' switch wins.** Off, the cart runs its wasm module, through an
+  update and a reinstall too.
+- **What the signature covers** is the module's bytes, not the manifest, the
+  id or the files beside it. A copy made on the console, or a cart brought in
+  as files, that holds Moybyte's modules unchanged runs them natively; a
+  module built again or changed does not.
+- **What can go wrong on an S3.** Nothing confines native code there: a fault
+  in our own cart resets the board, and a file a cart parses (a ROM Retro
+  opens, an asset of a cart somebody else packed around our module) reaches
+  code with full access to the console, where the wasm module would hold it
+  in its sandbox. The wasm module is one switch away, per cart.
 
 The deferred Rust rung (owner, 2026-11-02) uses this loader and table.
 
@@ -367,7 +399,7 @@ and a new call in each engine's glue (a board's, the host's, the browser's);
 the poll is one more generated import, cart-shaped as `btn` is (an app reads
 it in `_update`), and the same record a WASI or ELF service reads, so a
 compiled program parses messages one way. Its window events and its wakes are
-the system's messages (`_minimise`, `_restore`, `moy_action`, `moy_open`;
+the system's messages (`_minimise`, `_restore`, `moy_action`, `moy_menu`, `moy_open`;
 `moybyte.at` and `moybyte.timer`, the wake's id), an item handed to it a handle its `moybyte_item_read` and
 `item_write` take (`runtime/system/moybyte.py`: `hand_item`, which hands an
 item to any process with a queue, a native command's and a service's too, and

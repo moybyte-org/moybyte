@@ -314,7 +314,8 @@ OS reads:
   (`lease:<resource>` naming a row of the board's resource table,
   `hardware.md` §1), or `full_access` (what a native cart must ask for, and
   what admits a module with no signature on either compiled tier,
-  `moy_ota_admit_module`). A permission the manifest also lists in
+  `moy_ota_admit_module`; a compiled cart whose native modules Moybyte
+  signed runs them without it, `tiers.md` §1). A permission the manifest also lists in
   `"moybyte": {"required": [...]}` is required: absent, it makes the launch
   refused with a message naming it, where any other absent permission reads
   `None`;
@@ -376,7 +377,10 @@ foreground or service, has every run grant of its app recomputed at once
 (`app_perms.regrant`), so its next call to a role the permission names
 answers `DENIED`. An update that adds
 a permission prompts again, all or nothing; one that adds none, and a cart
-that asks for nothing a game does not, install unasked.
+that asks for nothing a game does not, install unasked. A compiled cart that
+will run its native module on an S3 by Moybyte's signature (`tiers.md` §1) is
+not asked for that; a prompt it shows for its permissions says it
+(`app_perms.SIGNED`).
 
 **Consent is recorded with the grant's key**: the console's `system/settings`
 holds one record per app id (`moy_app.id_for`, what the grant, the prefs

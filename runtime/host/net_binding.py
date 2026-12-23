@@ -135,6 +135,7 @@ _SIGS = (
     ("moy_ota_key", [_I], ctypes.c_void_p),
     ("moy_ota_verify", [ctypes.c_void_p, _Z, _P, _Z, ctypes.c_void_p, _I], _I),
     ("moy_ota_verify_digest", [ctypes.c_void_p, _P, _Z, ctypes.c_void_p, _I], _I),
+    ("moy_ota_signed_tail", [_P, _Z, ctypes.c_void_p, _I], _I),
     ("moy_ota_admit_module", [_P, _Z, _P, _P, _I, ctypes.c_void_p, _I,
                               ctypes.POINTER(_Z)], _P),
     ("moy_ota_canonical", [_P, _Z, ctypes.c_void_p, _Z], _Z),
@@ -668,6 +669,13 @@ def ota_verify_digest(digest, sig, keys=None):
     got = _with_keys(keys, lambda arr, n: _lib().moy_ota_verify_digest(
         d, s, len(s), arr, n))
     return bool(got)
+
+
+def ota_signed_tail(tail, keys=None):
+    """Whether a module file whose last bytes are `tail` ends in a trailer a
+    baked key (or `keys`) made: moy_ota_signed_tail."""
+    t = _bytes(tail)
+    return bool(_with_keys(keys, lambda arr, n: _lib().moy_ota_signed_tail(t, len(t), arr, n)))
 
 
 def ota_admit_module(data, scheme, chip, consented, keys=None):
