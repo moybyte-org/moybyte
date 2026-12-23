@@ -529,6 +529,21 @@ def test_a_module_whose_wasm_is_the_browsers_alone_plays_natively_or_in_the_brow
         app_perms._HERE.update(here)
 
 
+def test_a_run_reads_the_name_of_the_file_it_was_opened_with(tmp_path):
+    """A module's run (cart_modules.run_of's `opened`) reads the name of its
+    file, without the folder, as `cfg("opened")`: Retro names a game's save
+    by it. A run from the launcher reads none."""
+    ws, drv = _ws(tmp_path, handles=["text/markdown"])
+    jot = next(c for c in ws.carts.all if c.get("title") == "Jot")
+    ws.open(dict(jot, opened="/f/Roms/Game Boy/My Game (v2).gb"))
+    _frames(drv)
+    assert _jot_ns(ws)["cfg"]("opened") == "My Game (v2).gb"
+    ws.spine.exit()
+    ws.open(jot)
+    _frames(drv)
+    assert _jot_ns(ws)["cfg"]("opened") is None
+
+
 def test_a_rom_in_a_folder_of_its_own_names_its_file():
     """A collection kept a folder per system opens as it is: a file in
     subfolders of a folder a cart's grant reads (Roms) names its path

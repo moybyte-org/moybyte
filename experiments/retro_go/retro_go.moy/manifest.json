@@ -13,6 +13,9 @@
   "extensions": [
     "moybyte.app"
   ],
+  "writable": [
+    "saves/"
+  ],
   "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
@@ -118,7 +121,7 @@
         "wasm": "browser"
       }
     },
-    "api": 17
+    "api": 18
   },
   "buttons": [
     "x",

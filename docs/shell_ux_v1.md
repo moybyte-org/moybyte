@@ -527,7 +527,9 @@ and only then leaves the tab.
 For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
-launcher or Editor.
+launcher or Editor, the app whose file the run opened (Files), or, for a cart's
+module that its own main opened, that main, run again (`Spine.end_run`,
+`runtime/system/cart_modules.py`).
 
 One game leaves by Esc alone: the one Editor Junior's Play put full screen
 (owner, 2026-12-01: "Esc should quit immediately"). Esc there docks it back
@@ -563,11 +565,15 @@ A tap over a fullscreen game opens the **pause menu**; anywhere else it opens th
 the one it opened, and **Esc** closes either and steps back (Options to the pause
 menu, the pause menu to the game). The pause menu holds the run — no tick, no draw,
 its `time()` and its music stopped where they are — and offers Resume, Restart (the
-same cart from the top, the same caller) and Quit (return to caller); Resume gives
+same cart from the top, the same caller) and Quit (return to caller; a library's
+game to its library, as above); Resume gives
 the cart its next frame as if no time passed. The console's settings are the bar's,
 which shows over the paused game: its system menu's Settings and the control
 center's Volume (owner, 2026-11-30). The desk shows no bar over a paused game, so
 there the menu keeps Options, the console's Volume.
+A game's own rows follow Resume (`moybyte.menuitem`, `docs/moy_cart_api.md`);
+those the card would not hold whole on its glass stand behind **Game menu**,
+the card's second page, which B leaves for the first.
 On a board with a desk, in console mode and on the desk alike, the menu over a
 game full screen, or docked in the Editor's Run slot, has **Play in a window**
 after Resume (owner, 2026-10-31): the run goes on where it stood in a desk

@@ -5,7 +5,9 @@ each kid on its own buttons, each frame of the wall clock a frame of play.
 Each update's emulator state (a build.py --state module's pmem cells,
 moy_rg_state.c) must agree between the two, update by update (README.md,
 Two consoles, one game); every frame each console's game presents is hashed
-too, and where those part while the states agree, a present was torn.
+too, and where those part while the states agree, a present was torn. The
+match must leave both consoles' written files as it found them: it keeps no
+save.
 
     python3 experiments/retro_go/match_check.py ROM [--frames N] [--hz 30]
 
@@ -63,6 +65,17 @@ def console(tmp, i, air, clock, rom):
     return ws, path
 
 
+def written(tmp):
+    """Every file the two consoles' carts have written, {path: bytes}."""
+    out = {}
+    for d, _dirs, files in os.walk(tmp):
+        if os.sep + "apps" + os.sep in d + os.sep:
+            for f in files:
+                with open(os.path.join(d, f), "rb") as h:
+                    out[os.path.relpath(os.path.join(d, f), tmp)] = h.read()
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rom")
@@ -114,6 +127,7 @@ def main():
                                                  (joined, started, a.run.player.cart_error, b.run.player.cart_error))
         print("match formed; host plays %s, guest %s" % (
             a.cart.get("opened"), b.cart.get("opened")))
+        saves = written(tmp)            # the host's run alone, before the match, may have made one
         kids = random.Random(7)
         held = [set(), set()]
         from array import array
@@ -167,7 +181,12 @@ def main():
             print("NOT A MATCH to the module: host %r, guest %r" % tuple(match))
         for ws in (a, b):
             ws.spine.exit()
-        sys.exit(0 if not parted and both and match == [1, 1] else 1)
+        # A match reads no save and writes none (README.md, Saves).
+        wrote = written(tmp) != saves
+        print("saves: %s" % ("THE MATCH WROTE ONE: %s, before it %s" % (
+            sorted(written(tmp)), sorted(saves)) if wrote
+            else "%d from before the match, as they were" % len(saves)))
+        sys.exit(0 if not parted and both and match == [1, 1] and not wrote else 1)
     finally:
         import moy_log
         for e in moy_log.read(0, 64):

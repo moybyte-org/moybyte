@@ -156,3 +156,5 @@ function moybyte.key_shared(...) end
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby
 function moybyte.lobby(...) end
+--- moybyte.menuitem(index: int, label: str?): the row moybyte.menuitem
+function moybyte.menuitem(...) end

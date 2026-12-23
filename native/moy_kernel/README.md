@@ -53,7 +53,7 @@ board, where the images build -O2 (`tests/test_native_cold.py` holds the set).
 **The tasks** are `moy_tasks.h`'s table, plus MicroPython's `mp_task` (the
 VM: `moy_kernel.c` starts it on the core the port names, core 1 on the
 dual-core chips), the panel's flush feeder (`native/moy_flush`) and the P4
-silicon tier's (`native/p4`). On the host the same code runs as threads
+C6 driver's transmit task (`native/p4/moy_c6`). On the host the same code runs as threads
 (`MOY_THREADS`); in the browser as stepped callbacks (`MOY_BROWSER`), where
 every lock is empty and nothing blocks.
 

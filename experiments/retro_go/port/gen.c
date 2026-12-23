@@ -580,6 +580,19 @@ static void state_put(void) {
 }
 #endif
 
+// The cartridge's battery memory (moy_rg.h, THE SAVE), where its header says
+// it has one: the core's own, as the 68000 addresses it, so a RAM on one half
+// of the bus keeps the other half's bytes 0. The core has no EEPROM, and a
+// game that saves to one keeps nothing.
+static void save_open(void) {
+    if (!g_emu->state.external_ram.non_volatile || g_emu->state.external_ram.data_size == 1 ||
+        g_emu->state.external_ram.device_type == 2) {
+        return;
+    }
+    moy_rg_save_t save = {g_emu->state.external_ram.buffer, g_emu->state.external_ram.size, NULL, 0, NULL};
+    moy_rg_save_open(g_rom, &save);
+}
+
 void init(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.md` where none (run_host.py).
@@ -608,6 +621,7 @@ void init(void) {
         g_why = "No memory for the console.";
         return;
     }
+    save_open();
     g_ready = 1;
 }
 
@@ -632,6 +646,7 @@ static void wait_for(int64_t us) {
 void update(float dt) {
     static int64_t due;
     static int asked;
+    moy_rg_rows();
     if (!g_ready) {
         return;
     }
@@ -675,6 +690,7 @@ void update(float dt) {
         g_drawn = i + 1 == n;
         g_pw = g_drawn ? 0 : g_pw;
         ClownMDEmu_Iterate(g_emu);
+        moy_rg_save_frame();
     }
 #ifdef GEN_PROF
     gen_prof(P_REST);
@@ -732,14 +748,20 @@ void draw(void) {
     }
     if (g_own == NULL) {
         moy_cls(0);
+        moy_rg_save_draw();
         return;
     }
 #ifndef __wasm__
-    if (g_sized && moy_cart_blit565_sized(g_own, g_ow, g_oh, 0, (H - g_oh) / 2, W, g_oh)) {
-        return;
+    // A save's notice is drawn over a frame of the canvas's size: nothing
+    // draws over one the console scales.
+    if (!moy_rg_save_said()) {
+        if (g_sized && moy_cart_blit565_sized(g_own, g_ow, g_oh, 0, (H - g_oh) / 2, W, g_oh)) {
+            return;
+        }
+        g_sized = 0;                    // this console scales none: the CPU's from here
     }
-    g_sized = 0;                        // this console scales none: the CPU's from here
 #endif
     scale();
     moy_blit565(g_screen);
+    moy_rg_save_draw();
 }

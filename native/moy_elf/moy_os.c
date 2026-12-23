@@ -1424,7 +1424,7 @@ int moy_os_moy_game_pmem(const int32_t *cells, size_t n) {
         memcpy(img, cells, k * sizeof(int32_t));    // read once: its memory is its own
         moy_os_lock();
         memcpy(ch->pmem, img, k * sizeof(int32_t));
-        ch->pmem_moved = 1;
+        ch->pmem_moved = PMEM_MOVED;
         moy_os_unlock();
         r = 0;
     }
@@ -1465,6 +1465,69 @@ static void gfile_body(void *arg) {
     }
 }
 
+// THE WRITE OFF THE FRAME. A write's work on the medium is the calling
+// thread's, under the store's lock, so the console's frame does not wait for
+// it: a hop readies the folder and names the staging file, the thread writes
+// it and makes it the file (its time the console's, as a here row's is), and
+// a second hop puts it in the session's list (moycore_files.h). Where the
+// thread cannot write the file's volume (internal flash) the second hop is the
+// whole write, in the console's frame. The
+// thread is inside a row from the first hop to the last, so a stop waits for
+// it and never deletes it with the lock held (moy_os.h, ENDING).
+typedef struct {
+    gfile_t *c;
+    char *part;
+    int32_t wrote;
+} gwrite_t;
+
+static void gwrite_begin(void *arg) {
+    gwrite_t *w = arg;
+    gfile_t *c = w->c;
+    c->r = moycore_files_write_begin(c->ch->files, c->name, c->n, (uint32_t)c->len, w->part,
+                                     MOYCORE_FILES_PART);
+}
+
+static void gwrite_end(void *arg) {
+    gwrite_t *w = arg;
+    gfile_t *c = w->c;
+    int32_t r = moycore_files_write_end(c->ch->files, c->name, c->n, w->wrote);
+    if (w->wrote == MOYCORE_FILES_NEEDS_VM) {
+        gfile_body(c);
+    } else {
+        c->r = r;
+    }
+}
+
+static bool game_write(moy_os_proc_t *p, gfile_t *c) {
+    if (moycore_files_write_begin == NULL || c->len > 0x7FFFFFFFu) {
+        return vm_hop(p, gfile_body, c);
+    }
+    gwrite_t w = { c, moy_os_alloc(MOYCORE_FILES_PART), 0 };
+    if (w.part == NULL) {
+        return vm_hop(p, gfile_body, c);
+    }
+    bool ok = vm_hop(p, gwrite_begin, &w);
+    if (ok && c->r == 0) {
+        moy_os_lock();
+        p->here++;
+        moy_os_unlock();
+        int64_t t0 = moy_now_us();
+        w.wrote = moycore_files_write_bytes(w.part, c->buf, (uint32_t)c->len);
+        int64_t took = moy_now_us() - t0;
+        moy_os_lock();
+        p->here--;
+        if (p->woke_us != 0) {
+            p->woke_us += took;
+        } else {
+            p->started_us += took;
+        }
+        moy_os_unlock();
+        ok = vm_hop(p, gwrite_end, &w);
+    }
+    moy_os_free(w.part);
+    return ok;
+}
+
 // A file verb's row: its name copied, the verb hopped to the VM's task.
 static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf, size_t len) {
     static const int32_t none[] = { 0, -3, -1, -1 };    // a host with no files
@@ -1483,7 +1546,7 @@ static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf
             }
             copy[n] = 0;
             gfile_t c = { ch, op, copy, n, arg, buf, len, r };
-            if (vm_hop(t->p, gfile_body, &c)) {
+            if (op == GF_WRITE ? game_write(t->p, &c) : vm_hop(t->p, gfile_body, &c)) {
                 r = c.r;
             }
             if (copy != stack) {
@@ -1832,10 +1895,12 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]) {
     }
     moy_os_lock();
     int moved = p->ch->pmem_moved;
-    memcpy(out, p->ch->pmem, sizeof p->ch->pmem);
-    p->ch->pmem_moved = 0;
+    if (moved != PMEM_NONE) {
+        memcpy(out, p->ch->pmem, sizeof p->ch->pmem);
+        p->ch->pmem_moved = PMEM_READ;
+    }
     moy_os_unlock();
-    return moved;
+    return moved == PMEM_NONE ? -1 : moved == PMEM_MOVED;
 }
 
 const uint8_t *moy_os_game_screen(uint32_t pid, int *w, int *h, int *depth) {

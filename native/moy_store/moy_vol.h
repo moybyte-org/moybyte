@@ -153,6 +153,10 @@ void moy_vol_unwind(void);                      // close every file still open
 // wait for one entry of a walk, never for the walk, the VM's own walks
 // included; an entry another op changed meanwhile is read as it now is.
 //
+// moy_store_rest is the same for a caller that waits for another task's work
+// under the lock (moy_files_settle): it lets go whether or not a task waits,
+// for a tick at least.
+//
 // moy_store_unlock_to drops the calling task's holds down to `depth`, what a
 // raised call's unwind does with the depth it entered at. moy_store_lock_stats
 // is the meter: how many outermost holds, the longest, and the longest any
@@ -163,6 +167,7 @@ void moy_store_unlock(void);
 int moy_store_lock_depth(void);         // the calling task's holds
 void moy_store_unlock_to(int depth);
 void moy_store_yield(void);
+void moy_store_rest(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
 int moy_store_on_vm(void);
 typedef struct {

@@ -226,8 +226,17 @@ class Intents:
         run = self._intent_module(cart, g)
         if run is not None:
             # A file one of the cart's modules opens: the cart re-runs with
-            # that module as its main, the file its own (cart_modules.py).
-            ws.open(run)
+            # that module as its main, the file its own (cart_modules.py),
+            # in its own main's place where that main asked.
+            # A file an app asked the shell to open (Files) ends at that app.
+            pl = ws.run.player
+            caller = None
+            if g.by == _intents.SHELL:
+                caller = ws.app(ws.wm.top_kind())
+            elif pl is not None and pl.pid is not None and pl.pid == g.by:
+                import cart_modules
+                cart_modules.follows(run, ws.run.project.cart)
+            ws.open(run, caller=caller)
             pl = ws.run.player
             ok = pl is not None and pl.cart_error is None and ws.run.project.cart is not None
             return _intents.SHELL if ok else None

@@ -405,7 +405,7 @@ def compile_all(out_dir, plain):
     build.PLAIN[:] = plain
     flags = build.gen_flags("host") + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
     sources = [s for s in build.gen_sources("host") if os.path.basename(s) != "gen.c"]
-    sources.append(os.path.join(build.PORT, "gen_check.c"))
+    sources += [os.path.join(build.PORT, f) for f in ("gen_check.c", "check_none.c")]
     jobs, objects = [], []
     for i, src in enumerate(sources):
         obj = os.path.join(out_dir, "%d.o" % i)

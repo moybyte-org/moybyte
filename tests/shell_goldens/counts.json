@@ -550,6 +550,7 @@
   "p4_1024x600_cs2_fs1_moy_menus": {
     "pause": [10, 15],
     "pause_options": [13, 6],
+    "pause_rows": [10, 17],
     "sysmenu": [2, 9]
   },
   "p4_1024x600_cs2_fs1_moy_night": {
@@ -1235,6 +1236,8 @@
   },
   "tdeck_320x240_fs1_moy_menus": {
     "pause": [11, 12],
+    "pause_game_menu": [11, 14],
+    "pause_rows": [11, 14],
     "sysmenu": [3, 12]
   },
   "tdeck_320x240_fs1_moy_night": {

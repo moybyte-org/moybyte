@@ -76,7 +76,8 @@ int moy_shelf_take(const char *root, const char *folder, char *gone, size_t cap)
 int moy_shelf_publish(const char *root, const char *text, size_t n);
 
 // The folder of the files the cart in `folder` wrote (moy_files_folder): 0,
-// or MOY_EINVAL when `out` cannot hold it.
+// or MOY_EINVAL when `out` cannot hold it. A write of theirs on its way ends
+// first (moy_files_settle), so what follows may delete the folder.
 int moy_shelf_written(const char *root, const char *folder, char *out, size_t cap);
 
 // `folder` taken off the shelf (above); `text` the record without it, or NULL
