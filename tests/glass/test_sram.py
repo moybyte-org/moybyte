@@ -124,7 +124,11 @@ def test_a_compiled_run_leaves_no_task_stack_in_internal_sram(board):
 def test_the_radio_starts_under_a_grown_lua_heap(board, sram_grow):
     """A multiplayer cart whose heap has grown to its floor opens a radio
     port: the station starts and the port opens (an open that fails ends
-    the run with its error), and internal SRAM never goes under the margin."""
+    the run with its error), and internal SRAM never goes under the margin.
+    The figure is kept by how many radios of the chip's own were up: where
+    the budget has no room for Wi-Fi beside a running Bluetooth, the console
+    puts Bluetooth down for it, and one radio's low is no measure of two's."""
+    from on_glass import _ble
     with grown(board, "SRAM Grow Net") as w:
         end = time.monotonic() + 20.0
         opened = False
@@ -137,11 +141,14 @@ def test_the_radio_starts_under_a_grown_lua_heap(board, sram_grow):
             st = board.state()
         board.drain(2.0)
         up = station_up(board)
+        both = glass.has("esp32s3") and glass.has("ble") and board.pyval(
+            "bool(getattr(%s, 'available', False))" % _ble(board), strict=True)
         st = board.state()
     assert not st.get("cart_error"), st["cart_error"]
     assert opened, "the run's port never opened"
     assert up is True, "the station is not up under the run's port: %r" % (up,)
-    perf.took("sram low radio start", w["low"] / 1024.0, "KiB", perf_pass.HIGHER, sram=True)
+    perf.took("sram low both radios start" if both else "sram low radio start",
+              w["low"] / 1024.0, "KiB", perf_pass.HIGHER, sram=True)
     assert w["low"] >= MARGIN_KB * 1024, (
         "internal SRAM went to %d bytes under the radio's start (margin %d KB)"
         % (w["low"], MARGIN_KB))
