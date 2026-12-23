@@ -126,15 +126,72 @@ def test_empty_trash_and_count_prune(tmp_path):
         moy_carts.delete_file("drawings", name, root)
     moy_carts.empty_trash(root)
     assert moy_carts.trash_list(root) == []
-    # Prune keeps only the newest `keep` entries.
+    # Prune keeps the `keep` last deleted.
     for i in range(5):
         name = "p" + str(i)
         moy_carts.save_file("drawings", name, name, root)
         moy_carts.delete_file("drawings", name, root)
-        p = moy_carts.trash_path("drawings", name, root)
-        os.utime(p, (1000 + i, 1000 + i))
     moy_carts.prune_trash(root, keep=2)
     assert moy_carts.trash_list(root) == [("drawings", "p4"), ("drawings", "p3")]
+
+
+def _trash(root, name, mtime, kind="drawings"):
+    """A file of its own time `mtime`, deleted."""
+    moy_carts.save_file(kind, name, name, root)
+    os.utime(moy_carts.file_path(kind, name, root), (mtime, mtime))
+    return moy_carts.delete_file(kind, name, root)
+
+
+def test_a_full_trash_lets_go_what_was_deleted_longest_ago_never_an_old_file(tmp_path):
+    """The Trash goes by when each item was deleted: a file older than all it
+    holds, deleted now, is its newest, though the rename keeps its time."""
+    root = _root(tmp_path)
+    for i in range(50):
+        _trash(root, "n%d" % i, 2000000000 + i)
+    _trash(root, "old", 1000, "docs")
+    got = moy_carts.trash_list(root)
+    assert got[0] == ("docs", "old") and len(got) == 50
+    assert ("drawings", "n0") not in got and ("drawings", "n1") in got
+    assert moy_carts.restore_file("docs", "old", root) == "old"
+    assert moy_carts.load_file("docs", "old", root) == "old"
+    _trash(root, "old", 1000, "docs")           # deleted again: newest again
+    assert moy_carts.trash_list(root)[0] == ("docs", "old")
+
+
+def test_a_trash_from_before_the_record_goes_first(tmp_path):
+    """What an older image left has no line in `.order`: it is older than
+    every item that has one, by its file's time."""
+    root = _root(tmp_path)
+    for i in range(50):
+        _trash(root, "n%02d" % i, 2000000000 + i)
+    order = tmp_path / "files" / ".Trash" / ".order"
+    order.unlink()
+    assert _trash(root, "old", 1000) == "old"
+    got = [n for _k, n in moy_carts.trash_list(root)]
+    assert got[0] == "old" and "n00" not in got and got[1] == "n49"
+
+
+def test_what_was_just_deleted_stays_where_the_record_cannot_be_written(tmp_path):
+    root = _root(tmp_path)
+    for i in range(50):
+        _trash(root, "n%02d" % i, 2000000000 + i)
+    order = tmp_path / "files" / ".Trash" / ".order"
+    order.unlink()
+    order.mkdir()                               # no file can be written there
+    _trash(root, "old", 1000)
+    assert ("drawings", "old") in moy_carts.trash_list(root)
+
+
+def test_the_trash_s_record_stays_short(tmp_path):
+    root = _root(tmp_path)
+    order = tmp_path / "files" / ".Trash" / ".order"
+    _trash(root, "keep", 1000)
+    for i in range(500):
+        _trash(root, "again_and_again", 1000)
+        moy_carts.restore_file("drawings", "again_and_again", root)
+    assert order.stat().st_size < 9000
+    _trash(root, "last", 1000)
+    assert moy_carts.trash_list(root) == [("drawings", "last"), ("drawings", "keep")]
 
 
 def test_folder_valued_recordings_ride_the_same_verbs(tmp_path):

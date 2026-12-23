@@ -1,5 +1,5 @@
 {
-"about": "tests/userfiles_workload.py's digests, made from the Python user-files layer (runtime/moy_files.py, runtime/moy_file_ops.py) before the C replaced it, and re-made twice: when the kinds moved into the shared folders (2026-11-08), where under the folder map every tree and every answer but the paths verb's is the one the Python layer wrote, and when the store's backup took its own name (2026-11-25, `.<name>.moybak` for `<name>.bak`), where under that name map every tree is.",
+"about": "tests/userfiles_workload.py's digests, made from the Python user-files layer (runtime/moy_files.py, runtime/moy_file_ops.py) before the C replaced it, and re-made three times: when the kinds moved into the shared folders (2026-11-08), where under the folder map every tree and every answer but the paths verb's is the one the Python layer wrote, and when the store's backup took its own name (2026-11-25, `.<name>.moybak` for `<name>.bak`), where under that name map every tree is; and when the Trash went by when each item was deleted (2026-12-23), where its list alone changed order, in six answers",
 "log": [
 [
 "history_commit",
@@ -1351,7 +1351,7 @@
 ],
 [
 "trash_list",
-"21ff7449f21b/c12166cd7870a36e"
+"862cf59a6594/c12166cd7870a36e"
 ],
 [
 "delete",
@@ -1439,7 +1439,7 @@
 ],
 [
 "trash_list",
-"ffc240def756/91ab5812bd231b17"
+"79a737a98f90/91ab5812bd231b17"
 ],
 [
 "save",
@@ -1447,7 +1447,7 @@
 ],
 [
 "trash_list",
-"ffc240def756/6142af9e57b0c468"
+"79a737a98f90/6142af9e57b0c468"
 ],
 [
 "load",
@@ -1463,7 +1463,7 @@
 ],
 [
 "trash_list",
-"ffc240def756/c2cb93433789dd2a"
+"79a737a98f90/c2cb93433789dd2a"
 ],
 [
 "duplicate",
@@ -1511,7 +1511,7 @@
 ],
 [
 "trash_list",
-"fc6636a60535/2c6db5ec3d563180"
+"7a9d04245ed0/2c6db5ec3d563180"
 ],
 [
 "save",
@@ -1883,7 +1883,7 @@
 ],
 [
 "trash",
-"e1eb400a03b9/747a01dc20bc4055"
+"fec196e4068d/747a01dc20bc4055"
 ],
 [
 "rec_restore",

@@ -1362,6 +1362,9 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     return 0;
 }
 
+static int order_note(const char *root, int k, const char *name);
+static int prune_but(const char *root, uint32_t keep, int kk, const char *name);
+
 int moy_uf_delete(const char *root, const char *kind, const char *name,
                   char *name_out) {
     int rc;
@@ -1401,6 +1404,7 @@ int moy_uf_delete(const char *root, const char *kind, const char *name,
     if ((rc = path_pair(&src, &dst)) != 0) {
         return rc;
     }
+    order_note(root, k, name_out);  // one that fails still goes: prune_but keeps it now
     rc = moy_fs_rename(src, dst);
     if (rc == 0) {
         moy_fs_forget_bak(src);     // the backup does not follow it
@@ -1419,7 +1423,7 @@ int moy_uf_delete(const char *root, const char *kind, const char *name,
     sidecar_move(src, dst);
     str_free(src);
     str_free(dst);
-    return moy_uf_prune_trash(root, MOY_UF_TRASH_KEEP);
+    return prune_but(root, MOY_UF_TRASH_KEEP, k, name_out);
 }
 
 int moy_uf_restore(const char *root, const char *kind, const char *name,
@@ -1463,6 +1467,50 @@ int moy_uf_restore(const char *root, const char *kind, const char *name,
 
 // -- the trash ------------------------------------------------------------------------------
 
+static char *order_path(const char *root) {
+    char *f = files_root(root);
+    char *out = f ? cat(f, "/", TRASH_DIR, "/.order", NULL) : NULL;
+    str_free(f);
+    return out;
+}
+
+// What a line of the record adds to an entry's time: past any file's own.
+#define ORDER_BASE ((int64_t)1 << 40)
+
+// Each entry the record names given its last line's place as its time.
+static int order_apply(const char *root, entries_t *es) {
+    if (es->n == 0) {
+        return 0;
+    }
+    char *path = order_path(root);
+    if (path == NULL) {
+        return MOY_ENOMEM;
+    }
+    moy_buf_t b = { NULL, 0 };
+    int rc = moy_fs_read_file(path, (size_t)-1, &b);
+    str_free(path);
+    if (rc != 0) {
+        return rc == MOY_ENOMEM ? rc : 0;
+    }
+    int64_t at = ORDER_BASE;
+    for (const char *p = b.p, *end = b.p + b.n; p < end; at++) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t n = (size_t)((nl != NULL ? nl : end) - p);
+        for (size_t i = 0; i < es->n; i++) {
+            const char *kind = KINDS[es->e[i].kind].name, *name = es->e[i].name;
+            size_t kn = strlen(kind);
+            if (n == kn + 1u + strlen(name) && memcmp(p, kind, kn) == 0 && p[kn] == '/'
+                && memcmp(p + kn + 1u, name, n - kn - 1u) == 0) {
+                es->e[i].mtime = at;
+                break;
+            }
+        }
+        p += n + 1u;
+    }
+    moy_buf_free(&b);
+    return 0;
+}
+
 static int trash_entries(const char *root, entries_t *out) {
     memset(out, 0, sizeof *out);
     for (int k = 0; k < MOY_UF_KINDS; k++) {
@@ -1483,8 +1531,55 @@ static int trash_entries(const char *root, entries_t *out) {
             return rc;
         }
     }
+    int rc = order_apply(root, out);
+    if (rc != 0) {
+        entries_free(out);
+        return rc;
+    }
     sort_entries(out);
     return 0;
+}
+
+// The record rewritten once it is longer than this: a line for each item the
+// trash holds.
+#define ORDER_MAX 8192u
+
+static int order_line(moy_vol_file_t *f, int kind, const char *name) {
+    int rc = moy_vol_write(f, KINDS[kind].name, strlen(KINDS[kind].name));
+    rc = rc ? rc : moy_vol_write(f, "/", 1);
+    rc = rc ? rc : moy_vol_write(f, name, strlen(name));
+    return rc ? rc : moy_vol_write(f, "\n", 1);
+}
+
+// The delete of `name` noted as the newest, before its file moves: an item
+// without its line would be the first to go.
+static int order_note(const char *root, int k, const char *name) {
+    char *path = order_path(root);
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f = NULL;
+    moy_vol_stat_t st;
+    if (path == NULL) {
+        return MOY_ENOMEM;
+    }
+    int rc = moy_vol_at(path, &v, &rest);
+    entries_t es = { 0 };
+    int whole = rc == 0 && moy_vol_stat(&v, rest, &st) == 0 && st.size > ORDER_MAX;
+    if (whole) {
+        rc = trash_entries(root, &es);
+    }
+    rc = rc ? rc : moy_vol_open(&v, rest, whole ? MOY_VOL_WRITE : MOY_VOL_APPEND, &f);
+    if (rc == 0) {
+        for (size_t i = es.n; i > 0 && rc == 0; i--) {
+            rc = order_line(f, es.e[i - 1u].kind, es.e[i - 1u].name);
+        }
+        rc = rc ? rc : order_line(f, k, name);
+        int c = moy_vol_close(f);
+        rc = rc ? rc : c;
+    }
+    entries_free(&es);
+    str_free(path);
+    return rc;
 }
 
 int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count) {
@@ -1518,7 +1613,9 @@ static void remove_trash_entry(const char *root, int k, const char *name) {
     str_free(h);
 }
 
-int moy_uf_prune_trash(const char *root, uint32_t keep) {
+// Past `keep` items, those deleted longest ago; never `name` of kind `kk`
+// (NULL: none), the one just deleted.
+static int prune_but(const char *root, uint32_t keep, int kk, const char *name) {
     size_t total = 0;
     for (int k = 0; k < MOY_UF_KINDS; k++) {
         char *d = trash_dir(root, k);
@@ -1544,10 +1641,16 @@ int moy_uf_prune_trash(const char *root, uint32_t keep) {
         return rc;
     }
     for (size_t i = keep; i < es.n; i++) {
-        remove_trash_entry(root, es.e[i].kind, es.e[i].name);
+        if (name == NULL || es.e[i].kind != kk || strcmp(es.e[i].name, name) != 0) {
+            remove_trash_entry(root, es.e[i].kind, es.e[i].name);
+        }
     }
     entries_free(&es);
     return 0;
+}
+
+int moy_uf_prune_trash(const char *root, uint32_t keep) {
+    return prune_but(root, keep, 0, NULL);
 }
 
 // -- the sidecars ----------------------------------------------------------------------------
