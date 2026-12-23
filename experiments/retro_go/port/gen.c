@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "clownmdemu.h"
+#include "bus-common.h"
 #include "moybyte/cart.h"
 #ifdef __wasm__
 #include "moybyte/app.h"                // the console's Multiplayer screen: moybyte_lobby
@@ -34,6 +35,63 @@
 #define ROM_MAX (8u << 20)
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
+#endif
+
+// -- a --prof build: where a frame's time goes -----------------------------------
+//
+// The time between two calls of gen_prof is the part's that was running:
+// the 68000 with the bus it drives, the Z80, the lines' drawing, the FM
+// chip's samples, the PSG's, both brought to the stream's rate, and the rest
+// (the core between them, and this file). A line of the log every
+// PROF_FRAMES frames gives each a frame, and what the timer itself took.
+enum { P_REST, P_68K, P_Z80, P_VDP, P_FM, P_PSG, P_MIX, P_N };
+#ifdef GEN_PROF
+#define PROF_FRAMES 300
+static int g_part;
+static uint32_t g_part_from, g_part_calls;
+static uint64_t g_part_ticks[P_N];
+
+static int64_t prof_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+// The parts are timed in ticks: the core's cycle counter where a module may
+// read one, since a part changes thousands of times a frame and an S3's
+// clock call takes over 2 us. PROF_TICKS to the microsecond.
+#ifdef __XTENSA__
+#define PROF_TICKS 240
+static inline uint32_t prof_tick(void) {
+    uint32_t c;
+    __asm__ volatile("rsr.ccount %0" : "=a"(c));
+    return c;
+}
+#else
+#define PROF_TICKS 1
+static inline uint32_t prof_tick(void) {
+    return (uint32_t)prof_now();
+}
+#endif
+
+int gen_prof(int part) {
+    uint32_t now = prof_tick();
+    int was = g_part;
+    g_part_ticks[was] += now - g_part_from;
+    g_part_from = now;
+    g_part = part;
+    g_part_calls++;
+    return was;
+}
+
+void gen_z80_sync(ClownMDEmu *clownmdemu, SyncCPUState *sync, cc_u32f target_cycle, cc_bool cpu_not_running,
+                  SyncCPUCommonCallback callback, const void *user_data) {
+    int was = gen_prof(P_Z80);
+    SyncCPUCommon(clownmdemu, sync, target_cycle, cpu_not_running, callback, user_data);
+    gen_prof(was);
+}
+#else
+#define gen_prof(part) (part)
 #endif
 
 static ClownMDEmu *g_emu;
@@ -131,8 +189,8 @@ static void region(ClownMDEmu_Configuration *c) {
 // frame's two fields are 448 lines: the even ones make the picture.
 //
 // THE BATCH. An update runs the frames its time is worth and shows the last:
-// the core draws the lines of that frame alone (the build wraps its
-// VDP_EndScanline, whose drawing moves nothing a game can read), so a
+// the core draws the lines of that frame alone (its call to draw one comes
+// here first, gen_core.c, and drawing moves nothing a game can read), so a
 // console too slow to draw sixty a second still runs sixty.
 
 static uint16_t g_pal[VDP_TOTAL_COLOURS];
@@ -179,14 +237,14 @@ static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f 
     }
 }
 
-#ifndef MOY_GEN_NO_WRAP
-void __real_VDP_EndScanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user);
-void __wrap_VDP_EndScanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user) {
+// The core's call to draw a line (gen_core.c).
+void gen_vdp_end_scanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user) {
     if (g_drawn) {
-        __real_VDP_EndScanline(vdp, scanline, done, user);
+        int was = gen_prof(P_VDP);
+        VDP_EndScanline(vdp, scanline, done, user);
+        gen_prof(was);
     }
 }
-#endif
 
 // The picture at the canvas's width, centred in its height: 256 columns
 // make 320, four pixels five, the first doubled.
@@ -245,30 +303,38 @@ static void fm_due(void *user, ClownMDEmu *emu, size_t frames,
                    void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
     (void)user;
     cc_s16l buf[CHUNK * CLOWNMDEMU_FM_CHANNEL_COUNT];
+    int was = gen_prof(P_FM);
     while (frames > 0) {
         size_t n = frames < CHUNK ? frames : CHUNK;
         memset(buf, 0, sizeof buf);
         make(emu, buf, n);
+        int chip = gen_prof(P_MIX);
         for (size_t i = 0; i < n; i++) {
             voice_put(&g_fm, (buf[2 * i] + buf[2 * i + 1]) / (2 * CLOWNMDEMU_FM_VOLUME_DIVISOR));
         }
+        gen_prof(chip);
         frames -= n;
     }
+    gen_prof(was);
 }
 
 static void psg_due(void *user, ClownMDEmu *emu, size_t frames,
                     void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
     (void)user;
     cc_s16l buf[CHUNK];
+    int was = gen_prof(P_PSG);
     while (frames > 0) {
         size_t n = frames < CHUNK ? frames : CHUNK;
         memset(buf, 0, sizeof buf);
         make(emu, buf, n);
+        int chip = gen_prof(P_MIX);
         for (size_t i = 0; i < n; i++) {
             voice_put(&g_psg, buf[i] / CLOWNMDEMU_PSG_VOLUME_DIVISOR);
         }
+        gen_prof(chip);
         frames -= n;
     }
+    gen_prof(was);
 }
 
 // What both chips have made, mixed, to the stream.
@@ -509,11 +575,44 @@ void update(float dt) {
 #endif
     n = n > BATCH_MAX ? BATCH_MAX : n;
     due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
+#ifdef GEN_PROF
+    static uint32_t frames, drawn;
+    static int64_t idle, left;
+    int64_t from = prof_now();
+    idle += left != 0 ? from - left : 0;
+    g_part_from = prof_tick();
+#endif
     for (int i = 0; i < n; i++) {
         g_drawn = i + 1 == n;
         g_pw = g_drawn ? 0 : g_pw;
         ClownMDEmu_Iterate(g_emu);
     }
+#ifdef GEN_PROF
+    gen_prof(P_REST);
+    frames += (uint32_t)n;
+    drawn += n > 0;
+    if (frames >= PROF_FRAMES) {
+        // Each part's microseconds an emulated frame, the drawing's a drawn
+        // one, and the time between this hook's frames (the console's).
+        int64_t t = prof_now();
+        for (int i = 0; i < 1000; i++) {
+            gen_prof(P_REST);
+        }
+        uint32_t ns = (uint32_t)(prof_now() - t), switches = g_part_calls - 1000;
+        uint32_t shown = drawn ? drawn : 1;
+#define EACH(p) (unsigned)(g_part_ticks[p] / PROF_TICKS / frames)
+        fprintf(stderr, "gen prof: %u frames %u drawn; us a frame: 68k %u z80 %u fm %u psg %u mix %u rest %u; "
+                "vdp %u a drawn frame; outside %u an update; timer %u x %u ns\n", (unsigned)frames,
+                (unsigned)drawn, EACH(P_68K), EACH(P_Z80), EACH(P_FM), EACH(P_PSG), EACH(P_MIX), EACH(P_REST),
+                (unsigned)(g_part_ticks[P_VDP] / PROF_TICKS / shown), (unsigned)(idle / shown),
+                (unsigned)(switches / frames), (unsigned)ns);
+        g_part_calls = 0;
+        memset(g_part_ticks, 0, sizeof g_part_ticks);
+        frames = drawn = 0;
+        idle = 0;
+    }
+    left = prof_now();
+#endif
     if (n > 0 && g_pw > 0) {
         g_own = g_pic[g_cur];
         g_ow = g_pw;

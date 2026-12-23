@@ -13,6 +13,13 @@
 #include "libraries/clown68000/source/interpreter/clown68000.h"
 #include "m68k.h"
 
+#define P_68K 1
+#ifdef GEN_PROF
+int gen_prof(int part);                 // gen.c: a --prof build's timer
+#else
+#define gen_prof(part) (part)
+#endif
+
 static const Clown68000_ReadWriteCallbacks *g_bus;
 static Clown68000_State *g_cpu;         // the console's 68000: the first one reset
 static cc_u32f g_before;                // this call's cycles before the slice that runs
@@ -118,6 +125,7 @@ cc_u32f Clown68000_DoCycles(Clown68000_State *state, const Clown68000_ReadWriteC
     if (state != g_cpu) {
         return cycles_to_do;
     }
+    int was = gen_prof(P_68K);
     g_bus = callbacks;
     g_before = 0;
     g_end = cc_false;
@@ -131,5 +139,6 @@ cc_u32f Clown68000_DoCycles(Clown68000_State *state, const Clown68000_ReadWriteC
         }
         g_before += (cc_u32f)m68k_execute((int)(cycles_to_do - g_before));
     }
+    gen_prof(was);
     return g_before;
 }

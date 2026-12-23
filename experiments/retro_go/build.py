@@ -97,8 +97,8 @@ PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 # the Mega CD's boot ROM, which fetch.sh takes out.
 CLOWN = os.path.join(HERE, ".clownmdemu")
 CLOWN_CORE = ["source/" + f for f in (
-    "bus-common.c", "bus-main-m68k.c", "bus-sub-m68k.c", "bus-z80.c", "cdc.c", "cdda.c",
-    "clownmdemu.c", "controller.c", "controller-manager.c", "controller-multitap-ea.c",
+    "bus-common.c", "bus-sub-m68k.c", "cdc.c", "cdda.c",
+    "controller.c", "controller-manager.c", "controller-multitap-ea.c",
     "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c", "fm-operator.c",
     "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "psg.c", "sync.c",
     "vdp.c")] + ["libraries/clownz80/unity.c"]
@@ -106,8 +106,8 @@ CLOWN_CORE = ["source/" + f for f in (
 # the place of the core's own (clown68000), which needs setjmp: the SDK's C
 # library has none, and wasm has it only with exceptions.
 MUSASHI = os.path.join(HERE, ".musashi")
-# What the frontend stands in front of, by the linker's --wrap (port/gen.c).
-CLOWN_WRAP = "-Wl,--wrap=VDP_EndScanline"
+# Its bus-main-m68k.c, bus-z80.c and clownmdemu.c are compiled in
+# port/gen_core.c, their calls to draw a line the frontend's.
 
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
@@ -149,6 +149,8 @@ def sources(core, wasm):
 
 
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
+PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
+
 
 
 def flags(core):
@@ -320,15 +322,16 @@ def musashi_ops():
 
 
 def gen_sources(chip):
-    own = ["gen.c", "gen_m68k.c", "moy_rg_match.c"] + (["moy_wasi.c"] if chip == "wasm" else [])
+    own = ["gen.c", "gen_core.c", "gen_m68k.c", "moy_rg_match.c"] + (
+        ["moy_wasi.c"] if chip == "wasm" else [])
     return [os.path.join(CLOWN, f) for f in CLOWN_CORE] + [
         os.path.join(MUSASHI, "m68kcpu.c"), os.path.join(musashi_ops(), "m68kops.c")] + [
         os.path.join(PORT, f) for f in own]
 
 
 def gen_flags(chip):
-    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-I" + PORT, "-I" + CLOWN,
-            "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI, "-I" + musashi_ops()] + STATE + (
+    return ["-DNDEBUG", "-w", '-DMUSASHI_CNF="gen_m68kconf.h"', "-I" + PORT, "-I" + CLOWN, "-I" + os.path.join(CLOWN, "source"), "-I" + MUSASHI,
+            "-I" + musashi_ops()] + STATE + PROF + (
         [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
 
 
@@ -338,7 +341,7 @@ def build_gen(chip, out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
            *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
-    cmd += ["--cflag=" + f for f in gen_flags(chip) + [CLOWN_WRAP]]
+    cmd += ["--cflag=" + f for f in gen_flags(chip)]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
 
 
@@ -402,7 +405,7 @@ def build_ps1_wasm(out):
 
 def build_gen_wasm(out):
     """The Mega Drive module in wasm, on the cart's own thread."""
-    if clang(out, gen_flags("wasm") + [CLOWN_WRAP] + gen_sources("wasm"), "gen") != 0:
+    if clang(out, gen_flags("wasm") + gen_sources("wasm"), "gen") != 0:
         return 1
     strip(out)
     return 0
@@ -429,9 +432,13 @@ def main():
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
+    ap.add_argument("--prof", action="store_true",
+                    help="the Mega Drive module's log says where a frame's time goes")
     args = ap.parse_args()
     if args.state:
         STATE.append("-DMOY_RG_STATE")
+    if args.prof:
+        PROF.append("-DGEN_PROF")
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba", "gen"]
