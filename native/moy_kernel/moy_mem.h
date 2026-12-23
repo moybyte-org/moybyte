@@ -252,6 +252,7 @@ uint32_t moy_mem_unbook(void *p);
 int moy_mem_move(void *p, uint32_t row);                // a block to another row
 uint32_t moy_mem_ra_of(const void *p);                  // its caller, 0 for none
 uint32_t moy_mem_row_of(const void *p);                 // its row, 0 for none
+uint32_t moy_mem_bytes_of(const void *p);               // the bytes asked, 0 for none
 // Every block of `row` given back (the VM's end, for its BUFS row): how many.
 uint32_t moy_mem_give_row(uint32_t row);
 

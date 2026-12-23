@@ -934,6 +934,9 @@
   {"test": "tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once"},
   {"test": "tests/glass/test_carts.py::test_a_pause_card_goes_with_its_run", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_pause_card_goes_with_its_run"},
   {"test": "tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart"},
-  {"test": "tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart"}
+  {"test": "tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart"},
+  {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"},
+  {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"},
+  {"test": "tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_a_module_maps_what_is_free_in_pieces"}
  ]
 }

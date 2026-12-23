@@ -350,7 +350,6 @@ void moy_os_unlock(void);
 #ifdef MOY_OS_UMODE
 u_area_t *moy_os_u_area(const thr_t *t);
 void *moy_os_u_map(moy_os_proc_t *p, size_t len);
-void moy_os_u_scrub_free(void *mem);
 void moy_os_u_thread_end(thr_t *t);
 bool moy_os_u_unmap(moy_os_proc_t *p, void *addr, bool locked);
 #endif
