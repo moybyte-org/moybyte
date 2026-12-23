@@ -193,6 +193,16 @@ def test_direct_launch_never_arms_radio_and_lobby_arms_only_when_opened(tmp_path
                for r in ws.play_sheet.rows)
     ws.play_sheet.cancel()
 
+    # A radio with no ESP-NOW (a P4's C6 on its vendor's firmware): a sentence,
+    # no number, and nothing to host.
+    link.error = "262"
+    for usable in (True, False):            # the first try, and after it
+        link.available = lambda usable=usable: usable
+        ws.play_sheet.open_lobby()
+        assert [(r["label"], r["live"], r["sub"]) for r in ws.play_sheet.rows] == [
+            ("This console can't play over the radio", False, "")]
+        ws.play_sheet.cancel()
+
 
 def test_same_screen_runs_two_players_with_chooser_as_p0_and_clears_on_exit(tmp_path):
     carts = tmp_path / "carts"
