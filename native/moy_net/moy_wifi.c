@@ -50,6 +50,10 @@
 #define HAVE_MDNS 0
 #endif
 
+#include "moy_kernel.h"
+#pragma weak moy_kernel_watch_off
+#pragma weak moy_kernel_watch_on
+
 // The driver's life (docs/history/kernel_survival_2026-10.md section 6.1): one
 // station, brought up the first time a holder of the spine's lease asks and
 // stopped when the last lets go. Its state is written by the event task's
@@ -1074,10 +1078,16 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
     return n;
 }
 
+// Waited for up to twice MOY_WIFI_SCAN_MS (the ask, then the scan), past the
+// watchdog's timeout, so the wait is off it.
 int moy_wifi_scan(moy_wifi_ap_t *out, int max) {
     int n;
+    bool off = moy_kernel_watch_off != NULL && moy_kernel_watch_off();
     while ((n = moy_wifi_scan_poll(out, max)) == MOY_WIFI_SCANNING) {
         vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (off) {
+        moy_kernel_watch_on();
     }
     return n;
 }

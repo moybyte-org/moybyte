@@ -596,7 +596,7 @@ class Home:
                 ws.run.fat_cart = None
             ws.run.project = Project(ws)
         ws.run.player.cart_error = None
-        ws.pause.dismiss()                 # ...and the stop card it left up
+        ws.pause.dismiss()                 # ...and the card of a run kept (`keep`)
         ws.ach_ui._konami_pos = 0          # fresh Konami run on the home desktop (#21)
         ws.ach_ui._clock_taps = 0
 

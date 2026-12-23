@@ -53,11 +53,12 @@ int mua_row_h(const moy_ui_ctx_t *c) {
 }
 
 // A value row's height (an info, a link, a toggle, a slider, a cycle, a seg,
-// swatches, tabs): the stacked row's, MOY_UI_TAP_ROW at least under the board's tap
+// swatches, tabs), and a menu's row's: the stacked row's, MOY_UI_TAP_ROW at least under the board's tap
 // floor, as a list's rows are, so a card's rows keep one rhythm.
-static int vrow_h(const moy_ui_ctx_t *c) {
+int mua_vrow_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
-    return c->tap && h < MOY_UI_TAP_ROW ? MOY_UI_TAP_ROW : h;
+    int least = !c->tap ? 0 : c->tap_row ? c->tap_row : MOY_UI_TAP_ROW;
+    return h < least ? least : h;
 }
 
 int moy_ui_api_seek_row(const moy_ui_ctx_t *c) {
@@ -1527,6 +1528,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->win = (uint8_t)((flags & MOY_UI_WINDOW) ? 1 : (flags & MOY_UI_PANEL) ? 2 : 0);
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
+    c->tap_row = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws
@@ -4343,7 +4345,7 @@ int moy_ui_api_toggle(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
                       const moy_ui_over_t *o) {
     o = mua_over(o);
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label);
     on = on ? 1 : 0;
     if (st & MOY_UI_ST_ACTIVATED) {
@@ -4374,7 +4376,7 @@ int32_t moy_ui_api_slider(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         hi = t;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, o->steps == 3 ? moy_ui_api_seek_row(c) * c->fs : vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, o->steps == 3 ? moy_ui_api_seek_row(c) * c->fs : mua_vrow_h(c), &stacked);
     uint32_t id = mua_id_of(c, o, label);
     int st = mua_vrow_stop(c, id, b, STOP_KEEP_LR, o, label);
     if ((st & MOY_UI_ST_FOCUS) && c->step_x) {
@@ -4602,7 +4604,7 @@ int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_s
         kind = MOY_UI_V_INFO;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = kind == MOY_UI_V_LINK ? mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label) : 0;
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
@@ -4644,7 +4646,7 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         n = 255;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = mua_vrow_stop(c, mua_id_of(c, o, label), b, STOP_KEEP_LR, o, label);
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
@@ -5381,7 +5383,7 @@ int moy_ui_api_measure(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui
         v.icon_slot = c->icon_slot;
         v.icon_glyph = c->icon_glyph;
         v.value = value;
-        h = vrow_h(c);
+        h = mua_vrow_h(c);
         if (kind == MOY_UI_MEASURE_SEG) {
             v.icon_slot = c->row_slot;      // as ui.choice's (mua_vrow_init)
             v.icon_glyph = c->row_glyph;

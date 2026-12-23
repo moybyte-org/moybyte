@@ -1798,6 +1798,7 @@ _PANEL = 32                             # ... and MOY_UI_PANEL
 _ELSEWHERE = 4                          # ... and MOY_UI_ELSEWHERE
 _KEY_EDGE = 16                          # ... and MOY_UI_KEY_EDGE
 _TAP = 8                                # ... and MOY_UI_TAP
+TAP_ROW = 36                            # a finger's row, MOY_UI_TAP_ROW
 _APP_SHIFT = 8                          # moy_ui_api.h's MOY_UI_APP_SHIFT
 UI_SIZE = _C.api_size()
 
