@@ -191,7 +191,7 @@ class Pace:
                 if cart.get("opened"):
                     import cart_modules     # loaded: it made this run
                     main = bool(cart.get(cart_modules.FROM_MAIN))
-                resume(rec(cart.get("path"), main))
+                resume(rec(cart.get("path"), main, self._caller_place()))
             except Exception as exc:  # noqa: BLE001 -- a lost place is not a lost run
                 print("PLAY resume:", exc)
         # The VM's heap goes with the stop: every Python service TERMed now,
@@ -204,6 +204,19 @@ class Pace:
         pl._stopping = True
         stop()
         return True
+
+    def _caller_place(self):
+        """The app whose file the launch opens (`Workstation.open`'s
+        caller: Files) as the resume record's `back`: its id, and the
+        place it says it stands on (its `where()`); None for a launch
+        from the home."""
+        ws = self.pl.ws
+        app = getattr(ws, "launch_caller", None)
+        kind = getattr(app, "id", None)
+        if not isinstance(kind, str) or ws.registered_app(kind) is None:
+            return None
+        where = getattr(app, "where", None)
+        return [kind, where() if where is not None else None]
 
     def reopen_failed(self, path):
         """The return start's half of a run the kernel stopped the VM for
@@ -230,19 +243,45 @@ class Pace:
         """The return start's half of a module's run the kernel stopped the
         VM for that took the place of its cart's own main (the resume
         record's `main`, cart_modules.follows) and ended by its own door,
-        its quit() or the hold's Quit: the main of the cart at `path` opens
-        again, as `Spine.end_run` opens it with the VM up. A run that ended
-        any other way leaves the launcher. True when it opened."""
+        its quit(): the main of the cart at `path` opens again, as
+        `Spine.end_run` opens it with the VM up. A run that ended any other
+        way (the dev channel's `end`, the shell's `kill`, a Ctrl-C) leaves
+        the launcher. True when it opened."""
         info_of = getattr(_moy_play, "info", None)
         info = info_of() if info_of is not None else None
         if (info is None or len(info) < 13 or not info[12]
-                or info[10] not in (_moy_play.END_QUIT, _moy_play.END_MENU)):
+                or info[10] != _moy_play.END_QUIT):
             return False
         ws = self.pl.ws
         cart = next((c for c in ws.carts.all if path and c.get("path") == path), None)
         if cart is None:
             return False
         ws.open(cart)
+        return True
+
+    def reopen_caller(self, back):
+        """The return start's half of a run the kernel stopped the VM for
+        that an app's file opened (the resume record's `back`,
+        `_caller_place`) and that ended by its own door, its quit(): that
+        app opens again on the place it stood on (its `back_to`), as
+        `Spine.exit_to_caller` lands on it with the VM up. A run that ended
+        any other way leaves the launcher. True when it opened."""
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+        if (info is None or len(info) < 13 or not info[12]
+                or info[10] != _moy_play.END_QUIT):
+            return False
+        ws = self.pl.ws
+        try:
+            kind, where = back
+            app = ws.registered_app(kind)
+        except (TypeError, ValueError):
+            return False
+        if app is None or not ws.spine.open_app(app):
+            return False
+        to = getattr(ws.app(kind), "back_to", None)
+        if to is not None and where is not None:
+            to(where)
         return True
 
     def bind(self, run):
@@ -345,7 +384,10 @@ class Pace:
                 pl._front_want = True
             return False
         ws.reset_canvas_state()
-        ws.spine.end_run()
+        if info is not None and info[10] == _moy_play.END_QUIT:
+            ws.spine.end_run()          # its own door: quit()
+        else:
+            ws.spine.exit_to_caller()   # `end`, a Ctrl-C: the cable's
         return True
 
     # -- the pause menu's hold (docs/history/look_2026-10.md step 25a) -----------------

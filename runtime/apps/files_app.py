@@ -617,6 +617,27 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             if self.rows:
                 ui.focus(s.cur + "/open")
 
+    def where(self):
+        """The place shown and its current row's name: what `back_to`
+        takes, for a return that crosses a restart of the console (a run
+        the VM stopped for, Pace.reopen_caller)."""
+        return [self.place, self.sel_name()]
+
+    @_inside
+    def back_to(self, where):
+        """Stand where `where()` said: its place opened, its row current
+        where the place still lists it. A value that does not read changes
+        nothing."""
+        try:
+            key, name = where
+        except (TypeError, ValueError):
+            return
+        if key in [p[0] for p in PLACES]:
+            self.open_place(key, show=True)
+            if name in self.names_shown():
+                self.select(name)
+                ui.focus(s.cur + "/open")
+
     def _model_row(self, i, r, place, send):
         labels = self._labels(place, r[1], r[0], send)
         row = {"id": row_id(i), "name": r[0], "kind": r[2], "icon": r[3]}

@@ -29,7 +29,9 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 A game the library opened ends at the library (the pause card's Quit, the
 stop card's Home, the lobby's Quit, on a desk board in the game's window;
 `Spine.end_run`), the library run again, its list on the ROM last picked
-(`port/library.c`'s PICK_CELL); a ROM Files opened ends at Files. A game
+(`port/library.c`'s PICK_CELL); a ROM Files opened ends at Files, and
+one opened while the library or another game is minimised ends that run
+first (its save written as its module ends). A game
 has a row of its own on the pause card, Choose another game
 (`moybyte.menuitem`; `port/moy_rg_match.c`'s `moy_rg_rows`, which every
 module's update calls), which ends the run the same way; a match's card has

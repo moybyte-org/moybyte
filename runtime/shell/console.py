@@ -779,6 +779,7 @@ class Workstation:
         # The launcher's RUN in progress (open()): the run's route is HOME,
         # which the Player hands the kernel's stop verdict.
         self.home_launch = False
+        self.launch_caller = None       # the app whose file a launch opens, while it loads
         self.wm = FullscreenStackWM(self)
         # windowed_chrome is a PROPERTY (mode-aware): it is True only in the
         # windowed WM's DESKTOP mode -- see the property below the screen
@@ -3110,11 +3111,13 @@ class Workstation:
         # The run's route is HOME (the launcher is its caller): what lets the
         # kernel stop the VM for it (docs/history/kernel_cartpath_2026-10.md 5.1).
         self.home_launch = True
+        self.launch_caller = caller
         self.run.player.declined = False
         try:
             self.open_workspace(selected, plan=plan, chooser=chooser)
         finally:
             self.home_launch = False
+            self.launch_caller = None
         if self.run.player.declined:
             self.run.player.declined = False      # the shell asked first (ask_stop_music)
             return

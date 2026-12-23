@@ -265,7 +265,10 @@ class Spine:
         # fits). Stamped BEFORE the push that creates the window.
         ws.wm.set_play_intent("dev" if kind == EDITOR else "play")
         if keys or not ws.wm.stack.has("desktop"):
-            ws.wm.goto("desktop")    # Stage 6e: push the Player process onto the back-stack
+            # Stage 6e: the Player process pushed onto the back-stack; on a
+            # desk its window, where it has one, comes forward and the
+            # windows over it stay (the caller's: Files).
+            ws.wm.activate("desktop")
 
     def _caller_kind(self, caller):
         """The kind a run started by `caller` records: the Editor's for the

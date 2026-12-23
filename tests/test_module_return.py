@@ -233,6 +233,80 @@ def test_a_rom_files_opened_ends_at_files(board, request):
     assert not ws.wm.stack.has("desktop")
 
 
+def _files_opens(c, item):
+    ws = c.ws
+    ws.open(next(x for x in ws.carts.all if x.get("title") == "Files"))
+    c.frames()
+    assert ws.wm.top_kind() == "files"
+    assert I.INTENTS.open_with(I.SHELL, item)
+    c.frames()
+
+
+@pytest.mark.parametrize("held", ["library", "game"])
+def test_a_rom_files_opens_plays_whatever_of_its_cart_is_held(hand, held):
+    """One run a cart: with the library, or a game of it, minimised, a ROM
+    Files opens is the one that plays. The held run has ended by then, its
+    process too (what a native module saves as it ends is written), and
+    the ROM's run ends at Files."""
+    from runtime import elf_binding
+    ws = hand.ws
+    ws.carts_store.save_file("roms", "other.gb", b"\1" * 64, ws.carts_root)
+    _library(hand)
+    if held == "game":
+        _pick(hand)
+    was = ws.run.player.lua.pid
+    _card(hand, "Minimise")
+    hand.frames()
+    assert ws.wm.top_kind() == "launcher" and len(ws.procs.list) == 1
+    ended, launch = [], ws.procs.launch
+    ws.procs.launch = lambda cart: (launch(cart), ended.append(elf_binding.info(was) is None))[0]
+    _files_opens(hand, "Roms/other.gb")
+    ws.procs.launch = launch
+    assert ended == [True]
+    assert ws.wm.top_is_player() and str(ws.cart.get("opened")).endswith("/Roms/other.gb")
+    assert ws.run.player.lua is not None and ws.run.player.lua.pid != was
+    assert not ws.procs.list
+    _card(hand, "Quit")
+    assert ws.wm.top_kind() == "files", ws.wm.stack.kinds()
+
+
+def test_a_rom_files_opens_again_brings_its_held_game_back(hand):
+    ws = hand.ws
+    _library(hand)
+    _pick(hand)
+    was = ws.run.player.lua.pid
+    _card(hand, "Minimise")
+    hand.frames()
+    assert len(ws.procs.list) == 1
+    _files_opens(hand, ITEM)
+    assert _in_game(ws) and ws.run.player.lua.pid == was
+    assert not ws.procs.list
+
+
+@pytest.mark.parametrize("showing", ["library", "game"])
+def test_on_a_desk_a_rom_files_opens_takes_its_carts_window(desk, showing):
+    """The desk: the cart's run in a window, the library's or a game's,
+    Files beside it. The ROM Files opens plays in that run's place, its
+    window brought forward with Files' left open, and its Quit closes it
+    for Files."""
+    ws = desk.ws
+    ws.carts_store.save_file("roms", "other.gb", b"\1" * 64, ws.carts_root)
+    ws.home.open_desk()
+    _library(desk)
+    ws.wm.play_in_window()
+    desk.frames()
+    if showing == "game":
+        _pick(desk)
+    was = ws.run.player.lua.pid
+    _files_opens(desk, "Roms/other.gb")
+    assert ws.wm.focus_key == "desktop" and ws.wm.stack.has("files")
+    assert str(ws.cart.get("opened")).endswith("/Roms/other.gb")
+    assert ws.run.player.lua.pid != was and not ws.procs.list
+    _card(desk, "Quit")
+    assert ws.wm.focus_key == "files", (ws.wm.focus_key, ws.wm.stack.kinds())
+    assert not ws.wm.stack.has("desktop")
+
+
 @pytest.mark.parametrize("mode", ["console", "full", "window"])
 def test_on_a_desk_board_quit_lands_on_the_library_where_the_game_showed(desk, mode):
     """The desk boards: from the console mode's home, and on the desk full
@@ -253,6 +327,30 @@ def test_on_a_desk_board_quit_lands_on_the_library_where_the_game_showed(desk, m
     assert ("desktop" in ws.wm.windows and not ws.plays_fullscreen()) == (mode == "window")
     _card(desk, "Quit")
     assert ws.cart is None or not ws.wm.stack.has("desktop")
+
+
+def test_a_press_beside_a_stopped_game_closes_it_and_opens_no_library(desk):
+    """The desk, a game in a window stopped on its card: a press on the
+    desk beside it is that press's, the stopped run closed for its caller.
+    The library opens only where the card's own Home is chosen."""
+    ws = desk.ws
+    ws.home.open_desk()
+    _library(desk)
+    ws.wm.play_in_window()
+    desk.frames()
+    _pick(desk)
+    desk.key("a")                   # the fixture's trap
+    desk.frames()
+    card = ws.pause
+    assert card.open and card.stopped
+    win = ws.wm.windows["desktop"]
+    px = win.x + win.w + 8 if win.x + win.w + 8 < ws.sys_canvas.w else win.x - 8
+    py = win.y + 8
+    assert card.off_game(px, py)
+    desk.drv.click(px, py)
+    desk.frames()
+    assert not card.open and not ws.wm.stack.has("desktop")
+    assert ws.run.player.lua is None
 
 
 def test_a_windows_x_closes_the_cart_whatever_it_runs(desk):
@@ -314,9 +412,9 @@ def test_a_run_the_vm_stopped_for_comes_back_on_the_library(hand, monkeypatch):
     """A board that stops the VM for the game (native/moy_play/
     moy_play_stop.c) starts the next console when the run ends: the resume
     record says the run was a module's its main opened, and that console
-    opens the main where the game ended by its own door, its quit() or the
-    hold's Quit; a run the cable ended, and a game Files opened, leave the
-    home."""
+    opens the main where the game ended by its own door, its quit(); a run
+    the cable ended (the dev channel's `end`, a Ctrl-C), and one launched
+    with no caller named, leave the home."""
     import sys
     import types
     from runtime import cart_modules, scheduler
@@ -354,11 +452,67 @@ def test_a_run_the_vm_stopped_for_comes_back_on_the_library(hand, monkeypatch):
         ws.home.resume_launcher(rec)
         hand.frames()
 
-    for why in (mp.END_QUIT, mp.END_MENU):
-        back(recs[0], why)
-        assert _on_main(ws), why
-        ws.spine.exit_to_caller()
-        hand.frames()
-    for rec, why in ((recs[0], mp.END_SERIAL), (recs[0], mp.END_LINK), (recs[1], mp.END_MENU)):
+    back(recs[0], mp.END_QUIT)
+    assert _on_main(ws)
+    ws.spine.exit_to_caller()
+    hand.frames()
+    for rec, why in ((recs[0], mp.END_MENU), (recs[0], mp.END_SERIAL), (recs[0], mp.END_LINK),
+                     (recs[1], mp.END_QUIT)):
         back(rec, why)
         assert ws.screen == "launcher" and ws.cart is None, why
+
+
+def test_a_run_the_vm_stopped_for_comes_back_on_files_where_files_opened_it(hand, monkeypatch):
+    """The same stop, of a ROM Files opened: the resume record names Files
+    and the place it stood on, and the next console opens Files there, on
+    the ROM's row, where the game ended by its own door, its quit(); a run
+    the cable ended leaves the home."""
+    import sys
+    import types
+    from runtime import scheduler
+    from runtime import moy_play as mp
+    ws = hand.ws
+    ws.carts_store.save_file("roms", "other.gb", b"\1" * 64, ws.carts_root)
+    ws.open(next(x for x in ws.carts.all if x.get("title") == "Files"))
+    hand.frames()
+    files = ws.app("files")
+    files.open_place("roms", keep="tiny.gb", show=True)
+    assert files.where() == ["roms", "tiny.gb"]
+    assert I.INTENTS.open_with(I.SHELL, ITEM)
+    hand.frames()
+    assert _in_game(ws)
+    game, pl = ws.cart, ws.run.player
+
+    kernel = types.ModuleType("moy_kernel")
+    recs = []
+    kernel.resume = recs.append
+    kernel.stop = lambda: None
+    monkeypatch.setitem(sys.modules, "moy_kernel", kernel)
+    monkeypatch.setattr(scheduler.SCHED, "pause", lambda: None)
+    monkeypatch.setattr(pl, "_stop_grant", lambda cart: None)
+    ws.launch_caller = files                    # as `Workstation.open` holds it over the load
+    assert pl.pace.stop_for(1, game, (None,) * 11 + ("stops", False))
+    ws.launch_caller = None
+    pl._stopping = False
+    rec = json.loads(recs[0])
+    assert rec["back"] == ["files", ["roms", "tiny.gb"]] and "main" not in rec
+
+    def back(why):
+        # the next console: the home, Files as a start leaves it
+        ws.spine.exit_to_caller()
+        ws.home.go_home()
+        hand.frames()
+        assert ws.screen == "launcher"
+        run = mp.launch(game["path"], False)
+        mp.set_down(run)
+        mp.end(run, why)
+        ws.home.resume_launcher(recs[0])
+        hand.frames()
+
+    back(mp.END_QUIT)
+    assert ws.wm.top_kind() == "files"
+    now = ws.app("files")               # the home let the last one go
+    assert now.where() == ["roms", "tiny.gb"] and now.level == "files"
+    for why in (mp.END_MENU, mp.END_SERIAL):
+        back(why)
+        assert ws.screen == "launcher", why
