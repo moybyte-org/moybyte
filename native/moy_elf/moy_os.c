@@ -288,6 +288,7 @@ static void *thr_main(void *arg)
     thr_t *t = arg;
     moy_os_proc_t *p = t->p;
     const bool service = p->service;
+    const uint32_t pid = p->pid;
     t->task = task_self();
     moy_os_lock();
     self_set(t);
@@ -327,7 +328,7 @@ static void *thr_main(void *arg)
         }
         moy_os_unlock();
         if (service) {
-            moy_evq_want(MOY_EVQ_WANT_POLL);    // its reap is the VM's
+            moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // its reap is the VM's
         }
     } else {
         t->in_row = 0;
@@ -854,6 +855,7 @@ void moy_os__exit(int code) {
     }
     moy_os_proc_t *p = t->p;
     const bool service = p->service;
+    const uint32_t pid = p->pid;
     moy_os_lock();
     if (!p->main_done) {
         p->code = code & 0xff;
@@ -862,7 +864,7 @@ void moy_os__exit(int code) {
     p->ending = 1;
     moy_os_unlock();
     if (service) {
-        moy_evq_want(MOY_EVQ_WANT_POLL);
+        moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     }
     thr_end(t);
 }

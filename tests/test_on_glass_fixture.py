@@ -554,3 +554,29 @@ def test_a_check_is_held_to_what_it_added_not_to_where_the_console_rests():
     assert left(["web"], []) == []
     assert left(["ssh"], ["ssh"]) == []
     assert left(None, None) == []
+
+
+class _Services:
+    """A board that answers Background's read from `rows`, [(pid, app, wants)]."""
+
+    def __init__(self, *rows):
+        self.rows = list(rows)
+
+    def pyval(self, _expr, strict=False):
+        return list(self.rows)
+
+
+def test_a_background_apps_crossings_are_told_from_the_runs():
+    """A run's SERVICE crossings pass up to as many as the background apps of
+    its start wanted the VM since; one more, an app started since or a quiet
+    console is the run's or the console's own, and named."""
+    board = _Services((3, "moymesh", 8), (4, "clock", 2))
+    others = on_glass.Background(board)
+    others.made(0, "Star")
+    with pytest.raises(AssertionError, match="2 SERVICE crossings.*{}"):
+        others.made(2, "Star")
+    board.rows = [(3, "moymesh", 10), (4, "clock", 2), (9, "new", 5)]
+    others.made(2, "Star")
+    with pytest.raises(AssertionError, match="3 SERVICE crossings.*'moymesh': 2"):
+        others.made(3, "Star")
+    assert on_glass.less_service([1, 0, 0, 2, 0, 5]) == [1, 0, 0, 0, 0, 5]

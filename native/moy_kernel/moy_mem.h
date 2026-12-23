@@ -260,6 +260,10 @@ uint32_t moy_mem_give_row(uint32_t row);
 // moy_mem_why). `drop(ctx)` runs when the ledger drops it.
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx);
+// Whether a cache of `n` bytes would be made now, asked by a holder that was
+// refused one: neither counted nor named. No for a size the heap had no
+// block for, until PSRAM has more bytes free than then.
+bool moy_mem_cache_fits(size_t n);
 // A booked block made a cache of `order` where it stands, or a cache made a
 // block of `row` again: OK, STALE (no such block, or no such cache: it was
 // dropped), FULL (no cache slot) or BAD.

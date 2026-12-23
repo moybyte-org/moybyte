@@ -102,7 +102,7 @@ static int hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us,
     if (i < 0) {
         return MOY_VMQ_FULL;
     }
-    moy_evq_want(MOY_EVQ_WANT_POLL);
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     moy_screen_slot_kick(pid);
     while (__atomic_load_n(&s_slot[i].kind, __ATOMIC_ACQUIRE) != HOP_DONE) {
         moy_sync_wait(&s_done[i], seen, ms ? HOP_LOOK_MS : 1000u);
@@ -165,7 +165,7 @@ int moy_vmq_post(uint32_t pid, const char *name, const char *args, size_t n, uin
         moy_kfree(a);
         return MOY_VMQ_FULL;
     }
-    moy_evq_want(MOY_EVQ_WANT_POLL);
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     return MOY_VMQ_OK;
 }
 
@@ -276,7 +276,7 @@ void moy_vmq_vm(bool up) {
         moy_loop_job(down_job, NULL);
     }
     if (up) {
-        moy_evq_want(MOY_EVQ_WANT_POLL);   // what waited for it is the poll's
+        moy_evq_want(0u, MOY_EVQ_WANT_POLL);   // what waited for it is the poll's
     }
 }
 

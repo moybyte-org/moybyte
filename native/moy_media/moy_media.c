@@ -2575,7 +2575,7 @@ static void reap(media_t *m) {
     s_end.state = m->ending ? m->end_state : MOY_MEDIA_IDLE;
     s_end.err = m->ending ? m->end_err : 0;
     if (moy_evq_want != NULL) {
-        moy_evq_want(MOY_EVQ_WANT_POLL);    // the console's row for it is the poll's to end
+        moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // the console's row for it is the poll's to end
     }
     keys_close(m);
     conn_close(m);

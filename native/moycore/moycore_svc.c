@@ -651,8 +651,9 @@ static void end(svc_t *s, int32_t code) {
     s->ans = NULL;
     s->req = REQ_NONE;
     s->exit = code;
+    uint32_t pid = s->pid;              // read before the end: the row may be reaped from there
     s->state = MOYCORE_SVC_EXITED;
-    moy_evq_want(MOY_EVQ_WANT_POLL);    // its reap is the VM's
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // its reap is the VM's
 }
 
 static bool has_wakes(const svc_t *s) {

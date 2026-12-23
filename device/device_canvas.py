@@ -2781,15 +2781,13 @@ class DeviceCanvas:
     def cache_bytes(self, n, order):
         """A ledger cache of `n` bytes that is no layer (`moy_mem.cache`: a
         shelf cover's picture), asked under new_cache's rule: a size refused
-        is not asked for again until a layer is released (`_SHORT`), and is
-        a buffer that is not live meanwhile."""
+        is not asked for again until the ledger has room for it (`_short`),
+        and is a buffer that is not live meanwhile."""
         n = int(n)
-        short = _SHORT[0]
-        if short and n >= short:
+        if _short(n):
             return _REFUSED
         b = _mem.cache(n, order)
-        if not b.live:
-            _SHORT[0] = n if not short or n < short else short
+        _asked(n, b.live)
         return b
 
     def new_cache(self, w, h, order):
@@ -2802,17 +2800,15 @@ class DeviceCanvas:
         before each use and draws without it, or makes it again. `hold()` keeps it from
         the drops until `unhold()`, and `with lay.hold():` for the block.
         A size refused is not asked for again (each refusal is counted, and
-        holders ask on frames) until a layer is released: one that size or
-        larger is refused here meanwhile (`_SHORT`)."""
+        holders ask on frames) until the ledger has room for it: one that
+        size or larger is refused here meanwhile (`_short`)."""
         w = int(w)
         h = int(h)
-        short = _SHORT[0]
-        if short and w * h * 2 >= short:
+        if _short(w * h * 2):
             comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, -2)
         else:
             comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, int(order))
-            if not comp._b.live:
-                _SHORT[0] = w * h * 2 if not short or w * h * 2 < short else short
+            _asked(w * h * 2, comp._b.live)
         lay = self._make_layer(comp)
         if _WATCH is not None and comp._b is not _REFUSED:
             _WATCH(comp._b, lay)
@@ -2866,8 +2862,6 @@ class DeviceCanvas:
         next user. A root canvas (no releasable compositor) ignores it."""
         rel = getattr(self._comp, "release", None)
         if rel is not None:
-            if self.live:
-                _SHORT[0] = 0           # room again, maybe: a refused cache asks again
             rel()
             self._buf = _NO_PIXELS
             self._crow.point(_NO_PIXELS)
@@ -3215,7 +3209,7 @@ _NO_PIXELS = bytearray(2)
 
 class _Refused:
     """The buffer of a cache layer refused without asking (`new_cache`'s
-    `_SHORT`): not live, no bytes, nothing to hold or give back."""
+    `_short`): not live, no bytes, nothing to hold or give back."""
     live = False
     h = 0
     nbytes = 0
@@ -3235,9 +3229,27 @@ class _Refused:
 
 
 _REFUSED = _Refused()
-# The fewest bytes a cache was refused at since a layer was last released
-# (0: none): `new_cache` asks no more for that size or larger until then.
+# The fewest bytes a cache was refused at (0: none since one that size was
+# made): `new_cache` asks no more for that size or larger until it fits.
 _SHORT = [0]
+
+
+def _short(n):
+    """Whether a cache of `n` bytes is still refused as one that size or
+    smaller was. The ledger says when it is not: the room comes back with a
+    run's end, a heap's cut or a drop as well as with a layer's release."""
+    s = _SHORT[0]
+    return bool(s) and n >= s and not _mem.cache_fits(n)
+
+
+def _asked(n, live):
+    """What the ledger answered for a cache of `n` bytes."""
+    s = _SHORT[0]
+    if live:
+        if s and n >= s:
+            _SHORT[0] = 0
+    elif not s or n < s:
+        _SHORT[0] = n
 
 
 def _blit565_resize_py(d, stride, buf, w, h, x, y, tw, th, cx0, cy0, cx1, cy1):

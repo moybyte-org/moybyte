@@ -112,6 +112,17 @@ static void radio_task(void *arg) {
     }
 }
 
+// The task ended with the link, which holds no control block (internal SRAM)
+// between two: a stop's, once the radio calls nothing here and the task has
+// no frame in hand, and a start's that failed.
+static void task_end(void) {
+    TaskHandle_t t = s_task;
+    s_task = NULL;
+    if (t != NULL) {
+        moy_task_delete(MOY_TASK_RADIO, t);
+    }
+}
+
 static void wake(void) {
     if (s_task != NULL) {
         xTaskNotifyGive(s_task);
@@ -236,6 +247,7 @@ int moy_link_start(uint32_t rxbuf) {
     if (s_lb == NULL) {
         lane_block_t *lb = moy_kalloc(sizeof(lane_block_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (lb == NULL) {
+            task_end();
             return ESP_ERR_NO_MEM;
         }
         moy_radio_init(&lb->lanes, lb->queue, LINK_QUEUE);
@@ -246,6 +258,7 @@ int moy_link_start(uint32_t rxbuf) {
     if (s_ring.buf == NULL || s_ring.cap != rxbuf) {
         uint8_t *buf = moy_kalloc(rxbuf, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (buf == NULL) {
+            task_end();
             return ESP_ERR_NO_MEM;
         }
         uint8_t *old = s_ring.buf;
@@ -259,12 +272,14 @@ int moy_link_start(uint32_t rxbuf) {
     esp_err_t err = esp_now_init();
     if (err != ESP_OK) {
         ring_free();
+        task_end();
         return err;
     }
     err = esp_now_register_recv_cb(on_recv);
     if (err != ESP_OK) {
         esp_now_deinit();
         ring_free();
+        task_end();
         return err;
     }
     s_up = 1;
@@ -295,6 +310,7 @@ void moy_link_stop(void) {
         taskYIELD();                    // the task's one send in hand
     }
     esp_now_deinit();
+    task_end();
     portENTER_CRITICAL(&s_latch);
     lane_block_t *lb = s_lb;
     s_lb = NULL;

@@ -594,6 +594,28 @@ def test_a_cache_left_is_no_residue_until_somebody_holds_it(s3_line):
     mm.give(q)
 
 
+def test_a_refused_holder_is_told_when_a_cache_would_fit(s3_line):
+    """`cache_fits` answers as `cache` would, without a count or a word: no
+    while a run's reservation takes the headroom, yes once it ended; and no
+    for a size the heap had no block for, until more bytes are free."""
+    n, refused = 200 * KIB, mm.stats()[CACHE_REFUSED]
+    assert mm.cache_fits(n)
+    assert mm.need(7 * MIB, 1 * MIB), mm.why()
+    assert not mm.cache_fits(n)
+    mm.need_end()
+    assert mm.cache_fits(n) and mm.stats()[CACHE_REFUSED] == refused
+    filler = _down_to(KEEP + 4 * STEP)          # past where the largest block is asked
+    mm.fake_largest(64 * KIB)
+    assert mm.cache_fits(n) and not mm.cache_raw(mm.STAMP, n)
+    assert "the heap gave none" in mm.why()
+    assert not mm.cache_fits(n) and not mm.cache_fits(2 * n) and mm.cache_fits(n // 8)
+    mm.fake_largest(0)
+    mm.give(filler)
+    p = mm.cache_raw(mm.STAMP, n)
+    assert p and mm.cache_fits(n)
+    mm.give(p)
+
+
 def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
     filler = _down_to(KEEP + 3 * STEP)
     mm.fake_largest(STEP + 64 * KIB)

@@ -83,10 +83,10 @@ NET_OPEN = ("any(type(x).__name__ == '_Net' for d in "
 
 
 # Our tasks that keep a stack in internal SRAM past a cart: the VM's, the
-# speaker's feeder, the input's and a panel's flush feeder. The system's and
+# speaker's feeder and a panel's flush feeder. The system's and
 # the radio's are ESP-IDF's and NimBLE's. Every other lasting task's stack is
 # PSRAM (native/moy_kernel/moy_tasks.h), and reads as its control block.
-INTERNAL_STACKS = {"mp_task", "moy_audio", "moy_input", "moy_lcd_feed", "moy_axs_feed"}
+INTERNAL_STACKS = {"mp_task", "moy_audio", "moy_lcd_feed", "moy_axs_feed"}
 CONTROL_BLOCK = 1024
 
 

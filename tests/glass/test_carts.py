@@ -29,7 +29,8 @@ import glass
 from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
-                      a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN)
+                      a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN,
+                      Background, less_service)
 
 
 def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
@@ -191,9 +192,11 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
     `clear` is cart_runs_and_exits's. `front` False: a board whose
     compositor gives the kernel no front, where the console's frame drives
     the same Player -- its CONSOLE crossing a frame is the only one, and the
-    run is left by the shell."""
+    run is left by the shell. SERVICE crossings are held to the background
+    apps' own (on_glass.Background)."""
     import time
     _clear_to_console(board, clear)
+    others = Background(board)
     fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
@@ -214,16 +217,16 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
                        "stop": KEEPS if front else NO_FRONT, "vm_down": False}, st["run"]
         f0, t0 = st["play"]["frames"], st["play"]["ticks"]
         launch = list(st["play"]["upcalls"]) if front else [0] * 6
-        assert launch[1:] == [0] * 5, \
+        assert less_service(launch)[1:] == [0] * 5, \
             "%s crossed into Python before the front: %r" % (title, launch)
         for _ in range(5):
             time.sleep(0.2)
             st = board.state(keys=("upcalls", "play", "front", "cart"))
             frame_up = st["upcalls"] if front else [0] + list(st["upcalls"][1:])
-            assert frame_up == [0, 0, 0, 0, 0, 0], \
+            assert less_service(frame_up) == [0, 0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, st["upcalls"])
             run_up = list(st["play"]["upcalls"]) if front else [0] + list(st["play"]["upcalls"][1:])
-            assert run_up == launch, st["play"]
+            assert less_service(run_up) == less_service(launch), st["play"]
         assert st["play"]["frames"] > f0, "%s is not drawing" % title
         assert st["play"]["ticks"] > t0, "%s draws but never ticks" % title
         if front:
@@ -235,8 +238,9 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
         info = board.pyval("__import__('moy_play').info()")
         assert info[6] is True, "the run did not end: %r" % (info,)
         books = list(info[5]) if front else [0] + list(info[5][1:])
-        assert books == launch, \
+        assert less_service(books) == less_service(launch), \
             "%s crossed into Python from launch to exit: %r" % (title, info[5])
+        others.made(books[3], title)
         # the console's frames before the front: the touch pad's, where it stood
         assert launch[0] == 0 or board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
             "%s crossed into Python before the front with no pad: %r" % (title, launch)
