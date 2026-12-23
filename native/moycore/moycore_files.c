@@ -40,7 +40,7 @@ typedef struct moycore_files {
     char keep_dir[320];          // where its written files are kept
 } moycore_files_t;
 
-enum { OP_OPEN, OP_CLOSE, OP_READ, OP_WRITTEN, OP_WRITE, OP_ERASE, OP_LIST };
+enum { OP_OPEN, OP_CLOSE, OP_READ, OP_WRITTEN, OP_WRITE, OP_ERASE, OP_LIST, OP_BEGIN, OP_END };
 
 typedef struct {
     int op;
@@ -77,6 +77,17 @@ static void fop_body(fop_t *q) {
                 break;
             }
             q->r = moy_files_write(s->f, (const uint8_t *)q->path, n, q->data, q->len);
+            if (q->r == 0 && moycore_keep_log != NULL) moycore_keep_log('p', s->keep_dir, q->path);
+            break;
+        case OP_BEGIN:
+            if (moycore_keep_refuses != NULL && moycore_keep_refuses(q->index)) {
+                q->r = MOY_FILES_NO_ROOM;
+                break;
+            }
+            q->r = moy_files_write_begin(s->f, (const uint8_t *)q->path, n, (char *)q->dst, q->len);
+            break;
+        case OP_END:
+            q->r = moy_files_write_end(s->f, (const uint8_t *)q->path, n, (int32_t)q->index);
             if (q->r == 0 && moycore_keep_log != NULL) moycore_keep_log('p', s->keep_dir, q->path);
             break;
         case OP_ERASE:
@@ -200,6 +211,35 @@ int32_t moycore_files_write(moycore_files_t *s, const char *path, size_t n,
     if (p == NULL) return MOY_FILE_NOT_WRITABLE;
     if (len > MOY_FILE_WRITE_MAX) return MOY_FILE_NO_ROOM;
     int32_t r = h_write(s, p, data, len);
+    return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
+}
+
+int32_t moycore_files_write_begin(moycore_files_t *s, const char *path, size_t n,
+                                  uint32_t len, char *part, size_t cap) {
+    char buf[MOY_FILE_PATH_MAX + 1];
+    const char *p = s ? moy_path_written(s->writable, (const uint8_t *)path, n, buf) : NULL;
+    if (p == NULL) return MOY_FILE_NOT_WRITABLE;
+    if (len > MOY_FILE_WRITE_MAX) return MOY_FILE_NO_ROOM;
+    fop_t q = { OP_BEGIN, s, p, NULL, 0, len, (uint8_t *)part, (uint32_t)cap, MOY_FILES_FAILED };
+    int32_t r = fop(&q);
+    return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
+}
+
+int32_t moycore_files_write_stage(const char *part, const uint8_t *data, uint32_t len) {
+    int gated = moy_vol_gate_enter(part);
+    if (gated < 0) return MOYCORE_FILES_NEEDS_VM;
+    int32_t r = moy_files_stage(part, data, len);
+    moy_vol_gate_leave(gated);
+    return r;
+}
+
+int32_t moycore_files_write_end(moycore_files_t *s, const char *path, size_t n,
+                                int32_t staged) {
+    char buf[MOY_FILE_PATH_MAX + 1];
+    const char *p = s ? moy_path_written(s->writable, (const uint8_t *)path, n, buf) : NULL;
+    if (p == NULL) return MOY_FILE_NOT_WRITABLE;
+    fop_t q = { OP_END, s, p, NULL, 0, (uint32_t)staged, NULL, 0, MOY_FILES_FAILED };
+    int32_t r = fop(&q);
     return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
 }
 

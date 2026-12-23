@@ -622,24 +622,23 @@ static int32_t answer(int err) {
     return err == MOY_ENOSPC ? MOY_FILES_NO_ROOM : MOY_FILES_FAILED;
 }
 
-int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
-                        const uint8_t *data, uint32_t len) {
-    char k[3 * MOY_FILES_PATH + 1], base[FULL], part[FULL], done[FULL];
+int32_t moy_files_write_begin(moy_files_t *f, const uint8_t *path, size_t n, char *part,
+                              size_t cap) {
+    char k[3 * MOY_FILES_PATH + 1];
     size_t kn = moy_files_key(path, n, k, sizeof(k));
-    if (kn == 0 || join(base, sizeof(base), f->dir, k, kn, "") != 0
-        || join(part, sizeof(part), f->dir, k, kn, PART) != 0
-        || join(done, sizeof(done), f->dir, k, kn, DONE) != 0) {
+    if (kn == 0 || join(part, cap, f->dir, k, kn, PART) != 0) {
         return MOY_FILES_FAILED;
     }
     forget(f);
     int rc = ensure(f);
-    if (rc != 0) {
-        return answer(rc);
-    }
+    return rc != 0 ? answer(rc) : 0;
+}
+
+int32_t moy_files_stage(const char *part, const uint8_t *data, uint32_t len) {
     moy_vol_t v;
     const char *r;
     moy_vol_file_t *fh = NULL;
-    rc = vol(part, &v, &r);
+    int rc = vol(part, &v, &r);
     if (rc == 0) {
         rc = moy_vol_open(&v, r, MOY_VOL_WRITE, &fh);
     }
@@ -652,8 +651,23 @@ int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
         fs_remove(part);
         return answer(rc);
     }
+    return 0;
+}
+
+int32_t moy_files_write_end(moy_files_t *f, const uint8_t *path, size_t n, int32_t staged) {
+    char k[3 * MOY_FILES_PATH + 1], base[FULL], part[FULL], done[FULL];
+    size_t kn = moy_files_key(path, n, k, sizeof(k));
+    if (staged != 0) {
+        return staged;
+    }
+    if (kn == 0 || join(base, sizeof(base), f->dir, k, kn, "") != 0
+        || join(part, sizeof(part), f->dir, k, kn, PART) != 0
+        || join(done, sizeof(done), f->dir, k, kn, DONE) != 0) {
+        return MOY_FILES_FAILED;
+    }
+    forget(f);
     fs_remove(done);
-    rc = fs_rename(part, done);
+    int rc = fs_rename(part, done);
     if (rc == 0) {
         rc = fs_replace(done, base);
     }
@@ -667,6 +681,13 @@ int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
         f->listed = 0;
     }
     return 0;
+}
+
+int32_t moy_files_write(moy_files_t *f, const uint8_t *path, size_t n,
+                        const uint8_t *data, uint32_t len) {
+    char part[FULL];
+    int32_t r = moy_files_write_begin(f, path, n, part, sizeof(part));
+    return r != 0 ? r : moy_files_write_end(f, path, n, moy_files_stage(part, data, len));
 }
 
 int32_t moy_files_erase(moy_files_t *f, const uint8_t *path, size_t n) {

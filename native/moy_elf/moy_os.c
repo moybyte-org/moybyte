@@ -1465,6 +1465,62 @@ static void gfile_body(void *arg) {
     }
 }
 
+// THE WRITE OFF THE FRAME. A write's bytes go to the medium on the calling
+// thread, under the store's lock, so the console's frame does not wait for
+// them: a hop readies the folder and names the staging file, the thread
+// writes it (its time the console's, as a here row's is), and a second hop
+// makes it the file (moycore_files.h). Where the thread cannot reach the
+// file's volume the whole write is one hop.
+typedef struct {
+    gfile_t *c;
+    char *part;
+    int32_t staged;
+} gwrite_t;
+
+static void gwrite_begin(void *arg) {
+    gwrite_t *w = arg;
+    gfile_t *c = w->c;
+    c->r = moycore_files_write_begin(c->ch->files, c->name, c->n, (uint32_t)c->len, w->part,
+                                     MOYCORE_FILES_PART);
+}
+
+static void gwrite_end(void *arg) {
+    gwrite_t *w = arg;
+    gfile_t *c = w->c;
+    c->r = moycore_files_write_end(c->ch->files, c->name, c->n, w->staged);
+}
+
+static bool game_write(moy_os_proc_t *p, gfile_t *c) {
+    if (moycore_files_write_begin == NULL || c->len > 0x7FFFFFFFu) {
+        return vm_hop(p, gfile_body, c);
+    }
+    gwrite_t w = { c, moy_os_alloc(MOYCORE_FILES_PART), 0 };
+    if (w.part == NULL) {
+        return vm_hop(p, gfile_body, c);
+    }
+    bool ok = vm_hop(p, gwrite_begin, &w);
+    if (ok && c->r == 0) {
+        moy_os_lock();
+        p->here++;
+        moy_os_unlock();
+        int64_t t0 = moy_now_us();
+        w.staged = moycore_files_write_stage(w.part, c->buf, (uint32_t)c->len);
+        int64_t took = moy_now_us() - t0;
+        moy_os_lock();
+        p->here--;
+        if (p->woke_us != 0) {
+            p->woke_us += took;
+        } else {
+            p->started_us += took;
+        }
+        moy_os_unlock();
+        ok = w.staged == MOYCORE_FILES_NEEDS_VM ? vm_hop(p, gfile_body, c)
+                                                : vm_hop(p, gwrite_end, &w);
+    }
+    moy_os_free(w.part);
+    return ok;
+}
+
 // A file verb's row: its name copied, the verb hopped to the VM's task.
 static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf, size_t len) {
     static const int32_t none[] = { 0, -3, -1, -1 };    // a host with no files
@@ -1483,7 +1539,7 @@ static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf
             }
             copy[n] = 0;
             gfile_t c = { ch, op, copy, n, arg, buf, len, r };
-            if (vm_hop(t->p, gfile_body, &c)) {
+            if (op == GF_WRITE ? game_write(t->p, &c) : vm_hop(t->p, gfile_body, &c)) {
                 r = c.r;
             }
             if (copy != stack) {

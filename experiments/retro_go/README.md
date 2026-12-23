@@ -45,8 +45,11 @@ clock after its RAM as VBA does, a GBA's cut to its backup chip's size).
 The memory is looked at every half second of play and written a second
 after a change came to rest, every five where it never rests; a write the
 storage refuses is said over the game ("Save not kept: storage is full")
-and tried again. A native module writes what is unwritten as the console
-closes it. A wasm module hears of no end (a compiled cart exports `_init`,
+and tried again. A native module writes from a thread of its own, a copy
+the look took, and the console puts a native game's write on the medium on
+the thread that made it (`native/moy_elf/moy_os.c`, THE WRITE OFF THE
+FRAME), so neither the emulator nor the console's frame waits for the
+bytes; it writes what is unwritten as the console closes it. A wasm module hears of no end (a compiled cart exports `_init`,
 `_update` and `_draw` alone), so a change made in the last second and a
 half before it is closed or paused for good is lost there. The Game Boy's
 clock is its save's: a load moves it on by the time the console's clock has

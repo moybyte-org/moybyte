@@ -175,6 +175,34 @@ def test_opening_finishes_what_a_power_loss_left(tmp_path):
     assert moy_play.files_live() == held
 
 
+def test_a_write_in_two_halves_is_the_write(tmp_path):
+    """A WRITE IN TWO HALVES (moy_files.h): begin names the staging file, the
+    stage writes it touching no session (a native game's thread makes it,
+    native/moy_elf/moy_os.c), and the end makes it the written copy. Until
+    the end the copy before stands, a stage no end follows is a half the next
+    open takes away, and a stage that failed is the end's answer."""
+    _lib_or_skip()
+    cart = _store(tmp_path)
+    f = moy_play.Files(cart)
+    assert f.write(b"save", b"one") == 0
+    r, part = f.write_begin(b"save")
+    assert r == 0 and part.decode().endswith("/apps/game/save~part")
+    assert f.stage(part, b"two!") == 0
+    assert f.read(b"save", 0, 16) == b"one"
+    assert moy_play.Files(cart).read(b"save", 0, 16) == b"one"     # a power loss here
+    assert not os.path.exists(part.decode())
+    r, part = f.write_begin(b"save")
+    assert f.stage(part, b"two!") == 0 and f.write_end(b"save", 0) == 0
+    assert f.read(b"save", 0, 16) == b"two!" and f.name(b"", 0) is not None
+    assert sorted(os.listdir(os.path.dirname(part.decode()))) == ["save"]
+    r, part = f.write_begin(b"new")
+    assert f.write_end(b"new", -3) == -3
+    assert f.read(b"new", 0, 16) is None
+    r, part = f.write_begin(b"new")
+    assert f.stage(part, b"n") == 0 and f.write_end(b"new", 0) == 0
+    assert f.read(b"new", 0, 16) == b"n"
+
+
 def test_a_folder_grant_reads_as_the_cart_s_own_files(tmp_path):
     """A shared folder a permission grants (`files:roms`) and the one file a
     run was opened with ride its "writable" entries (moy_store_base.

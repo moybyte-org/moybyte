@@ -24,7 +24,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HARNESS = os.path.join(ROOT, "tests", "retro_save_harness")
 PORT = os.path.join(ROOT, "experiments", "retro_go", "port")
 SOURCES = (os.path.join(PORT, "moy_rg_save.c"), os.path.join(HARNESS, "harness.c"))
-CFLAGS = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-shared", "-fPIC"]
+# MOY_RG_SAVE_INLINE: a write is made where the look is, not by the module's
+# writer thread, so a test reads the file the moment the rule wrote it.
+CFLAGS = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-shared", "-fPIC",
+          "-DMOY_RG_SAVE_INLINE"]
 
 # moy_rg_save.c's clock, in emulated frames.
 CHECK = 30

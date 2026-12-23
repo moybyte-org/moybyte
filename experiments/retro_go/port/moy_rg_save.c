@@ -18,6 +18,12 @@
 // file holds. A native module writes what is unwritten once more as it ends
 // (atexit: the console's stop lets main return); a wasm module has no end to
 // hear of.
+//
+// THE WRITER. A native module's write is a thread's of its own, of a copy the
+// look took: the emulator goes on, and the console's frame too, whose task
+// the bytes do not pass through (native/moy_elf/moy_os.c, THE WRITE OFF THE
+// FRAME). One write is on its way at a time; a look that finds one leaves
+// its change for the next. A wasm module, one thread, writes where it looks.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,9 +34,14 @@
 
 #ifndef __wasm__
 #include <pthread.h>
+#include <unistd.h>
 static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&g_mutex)
 #define UNLOCK() pthread_mutex_unlock(&g_mutex)
+// Held empty, the writer's wait for a write: the SDK's mutex is a semaphore
+// any thread gives (step_pthread.c).
+static pthread_mutex_t g_wake = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_writer;
 #else
 #define LOCK() (void)0
 #define UNLOCK() (void)0
@@ -53,8 +64,10 @@ static struct {
     char path[PATH_MAX_ + 1];
     moy_rg_save_t s;
     uint32_t size;
-    uint8_t *whole;                     // the memory and its tail as one, where there is a tail
+    uint8_t *whole;                     // the memory and its tail as one, a write's own copy
     uint32_t seen, kept;                // the memory as last looked at, and as the file holds it
+    int writer;                         // whether the writer's thread is up
+    uint32_t job, job_seen;             // the bytes of `whole` on their way to the file, and their look
     int frames, quiet, waited, retry, failed;
     int notice;
     int32_t why;
@@ -151,24 +164,11 @@ static uint32_t look_at(void) {
     return fnv(2166136261u, g.s.mem, g.s.cap);
 }
 
-static void put(void) {
-    const void *data = g.s.mem;
-    uint32_t n = g.size;
-    if (n == 0) {
-        return;                         // the core does not know its save's size yet
-    }
-    if (g.s.tail_n > 0) {
-        if (g.s.fill != NULL) {
-            g.s.fill();
-        }
-        memcpy(g.whole, g.s.mem, n);
-        memcpy(g.whole + n, g.s.tail, g.s.tail_n);
-        data = g.whole;
-        n += g.s.tail_n;
-    }
-    int32_t r = moy_write(g.path, (int32_t)strlen(g.path), data, (int32_t)n);
+// A write's answer: the file holds the memory as `seen` saw it, or a failure
+// to say and try again.
+static void wrote(int32_t r, uint32_t seen) {
     if (r == 0) {
-        g.kept = g.seen;
+        g.kept = seen;
         g.failed = g.notice = 0;
         return;
     }
@@ -180,6 +180,57 @@ static void put(void) {
     }
 }
 
+// The memory as it stands to the file: the writer's where there is one and
+// the module is not ending, else here.
+static void put(int ending) {
+    uint32_t n = g.size;
+    if (n == 0 || g.job != 0) {
+        return;                         // the core does not know its save's size yet, or a write is on its way
+    }
+    const void *data = g.s.mem;
+    if (g.whole != NULL) {
+        if (g.s.tail_n > 0 && g.s.fill != NULL) {
+            g.s.fill();
+        }
+        memcpy(g.whole, g.s.mem, n);
+        if (g.s.tail_n > 0) {
+            memcpy(g.whole + n, g.s.tail, g.s.tail_n);
+        }
+        data = g.whole;
+        n += g.s.tail_n;
+    }
+#ifndef __wasm__
+    if (g.writer && !ending) {
+        g.job = n;
+        g.job_seen = g.seen;
+        pthread_mutex_unlock(&g_wake);
+        return;
+    }
+#endif
+    wrote(moy_write(g.path, (int32_t)strlen(g.path), data, (int32_t)n), g.seen);
+}
+
+#ifndef __wasm__
+static void *writer(void *arg) {
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&g_wake);
+        LOCK();
+        uint32_t n = g.job, seen = g.job_seen;
+        UNLOCK();
+        if (n == 0) {
+            continue;
+        }
+        int32_t r = moy_write(g.path, (int32_t)strlen(g.path), g.whole, (int32_t)n);
+        LOCK();
+        wrote(r, seen);
+        g.job = 0;
+        UNLOCK();
+    }
+    return NULL;
+}
+#endif
+
 // One look at the memory; `ending` writes what is unwritten without waiting.
 static void look(int ending) {
     LOCK();
@@ -190,19 +241,30 @@ static void look(int ending) {
         if (g.seen == g.kept) {
             g.waited = 0;
         } else if (ending) {
-            put();
+            put(1);
         } else if (g.retry > 0) {
             g.retry--;
         } else if (g.quiet >= SETTLE || ++g.waited >= CEILING) {
             g.waited = 0;
-            put();
+            put(0);
         }
     }
     UNLOCK();
 }
 
 #ifndef __wasm__
+// The module's end: a write on its way is waited for, a second and a half at
+// most of the two the console's stop gives, then what is unwritten goes.
 static void ending(void) {
+    for (int i = 0; i < 1500; i++) {
+        LOCK();
+        uint32_t job = g.job;
+        UNLOCK();
+        if (job == 0) {
+            break;
+        }
+        usleep(1000);
+    }
     look(1);
 }
 #endif
@@ -211,7 +273,14 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
     if (moy_rg_match() || s->mem == NULL || s->cap == 0) {
         return 0;
     }
-    uint8_t *whole = s->tail_n > 0 ? malloc(s->cap + s->tail_n) : NULL;
+    // A copy for the writer's thread (MOY_RG_SAVE_INLINE: a build with none),
+    // or to put a tail after the memory.
+#if !defined(__wasm__) && !defined(MOY_RG_SAVE_INLINE)
+    int threaded = 1;
+#else
+    int threaded = 0;
+#endif
+    uint8_t *whole = threaded || s->tail_n > 0 ? malloc(s->cap + s->tail_n) : NULL;
     if (s->tail_n > 0 && whole == NULL) {
         return 0;
     }
@@ -234,6 +303,10 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
     if (!asked) {
         asked = 1;
         atexit(ending);
+        if (threaded && whole != NULL) {
+            pthread_mutex_lock(&g_wake);
+            g.writer = pthread_create(&g_writer, NULL, writer, NULL) == 0;
+        }
     }
 #endif
     return got;
