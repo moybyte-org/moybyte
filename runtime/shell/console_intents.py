@@ -235,7 +235,7 @@ class Intents:
                 caller = ws.app(ws.wm.top_kind())
             elif pl is not None and pl.pid is not None and pl.pid == g.by:
                 import cart_modules
-                cart_modules.follows(run, ws.cart)
+                cart_modules.follows(run, ws.run.project.cart)
             ws.open(run, caller=caller)
             pl = ws.run.player
             ok = pl is not None and pl.cart_error is None and ws.run.project.cart is not None

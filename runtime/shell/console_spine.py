@@ -355,12 +355,12 @@ class Spine:
         send every run."""
         ws = self.ws
         import cart_modules
-        main = cart_modules.main_of(ws.cart, ws.carts.all)
+        main = cart_modules.main_of(ws.run.project.cart, ws.carts.all)
         if main is not None:
             ws.run.player.release_world()
             ws.pause.dismiss()
             ws.open(main)
-            if ws.cart is main:
+            if ws.run.project.cart is main:
                 return
         self.exit_to_caller()
 
