@@ -179,6 +179,32 @@ int moy_uf_move(const char *root, const char *kind, const char *name,
 int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count);
 int moy_uf_prune_trash(const char *root, uint32_t keep);
 
+// The same by path under the files root, for a page whose store of record
+// this is (native/moy_net/moy_sync_apply.c): the item at `rel` ("Pictures/a.moyimg",
+// "Recordings/one") into the trash at `trash` (".Trash/drawings/a.moyimg") and
+// back, each under the name the page gave it, and one removed for good (0
+// where it is gone already). BAD where a path is not such an item's or the
+// two are of different kinds, NONE where nothing is at the first,
+// MOY_EEXIST where something is at the second; nothing moved on any error.
+int moy_uf_trash_in(const char *root, const char *rel, const char *trash);
+int moy_uf_trash_out(const char *root, const char *trash, const char *rel);
+int moy_uf_trash_drop(const char *root, const char *trash);
+// The path of trashed item `name` of `kind`, a folder's with a last `/`.
+int moy_uf_trash_rel(const char *kind, const char *name, char *out, size_t cap);
+
+// What this layer's own verbs did to the trash since the last call, for a page
+// whose store of record is elsewhere (runtime/carts/moy_sync_trash.py):
+// `*count` records of four NUL-terminated strings, a verb, the kind, a name
+// and what it became. 'i': a file into the trash as; 'o': a trashed one
+// back as; 'e': one gone for good, the trash emptied; 'p': one pruned. The
+// first call starts it. No board carries it.
+#if __has_include("esp_heap_caps.h")    // moy_platform.h's MOY_ON_BOARD
+#define MOY_UF_LOG 0
+#else
+#define MOY_UF_LOG 1
+#endif
+int moy_uf_trash_log(moy_buf_t *out, uint32_t *count);
+
 // -- the sidecars ------------------------------------------------------------------------
 
 // The records, as a JSON array of the sidecar's good lines; the ops after the

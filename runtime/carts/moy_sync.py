@@ -104,14 +104,15 @@ What deliberately does NOT sync, recorded so it is not read as a gap:
     each console.
   * In the files root, anything whose first segment is not one of the
     shared folders (moy_store_base.SHARED_FOLDERS) -- which is how
-    `files/.history/` and `files/.Trash/` stay home, in BOTH directions, with
-    no second skip list to keep in step.
+    the FILES of `files/.history/` and `files/.Trash/` stay home, in BOTH
+    directions, with no second skip list to keep in step.
     `.history` is the files layer's journal-equivalent (#111 op sidecars), so
     it stays for the same reason journal/ does: each side keeps its own undo
-    history. `.Trash` is a LOCAL recovery bin, and syncing a deletion that is
-    still recoverable here but not there turns last-writer-wins into data
-    loss -- a peer would land the trashed copy back as a live file, or drop
-    the only copy the kid could still restore.
+    history. `.Trash` is the store of record's own recovery bin: what the page
+    puts into it, takes out of it or empties is done there again as the same
+    move, by name (the ops below; firmware/web_runner/trash_link.py), so a
+    delete made in the page is restorable on the board and no copy of the
+    file is ever landed as a live one.
   * Binary files but one -- the wire is JSON text, same rule as the pull.
     That includes a compiled cart's module (its `main.wasm`, and a board's
     compiled `<main>.<chip>.aot` beside it): a "runtime": "wasm" cart's
@@ -147,6 +148,21 @@ so ops apply in order):
       {"p": "cart.moy", "dc": 1}]}                           # delete cart
 
     -> {"ok": <applied count>, "err": [[index, "reason"], ...]}
+
+In the files root a delete may name its place in the receiver's Trash, and an
+item comes back from it; the receiver's files layer makes the move
+(native/moy_store/moy_ufiles.h), the item's undo history with it, or refuses
+the op with nothing moved ("name taken", "not there", "no Trash"):
+
+      {"p": "Pictures/a.moyimg", "d": 1, "trash": ".Trash/drawings/a.moyimg"},
+      {"p": "Recordings/one", "dc": 1, "trash": ".Trash/recordings/one"},
+      {"p": "Pictures/a.moyimg", "restore": ".Trash/drawings/a.moyimg"},
+      {"p": ".Trash/drawings/a.moyimg", "d": 1}              # for good
+
+A page sends them to a board that answers GET /trash.json, what its Trash
+holds by name; firmware without it reads the first two as the plain deletes
+they also are. A cart has no Trash on any console: its `dc` is the delete the
+console asked about.
 
 A files batch is the same ops under a VERSION BUMP that names its root:
 
@@ -277,9 +293,10 @@ def file_folders():
     layer, because the Zero serves and takes these folders without carrying
     the layer.
 
-    This ONE allowlist is also what keeps `files/.history/` and `files/.Trash/`
-    home in both directions: neither is a shared folder, so no walker descends
-    into them and no op naming one is ever applied.
+    This ONE allowlist is also what keeps the files of `files/.history/` and
+    `files/.Trash/` home in both directions: neither is a shared folder, so no
+    walker descends into them and no op writes there (a Trash's own moves are
+    the module docstring's).
     """
     return SHARED_FOLDERS
 
@@ -548,8 +565,8 @@ BIG = 64 * 1024
 
 def local_big(root_id, rel, size):
     """Whether the file of `size` bytes at `rel` stays in the storage: in the
-    files root, its Trash too, whose big files take the browser's room until
-    it is emptied (a small one there goes with the tab: no sweep walks it)."""
+    files root, its Trash too, whose files take the browser's room until it
+    is emptied."""
     return root_id == FILES_ROOT_ID and size >= BIG and local_segs(root_id, rel) > 0
 
 

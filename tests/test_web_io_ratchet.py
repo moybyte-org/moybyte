@@ -74,7 +74,7 @@ WORDS = {
     # the keeper's own files in OPFS, and the channel's directory
     "~part", "~done", ".commit", "channel-", "poured", "-", "QuotaExceededError",
     # an op's or a keeper's refusal
-    "not an op", "bad path", "bad dc target", "no staged parts", "no bytes",
+    "not an op", "bad path", "not a Trash path", "not there", "bad dc target", "no staged parts", "no bytes",
     "no text", "bad folder ", "bad file ", "bad written file ",
 }
 

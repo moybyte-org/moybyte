@@ -232,6 +232,37 @@ got = await drop("new.gb", rom(huge.length, 12));
 ok("a file dropped over one takes its place", got.ok && same(at("Roms/new.gb", 5000000, 100),
    rom(huge.length, 12).subarray(5000000, 5000100)));
 
+// ---- the Trash of small files, and a name with no room --------------------------
+await put("files/Roms/less.gb", rom(SMALL, 21));
+await put("files/Roms/tight.gb", rom(SMALL, 22));
+await put("files/Documents/todo.txt", new TextEncoder().encode("a list"));
+page.close();
+page = await load();
+page.py("uf.delete_file('roms', 'less.gb', '/moy/carts')");
+page.py("uf.delete_file('docs', 'todo.txt', '/moy/carts')");
+await page.settle();
+page.close();
+page = await load();
+ok("the Trash has the small ones at the next start", page.py("[list(t) for t in uf.trash_list('/moy/carts')]")
+   .map((t) => t.join("/")).filter((t) => /less|todo/.test(t)).sort().join() === "docs/todo.txt,roms/less.gb"
+   && same(await stored(".Trash/roms/less.gb"), rom(SMALL, 21)) && await stored("Roms/less.gb") === null);
+page.py("uf.restore_file('roms', 'less.gb', '/moy/carts')");
+await page.settle();
+page.py("uf.empty_trash('/moy/carts')");
+await page.settle();
+ok("a restored one is back there, and the rest is gone once emptied",
+   same(await stored("Roms/less.gb"), rom(SMALL, 21)) && (await kept("files/.Trash/")).length === 0,
+   (await kept("files/.Trash/")).join());
+room.left = 1000;
+page.posted.length = 0;
+page.py("uf.rename_file('roms', 'tight.gb', 'renamed', '/moy/carts')");
+await page.settle();
+room.left = null;
+ok("a rename the storage has no room for leaves the old file there", same(await stored("Roms/tight.gb") || [], rom(SMALL, 22))
+   && page.posted.some((m) => m.t === "imported" && !m.ok), JSON.stringify(await kept("files/Roms/")));
+page.py("uf.delete_file('roms', '" + page.py("ls('Roms')")[0].find((x) => x.startsWith("renamed")) + "', '/moy/carts')");
+await page.settle();
+
 // ---- another tab ----------------------------------------------------------------------
 // What a second tab does to the storage under this one: it renames a file.
 await put("files/Roms/two.bin", rom(200000, 7));

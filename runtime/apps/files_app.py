@@ -652,6 +652,15 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self._refresh_counts()
         self.open_place(self.place, keep)
 
+    def relist(self, status=None):
+        """The files changed under the page (a browser's console: a move its
+        board refused, one it brought): the counts and the place again, and
+        `status` where what the page last said no longer holds."""
+        if self.engine.root is not None:
+            self._in(self._refresh, self.sel_name())
+            if status is not None:
+                self.status = status
+
     def names_shown(self):
         """The names the place lists, in its order."""
         return [r[0] for r in self.rows]

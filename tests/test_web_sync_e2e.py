@@ -46,7 +46,7 @@ pytestmark = pytest.mark.skipif(
 
 def _seeded_store(tmp_path):
     store = tmp_path / "store"
-    store.mkdir()
+    store.mkdir(parents=True)
     # Two carts, deliberately: a single-cart store trips worker.js's one-cart
     # kiosk path (the game IS the page, no shell, no Make tab).
     for cart in ("moybyte.star_catcher.moy", "moybyte.sakura.moy"):
@@ -140,6 +140,29 @@ def test_a_cart_made_in_chrome_lands_on_disk(tmp_path):
             assert {"seq", "file", "snap"} <= set(e), e
             assert (new / "journal" / e["snap"]).exists(), e
         assert "main.py" in {e["file"] for e in entries}, entries
+
+
+def test_a_delete_in_the_pages_files_lands_in_the_boards_trash(tmp_path):
+    """The Files app in Chrome, its Delete by the key. A board whose Trash
+    takes the note has it there; one that cannot (a file stands where the
+    folder goes) keeps it until the page's question is answered Delete."""
+    web_e2e.require("sync")
+    for case in ("takes", "cannot"):
+        store = _seeded_store(tmp_path / case)
+        shutil.copytree(ROOT / "system_carts" / "moybyte.files.moy", store / "moybyte.files.moy")
+        files = tmp_path / case / "files"
+        (files / "Documents").mkdir(parents=True)
+        (files / "Documents/letter.md").write_text("dear")
+        (files / ".Trash").mkdir()
+        if case == "cannot":
+            (files / ".Trash/docs").write_text("")
+        with _twin(store) as base:
+            out = _browsershot("sync_trash.json", base, tmp_path / case / "shots")
+        left = sorted(p.relative_to(files).as_posix() for p in files.rglob("*")
+                      if p.is_file() and ".moybak" not in p.name)
+        assert left == ([".Trash/docs/letter.md"] if case == "takes" else [".Trash/docs"]), out[-2000:]
+        if case == "takes":
+            assert (files / ".Trash/docs/letter.md").read_text() == "dear"
 
 
 def _colours(png):
