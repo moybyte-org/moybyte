@@ -278,7 +278,10 @@ level 17 the OS row `moy_present_size` (a native module's frames of another
 size than its screen, scaled by the console into a rectangle of it:
 `native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME); level 18 a game's
 own rows on the pause card: the row `moybyte.menuitem` and the event
-`moy_menu(index)` (`docs/moy_cart_api.md`, The pause card's rows). A console
+`moy_menu(index)` (`docs/moy_cart_api.md`, The pause card's rows); level 19
+a module's `match` (`runtime/system/cart_modules.py`: the number a match's
+two consoles compare); level 20 the row `moybyte.match_digest`
+(`docs/moy_cart_api.md`, A match's world, compared). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -2062,6 +2065,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.clock` | none | `moybyte.clock` | `moybyte.clock` | `moybyte_clock`, `moybyte.os.clock` | `moy_clock` |
 | `moybyte.lobby` | none | `moybyte.lobby` | `moybyte.lobby` | `moybyte_lobby`, `moybyte.os.lobby` | `moy_lobby` |
 | `moybyte.menuitem` | none | `moybyte.menuitem` | `moybyte.menuitem` | `moybyte_menuitem`, `moybyte.os.menuitem` | `moy_menuitem` |
+| `moybyte.match_digest` | none | `moybyte.match_digest` | `moybyte.match_digest` | `moybyte_match_digest`, `moybyte.os.match_digest` | `moy_match_digest` |
 <!-- END GENERATED -->
 
 Reading the table: the Python column names a shipped app's `ctx` role first

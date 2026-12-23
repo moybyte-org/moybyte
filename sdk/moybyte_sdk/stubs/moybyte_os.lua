@@ -158,3 +158,5 @@ function moybyte.clock(...) end
 function moybyte.lobby(...) end
 --- moybyte.menuitem(index: int, label: str?): the row moybyte.menuitem
 function moybyte.menuitem(...) end
+--- moybyte.match_digest(ticks: int, digest: int): the row moybyte.match_digest
+function moybyte.match_digest(...) end

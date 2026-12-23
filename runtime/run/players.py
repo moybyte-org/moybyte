@@ -614,6 +614,12 @@ class LockstepSession:
         random.seed(self._m.frame_seed)
         return True
 
+    def told(self, ticks, digest):
+        """The game's own digest of its world after `ticks` of the match's
+        (`moybyte.match_digest`, moy_lockstep_told)."""
+        m = self._m
+        return bool(m.live and m.session == self.session and m.told(ticks, digest))
+
     def hold(self):
         """A tick this console's game has not taken its last by: a STALL,
         counted as a missing input's (moy_lockstep_hold)."""

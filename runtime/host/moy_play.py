@@ -1194,6 +1194,7 @@ _MSIGS = (
     ("moy_lockstep_seed_of", [_U32, _I32], _U32),
     ("moy_lockstep_world_due", [ctypes.c_void_p], _B),
     ("moy_lockstep_world", [ctypes.c_void_p, _I32, _U32], None),
+    ("moy_lockstep_told", [ctypes.c_void_p, _I32, _U32], _B),
     ("moy_match_world_check", [ctypes.c_void_p, _B], None),
     ("moy_match_set_rate", [ctypes.c_void_p, ctypes.c_int, _B], None),
     ("moy_lockstep_hz_at", [ctypes.c_void_p, _I32], ctypes.c_int),
@@ -1673,6 +1674,9 @@ class Match:
         data = data.encode() if isinstance(data, str) else bytes(data)
         d = self._d.moy_lockstep_hash(2166136261, data, len(data))
         self._d.moy_lockstep_world(self._p, self._m.s.frame, d or 1)
+
+    def told(self, ticks, digest):
+        return bool(self._d.moy_lockstep_told(self._p, int(ticks), int(digest) & 0xFFFFFFFF))
 
     def expand(self, f16):
         return self._d.moy_lockstep_expand(self._p, int(f16) & 0xFFFF)

@@ -569,6 +569,12 @@ static mp_obj_t mt_world(mp_obj_t self, mp_obj_t data) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_world_obj, mt_world);
 
+static mp_obj_t mt_told(mp_obj_t self, mp_obj_t ticks, mp_obj_t digest) {
+    return mp_obj_new_bool(moy_lockstep_told(M(self), mp_obj_get_int(ticks),
+                                             (uint32_t)mp_obj_get_int_truncated(digest)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mt_told_obj, mt_told);
+
 static mp_obj_t mt_tps(mp_obj_t self, mp_obj_t now) {
     return mp_obj_new_int_from_uint(moy_lockstep_tps(M(self), now_of(now)));
 }
@@ -707,6 +713,7 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_gate), MP_ROM_PTR(&mt_gate_obj) },
     { MP_ROM_QSTR(MP_QSTR_ms), MP_ROM_PTR(&mt_ms_obj) },
     { MP_ROM_QSTR(MP_QSTR_world), MP_ROM_PTR(&mt_world_obj) },
+    { MP_ROM_QSTR(MP_QSTR_told), MP_ROM_PTR(&mt_told_obj) },
     { MP_ROM_QSTR(MP_QSTR_expand), MP_ROM_PTR(&mt_expand_obj) },
     { MP_ROM_QSTR(MP_QSTR_beam_send), MP_ROM_PTR(&mt_beam_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_beam_room), MP_ROM_PTR(&mt_beam_room_obj) },

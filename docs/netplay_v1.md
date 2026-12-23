@@ -192,10 +192,14 @@ and the first that disagrees prints `Moybyte link: OUT OF SYNC at frame N
 (inputs|worlds differ)` and puts "Out of sync" over whatever screen is up (the
 kernel's notice for a run it drives, the console's otherwise); the match plays
 on. The input half is always on and is C alone. The world half is the
-frame-aligned probe of §5 built in, and a diag: `link check on` on the dev
-channel of BOTH consoles, a digest only being compared against another (a
-Python cart's data globals as text, `players.world_text`; a Lua cart's by
-`moycore_lua_digest`; a compiled cart gives none). A cart that reads local
+frame-aligned probe of §5 built in, and for a Python or a Lua cart a diag:
+`link check on` on the dev channel of BOTH consoles, a digest only being
+compared against another (a Python cart's data globals as text,
+`players.world_text`; a Lua cart's by `moycore_lua_digest`). A game that knows
+its own world says it with no diag asked for, a compiled one as any other:
+`moybyte.match_digest(ticks, digest)`, a word over its state after `ticks` of
+the match (`docs/moy_cart_api.md`), which the checkpoint takes for the tick
+`MOY_MATCH_TOLD_LAG` before it. A cart that reads local
 state on purpose -- Harpoon Pop's high score is each console's own `pmem` --
 reads as a world desync there. The check rides the input packet, so
 `MOY_MATCH_PROTO` went to 2 with it (3 with the step down's notice), and

@@ -1119,6 +1119,13 @@ class Procs:
                     pl = p.player
         return pl is not None and pid is not None and pl.menu_item(index, label)
 
+    def match_digest(self, pid, ticks, digest):
+        """`moybyte.match_digest` from process `pid`: its run's match told
+        the world its game is at. False for a run in no match."""
+        pl = self.ws.run.player
+        np = pl.netplay if pl is not None and pid is not None and pl.pid == pid else None
+        return np is not None and np.told(ticks, digest)
+
     def pid_of(self, g):
         """The pid of the run whose app grant is `g` (a role's caller), the
         shell's for a shell app's grant, a service's or a compiled command's
