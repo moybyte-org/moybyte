@@ -1909,12 +1909,16 @@ static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
             m->lobby.heard_at = now;
             send_roster(m);
             return;
-        case MOY_LOBBY_LEAVE:
+        case MOY_LOBBY_LEAVE: {
+            // A guest reads the module's number in the first ROSTER it hears,
+            // which may be before its JOIN is heard here.
+            bool module = n >= 14 && msg[13] == MOY_LEAVE_MODULE;
+            bool guest = m->lobby.has_guest && memcmp(mac, m->lobby.guest_mac, 6) == 0;
             if (m->lobby.role != MOY_LOBBY_HOST || !for_us(m, msg, n, 7)
-                    || !m->lobby.has_guest || memcmp(mac, m->lobby.guest_mac, 6) != 0) {
+                    || (!guest && (m->lobby.has_guest || !module))) {
                 return;
             }
-            if (n >= 14 && msg[13] == MOY_LEAVE_MODULE) {
+            if (module) {
                 snprintf(m->lobby.note, sizeof(m->lobby.note),
                          "Both consoles need the same version of %s", m->cart);
             } else {
@@ -1928,6 +1932,7 @@ static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
             send_roster(m);
             beacon(m);
             return;
+        }
         case MOY_LOBBY_CLOSE:
             if (m->lobby.role != MOY_LOBBY_GUEST || memcmp(mac, m->lobby.host_mac, 6) != 0) {
                 return;
