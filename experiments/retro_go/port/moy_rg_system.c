@@ -6,6 +6,7 @@
 #include "moy_rg.h"
 #define rg_system_timer rg_system_timer_wall
 #ifndef __wasm__
+#define rg_system_tick rg_system_tick_core
 #define rg_task_send rg_task_send_polled
 #define rg_task_peek rg_task_peek_polled
 #define rg_task_receive rg_task_receive_polled
@@ -13,6 +14,16 @@
 #endif
 #include "rg_system.c"
 #undef rg_system_timer
+
+// A core calls it as each frame it emulated ends: the first ends its start
+// (moy_rg_room.c).
+#ifndef __wasm__
+#undef rg_system_tick
+void rg_system_tick(int busyTime) {
+    moy_rg_starting(NULL);
+    rg_system_tick_core(busyTime);
+}
+#endif
 
 int64_t rg_system_timer(void) {
     return moy_rg_clock();

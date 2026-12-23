@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "moy_kernel.h"
@@ -325,7 +326,25 @@ void moy_kfree(void *p) {
 // the mark.
 #define LATE_SLOTS 1024u
 
+static uint32_t s_refused, s_refused_size, s_refused_caps;
+
+static void refused(size_t size, uint32_t caps, const char *fn) {
+    (void)fn;
+    if (caps & (MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)) {
+        s_refused_size = (uint32_t)size;
+        s_refused_caps = caps;
+        __atomic_fetch_add(&s_refused, 1u, __ATOMIC_RELAXED);
+    }
+}
+
+uint32_t moy_kmem_refused(uint32_t *size, uint32_t *caps) {
+    *size = s_refused_size;
+    *caps = s_refused_caps;
+    return __atomic_load_n(&s_refused, __ATOMIC_RELAXED);
+}
+
 void moy_kmem_mark(void) {
+    (void)heap_caps_register_failed_alloc_callback(refused);
     #ifdef MOY_HAS_PSRAM
     if (s_late != NULL) {
         return;
@@ -347,6 +366,45 @@ int moy_kmem_late(moy_kmem_late_row_t *out, int max, uint32_t *lost) {
 
 uint32_t moy_kmem_sram_free(void) {
     return (uint32_t)heap_caps_get_free_size(SRAM_DMA_CAPS);
+}
+
+static esp_timer_handle_t s_sampler;
+static moy_kmem_dip_t s_dip;
+
+// The largest block walks the free list: at each new least, and every 16 ms.
+static void sample(void *arg) {
+    (void)arg;
+    uint32_t now = moy_kmem_sram_free();
+    bool least = now < s_dip.free;
+    if (least) {
+        s_dip.free = now;
+    }
+    if (least || (s_dip.samples & 15u) == 0u) {
+        uint32_t big = (uint32_t)heap_caps_get_largest_free_block(SRAM_DMA_CAPS);
+        if (big < s_dip.block) {
+            s_dip.block = big;
+        }
+    }
+    s_dip.samples++;
+}
+
+bool moy_kmem_sample(bool on) {
+    if (s_sampler == NULL) {
+        const esp_timer_create_args_t args = { .callback = sample, .name = "moy_dip" };
+        if (!on || esp_timer_create(&args, &s_sampler) != ESP_OK) {
+            return !on;
+        }
+    }
+    (void)esp_timer_stop(s_sampler);
+    if (!on) {
+        return true;
+    }
+    s_dip = (moy_kmem_dip_t){ .free = UINT32_MAX, .block = UINT32_MAX };
+    return esp_timer_start_periodic(s_sampler, 1000) == ESP_OK;
+}
+
+void moy_kmem_dip(moy_kmem_dip_t *out) {
+    *out = s_dip;
 }
 
 // THE LANDING. A board without PSRAM has one internal heap, whose largest free

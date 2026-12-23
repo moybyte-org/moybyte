@@ -1,0 +1,165 @@
+// THE ROOM A CORE STARTS IN (moy_rg.h). The console holds what a module says
+// it takes (the manifest's `heap`, runtime/system/cart_modules.py) against
+// what is free before it loads; this is what stands behind that figure. Every
+// block a chip's module takes while its core starts comes through the
+// wrappers here (build.py links with --wrap=malloc,--wrap=calloc): the first
+// the console cannot give ends the start where it stands, so no core goes on
+// with an address of 0, and the screen says what was wanted and what there
+// was, in the words of the console's own notice (native/moy_play/moy_chrome.c's
+// moy_chrome_fit_text). A block asked for once the game plays answers NULL to
+// its caller, as before.
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "moybyte/cart.h"
+#include "moy_rg.h"
+
+void *__real_calloc(size_t n, size_t size);
+
+static void (*g_end)(void);             // ends the start, while there is one
+static pthread_t g_starter;
+int moy_rg_opened_kib(void) {
+    static int kib = -2;
+    if (kib == -2) {
+        char s[12];
+        int32_t n = moy_cfg("opened_kib", 10, s, sizeof s - 1);
+        s[n > 0 && n < (int32_t)sizeof s ? n : 0] = 0;
+        kib = s[0] ? atoi(s) : -1;
+    }
+    return kib;
+}
+
+static size_t g_spare;                  // a block the core may do without
+static size_t g_want, g_most;           // the block there was no room for, the largest there was
+
+// The largest block the heap gives, below `n`, to 4 KB.
+static size_t largest(size_t n) {
+    size_t lo = 0, hi = n;
+    while (hi - lo > 4096) {
+        size_t mid = lo + (hi - lo) / 2;
+        void *p = __real_calloc(1, mid);
+        if (p != NULL) {
+            free(p);
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+void moy_rg_starting(void (*end)(void)) {
+    g_starter = pthread_self();
+    g_end = end;
+}
+
+void moy_rg_room_spare(size_t n) {
+    g_spare = n;
+}
+
+void moy_rg_room_short(size_t n) {
+    void (*end)(void) = g_end;
+    if (end == NULL || pthread_self() != g_starter) {
+        return;
+    }
+    g_end = NULL;
+    g_most = largest(n);
+    g_want = n;
+    fprintf(stderr, "retro: no memory: %u bytes in one block, the largest free %u\n", (unsigned)n,
+            (unsigned)g_most);
+    end();
+}
+
+// The compiler's own jump: a P4's module links no libc setjmp.
+static void *g_home[5];
+
+static __attribute__((noinline, noclone)) void home(void) {
+    __builtin_longjmp(g_home, 1);
+}
+
+int moy_rg_start(void (*start)(void)) {
+    if (__builtin_setjmp(g_home) != 0) {
+        return 0;
+    }
+    moy_rg_starting(home);
+    start();
+    moy_rg_starting(NULL);
+    return 1;
+}
+
+// A --room build (build.py) writes the start's blocks in the run's log, and
+// refuses the one the cart's room.txt counts to (room_check.py).
+#ifdef MOY_RG_ROOM
+static int refuse(size_t n) {
+    static int count;
+    if (g_end == NULL || pthread_self() != g_starter) {
+        return 0;
+    }
+    static char at[8];
+    if (count == 0) {
+        moy_read("room.txt", 8, 0, at, sizeof at - 1);
+    }
+    fprintf(stderr, "retro: block %d of %u bytes\n", ++count, (unsigned)n);
+    return atoi(at) == count;
+}
+#else
+#define refuse(n) 0
+#endif
+
+static void *block(size_t n, size_t size) {
+    void *p = refuse(n * size) ? NULL : __real_calloc(n, size);
+    if (p == NULL && n != 0 && size != 0 && n * size != g_spare) {
+        moy_rg_room_short(n * size);
+    }
+    return p;
+}
+
+void *__wrap_calloc(size_t n, size_t size) {
+    return block(n, size);
+}
+
+// The cores take a console's RAM from malloc and not all clear it, so a game
+// that reads RAM before it writes it would play on what this console's heap
+// held, and a match on two different heaps (a wasm module's memory starts
+// zeroed).
+void *__wrap_malloc(size_t n) {
+    return block(1, n);
+}
+
+// `n` bytes as the console's notice writes them: one decimal of a megabyte,
+// a need rounded up and what there is down; whole KB below one.
+static void amount(char *out, size_t size, size_t n, int up) {
+    if (n < 1000000u) {
+        snprintf(out, size, "%u KB", (unsigned)((n + (up ? 999u : 0u)) / 1000u));
+        return;
+    }
+    unsigned t = (unsigned)((n + (up ? 99999u : 0u)) / 100000u);
+    snprintf(out, size, "%u.%u MB", t / 10u, t % 10u);
+}
+
+int moy_rg_room_draw(void) {
+    if (g_want == 0) {
+        return 0;
+    }
+    char need[16], most[16], text[200];
+    amount(need, sizeof need, g_want, 1);
+    amount(most, sizeof most, g_most, 0);
+    snprintf(text, sizeof text,
+             "This game needs %s of memory in one piece. The biggest piece this console has "
+             "free is %s. Restarting the console might free enough.", need, most);
+    moy_cls(0);
+    int y = 4;
+    for (const char *at = text; *at; y += 10) {
+        int n = (int)strlen(at);
+        if (n > 39) {
+            for (n = 39; at[n] != ' '; n--) {
+            }
+        }
+        moy_print(at, n, 4, y, 7);
+        at += n;
+        at += *at == ' ';
+    }
+    return 1;
+}

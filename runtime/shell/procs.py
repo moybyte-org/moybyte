@@ -221,6 +221,14 @@ def _poster(cart, granted):
     return (str((cart or {}).get("title") or "App"), cart, NOTIFY in (granted or ()))
 
 
+def _other_file(p, cart):
+    """`cart` is a module's run of a file (cart_modules.run_of) that Proc
+    `p`, a run of the same cart, does not play: its own main, or the
+    module's run of another file."""
+    opened = (cart or {}).get("opened")
+    return opened is not None and (p.run.project.cart or {}).get("opened") != opened
+
+
 class Proc:
     """A running game beside the front one: its window's key and its Run."""
 
@@ -424,12 +432,20 @@ class Procs:
         """Called by `Workstation.open` before it opens `cart` in the front
         run: True when it goes on (the front run detached into the
         running set when one plays), False when it was handled here -- a
-        Proc already running it brought to the front, or a refusal."""
+        Proc already running it brought to the front, or a refusal. A Proc
+        of the cart that plays another file than `cart` opens is closed,
+        and the launch goes on."""
         ws = self.ws
         hand = self.handheld()
         if not hand and getattr(ws.wm, "mode", None) != "desktop":
             return True
         p = self.find(cart)
+        if p is not None and _other_file(p, cart):
+            # One run a cart: the held one ends as a close ends it (a
+            # native module's main returns, so what it saves is written)
+            # and the file opens in a run of its own.
+            self.close(p)
+            p = None
         if p is not None:
             if hand:
                 self.switch(p)
@@ -449,6 +465,8 @@ class Procs:
             return True
         if front is not None and front.get("path") == cart.get("path"):
             return True             # the front's own cart: a re-run, as ever
+        if not hand:
+            self._uncover()
         running = self.running()
         held = self.held()
         if not running and not held:
@@ -612,6 +630,12 @@ class Procs:
         if _loop is not None:
             _loop.tick(self.ws.run.player.tick_ms)
 
+    def _uncover(self):
+        """The front run goes behind another on the desk: what held it (its
+        pause card, the Multiplayer screen it opened) closes and it goes on."""
+        self.ws.pause.go_behind()
+        self.ws.play_sheet.go_behind()
+
     def detach(self):
         """The front run joins the running set: its window keeps its place
         under a Proc's key, and a fresh Run is the front for the run about
@@ -628,6 +652,8 @@ class Procs:
         key = RUN + str(self._seq)
         self._seq += 1
         pl = ws.run.player
+        if hand:
+            ws.pause.dismiss()              # held as a minimised run, not by its card
         minimised = hand or getattr(pl, "win_state", None) == MINIMISED
         if hand:
             pl.window_event("_minimise")
@@ -747,6 +773,8 @@ class Procs:
         ws = self.ws
         wm = ws.wm
         live = FRONT in getattr(wm, "windows", {})
+        if live:
+            self._uncover()
         held = p.state == MINIMISED
         front = ws.run
         ws.run = p.run
@@ -1091,6 +1119,24 @@ class Procs:
         if sp is not None and sp.kind in _GRANTED and sp.state != _sched.EXITED:
             return sp.granted
         return ()
+
+    def menu_item(self, pid, index, label):
+        """`moybyte.menuitem` from process `pid`: its run's own row on the
+        pause card (`Player.menu_item`). False for a process with no run."""
+        pl = self.ws.run.player
+        if pl is None or pl.pid != pid:
+            pl = None
+            for p in self.list:
+                if p.player.pid == pid:
+                    pl = p.player
+        return pl is not None and pid is not None and pl.menu_item(index, label)
+
+    def match_digest(self, pid, ticks, digest):
+        """`moybyte.match_digest` from process `pid`: its run's match told
+        the world its game is at. False for a run in no match."""
+        pl = self.ws.run.player
+        np = pl.netplay if pl is not None and pid is not None and pl.pid == pid else None
+        return np is not None and np.told(ticks, digest)
 
     def pid_of(self, g):
         """The pid of the run whose app grant is `g` (a role's caller), the

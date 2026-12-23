@@ -210,6 +210,49 @@ def test_a_station_that_fails_shows_the_error_state_and_tries_again(tmp_path, fa
     assert face.played == ["http://x/y", "http://x/y"]
 
 
+def test_a_lost_station_says_reconnecting_then_connection_lost_and_play_starts_it(tmp_path, face):
+    """On Music's card and its now-playing item."""
+    ws = build_ws(tmp_path)
+    ws.spine.open_app(_app(ws))
+    M.STREAM.play("radio", "Secret Agent", "http://x/y")
+    face.n.update(state="opening", tries=0)
+    M.STREAM.poll()
+    assert M.lines(M.STREAM.card) == ("Secret Agent", "Connecting...")
+    face.n.update(state="opening", tries=2)
+    M.STREAM.poll()
+    assert M.lines(M.STREAM.card) == ("Secret Agent", "Reconnecting...")
+    pid = face.n.get("pid", 0) or 9
+    M.STREAM.run = pid
+    face.n = None
+    face.end = {"state": "failed", "err": 104, "pid": pid, "client": 7}
+    M.STREAM.poll()
+    assert M.lines(M.STREAM.card) == ("Secret Agent", "Connection lost")
+    assert ITEMS.at(0).state == ERROR and M.MAIN[M.STREAM.card["state"]] == ("retry", "Try again")
+    M.STREAM.toggle()
+    assert face.played == ["http://x/y", "http://x/y"]
+
+
+@pytest.mark.parametrize("desk", (False, True))
+def test_closing_music_ends_a_lost_streams_waiting_and_no_playing(tmp_path, face, desk):
+    ws = build_desktop_ws(tmp_path) if desk else build_ws(tmp_path)
+    kind = _app(ws).id
+    for tries, state in ((0, "playing"), (2, "opening")):
+        ws.spine.open_app(_app(ws))
+        _settle(ws, 1)
+        M.STREAM.play("radio", "Secret Agent", "http://x/y")
+        face.n.update(state=state, tries=tries)
+        M.STREAM.poll()
+        if desk:
+            ws.home.home_key()                      # minimised: it waits on
+            assert M.STREAM.what is not None
+            ws.home.home_key()
+            ws.wm.close_window_kind(kind)
+        else:
+            ws.home.go_home()
+        assert (M.STREAM.what is None) is bool(tries), (state, desk)
+    M.STREAM.stop()
+
+
 def test_the_section_is_music_s_card_in_the_control_center_and_acts(tmp_path, face):
     """Music's section is a page, its compact card (music_card): the control
     center gives it a slot under Music's name, in the first view, and its

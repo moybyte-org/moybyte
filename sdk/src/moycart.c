@@ -39,7 +39,6 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "moy.h"
 #include "moybyte/frame.h"
@@ -621,9 +620,11 @@ static void pmem_hand(void) {
     }
 }
 
+// The run ends as it does where the console stops it and main returns:
+// atexit's functions run and the streams are flushed.
 void moy_quit(void) {
     pmem_hand();
-    _exit(0);
+    exit(0);
 }
 
 // -- the framebuffer: blit, blit565 ---------------------------------------------------
@@ -852,6 +853,17 @@ extern void init(void) HOOK;
 extern void update(float dt) HOOK;
 extern void draw(void) HOOK;
 extern void par_item(int32_t i, int32_t arg) HOOK;
+extern void moy_menu(int32_t index) HOOK;
+
+// The row of the game's own the pause card's choice named (the console's
+// message `moy_menu`), until the next update hears it.
+static int32_t g_menu;
+
+static void heard(const moy_evq_ev_t *ev, const char *args) {
+    if (ev->from <= 1u && strcmp(ev->name, "moy_menu") == 0) {
+        moy_game_num_(args, &g_menu);
+    }
+}
 
 // moy_wasm.c's w_par: the calling thread and a lane take the items in turn,
 // the next untaken one each, and par returns when every one has. The lane is
@@ -1106,6 +1118,23 @@ int32_t game_prefs_clear(const char *key, uint32_t key_n) {
     return r;
 }
 
+int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
+    char lb[64];
+    char *l = text_of(label, label_n, lb, sizeof lb);
+    if (l == NULL) {
+        return 0;
+    }
+    int32_t r = moy_menuitem(index, l);
+    if (l != lb) {
+        free(l);
+    }
+    return r > 0 ? 1 : 0;
+}
+
+int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
+    return moy_match_digest(ticks, digest) > 0 ? 1 : 0;
+}
+
 // -- the game ------------------------------------------------------------------------
 
 int main(int argc, char **argv) {
@@ -1126,16 +1155,24 @@ int main(int argc, char **argv) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     r_srand(&g_con, (uint32_t)ts.tv_nsec ^ (uint32_t)ts.tv_sec);
     load_data();
+    if (moy_menu != NULL) {
+        moy_on("moy_menu", 1);
+    }
     if (init != NULL) {
         init();
     }
-    while (moy_game_frame(&g_f, NULL)) {
+    while (moy_game_frame(&g_f, moy_menu != NULL ? heard : NULL)) {
         g_ms += g_f.ms;
         g_target = &g_screen;
         // A match's frame starts the random stream from its seed, on every
         // console alike (THE SEATS).
         if (g_f.in[MOY_FRAME_SEED] != 0) {
             r_srand(&g_con, (uint32_t)g_f.in[MOY_FRAME_SEED]);
+        }
+        if (g_menu != 0) {
+            int32_t row = g_menu;
+            g_menu = 0;
+            moy_menu(row);
         }
         if (update != NULL) {
             update((float)g_f.ms / 1000.0f);

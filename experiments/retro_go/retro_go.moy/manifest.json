@@ -13,9 +13,17 @@
   "extensions": [
     "moybyte.app"
   ],
-  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0; this port's source and patch: SOURCE.txt.",
+  "writable": [
+    "saves/"
+  ],
+  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
   "moybyte": {
     "type": "game",
+    "native": [
+      "host",
+      "esp32s3",
+      "esp32p4"
+    ],
     "permissions": [
       "files:roms",
       "multiplayer"
@@ -28,6 +36,7 @@
       "application/x-gamegear-rom",
       "application/x-pc-engine-rom",
       "application/x-gba-rom",
+      "application/x-genesis-rom",
       "application/x-cue",
       "application/x-chd",
       "application/x-iso9660-image",
@@ -44,7 +53,14 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 32
+        "memory": 32,
+        "match": "f17ee0b1",
+        "heap": [
+          1700,
+          712,
+          8192,
+          64
+        ]
       },
       "nes": {
         "types": [
@@ -55,7 +71,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 40
+        "memory": 40,
+        "match": "dcb18629"
       },
       "sms": {
         "types": [
@@ -67,7 +84,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 32
+        "memory": 32,
+        "match": "36919a26"
       },
       "pce": {
         "types": [
@@ -78,7 +96,8 @@
           "esp32s3",
           "esp32p4"
         ],
-        "memory": 40
+        "memory": 40,
+        "match": "d5fcf6bd"
       },
       "gba": {
         "types": [
@@ -89,7 +108,31 @@
           "esp32p4"
         ],
         "memory": 160,
-        "wasm": "browser"
+        "wasm": "browser",
+        "match": "1b33dc8c",
+        "heap": [
+          7900,
+          4160,
+          8192,
+          1024
+        ]
+      },
+      "gen": {
+        "types": [
+          "application/x-genesis-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 128,
+        "wasm": "browser",
+        "match": "23ffb18c",
+        "heap": [
+          2100,
+          4160,
+          8192
+        ]
       },
       "ps1": {
         "types": [
@@ -103,12 +146,19 @@
           "esp32p4"
         ],
         "memory": 128,
-        "wasm": "browser"
+        "wasm": "browser",
+        "match": "c4cff82b",
+        "heap": [
+          14000,
+          2176
+        ]
       }
     },
-    "api": 17
+    "api": 19
   },
   "buttons": [
+    "x",
+    "y",
     "l",
     "r",
     "select",

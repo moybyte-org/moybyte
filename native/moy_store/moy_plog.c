@@ -6,6 +6,7 @@
 #include "moy_fs.h"
 #include "moy_platform.h"
 #include "moy_plog.h"
+#include "moy_vol.h"
 
 #define MAGIC 0x52594f4du           // "MOYR"
 #define HEAD 16u
@@ -511,12 +512,26 @@ static void quiet(void) {
     }
 }
 
+// Nor from a PSRAM stack, which the flash driver aborts on (moy_kvfs.c, A
+// WRITE NEEDS AN INTERNAL STACK).
+#pragma weak moy_kvfs_writes_here
+
+static int barred(void) {
+    return moy_kvfs_writes_here != NULL && !moy_kvfs_writes_here();
+}
+
 static int b_prog(void *ctx, uint32_t off, const void *buf, uint32_t n) {
+    if (barred()) {
+        return MOY_EIO;
+    }
     quiet();
     return esp_partition_write(ctx, off, buf, n) == ESP_OK ? 0 : MOY_EIO;
 }
 
 static int b_erase(void *ctx, uint32_t off) {
+    if (barred()) {
+        return MOY_EIO;
+    }
     quiet();
     return esp_partition_erase_range(ctx, off, MOY_PLOG_SECTOR) == ESP_OK ? 0 : MOY_EIO;
 }

@@ -187,9 +187,21 @@ static void hold_core_0(void) {
 }
 #endif
 
+// The start had no room (moy_rg_room.c): the update waiting for the boot is
+// let go, no frame is asked for again, and the thread stands until the
+// process ends.
+static void start_over(void) {
+    g_emu_up = 0;
+    pthread_mutex_unlock(&g_done);
+    for (;;) {
+        usleep(1000000);
+    }
+}
+
 static void *emu_main(void *arg) {
     (void)arg;
     place();
+    moy_rg_starting(start_over);
     moy_rg_main();
     return NULL;
 }

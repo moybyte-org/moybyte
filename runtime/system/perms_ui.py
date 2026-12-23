@@ -6,9 +6,12 @@ its names `None`, and a cart that requires it is refused with a message
 naming it. An app installed with every permission keeps the ones left on.
 
 A compiled cart carrying a native module for a console that does not confine
-it (`app_perms.native_choice`) gets one more switch, off until the user turns
-it on: `app_perms.NATIVE_LINE`, consent to `full_access` (`Consent.opt`),
-from which the cart runs its native module rather than its wasm one.
+it (`app_perms.native_switch`) gets one more switch, which names the cart and
+shows what a launch does (`app_perms.native_on`): on where Moybyte signed the
+cart's modules (`SIGNED_NOTE`), and elsewhere off until the user turns it on
+(`NATIVE_NOTE`), consent to `full_access` (`Consent.opt`), from which the cart
+runs its native module rather than its wasm one. A signed cart's switch
+consents to nothing (`Consent.turn`): it runs on its signature.
 
 A shipped app the shell runs as its own layer (Files, Paint, Appearance) holds
 no grant to narrow and is not listed. The page is a `uitree` build that
@@ -23,9 +26,11 @@ import app_perms as _perms
 
 TITLE = "App permissions"
 EMPTY = "No app on this console asks for more than a game does."
-NATIVE = "native"             # the native-module switch's permission in a row
+NATIVE = "native"             # the native-module switch's permission in a row, by consent
+SIGNED = "signed"             # ...and by Moybyte's signature
 
-s = ui.state(grants=ui.model(key="id", id="", app="", aid="", perm="", line="", on=False, asked=""))
+s = ui.state(grants=ui.model(key="id", id="", app="", aid="", perm="", line="", note="",
+                          on=False, asked=""))
 
 
 
@@ -41,13 +46,17 @@ def opened():
         aid = _perms.app_id(cart)
         lines = [(p, _perms.line(p)) for p in _perms.asked(_perms.perms_of(cart), _perms.tiers_of(cart))]
         asked = ""
-        if _perms.native_choice(cart):
-            lines.append((NATIVE, _perms.NATIVE_LINE))
+        if _perms.native_switch(cart):
+            signed = _perms.signed_native(cart)
+            lines.append((SIGNED if signed else NATIVE,
+                          _perms.NATIVE_LINE % (cart.get("title") or "?")))
             asked = " ".join(cart.get("permissions") or ())
         for perm, line in lines:
-            on = (_perms.native_opted(consent.get(aid)) if perm == NATIVE else consent.is_on(aid, perm))
+            on = (_perms.native_on(cart, consent.get(aid)) if perm in (NATIVE, SIGNED)
+                  else consent.is_on(aid, perm))
+            note = {NATIVE: _perms.NATIVE_NOTE, SIGNED: _perms.SIGNED_NOTE}.get(perm, "")
             rows.append({"id": aid + " " + perm, "app": cart.get("title") or "?", "aid": aid,
-                         "perm": perm, "line": line, "on": on, "asked": asked})
+                         "perm": perm, "line": line, "note": note, "on": on, "asked": asked})
     s.grants = rows
 
 
@@ -55,8 +64,12 @@ def turn(row):
     consent = uitree_app.env().install.consent()
     if row.perm == NATIVE:
         consent.opt(row.aid, "full_access", row.on, row.asked.split())
+    elif row.perm == SIGNED:
+        consent.turn(row.aid, "full_access", row.on)
     else:
         consent.turn(row.aid, row.perm, row.on)
+    if row.perm in (NATIVE, SIGNED, "full_access"):
+        opened()                    # a manifest's own full_access row reads the same record
 
 
 ui.hook("opened", opened)
@@ -68,6 +81,7 @@ def build():
         ui.empty(TITLE, icon="check", lines=[EMPTY], shown="!grants")
         with ui.rows("grants", group="{.app}"):
             ui.toggle("{.line}", ".on", on="turn", hint="{.on?Turn off:Turn on}")
+            ui.label("{.note}", tone="dim", face="caption", wrap="word", lines=2, shown=".note")
 
 
 class PermsPage:

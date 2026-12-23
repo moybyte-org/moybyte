@@ -174,11 +174,14 @@ class Home:
 
     # -- the resume record (docs/history/kernel_cartpath_2026-10.md 5.4) --------------
 
-    def resume_record(self, run=None):
+    def resume_record(self, run=None, main=False, back=None):
         """The launcher's place as the resume record's text: the selection,
         the shelf's scroll, the search and the selected cart's folder (the
         selection is found by it again, in case the shelf moved), the folder
-        of the cart `run` the VM stops for (Pace.reopen_failed), the paths
+        of the cart `run` the VM stops for (Pace.reopen_failed), with `main`
+        that its run is a module's that ends at the cart's own main
+        (Pace.reopen_main) or `back`, the app whose file it opens and that
+        app's place (Pace.reopen_caller), the paths
         of the Python services running, which the console after the stop
         starts again (scheduler.pause), and the services on tasks of their
         own, which run on through it and that console takes back
@@ -191,12 +194,19 @@ class Home:
                "search": ws.search_query, "path": sel.get("path"), "run": run,
                "svc": _scheduler.SCHED.running_paths(),
                "keep": _scheduler.SCHED.kept_rows()}
+        if main:
+            rec["main"] = 1
+        elif back:
+            rec["back"] = back
         return _with_cron(rec, json)
 
     def resume_launcher(self, text):
         """Land the launcher where the resume record left it, and open the
         cart the VM was stopped for on its panel when its run failed
-        (Pace.reopen_failed). A record that will not read changes nothing."""
+        (Pace.reopen_failed), its own main where the run was a module's
+        that ends there (Pace.reopen_main), or the app whose file the run
+        opened (Pace.reopen_caller). A record that will not read changes
+        nothing."""
         ws = self.ws
         import json
         try:
@@ -225,7 +235,13 @@ class Home:
         except (ValueError, TypeError, AttributeError) as exc:
             print("Moybyte resume: %s" % exc)
             return
-        ws.run.player.pace.reopen_failed(rec.get("run"))
+        pace = ws.run.player.pace
+        if pace.reopen_failed(rec.get("run")):
+            return
+        if rec.get("main"):
+            pace.reopen_main(rec.get("run"))
+        elif rec.get("back"):
+            pace.reopen_caller(rec.get("back"))
 
     # -- the desk (the windowed tier's DESKTOP mode, and the way to console) --
 
@@ -580,7 +596,7 @@ class Home:
                 ws.run.fat_cart = None
             ws.run.project = Project(ws)
         ws.run.player.cart_error = None
-        ws.pause.dismiss()                 # ...and the stop card it left up
+        ws.pause.dismiss()                 # ...and the card of a run kept (`keep`)
         ws.ach_ui._konami_pos = 0          # fresh Konami run on the home desktop (#21)
         ws.ach_ui._clock_taps = 0
 

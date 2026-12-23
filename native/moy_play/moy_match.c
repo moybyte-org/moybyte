@@ -158,6 +158,7 @@ int moy_lockstep_begin(moy_match_t *m, int index, uint32_t seed, uint8_t session
     s->frame_seed = seed;
     s->hist = MOY_LOCKSTEP_HASH0;
     s->world_f = -1;
+    s->told_f = -1;
     s->ck_last = -1;
     s->peer_ck_f = -1;
     s->peer_ck_cmp = -1;
@@ -358,6 +359,16 @@ void moy_lockstep_world(moy_match_t *m, int32_t frame, uint32_t digest) {
     }
 }
 
+bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest) {
+    moy_lockstep_t *s = &m->s;
+    if (!s->live || ticks <= 0 || ticks > s->frame) {
+        return false;
+    }
+    s->told_f = ticks;
+    s->told_d = digest;
+    return true;
+}
+
 // One checkpoint against another: the first disagreement is the match's
 // desync, said once.
 static void compare(moy_match_t *m, int32_t f, uint32_t in_a, uint32_t w_a, uint32_t in_b,
@@ -399,7 +410,7 @@ static void checkpoint(moy_match_t *m) {
     unsigned i = (unsigned)(f / MOY_MATCH_CHECK_EVERY) % MOY_MATCH_CHECKS;
     s->ck_f[i] = f;
     s->ck_in[i] = s->hist;
-    s->ck_w[i] = s->world_f == f ? s->world_d : 0u;
+    s->ck_w[i] = s->told_f == f - MOY_MATCH_TOLD_LAG ? s->told_d : s->world_f == f ? s->world_d : 0u;
     s->ck_last = f;
     check_peer(m);
 }
@@ -805,7 +816,7 @@ void moy_match_end(moy_match_t *m) {
 }
 
 void moy_match_stop(moy_match_t *m) {
-    moy_match_lobby_leave(m);
+    moy_match_lobby_leave(m, MOY_LEAVE_PLAIN);
     moy_match_end(m);
     moy_match_beam_end(m);
     memset(m->peers, 0, sizeof(m->peers));
@@ -1057,8 +1068,8 @@ static void send_roster(moy_match_t *m) {
         return;
     }
     // [.., count, flags, guest mac (6), name length, name, file length,
-    // file, file size (4), file hash (FILE_HASH)]
-    uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH];
+    // file, file size (4), file hash (FILE_HASH), its module's number (4)]
+    uint8_t r[16 + 23 + 1 + MOY_MATCH_FILE + 4 + MOY_MATCH_FILE_HASH + 4];
     _Static_assert(sizeof(r) <= MOY_MATCH_FRAME, "a ROSTER is one frame");
     r[0] = MOY_MATCH_PROTO;
     r[1] = MOY_MATCH_T_LOBBY;
@@ -1087,6 +1098,8 @@ static void send_roster(moy_match_t *m) {
     at += 4;
     memcpy(r + at, m->lobby.file_hash, MOY_MATCH_FILE_HASH);
     at += MOY_MATCH_FILE_HASH;
+    put32(r + at, m->lobby.file_module);
+    at += 4;
     broadcast(m, r, at);
 }
 
@@ -1115,9 +1128,9 @@ static void send_lobby_ready(moy_match_t *m) {
 }
 
 // What leaving the lobby says (moy_match_lobby_leave): a host's CLOSE, a
-// guest's LEAVE while its host has not closed, into p[13]; its length, 0
-// with nothing to say.
-static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[13]) {
+// guest's LEAVE while its host has not closed, `why` a MOY_LEAVE_*, into
+// p[14]; its length, 0 with nothing to say.
+static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[14], uint8_t why) {
     if (m->lobby.role != MOY_LOBBY_HOST
             && (m->lobby.role != MOY_LOBBY_GUEST || m->lobby.closed)) {
         return 0;
@@ -1131,12 +1144,16 @@ static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[13]) {
     }
     p[2] = MOY_LOBBY_LEAVE;
     memcpy(p + 7, m->lobby.host_mac, 6);
-    return 13;
+    if (why == MOY_LEAVE_PLAIN) {
+        return 13;
+    }
+    p[13] = why;
+    return 14;
 }
 
-static void send_lobby_leave(moy_match_t *m) {
-    uint8_t p[13];
-    size_t n = lobby_leave_frame(m, p);
+static void send_lobby_leave(moy_match_t *m, uint8_t why) {
+    uint8_t p[14];
+    size_t n = lobby_leave_frame(m, p, why);
     for (int i = 0; n > 0 && i < MOY_MATCH_BYE_SENDS; i++) {
         broadcast(m, p, n);
     }
@@ -1157,8 +1174,8 @@ static size_t goodbye_put(uint8_t *out, size_t cap, size_t at, const uint8_t *f,
 }
 
 size_t moy_match_goodbye(const moy_match_t *m, uint8_t *out, size_t cap) {
-    uint8_t f[13];
-    size_t at = goodbye_put(out, cap, 0, f, lobby_leave_frame(m, f), MOY_MATCH_BYE_SENDS);
+    uint8_t f[14];
+    size_t at = goodbye_put(out, cap, 0, f, lobby_leave_frame(m, f, MOY_LEAVE_PLAIN), MOY_MATCH_BYE_SENDS);
     return goodbye_put(out, cap, at, f, bye_frame(m, f), MOY_MATCH_BYE_SENDS);
 }
 
@@ -1252,13 +1269,15 @@ void moy_match_lobby_ready(moy_match_t *m, bool ready) {
     }
 }
 
-void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash) {
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash,
+                          uint32_t module) {
     if (m->lobby.role != MOY_LOBBY_HOST) {
         return;
     }
     size_t fl = file != NULL ? strlen(file) : 0u;
     copy_str(m->lobby.file, sizeof(m->lobby.file), file, fl > MOY_MATCH_FILE ? MOY_MATCH_FILE : fl);
     m->lobby.file_size = fl ? size : 0u;
+    m->lobby.file_module = fl ? module : 0u;
     memset(m->lobby.file_hash, 0, MOY_MATCH_FILE_HASH);
     if (fl && hash != NULL) {
         memcpy(m->lobby.file_hash, hash, MOY_MATCH_FILE_HASH);
@@ -1356,8 +1375,8 @@ void moy_match_lobby_back(moy_match_t *m) {
     }
 }
 
-void moy_match_lobby_leave(moy_match_t *m) {
-    send_lobby_leave(m);
+void moy_match_lobby_leave(moy_match_t *m, uint8_t why) {
+    send_lobby_leave(m, why);
     if (m->s.live) {
         moy_match_end(m);
     }
@@ -1825,6 +1844,7 @@ static void roster_file(moy_match_t *m, const uint8_t *msg, size_t n) {
     if (at >= n || at + 1u + fl + 4u + MOY_MATCH_FILE_HASH > n || fl > MOY_MATCH_FILE) {
         m->lobby.file[0] = 0;
         m->lobby.file_size = 0;
+        m->lobby.file_module = 0;
         memset(m->lobby.file_hash, 0, MOY_MATCH_FILE_HASH);
         return;
     }
@@ -1833,6 +1853,8 @@ static void roster_file(moy_match_t *m, const uint8_t *msg, size_t n) {
     at += fl;
     m->lobby.file_size = get32(msg + at);
     memcpy(m->lobby.file_hash, msg + at + 4, MOY_MATCH_FILE_HASH);
+    at += 4u + MOY_MATCH_FILE_HASH;
+    m->lobby.file_module = at + 4u <= n ? get32(msg + at) : 0u;
 }
 
 static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n,
@@ -1887,13 +1909,22 @@ static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
             m->lobby.heard_at = now;
             send_roster(m);
             return;
-        case MOY_LOBBY_LEAVE:
+        case MOY_LOBBY_LEAVE: {
+            // A guest reads the module's number in the first ROSTER it hears,
+            // which may be before its JOIN is heard here.
+            bool module = n >= 14 && msg[13] == MOY_LEAVE_MODULE;
+            bool guest = m->lobby.has_guest && memcmp(mac, m->lobby.guest_mac, 6) == 0;
             if (m->lobby.role != MOY_LOBBY_HOST || !for_us(m, msg, n, 7)
-                    || !m->lobby.has_guest || memcmp(mac, m->lobby.guest_mac, 6) != 0) {
+                    || (!guest && (m->lobby.has_guest || !module))) {
                 return;
             }
-            snprintf(m->lobby.note, sizeof(m->lobby.note), "%s left",
-                     m->lobby.guest_name[0] ? m->lobby.guest_name : "Guest");
+            if (module) {
+                snprintf(m->lobby.note, sizeof(m->lobby.note),
+                         "Both consoles need the same version of %s", m->cart);
+            } else {
+                snprintf(m->lobby.note, sizeof(m->lobby.note), "%s left",
+                         m->lobby.guest_name[0] ? m->lobby.guest_name : "Guest");
+            }
             m->lobby.has_guest = false;
             m->lobby.guest_ready = false;
             memset(m->lobby.guest_mac, 0, 6);
@@ -1901,6 +1932,7 @@ static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
             send_roster(m);
             beacon(m);
             return;
+        }
         case MOY_LOBBY_CLOSE:
             if (m->lobby.role != MOY_LOBBY_GUEST || memcmp(mac, m->lobby.host_mac, 6) != 0) {
                 return;
@@ -2015,7 +2047,8 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
     if (m->follow_ch != 0 && memcmp(mac, m->follow_mac, 6) == 0) {
         m->follow_at = now;             // any frame of a pinned peer says it is still there
     }
-    if (msg[0] == MOY_MATCH_PROTO_OLD && msg[1] == MOY_MATCH_T_BEACON && n <= MOY_MATCH_FRAME) {
+    if (msg[0] >= MOY_MATCH_PROTO_OLD && msg[0] < MOY_MATCH_PROTO
+            && msg[1] == MOY_MATCH_T_BEACON && n <= MOY_MATCH_FRAME) {
         on_beacon(m, mac, msg, n, now, has_rssi, rssi);
         return;
     }
@@ -2062,9 +2095,11 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
             // A BYE names its session (a sender older than that sends none).
             if (from_partner(m, mac) && (n < 3 || msg[2] == m->s.session)) {
                 char why[48];
+                uint8_t bye = n > 3 ? msg[3] : MOY_MATCH_BYE_LEFT;
                 snprintf(why, sizeof(why),
-                         n > 3 && msg[3] == MOY_MATCH_BYE_NO_START ? "%s couldn't start the game"
-                                                                   : "%s left the game",
+                         bye == MOY_MATCH_BYE_NO_START  ? "%s couldn't start the game"
+                         : bye == MOY_MATCH_BYE_STOPPED ? "%s's game stopped"
+                                                        : "%s left the game",
                          partner_name(m));
                 end_match_card(m, why);
             }

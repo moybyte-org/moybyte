@@ -1364,6 +1364,42 @@ def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
         assert painted == [1] and len(ppa.direct) == 2, "over the game: the whole buffer"
 
 
+def test_a_frames_second_game_leaves_the_first_on_the_glass():
+    """Two game windows: the compositor holds one marked game, so marking the
+    front's lands the one behind first and notes its rect beside it. Apart,
+    the frame stays quiet, the front direct. Over it, each lands under what
+    its window draws next, and the frame rotates whole."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        game(comp)
+        step(comp)
+        game(comp)
+        step(comp)                                     # converged: direct
+        order = []
+
+        def mark(name, ox, oy):
+            comp.mark_game(GAME, 320, 240, ox, oy, 1, lambda: order.append(name),
+                           lambda: True, True)
+
+        fulls = comp.rotate_stats()[0]
+        mark("back", 800, 50)
+        mark("front", 100, 50)
+        assert order == ["back"], "the one behind lands as the next is marked"
+        comp.flush()
+        assert order == ["back"] and len(ppa.direct) == 2, "the front stays direct"
+        assert (800, 50, 320, 240) in [r[4:8] for r in ppa.rotates if r[8] == 90]
+        assert comp.rotate_stats()[0] == fulls
+        comp.present_pending()
+        del order[:]
+        mark("back", 300, 100)                         # under the front's window
+        comp.disarm_scale_fold()
+        mark("front", 100, 50)
+        comp.disarm_scale_fold()
+        assert order == ["back", "front"], "each in turn, before its chrome"
+        comp.flush()
+        assert order == ["back", "front"] and comp.rotate_stats()[0] == fulls + 1
+
+
 def test_damage_is_clipped_and_an_empty_rect_is_nothing():
     with rotated() as (mod, comp, dsi, ppa, lit):
         step(comp)
@@ -1685,6 +1721,22 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
     assert flat._stamp_pending == (buf, 1280, 800, 900, -30, WIN, 512, 480,
                                    0, 30, 380, 450)
     assert verb(cv4, Layer(), 1280, 0) is False, "nothing of it on the glass"
+
+
+@pytest.mark.parametrize("rotated, freed", [(False, 1), (True, 0)])
+def test_a_runs_end_gives_the_copy_engine_back_where_the_desk_does_not_copy(rotated, freed):
+    """`moy_ppa.copy_release`: only a game's frames use the engine on a flat
+    P4; on a rotated one every desk frame's bands do."""
+    spec = importlib.util.spec_from_file_location("p4_canvas_under_test",
+                                                  DEVICE / "p4_canvas.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    calls = []
+    ppa = types.SimpleNamespace(copy_release=lambda: calls.append(1))
+    cv = types.SimpleNamespace(_ppa=ppa, _comp=types.SimpleNamespace(rotated=rotated),
+                               _view_crop=None, _snap_scratch=None, _view_scratch=None)
+    mod.P4SystemCanvas.release_fold(cv)
+    assert calls == [1] * freed
 
 
 def test_only_the_cpu_painted_destination_gets_the_cache_writeback():

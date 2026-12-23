@@ -95,6 +95,7 @@
       {"py": "ota_keys()", "hand": true},
       {"py": "ota_verify(payload, sig, keys=None)", "hand": true},
       {"py": "ota_verify_digest(digest, sig, keys=None)", "hand": true},
+      {"py": "ota_signed_tail(tail, keys=None)", "hand": true},
       {"py": "ota_judge(text, board, require_sig, keys=None)", "hand": true},
       {"py": "ota_canonical(manifest_text)", "hand": true},
       {"py": "ota_canonical_c6(manifest_text)", "hand": true},

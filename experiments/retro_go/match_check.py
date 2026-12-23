@@ -4,8 +4,12 @@ and beamed it, the host starts, and both play the module over a fake air,
 each kid on its own buttons, each frame of the wall clock a frame of play.
 Each update's emulator state (a build.py --state module's pmem cells,
 moy_rg_state.c) must agree between the two, update by update (README.md,
-Two consoles, one game); every frame each console's game presents is hashed
-too, and where those part while the states agree, a present was torn.
+Two consoles, one game), and what each module told its console of it
+(moybyte_match_digest) must be there at every checkpoint and agree, in a build
+with --state or none; every frame each console's game presents is hashed
+too, and where those part while the states agree, a present was torn. The
+match must leave both consoles' written files as it found them: it keeps no
+save.
 
     python3 experiments/retro_go/match_check.py ROM [--frames N] [--hz 30]
 
@@ -30,7 +34,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "runtime")
 
 NAMES = ("left", "right", "up", "down", "a", "b")
 SYSTEM = {".gb": "gb", ".gbc": "gbc", ".nes": "nes", ".sms": "sms", ".gg": "gg", ".pce": "pce",
-          ".gba": "gba", ".iso": "ps1"}
+          ".gba": "gba", ".iso": "ps1", ".md": "gen"}
 
 
 def console(tmp, i, air, clock, rom):
@@ -63,23 +67,37 @@ def console(tmp, i, air, clock, rom):
     return ws, path
 
 
+def written(tmp):
+    """Every file the two consoles' carts have written, {path: bytes}."""
+    out = {}
+    for d, _dirs, files in os.walk(tmp):
+        if os.sep + "apps" + os.sep in d + os.sep:
+            for f in files:
+                with open(os.path.join(d, f), "rb") as h:
+                    out[os.path.relpath(os.path.join(d, f), tmp)] = h.read()
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rom")
     ap.add_argument("--frames", type=int, default=600)
+    ap.add_argument("--still", action="store_true",
+                    help="press nothing, and print what each checkpoint compared")
     ap.add_argument("--hz", type=int, default=60, help="the loop's frame rate")
     args = ap.parse_args()
 
     import runtime.player as player_mod
     from runtime import players
     from tests.test_espnow_link import _Air, _Clock
+    from ws_helpers import own_calls
 
     air, clock = _Air(), _Clock()
     player_mod._ticks_ms = clock
     tmp = tempfile.mkdtemp(prefix="retro_match_")
     try:
-        (a, rom), (b, _) = (console(tmp, 0, air, clock, args.rom),
-                            console(tmp, 1, air, clock, None))
+        (a, rom), (b, _) = own_calls(lambda: (console(tmp, 0, air, clock, args.rom),
+                                              console(tmp, 1, air, clock, None)))
         assert players.launch_cart(a, "Retro", rom), "the host's Retro did not open the ROM"
         a.link.lobby_host(a, "Retro", cart=a.cart)
         b.link.looking("Retro")
@@ -114,6 +132,7 @@ def main():
                                                  (joined, started, a.run.player.cart_error, b.run.player.cart_error))
         print("match formed; host plays %s, guest %s" % (
             a.cart.get("opened"), b.cart.get("opened")))
+        saves = written(tmp)            # the host's run alone, before the match, may have made one
         kids = random.Random(7)
         held = [set(), set()]
         from array import array
@@ -121,12 +140,13 @@ def main():
         seen = [0, 0]
         states = ({}, {})
         match = [None, None]            # a --state module's word: it took the run for a match's
+        told_at = set()
         cells = array("i", bytes(4 * 256))
         t0 = time.monotonic()
         for n in range(args.frames):
             clock.advance(step)
             for i, ws in enumerate((a, b)):
-                if kids.random() < 0.05:
+                if not args.still and kids.random() < 0.05:
                     held[i] = set(kids.sample(NAMES, kids.randint(0, 2)))
                 ws.input.begin_frame()
                 for name in NAMES:
@@ -134,6 +154,11 @@ def main():
                 ws.link._m.poll(clock())
                 ws.frame(step / 1000)
                 pl = ws.run.player
+                if args.still and i == 0 and pl.netplay is not None:
+                    s = pl.netplay._m._m.s
+                    if s.told_f > 0 and s.told_f not in told_at:
+                        told_at.add(s.told_f)
+                        print("told %d %08x %d" % (s.told_f, s.told_d, s.tick_hz))
                 if pl.cart_error is not None:
                     sys.exit("console %d: %s" % (i, pl.cart_error))
                 lua = pl.lua
@@ -153,6 +178,10 @@ def main():
             len(both), "parted at update %d (%d of them)" % (parted[0], len(parted))
             if parted else "the same" if both else "none: not a --state build"))
         nps = [ws.run.player.netplay for ws in (a, b)]
+        told = [list(np._m._m.s.ck_w) for np in nps]
+        said = all(all(w) for w in told) and all(np.checks > 0 and np.desync < 0 for np in nps)
+        print("told: %s" % ("%s checkpoints compared, the same" % [np.checks for np in nps] if said else
+                            "NOT WELL: %s, parted at %s" % (told, [np.desync for np in nps])))
         k = min(len(shown[0]), len(shown[1]))
         first = next((j for j in range(k) if shown[0][j] != shown[1][j]), None)
         bad = sum(1 for j in range(k) if shown[0][j] != shown[1][j])
@@ -167,7 +196,12 @@ def main():
             print("NOT A MATCH to the module: host %r, guest %r" % tuple(match))
         for ws in (a, b):
             ws.spine.exit()
-        sys.exit(0 if not parted and both and match == [1, 1] else 1)
+        # A match reads no save and writes none (README.md, Saves).
+        wrote = written(tmp) != saves
+        print("saves: %s" % ("THE MATCH WROTE ONE: %s, before it %s" % (
+            sorted(written(tmp)), sorted(saves)) if wrote
+            else "%d from before the match, as they were" % len(saves)))
+        sys.exit(0 if said and not parted and (not both or match == [1, 1]) and not wrote else 1)
     finally:
         import moy_log
         for e in moy_log.read(0, 64):

@@ -143,6 +143,38 @@ int moy_os_live_threads(const moy_os_proc_t *p) {
     return n;
 }
 
+// THE VM OVER A GAME'S LANES. A game's threads besides its first run at the
+// VM's priority on whichever core is free (moy_os_caps_t), so on the VM's core
+// one that is busy takes turns with it, and a VM that blocked waits for its
+// next turn: up to a tick, 10 ms, for each of a frame's waits. On a P4 the VM
+// is one above them while a game is live, from before the game's first thread
+// until proc_end has ended the last, on the VM's task as the start was: every
+// end of a game goes through it (its own, a fault, a stop, a start that
+// failed). The lanes keep what the VM
+// leaves, both cores of it.
+#if defined(MOY_ON_BOARD) && CONFIG_IDF_TARGET_ESP32P4
+static TaskHandle_t g_over;             // the VM's task, raised
+static uint32_t g_over_n;               // the games it is raised for
+
+static void vm_over(moy_os_proc_t *p, bool on) {
+    if (p->over == on) {
+        return;
+    }
+    p->over = on;
+    if (on && g_over_n++ == 0) {
+        g_over = xTaskGetCurrentTaskHandle();
+        vTaskPrioritySet(g_over, MOY_VM_PRIO + 1);
+    } else if (!on && --g_over_n == 0 && g_over == xTaskGetCurrentTaskHandle()) {
+        vTaskPrioritySet(g_over, MOY_VM_PRIO);
+    }
+}
+#else
+static void vm_over(moy_os_proc_t *p, bool on) {
+    (void)p;
+    (void)on;
+}
+#endif
+
 // Every thread of `p` ended (a board deletes one in the module's own code
 // where it stands), every registration swept, the module unloaded and the
 // record freed. False when a thread would not end (a host): the record is
@@ -198,6 +230,7 @@ static bool proc_end(moy_os_proc_t *p) {
         if (moy_now_us() >= end) {
             moy_os_g_stats.leaked++;
             moy_os_log_line(p, MOY_LOG_ERR, "a native thread would not end; its process is left running");
+            vm_over(p, false);
             return false;
         }
         // A thread in a row leaves at its end; one serving the session gets its
@@ -212,6 +245,7 @@ static bool proc_end(moy_os_proc_t *p) {
         }
         moy_os_sem_take(&p->stopped, MOY_OS_SLICE_US);
     }
+    vm_over(p, false);
     moy_evq_unwait(p->pid);             // one may have waited again on its way out
     moy_os_lock();
     for (uint32_t k = 0; k < MOY_OS_THREADS; k++) {
@@ -504,6 +538,7 @@ static moy_os_proc_t *loop_start(const moy_os_module_t *m, const moy_os_caps_t *
     p->thr[0].p = p;
     p->thr[0].gen = 1;
     p->started_us = moy_now_us();
+    vm_over(p, p->game);
     if (moy_os_thr_spawn(&p->thr[0]) != 0) {
         snprintf(err, errlen, "no task for it");
         proc_end(p);
@@ -543,12 +578,10 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
         }
     }
 #ifdef MOY_ON_BOARD
-    // A game's lanes (moy_os_caps_t): no core, the VM's priority (this is
-    // the VM's task).
+    // A game's lanes (moy_os_caps_t): no core, the VM's own priority.
     if (caps == NULL && portNUM_PROCESSORS > 1) {
-        int vm = (int)uxTaskPriorityGet(NULL);
         c.lane_core = -1;
-        c.lane_prio = vm;
+        c.lane_prio = MOY_VM_PRIO;
     }
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S3)

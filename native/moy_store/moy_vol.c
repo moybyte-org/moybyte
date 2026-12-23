@@ -115,6 +115,43 @@ static void give(void) {
 
 #pragma weak moy_store_on_vm
 
+// -- the writer's task (moy_vol.h) ------------------------------------------------
+
+#pragma weak moy_kvfs_writes_here
+int moy_vmq_hop_for(uint32_t pid, void (*fn)(void *), void *arg, uint32_t ms, const int *quit);
+#pragma weak moy_vmq_hop_for
+
+#if !defined(MOY_ON_BOARD) && defined(MOY_THREADS)
+static uintptr_t s_host_vm;
+
+void moy_vol_host_vm(int on) {
+    s_host_vm = on ? moy_store_me() : 0u;
+}
+#define BARRED() (s_host_vm != 0u && s_host_vm != moy_store_me())
+#else
+#define BARRED() 0
+#endif
+
+int moy_vol_writes_here(const char *path) {
+    moy_vol_t v;
+    const char *rest;
+    if (BARRED()) {
+        return 0;
+    }
+    return moy_kvfs_writes_here == NULL || moy_kvfs_writes_here()
+           || moy_vol_at(path, &v, &rest) != 0
+           || (v.kind != MOY_VOL_KIND_LFS2 && v.kind != MOY_VOL_KIND_VM);
+}
+
+int moy_vol_write_on(const char *path, void (*fn)(void *), void *arg, uint32_t ms,
+                     const int *quit) {
+    if (moy_vmq_hop_for == NULL || moy_vol_writes_here(path)) {
+        fn(arg);
+        return 0;
+    }
+    return moy_vmq_hop_for(0u, fn, arg, ms, quit) == 0 ? 0 : MOY_EBUSY;
+}
+
 // The VM's task goes first: while it waits, another task does not take the
 // lock it let go, so the VM waits for one op at most, never for a task that
 // takes the lock again and again (a mutex hands it to whoever asks next).
@@ -701,13 +738,14 @@ enum { GATE_BUS = 1, GATE_LOCK = 2 };
 // The lock holder's bus gates (under the lock).
 static int s_bus;
 
-void moy_store_yield(void) {
-    if (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) == 0u
-        && __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) == 0u) {
-        return;
-    }
+// The caller's holds let go and taken back at the same depth: once a waiter
+// has had the lock, or with `rest` a tick later at least.
+static void let_go(int rest) {
     int depth = moy_store_lock_depth();
     if (depth <= 0) {
+        if (rest) {
+            nap();
+        }
         return;
     }
     uintptr_t me = moy_store_me();
@@ -725,6 +763,9 @@ void moy_store_yield(void) {
     moy_store_unlock_to(0);
     // A mutex hands the lock to whoever asks next, this task included: it
     // waits until a waiter has taken it, or none waits any more.
+    if (rest) {
+        nap();
+    }
     while (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) != 0u
            && __atomic_load_n(&s_takes, __ATOMIC_ACQUIRE) == took) {
         nap();
@@ -736,6 +777,17 @@ void moy_store_yield(void) {
         gate(1);
     }
     s_bus = bus;
+}
+
+void moy_store_yield(void) {
+    if (__atomic_load_n(&s_waiting, __ATOMIC_ACQUIRE) != 0u
+        || __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) != 0u) {
+        let_go(0);
+    }
+}
+
+void moy_store_rest(void) {
+    let_go(1);
 }
 
 int moy_vol_gate_enter(const char *path) {
@@ -1212,6 +1264,9 @@ static int vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
 // -- every call under the store's lock ------------------------------------------
 
 int moy_vol_open(const moy_vol_t *v, const char *path, int mode, moy_vol_file_t **out) {
+    if (BARRED() && (mode & ~MOY_VOL_HELD) != MOY_VOL_READ) {
+        return MOY_EIO;
+    }
     moy_store_lock();
     int rc = vol_open(v, path, mode, out);
     moy_store_unlock();
@@ -1304,14 +1359,14 @@ int moy_vol_scan(const moy_vol_t *v, const char *dir, moy_vol_scan_fn fn, void *
 
 int moy_vol_mkdir(const moy_vol_t *v, const char *path) {
     moy_store_lock();
-    int rc = vol_mkdir(v, path);
+    int rc = BARRED() ? MOY_EIO : vol_mkdir(v, path);
     moy_store_unlock();
     return changed(rc);
 }
 
 int moy_vol_remove(const moy_vol_t *v, const char *path) {
     moy_store_lock();
-    int rc = vol_remove(v, path);
+    int rc = BARRED() ? MOY_EIO : vol_remove(v, path);
     moy_store_unlock();
     return changed(rc);
 }
@@ -1352,14 +1407,14 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
 
 int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     moy_store_lock();
-    int rc = vol_rename(v, src, dst);
+    int rc = BARRED() ? MOY_EIO : vol_rename(v, src, dst);
     moy_store_unlock();
     return changed(rc);
 }
 
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
     moy_store_lock();
-    int rc = vol_replace(v, src, dst);
+    int rc = BARRED() ? MOY_EIO : vol_replace(v, src, dst);
     moy_store_unlock();
     return changed(rc);
 }

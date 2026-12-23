@@ -22,6 +22,9 @@
 #include "libretro.h"
 #include "moybyte/cart.h"
 #include "moy_rg.h"
+#include "moy_wait.h"
+
+size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip's bytes, 0 unknown
 
 #define GW 240
 #define GH 160
@@ -31,7 +34,6 @@
 #define TOP ((H - SH) / 2)
 #define SND_RATE 22050
 #define SND_RING 8192
-#define RATE 60
 #define BATCH_MAX 4
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
@@ -57,34 +59,59 @@ static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_
 #define CODE_BYTES ((size_t)1024 * (GPSP_RV32_ROM_CACHE_KIB + GPSP_RV32_RAM_CACHE_KIB))
 #define CHUNK ((size_t)1024 * GPSP_RV32_CODE_CHUNK_KIB)
 #define CHUNKS (CODE_BYTES / CHUNK)
+#define CODE_ALIGN ((size_t)64)         // what the core asks a chunk aligned to
 
-static uint8_t *g_code;                 // the mapping, CODE_BYTES from a CHUNK boundary
-static void *g_code_map;
-static size_t g_code_len;
+// The code is one mapping where the console has such a piece free, else the
+// largest pieces there are, no smaller than a PART: the core's chunks may lie
+// anywhere (rv32_code_arena.h). A piece is kept once it is had, since the
+// console keeps what a running game unmaps (native/moy_elf/moy_os.c's u_free).
+#define PARTS 4
+#define PART (CODE_BYTES / PARTS)
+
+static uint8_t *g_part[PARTS];          // each part's code, CODE_ALIGN-aligned
+static void *g_map[PARTS];              // the mapping it starts, NULL for one within another's
+static size_t g_map_n[PARTS];
+static size_t g_parts;                  // the parts mapped
 static uint8_t g_used[CHUNKS];
 
-static void *exec_alloc(size_t alignment, size_t size) {
-    if (size != CHUNK || alignment > CHUNK) {
-        return NULL;
-    }
-    if (g_code == NULL) {
-        // A mapping is 128-aligned; the core asks a chunk's start aligned
-        // to its own alignment, which the chunk's size is a multiple of.
-        g_code_len = CODE_BYTES + alignment;
-        g_code_map = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (g_code_map == MAP_FAILED) {
-            g_code_map = NULL;
-            fprintf(stderr, "gba: no %u KB for the JIT's code: interpreting\n",
-                    (unsigned)(g_code_len / 1024));
-            return NULL;
+static uint8_t *chunk_at(size_t i) {
+    return g_part[i * CHUNK / PART] + i * CHUNK % PART;
+}
+
+// Mapped before the core takes its ROM's blocks (start), which it asks for
+// until there is no more: the interpreter that would stand in for the JIT is
+// no speed to play at.
+static int code_map(void) {
+    for (size_t n = PARTS; g_parts < PARTS;) {
+        size_t len = n * PART + CODE_ALIGN;
+        void *m = n <= PARTS - g_parts
+            ? mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
+        if (m != MAP_FAILED) {
+            g_map[g_parts] = m;
+            g_map_n[g_parts] = len;
+            uint8_t *at = (uint8_t *)(((uintptr_t)m + CODE_ALIGN - 1) & ~(uintptr_t)(CODE_ALIGN - 1));
+            for (size_t i = 0; i < n; i++) {
+                g_part[g_parts++] = at + i * PART;
+            }
+        } else if (n > 1) {
+            n /= 2;
+        } else {
+            moy_rg_room_short(len);
+            fprintf(stderr, "gba: no memory for the JIT's code: interpreting\n");
+            return 0;
         }
-        g_code = (uint8_t *)(((uintptr_t)g_code_map + alignment - 1) & ~(uintptr_t)(alignment - 1));
+    }
+    return 1;
+}
+
+static void *exec_alloc(size_t alignment, size_t size) {
+    if (size != CHUNK || alignment > CODE_ALIGN || !code_map()) {
+        return NULL;
     }
     for (size_t i = 0; i < CHUNKS; i++) {
         if (!g_used[i]) {
             g_used[i] = 1;
-            return g_code + i * CHUNK;
+            return chunk_at(i);
         }
     }
     return NULL;
@@ -93,15 +120,17 @@ static void *exec_alloc(size_t alignment, size_t size) {
 static void exec_free(void *code) {
     size_t left = 0;
     for (size_t i = 0; i < CHUNKS; i++) {
-        if (g_code + i * CHUNK == (uint8_t *)code) {
+        if (g_parts == PARTS && chunk_at(i) == (uint8_t *)code) {
             g_used[i] = 0;
         }
         left += g_used[i];
     }
-    if (left == 0 && g_code_map != NULL) {
-        munmap(g_code_map, g_code_len);
-        g_code_map = NULL;
-        g_code = NULL;
+    for (size_t k = 0; left == 0 && k < PARTS; k++) {
+        if (g_map[k] != NULL) {
+            munmap(g_map[k], g_map_n[k]);
+            g_map[k] = NULL;
+        }
+        g_parts = 0;
     }
 }
 
@@ -260,8 +289,10 @@ static void lines_settle(void) {
     claim_unlock();
 }
 
-// A wake the thread misses (it saw no line as the emulator saw it awake) is
-// the next line's, and a wake too many is one turn of this loop.
+// A wake is given once for each time the thread says it sleeps, and always
+// taken, so the mutex is never unlocked twice (which ends a host's program).
+// One missed (the thread saw no line as the emulator saw it awake) is the
+// next line's.
 static void *lines_thread(void *arg) {
     (void)arg;
     for (;;) {
@@ -270,8 +301,9 @@ static void *lines_thread(void *arg) {
             __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
         }
         __atomic_store_n(&g_asleep, 1, __ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0) {
-            pthread_mutex_lock(&g_wake);
+        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0 ||
+            !__atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
+            pthread_mutex_lock(&g_wake);        // asleep, or to take the wake that is on its way
         }
     }
     return NULL;
@@ -417,10 +449,18 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
 // ROM, up to its limit or until memory runs out: the limit is the ROM's own
 // size, and past ROM_MIB_MAX the rest is paged in from the file, so the
 // JIT's code and the console keep theirs.
+#define ROM_BLOCK (1024u * 1024u)
 #define ROM_MIB_MAX (ROM_BUFFER_SIZE < 8 ? ROM_BUFFER_SIZE : 8)
+extern uint32_t gamepak_buffer_count;   // gba_memory.c: the blocks it got
+
 static void rom_limit(void) {
     int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
     unsigned mib = size > 0 ? ((unsigned)size + 0xFFFFFu) >> 20 : 1u;
+    // What the console made room for (runtime/system/cart_modules.py's heap).
+    int kib = moy_rg_opened_kib();
+    if (kib >= 0 && kib * 1024ll < size) {
+        mib = kib >= 1024 ? (unsigned)kib / 1024u : 1u;
+    }
     gpsp_set_rom_buffer_limit(mib < ROM_MIB_MAX ? mib : ROM_MIB_MAX);
 }
 
@@ -454,7 +494,12 @@ int moy_rg_readable(const char *name) {
     return !moy_rg_match() || strcmp(name, g_rom) == 0;
 }
 
-void init(void) {
+uint32_t moy_rg_state(void) {
+    return moy_rg_ram(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM),
+                      retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
+}
+
+static void start(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.gba` where none (run_host.py).
     int32_t n = moy_list("open.", 5, 0, g_rom, sizeof(g_rom) - 1);
@@ -474,13 +519,26 @@ void init(void) {
         return;
     }
     rom_limit();
+#if defined(GPSP_RV32_JIT)
+    code_map();
+#endif
+    moy_rg_room_spare(ROM_BLOCK);
     retro_init();
+    if (gamepak_buffer_count == 0) {
+        moy_rg_room_short(ROM_BLOCK);
+        return;
+    }
     struct retro_game_info game = {g_rom, NULL, 0, NULL};
     g_ready = retro_load_game(&game);
     if (!g_ready) {
         fprintf(stderr, "gba: %s did not load\n", g_rom);
         return;
     }
+    // The cartridge's backup memory (moy_rg.h, THE SAVE), as libretro hands
+    // it: 128 KB, of which the core's backup type says how much is the save.
+    moy_rg_save_t save = {retro_get_memory_data(RETRO_MEMORY_SAVE_RAM),
+                          (uint32_t)retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), NULL, 0, NULL};
+    moy_rg_save_open(g_rom, &save);
     struct retro_system_av_info av;
     retro_get_system_av_info(&av);
     g_snd_rate = (uint32_t)av.timing.sample_rate;
@@ -489,49 +547,27 @@ void init(void) {
 #endif
 }
 
-#ifndef __wasm__
-// Waits `s` seconds: asleep for all but its end (a board's sleep ends on a
-// scheduler tick), then on the clock.
-static void wait_for(float s) {
-    struct timespec from, now;
-    clock_gettime(CLOCK_MONOTONIC, &from);
-    if (s > 0.003f) {
-        usleep((useconds_t)((s - 0.003f) * 1e6f));
+void init(void) {
+    if (!moy_rg_start(start)) {
+        g_ready = 0;
     }
-    do {
-        clock_gettime(CLOCK_MONOTONIC, &now);
-    } while ((float)(now.tv_sec - from.tv_sec) + (float)(now.tv_nsec - from.tv_nsec) * 1e-9f < s);
 }
-#endif
 
 void update(float dt) {
-    static float due;
+    moy_rg_update();
     if (!g_ready) {
         return;
     }
     read_pad();
-#ifdef MOY_RG_STATE
-    moy_rg_ram_state();
-#endif
-    due += dt * RATE;
-    int n = (int)due;
-#ifndef __wasm__
-    // An update that comes before a frame is due waits for the frame, and
-    // the wait is part of the next update's time: a console faster than the
-    // game shows each of its sixty pictures once, none of them twice in the
-    // place of the next.
-    if (n == 0) {
-        wait_for((1.0f - due) / RATE);
-        n = 1;
-    }
-#endif
-    n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (float)n;
+    moy_rg_stand();
+    int n = moy_rg_frames(dt, 60);
     for (int i = 0; i < n; i++) {
         if (g_behind != NULL) {
             g_behind(true, 50, i + 1 < n);
         }
         retro_run();
+        moy_rg_save_size((uint32_t)gpsp_backup_size());
+        moy_rg_save_frame();
     }
 #ifndef __wasm__
     if (g_frame != NULL && g_sized && g_pitch == GW * sizeof *g_frame) {
@@ -558,17 +594,25 @@ void update(float dt) {
 }
 
 void draw(void) {
+    if (moy_rg_room_draw()) {
+        return;
+    }
     if (!g_ready) {
         moy_cls(0);
         moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);
         return;
     }
 #ifndef __wasm__
-    if (g_own != NULL && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
+    // A save's notice is drawn over a frame of the canvas's size: nothing
+    // draws over one the console scales.
+    int said = moy_rg_save_said();
+    if (g_own != NULL && !said && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
         return;
     }
     if (g_own != NULL) {
-        g_sized = 0;                    // this console scales none: the CPU's from here
+        if (!said) {
+            g_sized = 0;                // this console scales none: the CPU's from here
+        }
         g_frame = g_own;
         g_pitch = GW * sizeof *g_own;
         scale();
@@ -576,4 +620,5 @@ void draw(void) {
     }
 #endif
     moy_blit565(g_screen);
+    moy_rg_save_draw();
 }

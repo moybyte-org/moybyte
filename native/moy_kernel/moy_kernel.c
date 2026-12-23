@@ -374,6 +374,12 @@ void moy_kernel_arm_pid(uint32_t pid) {
     moy_kstate_arm_pid(&moy_k_kst, pid);
 }
 
+int moy_kernel_armed(const char **id, uint32_t *pid) {
+    int role = moy_kstate_open_id(&moy_k_kst, id);
+    *pid = moy_kstate_open_pid(&moy_k_kst, role);
+    return role;
+}
+
 int moy_kernel_crash_limit(int n, int *count) {
     if (n >= 0 && n <= 32) {
         moy_k_kst.crash_limit = (uint8_t)n;
@@ -442,7 +448,7 @@ void nlr_jump_fail(void *val) {
 // The kernel's serial and its screens' scratch (moy_kernel_int.h)
 // ---------------------------------------------------------------------------
 
-static size_t moy_k_wire(const char *s, size_t n) {
+size_t moy_k_wire(const char *s, size_t n) {
     #if MICROPY_HW_ESP_USB_SERIAL_JTAG
     usb_serial_jtag_tx_strn(s, n);
     #endif

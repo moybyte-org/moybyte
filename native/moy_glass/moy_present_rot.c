@@ -199,6 +199,30 @@ void moy_rot_paint_game(moy_rot_t *r) {
     }
 }
 
+static moy_rect_t game_rect(const moy_rot_game_t *g) {
+    return (moy_rect_t){ (int16_t)g->ox, (int16_t)g->oy,
+                         (int16_t)((g->frame ? g->bw : g->sw) * g->scale),
+                         (int16_t)((g->frame ? g->bh : g->sh) * g->scale) };
+}
+
+void moy_rot_next_game(moy_rot_t *r, int sw, int sh, int ox, int oy, int scale) {
+    const moy_rot_game_t *m = &r->game;
+    if (!r->has_game || (m->sw == sw && m->sh == sh && m->ox == ox && m->oy == oy
+                         && m->scale == scale)) {
+        r->game_painted = false;
+        return;
+    }
+    moy_rot_paint_game(r);
+    moy_rect_t g = game_rect(&r->game);
+    if (r->nbeside < MOY_ROT_BESIDE) {
+        moy_rot_note_beside(r, g.x, g.y, g.w, g.h);
+    } else {
+        moy_rot_note_damage(r, g.x, g.y, g.w, g.h);     // with rects beside: a full rotate
+    }
+    r->has_game = false;
+    r->game_painted = false;
+}
+
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h) {
     moy_rect_t d;
     if (!clip_rect(r, x, y, w, h, &d)) {
@@ -505,10 +529,7 @@ void moy_rot_flush(moy_rot_t *r) {
     moy_rect_t grect = { 0, 0, 0, 0 };
     const moy_rot_game_t *g = &r->game;
     if (game) {
-        grect.x = (int16_t)g->ox;
-        grect.y = (int16_t)g->oy;
-        grect.w = (int16_t)((g->frame ? g->bw : g->sw) * g->scale);
-        grect.h = (int16_t)((g->frame ? g->bh : g->sh) * g->scale);
+        grect = game_rect(g);
         bool clear = true;
         for (int i = 0; i < nbeside; i++) {
             clear = clear && !meets(&r->beside[i], &grect);

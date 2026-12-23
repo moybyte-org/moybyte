@@ -5,7 +5,7 @@
   {"js": "(function(){try{var R=255,G=119,B=168,r=R>>3,g=G>>2,b=B>>3;R=(r<<3)|(r>>2);G=(g<<2)|(g>>4);B=(b<<3)|(b>>2);var d=cx.getImageData(0,0,cv.width,cv.height).data,n=0;for(var i=0;i<d.length;i+=4){if(d[i]===R&&d[i+1]===G&&d[i+2]===B)n++;}return 'pink '+n;}catch(e){return 'pink ?'+e;}})()"},
   {"file": "$MOY_DROP", "as": "__drop"},
   {"note": "the same message the real drop handler posts -- real bytes, real worker"},
-  {"js": "WORKER.postMessage({t:'import',name:window.__dropName,buf:window.__drop},[window.__drop]),window.__dropName"},
+  {"js": "WORKER.postMessage({t:'import',name:window.__dropName,file:new File([window.__drop],window.__dropName)}),window.__dropName"},
   {"wait": 6000},
   {"js": "window.__moyImported || 'nothing imported'"},
   {"js": "window.__moyReport || 'no report'"},

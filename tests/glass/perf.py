@@ -48,6 +48,8 @@ import fcntl
 import os
 import time
 
+import pytest
+
 import glass
 import perf_drift
 import perf_pass
@@ -279,6 +281,16 @@ def radio_text():
     the SSH server's two parked tasks, lwIP's blocks)."""
     rec = record()
     return perf_pass.radio_text(rec, perf_pass.previous(perf_pass.history(glass.BOARD), rec))
+
+
+def skip_absent(st, condition, entries):
+    """Skip the test of a bench this checkout holds none of the `entries` of,
+    with what each lacks (`st`'s condition, perf_pass.py): it measured
+    nothing, which is no pass."""
+    absent = st.conditions.get(condition) or ()
+    if len(absent) >= entries:
+        why = sorted(set(absent.values())) if isinstance(absent, dict) else absent
+        pytest.skip("measured nothing, %s: %s" % (condition, "; ".join(why)))
 
 
 def worse_text(worse):

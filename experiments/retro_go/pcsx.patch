@@ -1,11 +1,28 @@
 pcsx-esp32 in a module (port/ps1.c). Its RV32 recompiler on an ESP32-P4
-before v3: the seven Zba and Zbb instructions it generates in base ones,
-since that chip has neither, and a switch (RV32REC_NO_PIE) for its GTE
-routines without the vector unit, which U-mode does not have. Its
-publications held until the next entry of generated code, since a module's
-code there is writable or executable and each change between the two is a
-trap. And its picture's buffer at RGB565's size (VOUT_RGB565), all
-port/ps1.c takes.
+before v3: the seven Zba and Zbb instructions it generates in base ones
+(RV32REC_NO_ZB), since that chip has neither, and a switch (RV32REC_NO_PIE)
+for its GTE routines without the vector unit, which U-mode does not have.
+Its publications held until the next entry of generated code, since a
+module's code there is writable or executable and each change between the
+two is a trap. A load still pending at a block's entry landed before the
+block where the block's first instruction leaves its register, and taken
+back when a run ends with that one instruction: a jump whose delay slot
+loads (a script interpreter's dispatch) enters its target's code, where
+each such entry was an instruction or two run on their own. A switch
+(RV32REC_NO_RVC) for generated code with no compressed instruction, for a
+machine without Zcb (check_ps1.py's, under qemu). Its GPU's queue for
+a thread (gpu_async.c) held to what the emulator's own drawing does in a
+skipped frame: a copy within video memory that begins a buffer is copied,
+where the queue's way skipped it (a game that blurs each frame from the
+last showed a stale one), and a list marks the frame drawn whatever it
+drew, so the same frames are shown. A sprite's cycles its whole size's
+where the emulator draws it, and a quad's its own where it is drawn as
+sprites, as a skipped frame's and the queue's are: a game's time is the same
+however its picture is drawn. The polygon rows'
+assembly (unai_poly_rows.S, unai_poly_gt.S) where a macro cannot stand in
+for a Zba, Zbb or Zbs instruction (port/ps1_zb.inc has the rest), and in
+.text, the one section a module's code loads from. And its
+picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
 
 diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
 index 7bacbd5..243bfb2 100644
@@ -23,8 +40,135 @@ index 7bacbd5..243bfb2 100644
  #ifdef _3DS
     // Place psx vram in linear mem to take advantage of its supersection mapping.
     // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
+diff --git a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp b/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
+index 8ff79e6..4d784f9 100644
+--- a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
++++ b/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
+@@ -258,6 +258,16 @@ static inline bool need_lighting(u32 rgb_raw)
+   return (rgb_raw & HTOLE32(0xF8F8F8)) != HTOLE32(0x808080);
+ }
+ 
++// A sprite's cycles are its whole size's, and a quad's its own where it is
++// drawn as sprites, as gpulib counts one it skips or queues for a thread: a
++// game runs the same however its picture is drawn (Moybyte; the draw
++// functions give the size left inside the drawing area).
++static inline void sprite_size(int word, s32 &w, s32 &h)
++{
++  w = le16_to_u16(gpu_unai.PacketBuffer.U2[word * 2]) & 0x3ff;
++  h = le16_to_u16(gpu_unai.PacketBuffer.U2[word * 2 + 1]) & 0x1ff;
++}
++
+ template <bool IL>
+ static inline void textured_sprite(int &cpu_cycles_sum, int &cpu_cycles)
+ {
+@@ -283,6 +293,7 @@ static inline void textured_sprite(int &cpu_cycles_sum, int &cpu_cycles)
+   PS driver = gpuSpriteDrivers[driver_idx];
+   PtrUnion packet = { .ptr = (void*)&gpu_unai.PacketBuffer };
+   gpuDrawS<IL>(packet, driver, &w, &h);
++  sprite_size(3, w, h);
+   gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+ }
+ 
+@@ -455,12 +466,14 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+               gpu_unai.PacketBuffer.U4)))
+         {
+           poly_clut = ~0u;  // textured_sprite() sets the CLUT
++          int sprite_sum = 0, sprite_last = 0;  // the quad's count, as gpulib's (Moybyte)
+           for (i = 0;; ) {
+-            textured_sprite<IL>(cpu_cycles_sum, cpu_cycles);
++            textured_sprite<IL>(sprite_sum, sprite_last);
+             if (++i >= simplified_count)
+               break;
+             memcpy(&gpu_unai.PacketBuffer.U4[0], &gpu_unai.PacketBuffer.U4[i * 4], 16);
+           }
++          gput_sum(cpu_cycles_sum, cpu_cycles, gput_quad_base_t());
+           break;
+         }
+         poly_set_clut(le32_to_u32(gpu_unai.PacketBuffer.U4[2]) >> 16);
+@@ -588,12 +601,14 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+               gpu_unai.PacketBuffer.U4)))
+         {
+           poly_clut = ~0u;  // textured_sprite() sets the CLUT
++          int sprite_sum = 0, sprite_last = 0;  // the quad's count, as gpulib's (Moybyte)
+           for (i = 0;; ) {
+-            textured_sprite<IL>(cpu_cycles_sum, cpu_cycles);
++            textured_sprite<IL>(sprite_sum, sprite_last);
+             if (++i >= simplified_count)
+               break;
+             memcpy(&gpu_unai.PacketBuffer.U4[0], &gpu_unai.PacketBuffer.U4[i * 4], 16);
+           }
++          gput_sum(cpu_cycles_sum, cpu_cycles, gput_quad_base_gt());
+           break;
+         }
+         poly_set_clut(le32_to_u32(gpu_unai.PacketBuffer.U4[2]) >> 16);
+@@ -716,6 +731,7 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+         PT driver = gpuTileDrivers[(Blending_Mode | gpu_unai.Masking | Blending | (gpu_unai.PixelMSB>>3)) >> 1];
+         s32 w = 0, h = 0;
+         gpuDrawT<IL>(packet, driver, &w, &h);
++        sprite_size(2, w, h);
+         gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+       } break;
+ 
+@@ -745,6 +761,7 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+         PT driver = gpuTileDrivers[(Blending_Mode | gpu_unai.Masking | Blending | (gpu_unai.PixelMSB>>3)) >> 1];
+         s32 w = 0, h = 0;
+         gpuDrawT<IL>(packet, driver, &w, &h);
++        sprite_size(2, w, h);
+         gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+       } break;
+ 
+@@ -764,6 +781,7 @@ static inline __attribute__((always_inline)) int do_cmd_list(u32 *list_, int lis
+         PT driver = gpuTileDrivers[(Blending_Mode | gpu_unai.Masking | Blending | (gpu_unai.PixelMSB>>3)) >> 1];
+         s32 w = 0, h = 0;
+         gpuDrawT<IL>(packet, driver, &w, &h);
++        sprite_size(2, w, h);
+         gput_sum(cpu_cycles_sum, cpu_cycles, gput_sprite(w, h));
+       } break;
+ 
+diff --git a/components/pcsx/core/plugins/gpulib/gpu.c b/components/pcsx/core/plugins/gpulib/gpu.c
+index c515719..b9ebbae 100644
+--- a/components/pcsx/core/plugins/gpulib/gpu.c
++++ b/components/pcsx/core/plugins/gpulib/gpu.c
+@@ -896,8 +896,13 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+         cmd = -1; // incomplete cmd, can't consume yet
+         break;
+       }
+-      if (gpu_async_enabled(gpu))
+-        break;
++      if (gpu_async_enabled(gpu)) {
++        // queued in its place, in a skipped frame too, as it is copied below
++        int dirty = 0;
++        pos += gpu_async_do_cmd_list(gpu, data + pos, 4, cycles_sum, cycles_last,
++                 &cmd, &dirty);
++        continue;
++      }
+       *cycles_sum += *cycles_last;
+       *cycles_last = 0;
+       if (do_vram_copy_pre(gpu, data + pos, cycles_last))
+@@ -919,6 +924,8 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+     else if (gpu_async_enabled(gpu)) {
+       pos += gpu_async_do_cmd_list(gpu, data + pos, count - pos,
+                cycles_sum, cycles_last, &cmd, &vram_dirty);
++      // as below, whatever the list drew: the frames shown are the same ones
++      vram_dirty = 1;
+     }
+     else {
+       pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
+diff --git a/components/pcsx/core/plugins/gpulib/gpu_async.c b/components/pcsx/core/plugins/gpulib/gpu_async.c
+index 5e821d1..9fcca76 100644
+--- a/components/pcsx/core/plugins/gpulib/gpu_async.c
++++ b/components/pcsx/core/plugins/gpulib/gpu_async.c
+@@ -666,7 +666,7 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
+ 
+       pos_added += words;
+       space -= words;
+-      dirty |= rendered;
++      dirty = 1; // as do_cmd_buffer(), whatever the words drew
+       BARRIER();
+       WRPOS(agpu->pos_added, pos_added);
+       if (rendered)
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
-index 7d900ed..1224ebd 100644
+index 7d900ed..31f43ad 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
 +++ b/components/pcsx/rv32rec/rv32rec.c
 @@ -399,13 +399,53 @@ static u8 *find_block(u32 pc)
@@ -96,7 +240,54 @@ index 7d900ed..1224ebd 100644
  	if (nested)
  		memcpy(keep, low, sizeof(keep));
  	rec_depth++;
-@@ -3610,6 +3655,7 @@ static void jit_free(void)
+@@ -2509,9 +2554,13 @@ static u32 *resume_slots(void)
+ 	return (u32 *)low;
+ }
+ 
++/* The loads landed before a normal body: the one due at pc (reg, or 0)
++   and the one the instruction before pc made (reg2, or 0), each as it
++   was pending, with the register it replaced, dloadSel as it stood, and
++   the cycle count one instruction on from the entry. */
+ struct ready_load {
+-	u32 pc, value, previous;
+-	u8 slot, reg;
++	u32 pc, value, previous, value2, previous2, cycle, sub;
++	u8 slot, reg, reg2;
+ };
+ 
+ static int run_code_ready(psxRegisters *regs, u8 *body, u32 *cont,
+@@ -2564,10 +2613,27 @@ static int run_code_ready(psxRegisters *regs, u8 *body, u32 *cont,
+ 	restored = ready && !done && regs->pc == ready->pc
+ 		&& (ret >> 1 >= RV32REC_X_EXEC || ret >> 1 == RV32REC_X_DUE);
+ 	if (restored) {
+-		regs->GPR.r[ready->reg] = ready->previous;
++		if (ready->reg2) {
++			regs->GPR.r[ready->reg2] = ready->previous2;
++			regs->dloadReg[ready->slot ^ 1] = ready->reg2;
++			regs->dloadVal[ready->slot ^ 1] = ready->value2;
++		}
++		if (ready->reg) {
++			regs->GPR.r[ready->reg] = ready->previous;
++			regs->dloadReg[ready->slot] = ready->reg;
++			regs->dloadVal[ready->slot] = ready->value;
++		}
+ 		regs->dloadSel = ready->slot;
+-		regs->dloadReg[ready->slot] = ready->reg;
+-		regs->dloadVal[ready->slot] = ready->value;
++	} else if (ready && ready->reg2 && regs->pc == ready->pc + 4
++	    && regs->cycle == ready->cycle && regs->subCycle == ready->sub
++	    && regs->dloadSel == (ready->slot ^ 1) && !regs->dloadReg[regs->dloadSel]) {
++		/* Only the instruction at pc ran (the count is one
++		   instruction's; helpers add theirs before this, so done is
++		   not it), and it leaves reg2 alone: that load is still the
++		   next step's, as in the interpreter. */
++		regs->GPR.r[ready->reg2] = ready->previous2;
++		regs->dloadReg[regs->dloadSel] = ready->reg2;
++		regs->dloadVal[regs->dloadSel] = ready->value2;
+ 	}
+ 	STAT(enters, 1);
+ 	STAT(reason[ret >> 1], 1);
+@@ -3610,6 +3676,7 @@ static void jit_free(void)
  {
  	if (rec.code)
  		rv32rec_exec_free(rec.code);
@@ -104,7 +295,7 @@ index 7d900ed..1224ebd 100644
  	tables_free();
  	memset(&rec, 0, sizeof(rec));
  }
-@@ -4159,7 +4205,13 @@ static void env_setup(void)
+@@ -4159,10 +4226,22 @@ static void env_setup(void)
  	/* PIE functions clear the q4-q6 rows bit in this task only */
  	rv32rec_gte_task = RV32REC_GTE_SELF();
  	rec.env.gte_nclip = 1;
@@ -117,16 +308,98 @@ index 7d900ed..1224ebd 100644
 +#endif
  	rec.env.gte_divtab = (uintptr_t)gte_divider_tab;
  	rec.env.gte_cycles = gte_cycletab;
++#ifdef RV32REC_NO_RVC
++	/* A machine without Zcb, whose forms the compressor also makes: no
++	   instruction is compressed (check_ps1.py's, under qemu; Moybyte). */
++	rec.env.rvc = 0;
++#else
  	rec.env.rvc = 1;
++#endif
+ 	rec.env.store_partial[0] = (uintptr_t)store_swl;
+ 	rec.env.store_partial[1] = (uintptr_t)store_swr;
+ 	rec.env.cop2_mem[0] = (uintptr_t)cop2_lwc2;
+@@ -4315,17 +4394,50 @@ static int resume_ok(const psxRegisters *regs)
+ 	return 1;
+ }
+ 
+-/* Applies a landing load before entering a normal body. A step or a
+-   request applies its own load step. */
++/* Whether the instruction w neither reads nor writes GPR r, and adds no
++   cycles but its own: no register field of it names r, it does not link
++   through r, and it is no GTE or HI/LO instruction, which may stall. A
++   coprocessor move names one GPR, in rt; elsewhere a field that is not a
++   register in w's format only refuses more. */
++static int word_leaves(u32 w, unsigned r)
++{
++	u32 op = w >> 26;
++
++	if (op == 2)
++		return 1;
++	if (op == 3)
++		return r != 31;
++	if (op == 0x12 || (!op && (w & 0x3f) >= 0x10 && (w & 0x3f) <= 0x1b))
++		return 0;
++	if (op >= 0x10 && op <= 0x13)
++		return (w >> 25 & 1) || ((w >> 16) & 31) != r;
++	if (((w >> 21) & 31) == r || ((w >> 16) & 31) == r || ((w >> 11) & 31) == r)
++		return 0;
++	return op != 1 || r != 31;
++}
++
++/* Applies the landing loads before entering a normal body: the one due at
++   pc, and the one the instruction before pc made, which lands after the
++   instruction at pc and so at once where that instruction neither reads
++   nor writes its register (a jump whose delay slot loads an argument, to
++   code that begins with another register). A run that ends with that one
++   instruction takes the second back (run_code_ready()), but where a store
++   of it added cycles of its own (a DMA's), which leaves the load landed
++   one step early. A step or a request applies its own load step. */
+ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
+ {
+ 	int sel = regs->dloadSel;
++	unsigned next = regs->dloadReg[sel ^ 1];
++	u32 word;
+ 	u8 *body;
+ 
+-	if (!regs->dloadReg[sel] || regs->dloadReg[sel ^ 1]
++	if (!(regs->dloadReg[sel] | next)
+ 	    || regs->pc == rec.env.bios_check || regs->pc == 0x80000080
+ 	    || (rec_callback && regs->pc == 0x80001000))
+ 		return NULL;
++	if (next && (!ram_word(regs->pc, &word)
++	    || !word_leaves(SWAPu32(((u32 *)regs->ptrs.psxM)[word]), next)))
++		return NULL;
+ 	body = block_at(regs);
+ 	if (!body || rec.failed || block_first(body))
+ 		return NULL;
+@@ -4335,8 +4447,16 @@ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
+ 	ready->value = regs->dloadVal[sel];
+ 	ready->previous = regs->GPR.r[ready->reg];
+ 	regs->GPR.r[ready->reg] = ready->value;
+-	regs->dloadReg[sel] = 0;
+-	regs->dloadVal[sel] = 0;
++	ready->cycle = regs->subCycle + regs->subCycleStep;
++	ready->sub = ready->cycle & 0xffff;
++	ready->cycle = regs->cycle + (ready->cycle >> 16);
++	ready->reg2 = next;
++	ready->value2 = regs->dloadVal[sel ^ 1];
++	ready->previous2 = regs->GPR.r[next];
++	regs->GPR.r[next] = ready->value2;
++	regs->GPR.r[0] = 0;
++	regs->dloadReg[0] = regs->dloadReg[1] = 0;
++	regs->dloadVal[0] = regs->dloadVal[1] = 0;
+ 	regs->dloadSel = sel ^ 1;
+ 	STAT(ready_entries, 1);
+ 	return body;
 diff --git a/components/pcsx/rv32rec/rv32rec_gen.c b/components/pcsx/rv32rec/rv32rec_gen.c
-index 78f71e4..50a419c 100644
+index 78f71e4..201f1a0 100644
 --- a/components/pcsx/rv32rec/rv32rec_gen.c
 +++ b/components/pcsx/rv32rec/rv32rec_gen.c
 @@ -504,6 +504,20 @@ static noinline void emit_jump(struct gen *g, u32 w)
  	emit32(g, w);
  }
  
-+#ifndef __riscv_zbb
++#ifdef RV32REC_NO_ZB
 +/* A chip without Zba and Zbb (an ESP32-P4 before v3; Moybyte): the
 +   instructions of theirs the generator uses, in base ones. */
 +static inline __attribute__((always_inline)) int is_zb(u32 w)
@@ -147,7 +420,7 @@ index 78f71e4..50a419c 100644
  {
  	u32 op = w & 0x7f;
  
-+#ifndef __riscv_zbb
++#ifdef RV32REC_NO_ZB
 +	if (is_zb(w)) {
 +		emit_zb(g, w);
 +		return;
@@ -160,7 +433,7 @@ index 78f71e4..50a419c 100644
  #define NOP		ADDI(X0, X0, 0)
  #define C_NOP		0x0001
  
-+#ifndef __riscv_zbb
++#ifdef RV32REC_NO_ZB
 +/* No register but rd changes, and ft0, which generated code holds nothing
 +   in. A branch here skips one 4-byte instruction: fixed, so stored as is. */
 +static noinline void emit_zb(struct gen *g, u32 w)
@@ -218,3 +491,78 @@ index 78f71e4..50a419c 100644
  /* Moves sp by n bytes in generated code; state offsets follow. */
  static void sp_move(struct gen *g, int n)
  {
+diff --git a/components/pcsx/unai/unai_poly_gt.S b/components/pcsx/unai/unai_poly_gt.S
+index a513cb3..ab09bbb 100644
+--- a/components/pcsx/unai/unai_poly_gt.S
++++ b/components/pcsx/unai/unai_poly_gt.S
+@@ -265,7 +265,13 @@
+ 	or	t0, t0, t2
+ 	sh	t0, 0(a0)
+ 1:	addi	a0, a0, 2
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	srli	t0, a6, 8
++	slli	a6, a6, 24
++	or	a6, a6, t0
++#else
+ 	rori	a6, a6, 8
++#endif
+ 	add	a4, a4, s5
+ 	add	a5, a5, s6
+ .endm
+@@ -761,7 +767,14 @@ unai_poly_gt_rv:
+ 	srli	t1, a0, 1
+ 	andi	t1, t1, 3
+ 	slli	t1, t1, 3
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	srl	t0, a6, t1
++	neg	t1, t1
++	sll	a6, a6, t1
++	or	a6, a6, t0
++#else
+ 	ror	a6, a6, t1
++#endif
+ 	pix_regs
+ #ifdef PCSX_UNAI_PIE
+ 	/* the PIE pass as unai_poly_4bpp_gd(): from 16 pixels after an odd
+diff --git a/components/pcsx/unai/unai_poly_rows.S b/components/pcsx/unai/unai_poly_rows.S
+index 00228b2..49951c9 100644
+--- a/components/pcsx/unai/unai_poly_rows.S
++++ b/components/pcsx/unai/unai_poly_rows.S
+@@ -13,8 +13,9 @@
+    weave forms: names with _il, the first row by phase and RS_DREW / C_DREW
+    set by rows with pixels. */
+ 
+-/* first in iram0_text, ahead of code whose size changes often */
+-#ifdef UNAI_ROWS_IL
++/* first in iram0_text, ahead of code whose size changes often; a module's
++   code is one section, .text (Moybyte) */
++#if defined(UNAI_ROWS_IL) || defined(RV32REC_NO_ZB)
+ #define UNAI_HOT_TEXT .text
+ #else
+ #define UNAI_HOT_TEXT .section .iram1.unai_poly_rows, "ax", @progbits
+@@ -632,7 +633,12 @@ unai_poly_ft_rv:
+ 	add	t1, t1, t0
+ 	add	t2, t3, t5
+ 	xori	t2, t2, 3
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	slli	t4, t2, 1
++	add	t2, t2, t4
++#else
+ 	sh1add	t2, t2, t2
++#endif
+ 	slli	t2, t2, 2
+ 	add	t2, t2, t0
+ 	sh1add	t4, t5, t5
+@@ -1132,7 +1138,12 @@ fill:
+ 	mul	a5, a5, t2		/* b */
+ 	lui	t2, 0x8
+ 	and	t6, t6, t2
++#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
++	lui	t0, 0x80000
++	or	t6, t6, t0		/* LIT_ON | s & 0x8000 */
++#else
+ 	bseti	t6, t6, 31		/* LIT_ON | s & 0x8000 */
++#endif
+ 	addi	a2, a2, -64		/* dither value of the first row */
+ 	/* products in 64..4047: with dither values -64..48 no clamp acts */
+ 	li	t2, 4048 - 64

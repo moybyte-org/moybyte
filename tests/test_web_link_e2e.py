@@ -208,7 +208,7 @@ def test_my_consoles_hands_a_board_its_console_over_the_link(tmp_path):
             {"wait": 1500},
             {"js": export},
             {"waitFor": "window.__zip", "timeout": 15000},
-            {"js": "WORKER.postMessage({t: 'import', name: 'copy.moy.zip', buf: window.__zip}), 1"},
+            {"js": "WORKER.postMessage({t: 'import', name: 'copy.moy.zip', file: new File([window.__zip], 'copy.moy.zip')}), 1"},
             {"waitFor": "window.__moyImported", "timeout": 15000},
             _js("IMPORTED", "window.__moyImported"),
             {"wait": 6000},

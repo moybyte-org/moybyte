@@ -133,7 +133,9 @@ typedef struct {
 // S3 has no core (-1, tskNO_AFFINITY), so FreeRTOS SMP runs it on whichever
 // core is free, at the VM task's priority (owner, 2026-11-19): the
 // compositor and present tasks, far above it, always win a contended core,
-// and the VM waits out its par call while the lane runs. One below the VM
+// and the VM waits out its par call while the lane runs. On a P4 the VM is
+// one above that while the game is live (moy_os_proc.c, THE VM OVER A GAME'S
+// LANES). One below the VM
 // would be the idle task's priority on these boards, sharing each tick with
 // idle (configIDLE_SHOULD_YIELD 0), so half a free core. IDF pins a task to the core it first
 // uses the FPU on, so a lane that computes in float keeps that core.
@@ -263,12 +265,16 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 // - THE PMEM. moy_game_pmem(cells, n) leaves the module's pmem image (n cells,
 //   256 at most) in the record, marked moved; moy_os_game_pmem copies the
 //   record's 256 cells into `out`: 1 where they moved since the last ask, 0
-//   where not, -1 for no such game.
+//   where not, -1 for no such game and for one that has left no image (a
+//   game that only read its pmem), `out` then as it was.
 // - THE FILES. moy_game_read, moy_game_write, moy_game_erase and
 //   moy_game_list are SPEC.md 9.1's verbs over the cart's files
 //   (native/moycore/moycore_files.h: its folder and the written copies the
 //   "writable" entries keep), with moycore_files' answers; each is a hop on
-//   the VM's queue (moy_vmq.h), which the game's frame call serves. With no
+//   the VM's queue (moy_vmq.h), which the game's frame call serves, but a
+//   write's work on the medium, which the calling thread does itself between
+//   two hops where it can write the file's volume, a card's (moy_os.c, THE
+//   WRITE OFF THE FRAME), so a frame does not wait for it. With no
 //   files, a read is 0, a write -3 and an erase and a list -1.
 #define MOY_OS_SOUND_SFX 0
 #define MOY_OS_SOUND_MUSIC 1

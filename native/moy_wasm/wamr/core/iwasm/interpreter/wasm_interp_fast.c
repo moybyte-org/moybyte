@@ -1479,6 +1479,15 @@ wasm_interp_dump_op_count()
 static void **global_handle_table;
 #endif
 
+/* wasm_runtime_terminate() sets the instance's exception from another
+   thread: read at every branch back to a loop, a loop that calls no import
+   function ends there too */
+#define CHECK_LOOP_EDGE()                                    \
+    do {                                                     \
+        if (*(char volatile *)module->cur_exception != '\0') \
+            goto got_exception;                              \
+    } while (0)
+
 static inline uint8 *
 get_global_addr(uint8 *global_data, WASMGlobalInstance *global)
 {
@@ -1643,8 +1652,13 @@ wasm_interp_call_func_bytecode(WASMModuleInstance *module,
                 CHECK_SUSPEND_FLAGS();
 #endif
             recover_br_info:
+            {
+                uint8 *br_ip = frame_ip;
                 RECOVER_BR_INFO();
+                if (frame_ip < br_ip)
+                    CHECK_LOOP_EDGE();
                 HANDLE_OP_END();
+            }
             }
 
             HANDLE_OP(WASM_OP_BR_IF)

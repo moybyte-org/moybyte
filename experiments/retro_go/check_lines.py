@@ -34,7 +34,7 @@ def compile_all(out_dir):
     flags = build.gba_flags("host") + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
     sources = [s for s in build.gba_sources("host")
                if os.path.basename(s) not in ("moy_files.c", "moy_time.c")]
-    sources.append(os.path.join(build.PORT, "lines_check.c"))
+    sources += [os.path.join(build.PORT, f) for f in ("lines_check.c", "check_none.c")]
     jobs, objects = [], []
     for i, src in enumerate(sources):
         obj = os.path.join(out_dir, "%d.o" % i)
@@ -46,7 +46,7 @@ def compile_all(out_dir):
         sys.exit("lines_check did not compile")
     exe = os.path.join(out_dir, "lines_check")
     subprocess.check_call([os.environ.get("CXX", "c++"), "-o", exe, *objects, "-pthread",
-                           "-Wl,--wrap=pthread_create,--wrap=video_line_draw"])
+                           "-Wl,--wrap=pthread_create,--wrap=video_line_draw,--wrap=malloc,--wrap=calloc"])
     return exe
 
 

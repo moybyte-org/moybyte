@@ -371,6 +371,9 @@ class Wakes:
                                     # (the scheduler's `own`)
         self.named = None           # fn() -> the console's name (the scheduler's)
         self.lobby = None           # fn() -> open the fullscreen OS multiplayer lobby
+        self.menu = None            # fn(pid, index, label) -> a row of the run's
+                                    # own on the pause card (`menuitem`)
+        self.digest = None          # fn(pid, ticks, digest) -> `match_digest`
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
         self._rbuf = None
@@ -982,6 +985,25 @@ def lobby():
     return 1 if (fn is not None and fn()) else 0
 
 
+def menuitem(index, label=None):
+    """Row `index` (1 to 5) of the calling run's own rows on the pause card,
+    after Resume: `label` its words, None or empty the row taken away.
+    Chosen, the run is given back and hears `moy_menu(index)` before its next
+    tick. 1 where the console holds the row, 0 for an index it has none for
+    or a process with no run."""
+    fn = WAKES.menu
+    return 1 if (fn is not None and fn(_pid(), index, label)) else 0
+
+
+def match_digest(ticks, digest):
+    """The world of the calling run's match, in a word, as `ticks` of its
+    ticks left it (`digest`, 0 none): the two consoles compare what each said
+    for the 28th of every 32 ticks, and one that differs is said on both, Out
+    of sync (docs/netplay_v1.md section 2). 1 where a match took it."""
+    fn = WAKES.digest
+    return 1 if (fn is not None and fn(_pid(), ticks, digest)) else 0
+
+
 def _keys(verb, name, peer=None):
     fn = WAKES.keys
     return fn(_pid(), verb, name, peer) if fn is not None else None
@@ -1089,7 +1111,8 @@ def own_queue(pid):
 
 
 def _compiled_events(ns, pid):
-    """`_minimise`, `_restore`, `moy_action(id, key)` and `moy_open(item)`
+    """`_minimise`, `_restore`, `moy_action(id, key)`, `moy_menu(index)` and
+    `moy_open(item)`
     of the run of process `pid` into its namespace `ns`, each posted to it,
     `moy_open` by `hand_item`. Its event queue opens here (`own_queue`), so
     its `send` and `recv` (native/moy_app's C rows, on its own task) find it
@@ -1102,6 +1125,7 @@ def _compiled_events(ns, pid):
     ns["_minimise"] = lambda: post("_minimise")
     ns["_restore"] = lambda: post("_restore")
     ns["moy_action"] = lambda nid, key: post("moy_action", nid, key)
+    ns["moy_menu"] = lambda index: post("moy_menu", index)
     ns["moy_open"] = lambda g: hand_item(pid, g)
 
 

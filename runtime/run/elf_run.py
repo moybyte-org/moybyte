@@ -86,6 +86,8 @@ SOUND_OPS = (0, 1, 2, 3, 4, 5)
 SOUND_MAX = 32
 SOUND_ROW = 5
 NET_TAG = "native"
+MIB = 1024 * 1024
+SPARE = 21              # moy_mem.stats()' spare_bytes (moy_mem.h's moy_mem_stats_t)
 STACK = 16 * 1024       # moy_os_default_caps' stack: a game's one thread
 # The longest a tick waits for a present, so a game that falls behind costs
 # the console a frame at its slowest.
@@ -99,9 +101,11 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
 from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
 from moy_store_base import run_writable
+from players import start_players
 import moy_play as _moy_play
-from ticks import _ticks_us, _ticks_diff
+from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
+import moy_mem as _mem
 
 from array import array
 
@@ -181,16 +185,6 @@ def scene_rows(text):
     return out
 
 
-def start_players(ws):
-    """The players a run starts with: a match's two, else the router's."""
-    run = getattr(ws, "run", None)
-    if getattr(getattr(run, "player", None), "netplay", None) is not None:
-        return 2
-    pr = getattr(getattr(ws, "input", None), "players", None)
-    n = pr.count() if pr is not None else 1
-    return 1 if n < 1 else PLAYERS_MAX if n > PLAYERS_MAX else n
-
-
 def game_data(ws, cart, ns):
     """What a compiled cart's native module reads at its start (moy_game_data,
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
@@ -240,7 +234,7 @@ def game_data(ws, cart, ns):
     wire = getattr(getattr(getattr(ws, "run", None), "canvas", None), "_wire", None)
     if wire is not None and len(wire) >= 64:
         put(D_WIRE, "", struct.pack("<64H", *[int(wire[i]) for i in range(64)]))
-    put(D_SEATS, "", struct.pack("<I", start_players(ws)))
+    put(D_SEATS, "", struct.pack("<I", min(start_players(ws), PLAYERS_MAX)))
     total = 12 + sum(len(p) for p in parts)
     out = bytearray(b"MOYG" + struct.pack("<II", total, len(parts) // 2))
     for p in parts:
@@ -487,6 +481,8 @@ class ElfRuntime:
         cart = ws.cart or {}
         if cart.get("type") in ("command", "service"):
             raise RuntimeError("a native %s runs in the Terminal" % cart["type"])
+        if cart.get("opened_kib") is not None:
+            ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, opened_kib=cart["opened_kib"])
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)
 
     def wants_layout(self, cart):
@@ -504,8 +500,9 @@ class ElfRuntime:
     def footprint(self, cart, w=320, h=240):
         """(total, block) a game's start takes: its module (its file bounds
         what loads), its `w` x `h` screen twice (the module's and the
-        process's frame), at two bytes a pixel for an app, and its thread's
-        stack (an app's twice a game's); None with no module."""
+        process's frame), at two bytes a pixel for an app, its thread's
+        stack (an app's twice a game's), and what its module states it takes
+        once it runs (cart_modules.py's `heap`); None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -520,7 +517,20 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        return size + 2 * px + stack, max(size, px, stack)
+        heap, most, rom, least = cart.get("heap") or (0, 0, 0, 0)
+        total = size + 2 * px + stack + heap
+        if rom:
+            try:
+                rom = min(rom, os.stat(cart["opened"])[6])
+            except (KeyError, OSError):
+                rom = 0
+            if least < rom:
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
+                room = self.memory()[0] + _mem.stats()[SPARE] - total
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
+                cart["opened_kib"] = rom // 1024
+        return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
         """(need, need_block, free, largest): `footprint` against `memory`,
@@ -729,7 +739,8 @@ class ElfGame(RunInput):
         self._player = player
         self._pressed = 0
         self._ms = 0                    # the time since the last frame message
-        self._us = 0                    # a match's microseconds not yet in a message
+        self._us = [0]                  # the microseconds not yet in a message (whole_ms),
+        self._match_us = [0]            # and a match's
         self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
         self.presented = 0              # the frames it has presented
@@ -826,16 +837,14 @@ class ElfGame(RunInput):
         np = self._player.netplay if self._player is not None else None
         words = self._words
         if np is None:
-            tick = int(dt * 1000)
+            tick = whole_ms(dt, self._us)
             words[IN_SEED] = 0
         else:
-            # A match's ticks are whole frames of fixed dt: its milliseconds
-            # carry the fraction a tick leaves (1/60 s: 16, 17, 17, ...), the
-            # same on both consoles, and its frame starts the random stream
-            # from the match's seed.
-            self._us += int(dt * 1000000 + 0.5)
-            tick = self._us // 1000
-            self._us -= tick * 1000
+            # A match's ticks are whole frames of fixed dt (1/60 s: 16, 17,
+            # 17, ...), counted from the match's own start, the same on both
+            # consoles, and its frame starts the random stream from the
+            # match's seed.
+            tick = whole_ms(dt, self._match_us)
             words[IN_SEED] = np.frame_seed or 1
         self._ms += tick
         wait = tick * 1000
@@ -907,14 +916,18 @@ class ElfGame(RunInput):
         """The game's pmem image into the console's Pmem, if it moved, as a
         wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it
         is, moved or not: the run's end, after the kernel's front may have
-        saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
+        saved what moved while it had the run (THE NATIVE GAME IN FRONT). A
+        game that left no image keeps the console's cells as they are."""
         img = self._pmem
         if img is None or not self._live:
             return False
         pmem = getattr(self._ws.run.project, "pmem", None)
         cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or (self._e.game_pmem(self.pid, img) != 1 and not whole):
+        if cell is None:
             return False
+        got = self._e.game_pmem(self.pid, img)
+        if got < 0 or (got != 1 and not whole):
+            return False        # no image of its own (it only read), or none new
         for i in range(256):
             cell(i, int(img[i]))
         return True

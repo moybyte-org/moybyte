@@ -43,7 +43,12 @@
 //                    journaled. A project has no sidecar, no trash and no names.
 //   the trash        a delete moves the item to `files/.Trash/<kind>/` under a
 //                    unique name, its sidecar with it; a restore moves it back;
-//                    past MOY_UF_TRASH_KEEP entries the oldest go.
+//                    past MOY_UF_TRASH_KEEP entries those deleted longest
+//                    ago go, never the one just deleted. `files/.Trash/.order`
+//                    is when: each delete's path under `.Trash`, oldest first,
+//                    since a rename keeps the file's own time and a board may
+//                    have no clock. An item with no line is older than every
+//                    one that has, by its file's time.
 //   the sidecars     `files/.history/<kind>/<name>.jsonl`, the op history: a
 //                    keyframe line `{"t": "kf", "doc": ...}` and op-segment lines
 //                    `{"t": "seg", "ops": [...]}`, appended raw; a line that is
@@ -174,7 +179,7 @@ int moy_uf_move(const char *root, const char *kind, const char *name,
 
 // -- the trash ---------------------------------------------------------------------------
 
-// Every trashed item, newest first across kinds: kind and name, each
+// Every trashed item, last deleted first across kinds: kind and name, each
 // NUL-terminated, `*count` pairs.
 int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count);
 int moy_uf_prune_trash(const char *root, uint32_t keep);

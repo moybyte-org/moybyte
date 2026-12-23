@@ -54,6 +54,9 @@ BENCH = [
             "bench has (MIT); light, a floor rather than a load"},
     {"system": "gba", "rom": "ucity-advance.gba", "folder": "GBA", "press": ("run",),
      "why": "Game Boy Advance: uCity Advance, native on a P4's JIT (GPL-3.0-only)"},
+    {"system": "gen", "rom": "dragons-castle.md", "folder": "MD", "press": ("run",),
+     "why": "Mega Drive: Dragon's Castle, a platformer whose music plays the "
+            "FM chip and the Z80 (zlib)"},
     {"system": "ps1", "rom": "ps1-triangle.iso", "folder": "PS1", "press": (),
      "why": "PlayStation: ps1-tests' animated triangle, native on a P4's "
             "recompiler (MIT)"},

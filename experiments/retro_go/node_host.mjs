@@ -10,7 +10,8 @@
 // match's tick, --players answers players(), --script holds buttons for
 // both players drawn from SEED, --clock makes the cart's clock jump by
 // random amounts (another console's), and --digests prints each update's
-// shown frame's SHA-256 prefix.
+// shown frame's SHA-256 prefix, and what the module told its console of its
+// emulator's state (moybyte_match_digest).
 import crypto from 'crypto';
 import fs from 'fs';
 
@@ -38,6 +39,7 @@ let mem, blits = 0, snd = 0, t0 = Date.now(), quit = false, pmem = new Int32Arra
 const str = (p, n) => Buffer.from(mem.buffer, p, n).toString();
 const imports = { moy: {
   btn: (b, p) => (held[p] >> b) & 1, key: () => 0, cls: () => 0, print: () => 0,
+  rect: () => 0, cfg: () => -1, write: () => -3,
   players: () => players,
   time: () => clock ? cartMs : Date.now() - t0,
   pmem: (slot, v, write) => { if (write) pmem[slot] = v; return pmem[slot]; },
@@ -61,7 +63,12 @@ const imports = { moy: {
     b.copy(Buffer.from(mem.buffer, dst, cap), 0, 0, Math.min(cap, b.length));
     return b.length;
   },
-}, 'moybyte.app': { moybyte_lobby: () => 0, moybyte_log: () => 0 }};
+}, 'moybyte.app': { moybyte_lobby: () => 0, moybyte_log: () => 0,
+  moybyte_match_digest: (ticks, d) => {
+    if (digests) console.log('told ' + ticks + ' ' + (d >>> 0).toString(16).padStart(8, '0'));
+    return 1;
+  },
+  moybyte_menuitem: () => 0, moybyte_on: () => 0, moybyte_recv: () => 0 }};
 let lastFrame = null;
 const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), imports);
 const ex = instance.exports; mem = ex.memory;

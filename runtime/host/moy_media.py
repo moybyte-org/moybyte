@@ -36,7 +36,7 @@ T_SRC, T_TITLE, T_STATION, T_ENTRY, T_SONG, T_ARTIST, T_WHO, T_LABEL = range(8)
 FIELDS = ("state", "paused", "pid", "gen", "entry", "entries", "kind", "armed", "rate",
           "channels", "kbps", "volume", "in_bytes", "in_room", "pcm_frames", "decoded",
           "played", "starved", "err", "text_gen", "idle", "at_ms", "len_ms", "feed_at", "client",
-          "sram", "dec_us")
+          "sram", "dec_us", "tries")
 
 _U32, _I, _P, _SZ = ctypes.c_uint32, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t
 

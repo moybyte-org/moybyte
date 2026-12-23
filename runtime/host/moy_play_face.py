@@ -184,6 +184,8 @@ class moy_lockstep_t(_c.Structure):
         ("hist", _c.c_uint32),
         ("world_f", _c.c_int32),
         ("world_d", _c.c_uint32),
+        ("told_f", _c.c_int32),
+        ("told_d", _c.c_uint32),
         ("ck_f", _c.c_int32 * 4),
         ("ck_in", _c.c_uint32 * 4),
         ("ck_w", _c.c_uint32 * 4),
@@ -279,12 +281,13 @@ class moy_lobby_t(_c.Structure):
         ("cart_version", _c.c_uint32),
         ("cart_size", _c.c_uint32),
         ("heard_at", _c.c_uint32),
-        ("note", _c.c_char * 48),
+        ("note", _c.c_char * 160),
         ("file", _c.c_char * 161),
         ("file_size", _c.c_uint32),
         ("file_hash", _c.c_uint8 * 32),
         ("file_has", _c.c_bool),
         ("file_want", _c.c_bool),
+        ("file_module", _c.c_uint32),
     ]
 
 

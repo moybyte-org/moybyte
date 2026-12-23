@@ -93,6 +93,8 @@ void moy_kernel_boot_failed(const char *what);
 void moy_kernel_arm(int role, const char *id);
 // The process the armed GAME runs as: a record of the game names it.
 void moy_kernel_arm_pid(uint32_t pid);
+// What a crash now would name: its role (NONE: nothing), id and process.
+int moy_kernel_armed(const char **id, uint32_t *pid);
 // The crash count's limit (moy_crash.h's THE CRASH COUNT): `n` 0..32 sets it
 // (0: never), -1 reads it; the limit, and the count so far at *count.
 int moy_kernel_crash_limit(int n, int *count);
@@ -121,6 +123,11 @@ const char *moy_kernel_reset_name(int reason);
 void moy_kernel_feed(void);
 void moy_kernel_rest(void);
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset);
+// A wait on the VM task that ends by itself, may outlast the timeout and has
+// no turn to feed in (lwIP's name lookup): off the watchdog around it. False
+// where the caller's task is not the watched one, which then calls no `on`.
+bool moy_kernel_watch_off(void);
+void moy_kernel_watch_on(void);
 
 // Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now, or
 // `after_us` from now while the caller goes on (from the esp_timer task).
@@ -220,5 +227,9 @@ size_t moy_kpool_size(const void *p);
 // (its bytes, bytes in use at the high water, allocations the pool could not
 // take); false, the size and high water 0, when there is no pool.
 bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses);
+
+// Whether a Python thread beside the VM's own lives, by the port's name for
+// them (mpthreadport.c).
+bool moy_kernel_py_threads(void);
 
 #endif // MOY_KERNEL_H

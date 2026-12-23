@@ -1033,11 +1033,10 @@ def test_two_consoles_play_one_game_over_the_radio():
     assert ra.count() == 2 and rb.count() == 2
 
 
-def test_a_match_leaves_at_24m_and_a_beam_at_12m(monkeypatch):
-    """The kernel radio's PHY rates (docs/netplay_v1.md §4, 2026-11-27): a
-    T-Deck's 54M match frames reached a CoreS3 less often than its 24M
-    ones, in bursts both consoles stalled through. The rate goes in
-    after active(), which resets it."""
+def test_every_frame_leaves_at_12m(monkeypatch):
+    """The kernel radio's one PHY rate (docs/netplay_v1.md §4): above it a
+    frame arrives or not by its bytes, and a stalled match repeats the same
+    ones. The rate goes in after active(), which resets it."""
     import sys
     log = []
 
@@ -1057,13 +1056,12 @@ def test_a_match_leaves_at_24m_and_a_beam_at_12m(monkeypatch):
     lk = moy_espnow.EspNowLink(board="tdeck", name="A", ticks_ms=_Clock(),
                                wlan=_FakeWlan(b"\x01" * 6))
     lk.start()
-    assert (lk._rate_match, lk._rate_beam) == (0x09, 0x0A)
     up = log.index(("active", True))
-    assert ("config", {"rate": 0x09}) in log[up:], "24M, after the activation"
+    assert ("config", {"rate": 0x0A}) in log[up:], "12M, after the activation"
     import os
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src = open(os.path.join(root, "native", "moy_net", "modmoy_net.c")).read()
-    assert "MP_QSTR_RATE_24M), MP_ROM_INT(WIFI_PHY_RATE_24M)" in src, \
+    assert "MP_QSTR_RATE_12M), MP_ROM_INT(WIFI_PHY_RATE_12M)" in src, \
         "the board's moy_net names the rate the link asks for"
 
 
@@ -2319,20 +2317,21 @@ def test_lobby_close_and_silence_end_lobby_cleanly():
     assert b.lobby_info().closed is True and "Lost" in b.lobby_info().note
 
 
-def test_protocol_3_beacon_is_listed_as_needs_update_and_never_answered():
+@pytest.mark.parametrize("proto", range(moy_espnow.PROTO_OLD, moy_espnow.PROTO))
+def test_an_older_beacon_is_listed_as_needing_an_update_and_never_answered(proto):
     air, clock, a, b = _pair()
     wsa = _Ws()
     a.looking("Brick Siege")
     old_mac = b"\x09" * 6
-    old_beacon = bytes([moy_espnow.PROTO_OLD, netplay.T_BEACON, 1]) + b"Old|tdeck|Brick Siege|30|1"
+    old_beacon = bytes([proto, netplay.T_BEACON, 1]) + b"Old|tdeck|Brick Siege|30|1"
     sent_before = air.sent
     a._dispatch(wsa, old_mac, old_beacon, rssi=-55)
     found = a.sessions_for("moybyte.brick_siege", "Brick Siege")
     assert len(found) == 1
-    assert found[0].proto == moy_espnow.PROTO_OLD
+    assert found[0].proto == proto
     assert found[0].name == "Old"
     assert found[0].rssi == -55
-    assert air.sent == sent_before, "protocol-3 beacon is never answered"
+    assert air.sent == sent_before, "an older beacon is never answered"
 
 
 def test_rssi_recorded_and_smoothed_when_present_and_none_when_absent():

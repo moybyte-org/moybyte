@@ -189,7 +189,7 @@ one lockstep world.
 | a guest LEAVEs a lobby | back to Nearby | the slot reads "Ben left", then "waiting…" |
 | the host CANCELs | back to the Players sheet | "Ana closed the game", back to Nearby |
 | a lobby member goes silent (`MOY_MATCH_LOBBY_HOLD_MS`, `docs/netplay_v1.md` §2) | — | guest: "Lost Ana's T-Deck", back to Nearby; host: the slot frees |
-| Quit in a match (pause menu) | home | the end card: "Ana left the game" |
+| Quit in a match (pause menu) | home, or the cart's own main where the match's run took its place (a library's game, `runtime/system/cart_modules.py`'s `follows`) | the end card: "Ana left the game" |
 | a console vanishes in a match (reboot, power, range) | it boots to its desk; nothing forms again, because nothing forms by itself | the give-up (`docs/netplay_v1.md` §3), then the end card: "Lost Ana's T-Deck" |
 | BACK TO LOBBY in a match (pause menu, either side) | both consoles return to the lobby with the same slots | the host can START again (a rematch), a guest can LEAVE |
 | RESTART MATCH (pause menu, host only) | a new START in the same lobby: both run from frame zero | a notice: "Ana restarted the match" |
@@ -284,7 +284,7 @@ protocol 4 the beacon says what the console is doing, and forms nothing:
 | LOBBY (9) ROSTER | host → its guests | lobby id, each slot's MAC, name and ready flag, the lobby's file (§3.7) | on every change and every beacon tick |
 | LOBBY FULL | host → a joiner | lobby id | once per JOIN |
 | LOBBY READY | guest → host | lobby id | until the ROSTER shows the slot ready |
-| LOBBY LEAVE | guest → host | lobby id | `MOY_MATCH_BYE_SENDS` times |
+| LOBBY LEAVE | guest → host | lobby id, host MAC, and why where its module is another version (`MOY_LEAVE_MODULE`) | `MOY_MATCH_BYE_SENDS` times |
 | LOBBY CLOSE | host → its guests | lobby id | `MOY_MATCH_BYE_SENDS` times |
 | LOBBY BACK | either → the other, in a match | lobby id, session | `MOY_MATCH_BYE_SENDS` times: the session ends, the lobby stays |
 | INVITE (10) ASK | host → one console | lobby id, host name, title, id, version, size, channel | until answered or `MOY_MATCH_INVITE_WAIT_MS` |

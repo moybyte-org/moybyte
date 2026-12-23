@@ -779,6 +779,7 @@ class Workstation:
         # The launcher's RUN in progress (open()): the run's route is HOME,
         # which the Player hands the kernel's stop verdict.
         self.home_launch = False
+        self.launch_caller = None       # the app whose file a launch opens, while it loads
         self.wm = FullscreenStackWM(self)
         # windowed_chrome is a PROPERTY (mode-aware): it is True only in the
         # windowed WM's DESKTOP mode -- see the property below the screen
@@ -1287,6 +1288,8 @@ class Workstation:
         self.confirm = DeleteConfirm(self)   # the question before a cart is deleted
         self.play_sheet = PlaySheet(self)    # #350: fullscreen OS Multiplayer Lobby
         _moybyte.WAKES.lobby = self.play_sheet.open_lobby
+        _moybyte.WAKES.menu = self.procs.menu_item
+        _moybyte.WAKES.digest = self.procs.match_digest
         self.last_input_src = None
         self.same_screen_armed = None
         self._marks_held = False      # a modal turned the focus marks off
@@ -2170,7 +2173,6 @@ class Workstation:
         if procs.handheld():
             self.tasks_layer.held = False
             self.run.player.release_world()
-            self.pause.dismiss()
             if self.wm.stack.remove("desktop"):
                 self.wm.on_nav()
             if self._tasks_return == "desktop":
@@ -3052,10 +3054,11 @@ class Workstation:
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
-    def open(self, cart=None, plan=None, chooser=None):
+    def open(self, cart=None, plan=None, chooser=None, caller=None):
         # RUN landing (spec shell_ux_v1.md Section 2): build the workspace + run the
         # cart (`cart`, else the home's selected one) on the desktop, recording the
-        # launcher home as the caller so QUIT pops home. Open to the desktop even if
+        # launcher home as the caller so QUIT pops home, or `caller`, the app
+        # whose file the run opens (Files). Open to the desktop even if
         # the cart failed to start: frame() shows the error panel there so the kid
         # isn't stranded (a silent stay-on-launcher would be a dead end on the
         # device). Authoring is a separate app (the Editor), reached through the
@@ -3098,7 +3101,7 @@ class Workstation:
         # question's callback and its arguments are made only when it asks,
         # so a launch boxes none of open's locals.
         if self.notices.asks(selected) and self.notices.ask_first(
-                selected, self.open, selected, plan, chooser):
+                selected, self.open, selected, plan, chooser, caller):
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the
@@ -3108,15 +3111,17 @@ class Workstation:
         # The run's route is HOME (the launcher is its caller): what lets the
         # kernel stop the VM for it (docs/history/kernel_cartpath_2026-10.md 5.1).
         self.home_launch = True
+        self.launch_caller = caller
         self.run.player.declined = False
         try:
             self.open_workspace(selected, plan=plan, chooser=chooser)
         finally:
             self.home_launch = False
+            self.launch_caller = None
         if self.run.player.declined:
             self.run.player.declined = False      # the shell asked first (ask_stop_music)
             return
-        self.spine.play(self.launcher_layer)   # activate desktop, record caller
+        self.spine.play(caller or self.launcher_layer)   # activate desktop, record caller
 
     def run_script(self, kind, name):
         """RUN a SCRIPT: a bare `.py`/`.lua` file in the vault, which is a cart

@@ -1037,7 +1037,7 @@ same here as on any other console that implements the spec.
 | `quit()` | END this cart and return to the launcher (or the editor it was run from). Bind it to a key or an on-screen ✕/back button. Optional: the console's key opens a pause menu with Quit in every mode. (It was a no-op for **Lua** carts until 2026-09-12: libmoy set a snapshot flag that nothing on either tier read back) |
 | `pmem(index, value=None)` | persistent memory: `pmem(i)` reads an int, `pmem(i, v)` writes+persists (high scores, saves) |
 | `prefs.get(key)`, `prefs.set(key, value)`, `prefs.clear(key)` | a game's settings: any value JSON carries, under its own key, kept across runs; `None` (Lua `nil`) for a key never set. Every game holds them without asking; an app asks for them with the `prefs` permission. They are Moybyte's, not moy-spec's, and `docs/app_api_v1.md` §5 is their guide |
-| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) — or one the console hands a single run over it (Editor Junior's frame names the `level` to start on) |
+| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) — or one the console hands a single run over it (Editor Junior's frame names the `level` to start on; a module opened with a file reads the file's name as `opened`, `runtime/system/cart_modules.py`) |
 | `col(name_or_index)` | resolve a color **name** (0–15) or int to a `0–63` palette index |
 | `rnd(n=1.0)` | random float in `[0, n)` |
 | `srand(seed=0)` | seed `rnd`: the same seed replays the same sequence on the same tier |
@@ -1048,7 +1048,8 @@ same here as on any other console that implements the spec.
 
 `menuitem` is a reserved name, no verb on any tier: PICO-8's rows on the
 pause card, which a later level binds (`docs/future/world2d_2026-12.md` §B3,
-`cart_verbs.RESERVED_VERBS`). A custom block may not take it.
+`cart_verbs.RESERVED_VERBS`). A custom block may not take it. Moybyte's own
+call for those rows is `moybyte.menuitem` (The pause card's rows, below).
 
 ### Files (SPEC.md §9.1)
 
@@ -1106,6 +1107,49 @@ players: `dev_set(h, "gather=0")` as a game starts, `"gather=1"` back in its
 lobby, which is all that lets consoles on two Wi-Fi channels meet without
 deafening a game under way (`docs/app_api_v1.md` §10 has the port).
 
+**The pause card's rows** (`moybyte.menuitem(index, label)`, API level 18):
+a game puts up to five rows of its own on the console's pause card, after
+Resume, each its label under the game's icon; `index` is 1 to 5 and orders
+them, a label is shown to 24 characters, and no label (`None`, `nil`, empty)
+takes the row away. A label the card already has (Quit) is the card's. A
+row chosen gives the run back, and the game hears `moy_menu(index)` before
+its next tick: a Python cart's `def moy_menu(index)`, a Lua cart's
+`function moy_menu(index)`, a native module's `void moy_menu(int32_t
+index)` (`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`); a wasm
+module reads the message `moy_menu` itself (`moybyte_on`, `moybyte_recv`).
+The rows are the run's: a restart starts with none. A match's card shows
+none (the pause is outside the lockstep, and a choice is no button of the
+input frame). Rows the card would not hold whole on its glass stand behind
+one row of it, Game menu, a second page with the game's rows alone, B back
+to the first (`PauseMenu._holds`: a handheld's 320x240 card holds one such
+row beside its own). The row is the Python console's, so a compiled cart
+that imports it keeps the VM (`native/moy_play/moy_play_rule.c`,
+WHY_IMPORT), as a native module's run does; a run the kernel stopped the
+VM for has no pause card. Retro's
+games put up Choose another game (`experiments/retro_go/port/moy_rg_match.c`).
+
+```python
+import moybyte
+
+def _init():
+    moybyte.menuitem(1, "Skip this level")
+
+def moy_menu(index):
+    if index == 1:
+        next_level()
+```
+
+**A match's world, compared** (`moybyte.match_digest(ticks, digest)`, API
+level 19): in a match, a game says its world in a word: `digest`, a 32-bit
+hash of everything its next ticks depend on (0 says nothing), as `ticks` of
+the match's updates left it. The two consoles compare the 28th of every 32
+ticks, so a game says those alone (`ticks % 32 == 28`, up to two updates
+later), and where they differ both screens say Out of sync
+(`docs/netplay_v1.md` §2). 1 where a match took it, 0 outside one. In C it is
+`moybyte_match_digest`, with `MOYBYTE_MATCH_CHECK` and `MOYBYTE_MATCH_AT`
+(`sdk/include/moybyte/cart.h`). Leave out what is each console's own: a high
+score in `pmem`, its settings, what only this screen shows.
+
 ## A compiled cart's Moybyte verbs
 
 A `"runtime": "wasm"` cart imports moy-spec's verbs from module `"moy"`
@@ -1122,7 +1166,7 @@ the boards, the host and the browser run.
 | `moybyte.scenes` | `scene(name, name_n, out, cap)`, `load_scene(name, name_n)`, `scene_name(i, dst, cap)`, `scene_flags(name, name_n, i, dst, cap)` | `scene()`, `scene(name)` and `load_scene(name)` above: the actors as 32-byte records (tile, x, y, flip as `int32`, then the tag cut at 15 bytes), the count answered, -1 for no such scene; an empty name is the active scene, the first at each run. A scene's names and an actor's `flags` object (as JSON text) have their own rows. The live actor world is the cart's own arrays |
 | `moybyte.images` | `image(name, name_n)`, `image_size(h)`, `image_spr(h, x, y)`, `image_sspr(h, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | `image(name)`: a handle, 0 for none; its size as `w << 16 \| h`; placed on the draw target (the screen, or the layer `target` chose) under its camera, clip, `pal` and `palt`; `image_sspr` is Python's and Lua's `sspr(img, ...)` with every argument passed |
 | `moybyte.prefs` | `get(key, key_n, json, cap)`, `set(key, key_n, json, json_n)`, `clear(key, key_n)` | `prefs.get`, `prefs.set` and `prefs.clear` (State & utility): a value as its JSON text, its length answered, -8 for a key never set, -7 for text that is no JSON value. `sdk/include/moybyte/cart.h` names them `game_prefs_get`, `game_prefs_set` and `game_prefs_clear` (an app's `prefs_get` is `moybyte.app`'s). The game's run holds a grant with the prefs role, and these are its app-extension rows `prefs_get`, `prefs_set` and `prefs_clear` |
-| `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, ... | a game's achievements and device handles (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
+| `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, `moybyte_menuitem`, `moybyte_match_digest`, ... | a game's achievements, device handles, rows on the pause card and world in a match (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
 
 A cart declaring `moybyte.scenes`, `moybyte.images` or `moybyte.prefs` keeps
 the VM up (`native/moy_play/moy_play.h`'s rule): the console hands the run its

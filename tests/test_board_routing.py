@@ -494,6 +494,26 @@ def test_sram_bounce_flush_wired():
     assert "MOY_LCD_BOUNCE_SLOTS" in _c
 
 
+def test_a_tick_interrupts_the_core_it_wakes_a_task_on():
+    """xTaskIncrementTick (core 0's) marks core 1's waiting yield in two places,
+    a task pinned there and one with no core. Both ask for the interrupt, which
+    goes out below the kernel lock and not from an unwound pended tick; every
+    board with two cores takes the patch."""
+    patch = (_REPO / "patches" / "esp_freertos_tick_wakes_other_core.patch").read_text(encoding="utf-8")
+    lines = [ln[1:].strip() for ln in patch.splitlines()]
+    marks = [i for i, ln in enumerate(lines) if ln == "xYieldPending[ 1 ] = pdTRUE;"]
+    assert len(marks) == 2 and all(lines[i + 1] == "xYieldOtherCore = pdTRUE;" for i in marks)
+    sent = lines.index("taskYIELD_CORE( 1 );")
+    assert lines.index("prvEXIT_CRITICAL_SAFE_SMP_ONLY( &xKernelLock );") < sent
+    assert "xPendedTicks == ( TickType_t ) 0" in lines[sent - 2]
+    for build in sorted((_REPO / "firmware").glob("*/build.sh")):
+        text = build.read_text(encoding="utf-8")
+        if "moybyte_patch_" not in text:
+            continue
+        taken = re.search(r"^moybyte_patch_tick_wakes_other_core$", text, re.M) is not None
+        assert taken == (build.parent.name != "esp32c3_zero"), build.parent.name
+
+
 # -- one body, on both moy_gfx surfaces -------------------------------------------
 
 def test_the_pre_kernel_guards_are_one_body():
@@ -1009,7 +1029,7 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
 
     assert "moy_task_spawn_as(MOY_TASK_AUDIO, NULL, 4096 + OUT_SAMPLES * 2" in out
     # The table's row: its priority and the core, unless the board names one.
-    assert 'X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0)' in tasks
+    assert 'X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, MOY_TASK_AUDIO_PSRAM)' in tasks
     assert "#define MOY_AUDIO_CORE 1 " in tasks
     # Under the esp_timer task where the two share a core.
     assert "#define MOY_AUDIO_PRIO (ESP_TASK_TIMER_PRIO - 1)" in tasks

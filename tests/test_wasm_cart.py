@@ -260,6 +260,45 @@ def test_the_hooks_run_under_the_tick_model(tmp_path):
     assert abs(got[3] - 33333) <= 1, got[3]      # dt is the tick's period
 
 
+# A cart whose pmem slot 0 is the players its _init was told, wasm and Lua.
+SEATED = """
+(module
+  (import "moy" "pmem" (func $pmem (param i32 i32 i32) (result i32)))
+  (import "moy" "players" (func $players (result i32)))
+  (memory (export "memory") 1 1)
+  (func (export "_init")
+    (drop (call $pmem (i32.const 0) (call $players) (i32.const 1))))
+  (func (export "_update") (param $dt f32))
+  (func (export "_draw")))
+"""
+
+
+def _seated_lua(root):
+    d = os.path.join(root, "seated_lua.moy")
+    os.makedirs(d)
+    with open(os.path.join(d, "manifest.json"), "w") as f:
+        json.dump({"format": "moy-1", "title": "Seated Lua", "runtime": "lua",
+                   "main": "main.lua"}, f)
+    with open(os.path.join(d, "main.lua"), "w") as f:
+        f.write("function _init() pmem(0, players()) end\n"
+                "function _update(dt) end\nfunction _draw() end\n")
+
+
+@pytest.mark.parametrize("title", ("Seated", "Seated Lua"))
+@pytest.mark.parametrize("match", (False, True))
+def test_a_cart_s_init_is_told_its_players(tmp_path, monkeypatch, title, match):
+    """A compiled module asks in its _init whether it plays a match, and the
+    first frame's count comes after it."""
+    _binding_or_skip()
+    ws = host_app.build_workstation(_store(
+        tmp_path, _wat_cart("Seated", SEATED, 1), _seated_lua))
+    if match:
+        monkeypatch.setattr(ws.input.players, "count", lambda: 2)
+    open_cart(ws, title)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert _pmem(ws)[0] == (2 if match else 1)
+
+
 # A cart that counts, in pmem slot 0, the ticks it saw "right" held.
 RIGHTS = """
 (module

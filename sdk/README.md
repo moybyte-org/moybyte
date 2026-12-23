@@ -101,6 +101,10 @@ standing only where it lists the reason.
   `docs/app_api_v1.md`'s call table), all from
   `native/os_calls.json`. The POSIX rows are declared by the toolchain's own
   headers (`unistd.h`, `fcntl.h`, `pthread.h`, ...).
+- `include/moybyte/atomics.h`: what two threads may share on an ESP32-S3: an
+  atomic exchange, add or compare-and-swap is not atomic between its cores in
+  external RAM, where a module's data is, and the build refuses one. Use a
+  pthread mutex, or a word that one thread alone writes.
 - `include/moybyte/app.h` (generated): a C app compiled to wasm's
   `moybyte.app` imports, each under its import name, which a compiled game
   that declares the extension imports too.
@@ -187,7 +191,9 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
 - **The verbs are moy-spec's**, by the names libmoy's `moy_cart.h` gives them
   for C (`moy_cls`, `moy_spr`, ...; vendored as `include/moy_cart.h` by
   `make vendor-libmoy`), with Moybyte's extension rows (`scene`, `image`,
-  `get`, ...) and the hooks `init`, `update(dt)`, `draw` and `par_item`.
+  `get`, ...), `moybyte_menuitem` (a row of the game's own on the pause
+  card) and the hooks `init`, `update(dt)`, `draw`, `par_item` and
+  `moy_menu(index)`, which hears such a row chosen.
   Built for wasm they are the `"moy"` imports and the extensions' (SPEC.md
   §16, `native/moycore/moycore_wasm_ext.h`).
 - **Built for a chip they are the SDK's adapter**, `src/moycart.c`, which
@@ -206,10 +212,14 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
 - **Which runs** is the console's (`runtime/shell/app_perms.py`'s
   `tier_of`, the Player's and the wallpaper's routing): the native module
   on a P4, which confines it, unless Settings turned its `full_access` off;
-  the wasm one on an S3 unless the user turned on Settings' "Run as native
-  code" for the cart (`full_access`, remembered in its consent record); the
-  wasm one in the browser; the other where the wanted one is missing. The
-  install prompt asks `full_access` only where the native module runs.
+  on an S3 the native one where every native module the cart carries for the
+  chip is signed by the key its image holds, or the user turned on the
+  cart's "Native code" in Settings (`full_access`, remembered in its consent
+  record), and else the wasm one; Settings' switch off wins on both. The
+  wasm one runs in the browser, and the other where the wanted one is
+  missing. The install prompt asks `full_access` only where the native
+  module runs by that consent, and says so of one that runs by its
+  signature.
 - **The kernel's front draws a game with no Python a frame**: a compiled
   or native game that full screen takes the console loop's foreground
   (`native/moy_play/moy_play.h`, THE NATIVE GAME IN FRONT), where its

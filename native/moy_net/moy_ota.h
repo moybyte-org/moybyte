@@ -80,7 +80,15 @@ int moy_ota_verify_digest(const uint8_t digest[32], const char *sig_hex, size_t 
 // NULL when the module may load, else the refusal: MOY_OTA_MODULE_UNSIGNED,
 // "malformed signature", "bad signature", or that it could not be checked.
 // *module_len is the module's length without any trailer.
+// `moy_ota_signed_tail` is the cheap half: whether the last `n` bytes of a
+// module file, `tail` (MOY_OTA_TAIL of them), end in a trailer one of `keys`
+// made. It reads no module, so it vouches for none: the trailer may be
+// another file's, or the module changed under it, and the admission at the
+// load is what says. The console picks a cart's tier by it
+// (runtime/shell/app_perms.py's `signed_native`).
 #define MOY_OTA_MODULE_MAGIC "moybyte-sig1"
+#define MOY_OTA_TAIL (MOY_OTA_KEY_BYTES + 4 + sizeof(MOY_OTA_MODULE_MAGIC) - 1)
+int moy_ota_signed_tail(const uint8_t *tail, size_t n, const moy_ota_key_t *keys, int nkeys);
 #define MOY_OTA_MODULE_UNSIGNED "unsigned module"
 const char *moy_ota_admit_module(const uint8_t *file, size_t len, const char *scheme,
                                  const char *chip, int consented, const moy_ota_key_t *keys,

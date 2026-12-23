@@ -207,6 +207,8 @@ class WifiPanel:
         fs = self.ws.layout.fs
         row = _ui_draw.metrics("row")
         rh, gap = row[6 if desk else 5] * fs, row[7] * fs
+        if _ui_draw.tap_floor():
+            rh = max(rh, _ui_draw.TAP_ROW)
         cap = _ui_draw.metrics("group")[4 if desk else 3] * fs
         n = self.ws.settings_layer.wifi_listed() + 2   # the head, the networks, Scan again
         foot = _foot(fs) if desk else 0

@@ -144,3 +144,5 @@
 138 moy_game_sfx | int moy_game_sfx(int n, int chan, int offset, int length)
 139 moy_code_publish | int moy_code_publish(void *code, size_t n)
 140 moy_present_size | int moy_present_size(int w, int h, int x, int y, int rw, int rh)
+141 moy_menuitem | int32_t moy_menuitem(int32_t index, const char *label)
+142 moy_match_digest | int32_t moy_match_digest(int32_t ticks, int32_t digest)

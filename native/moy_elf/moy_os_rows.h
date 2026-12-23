@@ -217,5 +217,7 @@ int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut
 int moy_os_moy_game_sfx(int n, int chan, int offset, int length);
 int moy_os_moy_code_publish(void *code, size_t n);
 int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh);
+int32_t moy_os_moy_menuitem(int32_t index, const char *label);
+int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest);
 
 #endif // MOY_OS_ROWS_H

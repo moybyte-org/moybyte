@@ -18,7 +18,7 @@ and it offers what the console can do for a second player.
 import layout_base as _lb
 import ui_draw as _ui_draw
 from moy_store_base import needs_touch as _needs_touch
-from players import PROTO_OLD as _PROTO_OLD
+from players import PROTO as _PROTO
 
 SOLO = "solo"
 NEARBY = "nearby"
@@ -141,6 +141,12 @@ def clear_same_screen(ws):
         ble.set_player(-1)
 
 
+# A link's bring-up error where the console's radio carries no match at all
+# (ESP_ERR_NOT_SUPPORTED: a P4's C6 with no ESP-NOW, docs/netplay_v1.md §5).
+_NO_ESPNOW = "262"
+_CANT = "This console can't play over the radio"
+
+
 def nearby_info(ws, cart):
     """`(shown, live, reason)` for the NEARBY CONSOLE row. A cart that
     needs touches (moy-spec SPEC.md 7.3) is never offered it: a linked match
@@ -154,7 +160,8 @@ def nearby_info(ws, cart):
         return True, False, "Transfer in progress"
     avail = getattr(link, "available", None)
     if callable(avail) and not avail():
-        return True, False, "Radio unavailable"
+        none = str(getattr(link, "error", None)) == _NO_ESPNOW
+        return True, False, _CANT if none else "Radio unavailable"
     return True, True, ""
 
 
@@ -217,6 +224,7 @@ class PlaySheet:
         self.rows = []
         self.sel = ""
         self._from_game = False # True when opened from inside a running game (moybyte.lobby / Pause)
+        self._of = None         # ...that game's Player
         self._peers = {}        # "join:<hex>" -> Peer snapshot
         self._snap = None       # last rendered snapshot tuple (for redraw-on-change)
         self._host = _ui_draw.AppHost()
@@ -261,6 +269,7 @@ class PlaySheet:
         self._fresh = True
         was_open = self.open
         self.open = True
+        self._of = ws.run.player if self._from_game else None
         self._ensure_page()
         if not was_open:
             ws.input.spend_key()
@@ -314,6 +323,8 @@ class PlaySheet:
             if not nb_live:
                 rows.append(_row("nb_off", nb_why or "No radio on this console",
                                  icon="wifi_off", tone="dim", live=False))
+            elif str(link_err) == _NO_ESPNOW:
+                rows.append(_row("nb_off", _CANT, icon="wifi_off", tone="dim", live=False))
             elif link_err and not getattr(link, "active", False):
                 rows.append(_row("nb_off", "Radio couldn't start",
                                  sub="Low memory — close other tasks" if str(link_err) == "257" else str(link_err),
@@ -326,7 +337,7 @@ class PlaySheet:
                     self._peers[rid] = p
                     name = p.name or p.board or "Console"
                     sig = _rssi_bars(p.rssi)
-                    if p.proto == _PROTO_OLD:
+                    if p.proto < _PROTO:
                         rows.append(_row(rid, name, value="needs an update",
                                          icon="warn", tone="dim", live=False, signal=sig))
                     elif p.want and p.have >= p.want:
@@ -543,7 +554,26 @@ class PlaySheet:
         if was_game:
             self.ws.run.player.pace.resume()
 
+    def ended(self, player, left):
+        """`player`'s run ended (`left`: it leaves its lobby and the radio)
+        or starts again, as a match does: the screen a game opened goes with
+        it."""
+        if self.open and self._of is player:
+            self._from_game = False
+            if left:
+                self._drop_radio()
+            self._done()
+
+    def go_behind(self):
+        """The game that opened the screen goes behind another on the desk:
+        it goes on there, the screen closed and its lobby left."""
+        pl = self._of
+        if self.open and pl is not None:
+            self.ended(pl, True)
+            pl.pace.resume()
+
     def _done(self):
+        self._of = None
         self.open = False
         self.ws.defer(self._release, toast=False)
         self.ws.mark_dirty()
@@ -563,7 +593,7 @@ class PlaySheet:
             if not getattr(link, "active", False):
                 ws.spine.wifi_release("link")
 
-    def cancel(self):
+    def cancel(self, why=""):
         if not self.open:
             return
         if self.card == "host":
@@ -576,7 +606,7 @@ class PlaySheet:
             link = getattr(self.ws, "link", None)
             if link is not None and hasattr(link, "lobby_leave"):
                 link.lobby_leave(self.ws)
-            self._enter_multiplayer()
+            self._enter_multiplayer(note=why)
             return
         if self.card == "multiplayer":
             self._drop_radio()
@@ -670,7 +700,7 @@ class PlaySheet:
                 self._done()
                 if was_game:
                     ws.run.player.pace.resume()
-                ws.defer(lambda: (ws.reset_canvas_state(), ws.spine.exit_to_caller()), toast=False)
+                ws.defer(lambda: (ws.reset_canvas_state(), ws.spine.end_run()), toast=False)
 
     def handle_input(self, i):
         if (i.pressed("b") or i.pressed("stop") or i.pressed("home")

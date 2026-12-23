@@ -166,12 +166,16 @@ typedef struct map {
 #define MAP_HDR ((sizeof(map_t) + 15u) & ~(size_t)15u)
 
 // A game's channels (moy_os.h, A GAME'S CHANNELS), freed with its record.
+// Its pmem image: none left yet, one unread, one read.
+#define PMEM_NONE 0
+#define PMEM_MOVED 1
+#define PMEM_READ 2
 struct moycore_files;
 typedef struct {
     int32_t sound[MOY_OS_SOUND_MAX * MOY_OS_SOUND_ROW];
     uint32_t sounds;            // verbs queued, under the table's lock
     int32_t pmem[256];
-    uint8_t pmem_moved;
+    uint8_t pmem_moved;         // PMEM_*: whether the game left an image, and one unread
     moy_os_snd_fn snd;          // the stream's sink, NULL for none
     int snd_s;                  // the stream the sink writes (moy_audio_snd.h)
     struct moycore_files *files;
@@ -184,6 +188,13 @@ int32_t moycore_files_read(struct moycore_files *s, const char *name, size_t n,
                            uint32_t offset, uint8_t *dst, uint32_t len);
 int32_t moycore_files_write(struct moycore_files *s, const char *path, size_t n,
                             const uint8_t *data, uint32_t len);
+int32_t moycore_files_write_begin(struct moycore_files *s, const char *path, size_t n,
+                                  uint32_t len, char *part, size_t cap);
+int32_t moycore_files_write_bytes(const char *part, const uint8_t *data, uint32_t len);
+int32_t moycore_files_write_end(struct moycore_files *s, const char *path, size_t n,
+                                int32_t wrote);
+#define MOYCORE_FILES_NEEDS_VM 1        // moycore_files.h's
+#define MOYCORE_FILES_PART 512
 int32_t moycore_files_erase(struct moycore_files *s, const char *path, size_t n);
 int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n,
                            uint32_t index, uint8_t *dst, uint32_t cap);
@@ -191,6 +202,9 @@ int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n
 #pragma weak moycore_files_close
 #pragma weak moycore_files_read
 #pragma weak moycore_files_write
+#pragma weak moycore_files_write_begin
+#pragma weak moycore_files_write_bytes
+#pragma weak moycore_files_write_end
 #pragma weak moycore_files_erase
 #pragma weak moycore_files_list
 
@@ -201,6 +215,7 @@ struct moy_os_proc {
     moy_os_module_t mod;
     moy_os_caps_t caps;
     uint8_t service;
+    uint8_t over;               // the VM is raised for it (moy_os_proc.c)
     volatile uint8_t ending;
     volatile uint8_t main_done;
     int code;

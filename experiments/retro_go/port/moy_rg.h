@@ -6,6 +6,7 @@
 #ifndef MOY_RG_H
 #define MOY_RG_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulator's thread
@@ -23,16 +24,29 @@ void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulato
 // Multiplayer screen (library.c, moy_sdl.c).
 #define LOBBY_CELL 0
 int moy_rg_match(void);
+// As each update starts (moy_rg_match.c): the game's own row on the pause
+// card, and in a match the emulator's state, told the console.
+void moy_rg_update(void);
 int moy_rg_readable(const char *name);
 void moy_rg_sample(void);
-// The emulator's state as one number (moy_rg_state.c), and where a --state
-// build (build.py) puts it each update.
+// WHAT THE CONSOLES COMPARE. The emulator's state as one number, each
+// module's own (moy_rg_state.c, gba.c, gen.c, ps1.c): what the game stands on,
+// and nothing that differs between a drawn frame and a skipped one. As an
+// update has taken its buttons and the emulator waits, moy_rg_stand
+// (moy_rg_match.c) takes the state the updates before left: in a match of every
+// MOYBYTE_MATCH_CHECK the one the consoles look at (cart.h's
+// moybyte_match_digest), and in a --state build (build.py) of each, into the
+// cells below, with whether the module took the run for a match's, and every
+// STATE_LINE updates as a line of the run's log ("RGS <match> <update>
+// <state>"), which a board's `dmesg` shows.
+void moy_rg_stand(void);
 uint32_t moy_rg_state(void);
-void moy_rg_ram_state(void);     // a libretro core's, its system RAM (moy_rg_match.c)
-// An update's state into the cells, with whether the module took the run for
-// a match's, and every STATE_LINE updates as a line of the run's log
-// ("RGS <match> <update> <state>"), which a board's `dmesg` shows.
-void moy_rg_state_put(uint32_t state);
+#define MOY_RG_HASH 2166136261u
+uint32_t moy_rg_hash(uint32_t h, const void *p, size_t n);      // FNV-1a, a word at a time
+// A large RAM's: MOY_RG_PART of it a call, the next part at the next check
+// (all of it in a --state build), so a check costs no more than one.
+#define MOY_RG_PART (128u * 1024u)
+uint32_t moy_rg_ram(const void *ram, size_t n);
 #define STATE_MATCH 253
 #define STATE_TICK 254
 #define STATE_HASH 255
@@ -62,5 +76,64 @@ void step_boundary(void);
 // sound): a mutex natively, nothing between coroutines.
 void step_lock(void);
 void step_unlock(void);
+
+// THE ROOM A CORE STARTS IN (moy_rg_room.c, a chip's modules). moy_rg_start
+// runs a core's `start`, and answers 0 where it ended at a block the console
+// had no room for. A core that boots on a thread of its own has
+// moy_rg_starting instead: from then on such a block calls `end` on that
+// thread, which does not return, until moy_rg_starting(NULL) as the core
+// plays, when each caller has its NULL again. moy_rg_room_short is a block of `n` bytes that did not come from
+// malloc or calloc and failed; moy_rg_room_spare names a size a core asks for
+// until there is no more, whose NULL is its own to answer; moy_rg_room_draw, in draw(), says on the
+// screen what was wanted and what there was, and answers whether it did.
+// moy_rg_opened_kib is how much of the game's file the console made room for
+// (runtime/system/cart_modules.py's `heap`), in KB; -1 where it did not say.
+#ifdef __wasm__
+static inline int moy_rg_opened_kib(void) {
+    return -1;
+}
+static inline int moy_rg_start(void (*start)(void)) {
+    start();
+    return 1;
+}
+static inline void moy_rg_room_short(size_t n) {
+    (void)n;
+}
+static inline void moy_rg_room_spare(size_t n) {
+    (void)n;
+}
+static inline int moy_rg_room_draw(void) {
+    return 0;
+}
+#else
+int moy_rg_opened_kib(void);
+int moy_rg_start(void (*start)(void));
+void moy_rg_starting(void (*end)(void));
+void moy_rg_room_short(size_t n);
+void moy_rg_room_spare(size_t n);
+int moy_rg_room_draw(void);
+#endif
+
+// THE SAVE (moy_rg_save.c; README.md, Saves): a game's battery memory, kept
+// as one written file of the cart's, `saves/<name>.<id>.sav`. `mem` is that
+// memory, `cap` its most bytes; `tail`, where a core has one, `tail_n` bytes
+// the file keeps after it, made by `fill` before a write and never watched
+// (a cartridge clock, which ticks). The open, after the core has the ROM and
+// before it runs a frame, names the file by the ROM's content, reads it into
+// `mem` and `tail`, and answers the bytes it read. A match's run opens none.
+typedef struct {
+    void *mem;
+    uint32_t cap;
+    void *tail;
+    uint32_t tail_n;
+    void (*fill)(void);
+} moy_rg_save_t;
+int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s);
+void moy_rg_save_size(uint32_t n);      // how much of `mem` is the save now (`cap` until told)
+void moy_rg_save_frame(void);   // an emulated frame ended, the emulator between two
+int moy_rg_save_said(void);     // whether a write that failed is being said
+void moy_rg_save_end(void);     // the module quits: what is unwritten is written now
+void moy_rg_save_draw(void);    // in draw(), over the frame blitted: the notice
+void moy_rg_core_save(void);    // a Retro-Go core's open, from its front end (save_core.c)
 
 #endif

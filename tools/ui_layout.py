@@ -48,7 +48,6 @@ declared pages no plan reaches.
 import argparse
 import ast
 import json
-import math
 import os
 import subprocess
 import sys
@@ -150,12 +149,8 @@ def tap_floor(cfg):
     `chrome.MIN_TAP_MM` across where the board declares its diagonal (the
     opt-in its chrome's floor stands on), else TAP_MIN at the font scale."""
     import chrome
-    fs = cfg["font_scale"]
-    if not cfg["diagonal_in"]:
-        return TAP_MIN * fs
     w, h = cfg["glass"]
-    ppmm = math.hypot(w, h) / float(cfg["diagonal_in"]) / 25.4
-    return max(TAP_MIN * fs, int(math.ceil(chrome.MIN_TAP_MM * ppmm)))
+    return max(TAP_MIN * cfg["font_scale"], chrome.finger_px(w, h, cfg["diagonal_in"]))
 
 
 # -- the findings of one frame ----------------------------------------------------

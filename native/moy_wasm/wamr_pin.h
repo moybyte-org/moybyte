@@ -4,5 +4,5 @@
  * format (wasm_format_version.json). Do not edit. */
 #ifndef MOY_WASM_PIN_H
 #define MOY_WASM_PIN_H
-#define MOY_WASM_FORK_COMMIT "8fc4a2c160e6e17eedb91a7e9a1a86e44a8e5ffc"
+#define MOY_WASM_FORK_COMMIT "afec0be178b2f5ff20870b4413e12705d75762bf"
 #endif

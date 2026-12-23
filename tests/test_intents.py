@@ -474,12 +474,21 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     assert I.mime_of("Roms/x.gbc") == "application/x-gameboy-color-rom"
     assert I.mime_of("Roms/x.gb") == "application/x-gameboy-rom"
     assert I.mime_of("Roms/x.nes") == "application/x-nes-rom"
+    # A Mega Drive ROM's names: two of its own, and two it shares with a note
+    # and with any raw file, which are ROMs in the Roms folder alone.
+    assert I.mime_of("Roms/x.gen") == I.mime_of("Roms/x.smd") == "application/x-genesis-rom"
+    assert I.mime_of("Roms/Mega Drive/x.md") == I.mime_of("/f/Roms/x.BIN") == "application/x-genesis-rom"
+    assert I.mime_of("Documents/x.md") == "text/markdown"
+    assert I.mime_of("Downloads/x.bin") == I.OCTET
+    assert I.folder_for("x.gen") == "Roms" and I.folder_for("x.md") == "Documents"
     cart = tmp_path / "emu.moy"
     cart.mkdir()
     (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
         "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
                 "native": ["esp32s3"], "memory": 64},
-        "nes": {"types": ["application/x-nes-rom"]}}}}))
+        "nes": {"types": ["application/x-nes-rom"], "heap": [2000, 900]},
+        "gen": {"types": ["application/x-genesis-rom"], "heap": [2100, 2048, 8192]},
+        "pce": {"types": ["application/x-pc-engine-rom"], "heap": "all"}}}}))
     c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
     run = cart_modules.run_of(c, "application/x-gameboy-color-rom", "/f/Roms/x.gbc")
     assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc",
@@ -487,6 +496,10 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     assert c["main"] == "main.wasm", "the catalogue's cart changed"
     nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")
     assert nes["native"] == [] and "memory" not in nes
+    assert nes["heap"] == (2000 * 1024, 900 * 1024, 0, 0)
+    assert cart_modules.run_of(c, "application/x-genesis-rom", "/f/x.gen")["heap"] == (
+        2100 * 1024, 2048 * 1024, 8192 * 1024, 8192 * 1024)
+    assert cart_modules.run_of(c, "application/x-pc-engine-rom", "/f/x.pce")["heap"] is None
     assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
     assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
                                "/f/x.nes") is None
@@ -520,6 +533,21 @@ def test_a_module_whose_wasm_is_the_browsers_alone_plays_natively_or_in_the_brow
         assert app_perms.plays_here(None) and app_perms.plays_here(c)
     finally:
         app_perms._HERE.update(here)
+
+
+def test_a_run_reads_the_name_of_the_file_it_was_opened_with(tmp_path):
+    """A module's run (cart_modules.run_of's `opened`) reads the name of its
+    file, without the folder, as `cfg("opened")`: Retro names a game's save
+    by it. A run from the launcher reads none."""
+    ws, drv = _ws(tmp_path, handles=["text/markdown"])
+    jot = next(c for c in ws.carts.all if c.get("title") == "Jot")
+    ws.open(dict(jot, opened="/f/Roms/Game Boy/My Game (v2).gb"))
+    _frames(drv)
+    assert _jot_ns(ws)["cfg"]("opened") == "My Game (v2).gb"
+    ws.spine.exit()
+    ws.open(jot)
+    _frames(drv)
+    assert _jot_ns(ws)["cfg"]("opened") is None
 
 
 def test_a_rom_in_a_folder_of_its_own_names_its_file():

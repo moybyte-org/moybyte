@@ -153,6 +153,10 @@ void moy_vol_unwind(void);                      // close every file still open
 // wait for one entry of a walk, never for the walk, the VM's own walks
 // included; an entry another op changed meanwhile is read as it now is.
 //
+// moy_store_rest is the same for a caller that waits for another task's work
+// under the lock (moy_files_settle): it lets go whether or not a task waits,
+// for a tick at least.
+//
 // moy_store_unlock_to drops the calling task's holds down to `depth`, what a
 // raised call's unwind does with the depth it entered at. moy_store_lock_stats
 // is the meter: how many outermost holds, the longest, and the longest any
@@ -163,6 +167,7 @@ void moy_store_unlock(void);
 int moy_store_lock_depth(void);         // the calling task's holds
 void moy_store_unlock_to(int depth);
 void moy_store_yield(void);
+void moy_store_rest(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
 int moy_store_on_vm(void);
 typedef struct {
@@ -219,6 +224,23 @@ typedef void (*moy_vol_gate_fn)(int on);
 void moy_vol_set_gate(moy_vol_gate_fn fn);
 int moy_vol_gate_enter(const char *path);
 void moy_vol_gate_leave(int entered);
+
+// THE WRITER'S TASK. A write to the internal flash needs a stack in internal
+// RAM (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK), and most tasks' stacks are
+// in PSRAM (moy_tasks.h). moy_vol_writes_here says whether the calling task
+// may write the volume of `path`. moy_vol_write_on runs fn(arg), which writes
+// there, on this task where it may, else on the VM's (moy_vmq_hop_for): 0, or
+// MOY_EBUSY and fn never runs, where the VM's task did not begin it within
+// `ms` or *quit (may be NULL) turned non-zero. The caller holds no lock the
+// VM's task takes, the store's above all. Every task but the VM's that writes
+// a store's file asks one of the two.
+int moy_vol_writes_here(const char *path);
+int moy_vol_write_on(const char *path, void (*fn)(void *), void *arg, uint32_t ms,
+                     const int *quit);
+// A host's tests: the calling thread is the VM's task (on), and a write to a
+// POSIX volume from another thread is refused MOY_EIO, as a board's flash
+// refuses it; off again, any thread writes.
+void moy_vol_host_vm(int on);
 
 int moy_vol_stat(const moy_vol_t *v, const char *path, moy_vol_stat_t *st);
 int moy_vol_list(const moy_vol_t *v, const char *dir, moy_vol_ent_fn fn,
@@ -309,6 +331,9 @@ int moy_store_card_held(void);
 // The internal volume (moy_kvfs.c): mounted for a new VM, and its state.
 bool moy_kvol_vm_mount(void);
 void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize);
+// Whether the calling task may write the internal flash (moy_kvfs.c, A WRITE
+// NEEDS AN INTERNAL STACK).
+int moy_kvfs_writes_here(void);
 
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The littlefs a mounted internal volume object holds (moy_kvfs.c), or NULL.

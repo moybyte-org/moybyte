@@ -17,7 +17,12 @@
 
 #include <new>
 
+#include "moybyte/atomics.h"
 #include "native.h"
+
+// Jet's atomics are the counts of its shared_ptrs, made and dropped as a
+// scene loads, before par has a lane.
+MOYBYTE_ATOMICS_NOT_SHARED;
 
 void cart_init(void);
 void cart_update(float dt);

@@ -2684,7 +2684,8 @@ class Builder:
         self.arg_due = None             # "push" or "back": the next build writes its page's arg= (`page_arg`)
         self.page_rows = {}             # a page's depth in the stack -> (the row its push handed, the push's line)
         self.builds = 0
-        self.clock = 0
+        self.clock = 0                  # ms of its frames,
+        self.clock_us = [0]             # and the microseconds not yet in it (ticks.whole_ms)
         self.timers = []
         self.classes = ()
         self.input = "keys"             # @input: the engine's replay sets it each frame

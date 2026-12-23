@@ -28,6 +28,7 @@
 #include "driver/ppa.h"
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "esp_async_memcpy.h"
 #include "esp_async_fbcpy.h"
@@ -641,7 +642,11 @@ static bool rb_dma_install(void) {
     // The AXI engine: the AHB one the generic installer picks cannot reach
     // PSRAM on this chip.
     async_memcpy_config_t cfg = ASYNC_MEMCPY_DEFAULT_CONFIG();
-    cfg.backlog = 4;
+    // Each transaction keeps its last copy's descriptors in internal SRAM, 32
+    // bytes for 4 KB copied. Three are the most in use at once: snap's copy,
+    // the worker's, and one whose callback has run and which the driver has
+    // not taken back yet.
+    cfg.backlog = 3;
     cfg.dma_burst_size = 64;
     if (esp_async_memcpy_install_gdma_axi(&cfg, &s_mcp) != ESP_OK) {
         s_mcp = NULL;
@@ -1612,6 +1617,28 @@ static mp_obj_t moy_ppa_snap_wait(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_snap_wait_obj, moy_ppa_snap_wait);
 
+// copy_release() -> True where no copy engine is installed any more. A run's
+//   end gives it back with its descriptors (up to ~7 KB of internal SRAM);
+//   the next snap or worker's job installs it again. Whatever still copies is
+//   waited out first. Its users submit under the GIL, which is kept from the
+//   last check to the uninstall, so none starts between them.
+static mp_obj_t moy_ppa_copy_release(void) {
+    snap_wait_inner();
+    ppa_wait(0);
+    // A landing's interrupt answers before the driver is idle again, so an
+    // uninstall straight after the wait may be refused once.
+    for (int i = 0; i < 50 && s_mcp != NULL && !s_snap_busy && s_rb_pending == 0; i++) {
+        if (esp_async_memcpy_uninstall(s_mcp) == ESP_OK) {
+            s_mcp = NULL;
+        } else {
+            esp_rom_delay_us(20);
+        }
+    }
+    s_mcp_dead = false;                 // an install refused is asked again by the next run
+    return mp_obj_new_bool(s_mcp == NULL);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_copy_release_obj, moy_ppa_copy_release);
+
 // snap_stats() -> (DMA snapshots, memcpy snapshots, timeouts, the last
 //   snap_wait's microseconds).
 static mp_obj_t moy_ppa_snap_stats(void) {
@@ -2316,6 +2343,7 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_snap), MP_ROM_PTR(&moy_ppa_snap_obj) },
     { MP_ROM_QSTR(MP_QSTR_snap_wait), MP_ROM_PTR(&moy_ppa_snap_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_snap_stats), MP_ROM_PTR(&moy_ppa_snap_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_copy_release), MP_ROM_PTR(&moy_ppa_copy_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_bounce_stats), MP_ROM_PTR(&moy_ppa_rotate_bounce_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_crisp_release), MP_ROM_PTR(&moy_ppa_crisp_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_sync), MP_ROM_PTR(&moy_ppa_sync_obj) },

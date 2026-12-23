@@ -71,21 +71,6 @@ def _run(scenario, base, profile, outdir):
     return r.stdout, [j.strip().strip('"') for j in js]
 
 
-def _lan_address():
-    """This machine's address on its network (not loopback), or None: a page
-    there is not a secure context, as a dev server on the LAN is not."""
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-    except OSError:
-        return None
-    finally:
-        s.close()
-    return None if ip.startswith("127.") else ip
-
-
 @pytest.mark.parametrize("host", ["loopback", "lan"])
 def test_a_cart_made_in_the_browser_survives_a_reload(tmp_path, host):
     """#193's done-when, in one run: make a cart on a STATIC host, close the
@@ -97,7 +82,7 @@ def test_a_cart_made_in_the_browser_survives_a_reload(tmp_path, host):
     profile = tmp_path / "chrome"          # fixed: OPFS lives in the profile
     server, base = _serve(port)
     if host == "lan":
-        ip = _lan_address()
+        ip = web_e2e.lan_address()
         if ip is None:
             server.terminate()
             pytest.skip("this machine has no address but loopback")

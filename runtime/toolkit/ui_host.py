@@ -31,9 +31,9 @@ import moy_ui as _C
 
 # An app host's words (moy_ui_api.h's MOY_UI_HP_*): the plan, its canvas's
 # RETAINED_FRAMES, SHIFT_COST, origin, whether the canvas and the theme are
-# the last frame's, the tap, its own (MOY_UI_HH_*); then the answers: the
+# the last frame's, the tap, its own (MOY_UI_HH_*), a finger's row; then the answers: the
 # dead directions and the moves its canvas makes, x, y, w, h, dy each.
-_HP_LEN = 77
+_HP_LEN = 78
 _HP_RETAINED = 8
 _HP_COST = 9
 _HP_OX = 10
@@ -41,9 +41,10 @@ _HP_OY = 11
 _HP_SAME = 12
 _HP_TAP = 13
 _HP_HOST = 14
-_HP_DEAD = 15
-_HP_N = 16
-_HP_MOVES = 17
+_HP_TAP_ROW = 15
+_HP_DEAD = 16
+_HP_N = 17
+_HP_MOVES = 18
 # The pointer word a tap makes (MOY_UI_IN_PTR), by AppHost.tap: none, a
 # press (live, held, its edge), its release (live), held.
 _TAP_PTR = (0, 7, 1, 3)
@@ -122,6 +123,7 @@ class AppHost:
         self._gx = self._gy = -1        # ...and where the console's pointer was then
         self.mid = False                # the middle button is held
         self.finger = False             # a finger's rows on its pages, the board's tap floor or not
+        self.finger_row = 0             # ...their height in pixels where a page is short of room (0: the toolkit's)
         self.jump_ev = 0                # the key event `keys` saw last (`_jump_key`)
         self._cv = self._th = None
         self._full = False              # the canvas has every word (`_canvas`)
@@ -445,6 +447,7 @@ class AppHost:
             self._canvas(cv)
             fs = _fs(cv)
         hp[_HP_TAP] = tap
+        hp[_HP_TAP_ROW] = self.finger_row
         flags = ((_DESK if desk else 0) | (_PANEL if window == "panel" else _WINDOW if window else 0)
                  | (_ELSEWHERE if away else 0) | (_KEY_EDGE if edge else 0)
                  | (_TAP if _TAP_FLOOR[0] or self.finger else 0))

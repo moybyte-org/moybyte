@@ -161,7 +161,8 @@ def test_perf_p8_bench(board):
     """The PICO-8 bench (tools/p8_bench.py): each cart this machine's corpus
     holds, imported, driven into play by its scenario and measured uncapped
     as a roster cart, within its history band; one the corpus lacks is
-    ABSENT, its metrics None and gating nothing."""
+    ABSENT, its metrics None and gating nothing. With none held the test
+    skips."""
     import p8_bench
     st = perf.stage(board)
     taken = perf.Taken(st)
@@ -175,6 +176,7 @@ def test_perf_p8_bench(board):
         st.end()
     worse = perf.gate(st, taken)
     assert not worse, perf.worse_text(worse)
+    perf.skip_absent(st, "p8_absent", len(p8_bench.BENCH))
 
 
 @needs("console", "elf")
@@ -182,7 +184,8 @@ def test_perf_retro_bench(board):
     """The Retro bench (tools/retro_bench.py): one homebrew ROM a system,
     opened with Retro and measured on the native tier, within its history
     band; a system this checkout lacks a module or a ROM for is ABSENT,
-    its metrics None and gating nothing. What the console holds at the idle
+    its metrics None and gating nothing, and with none present the test
+    skips. What the console holds at the idle
     desk after the bench, against before, is a condition of the record."""
     import retro_bench
     st = perf.stage(board)
@@ -201,6 +204,7 @@ def test_perf_retro_bench(board):
         st.end()
     worse = perf.gate(st, taken)
     assert not worse, perf.worse_text(worse)
+    perf.skip_absent(st, "retro_absent", len(retro_bench.BENCH))
     # A system that is present and drew no frame fails before it has a
     # history too, which is all the gate holds it to.
     failed = {}
@@ -288,6 +292,9 @@ def end_probe(board):
         perf.RUN.conditions["end"] = {k: st.conditions.get(k)
                                       for k in ("wifi_held", "sram_tasks")}
         keep_sites("end", st)
+        # the last thing read: it drops the caches everything above drew with
+        if glass.has("caches"):
+            taken.phase("room dropped", st.room_dropped)
     finally:
         st.end()
     for name, m in st.metrics.items():
@@ -297,7 +304,8 @@ def end_probe(board):
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
-    perf.RUN.metrics.update(perf_pass.end_metrics(st.metrics, perf_pass.ROOM_END + KMEM_END))
+    perf.RUN.metrics.update(perf_pass.end_metrics(
+        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END))
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
@@ -408,12 +416,15 @@ def test_perf_drift_ledger(end_probe):
 
 @needs("console")
 def test_perf_drift_room(end_probe):
-    """Every heap's free bytes, largest block and room at the session's end
-    (perf_pass.ROOM_END), each within its band of the board's history: a
+    """Every heap's free bytes and largest block at the session's end
+    (perf_pass.ROOM_END), and PSRAM's room with the caches dropped
+    (perf_pass.ROOM_DROPPED), each within its band of the board's history: a
     heap whose free total holds while its room falls is cut into pieces too
     small for what a session asks of it (#389). A heap the board lacks reads
-    None."""
-    worse = perf.gate_keys([perf_pass.END + n for n in perf_pass.ROOM_END])
+    None, and PSRAM's largest block and the gc heap's longest run are
+    information."""
+    worse = perf.gate_keys([perf_pass.END + n for n in
+                            perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,)])
     assert not worse, perf.worse_text(worse)
 
 

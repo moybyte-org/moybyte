@@ -219,9 +219,10 @@ size_t moy_aud_trace_read(int32_t *rows, size_t max);
 // -- the output (moy_aud_out.c on a board; absent elsewhere) --------------------
 
 enum {
-    MOY_AUD_OUT_NONE = 0,       // never started (no session has been focused)
+    MOY_AUD_OUT_NONE = 0,       // not started: no session has been focused, or the
+                                // last start found no memory and the next asks again
     MOY_AUD_OUT_RUNNING = 1,
-    MOY_AUD_OUT_FAILED = 2,     // a start failed: this board has no audio
+    MOY_AUD_OUT_FAILED = 2,     // the codec or the channel is dead: this board has no audio
     MOY_AUD_OUT_ABSENT = 3,     // this build has no output (host, browser)
 };
 int moy_aud_out_start(void);    // idempotent; the state it leaves
@@ -253,8 +254,8 @@ uint64_t moy_aud_now_us(void);
 int moy_aud_out_plays(void);
 void moy_aud_out_shallow(int on);
 // The microphone's receive half where it shares the speaker's I2S (a P4's
-// ES7210, moy_mic.h): enabled while the mic is held, read by its task. -1
-// where this build has none.
+// ES7210, moy_mic.h): enabled while the mic is held, its DMA ring held no
+// longer, read by its task. -1 where this build has none.
 int moy_aud_out_rx_enable(int on);
 int moy_aud_out_rx_read(void *buf, size_t bytes, size_t *got, uint32_t timeout_ms);
 void moy_aud_count_out(uint32_t written, uint32_t underruns);

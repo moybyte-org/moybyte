@@ -221,12 +221,13 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (137), since a suspension cannot hold a wake that is still running; a
   start that reaches no poll within its stop time is killed too. Native
   code is not aborted mid-wake, so an ELF wake is killed where it stands; a
-  WASI one's instance is terminated (`wasm_runtime_terminate`), which its
-  `_start` reads at its next import call, so a loop that calls none runs on
-  until it does.
+  WASI one's instance is terminated (`wasm_runtime_terminate`), and
+  when its `_start` reads that is `native/moy_wasm/README.md`'s "Stopping a
+  run".
 - **The VM's queue** (`native/moy_kernel/moy_vmq.h`): the one way a process
   on its own task enters the console. A HOP runs C on the VM's task while
-  the poster waits (a role row of its app's run); a CALL is a console call
+  the poster waits (a role row of its app's run, a kernel task's write to the
+  internal flash: `moy_vol.h`, THE WRITER'S TASK); a CALL is a console call
   by name (a Lua program's `moybyte.notify`, `open_with`, `share`, a
   function the console handed a system process), answered in Python as the calling
   process at the scheduler's poll, the poster woken by the answer.
@@ -314,7 +315,8 @@ OS reads:
   (`lease:<resource>` naming a row of the board's resource table,
   `hardware.md` §1), or `full_access` (what a native cart must ask for, and
   what admits a module with no signature on either compiled tier,
-  `moy_ota_admit_module`). A permission the manifest also lists in
+  `moy_ota_admit_module`; a compiled cart whose native modules Moybyte
+  signed runs them without it, `tiers.md` §1). A permission the manifest also lists in
   `"moybyte": {"required": [...]}` is required: absent, it makes the launch
   refused with a message naming it, where any other absent permission reads
   `None`;
@@ -376,7 +378,10 @@ foreground or service, has every run grant of its app recomputed at once
 (`app_perms.regrant`), so its next call to a role the permission names
 answers `DENIED`. An update that adds
 a permission prompts again, all or nothing; one that adds none, and a cart
-that asks for nothing a game does not, install unasked.
+that asks for nothing a game does not, install unasked. A compiled cart that
+will run its native module on an S3 by Moybyte's signature (`tiers.md` §1) is
+not asked for that; a prompt it shows for its permissions says it
+(`app_perms.SIGNED`).
 
 **Consent is recorded with the grant's key**: the console's `system/settings`
 holds one record per app id (`moy_app.id_for`, what the grant, the prefs

@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 103
+#define MOY_APP_WASM_N 105
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -390,6 +390,17 @@ static int32_t w_moybyte_clock(void *e, int32_t local) {
 static int32_t w_moybyte_lobby(void *e) {
     return run(e, HOP, MOY_T_MOYBYTE_LOBBY, NULL, 0, NULL, 0);
 }
+static int32_t w_moybyte_menuitem(void *e, int32_t index, const uint8_t *label,
+                                  uint32_t label_n) {
+    uint8_t q_index[4];
+    span_t f[2] = { NUM(q_index, index), { label, label_n } };
+    return run(e, HOP, MOY_T_MOYBYTE_MENUITEM, f, 2, NULL, 0);
+}
+static int32_t w_moybyte_match_digest(void *e, int32_t ticks, int32_t digest) {
+    uint8_t q_ticks[4], q_digest[4];
+    span_t f[2] = { NUM(q_ticks, ticks), NUM(q_digest, digest) };
+    return run(e, HOP, MOY_T_MOYBYTE_MATCH_DIGEST, f, 2, NULL, 0);
+}
 
 // The natives, in their import names' order, and the table row each serves.
 static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
@@ -434,6 +445,8 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_item_write", FN(w_moybyte_item_write), "(i*~)i", NULL },
     { "moybyte_lobby", FN(w_moybyte_lobby), "()i", NULL },
     { "moybyte_log", FN(w_moybyte_log), "(i*~)i", NULL },
+    { "moybyte_match_digest", FN(w_moybyte_match_digest), "(ii)i", NULL },
+    { "moybyte_menuitem", FN(w_moybyte_menuitem), "(i*~)i", NULL },
     { "moybyte_name", FN(w_moybyte_name), "(*~)i", NULL },
     { "moybyte_notify", FN(w_moybyte_notify), "(*~*~)i", NULL },
     { "moybyte_on", FN(w_moybyte_on), "(*~i)i", NULL },
@@ -509,16 +522,16 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_MOYBYTE_DEV_WRITE, MOY_T_MOYBYTE_DEV_XFER, MOY_T_MOYBYTE_ED25519_PUBLIC,
     MOY_T_MOYBYTE_ED25519_SIGN, MOY_T_MOYBYTE_ED25519_VERIFY, MOY_T_MOYBYTE_EVERY,
     MOY_T_MOYBYTE_HMAC_SHA256, MOY_T_MOYBYTE_ITEM_READ, MOY_T_MOYBYTE_ITEM_WRITE,
-    MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY,
-    MOY_T_MOYBYTE_ON, MOY_T_MOYBYTE_OPEN_WITH, MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS,
-    MOY_T_MOYBYTE_RANDOM, MOY_T_MOYBYTE_RECV, MOY_T_MOYBYTE_SEND,
-    MOY_T_MOYBYTE_SERVICE_RUNNING, MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP,
-    MOY_T_MOYBYTE_SHA256, MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL,
-    MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE,
-    MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR, MOY_T_PREFS_GET,
-    MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN, MOY_T_THEME_LIGHT,
-    MOY_T_THEME_NAME, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT, MOY_T_THEME_TOKEN,
-    MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
+    MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_MATCH_DIGEST, MOY_T_MOYBYTE_MENUITEM,
+    MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON, MOY_T_MOYBYTE_OPEN_WITH,
+    MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM, MOY_T_MOYBYTE_RECV,
+    MOY_T_MOYBYTE_SEND, MOY_T_MOYBYTE_SERVICE_RUNNING, MOY_T_MOYBYTE_SERVICE_START,
+    MOY_T_MOYBYTE_SERVICE_STOP, MOY_T_MOYBYTE_SHA256, MOY_T_MOYBYTE_SHARE,
+    MOY_T_MOYBYTE_STATUS_PANEL, MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW,
+    MOY_T_MOYBYTE_STATUS_STATE, MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR,
+    MOY_T_PREFS_GET, MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN,
+    MOY_T_THEME_LIGHT, MOY_T_THEME_NAME, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT,
+    MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
     MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD, MOY_T_UITREE_BUILD_END,
     MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM,
     MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT,

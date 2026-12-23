@@ -173,6 +173,7 @@ def _lib(real="float"):
                 ("moy_sram_floor", [ctypes.c_char_p], _U32),
                 ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
+                ("moy_sram_spent", [_U8, _U32], _U32),
                 ("moy_sram_free", [], _U32),
                 ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8),
                 ("moy_play_cart_module", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,
@@ -324,6 +325,12 @@ def sram_fit(row, free=None):
     if free is None:
         free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
     return d.moy_sram_fit(row, free) == 0
+
+
+def sram_spent(row, free):
+    """Host only: `free` with `row`'s bytes added back, what a start whose
+    owner holds them already is asked with (moy_sram_spent)."""
+    return _lib().moy_sram_spent(row, free)
 
 
 def _b(s):
@@ -484,6 +491,11 @@ def _files_lib():
                 ("moy_files_close", [_P], None),
                 ("moy_files_where", [_P, _C, _S, _C, _S], ctypes.c_int),
                 ("moy_files_write", [_P, _C, _S, _C, _U32], ctypes.c_int32),
+                ("moy_files_write_begin", [_P, _C, _S, _C, _S], ctypes.c_int32),
+                ("moy_files_write_bytes", [_C, _C, _U32], ctypes.c_int32),
+                ("moy_files_write_end", [_P, _C, _S, ctypes.c_int32], ctypes.c_int32),
+                ("moy_vol_gate_enter", [_C], ctypes.c_int),
+                ("moy_vol_gate_leave", [ctypes.c_int], None),
                 ("moy_files_erase", [_P, _C, _S], ctypes.c_int32),
                 ("moy_files_name", [_P, _C, _S, _U32, _C, _U32], ctypes.c_int32),
                 ("moy_files_read", [_P, _C, _U32, _C, _U32], ctypes.c_int32),
@@ -556,6 +568,25 @@ class Files:
 
     def write(self, path, data):
         return self._d.moy_files_write(self._f, path, len(path), bytes(data), len(data))
+
+    def write_begin(self, path):
+        """The first of a write's three steps (moy_files.h): its answer and
+        the staging file's path."""
+        part = ctypes.create_string_buffer(1024)
+        r = self._d.moy_files_write_begin(self._f, path, len(path), part, len(part))
+        return r, part.value
+
+    def write_bytes(self, part, data):
+        """The write's work on the medium, as a task off the session's does
+        it: under the store's lock for its volume."""
+        gate = self._d.moy_vol_gate_enter(part)
+        try:
+            return self._d.moy_files_write_bytes(part, bytes(data), len(data))
+        finally:
+            self._d.moy_vol_gate_leave(gate)
+
+    def write_end(self, path, wrote):
+        return self._d.moy_files_write_end(self._f, path, len(path), wrote)
 
     def erase(self, path):
         return self._d.moy_files_erase(self._f, path, len(path))
@@ -783,6 +814,8 @@ def _set():
                 ("moy_play_close", [_U32, ctypes.c_char_p], ctypes.c_int),
                 ("moy_play_serve", [_U32], _U32),
                 ("moy_play_front_pid", [], _U32),
+                ("moy_play_ticking", [_U32], None),
+                ("moy_play_host_named", [ctypes.POINTER(_U32)], ctypes.c_char_p),
                 ("moy_play_set_at", [_U32, ctypes.POINTER(_U32), ctypes.POINTER(ctypes.c_uint8)],
                  _B),
                 ("moy_play_set_reset", [], None)):
@@ -814,6 +847,17 @@ def close(pid, why="exit"):
 
 def serve(pid):
     return int(_set().moy_play_serve(int(pid)))
+
+
+def ticking(pid):
+    """Python run `pid` ticks: the crash record names it (moy_play_ticking)."""
+    _set().moy_play_ticking(int(pid))
+
+
+def named():
+    """The host's crash record: (id, pid) of the run it names, ("", 0) none."""
+    pid = _U32(0)
+    return _set().moy_play_host_named(ctypes.byref(pid)).decode(), pid.value
 
 
 def front_pid():
@@ -1120,16 +1164,17 @@ _MSIGS = (
     ("moy_match_lobby_join", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p,
                               ctypes.c_char_p, _U32, _U8, _U32], ctypes.c_int),
     ("moy_match_lobby_ready", [ctypes.c_void_p, _B], None),
-    ("moy_match_lobby_file", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p], None),
+    ("moy_match_lobby_file", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p, _U32],
+     None),
     ("moy_match_lobby_has", [ctypes.c_void_p, _B], None),
     ("moy_match_lobby_start", [ctypes.c_void_p, _U32, _B, _U32], ctypes.c_int),
     ("moy_match_lobby_back", [ctypes.c_void_p], None),
-    ("moy_match_lobby_leave", [ctypes.c_void_p], None),
+    ("moy_match_lobby_leave", [ctypes.c_void_p, ctypes.c_uint8], None),
     ("moy_match_goodbye", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t),
     ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
     ("moy_match_drain_input", [ctypes.c_void_p, _U32, ctypes.c_int], ctypes.c_int),
-    ("moy_match_end_why", [ctypes.c_void_p, _B], None),
+    ("moy_match_end_why", [ctypes.c_void_p, _U8], None),
     ("moy_match_broadcast", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], _B),
     ("moy_match_send_msg", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_take_msg", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
@@ -1169,6 +1214,7 @@ _MSIGS = (
     ("moy_lockstep_seed_of", [_U32, _I32], _U32),
     ("moy_lockstep_world_due", [ctypes.c_void_p], _B),
     ("moy_lockstep_world", [ctypes.c_void_p, _I32, _U32], None),
+    ("moy_lockstep_told", [ctypes.c_void_p, _I32, _U32], _B),
     ("moy_match_world_check", [ctypes.c_void_p, _B], None),
     ("moy_match_set_rate", [ctypes.c_void_p, ctypes.c_int, _B], None),
     ("moy_lockstep_hz_at", [ctypes.c_void_p, _I32], ctypes.c_int),
@@ -1406,10 +1452,11 @@ class Match:
     def lobby_ready(self, ready):
         self._d.moy_match_lobby_ready(self._p, bool(ready))
 
-    def lobby_file(self, file, size, hash):
+    def lobby_file(self, file, size, hash, module):
         self._d.moy_match_lobby_file(self._p, None if file is None else str(file).encode(),
                                      int(size) & 0xFFFFFFFF,
-                                     bytes(hash or b"")[:_FILE_HASH].ljust(_FILE_HASH, b"\0"))
+                                     bytes(hash or b"")[:_FILE_HASH].ljust(_FILE_HASH, b"\0"),
+                                     int(module) & 0xFFFFFFFF)
 
     def lobby_has(self, has):
         self._d.moy_match_lobby_has(self._p, bool(has))
@@ -1422,8 +1469,8 @@ class Match:
     def lobby_back(self):
         self._d.moy_match_lobby_back(self._p)
 
-    def lobby_leave(self):
-        self._d.moy_match_lobby_leave(self._p)
+    def lobby_leave(self, module=False):
+        self._d.moy_match_lobby_leave(self._p, 1 if module else 0)
 
     def goodbye(self):
         buf = ctypes.create_string_buffer(96)
@@ -1443,7 +1490,7 @@ class Match:
                 l.cart_id.decode("utf-8", "replace"),
                 l.cart_version, l.host_ch,
                 l.file.decode("utf-8", "replace"), l.file_size, bytes(l.file_hash),
-                bool(l.file_has), bool(l.file_want))
+                bool(l.file_has), bool(l.file_want), l.file_module)
 
     def pause(self, on):
         self._d.moy_lockstep_pause(self._p, bool(on))
@@ -1647,6 +1694,9 @@ class Match:
         data = data.encode() if isinstance(data, str) else bytes(data)
         d = self._d.moy_lockstep_hash(2166136261, data, len(data))
         self._d.moy_lockstep_world(self._p, self._m.s.frame, d or 1)
+
+    def told(self, ticks, digest):
+        return bool(self._d.moy_lockstep_told(self._p, int(ticks), int(digest) & 0xFFFFFFFF))
 
     def expand(self, f16):
         return self._d.moy_lockstep_expand(self._p, int(f16) & 0xFFFF)

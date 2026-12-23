@@ -144,6 +144,17 @@ _CURSOR_ACCEL = 2
 MIN_TAP_MM = 4.5
 
 
+def finger_px(w, h, diagonal_in=None):
+    """MIN_TAP_MM across in pixels on a `diagonal_in`-inch glass of `w` x `h`,
+    rounded up; 0 when no diagonal is declared."""
+    if not diagonal_in:
+        return 0
+    mm = MIN_TAP_MM * (float(w) * float(w) + float(h) * float(h)) ** 0.5 \
+        / float(diagonal_in) / 25.4
+    n = int(mm)
+    return n + 1 if mm > n else n
+
+
 def chrome_scale_floor(w, h, diagonal_in=None):
     """The smallest chrome SIZE that keeps a bar icon at least MIN_TAP_MM wide
     on a `diagonal_in`-inch panel of `w` x `h` pixels: a `_BAR_ICON`-px icon

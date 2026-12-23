@@ -56,7 +56,8 @@ import chrome_ops as _ch
 
 # #65 Phase 2: the lockstep frame's local-input packer. The BUTTON ORDER comes
 # from cart_api (its one author) and is handed to the session.
-from players import mask_of as _netplay_mask, world_text as _world_text
+from players import (BYE_STOPPED as _BYE_STOPPED, mask_of as _netplay_mask,
+                     world_text as _world_text)
 from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
 import os_log as _os_log
@@ -132,6 +133,10 @@ SUPPORTED_EXTENSIONS = (
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
 )
 APP_EXT = "moybyte.app"
+# A run's own rows on the pause card (`moybyte.menuitem`): how many, and the
+# characters of a label the card shows.
+MENU_ROWS = 5
+MENU_LABEL = 24
 PREFS_EXT = "moybyte.prefs"
 
 
@@ -241,6 +246,10 @@ from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
 from crash_guard import cart_proof as _cart_proof
 from binascii import crc32 as _crc32
+try:
+    from moy_kernel import end_irqs as _end_irqs, threads as _threads
+except ImportError:             # no board: no machine.Timer, no pin, no arena
+    _end_irqs = _threads = None
 import moy_carts as _carts
 
 
@@ -255,7 +264,10 @@ _CODE_CACHE = {}
 def _free_native_code():
     """Give the esp32 port's exec arena back (#66): every native blob, which
     only a code object no one runs may hold. False where a build has no
-    reclaim (the host, a bench build)."""
+    reclaim (the host, a bench build), and while a `_thread` lives: a closed
+    cart's may be inside a blob, and the next reclaim takes them."""
+    if _threads is not None and _threads():
+        return False
     try:
         import moy_gfx
         return moy_gfx.native_code_free_all()
@@ -325,6 +337,7 @@ class Player(PlayerDiag):
                                       # while cart_error still holds it (`notice`)
         self.notice_title = None  # ...and the title it is drawn under (None: the fit's)
         self._detail = None           # ...and its cause exact, under Details
+        self._native_off = False      # ...and it asks for native code (`_fit_said`)
         self.crash_line = None        # 1-based cart line of the last runtime crash (#24)
         self.crash_file = None        # WHICH of the cart's scripts that line is in
                                       # (SPEC.md 4), or None for main/no crash
@@ -337,6 +350,8 @@ class Player(PlayerDiag):
         self._front_want = False      # ...not yet, and the console's frames ask again
         self._stopping = False        # the kernel stops the VM for the run
         self._stop_again = False      # ...once its load here has found no room
+        self.menu = None              # the run's own rows on the pause card,
+                                      # {index: label} (`menu_item`)
         # (path, say, text): a run the kernel stopped the VM for that failed,
         # which the next start of that cart shows instead of loading it
         # (Pace.reopen_failed).
@@ -747,6 +762,21 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001 -- a leaving step must never raise
                 pass
 
+    def _close_irqs(self, code):
+        """End the run's own machine.Timers and pin interrupts, those of its
+        main and of the modules it brought (moy_kernel.end_irqs): the port
+        knows no runs, and their callbacks would go on in an emptied world,
+        a module's in code already let go. A `_thread` it started cannot be
+        ended from outside: it stops at the first name it no longer finds."""
+        if _end_irqs is None or not self.ns:
+            return
+        try:
+            _end_irqs(self.ns)
+            for _name, mod in (code.modules() if code is not None else ()):
+                _end_irqs(mod)
+        except Exception as exc:  # noqa: BLE001 -- teardown must not raise
+            print("Moybyte run irqs:", exc)
+
     def _close_lua(self):
         """Tear down the previous run's Lua state (#67), if any. Idempotent and
         exception-proof: a close() failure must never block the next start or
@@ -814,8 +844,8 @@ class Player(PlayerDiag):
         safe on the crash path (the error panel reads cart_error, never ns)."""
         self.front = False
         self._front_want = False
-        self.paused_at = 0
-        self.pace.audio_held = 0
+        self._drop_cards(True)
+        self.menu = None
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
@@ -881,6 +911,7 @@ class Player(PlayerDiag):
         tp = getattr(self.ws, "tpad", None)
         if tp is not None:
             tp.release()
+        self._close_irqs(code)
         ns = self.ns
         # Was there a world to drop? The collect below and the exit diags are
         # for the heap a RUN leaves behind; go_home reaches here from the desk
@@ -968,6 +999,19 @@ class Player(PlayerDiag):
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
 
+    def _drop_cards(self, left):
+        """What holds the run ends with it: its pause card and the
+        Multiplayer screen it opened go (`left`: no run follows in its
+        place), and the next run is not held by them."""
+        card = getattr(self.ws, "pause", None)
+        if card is not None:
+            card.ended(self)
+        sheet = getattr(self.ws, "play_sheet", None)
+        if sheet is not None:
+            sheet.ended(self, left)
+        self.paused_at = 0
+        self.pace.audio_held = 0
+
     def _release_native_code(self):
         """The esp32 port's exec arena given back as the front run ends with
         no running set (#360): its blobs are PSRAM on an ESP32-S3 that has it
@@ -1030,6 +1074,7 @@ class Player(PlayerDiag):
         ws = self.ws
         self._run_seq += 1
         self._playtest = playtest
+        self.menu = None
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
@@ -1038,6 +1083,7 @@ class Player(PlayerDiag):
         _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
+        self.front = self._front_want = False   # the last run's, which has ended
         self.run.cart_buttons = cart.get("buttons") or 0
         self.follow_buttons()
         ws.say_start_select()
@@ -1263,9 +1309,12 @@ class Player(PlayerDiag):
                         print("Moybyte code: %s's copy is another console's: its source runs"
                               % (cart.get("id") or cart.get("title")))
                         _code_area.drop_copy(cart)
-                        exec(compile(_carts.source_text(cart), "<cart>", "exec"), ns)
+                        code = compile(_carts.source_text(cart), "<cart>", "exec")
+                        self.code = _code_area.run_source(
+                            cart, lambda: exec(code, ns), ws.with_sd)
                 else:
-                    exec(code, ns)
+                    self.code = _code_area.run_source(
+                        cart, lambda: exec(code, ns), ws.with_sd)
                 t_exec = _ticks_diff(_ticks_ms(), t5)
                 t6 = _ticks_ms()
                 # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so
@@ -1403,9 +1452,16 @@ class Player(PlayerDiag):
             self._detail = text
             cart = self.ws.cart or {}
             fit = _cart_fit(make, cart)
-            self._notice = self.cart_error = fit_notice(
-                cart.get("title"), fit[:2] if fit else None, fit[2:] if fit else None)
+            self._notice = self.cart_error = self._fit_said(runtime, fit_notice(
+                cart.get("title"), fit[:2] if fit else None, fit[2:] if fit else None))
             self.notice_title = _ch.say_title(_ch.SAY_FIT)
+
+    def _fit_said(self, runtime, text):
+        """The fit notice `text`, behind what the person can change where
+        this console has the cart's native module and Settings' switch for it
+        is off (`native_off`: the stop card's way there)."""
+        self._native_off = runtime == "wasm" and _perms.native_choice(self.ws.cart)
+        return _ui_draw.s("fit.native") + text if self._native_off else text
 
     def _stopped_failed(self, make, runtime, say, text):
         """The panel of a run the kernel stopped the VM for that was refused
@@ -1413,6 +1469,8 @@ class Player(PlayerDiag):
         `say` the kernel gave them (a notice), else read as a load that failed
         with the VM up reads. Nothing of the cart loads; False."""
         if say >= 0:
+            if say == _ch.SAY_FIT:
+                text = self._fit_said(runtime, text)
             self._refuse_notice(text, _ch.say_title(say))
         else:
             exc = RuntimeError(text)
@@ -1441,6 +1499,7 @@ class Player(PlayerDiag):
         """Reset the previous run's world and stamp this run's per-run flags.
         Returns the cart."""
         ws.mark_dirty()               # a (re)started cart paints its first frame (#44)
+        self._drop_cards(False)
         self._reset_stage_meters()     # #210: this run's misses are its own
         self.us_upd = self.us_draw = 0
         self.cpu = self.mem = None
@@ -1462,6 +1521,7 @@ class Player(PlayerDiag):
         self.run.view = None      # the `view(w, h)` verb is per-run (cart_quit
                                        # pattern): a cart re-declares it each start
         self._flag_put = self._xor_play_flag   # a Python run's flags; a Lua run's below
+        self._close_irqs(self.code)    # ...and its interrupts, before its world is let go
         self._close_lua()              # a re-run replaces the previous run's Lua state
         # #63 leak fix: the PREVIOUS cart is dead and moycore has let go of it
         # -- return everything on loan to it (its make_layer worlds, its run
@@ -1694,9 +1754,15 @@ class Player(PlayerDiag):
         system-api capabilities a shipped app / user app / script is granted,
         the text console's verbs, and the other scripts either side of main."""
         config = project.config
-        if over:
+        opened = cart.get("opened")
+        if over or opened:
             config = dict(config)
-            config.update(over)
+            if over:
+                config.update(over)
+            if opened:
+                # The file a module's run was opened with, by its name
+                # (runtime/system/cart_modules.py).
+                config["opened"] = opened.rsplit("/", 1)[-1]
         rt = cart.get("runtime", "python")
         if rt == "python":
             ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
@@ -2093,7 +2159,8 @@ class Player(PlayerDiag):
                         fit = _cart_fit(make, cart, room=True)
                     if not reserved or not _fits(fit):
                         _mem.need_end()
-                        raise _NoRoom(fit_notice(cart.get("title"), fit[:2], fit[2:]),
+                        raise _NoRoom(self._fit_said(runtime, fit_notice(
+                                          cart.get("title"), fit[:2], fit[2:])),
                                       _ch.say_title(_ch.SAY_FIT))
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's
@@ -2132,8 +2199,8 @@ class Player(PlayerDiag):
                 # as "missing", the more common case.
                 notice = getattr(getattr(ws, "notices", None), "notice", None)
                 if notice is not None:
-                    sub = INTERP_NOTICE_SUB.get(getattr(lua, "interp_cause", None),
-                                                INTERP_NOTICE_SUB_DEFAULT)
+                    cause = "off" if _perms.native_choice(ws.cart) else getattr(lua, "interp_cause", None)
+                    sub = INTERP_NOTICE_SUB.get(cause, INTERP_NOTICE_SUB_DEFAULT)
                     notice(INTERP_NOTICE_TITLE, _ui_draw.s(sub), "warn")
             t_exec = _ticks_diff(_ticks_ms(), t5)
             t6 = _ticks_ms()
@@ -2262,6 +2329,8 @@ class Player(PlayerDiag):
             # The cart's code prints and measures in petme128, whatever the
             # theme names (docs/theme_and_shell_2026-11.md §3.7).
             _was = _cart_text(self._boundary)
+            if self.lua is None:
+                _moy_play.ticking(self.pid)     # the crash record names this run
             try:
                 # A RESPONSIVE app cart follows its surface (#181): a window
                 # resize, a font-scale change or a mode switch re-runs `_layout`
@@ -2550,6 +2619,9 @@ class Player(PlayerDiag):
         # now, so this is its last chance to persist. Guarded: the panel must
         # paint even if SD is gone.
         self._pmem_flush()
+        if self.netplay is not None:    # nothing here ticks the match: the peer is told
+            self.netplay = None
+            ws.link.end_match(ws, _BYE_STOPPED)
         ws.reset_canvas_state()
 
     def _pmem_flush(self):
@@ -2602,7 +2674,7 @@ class Player(PlayerDiag):
             if self.detached:
                 self.quit_asked = True      # the running set closes it
                 return
-            ws.spine.exit_to_caller()
+            ws.spine.end_run()
             return
         if self.detached:
             ws.reset_canvas_state()
@@ -2676,9 +2748,10 @@ class Player(PlayerDiag):
         return True
 
     def window_event(self, name, *args):
-        """Tell a Python cart its window was minimised or restored, or that
-        a notification it posted was acted on: its `_minimise()`,
-        `_restore()` or `moy_action(id, key)`, where it defines one
+        """Tell a Python cart its window was minimised or restored, that
+        a notification it posted was acted on, or that a row of its own was
+        chosen on the pause card: its `_minimise()`, `_restore()`,
+        `moy_action(id, key)` or `moy_menu(index)`, where it defines one
         (docs/os_2026-11/processes.md §1 and §7). What it raises is its
         crash, as a frame's is. A Lua run hears each through its
         namespace's `_moy_events` (lua_ext.LUA_EVENTS). False when the run
@@ -2708,6 +2781,41 @@ class Player(PlayerDiag):
         _cart_text(_was)
         return True
 
+    # -- the run's own rows on the pause card (`moybyte.menuitem`) -------------
+
+    def menu_item(self, index, label):
+        """Row `index` (1 to MENU_ROWS) of the run's own rows on the pause
+        card: `label` its words (MENU_LABEL characters at most shown), None
+        or empty the row taken away. True where `index` names a row."""
+        if not isinstance(index, int) or not 1 <= index <= MENU_ROWS:
+            return False
+        label = str(label or "").strip()[:MENU_LABEL]
+        if label:
+            if self.menu is None:
+                self.menu = {}
+            self.menu[index] = label
+        elif self.menu is not None:
+            self.menu.pop(index, None)
+        return True
+
+    def menu_rows(self):
+        """The run's own rows in their order, [(index, label)]."""
+        m = self.menu
+        return [(i, m[i]) for i in sorted(m)] if m else []
+
+    def menu_chosen(self, index):
+        """A row of the run's own was chosen on the pause card, the run
+        given back: its `moy_menu(index)` hears it before its next tick, a
+        native game as the message `moy_menu` on its queue, which its
+        frame loop reads before the frame's (sdk/src/moycart.c)."""
+        if not self.menu or index not in self.menu:
+            return
+        ns = self.ns
+        if ns and (ns.get("moy_menu") is not None or ns.get("_moy_events") is not None):
+            self.window_event("moy_menu", index)
+        elif self.pid:
+            _moybyte.WAKES.post(self.pid, "moy_menu", (index,))
+
     # -- crash chrome (the Player's own UX) -----------------------------------
 
     @property
@@ -2724,6 +2832,12 @@ class Player(PlayerDiag):
         """The notice up's cause exact, for the stop card's Details (a
         parent's or the cart's author's), else None."""
         return self._detail if self.notice is not None else None
+
+    @property
+    def native_off(self):
+        """True while the notice up asks for the cart's native code to be
+        turned on (`_fit_said`)."""
+        return self.notice is not None and self._native_off
 
     @property
     def newer(self):
