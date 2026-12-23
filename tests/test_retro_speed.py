@@ -198,17 +198,21 @@ def test_the_boards_own_copy_of_a_game_is_found_and_saves_go(tmp_path):
     assert env["_speed_fresh"](str(tmp_path)) == 1 and env["_speed_fresh"](str(tmp_path)) == 0
 
 
-def test_the_log_is_read_to_its_end_in_plain_text(monkeypatch):
-    ring = [(i, 0, 3, 3, "\x1b[34m[debug] %d" % i) for i in range(1, 100)]
-    ring[90] = (91, 0, 3, 3, "gbc: 300 frames, 0 drawn in 5000 ms")
-    monkeypatch.setitem(sys.modules, "moy_log", type("L", (), {
-        "read": staticmethod(lambda seen, n: [e for e in ring if e[0] > seen][:n])}))
+def test_the_log_is_read_to_its_end_in_plain_text():
+    """Over the console's own log, whose read gives the entry asked for too."""
+    import moy_log
     env = {}
     exec(rs._HELPER, env)
-    seen, ours, last = env["_speed_log"](5)
-    assert seen == 99 and ours == ["gbc: 300 frames, 0 drawn in 5000 ms"]
-    assert len(last) == 6 and last[-1] == " [34m[debug] 99"
-    assert env["_speed_log"](99) == (99, [], [])
+    moy_log.write(3, None, "before")
+    seen, _ours, _last = env["_speed_log"](0)
+    assert seen == moy_log.next() and env["_speed_log"](seen) == (seen, [], [])
+    for i in range(40):
+        moy_log.write(3, None, "\x1b[34m[debug] %d" % i)
+    moy_log.write(3, None, "gbc: 300 frames, 0 drawn in 5000 ms")
+    end, ours, last = env["_speed_log"](seen)
+    assert end == seen + 41 and ours == ["gbc: 300 frames, 0 drawn in 5000 ms"]
+    assert len(last) == 6 and last[-1] == " [34m[debug] 39"
+    assert env["_speed_log"](end) == (end, [], [])
 
 
 def test_missing_sound_is_of_the_frames_written():

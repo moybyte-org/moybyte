@@ -214,18 +214,20 @@ def _speed_read():
         snd = None
     return [snd, __import__('moy_elf').mem()]
 def _speed_log(seen):
-    # All of the log past `seen`, in printable ASCII: the modules' lines of
-    # frames, and the last few of any, which say why a game stopped.
-    from moy_log import read
-    ours, last = [], []
-    while True:
+    # The log from entry `seen` on, and the entry after its last, in printable
+    # ASCII: the modules' lines of frames, and the last few of any, which say
+    # why a game stopped. No further than it reached at the call.
+    from moy_log import next, read
+    ours, last, end = [], [], next()
+    while seen < end:
         got = read(seen, 16)
-        if not got: return seen, ours, last
-        seen = got[-1][0]
+        if not got: break
+        seen = got[-1][0] + 1
         for e in got:
             t = ''.join(c if ' ' <= c <= '~' else ' ' for c in e[-1][-160:])
             if ' drawn in ' in t: ours.append(t)
             else: last = last[-5:] + [t]
+    return seen, ours, last
 def _speed_find(top, name, size):
     import os
     def go(d, deep):
