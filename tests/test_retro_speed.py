@@ -37,14 +37,18 @@ def test_each_module_logs_the_line_the_tool_reads():
 
 def test_a_game_of_ones_own_is_named_by_its_kind(tmp_path):
     own = tmp_path / "games.json"
-    own.write_text(json.dumps({"gen": {"rom": "/x/Some Name.MD", "kind": "a platformer",
-                                       "press": [[5, "run"]], "hold": ["right"]}}))
+    own.write_text(json.dumps({"gen": [
+        {"rom": "/x/Some Name.MD", "kind": "a platformer", "hold": ["right"]},
+        {"rom": "/x/b.md", "kind": "a heavy one", "from": 90, "psram": True}]}))
     got = rs.games(str(own))
     assert sorted(got) == sorted(e["system"] for e in retro_bench.BENCH)
-    assert got["gen"]["kind"] == "a platformer" and got["gen"]["hold"] == ["right"]
-    assert got["gbc"]["kind"] == "homebrew: ucity.gbc"
-    assert rs.name_of(got["gen"]["rom"]) == "speed.gen"
-    own.write_text('{"gen": {"rom": "/x/Some Name.md"}}')
+    one, two, last = got["gen"]
+    assert one["kind"] == "a platformer" and one["hold"] == ["right"] and not one["psram"]
+    assert two["from"] == 90 and two["psram"] and two["own"]
+    assert last["kind"].startswith("homebrew: ") and not last["own"]
+    assert [g["kind"] for g in got["gbc"]] == ["homebrew: ucity.gbc"]
+    assert rs.name_of(one["rom"]) == "speed.gen" and rs.kept_name(one["rom"]) == "Some Name.gen"
+    own.write_text('{"gen": [{"rom": "/x/Some Name.md"}]}')
     with pytest.raises(SystemExit, match="kind"):
         rs.games(str(own))
 
@@ -78,10 +82,11 @@ def test_the_cart_pushed_is_its_own_with_what_the_chip_runs(tmp_path, monkeypatc
 
 class _Console:
     """A board as Board.play drives it: the game's log grows by one line each
-    five seconds of the clock, which `drain` moves on."""
+    `line` seconds of the clock, which `drain` moves on."""
 
-    def __init__(self, clock, fail=None):
+    def __init__(self, clock, fail=None, line=5):
         self.clock, self.fail, self.cart, self.held = clock, fail, None, []
+        self.line, self.at = line, []
         self.opened = self.asked = 0
 
     def state(self):
@@ -95,16 +100,23 @@ class _Console:
 
     def pyexec(self, src, **_kw):
         self.held.append(src)
+        self.at.append(self.clock[0] - self.opened)
 
     def pyval(self, src, **_kw):
         if "files_root" in src:
             return "/sd/files"
+        if "folder_of" in src:
+            return "/sd/apps/retro_speed"
+        if "_speed_fresh" in src:
+            assert self.cart is None and "/sd/apps/retro_speed" in src
+            return 1
         if "_give(" in src:
             self.cart, self.opened = "RetroSpeed", self.clock[0]
             return True
         if ".read(" in src:
-            n = int((self.clock[0] - self.opened) / 5) if self.opened else 0
-            return [(i + 1, "gbc: 300 frames, 100 drawn in 5000 ms") for i in range(n)][-60:]
+            n = int((self.clock[0] - self.opened) / self.line) if self.opened and self.line else 0
+            return [(i + 1, "gbc: 300 frames, 100 drawn in %d ms" % (self.line * 1000))
+                    for i in range(n)][-60:]
         if "_speed_read" in src:
             t = int(self.clock[0] * 1000)
             return [((t, t // 2, t // 100, 0, 1, 0), t, 3), (1 << 18, 1 << 17, 15 << 20, 14 << 20)]
@@ -122,24 +134,59 @@ def board(monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(rs.time, "monotonic", lambda: clock[0])
 
-    def make(fail=None):
+    def make(fail=None, line=5):
         d = os.path.join(ROOT, "firmware", "guition_jc3248w535")
-        return rs.Board(_Console(clock, fail), "guition_s3", d)
+        return rs.Board(_Console(clock, fail, line), "guition_s3", d)
     return make
 
 
-GAME = {"rom": "/x/a.gbc", "kind": "a city builder", "press": [], "hold": ["right"]}
+GAME = {"rom": "/x/a.gbc", "kind": "a city builder", "press": [], "hold": ["right"], "from": 0}
+ITEM = "Roms/RetroSpeed/speed.gbc"
 
 
 def test_a_play_is_two_windows_with_nothing_held_after(board):
     bd = board()
-    rec = bd.play("gbc", GAME, 2, 40.0)
+    rec = bd.play("gbc", GAME, ITEM, 2, 40.0)
     assert "error" not in rec, rec
     assert rec["where"] == "flash" and len(rec["runs"]) == 2
     for r in rec["runs"]:
         assert (r["emulated"], r["drawn"]) == (60.0, 20.0) and r["secs"] >= 40.0
         assert r["sound_short"] == pytest.approx(1.0, abs=0.02) and r["underruns"] == 0
     assert bd.b.cart is None and "False" in bd.b.held[-1]
+
+
+@pytest.mark.parametrize("line", [5, 10])
+def test_presses_and_play_come_by_the_games_own_seconds(board, line):
+    """At half speed (a line of 300 frames in ten seconds) each comes at twice
+    the time, so on the same pictures."""
+    bd = board(line=line)
+    game = dict(GAME, press=[[12, "run"], [30, "a"]], hold=["b"])
+    game["from"] = 60
+    assert "error" not in bd.play("gbc", game, ITEM, 1, 40.0)
+    down = [at for at, src in zip(bd.b.at, bd.b.held) if "True" in src]
+    slow = line / 5.0
+    assert len(down) == 3
+    assert down[0] == pytest.approx(12 * slow, abs=1.5) and down[1] == pytest.approx(30 * slow, abs=1.5)
+
+
+def test_a_game_that_does_not_run_is_given_up_on(board):
+    bd = board(line=0)
+    rec = bd.play("gbc", dict(GAME, press=[[12, "run"]]), ITEM, 1, 40.0)
+    assert rec["error"].startswith("it played 5 s of its own in ") and bd.b.cart is None
+
+
+def test_the_boards_own_copy_of_a_game_is_found_and_saves_go(tmp_path):
+    env = {"_gated": lambda fn: fn()}
+    exec(rs._HELPER, env)
+    (tmp_path / "Roms" / "gba").mkdir(parents=True)
+    (tmp_path / "Roms" / "gba" / "A Game.gba").write_bytes(b"x" * 9)
+    top = str(tmp_path / "Roms")
+    assert env["_speed_find"](top, "A Game.gba", 9) == top + "/gba/A Game.gba"
+    assert env["_speed_find"](top, "A Game.gba", 8) is None         # another file of its name
+    assert env["_speed_find"](top + "/none", "A Game.gba", 9) is None
+    (tmp_path / "saves%2fa.sav").write_bytes(b"x")
+    shutil.rmtree(top)
+    assert env["_speed_fresh"](str(tmp_path)) == 1 and env["_speed_fresh"](str(tmp_path)) == 0
 
 
 def test_missing_sound_is_of_the_frames_written():
@@ -158,7 +205,7 @@ def test_missing_sound_is_of_the_frames_written():
 
 def test_a_game_that_stopped_is_said_and_left(board):
     bd = board("RuntimeError: stuck")
-    rec = bd.play("gbc", GAME, 2, 40.0)
+    rec = bd.play("gbc", GAME, ITEM, 2, 40.0)
     assert rec["error"] == "RuntimeError: stuck" and bd.b.cart is None
     assert "failed: RuntimeError: stuck" in rs.row(rec)
 

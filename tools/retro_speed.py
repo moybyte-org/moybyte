@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""How fast each of Retro's systems plays on a board: one game a system, timed.
+"""How fast each of Retro's systems plays on a board: its games, timed.
 
     python3 tools/retro_speed.py build [--systems gbc,nes]
-    python3 tools/retro_speed.py run BOARD [--games FILE] [--psram] [--out FILE]
+    python3 tools/retro_speed.py run BOARD [--games FILE] [--psram] [--keep] [--out FILE]
     python3 tools/retro_speed.py table FILE...
     python3 tools/retro_speed.py put BOARD
 
@@ -14,18 +14,23 @@ every 3600 (`--stats`, one constant).
 
 `run` pushes the second kind as a cart of its own (FOLDER) beside the board's
 Retro, which it leaves alone with its saves, and for each system the board's
-chip runs opens the game, presses it past its title, and lets it play RUNS
-times SECS seconds with nothing asked of the board meanwhile. A figure is a
-sum over the module's own lines that began and ended inside the window. The
-cart, its saves and the games it put there go after. `--psram` plays each
-game once more with the code area off (`moy_elf.area(False)`), so the module
-runs from its copy in PSRAM.
+chip runs opens each game with no save, presses it past its title, and lets it
+play RUNS times SECS seconds with nothing asked of the board meanwhile. A
+figure is a sum over the module's own lines that began and ended inside the
+window. The cart, its saves and the games it put there go after. `--psram`
+plays each game once more with the code area off (`moy_elf.area(False)`), so
+the module runs from its copy in PSRAM.
 
-A game is retro_bench.BENCH's homebrew, or `--games`' own: a JSON object
-{system: {"rom": path, "kind": what it is, in words, "press": [[seconds
-after the open, button], ...], "hold": [button, ...]}}. A figure names the
+A system's game is retro_bench.BENCH's homebrew, after those `--games` names:
+a JSON object {system: [game, ...]}, a game {"rom": path, "kind": what it is,
+in words, "press": [[second, button], ...], "hold": [button, ...], "from": the
+second play has begun by, "psram": true for the PSRAM too}. A second is one of
+the game's own, 60 frames as the module's lines count them, so the presses
+fall on the same pictures on a board that plays it slowly. A figure names the
 game by `kind` alone, so a file of one's own games is kept out of the
-repository and its names out of the table.
+repository and its names out of the table. One the board has in its `Roms`
+under its own name and size is played from there; `--keep` puts the others
+there for good.
 
 `put` replaces the board's Retro with the modules that ship; a file the cart
 had beside them, its saves and the games in `Roms/` stay.
@@ -54,10 +59,11 @@ CHIPS = ("esp32p4", "esp32s3")
 OUT = os.path.join(retro_bench.RETRO, "build")
 FOLDER, TITLE, ID = "retro_speed.moy", "RetroSpeed", "local.retrospeed"
 SETTLE_S = 5.0                          # after the last press, before the first window...
+SLOWEST = 0.1                           # of a game's own speed: one below it has stopped
 START_S = 25.0                          # ...which no game's loading reaches: a disc's is silent
 OPEN_S = 60.0                           # a disc's start from a card is slow
 
-# The presses that take each homebrew into play, seconds after it opened.
+# The presses that take each homebrew into play, by the game's own seconds.
 PRESS = {
     "gbc": [[6, "run"], [9, "down"], [11, "a"], [14, "a"], [17, "a"], [20, "a"]],
     "nes": [[4, "run"], [7, "run"], [10, "a"], [12, "a"], [14, "a"], [16, "a"]],
@@ -88,30 +94,37 @@ def speed(log, system):
 
 
 def games(path=None):
-    """{system: {rom, kind, press, hold}}: `path`'s games, the bench's
-    homebrew for the systems it leaves out."""
-    out = {}
-    for e in retro_bench.BENCH:
-        out[e["system"]] = {"rom": os.path.join(retro_bench.ROMS, e["rom"]),
-                            "kind": "homebrew: " + e["rom"], "press": PRESS.get(e["system"], []),
-                            "hold": []}
+    """{system: [{rom, kind, press, hold, from, psram}, ...]}: `path`'s games,
+    then the bench's homebrew."""
+    out = {e["system"]: [] for e in retro_bench.BENCH}
     if path:
         with open(path) as f:
-            for system, g in json.load(f).items():
+            for system, own in json.load(f).items():
                 if system not in out:
                     raise SystemExit("%s: no system %r" % (path, system))
-                if not g.get("kind"):
-                    raise SystemExit("%s: %s has no `kind` to name it by" % (path, system))
-                out[system] = {"rom": os.path.expanduser(g["rom"]), "kind": g["kind"],
-                               "press": g.get("press", []), "hold": g.get("hold", [])}
+                for g in own:
+                    if not g.get("kind"):
+                        raise SystemExit("%s: %s has no `kind` to name it by" % (path, system))
+                    out[system].append(dict({"press": [], "hold": [], "from": 0, "psram": False},
+                                            **dict(g, rom=os.path.expanduser(g["rom"]), own=True)))
+    for e in retro_bench.BENCH:
+        out[e["system"]].append({
+            "rom": os.path.join(retro_bench.ROMS, e["rom"]), "kind": "homebrew: " + e["rom"],
+            "press": PRESS.get(e["system"], []), "hold": [], "from": 0, "psram": False,
+            "own": False})
     return out
 
 
-def name_of(rom):
-    """The game's name on the board, which says nothing of the file's own. A
-    `.md` is a note's extension too, a `.gen` a Mega Drive's alone."""
+def name_of(rom, stem="speed"):
+    """The game's name on the board, which says nothing of the file's own
+    where `stem` is not given. A `.md` is a note's extension too, a `.gen` a
+    Mega Drive's alone."""
     ext = os.path.splitext(rom)[1].lower()
-    return "speed" + (".gen" if ext == ".md" else ext)
+    return stem + (".gen" if ext == ".md" else ext)
+
+
+def kept_name(rom):
+    return name_of(rom, os.path.splitext(os.path.basename(rom))[0])
 
 
 def manifest(chip):
@@ -196,9 +209,46 @@ def _speed_read():
     except (ImportError, AttributeError):
         snd = None
     return [snd, __import__('moy_elf').mem()]
+def _speed_find(top, name, size):
+    import os
+    def go(d, deep):
+        try: here = [d + '/' + n for n in os.listdir(d)]
+        except OSError: return None
+        if d + '/' + name in here and os.stat(d + '/' + name)[6] == size:
+            return d + '/' + name
+        for p in here:
+            got = go(p, deep - 1) if deep and os.stat(p)[0] & 0x4000 else None
+            if got: return got
+    return _gated(lambda: go(top, 2))
+def _speed_fresh(d):
+    import os
+    def go():
+        try: names = os.listdir(d)
+        except OSError: return 0
+        for n in names: os.remove(d + '/' + n)
+        return len(names)
+    return _gated(go)
 """
 _READ = "ws._g['_speed_read']()"
 _WAY = {0: "PSRAM (relocated)", 1: "PSRAM (in place)", 2: "flash"}
+
+
+class Clock:
+    """How many of its own seconds a game has played: the frames its lines
+    counted, and since the last of them the clock's, at that line's rate, up
+    to one line more."""
+
+    def __init__(self, system):
+        self.system, self.secs, self.rate, self.at = system, 0.0, 1.0, time.monotonic()
+
+    def hear(self, log):
+        for frames, _drawn, ms in lines_of(log, self.system):
+            self.secs += frames / 60.0
+            self.rate = min(1.0, frames * 1000.0 / 60.0 / max(ms, 1))
+            self.at = time.monotonic()
+
+    def now(self):
+        return self.secs + min(STATS / 60.0, (time.monotonic() - self.at) * self.rate)
 
 
 class Board:
@@ -210,6 +260,8 @@ class Board:
         self.seen = 0
         self.root = str(b.pyval("__import__('moy_store_base').files_root(str(ws.carts_root))",
                                 timeout=20, strict=True)).rstrip("/")
+        self.saves = b.pyval("__import__('cart_files').folder_of(str(ws.carts_root) + %r)" % (
+            "/" + FOLDER), timeout=20, strict=True)
 
     def log(self):
         got = self.b.pyval(_LOG % self.seen, timeout=30) or []
@@ -234,26 +286,38 @@ class Board:
         while time.monotonic() - t0 < at:
             self.b.drain(min(0.5, max(0.05, at - (time.monotonic() - t0))))
 
-    def play(self, system, game, runs, secs, shot=None):
-        """The game opened, played and left; one record of what it did."""
+    def wait_game(self, clock, at):
+        """Until the game has played `at` of its own seconds."""
+        t0 = time.monotonic()
+        while clock.now() < at:
+            if time.monotonic() - t0 > OPEN_S + at / SLOWEST:
+                raise RuntimeError("it played %d s of its own in %d s" % (
+                    clock.now(), time.monotonic() - t0))
+            self.b.drain(min(0.5, max(0.05, at - clock.now())))
+            clock.hear(self.log())
+
+    def play(self, system, game, item, runs, secs, shot=None):
+        """The game at `item` in the files opened with no save, played and
+        left; one record of what it did."""
         b = self.b
         desk = self.desk()
+        b.pyval("ws._g['_speed_fresh'](%r)" % self.saves, timeout=20)
         self.log()
-        item = "Roms/%s/%s" % (TITLE, name_of(game["rom"]))
         rec = {"board": self.name, "system": system, "game": game["kind"], "runs": [], "desk": desk}
         held = []
         try:
             if not b.pyval(_OPEN % (TITLE, item), timeout=OPEN_S):
                 raise RuntimeError("the console did not open it")
-            t0 = time.monotonic()
+            t0, clock, at = time.monotonic(), Clock(system), 0
             for at, button in sorted(game["press"]):
-                self.wait(t0, at)
+                self.wait_game(clock, at)
                 import p4_perf
                 p4_perf.press(b, button)
             for button in game["hold"]:
                 b.pyexec("ws.input.source('perf').set_button(%r, True)" % button, strict=True)
                 held.append(button)
-            self.wait(t0, max(START_S, time.monotonic() - t0 + SETTLE_S))
+            self.wait_game(clock, max(at + SETTLE_S, game["from"]))
+            self.wait(t0, START_S)
             rec["where"] = _WAY.get((b.pyval("__import__('moy_elf').load()", timeout=20) or
                                      [None] * 7)[5], "?")
             for _ in range(runs):
@@ -282,6 +346,13 @@ class Board:
             rec["after"] = self.desk()
         return rec
 
+    def place(self, game):
+        """The game's file in the board's own `Roms`, or None."""
+        if not game["own"]:
+            return None
+        return self.b.pyval("ws._g['_speed_find'](%r, %r, %d)" % (
+            self.root + "/Roms", kept_name(game["rom"]), os.path.getsize(game["rom"])), timeout=60)
+
     @staticmethod
     def window(got, s0, s1, took):
         out = {"emulated": got[0] if got else None, "drawn": got[1] if got else None,
@@ -298,6 +369,12 @@ class Board:
         else:
             out["sound_short"] = out["underruns"] = None
         return out
+
+
+def keep_recs(path, recs):
+    if path:
+        with open(path, "w") as f:
+            json.dump(recs, f, indent=1)
 
 
 def run(a):
@@ -331,18 +408,25 @@ def run(a):
                 if system in missing:
                     recs.append({"board": a.board, "system": system, "error": "no module built"})
                     continue
-                g = want[system]
-                dst = folder + "/" + name_of(g["rom"])
-                push_cart.push_file_raw(b, g["rom"], dst, link)
-                put.append(dst)
-                for ways in ((True, False) if a.psram else (True,)):
-                    b.pyval("__import__('moy_elf').area(%r)" % ways, timeout=20)
-                    shot = a.shots and os.path.join(a.shots, "%s_%s_%s.png" % (
-                        a.board, system, "area" if ways else "psram"))
-                    recs.append(bd.play(system, g, a.runs, a.secs, shot))
-                    print(row(recs[-1]), flush=True)
-                b.pyval("ws._g['_drop'](%r)" % dst, timeout=30)
-                put.remove(dst)
+                for n, g in enumerate(want[system]):
+                    dst, ours = bd.place(g), False
+                    if dst is None:
+                        ours = not (a.keep and g["own"])
+                        dst = (folder + "/" + name_of(g["rom"]) if ours else
+                               bd.root + "/Roms/" + kept_name(g["rom"]))
+                        if ours:
+                            put.append(dst)
+                        push_cart.push_file_raw(b, g["rom"], dst, link)
+                    for ways in ((True, False) if a.psram or g["psram"] else (True,)):
+                        b.pyval("__import__('moy_elf').area(%r)" % ways, timeout=20)
+                        shot = a.shots and os.path.join(a.shots, "%s_%s%d_%s.png" % (
+                            a.board, system, n, "area" if ways else "psram"))
+                        recs.append(bd.play(system, g, dst[len(bd.root) + 1:], a.runs, a.secs, shot))
+                        print(row(recs[-1]), flush=True)
+                        keep_recs(a.out, recs)
+                    if ours:
+                        b.pyval("ws._g['_drop'](%r)" % dst, timeout=30)
+                        put.remove(dst)
         finally:
             b.pyval("__import__('moy_elf').area(%r)" % bool(area), timeout=20)
             bd.leave()
@@ -352,9 +436,7 @@ def run(a):
             push_cart.drop_folders(b, [FOLDER])
             push_cart.consent_give_back(b, consent)
             shutil.rmtree(work, ignore_errors=True)
-            if a.out:
-                with open(a.out, "w") as f:
-                    json.dump(recs, f, indent=1)
+            keep_recs(a.out, recs)
             b.close()
     return 1 if any("error" in r for r in recs) else 0
 
@@ -455,7 +537,8 @@ def main(argv=None):
     p.add_argument("--systems")
     p.add_argument("--runs", type=int, default=RUNS)
     p.add_argument("--secs", type=float, default=SECS)
-    p.add_argument("--psram", action="store_true")
+    p.add_argument("--psram", action="store_true", help="every game from PSRAM too")
+    p.add_argument("--keep", action="store_true", help="leave the games of --games in Roms/")
     p.add_argument("--shots", help="a folder for a picture of each game as its run ends")
     p.add_argument("--out")
     p = sub.add_parser("table")
