@@ -306,6 +306,11 @@ void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h);
 // flush then rotates the paint buffer that holds both, never the game
 // alone and never the game composited over them. No-op with none marked.
 void moy_rot_paint_game(moy_rot_t *r);
+// Before a frame marks the game given: one it marked elsewhere (another
+// window's) lands in the paint buffer, under this one, and its rect is noted
+// beside it. The compositor holds one marked game, and one marked again in
+// its own place is replaced.
+void moy_rot_next_game(moy_rot_t *r, int sw, int sh, int ox, int oy, int scale);
 // A rect the frame wrote beside the game, inside the paint buffer (the
 // touch pad the kernel's front draws, native/moy_input/moy_tpad.h): clear
 // of the game they ride a quiet game frame, rotated from the paint buffer;

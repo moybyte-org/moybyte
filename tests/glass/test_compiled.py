@@ -3250,3 +3250,91 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
 @pytest.mark.parametrize("sized", (False, True))
 def test_the_pause_card_shows_over_a_native_game(board, sized):
     the_pause_card_shows_over_a_native_game(board, glass.BOARD_DIR, sized)
+
+
+_TWO_GAMES = (("Two Games Back", 1), ("Two Games Front", 8))
+
+
+def _two_games_push(board, board_dir):
+    """Two Python games whose picture is one colour, the next every frame:
+    the back's of palette 1..6, the front's of 8..13."""
+    import tempfile
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    for title, first in _TWO_GAMES:
+        name = title.lower().replace(" ", "_")
+        out = os.path.join(tempfile.mkdtemp(prefix="moy_two_"), name + ".moy")
+        os.makedirs(out)
+        with open(os.path.join(out, "manifest.json"), "w") as f:
+            json.dump({"format": "moy-1", "version": 1, "title": title, "id": "test." + name,
+                       "fps": "free", "runtime": "python", "main": "main.py",
+                       "canvas": "320x240", "moybyte": {"type": "game",
+                                                        "permissions": ["graphics"]}}, f)
+        with open(os.path.join(out, "main.py"), "w") as f:
+            f.write("n = 0\n\ndef _draw():\n    global n\n    n += 1\n"
+                    "    cls(%d + n %% 6)\n" % first)
+        _push_folder(board, board_dir, out, root + "/" + name + ".moy")
+    board.pyval(RESCAN, timeout=60)
+
+
+def two_games_both_show(board, board_dir):
+    """Two games in desk windows, side by side and one over the other: each
+    one's picture is on the panel's buffer and moves, the back's where the
+    front leaves it. Returns {placing: (the front's draws a second, the back's)}."""
+    _two_games_push(board, board_dir)
+    rates = {}
+    try:
+        for title, _ in _TWO_GAMES:
+            assert board.pyexec("ws.open([c for c in ws.carts.all if c['title'] == %r][0])"
+                                % title), board.last_error
+            _until(board, "ws.cart and ws.cart.get('title') == %r" % title,
+                   title + " did not open")
+            board.drain(1.0)
+            assert board.pyexec("w = ws.wm.windows['desktop']\n"
+                                "if w.saved is not None: ws.wm.toggle_max(w)"), board.last_error
+        assert board.pyval("len(ws.procs.list)", strict=True) == 1, "the first game closed"
+        assert board.pyexec(_OVER_PROOF, strict=True)
+        _quiet_from(board)
+        W, H = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True)
+        x, y, w, h = W // 32, H // 8, 7 * W // 16, 11 * H // 20
+        for what, fx, fy in (("side by side", W // 2, y),
+                             ("overlapping", x + W // 5, y + H // 8),
+                             ("apart again", W // 2, y)):
+            assert board.pyexec(
+                "for k, v in ws.wm.windows.items():\n"
+                "    if v.kind == 'desktop':\n"
+                "        v.w, v.h = %d, %d\n"
+                "        v.x, v.y = (%d, %d) if k == 'desktop' else (%d, %d)\n"
+                "ws.wm._win_sig = None\n"
+                "ws.mark_dirty()" % (w, h, fx, fy, x, y)), board.last_error
+            board.drain(1.5)
+            boxes = board.pyval("[tuple(map(int, ws.wm._game_rect(v))) for v in "
+                                "(ws.wm.windows[ws.procs.list[0].key], ws.wm.windows['desktop'])]",
+                                strict=True)
+            seen = [set(), set()]
+            for _ in range(12):
+                for i, (bx, by, bw, bh) in enumerate(boxes):
+                    if i == 0 and fx < bx + bw:
+                        bw = fx - 8 - bx                   # what the front leaves of it
+                    words = _over(board, "words", bx + 8, by + 8, bw - 16, bh - 16, 8)
+                    assert len(words) == 1, "%s: %s's picture is not one colour: %r" % (
+                        what, _TWO_GAMES[i][0], words)
+                    seen[i].update(words)
+                board.drain(0.13)
+            assert not seen[0] & seen[1] and min(map(len, seen)) > 2, (
+                "%s: a game's picture does not move on the glass, or is the other's: %r"
+                % (what, seen))
+            at = ("(__import__('time').ticks_ms(), ws.run.player.ns['n'], "
+                  "ws.procs.list[0].run.player.ns['n'])")
+            a = board.pyval(at, strict=True)
+            board.drain(4.0)
+            b = board.pyval(at, strict=True)
+            rates[what] = tuple((q - p) * 1000 / (b[0] - a[0]) for p, q in zip(a[1:], b[1:]))
+    finally:
+        board.leave_cart()
+        board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]")
+    return rates
+
+
+@needs("console", "esp32p4")
+def test_two_game_windows_both_show(board):
+    two_games_both_show(board, glass.BOARD_DIR)

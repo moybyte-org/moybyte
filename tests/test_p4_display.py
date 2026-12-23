@@ -1364,6 +1364,42 @@ def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
         assert painted == [1] and len(ppa.direct) == 2, "over the game: the whole buffer"
 
 
+def test_a_frames_second_game_leaves_the_first_on_the_glass():
+    """Two game windows: the compositor holds one marked game, so marking the
+    front's lands the one behind first and notes its rect beside it. Apart,
+    the frame stays quiet, the front direct. Over it, each lands under what
+    its window draws next, and the frame rotates whole."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        game(comp)
+        step(comp)
+        game(comp)
+        step(comp)                                     # converged: direct
+        order = []
+
+        def mark(name, ox, oy):
+            comp.mark_game(GAME, 320, 240, ox, oy, 1, lambda: order.append(name),
+                           lambda: True, True)
+
+        fulls = comp.rotate_stats()[0]
+        mark("back", 800, 50)
+        mark("front", 100, 50)
+        assert order == ["back"], "the one behind lands as the next is marked"
+        comp.flush()
+        assert order == ["back"] and len(ppa.direct) == 2, "the front stays direct"
+        assert (800, 50, 320, 240) in [r[4:8] for r in ppa.rotates if r[8] == 90]
+        assert comp.rotate_stats()[0] == fulls
+        comp.present_pending()
+        del order[:]
+        mark("back", 300, 100)                         # under the front's window
+        comp.disarm_scale_fold()
+        mark("front", 100, 50)
+        comp.disarm_scale_fold()
+        assert order == ["back", "front"], "each in turn, before its chrome"
+        comp.flush()
+        assert order == ["back", "front"] and comp.rotate_stats()[0] == fulls + 1
+
+
 def test_damage_is_clipped_and_an_empty_rect_is_nothing():
     with rotated() as (mod, comp, dsi, ppa, lit):
         step(comp)
