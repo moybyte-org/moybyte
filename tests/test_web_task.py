@@ -7,6 +7,7 @@ request, and a stop ends the task. The waiting connections and the request
 deadlines hold on the caller's own polls too (a Zero's loop)."""
 
 import json
+import os
 import socket
 import sys
 import threading
@@ -334,6 +335,12 @@ def test_a_batch_is_written_on_the_vms_task(tmp_path, flash, root):
         got = _served(flash, lambda: _ask(h.port, _post("/sync", body)))
         assert got and b'{"ok": 1, "err": []}' in got, got
         assert (Path({"carts": h.carts_root, "files": h.files_root, "apps": h.apps_root}[root]) / p).read_text() == "x = 1\n"
+        body = json.dumps({"v": 1 if root == "carts" else 2, "root": root,
+                           "ops": [{"p": p, "d": 1}]}).encode()
+        assert b'{"ok": 1, "err": []}' in _served(flash, lambda: _ask(h.port, _post("/sync", body)))
+        folder = (Path({"carts": h.carts_root, "files": h.files_root,
+                        "apps": h.apps_root}[root]) / p).parent
+        assert not [n for n in os.listdir(folder) if n.endswith(".moybak")], "its save's marker"
     finally:
         h.stop()
 

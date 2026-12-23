@@ -4423,6 +4423,17 @@ def _zback():
     if _zwas:
         wh.carts_root, wh.files_root, wh.auth, wh._auth_source = _zwas.pop()
         wh._configure(wh.port)
+def _zkeys(path, text):
+    def write():
+        with open(path, 'w') as f:
+            f.write(text)
+    g = getattr(ws, 'with_sd', None)
+    write() if g is None else g(write)
+    net = __import__('moy_net')
+    net.web_auth(None)
+    net.web_auth(ws.webhost.auth)
+def _zkeep():
+    ws._g['_zkept'] = (ws.webhost.auth + '/webkeys', _zw(ws.webhost.auth + '/webkeys'))
 def _zmake(root):
     for d in ('', '/carts', '/files', '/system'):
         try:
@@ -4533,6 +4544,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 
     try:
         board.pyexec(WEB_BENCH, strict=True)
+        on("g['_zkeep']()")         # a full table lets its oldest browser go for the bench's
         own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
         round_trip(*own, token(), home=True)
         if own[0].startswith("/sd"):
@@ -4541,8 +4553,9 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             round_trip(*(FLASH_STORE + d for d in ("/carts", "/files", "/system")),
                        token(), home=False)
     finally:
-        on("(g['_zback'](), g['_zdrop'](%r), [g.pop(k, None) for k in "
-           "('_zw', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
+        on("(g['_zback'](), '_zkept' in g and g['_zkept'][1] and g['_zkeys'](*g['_zkept']), "
+           "g['_zdrop'](%r), [g.pop(k, None) for k in "
+           "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
            % FLASH_STORE)
         _web_off(board)
 
