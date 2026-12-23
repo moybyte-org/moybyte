@@ -299,6 +299,7 @@ void init(void) {
 void update(float dt) {
     static int64_t due;
     static int asked;
+    moy_rg_rows();
     if (!asked) {
         // A ROM the library opened to host a match with (LOBBY_CELL): the
         // console's Multiplayer screen over the game this run booted.

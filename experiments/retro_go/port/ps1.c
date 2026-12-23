@@ -473,6 +473,7 @@ static void frames(void) {
 
 void update(float dt) {
     static float due;
+    moy_rg_rows();
     if (!g_ready) {
         return;
     }

@@ -1,12 +1,18 @@
 // What every module of the cart does the same way, so that a match's two
 // consoles start one machine (moy_rg.h, THE SAME GAME ON TWO CONSOLES): the
 // run is known for a match's, and on a chip memory from malloc is zeroed.
+// A game has a row of its own on the pause card, Choose another game
+// (moy_rg_rows).
 // The wall clock's pin is the clock's own (moy_time.c, moy_wasi.c). In a
 // --state build it also publishes a libretro core's state, as
 // moy_rg_state.c does a Retro-Go core's.
 #include <stdlib.h>
+#include <string.h>
 
 #include "moybyte/cart.h"
+#ifdef __wasm__
+#include "moybyte/app.h"                // a wasm module's messages: moybyte_on, moybyte_recv
+#endif
 #include "moy_rg.h"
 
 int moy_rg_match(void) {
@@ -15,6 +21,51 @@ int moy_rg_match(void) {
         match = moy_players() > 1;
     }
     return match;
+}
+
+// The pause card's row back to where the game was picked (cart.h's
+// moybyte_menuitem), Choose another game: chosen, the run ends by its own
+// door, at the library that opened it (runtime/system/cart_modules.py's
+// `follows`), else at its caller. Every module calls this as its update
+// starts: the first call puts the row up, but in a match, whose card has no
+// rows of a game's. A native module hears the choice through the SDK's
+// adapter (cart.h's moy_menu); a wasm module has none, and reads the
+// console's message `moy_menu` here.
+#define ROW "Choose another game"
+
+void moy_menu(int32_t index) {
+    if (index == 1) {
+        moy_quit();
+    }
+}
+
+void moy_rg_rows(void) {
+    static int rows = -1;
+    if (rows < 0) {
+        rows = !moy_rg_match() && moybyte_menuitem(1, ROW, sizeof ROW - 1) > 0;
+        #ifdef __wasm__
+        if (rows) {
+            moybyte_on("moy_menu", 8, 1);
+        }
+        #endif
+    }
+    #ifdef __wasm__
+    // A message's record: sdk/include/moybyte/os.h's moy_evq_ev_t, then its
+    // arguments, a JSON array (`[1]`).
+    static union {
+        struct {
+            uint32_t from, n;
+            char app[48], name[24];
+        } ev;
+        char b[128];
+    } m;
+    while (rows && moybyte_recv(m.b, sizeof m.b - 1) > 0) {
+        const char *args = m.b + sizeof m.ev;
+        if (strcmp(m.ev.name, "moy_menu") == 0 && args[0] == '[') {
+            moy_menu(args[1] - '0');
+        }
+    }
+    #endif
 }
 
 #ifndef __wasm__

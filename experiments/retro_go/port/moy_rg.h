@@ -23,6 +23,7 @@ void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulato
 // Multiplayer screen (library.c, moy_sdl.c).
 #define LOBBY_CELL 0
 int moy_rg_match(void);
+void moy_rg_rows(void);                 // at each update: the game's own row on the pause card (moy_rg_match.c)
 int moy_rg_readable(const char *name);
 void moy_rg_sample(void);
 // The emulator's state as one number (moy_rg_state.c), and where a --state

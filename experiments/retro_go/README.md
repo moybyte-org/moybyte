@@ -28,7 +28,12 @@ with that system's module as its main, on the chips the module names, the
 ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 A game the library opened ends at the library (the pause card's Quit, the
 stop card's Home, the lobby's Quit, on a desk board in the game's window;
-`Spine.end_run`), the library run again; a ROM Files opened ends at Files.
+`Spine.end_run`), the library run again, its list on the ROM last picked
+(`port/library.c`'s PICK_CELL); a ROM Files opened ends at Files. A game
+has a row of its own on the pause card, Choose another game
+(`moybyte.menuitem`; `port/moy_rg_match.c`'s `moy_rg_rows`, which every
+module's update calls), which ends the run the same way; a match's card has
+no such row. `leave_check.py` plays it on the host console.
 
 | file | what it is |
 |---|---|
@@ -61,6 +66,7 @@ stop card's Home, the lobby's Quit, on a desk board in the game's window;
 | `match_check.py` | two host consoles in a match over Retro's native module, the guest beamed the ROM: their emulators' state update by update, and the frames they present |
 | `port/moy_rg_utils.c` | Retro-Go's `rg_utils.c` with its sleep a yield: it waits on the frames the emulator has run, which a frame never moves (PC Engine paces itself by it) |
 | `port/moy_rg_state.c` | the emulator's memory and registers as one number, for a `--state` build |
+| `leave_check.py` | the library, a game, its pause card's row and Quit back to the library on the ROM picked, on the host console, native or `--wasm`, over the two ROMs `--roms` names |
 | `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 | `check_lines.py`, `port/lines_check.c` | the GBA frontend and core built for this machine with no console, a homebrew game played twice over the same presses, the emulator drawing every line and the thread drawing them late: every picture and the sound the same |
 

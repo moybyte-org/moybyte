@@ -122,11 +122,24 @@ def _card(c, row):
 
 
 def test_quit_in_a_game_its_library_opened_lands_on_the_library(hand):
+    from runtime import elf_binding
     ws = hand.ws
     _library(hand)
     _pick(hand)
+    game = ws.run.player.lua.pid
+    assert elf_binding.info(game) is not None
+    # The game's run is closed before the library's begins: its process has
+    # ended (the console's stop, which lets its main return and waits for
+    # it) by the time the main is opened, so what the module writes as it
+    # ends is written.
+    ended, opened = [], ws.open
+    ws.open = lambda cart, *a, **k: (ended.append(elf_binding.info(game) is None),
+                                     opened(cart, *a, **k))[1]
     _card(hand, "Quit")
+    ws.open = opened
+    assert ended == [True]
     assert _on_main(ws), (ws.screen, ws.cart and ws.cart.get("opened"))
+    assert ws.run.player.lua.pid != game
 
 
 def test_quit_in_the_library_leaves_the_cart(hand):
@@ -200,19 +213,24 @@ def test_a_minimised_game_brought_back_still_ends_at_the_library(hand):
     assert _on_main(ws)
 
 
-def test_a_rom_files_opened_ends_at_files(hand):
+@pytest.mark.parametrize("board", ["hand", "desk"])
+def test_a_rom_files_opened_ends_at_files(board, request):
     """A file another app opened is no pick of the library's: its run ends
-    where that app's opens end."""
-    ws = hand.ws
-    ws.open(next(c for c in ws.carts.all if c.get("title") == "Files"))
-    hand.frames()
+    where that app's opens end, on Files' own surface (a desk board's
+    window of it)."""
+    c = request.getfixturevalue(board)
+    ws = c.ws
+    if board == "desk":
+        ws.home.open_desk()
+    ws.open(next(x for x in ws.carts.all if x.get("title") == "Files"))
+    c.frames()
     assert ws.wm.top_kind() == "files"
     assert I.INTENTS.open_with(I.SHELL, ITEM)
-    hand.frames()
+    c.frames()
     assert _in_game(ws)
-    _card(hand, "Quit")
+    _card(c, "Quit")
     assert ws.wm.top_kind() == "files", ws.wm.stack.kinds()
-    assert ws.cart is None or not ws.wm.top_is_player()
+    assert not ws.wm.stack.has("desktop")
 
 
 @pytest.mark.parametrize("mode", ["console", "full", "window"])
