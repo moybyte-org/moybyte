@@ -146,7 +146,16 @@ typedef struct {
     volatile int state;
     int err;
     int played;                     // the entry decoded a frame
-    int retries;
+    // A LOST STREAM (moy_media.h, A STREAM'S LIFE), kept through its openings
+    int live, icy, ever;            // no length; an icy- answer; it has played
+    int reopen;                     // the task's own move opens the same entry again
+    int refused;                    // the server said no such stream
+    int ends;                       // plain ends opened again
+    volatile int tries;
+    int lost;                       // an entry was given up after playing
+    uint32_t lost_ms;               // since when, 0 none
+    uint32_t wait_from, wait_ms;    // the pause before the next opening, 0 none
+    uint32_t good_ms;               // since when it plays
     uint32_t dial_ms;               // since when an opening URL waits for the link, 0 none
     int eof;                        // the entry's source has no more bytes
     int h;                          // the URL's client, 0 for none
@@ -1271,6 +1280,7 @@ int moy_media_status(moy_media_status_t *st) {
     st->idle = m->idle;
     st->sram = m->sram;
     st->dec_us = LOAD(&m->dec_us);
+    st->tries = m->tries;
     uint32_t size = m->e_size;
     UNLOCK(m);
     uint32_t dec = m->e_dec, used = m->e_used;
@@ -1315,6 +1325,7 @@ int32_t moy_media_stamp(void) {
     h = h * 31u + (uint32_t)s.entry;
     h = h * 31u + (uint32_t)s.volume;
     h = h * 31u + (uint32_t)s.err;
+    h = h * 31u + (uint32_t)s.tries;
     h = h * 31u + s.text_gen;
     h = h * 31u + s.at_ms / 1000u;
     h = h * 31u + s.len_ms / 1000u;
@@ -1443,15 +1454,53 @@ static uint32_t url_len(const media_t *m) {
 #endif
 }
 
-// The entry moves on by itself: again for a URL that played and has retries
-// left, else the next. A command since wins.
+#if MOY_MEDIA_CLIENT
+// A lost stream's clock, never 0: every stamp and every reading of one, so a
+// reading is never before its stamp.
+static uint32_t clock_ms(void) {
+    return moy_net_ms() | 1u;
+}
+#endif
+
+// Whether the entry that ended with `err` (0: its bytes ended) is opened
+// again, and the pause before it (moy_media.h, A STREAM'S LIFE).
+static int opens_again(media_t *m, int err) {
+    if (m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused) {
+        return 0;
+    }
+#if MOY_MEDIA_CLIENT
+    if (m->icy || err != 0) {
+        uint32_t now = clock_ms();
+        if (m->lost_ms == 0) {
+            m->lost_ms = now;
+        }
+        if (now - m->lost_ms >= MOY_MEDIA_LOST_MS) {
+            return 0;
+        }
+        uint32_t w = MOY_MEDIA_PAUSE_MS << (m->tries < 5 ? m->tries : 5);
+        m->wait_ms = w < MOY_MEDIA_PAUSE_MAX_MS ? w : MOY_MEDIA_PAUSE_MAX_MS;
+        m->wait_from = now;
+        m->tries++;
+        return 1;
+    }
+#else
+    (void)err;
+#endif
+    return m->ends++ < MOY_MEDIA_RETRIES;
+}
+
+// The entry moves on by itself: again, or the next. A command since wins.
 static void advance(media_t *m, int err) {
-    m->err = err;
     conn_close(m);
+    int again = opens_again(m, err);
+    if (!again && m->ever && (m->lost_ms != 0 || m->refused)) {
+        m->lost = 1;
+        err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
+    }
+    m->err = err;
+    m->reopen = again;
     LOCK(m);
     if (m->gen == m->seen && !m->stop) {
-        int again = m->kind == MOY_MEDIA_URL && url_len(m) == 0 && m->played
-                    && m->retries < MOY_MEDIA_RETRIES;
         m->entry = again ? m->cur : m->cur + 1;
         m->gen++;
         m->soft = 1;
@@ -1498,7 +1547,7 @@ static void begin(media_t *m) {
     if (e < 0) {
         m->state = MOY_MEDIA_IDLE;
     } else if (kind == 0) {
-        m->state = m->list_played ? MOY_MEDIA_ENDED : MOY_MEDIA_FAILED;
+        m->state = m->list_played && !m->lost ? MOY_MEDIA_ENDED : MOY_MEDIA_FAILED;
     } else {
         m->state = kind == MOY_MEDIA_URL ? MOY_MEDIA_OPENING : MOY_MEDIA_PLAYING;
     }
@@ -1511,7 +1560,20 @@ static void begin(media_t *m) {
     }
     UNLOCK(m);
     m->kind = kind;
-    m->retries = again && seek == NO_SEEK ? m->retries + 1 : 0;
+    if (!(soft && m->reopen)) {
+        m->live = 0;
+        m->icy = 0;
+        m->ever = 0;
+        m->ends = 0;
+        m->tries = 0;
+        m->lost_ms = 0;
+        m->wait_ms = 0;
+        if (!soft) {
+            m->lost = 0;
+        }
+    }
+    m->reopen = 0;
+    m->refused = 0;
     m->dial_ms = 0;
     m->played = 0;
     m->eof = 0;
@@ -1579,6 +1641,12 @@ static void take_list(media_t *m) {
 // "media" row dials the station (THE BOOK), and the entry waits for it from
 // its begin, MOY_NET_DIAL_MS at most, then fails ENET (no network).
 static int open_url(media_t *m) {
+    if (m->wait_ms != 0) {
+        if (clock_ms() - m->wait_from < m->wait_ms) {
+            return 0;
+        }
+        m->wait_ms = 0;
+    }
     int up = moy_net_await(&m->dial_ms);
     if (up == 0) {
         return 0;
@@ -1601,6 +1669,7 @@ static int open_url(media_t *m) {
     m->h = h;
     m->clen = clen;
     if (status != 200) {
+        m->refused = status >= 400 && status < 500 && status != 408 && status != 429;
         advance(m, 5);                  // EIO: no stream behind it
         return 1;
     }
@@ -1618,6 +1687,8 @@ static int open_url(media_t *m) {
         set_text(m, m->station, name, (size_t)nn);
     }
     m->icy_int = (uint32_t)header_int(h, "icy-metaint");
+    m->live = clen == 0;
+    m->icy = nn >= 0 || m->icy_int > 0;
     m->icy_left = m->icy_int;
     m->state = MOY_MEDIA_PLAYING;
     return 1;
@@ -1657,6 +1728,7 @@ static int open_url(media_t *m) {
     if (LOAD(&m->in_w) == m->in_r && !m->eof) {
         return 0;
     }
+    m->live = url_len(m) == 0;
     m->state = MOY_MEDIA_PLAYING;
     return 1;
 }
@@ -1861,6 +1933,10 @@ static int decode_one(media_t *m) {
         resample(m, m->pcm, s, info.channels, info.hz);
         if (!m->played) {
             m->played = 1;
+            m->ever = 1;
+#if MOY_MEDIA_CLIENT
+            m->good_ms = clock_ms();
+#endif
             LOCK(m);
             m->list_played = 1;
             UNLOCK(m);
@@ -1902,6 +1978,12 @@ static int step(media_t *m) {
     if (st != MOY_MEDIA_PLAYING) {
         return 0;
     }
+#if MOY_MEDIA_CLIENT
+    if (m->lost_ms != 0 && m->played && clock_ms() - m->good_ms >= MOY_MEDIA_GOOD_MS) {
+        m->lost_ms = 0;
+        m->tries = 0;
+    }
+#endif
     int work = m->kind == MOY_MEDIA_URL ? read_url(m) : 0;
     for (int i = 0; i < 4; i++) {
         int r = decode_one(m);
