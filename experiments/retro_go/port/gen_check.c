@@ -183,6 +183,8 @@ void __wrap_gen_fm_made(const cc_s16l *samples, uint32_t n) {
     __real_gen_fm_made(samples, n);
 }
 
+#define ANY(n) ((seed = seed * 1103515245u + 12345u) >> 12 & 0x7FFFFu) % (n)
+
 #ifndef GEN_PLAIN_FM
 // Two FM chips given the same random writes, one's samples the core's and
 // the other's gen_fm.c's: the samples and the chips after them. 0 when a
@@ -192,7 +194,6 @@ static int fm_same(unsigned runs) {
     static FM a, b;
     static cc_s16l out[2][2 * 800];
     unsigned seed = 1, sounded = 0, modes[8] = {0};
-    #define ANY(n) ((seed = seed * 1103515245u + 12345u) >> 12 & 0x7FFFFu) % (n)
     FM_Initialise(&a);
     b = a;
     for (unsigned r = 0; r < runs; r++) {
@@ -249,6 +250,54 @@ static int fm_same(unsigned runs) {
 }
 #endif
 
+#ifndef GEN_PLAIN_PSG
+static cc_s16l g_level[2][4096];
+static uint32_t g_levels;
+static void level(int32_t v, uint32_t n) {
+    while (n-- > 0) {
+        g_level[1][g_levels++] = (cc_s16l)v;
+    }
+}
+
+// Two PSGs given the same random writes, one's samples the core's and the
+// other's gen_psg.c's, as fm_same.
+static int psg_same(unsigned runs) {
+    static PSG a, b;
+    unsigned seed = 1, moves = 0, modes[4] = {0}, silent = 0;
+    PSG_Initialise(&a);
+    b = a;
+    for (unsigned r = 0; r < runs; r++) {
+        for (unsigned w = ANY(5); w > 0; w--) {
+            unsigned c = ANY(4), kind = ANY(8), byte = ANY(256);
+            if (kind < 4) {                             // a tone, its period of ten bits or few
+                unsigned period = ANY(4) == 0 ? ANY(6) : ANY(ANY(2) ? 1024 : 200);
+                PSG_DoCommand(&a, 0x80 | c << 5 | (period & 15)), PSG_DoCommand(&b, 0x80 | c << 5 | (period & 15));
+                byte = period >> 4;
+            } else if (kind < 7) {
+                byte = 0x90 | c << 5 | (ANY(3) == 0 ? 15 : ANY(16));
+            }
+            PSG_DoCommand(&a, byte), PSG_DoCommand(&b, byte);
+        }
+        uint32_t n = ANY(r % 9 == 0 ? 4096 : 300);
+        memset(g_level, 0, sizeof g_level);
+        g_levels = 0;
+        PSG_Update(&a, g_level[0], n);
+        gen_psg_run(&b, n, level);
+        modes[a.state.noise.frequency_mode]++, silent += a.state.noise.attenuation == 15;
+        for (unsigned i = 1; i < n; i++) {
+            moves += g_level[0][i] != g_level[0][i - 1];
+        }
+        if (g_levels != n || memcmp(g_level[0], g_level[1], sizeof g_level[0]) != 0 || memcmp(&a, &b, sizeof a) != 0) {
+            fprintf(stderr, "psg: run %u of %u samples is not the core's\n", r, (unsigned)n);
+            return 0;
+        }
+    }
+    printf("psg %u runs the same: the level moved %u times, noise modes %u %u %u %u, silent %u\n", runs, moves,
+           modes[0], modes[1], modes[2], modes[3], silent);
+    return 1;
+}
+#endif
+
 static uint64_t picture(void) {
     return g_picture == NULL ? 0 : hash(FNV, g_picture, (size_t)g_picture_w * (size_t)g_picture_h * 2);
 }
@@ -261,6 +310,11 @@ int main(int argc, char **argv) {
     }
     g_file = argv[1];
     int updates = atoi(argv[2]);
+#ifndef GEN_PLAIN_PSG
+    if (argc == 3 && strcmp(argv[1], "--psg") == 0) {
+        return psg_same((unsigned)atoi(argv[2])) ? 0 : 1;
+    }
+#endif
 #ifndef GEN_PLAIN_FM
     if (argc == 3 && strcmp(argv[1], "--fm") == 0) {
         return fm_same((unsigned)atoi(argv[2])) ? 0 : 1;

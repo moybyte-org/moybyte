@@ -441,9 +441,10 @@ def main():
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
         exes["fast ahead"] = compile_all(os.path.join(tmp, "fast_ahead"), [], ahead=True)
-        # The FM chip alone: random writes, the samples and the chip the core's.
-        if subprocess.call([exes["fast"], "--fm", "40000"]) != 0:
-            sys.exit("the FM chip leaves the core's own")
+        # Each sound chip alone: random writes, the samples and the chip the core's.
+        for chip in ("fm", "psg"):
+            if subprocess.call([exes["fast"], "--" + chip, "40000"]) != 0:
+                sys.exit("the %s chip leaves the core's own" % chip.upper())
 
         # The second thread held up, so it trails, and the game's writes meet
         # lines not drawn yet.

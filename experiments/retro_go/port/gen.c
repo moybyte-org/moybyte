@@ -29,6 +29,7 @@
 #define open_lobby moy_lobby
 #endif
 #include "gen_beside.h"
+#include "gen_psg.h"
 #include "moy_rg.h"
 
 #define W 320
@@ -400,6 +401,30 @@ static void voice_put(voice_t *v, int32_t s) {
     }
 }
 
+#ifndef GEN_PLAIN_PSG
+// The same of a sample that stands for `n` of the chip's.
+static void voice_hold(voice_t *v, int32_t s, uint32_t n) {
+    while (n > 0) {
+        uint32_t left = (v->rate - v->phase - 1) / SND_RATE;    // before the one that ends an output one
+        if (left >= n) {
+            v->sum += s * (int32_t)n;
+            v->n += (int32_t)n;
+            v->phase += n * SND_RATE;
+            return;
+        }
+        v->sum += s * (int32_t)left;
+        v->n += (int32_t)left;
+        v->phase += left * SND_RATE;
+        voice_put(v, s);
+        n -= left + 1;
+    }
+}
+
+static void psg_level(int32_t s, uint32_t n) {
+    voice_hold(&g_psg, s / CLOWNMDEMU_PSG_VOLUME_DIVISOR, n);
+}
+#endif
+
 #define CHUNK 256
 
 void gen_fm_made(const cc_s16l *s, uint32_t n) {
@@ -433,8 +458,12 @@ static void fm_due(void *user, ClownMDEmu *emu, size_t frames,
 static void psg_due(void *user, ClownMDEmu *emu, size_t frames,
                     void (*make)(ClownMDEmu *emu, cc_s16l *out, size_t frames)) {
     (void)user;
-    cc_s16l buf[CHUNK];
     int was = gen_prof(P_PSG);
+#ifndef GEN_PLAIN_PSG
+    (void)make;
+    gen_psg_run(&emu->psg, (uint32_t)frames, psg_level);
+#else
+    cc_s16l buf[CHUNK];
     while (frames > 0) {
         size_t n = frames < CHUNK ? frames : CHUNK;
         memset(buf, 0, sizeof buf);
@@ -446,6 +475,7 @@ static void psg_due(void *user, ClownMDEmu *emu, size_t frames,
         gen_prof(chip);
         frames -= n;
     }
+#endif
     gen_prof(was);
 }
 

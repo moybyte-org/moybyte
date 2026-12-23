@@ -100,15 +100,15 @@ CLOWN_CORE = ["source/" + f for f in (
     "bus-common.c", "bus-sub-m68k.c", "cdc.c", "cdda.c",
     "controller.c", "controller-manager.c", "controller-multitap-ea.c",
     "controller-multitap-sega.c", "fm.c", "fm-channel.c", "fm-lfo.c",
-    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "psg.c", "sync.c")] + [
+    "fm-phase.c", "io-port.c", "log.c", "low-pass-filter.c", "pcm.c", "sync.c")] + [
         "libraries/clownz80/unity.c"]
 # Its 68000 is Musashi (.musashi/, fetch.sh), MIT, under port/gen_m68k.c, in
 # the place of the core's own (clown68000), which needs setjmp: the SDK's C
 # library has none, and wasm has it only with exceptions.
 MUSASHI = os.path.join(HERE, ".musashi")
 # Its bus-main-m68k.c, bus-z80.c and clownmdemu.c are compiled in
-# port/gen_core.c, their calls to draw a line the frontend's, and its vdp.c
-# in port/gen_lines.c.
+# port/gen_core.c, their calls to draw a line the frontend's, its vdp.c in
+# port/gen_lines.c and its psg.c in port/gen_psg.c.
 
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
@@ -157,12 +157,14 @@ GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's and the Z80's direct way to memory (port/gen_bus.h), a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
-# chip of its own, a run of samples at a time (port/gen_fm.c), and the thread
-# that makes it and draws the lines (port/gen_beside.c).
+# chip of its own, a run of samples at a time (port/gen_fm.c), the PSG's a
+# level at a time (port/gen_psg.c), and the thread that makes the FM's and
+# draws the lines (port/gen_beside.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
             "z80": (["-DCLOWNZ80_DIRECT_RAM"], ["-DGEN_PLAIN_Z80"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
             "fm": ([], ["-DGEN_PLAIN_FM"]),
+            "psg": ([], ["-DGEN_PLAIN_PSG"]),
             "beside": ([], ["-DGEN_PLAIN_BESIDE"])}
 PLAIN = []
 AHEAD = []     # --ahead: ["-DGEN_AHEAD"], the emulator on a thread of its own (port/gen.c)
@@ -337,8 +339,8 @@ def musashi_ops():
 
 
 def gen_sources(chip):
-    own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "moy_rg_match.c",
-           "moy_rg_save.c"] + (
+    own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
+           "moy_rg_match.c", "moy_rg_save.c"] + (
         ["moy_wasi.c"] if chip == "wasm" else [])
     return [os.path.join(CLOWN, f) for f in CLOWN_CORE] + [
         os.path.join(MUSASHI, "m68kcpu.c"), os.path.join(musashi_ops(), "m68kops.c")] + [
