@@ -159,6 +159,7 @@ def _play(clock, wss, frames, step=17, seen=None, real=False):
             time.sleep(step / 1000)
 
 
+@pytest.mark.serial  # its games run on the wall clock
 def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, built):
     """The guest's copy sleeps 80 ms every tenth frame, longer than a frame call waits for its present: each console's game
     still reads exactly the match's ticks, one a message, and the hash of
@@ -178,6 +179,7 @@ def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, b
     assert max(both) <= min(ws.run.player.netplay.frame for ws in wss) + 1
 
 
+@pytest.mark.serial  # its games run on the wall clock
 @pytest.mark.parametrize("ids, parted", (((None, "elf.slow"), None), ((None, "elf.parted"), 128)))
 def test_two_native_games_worlds_are_compared_and_one_that_parted_is_said(
         tmp_path, monkeypatch, built, ids, parted):
