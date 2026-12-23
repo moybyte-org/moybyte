@@ -510,7 +510,7 @@ int32_t moy_ui_api_menu(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
                         const moy_ui_over_t *o) {
     o = mua_over(o);
     mua_group_close(c, s);
-    int fs = c->fs, rh = mua_row_h(c);
+    int fs = c->fs, rh = mua_vrow_h(c);
     // placed: the rows from ui.at's rect's top left, across its width
     int placed = c->has_at;
     moy_ui_box_t at = c->at;
