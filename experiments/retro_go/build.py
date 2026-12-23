@@ -90,7 +90,15 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "core/plugins/gpu_unai/gpulib_if.cpp", "core/frontend/cspace.c", "unai/unai_sprite.c",
     "unai/unai_fill.c", "core/frontend/libretro.c", "core/frontend/main.c",
     "core/frontend/plugin.c", "core/deps/libchdr/deps/miniz-3.1.2/miniz.c"]
+# Its polygons by pcsx-esp32's own spans, and on a P4 its rows of them in
+# assembly, in place of the core's (left out in a PLAIN build).
+PCSX_POLYS = ["unai/unai_poly.c", "cspace/cspace_rgb565.c"]
+PCSX_ROWS = ["unai/unai_poly_rows.S", "unai/unai_poly_gt.S", "unai/unai_poly_rows_il.S",
+             "unai/unai_poly_gt_il.S"]
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
+# The core's GPU drawn on a thread of its own (port/ps1.c, THE RENDERER),
+# where a module has threads.
+PCSX_ASYNC = ["core/plugins/gpulib/gpu_async.c"]
 
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
@@ -133,6 +141,13 @@ def sources(core, wasm):
 
 
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
+# The PlayStation module's check and measuring builds (port/ps1_script.c): --script,
+# ["-DPS1_SCRIPT"], plays the cart's flips.ref and logs its frames' time; --budget, that and
+# ["-DPS1_BUDGET"], where in the core the time went; --flips, --script and ["-DPS1_FLIPS"], a
+# frame an update and each picture held to the list's; --inline, ["-DPS1_INLINE"], the GPU
+# drawn by the emulator.
+FLIPS = []
+PLAIN = []     # ["-DPS1_PLAIN"]: the core's own polygons (check_ps1.py's reference)
 
 
 def flags(core):
@@ -188,13 +203,18 @@ def gba_flags(chip):
     return out
 
 
-def runs_in_u_mode(out):
-    """0 when the P4 module at `out` reads no counter (U-mode has none, so a
-    read ends the process on a path a short run may not take), else 1."""
+def runs_on_p4(out):
+    """0 when the console loads the P4 module at `out` and it reads no
+    counter, else 1: the loader takes code in .text alone, and U-mode has no
+    counter, so a read ends the process on a path a short run may not take."""
     from tools import elf_cart
     strip = elf_cart.toolchain("esp32p4")[2]
     text = subprocess.run([strip[:-len("strip")] + "objdump", "-d", out],
                           capture_output=True, text=True, check=True).stdout
+    code = re.findall(r"^Disassembly of section (\S+):", text, re.M)
+    if code != [".text"]:
+        print("%s has code outside .text: %s" % (out, " ".join(code)), file=sys.stderr)
+        return 1
     bad = [x for x in text.splitlines() if re.search(r"\brd(cycle|time|instret)h?\b", x)]
     if bad:
         print("%s reads a counter U-mode does not have:\n%s" % (out, "\n".join(bad[:8])),
@@ -216,7 +236,7 @@ def build_gba(chip, out):
         # The JIT's assembly calls its own global helpers with compressed
         # jumps, which a shared object takes only bound to itself.
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
-    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
 # The recompiler's code cache. Upstream's 8 MB is a firmware's with nothing
@@ -233,9 +253,12 @@ PCSX_REC = ["rv32rec/" + f for f in (
 
 def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
-        PCSX_REC if chip == "esp32p4" else PCSX_INTERP)]
+        PCSX_REC if chip == "esp32p4" else PCSX_INTERP) + (
+        [] if chip == "wasm" else PCSX_ASYNC) + (
+        [] if PLAIN else PCSX_POLYS + (PCSX_ROWS if chip == "esp32p4" else []))]
     own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c"])
     own += ["ps1_regs.S"] if chip == "esp32p4" else []
+    own += ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else []
     return files + [os.path.join(PORT, f) for f in own]
 
 
@@ -250,9 +273,15 @@ def revision_h():
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "revision.h"), "w") as f:
         f.write('#define REV "%s"\n' % rev)
-    # What the C files take from their firmware's build, and an .S does not.
+    # What the C files take from their firmware's build, and an .S does not;
+    # and what an .S takes for the chip (port/ps1_zb.inc).
+    # A budget build's drawing goes through ps1_script.c's meter: the core's
+    # callers, in C, name it, and its definition, in C++, keeps its name.
     with open(os.path.join(out, "pcsx_prefix.h"), "w") as f:
-        f.write("#ifndef __ASSEMBLER__\n#include <stdio.h>\n#endif\n")
+        f.write('#ifndef __ASSEMBLER__\n#include <stdio.h>\n'
+                '#if defined(PS1_BUDGET) && !defined(__cplusplus)\n'
+                '#define renderer_do_cmd_list ps1_timed_draw\n#endif\n'
+                '#else\n#include "%s"\n#endif\n' % os.path.join(PORT, "ps1_zb.inc"))
     return out
 
 
@@ -266,12 +295,14 @@ def ps1_flags(chip):
             "-DP_HAVE_POSIX_MEMALIGN=0", "-DDISABLE_MEM_LUTS=0",
             "-DMINIZ_NO_STDIO", "-DMINIZ_NO_DEFLATE_APIS", "-DMINIZ_NO_ARCHIVE_APIS",
             "-DPCSX_UNAI_FAST_SPRITES", "-DPCSX_UNAI_FAST_FILL", "-D_GNU_SOURCE",
-            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + [
+            "-fno-exceptions", "-fno-rtti", "-include", "pcsx_prefix.h", "-w"] + STATE + FLIPS + PLAIN + (
+                [] if PLAIN else ["-DPCSX_UNAI_FAST_POLYS", "-DPCSX_VRAM_STRIDE=1056", "-DHAVE_bgr555_to_rgb565"] + (
+                    ["-DPCSX_UNAI_ROWS_ASM"] if chip == "esp32p4" else [])) + [
                 "-I" + d for d in inc] + (
-        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
-        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else [])
+        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU"])
 
 
 def build_ps1(chip, out):
@@ -285,7 +316,7 @@ def build_ps1(chip, out):
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc"]
     if chip == "esp32p4":
         cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
-    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_in_u_mode(out))
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
 def build_native(core, chip, out):
@@ -373,12 +404,21 @@ def main():
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
+    ap.add_argument("--script", action="store_true",
+                    help="ps1: a build that plays the cart's flips.ref and logs its frames' time")
+    ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")
+    ap.add_argument("--flips", action="store_true",
+                    help="ps1: that, a frame an update, each picture held to the list's (check_ps1.py --flips)")
+    ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
     args = ap.parse_args()
     for name in args.names:
         if name not in ("library", "gba", "ps1") and name not in CORES:
             ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
+    FLIPS.extend((["-DPS1_SCRIPT"] if args.script or args.budget or args.flips else [])
+                 + (["-DPS1_BUDGET"] if args.budget else []) + (["-DPS1_FLIPS"] if args.flips else [])
+                 + (["-DPS1_INLINE"] if args.inline else []))
     if not os.path.isdir(SRC):
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba"]
