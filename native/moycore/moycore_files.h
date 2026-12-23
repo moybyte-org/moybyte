@@ -57,8 +57,9 @@ int32_t moycore_files_write(struct moycore_files *s, const char *path, size_t n,
 // file's path in `part`, or write's refusal; moycore_files_write_bytes, on
 // the calling task, writes `data` and makes it the written copy under the
 // store's lock and answers the write, or MOYCORE_FILES_NEEDS_VM where that
-// task cannot reach the file's volume (the whole write is then the
-// console's task's); and on the console's task again
+// task cannot write the file's volume (the VM's own mounts, and the internal
+// flash, which no task with its stack in PSRAM writes: the whole write is
+// then the console's task's); and on the console's task again
 // moycore_files_write_end, handed the bytes' answer, is write's answer.
 #define MOYCORE_FILES_NEEDS_VM 1
 #define MOYCORE_FILES_PART 512

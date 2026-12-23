@@ -46,10 +46,10 @@ The memory is looked at every half second of play and written a second
 after a change came to rest, every five where it never rests; a write the
 storage refuses is said over the game ("Save not kept: storage is full")
 and tried again. A native module writes from a thread of its own, a copy
-the look took, and the console puts a native game's write on the medium on
-the thread that made it (`native/moy_elf/moy_os.c`, THE WRITE OFF THE
-FRAME), so neither the emulator nor the console's frame waits for the
-bytes; that thread looks while a paused game's emulator stands, and what is
+the look took, and the console puts a native game's write on a card on the
+thread that made it (`native/moy_elf/moy_os.c`, THE WRITE OFF THE FRAME), so
+neither the emulator nor the console's frame waits for the bytes (a write to
+a board's internal flash is made in the frame); that thread looks while a paused game's emulator stands, and what is
 unwritten is written as the console closes the game. A save the storage
 fails to read whole is said ("Save not read") and nothing of that run goes
 over it. A wasm module hears of no end (a compiled cart exports `_init`,

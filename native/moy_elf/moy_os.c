@@ -1470,7 +1470,8 @@ static void gfile_body(void *arg) {
 // it: a hop readies the folder and names the staging file, the thread writes
 // it and makes it the file (its time the console's, as a here row's is), and
 // a second hop puts it in the session's list (moycore_files.h). Where the
-// thread cannot reach the file's volume the second hop is the whole write. The
+// thread cannot write the file's volume (internal flash) the second hop is the
+// whole write, in the console's frame. The
 // thread is inside a row from the first hop to the last, so a stop waits for
 // it and never deletes it with the lock held (moy_os.h, ENDING).
 typedef struct {

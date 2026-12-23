@@ -270,8 +270,8 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 //   "writable" entries keep), with moycore_files' answers; each is a hop on
 //   the VM's queue (moy_vmq.h), which the game's frame call serves, but a
 //   write's work on the medium, which the calling thread does itself between
-//   two hops where it can reach the file's volume (moy_os.c, THE WRITE OFF
-//   THE FRAME), so a frame does not wait for it. With no
+//   two hops where it can write the file's volume, a card's (moy_os.c, THE
+//   WRITE OFF THE FRAME), so a frame does not wait for it. With no
 //   files, a read is 0, a write -3 and an erase and a list -1.
 #define MOY_OS_SOUND_SFX 0
 #define MOY_OS_SOUND_MUSIC 1
