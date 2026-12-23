@@ -69,6 +69,27 @@ def gb(clock=False):
     return bytes(rom)
 
 
+def gb_big():
+    """Not a save's: a Game Boy cartridge of 4 MB (MBC5), whose program reads
+    each of its 256 banks, over and over, and greys the white screen once all
+    of them answered with their own number (room_check.py)."""
+    rom = bytearray(0x4000 * 256)
+    rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])         # nop; jp $0150
+    rom[0x134:0x13A] = b"MOYBIG"
+    rom[0x147], rom[0x148] = 0x19, 0x07                         # MBC5; 4 MB
+    rom[0x14D] = (-sum(b + 1 for b in rom[0x134:0x14D])) & 0xFF
+    for bank in range(1, 256):
+        rom[bank * 0x4000] = bank
+    rom[0x150:0x150 + 23] = bytes([
+        0xAF, 0xE0, 0x47, 0x47,                 # xor a; ldh ($47),a; ld b,a    all white, bank 0
+        0x78, 0xEA, 0x00, 0x20,                 # ld a,b; ld ($2000),a
+        0xFA, 0x00, 0x40, 0xB8, 0x20, 0x09,     # ld a,($4000); cp b; jr nz,+9   another bank's: stop
+        0x04, 0x20, 0xF3,                       # inc b; jr nz,-13
+        0x3E, 0x55, 0xE0, 0x47, 0x18, 0xED])    # ld a,$55; ldh ($47),a; jr -19
+    rom[0x167:0x169] = bytes([0x18, 0xFE])      # jr itself
+    return bytes(rom)
+
+
 def nes():
     org = 0xC000
     c = bytearray([0x78, 0xD8, 0xA2, 0xFF, 0x9A,               # sei; cld; ldx #$FF; txs

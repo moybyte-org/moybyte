@@ -159,7 +159,7 @@ core that lets a large block go has not made room for another.
 | `port/save_core.c` | where each Retro-Go core's battery memory is, and the Game Boy cartridge's clock in its save |
 | `save_roms.py` | makes a ROM for each system that saves (Game Boy on an MBC1 and on an MBC3 with its clock, NES, Master System, GBA on SRAM and on 128 KB flash, Mega Drive, PlayStation on a disc of its own): a few instructions that count in the cartridge's save memory, at each start, at a press of A and while B is held |
 | `save_check.py` | those ROMs through Retro on the host console, a process a run: killed, closed, the ROM moved, renamed and replaced by another of its name, a write torn by a power cut, storage that refuses, and the Game Boy's clock from one run to the next; `--wasm` the wasm modules |
-| `room_check.py` | each block a system's start asks for refused in turn, on the host console, over modules of `build.py --room` |
+| `room_check.py` | each block a system's start asks for refused in turn, on the host console, over modules of `build.py --room`; and a 4 MB Game Boy cartridge played on a heap that holds only part of it, an S3's way |
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
 | `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |
