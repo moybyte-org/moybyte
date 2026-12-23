@@ -94,7 +94,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens, and `saves/`, the folder it writes |
 | `retro_go.moy/SOURCE.txt` | whose each part of each module is, its licence, and where the complete source is |
-| `retro_go.moy/LICENSES.txt` | the licences' texts, which a copy of the cart carries (`licences.py --texts`, run with the library's build; ignored by git) |
+| the cart's LICENSES.txt | the licences' texts, which a copy of the cart carries (`licences.py --texts`, run with the library's build; ignored by git) |
 | `licences.py` | every file each module is made of, with its licence as the file or its project says it; judges each module alone: fails on a licence that does not go with its module's, on a file for non-commercial use in a module with a GPL one, and on a project or pin `SOURCE.txt` leaves out |
 | `nes_database.py` | nofrendo's `database.h` from Nestopia UE's database |
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with`, and its Multiplayer row (below) |
