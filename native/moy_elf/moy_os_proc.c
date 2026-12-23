@@ -753,7 +753,7 @@ bool moy_os_watch(void) {
         }
         live = true;
         if (watched(p, now)) {
-            moy_evq_want(MOY_EVQ_WANT_POLL);
+            moy_evq_want(p->pid, MOY_EVQ_WANT_POLL);
         }
     }
     return live;

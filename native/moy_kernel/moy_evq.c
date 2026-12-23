@@ -72,6 +72,7 @@ static volatile uint32_t s_seq[MOY_EVQ_PROCS];
 static moy_sync_who_t s_who[MOY_EVQ_PROCS];
 static uint32_t s_turn;
 static volatile uint32_t s_want;    // THE VM'S WAKE's bits
+static uint32_t s_asked[MOY_EVQ_PROCS + 1u];    // moy_evq_asked's counts, the console's last
 static uint32_t s_id;               // the last wake id handed out (EVERY WAKE'S ID)
 static uint64_t (*s_clock)(void);   // the timers' clock, NULL: moy_now_ms (moy_evq_clock_source)
 static uint32_t s_timers;           // timers held, every queue's
@@ -286,6 +287,7 @@ int moy_evq_open(uint32_t pid, const char *app, const char *recv, uint32_t flags
     fresh->left = -1;
     copy_name(fresh->app, sizeof fresh->app, app);
     s_pid[i] = pid;
+    s_asked[i] = 0;
     s_who[i] = NULL;
     s_q[i] = fresh;
     MOY_SYNC_UNLOCK(&s_lock);
@@ -387,7 +389,7 @@ int moy_evq_listen(uint32_t pid, const char *name, bool on) {
             row->n--;
         }
         if (rc == MOY_EVQ_OK && !(q->flags & MOY_EVQ_VM)) {
-            moy_evq_want(MOY_EVQ_WANT_POLL);
+            moy_evq_want(pid, MOY_EVQ_WANT_POLL);
         }
     }
     MOY_SYNC_UNLOCK(&s_lock);
@@ -453,7 +455,7 @@ int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args,
     if (rc == MOY_EVQ_OK) {
         wake((uint32_t)i);
         if (vm) {
-            moy_evq_want(MOY_EVQ_WANT_MAIL);
+            moy_evq_want(from, MOY_EVQ_WANT_MAIL);
         }
     }
     return rc;
@@ -495,7 +497,7 @@ static int fan(uint32_t from, const char *app, const char *to_app, const char *n
             wake(i);
             took++;
             if (vm) {
-                moy_evq_want(MOY_EVQ_WANT_MAIL);
+                moy_evq_want(from, MOY_EVQ_WANT_MAIL);
             }
         }
     }
@@ -735,12 +737,28 @@ uint32_t moy_evq_live(void) {
     return n;
 }
 
-void moy_evq_want(uint32_t bits) {
+// The slot a process's wants are counted in, the console's where it has no
+// queue. Without the lock, which some of moy_evq_want's callers hold: the
+// words are read whole, and a queue closing under it miscounts one want.
+static uint32_t asked_slot(uint32_t pid) {
+    uint32_t i = 0;
+    while (i < MOY_EVQ_PROCS && (pid == 0u || s_q[i] == NULL || s_pid[i] != pid)) {
+        i++;
+    }
+    return i;
+}
+
+void moy_evq_want(uint32_t pid, uint32_t bits) {
+    __atomic_fetch_add(&s_asked[asked_slot(pid)], 1u, __ATOMIC_RELAXED);
     __atomic_fetch_or(&s_want, bits, __ATOMIC_RELEASE);
 }
 
 uint32_t moy_evq_wants(void) {
     return __atomic_load_n(&s_want, __ATOMIC_ACQUIRE);
+}
+
+uint32_t moy_evq_asked(uint32_t pid) {
+    return __atomic_load_n(&s_asked[asked_slot(pid)], __ATOMIC_RELAXED);
 }
 
 uint32_t moy_evq_wanted(uint32_t mask) {
@@ -768,7 +786,7 @@ void moy_evq_term(uint32_t pid) {
         s_term[s_term_n++] = pid;
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    moy_evq_want(MOY_EVQ_WANT_POLL);
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);
 }
 
 uint32_t moy_evq_termed(void) {
