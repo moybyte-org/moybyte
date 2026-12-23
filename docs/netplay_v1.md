@@ -515,7 +515,7 @@ one parser of its own (`native/moy_lua/moy_strtof.c`).
 T-Deck, the Guition S3, the CoreS3 SE, the Waveshare P4, and the page either Zero serves,
 which plays on its board's radio (below). The Guition P4's C6 runs Guition's
 factory slave with no ESP-NOW shim, so its link comes up inactive (its
-README). The three S3s talk to their own silicon. The Waveshare P4 has none of its
+README) and Multiplayer says "This console can't play over the radio". The three S3s talk to their own silicon. The Waveshare P4 has none of its
 own and reaches the C6 over ESP-Hosted 2.12.12's custom RPC through
 `native/p4/moy_c6` — seventeen
 `esp_now_*` wrappers plus the rate lever, under the same link protocol the S3s
