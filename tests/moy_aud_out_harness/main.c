@@ -21,7 +21,8 @@ struct h_chan {
     size_t ring;
 };
 static struct h_chan *g_tx, *g_rx;
-static bool g_rx_clk, g_mclk_rx, g_share, g_no_mem;
+static bool g_rx_clk, g_mclk_rx, g_share, g_no_mem, g_no_task;
+static const char *g_codec;
 static int g_inits, g_tx_hits;
 i2s_dev_t h_i2s_dev;
 
@@ -32,10 +33,10 @@ bool moy_task_spawn_as(int id, const char *name, uint32_t stack, int prio, int c
                        void (*fn)(void *), void *arg, TaskHandle_t *out) {
     (void)id; (void)name; (void)stack; (void)prio; (void)core; (void)fn; (void)arg;
     *out = &g_board;
-    return true;
+    return !g_no_task;
 }
-const char *moy_es8311_init(int hz) { (void)hz; return NULL; }
-const char *moy_aw88298_init(int hz) { (void)hz; return NULL; }
+const char *moy_es8311_init(int hz) { (void)hz; return g_codec; }
+const char *moy_aw88298_init(int hz) { (void)hz; return g_codec; }
 void moy_aud_render(int16_t *o, int n) { (void)o; (void)n; }
 void moy_aud_render_st(int16_t *o, int n) { (void)o; (void)n; }
 void moy_aud_set_rate(int hz) { (void)hz; }
@@ -173,11 +174,30 @@ static void hears(void) {
     CHECK(moy_aud_out_rx_read(buf, sizeof(buf), &got, 50) == 0 && got == sizeof(buf));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     g_board.speaker.rate = 22050u * OUT_UP;
     g_board.speaker.codec = OUT_UP == 2 ? MOY_BOARD_CODEC_ES8311 : MOY_BOARD_CODEC_AW88298;
     g_board.speaker.mclk_whole = OUT_UP == 1;
     CHECK(RING * 1000u / (g_board.speaker.rate * 4u) == 46u);
+
+    // A start with no memory for its ring or its task gives back all it made
+    // and is no verdict on the speaker: the next one starts it.
+    g_no_mem = true;
+    CHECK(moy_aud_out_start() == MOY_AUD_OUT_NONE && g_tx == NULL && g_rx == NULL);
+    g_no_mem = false;
+    g_no_task = true;
+    CHECK(moy_aud_out_start() == MOY_AUD_OUT_NONE && g_tx == NULL && g_rx == NULL);
+    g_no_task = false;
+    g_tx_hits = 0;
+
+    if (argc > 1) {                     // a codec that does not answer is dead for the boot
+        g_codec = argv[1];
+        CHECK(moy_aud_out_start() == MOY_AUD_OUT_FAILED && g_tx == NULL && g_rx == NULL);
+        g_codec = NULL;
+        CHECK(moy_aud_out_start() == MOY_AUD_OUT_FAILED && !strcmp(s_why, argv[1]));
+        printf("PASS\n");
+        return 0;
+    }
 
     // The speaker alone holds no receive ring.
     CHECK(moy_aud_out_start() == MOY_AUD_OUT_RUNNING);

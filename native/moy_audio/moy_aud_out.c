@@ -488,22 +488,39 @@ static void feeder(void *arg) {
     vTaskDelete(NULL);
 }
 
+// A start that ends without a speaker, everything it made given back. For
+// memory the state goes back to NONE, so the next focus or stream asks again;
+// a codec that does not answer is FAILED, asked once a boot.
+static int no_start(int state, const char *why) {
+    if (s_tx != NULL) {
+        i2s_channel_disable(s_tx);
+        i2s_del_channel(s_tx);
+        s_tx = NULL;
+    }
+#ifdef AUD_DUPLEX
+    rx_drop();
+#endif
+    s_why = why;
+    return s_state = state;
+}
+
 int moy_aud_out_start(void) {
     if (s_state != MOY_AUD_OUT_NONE) {
         return s_state;
     }
-    s_state = MOY_AUD_OUT_FAILED;
+    s_state = MOY_AUD_OUT_FAILED;       // until it runs: one task starts it
     speaker_cfg();
     moy_aud_set_rate(MIX_RATE);
 #ifdef AUD_DUPLEX
     if (s_rx_lock == NULL && (s_rx_lock = xSemaphoreCreateMutex()) == NULL) {
-        s_why = "no memory for the lock";
-        return s_state;
+        return no_start(MOY_AUD_OUT_NONE, "no memory for the lock");
     }
 #endif
+    if (s_mutex == NULL && (s_mutex = xSemaphoreCreateMutex()) == NULL) {
+        return no_start(MOY_AUD_OUT_NONE, "no memory for the lock");
+    }
     if (chan_open(DMA_DESC, DMA_FRAMES) != 0) {
-        s_why = "the I2S channel would not open";
-        return s_state;
+        return no_start(MOY_AUD_OUT_NONE, "no memory for the I2S channel");
     }
     if (s_whole) {
         moy_aud_set_rate(s_rate / OUT_UP);  // the rate the whole divider gives
@@ -515,35 +532,20 @@ int moy_aud_out_start(void) {
                     : s_codec == MOY_BOARD_CODEC_AW88298 ? moy_aw88298_init((int)s_hz)
                     : NULL;
     if (why != NULL) {
-        s_why = why;
-        i2s_channel_disable(s_tx);
-        i2s_del_channel(s_tx);
-        s_tx = NULL;
-        return s_state;
-    }
-    int pa = moy_board_pin("speaker", "pa");
-    if (pa >= 0) {
-        gpio_config_t io = {.pin_bit_mask = 1ULL << pa, .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&io);
-        gpio_set_level(pa, moy_board()->speaker.pa_active_low ? 0 : 1);
-    }
-    s_mutex = xSemaphoreCreateMutex();
-    if (s_mutex == NULL) {
-        s_why = "no memory for the lock";
-        i2s_channel_disable(s_tx);
-        i2s_del_channel(s_tx);
-        s_tx = NULL;
-        return s_state;
+        return no_start(MOY_AUD_OUT_FAILED, why);
     }
     s_running = 1;
     if (!moy_task_spawn_as(MOY_TASK_AUDIO, NULL, 4096 + OUT_SAMPLES * 2, 0, 0, feeder, NULL, &s_task)) {
         s_running = 0;
         s_task = NULL;
-        s_why = "no memory for the feeder task";
-        i2s_channel_disable(s_tx);
-        i2s_del_channel(s_tx);
-        s_tx = NULL;
-        return s_state;
+        return no_start(MOY_AUD_OUT_NONE, "no memory for the feeder task");
+    }
+    // The amplifier last: a start that failed never powered it.
+    int pa = moy_board_pin("speaker", "pa");
+    if (pa >= 0) {
+        gpio_config_t io = {.pin_bit_mask = 1ULL << pa, .mode = GPIO_MODE_OUTPUT};
+        gpio_config(&io);
+        gpio_set_level(pa, moy_board()->speaker.pa_active_low ? 0 : 1);
     }
     s_state = MOY_AUD_OUT_RUNNING;
     s_why = "";

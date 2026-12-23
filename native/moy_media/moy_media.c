@@ -2302,15 +2302,19 @@ static const char NO_SRAM_WHY[] = "Close an app or stop a service, then play it 
 
 static bool s_sram_told;        // told once until a start passes again
 
+static void sram_tell(void) {
+    if (!s_sram_told && moy_notes_system != NULL) {
+        s_sram_told = true;
+        moy_notes_system(NO_SRAM, sizeof NO_SRAM - 1u, NO_SRAM_WHY, sizeof NO_SRAM_WHY - 1u);
+    }
+}
+
 static int sram_refused(void) {
     if (moy_sram_fit(MOY_SRAM_AUDIO, moy_sram_free()) == MOY_PLAY_OK) {
         s_sram_told = false;
         return 0;
     }
-    if (!s_sram_told && moy_notes_system != NULL) {
-        s_sram_told = true;
-        moy_notes_system(NO_SRAM, sizeof NO_SRAM - 1u, NO_SRAM_WHY, sizeof NO_SRAM_WHY - 1u);
-    }
+    sram_tell();
     return 1;
 }
 
@@ -2324,7 +2328,10 @@ static int media_open(uint32_t pid, int rate, int channels) {
         return -MOY_MEDIA_ENOMEM;
     }
 #if MOY_MEDIA_MIX
-    moy_aud_out_start();
+    if (moy_aud_out_start() == MOY_AUD_OUT_NONE) {
+        sram_tell();                    // it found no memory: the next open asks again
+        return -MOY_MEDIA_ENOMEM;
+    }
     rate = moy_aud_out_rate();
     channels = moy_aud_out_channels();
 #else
