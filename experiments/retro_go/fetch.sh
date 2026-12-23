@@ -1,17 +1,30 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
-# gpSP and pcsx-esp32, MAME's Z80 and Nestopia's games at theirs, and the
-# homebrew ROMs the spike plays, into .src/, .gpsp/, .pcsx/, .mame/,
-# .nestopia/ and roms/ (all ignored). No copy is edited: a fix to
-# Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
-# pcsx.patch.
+# gpSP and pcsx-esp32, clownmdemu, Musashi, MAME's Z80 and Nestopia's games
+# at theirs, and the homebrew ROMs the spike plays, into .src/, .gpsp/,
+# .pcsx/, .clownmdemu/, .musashi/, .mame/, .nestopia/ and roms/ (all
+# ignored). No copy is edited: a fix to Retro-Go is moybyte.patch, one to
+# gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to clownmdemu
+# clownmdemu.patch, one to Musashi musashi.patch.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
 changed() {     # the tree, what changed it
-    for f in $(git -C "$1" diff --name-only); do
+    for f in $(git -C "$1" diff --ignore-submodules --name-only); do
         printf '\n/* Changed for Moybyte by %s, December 2026. */\n' "$2" >> "$1/$f"
     done
+}
+# A tree is fetched once, so one made with another patch than today's would
+# build what nobody means: it is said, and the tree left to whoever edits it.
+patched() {     # the tree, its patch
+    sum=$(sha256sum < "$2")
+    if [ -d "$1" ] && [ "$(cat "$1/.git/patched" 2>/dev/null)" != "$sum" ]; then
+        echo "fetch.sh: $1 was made with another $2: delete it and run this again" >&2
+        exit 1
+    fi
+}
+made() {
+    sha256sum < "$2" > "$1/.git/patched"
 }
 PIN=4ced120669750ca7228fd0414211430c1d923166
 if [ ! -d .src ]; then
@@ -82,6 +95,40 @@ if [ ! -d .pcsx ]; then
     git -C .pcsx apply ../pcsx.patch
     changed .pcsx pcsx.patch
 fi
+# clownmdemu, Clownacy's Mega Drive emulator (AGPL-3.0-or-later), the Mega
+# Drive module's core (port/gen.c), with its submodules: clown68000 and
+# clownz80, his and under the same licence, and clowncommon, 0BSD. The Mega
+# CD boot ROM it carries goes: a built program whose source is not in it,
+# which the core reads only with a Mega CD, and the cart plays none.
+# clownmdemu.patch changes nothing until its two defines are set (build.py).
+CLOWN_PIN=f6af78d392f0068f4fb5ac066a7df0c1fb081e48
+patched .clownmdemu clownmdemu.patch
+if [ ! -d .clownmdemu ]; then
+    git init -q .clownmdemu
+    git -C .clownmdemu fetch -q --depth 1 https://github.com/Clownacy/clownmdemu-core.git "$CLOWN_PIN"
+    git -C .clownmdemu checkout -q FETCH_HEAD
+    git -C .clownmdemu submodule -q update --init --recursive --depth 1
+    git -C .clownmdemu apply ../clownmdemu.patch
+    changed .clownmdemu clownmdemu.patch
+    printf '0\n\n/* Changed for Moybyte by fetch.sh, December 2026. */\n' \
+        > .clownmdemu/source/mega-cd-boot-rom.c
+    made .clownmdemu clownmdemu.patch
+fi
+# Musashi, Karl Stenerud's 68000 (MIT), the Mega Drive module's CPU
+# (port/gen_m68k.c), with musashi.patch applied, whose quicker ways change
+# nothing until gen_m68kconf.h sets their defines. Its FPU and MMU go with the
+# SoftFloat they are made of, whose terms are its own: a 68000 has neither.
+MUSASHI_PIN=313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd
+patched .musashi musashi.patch
+if [ ! -d .musashi ]; then
+    git init -q .musashi
+    git -C .musashi fetch -q --depth 1 https://github.com/kstenerud/Musashi.git "$MUSASHI_PIN"
+    git -C .musashi checkout -q FETCH_HEAD
+    git -C .musashi apply ../musashi.patch
+    changed .musashi musashi.patch
+    made .musashi musashi.patch
+fi
+rm -rf .musashi/softfloat .musashi/m68kfpu.c .musashi/m68kmmu.h
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
     https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc
@@ -144,3 +191,13 @@ for d in $PS1_TESTS; do
     genisoimage -quiet -V "$(echo "${d%%:*}" | tr a-z- A-Z_)" -o "roms/ps1-${d%%:*}.iso" "$t/disc"
 done
 [ -z "$t" ] || rm -rf "$t"
+# Dragon's Castle (zlib), Javier Degirolmo's homebrew Mega Drive platformer,
+# its sound driver his Echo (zlib), for the Mega Drive module.
+DRAGON=72ef51b648ee1e5bd1a7e9c6731b95f16cce7f28
+if [ ! -f roms/dragons-castle.md ]; then
+    curl -fsSL -o roms/dragons-castle.md.new \
+        "https://raw.githubusercontent.com/sikthehedgehog/dragon/$DRAGON/witch.bin"
+    echo "c44c1d349ac7835b9a410ef3f58e9800897726c72be646208cf62dc9c8e0b975  roms/dragons-castle.md.new" \
+        | sha256sum -c --quiet
+    mv roms/dragons-castle.md.new roms/dragons-castle.md
+fi

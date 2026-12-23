@@ -123,7 +123,7 @@ def riscv(tmp, defines, chip):
 def plain(make, *args):
     """What `make` makes, with the core's own polygons and video memory
     (build.py, PLAIN): what the module's are held to."""
-    build.PLAIN.append("-DPS1_PLAIN")
+    build.PLAIN.append("polys")
     try:
         return make(*args)
     finally:

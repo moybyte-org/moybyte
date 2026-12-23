@@ -102,5 +102,6 @@ enum {
     X("clock") \
     X("lobby") \
     X("menuitem") \
+    X("match_digest") \
 
 #endif // MOY_APP_LUA_ROWS_H

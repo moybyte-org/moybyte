@@ -82,8 +82,8 @@
     "editor_scene": "19ca2a26bcdb4ae099b870aa95847aaf1fe2d34e27ae250350faf4e0ba6bbe0d",
     "launcher": "dcf12f9f07ef6f85704c3c3198421604d2f2a7402ce4e646591db22f53d7545e",
     "launcher_make_broken": "b09b14eaacf2e405343b05aaf6e7c9e30133c2c2edee2b3d3a882c6ff82ec8f8",
-    "open_with": "ae090965e8b4cd7f3dc4931e7feb42acab8538339dcdf40056fb51e78996b617",
-    "pick": "fca2ca4c2cb6e953f318d8109e5ee3a23341d0d6f1b1c70b498f0fc9c31b1b36",
+    "open_with": "dd6d74b6a860c0e5e2a374acaa5e4278e1d9a0179db9ad11ec1c3433fa393631",
+    "pick": "7d20b925c1652021fd76157b42d26b196978c4916e5db942666da958e5f4bf41",
     "script_console": "4198e7e1c940448934afec080649d3aa55678929520d16112d3bd52bb7213001",
     "settings": "69da45d02441ac477e4f860866eefba960accdefd1d5bcf2bdaafc3874024241",
     "settings_achievements": "7fe83e2ef33e8ab5a3f1b9ebb7083700ce50b8661df4b87317e405bb6c16d378",
@@ -244,8 +244,8 @@
     "editor_scene": "602e8a4e10c587fc3d9cf55b7a759cef5fd65f2e0aa7308ea5de6d2c498454ff",
     "launcher": "c0e10e7e40d906c4dc8c52f278eb95281b3ceb139100c3a8724f64141f9f7f92",
     "launcher_make_broken": "e261d3f7123e0e9e6ad2485efe86810bf7612a2fba3a1f45ad69e286c47b4b96",
-    "open_with": "e32ffab0268914143ac3f83b6998c4cffcb1f94f0b89e39ccfeb6025b9de73ae",
-    "pick": "4a4c252a15b11a518817829b0f4a7a97dc16418bc670d3e5bc951dfb79b0f366",
+    "open_with": "f5c10d37ba02f3203ed3b09e1c3f4b588a3712e1bda602d7f70de8d0cb5d3987",
+    "pick": "5244cc03b510a4da98f986351dd699300a3a8908bb6776762637487cdf1a57a1",
     "script_console": "306d591f6f1447fe0c77795decd69fe5442dbb5f041103cf5aef8b6a4c15e6a9",
     "settings": "a662ad9916aea33336f0195bcd72a8372863dbd73176e7e2944e1798b34a888c",
     "settings_achievements": "42dec83844e43565c69d2a69bf776c57a9a5d5ef0686402d683c81642e304ab1",
@@ -548,9 +548,9 @@
     "web_console": "3bdcfe8811349e90eaaea71d82bdb8b6d652af0abb2eb6fdd6be12d46fc53664"
   },
   "p4_1024x600_cs2_fs1_moy_menus": {
-    "pause": "082acd0a41fdbf0e3c64faab02a8d4521b7f91fb3b9cf2c9f5d3dad230e00d26",
-    "pause_options": "beb5ebc2ce8a033ef49bbfe214b1e92962e647835e8b3fc243b40f8d28f5c91e",
-    "pause_rows": "d31d9b22877c4e22fc94075e50b823f92d429ce704f1e6cc2d16c306a35c4f70",
+    "pause": "491ff37ad34ac455da4b15ceb90a1dbbac56da556162394fff4c7a8f9a16eab6",
+    "pause_options": "ca275a7d37bf9522241c4589f60d390ce281f85d9fcc427df65b47e84ee12173",
+    "pause_rows": "c906c3fb1ab3c41c390d1814ad49fe01d4a30375a0387bb0fbcf8bca4ff26c09",
     "sysmenu": "07ca7733306e5bac404b1da811ead1616dd4b22905f14cc4e9406e60db039fa4"
   },
   "p4_1024x600_cs2_fs1_moy_night": {

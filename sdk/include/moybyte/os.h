@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 142
+#define MOY_OS_VERSION 143
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -793,6 +793,17 @@ static inline int32_t moy_menuitem(int32_t index, const char *label) {
     return (int32_t)r;
 }
 
+int32_t __moy_os_match_digest(int32_t ticks, int32_t digest)
+    __attribute__((import_module("moybyte.os"), import_name("match_digest")));
+static inline int32_t moy_match_digest(int32_t ticks, int32_t digest) {
+    int32_t r = __moy_os_match_digest(ticks, digest);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 #else
 
 // The table the OS hands a module at its load (sdk/src/moyos_crt.c).
@@ -889,6 +900,7 @@ int32_t moy_clock(int32_t local);   // moybyte.clock
 int32_t moy_lobby(void);   // moybyte.lobby
 int32_t moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap);   // files.restore
 int32_t moy_menuitem(int32_t index, const char *label);   // moybyte.menuitem
+int32_t moy_match_digest(int32_t ticks, int32_t digest);   // moybyte.match_digest
 
 #endif // __wasm__
 

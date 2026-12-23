@@ -1131,6 +1131,10 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
     return r > 0 ? 1 : 0;
 }
 
+int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
+    return moy_match_digest(ticks, digest) > 0 ? 1 : 0;
+}
+
 // -- the game ------------------------------------------------------------------------
 
 int main(int argc, char **argv) {

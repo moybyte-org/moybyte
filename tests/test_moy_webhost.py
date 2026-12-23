@@ -213,7 +213,7 @@ def test_a_carts_cover_crosses_the_wire_as_its_bytes(tmp_path):
     (root / "hop.moy" / "main.wasm").write_bytes(b"\0asm\1\0\0\0\xff\xfe")
     b = _pull(root)
     assert base64.b64decode(b["hop.moy/cover.png"]["b"]) == data
-    assert "hop.moy/main.wasm" not in b
+    assert b["hop.moy/main.wasm"] is None
 
 
 def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
@@ -310,11 +310,11 @@ def test_a_loose_file_beside_the_carts_is_not_a_cart(tmp_path):
 def test_an_unreadable_file_is_skipped_not_fatal(tmp_path):
     """A binary asset in a cart folder must not take the whole endpoint down --
     the store is the kid's, and one odd file in it should cost that file. And
-    it is ABSENT, never present and empty."""
+    it is null, never present and empty."""
     root = _store(tmp_path)
     (root / "hop.moy" / "blob.dat").write_bytes(b"\xff\xfe\x00\x01")
     b = _pull(root)
-    assert "hop.moy/blob.dat" not in b
+    assert b["hop.moy/blob.dat"] is None
     assert "hop.moy/main.py" in b, "one bad file killed the rest"
 
 
@@ -324,14 +324,25 @@ def test_an_empty_file_crosses_as_an_empty_value(tmp_path):
     assert _pull(root)["hop.moy/empty.txt"] == ""
 
 
-def test_a_file_that_stops_being_text_ends_its_value(tmp_path):
-    """Decided on the first piece: past it, bytes that cannot be UTF-8 END the
-    value, so the response stays valid JSON holding a short file rather than
-    a pull that dies half way."""
+def test_a_file_is_text_only_to_its_last_byte(tmp_path):
+    """A pull streams 4 KB at a time, so a file that stops being text is found
+    out with some of it sent: its name comes again, null, and the page never
+    holds a part of a file as the file."""
     root = _store(tmp_path)
-    (root / "hop.moy" / "odd.txt").write_bytes(b"a" * 5000 + b"\xff" + b"b" * 10)
-    v = _pull(root)["hop.moy/odd.txt"]
-    assert v == "a" * len(v) and 4096 <= len(v) <= 5000
+    odd = {}
+    for n in (0, 1, 4093, 4094, 4095, 4096, 4097, 5000, 8191, 8192, 100000):
+        for k, tail in enumerate((b"\xff", b"\xff" + b"b" * 5000, b"\xc3", b"\xe2\x82", b"\xed\xa0\x80")):
+            odd["odd%d_%d.txt" % (n, k)] = b"a" * n + tail
+    whole = {"at%d.txt" % n: "a" * n + "\u20ac\u0161" for n in range(4090, 4100)}
+    whole["zeros.gb"] = "\0" * 5000
+    whole["bom.txt"] = "\ufeffa"
+    for name, data in odd.items():
+        (root / "hop.moy" / name).write_bytes(data)
+    for name, text in whole.items():
+        (root / "hop.moy" / name).write_bytes(text.encode())
+    b = _pull(root)
+    assert {n: b["hop.moy/" + n] for n in odd} == dict.fromkeys(odd)
+    assert {n: b["hop.moy/" + n] for n in whole} == whole
 
 
 def test_a_big_file_is_streamed_in_pieces_and_never_held(tmp_path):
@@ -1124,6 +1135,29 @@ def test_files_json_serves_the_kinds_and_nothing_else(tmp_path):
     assert "application/json" in _head(r)
     assert _json(r) == {"Pictures/sunset.moyimg": "0,1,",
                         "Recordings/take_1/part0.json": "[1]"}
+
+
+def test_files_json_leaves_a_disc_on_the_board(tmp_path):
+    """A PlayStation disc is a `.bin`, which the wire carries as bytes: the
+    page a console serves pulled every one on its card, whole, in base64."""
+    files = tmp_path / "files"
+    (files / "Roms").mkdir(parents=True)
+    (files / "Roms" / "disc.bin").write_bytes(b"\0\xff" * (512 * 1024) + b"\0")
+    (files / "Roms" / "disc.img").write_bytes(b"\0" * (1024 * 1024 + 1))
+    (files / "Roms" / "small.bin").write_bytes(b"\0\xff" * 1000)
+    (files / "Documents").mkdir()
+    (files / "Documents" / "long.txt").write_text("a line\n" * 20000)
+    (files / "Documents" / "all.txt").write_text("x" * (1024 * 1024))
+    got = wh.pack_store(str(files), tops=("Roms", "Documents"))
+    assert sorted(k for k in got if got[k] is not None) == [
+        "Documents/all.txt", "Documents/long.txt", "Roms/small.bin"]
+    assert got["Roms/disc.bin"] is None and got["Roms/disc.img"] is None
+    assert got["Documents/long.txt"] == "a line\n" * 20000
+    # A cart's own data has no such bound.
+    cart = tmp_path / "carts" / "x.moy"
+    cart.mkdir(parents=True)
+    (cart / "data.bin").write_bytes(b"\xff" * (1024 * 1024 + 1))
+    assert "x.moy/data.bin" in wh.pack_store(str(tmp_path / "carts"))
 
 
 def test_files_json_answers_on_a_board_that_has_made_nothing_yet(tmp_path):

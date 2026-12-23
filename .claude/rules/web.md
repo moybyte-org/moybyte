@@ -260,6 +260,36 @@ nor those docs will warn you about:
   before a system cart shipped would ever see it; without the second, an app
   kept from an older console runs its old manifest on the new one (Notes'
   `files:docs` after the folders took their names: no `files`, a NameError).
+- **A person's big file never enters the page's memory** (worker.js, THE BIG
+  FILES): in a page that keeps its own files, a file of `moy_sync.BIG` or
+  more under the shared folders stays in OPFS or IndexedDB, and the VFS holds
+  its name, size and date over the store's File. What bites:
+  - **Read it by stat and by the piece, never whole to look at it.** A
+    `read()` in the console brings all of it into the VM's heap, which is what
+    froze a page with a disc in its store. `StoreWatcher` passes one by its
+    size (`keeps`).
+  - **Its rename, move, copy and delete are the worker's to follow**
+    (`bigPump`, from the VFS's nodes), not the sweep's: no batch names one. C
+    that copies a file asks `moy_fs_clone` first, so the copy is the
+    storage's too.
+  - **A File dies with its path.** Whatever moves a file in the store gives
+    the node its new File with the loop held (`still`); a write in place kills
+    it too, so new bytes land through `moy_store.keepFile`, poured beside
+    the stores and moved in. In a second tab a file the first one moved or
+    deleted fails to read (EIO) until that tab loads again.
+  - **IndexedDB holds a big file as a Blob, never as an array**
+    (`moy_store.mjs`, `idbData`): a listing reads every row it lists. The
+    first start over a store of arrays makes them Blobs (`idbBlobs`).
+  - **A small file the wire cannot carry is kept by its bytes** by the same
+    call (`StoreWatcher.take_kept`): a cartridge of 32 KB, a recording.
+- **A page never writes over, nor deletes, what its board did not send it
+  whole.** A pull answers null for such a file (`moy_webhost.c`, THE PULLS: not
+  UTF-8 to its last byte, past `FILE_MAX`, a card error), perhaps after a value
+  cut short under the same name, and the watcher keeps the name in `theirs`.
+  A new way for a file's bytes to reach the page answers null the same way
+  where they are not all there. A deletion that came in one sweep with a new
+  file waits until that file has landed, and stays home if it was refused or
+  no batch carries it (`moy_sync_watch.py`, NOTHING THE FAR SIDE HOLDS).
 - **A channel's site keeps its own storage.** The stable site (`/`) and the
   dev site (`/dev/`, both from `tools/site_local.sh`) share the
   origin os.moybyte.com, so they share its OPFS. So does My consoles
@@ -476,7 +506,7 @@ nor those docs will warn you about:
   URL, a song) the C arms for the face, which feeds it from `ws.media_net`
   (`media_link.py`) in both modes, from the byte a seek asks for (`mget`'s
   `at`). What bites:
-  - **A song never enters the VFS.** A site-mode page's songs stay in OPFS
+  - **A song never enters the VFS**, not by name either. A site-mode page's songs stay in OPFS
     (`moy_store.readAll` leaves `files/Music/*.mp3` out; a dropped MP3 is
     written there), a board-served page's on the board, read through its
     sealed `GET /media` 32 KiB a request; the worker lists either into

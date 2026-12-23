@@ -133,8 +133,8 @@ def test_a_game_in_console_mode_takes_a_whole_scale(tmp_path, device):
                  web_e2e.shown("s.cart"), _glass("GAME"), {"js": corner},
                  {"shot": "star_catcher"},
                  {"file": str(_P8), "as": "__drop"},
-                 {"js": "WORKER.postMessage({t:'import',name:'tiny_dash.p8',buf:window.__drop},"
-                        "[window.__drop]), 'import'"},
+                 {"js": "WORKER.postMessage({t:'import',name:'tiny_dash.p8',"
+                        "file:new File([window.__drop],'tiny_dash.p8')}), 'import'"},
                  {"note": "the import's card: Open (beside No) plays it"},
                  {"waitFor": "window.__moyState().then(s => s.card)"},
                  {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, web_e2e.TAKEN,

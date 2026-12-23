@@ -1151,11 +1151,12 @@ _MSIGS = (
     ("moy_match_lobby_join", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p,
                               ctypes.c_char_p, _U32, _U8, _U32], ctypes.c_int),
     ("moy_match_lobby_ready", [ctypes.c_void_p, _B], None),
-    ("moy_match_lobby_file", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p], None),
+    ("moy_match_lobby_file", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p, _U32],
+     None),
     ("moy_match_lobby_has", [ctypes.c_void_p, _B], None),
     ("moy_match_lobby_start", [ctypes.c_void_p, _U32, _B, _U32], ctypes.c_int),
     ("moy_match_lobby_back", [ctypes.c_void_p], None),
-    ("moy_match_lobby_leave", [ctypes.c_void_p], None),
+    ("moy_match_lobby_leave", [ctypes.c_void_p, ctypes.c_uint8], None),
     ("moy_match_goodbye", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t),
     ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
@@ -1200,6 +1201,7 @@ _MSIGS = (
     ("moy_lockstep_seed_of", [_U32, _I32], _U32),
     ("moy_lockstep_world_due", [ctypes.c_void_p], _B),
     ("moy_lockstep_world", [ctypes.c_void_p, _I32, _U32], None),
+    ("moy_lockstep_told", [ctypes.c_void_p, _I32, _U32], _B),
     ("moy_match_world_check", [ctypes.c_void_p, _B], None),
     ("moy_match_set_rate", [ctypes.c_void_p, ctypes.c_int, _B], None),
     ("moy_lockstep_hz_at", [ctypes.c_void_p, _I32], ctypes.c_int),
@@ -1437,10 +1439,11 @@ class Match:
     def lobby_ready(self, ready):
         self._d.moy_match_lobby_ready(self._p, bool(ready))
 
-    def lobby_file(self, file, size, hash):
+    def lobby_file(self, file, size, hash, module):
         self._d.moy_match_lobby_file(self._p, None if file is None else str(file).encode(),
                                      int(size) & 0xFFFFFFFF,
-                                     bytes(hash or b"")[:_FILE_HASH].ljust(_FILE_HASH, b"\0"))
+                                     bytes(hash or b"")[:_FILE_HASH].ljust(_FILE_HASH, b"\0"),
+                                     int(module) & 0xFFFFFFFF)
 
     def lobby_has(self, has):
         self._d.moy_match_lobby_has(self._p, bool(has))
@@ -1453,8 +1456,8 @@ class Match:
     def lobby_back(self):
         self._d.moy_match_lobby_back(self._p)
 
-    def lobby_leave(self):
-        self._d.moy_match_lobby_leave(self._p)
+    def lobby_leave(self, module=False):
+        self._d.moy_match_lobby_leave(self._p, 1 if module else 0)
 
     def goodbye(self):
         buf = ctypes.create_string_buffer(96)
@@ -1474,7 +1477,7 @@ class Match:
                 l.cart_id.decode("utf-8", "replace"),
                 l.cart_version, l.host_ch,
                 l.file.decode("utf-8", "replace"), l.file_size, bytes(l.file_hash),
-                bool(l.file_has), bool(l.file_want))
+                bool(l.file_has), bool(l.file_want), l.file_module)
 
     def pause(self, on):
         self._d.moy_lockstep_pause(self._p, bool(on))
@@ -1678,6 +1681,9 @@ class Match:
         data = data.encode() if isinstance(data, str) else bytes(data)
         d = self._d.moy_lockstep_hash(2166136261, data, len(data))
         self._d.moy_lockstep_world(self._p, self._m.s.frame, d or 1)
+
+    def told(self, ticks, digest):
+        return bool(self._d.moy_lockstep_told(self._p, int(ticks), int(digest) & 0xFFFFFFFF))
 
     def expand(self, f16):
         return self._d.moy_lockstep_expand(self._p, int(f16) & 0xFFFF)

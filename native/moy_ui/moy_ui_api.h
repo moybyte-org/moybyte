@@ -694,6 +694,7 @@ typedef struct {
     uint8_t win;                    // the page lies in a window's body (1), on a panel (2)
     uint8_t elsewhere;              // the keys are another surface's: no focus
     uint8_t tap;                    // the board's tap floor (moy_ui.h's MOY_UI_TAP)
+    uint8_t tap_row;                // ...its rows' height, px, where the host says (0: MOY_UI_TAP_ROW)
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
     uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
     // The stops last frame recorded and this one's: the context's own tables
@@ -2181,6 +2182,7 @@ enum {
     MOY_UI_HP_SAME,                 // 1 the canvas, 2 the theme, of the frame begun last
     MOY_UI_HP_TAP,                  // the pointer's tap (a press, held or released: nonzero)
     MOY_UI_HP_HOST,                 // MOY_UI_HH_*: the host's own
+    MOY_UI_HP_TAP_ROW,              // a finger's row under the tap floor, px (0: MOY_UI_TAP_ROW)
     MOY_UI_HP_DEAD,                 // out: the directions whose steps moved nothing
     MOY_UI_HP_N,                    // out: the moves the canvas makes, then each x, y, w, h, dy
     MOY_UI_HP_MOVES,

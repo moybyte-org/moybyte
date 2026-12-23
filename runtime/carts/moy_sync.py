@@ -366,6 +366,12 @@ class Root:
             return self._skip
         return skip_keep_journal if (site and self.site_keep_journal) else None
 
+    def watch_keeps(self, site):
+        """Whether the page writes what the wire cannot carry into its store
+        by its bytes (StoreWatcher's `keeps`): a person's own files in SITE
+        mode. A cart's come with its install (moy_store.commitInstall)."""
+        return site and self.id == FILES_ROOT_ID
+
     def watch_top(self, site):
         """The top-level files a watcher over this root sweeps: all of `top` in
         SITE mode, `wire_top` (when set) for a board."""
@@ -531,6 +537,20 @@ def local_folder(root_id, rel):
     the journal kept."""
     n = sync_path(rel, 1) if root_by_id(root_id) is not None else 0
     return 0 < n <= WALK_DEPTH + 1
+
+
+# The size from which a person's file stays in the browser's storage while the
+# console runs (firmware/web_runner/worker.js, THE BIG FILES): the VFS holds
+# its name, size and date and reads its bytes from there, whatever the file is.
+# Smaller ones are the console's memory's.
+BIG = 64 * 1024
+
+
+def local_big(root_id, rel, size):
+    """Whether the file of `size` bytes at `rel` stays in the storage: in the
+    files root, its Trash too, whose big files take the browser's room until
+    it is emptied (a small one there goes with the tab: no sweep walks it)."""
+    return root_id == FILES_ROOT_ID and size >= BIG and local_segs(root_id, rel) > 0
 
 
 def local_song(rel):

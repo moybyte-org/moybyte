@@ -1139,6 +1139,17 @@ def moy_menu(index):
         next_level()
 ```
 
+**A match's world, compared** (`moybyte.match_digest(ticks, digest)`, API
+level 19): in a match, a game says its world in a word: `digest`, a 32-bit
+hash of everything its next ticks depend on (0 says nothing), as `ticks` of
+the match's updates left it. The two consoles compare the 28th of every 32
+ticks, so a game says those alone (`ticks % 32 == 28`, up to two updates
+later), and where they differ both screens say Out of sync
+(`docs/netplay_v1.md` §2). 1 where a match took it, 0 outside one. In C it is
+`moybyte_match_digest`, with `MOYBYTE_MATCH_CHECK` and `MOYBYTE_MATCH_AT`
+(`sdk/include/moybyte/cart.h`). Leave out what is each console's own: a high
+score in `pmem`, its settings, what only this screen shows.
+
 ## A compiled cart's Moybyte verbs
 
 A `"runtime": "wasm"` cart imports moy-spec's verbs from module `"moy"`
@@ -1155,7 +1166,7 @@ the boards, the host and the browser run.
 | `moybyte.scenes` | `scene(name, name_n, out, cap)`, `load_scene(name, name_n)`, `scene_name(i, dst, cap)`, `scene_flags(name, name_n, i, dst, cap)` | `scene()`, `scene(name)` and `load_scene(name)` above: the actors as 32-byte records (tile, x, y, flip as `int32`, then the tag cut at 15 bytes), the count answered, -1 for no such scene; an empty name is the active scene, the first at each run. A scene's names and an actor's `flags` object (as JSON text) have their own rows. The live actor world is the cart's own arrays |
 | `moybyte.images` | `image(name, name_n)`, `image_size(h)`, `image_spr(h, x, y)`, `image_sspr(h, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | `image(name)`: a handle, 0 for none; its size as `w << 16 \| h`; placed on the draw target (the screen, or the layer `target` chose) under its camera, clip, `pal` and `palt`; `image_sspr` is Python's and Lua's `sspr(img, ...)` with every argument passed |
 | `moybyte.prefs` | `get(key, key_n, json, cap)`, `set(key, key_n, json, json_n)`, `clear(key, key_n)` | `prefs.get`, `prefs.set` and `prefs.clear` (State & utility): a value as its JSON text, its length answered, -8 for a key never set, -7 for text that is no JSON value. `sdk/include/moybyte/cart.h` names them `game_prefs_get`, `game_prefs_set` and `game_prefs_clear` (an app's `prefs_get` is `moybyte.app`'s). The game's run holds a grant with the prefs role, and these are its app-extension rows `prefs_get`, `prefs_set` and `prefs_clear` |
-| `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, `moybyte_menuitem`, ... | a game's achievements, device handles and rows on the pause card (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
+| `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, `moybyte_menuitem`, `moybyte_match_digest`, ... | a game's achievements, device handles, rows on the pause card and world in a match (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
 
 A cart declaring `moybyte.scenes`, `moybyte.images` or `moybyte.prefs` keeps
 the VM up (`native/moy_play/moy_play.h`'s rule): the console hands the run its

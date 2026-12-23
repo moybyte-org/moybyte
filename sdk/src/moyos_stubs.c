@@ -1422,3 +1422,13 @@ int32_t moy_menuitem(int32_t index, const char *label)
     return ((moy_os_fn_moy_menuitem *)__moy_os->fn[141])(index, label);
 }
 #endif
+
+#if MOY_OS_ROW(142)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_match_digest(int32_t ticks, int32_t digest);
+MOY_OS_USED(142);
+int32_t moy_match_digest(int32_t ticks, int32_t digest)
+{
+    return ((moy_os_fn_moy_match_digest *)__moy_os->fn[142])(ticks, digest);
+}
+#endif

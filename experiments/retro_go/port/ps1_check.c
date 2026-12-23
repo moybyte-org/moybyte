@@ -84,6 +84,7 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
     (void)index, (void)label, (void)label_n;
     return 1;
 }
+int32_t moybyte_match_digest(int32_t ticks, int32_t digest) { (void)ticks; (void)digest; return 0; }
 
 int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
     (void)key, (void)key_len, (void)dst, (void)n;
