@@ -35,6 +35,7 @@ int moy_rg_match(void) {
 
 void moy_menu(int32_t index) {
     if (index == 1) {
+        moy_rg_save_end();
         moy_quit();
     }
 }

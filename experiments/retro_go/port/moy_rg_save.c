@@ -17,7 +17,8 @@
 // and said on the screen. Nothing is written while the memory is what the
 // file holds, nor over a file that did not read whole. A native module writes
 // what is unwritten once more as it ends (atexit: the console's stop lets
-// main return); a wasm module has no end to hear of.
+// main return, and its own quit runs atexit's functions too); a wasm module
+// hears of no end but its own quit, before which moy_rg_save_end writes.
 //
 // THE WRITER. A native module's write is a thread's of its own, of a copy the
 // look took: the emulator goes on, and the console's frame too, whose task
@@ -283,6 +284,14 @@ static void ending(void) {
     look(ENDING);
 }
 #endif
+
+// A quit of the module's own (moy_rg_match.c's row): a native module's atexit
+// writes, a wasm module's one thread here.
+void moy_rg_save_end(void) {
+#ifdef __wasm__
+    look(ENDING);
+#endif
+}
 
 int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
     if (moy_rg_match() || s->mem == NULL || s->cap == 0) {

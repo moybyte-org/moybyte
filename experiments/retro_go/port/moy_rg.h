@@ -82,6 +82,7 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s);
 void moy_rg_save_size(uint32_t n);      // how much of `mem` is the save now (`cap` until told)
 void moy_rg_save_frame(void);   // an emulated frame ended, the emulator between two
 int moy_rg_save_said(void);     // whether a write that failed is being said
+void moy_rg_save_end(void);     // the module quits: what is unwritten is written now
 void moy_rg_save_draw(void);    // in draw(), over the frame blitted: the notice
 void moy_rg_core_save(void);    // a Retro-Go core's open, from its front end (save_core.c)
 

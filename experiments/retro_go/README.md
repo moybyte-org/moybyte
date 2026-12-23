@@ -62,9 +62,10 @@ neither the emulator nor the console's frame waits for the bytes (a write to
 a board's internal flash is made in the frame); that thread looks while a paused game's emulator stands, and what is
 unwritten is written as the console closes the game. A save the storage
 fails to read whole is said ("Save not read") and nothing of that run goes
-over it. A wasm module hears of no end (a compiled cart exports `_init`,
+over it. A wasm module hears of no end but its own quit, Choose another
+game, which writes first (a compiled cart exports `_init`,
 `_update` and `_draw` alone), so a change made in the last second and a
-half before it is closed or paused for good is lost there. The Game Boy's
+half before it is closed any other way or paused for good is lost there. The Game Boy's
 clock is its save's: a load moves it on by the time the console's clock has
 run since the write, where the console's was set at both ends, and a wasm
 module's, whose clock is its run's own, goes on from where it stood. PC

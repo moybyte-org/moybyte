@@ -621,9 +621,11 @@ static void pmem_hand(void) {
     }
 }
 
+// The run ends as it does where the console stops it and main returns:
+// atexit's functions run and the streams are flushed.
 void moy_quit(void) {
     pmem_hand();
-    _exit(0);
+    exit(0);
 }
 
 // -- the framebuffer: blit, blit565 ---------------------------------------------------

@@ -362,11 +362,14 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", choices=["library", "gba", "ps1"] + sorted(CORES))
+    ap.add_argument("names", nargs="*", metavar="library|gba|ps1|" + "|".join(sorted(CORES)))
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
     args = ap.parse_args()
+    for name in args.names:
+        if name not in ("library", "gba", "ps1") and name not in CORES:
+            ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
     if not os.path.isdir(SRC):
