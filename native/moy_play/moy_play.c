@@ -67,6 +67,10 @@ _Static_assert(MOY_PLAY_UPC == MOY_UPC_CLASSES, "a run's books carry every cross
 #endif
 #endif
 
+#include "moy_kernel.h"
+#pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watchdog
+
 // -- the runaway watch (moy_play.h) ----------------------------------------------
 //
 // The tick's start and budget, written by the run's task around each tick
@@ -230,13 +234,26 @@ static void watch_begin(uint32_t budget, const char *what) {
     watch_begin_as(budget, what, NULL);
 }
 
+// A tick that took this long feeds the task watchdog as it ends: each tick is
+// held to its own budget, and two in one frame may pass the timeout together.
+#define WATCH_LONG_MS 1000u
+
+static void watch_close(void) {
+    uint32_t since = W.since;
+    W.since = 0u;
+    watch_unlock();
+    if (since != 0u && moy_kernel_feed != NULL
+        && moy_play_watch_over(moycore_run_now_ms(), since, WATCH_LONG_MS)) {
+        moy_kernel_feed();
+    }
+}
+
 // The tick is over: whether the watcher ended it.
 static bool watch_end(void) {
     watch_lock();
-    W.since = 0u;
     bool fired = W.fired;
     W.fired = false;
-    watch_unlock();
+    watch_close();
     return fired;
 }
 
@@ -252,11 +269,8 @@ uint32_t moy_play_stack_free(void) {
 
 // The crash record's OPEN id (moy_crash.h's GAME role): the board's kernel
 // keeps it; weak, so an image or a host without one arms nothing.
-#include "moy_kernel.h"
 #pragma weak moy_kernel_arm
 #pragma weak moy_kernel_arm_pid
-#pragma weak moy_kernel_feed
-#pragma weak moy_kernel_watchdog
 // The OS log's current process (moy_log.h): the run's, which its start in
 // the running set (moy_play_begin, below) made current before the launch.
 // Weak: an image without the log.
@@ -876,9 +890,8 @@ uint32_t moy_play_watch_guest(int rate, bool (*stop)(int stage)) {
 int moy_play_watch_guest_end(void) {
     watch_lock();
     int stage = W.stage;
-    W.since = 0u;
     W.stop = NULL;
-    watch_unlock();
+    watch_close();
     return stage;
 }
 

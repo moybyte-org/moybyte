@@ -400,6 +400,17 @@ def test_a_slow_python_frame_within_its_budget_runs_on(tmp_path, watch):
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
 
 
+def test_a_long_tick_feeds_the_task_watchdog_as_it_ends(watch):
+    """Each run of a frame is held to its own budget; two that use it up
+    may not pass the watchdog's timeout together."""
+    watch.watch(5000)
+    was = watch.fed()
+    watch.guest(0, 0, int)
+    assert watch.fed() == was, "an ordinary tick feeds nothing"
+    watch.guest(0, 0, time.sleep, 1.05)
+    assert watch.fed() == was + 1
+
+
 def test_a_traced_python_tick_is_not_watched(watch):
     """Under a debugger a stop is a person's."""
     import sys

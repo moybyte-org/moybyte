@@ -922,6 +922,13 @@ def named():
     return _set().moy_play_host_named(ctypes.byref(pid)).decode(), pid.value
 
 
+def fed():
+    """How often the run path fed the task watchdog."""
+    d = _set()
+    d.moy_play_host_fed.restype = _U32
+    return int(d.moy_play_host_fed())
+
+
 def front_pid():
     return int(_set().moy_play_front_pid())
 

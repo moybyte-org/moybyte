@@ -1308,6 +1308,7 @@ class Player(PlayerDiag):
                     else None
             t_init = _ticks_diff(_ticks_ms(), t6)
         except (Exception, _Stuck) as exc:  # noqa: BLE001
+            _code_area.abandon()
             # The device's native run loop starves USB, so a print() never reaches
             # serial -- stash the failure so tick() can paint an on-canvas panel.
             # Print only the _err_text-guarded string, never the raw `exc`: a cart
