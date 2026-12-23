@@ -49,7 +49,7 @@ stop card's Home, the lobby's Quit, on a desk board in the game's window;
 one opened while the library or another game is minimised ends that run
 first (its save written as its module ends). A game
 has a row of its own on the pause card, Choose another game
-(`moybyte.menuitem`; `port/moy_rg_match.c`'s `moy_rg_rows`, which every
+(`moybyte.menuitem`; `port/moy_rg_match.c`'s `moy_rg_update`, which every
 module's update calls), which ends the run the same way; a match's card has
 no such row. `leave_check.py` plays it on the host console.
 
@@ -113,7 +113,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/ps1_regs.S` | on a P4, the PS1's registers with the memory its recompiler takes on both sides of them |
 | `pcsx.patch` | what `fetch.sh` applies to pcsx-esp32: the recompiler's Zba and Zbb instructions in base ones and its GTE without the vector unit (a P4 before v3 has neither of the first, a module no second), its publications held until the next entry of generated code, and the picture's buffer at RGB565's size |
 | `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the console maker's logo, which it held a ROM to, taken out |
-| `port/moy_wait.h` | the wait of a native module's update that comes before a frame is due |
+| `port/moy_wait.h` | the frames an update runs: its time's worth, a match's tick the same on a native module and a wasm one, and a native module's wait for one not yet due |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
 | `port/moy_z80.cpp` | the Master System module's Z80: MAME's `z80.cpp`, unchanged, included between `port/mame/` (what it takes from MAME: `emu.h`, `z80.h`, `z80daisy.h`, `debugger.h`) and `port/cpu/z80.h` (what SMS Plus calls); its header says what SMS Plus counts on beside the instructions |
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
@@ -127,7 +127,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `port/SDL2/SDL.h`, `port/moy_sdl.c` | SDL2 as Retro-Go calls it, over the cart: the window as the cart's 320x240 `blit565` frame, the keyboard as the console's buttons; an audio driver of its own into the cart's stream (22050 Hz mono); and the cart's hooks |
 | `port/moy_rg.h` | the step: Retro-Go's threads, and an update's frames |
 | `port/step_pthread.c` | the step on a chip: pthreads, a batch ahead, on the SDK's mutexes; Retro-Go's yield a sleep (a spinning thread starves the one it waits for); on an S3 the emulator's thread on the core the cart's first thread is not |
-| `port/moy_rg_match.c` | what every module shares: the pause card's row (`moy_rg_rows`), and for a match whether the run is one, and `malloc` zeroed on a chip (the cores do not all clear a console's RAM, which a match needs the same on both), and a `--state` build's state of the GBA and PlayStation cores |
+| `port/moy_rg_match.c` | what every module shares: the pause card's row (`moy_rg_update`), and for a match whether the run is one, `malloc` zeroed on a chip (the cores do not all clear a console's RAM, which a match needs the same on both), and the emulator's state told to the console every 32 updates (`moybyte_match_digest`) |
 | `port/moy_rg_display.c` | Retro-Go's `rg_display.c` with its frame submit replaced: the emulator only names its finished picture, and `draw()` scales it to fit (nearest, aspect kept) and converts it to RGB565 in one pass, in place of its display task's pixel-at-a-time path through the SDL2 driver and a whole-canvas copy |
 | `port/moy_rg_input.c` | Retro-Go's `rg_input.c` with its gamepad read the buttons the update took, in place of what its input task last polled |
 | `port/moy_rg_system.c` | Retro-Go's `rg_system.c` with its timer the emulator's clock (the frames it has run), and on a chip its task messages renamed for `port/moy_task.c`'s |
@@ -147,7 +147,7 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 | `match_number.py` | the number the manifest gives each module (`"match"`), over everything that decides its emulated game: a match's two consoles compare it, and one that differs is refused. The build writes it, `tests/test_retro_match_number.py` holds the manifest to it |
 | `match_check.py` | two host consoles in a match over Retro's native module, the guest beamed the ROM: their emulators' state update by update, the frames they present, and no file written by either |
 | `port/moy_rg_utils.c` | Retro-Go's `rg_utils.c` with its sleep a yield: it waits on the frames the emulator has run, which a frame never moves (PC Engine paces itself by it) |
-| `port/moy_rg_state.c` | the emulator's memory and registers as one number, for a `--state` build |
+| `port/moy_rg_state.c` | a Retro-Go core's memory and registers as one number, which a match's consoles compare (the other modules' is in their own file) |
 | `leave_check.py` | the library, a game, its pause card's row and Quit back to the library on the ROM picked, on the host console, native or `--wasm`, over the two ROMs `--roms` names |
 | `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 | `gen_z80_check.py`, `port/gen_z80_check.cpp` | the Mega Drive's two Z80s, MAME's and the core's own, every opcode from random registers and memory: what they do not agree on is a list with names, and which side the Z80's papers are on |
@@ -174,11 +174,11 @@ python3 experiments/retro_go/run_host.py experiments/retro_go/roms/{thwaite.nes,
 **The step.** The core runs Retro-Go's own loop on a thread. The cart is
 paced free (`"fps": "free"`), so `update(dt)` comes once a drawn frame and
 lets the emulator run the frames `dt` is worth at 60 a second (a few at
-most), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
+most, `port/moy_wait.h`), as the Doom cart runs the tics due (`experiments/wasm_aot/doom/`);
 the core draws only the last of them (`moy_rg_draws`, the patch). A board that draws 30
 emulates 60 and renders 30, and the game keeps its speed. A console that
 comes round faster than 60 times a second finds updates with no frame due: a
-native module's waits for the frame, a match's never (`port/moy_wait.h`), so
+native module's waits for the frame, a match's never, so
 each picture is shown once. Every gamepad
 read of the emulator thread (the top of each core's loop, and of Retro-Go's
 menus) ends a frame (`step_boundary`), the batch's last waiting for the next
@@ -221,7 +221,9 @@ and the two must agree update by update). Two consoles with different builds of
 a module may still not play one game, so each module has a number over its
 sources, patches, port and switches (`match_number.py`), the same for a
 chip's build and the wasm one, and the console refuses a match between two
-(`docs/netplay_v1.md`). A run that starts with two players (a match's launch, or a shared
+(`docs/netplay_v1.md`). In a match each module also says its emulator's state
+every 32 updates (`port/moy_rg_match.c`), and where the two differ both
+consoles say Out of sync; a RAM over 128 KB goes a part at a time. A run that starts with two players (a match's launch, or a shared
 screen) reads its ROM and no other file (no save, state, settings or BIOS
 a console happens to hold), writes none, and its wall clock stands at
 `MOY_RG_MATCH_TIME`; the Game Boy's clock starts at zero and counts frames. The match starts

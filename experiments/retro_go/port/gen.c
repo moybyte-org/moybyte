@@ -31,13 +31,12 @@
 #include "gen_beside.h"
 #include "gen_psg.h"
 #include "moy_rg.h"
+#include "moy_wait.h"
 
 #define W 320
 #define H 240
 #define SND_RATE 22050
 #define SND_RING 4096
-#define BATCH_MAX 4
-#define PART 1000000                    // an update's time, in millionths of a frame
 #define ROM_MAX (8u << 20)
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
@@ -629,23 +628,12 @@ int moy_rg_readable(const char *name) {
     return !moy_rg_match() || strcmp(name, g_rom) == 0;
 }
 
-#ifdef MOY_RG_STATE
-// The machine's memory as one number (moy_rg.h): the 68000's RAM, the
-// Z80's, and the video memory.
-static void state_put(void) {
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < sizeof g_emu->state.m68k.ram / sizeof g_emu->state.m68k.ram[0]; i++) {
-        h = (h ^ g_emu->state.m68k.ram[i]) * 16777619u;
-    }
-    for (size_t i = 0; i < sizeof g_emu->state.z80.ram; i++) {
-        h = (h ^ g_emu->state.z80.ram[i]) * 16777619u;
-    }
-    for (size_t i = 0; i < sizeof g_emu->vdp.state.vram; i++) {
-        h = (h ^ g_emu->vdp.state.vram[i]) * 16777619u;
-    }
-    moy_rg_state_put(h);
+// The 68000's RAM, the Z80's, and the video memory.
+uint32_t moy_rg_state(void) {
+    uint32_t h = moy_rg_hash(MOY_RG_HASH, g_emu->state.m68k.ram, sizeof g_emu->state.m68k.ram);
+    h = moy_rg_hash(h, g_emu->state.z80.ram, sizeof g_emu->state.z80.ram);
+    return moy_rg_hash(h, g_emu->vdp.state.vram, sizeof g_emu->vdp.state.vram);
 }
-#endif
 
 #ifdef GEN_PROOF
 // A --proof build (build.py) says what it played, so a board's log is held to
@@ -881,28 +869,9 @@ void init(void) {
     g_ready = 1;
 }
 
-#ifndef __wasm__
-// Waits `us` microseconds: asleep for all but its end (a board's sleep ends
-// on a scheduler tick), then on the clock.
-static void wait_for(int64_t us) {
-    struct timespec from, now;
-    clock_gettime(CLOCK_MONOTONIC, &from);
-    if (us > 3000) {
-        usleep((useconds_t)(us - 3000));
-    }
-    do {
-        clock_gettime(CLOCK_MONOTONIC, &now);
-    } while ((int64_t)(now.tv_sec - from.tv_sec) * 1000000 + (now.tv_nsec - from.tv_nsec) / 1000 < us);
-}
-#endif
-
-// The time is counted in whole millionths of a frame, so a match's ticks
-// are the same frames on every console: one multiply and a cut, nothing a
-// compiler may fuse or round otherwise (moy_sdl.c's update).
 void update(float dt) {
-    static int64_t due;
     static int asked;
-    moy_rg_rows();
+    moy_rg_update();
     if (!g_ready) {
         return;
     }
@@ -917,24 +886,8 @@ void update(float dt) {
     }
     batch_take();
     read_pads();
-#ifdef MOY_RG_STATE
-    state_put();
-#endif
-    float parts = dt * (float)(g_rate * PART);
-    due += parts > 0.0f ? (int64_t)parts : 0;
-    int n = (int)(due / PART);
-#ifndef __wasm__
-    // An update that comes before a frame is due waits for the frame, and
-    // the wait is part of the next update's time: a console faster than the
-    // game shows each of its pictures once. A match's update never waits:
-    // its ticks are its frames.
-    if (n == 0 && !moy_rg_match()) {
-        wait_for((PART - due) / g_rate);
-        n = 1;
-    }
-#endif
-    n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (int64_t)n * PART;
+    moy_rg_stand();
+    int n = moy_rg_frames(dt, g_rate);
 #ifdef GEN_PROOF
     uint32_t to = PROOF_FRAMES - g_proof_frame % PROOF_FRAMES;
     n = (uint32_t)n > to ? (int)to : n;

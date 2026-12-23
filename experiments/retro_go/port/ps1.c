@@ -20,13 +20,13 @@
 #include "libretro.h"
 #include "moybyte/cart.h"
 #include "moy_rg.h"
+#include "moy_wait.h"
 #include "psxmem_map.h"
 
 #define W 320
 #define H 240
 #define SND_RATE 22050
 #define SND_RING 8192
-#define RATE 60
 #define BATCH_MAX 4
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
@@ -465,6 +465,11 @@ static void start(void) {
     g_snd_rate = (uint32_t)av.timing.sample_rate;
 }
 
+uint32_t moy_rg_state(void) {
+    return moy_rg_ram(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM),
+                      retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
+}
+
 void init(void) {
     core_call(start);
 }
@@ -482,19 +487,13 @@ static void frames(void) {
 }
 
 void update(float dt) {
-    static float due;
-    moy_rg_rows();
+    moy_rg_update();
     if (!g_ready) {
         return;
     }
     read_pad();
-#ifdef MOY_RG_STATE
-    moy_rg_ram_state();
-#endif
-    due += dt * RATE;
-    int n = (int)due;
-    n = n > BATCH_MAX ? BATCH_MAX : n;
-    due = n == BATCH_MAX ? 0 : due - (float)n;
+    moy_rg_stand();
+    int n = moy_rg_frames(dt, 60);
     g_due = n;
     core_call(frames);
     if (g_frame != NULL) {

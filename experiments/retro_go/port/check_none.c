@@ -1,6 +1,6 @@
-// The cart's verbs that no build of check_gen.py's or check_lines.py's calls:
-// it is a match's run, which keeps no save and has no row on the pause card
-// (moy_rg_save.c, moy_rg_match.c).
+// The cart's verbs a build of check_gen.py's or check_lines.py's has no use
+// for: it is a match's run, which keeps no save and has no row on the pause
+// card (moy_rg_save.c, moy_rg_match.c), and calls none but the last.
 #include <stdlib.h>
 
 #include "moybyte/cart.h"
@@ -27,4 +27,11 @@ void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) {
 
 void moy_quit(void) {
     abort();
+}
+
+// Called every 32 updates.
+int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
+    (void)ticks;
+    (void)digest;
+    return 0;
 }
