@@ -150,7 +150,8 @@ static const moy_front_wait_t FRONT_WAIT = { b_ms, f_due, f_run, f_wait };
 // A frame with no time left (a P4's waits for its glass) lets Python's other
 // threads in once, at their priority where a game raised this task's. Asked
 // for by the port's name for them ten times a second: with none the frame
-// gives nothing up.
+// gives nothing up. With one, a native game's busy thread is level with this
+// task for the yield, and may take a tick of it.
 #define PY_THREADS_MS 100
 
 static void f_threads(void) {
