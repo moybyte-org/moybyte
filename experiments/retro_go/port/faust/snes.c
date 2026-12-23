@@ -67,7 +67,7 @@ static int rom_load(void) {
     if (why != NULL) { g_why = why; return 0; }
 #endif
     g_why = "No memory for this ROM.";
-    uint8_t *rom = malloc((size_t)size);
+    uint8_t *rom = malloc(faust_room((uint32_t)size));
     if (rom == NULL) return 0;
     for (int32_t at = 0, got; at < size; at += got) {
         got = moy_read(g_rom, len, at, rom + at, size - at > 32768 ? 32768 : size - at);
@@ -77,7 +77,7 @@ static int rom_load(void) {
     return g_rate != 0;
 }
 
-void init(void) {
+static void start(void) {
     int32_t n = moy_list("open.", 5, 0, g_rom, sizeof g_rom - 1);
     if (n > 0 && n < (int32_t)sizeof g_rom) g_rom[n] = 0;
     else strcpy(g_rom, "rom.sfc");
@@ -95,6 +95,10 @@ void init(void) {
     if (!faust_drawer()) fprintf(stderr, "snes: no drawer's thread\n");
 #endif
     g_ready = 1;
+}
+
+void init(void) {
+    if (!moy_rg_start(start)) g_ready = 0;
 }
 
 #ifdef SNES_BENCH
@@ -236,6 +240,7 @@ void update(float dt) {
 }
 
 void draw(void) {
+    if (moy_rg_room_draw()) return;
     if (g_own == NULL) {
         moy_cls(0);
         if (!g_ready) moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);

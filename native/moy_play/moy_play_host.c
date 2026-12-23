@@ -22,6 +22,29 @@ void moy_play_host_runtimes(int lua, int wasm) {
     }
 }
 
+// The kernel's crash record on the host: the GAME role's id and process.
+static struct {
+    char id[24];
+    uint32_t pid;
+} s_rec;
+
+void moy_kernel_arm(int role, const char *id) {
+    (void)role;
+    snprintf(s_rec.id, sizeof(s_rec.id), "%s", id != NULL ? id : "");
+    if (s_rec.id[0] == '\0') {
+        s_rec.pid = 0u;
+    }
+}
+
+void moy_kernel_arm_pid(uint32_t pid) {
+    s_rec.pid = pid;
+}
+
+const char *moy_play_host_named(uint32_t *pid) {
+    *pid = s_rec.pid;
+    return s_rec.id;
+}
+
 typedef struct {
     const char *path;
     char *out;

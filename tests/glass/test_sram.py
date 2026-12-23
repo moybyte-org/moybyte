@@ -30,7 +30,7 @@ import glass
 from glass import perf
 import perf_pass
 from glass import needs
-from on_glass import JET_TITLE, cart_up, jet_push, station_up
+from on_glass import JET_TITLE, cart_up, jet_push, rest_holders, station_up
 
 MARGIN_KB = glass.floor("SRAM_MARGIN_KB", 16)
 
@@ -202,3 +202,98 @@ def test_the_speaker_starts_under_a_grown_lua_heap(board, sram_grow):
     assert w["low"] >= MARGIN_KB * 1024, (
         "internal SRAM went to %d bytes under the speaker's start (margin %d KB)"
         % (w["low"], MARGIN_KB))
+
+
+# The internal DMA-capable heap THE SRAM BUDGET reads (native/moy_play).
+DMA_FREE = "sum(r[1] for r in __import__('esp32').idf_heap_info(0x80C))"
+SPEAKER = 8 * 1024          # its row there: what the speaker's first start keeps
+SONG = "halves_cbr_48k.mp3"  # 12 s
+PLAY_S = 20.0
+
+
+def _song(board, path):
+    import base64
+    data = (glass.ROOT / "tests" / "fixtures" / "media" / SONG).read_bytes()
+    board.pyexec("ws._song = open(%r, 'wb')" % path, strict=True)
+    try:
+        for i in range(0, len(data), 900):
+            board.pyexec("ws._song.write(__import__('binascii').a2b_base64(%r))"
+                         % base64.b64encode(data[i:i + 900]).decode(), strict=True)
+    finally:
+        board.pyexec("ws._song.close()\nws._song = None", strict=True)
+
+
+def _plays(board, path, secs):
+    """The song played for `secs` from a stop to a stop: (gaps, how much of
+    real time reached the speaker)."""
+    stats = "(lambda s, t: (s[2], s[1], t))(__import__('moy_audio').stats(), " \
+            "__import__('time').ticks_ms())"
+    board.pyexec("__import__('dev_media').play(%r, then=[%r] * 3)" % (path, path), strict=True)
+    try:
+        board.drain(2.0)
+        g0, w0, t0 = board.pyval(stats, strict=True)
+        board.drain(secs)
+        g1, w1, t1 = board.pyval(stats, strict=True)
+        state = board.pyval("(__import__('dev_media').now() or {}).get('state')", strict=True)
+        assert state == "playing", state
+        rate = board.pyval("__import__('moy_audio').rate()", strict=True)
+        return g1 - g0, (w1 - w0) * 1000.0 / rate / (t1 - t0)
+    finally:
+        board.pyexec("__import__('dev_media').stop()", strict=True)
+        board.drain(2.0)
+
+
+@needs("console", "net", "ble", "media", "speaker", "lua", "esp32s3")
+def test_music_and_a_service_start_beside_both_radios(board):
+    """Bluetooth, then Wi-Fi, then music, then an app's service: each starts
+    beside the ones before (THE SRAM BUDGET, native/moy_play/moy_play.h; the
+    chip's own radio and the speaker share its internal heap), the music
+    plays with no gap, no request for internal memory is refused, and each
+    stop gives back what its start took, but for the speaker, which stays."""
+    from on_glass import _ble
+    ble, dip = _ble(board), "__import__('moy_kernel').sram_dip"
+    song = str(board.pyval("str(ws.carts_root)", strict=True)).rsplit("/", 1)[0] + "/_glass_song.mp3"
+    left = lambda: board.pyval(DMA_FREE, timeout=10, strict=True)
+    was_ble = board.pyval("bool(getattr(%s, 'available', False))" % ble, strict=True)
+    ran = board.pyval("__import__('moy_audio').out()[0]", strict=True) == 1
+    _song(board, song)
+    refused = board.pyval(dip + "()[3]", strict=True)
+    desk = left()
+    try:
+        assert board.pyval("%s.start()" % ble, timeout=30) is True, "Bluetooth did not start"
+        board.drain(3.0)
+        board.pyexec("ws.spine.wifi_hold('dev')", timeout=20, strict=True)
+        board.drain(3.0)
+        assert station_up(board) is True, "Wi-Fi did not start beside Bluetooth (%d free)" % left()
+        both = left()
+        assert board.pyval(dip + "(True)", strict=True) is True
+        gaps, real = _plays(board, song, PLAY_S)
+        after = left()
+        board.pyexec("import scheduler as S\n"
+                     "ws._sv = S.SCHED.start({'id': 't.beside', 'title': 'beside', "
+                     "'runtime': 'lua', 'permissions': [], 'src': "
+                     "'function moy_start() moybyte.every(50, function() end) end'})", strict=True)
+        assert board.pyval("ws._sv is not None", strict=True), "the service was refused"
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._sv)", strict=True)
+        board.drain(2.0)
+        _plays(board, song, 3.0)
+        again = left()
+        least, block = board.pyval(dip + "()", strict=True)[:2]
+    finally:
+        board.pyval(dip + "(False)", timeout=10)
+        board.pyexec("ws.spine.wifi_release('dev')", timeout=20)
+        if not was_ble:
+            board.pyval("%s.stop()" % ble, timeout=30)
+        board.pyexec("__import__('os').remove(%r)" % song)
+    board.drain(4.0)
+    end = left()
+    print("BESIDE desk %d both radios %d after music %d again %d end %d; least %d block %d; "
+          "gaps %d, %.3f of real time" % (desk, both, after, again, end, least, block, gaps, real))
+    assert gaps == 0 and real > 0.98, (gaps, real)
+    assert board.pyval(dip + "()[3]", strict=True) == refused, "internal memory was refused"
+    speaker = 0 if ran else SPEAKER
+    assert both - after <= speaker + CONTROL_BLOCK, (both, after)
+    assert abs(after - again) <= CONTROL_BLOCK, "a second song kept %d bytes" % (after - again)
+    if not rest_holders(board):
+        assert desk - end <= speaker + 2 * CONTROL_BLOCK, (desk, end)
+    perf.took("sram low both radios music", least / 1024.0, "KiB", perf_pass.HIGHER, sram=True)

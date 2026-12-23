@@ -51,6 +51,8 @@
 //   moy_kernel.sram_watch(on)      True: internal SRAM's low-water restarts
 //                                  now; False: the least free since (bytes)
 //                                  and the low-water is since boot again
+//   moy_kernel.sram_dip([on])     the least internal SRAM free at one moment, sampled, and the
+//                                 heap's refusals (mod_sram_dip)
 //   moy_kernel.stack_watch(on)     True: the VM task's stack low-water
 //                                  restarts now; False: the least of it left
 //                                  free since (bytes)
@@ -67,6 +69,7 @@
 //   moy_crash.arm(role, id)        the ledger's OPEN id (None clears), into RTC
 //   moy_crash.last()               the last record this board made, or None
 //   moy_crash.take()               this boot's fresh record, once, or None
+//   moy_crash.armed()             (role, id, pid) a crash now would name, or None
 //   moy_crash.crash_limit([n])     (limit, crashes): the console's crashes in a
 //                                  row that open the recovery console, set first
 //   moy_crash.dump()               the core dump's size in flash, or None
@@ -521,6 +524,25 @@ static mp_obj_t mod_sram_watch(mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_watch_obj, mod_sram_watch);
 
+// sram_dip([on]) -> True, or with no argument (the least internal free, the
+// least largest block, the samples, the refused requests since the boot, the
+// last one's size, its caps): moy_kmem.h's sampler and its count.
+static mp_obj_t mod_sram_dip(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        return mp_obj_new_bool(moy_kmem_sample(mp_obj_is_true(a[0])));
+    }
+    moy_kmem_dip_t d;
+    moy_kmem_dip(&d);
+    uint32_t size, caps, n = moy_kmem_refused(&size, &caps);
+    mp_obj_t t[6] = {
+        mp_obj_new_int_from_uint(d.free), mp_obj_new_int_from_uint(d.block),
+        mp_obj_new_int_from_uint(d.samples), mp_obj_new_int_from_uint(n),
+        mp_obj_new_int_from_uint(size), mp_obj_new_int_from_uint(caps),
+    };
+    return mp_obj_new_tuple(6, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sram_dip_obj, 0, 1, mod_sram_dip);
+
 // The VM task's stack low-water from now: its free part is filled again
 // with the pattern FreeRTOS's high-water mark counts (tskSTACK_FILL_BYTE),
 // from the stack's end to STACK_GAP under the caller, which an interrupt's
@@ -701,6 +723,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_end_irqs), MP_ROM_PTR(&mod_end_irqs_obj) },
     { MP_ROM_QSTR(MP_QSTR_threads), MP_ROM_PTR(&mod_threads_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_dip), MP_ROM_PTR(&mod_sram_dip_obj) },
     { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
     { MP_ROM_QSTR(MP_QSTR_landing), MP_ROM_PTR(&mod_landing_obj) },
@@ -790,6 +813,20 @@ static mp_obj_t mod_arm(mp_obj_t role, mp_obj_t id) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_arm_obj, mod_arm);
 
+static mp_obj_t mod_armed(void) {
+    const char *id;
+    uint32_t pid;
+    int role = moy_kernel_armed(&id, &pid);
+    if (role == MOY_ROLE_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = { mp_obj_new_str_from_cstr(moy_crash_role_name(role)),
+                      mp_obj_new_str_from_cstr(id),
+                      mp_obj_new_int_from_uint(pid) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_armed_obj, mod_armed);
+
 static mp_obj_t mod_last(void) {
     return rec_dict(moy_kernel_last_crash());
 }
@@ -837,6 +874,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_panic_obj, 1, 2, mod_panic);
 static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_crash) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&mod_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_armed), MP_ROM_PTR(&mod_armed_obj) },
     { MP_ROM_QSTR(MP_QSTR_last), MP_ROM_PTR(&mod_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&mod_take_obj) },
     { MP_ROM_QSTR(MP_QSTR_panic), MP_ROM_PTR(&mod_panic_obj) },

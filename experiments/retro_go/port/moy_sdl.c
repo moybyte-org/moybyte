@@ -361,7 +361,7 @@ void moy_rg_show(void) {
 }
 
 void draw(void) {
-    if (draw_halt()) {
+    if (draw_halt() || moy_rg_room_draw()) {
         return;
     }
 #ifdef __wasm__

@@ -156,6 +156,18 @@ void moy_kfree(void *p);
 // DMA-capable heap's free bytes now, the tightest internal figure on every
 // board.
 uint32_t moy_kmem_sram_free(void);
+// The least of moy_kmem_sram_free() and of its largest block, sampled every
+// millisecond while `on` (each `on` starts it again): what was free at one
+// moment. IDF's low-water adds each region's own least, reached at different
+// moments, so it is never above this and can read far under it.
+typedef struct {
+    uint32_t free, block, samples;
+} moy_kmem_dip_t;
+bool moy_kmem_sample(bool on);
+void moy_kmem_dip(moy_kmem_dip_t *out);
+// The requests for internal or DMA memory the heap refused since the boot,
+// whoever asked, and the last one's size and caps (0 with none).
+uint32_t moy_kmem_refused(uint32_t *size, uint32_t *caps);
 // Its test lever: `n` bytes of that heap held through this allocator, in
 // pieces of its largest free block (0: every piece given back); the bytes
 // held.

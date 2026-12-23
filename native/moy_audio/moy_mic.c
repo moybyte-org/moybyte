@@ -268,7 +268,7 @@ static int start(void) {
     #ifndef MIC_OWN_CHANNEL
     int st = moy_aud_out_start();
     if (st != MOY_AUD_OUT_RUNNING) {
-        return -MOY_MIC_EIO;
+        return st == MOY_AUD_OUT_NONE ? -MOY_MIC_ENOMEM : -MOY_MIC_EIO;
     }
     #endif
     #ifndef MIC_PDM

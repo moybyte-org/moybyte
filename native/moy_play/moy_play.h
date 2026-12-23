@@ -68,9 +68,11 @@
 // runtime row turns open, tick and draw into APP upcalls.
 //
 // THE CRASH RECORD. `launch` arms the
-// record's GAME role with a game's id (its folder's stem) before the runtime
-// opens, and `end` clears it: a fault or a hang inside a run names its cart,
-// and a game earns no strikes (no ledger counts the role). The board's kernel
+// record's GAME role with the cart's id (its folder's stem) before the runtime
+// opens, and `end` clears it; a Python run's is its process's name
+// (moy_play_ticking), from its start to its end. A fault or a hang inside a
+// run names its cart and is not counted as the console's own (moy_crash.h's
+// THE CRASH COUNT), and the role earns no strikes (no ledger counts it). The board's kernel
 // is what arms it (moy_kernel_arm); an image without one arms nothing.
 //
 // THE PLAYER (moy_play.c). MOY_PLAY_RUNS runs at once, each a row named by a
@@ -263,19 +265,22 @@ uint32_t moy_share_kill_below(uint32_t procs_held);
 // console board and one row per owner of internal SRAM, with the FLOOR the
 // board keeps free of every start for what must stay internal whatever runs
 // (the panel's and the radio's DMA buffers, lwIP's packets, IDF's own
-// allocations). The S3s' floor is the deepest those dipped under the heap's
-// steady free bytes on the T-Deck with WiFi up and Doom running (2026-12-12:
-// its DMA-capable free against its low-water, the figures on #386), rounded
-// up to whole KiB. A row is what its owner's start takes of the heap, the S3s'
-// measured on the T-Deck (2026-12-11, its internal DMA-capable free at the
-// idle desk against the same with the owner up; the figures are on #320):
+// allocations). The S3s' floor holds two takes at one moment, measured with
+// both radios up and music streaming (2026-12-23, the DMA-capable free sampled
+// each millisecond, moy_kernel.sram_dip): the deepest dip a download makes and
+// what a native cart holds while it runs. A least free of the heap since the
+// boot is no such reading: it adds each region's own least, met at different
+// moments. A row is what its owner's start takes of the heap, the S3s' measured
+// as the DMA-capable free without the owner against the same with it:
 //   DISPLAY  the panel flush's bounce slots and its feeder's stack (boot);
 //   RADIO    the station's start: on a chip whose radio is its own, its
 //            driver's receive buffers, task and queues, which its stop gives
 //            back (native/moy_net/moy_wifi.c, driver_end); on a P4 the C6
 //            link's tasks, made at boot;
-//   AUDIO    the media service's start: the audio task's stack, the decode
-//            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY);
+//   AUDIO    the speaker's start, which the first music or sound makes and
+//            which stays: the I2S DMA ring, the decode and the feeder's stack
+//            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY). Music
+//            beside a speaker that runs takes nothing more (moy_sram_spent);
 //   LUA      a game's Lua heap in internal SRAM, MOYCORE_SRAM_CAP, which its
 //            allocator takes only above the Lua floor and else serves from
 //            PSRAM: it never crosses, so no start of it is refused;
@@ -296,9 +301,9 @@ enum {
 };
 #define MOY_SRAM_LINES(X)                                                          \
     /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
-    X("tdeck",         36,   48,               40,   8,                48, 4,   4)        \
-    X("guition_s3",    36,   48,               40,   MOY_SHARE_ABSENT, 48, 4,   4)        \
-    X("cores3",        36,   48,               40,   8,                48, 4,   4)        \
+    X("tdeck",         17,   48,               38,   8,                48, 1,   4)        \
+    X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4)        \
+    X("cores3",        17,   48,               38,   8,                48, 1,   4)        \
     X("p4",            48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
     X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
     X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)
@@ -312,6 +317,9 @@ uint32_t moy_sram_row(const char *board, uint8_t row);
 // MOY_PLAY_FIT where free_ less the row would pass under the floor. An
 // absent row has no start to refuse (OK), and with no line everything fits.
 int moy_sram_fit(uint8_t row, uint32_t free_);
+// `free_` with `row`'s bytes added back, for a start whose owner holds them
+// already: it takes nothing more, and still leaves the floor.
+uint32_t moy_sram_spent(uint8_t row, uint32_t free_);
 // The internal heap's free bytes now (DMA-capable, the tightest of them on
 // every board): MOY_SHARE_NONE off a board.
 uint32_t moy_sram_free(void);
@@ -814,6 +822,11 @@ int moy_play_begin(const char *name, uint8_t at, uint32_t *pid);
 int moy_play_detach(uint32_t pid);
 // Run `pid` is the front one; the run that was goes BACK. 0: none is.
 int moy_play_promote(uint32_t pid);
+// Run `pid` ticks, or starts: the crash record names it, by its name in the OS
+// log. How a Python run is named, whose ticks are the VM's, not moy_play_frame.
+void moy_play_ticking(uint32_t pid);
+// The host's crash record (moy_play_host.c): the id named, and its process.
+const char *moy_play_host_named(uint32_t *pid);
 // Process `pid` ended, `why` its record ("exit", "restart", "declined"): its
 // row out, the sweep above. STALE where it had no row (swept all the same).
 int moy_play_close(uint32_t pid, const char *why);

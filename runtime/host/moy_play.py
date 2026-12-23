@@ -173,6 +173,7 @@ def _lib(real="float"):
                 ("moy_sram_floor", [ctypes.c_char_p], _U32),
                 ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
+                ("moy_sram_spent", [_U8, _U32], _U32),
                 ("moy_sram_free", [], _U32),
                 ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8),
                 ("moy_play_cart_module", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,
@@ -324,6 +325,12 @@ def sram_fit(row, free=None):
     if free is None:
         free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
     return d.moy_sram_fit(row, free) == 0
+
+
+def sram_spent(row, free):
+    """Host only: `free` with `row`'s bytes added back, what a start whose
+    owner holds them already is asked with (moy_sram_spent)."""
+    return _lib().moy_sram_spent(row, free)
 
 
 def _b(s):
@@ -807,6 +814,8 @@ def _set():
                 ("moy_play_close", [_U32, ctypes.c_char_p], ctypes.c_int),
                 ("moy_play_serve", [_U32], _U32),
                 ("moy_play_front_pid", [], _U32),
+                ("moy_play_ticking", [_U32], None),
+                ("moy_play_host_named", [ctypes.POINTER(_U32)], ctypes.c_char_p),
                 ("moy_play_set_at", [_U32, ctypes.POINTER(_U32), ctypes.POINTER(ctypes.c_uint8)],
                  _B),
                 ("moy_play_set_reset", [], None)):
@@ -838,6 +847,17 @@ def close(pid, why="exit"):
 
 def serve(pid):
     return int(_set().moy_play_serve(int(pid)))
+
+
+def ticking(pid):
+    """Python run `pid` ticks: the crash record names it (moy_play_ticking)."""
+    _set().moy_play_ticking(int(pid))
+
+
+def named():
+    """The host's crash record: (id, pid) of the run it names, ("", 0) none."""
+    pid = _U32(0)
+    return _set().moy_play_host_named(ctypes.byref(pid)).decode(), pid.value
 
 
 def front_pid():

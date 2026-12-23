@@ -27,12 +27,24 @@ A module whose wasm build is too slow for a board's wasm tier names
 `"wasm": "browser"`: its wasm module runs in the browser alone, and a board
 whose chip its `native` does not name refuses it before anything loads
 (app_perms.plays_here, the Player's "Needs a faster console." notice).
+
+A module that takes a large part of a console's memory once it runs states
+it, `"heap": [KB, KB]`: beside its file, what its native build takes in all
+(its zeroed data and the blocks it asks for) and the largest block of it, the
+loaded module among them. A third number is for one that holds the file it was
+opened with: the most of it, counted at the file's own size; a fourth, for
+one that plays with less of it in memory, the least. Its run is then asked
+the most the console can make room for, which it reads as
+`cfg("opened_kib")`. The Player holds the start to
+it before anything loads, as it holds a module's file and screen
+(runtime/run/elf_run.py's `footprint`), and refuses one there is no room for
+with the notice that names both amounts.
 """
 
 import json
 
 # A module's fields (tools/api_level.py's manifest table holds them).
-FIELDS = ("types", "native", "memory", "wasm", "match")
+FIELDS = ("types", "native", "memory", "wasm", "match", "heap")
 
 # A module's run that took the place of its cart's own main carries this
 # mark: left by its own door, it ends at that main (`Spine.end_run`).
@@ -75,6 +87,8 @@ def run_of(cart, mime, path):
                     run["wasm"] = "browser"
                 if m.get("match"):
                     run["match"] = _number(m["match"])
+                if m.get("heap"):
+                    run["heap"] = _heap(m["heap"])
                 return run
     return None
 
@@ -85,6 +99,17 @@ def _number(text):
         return int(str(text), 16) & 0xFFFFFFFF
     except ValueError:
         return 0
+
+
+def _heap(got):
+    """A manifest's `heap` in bytes, (total, largest block, the most of the
+    opened file, the least); None for what is none."""
+    try:
+        got = [int(n) * 1024 for n in got] + [0]
+        total, block, most = (got[:-1] + [0])[:3]
+        return total, block, most, got[3] if len(got) > 4 else most
+    except (TypeError, ValueError):
+        return None
 
 
 def follows(run, front):

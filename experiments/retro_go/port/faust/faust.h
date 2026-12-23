@@ -9,8 +9,15 @@
 extern "C" {
 #endif
 
-// The cartridge, from malloc, which the core takes: the frames a second, 60
-// or 50, or 0 where it does not play it.
+// The bytes a cartridge file's block needs: the core fills it up to a power of
+// two, as the console's bus sees a cartridge of another size.
+static inline uint32_t faust_room(uint32_t size) {
+    uint32_t extra = size % 0x8000 == 512 ? 512 : 0, whole = 0x8000;    // a copier's header
+    while (whole < size - extra) whole <<= 1;
+    return whole + extra;
+}
+// The cartridge, `size` bytes in a block of faust_room(size) which the core
+// keeps: the frames a second, 60 or 50, or 0 where it does not play it.
 int faust_load(uint8_t *rom, uint32_t size);
 // A port's pad: 12 bits, B Y Select Start Up Down Left Right A X L R.
 void faust_pad(int port, unsigned buttons);
