@@ -8,6 +8,7 @@
 #   a_pause_card_goes_with_its_run  a paused run left, or started over, from outside its card
 #   test_a_cart_runs_and_exits      the tests start here
 #   test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front  Python's due callbacks behind it
+#   test_the_crash_record_names_a_python_cart  a hang or a fault in it is its own, not the console's
 #   test_a_thread_and_the_console_print_at_once  the wire and the GIL, never waited for in a ring
 #   test_a_carts_own_interrupts_end_with_it  a cart's machine.Timer and Pin.irq at its close
 #   test_the_console_s_atan2_is_the_wasm_s  the numbers a match's two sides agree on
@@ -723,6 +724,37 @@ def test_a_carts_own_interrupts_end_with_it(board, tmp_path):
         board.pyexec("ws._g.pop('_ticker_at', None)")
         if pin >= 0:
             board.pyexec("__import__('machine').Pin(%d, 0)" % pin)
+
+
+@needs("console")
+def test_the_crash_record_names_a_python_cart(board, tmp_path):
+    """moy_play.h, THE CRASH RECORD: while a Python cart runs, a hang or a
+    fault names it, and nothing once it is closed."""
+    _clear_to_console(board, _door()["clear"])
+    cart = tmp_path / "named.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(
+        '{"format": "moy-4", "title": "Named", "id": "local.named", "runtime": "python",'
+        ' "main": "main.py", "canvas": "320x240"}')
+    (cart / "main.py").write_text("def _draw():\n    cls(1)\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(cart), root + "/named.moy")
+    board.pyval(RESCAN, timeout=60)
+    armed = "__import__('moy_crash').armed()"
+    try:
+        line = board.cmd("run named", wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(1.0)
+        role, cid, pid = board.pyval(armed, strict=True)
+        assert (role, cid) == ("game", "local.named")
+        assert pid == board.pyval("ws.run.player.pid", strict=True)
+        board.leave_cart()
+        board.drain(0.5)
+        assert board.pyval(armed, strict=True) is None
+    finally:
+        board.leave_cart()
+        board.pyval("ws._g['_rm'](str(ws.carts_root)+'/named.moy') if '_rm' in ws._g else 0")
+        board.pyval(RESCAN, timeout=60)
 
 
 PRINTERS = """def _printers():

@@ -124,8 +124,9 @@ enum { MOY_TEST_NONE = 0, MOY_TEST_VM_START, MOY_TEST_HEAP };
 // THE CRASH COUNT: a boot whose intake takes a record of the console's own
 // (a crash no app, wallpaper or game was open in: role NONE, a record the
 // panic wrapper or the VM service wrote) counts one; a clean boot starts the
-// count over; an app's, a wallpaper's or a game's crash leaves it, the strike
-// ledger's to count. At `crash_limit` crashes in a row (MOY_CRASH_LIMIT
+// count over; an app's, a wallpaper's or a run's (the GAME role: any cart that
+// started or ticked last, moy_play.h) leaves it, the strike ledger's to count
+// or nobody's. At `crash_limit` crashes in a row (MOY_CRASH_LIMIT
 // unless the console set another, 0 never) the next boot opens the recovery
 // console, and a choice made there starts the count over.
 #define MOY_CRASH_LIMIT 3

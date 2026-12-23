@@ -232,6 +232,10 @@ uint32_t moy_play_stack_free(void) {
 #include "moy_log.h"
 #pragma weak moy_log_current
 
+#pragma weak moy_log_name
+
+static uint32_t s_named;                // the process the record names by pid (moy_play_ticking)
+
 static void arm(const char *id) {
     if (moy_kernel_arm != NULL) {
         moy_kernel_arm(MOY_ROLE_GAME, id);
@@ -403,6 +407,21 @@ static void arm_row(run_t *r) {
             moy_kernel_arm_pid(r->pid);
         }
         g_runs->armed = slot;
+        s_named = 0u;
+    }
+}
+
+void moy_play_ticking(uint32_t pid) {
+    if (pid == s_named || pid <= MOY_LOG_SHELL || moy_log_name == NULL) {
+        return;
+    }
+    arm(moy_log_name(pid));
+    if (moy_kernel_arm_pid != NULL) {
+        moy_kernel_arm_pid(pid);
+    }
+    s_named = pid;
+    if (g_runs != NULL) {
+        g_runs->armed = -1;             // a kernel run's next tick names it again
     }
 }
 
@@ -602,7 +621,7 @@ int moy_play_launch(const char *cart, const char *main, const char *caller, uint
     moy_chrome_stuck_text(R.what, sizeof(R.what), R.budget);
     watch_run(true);
     // Armed before the runtime loads: a fault in the load names the cart.
-    R.armed = R.info.game;
+    R.armed = true;
     arm_row(&R);
     // The run's lifetime in the glass: what its runtime loads -- a Lua run's
     // layer and image pixels -- is on loan to it and goes with it.
@@ -1859,6 +1878,7 @@ int moy_play_begin(const char *name, uint8_t at, uint32_t *pid) {
     g_set.at[g_set.n] = at <= MOY_PLAY_AT_OWN ? at : MOY_PLAY_AT_BACK;
     g_set.n++;
     set_current();
+    moy_play_ticking(*pid);             // its load runs next
     return MOY_PLAY_OK;
 }
 
@@ -1883,6 +1903,10 @@ int moy_play_promote(uint32_t pid) {
 
 // The C half of process `pid`'s end: what the kernel holds for it.
 static void sweep(uint32_t pid) {
+    if (pid == s_named) {
+        arm("");                        // the board survived it
+        s_named = 0u;
+    }
     if (moy_lease_sweep != NULL) {
         moy_lease_sweep(pid);
     }
