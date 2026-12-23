@@ -460,11 +460,14 @@ IRAM_ATTR void moy_u_seal(uint32_t *f) {
 
 // The kernel stack's guard back on: the thread runs kernel code. Interrupts are
 // off across it: a thread that changed cores between the core's number and the
-// writes would put its bounds on whatever task runs on the core it left.
+// writes would put its bounds on whatever task runs on the core it left. Its
+// floor is the task's: ESP-IDF raises that (pxDummy6, the stack's lowest) over
+// a coprocessor's save area when it first takes one at the stack's bottom.
 static IRAM_ATTR void guard_on(const moy_uctx_t *u) {
     uint32_t mie = RV_CLEAR_CSR(mstatus, MSTATUS_MIE);
     uint32_t core = (uint32_t)esp_cpu_get_core_id();
-    assist_debug_ll_sp_spill_set_min(core, u->glo);
+    uint32_t low = (uint32_t)((const StaticTask_t *)xTaskGetCurrentTaskHandle())->pxDummy6;
+    assist_debug_ll_sp_spill_set_min(core, low > u->glo ? low : u->glo);
     assist_debug_ll_sp_spill_set_max(core, u->ghi);
     assist_debug_ll_sp_spill_monitor_enable(core);
     RV_SET_CSR(mstatus, mie & MSTATUS_MIE);
@@ -505,15 +508,20 @@ void moy_u_ecall(uint32_t *f) {
 }
 
 // An exception in U-mode other than an ecall, interrupts off: 0 to retry (a
-// window loaded), 1 to hand it to IDF's lazy FPU enable (moy_u_fpu_lazy, over
-// mstatus as the trap left it: nothing on the way here touches FS). Anything
-// else ends the thread's process.
+// window loaded), 1 to hand it to IDF's lazy enable (moy_u_lazy, over mstatus
+// and the vector unit's state as the trap left them: nothing on the way here
+// touches either). Anything else ends the thread's process.
 IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t ill) {
     moy_u_space_t *s = uctx_of(f)->space;
     uint32_t code = mcause & 0xfffu;
     int core = esp_cpu_get_core_id();
-    if (code == 2 && moy_u_fpu_lazy(mtval, ill, RV_READ_CSR(mstatus))) {
-        return 1;
+    if (code == 2) {
+        // On the VM's task (BIND) the vector unit reads as on: refused.
+        uint32_t pie = s->thr == NULL ? 1u : RV_READ_CSR(MOY_U_CSR_PIE);
+        if (moy_u_lazy(mtval, ill, RV_READ_CSR(mstatus), pie)) {
+            return 1;
+        }
+        RV_WRITE_CSR(MOY_U_CSR_ILL, 0);     // IDF's handler clears what it takes
     }
     int wait = -1;
     uint32_t want = code == 1 ? MOY_U_X : code == 5 ? MOY_U_R : code == 7 ? MOY_U_W : 0;

@@ -284,6 +284,22 @@ moybyte_patch_p4_fpu_first_use() {
   fi
 }
 
+# The ESP32-P4 vector-unit-state patch (every P4 board, over the FPU's above).
+# ESP-IDF saves the vector unit's (PIE) registers when another task of the core
+# uses it. v5.5.6's save leaves q3 out and its restore writes SAR and
+# FFT_BIT_WIDTH each into the other's register (ESP-IDF master has both fixed),
+# and neither keeps CFG. The patch keeps the whole state, in the same 216
+# bytes, and zeroes it at a task's first use, so two processes that use the
+# unit (native/moy_elf/moy_umode.h, THE LAZY COPROCESSORS) neither corrupt nor
+# read each other's.
+moybyte_patch_p4_pie_state() {
+  local f="${IDF_DIR}/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the last 8 bytes, as ESP-IDF master packs them" "${f}"; then
+    echo "== applying P4 vector-unit-state patch (PIE kept whole, zeroed at first use)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_pie_state_kept_whole.patch" || exit 1
+  fi
+}
+
 # esp_lcd's SPI colour write without the bus acquire (#66,
 # patches/esp_lcd_tx_color_noacquire.patch): a continuation write (lcd_cmd < 0)
 # is queue-only, but esp_lcd still calls spi_device_acquire_bus first, which
@@ -319,6 +335,7 @@ moybyte_idf_patches() {
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_fpu_first_use
+  moybyte_patch_p4_pie_state
   moybyte_patch_p4_usb_fsls_only
   moybyte_patch_p4_usb_hcd_buffer_flash
   moybyte_patch_usb_ext_port_recovery
