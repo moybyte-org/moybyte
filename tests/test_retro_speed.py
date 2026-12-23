@@ -215,6 +215,20 @@ def test_the_log_is_read_to_its_end_in_plain_text():
     assert env["_speed_log"](end) == (end, [], [])
 
 
+def test_a_line_that_is_no_text_is_passed_over(monkeypatch):
+    """A board's read raises for a game's own bytes in an entry."""
+    def read(seq, n):
+        if seq == 3:
+            raise UnicodeError
+        return [(seq, 0, 3, 3, "gbc: %d frames, 1 drawn in 1 ms" % seq)] if seq < 6 else []
+    monkeypatch.setitem(sys.modules, "moy_log", type("L", (), {
+        "read": staticmethod(read), "next": staticmethod(lambda: 6)}))
+    env = {}
+    exec(rs._HELPER, env)
+    seen, ours, _last = env["_speed_log"](1)
+    assert seen == 6 and [t.split()[1] for t in ours] == ["1", "2", "4", "5"]
+
+
 def test_missing_sound_is_of_the_frames_written():
     """`starved` is in output frames and `played` in the game's own, so the
     two do not add up (a 22,050 Hz game measured on a 44,100 Hz output,

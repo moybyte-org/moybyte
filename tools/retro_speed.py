@@ -220,7 +220,10 @@ def _speed_log(seen):
     from moy_log import next, read
     ours, last, end = [], [], next()
     while seen < end:
-        got = read(seen, 16)
+        try: got = read(seen, 1)
+        except UnicodeError:            # a game's own bytes, as its header's title
+            seen += 1
+            continue
         if not got: break
         seen = got[-1][0] + 1
         for e in got:
