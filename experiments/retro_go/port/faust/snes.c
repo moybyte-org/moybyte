@@ -184,10 +184,22 @@ static void bench(void) {
 // frames for a second, and the console's own frames are a little shorter, so
 // its 32040 samples a second are this many of theirs: told 32000, the stream
 // would run dry.
+//
+// A stream found empty (the start, the pause card, a late frame) takes a
+// frame's silence first: the console's frames and an update's come unevenly,
+// and with nothing between the two every late one is a gap. One that holds
+// more than three frames, which is only delay, is given a two hundredth less.
 static void sound(const int16_t *pcm, int n) {
-    const int32_t core = g_rate == 60 ? 31990 : 32036;
+    int32_t core = g_rate == 60 ? 31990 : 32036;
     static int16_t out[1024];
-    static int32_t sum, have, phase;
+    static int32_t sum, have, phase, depth;
+    int32_t room = moy_snd(out, 0);
+    if (depth == 0) depth = room;
+    if (room == depth) {
+        static const int16_t quiet[RATE / 60];
+        moy_snd(quiet, RATE / 60);
+    }
+    if (depth - room > 3 * RATE / 60) core += core / 200;
     int made = 0;
     for (int i = 0; i < n; i++) {
         sum += pcm[2 * i] + pcm[2 * i + 1];
