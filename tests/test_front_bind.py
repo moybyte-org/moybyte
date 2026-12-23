@@ -126,8 +126,9 @@ TRIM_MAIN = ("function _init() view(128, 120) end\n"
              "function _draw() cls(1) end\n")
 
 
-def _console(shape, tmp_path, mp):
-    """A console of `shape` played by touch, Bullet Storm (Lua, VM-free) and
+def _console(shape, tmp_path, mp, desk=False):
+    """A console of `shape` (`desk`: a windowed one on its desk, not in
+    console mode) played by touch, Bullet Storm (Lua, VM-free) and
     Trim (a p8 import's canvas and view) on its shelf, the board's binder
     over the host's front: (ws, drv, glass)."""
     host_canvas.install()
@@ -154,7 +155,7 @@ def _console(shape, tmp_path, mp):
     glass = _Glass(mp, ws, (ctypes.c_uint16 * (320 * 240))())
     ws.front_bind = desktop_spine._front_binder(ws, _Comp(fold), ws.run.canvas, sc,
                                                 glass, _Loop())
-    if kw.get("windowed"):
+    if kw.get("windowed") and not desk:
         ws.wm.enter_console()
     _frames(ws, drv)
     return ws, drv, glass
@@ -245,6 +246,50 @@ def test_the_glass_a_bind_keeps_is_this_plays(tmp_path, mp, shape):
     assert pl.front and mp.front_live(), "the second play did not take the front"
     for _comp, _g, _f, bands in glass.binds[n:]:
         assert bands == want, "a bind kept the glass an earlier frame left"
+
+
+def _pause_card(ws, drv):
+    ws.pause.show()
+    _frames(ws, drv, 4)
+    assert ws.pause.open
+    ws.pause.close()
+
+
+def _confirm(ws, drv):
+    ws.run.player.pace.pause()
+    ws.confirm.ask_lines("Over?", ["a line"], lambda *a: None)
+    _frames(ws, drv, 4)
+    assert ws.confirm.open
+    ws.confirm.cancel()
+    ws.run.player.pace.resume()
+
+
+@pytest.mark.parametrize("over", (_pause_card, _confirm))
+@pytest.mark.parametrize("shape,desk", (("guition_s3", False), ("p4", False), ("p4", True)))
+def test_a_resume_waits_for_the_glass_a_card_washed(tmp_path, mp, shape, desk, over):
+    """A card's wash lies over the glass around the game in every buffer it
+    was drawn in: the resume hands the kernel no frame until the console has
+    painted that glass again into each, or the front keeps the washed touch
+    pad beside the game."""
+    ws, drv, glass = _console(shape, tmp_path, mp, desk)
+    open_cart(ws, "Bullet Storm")
+    want = _console_pad(ws, drv)
+    assert want is not None, "the pad stands beside the game"
+    pl = _until_front(ws, drv, 12)
+    assert pl.front, "the play did not take the front"
+    n = len(glass.binds)
+    mp.front_back()                             # Super's press in front
+    drv.frame(DT)
+    over(ws, drv)
+    clean = ws.frame_state.frames_drawn
+    pl = _until_front(ws, drv, 16)
+    assert pl.front and mp.front_live(), "the resumed play did not take the front"
+    assert glass.binds[n:], "the resume bound nothing"
+    for _comp, _g, _f, bands in glass.binds[n:]:
+        assert bands == want, "the resume kept the washed glass"
+    if shape == "p4":
+        assert ws.frame_state.frames_drawn - clean >= ws.wm.retained_n(), \
+            "a retained buffer still holds the wash"
 
 
 def test_a_trimmed_small_canvas_takes_the_front_on_the_320x240_tier(tmp_path, mp):

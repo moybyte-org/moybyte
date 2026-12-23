@@ -3076,7 +3076,8 @@ def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
 # What the console draws over a native game is read off the buffer the panel
 # took last (`tools/board.py shot`'s, `_front` where the compositor names it):
 # the card stands in it whole, the wash lies over the game beside it, and once
-# the game plays on, its box is one whole frame again.
+# the game plays on, its box is one whole frame again and the glass around it
+# is, on every buffer the front scans, the glass it had.
 
 _OVER_PROOF = """
 def _over_buf():
@@ -3109,6 +3110,19 @@ def _over_words(x, y, w, h, step):
             v = fb[a] | fb[a + 1] << 8
             out[v] = out.get(v, 0) + 1
     return out
+
+def _over_rim(x, y, w, h):
+    # the checksum of the glass around a rect of it
+    import binascii
+    fb = _over_buf()
+    W, H, x, y, w, h = _over_rect(x, y, w, h)
+    k = binascii.crc32(fb[:2 * y * W])
+    k = binascii.crc32(fb[2 * (y + h) * W:2 * W * H], k)
+    for r in range(y, y + h):
+        a = 2 * r * W
+        k = binascii.crc32(fb[a:a + 2 * x], k)
+        k = binascii.crc32(fb[a + 2 * (x + w):a + 2 * W], k)
+    return k
 """
 
 def _over(board, call, *args):
@@ -3174,7 +3188,8 @@ def _plays_on(board, box, what):
 def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
     """Scribble paused full screen by the console's key, and in a desk
     window by the touch pad's pause where the pad shows: the card is on the
-    panel's picture each time, and Resume gives the game back whole."""
+    panel's picture each time, and Resume gives the game back whole, the
+    glass around it (the touch pad) as it was."""
     _scribble_push(board, board_dir, sized)
     line = board.cmd("run %s" % SCRIBBLE_TITLE.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
@@ -3193,6 +3208,7 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
         _quiet_from(board)
         board.drain(0.5)
         box = _game_box(board)
+        rim = _over(board, "rim", *box)
         # Super again, Resume, Back
         for k in ("a",) if sized else ("start", "a", "b"):
             what = "full screen, resumed by %r" % k
@@ -3203,6 +3219,10 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
             _quiet_from(board)
             board.drain(0.4)
             _plays_on(board, box, what)
+            for _ in range(6):                  # whichever buffer the front shows
+                assert _over(board, "rim", *box) == rim, (
+                    "%s: the glass around the game is not what it was" % what)
+                board.drain(0.1)
         press("start")
         _until(board, "ws.pause.open", "the pause card never opened")
         assert board.pyexec("ws.pause.choose(ws.pause.rows.index(ws.pause.WINDOW))"), \
