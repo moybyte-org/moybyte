@@ -625,7 +625,7 @@ typedef struct {
     uint32_t cart_version;
     uint32_t cart_size;
     uint32_t heard_at;                  // last packet from lobby partner
-    char note[80];                      // last lobby event message
+    char note[MOY_MATCH_CART + 40];     // last lobby event message, room for a title in it
     // THE LOBBY'S FILE: "" for none; the guest's from the ROSTER.
     char file[MOY_MATCH_FILE + 1];
     uint32_t file_size;
