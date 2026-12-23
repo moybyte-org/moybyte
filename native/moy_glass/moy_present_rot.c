@@ -200,6 +200,10 @@ void moy_rot_paint_game(moy_rot_t *r) {
 }
 
 static moy_rect_t game_rect(const moy_rot_game_t *g) {
+    if (g->sx != 0) {
+        return (moy_rect_t){ (int16_t)g->ox, (int16_t)g->oy, (int16_t)(g->sw * g->sx / 16),
+                             (int16_t)(g->sh * g->sy / 16) };
+    }
     return (moy_rect_t){ (int16_t)g->ox, (int16_t)g->oy,
                          (int16_t)((g->frame ? g->bw : g->sw) * g->scale),
                          (int16_t)((g->frame ? g->bh : g->sh) * g->scale) };
@@ -468,6 +472,16 @@ static int frame_ops(moy_rot_t *r, bool nb, int fb, int px, int py) {
     const moy_rot_ops_t *o = r->ops;
     const moy_rot_game_t *g = &r->game;
     o->snap_wait(o->ctx);
+    if (g->sx != 0) {
+        if (o->rotate_sized(o->ctx, nb, fb, r->pw, r->ph, px, py, g->sw, g->sh, g->sx, g->sy,
+                            r->angle) < 0) {
+            o->ppa_sync(o->ctx);
+            r->refused++;
+            o->rotate_sized(o->ctx, false, fb, r->pw, r->ph, px, py, g->sw, g->sh, g->sx,
+                            g->sy, r->angle);
+        }
+        return 1;
+    }
     int16_t blk[4] = { g->bx, g->by, g->bw, g->bh };
     rot_scale(r, nb, false, fb, r->pw, r->ph, px, py, MOY_ROT_GAME, g->sw, g->sh,
               g->scale, r->angle, blk);

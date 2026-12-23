@@ -16,6 +16,8 @@
 // (`frame`) keeps the bilinear scale whatever CRISP PIXELS says, as its
 // quiet frames, scaled straight from the snapshot, do.
 
+#include <string.h>
+
 #include "moy_present.h"
 
 #if __has_include("moy_ppa.h")
@@ -77,4 +79,55 @@ int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int d
     }
     mg_blit565_scale(dst, dcap, dw, dh, dx, dy, src, scap, sw, sh, scale);
     return out;
+}
+
+bool moy_sized_place(const int *g, int ox, int oy, int scale, bool even, moy_sized_t *p) {
+    int bw = g[4] * scale, bh = g[5] * scale;
+    int sx = bw * 16 / g[0], sy = bh * 16 / g[1];
+    if (even) {
+        sx = sy = sx < sy ? sx : sy;
+    }
+    int w = g[0] * sx / 16, h = g[1] * sy / 16;
+    if (sx < 1 || sy < 1 || w < 1 || h < 1) {
+        return false;
+    }
+    *p = (moy_sized_t){ (int16_t)(ox + g[2] * scale + (bw - w) / 2),
+                        (int16_t)(oy + g[3] * scale + (bh - h) / 2), (int16_t)w, (int16_t)h,
+                        (int16_t)sx, (int16_t)sy };
+    return true;
+}
+
+void moy_sized_box(uint16_t *dst, int stride, int x, int y, int w, int h, const moy_sized_t *p) {
+    int x1 = x + w, px1 = p->x + p->w;
+    for (int r = y; r < y + h; r++) {
+        uint16_t *row = dst + (size_t)r * (size_t)stride;
+        if (r < p->y || r >= p->y + p->h) {
+            memset(row + x, 0, 2u * (size_t)w);
+        } else {
+            memset(row + x, 0, 2u * (size_t)(p->x - x));
+            memset(row + px1, 0, 2u * (size_t)(x1 - px1));
+        }
+    }
+}
+
+void moy_sized_paint(uint16_t *dst, int stride, const uint16_t *src, int sw, int sh,
+                     const moy_sized_t *p) {
+    int last = -1;
+    for (int y = 0; y < p->h; y++) {
+        uint16_t *d = dst + (size_t)(p->y + y) * (size_t)stride + p->x;
+        int at = y * 16 / p->sy;
+        at = at < sh ? at : sh - 1;
+        if (at == last) {
+            memcpy(d, d - stride, 2u * (size_t)p->w);
+            continue;
+        }
+        last = at;
+        const uint16_t *in = src + (size_t)at * (size_t)sw;
+        for (int x = 0, n = 0; x < p->w; x++) {
+            d[x] = *in;
+            for (n += 16; n >= p->sx; n -= p->sx) {
+                in++;
+            }
+        }
+    }
 }
