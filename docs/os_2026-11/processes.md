@@ -222,8 +222,8 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   start that reaches no poll within its stop time is killed too. Native
   code is not aborted mid-wake, so an ELF wake is killed where it stands; a
   WASI one's instance is terminated (`wasm_runtime_terminate`), which its
-  `_start` reads at its next import call, so a loop that calls none runs on
-  until it does.
+  `_start` reads at its next import call or, interpreted, at its next branch
+  back to a loop, so a compiled loop that calls none runs on until it does.
 - **The VM's queue** (`native/moy_kernel/moy_vmq.h`): the one way a process
   on its own task enters the console. A HOP runs C on the VM's task while
   the poster waits (a role row of its app's run); a CALL is a console call

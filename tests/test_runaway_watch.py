@@ -9,8 +9,8 @@ What each check watches for:
   * pcall inside the cart does not swallow it;
   * a tick that does come back is never ended, however long the frames
     between ticks are;
-  * a compiled cart's loop that calls an import is terminated at that call,
-    in `_init` as in a tick;
+  * a compiled cart's loop is terminated, at the import it calls or at its
+    branch back, in `_init` as in a tick;
   * the budget's rule: MOY_PLAY_STUCK_SLOTS of the pacing slot, clamped.
 """
 
@@ -140,7 +140,14 @@ SPIN = """(module
 """
 
 
-def test_a_compiled_loop_that_calls_an_import_is_terminated_there(tmp_path, watch):
+CALL = "(drop (call $btn (i32.const 0) (i32.const 0)))"
+
+
+@pytest.mark.parametrize("wat_src", (SPIN, SPIN.replace(CALL, "")), ids=("import", "none"))
+def test_a_compiled_loop_that_never_ends_is_terminated(tmp_path, watch, wat_src):
+    """At its import call or, on the interpreter, at the loop's own branch
+    back: Retro's NES module boots without a call for longer than a P4's task
+    watchdog waits, and the board restarted."""
     from runtime import moy_wasm, wasm_binding
     if not moy_wasm.available():
         pytest.skip("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
@@ -152,7 +159,7 @@ def test_a_compiled_loop_that_calls_an_import_is_terminated_there(tmp_path, watc
         f.write('{"format": "moy-1", "title": "Spin Wasm", "runtime": "wasm", '
                 '"main": "main.wasm", "memory": 1}')
     with open(os.path.join(d, "main.wasm"), "wb") as f:
-        f.write(wat.assemble(SPIN))
+        f.write(wat.assemble(wat_src))
     ws = host_app.build_workstation(root)
     cart = next(c for c in ws.carts.all if c["title"] == "Spin Wasm")
     for i, c in enumerate(ws.launcher.items):

@@ -240,8 +240,8 @@ What holds less than a reader would assume. Each is how the code stands.
   all a match checks, and a keyboard's first pairing is Just Works.
 - **SSH is one session at a time** (§4): the newest sign-in ends the one
   before it.
-- **A runaway wasm loop** that calls no import cannot be stopped short of its
-  return or a restart (`native/moy_wasm/README.md`).
+- **A runaway compiled wasm loop** that calls no import cannot be stopped short
+  of its return or a restart; an interpreted one can (`native/moy_wasm/README.md`).
 
 ---
 
