@@ -37,7 +37,9 @@ CORES = {
     "nes": (["components/nofrendo/*.c", "components/nofrendo/nes/*.c",
              "components/nofrendo/mappers/*.c", "main/main_nes.c"],
             ["components/nofrendo", "main"]),
-    "sms": (["components/smsplus/*.c", "components/smsplus/sound/*.c", "main/main_sms.c"],
+    # The sound folder's other files are its FM chip's, all of them `#if 0`.
+    "sms": (["components/smsplus/*.c", "components/smsplus/sound/sn76489.c",
+             "components/smsplus/sound/sound.c", "main/main_sms.c"],
             ["components/smsplus", "components/smsplus/sound", "main"]),
     "pce": (["components/pce-go/*.c", "main/main_pce.c"], ["components/pce-go", "main"]),
 }
@@ -320,6 +322,8 @@ def build_library(out):
     if clang(out, ["-Wl,--allow-undefined", os.path.join(PORT, "library.c")]) != 0:
         return 1
     strip(out)
+    import licences
+    licences.write_texts()              # what a copy of the cart carries (SOURCE.txt)
     return 0
 
 

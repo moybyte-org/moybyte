@@ -143,6 +143,20 @@ index 5e9bc73..e287c6e 100644
  		gnuboy_load_bank(i);
  	}
  
+diff --git a/retro-core/components/nofrendo/nes/rom.c b/retro-core/components/nofrendo/nes/rom.c
+index 80d614e..a8b3e98 100644
+--- a/retro-core/components/nofrendo/nes/rom.c
++++ b/retro-core/components/nofrendo/nes/rom.c
+@@ -124,7 +124,8 @@ rom_t *rom_loadmem(uint8 *data, size_t size)
+             rom.mapper_number = entry->mapper;
+          }
+ 
+-         if (entry->mirror != rom.mirroring)
++         // Moybyte: a row that names no mirroring leaves the header's (nes_database.py).
++         if (entry->mirror != MIRROR_HEADER && entry->mirror != rom.mirroring)
+          {
+             MESSAGE_WARN("ROM: mirroring mismatch! (DB: %d, ROM: %d)\n", entry->mirror, rom.mirroring);
+             rom.mirroring = entry->mirror;
 diff --git a/retro-core/components/smsplus/shared.h b/retro-core/components/smsplus/shared.h
 index 499fadd..cd425b4 100644
 --- a/retro-core/components/smsplus/shared.h

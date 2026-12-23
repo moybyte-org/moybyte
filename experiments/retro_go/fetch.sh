@@ -1,11 +1,18 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
-# gpSP and pcsx-esp32 and MAME's Z80 at theirs, and the homebrew ROMs the
-# spike plays, into .src/, .gpsp/, .pcsx/, .mame/ and roms/ (all ignored). No copy is edited: a fix to
+# gpSP and pcsx-esp32, MAME's Z80 and Nestopia's games at theirs, and the
+# homebrew ROMs the spike plays, into .src/, .gpsp/, .pcsx/, .mame/,
+# .nestopia/ and roms/ (all ignored). No copy is edited: a fix to
 # Retro-Go is moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32
 # pcsx.patch.
 set -eu
 cd "$(dirname "$0")"
+# What the GPL asks of a changed file: that it says so, and when.
+changed() {     # the tree, what changed it
+    for f in $(git -C "$1" diff --name-only); do
+        printf '\n/* Changed for Moybyte by %s, December 2026. */\n' "$2" >> "$1/$f"
+    done
+}
 PIN=4ced120669750ca7228fd0414211430c1d923166
 if [ ! -d .src ]; then
     git init -q .src
@@ -16,7 +23,26 @@ if [ ! -d .src ]; then
     # the cart plays no ColecoVision, so it goes.
     echo 'const unsigned char ColecoVision_BIOS[1];' \
         > .src/retro-core/components/smsplus/coleco_bios.h
+    # The fonts' licence, which Retro-Go does not carry, and which a changed
+    # font may not go by the name of: these are bitmaps of them.
+    fonts=components/retro-go/fonts
+    curl -fsSL -o ".src/$fonts/LICENSE" \
+        https://raw.githubusercontent.com/dejavu-fonts/dejavu-fonts/version_2_37/LICENSE
+    sed -i 's/\.name = "VeraBold /.name = "Sans Bold /' ".src/$fonts/VeraBold11.c" ".src/$fonts/VeraBold14.c"
+    changed .src "moybyte.patch and fetch.sh"
 fi
+# The NES module's table of games, made from Nestopia UE's database
+# (GPL-2.0-or-later) in the place of Mesen's, a GPL-3.0 program's, which the
+# GPL-2.0 alone of Retro-Go does not go with (nes_database.py).
+NESTOPIA_PIN=7b5c87d8dc3c817211545449683d1fcd897324ca
+if [ ! -f .nestopia/NstDatabase.xml ]; then
+    mkdir -p .nestopia
+    curl -fsSL -o .nestopia/NstDatabase.xml.new \
+        "https://raw.githubusercontent.com/0ldsk00l/nestopia/$NESTOPIA_PIN/NstDatabase.xml"
+    mv .nestopia/NstDatabase.xml.new .nestopia/NstDatabase.xml
+fi
+python3 nes_database.py .nestopia/NstDatabase.xml \
+    > .src/retro-core/components/nofrendo/database.h
 # SMS PLUS'S Z80. The one it came with (cpu/) is Juergen Buchmueller's as
 # freeware "for non-commercial purposes", which no GPL program may take in:
 # it goes. In its place the same author's Z80 as MAME gives it, BSD-3-Clause:
@@ -41,6 +67,7 @@ if [ ! -d .gpsp ]; then
     git -C .gpsp fetch -q --depth 1 https://github.com/midworld/gpsp.git "$GPSP_PIN"
     git -C .gpsp checkout -q FETCH_HEAD
     git -C .gpsp apply ../gpsp.patch
+    changed .gpsp gpsp.patch
 fi
 # midworld/pcsx-esp32: PCSX ReARMed for the P4 (GPL-3.0; its core
 # GPL-2.0-or-later) with its RV32 recompiler, the PlayStation module's core
@@ -53,6 +80,7 @@ if [ ! -d .pcsx ]; then
     git -C .pcsx submodule -q update --init \
         components/pcsx/core/deps/libretro-common components/pcsx/core/deps/libchdr
     git -C .pcsx apply ../pcsx.patch
+    changed .pcsx pcsx.patch
 fi
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
