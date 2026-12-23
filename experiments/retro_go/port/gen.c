@@ -233,6 +233,27 @@ static void colour(void *user, cc_u16f index, cc_u16f c) {
     g_pal[index] = (uint16_t)((r << 12 | r >> 3 << 11) | (g << 7 | g >> 2 << 5) | (b << 1 | b >> 3));
 }
 
+// Line `y` of the picture is of `w` pixels: a line narrower than the first,
+// or a frame of fewer lines than it began with, is black where the core
+// draws nothing, not what an older picture had there.
+static int g_rows;                      // the lines the picture has so far
+
+static uint16_t *line_at(int y, int w) {
+    uint16_t *dst = g_pic[g_cur] + (size_t)y * (size_t)g_pw;
+    if (w < g_pw) {
+        memset(dst + w, 0, (size_t)(g_pw - w) * sizeof *dst);
+    }
+    g_rows = y + 1;
+    return dst;
+}
+
+static void picture_end(void) {
+    if (g_pw > 0 && g_rows < g_ph) {
+        memset(g_pic[g_cur] + (size_t)g_rows * (size_t)g_pw, 0,
+               (size_t)(g_ph - g_rows) * (size_t)g_pw * sizeof g_pic[0][0]);
+    }
+}
+
 // A piece of a line: its pixels from `left` to `right` (the window plane's
 // part, then the scrolling plane's).
 static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f right, cc_u16f w,
@@ -252,7 +273,7 @@ static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f 
     if ((int)y >= g_ph) {
         return;
     }
-    uint16_t *dst = g_pic[g_cur] + (size_t)y * (size_t)g_pw;
+    uint16_t *dst = line_at((int)y, (int)w);
     unsigned end = right > (unsigned)g_pw ? (unsigned)g_pw : right;
     for (unsigned x = left; x < end; x++) {
         dst[x] = g_pal[px[x]];
@@ -294,7 +315,7 @@ static uint16_t *line_place(unsigned y, unsigned w, unsigned h) {
         g_pw = w > W ? W : (int)w;
         g_ph = (int)h;
     }
-    return (int)y < g_ph ? g_pic[g_cur] + (size_t)y * (size_t)g_pw : NULL;
+    return (int)y < g_ph ? line_at((int)y, (int)w) : NULL;
 }
 
 static void line_post(VDP *vdp, unsigned y) {
@@ -692,6 +713,7 @@ static void batch_run(void) {
     int64_t lines = prof_now();
 #endif
     gen_lines_settle();                 // the picture is whole
+    picture_end();
 #ifdef GEN_PROF
     int64_t fm = prof_now();
 #endif
