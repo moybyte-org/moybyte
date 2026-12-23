@@ -486,7 +486,9 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
         "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
                 "native": ["esp32s3"], "memory": 64},
-        "nes": {"types": ["application/x-nes-rom"]}}}}))
+        "nes": {"types": ["application/x-nes-rom"], "heap": [2000, 900]},
+        "gen": {"types": ["application/x-genesis-rom"], "heap": [2100, 2048, 8192]},
+        "pce": {"types": ["application/x-pc-engine-rom"], "heap": "all"}}}}))
     c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
     run = cart_modules.run_of(c, "application/x-gameboy-color-rom", "/f/Roms/x.gbc")
     assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc",
@@ -494,6 +496,10 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
     assert c["main"] == "main.wasm", "the catalogue's cart changed"
     nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")
     assert nes["native"] == [] and "memory" not in nes
+    assert nes["heap"] == (2000 * 1024, 900 * 1024, 0)
+    assert cart_modules.run_of(c, "application/x-genesis-rom", "/f/x.gen")["heap"] == (
+        2100 * 1024, 2048 * 1024, 8192 * 1024)
+    assert cart_modules.run_of(c, "application/x-pc-engine-rom", "/f/x.pce")["heap"] is None
     assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
     assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
                                "/f/x.nes") is None

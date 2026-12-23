@@ -225,6 +225,44 @@ def test_a_module_whose_wasm_is_the_browsers_alone_is_refused_on_another_chip(tm
     assert p.notice_title == en["strings"]["say.faster"]
 
 
+def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path, built, monkeypatch):
+    """A module's `heap` (cart_modules.py), with the ROM it holds, is
+    in what its start is held to: more than the console has free, in all or
+    in one block, and it is refused before anything loads, on the notice that
+    names both amounts; the same module plays where there is room."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    from runtime import cart_modules
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    dst = carts / "elf_game.moy"
+    shutil.copytree(built, str(dst))
+    man = json.loads((dst / "manifest.json").read_text())
+    man["moybyte"]["modules"] = {"main": {"types": ["application/x-gba-rom"], "native": ["host"],
+                                          "heap": [2048, 1024, 4096]}}
+    (dst / "manifest.json").write_text(json.dumps(man))
+    ws = build_workstation(str(carts))
+    if "elf" not in ws.runtimes:
+        pytest.skip("no host native tier")
+    ws.input = InputTable()
+    rom = tmp_path / "x.gba"
+    rom.write_bytes(bytes(3 * 1024 * 1024))
+    cart = next(c for c in ws.carts.all if c["title"] == "Game Native")
+    run = cart_modules.run_of(cart, "application/x-gba-rom", str(rom))
+    rt = ws.runtimes["elf"]
+    alone, with_heap = rt.footprint(cart), rt.footprint(run)
+    assert with_heap == (alone[0] + 5 * 1024 * 1024, 1024 * 1024)
+    p = ws.run.player
+    for free, want in (((5000000, 4000000), "4.7 MB free"), ((9000000, 1000000), "is 0.9 MB")):
+        monkeypatch.setattr(type(rt), "memory", lambda self, free=free: free)
+        ws.open(dict(run))
+        assert p.lua is None and want in p.notice, p.notice
+    monkeypatch.setattr(type(rt), "memory", lambda self: (9000000, 4000000))
+    ws.open(dict(run))
+    assert p.lua is not None and p.notice is None, p.cart_error
+    p.lua.close()
+
+
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):
     """A native cart with no module for this console (a backup of an S3's
     store restored onto a P4) is refused before it loads, with the notice

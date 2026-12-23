@@ -504,8 +504,9 @@ class ElfRuntime:
     def footprint(self, cart, w=320, h=240):
         """(total, block) a game's start takes: its module (its file bounds
         what loads), its `w` x `h` screen twice (the module's and the
-        process's frame), at two bytes a pixel for an app, and its thread's
-        stack (an app's twice a game's); None with no module."""
+        process's frame), at two bytes a pixel for an app, its thread's
+        stack (an app's twice a game's), and what its module states it takes
+        once it runs (cart_modules.py's `heap`); None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -520,7 +521,13 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        return size + 2 * px + stack, max(size, px, stack)
+        heap, most, rom = cart.get("heap") or (0, 0, 0)
+        if rom:
+            try:
+                rom = min(rom, os.stat(cart["opened"])[6])
+            except (KeyError, OSError):
+                rom = 0
+        return size + 2 * px + stack + heap + rom, max(size, px, stack, most)
 
     def fit(self, cart):
         """(need, need_block, free, largest): `footprint` against `memory`,
