@@ -53,6 +53,9 @@ int moy_pmem_write(const char *path, const int32_t cells[MOY_PMEM_CELLS]);
 // The log's records at or under `path` (NULL: all) written back to their
 // files now: 0, or the first write's error.
 int moy_pmem_settle(const char *path);
+// Whether the log holds a record at or under `path` that its file does not:
+// what moy_pmem_settle would write.
+int moy_pmem_unsettled(const char *path);
 // The log's records at or under `path` dropped, unwritten.
 void moy_pmem_forget(const char *path);
 // One step of the log's quiet-moment work (a path written back, else a

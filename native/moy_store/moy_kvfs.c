@@ -138,10 +138,16 @@ static void kv_quiet(void) {
 // never attempted: littlefs's, the code area's (moy_code.c) and its growth's
 // alike. Every writer of the store runs on the VM's task or hops there (the
 // shell's faces, moy_tty.h; a compiled cart's files, moycore_wasm.c; a native
-// module's, moy_os_files.c; a Lua service's rows), so this is the guard on a
-// rule, not a path anything takes.
+// module's, moy_os_files.c; a Lua service's rows; the web server's,
+// moy_vol_write_on), so this is the guard on a rule, not a path anything
+// takes: a writer on a task of its own asks first (moy_vol.h, THE WRITER'S
+// TASK).
+int moy_kvfs_writes_here(void) {
+    return !esp_ptr_external_ram((const void *)esp_cpu_get_sp());
+}
+
 static bool kv_stack_ok(void) {
-    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp())) {
+    if (moy_kvfs_writes_here()) {
         return true;
     }
     static bool said;

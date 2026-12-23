@@ -225,6 +225,23 @@ void moy_vol_set_gate(moy_vol_gate_fn fn);
 int moy_vol_gate_enter(const char *path);
 void moy_vol_gate_leave(int entered);
 
+// THE WRITER'S TASK. A write to the internal flash needs a stack in internal
+// RAM (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK), and most tasks' stacks are
+// in PSRAM (moy_tasks.h). moy_vol_writes_here says whether the calling task
+// may write the volume of `path`. moy_vol_write_on runs fn(arg), which writes
+// there, on this task where it may, else on the VM's (moy_vmq_hop_for): 0, or
+// MOY_EBUSY and fn never runs, where the VM's task did not begin it within
+// `ms` or *quit (may be NULL) turned non-zero. The caller holds no lock the
+// VM's task takes, the store's above all. Every task but the VM's that writes
+// a store's file asks one of the two.
+int moy_vol_writes_here(const char *path);
+int moy_vol_write_on(const char *path, void (*fn)(void *), void *arg, uint32_t ms,
+                     const int *quit);
+// A host's tests: the calling thread is the VM's task (on), and a write to a
+// POSIX volume from another thread is refused MOY_EIO, as a board's flash
+// refuses it; off again, any thread writes.
+void moy_vol_host_vm(int on);
+
 int moy_vol_stat(const moy_vol_t *v, const char *path, moy_vol_stat_t *st);
 int moy_vol_list(const moy_vol_t *v, const char *dir, moy_vol_ent_fn fn,
                  void *ctx);

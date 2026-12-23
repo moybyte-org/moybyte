@@ -226,7 +226,8 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   run".
 - **The VM's queue** (`native/moy_kernel/moy_vmq.h`): the one way a process
   on its own task enters the console. A HOP runs C on the VM's task while
-  the poster waits (a role row of its app's run); a CALL is a console call
+  the poster waits (a role row of its app's run, a kernel task's write to the
+  internal flash: `moy_vol.h`, THE WRITER'S TASK); a CALL is a console call
   by name (a Lua program's `moybyte.notify`, `open_with`, `share`, a
   function the console handed a system process), answered in Python as the calling
   process at the scheduler's poll, the poster woken by the answer.

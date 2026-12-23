@@ -3808,7 +3808,7 @@ function syncPump() {
                          + "Scan the code in its Settings, Browser console, to pair again.");
                 return;
             }
-            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; storeFullSaid(r.text); openRefusedSaid(r.text); }
+            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; refusedSaid(r.text); }
             else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
             else if (r.status === 503) { syncOk(now); busySaid(); return; }
             else syncFailed(now);
@@ -3824,8 +3824,9 @@ function syncPump() {
 
 // A BOARD TOO BUSY FOR A BATCH. A 503 that is not the goodbye is a board
 // that answered with no room for this batch now: a Zero's one heap, which
-// holds a request on the live socket whole (moy_live.c, THE REQUESTS). The
-// batch goes again on the next sweep, the batches after it smaller
+// holds a request on the live socket whole (moy_live.c, THE REQUESTS), or a
+// game that kept its VM from the write (moy_webhost.c, sync_post). The batch
+// goes again on the next sweep, the batches after it smaller
 // (web_boot.sync_busy) down to one op each. A board still too busy for one
 // after SYNC_BUSY_TRIES answers in a row has the batch dropped, as a full
 // store's is (nothing replays), and the person is told that what they saved
@@ -3843,24 +3844,37 @@ function busySaid() {
     try { n = Number(syncTooBusy(1)) || 0; } catch (e) { }
     console.log("[moy] sync: the console stayed too busy for a batch, " + n + " file(s) dropped");
     self.postMessage({ t: "imported", ok: false,
-        s: "The console has no memory free for what you saved: " + n
+        s: "The console was too busy for what you saved: " + n
            + (n === 1 ? " file was" : " files were") + " not saved on it. "
-           + "Free some on it (Settings, Services) and save again." });
+           + "Leave its game or free some memory (Settings, Services), and save again." });
 }
 
-// THE CONSOLE'S STORE IS FULL. A batch its store has no room for is answered
-// 200 with each write refused "OSError: [Errno 28]" (moy_sync_apply.c), and
-// the batch is acked like any other refusal, so nothing replays: the person
-// is told, once per batch, that what they made is in this tab alone.
-function storeFullSaid(text) {
+// WHAT THE CONSOLE REFUSED. A batch the console took is answered 200 with
+// each write it could not keep named, and it is acked like any other, so
+// nothing replays: the person is told, once per batch, that the change is in
+// this tab alone. A full store refuses "OSError: [Errno 28]"
+// (moy_sync_apply.c), a write into what the console holds open "open on the
+// board"; any other reason is said as it came.
+function refusedSaid(text) {
     let err;
-    try { err = (JSON.parse(text || "{}").err) || []; } catch (e) { return; }
-    const full = err.filter((e) => /\[Errno 28\]/.test(String(e && e[1]))).length;
-    if (!full) return;
-    console.log("[moy] sync: the console's storage is full, " + full + " write(s) refused");
-    self.postMessage({ t: "imported", ok: false,
-        s: "The console's storage is full: " + full + (full === 1 ? " file was" : " files were")
-           + " not saved on it. Remove a cart there and save again." });
+    try { err = ((JSON.parse(text || "{}").err) || []).map((e) => String(e && e[1])); } catch (e) { return; }
+    const full = err.filter((e) => /\[Errno 28\]/.test(e)).length;
+    const held = err.filter((e) => e === "open on the board").length;
+    const rest = err.filter((e) => !/\[Errno 28\]/.test(e) && e !== "open on the board");
+    const files = (n) => n + (n === 1 ? " file was" : " files were");
+    const say = (log, s) => {
+        console.log("[moy] sync: " + log);
+        self.postMessage({ t: "imported", ok: false, s: s });
+    };
+    if (held) say(held + " write(s) refused, open on the console",
+        "That cart is open on the console: what you changed here was not saved "
+        + "on it. Close it there and edit it again.");
+    if (rest.length) say(rest.length + " write(s) refused, first " + rest[0],
+        "The console could not save what you changed: " + files(rest.length)
+        + " not saved on it (" + rest[0] + "). Save again.");
+    if (full) say("the console's storage is full, " + full + " write(s) refused",
+        "The console's storage is full: " + files(full)
+        + " not saved on it. Remove a cart there and save again.");
 }
 
 // THE TWO WRITERS (runtime/system/open_guard.py, moy_webhost.c): a page a
@@ -3885,20 +3899,6 @@ function holdsSay(now) {
         })
         .catch(() => { })
         .finally(() => { syncBusy = false; });
-}
-
-// A batch's write into what the console holds open is refused there "open
-// on the board" (moy_sync_apply.c), acked like any refusal: the person is
-// told once per batch that the change stays in this tab.
-function openRefusedSaid(text) {
-    let err;
-    try { err = (JSON.parse(text || "{}").err) || []; } catch (e) { return; }
-    const held = err.filter((e) => String(e && e[1]) === "open on the board").length;
-    if (!held) return;
-    console.log("[moy] sync: " + held + " write(s) refused, open on the console");
-    self.postMessage({ t: "imported", ok: false,
-        s: "That cart is open on the console: what you changed here was not saved "
-           + "on it. Close it there and edit it again." });
 }
 
 // A file saved under a name the console has one under that this page was not

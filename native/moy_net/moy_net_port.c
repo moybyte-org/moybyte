@@ -445,6 +445,8 @@ int moy_gpio_sense(int pin) {
 #include "esp_flash_partitions.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
+#include "esp_cpu.h"
+#include "esp_memory_utils.h"
 #include "esp_partition.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/platform_time.h"
@@ -525,7 +527,7 @@ int moy_conn_verifies(void) {
 #define SEEN_STEP 86400
 
 static mbedtls_time_t (*s_clock)(mbedtls_time_t *);
-static int64_t s_floor, s_seen_kept;
+static int64_t s_floor, s_seen, s_seen_kept;
 
 static int64_t answer(void) {
     int64_t at = 0;
@@ -553,9 +555,19 @@ static void seen_raise(int64_t t) {
     if (t <= s_floor) {
         return;
     }
-    s_floor = t;
+    s_floor = s_seen = t;
+}
+
+// Kept by whichever verified handshake runs on an internal stack: NVS is flash,
+// and a flash write from a PSRAM stack (moy_fetch's worker) aborts
+// (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK).
+static void seen_keep(void) {
+    int64_t t = s_seen;
     nvs_handle_t h;
-    if (t - s_seen_kept >= SEEN_STEP && nvs_open(SEEN_NS, NVS_READWRITE, &h) == ESP_OK) {
+    if (t - s_seen_kept < SEEN_STEP) {
+        return;
+    }
+    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp()) && nvs_open(SEEN_NS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_i64(h, SEEN_KEY, t) == ESP_OK && nvs_commit(h) == ESP_OK) {
             s_seen_kept = t;
         }
@@ -770,6 +782,7 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     #if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE)
     if (c->seen != 0 && mbedtls_ssl_get_verify_result(&c->ssl) == 0) {
         seen_raise(c->seen);
+        seen_keep();
     }
     #endif
     *out = c;
