@@ -247,14 +247,22 @@ class StoreWatcher:
     read again until it moves, and it never becomes an op, written or deleted.
     Left out, it was read whole on EVERY sweep, which is seconds of a frame
     per sweep for a cart that carries megabytes.
+
+    `keeps` (Root.watch_keeps) says such a file has another road to the store
+    of record: a browser that keeps its own files writes one into its store
+    by its bytes. Its path is then in `kept` once it is new or has changed,
+    for the page to take (`take_kept`), and its deletion is an op as any
+    file's.
     """
 
     def __init__(self, root, listdir=None, isdir=None, read=None,
-                 root_id=CARTS_ROOT_ID, skip=None, top=None):
+                 root_id=CARTS_ROOT_ID, skip=None, top=None, keeps=False):
         self.root = root
         self.root_id = root_id
         self.skip = skip or _skip    # what this watcher will not sweep
         self.top = top               # a Root's `top`: these files and no others
+        self.keeps = keeps
+        self.kept = []               # what changed that the wire cannot carry
         self._listdir = listdir      # injected for host tests; None = real fs
         self._isdir = isdir
         self._read = read or _read_payload
@@ -285,6 +293,7 @@ class StoreWatcher:
         self._pending_dc = []
         self._inflight = None
         self._partial = None
+        self.kept = []
         self._hot = ()
         self._newest = None
         for rel, size, mtime in self._walk():
@@ -355,6 +364,10 @@ class StoreWatcher:
         c = self._crc_of(rel)
         if c is None:                         # unreadable, or binary: not synced
             self._snap[rel] = (size, mtime, None)
+            if self.keeps:
+                self._pending.pop(rel, None)  # its bytes go by the other road
+                if rel not in self.kept:
+                    self.kept.append(rel)
             return
         self._snap[rel] = (size, mtime, c)
         if old is not None and old[2] == c:
@@ -376,7 +389,7 @@ class StoreWatcher:
                 continue
             gone = self._snap.pop(rel)
             self._pending.pop(rel, None)
-            if gone[2] is None:
+            if gone[2] is None and not self.keeps:
                 continue                      # never crossed: nothing to delete
             unit = self._unit(rel)
             if unit is not None and unit not in units:
@@ -479,6 +492,11 @@ class StoreWatcher:
             return sorted(_entries(path, self._listdir, self._isdir))
         except OSError:
             return []
+
+    def take_kept(self):
+        """The files `keeps` speaks for that changed since the last take."""
+        out, self.kept = self.kept, []
+        return out
 
     # -- shipping ------------------------------------------------------------
 

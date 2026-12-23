@@ -366,6 +366,12 @@ class Root:
             return self._skip
         return skip_keep_journal if (site and self.site_keep_journal) else None
 
+    def watch_keeps(self, site):
+        """Whether the page writes what the wire cannot carry into its store
+        by its bytes (StoreWatcher's `keeps`): a person's own files in SITE
+        mode. A cart's come with its install (moy_store.commitInstall)."""
+        return site and self.id == FILES_ROOT_ID
+
     def watch_top(self, site):
         """The top-level files a watcher over this root sweeps: all of `top` in
         SITE mode, `wire_top` (when set) for a board."""

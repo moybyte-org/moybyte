@@ -610,13 +610,14 @@ export async function keepSong(store, name, bytes) {
     return base;
 }
 
-// A user file dropped on the page kept in its shared folder of the files
-// store, as the VM named both (web_boot.drop_file_json): the folder and
-// file name it kept, or null where the store keeps no file there.
-export async function keepFile(store, folder, name, bytes) {
-    if (!rules.path(store.root.id, folder + "/" + name, false)) return null;
-    await writeText(store, [folder, name], bytes);
-    return name;
+// A file's bytes kept at `rel` of the store: one dropped on the page, where
+// the VM placed it (web_boot.drop_file_json), or one the console wrote that no
+// batch carries. False where the store keeps no file there.
+export async function keepFile(store, rel, bytes) {
+    const parts = partsIn(store.root.id, rel);
+    if (!parts) return false;
+    await writeText(store, parts, bytes);
+    return true;
 }
 
 // One file of a cart store removed; one already gone is no error.

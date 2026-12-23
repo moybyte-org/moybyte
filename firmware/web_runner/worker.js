@@ -151,7 +151,7 @@ let fbAddr = null, fbLen = null;
 // for is inside the body, chosen by web_boot, and the disable-on-404 above is
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
-let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
+let syncPoll = null, syncKept = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
 let openJson = null, openSaid = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
@@ -1189,11 +1189,11 @@ async function importFile(name, buf) {
     const t = JSON.parse(dropFile(String(name || "")));
     if (t.error) throw new Error(t.error);
     const bytes = new Uint8Array(buf);
-    const kept = await opfsSerial(() => store.keepFile(s, t.folder, t.name, bytes));
+    const kept = await opfsSerial(() => store.keepFile(s, t.folder + "/" + t.name, bytes));
     if (!kept) throw new Error("a file cannot be named " + t.name);
     mkdirs(dirOf(t.path));
     mp.FS.writeFile(t.path, bytes);
-    return "added " + kept + " to " + t.folder;
+    return "added " + t.name + " to " + t.folder;
 }
 
 // Which importer a dropped file goes to: the VM's call, from its name and
@@ -1916,7 +1916,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "web_boot.page_start()\n"
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
-        + "sync_poll_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
+        + "sync_poll_json, sync_kept_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
         + "open_json, open_said, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
@@ -1935,6 +1935,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     fbAddr = mp.globals.get("fb_addr");
     fbLen = mp.globals.get("fb_len");
     syncPoll = mp.globals.get("sync_poll_json");
+    syncKept = mp.globals.get("sync_kept_json");
     syncAck = mp.globals.get("sync_ack");
     syncOff = mp.globals.get("sync_off");
     syncTooBusy = mp.globals.get("sync_busy");
@@ -2993,6 +2994,37 @@ async function pumpLocal(body) {
     }
 }
 
+// The files the sweep found changed that no batch carries (a ROM moved or
+// renamed in Files, a recording), written into their store by their bytes,
+// before the batch that takes the old name out. One the browser has no room
+// for is said once and stays in this tab.
+function keptPump() {
+    let doc = "";
+    try { doc = syncKept(); }
+    catch (e) { console.log("[moy] persist: " + e); return; }
+    if (!doc) return;
+    const by = JSON.parse(doc);
+    for (const id in by) for (const rel of by[id]) opfsSerial(() => keepOne(id, rel));
+}
+
+async function keepOne(id, rel) {
+    const s = opfsStores[id];
+    if (!s) return;
+    const t0 = performance.now();
+    let data;
+    try { data = mp.FS.readFile(store.rootById(id).vfs + "/" + rel); }
+    catch (e) { return; }                // gone again: the next sweep's
+    try {
+        if (!await store.keepFile(s, rel, data)) return;
+        persistBatches++;
+        sitePersist(id + " kept " + rel + " in " + (performance.now() - t0).toFixed(1) + "ms");
+    } catch (e) {
+        console.log("[moy] persist: " + rel + " not kept -- " + e);
+        self.postMessage({ t: "imported", ok: false,
+            s: "this browser could not keep " + rel.slice(rel.lastIndexOf("/") + 1) });
+    }
+}
+
 function cartsPump() {
     if (!cartsPoll) return;
     const now = performance.now();
@@ -3386,6 +3418,7 @@ function syncPump() {
     let body = "";
     try { body = syncPoll(); } catch (e) { return; }
     if (LOOP) longest("sweep", performance.now() - now);
+    if (mode === "site") keptPump();
     if (!body) { heartbeat(now); holdsSay(now); return; }
     outstanding = true;
     syncBusy = true;

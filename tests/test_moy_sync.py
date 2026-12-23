@@ -703,6 +703,50 @@ def test_the_files_watcher_walks_kinds_and_nothing_else(tmp_path):
     assert w.take() is None
 
 
+def test_a_page_that_keeps_its_files_takes_what_no_batch_carries(tmp_path):
+    """A ROM renamed or deleted in a page that keeps its own store: the wire
+    never carries one, so its deletion is an op and its new bytes are named
+    for the page to write (`keeps`, `take_kept`). Without it the store kept
+    the old name, and the next start brought the ROM back under it."""
+    root = _files_store(tmp_path)
+    roms = root / "Roms"
+    roms.mkdir()
+    for name in ("a.gb", "b.gb"):
+        (roms / name).write_bytes(b"\xff\xfe" + name.encode())
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID,
+                     keeps=moy_sync.FILES_ROOT.watch_keeps(True))
+    assert not w.sweep() and w.take_kept() == [], "what the store holds is no change"
+    (roms / "a.gb").rename(roms / "c.gb")
+    (roms / "b.gb").unlink()
+    w.sweep()
+    assert w.take_kept() == ["Roms/c.gb"] and w.take_kept() == []
+    assert w.take() == [{"p": "Roms/a.gb", "d": 1}, {"p": "Roms/b.gb", "d": 1}]
+    w.ack(True)
+    # Written over with other bytes, then with a text the wire does carry.
+    (roms / "c.gb").write_bytes(b"\xff\xfd, and more")
+    w.sweep()
+    assert w.take_kept() == ["Roms/c.gb"] and w.take() is None
+    (roms / "c.gb").write_text("a note")
+    _bump_mtime(roms / "c.gb")
+    w.sweep()
+    assert w.take_kept() == [] and w.take() == [{"p": "Roms/c.gb", "t": "a note"}]
+
+
+def test_a_watcher_over_a_boards_files_never_names_one_it_cannot_carry(tmp_path):
+    """A page a board serves has no road for such a file: neither its bytes
+    nor its deletion leave the page."""
+    root = _files_store(tmp_path)
+    p = root / "Roms" / "a.gb"
+    p.parent.mkdir()
+    p.write_bytes(b"\xff\xfe")
+    assert not moy_sync.FILES_ROOT.watch_keeps(False)
+    assert not moy_sync.CARTS_ROOT.watch_keeps(True)
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID)
+    p.rename(p.with_name("b.gb"))
+    w.sweep()
+    assert w.take_kept() == [] and w.take() is None
+
+
 def test_the_files_watcher_stamps_the_rooted_protocol(tmp_path):
     root = _files_store(tmp_path)
     w = StoreWatcher(str(root), root_id=FILES_ROOT_ID)
