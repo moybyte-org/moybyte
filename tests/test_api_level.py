@@ -368,8 +368,9 @@ def test_a_game_with_ui_tree_pages_needs_the_level_that_hosts_them(tmp_path):
 
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
     """The film plays parts of its shared sounds (sfx's offset and length) and
-    needs level 7; a cart that uses nothing level 2 added is published at 1,
-    so a level-1 console lists it."""
+    needs level 7, a game of the event world 21, one with UI tree pages 22; a
+    cart that uses nothing level 2 added is published at 1, so a level-1
+    console lists it."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import web_pack
     seeds = os.path.join(ROOT, "system_carts")
@@ -378,7 +379,10 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
         with open(os.path.join(seeds, d, "manifest.json"), encoding="utf-8") as f:
             levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
     assert levels.pop("moybyte.moybyte_island.moy") == 7
-    assert set(levels.values()) == {1}, levels
+    assert levels.pop("moybyte.harpoon_pop.moy") == 22
+    world = {d for d, n in levels.items() if n == 21}
+    assert world >= {"moybyte.star_catcher.moy", "moybyte.coin_quest.moy", "moybyte.moys_jump.moy"}
+    assert {n for d, n in levels.items() if d not in world} == {1}, levels
     (tmp_path / web_pack.LICENCE_NAME).write_text("licence")
     for d, level in (("moybyte.moybyte_island.moy", 7), ("moybyte.two_paddles.moy", 1)):
         assert web_pack.seed_entry(os.path.join(seeds, d), str(tmp_path))["moybyte"]["api"] == level
