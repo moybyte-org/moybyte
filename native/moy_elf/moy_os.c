@@ -1283,6 +1283,16 @@ int moy_os_moy_screen(int *w, int *h) {
     return r;
 }
 
+// A game's first frame handed over: its start is over, so what it had still to
+// take of its run's reservation goes back to the heap and the caches (moy_mem.h,
+// THE RUNS). Until then its memory, asked for on its own task, is held for it.
+static void begun(moy_os_proc_t *p, int r) {
+    if (r == 0 && !p->begun) {
+        p->begun = 1;
+        (void)moy_mem_need(moy_mem_kind_row(MOY_MEM_PROCS), 0u, 0u);
+    }
+}
+
 int moy_os_moy_present(const void *px, size_t n) {
     thr_t *t = moy_os_enter();
     if (t == NULL || !t->p->game) {
@@ -1291,6 +1301,7 @@ int moy_os_moy_present(const void *px, size_t n) {
         return -1;
     }
     int r = moy_screen_slot_present(t->p->pid, px, n);
+    begun(t->p, r);
     if (r != 0) {
         // a game's slot gone is its stop
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
@@ -1330,6 +1341,7 @@ int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut
     }
     int r = lut_n == MOY_SCREEN_SLOT_PAL_BYTES
             ? moy_screen_slot_present_lut(t->p->pid, px, n, (const uint16_t *)lut) : -EINVAL;
+    begun(t->p, r);
     if (r != 0) {
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
         r = -1;

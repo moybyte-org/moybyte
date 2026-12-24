@@ -216,6 +216,7 @@ struct moy_os_proc {
     moy_os_caps_t caps;
     uint8_t service;
     uint8_t over;               // the VM is raised for it (moy_os_proc.c)
+    uint8_t begun;              // a game's first frame came: its start is over
     volatile uint8_t ending;
     volatile uint8_t main_done;
     int code;
