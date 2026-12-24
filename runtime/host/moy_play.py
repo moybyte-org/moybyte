@@ -685,7 +685,8 @@ def frame(run, ticks, dt, render, x, y, touch, face=0, room=None, rows=None, n=0
     m, _ADVANCED[0] = _ADVANCED[0], None
     d, _ = _play()
     d.moy_match_kernel.restype = ctypes.c_void_p
-    if m is None or d.moy_match_kernel():       # none, or a test's own is the kernel's
+    if m is None or d.moy_match_kernel() or not getattr(_BOUND and _BOUND[0], "netplay_live", False):
+        # none, a test's own is the kernel's, or another console's run took that tick
         return _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n)
     d.moy_match_kernel_use.argtypes = [ctypes.c_void_p]
     d.moy_match_kernel_use(m._p)
