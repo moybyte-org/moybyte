@@ -163,7 +163,14 @@ static void core_log(enum retro_log_level level, const char *fmt, ...) {
 }
 
 // THE BATCH, as port/gba.c has it: the core's frameskip is libretro's, asked
-// for before every frame of a batch but the last, three in a row at most.
+// for before every frame of a batch but the last. Where another core draws, a
+// picture costs the emulated speed little, so it is never two in a row; the
+// browser draws in the emulator's own thread, and there it is three at most.
+#ifdef __wasm__
+#define SKIPS "3"
+#else
+#define SKIPS "1"
+#endif
 static retro_audio_buffer_status_callback_t g_behind;
 static uint32_t g_emulated, g_shown;    // frames run, and pictures the core handed over
 static float g_secs;                    // and over how long
@@ -177,7 +184,7 @@ static const char *option(const char *key) {
         {"pcsx_rearmed_bios", "HLE"},
         {"pcsx_rearmed_rgb32_output", "disabled"},
         {"pcsx_rearmed_frameskip_type", "auto"},
-        {"pcsx_rearmed_frameskip_interval", "3"},
+        {"pcsx_rearmed_frameskip_interval", SKIPS},
         {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
 #ifdef PS1_INLINE                       // a check build's, the emulator drawing
         {"pcsx_rearmed_gpu_thread_rendering", "disabled"},
