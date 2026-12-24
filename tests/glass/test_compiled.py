@@ -1782,6 +1782,8 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
             time.sleep(0.2)
         st = cart_up(board, "Dual C")
         assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame", st
+        if not glass.has("speaker"):
+            return pid
         # its own stream, the one open, and the speaker plays from it: the
         # games before it, each cut off by a reset, left none
         s = board.pyval("(ws.run.player.lua._snd or (0, 0))[1]", strict=True)
