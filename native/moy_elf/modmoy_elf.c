@@ -1330,6 +1330,14 @@ static mp_obj_t mod_umode(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_umode_obj, mod_umode);
 
+// Whether a module's threads keep the vector unit's registers (moy_umode.h,
+// THE VECTOR UNIT), its instructions those of a P4 before v3.
+#if defined(MOY_OS_UMODE) && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define MOD_VECTORS 1
+#else
+#define MOD_VECTORS 0
+#endif
+
 static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_faults), MP_ROM_PTR(&mod_faults_obj) },
     { MP_ROM_QSTR(MP_QSTR_umode), MP_ROM_PTR(&mod_umode_obj) },
@@ -1337,11 +1345,7 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_CHIP), MP_ROM_QSTR(CHIP_QSTR) },
     { MP_ROM_QSTR(MP_QSTR_ROWS), MP_ROM_INT(MOY_OS_ROWS) },
     { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(MOY_OS_VERSION) },
-#if defined(MOY_OS_UMODE) && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
-    // a module's threads keep the vector unit's registers (moy_umode.h, THE
-    // VECTOR UNIT), its instructions those of a chip before v3
-    { MP_ROM_QSTR(MP_QSTR_VECTORS), MP_ROM_INT(1) },
-#endif
+    { MP_ROM_QSTR(MP_QSTR_VECTORS), MP_ROM_INT(MOD_VECTORS) },
     { MP_ROM_QSTR(MP_QSTR_command), MP_ROM_PTR(&mod_command_obj) },
     { MP_ROM_QSTR(MP_QSTR_load), MP_ROM_PTR(&mod_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj) },
