@@ -651,7 +651,7 @@ static int mw_event(moy_wasm *b, int32_t id, int32_t self, int32_t with, char *e
 
 static void mw_say(void *line)
 {
-    printf("Moybyte world: %s\n", (const char *)line);
+    moycore_world_say(line);
 }
 
 static void mw_told(void *t)

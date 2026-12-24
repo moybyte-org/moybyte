@@ -669,12 +669,29 @@ int moycore_world_go(moycore_world_t *t) {
     return moy_world_step(t->w) < 0 ? -1 : 0;
 }
 
+// A line for the maker: out through the kernel's serial path where there is a
+// kernel, since a run's task has no VM's stream.
+#pragma weak moy_kernel_say
+void moy_kernel_say(const char *line);
+
+void moycore_world_say(const char *what) {
+    char line[180];
+    snprintf(line, sizeof line, "Moybyte world: %s", what);
+    if (moy_kernel_say != NULL) {
+        moy_kernel_say(line);
+    } else {
+        printf("%s\n", line);
+    }
+}
+
 void moycore_world_told(moycore_world_t *t) {
     moy_world_stats_t st;
     moy_world_stats(t->w, &st);
     if (st.dropped != 0u && t->dropped == 0u) {
         t->dropped = st.dropped;
-        printf("Moybyte world: a tick had more events than \"events\" allows: %u dropped\n", (unsigned)st.dropped);
+        char line[80];
+        snprintf(line, sizeof line, "a tick had more events than \"events\" allows: %u dropped", (unsigned)st.dropped);
+        moycore_world_say(line);
     }
 }
 
@@ -690,12 +707,14 @@ static int l_tick(lua_State *L) {
         int takes = 1;
         lua_rawgeti(L, 2, c->handler + 1);
         if (t->log) {
-            char line[120];
+            char line[150];
             lua_Debug ar;
-            moy_world_line(t->w, c, line, sizeof line);
+            moy_world_line(t->w, c, line, 120);
             lua_pushvalue(L, -1);
             lua_getinfo(L, ">S", &ar);
-            printf("Moybyte world: %s -> line %d\n", line, ar.linedefined);
+            size_t n = strlen(line);
+            snprintf(line + n, sizeof line - n, " -> line %d", ar.linedefined);
+            moycore_world_say(line);
         }
         if (c->self == 0u) {
             lua_pushvalue(L, 3);

@@ -76,6 +76,8 @@ struct moycore_world {
 int moycore_world_go(moycore_world_t *t);
 // The tick's calls are made: the first tick that dropped events is said.
 void moycore_world_told(moycore_world_t *t);
+// "Moybyte world: `what`" on the serial line (on the host, stdout).
+void moycore_world_say(const char *what);
 // draw_scene, on `to`.
 void moycore_world_draw(moycore_world_t *t, moy_canvas *to);
 
