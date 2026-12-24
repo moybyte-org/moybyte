@@ -291,6 +291,37 @@ def test_the_picker_hangs_off_its_row_and_leaves_it_in_view(tmp_path):
     assert cy >= y + h or cy + ch <= y, "the pad covers the edited row"
 
 
+@pytest.mark.parametrize("glass", [(320, 240), (320, 480)], ids=lambda g: "%dx%d" % g)
+def test_a_handheld_s_picker_lies_whole_on_its_card_from_every_row(tmp_path, glass):
+    """The number pad is a drawing, which no cut card can scroll: from a row
+    with too little glass over and under it the card lies over the row."""
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=glass)
+    ws.open_in_editor(shelf_cart(ws, "Moy's Jump"))
+    _frames(ws)
+    ws.editor_app.leave_junior()
+    ws.text.set_menu_view("blocks")
+    _frames(ws)
+    ui, tried = ws.block_ui, set()
+    be = ui.blocks_ed
+    for _ in range(glass[1] // 40):
+        _with_block(ws, "repeat", {"times": 3})
+    for i, r in enumerate(be.rows):
+        if not r.block or r.block.get("t") != "repeat" or r.block["p"].get("times") != 3:
+            continue
+        be.cur = i
+        _frames(ws, 8)
+        ui._blk_a()
+        _frames(ws, 4)
+        card, pad = ui._host.box("num_pop"), ui.page().rect_of("pick_pad")
+        assert card[1] >= 0 and card[1] + card[3] <= glass[1], (ui.s.pick_at, card)
+        assert card[1] <= pad[1] and pad[1] + pad[3] <= card[1] + card[3], (ui.s.pick_at, card, pad)
+        tried.add(ui._cur_at[1])
+        ui.pick_number(1)
+        _frames(ws)
+    assert len(tried) >= 3, "rows at one height alone: %s" % tried
+
+
 def test_the_pointer_picks_a_cell_and_type_opens_the_keypad(tmp_path):
     ws = _ws(tmp_path, desk=True)
     ui = ws.block_ui

@@ -8179,6 +8179,9 @@ static void placed_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
         if (got == 4)
             moy_ui_api_at(c, (int32_t)r[0], (int32_t)r[1], (int32_t)r[2], (int32_t)r[3]);
     }
+    KIDS(k, g)
+    if (NODE(g)->kind == UIT_CANVAS && uit_shown(e, g, -1, -1))
+        moy_ui_api_whole(c);
     moy_ui_over_t o;
     if (!moy_ui_api_popover(c, s, span_of(key, strlen(key)), w, pop_over(N, &o)) && N->on >= 0)
         fire(e, N->on, k, -1, -1, NULL);
