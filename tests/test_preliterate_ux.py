@@ -266,7 +266,7 @@ def test_showcase_star_catcher_opens_and_runs_headless(tmp_path):
     assert ws.run.project.config["basket"] == 1
     ws.saves.apply()                                          # re-run with the new pick
     assert ws.cart_error is None
-    assert ws.ns["catcher"] == 1
+    assert ws.ns["stage"].catcher == 1
 
 
 def test_showcase_runs_with_a_stale_string_basket(tmp_path):
@@ -276,7 +276,7 @@ def test_showcase_runs_with_a_stale_string_basket(tmp_path):
     ws.run.project.config["basket"] = "robot"
     ws.saves.apply()
     assert ws.cart_error is None
-    assert ws.ns["catcher"] == 1                        # mapped name -> tile id
+    assert ws.ns["stage"].catcher == 1                        # mapped name -> tile id
 
 
 # -- P3: background picker (tap a thumbnail) --------------------------------

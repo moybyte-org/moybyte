@@ -77,7 +77,7 @@ def test_disarming_forgets_free():
 def test_the_roster_carries_free_through_to_the_boards():
     carts = gen_device_carts.build_carts(str(ROOT / "system_carts"))
     by_title = {c["title"]: c for c in carts}
-    assert by_title["Star Catcher"]["fps"] == "free"
+    assert by_title["Brick Siege"]["fps"] == "free"
     assert "fps" not in by_title["Coin Quest"]            # undeclared: paced at 30
 
 
@@ -97,9 +97,8 @@ def test_the_roster_carries_free_through_to_the_boards():
 # reached and fires the cues that clock has passed, so a frame count moves
 # nothing, and it declares free to show as many of the film's frames as a
 # console holds (#401).
-FREE_SEEDS = {"Star Catcher", "Brick Siege", "Brick Siege Lua", "Letter Blitz",
-              "Harpoon Pop", "Bullet Storm", "Bench", "Bench Lua",
-              "Moybyte Island"}
+FREE_SEEDS = {"Brick Siege", "Brick Siege Lua", "Letter Blitz",
+              "Bullet Storm", "Bench", "Bench Lua", "Moybyte Island"}
 
 
 def test_only_audited_seed_games_declare_free():
