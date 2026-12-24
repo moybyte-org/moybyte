@@ -119,3 +119,10 @@ def test_the_gba_s_bios_is_what_its_source_builds():
     if gcc is None or not os.path.isdir(gba_bios.SOURCE):
         pytest.skip("no GNU Arm toolchain %s, or gpSP is not fetched" % gba_bios.VERSION)
     assert gba_bios.build(gcc) == data
+
+
+def test_the_modules_text_face_is_the_console_s():
+    sys.path.insert(0, RETRO)
+    import console_font
+    with open(console_font.OUT, encoding="utf-8") as f:
+        assert f.read() == console_font.source()

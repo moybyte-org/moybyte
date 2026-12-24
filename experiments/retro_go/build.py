@@ -160,13 +160,13 @@ def port_files(stem, chip):
     else:
         return ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
                 "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
-                "main_core.c"] + (WASM if chip == "wasm" else NATIVE) + PORT_OF.get(stem, ([], []))[0]
+                "console_font.c", "main_core.c"] + (WASM if chip == "wasm" else NATIVE) + PORT_OF.get(stem, ([], []))[0]
     return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c", "moy_rg_room.c"])
 
 
 def sources(core, chip):
     files = []
-    for pat in ("*.c", "drivers/audio/*.c", "fonts/*.c", "libs/cJSON/*.c",
+    for pat in ("*.c", "drivers/audio/*.c", "libs/cJSON/*.c",
                 "libs/lodepng/*.c", "libs/miniz/*.c"):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.

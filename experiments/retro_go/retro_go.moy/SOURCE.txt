@@ -30,9 +30,8 @@ License, version 2:
       von Gluck IV and others, GPL version 2;
     cJSON, by Dave Gamble and its contributors, and miniz, by Rich Geldreich,
       RAD Game Tools and Valve Software, both MIT; LodePNG, by Lode
-      Vandevenne, zlib licence; the DejaVu and Bitstream Vera fonts, drawn as
-      bitmaps, under their own licence; font8x8, by Daniel Hepper, in the
-      public domain.
+      Vandevenne, zlib licence. Its fonts are taken out: the text is in the
+      console's own, MicroPython's, by Damien P. George, MIT.
   The Master System module's Z80 is MAME's, by Juergen Buchmueller,
   BSD-3-Clause:
     https://github.com/mamedev/mame, src/devices/cpu/z80/z80.cpp
