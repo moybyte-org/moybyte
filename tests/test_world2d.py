@@ -408,36 +408,6 @@ def _port_ws(tmp_path, name, title):
     return ws, make_drv(ws)
 
 
-def test_coin_quest_s_port_is_the_classic_pixel_for_pixel(tmp_path):
-    """The hand-written world cart against the seed game its blocks made: one
-    script of buttons, and every frame of the two is the same picture, to the
-    last coin."""
-    import world2d_ports
-    title, classic = world2d_ports.PORTS["coin_quest"]
-    new, old = _port_ws(tmp_path, "coin_quest", title), _port_ws(tmp_path, "coin_quest", classic)
-    # over every coin in turn, as each walk's pixels: the player starts at (152, 116)
-    path = ([("up", 38), ("right", 4)] + [("right", 56), ("left", 56 + 4)] + [("left", 56)]
-            + [("down", 20), ("right", 30), ("down", 36), ("left", 30), ("down", 20)]
-            + [("right", 116), ("up", 20), ("left", 30), ("up", 36)])
-    n = 0
-    for ws, drv in (new, old):
-        drv.frame(1 / 30)
-        ws.ach.toast, ws.toast_until = None, 0      # the first launch's badge, over the picture
-    for key, steps in path:
-        for ws, _drv in (new, old):
-            ws.input.set_held(key, True)
-        for _ in range(steps):
-            for ws, drv in (new, old):
-                drv.frame(1 / 30)
-                assert ws.run.player.cart_error is None, ws.run.player.cart_error
-            n += 1
-            a, b = (bytes(ws.run.canvas._buf[:320 * 2 * 240]) for ws, _drv in (new, old))
-            assert a == b, "frame %d differs" % n
-        for ws, _drv in (new, old):
-            ws.input.set_held(key, False)
-    assert new[0].run.player.ns["stage"].score == old[0].run.player.ns["score"] >= 7
-
-
 def test_star_catcher_s_port_plays_its_rules(tmp_path):
     """Caught stars score, make a combo and throw sparks, missed ones cost a
     heart, and the third miss ends the game for 1.2 seconds."""

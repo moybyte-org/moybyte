@@ -541,18 +541,18 @@ def test_tap_only_red_scores_a_red_and_misses_a_lure(tmp_path):
     ws.input.game_pointer = None
     for _ in range(3):
         ws.frame(1 / 30)
-    actors = ws.ns["actors"]
-    red = [a for a in actors("red") if 40 <= a.y <= 180][0]
-    assert red.flags.get("size") == 400, "a bubble is drawn, and tapped, 32px wide"
+    from ws_helpers import things
+    red = [a for a in things(ws, "red") if 40 <= a.y <= 180][0]
+    assert red.size == 400, "a bubble is drawn, and tapped, 32px wide"
     _tap(ws, red)
     assert (ws.ns["score"], ws.ns["misses"]) == (1, 0)
     assert red.y >= 230, "a popped bubble starts again below the screen"
-    lure = [a for a in actors("lure") if 40 <= a.y <= 180][0]
+    lure = [a for a in things(ws, "lure") if 40 <= a.y <= 180][0]
     _tap(ws, lure)
     assert (ws.ns["score"], ws.ns["misses"]) == (1, 1)
     # a red that floats off the top is a miss too, and five misses start over
     ws.ns["misses"] = 4
-    red = list(actors("red"))[0]
+    red = things(ws, "red")[0]
     red.y = -40
     ws.frame(1 / 30)
     ws.frame(1 / 30)
@@ -573,61 +573,51 @@ def test_tap_only_red_is_in_the_device_cart_bundle():
     compile(gen_device_carts.render_module(carts), "<carts_data>", "exec")
 
 
-class _Actor:
-    def __init__(self, x=0, y=0, tag="", tile=0):
-        self.x, self.y, self.flags, self.tag, self.tile = x, y, {}, tag, tile
-
-
-def test_bumps_is_true_once_a_touch():
+def test_bumps_is_true_once_a_touch(tmp_path):
     """A bump is the overlap's edge; with a solid thing (its picture's flag
     0) edge contact counts, so a body stopped against it bumps it."""
-    prog = {"vars": ["n"], "scripts": [], "objects": [{"tag": "coin", "scripts": [
+    from blocks_helpers import blocks_run
+    from ws_helpers import things
+    prog = {"vars": ["n", "over"], "scripts": [], "objects": [{"tag": "coin", "scripts": [
         mk("on_update", children=[
+            mk("set_var", {"var": "over", "value": mk("actor_touching", {"tag": "moy"})}),
             mk("if", {"cond": mk("actor_bumps", {"tag": "moy"})},
                children=[mk("change_var", {"var": "n", "value": 1})])])]}]}
-    src = blocks.compile_blocks(prog)
-    _assert_micropython_safe(src)
-    fake = _FakeAPI()
-    coin, moy = _Actor(0, 0, "coin", 5), _Actor(40, 0, "moy", 1)
-    fake["actors"] = lambda tag: {"coin": [coin], "moy": [moy]}.get(tag, [])
-    fake["scene"] = lambda: []
-    solid = [False]
-    fake["fget"] = lambda t, f=None: solid[0] and t == 5
-    fake["draw_scene"] = lambda: None
-    _run_cart(src, frames=2, fake=fake)
-    assert fake["n"] == 0
+    _assert_micropython_safe(blocks.compile_blocks(prog))
+    rows = [{"tag": "coin", "tile": 5, "x": 0, "y": 0}, {"tag": "moy", "tile": 1, "x": 40, "y": 0}]
+    for solid in (False, True):
+        ws, frame = blocks_run(tmp_path / str(solid), prog, rows, flags={5: 1} if solid else {})
+        moy = things(ws, "moy")[0]
 
-    def frames(k, x):
-        moy.x = x
-        for _ in range(k):
-            fake["_update"](1 / 30)
-    frames(5, 4)
-    assert fake["n"] == 1                       # five frames touching: one bump
-    frames(1, 40)
-    frames(1, 4)
-    assert fake["n"] == 2                       # the next touch bumps again
-    frames(1, 8)
-    assert fake["n"] == 2                       # side by side is no touch
-    frames(1, 40)
-    solid[0] = True
-    coin.flags.clear()
-    frames(1, 8)
-    assert fake["n"] == 3                       # ... but a solid one's edge is
+        def frames(k, x):
+            moy.x = x
+            frame(k)
+        frames(2, 40)
+        assert ws.ns["n"] == 0
+        frames(5, 4)
+        assert ws.ns["n"] == 1                  # five frames touching: one bump
+        frames(1, 40)
+        frames(1, 4)
+        assert ws.ns["n"] == 2                  # the next touch bumps again
+        frames(1, 40)
+        frames(1, 8)
+        assert ws.ns["n"] == (3 if solid else 2)        # side by side touches a solid one alone
+        assert ws.ns["over"] is False                   # and "touching?" is the overlap
 
 
-def test_bounce_turns_at_the_carts_own_canvas_edge():
+def test_bounce_turns_at_the_carts_own_canvas_edge(tmp_path):
+    from blocks_helpers import blocks_run
+    from ws_helpers import things
     prog = {"vars": [], "scripts": [], "objects": [{"tag": "ball", "scripts": [
+        mk("on_start", children=[mk("point_dir", {"d": 90})]),
         mk("on_update", children=[mk("bounce_edge")])]}]}
     src = blocks.compile_blocks(prog)
     assert "312" not in src and "232" not in src
-    fake = _FakeAPI()
-    fake["W"], fake["H"] = 160, 120
-    ball = _Actor(155, 50)
-    ball.flags["dir"] = 90
-    fake["actors"] = lambda tag: [ball]
-    fake["draw_scene"] = lambda: None
-    _run_cart(src, frames=1, fake=fake)
-    assert ball.flags["dir"] == 270 and ball.x == 151    # inside a 160-wide canvas
+    ws, frame = blocks_run(tmp_path, prog, [{"tag": "ball", "tile": 1, "x": 155, "y": 50}],
+                           canvas=(160, 120))
+    frame()
+    ball = things(ws, "ball")[0]
+    assert ball.turn == 270 and ball.x == 151            # inside a 160-wide canvas
 
 
 # -- readable code: the parentheses Python needs, and the Code tab's 40 columns --
@@ -732,13 +722,12 @@ def test_a_long_line_breaks_inside_its_brackets_to_fit_60_columns():
     made = src.split("def _update(dt):\n", 1)[1].split("\n\n", 1)[0]
     assert max(len(ln) for ln in made.split("\n")) <= 60, made
     assert ("    if (speed_y >= 0\n"
-            "            and (_solid(hero_x + 1, hero_y + 8)\n"
-            "                 or _solid(hero_x + 6, hero_y + 8))):\n") in made
+            "            and (world.solid(hero_x + 1, hero_y + 8)\n"
+            "                 or world.solid(hero_x + 6, hero_y + 8))):\n") in made
     assert ('        print("landed on the ground, well done", hero_x,\n'
             '              hero_y, col("yellow"))') in made
     ns = {"print": lambda *a: printed.append(a), "col": lambda n: n,
-          "fget": lambda t, f: t == 1, "mget": lambda x, y: 1 if y >= 10 else 0,
-          "actors": lambda tag=None: []}
+          "world": type("w", (), {"solid": staticmethod(lambda x, y: "wall" if y >= 80 else None)})}
     printed = []
     exec(src, ns)
     ns.update(speed_y=1, hero_x=0, hero_y=72)

@@ -192,6 +192,14 @@ class WorldRun:
         w = self.w
         return lambda: _mw.use(w)
 
+    def each(self, kind):
+        """The actors of `kind`, for who watches the run."""
+        _mw.use(self.w)
+        try:
+            return _mw.each(kind)
+        except ValueError:          # the cart has no such kind
+            return ()
+
     def tick(self, dt):
         _mw.begin(self.w, 60 if dt < 0.025 else 30)
         if self._update is not None:

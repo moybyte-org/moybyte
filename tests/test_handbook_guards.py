@@ -247,7 +247,7 @@ def test_guard_cheat_sheets_match_palette_buttons_and_blocks_sources():
 # Each recipe ends on what its `example_cart` does ("*Harpoon Pop* keeps your
 # best score in pmem."): the code in that cart that makes the claim true.
 _RECIPE_CART_CHECKS = {
-    "walls": (r"fget\(mget\(.*\), 0\)",),                            # checks flag 0 the same way
+    "walls": (r"world\.solid\(",),                                    # stops at a tile with flag 0
     "jump": (r"vy \+= ", r"fall\("),                                # off a ledge, gravity pulls
     "aabb": (r"basket_x <= star\.x <= basket_x \+ BASKET_W",),      # every star against the catcher
     "damage": (r"hunter\.safe = SAFE_TIME", r"hunter\.safe > 0"),   # a blink after every hit

@@ -296,6 +296,8 @@ def _whole(at, ct, lean=False, into=None):
         d = into
         d["palette"] = _json(ct.e.palette, None)
         d["graduated"] = bool(ct.e.graduated)
+        d["fps"] = _json(ct.e.fps, 30 if ct.e.spec else 0)
+        d["extensions"] = _json(ct.e.extensions, [])
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))

@@ -1,27 +1,42 @@
 """The event world's carts as whole folders, for the checks on the host
-(tests/test_world2d.py) and on a board (tests/glass/test_world2d.py): the seed
-games ported by hand, each held against its classic (its folder holds what
-differs, its sheet and its scenes are the classic's own), and the parity cart
-in either language."""
+(tests/test_world2d.py) and on a board (tests/glass/test_world2d.py): two games
+in the classic verbs and in the world, and the parity cart in either
+language."""
 
 import json
 import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# a port's folder in tests/fixtures/world2d: (its title, the classic's)
+# a seed game: the title of its world cart, and of its classic one
 PORTS = {
-    "coin_quest": ("World Coin Quest", "Coin Quest"),
+    "coin_quest": ("Coin Quest", "Classic Coin Quest"),
     "star_catcher": ("World Star Catcher", "Star Catcher"),
 }
 
 
+def seed_title(name):
+    return name.replace("_", " ").title()
+
+
 def build(name, dest):
-    """Port `name` as a whole cart folder under `dest`; answers its path."""
-    out = Path(dest) / ("moybyte.world_%s.moy" % name)
-    classic = ROOT / "system_carts" / ("moybyte.%s.moy" % name)
-    shutil.copytree(classic, out, ignore=shutil.ignore_patterns("cover.png", "blocks.json", "config.json"))
-    shutil.copytree(ROOT / "tests" / "fixtures" / "world2d" / (name + ".moy"), out, dirs_exist_ok=True)
+    """The one of game `name`'s two that is no seed, as a whole cart folder
+    under `dest`; answers its path. Star Catcher's is written by hand for the
+    world (tests/fixtures/world2d), Coin Quest's what the blocks made before it
+    was (tests/fixtures/blocks_classic)."""
+    made = "moybyte.%s_%s" % ("classic" if name == "coin_quest" else "world", name)
+    out = Path(dest) / (made + ".moy")
+    seed = ROOT / "system_carts" / ("moybyte.%s.moy" % name)
+    fixtures = ROOT / "tests" / "fixtures"
+    shutil.copytree(seed, out, ignore=shutil.ignore_patterns("cover.png", "blocks.json", "config.json"))
+    if name == "coin_quest":
+        shutil.copyfile(fixtures / "blocks_classic" / "coin_quest.py", out / "main.py")
+        man = json.loads((out / "manifest.json").read_text())
+        del man["extensions"]
+        man["title"], man["id"] = PORTS[name][1], made
+        (out / "manifest.json").write_text(json.dumps(man))
+    else:
+        shutil.copytree(fixtures / "world2d" / (name + ".moy"), out, dirs_exist_ok=True)
     return out
 
 

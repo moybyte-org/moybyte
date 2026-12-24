@@ -939,14 +939,15 @@ rules are the cart's blocks (the Blocks tab) and its Python (the Code tab).
 
 The rules are the Blocks tab's program (`blocks.json`), as today. The new
 tiles are new Moybyte-side blocks in the catalog (`runtime/editors/blocks_catalog.py`),
-each compiled by `runtime/editors/blocks.py` to verbs the cart API has, through
-helpers emitted only where used:
+each compiled by `runtime/editors/blocks.py` to the event world's verbs
+(docs/moy_cart_api.md, "The event world"), through helpers emitted only
+where used:
 - **bump:** the edge of the overlap, the last frame's answer kept on the
   thing; with a solid thing it counts edge contact, the body's stand on it
   or stop against it;
 - **solid at / top of solid:** a point is solid where its map cell's
-  picture has flag 0 or a thing whose picture has it covers it (`fget`,
-  `mget` and the scene's rows): what the body's walls, floor and ceiling
+  picture has flag 0 or a thing whose picture has it covers it
+  (`world.solid`, `world.top`): what the body's walls, floor and ceiling
   read;
 - **ride step and stand:** the hero moved by the step of the solid thing it
   stands on, and pushed out of one that moved into it, then the thing it
@@ -971,7 +972,7 @@ helpers emitted only where used:
   timeline: its body cut at each wait into parts, the part due this frame
   run (`_tl`), a wait the next part after its time (`_tl_next`, read from
   `time()`), the last part the end, or with again the start (`_tl_end`).
-  Its place is kept on the thing's flags, or for the level's page in the
+  Its place is kept on the thing (`_mem`), or for the level's page in the
   cart's `_TLS`, under a key of its own in the program. Outside a strip the
   two blocks do nothing. Junior adds a tile before a strip's again, so
   again stays its last.
@@ -989,8 +990,7 @@ today (`_PROC_ACTIONS`):
 - `fall(n)` sets the frame's pull;
 - `sound(n)` plays a sound and tells the doors one played;
 - the body proc, a bare call, stays hidden. It stops the hero at Ground and
-  at the solid things (the actors whose picture has flag 0, read with
-  `fget`), and moves a hero standing on one by that thing's step (§2.1).
+  at the solid things (the actors whose picture has flag 0), and moves a hero standing on one by that thing's step (§2.1).
 
 The solid switch is no block: it is the picture's flag in the flags file
 (§8.2).

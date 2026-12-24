@@ -14,7 +14,7 @@ import pytest
 
 from runtime.editors import blocks
 from runtime import junior_rules as R
-from ws_helpers import build_ws, open_cart
+from ws_helpers import build_ws, open_cart, things
 
 ROOT = Path(__file__).resolve().parent.parent
 CART = ROOT / "system_carts" / "moybyte.catch_the_stars.moy"
@@ -93,11 +93,11 @@ def step(ws, n=1, keys=()):
 
 
 def moy(ws):
-    return ws.ns["actors"]("moy")[0]
+    return things(ws, "moy")[0]
 
 
 def falling(ws):
-    return [a for t in FALLING for a in ws.ns["actors"](t)]
+    return [a for t in FALLING for a in things(ws, t)]
 
 
 def catch(ws, n=1800):
@@ -134,7 +134,7 @@ def rules(ws, fn):
 
 
 def test_level_one_is_whole_catch_the_three_stars(game):
-    assert (moy(game).y, len(game.ns["actors"]("star"))) == (96, 3)
+    assert (moy(game).y, len(things(game, "star"))) == (96, 3)
     assert game.ns["hearts"] == 3 and game.ns["score"] == 0
     assert catch(game)
     assert game.ns["level"] == 1 and game.ns["score"] == 3
@@ -148,7 +148,7 @@ def test_moy_stays_on_the_ground_and_walls_keep_it_on_the_screen(game):
 
 
 def test_a_missed_star_costs_a_heart_and_comes_back_and_no_hearts_start_it_again(game):
-    star = max(game.ns["actors"]("star"), key=lambda a: a.y)
+    star = max(things(game, "star"), key=lambda a: a.y)
     home = (star.x, star.y)
     away = ("left",) if star.x > 80 else ("right",)
     for _ in range(300):
@@ -160,13 +160,13 @@ def test_a_missed_star_costs_a_heart_and_comes_back_and_no_hearts_start_it_again
     before = moy(game)
     step(game, 400)
     assert game.ns["hearts"] == 3 and moy(game) is not before      # the level again
-    assert len(game.ns["actors"]("star")) == 3
+    assert len(things(game, "star")) == 3
 
 
 def test_level_two_wants_the_moon_to_fall(game):
     assert catch(game)
     assert not catch(game, 900)                       # the stars caught, the moon hangs
-    assert [a.y for a in game.ns["actors"]("moon")] == [8]
+    assert [a.y for a in things(game, "moon")] == [8]
 
     def moon_falls(prog):
         o = next(o for o in prog["objects"] if o["tag"] == "moon")

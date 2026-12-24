@@ -40,6 +40,7 @@ from editors_base import TextEntry, text_key as _text_key
 # host_app has aliased it on the host, or `runtime.blocks` when a test loads
 # this module directly without that alias.
 import blocks as _blocks_mod
+import moy_carts as _moy_carts
 from layout_base import LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H
 import layout_base as _layout_base
 
@@ -1626,6 +1627,7 @@ class BlockEditorUI:
             # cart["blocks"] would drift from what this save captured (mirrors
             # moy_carts.save_blocks' own snapshot copy).
             ws.run.project.cart["src"] = src
+            _moy_carts.follow_blocks(ws.run.project.cart, src)
             ws.run.project.cart["blocks"] = _clone_tree(prog)
             ws.run.project.blocks_saved()
             be.dirty = False

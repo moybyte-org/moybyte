@@ -1,6 +1,6 @@
 """The 2D event world on a board (native/moy_world, docs/future/world2d_2026-12.md):
 its digest is the host's, in both languages, through the Player; and
-the seed games ported by hand against their classics. `tools/board.py pass BOARD -k world2d` is the whole of it, and prints
+two games of the world against their classics. `tools/board.py pass BOARD -k world2d` is the whole of it, and prints
 the numbers."""
 
 import tempfile
@@ -118,9 +118,9 @@ def test_world2d_ports_play_as_their_classics(board, say):
     """Coin Quest and Star Catcher, each classic and then its world cart, on
     the same board in the same minutes."""
     push(board, lambda tmp: [world2d_ports.build(n, tmp) for n in world2d_ports.PORTS])
-    for port, classic in world2d_ports.PORTS.values():
-        push_fixture(board, classic)
+    for name, (port, classic) in world2d_ports.PORTS.items():
+        push_fixture(board, world2d_ports.seed_title(name))
         old, new = played(board, classic), played(board, port)
         say(_shown(classic, old), _shown(port, new))
         rate = 60 if port == "World Star Catcher" else 30
-        assert new[0] > min(old[0], rate) * 0.95, "the port draws fewer frames than its classic"
+        assert new[0] > min(old[0], rate) * 0.95, "the world cart draws fewer frames than its classic"

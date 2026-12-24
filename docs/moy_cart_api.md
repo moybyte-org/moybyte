@@ -452,8 +452,9 @@ playable projection** is the *actor world* — the same actors, but you can move
 remove and add them and the changes stick from frame to frame. It's built for you
 from the active scene the first time you touch it (a cart with no scenes starts with
 an empty world), and starts fresh from the scene on every run and at every
-`load_scene`, which clears the actors code added too. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
-~8 blocks) — a kid who graduates to code calls exactly what they used to click.
+`load_scene`, which clears the actors code added too. The **Actors** blocks compile to
+[the event world](#the-event-world-moybyteworld)'s verbs, or, in a cart made
+before it and not saved in Blocks since, to these.
 
 | call | does |
 |---|---|

@@ -56,7 +56,7 @@ Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks str
 Try: Your first game already looks before it steps: its walk() is this check. Paint a maze in your room. Can the ghost still catch you?
 
 ### In a real game
-*Moy's Jump* checks flag 0 the same way, so Moy can stand on its bricks.
+*Moy's Jump* has flag 0 on its bricks too, so Moy can stand on them.
 
 ## Jump and fall
 <!-- id=jump card=do_jump example_cart=moybyte.moys_jump -->

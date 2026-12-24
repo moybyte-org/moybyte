@@ -387,9 +387,10 @@ def load(path, lean=False, into=None):
     `into`, the cart's entry as the shelf holds it, is filled with what
     loading adds to an entry (PAYLOADS and the palette) and answered: the
     shelf's rehydrate makes no second dict to merge, and the entry's own
-    fields, already read, are not read again, but for `graduated`, which
-    the journal's grad commits (a graduation, an undo across one) write in
-    place behind the entry the shelf holds."""
+    fields, already read, are not read again, but for what is written in
+    place behind the entry the shelf holds: `graduated` (the journal's grad
+    commits: a graduation, an undo across one), and `fps` and `extensions`
+    (`follow_blocks`)."""
     return _native.load(path, lean, into)
 
 
@@ -921,6 +922,8 @@ def save_blocks(cart, program):
     ok, msg = compile_check(src)        # belt-and-braces: the emitted code must parse
     if not ok:
         return SAVE_BAD_SYNTAX, msg
+    if blocks.in_world(src) and cart.get("type", "game") != "game":
+        return SAVE_BAD_SYNTAX, "things are for a game"
     # "made" is the digest of the code this save makes (blocks.made_digest):
     # main.py that no longer matches it was changed outside the Editor.
     rec = dict(program)
@@ -934,10 +937,46 @@ def save_blocks(cart, program):
     # compare reads cart["blocks"]). The json round-trip reuses the text already
     # serialized for the file, so the snapshot is exactly what was written.
     cart["blocks"] = json.loads(text)
+    follow_blocks(cart, src)
     _write_atomic(cart["path"] + "/main.py", src)
     drop_copy(cart)
     cart["src"] = src
     return SAVE_OK, ""
+
+
+WORLD_EXT = "moybyte.world"
+
+
+def follow_blocks(cart, src):
+    """`cart`'s manifest made what its code `src`, which the blocks made, needs:
+    the extension `moybyte.world` where it is a cart of the event world
+    (`blocks.in_world`) and none where it is not, as code made before the world
+    was. The world ticks at 30 or 60; a rate it does not know becomes 30, what
+    a game that says none runs at. `cart` follows in RAM, and one with no folder
+    is that alone."""
+    want = _import_blocks().in_world(src)
+    exts = list(cart.get("extensions") or ())
+    if want == (WORLD_EXT in exts) and not (want and cart.get("fps") not in (30, 60)):
+        return
+    if want != (WORLD_EXT in exts):
+        exts = exts + [WORLD_EXT] if want else [e for e in exts if e != WORLD_EXT]
+    fps = cart.get("fps")
+    if want and fps not in (30, 60):
+        fps = 30
+    if cart.get("path"):
+        path = cart["path"] + "/manifest.json"
+        try:
+            man = json.loads(_read_recover(path))
+        except (OSError, ValueError):
+            return
+        man["extensions"] = exts
+        if not exts:
+            del man["extensions"]
+        if fps != cart.get("fps"):
+            man["fps"] = fps
+        _write_atomic(path, json.dumps(man))
+    cart["extensions"] = exts
+    cart["fps"] = fps
 
 
 def drop_copy(cart):

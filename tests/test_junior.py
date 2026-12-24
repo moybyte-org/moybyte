@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+from ws_helpers import things                     # noqa: E402
 from runtime import host_app                    # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
 from runtime import junior_kinds as K           # noqa: E402
@@ -105,7 +106,7 @@ def test_always_and_level_starts_stand_on_as_many_rows_as_a_child_makes():
     src = blocks.compile_blocks(prog)
     coin = src[src.index('def update_coin(coin):'):]
     coin = coin[:coin.index("\n\n")]
-    assert coin.count("_show(coin, False)") == 1 and coin.count("_move(coin, \"left\", 1)") == 1
+    assert coin.count("coin.hidden = True") == 1 and coin.count("_move(coin, \"left\", 1)") == 1
     assert coin.count("score += 1") == 2
     init = src[src.index("def _init():"):]
     assert init[:init.index("\n\n")].count("score += 1") == 2
@@ -452,14 +453,13 @@ def test_bumps_the_ground_and_back_to_start_on_a_things_page(junior):
     j.edit(R.add_rule, "coin", "ground", [R.make_action(j.program(), "home")])
     assert [s.when for s in R.strips(j.program(), "coin")][-2:] == ["ground", "always"]
     _frames(ws, drv, 2)
-    world = ws.ns["_moy_scenes"].world()
-    c = world.actors("coin")[0]
+    c = things(ws, "coin")[0]
     row = [r for r in ws.ns["scene"]() if r.tag == "coin"][0]
     ys = []
     for _ in range(240):
         drv.frame(DT)
         ys.append(c.y)
-    assert c.flags["_home"] == (row.x, row.y) and c.x == row.x
+    assert c.home == (row.x, row.y) and c.x == row.x
     backs = [k for k in range(1, len(ys)) if ys[k] < ys[k - 1] - 8]
     assert max(ys) >= row.y + 16 and len(backs) >= 2     # fell, and came back
     j.tap(("page", "coin"))
@@ -566,7 +566,7 @@ def test_counter_reaches_fires_once_as_it_becomes_the_number(junior):
     j.edit(R.add_rule, "coin", "reach:score", [R.make_action(j.program(), "minus:counter")])
     j.play_level(3)                                   # coins on it
     _frames(ws, drv, 3)
-    assert len(ws.ns["actors"]("coin")) > 1
+    assert len(things(ws, "coin")) > 1
     ws.ns["score"] = 0
     ws.ns["counter"] = 0
     _frames(ws, drv, 3)
@@ -684,7 +684,7 @@ def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
             for a in R.strips(ws.block_ui.blocks_ed.program, "spikes")[0].acts] == ["sfx"]
     heard = []
     ws.ns["sfx"] = lambda n, *a: heard.append(n)
-    spike = ws.ns["actors"]("spikes")[0]
+    spike = things(ws, "spikes")[0]
     ws.ns["x"], ws.ns["y"] = spike.x, spike.y
     _frames(ws, drv, 30)
     assert heard.count(0) == 1 and ws.ns["x"] == spike.x
@@ -1056,7 +1056,7 @@ def _stamp(ws, drv, key, cx, cy, same=False):
 
 
 def _actors(ws, tag):
-    return [(a.x, a.y) for a in ws.ns["actors"](tag)]
+    return [(a.x, a.y) for a in things(ws, tag)]
 
 
 def _scene_file(ws, n):
@@ -2349,7 +2349,7 @@ def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior
     assert at(x - 3, y + h // 2) == memoryview(ink._buf).cast("H")[0]   # the ring
     x, y, w, h = _rect(ws, lambda t: t == ("page", "moy"))
     assert at(x - 3, y + h // 2) != memoryview(ink._buf).cast("H")[0]
-    door = ws.ns["actors"]("door")[0]
+    door = things(ws, "door")[0]
     ws.ns["x"] = door.x - 8                                # against the door
     _frames(ws, drv, 2)
     assert hn.asked() == "door" and hn.bumps == 0           # it got further: no stall

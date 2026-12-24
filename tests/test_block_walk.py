@@ -241,7 +241,7 @@ def test_a_compile_walks_the_program_once_for_every_feature_it_asks_of(monkeypat
     real = blocks.walk_tree
     monkeypatch.setattr(blocks, "walk_tree", lambda roots, visit: (walks.append(1), real(roots, visit)))
     blocks.compile_blocks(program)
-    assert len(walks) <= 8, len(walks)
+    assert len(walks) <= 9, len(walks)
     roots = blocks.all_roots(program)
     used = blocks._types_in(roots)
     monkeypatch.setattr(blocks, "walk_tree", real)

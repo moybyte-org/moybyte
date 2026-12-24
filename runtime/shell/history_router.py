@@ -87,6 +87,7 @@ reached through `ws` at the moment of use and never captured here.
 
 from op_history import History, TextEditCodec
 import moy_catalogue
+import moy_carts
 from chrome import _err_text
 from ticks import _ticks_ms, _ticks_diff
 
@@ -479,6 +480,17 @@ class HistoryRouter:
         ws.bar_layer.invalidate()
         return True
 
+    def _follow_blocks(self, cart):
+        """The files brought back may hold code the blocks made before the event
+        world was, or after: the manifest follows it (moy_carts.follow_blocks)."""
+        if (cart.get("blocks") is None or cart.get("graduated")
+                or self.ws.run.project.read_only):
+            return
+        try:
+            self.store.call(lambda: moy_carts.follow_blocks(cart, cart.get("src") or ""))
+        except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
+            print("Moybyte manifest write failed:", _err_text(exc))
+
     def reload_files(self):
         """Re-adopt the open cart's files into the OPEN workspace and rebuild the
         active editor so the kid SEES them: after the journal rewrote a live
@@ -497,6 +509,7 @@ class HistoryRouter:
             return
         if not fresh:
             return
+        self._follow_blocks(fresh)
         ws.cart = fresh
         ws.run.project.config = dict(fresh.get("cfg", {}))
         ws.run.project.reset_config_history()  # #111 phase 4: fresh baseline post-walk

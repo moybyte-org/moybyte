@@ -35,16 +35,25 @@ push = 0
 push_x = 0
 push_y = 0
 
+# The kinds of thing it has
+for _k in ("moy", "coin", "flag", "critter", "spikes",
+           "door", "gate"):
+    world.kind(_k, solid="tile", rot="all",
+               groups=["_things"], bumps=None, way=None,
+               part=0, stood=False, push=0, on=None,
+               on_x=0, on_y=0)
+
 def _init():
+    load_scene()
     music(0)
 
 def _update(dt):
     open_doors()
-    for moy in actors("moy"):
+    for moy in world.each("moy"):
         update_moy(moy)
-    for coin in actors("coin"):
+    for coin in world.each("coin"):
         update_coin(coin)
-    for critter in actors("critter"):
+    for critter in world.each("critter"):
         update_critter(critter)
 
 def _draw():
@@ -68,9 +77,9 @@ def _draw():
     if won == 1:
         print("YOU WIN!", 65, 41, col("dark_blue"))
         print("YOU WIN!", 64, 40, col("yellow"))
-    for coin in actors("coin"):
+    for coin in world.each("coin"):
         draw_coin(coin)
-    for flag in actors("flag"):
+    for flag in world.each("flag"):
         draw_flag(flag)
 
 # Each moy's scripts
@@ -147,7 +156,7 @@ def sound(n):
 def restart():
     global x, y, vx, vy, air, want_jump, gate_open, level_x
     global level_y, level_w, face_x, face_y, push
-    for spikes in actors("spikes"):
+    for spikes in world.each("spikes"):
         if abs(spikes.x - x) < 8 and abs(spikes.y - y) <= 8:
             gate_open = 1
     level_w = cfg("screens" + str(level + 1), 0)
@@ -159,24 +168,24 @@ def restart():
         level_x = level % 6 * 160
         level_y = (level - level % 6) * 20
     level_w = min(level_w, 3) * 160
-    load_scene("level" + str(level + 1))
-    for moy in actors("moy"):
+    _scene("level" + str(level + 1))
+    for moy in world.each("moy"):
         x = moy.x
         y = moy.y
     for i in range(100000):
         if (y < level_y + 1
-                or not (_solid(x + 1, y + 1)
-                        or _solid(x + 6, y + 1)
-                        or _solid(x + 1, y + 7)
-                        or _solid(x + 6, y + 7))):
+                or not (world.solid(x + 1, y + 1)
+                        or world.solid(x + 6, y + 1)
+                        or world.solid(x + 1, y + 7)
+                        or world.solid(x + 6, y + 7))):
             break
         y -= 8
     y = max(level_y, y)
     if door_open == 1:
-        for door in actors("door"):
+        for door in world.each("door"):
             remove_actor(door)
     if gate_open == 1:
-        for gate in actors("gate"):
+        for gate in world.each("gate"):
             remove_actor(gate)
     vx = 0
     vy = 0
@@ -200,7 +209,7 @@ def open_doors():
     global heard, got_coin, door_open
     if heard == 1 and got_coin == 1:
         door_open = 1
-        for door in actors("door"):
+        for door in world.each("door"):
             remove_actor(door)
     heard = 0
     got_coin = 0
@@ -226,13 +235,13 @@ def body():
 
 def ride():
     global x, y
-    for moy in actors("moy"):
+    for moy in world.each("moy"):
         x += _ride(moy, "x")
         y += _ride(moy, "y")
 
 def find_coin():
     global got_coin
-    for coin in actors("coin"):
+    for coin in world.each("coin"):
         if abs(coin.x - x) < 8 and abs(coin.y - y) <= 8:
             got_coin = 1
 
@@ -249,12 +258,12 @@ def step_across():
     global x, new_x
     new_x = x + vx
     if (vx < 0
-            and (_solid(new_x + 1, y + 1)
-                 or _solid(new_x + 1, y + 7))):
+            and (world.solid(new_x + 1, y + 1)
+                 or world.solid(new_x + 1, y + 7))):
         new_x = x
     if (vx > 0
-            and (_solid(new_x + 6, y + 1)
-                 or _solid(new_x + 6, y + 7))):
+            and (world.solid(new_x + 6, y + 1)
+                 or world.solid(new_x + 6, y + 7))):
         new_x = x
     x = max(level_x, new_x)
     if x > level_x + level_w - 8:
@@ -294,15 +303,15 @@ def step_down():
     new_y = y + vy
     air += 1
     if (vy >= 0
-            and (_solid(x + 1, new_y + 8)
-                 or _solid(x + 6, new_y + 8))):
+            and (world.solid(x + 1, new_y + 8)
+                 or world.solid(x + 6, new_y + 8))):
         y = min(_top(x + 1, new_y + 8),
                 _top(x + 6, new_y + 8)) - 8
         vy = 0
         air = 0
     elif (vy < 0
-            and (_solid(x + 1, new_y + 1)
-                 or _solid(x + 6, new_y + 1))):
+            and (world.solid(x + 1, new_y + 1)
+                 or world.solid(x + 6, new_y + 1))):
         y = min(_top(x + 1, new_y + 1),
                 _top(x + 6, new_y + 1)) + 7
         vy = 0
@@ -316,13 +325,13 @@ def step_down():
         restart()
 
 def show_moy():
-    for moy in actors("moy"):
-        move_actor_to(moy, x, y)
-        _setrot(moy, "left-right")
+    for moy in world.each("moy"):
+        _goto(moy, x, y)
+        moy.rot = "left-right"
         if vx < 0:
-            _setdir(moy, 270)
+            moy.turn = 270
         if vx > 0:
-            _setdir(moy, 90)
+            moy.turn = 90
         if air > 2:
             moy.tile = 4
         elif vx != 0 or (gravity == 0 and vy != 0):
@@ -347,15 +356,14 @@ _BACK = {'right': 'left', 'left': 'right',
 def _move(a, way, n):
     # a goes its way, n half-pixels a
     # frame, and turns at what stops it
-    if a is None or way not in _WAYS:
+    if not a.live or way not in _WAYS:
         return
-    f = a.flags
-    w = f.get('_way')
+    w = a.way
     if w is None:
-        w = f['_way'] = way
-    m = f.get('_mv', 0) + n / 2
+        w = a.way = way
+    m = a.part + n / 2
     s = int(m)
-    f['_mv'] = m - s
+    a.part = m - s
     if s <= 0:
         return
     v = _WAYS[w]
@@ -370,14 +378,16 @@ def _move(a, way, n):
     t = a.tag
     if not turn and dx:
         e = x + 7 if dx > 0 else x
-        turn = _solid(e, y + 1, t) or _solid(e, y + 6, t)
+        turn = (world.solid(e, y + 1, t)
+                or world.solid(e, y + 6, t))
     elif not turn:
         e = y + 7 if dy > 0 else y
-        turn = _solid(x + 1, e, t) or _solid(x + 6, e, t)
-    if not turn and fget(_pic(a), 0):
+        turn = (world.solid(x + 1, e, t)
+                or world.solid(x + 6, e, t))
+    if not turn and a.solid:
         turn = _push(a, x, y, dx, dy)
     if turn:
-        f['_way'] = _BACK[w]
+        a.way = _BACK[w]
         return
     a.x = x
     a.y = y
@@ -389,8 +399,8 @@ def _push(a, x, y, dx, dy):
     turn = False
     t = a.tag
     lx = (a.x + 4) // W * W
-    for o in actors():
-        if o is a or '_on' not in o.flags:
+    for o in world.each('_things'):
+        if o == a or not o.stood:
             continue
         if not (x < o.x + 7 and o.x + 1 < x + 8
                 and y < o.y + 8 and o.y < y + 8):
@@ -410,124 +420,74 @@ def _push(a, x, y, dx, dy):
         e = q + k
         oy = o.y
         if (q < lx or q > lx + W - 8
-                or _solid(e, oy + 1, t)
-                or _solid(e, oy + 7, t)):
+                or world.solid(e, oy + 1, t)
+                or world.solid(e, oy + 7, t)):
             turn = True
             continue
         o.x = q
-        g = o.flags
-        m = g.get('_push', 0)
-        g['_push'] = m + p
+        o.push = o.push + p
     return turn
 
 def _stand(a):
     # keep the solid thing a stands on
-    if a is None:
-        return
-    f = a.flags
-    x = a.x
     y = a.y + 8
-    o = _thing_at(x + 1, y, a)
-    if o is None:
-        o = _thing_at(x + 6, y, a)
-    f['_on'] = o
+    o = world.solid(a.x + 1, y, a)
+    if o is None or o == 'wall':
+        o = world.solid(a.x + 6, y, a)
+        if o == 'wall':
+            o = None
+    a.stood = True
+    a.on = o
     if o is not None:
-        f['_onx'] = o.x
-        f['_ony'] = o.y
+        a.on_x = o.x
+        a.on_y = o.y
 
 def _ride(a, axis):
     # how far what a stands on moved
-    if a is None:
-        return 0
-    f = a.flags
-    o = f.get('_on')
+    o = a.on
+    if o is not None and not o.live:
+        o = None
     if axis == 'y':
         if o is None:
             return 0
-        return o.y - f['_ony']
-    d = f.get('_push', 0)
-    f['_push'] = 0
-    c = 0
-    if o is not None:
-        c = o.x - f['_onx']
-    if c:
-        k = 6 if c > 0 else 1
-        e = a.x + d + c + k
-        y = a.y
-        if not (_solid(e, y + 1, o) or _solid(e, y + 7, o)):
-            d = d + c
+        return o.y - a.on_y
+    d = a.push
+    a.push = 0
+    if o is None or o.x == a.on_x:
+        return d
+    c = o.x - a.on_x
+    e = a.x + d + c + (6 if c > 0 else 1)
+    y = a.y
+    if not (world.solid(e, y + 1, o)
+            or world.solid(e, y + 7, o)):
+        d = d + c
     return d
 
 def _bump(a, tag):
     # true as a starts touching a tag
-    if a is None:
-        return False
-    t = _near(a, tag)
-    d = a.flags.get('_bumps')
+    t = touching(a, tag) is not None
+    d = a.bumps
     if d is None:
-        d = a.flags['_bumps'] = {}
+        d = a.bumps = {}
     was = d.get(tag, False)
     d[tag] = t
     return t and not was
 
-def _near(a, tag):
-    # a touches a thing of tag: boxes
-    # overlap, or meet if one is solid
-    e = 1 if fget(_pic(a), 0) else 0
-    for o in actors(tag):
-        if o is a:
-            continue
-        g = e
-        if not g and fget(_pic(o), 0):
-            g = 1
-        if (a.x - g < o.x + 8 and o.x - g < a.x + 8
-                and a.y - g < o.y + 8
-                and o.y - g < a.y + 8):
-            return True
-    return False
-
-def _solid(x, y, skip=None):
-    # Ground at x, y, or a solid thing
-    tx = int(x) // 8
-    ty = int(y) // 8
-    if fget(mget(tx, ty), 0):
-        return True
-    a = _thing_at(x, y, skip)
-    return a is not None
-
 def _top(x, y):
     # the top of what is solid at x, y
-    tx = int(x) // 8
-    ty = int(y) // 8
-    if fget(mget(tx, ty), 0):
-        return ty * 8
-    a = _thing_at(x, y)
-    if a is None:
-        return 9999
-    return a.y
+    t = world.top(x, y)
+    return 9999 if t is None else t
 
-def _thing_at(x, y, skip=None):
-    # the solid thing at x, y (not skip)
-    for a in actors():
-        if a is skip or a.tag == skip:
-            continue
-        if (a.x <= x < a.x + 8 and a.y <= y < a.y + 8
-                and fget(_pic(a), 0)):
-            return a
-    return None
+def _goto(a, x, y):
+    a.x = int(x)
+    a.y = int(y)
 
-def _pic(a):
-    # the picture a's kind wears in the
-    # level, read once and kept
-    t = a.flags.get('_pic')
-    if t is None:
-        t = a.tile
-        for r in scene():
-            if r.tag == a.tag:
-                t = r.tile
-                break
-        a.flags['_pic'] = t
-    return t
+def _scene(name):
+    # the level of that name, if any
+    try:
+        load_scene(name)
+    except ValueError:
+        pass
 
 def _counter(v, s, x, y, how):
     # tile s and number v, or tile s
@@ -542,19 +502,3 @@ def _counter(v, s, x, y, how):
     white = col('white')
     print(v, x + 11, y + 2, shadow)
     print(v, x + 10, y + 1, white)
-
-def _setdir(a, d):
-    # point a: 90 right, 0 up
-    if a is not None:
-        a.flags['dir'] = d % 360
-
-def _setrot(a, s):
-    # how draw_scene turns a's picture
-    if a is None:
-        return
-    r = 'all'
-    if s == 'left-right':
-        r = 'leftright'
-    elif s == "don't rotate":
-        r = 'none'
-    a.flags['rot'] = r
