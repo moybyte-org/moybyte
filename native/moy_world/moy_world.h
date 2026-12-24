@@ -24,10 +24,8 @@
 // (moy_world_units). A time is counted in 60ths of a second, which a tick at
 // 60 takes one of and a tick at 30 two.
 //
-// THE MEMORY is made by moy_world_new and given back by moy_world_free, none
-// between: the fields the step walks (24 bytes an actor) in internal SRAM,
-// or in PSRAM where there is none to give; everything else in one PSRAM block.
-// moy_world_bytes says how much of each.
+// THE MEMORY is one block in PSRAM, made by moy_world_new and given back by
+// moy_world_free, none between. moy_world_bytes says how much.
 
 #ifndef MOY_WORLD_H
 #define MOY_WORLD_H
@@ -71,15 +69,11 @@ typedef struct {
     const char *s;                  // TEXT
 } moy_wval_t;
 
-// The next world's stepped fields in PSRAM too (the board check's A/B,
-// tests/glass/test_world2d.py).
-extern bool moy_world_hot_psram;
-
 // The world, or NULL with no memory for it or a cfg out of range.
 moy_world_t *moy_world_new(const moy_world_cfg_t *cfg);
 void moy_world_free(moy_world_t *w);
 int moy_world_cap(const moy_world_t *w);         // the actors it has room for
-void moy_world_bytes(const moy_world_t *w, uint32_t *internal, uint32_t *psram);
+uint32_t moy_world_bytes(const moy_world_t *w);
 // Why the last call that failed did, for the cart's error.
 const char *moy_world_error(const moy_world_t *w);
 

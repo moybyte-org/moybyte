@@ -75,7 +75,7 @@ typedef struct { uint16_t a, b; uint8_t event, arg, player; } event_t;
 struct moy_world {
     moy_world_cfg_t cfg;
     char err[128];
-    uint32_t bytes_in, bytes_ps;
+    uint32_t bytes;
     int cap, bits, gens;                    // slots, a handle's slot bits, its generations
     int rate, per;                          // ticks a second, 60ths a tick
     int top, live, nsolid;
@@ -87,7 +87,7 @@ struct moy_world {
     const uint8_t *cells, *tflags;
     int cw, ch;
 
-    // The fields the step walks: one internal block.
+    // The fields the step walks, at the front of the world's block.
     int32_t *x, *y, *vx, *vy;
     uint16_t *life, *rides;                 // 60ths left; the solid it stands on
     int8_t *rx, *ry;
@@ -168,15 +168,13 @@ static bool any(const kinds_t *s) {
 
 // -- the context -------------------------------------------------------------
 
-bool moy_world_hot_psram;
-
 moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
     if (c == NULL || c->actors < 1 || c->actors > MOY_WORLD_ACTORS_MAX || c->events < 1
         || c->events > MOY_WORLD_EVENTS_MAX || c->solid < 0 || c->solid > 7) {
         return NULL;
     }
-    size_t n = (size_t)c->actors, pairs = n * 2u, at = sizeof(moy_world_t);
-    size_t cold = at, timers = cold + n * sizeof(cold_t), queue, pair, small, all;
+    size_t n = (size_t)c->actors, pairs = n * 2u, hot = sizeof(moy_world_t);
+    size_t cold = hot + n * (4u * sizeof(int32_t) + 2u * sizeof(uint16_t) + 4u), timers = cold + n * sizeof(cold_t), queue, pair, small, all;
     queue = timers + n * sizeof(timer_t_);
     pair = queue + (size_t)c->events * sizeof(event_t);
     pair = (pair + 3u) & ~(size_t)3u;
@@ -187,17 +185,7 @@ moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
         return NULL;
     }
     moy_world_t *w = (moy_world_t *)b;
-    size_t hot = n * (4u * sizeof(int32_t) + 2u * sizeof(uint16_t) + 4u);
-    uint8_t *h = moy_world_hot_psram ? NULL : moy_kalloc(hot, MOY_LIFE_RUN, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
-    w->bytes_in = h != NULL ? (uint32_t)hot : 0u;
-    w->bytes_ps = (uint32_t)(h != NULL ? all : all + hot);
-    if (h == NULL) {
-        h = moy_kalloc(hot, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
-    }
-    if (h == NULL) {
-        moy_kfree(b);
-        return NULL;
-    }
+    w->bytes = (uint32_t)all;
     w->cfg = *c;
     w->cap = c->actors;
     w->bits = 2;                            // with it no handle is 0, 1 or 3
@@ -207,7 +195,7 @@ moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
     w->gens = 1 << (MOY_WORLD_ID_BITS - w->bits);
     w->rate = SECOND;
     w->per = 1;
-    w->x = (int32_t *)h;
+    w->x = (int32_t *)(b + hot);
     w->y = w->x + n;
     w->vx = w->y + n;
     w->vy = w->vx + n;
@@ -235,15 +223,11 @@ moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
 }
 
 void moy_world_free(moy_world_t *w) {
-    if (w != NULL) {
-        moy_kfree(w->x);
-        moy_kfree(w);
-    }
+    moy_kfree(w);
 }
 
-void moy_world_bytes(const moy_world_t *w, uint32_t *internal, uint32_t *psram) {
-    *internal = w->bytes_in;
-    *psram = w->bytes_ps;
+uint32_t moy_world_bytes(const moy_world_t *w) {
+    return w->bytes;
 }
 
 // -- names -------------------------------------------------------------------

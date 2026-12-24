@@ -678,29 +678,20 @@ static mp_obj_t mw_digest(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mw_digest_obj, mw_digest);
 
-// stats(world): (ticks, handlers called, unheard, dropped, live, top,
-// internal bytes, PSRAM bytes).
+// stats(world): (ticks, handlers called, unheard, dropped, live, top, bytes).
 static mp_obj_t mw_stats(mp_obj_t self) {
     const world_obj_t *o = MP_OBJ_TO_PTR(self);
     moy_world_stats_t s;
-    uint32_t in, ps;
     moy_world_stats(o->w, &s);
-    moy_world_bytes(o->w, &in, &ps);
-    mp_obj_t t[8] = {
+    mp_obj_t t[7] = {
         mp_obj_new_int_from_uint(s.ticks), mp_obj_new_int_from_uint(s.delivered),
         mp_obj_new_int_from_uint(s.unheard), mp_obj_new_int_from_uint(s.dropped),
         MP_OBJ_NEW_SMALL_INT(s.live), MP_OBJ_NEW_SMALL_INT(moy_world_top(o->w)),
-        mp_obj_new_int_from_uint(in), mp_obj_new_int_from_uint(ps),
+        mp_obj_new_int_from_uint(moy_world_bytes(o->w)),
     };
-    return mp_obj_new_tuple(8, t);
+    return mp_obj_new_tuple(7, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mw_stats_obj, mw_stats);
-
-static mp_obj_t mw_hot_psram(mp_obj_t on) {
-    moy_world_hot_psram = mp_obj_is_true(on);
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mw_hot_psram_obj, mw_hot_psram);
 
 static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_world) },
@@ -738,7 +729,6 @@ static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_rows), MP_ROM_PTR(&mw_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_box), MP_ROM_PTR(&mw_box_obj) },
     { MP_ROM_QSTR(MP_QSTR_digest), MP_ROM_PTR(&mw_digest_obj) },
-    { MP_ROM_QSTR(MP_QSTR_hot_psram), MP_ROM_PTR(&mw_hot_psram_obj) },
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&mw_stats_obj) },
 };
 static MP_DEFINE_CONST_DICT(globals, globals_table);

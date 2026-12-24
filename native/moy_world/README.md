@@ -57,9 +57,10 @@ core with no VM at all.
 ## What it costs
 
 Nothing until a cart that requires the extension runs. `moy_world_new` then
-makes two blocks for the run, which `moy_world_free` gives back at its end:
-the fields the step walks, 24 bytes an actor, in internal SRAM (PSRAM where
-there is none to give), and everything else in PSRAM. A run's own
+makes one block in PSRAM for the run, which `moy_world_free` gives back at its
+end. The fields the step walks are arrays at its front, and stay in PSRAM:
+measured on an S3 and a P4, internal SRAM buys too little of a full world's
+tick for their 6 KB. A run's own
 fields are lists on its VM's heap, made as the kinds are, and a Lua run has a
 small block of its own beside them in PSRAM. Nothing is allocated
 in play: not by the step, a spawn, a loop over actors or a handler's call.

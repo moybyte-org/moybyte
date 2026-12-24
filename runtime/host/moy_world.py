@@ -28,7 +28,7 @@ _WP = ctypes.POINTER(_Walk)
 _SIGS = (
     ("moy_world_new", [ctypes.POINTER(_Cfg)], _P),
     ("moy_world_free", [_P], None),
-    ("moy_world_bytes", [_P, _UP, _UP], None),
+    ("moy_world_bytes", [_P], _U),
     ("moy_world_error", [_P], _S),
     ("moy_world_kind", [_P, _S], _I),
     ("moy_world_kind_set", [_P, _I, _S, _V], _I),
@@ -495,7 +495,6 @@ def digest(o):
 
 def stats(o):
     d = _lib()
-    s, a, b = _Stats(), _U(), _U()
+    s = _Stats()
     d.moy_world_stats(o.w, s)
-    d.moy_world_bytes(o.w, a, b)
-    return (s.ticks, s.delivered, s.unheard, s.dropped, s.live, d.moy_world_top(o.w), a.value, b.value)
+    return (s.ticks, s.delivered, s.unheard, s.dropped, s.live, d.moy_world_top(o.w), d.moy_world_bytes(o.w))
