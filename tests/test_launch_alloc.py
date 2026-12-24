@@ -204,9 +204,10 @@ def launched(tmp_path_factory, once):
 # (moycore.sheet_read), and its main.mpy's code, which the loader reads from
 # the file a buffer at a time, because this model's store has no code area
 # (code_area.run's fallback; test_code_area holds the area's path, its
-# signature's heap among it).
+# signature's heap among it). Star Catcher's has the 2D event world too: its
+# WorldRun and names, and about 1 KiB for each kind the cart declares.
 CEILING = {"Brick Siege Lua": 6 << 10, "Mesh Probe": 13 << 9, "Frame Probe": 9 << 9,
-           "Star Catcher Mpy": 10 << 10}
+           "Star Catcher Mpy": 16 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))

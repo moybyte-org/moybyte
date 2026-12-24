@@ -23,6 +23,9 @@ from moy_image import Image
 
 KEYS = ("actors", "events", "solid", "view", "bounds")
 _BOX_INK = 8                    # the overlay's boxes and labels
+# One draw's scratch, no run's own: a batch's rows and one actor's place.
+_ROWS = array("h", bytearray(2 * 4 * 257))
+_AT = array("i", (0, 0, 0, 0, 0))
 
 
 def _number(d, key, lo, hi, first):
@@ -105,8 +108,6 @@ class WorldRun:
         self._lines = None          # each handler's line, for it
         self._dropped = 0
         self._boxes = False
-        self._q = array("h", bytearray(2 * 4 * 257))    # the draw's rows, a batch
-        self._b = array("i", (0, 0, 0, 0, 0))
         self._turned = Image(1, 1, bytearray(1), -1)
 
     # -- the cart's names
@@ -227,7 +228,7 @@ class WorldRun:
     def draw_scene(self):
         cv = self.pl.run.canvas
         sheet = self.pl.run.project.sheet
-        q = self._q
+        q = _ROWS
         if sheet is not None:
             scale = _mw.rows(q, True)
             while scale:
@@ -237,7 +238,7 @@ class WorldRun:
                     self._look(cv, sheet)
                 scale = _mw.rows(q, False)
         if self._boxes:
-            b = self._b
+            b = _AT
             for s in range(_mw.stats(self.w)[5]):
                 label = _mw.box(s, b)
                 if label:
@@ -246,7 +247,7 @@ class WorldRun:
 
     def _look(self, cv, sheet):
         """What is no run of tiles: a turned picture or a speech."""
-        b = self._b
+        b = _AT
         im = self._turned
         say = _mw.look(b, sheet.pix, im.pix)
         if type(say) is int:
