@@ -184,6 +184,9 @@ CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
 # it), above the flush feeder's.
 CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
 
+# NVS keeps its page cache and key lists in PSRAM.
+CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
+
 # NimBLE's own memory (its packet buffers and the pools its start allocates,
 # 14 KB while Bluetooth is on) comes from PSRAM: the host task copies each
 # packet in and out of the controller, whose memory stays internal.
