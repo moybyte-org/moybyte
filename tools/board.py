@@ -1247,7 +1247,13 @@ def wait_for_zero(name, dirs, port, timeout=WAIT_S, b=None):
     end = time.time() + timeout
     seen = []
     own = b is None
-    b = P4Board(port, board_dir=dirs[name]) if own else b
+    while b is None:
+        try:
+            b = P4Board(port, board_dir=dirs[name])
+        except OSError:                 # the C3's USB may leave with its reset, and take
+            if time.time() > end:       # seconds to come back
+                raise
+            time.sleep(0.2)
     try:
         while time.time() < end:
             for line in b.drain(0.5):
