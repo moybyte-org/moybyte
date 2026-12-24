@@ -448,12 +448,15 @@ class AddonStep:
         addon = self._addon_wanted() and self.short() is None
         if not addon and not self._behind():
             return False                # the add-on has no room, the carts nothing to do
-        return self._begin(addon, _ci.page_want())
+        url = self.index() if callable(self.index) else self.index
+        return self._begin(addon, _ci.page_want(), url)
 
-    def fetch(self, manifest, extra=0):
+    def fetch(self, manifest, extra, index):
         """An update's own (runtime/system/update_ui.py, before its image
         downloads): the add-on of the page the manifest's image names
-        (`page_named`), installed beside the one this image serves. That one
+        (`page_named`), from that image's own release `index`
+        (moy_ota.OtaUpdater.offer_index), installed beside the one this image
+        serves. That one
         stays until the new image confirms itself and its `tidy` takes it
         off, so an image the bootloader rolls back still finds its own. The
         room is checked for the add-on and `extra`, the bytes the image takes
@@ -471,10 +474,9 @@ class AddonStep:
             return False
         if PREFIX + want[:12] + ".moy" in self._addons(self.inst.root()):
             return False
-        return self._begin(True, want, extra)
+        return self._begin(True, want, index, extra)
 
-    def _begin(self, addon, want, extra=None):
-        url = self.index() if callable(self.index) else self.index
+    def _begin(self, addon, want, url, extra=None):
         if not url:
             self.error = "no update address"
             self._ended = _now()

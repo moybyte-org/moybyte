@@ -216,7 +216,7 @@ class UpdateUI:
 
     def _start_download(self):
         """The download phase: first the browser console add-on the new image
-        names, installed beside this image's from the release's index
+        names, installed beside this image's from the offered release's index
         (runtime/carts/web_addon.py's `fetch`, the room for it and the image
         checked together), then the image (`_begin_image`). An add-on that
         fails fails the update."""
@@ -227,7 +227,7 @@ class UpdateUI:
         self._upd_phase = "downloading"
         addon = getattr(self.ws, "addon", None)
         m = self._online_manifest
-        if addon is not None and addon.fetch(m, u.store_bytes(m)):
+        if addon is not None and addon.fetch(m, u.store_bytes(m), u.offer_index()):
             self._addon = addon
             return
         if addon is not None and addon.error:

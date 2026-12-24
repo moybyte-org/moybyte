@@ -10,6 +10,7 @@ recording no removal; a Zero's step brings the one that fits by itself; the
 pack never crosses the sync wire, never goes into a backup and is never
 read as a cart's text."""
 
+import json
 import os
 import shutil
 import sys
@@ -690,6 +691,9 @@ class _Updater:
     def store_bytes(self, _manifest):
         return self.staged
 
+    def offer_index(self):
+        return BASE + "carts-tdeck.json"
+
     def begin_download(self, _manifest):
         self.began = sorted(os.listdir(self.root))
 
@@ -794,3 +798,64 @@ def test_an_add_on_that_fails_fails_the_update(tmp_path, monkeypatch, board):
     ws, pages, root = _offer(tmp_path / "c", monkeypatch)
     moy_carts.note_removed(root, _folder(pages[1]))
     assert _download(ws) == "confirm" and ws.updater.began == [_folder(pages[0])]
+
+
+@pytest.mark.parametrize("running, chosen", [
+    ("stable", "unstable"), ("unstable", "stable"),
+    ("stable", "stable"), ("unstable", "unstable")])
+def test_an_update_s_add_on_comes_from_the_channel_that_offers_it(
+        tmp_path, monkeypatch, board, running, chosen):
+    """The two channels as they are published, each its manifest and its own
+    index in its own folder, neither index listing the other's pages. The
+    console's own updater reads the manifest of the channel the owner chose
+    and the update screen downloads: the offered image's add-on is found
+    whichever channel the running image was built for, with no restart
+    between the choice and the update."""
+    from runtime import host_app
+    sys.path.insert(0, str(ROOT / "device"))
+    try:
+        import moy_ota
+    finally:
+        sys.path.pop(0)
+    monkeypatch.setattr(moy_ota, "BOARD", "tdeck")
+    monkeypatch.setattr(moy_ota, "FIRMWARE_CHANNEL", running)
+    monkeypatch.setattr(moy_ota, "FIRMWARE_DEV", False)
+    routes, pages = {}, {}
+    for ch in ("stable", "unstable"):
+        at = tmp_path / ch
+        at.mkdir()
+        tag = ch[0].encode()
+        pages[ch], got = _release(at, tag + b"1", tag + b"2")
+        base = moy_ota.default_manifest_url(ch).rsplit("/", 1)[0] + "/"
+        for url, data in got.items():
+            routes[base + url[len(BASE):]] = data
+        routes[moy_ota.default_manifest_url(ch)] = json.dumps({
+            "board": "tdeck", "channel": ch, "version": 1 << 30, "size": 9,
+            "url": base + "firmware.bin",
+            "cart": web_pack.CART_NAME % pages[ch][1][1]}).encode()
+    monkeypatch.setattr(moy_ota.moy_net, "ota_check",
+                        lambda url, _board, _signed: (0, routes[url].decode()), raising=False)
+
+    root = str(tmp_path / "carts")
+    os.makedirs(root)
+    _names(pages[running][0][1], monkeypatch)       # the running image's page, no add-on yet
+    nb.page_at(root)
+
+    class Updater(moy_ota.OtaUpdater):
+        poll_online = staticmethod(lambda: True)
+        store_bytes = staticmethod(lambda _m: 0)
+        begin_download = _Updater.begin_download
+        download_step = _Updater.download_step
+        download_finish = _Updater.download_finish
+        download_cancel = cancel = _Updater.cancel
+
+    ws = host_app.build_workstation(str(tmp_path / "ws"))
+    ws.updater = up = Updater(lambda fn: fn(), update_dir=str(tmp_path / "update"))
+    up.root, up.began = root, None
+    ws.addon = web_addon.AddonStep(Inst(root, MemNet(routes)), up.own_index, absent=True)
+    ws.system.set("ota_channel", chosen)
+    ui = ws.update_ui
+    ui._online_manifest = up.check_online(ws.toggles.ota_channel())
+    assert ui._online_manifest["channel"] == chosen
+    assert _download(ws) == "confirm", ui._upd_msg
+    assert up.began == [_folder(pages[chosen][1])], "the offered image's add-on, before the image"
