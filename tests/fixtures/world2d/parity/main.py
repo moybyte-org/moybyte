@@ -59,7 +59,7 @@ def _update(dt):
         world.pause(False)
     mset(die(20), die(14), die(2) - 1)
     hit = world.cast(0, die(120), 160, 0)
-    if hit:
+    if hit and hit != "wall":
         world.turn(hit, 30)
 
 @on("hero", "touch", "coin")
@@ -98,9 +98,19 @@ def jump(self, player):
         self.name = "jumper"
     stage.seen += player + 1
 
+@on("coin", "untouch", "hero")
+def left(self, hero):
+    remove_actor(self)
+    hero.size = self.size + 50
+    hero.say = "at " + str(int(self.x))
+
 @on("hero", "land")
 def down(self):
     self.hp += 1
+    self.rot = "all" if self.hp % 2 == 1 else "left-right"
+    world.turn(self, 22.5)
+    if world.solid(self.x, self.y + 14, self) == "wall":
+        self.hp += world.top(self.x, self.y + 14) % 5
     send("down")
 
 @on("things", "bump")

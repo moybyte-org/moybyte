@@ -360,7 +360,7 @@ def test_a_lua_actor_is_a_value_no_cart_can_forge(tmp_path):
     assert all("actor expected" in g for g in got[5:8]), got
     assert got[8:12] == ["ok", "ok", "<a 0>nilnil", "out"]
     assert got[12:14] == ["<a 0>", "<removed actor>false"]
-    assert got[14] == "reading .hp: this actor was removed"
+    assert got[14] == "ok"                      # it reads as it was for its tick
     assert "\"b\"" in got[15] and "tuoch" in got[16] and "function expected" in got[17]
 
 
@@ -609,3 +609,138 @@ def test_land_bump_untouch_and_receive_are_edges(tmp_path):
     at = dict((e[0], e[1]) for e in log)
     assert 10 < at["land"] < 20 and at["shaken"] == at["right"] + 1
     assert [e for e in log if e[0] == "heard"] == [("heard", 71, False), ("heard", 71, True)]
+
+
+# Twelve things a frame, together every whole degree in every style, size and
+# flip, some of them speaking: in classic verbs, in the world's and in Lua's.
+LOOKS_ART = '''
+def _art():
+    for n in range(2):
+        for y in range(8):
+            for x in range(8):
+                sset(n * 8 + x, y, (x * 3 + y * 5 + n) % 60 if x + y > 2 else 0)
+'''
+LOOKS_CLASSIC = LOOKS_ART + '''
+def _init():
+    global t
+    t = 0
+    _art()
+    for i in range(12):
+        add_actor("a", i % 2, 20 + i % 4 * 70, 20 + i // 4 * 60)
+
+def _update(dt):
+    global t
+    for i, a in enumerate(actors("a")):
+        k = t * 12 + i
+        a.flip = k // 7 % 4
+        if t % 16:
+            a.flags["dir"] = (k + k // 360 * 97) % 360
+            a.flags["rot"] = ("all", "leftright", "none")[(k // 360 + i) % 3]
+        a.flags["size"] = 50 + k * 37 % 350
+        a.flags["say"] = "Hello, everyone"[:k % 16] if k % 5 == 0 else ""
+    t += 1
+
+def _draw():
+    cls(3)
+    draw_scene()
+'''
+LOOKS_WORLD = LOOKS_ART + '''
+world.kind("a")
+
+def _init():
+    stage.t = 0
+    _art()
+    for i in range(12):
+        spawn("a", 20 + i % 4 * 70, 20 + i // 4 * 60, tile=i % 2)
+
+def _update(dt):
+    t = stage.t
+    for i, a in enumerate(world.each("a")):
+        k = t * 12 + i
+        a.flip = k // 7 % 4
+        if t % 16:
+            a.turn = k + k // 360 * 97
+            a.rot = ("all", "left-right", "none")[(k // 360 + i) % 3]
+        a.size = 50 + k * 37 % 350
+        a.say = "Hello, everyone"[:k % 16] if k % 5 == 0 else None
+    stage.t += 1
+
+def _draw():
+    cls(3)
+    draw_scene()
+'''
+LOOKS_LUA = '''
+world.kind("a", {})
+
+function _init()
+  stage.t = 0
+  for n = 0, 1 do for y = 0, 7 do for x = 0, 7 do
+    sset(n * 8 + x, y, x + y > 2 and (x * 3 + y * 5 + n) % 60 or 0)
+  end end end
+  for i = 0, 11 do spawn("a", 20 + i % 4 * 70, 20 + i // 4 * 60, {tile=i % 2}) end
+end
+
+function _update(dt)
+  local t, i = stage.t, 0
+  for a in world.each("a") do
+    local k = t * 12 + i
+    a.flip = k // 7 % 4
+    if t % 16 ~= 0 then
+      a.turn = k + k // 360 * 97
+      a.rot = ({"all", "left-right", "none"})[(k // 360 + i) % 3 + 1]
+    end
+    a.size = 50 + k * 37 % 350
+    a.say = k % 5 == 0 and ("Hello, everyone"):sub(1, k % 16) or nil
+    i = i + 1
+  end
+  stage.t = t + 1
+end
+
+function _draw()
+  cls(3)
+  draw_scene()
+end
+'''
+
+
+def _shots(ws, frames):
+    drv = make_drv(ws)
+    out = []
+    for _ in range(frames):
+        drv.frame(1 / 30)
+        out.append(bytes(ws.run.canvas._buf[:320 * 2 * 190]))   # over the console's toast
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return out
+
+
+def test_size_rot_and_say_are_drawn_as_the_classic_actors_are(tmp_path):
+    want = _shots(build_ws_with_cart(tmp_path / "classic", LOOKS_CLASSIC, type="game"), 95)
+    assert len(set(want)) > 85
+    got = _shots(world_ws(tmp_path / "world", LOOKS_WORLD)[0], 95)
+    lua = _shots(lua_ws(tmp_path / "lua", LOOKS_LUA)[0], 95)
+    assert lua == got
+    # A turned picture's edge may round the other way at a few degrees: the
+    # world turns by whole numbers, the classic by floats.
+    off = [sum(a != b for a, b in zip(memoryview(w).cast("H"), memoryview(g).cast("H"))) for w, g in zip(want, got)]
+    assert max(off) < 40 and sum(o == 0 for o in off) > 40, off
+
+
+def test_a_removed_actor_reads_as_it_was_for_its_tick(tmp_path):
+    src = '''
+world.kind("a", hp=3)
+def _init():
+    stage.a = spawn("a", 40, 50, say="hi", size=250.5)
+    stage.seen = []
+def _update(dt):
+    a = stage.a
+    if a.live:
+        remove_actor(a)
+        stage.seen.append((a.x, a.hp, a.say, a.size, a.rot, a.solid, a.live))
+    else:
+        a.x
+'''
+    ws, drv = world_ws(tmp_path, src)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ws.run.player.ns["stage"].seen == [(40, 3, "hi", 250.5, "none", False, False)]
+    assert "this actor was removed" in ws.run.player.cart_error

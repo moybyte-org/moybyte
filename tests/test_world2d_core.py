@@ -71,11 +71,11 @@ class Game:
         self.stage, self.rate, self.fns, self.heard = Stage(), rate, [], []
         self.w = mw.open(kw.get("actors", 256), kw.get("events", 256), 0, side, kw.get("bounds"),
                          160, 120, self.stage)
-        flags = bytearray(512)
-        flags[0] = 1
+        self.flags = bytearray(512)
+        self.flags[0] = 1
         if rows:
             cells = bytearray(b"".join(bytes(ch == "#" for ch in r) for r in rows))
-            mw.level(cells, len(rows[0]), len(rows), flags)
+            mw.level(cells, len(rows[0]), len(rows), self.flags)
 
     def on(self, who, event, filter=None, fn=None):
         mw.on(who, event, filter)
@@ -250,11 +250,13 @@ def test_a_removed_actor_is_gone_at_once_and_its_handle_never_returns():
     a = mw.spawn("a", 5, 5)
     mw.remove(a)
     assert (mw.count("a"), list(mw.each("a")), a.live) == (0, [], False)
-    with pytest.raises(ValueError, match="this actor was removed"):
-        a.hp
     a.x = 9                                     # a write is nothing
     mw.move(a, 1, 1)
     mw.remove(a)
+    assert (a.x, a.hp, a.tag) == (5, 3, "a")    # it reads as it was in this tick
+    g.run()
+    with pytest.raises(ValueError, match="this actor was removed"):
+        a.hp
     old = [a]
     for _ in range(6):
         g.run()
@@ -368,8 +370,49 @@ def test_forward_turn_face_and_cast():
     mw.face(a, b)
     assert a.turn == 180
     assert mw.cast(14, 30, 0, 100) == b and mw.cast(14, 30, 0, 10) is None
-    assert mw.cast(26, 4, 0, 60) is None
+    assert mw.cast(26, 4, 0, 60) == "wall" and mw.cast(26, 4, 0, 4) is None
+    mw.turn(a, 22.5)
+    assert a.turn == 202.5
+    a.turn = -0.5
+    assert a.turn == 359.5
     del g
+
+
+def test_what_is_solid_at_a_point_and_its_top():
+    """A wall and a solid actor alike, each by its own name; an actor or a
+    kind may be left out; a kind may be solid as its tile is, a level at a
+    time."""
+    g = Game(["....", "....", "...#"])
+    g.flags[17] = 1
+    mw.kind("box", solid=True, h=6)
+    mw.kind("door", solid="tile")
+    box = mw.spawn("box", 2, 9.5)
+    assert mw.solid(2, 9.5) is box and mw.solid(10, 10) is None and mw.solid(26, 20) == "wall"
+    assert mw.solid(3, 10, box) is None and mw.solid(3, 10, "box") is None and mw.solid(3, 10, "door") is box
+    assert (mw.top(3, 12), mw.top(26, 23), mw.top(3, 20), mw.top(-1, -1)) == (9.5, 16, None, None)
+    with pytest.raises(ValueError, match="no kind is named"):
+        mw.solid(0, 0, "bat")
+    for tile, solid in ((17, True), (3, False)):
+        mw.reset()
+        door, tree = mw.place("door", 8, 0, tile, 0), mw.place("tree", 40, 0, tile, 0)
+        assert door.solid is tree.solid is solid and mw.solid(9, 1) is (door if solid else None)
+    mw.reset()
+    assert mw.spawn("door", 8, 0, tile=17).solid is True
+    del g
+
+
+def test_a_level_loaded_over_a_full_one_fits():
+    """The actors a reset takes out read as they were until their room is
+    asked for."""
+    Game(actors=3)
+    mw.kind("a")
+    was = [mw.spawn("a", i, 0) for i in range(3)]
+    mw.reset()
+    a = mw.spawn("a", 9, 0)
+    assert a.live and not any(o.live for o in was)
+    mw.spawn("a", 9, 0), mw.spawn("a", 9, 0)
+    with pytest.raises(ValueError, match="at most 3"):
+        mw.spawn("a", 9, 0)
 
 
 def test_a_row_of_a_scene_with_no_kind_is_an_area_drawing_its_tile():

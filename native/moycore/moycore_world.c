@@ -34,11 +34,13 @@ struct moycore_world {
     loop_t loops[LOOPS];
     moy_world_call_t call;
     int16_t rows[ROWS * 4];
+    uint8_t *turned;            // a turned picture's pixels, made when one is drawn
+    int room;
 };
 
 // The run's tables. R_OWN by kind + 1: {field -> its column}; R_FIRST by kind
 // + 1: {column -> what it starts as}; R_COL by column: {slot + 1 -> value}.
-enum { R_FNS = 1, R_STAGE, R_OWN, R_FIRST, R_COL, R_SCENE };
+enum { R_FNS = 1, R_STAGE, R_OWN, R_FIRST, R_COL, R_SCENE, R_ROWS };
 
 static moycore_world_t *self_of(lua_State *L) {
     return lua_touserdata(L, lua_upvalueindex(1));
@@ -145,12 +147,14 @@ static int l_index(lua_State *L) {
     const char *key = text(L, 2);
     int s = moy_world_slot(t->w, a), f = moy_world_field(key);
     moy_wval_t v;
-    if (s < 0) {
-        if (f != MOY_WF_LIVE) {
-            return luaL_error(L, "reading .%s: this actor was removed", key);
-        }
+    if (s < 0 && f == MOY_WF_LIVE) {
         lua_pushboolean(L, 0);
-    } else if (f >= 0) {
+        return 1;
+    }
+    if (s < 0 && (s = moy_world_ghost(t->w, a)) < 0) {
+        return luaL_error(L, "reading .%s: this actor was removed", key);
+    }
+    if (f >= 0) {
         moy_world_get(t->w, s, f, &v);
         push_value(L, &v);
     } else {
@@ -337,7 +341,7 @@ static int l_forward(lua_State *L) {
 }
 
 static int l_turn(lua_State *L) {
-    moy_world_turn(self_of(L)->w, arg_actor(L, 1), units(L, 2) / MOY_WORLD_ONE);
+    moy_world_turn(self_of(L)->w, arg_actor(L, 1), units(L, 2));
     return 0;
 }
 
@@ -376,7 +380,34 @@ static int l_nearest(lua_State *L) {
 }
 
 static int l_cast(lua_State *L) {
-    return push_actor(L, moy_world_cast(self_of(L)->w, units(L, 1), units(L, 2), units(L, 3), units(L, 4)));
+    bool walled;
+    moy_actor_t got = moy_world_cast(self_of(L)->w, units(L, 1), units(L, 2), units(L, 3), units(L, 4), &walled);
+    return walled ? (lua_pushliteral(L, "wall"), 1) : push_actor(L, got);
+}
+
+// solid(x, y [, skip]): the solid actor at a point, "wall", or nil; `skip` an
+// actor or a kind that does not count.
+static int l_solid(lua_State *L) {
+    moycore_world_t *t = self_of(L);
+    bool one = is_actor(L, 3);
+    moy_actor_t who;
+    int got = moy_world_solid(t->w, units(L, 1), units(L, 2), one ? arg_actor(L, 3) : 0u,
+                              one || lua_isnoneornil(L, 3) ? NULL : text(L, 3), &who);
+    if (got < 0) {
+        return refuse(L, t);
+    }
+    return got > 0 && who == 0u ? (lua_pushliteral(L, "wall"), 1) : push_actor(L, who);
+}
+
+// top(x, y): the y of the top edge of what is solid there, or nil.
+static int l_top(lua_State *L) {
+    int32_t top;
+    if (!moy_world_roof(self_of(L)->w, units(L, 1), units(L, 2), &top)) {
+        lua_pushnil(L);
+    } else {
+        lua_pushnumber(L, (lua_Number)top / MOY_WORLD_ONE);
+    }
+    return 1;
 }
 
 static int l_on_floor(lua_State *L) {
@@ -504,16 +535,23 @@ static int32_t whole(lua_State *L, int row, const char *key) {
     return v > -32768 && v < 32768 ? (int32_t)v : 0;
 }
 
-// load_scene(name): the world reset and the scene's rows spawned by kind.
+// load_scene([name]): the world reset and the scene's rows spawned by kind;
+// with no name the scene the run stands at, its first until it loads another.
 static int l_load_scene(lua_State *L) {
     moycore_world_t *t = self_of(L);
-    const char *name = text(L, 1);
-    if (moycore_scene_rows(name, strlen(name), NULL, 0) < 0) {
-        return luaL_error(L, "load_scene: no scene is named \"%s\"", name);
+    lua_settop(L, 1);
+    if (lua_isnil(L, 1)) {
+        table(L, t, R_ROWS);
+        lua_call(L, 0, 1);
+    } else {
+        const char *name = text(L, 1);
+        if (moycore_scene_rows(name, strlen(name), NULL, 0) < 0) {
+            return luaL_error(L, "load_scene: no scene is named \"%s\"", name);
+        }
+        table(L, t, R_SCENE);
+        lua_pushvalue(L, 1);
+        lua_call(L, 1, 1);
     }
-    table(L, t, R_SCENE);
-    lua_pushvalue(L, 1);
-    lua_call(L, 1, 1);
     int rows = lua_gettop(L), row = rows + 1;
     moy_world_reset(t->w);
     for (int i = 1; lua_rawgeti(L, rows, i) == LUA_TTABLE; i++) {
@@ -531,6 +569,8 @@ static int l_load_scene(lua_State *L) {
                 if (f == MOY_WF_HIDDEN) {
                     moy_wval_t v = { .t = MOY_WV_BOOL, .i = lua_toboolean(L, key + 1) };
                     moy_world_set(t->w, s, f, &v);
+                } else if (f == MOY_WF_SIZE || f == MOY_WF_ROT || f == MOY_WF_SAY) {
+                    set(L, t, s, key, key + 1);
                 } else if (f < 0) {
                     table(L, t, R_OWN);
                     bool own = lua_rawgeti(L, -1, k + 1) == LUA_TTABLE;
@@ -551,6 +591,35 @@ static int l_load_scene(lua_State *L) {
     return 0;
 }
 
+// What the core gives as no run of tiles: a turned picture or a speech.
+static void look(moycore_world_t *t, const moy_console *con, moy_world_draw_t *at) {
+    moy_world_look_t k;
+    int w, h, more;
+    moy_world_look(t->w, at, &k);
+    if (k.say != NULL) {
+        size_t n = strlen(k.say);
+        int wide = 4;
+        for (const char *s = k.say; *s != 0; s++) {
+            wide += ((uint8_t)*s & 0xc0u) == 0x80u ? 0 : 8;
+        }
+        moy_rect(con->canvas, k.x, k.y, wide, 10, 7);
+        moy_rectb(con->canvas, k.x, k.y, wide, 10, 0);
+        moy_print(con->canvas, (const uint8_t *)k.say, n, k.x + 2, k.y + 1, 0);
+        return;
+    }
+    while ((more = moy_world_turned(&k, con->sheet->pix, t->turned, t->room, &w, &h)) > 0) {
+        moy_kfree(t->turned);
+        t->turned = moy_kalloc((size_t)more, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+        t->room = t->turned != NULL ? more : 0;
+        if (t->turned == NULL) {
+            return;
+        }
+    }
+    const moy_bitmap b = { t->turned, w, h };
+    moy_bitmap_sspr(con->canvas, &b, 0, 0, w, h, k.x - w * k.scale / 2, k.y - h * k.scale / 2,
+                    w * k.scale, h * k.scale, -1, 0);
+}
+
 static int l_draw_scene(lua_State *L) {
     moycore_world_t *t = self_of(L);
     const moy_console *con = &moycore_run_cur->con;
@@ -559,7 +628,10 @@ static int l_draw_scene(lua_State *L) {
     if (con->canvas == NULL) {
         return 0;
     }
-    while (con->sheet != NULL && (n = moy_world_draw(t->w, &at, t->rows, ROWS, &scale)) > 0) {
+    while (con->sheet != NULL && (n = moy_world_draw(t->w, &at, t->rows, ROWS, &scale)) != 0) {
+        if (n < 0) {
+            look(t, con, &at);
+        }
         for (const int16_t *r = t->rows; n > 0; n--, r += 4) {
             moy_spr(con->canvas, con->sheet, r[0], r[1], r[2], -1, scale, r[3]);
         }
@@ -698,6 +770,7 @@ uint32_t moycore_world_digest(moycore_world_t *t) {
 
 static const luaL_Reg WORLD[] = {
     { "kind", l_kind }, { "count", l_count }, { "nearest", l_nearest }, { "cast", l_cast },
+    { "solid", l_solid }, { "top", l_top },
     { "on_floor", l_on_floor }, { "turn", l_turn }, { "forward", l_forward }, { "face", l_face },
     { "later", l_later }, { "again", l_again }, { "pause", l_pause }, { "step", l_step },
     { "reset", l_reset }, { "log", l_log }, { "boxes", l_boxes }, { NULL, NULL },
@@ -715,7 +788,7 @@ static const char *const DROPS[] = { "actors", "move_actor_to", "add_actor" };
 static int l_open(lua_State *L) {
     moycore_world_t *t = lua_touserdata(L, 1);
     lua_settop(L, 0);
-    lua_createtable(L, R_SCENE, 0);
+    lua_createtable(L, R_ROWS, 0);
     for (int i = R_FNS; i <= R_COL; i++) {
         lua_newtable(L);
         if (i == R_STAGE) {
@@ -726,6 +799,8 @@ static int l_open(lua_State *L) {
     }
     lua_getglobal(L, "load_scene");             // the classic one: the run's rows, parsed
     lua_rawseti(L, 1, R_SCENE);
+    lua_getglobal(L, "scene");
+    lua_rawseti(L, 1, R_ROWS);
     t->refs = luaL_ref(L, LUA_REGISTRYINDEX);
     luaL_newmetatable(L, "moy.loop");
     lua_pushboolean(L, 0);
@@ -788,6 +863,7 @@ moycore_world_t *moycore_world_open(lua_State *L, const moy_world_cfg_t *cfg, ch
 void moycore_world_close(moycore_world_t *t) {
     if (t != NULL) {
         moy_world_free(t->w);
+        moy_kfree(t->turned);
         moy_kfree(t);
     }
 }

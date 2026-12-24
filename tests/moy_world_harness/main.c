@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "moy_world.h"
 
 static uint32_t s_rnd;
@@ -112,7 +113,22 @@ static void run(uint32_t seed, int ticks, bool side, bool map, int cap, int even
                 case 10: moy_world_face(w, a, kept[rnd(KEPT)]); break;
                 case 11: moy_world_timer(w, a, rnd(4) == 0, (float)rnd(100) / 64.0f,
                                          rnd(2) ? "t1" : "t2", rnd(2) != 0); break;
-                case 12: moy_world_cast(w, rnd(40000), rnd(40000), rnd(100000) - 50000, rnd(100000) - 50000); break;
+                case 12: {
+                    bool walled;
+                    int32_t top;
+                    moy_actor_t who;
+                    said += moy_world_cast(w, rnd(40000), rnd(40000), rnd(100000) - 50000, rnd(100000) - 50000, &walled);
+                    said += (uint32_t)moy_world_solid(w, rnd(50000) - 5000, rnd(40000) - 5000, a, rnd(2) ? "lift" : NULL, &who);
+                    said += who + (uint32_t)walled + (uint32_t)moy_world_roof(w, rnd(50000) - 5000, rnd(40000) - 5000, &top);
+                    static const char *const WORDS[] = { "", "hi", "a longer thing to say", "\xc3\xa9\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac\xe2\x82\xac" };
+                    static const char *const TURNS[] = { "none", "all", "left-right" };
+                    moy_wval_t word = { .t = MOY_WV_TEXT, .s = WORDS[rnd(4)] }, rot = { .t = MOY_WV_TEXT, .s = TURNS[rnd(3)] };
+                    if (s >= 0) {
+                        moy_world_set(w, s, MOY_WF_SAY, &word);
+                        moy_world_set(w, s, MOY_WF_ROT, &rot);
+                    }
+                    break;
+                }
                 case 13: {
                     moy_actor_t o = 0;
                     moy_world_touching(w, a, NAMES[rnd(7)], &o);
@@ -156,7 +172,21 @@ static void run(uint32_t seed, int ticks, bool side, bool map, int cap, int even
         }
         moy_world_draw_t at = { 0 };
         int scale, n;
-        while ((n = moy_world_draw(w, &at, rows, 7, &scale)) > 0) {
+        while ((n = moy_world_draw(w, &at, rows, 7, &scale)) != 0) {
+            if (n < 0) {
+                static uint8_t sheet[128 * 256], *pix;
+                moy_world_look_t k;
+                int pw, ph, room = 0;
+                moy_world_look(w, &at, &k);
+                while (k.say == NULL && (n = moy_world_turned(&k, sheet, pix, room, &pw, &ph)) > 0) {
+                    pix = realloc(pix, (size_t)n);      // to the byte: ASan sees one past
+                    room = n;
+                }
+                said = said * 31u + (uint32_t)(k.say != NULL ? (int)strlen(k.say) + k.x : pw * ph + k.deg);
+                free(pix);
+                pix = NULL;
+                continue;
+            }
             said = said * 31u + (uint32_t)(rows[4 * n - 3] + n * scale);
         }
         if (t % 50 == 0) {

@@ -118,6 +118,10 @@ static int field(qstr q) {
         case MP_QSTR_hidden: return MOY_WF_HIDDEN;
         case MP_QSTR_turn: return MOY_WF_TURN;
         case MP_QSTR_player: return MOY_WF_PLAYER;
+        case MP_QSTR_size: return MOY_WF_SIZE;
+        case MP_QSTR_rot: return MOY_WF_ROT;
+        case MP_QSTR_say: return MOY_WF_SAY;
+        case MP_QSTR_solid: return MOY_WF_SOLID;
         case MP_QSTR_tag: return MOY_WF_TAG;
         case MP_QSTR_cx: return MOY_WF_CX;
         case MP_QSTR_cy: return MOY_WF_CY;
@@ -152,6 +156,12 @@ static void set_field(world_obj_t *o, int s, qstr q, mp_obj_t to) {
     }
 }
 
+// A whole number as an int, so a cart prints it as one.
+static mp_obj_t number(float f) {
+    int32_t i = (int32_t)f;
+    return (float)i == f && i > -(1 << 29) && i < 1 << 29 ? MP_OBJ_NEW_SMALL_INT(i) : mp_obj_new_float((mp_float_t)f);
+}
+
 static void actor_attr(mp_obj_t self, qstr q, mp_obj_t *dest) {
     world_obj_t *o = now();
     int s = moy_world_slot(o->w, (moy_actor_t)MP_OBJ_IMMEDIATE_OBJ_VALUE(self)), f;
@@ -163,6 +173,9 @@ static void actor_attr(mp_obj_t self, qstr q, mp_obj_t *dest) {
                 dest[0] = mp_const_false;
                 return;
             }
+            s = moy_world_ghost(o->w, (moy_actor_t)MP_OBJ_IMMEDIATE_OBJ_VALUE(self));
+        }
+        if (s < 0) {
             mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("reading .%q: this actor was removed"), q);
         }
         if (f < 0) {
@@ -170,7 +183,8 @@ static void actor_attr(mp_obj_t self, qstr q, mp_obj_t *dest) {
             return;
         }
         moy_world_get(o->w, s, f, &v);
-        dest[0] = v.t == MOY_WV_NUM ? mp_obj_new_float((mp_float_t)v.f)
+        dest[0] = v.t == MOY_WV_NUM ? number(v.f)
+            : v.t == MOY_WV_NONE ? mp_const_none
             : v.t == MOY_WV_BOOL ? mp_obj_new_bool(v.i)
             : v.t == MOY_WV_TEXT ? MP_OBJ_NEW_QSTR(qstr_from_str(v.s)) : MP_OBJ_NEW_SMALL_INT(v.i);
     } else if (dest[1] != MP_OBJ_NULL) {
@@ -374,7 +388,7 @@ static mp_obj_t mw_forward(mp_obj_t a, mp_obj_t n) {
 static MP_DEFINE_CONST_FUN_OBJ_2(mw_forward_obj, mw_forward);
 
 static mp_obj_t mw_turn(mp_obj_t a, mp_obj_t n) {
-    moy_world_turn(now()->w, arg_actor(a), units(n) / MOY_WORLD_ONE);
+    moy_world_turn(now()->w, arg_actor(a), units(n));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mw_turn_obj, mw_turn);
@@ -421,9 +435,37 @@ static MP_DEFINE_CONST_FUN_OBJ_3(mw_nearest_obj, mw_nearest);
 
 static mp_obj_t mw_cast(size_t n, const mp_obj_t *a) {
     (void)n;
-    return actor(moy_world_cast(now()->w, units(a[0]), units(a[1]), units(a[2]), units(a[3])));
+    bool walled;
+    moy_actor_t got = moy_world_cast(now()->w, units(a[0]), units(a[1]), units(a[2]), units(a[3]), &walled);
+    return walled ? MP_OBJ_NEW_QSTR(MP_QSTR_wall) : actor(got);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mw_cast_obj, 4, 4, mw_cast);
+
+// solid(x, y, skip=None): the solid actor at a point, "wall", or None; `skip`
+// an actor or a kind that does not count.
+static mp_obj_t mw_solid(size_t n, const mp_obj_t *a) {
+    world_obj_t *o = now();
+    moy_actor_t who, skip = 0u;
+    const char *but = NULL;
+    if (n > 2 && is_actor(a[2])) {
+        skip = arg_actor(a[2]);
+    } else if (n > 2 && a[2] != mp_const_none) {
+        but = mp_obj_str_get_str(a[2]);
+    }
+    int got = moy_world_solid(o->w, units(a[0]), units(a[1]), skip, but, &who);
+    if (got < 0) {
+        refuse(o->w);
+    }
+    return got == 0 ? mp_const_none : who == 0u ? MP_OBJ_NEW_QSTR(MP_QSTR_wall) : actor(who);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mw_solid_obj, 2, 3, mw_solid);
+
+// top(x, y): the y of the top edge of what is solid there, or None.
+static mp_obj_t mw_top(mp_obj_t x, mp_obj_t y) {
+    int32_t top;
+    return moy_world_roof(now()->w, units(x), units(y), &top) ? number((float)top / MOY_WORLD_ONE) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mw_top_obj, mw_top);
 
 static mp_obj_t mw_on_floor(mp_obj_t a) {
     return mp_obj_new_bool(moy_world_on_floor(now()->w, arg_actor(a)));
@@ -577,10 +619,12 @@ static mp_obj_t mw_level(size_t n, const mp_obj_t *a) {
     world_obj_t *o = now();
     mp_buffer_info_t cells = { 0 }, flags = { 0 };
     int cw = mp_obj_get_int(a[1]), ch = mp_obj_get_int(a[2]);
-    if (a[0] != mp_const_none) {
-        mp_get_buffer_raise(a[0], &cells, MP_BUFFER_READ);
+    if (a[3] != mp_const_none) {
         mp_get_buffer_raise(a[3], &flags, MP_BUFFER_READ);
-        if (cw < 0 || ch < 0 || cells.len < (size_t)cw * (size_t)ch || flags.len < 512) {
+        if (a[0] != mp_const_none) {
+            mp_get_buffer_raise(a[0], &cells, MP_BUFFER_READ);
+        }
+        if (cw < 0 || ch < 0 || flags.len < 512 || (cells.buf != NULL && cells.len < (size_t)cw * (size_t)ch)) {
             mp_raise_ValueError(MP_ERROR_TEXT("the level is short"));
         }
     }
@@ -634,7 +678,8 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mw_run_obj, mw_run);
 
 // rows(q, first): the picture's next run of tiles, all at one scale, into the
 // canvas's batch rows (an array('h'): its header's four words, then (tile, x,
-// y, flip) a tile, native/moy_gfx's ARRAY MODE): the scale, or 0 at the end.
+// y, flip) a tile, native/moy_gfx's ARRAY MODE): the scale, 0 at the end, or -1
+// where `look` has the next.
 static mp_obj_t mw_rows(mp_obj_t q, mp_obj_t first) {
     world_obj_t *o = now();
     mp_buffer_info_t b;
@@ -645,10 +690,48 @@ static mp_obj_t mw_rows(mp_obj_t q, mp_obj_t first) {
         memset(&o->at, 0, sizeof o->at);
     }
     int n = moy_world_draw(o->w, &o->at, p + 4, (int)(b.len / 8u) - 1, &scale);
-    p[0] = (int16_t)(4 + 4 * n);
-    return MP_OBJ_NEW_SMALL_INT(n > 0 ? scale : 0);
+    p[0] = (int16_t)(4 + 4 * (n > 0 ? n : 0));
+    return MP_OBJ_NEW_SMALL_INT(n > 0 ? scale : n);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mw_rows_obj, mw_rows);
+
+// look(out, sheet, pix): what `rows` could not give. A speech is its text, its
+// bubble's corner in out[0..1]. A turned picture is None: its pixels in `pix`,
+// its corner, size and scale in out[0..4]; or the bytes `pix` lacks for it,
+// asked again then.
+static mp_obj_t mw_look(mp_obj_t out, mp_obj_t sheet, mp_obj_t pix) {
+    world_obj_t *o = now();
+    mp_buffer_info_t b, s, p;
+    moy_world_draw_t was = o->at;
+    moy_world_look_t k;
+    int w, h;
+    mp_get_buffer_raise(out, &b, MP_BUFFER_WRITE);
+    int *to = b.buf;
+    moy_world_look(o->w, &o->at, &k);
+    if (k.say != NULL) {
+        to[0] = k.x;
+        to[1] = k.y;
+        return mp_obj_new_str_from_cstr(k.say);
+    }
+    mp_get_buffer_raise(sheet, &s, MP_BUFFER_READ);
+    mp_get_buffer_raise(pix, &p, MP_BUFFER_WRITE);
+    int more = b.len < 5 * sizeof(int) || s.len < 128 * 256 ? -1
+        : moy_world_turned(&k, s.buf, p.buf, (int)p.len, &w, &h);
+    if (more < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("the sheet is short"));
+    }
+    if (more > 0) {
+        o->at = was;
+        return MP_OBJ_NEW_SMALL_INT(more);
+    }
+    to[0] = k.x - w * k.scale / 2;
+    to[1] = k.y - h * k.scale / 2;
+    to[2] = w;
+    to[3] = h;
+    to[4] = k.scale;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mw_look_obj, mw_look);
 
 // box(slot, out): the overlay's box of a live actor into out[0..3] (an
 // array('i')) and its label, or None.
@@ -724,6 +807,9 @@ static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_press), MP_ROM_PTR(&mw_press_obj) },
     { MP_ROM_QSTR(MP_QSTR_button), MP_ROM_PTR(&mw_button_obj) },
     { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&mw_send_obj) },
+    { MP_ROM_QSTR(MP_QSTR_solid), MP_ROM_PTR(&mw_solid_obj) },
+    { MP_ROM_QSTR(MP_QSTR_top), MP_ROM_PTR(&mw_top_obj) },
+    { MP_ROM_QSTR(MP_QSTR_look), MP_ROM_PTR(&mw_look_obj) },
     { MP_ROM_QSTR(MP_QSTR_level), MP_ROM_PTR(&mw_level_obj) },
     { MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mw_run_obj) },
     { MP_ROM_QSTR(MP_QSTR_rows), MP_ROM_PTR(&mw_rows_obj) },

@@ -47,6 +47,7 @@
 #define MOY_WORLD_ID_BITS 19
 #define MOY_WORLD_ONE 256           // a pixel, in units
 #define MOY_WORLD_LAYERS 16         // layers -8..7
+#define MOY_WORLD_SAY 20            // a speech's bytes, its NUL counted
 
 typedef struct moy_world moy_world_t;
 typedef uint32_t moy_actor_t;       // 0: no actor
@@ -92,7 +93,8 @@ const char *moy_world_kind_name(const moy_world_t *w, int kind);
 // The engine's fields, by number; -1 for a name that is not one of them.
 enum {
     MOY_WF_X = 0, MOY_WF_Y, MOY_WF_VX, MOY_WF_VY, MOY_WF_TILE, MOY_WF_FLIP, MOY_WF_HIDDEN,
-    MOY_WF_TURN, MOY_WF_PLAYER, MOY_WF_TAG, MOY_WF_CX, MOY_WF_CY, MOY_WF_LIVE, MOY_WF_COUNT
+    MOY_WF_TURN, MOY_WF_PLAYER, MOY_WF_SIZE, MOY_WF_ROT, MOY_WF_SAY,
+    MOY_WF_TAG, MOY_WF_CX, MOY_WF_CY, MOY_WF_LIVE, MOY_WF_SOLID, MOY_WF_COUNT     // from TAG on, only read
 };
 int moy_world_field(const char *name);
 
@@ -100,6 +102,8 @@ moy_actor_t moy_world_spawn(moy_world_t *w, const char *kind, int32_t x, int32_t
 void moy_world_remove(moy_world_t *w, moy_actor_t a);
 // The slot of a live actor, or -1: gone, reused, or never one.
 int moy_world_slot(const moy_world_t *w, moy_actor_t a);
+// The same, also of an actor removed in this tick, which reads as it was.
+int moy_world_ghost(const moy_world_t *w, moy_actor_t a);
 // The slot a handle names, live or not; the live actor in a slot, or 0; the
 // kind of a slot's actor; one more than the highest slot in use.
 int moy_world_slot_of(const moy_world_t *w, moy_actor_t a);
@@ -116,7 +120,7 @@ bool moy_world_units(const moy_wval_t *v, int32_t *out);
 // -- motion verbs (a removed actor: nothing) ----------------------------------
 void moy_world_move(moy_world_t *w, moy_actor_t a, int32_t dx, int32_t dy);
 void moy_world_forward(moy_world_t *w, moy_actor_t a, int32_t n);
-void moy_world_turn(moy_world_t *w, moy_actor_t a, int32_t steps);
+void moy_world_turn(moy_world_t *w, moy_actor_t a, int32_t by);     // degrees, in units
 void moy_world_face(moy_world_t *w, moy_actor_t a, moy_actor_t to);
 
 // -- queries -----------------------------------------------------------------
@@ -126,7 +130,14 @@ int moy_world_count(moy_world_t *w, const char *kind);
 int moy_world_touching(moy_world_t *w, moy_actor_t a, const char *kind, moy_actor_t *other);
 bool moy_world_overlap(const moy_world_t *w, moy_actor_t a, moy_actor_t b);
 int moy_world_nearest(moy_world_t *w, moy_actor_t a, const char *kind, int32_t r, moy_actor_t *other);
-moy_actor_t moy_world_cast(const moy_world_t *w, int32_t x, int32_t y, int32_t dx, int32_t dy);
+// The first actor on the way, or 0: `*walled` where a wall ended it first.
+moy_actor_t moy_world_cast(const moy_world_t *w, int32_t x, int32_t y, int32_t dx, int32_t dy, bool *walled);
+// Whether something solid is at a point: 1 with the actor in `*who`, or 0
+// there for a wall; -1 a kind that is none. `skip` (0: nobody) and the actors
+// of kind `but` (NULL: none) do not count.
+int moy_world_solid(moy_world_t *w, int32_t x, int32_t y, moy_actor_t skip, const char *but, moy_actor_t *who);
+// The top edge of what is solid there, a wall's first; false for nothing.
+bool moy_world_roof(const moy_world_t *w, int32_t x, int32_t y, int32_t *top);
 bool moy_world_on_floor(const moy_world_t *w, moy_actor_t a);
 
 // A loop over the live actors of a kind in slot order, those within `r` of
@@ -205,9 +216,19 @@ void moy_world_stats(const moy_world_t *w, moy_world_stats_t *s);
 // -- the draw ----------------------------------------------------------------
 // The picture as sheet tiles in draw order (layer, then spawn order): up to
 // `room` rows of (tile, x, y, flip), all at `*scale`, into `q`; how many, 0
-// at the end. `at` starts zeroed.
-typedef struct { int layer, slot, cell; bool in; } moy_world_draw_t;
+// at the end, -1 where moy_world_look says what is next. `at` starts zeroed.
+typedef struct { int layer, slot, cell; bool in, said; } moy_world_draw_t;
 int moy_world_draw(const moy_world_t *w, moy_world_draw_t *at, int16_t *q, int room, int *scale);
+// What is no run of tiles: a speech (`say`, its bubble's corner x, y), or a
+// picture turned by `deg` about its middle x, y.
+typedef struct {
+    const char *say;
+    int x, y, scale, deg, tile, tw, th;
+} moy_world_look_t;
+void moy_world_look(const moy_world_t *w, moy_world_draw_t *at, moy_world_look_t *o);
+// The turned picture's pixels out of the 128-pixel-wide sheet, w x h of them, 255
+// where none is: 0, or the bytes it takes where `room` is too small.
+int moy_world_turned(const moy_world_look_t *o, const uint8_t *sheet, uint8_t *out, int room, int *w, int *h);
 // The overlay: slot `slot`'s box in whole pixels and its label, false where
 // no actor is.
 bool moy_world_box(const moy_world_t *w, int slot, int *box, char *label, size_t n);

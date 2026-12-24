@@ -11,7 +11,7 @@ import weakref
 import face_ctypes
 import native_build
 from moy_world_face import (moy_world_cfg_t as _Cfg, moy_wval_t as _Val, moy_world_draw_t as _Draw,
-                            moy_world_call_t as _Call, moy_world_stats_t as _Stats)
+                            moy_world_call_t as _Call, moy_world_look_t as _Look, moy_world_stats_t as _Stats)
 
 _DIR = os.path.join(native_build.ROOT, "native", "moy_world")
 PART = native_build.Part("world", ("moy_world.h", "moy_world.c"),
@@ -40,6 +40,7 @@ _SIGS = (
     ("moy_world_remove", [_P, _U], None),
     ("moy_world_slot", [_P, _U], _I),
     ("moy_world_slot_of", [_P, _U], _I),
+    ("moy_world_ghost", [_P, _U], _I),
     ("moy_world_at", [_P, _I], _U),
     ("moy_world_slot_kind", [_P, _I], _I),
     ("moy_world_top", [_P], _I),
@@ -54,7 +55,9 @@ _SIGS = (
     ("moy_world_touching", [_P, _U, _S, _UP], _I),
     ("moy_world_overlap", [_P, _U, _U], _B),
     ("moy_world_nearest", [_P, _U, _S, _I32, _UP], _I),
-    ("moy_world_cast", [_P, _I32, _I32, _I32, _I32], _U),
+    ("moy_world_cast", [_P, _I32, _I32, _I32, _I32, ctypes.POINTER(_B)], _U),
+    ("moy_world_solid", [_P, _I32, _I32, _U, _S, _UP], _I),
+    ("moy_world_roof", [_P, _I32, _I32, ctypes.POINTER(_I32)], _B),
     ("moy_world_on_floor", [_P, _U], _B),
     ("moy_world_walk", [_P, _WP, _S], _I),
     ("moy_world_walk_within", [_P, _WP, _U, _I32, _S], _I),
@@ -74,6 +77,8 @@ _SIGS = (
     ("moy_world_line", [_P, ctypes.POINTER(_Call), _S, ctypes.c_size_t], _I),
     ("moy_world_stats", [_P, ctypes.POINTER(_Stats)], None),
     ("moy_world_draw", [_P, ctypes.POINTER(_Draw), _P, _I, ctypes.POINTER(_I)], _I),
+    ("moy_world_look", [_P, ctypes.POINTER(_Draw), ctypes.POINTER(_Look)], None),
+    ("moy_world_turned", [ctypes.POINTER(_Look), _P, _P, _I, ctypes.POINTER(_I), ctypes.POINTER(_I)], _I),
     ("moy_world_box", [_P, _I, ctypes.POINTER(_I), _S, ctypes.c_size_t], _B),
     ("moy_world_digest", [_P], _U),
     ("moy_world_mix", [_I, _S, _V], _U),
@@ -107,6 +112,11 @@ def _value(v):
     if isinstance(v, str):
         return _Val(_TEXT, 0, 0.0, v.encode())
     return _Val(_OTHER)
+
+
+def _number(f):
+    """A whole number as an int, so a cart prints it as one."""
+    return int(f) if f == int(f) and abs(f) < 1 << 29 else f
 
 
 def _units(v):
@@ -167,12 +177,14 @@ class Actor:
         if s < 0:
             if name == "live":
                 return False
+            s = d.moy_world_ghost(o.w, self._h)
+        if s < 0:
             raise ValueError("reading .%s: this actor was removed" % name)
         if f < 0:
             return o.col[_own(o, s, name)][s]
         v = _Val()
         d.moy_world_get(o.w, s, f, v)
-        return v.f if v.t == _NUM else v.i != 0 if v.t == _BOOL else v.s.decode() if v.t == _TEXT else v.i
+        return None if v.t == _NONE else _number(v.f) if v.t == _NUM else v.i != 0 if v.t == _BOOL else v.s.decode() if v.t == _TEXT else v.i
 
     def __setattr__(self, name, to):
         o = _now()
@@ -312,8 +324,7 @@ def forward(a, n):
 
 
 def turn(a, steps):
-    n = _units(steps)
-    _lib().moy_world_turn(_now().w, _handle(a), n // 256 if n >= 0 else -(-n // 256))
+    _lib().moy_world_turn(_now().w, _handle(a), _units(steps))
 
 
 def face(a, to):
@@ -348,7 +359,25 @@ def nearest(a, kind, r):  # noqa: A002
 
 def cast(x, y, dx, dy):
     o = _now()
-    return _actor(o, _lib().moy_world_cast(o.w, _units(x), _units(y), _units(dx), _units(dy)))
+    walled = _B()
+    got = _lib().moy_world_cast(o.w, _units(x), _units(y), _units(dx), _units(dy), walled)
+    return "wall" if walled.value else _actor(o, got)
+
+
+def solid(x, y, skip=None, /):
+    o = _now()
+    who = _U()
+    one = type(skip) is Actor
+    got = _lib().moy_world_solid(o.w, _units(x), _units(y), skip._h if one else 0,
+                                 None if one or skip is None else _text(skip), who)
+    if got < 0:
+        _refuse(o)
+    return _actor(o, who.value) or ("wall" if got else None)
+
+
+def top(x, y, /):
+    at = _I32()
+    return _number(at.value / 256) if _lib().moy_world_roof(_now().w, _units(x), _units(y), at) else None
 
 
 def on_floor(a):
@@ -432,9 +461,9 @@ def button(name):
 
 def level(cells, w, h, flags):
     o = _now()
-    if cells is not None and (min(w, h) < 0 or len(cells) < w * h or len(flags) < 512):
+    if flags is not None and (min(w, h) < 0 or len(flags) < 512 or (cells is not None and len(cells) < w * h)):
         raise ValueError("the level is short")
-    o.level = at = [None if cells is None else (ctypes.c_char * len(b)).from_buffer(b) for b in (cells, flags)]
+    o.level = at = [None if b is None else (ctypes.c_char * len(b)).from_buffer(b) for b in (cells, flags)]
     _lib().moy_world_level(o.w, at[0], w, h, at[1])
 
 
@@ -469,8 +498,26 @@ def rows(q, first):
     scale = _I()
     at, n = q.buffer_info()
     got = _lib().moy_world_draw(o.w, o.at, at + 8, n // 4 - 1, scale)
-    q[0] = 4 + 4 * got
-    return scale.value if got else 0
+    q[0] = 4 + 4 * max(got, 0)
+    return scale.value if got > 0 else got
+
+
+def look(out, sheet, pix):
+    o = _now()
+    was = _Draw.from_buffer_copy(o.at)
+    k, w, h = _Look(), _I(), _I()
+    _lib().moy_world_look(o.w, o.at, k)
+    if k.say:
+        out[0], out[1] = k.x, k.y
+        return k.say.decode()
+    more = _lib().moy_world_turned(k, (ctypes.c_char * len(sheet)).from_buffer(sheet),
+                                   (ctypes.c_char * len(pix)).from_buffer(pix), len(pix), w, h)
+    if more:
+        o.at = was
+        return more
+    w, h, n = w.value, h.value, k.scale
+    out[0], out[1], out[2], out[3], out[4] = k.x - w * n // 2, k.y - h * n // 2, w, h, n
+    return None
 
 
 def box(slot, out):

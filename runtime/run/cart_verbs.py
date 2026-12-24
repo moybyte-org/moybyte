@@ -89,7 +89,7 @@ RESERVED_VERBS = ("menuitem",)
 # then the world's, and WORLD_DROPS, whose work the world has its own way of
 # doing, are no names at all.
 WORLD_VERBS = ("on", "spawn", "send", "stage", "world")
-WORLD_TABLE = ("kind", "each", "count", "nearest", "within", "cast", "on_floor",
+WORLD_TABLE = ("kind", "each", "count", "nearest", "within", "cast", "solid", "top", "on_floor",
                "turn", "forward", "face", "later", "again", "pause", "step",
                "reset", "log", "boxes")
 WORLD_DROPS = ("actors", "move_actor_to", "add_actor")

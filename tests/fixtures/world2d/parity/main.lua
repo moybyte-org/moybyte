@@ -74,7 +74,7 @@ function _update(dt)
   end
   mset(die(20), die(14), die(2) - 1)
   local hit = world.cast(0, die(120), 160, 0)
-  if hit then
+  if hit and hit ~= "wall" then
     world.turn(hit, 30)
   end
 end
@@ -117,8 +117,17 @@ on("hero", "press", "a", function(self, player)
   stage.seen = stage.seen + player + 1
 end)
 
+on("coin", "untouch", "hero", function(self, hero)
+  remove_actor(self)
+  hero.size = self.size + 50
+  hero.say = "at " .. math.floor(self.x)
+end)
+
 on("hero", "land", function(self)
   self.hp = self.hp + 1
+  self.rot = self.hp % 2 == 1 and "all" or "left-right"
+  world.turn(self, 22.5)
+  if world.solid(self.x, self.y + 14, self) == "wall" then self.hp = self.hp + world.top(self.x, self.y + 14) % 5 end
   send("down")
 end)
 

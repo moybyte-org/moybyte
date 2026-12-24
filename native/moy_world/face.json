@@ -3,6 +3,6 @@
     "about": "the 2D event world a cart opts into (moy_world.h): actors, kinds, the step, its events and the draw",
     "host": "moy_world",
     "lazy": true,
-    "structs": ["moy_world_cfg_t", "moy_wval_t", "moy_world_draw_t", "moy_world_call_t", "moy_world_stats_t"]
+    "structs": ["moy_world_cfg_t", "moy_wval_t", "moy_world_draw_t", "moy_world_look_t", "moy_world_call_t", "moy_world_stats_t"]
   }
 }

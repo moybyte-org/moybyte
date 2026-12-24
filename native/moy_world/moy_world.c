@@ -19,14 +19,18 @@
 #define LIFE_MAX 1000                       // seconds
 #define NONE 0xffffu
 #define STAGE 0xfffeu
+#define WALL 0xfffd
 #define ALL_WAYS 360
+#define DEGREE 128                          // a turn's units in a degree
 #define GRID_W 32                           // the contact grid: 16 px buckets,
 #define GRID_H 16                           // wrapped
 #define BUCKET (16 * ONE)
 #define PLACED (16 * ONE)                   // the furthest a write moves an actor
 #define PUSHES 8                            // how deep a push or a ride goes
 
-enum { LIVE = 1, GONE = 2, NEW = 4, DUE = 8, INSIDE = 16, FLOOR = 32, HIDDEN = 64 };
+enum { LIVE = 1, GONE = 2, NEW = 4, DUE = 8, INSIDE = 16, FLOOR = 32, HIDDEN = 64,
+       LOOKS = 128 };                       // a size, a rot or a speech that is not the plain one
+enum { ROT_NONE = 0, ROT_ALL, ROT_SIDES };
 enum { CHARACTER = 0, AREA };
 enum { LEAVE_NOTHING = 0, LEAVE_EVENT, LEAVE_REMOVE };
 
@@ -43,7 +47,8 @@ typedef struct {
     int32_t w, h, gravity;
     float life;
     int16_t tile, ox, oy, count;
-    uint8_t name, body, solid, leave, tw, th, scale, layer, ngroups;
+    uint8_t name, body, solid, leave, tw, th, scale, layer, ngroups, rot;
+    bool as_tile;                           // `solid` is what its first actor's tile says
     bool falls;                             // `gravity` is the cart's own
     uint8_t group[MOY_WORLD_GROUPS];
     uint16_t hears;                         // the events some handler is for
@@ -55,12 +60,19 @@ typedef struct {
     uint32_t serial;                        // the order of spawning
     uint16_t next, prev;                    // the draw list of its layer
     uint16_t gen;
-    int16_t tile, turn;
-    uint8_t flip : 4, player : 4;
+    int16_t tile;
+    uint16_t turn;                          // in DEGREEs
+    uint8_t flip : 2, player : 3, rot : 2, turned : 1;    // turned: its turn was ever written
     uint8_t stops;                          // the sides something stopped it on in its last
 } cold_t;                                   // step, 1 << a bump's side; FIRST: it had none yet
 
 #define FIRST 0x80u
+
+// How an actor looks, which only a draw reads.
+typedef struct {
+    int32_t size;                           // a percent, in units
+    char say[MOY_WORLD_SAY];
+} look_t;
 
 typedef struct {
     int32_t left, period;                   // 60ths; a period of 0 is once
@@ -95,6 +107,7 @@ struct moy_world {
 
     // The rest: this block.
     cold_t *cold;
+    look_t *looks;
     uint16_t *solids;                       // the live solid actors, by slot
     uint32_t *pairs, *was;                  // the contacts, this tick's and the last's
     int npairs, nwas, pair_cap;
@@ -124,8 +137,10 @@ static const char *const EVENTS[MOY_WE_COUNT] = { "start", "timer", "land", "bum
 enum { LEFT = 0, RIGHT, UP, DOWN };
 static const char *const BUTTONS[] = { "left", "right", "up", "down", "a", "b", "run",
                                        "x", "y", "l", "r", "select", "start" };
-static const char *const FIELDS[MOY_WF_COUNT] = { "x", "y", "vx", "vy", "tile", "flip", "hidden",
-                                                  "turn", "player", "tag", "cx", "cy", "live" };
+static const char *const FIELDS[MOY_WF_COUNT] = { "x", "y", "vx", "vy", "tile", "flip", "hidden", "turn",
+                                                  "player", "size", "rot", "say", "tag", "cx", "cy", "live",
+                                                  "solid" };
+static const char *const ROTS[] = { "none", "all", "left-right" };
 
 __attribute__((format(printf, 2, 3)))
 static int fail(moy_world_t *w, const char *fmt, ...) {
@@ -174,12 +189,13 @@ moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
         return NULL;
     }
     size_t n = (size_t)c->actors, pairs = n * 2u, hot = sizeof(moy_world_t);
-    size_t cold = hot + n * (4u * sizeof(int32_t) + 2u * sizeof(uint16_t) + 4u), timers = cold + n * sizeof(cold_t), queue, pair, small, all;
+    size_t cold = hot + n * (4u * sizeof(int32_t) + 2u * sizeof(uint16_t) + 4u), timers = cold + n * sizeof(cold_t), queue, pair, small, looks, all;
     queue = timers + n * sizeof(timer_t_);
     pair = queue + (size_t)c->events * sizeof(event_t);
     pair = (pair + 3u) & ~(size_t)3u;
     small = pair + 2u * pairs * sizeof(uint32_t);
-    all = small + n * 5u * sizeof(uint16_t);
+    looks = (small + n * 5u * sizeof(uint16_t) + 3u) & ~(size_t)3u;
+    all = looks + n * sizeof(look_t);
     uint8_t *b = moy_kalloc(all, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
     if (b == NULL) {
         return NULL;
@@ -206,6 +222,7 @@ moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
     w->kind = (uint8_t *)(w->ry + n);
     w->flag = w->kind + n;
     w->cold = (cold_t *)(b + cold);
+    w->looks = (look_t *)(b + looks);
     w->timers = (timer_t_ *)(b + timers);
     w->queue = (event_t *)(b + queue);
     w->pairs = (uint32_t *)(b + pair);
@@ -247,8 +264,8 @@ static int name_make(moy_world_t *w, const char *s) {
         return i;
     }
     size_t n = strlen(s);
-    if (n == 0u || n >= MOY_WORLD_NAME) {
-        return fail(w, "\"%.32s\" is not a name of 1 to %d letters", s, MOY_WORLD_NAME - 1);
+    if (n >= MOY_WORLD_NAME) {
+        return fail(w, "\"%.32s\" is longer than a name's %d letters", s, MOY_WORLD_NAME - 1);
     }
     if (w->nnames >= MOY_WORLD_NAMES) {
         return fail(w, "a world holds at most %d names", MOY_WORLD_NAMES);
@@ -277,9 +294,6 @@ static int kind_make(moy_world_t *w, const char *name) {
     int i = name_make(w, name);
     if (i < 0) {
         return -1;
-    }
-    if (strcmp(name, "stage") == 0) {
-        return fail(w, "\"stage\" is the cart itself, not a kind");
     }
     if (any(&w->names[i].kinds)) {
         return fail(w, "the kind \"%s\" is already a %s", name, w->names[i].kind >= 0 ? "kind" : "group");
@@ -323,6 +337,16 @@ static bool whole(const moy_wval_t *v, int lo, int hi, int *out) {
     return true;
 }
 
+// The rot a value names, or -1.
+static int rot_of(const moy_wval_t *v) {
+    for (int i = 0; v->t == MOY_WV_TEXT && i < (int)(sizeof ROTS / sizeof *ROTS); i++) {
+        if (strcmp(v->s, ROTS[i]) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 int moy_world_kind_set(moy_world_t *w, int kind, const char *p, const moy_wval_t *v) {
     kind_t *d = &w->kinds[kind];
     const char *want;
@@ -335,7 +359,9 @@ int moy_world_kind_set(moy_world_t *w, int kind, const char *p, const moy_wval_t
          "\"character\" or \"area\"", d->body = v->s[0] == 'a' ? AREA : CHARACTER)
     TAKE("w", num && u > 0 && u <= 512 * ONE, "a number of pixels up to 512", d->w = u)
     TAKE("h", num && u > 0 && u <= 512 * ONE, "a number of pixels up to 512", d->h = u)
-    TAKE("solid", v->t == MOY_WV_BOOL, "true or false", d->solid = v->i != 0)
+    TAKE("solid", v->t == MOY_WV_BOOL || (v->t == MOY_WV_TEXT && strcmp(v->s, "tile") == 0),
+         "true, false or \"tile\"", (d->as_tile = v->t == MOY_WV_TEXT, d->solid = !d->as_tile && v->i != 0))
+    TAKE("rot", (i = rot_of(v)) >= 0, "\"none\", \"all\" or \"left-right\"", d->rot = (uint8_t)i)
     TAKE("gravity", num && u >= -8192 * ONE && u <= 8192 * ONE, "pixels a second a second, up to 8192",
          (d->gravity = u, d->falls = true))
     TAKE("tile", whole(v, -1, 511, &i), "a sheet tile, 0 to 511", d->tile = (int16_t)i)
@@ -382,7 +408,7 @@ refused:
 
 int moy_world_kind_done(moy_world_t *w, int kind) {
     kind_t *d = &w->kinds[kind];
-    if (d->solid && d->body == AREA) {
+    if ((d->solid || d->as_tile) && d->body == AREA) {
         return fail(w, "world.kind(\"%s\"): an area never blocks, so it is not solid", moy_world_kind_name(w, kind));
     }
     if (d->falls && d->gravity != 0 && !w->cfg.side) {
@@ -451,6 +477,11 @@ int moy_world_slot(const moy_world_t *w, moy_actor_t a) {
     return s < w->top && (w->flag[s] & LIVE) && w->cold[s].gen == a >> w->bits ? s : -1;
 }
 
+int moy_world_ghost(const moy_world_t *w, moy_actor_t a) {
+    int s = moy_world_slot_of(w, a);
+    return a != 0u && s < w->cap && (w->flag[s] & (LIVE | GONE)) && handle(w, s) == a ? s : -1;
+}
+
 moy_actor_t moy_world_at(const moy_world_t *w, int s) {
     return s >= 0 && s < w->top && (w->flag[s] & LIVE) ? handle(w, s) : 0u;
 }
@@ -463,18 +494,27 @@ int moy_world_top(const moy_world_t *w) {
     return w->top;
 }
 
+static void number(moy_wval_t *o, int32_t units) {
+    o->t = MOY_WV_NUM;
+    o->f = (float)units / (float)ONE;
+}
+
 void moy_world_get(const moy_world_t *w, int s, int field, moy_wval_t *o) {
     const cold_t *c = &w->cold[s];
     o->t = MOY_WV_INT;
     switch (field) {
-        case MOY_WF_X: o->t = MOY_WV_NUM; o->f = (float)w->x[s] / (float)ONE; return;
-        case MOY_WF_Y: o->t = MOY_WV_NUM; o->f = (float)w->y[s] / (float)ONE; return;
-        case MOY_WF_VX: o->t = MOY_WV_NUM; o->f = (float)w->vx[s] / (float)ONE; return;
-        case MOY_WF_VY: o->t = MOY_WV_NUM; o->f = (float)w->vy[s] / (float)ONE; return;
+        case MOY_WF_X: number(o, w->x[s]); return;
+        case MOY_WF_Y: number(o, w->y[s]); return;
+        case MOY_WF_VX: number(o, w->vx[s]); return;
+        case MOY_WF_VY: number(o, w->vy[s]); return;
+        case MOY_WF_SIZE: number(o, w->looks[s].size); return;
+        case MOY_WF_ROT: o->t = MOY_WV_TEXT; o->s = ROTS[c->rot]; return;
+        case MOY_WF_SAY: o->t = w->looks[s].say[0] ? MOY_WV_TEXT : MOY_WV_NONE; o->s = w->looks[s].say; return;
+        case MOY_WF_SOLID: o->t = MOY_WV_BOOL; o->i = w->kinds[w->kind[s]].solid; return;
         case MOY_WF_TILE: o->i = c->tile; return;
         case MOY_WF_FLIP: o->i = c->flip; return;
         case MOY_WF_HIDDEN: o->t = MOY_WV_BOOL; o->i = (w->flag[s] & HIDDEN) != 0; return;
-        case MOY_WF_TURN: o->i = c->turn; return;
+        case MOY_WF_TURN: number(o, (int32_t)c->turn * (ONE / DEGREE)); return;
         case MOY_WF_PLAYER: o->i = c->player; return;
         case MOY_WF_TAG: o->t = MOY_WV_TEXT; o->s = moy_world_kind_name(w, w->kind[s]); return;
         case MOY_WF_CX: o->i = down(w->x[s], CELL); return;
@@ -495,6 +535,67 @@ static void put_at(moy_world_t *w, int s, int32_t *at, int32_t to) {
     *at = to;
 }
 
+static void point(cold_t *c, int32_t t) {
+    c->turn = (uint16_t)(t - down(t, ALL_WAYS * DEGREE) * ALL_WAYS * DEGREE);
+    c->turned = 1;
+}
+
+// Whether the draw has more to do for `s` than its tiles as they are.
+static void looked(moy_world_t *w, int s) {
+    const look_t *k = &w->looks[s];
+    bool any = w->cold[s].rot != ROT_NONE || k->say[0] != 0 || k->size != 100 * ONE;
+    w->flag[s] = (uint8_t)(any ? w->flag[s] | LOOKS : w->flag[s] & ~LOOKS);
+}
+
+// The ten letters a speech shows, as whole letters of UTF-8 that fit.
+static void speech(char *to, const char *s) {
+    int n = 0, letters = 0;
+    while (s[n] != 0) {
+        int more = n + 1;
+        while (((uint8_t)s[more] & 0xc0u) == 0x80u) {
+            more++;
+        }
+        if (++letters > 10 || more >= MOY_WORLD_SAY) {
+            break;
+        }
+        n = more;
+    }
+    memcpy(to, s, (size_t)n);
+    to[n] = 0;
+}
+
+static void solid_out(moy_world_t *w, int s) {
+    int i = 0;
+    while (w->solids[i] != s) {
+        i++;
+    }
+    for (w->nsolid--; i < w->nsolid; i++) {
+        w->solids[i] = w->solids[i + 1];
+    }
+}
+
+static void solid_in(moy_world_t *w, int s) {
+    int i = w->nsolid++;
+    for (; i > 0 && w->solids[i - 1] > s; i--) {
+        w->solids[i] = w->solids[i - 1];
+    }
+    w->solids[i] = (uint16_t)s;
+}
+
+// The tile of actor `s`. The first of a kind that is solid as its tile is
+// says what the kind is, while it is there alone and new.
+static void picture(moy_world_t *w, int s, int tile) {
+    kind_t *d = &w->kinds[w->kind[s]];
+    w->cold[s].tile = (int16_t)(tile >= 0 && tile < 512 ? tile : -1);
+    if (d->as_tile && d->count == 1 && (w->flag[s] & NEW)) {
+        uint8_t is = w->tflags != NULL && w->cold[s].tile >= 0 && ((w->tflags[tile] >> w->cfg.solid) & 1);
+        if (is != d->solid) {
+            d->solid = is;
+            (is ? solid_in : solid_out)(w, s);
+        }
+    }
+}
+
 int moy_world_set(moy_world_t *w, int s, int field, const moy_wval_t *v) {
     cold_t *c = &w->cold[s];
     int32_t u;
@@ -504,6 +605,23 @@ int moy_world_set(moy_world_t *w, int s, int field, const moy_wval_t *v) {
             return fail(w, "hidden takes true or false");
         }
         w->flag[s] = (uint8_t)(v->i ? w->flag[s] | HIDDEN : w->flag[s] & ~HIDDEN);
+        return 0;
+    }
+    if (field == MOY_WF_ROT) {
+        i = rot_of(v);
+        if (i < 0) {
+            return fail(w, "rot takes \"none\", \"all\" or \"left-right\"");
+        }
+        c->rot = (uint8_t)i;
+        looked(w, s);
+        return 0;
+    }
+    if (field == MOY_WF_SAY) {
+        if (v->t != MOY_WV_TEXT && v->t != MOY_WV_NONE) {
+            return fail(w, "say takes a text");
+        }
+        speech(w->looks[s].say, v->t == MOY_WV_TEXT ? v->s : "");
+        looked(w, s);
         return 0;
     }
     if (field >= MOY_WF_TAG) {
@@ -518,9 +636,10 @@ int moy_world_set(moy_world_t *w, int s, int field, const moy_wval_t *v) {
         case MOY_WF_Y: put_at(w, s, &w->y[s], u); return 0;
         case MOY_WF_VX: w->vx[s] = clamp(u, FASTEST); return 0;
         case MOY_WF_VY: w->vy[s] = clamp(u, FASTEST); return 0;
-        case MOY_WF_TILE: c->tile = (int16_t)(i >= 0 && i < 512 ? i : -1); return 0;
+        case MOY_WF_TILE: picture(w, s, i); return 0;
         case MOY_WF_FLIP: c->flip = (uint8_t)(i & 3); return 0;
-        case MOY_WF_TURN: c->turn = (int16_t)(i - down(i, ALL_WAYS) * ALL_WAYS); return 0;
+        case MOY_WF_TURN: point(c, down(u, ONE / DEGREE)); return 0;
+        case MOY_WF_SIZE: w->looks[s].size = u; looked(w, s); return 0;
         default:
             if (i < 0 || i >= MOY_WORLD_PLAYERS) {
                 return fail(w, "player takes 0 to %d", MOY_WORLD_PLAYERS - 1);
@@ -551,6 +670,8 @@ static int full(moy_world_t *w, const char *kind) {
                 w->kinds[most].count, moy_world_kind_name(w, most));
 }
 
+static void free_slots(moy_world_t *w);
+
 static moy_actor_t make(moy_world_t *w, int k, int32_t x, int32_t y) {
     const kind_t *d = &w->kinds[k];
     int s = 0;
@@ -558,6 +679,10 @@ static moy_actor_t make(moy_world_t *w, int k, int32_t x, int32_t y) {
         s++;
     }
     if (s >= w->cap) {
+        if (w->freed && w->qi >= w->nqueue) {   // no event waits for one that went
+            free_slots(w);
+            return make(w, k, x, y);
+        }
         full(w, moy_world_kind_name(w, k));
         return 0u;
     }
@@ -575,9 +700,11 @@ static moy_actor_t make(moy_world_t *w, int k, int32_t x, int32_t y) {
     w->flag[s] = LIVE | NEW;
     w->fresh = true;
     c->serial = w->serial++;
-    c->tile = d->tile;
-    c->turn = 90;
-    c->flip = c->player = 0;
+    c->turn = 90 * DEGREE;
+    c->flip = c->player = c->turned = 0;
+    c->rot = d->rot;
+    w->looks[s] = (look_t){ .size = 100 * ONE };
+    looked(w, s);
     c->stops = FIRST;
     c->next = NONE;
     c->prev = w->last[d->layer];
@@ -590,12 +717,9 @@ static moy_actor_t make(moy_world_t *w, int k, int32_t x, int32_t y) {
     w->kinds[k].count++;
     w->live++;
     if (d->solid) {
-        int i = w->nsolid++;
-        for (; i > 0 && w->solids[i - 1] > s; i--) {
-            w->solids[i] = w->solids[i - 1];
-        }
-        w->solids[i] = (uint16_t)s;
+        solid_in(w, s);
     }
+    picture(w, s, d->tile);
     return handle(w, s);
 }
 
@@ -615,7 +739,7 @@ moy_actor_t moy_world_place(moy_world_t *w, const char *tag, int32_t x, int32_t 
         if (k < 0) {
             return 0u;
         }
-        w->kinds[k].body = AREA;
+        w->kinds[k].as_tile = true;
         if (w->sealed) {
             listen(w);
         }
@@ -624,7 +748,7 @@ moy_actor_t moy_world_place(moy_world_t *w, const char *tag, int32_t x, int32_t 
     if (a != 0u) {
         cold_t *c = &w->cold[moy_world_slot_of(w, a)];
         if (tile != 0 || c->tile < 0) {
-            c->tile = (int16_t)(tile >= 0 && tile < 512 ? tile : -1);
+            picture(w, moy_world_slot_of(w, a), tile);
         }
         c->flip = (uint8_t)(flip & 3);
     }
@@ -659,13 +783,7 @@ static void drop(moy_world_t *w, int s) {
     d->count--;
     w->live--;
     if (d->solid) {
-        int i = 0;
-        while (w->solids[i] != s) {
-            i++;
-        }
-        for (w->nsolid--; i < w->nsolid; i++) {
-            w->solids[i] = w->solids[i + 1];
-        }
+        solid_out(w, s);
     }
     drop_timers(w, s);
 }
@@ -714,7 +832,6 @@ void moy_world_reset(moy_world_t *w) {
     w->nqueue = w->qi = 0;
     w->nwas = 0;
     w->nsent = w->nmail = 0;
-    free_slots(w);
 }
 
 // -- motion ------------------------------------------------------------------
@@ -911,26 +1028,30 @@ static int32_t sine(int deg) {              // 0..449
     return deg < 180 ? v : -v;
 }
 
+static int32_t sine_at(int32_t t) {         // of a turn's units
+    int32_t a = sine(t / DEGREE);
+    return a + (sine(t / DEGREE + 1) - a) * (t % DEGREE) / DEGREE;
+}
+
 static int32_t scaled(int32_t n, int32_t s) {
     int64_t v = (int64_t)n * s;
     return (int32_t)(v < 0 ? -((-v + 8192) >> 14) : (v + 8192) >> 14);
 }
 
-// A turn is 360 steps, clockwise: 0 is up and 90 right, as in Blocks.
+// A turn is 360 degrees, clockwise: 0 is up and 90 right, as in Blocks.
 void moy_world_forward(moy_world_t *w, moy_actor_t a, int32_t n) {
     int s = moy_world_slot(w, a);
     if (s >= 0) {
-        int t = w->cold[s].turn;
+        int32_t t = w->cold[s].turn;
         n = clamp(n, FASTEST);
-        slide(w, s, scaled(n, sine(t)), -scaled(n, sine(t + 90)));
+        slide(w, s, scaled(n, sine_at(t)), -scaled(n, sine_at(t + 90 * DEGREE)));
     }
 }
 
-void moy_world_turn(moy_world_t *w, moy_actor_t a, int32_t steps) {
+void moy_world_turn(moy_world_t *w, moy_actor_t a, int32_t by) {
     int s = moy_world_slot(w, a);
     if (s >= 0) {
-        int t = w->cold[s].turn + steps % ALL_WAYS;
-        w->cold[s].turn = (int16_t)(t - down(t, ALL_WAYS) * ALL_WAYS);
+        point(&w->cold[s], w->cold[s].turn + down(by, ONE / DEGREE) % (ALL_WAYS * DEGREE));
     }
 }
 
@@ -967,7 +1088,7 @@ void moy_world_face(moy_world_t *w, moy_actor_t a, moy_actor_t to) {
         lo++;
     }
     int t = dy <= 0 ? (dx >= 0 ? lo : 360 - lo) : (dx >= 0 ? 180 - lo : 180 + lo);
-    w->cold[s].turn = (int16_t)(t % ALL_WAYS);
+    point(&w->cold[s], t * DEGREE);
 }
 
 // -- queries -----------------------------------------------------------------
@@ -1071,17 +1192,59 @@ static bool enters(int32_t p, int32_t d, int32_t lo, int32_t hi, int32_t *in, in
     return *in <= *out;
 }
 
-moy_actor_t moy_world_cast(const moy_world_t *w, int32_t x, int32_t y, int32_t dx, int32_t dy) {
+// What is solid at x, y: an actor (but `skip`, or one of kind `but`), else
+// a wall.
+static int solid_at(const moy_world_t *w, int32_t x, int32_t y, int skip, int but) {
+    for (int i = 0; i < w->nsolid; i++) {
+        int s = w->solids[i];
+        const kind_t *k = &w->kinds[w->kind[s]];
+        if (s != skip && w->kind[s] != but && x >= w->x[s] && x < w->x[s] + k->w && y >= w->y[s]
+            && y < w->y[s] + k->h) {
+            return s;
+        }
+    }
+    int cy = down(y, CELL);
+    return w->cells != NULL && wall(w, 0, down(x, CELL), cy, cy) && cy >= 0 && cy < w->ch ? WALL : -1;
+}
+
+int moy_world_solid(moy_world_t *w, int32_t x, int32_t y, moy_actor_t skip, const char *but, moy_actor_t *who) {
+    int k = -1;
+    *who = 0u;
+    if (but != NULL) {
+        int i = name_find(w, but);
+        if (i < 0 || w->names[i].kind < 0) {
+            return fail(w, "world.solid: no kind is named \"%.32s\"", but);
+        }
+        k = w->names[i].kind;
+    }
+    int s = solid_at(w, x, y, skip != 0u ? moy_world_slot(w, skip) : -1, k);
+    if (s >= 0 && s != WALL) {
+        *who = handle(w, s);
+    }
+    return s >= 0;
+}
+
+bool moy_world_roof(const moy_world_t *w, int32_t x, int32_t y, int32_t *top) {
+    int32_t cy = down(y, CELL);
+    int s = w->cells != NULL && cy >= 0 && cy < w->ch && wall(w, 0, down(x, CELL), cy, cy)
+        ? WALL : solid_at(w, x, y, -1, -1);
+    *top = s == WALL ? cy * CELL : s >= 0 ? w->y[s] : 0;
+    return s >= 0;
+}
+
+moy_actor_t moy_world_cast(const moy_world_t *w, int32_t x, int32_t y, int32_t dx, int32_t dy, bool *walled) {
     dx = clamp(dx, FASTEST);
     dy = clamp(dy, FASTEST);
     // The way ends at the first wall: the segment a quarter cell at a time.
     int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     int n = (int)((ax > ay ? ax : ay) / (CELL / 4)) + 1;
     int32_t end = 65536;
+    *walled = false;
     for (int i = 0; w->cells != NULL && i <= n; i++) {
         int cx = down(x + dx * i / n, CELL), cy = down(y + dy * i / n, CELL);
         if (wall(w, 0, cx, cy, cy)) {
             end = 65536 * i / n;
+            *walled = true;
             break;
         }
     }
@@ -1099,6 +1262,7 @@ moy_actor_t moy_world_cast(const moy_world_t *w, int32_t x, int32_t y, int32_t d
             && (got == 0u || in < end)) {
             got = handle(w, s);
             end = in;
+            *walled = false;
         }
     }
     return got;
@@ -1780,6 +1944,19 @@ static int16_t near(int32_t v) {            // off any screen stays off it
     return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 }
 
+static int32_t grown(const moy_world_t *w, int s) {    // the whole times its size enlarges it
+    int32_t n = w->looks[s].size / (100 * ONE);
+    return n < 1 ? 1 : n;
+}
+
+// The picture of `at`'s actor is drawn: its speech next, or the next actor.
+static void done(const moy_world_t *w, moy_world_draw_t *at) {
+    at->said = (w->flag[at->slot] & LOOKS) && w->looks[at->slot].say[0] != 0;
+    if (!at->said) {
+        at->slot = w->cold[at->slot].next;
+    }
+}
+
 int moy_world_draw(const moy_world_t *w, moy_world_draw_t *at, int16_t *q, int room, int *scale) {
     int n = 0;
     while (n < room) {
@@ -1798,29 +1975,87 @@ int moy_world_draw(const moy_world_t *w, moy_world_draw_t *at, int16_t *q, int r
         const kind_t *k = &w->kinds[w->kind[at->slot]];
         const cold_t *c = &w->cold[at->slot];
         int cells = k->tw * k->th;
-        if ((w->flag[at->slot] & HIDDEN) || c->tile < 0) {
+        if (!at->said && ((w->flag[at->slot] & HIDDEN) || c->tile < 0)) {
             at->slot = c->next;
             continue;
         }
+        int grow = k->scale, flip = c->flip;
+        if (w->flag[at->slot] & LOOKS) {
+            grow *= grown(w, at->slot);
+            if (at->said || (c->turned && c->rot == ROT_ALL)) {
+                return n > 0 ? n : -1;
+            }
+            if (c->turned && c->rot == ROT_SIDES) {
+                flip = c->turn > 180 * DEGREE;
+            }
+        }
         if (n == 0) {
-            *scale = k->scale;
-        } else if (*scale != k->scale) {
+            *scale = grow;
+        } else if (*scale != grow) {
             break;
         }
         int32_t x = down(w->x[at->slot], ONE) + k->ox, y = down(w->y[at->slot], ONE) + k->oy;
         for (; at->cell < cells && n < room; at->cell++, n++, q += 4) {
             int cx = at->cell % k->tw, cy = at->cell / k->tw;
             q[0] = (int16_t)(c->tile + cy * 16 + cx);
-            q[1] = near(x + (c->flip & 1 ? k->tw - 1 - cx : cx) * 8 * k->scale);
-            q[2] = near(y + (c->flip & 2 ? k->th - 1 - cy : cy) * 8 * k->scale);
-            q[3] = c->flip;
+            q[1] = near(x + (flip & 1 ? k->tw - 1 - cx : cx) * 8 * grow);
+            q[2] = near(y + (flip & 2 ? k->th - 1 - cy : cy) * 8 * grow);
+            q[3] = (int16_t)flip;
         }
         if (at->cell >= cells) {
             at->cell = 0;
-            at->slot = c->next;
+            done(w, at);
         }
     }
     return n;
+}
+
+void moy_world_look(const moy_world_t *w, moy_world_draw_t *at, moy_world_look_t *o) {
+    int s = at->slot;
+    const kind_t *k = &w->kinds[w->kind[s]];
+    const cold_t *c = &w->cold[s];
+    int32_t x = down(w->x[s], ONE), y = down(w->y[s], ONE);
+    memset(o, 0, sizeof *o);
+    if (at->said) {
+        o->say = w->looks[s].say;
+        o->x = near(x);
+        o->y = near(y >= 11 ? y - 11 : y + k->h / ONE + 1);
+        at->said = false;
+        at->slot = c->next;
+        return;
+    }
+    int32_t deg = c->turn - 90 * DEGREE;
+    o->scale = k->scale * grown(w, s);
+    o->tile = c->tile;
+    o->tw = k->tw;
+    o->th = k->th;
+    o->deg = (int)(deg / DEGREE + ALL_WAYS) % ALL_WAYS;
+    o->x = near(x + k->ox + k->tw * 4 * o->scale);
+    o->y = near(y + k->oy + k->th * 4 * o->scale);
+    done(w, at);
+}
+
+int moy_world_turned(const moy_world_look_t *o, const uint8_t *sheet, uint8_t *out, int room, int *w, int *h) {
+    int32_t sa = sine(o->deg), ca = sine(o->deg + 90);
+    int pw = o->tw * 8, ph = o->th * 8;
+    int32_t aa = sa < 0 ? -sa : sa, ac = ca < 0 ? -ca : ca;
+    *w = (int)((pw * ac + ph * aa + 8192) >> 14);
+    *h = (int)((pw * aa + ph * ac + 8192) >> 14);
+    if (*w * *h > room) {
+        return *w * *h;
+    }
+    // Each pixel's middle taken back into the picture, in half pixels.
+    for (int y = 0; y < *h; y++) {
+        int32_t ry = 2 * y - (*h - 1);
+        for (int x = 0; x < *w; x++) {
+            int32_t rx = 2 * x - (*w - 1);
+            int32_t u = ca * rx + sa * ry + (pw << 14), v = ca * ry - sa * rx + (ph << 14);
+            int px = u / 32768, py = v / 32768;
+            *out++ = u > -32768 && v > -32768 && px < pw && py < ph
+                ? sheet[(o->tile / 16 * 8 + py) * 128 + o->tile % 16 * 8 + px] : 0xffu;
+        }
+    }
+    return 0;
 }
 
 bool moy_world_box(const moy_world_t *w, int s, int *b, char *label, size_t n) {
@@ -1886,7 +2121,10 @@ uint32_t moy_world_digest(const moy_world_t *w) {
         h = mix(mix(h, (uint32_t)w->vx[s]), (uint32_t)w->vy[s]);
         h = mix(h, (uint32_t)(uint8_t)w->rx[s] | (uint32_t)(uint8_t)w->ry[s] << 8 | (uint32_t)w->life[s] << 16);
         h = mix(h, (uint32_t)w->rides[s] | (uint32_t)(uint16_t)c->tile << 16);
-        h = mix(h, (uint32_t)(uint16_t)c->turn | (uint32_t)c->flip << 16 | (uint32_t)c->player << 24);
+        h = mix(h, (uint32_t)c->turn | (uint32_t)c->flip << 16 | (uint32_t)c->player << 24 | (uint32_t)c->rot << 28);
+        if (w->flag[s] & LOOKS) {
+            h = mix_text(mix(h, (uint32_t)w->looks[s].size), w->looks[s].say);
+        }
         h = mix(mix(h, c->serial), c->stops);
     }
     for (int s = w->top; s < w->cap; s++) {

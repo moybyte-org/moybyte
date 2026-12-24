@@ -18,6 +18,7 @@ C (native/moycore/moycore_world.h) and takes `settings` alone from here."""
 from array import array
 
 import moy_world as _mw
+from moy_image import Image
 
 KEYS = ("actors", "events", "solid", "view", "bounds")
 _BOX_INK = 8                    # the overlay's boxes and labels
@@ -104,7 +105,8 @@ class WorldRun:
         self._dropped = 0
         self._boxes = False
         self._q = array("h", bytearray(2 * 4 * 257))    # the draw's rows, a batch
-        self._b = array("i", (0, 0, 0, 0))
+        self._b = array("i", (0, 0, 0, 0, 0))
+        self._turned = Image(1, 1, bytearray(1), -1)
 
     # -- the cart's names
 
@@ -112,7 +114,7 @@ class WorldRun:
         """The world's names into the cart's namespace `ns`, those of `drops`
         (cart_verbs.WORLD_DROPS) out of it."""
         t = _Names()
-        for k in ("kind", "each", "count", "nearest", "within", "cast", "on_floor", "turn",
+        for k in ("kind", "each", "count", "nearest", "within", "cast", "solid", "top", "on_floor", "turn",
                   "forward", "face", "later", "again", "pause", "step", "reset"):
             setattr(t, k, getattr(_mw, k))
         t.log = self.log
@@ -147,12 +149,16 @@ class WorldRun:
             return fn
         return keep
 
-    def load_scene(self, name):
+    def load_scene(self, name=None):
+        """Scene `name`'s rows as actors; with no name the scene the run
+        stands at, its first until it loads another."""
         scenes = self.pl.run.project.play_scenes
-        if name not in scenes.names:
-            raise ValueError('load_scene: no scene is named "%s"' % name)
+        if name is not None:
+            if name not in scenes.names:
+                raise ValueError('load_scene: no scene is named "%s"' % name)
+            scenes.load_scene(name)
         _mw.reset()
-        for r in scenes.load_scene(name):
+        for r in scenes.scene():
             a = _mw.place(r.tag, r.x, r.y, r.tile, r.flip)
             for k, v in r.flags.items():
                 if k == "hidden":
@@ -176,7 +182,7 @@ class WorldRun:
         pr = self.pl.run.project
         tm = pr.play_map
         if tm is None or pr.play_flags is None:
-            _mw.level(None, 0, 0, None)
+            _mw.level(None, 0, 0, pr.play_flags)
         else:
             _mw.level(tm.cells, tm.w, tm.h, pr.play_flags)
 
@@ -213,7 +219,10 @@ class WorldRun:
         if sheet is not None:
             scale = _mw.rows(q, True)
             while scale:
-                cv.spr_batch(sheet, q, -1, scale)
+                if scale > 0:
+                    cv.spr_batch(sheet, q, -1, scale)
+                else:
+                    self._look(cv, sheet)
                 scale = _mw.rows(q, False)
         if self._boxes:
             b = self._b
@@ -222,6 +231,24 @@ class WorldRun:
                 if label:
                     cv.rectb(b[0], b[1], b[2], b[3], _BOX_INK)
                     cv.print(label, b[0], b[1] - 8, _BOX_INK)
+
+    def _look(self, cv, sheet):
+        """What is no run of tiles: a turned picture or a speech."""
+        b = self._b
+        im = self._turned
+        say = _mw.look(b, sheet.pix, im.pix)
+        if type(say) is int:
+            im.pix = bytearray(say)
+            say = _mw.look(b, sheet.pix, im.pix)
+        if say is None:
+            im.w = b[2]
+            im.h = b[3]
+            cv.spr(im, b[0], b[1], b[4])
+            return
+        w = len(say) * 8 + 4
+        cv.rect(b[0], b[1], w, 10, 7)
+        cv.rectb(b[0], b[1], w, 10, 0)
+        cv.print(say, b[0] + 2, b[1] + 1, 0)
 
     def text(self):
         """The world's part of the desync check's text: a digest of its C
@@ -270,4 +297,4 @@ class WorldRun:
             out.append(was[k])
 
 
-_ENGINE = ("x", "y", "vx", "vy", "tile", "flip", "turn", "player", "tag", "cx", "cy", "live")
+_ENGINE = ("x", "y", "vx", "vy", "tile", "flip", "turn", "player", "tag", "cx", "cy", "live", "solid")

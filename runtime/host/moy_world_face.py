@@ -36,6 +36,20 @@ class moy_world_draw_t(_c.Structure):
         ("slot", _c.c_int),
         ("cell", _c.c_int),
         ("in_", _c.c_bool),
+        ("said", _c.c_bool),
+    ]
+
+
+class moy_world_look_t(_c.Structure):
+    _fields_ = [
+        ("say", _c.c_char_p),
+        ("x", _c.c_int),
+        ("y", _c.c_int),
+        ("scale", _c.c_int),
+        ("deg", _c.c_int),
+        ("tile", _c.c_int),
+        ("tw", _c.c_int),
+        ("th", _c.c_int),
     ]
 
 

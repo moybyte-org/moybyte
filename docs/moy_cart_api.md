@@ -639,7 +639,8 @@ end
 |---|---|
 | `body` | `"character"` (the default): stopped by walls and solid actors. `"area"`: goes through everything and is only touched |
 | `w`, `h` | its box in pixels (8 by 8), whose top-left corner is the actor's `x`, `y` |
-| `solid` | `True`: characters stand on it, are stopped by it, and it pushes and carries them (a platform, a crate) |
+| `solid` | `True`: characters stand on it, are stopped by it, and it pushes and carries them (a platform, a crate). `"tile"`: it is where the tile of a level's first one has the wall flag, as a map's is |
+| `rot` | how `turn` turns its picture: `"none"` (the default) not at all, `"all"` all around, `"left-right"` mirrored when it points left |
 | `gravity` | pixels a second a second, in a `"side"` view: 800 for a character, 0 for an area |
 | `tile`, `tw`, `th`, `scale`, `ox`, `oy` | its picture: a sheet tile, how many across and down, how big, and how far from the box |
 | `layer` | -8 to 7 (0): a higher one draws over a lower; in one layer, the last spawned is on top |
@@ -650,11 +651,15 @@ end
 
 `spawn(kind, x, y, ...)` answers a live actor at once; more fields may be given
 by name (`spawn("ball", 0, 0, vx=60)`, in Lua `spawn("ball", 0, 0, {vx=60})`). An actor has `x y vx vy` (pixels, and
-pixels a second), `tile flip hidden turn player`, its kind's own fields, and,
-only read, `tag` (its kind), `cx cy` (the map cell of its middle) and `live`.
+pixels a second), `tile flip hidden turn player`, `size` (a percent, 100: its picture
+is drawn as many whole times larger), `rot` (its kind's), `say` (a text of up to ten letters in a bubble
+over it, or `None`), its kind's own fields, and,
+only read, `tag` (its kind), `cx cy` (the map cell of its middle), `solid` and `live`.
+`size`, `rot` and `say` change its picture alone, never its box.
 A field its kind did not declare is an error. **A removed actor is never
-another**: keep one as long as you like and ask `live`; reading its fields is
-an error, writing them does nothing.
+another**: keep one as long as you like and ask `live`. In the tick it went in
+its fields still read as they were; after that reading them is
+an error, and writing them always does nothing.
 
 `@on(who, event, filter)` above a function makes it the handler (in Lua
 `on(who, event, filter, fn)`). `who` is a
@@ -686,13 +691,15 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `world.each(kind)` | a loop over a kind's or a group's actors (in Lua `for a in world.each("coin") do`); removing one on the way is fine |
 | `world.count(kind)` | how many there are |
 | `world.within(a, r, kind)`, `world.nearest(a, kind, r)` | a loop over those within `r` pixels of `a`, middle to middle; the closest of them, or `None` |
-| `world.cast(x, y, dx, dy)` | the first actor on the line from `x, y`, or `None`: a wall ends it |
+| `world.cast(x, y, dx, dy)` | the first thing on the line from `x, y`: an actor, `"wall"`, or `None` |
+| `world.solid(x, y, skip)` | what is solid at a point: a solid actor, `"wall"`, or `None`. `skip`, an actor or a kind, does not count |
+| `world.top(x, y)` | the `y` of the top edge of what is solid there, or `None` |
 | `world.on_floor(a)` | `True` if it stands on a wall or a solid actor |
-| `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts), and does not turn its picture |
+| `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts); `rot` says whether its picture turns |
 | `world.later(a, secs, name)`, `world.again(a, secs, name)` | a timer on an actor or on `stage`, once or again and again; the same name sets it anew, and 0 seconds stops it |
 | `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
 | `world.reset()` | takes every actor and timer out |
-| `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is an area drawing the row's tile. A row's flags set the fields of the same names |
+| `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is a still thing drawing the row's tile, solid where the tile is a wall. A row's flags set the fields of the same names. With no name, the scene the game stands at: its first, until it loads another |
 | `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw` |
 | `world.log(on)` | prints each event, its handler and the handler's line |
 | `world.boxes(on)` | `draw_scene` draws each actor's box and name over it |
