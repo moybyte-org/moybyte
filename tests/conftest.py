@@ -638,6 +638,9 @@ def _webhost_switched_off():
 
 
 def _processes_reset():
+    B = sys.modules.get("runtime.elf_binding")
+    if B is not None and B._LIB[0]:
+        B.services_end()            # a compiled service's or game's task, before its queue goes
     P = sys.modules.get("runtime.moy_play")
     if P is not None and P._SET[0] is not None:
         P.spine_reset()             # the running set's rows (moy_play.h), the shell current

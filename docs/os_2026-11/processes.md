@@ -200,8 +200,8 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (`docs/app_api_v1.md` §8). A compiled command's
   process gets a queue from the shell's door (`runtime/shell/sh_door.py`),
   and a compiled service's from the scheduler, its app id and `receives`;
-  its stop hangs the descriptor up (`POLLHUP`, WASI's hangup flag, a read's
-  end of file) for its `main` or `_start` to return. `sdk/include/moybyte/os.h`
+  its stop, or that queue closed under it, hangs the descriptor up
+  (`POLLHUP`, WASI's hangup flag, a read's end of file) for its `main` or `_start` to return. `sdk/include/moybyte/os.h`
   carries the record and both rows for either tier, and the example service
   of each, a loop that blocks in poll and answers a "ping" with a "pong",
   is `tests/fixtures/elf/elf_svc.moy` and `tests/fixtures/wasm/wasi_svc.moy`.
@@ -591,7 +591,7 @@ having closed with the VM. Its device handles the kernel owns (every lease:
 `native/moy_kernel/moy_dev.h`) answer on its own task, a pin's edges read
 through a reader the stop keeps; a call on a device API's handle, which the
 console's Python serves, waits for the VM as a role row the door serves does. A soft reset carries no record, so it stops each such service as
-a stop would and logs its exit (`moy_os_services_end`, the WASI tier's
+a stop would and logs its exit, and a native game with them (`moy_os_services_end`, the WASI tier's
 `moy_wasm_services_end`, the Lua services' `moycore_svc_vm_stop`). The
 shell's cron and at jobs are the console's alarms: the resume record carries
 the at jobs and the crontab's armed minute, and one whose time passed during

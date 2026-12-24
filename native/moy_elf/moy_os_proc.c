@@ -640,17 +640,21 @@ moy_os_proc_t *moy_os_proc_of(uint32_t pid) {
 // The services' records, taken under the lock. A service's record is freed
 // only on the VM's task (moy_os_reap, moy_os_stop, a failed start), which is
 // the task that watches and reaps them, so they stay readable past it.
-static uint32_t services(moy_os_proc_t **out) {
+static uint32_t looped(moy_os_proc_t **out, bool game) {
     uint32_t n = 0;
     moy_os_lock();
     for (uint32_t i = 0; i < MOY_OS_PROCS; i++) {
         moy_os_proc_t *p = moy_os_g_proc[i];
-        if (p != NULL && p->service && !p->game) {
+        if (p != NULL && p->service && (p->game != 0) == game) {
             out[n++] = p;
         }
     }
     moy_os_unlock();
     return n;
+}
+
+static uint32_t services(moy_os_proc_t **out) {
+    return looped(out, false);
 }
 
 static uint32_t service_find(const char *id, size_t n, bool term) {
@@ -804,6 +808,11 @@ uint32_t moy_os_services_end(void) {
             moy_log_write(MOY_LOG_INFO, pids[i], line, (size_t)k);
             got++;
         }
+    }
+    n = looped(svc, true);
+    for (uint32_t i = 0; i < n; i++) {
+        moy_os_loop_stop(svc[i]);       // its run's end is the Player's to log
+        got++;
     }
     return got;
 }

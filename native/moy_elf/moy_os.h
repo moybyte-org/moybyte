@@ -34,8 +34,8 @@
 // (EAGAIN), MOY_EVQ_BATCH reads a wake (the poll is the queue's step). It
 // listens with moy_on and sends with moy_send, both the kernel's, under the
 // queue's rule; a send BACKPRESSURE refuses is EAGAIN. Its stop makes the descriptor hang up
-// (poll's POLLHUP, a read's end of file), and main returns within
-// MOY_OS_STOP_US or the process is killed. A command whose process has a
+// (poll's POLLHUP, a read's end of file), as its queue closed under it does,
+// and main returns within MOY_OS_STOP_US or the process is killed. A command whose process has a
 // queue reads the same descriptor. Each wake, from the poll's return to its
 // next poll of the descriptor, is charged to the one supervisor
 // (moy_super.h); a suspended process's poll waits, unserved, until it is
@@ -382,9 +382,9 @@ bool moy_os_watch(void);
 // swept. Its exit status (137 when main ran out of time), or -1 for no such
 // service.
 int moy_os_stop(uint32_t pid);
-// Every service stopped as moy_os_stop stops one, its exit logged: a soft
-// reset, whose next VM has no record to take them back by (a VM stop keeps
-// them, docs/os_2026-11/processes.md section 5). How many it stopped.
+// Every service stopped as moy_os_stop stops one, its exit logged, and every
+// game: a soft reset, whose next VM has no record to take them back by (a VM
+// stop keeps them, docs/os_2026-11/processes.md section 5). How many it stopped.
 uint32_t moy_os_services_end(void);
 
 // What the OS knows of process `pid`: 0, or -1 for none.

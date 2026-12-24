@@ -154,6 +154,17 @@ def test_an_end_by_itself_is_reaped_into_its_restart_policy(svc):
     s.pending.clear()
 
 
+def test_a_queue_closed_under_a_wasi_service_ends_it(svc):
+    """As a native service's: the event descriptor hangs up."""
+    ws, s, cart, peer = svc
+    pid = S.start_cart(ws, cart, s)
+    p = s.procs[pid]
+    assert _polled(s, lambda: moy_evq.send(peer, cart["id"], "ping", "[1]")[0] == 1)
+    moy_evq.close(pid)
+    assert _polled(s, lambda: p.state == S.EXITED), p.state
+    assert p.code == 0
+
+
 def test_a_wake_that_never_polls_again_is_struck_out_killed_and_terminated(svc):
     """The watchdog at the poll strikes a wake once for each abort budget it
     runs on, and the third strike, which suspension cannot hold, kills it
