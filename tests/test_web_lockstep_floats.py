@@ -249,3 +249,20 @@ def test_the_event_world_is_one_in_the_browser_and_on_a_board(tmp_path):
         pytest.skip("dist/ predates the event world -- rebuild it with firmware/web_runner/build.sh")
     page = _wasm(tmp_path, src)
     assert page == _board(str(exe), src) and len(page) == 120
+
+
+def test_a_lua_world_is_one_in_the_browser_and_on_a_board(tmp_path):
+    """The parity cart in Lua (tests/fixtures/world2d/parity) through the
+    page's moycore, its world after each of 300 ticks; and the VM of a cart
+    that spawns and removes every tick grows by nothing there too."""
+    import world2d_ports
+    exe = unix_mp.require_unix_mp("moy_world", "moycore", board_model=True)
+    folder = world2d_ports.parity("lua", tmp_path)
+    (tmp_path / "run").mkdir()
+    files = {str(p.relative_to(folder)): p.read_text() for p in folder.rglob("*") if p.is_file()}
+    put = ("import os\nFOLDER = 'parity.moy'\nTICKS = 300\nos.mkdir(FOLDER)\nos.mkdir(FOLDER + '/scenes')\n"
+           "for _n, _t in %r.items():\n    with open(FOLDER + '/' + _n, 'w') as _f:\n        _f.write(_t)\n" % files)
+    page = _wasm(tmp_path, put + (ROOT / "tests" / "world2d_lua_driver.py").read_text())
+    board = _board(str(exe), "import os\nos.chdir(%r)\n" % str(tmp_path / "run") +
+                   put + (ROOT / "tests" / "world2d_lua_driver.py").read_text())
+    assert page == board and len(page) == 301 and page[-1].startswith("HEAP 0 "), (page[-3:], board[-3:])
