@@ -1,17 +1,19 @@
 """The event world's carts as whole folders, for the checks on the host
-(tests/test_world2d.py) and on a board (tests/glass/test_world2d.py): two games
-in the classic verbs and in the world, and the parity cart in either
-language."""
+(tests/test_world2d.py, tests/test_world_games.py) and on a board
+(tests/glass/test_world2d.py): the seed games of the world, each beside the
+game it was in the classic verbs, Star Catcher's twin in Lua, and the parity
+cart in either language."""
 
 import json
 import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# a seed game: the title of its world cart, and of its classic one
-PORTS = {
-    "coin_quest": ("Coin Quest", "Classic Coin Quest"),
-    "star_catcher": ("World Star Catcher", "Star Catcher"),
+FIXTURES = ROOT / "tests" / "fixtures"
+# a seed game of the world: its classic main.py, and that one's manifest's rate
+CLASSICS = {
+    "coin_quest": (FIXTURES / "blocks_classic" / "coin_quest.py", 30),
+    "star_catcher": (FIXTURES / "world2d" / "classic" / "star_catcher.py", "free"),
 }
 
 
@@ -19,30 +21,44 @@ def seed_title(name):
     return name.replace("_", " ").title()
 
 
-def build(name, dest):
-    """The one of game `name`'s two that is no seed, as a whole cart folder
-    under `dest`; answers its path. Star Catcher's is written by hand for the
-    world (tests/fixtures/world2d), Coin Quest's what the blocks made before it
-    was (tests/fixtures/blocks_classic)."""
-    made = "moybyte.%s_%s" % ("classic" if name == "coin_quest" else "world", name)
-    out = Path(dest) / (made + ".moy")
-    seed = ROOT / "system_carts" / ("moybyte.%s.moy" % name)
-    fixtures = ROOT / "tests" / "fixtures"
-    shutil.copytree(seed, out, ignore=shutil.ignore_patterns("cover.png", "blocks.json", "config.json"))
-    if name == "coin_quest":
-        shutil.copyfile(fixtures / "blocks_classic" / "coin_quest.py", out / "main.py")
-        man = json.loads((out / "manifest.json").read_text())
-        del man["extensions"]
-        man["title"], man["id"] = PORTS[name][1], made
-        (out / "manifest.json").write_text(json.dumps(man))
-    else:
-        shutil.copytree(fixtures / "world2d" / (name + ".moy"), out, dirs_exist_ok=True)
+def _seed(name, dest, title):
+    """The seed `name` as a cart of its own called `title`, with no code: its
+    folder and its manifest."""
+    cid = "moybyte." + title.replace(" ", "_").lower()
+    out = Path(dest) / (cid + ".moy")
+    shutil.copytree(ROOT / "system_carts" / ("moybyte.%s.moy" % name), out,
+                    ignore=shutil.ignore_patterns("cover.png", "blocks.json", "config.json", "main.py"))
+    man = json.loads((out / "manifest.json").read_text())
+    man["title"], man["id"] = title, cid
+    del man["moybyte"]["system"]
+    return out, man
+
+
+def classic(name, dest):
+    """Seed game `name` as it was in the classic verbs, "Classic ..." under
+    `dest`; answers its folder."""
+    main, fps = CLASSICS[name]
+    out, man = _seed(name, dest, "Classic " + seed_title(name))
+    shutil.copyfile(main, out / "main.py")
+    man["extensions"] = [e for e in man["extensions"] if e != "moybyte.world"]
+    man["moybyte"].pop("world", None)
+    man["fps"] = fps
+    (out / "manifest.json").write_text(json.dumps(man))
+    return out
+
+
+def lua_twin(dest):
+    """Star Catcher in Lua, "Star Catcher Lua" under `dest`; answers its folder."""
+    out, man = _seed("star_catcher", dest, "Star Catcher Lua")
+    shutil.copyfile(FIXTURES / "world2d" / "star_catcher.lua", out / "main.lua")
+    man["runtime"], man["main"] = "lua", "main.lua"
+    (out / "manifest.json").write_text(json.dumps(man))
     return out
 
 
 def parity(lang, dest):
     """The parity cart in `lang` ("python", "lua") as a folder under `dest`."""
-    src = ROOT / "tests" / "fixtures" / "world2d" / "parity"
+    src = FIXTURES / "world2d" / "parity"
     main = "main.lua" if lang == "lua" else "main.py"
     out = Path(dest) / ("moybyte.world_parity_%s.moy" % lang)
     (out / "scenes").mkdir(parents=True)

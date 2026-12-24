@@ -1,8 +1,9 @@
 """The 2D event world on a board (native/moy_world, docs/future/world2d_2026-12.md):
-its digest is the host's, in both languages, through the Player; and
-two games of the world against their classics. `tools/board.py pass BOARD -k world2d` is the whole of it, and prints
-the numbers."""
+its digest is the host's, in both languages, through the Player; and the
+seed games of the world against their classics. `tools/board.py pass BOARD -k
+world2d` is the whole of it, and prints the numbers."""
 
+import json
 import tempfile
 import time
 
@@ -113,14 +114,18 @@ def _shown(label, got):
     return "%-20s %5.1f fps, a tick %6.0f us, a draw %6.0f us" % ((label,) + got)
 
 
-@needs("console")
-def test_world2d_ports_play_as_their_classics(board, say):
-    """Coin Quest and Star Catcher, each classic and then its world cart, on
-    the same board in the same minutes."""
-    push(board, lambda tmp: [world2d_ports.build(n, tmp) for n in world2d_ports.PORTS])
-    for name, (port, classic) in world2d_ports.PORTS.items():
-        push_fixture(board, world2d_ports.seed_title(name))
-        old, new = played(board, classic), played(board, port)
-        say(_shown(classic, old), _shown(port, new))
-        rate = 60 if port == "World Star Catcher" else 30
+@needs("console", "lua")
+def test_world2d_games_play_as_their_classics(board, say):
+    """Each seed game of the world after the classic cart it was, on the same
+    board in the same minutes, and Star Catcher's twin in Lua."""
+    push(board, lambda tmp: [world2d_ports.classic(n, tmp) for n in world2d_ports.CLASSICS]
+         + [world2d_ports.lua_twin(tmp)])
+    for name in world2d_ports.CLASSICS:
+        title = world2d_ports.seed_title(name)
+        push_fixture(board, title)
+        old, new = played(board, "Classic " + title), played(board, title)
+        say(_shown("Classic " + title, old), _shown(title, new))
+        rate = json.loads((world2d_ports.ROOT / "system_carts" / ("moybyte.%s.moy" % name) / "manifest.json")
+                          .read_text())["fps"]
         assert new[0] > min(old[0], rate) * 0.95, "the world cart draws fewer frames than its classic"
+    say(_shown("Star Catcher Lua", played(board, "Star Catcher Lua")))

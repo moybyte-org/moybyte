@@ -102,7 +102,7 @@ Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump i
 *Moy's Jump* has the falling half: walk Moy off a ledge and gravity pulls it down.
 
 ## Boxes that touch
-<!-- id=aabb card=do_aabb example_cart=moybyte.star_catcher -->
+<!-- id=aabb card=do_aabb example_cart=moybyte.brick_siege -->
 
 Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time. touching() answers it for two actors as 8 by 8 boxes. When a box should be another size, check it yourself.
 
@@ -140,7 +140,7 @@ Moy: Four checks, and it never gets it wrong. Most games use this, or something 
 Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and nobody says "that wasn't fair!"
 
 ### In a real game
-*Star Catcher* checks every falling star against your catcher like this.
+*Brick Siege* checks a door like this, so a new tank never lands on another one.
 
 ## Hearts and safe time
 <!-- id=damage card=do_damage example_cart=moybyte.harpoon_pop -->

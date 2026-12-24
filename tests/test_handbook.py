@@ -1222,7 +1222,7 @@ def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
         cid = b.get("cart", "")
         assert cid and (ROOT / "system_carts" / (cid + ".moy")).is_dir(), (pid, cid)
     # Open a recipe and trigger Open in Editor on a seeded console.
-    ws, drv, app = _book(tmp_path, "aabb", code=True)
+    ws, drv, app = _book(tmp_path, "particles", code=True)
     assert H.s.has_example and "Star Catcher" in H.s.example_title
     app.engine.run_action(app.engine.actions["open_example"], (), "host")
     ws.mark_dirty()

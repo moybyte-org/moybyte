@@ -59,7 +59,7 @@ def test_a_shown_game_is_throttled_and_presents_its_last_frame(tmp_path):
     for _ in range(40):
         drv.frame(1 / 30)
     assert p.state == "throttled"
-    assert p.ups - ups == 40                  # every frame's update
+    assert p.ups - ups == 80                  # every frame's two ticks, of its 60 a second
     assert p.draws - draws == 40 // ws.procs.n  # every Nth draw
     assert ws.procs.n == 2
 
@@ -101,7 +101,7 @@ def test_a_hidden_app_updates_every_frame_and_never_draws(tmp_path):
     for _ in range(20):
         drv.frame(1 / 30)
     assert p.state == "minimised" and not p.player.pace.paused
-    assert p.ups - ups == 20 and p.draws == draws
+    assert p.ups - ups == 40 and p.draws == draws      # two ticks a frame, its 60 a second
 
 
 def test_the_front_minimised_holds_a_game_and_steps_an_app(tmp_path):

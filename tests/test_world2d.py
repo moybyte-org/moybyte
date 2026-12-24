@@ -396,43 +396,6 @@ def test_a_lua_world_makes_no_call_into_python(tmp_path, monkeypatch):
     assert calls                                # a verb that does cross is counted
 
 
-def _port_ws(tmp_path, name, title):
-    """A shelf with the ports beside the seeds, `title` run."""
-    import world2d_ports
-    carts = tmp_path / title.replace(" ", "_") / "carts"
-    carts.mkdir(parents=True)
-    world2d_ports.build(name, carts)
-    ws = host_app.build_workstation(str(carts))
-    open_cart(ws, title)
-    assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    return ws, make_drv(ws)
-
-
-def test_star_catcher_s_port_plays_its_rules(tmp_path):
-    """Caught stars score, make a combo and throw sparks, missed ones cost a
-    heart, and the third miss ends the game for 1.2 seconds."""
-    import world2d_ports
-    ws, drv = _port_ws(tmp_path, "star_catcher", world2d_ports.PORTS["star_catcher"][0])
-    pl = ws.run.player
-    st, world = pl.ns["stage"], pl.ns["world"]
-    scored = sparks = over = 0
-    for i in range(2400):
-        held = "left" if i % 200 < 100 else "right"
-        ws.input.set_held("left", held == "left")
-        ws.input.set_held("right", held == "right")
-        for s in world.each("star"):        # over the basket for ten seconds, then beside it
-            s.x = st.basket.x + 10 if i < 600 else (st.basket.x + 150) % 300
-        drv.frame(1 / 60)
-        assert pl.cart_error is None, pl.cart_error
-        assert 4 <= st.basket.x <= 280 and 0 <= st.lives <= 3 and world.count("star") == 5
-        if i < 600:
-            assert st.lives == 3
-            scored, sparks = st.score, max(sparks, world.count("spark"))
-        over += st.over
-    assert scored > 10 and sparks >= 6 and st.best == scored
-    assert over > 72, over
-
-
 def _digest_of(ws):
     import moy_world
     import moycore
