@@ -36,6 +36,7 @@ modules/ tree, as it does player.py. The engine is imported at a tree
 cart's start, never at the Player's.
 """
 
+import sys
 from array import array
 import layout_base as _lb
 import ui_draw as _ui_draw
@@ -84,6 +85,16 @@ def namespace(ns, cart):
     ns["ui"] = cart_api()
     ns["__name__"] = name = "cart:" + str(cart.get("id") or cart.get("title") or "")
     uitree.named(name)          # a board's frames name no module: its declarations, made under it
+
+
+def unwound():
+    """No code of any page runs now: the runaway watch's hard stop passes
+    every `finally` that would have said so."""
+    S = sys.modules.get("uitree")
+    if S is not None:
+        now = S._NOW
+        now.app = now.action = now.importing = None
+        now.building = now.frame = now.load_move = False
 
 
 class _Damage:

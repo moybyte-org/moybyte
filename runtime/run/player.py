@@ -1472,6 +1472,8 @@ class Player(PlayerDiag):
     def _crashed(self, exc, text):
         """The crash intake: the run's failure into the OS log at crit, the
         Python traceback where there is one, else the panel's words."""
+        if isinstance(exc, _moy_play.Stuck):
+            _tree.unwound()
         self.crash_seq = _os_log.crashed(self.pid, exc, text)
 
     def _refuse(self, msg):
