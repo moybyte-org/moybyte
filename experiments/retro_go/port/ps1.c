@@ -82,12 +82,30 @@ static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
 static void *g_code_map;
 static size_t g_code_len;
 
-// The recompiler's one code cache, 256-aligned for its cache-line work.
+// What the console could give beyond what the manifest states this module takes
+// (runtime/system/cart_modules.py's `heap`), in bytes; 0 where it does not say.
+static size_t beyond(void) {
+    char s[12];
+    int32_t n = moy_cfg("room_kib", 8, s, sizeof s - 1);
+    s[n > 0 && n < (int32_t)sizeof s ? n : 0] = 0;
+    return (size_t)atoi(s) * 1024u;
+}
+
+// The recompiler's one code cache, 256-aligned for its cache-line work. It is
+// asked for at its full size first (build.py's PCSX_CODE_KB), which is given
+// where the console has that much beyond what the manifest states; else at its
+// least, which the manifest counts and without which there is no game.
 void *rv32rec_exec_alloc(size_t size) {
+    int least = size <= RV32REC_CODE_LEAST_KB * 1024u;
+    if (!least && beyond() < size - RV32REC_CODE_LEAST_KB * 1024u) {
+        return NULL;
+    }
     g_code_len = size + 256u;
     void *m = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (m == MAP_FAILED) {
-        moy_rg_room_short(g_code_len);
+        if (least) {
+            moy_rg_room_short(g_code_len);
+        }
         return NULL;
     }
     g_code_map = m;

@@ -294,10 +294,12 @@ def build_gba(chip, out):
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
-# The recompiler's code cache. Upstream's 8 MB is a firmware's with nothing
-# beside it: here the core's own memory (about 9 MB) and the console share the
-# PSRAM, and a cache that fills drops its oldest region.
-PCSX_CODE_KB = 2048
+# The recompiler's code cache, and the size it has where the console is short of
+# memory (port/ps1.c). A cache that fills drops its oldest region, and a 3D
+# game's code that does not fit is translated again in every frame. Upstream's
+# 8 MB is a firmware's with nothing beside it: here the core's own memory (about
+# 9 MB) and the console share the PSRAM.
+PCSX_CODE_KB, PCSX_CODE_LEAST_KB = 4096, 2048
 
 # The RV32 recompiler in the interpreter's interface's place, on the P4; its
 # platform half (rv32rec_esp.c) is port/ps1.c's, over the console's code
@@ -348,7 +350,8 @@ def ps1_defs(chip):
         ["-DPS1_PLAIN"] if "polys" in PLAIN else
         ["-DPCSX_UNAI_FAST_POLYS", "-DPCSX_VRAM_STRIDE=1056", "-DHAVE_bgr555_to_rgb565"] + (
             ["-DPCSX_UNAI_ROWS_ASM"] if chip == "esp32p4" else [])) + (
-        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB,
+         "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU"])
