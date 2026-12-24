@@ -48,7 +48,9 @@
 //                    is when: each delete's path under `.Trash`, oldest first,
 //                    since a rename keeps the file's own time and a board may
 //                    have no clock. An item with no line is older than every
-//                    one that has, by its file's time.
+//                    one that has, by its file's time. A folder of the trash
+//                    that holds nothing goes with its last item, and `.Trash`
+//                    itself; a sidecar's folder is made for a sidecar alone.
 //   the sidecars     `files/.history/<kind>/<name>.jsonl`, the op history: a
 //                    keyframe line `{"t": "kf", "doc": ...}` and op-segment lines
 //                    `{"t": "seg", "ops": [...]}`, appended raw; a line that is

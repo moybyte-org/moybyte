@@ -1594,9 +1594,28 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     socket, and the board's internal RAM read while the page holds it; then
     the page gone, the door closes itself and its RAM comes back. The page's
     pack comes from this machine's http mirror, which headless Chrome fetches
-    from an https page and Safari would not (the C3 README)."""
+    from an https page and Safari would not (the C3 README).
+
+    The largest block may come back split once: an access point renews its
+    group key by the clock (every hour, on many), and the Wi-Fi driver keeps
+    the new one, 184 bytes, where the heap had room at that moment, which
+    under a page's TLS is the middle of it. A second round starts from a
+    reset board with that key taken at its start."""
     _needs_password(zero)
     _needs_ssh(zero)
+    for left in (1, 0):
+        before, after = _fast_round(zero, tmp_path / ("fast%d" % left))
+        assert after[0] >= before[0] - 1024, (before, after)
+        if after[1] >= before[1] - 4096:
+            return
+        assert left, "split twice: %s" % ((before, after),)
+        print("%s: %d the largest block where it was %d: once more, for a group key renewed "
+              "under the page" % (zero.name, after[1], before[1]))
+
+
+def _fast_round(zero, out_dir):
+    """The secure door's check from a reset to the door closed again: the
+    internal heap (`Zero.look`'s "idf") before and after."""
     zero.restart()
     before = zero.look()["idf"]
     if not _door_open(zero):
@@ -1633,7 +1652,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
         {"js": REQS % "HELD"},
     ]
     held = None
-    with _fresh_browser(zero, tmp_path / "fast", "--ignore-certificate-errors") as b:
+    with _fresh_browser(zero, out_dir, "--ignore-certificate-errors") as b:
         out = b.run(first, base=base, query="?dev=1&desktop=1&cart=Terminal", check=False)
         refused = _tagged(out, "LOW")
         out += b.run(([{"wait": 20000}] if refused else []) + then, check=False)
@@ -1656,7 +1675,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
           "after the door closed; page %s; the Terminal at the boot %s" % (
               zero.name, took[1], held[0], held[1], held[2], before[0], before[1], after[0],
               after[1], reqs, "refused for the heap, then opened" if refused else "opened"))
-    assert after[0] >= before[0] - 1024 and after[1] >= before[1] - 4096, (before, after)
+    return before, after
 
 
 # -- the board's Wi-Fi from its page -------------------------------------------------------
@@ -2502,11 +2521,18 @@ def test_a_delete_in_the_page_s_files_is_in_the_board_s_trash(zero, mirror, ssh,
     """Files on the page deletes a file: the board has it in its own Trash,
     byte for byte. A page loaded after that restores it by name alone; the
     board's shell takes it out of the Trash and the next page has it back;
-    emptied on the page, the board's Trash is empty."""
+    emptied on the page, the board's Trash is empty, its folders gone: the
+    files the store held before, and no folder more."""
     body = _text_file(5000, "trash")
     here, there = FILES + "/Downloads/zbench.txt", FILES + "/.Trash/downloads/zbench.txt"
-    held = [ln for ln in ssh.run("find %s/.Trash" % FILES)[1].decode().splitlines()
-            if ln.startswith(FILES) and "." in ln.rsplit("/", 1)[1].lstrip(".")]
+
+    def files():
+        return {ln for ln in ssh.run("find %s" % FILES)[1].decode().splitlines()
+                if ln.startswith(FILES) and not ln.endswith("/.sh_history")}
+
+    before = files()
+    held = [ln for ln in before if ln.startswith(FILES + "/.Trash/")
+            and "." in ln.rsplit("/", 1)[1].lstrip(".")]
     assert ssh.run("mkdir -p %s/Downloads; cat > %s" % (FILES, here), stdin=body)[0] == 0
     assert _cat(ssh, here) == body
 
@@ -2516,21 +2542,29 @@ def test_a_delete_in_the_page_s_files_is_in_the_board_s_trash(zero, mirror, ssh,
         zero.browser().run(FILES_SENT)
         zero.browser().leave()
 
-    page("delete", "downloads", "Delete")
-    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted on the page"
-    page("restore", "trash", "v_restore")
-    assert _cat(ssh, there) is None and _cat(ssh, here) == body, "restored on the page"
-    page("again", "downloads", "Delete")
-    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted again"
-    rc, out, err = ssh.run("mv %s %s" % (there, here))
-    assert rc == 0, out + err
-    page("last", "downloads", "Delete")
-    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "the board's own restore, deleted"
-    if held:
-        print("%s: its Trash held %d before: not emptied" % (zero.name, len(held)))
-        return
-    page("empty", "trash", "empty")
-    assert _cat(ssh, here) is None and _cat(ssh, there) is None, "emptied on the page"
+    try:
+        page("delete", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted on the page"
+        page("restore", "trash", "v_restore")
+        assert _cat(ssh, there) is None and _cat(ssh, here) == body, "restored on the page"
+        page("again", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted again"
+        rc, out, err = ssh.run("mv %s %s" % (there, here))
+        assert rc == 0, out + err
+        page("last", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "the board's own restore, deleted"
+        if held:
+            print("%s: its Trash held %d before: not emptied" % (zero.name, len(held)))
+        else:
+            page("empty", "trash", "empty")
+            assert _cat(ssh, here) is None and _cat(ssh, there) is None, "emptied on the page"
+            more = {f for f in files() - before if f not in (FILES, FILES + "/Downloads")}
+            assert not more, "an emptied Trash leaves %s" % sorted(more)
+    finally:
+        ssh.run("rm -f %s %s" % (here, there))
+        for d in (FILES + "/Downloads", FILES):     # made here, and empty again
+            if d not in before:
+                ssh.run("rmdir %s" % d)
 
 
 def _pmem(ssh, folder, tmp):
