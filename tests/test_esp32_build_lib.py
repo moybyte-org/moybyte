@@ -32,6 +32,7 @@ match), and its own comment says the guard matters more than the edit.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1129,6 +1130,17 @@ def test_the_actor_value_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path
         f, r = patched(tmp_path / ("b%d" % i), changed)
         assert r.returncode != 0 and "did not apply" in r.stderr
         assert pav.MARKER not in f.read_text(encoding="utf-8")
+
+
+def test_every_board_that_takes_the_world_patches_its_actors_in():
+    """moy_world's actors are values only under the patch: a board.toml that
+    takes the module and a build.sh that does not patch would crash at the
+    first actor's type."""
+    for toml in sorted((ROOT / "firmware").glob("*/board.toml")):
+        takes = '[[native.shared.take]]\nmodule = "moy_world"' in toml.read_text(encoding="utf-8")
+        calls = re.search(r"^\s*moybyte_patch_actor_value\b", (toml.parent / "build.sh").read_text(encoding="utf-8"),
+                          re.M) is not None
+        assert takes == calls, toml.parent.name
 
 
 # -- a found extensible built-in enters sys.modules ------------------------------

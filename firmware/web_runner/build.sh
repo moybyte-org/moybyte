@@ -315,7 +315,8 @@ PYEOF
   # moy_uitree: the UI engine every console page draws through, as on every
   # console board (its fragment opens moycore's Lua face too); a compiled
   # app's pages reach it through moy_app's rows.
-  for m in moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_sh moy_media; do
+  # moy_world: the 2D event world a game opts into, as on every console.
+  for m in moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_world moy_sh moy_media; do
     cp -r "${REPO_ROOT}/native/${m}" "${USERMODS_DIR}/${m}"
   done
 

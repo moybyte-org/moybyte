@@ -549,6 +549,13 @@ describes, drawn from C through moy_ui's verbs. Every console takes it beside
 moy_ui."""
 
 [[native.shared.take]]
+module = "moy_world"
+why = """
+The 2D event world a game opts into with the extension "moybyte.world"
+(native/moy_world/README.md). It holds nothing until such a cart runs. Every
+console takes it."""
+
+[[native.shared.take]]
 module = "moy_kernel"
 why = """
 The kernel's entry, crash record and recovery floor
