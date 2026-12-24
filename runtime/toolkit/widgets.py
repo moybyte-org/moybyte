@@ -67,7 +67,16 @@ def _err_text(exc):
         return "The program called itself too many times"
     if name == "Stuck":         # the runaway watch's words, whole (moy_play.guest)
         return msg
+    if name == "SystemExit":    # sys.exit("words") or sys.exit(3)
+        code = exc.args[0] if exc.args else 0
+        return ("exit %d" % code) if isinstance(code, int) else str(code)
     return (name + ": " + msg) if msg else name
+
+
+def leaves(exc):
+    """Whether what a cart raised is a sys.exit() with nothing to say, which
+    ends it as `quit()` does. One with words or a code is its error."""
+    return isinstance(exc, SystemExit) and not (exc.args and exc.args[0])
 
 
 def rect_in(px, py, rect):

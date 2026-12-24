@@ -600,7 +600,7 @@ class Wallpaper:
                 self._wp_restore_bg = ns.get("_moy_restore_bg")   # #63 declared background
             if self._wp_draw is None and guard is not None:
                 guard.heal()    # nothing runs per frame: the compile was all of it
-        except Exception as exc:  # noqa: BLE001
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
             print("Moybyte wallpaper error:", _err_text(exc))
             self._end_hosted()
             self._wp_ns = self._wp_update = self._wp_draw = None
@@ -1030,7 +1030,7 @@ class Wallpaper:
                                         hosted.kept() if slot else None)
                 self._painted(self._wp_live and self._wp_update is not None)
                 return
-            except Exception as exc:  # noqa: BLE001 -- drop a broken wallpaper to the fill
+            except (Exception, SystemExit) as exc:  # noqa: BLE001 -- drop a broken wallpaper to the fill
                 print("Moybyte wallpaper draw error:", _err_text(exc))
                 ws.reset_canvas_state()
                 self._end_hosted()
@@ -1255,7 +1255,7 @@ class Wallpaper:
                 self._pv_restore = ns.get("_moy_restore_bg")
             self._pv_for = cart
             return self._pv_draw is not None
-        except Exception as exc:  # noqa: BLE001 -- a broken cart keeps a dark screen
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 -- a broken cart keeps a dark screen
             print("Moybyte wallpaper preview error:", _err_text(exc))
             self._pv_ns = self._pv_update = self._pv_draw = None
             self._pv_for = None
@@ -1367,7 +1367,7 @@ class Wallpaper:
             if fb is not None:
                 fb()
             return self._preview_indices(pv, vw, vh)
-        except Exception as exc:  # noqa: BLE001 -- a broken cart has no preview
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 -- a broken cart has no preview
             print("Moybyte wallpaper preview error:", _err_text(exc))
             self._pv_ns = self._pv_update = self._pv_draw = None
             self._pv_for = None

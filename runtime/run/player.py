@@ -65,7 +65,6 @@ import devices as _devices
 import moybyte as _moybyte
 from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
-_Stuck = _moy_play.Stuck         # what the runaway watch stops a Python run with
 import moy_mem as _mem
 import moy_input as _mi
 from lua_ext import uitree_chunks as _uitree_chunks, LUA_EVENTS
@@ -209,7 +208,7 @@ def _python_files(cart):
 
 
 from ticks import _ticks_ms, _ticks_us, _ticks_diff
-from widgets import _err_text, rect_in as _in
+from widgets import _err_text, leaves as _leaves, rect_in as _in
 
 from ui_draw import cart_text as _cart_text      # the app-cart boundary (§4.7)
 import ui_draw as _ui_draw
@@ -327,6 +326,8 @@ class Player(PlayerDiag):
         self.deaf = False
         self._deaf_ns = None          # (ns, btn, btnp) the deafness took
         self.quit_asked = False
+        self._left = False          # it called sys.exit(): none of its code runs again
+        self._exit = None           # a handler's sys.exit("words"), its next tick's error
         self._playtest = False        # this run is the Editor's Play (start)
         self.ns = None
         self.update = None
@@ -1076,6 +1077,8 @@ class Player(PlayerDiag):
         ws = self.ws
         self._run_seq += 1
         self._playtest = playtest
+        self._left = False
+        self._exit = None
         self.menu = None
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
@@ -1307,13 +1310,25 @@ class Player(PlayerDiag):
             self._hook = None
             try:
                 t6 = _moy_play.guest(self.pid, -1, self._start_code, cart, ns, code, mpy)
+            except SystemExit as exc:
+                if not _leaves(exc):
+                    raise
+                t6 = _ticks_ms()
+                _code_area.abandon()
+                if self.script:         # its console stays, with what it printed
+                    ns.pop("_update", None)
+                    ns.pop("_draw", None)
+                else:
+                    self._left = True
             finally:
                 _cart_text(_was)
                 a1 = _allocated()
                 self.mem = (a1 - a0) & _ALLOC_WRAP if a0 is not None and a1 is not None \
                     else None
             t_init = _ticks_diff(_ticks_ms(), t6)
-        except (Exception, _Stuck) as exc:  # noqa: BLE001
+        except BaseException as exc:  # noqa: BLE001 -- what a cart raises ends the cart alone
+            if isinstance(exc, KeyboardInterrupt):
+                raise                   # Ctrl-C on the wire
             _code_area.abandon()
             # The device's native run loop starves USB, so a print() never reaches
             # serial -- stash the failure so tick() can paint an on-canvas panel.
@@ -2331,7 +2346,10 @@ class Player(PlayerDiag):
             if self.front:
                 return                 # the kernel draws it from the next frame
         _perf = (ws.perf_hud or ws.perf_capture) and not self.detached
-        if self.cart_error is None:
+        if self._exit is not None:
+            exc, self._exit = self._exit, None
+            self.capture_frame_error(ws, exc)
+        if self.cart_error is None and not self._left:
             if not self.detached:
                 self._tick_keys(ws)
             fed = self.focus_editor
@@ -2352,9 +2370,12 @@ class Player(PlayerDiag):
                                              ws, dt, render, _perf, _was)
                 else:               # the kernel watches its own runs
                     render = self._tick_cart(ws, dt, render, _perf, _was)
-            except (Exception, _Stuck) as exc:  # noqa: BLE001
+            except BaseException as exc:  # noqa: BLE001 -- as the start's
                 _cart_text(_was)
-                self.capture_frame_error(ws, exc)
+                if isinstance(exc, KeyboardInterrupt):
+                    raise
+                if not self.left(exc):
+                    self.capture_frame_error(ws, exc)
         self._tick_tail(ws, render)
 
     def _rate(self):
@@ -2686,6 +2707,18 @@ class Player(PlayerDiag):
             read()
         pm.tick(now)        # a method call, never a bound one: a frame allocates nothing
 
+    def left(self, exc):
+        """What this run raised: True for a sys.exit() with nothing to say,
+        which its tick's end honours as quit()."""
+        if _leaves(exc):
+            self._left = True
+        return self._left
+
+    def handler_exit(self, exc):
+        """A SystemExit from this run's own handler, outside its frame."""
+        if not self.left(exc):
+            self._exit = exc
+
     def _tick_tail(self, ws, render):
         """After the cart's frame: the pmem save, a quit() exit, the text-mode
         sync, the canvas-state reset and the chrome a drawn frame paints over
@@ -2698,7 +2731,7 @@ class Player(PlayerDiag):
         # chrome below). Any cart may call quit(); the console's own key (`start`)
         # opens the pause menu whatever the cart does. Reset the
         # cart-set camera/clip/pal first so whatever paints underneath is clean.
-        if self.cart_error is None and getattr(ws.input, "cart_quit", False):
+        if self.cart_error is None and (self._left or getattr(ws.input, "cart_quit", False)):
             ws.input.cart_quit = False
             ws.reset_canvas_state()
             if self.detached:
@@ -2802,9 +2835,12 @@ class Player(PlayerDiag):
                 _moy_play.guest(self.pid, 0, fn, *args)
             else:
                 ev.event(name, args)
-        except (Exception, _Stuck) as exc:  # noqa: BLE001 -- the cart's, as a frame's is
+        except BaseException as exc:  # noqa: BLE001 -- the cart's, as a frame's is
             _cart_text(_was)
-            self.capture_frame_error(ws, exc)
+            if isinstance(exc, KeyboardInterrupt):
+                raise
+            if not self.left(exc):
+                self.capture_frame_error(ws, exc)
             return False
         finally:
             self.us_upd += _ticks_diff(_ticks_us(), t0)
