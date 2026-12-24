@@ -424,6 +424,55 @@ def test_a_traced_python_tick_is_not_watched(watch):
         sys.settrace(had)
 
 
+# Run apart: the fault it looks for is a call that never returns.
+AFTER = """
+import sys, time
+from runtime import moy_play
+moy_play.watch(100)
+
+def spin():
+    while True:
+        pass
+
+def late():
+    try:
+        spin()
+    except moy_play.Stuck:
+        pass
+
+for fn in (spin, late):
+    try:
+        moy_play.guest(0, 0, fn)
+    except moy_play.Stuck:
+        pass
+# Calls that end about when the watcher stops them, whichever is first.
+ended = stopped = 0
+for i in range(60):
+    try:
+        moy_play.guest(0, 0, time.sleep, 0.095 + i % 12 * 0.005)
+        ended += 1
+    except moy_play.Stuck:
+        stopped += 1
+    for _ in range(2000):       # one raised out here ends the script
+        pass
+seen = []
+sys.settrace(lambda *a: seen.append(a[1]))
+(lambda: None)()
+sys.settrace(None)
+print("over", ended > 0, stopped > 0, "call" in seen)
+"""
+
+
+def test_nothing_is_raised_or_left_pending_once_a_python_tick_is_over():
+    """CPython 3.11 spun at the first traced call after a stop whose pending
+    mark was left on (a debugger, a coverage run, the traced tick above)."""
+    import subprocess
+    import sys
+    got = subprocess.run([sys.executable, "-c", AFTER], capture_output=True, text=True,
+                         timeout=120, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert got.stdout.split("\n")[0] == "over True True True", got.stdout + got.stderr
+
+
 # The device's own C, on the desktop MicroPython: the emitter's loops, the
 # second stage and what is left behind. `moy_play.guest` as the Player calls it.
 GUEST = """
