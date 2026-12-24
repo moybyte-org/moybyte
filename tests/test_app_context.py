@@ -592,8 +592,7 @@ def test_empty_trash_destroys_every_trashed_item_on_disk(tmp_path):
                                              ["tune" + _kind_ext("music")]]
     assert files.empty_trash() == (None, None)
     assert files.trash_list() == ([], None)
-    for d in dirs:
-        assert os.listdir(d) == [], d
+    assert not [d for d in dirs if os.path.exists(d)]     # its folders go with it
 
 
 def test_empty_trash_is_a_WRITE_and_a_read_only_store_keeps_the_trash(tmp_path):
