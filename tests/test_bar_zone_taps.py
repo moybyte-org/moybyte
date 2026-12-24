@@ -573,3 +573,25 @@ def test_the_step_s_cells_are_a_finger_s(tmp_path):
     assert [h[4] for h in hits] == ["wave+", "vol+", "fx_menu"]
     for x, _y, w, h, _verb, _arg in hits:
         assert w >= 30 and h >= 30 and x >= 0 and x + w <= 320, hits
+
+
+def test_the_code_tab_s_status_line_takes_its_button_s_height(tmp_path):
+    """The status line's row is as tall as its tools button, a finger's, and
+    no taller than the lines over it leave: under the docked keyboard the
+    code keeps the rest."""
+    ws, _drv = _tab(tmp_path, (320, 480), "code")
+    page = ws.layer_of("code").page
+    tools, syms, code = (page.rect_of(k) for k in ("tools", "symbols", "code"))
+    line = ws.code_layout.lh
+    assert tools[3] == 30 and syms[1] - (code[1] + code[3]) < 30 + line, (tools, syms, code)
+
+
+def test_the_scene_s_column_says_nothing_picked_on_one_line(tmp_path):
+    """The column beside the view pads its rows as its brushes are, 6 px on
+    every handheld, so its heading fits over the help under it."""
+    from runtime import layout_base, ui_draw
+    ws, _drv = _tab(tmp_path, (320, 480), "scene")
+    r = ws.scene_ui.page.rect_of("none_row")
+    lay = ws.scene_ui.layout
+    pad = lay.pad1 * layout_base.scale(lay.fs)
+    assert pad == 6 and ui_draw.text_width("Nothing picked", lay.fs, "ui") <= r[2] - 2 * pad, r

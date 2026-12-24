@@ -39,7 +39,7 @@ from widgets import rect_in as _in   # one hit-test
 import editor_scene
 from editors_scene import SceneEditor
 from layout_base import BASE_W as _BASE_W, BASE_H as _BASE_H
-from view_host import ViewHost, ViewLayout, BRUSH_PAD, checker
+from view_host import ViewHost, ViewLayout, checker
 
 # The arrows pan an empty pick this many world pixels.
 _PAN_STEP = 8
@@ -91,7 +91,7 @@ class SceneEditorUI(ViewHost):
         first, last, words = self.pager()
         if se is None or self.ws.run.project.sheet is None:
             vals = (True, lay.pane, "pick", "nothing", "none", False, "", "", first, last, words,
-                    "", "", "", lay.view_w, lay.brushes_h, lay.lines, lay.roomy, lay.pitch, BRUSH_PAD,
+                    "", "", "", lay.view_w, lay.brushes_h, lay.lines, lay.roomy, lay.pitch, lay.pad1,
                     150 * u)
         else:
             r = se.selected()
@@ -101,7 +101,7 @@ class SceneEditorUI(ViewHost):
                     "" if r is None else "x %d  y %d" % (r.get("x", 0), r.get("y", 0)),
                     first, last, words, str(se.stamp_tag or "thing"), self.zoom_word(),
                     str(self.scene_name or ""), lay.view_w, lay.brushes_h, lay.lines, lay.roomy,
-                    lay.pitch, BRUSH_PAD, 150 * u)
+                    lay.pitch, lay.pad1, 150 * u)
         self.push(vals)
 
     def zoom_word(self):

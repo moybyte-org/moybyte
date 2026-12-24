@@ -34,7 +34,7 @@ import ui_draw as _ui_draw
 import uitree_app
 import uitree_editor
 from layout_base import (LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H, pane as _in_pane,
-                         metric_class as _metric_class, DESK as _DESK)
+                         metric_class as _metric_class, scale as _scale, DESK as _DESK)
 
 # A brush's pitch, the tile 2 inside it, and the brushes' pad round them, in
 # the page's unit; the brushes a page shows, four rows of four (under the
@@ -89,8 +89,10 @@ class ViewLayout(LayoutBase):
         # leaves a row for their pager, then as many lines (`lines`, three at
         # most) as its height holds
         room = self.view_h - row
+        self.pad1 = BRUSH_PAD           # the column's rows' pad at 1x, the brushes' in pixels
         self.bcell, self.bcols, self.brows = CELL, 4, 4
         if tap:
+            self.pad1 = BRUSH_PAD * u // _scale(fs)
             self.bcell, self.bcols = _ui_draw.TAP_CTL, 3
             self.brows = max(1, min(8, (room - row - 2 * BRUSH_PAD) // self.bcell))
         self.brushes = self.bcols * self.brows

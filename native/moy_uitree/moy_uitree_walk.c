@@ -6000,6 +6000,8 @@ static int32_t fixed_h(uit_t *e, int k)
         tap |= e->input == UIT_IN_TOUCH && NODE(g)->kind == UIT_BUTTON && placed_shown(e, g, -1, -1);
         if (st && !field && !tap)
             return status_h(e);         // a status line's
+        if (st && !field && e->tap)
+            return MOY_UI_TAP_CTL;      // its button's, which fills it (row_cells)
         int32_t hh = row_taps(e, k) ? h_taps(e) : h_row(e);
         KIDS(k, g) {                    // a row as tall as its tallest canvas of a fixed h=, and
             int32_t gh = 0;             // under the board's tap floor a grid's in its inset
@@ -6488,6 +6490,15 @@ static int canvas_tall(uit_t *e, int k)
     return 0;
 }
 
+// Whether row `k` holds a status line.
+static int has_status(uit_t *e, int k)
+{
+    KIDS(k, g)
+    if (NODE(g)->kind == UIT_STATUS)
+        return 1;
+    return 0;
+}
+
 // A wrap= row's cells on lines `room` wide (its pad= in from each end), each cell's line in
 // `line`: a fixed cell at its natural width, gap= apart, one that does not fit starting the next
 // line; a fill there with two rows' height at least, the rest of its line where it draws.
@@ -6624,8 +6635,10 @@ static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         int gk = NODE(g)->kind;
         if (gk == UIT_STATUS || gk == UIT_CASE || gk == UIT_SWITCH || gk == UIT_PANEL || gk == UIT_CANVAS ||
             gk == UIT_ROW || gk == UIT_STEPPER || gk == UIT_TABS ||
-            (gk == UIT_BUTTON && NODE(g)->lit == MOY_UI_BUTTON_BAR))
-            cell[1] = r[1], cell[3] = r[3];     // a band, a region, a bar item, a stepper, tabs: the row's height
+            (gk == UIT_BUTTON && (NODE(g)->lit == MOY_UI_BUTTON_BAR || (e->tap && r[3] < h_taps(e)))))
+            // a band, a region, a bar item, a stepper, tabs: the row's height, and a button's
+            // in a status line's row under the board's tap floor
+            cell[1] = r[1], cell[3] = r[3];
         else if (gk == UIT_BUTTON && (NODE(g)->btn & BT_ALONE) && NODE(g)->t_value >= 0 && kw < cell[3])
             cell[1] += (cell[3] - kw) / 2, cell[3] = kw;    // an icon of its own w=: square, centred down
         if (km[i] != model)
@@ -6640,9 +6653,9 @@ static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
             place_at(e, c, s, g, km[i], kr[i], cell);   // a placement records the cells, drawing none
         else if (gk == UIT_BUTTON) {
             // a line tall, centred in a row a canvas made taller; a finger's tall under the
-            // board's tap floor
+            // board's tap floor, in a status line's row too (the lines over it hand it their rest)
             int32_t hh = h_taps(e) - (e->tap ? 4 : 0);
-            if (cell[3] > hh && canvas_tall(e, k)) {
+            if (cell[3] > hh && (canvas_tall(e, k) || (e->tap && has_status(e, k)))) {
                 cell[1] += (cell[3] - hh) / 2;
                 cell[3] = hh;
             }
