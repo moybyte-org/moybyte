@@ -115,8 +115,7 @@ except ImportError:  # pragma: no cover
 
 # The cart API's names, once (see runtime/run/cart_verbs.py), and the names it
 # keeps for verbs to come -- _RESERVED_NAMES below is derived from them.
-from cart_verbs import (CART_VERBS as _CART_VERBS, RESERVED_VERBS as _RESERVED_VERBS,
-                        WORLD_VERBS as _WORLD_VERBS)
+from cart_verbs import CART_VERBS as _CART_VERBS, RESERVED_VERBS as _RESERVED_VERBS
 
 
 # The vocabulary and its queries (blocks_catalog), this module's names too.
@@ -1723,11 +1722,8 @@ _RESERVED_NAMES = set(_CART_VERBS) | set(_RESERVED_VERBS) | {
 
 
 def is_reserved_name(name):
-    """True if `name` is one a custom block may not be given: a verb, builtin
-    or helper, or a name of the event world (cart_verbs.WORLD_VERBS). A saved
-    program whose block has a world's name still compiles: no program is in
-    the world."""
-    return name in _RESERVED_NAMES or name in _WORLD_VERBS
+    """True if `name` is a reserved verb/builtin/helper a custom block can't reuse."""
+    return name in _RESERVED_NAMES
 
 
 class _ProcInfo:
@@ -1762,7 +1758,7 @@ def collect_procs(program):
         name = proc_name(pd)
         if not _is_identifier(name):
             raise BlockError("bad custom-block name: " + name)
-        if name in _RESERVED_NAMES:
+        if is_reserved_name(name):
             raise BlockError("custom-block name is reserved: " + name)
         if name in seen:
             raise BlockError("duplicate custom-block name: " + name)
@@ -1773,7 +1769,7 @@ def collect_procs(program):
             pn = str(raw)
             if not _is_identifier(pn):
                 raise BlockError("bad parameter name: " + pn)
-            if pn in _RESERVED_NAMES:
+            if is_reserved_name(pn):
                 raise BlockError("parameter name is reserved: " + pn)
             if pn in pseen:
                 raise BlockError("duplicate parameter name: " + pn)
