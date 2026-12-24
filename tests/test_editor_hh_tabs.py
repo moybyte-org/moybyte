@@ -231,8 +231,11 @@ def test_the_keys_move_the_grids_cursor_and_a_puts_the_note(hh):
 
 
 def test_a_settled_music_tab_paints_nothing(hh):
+    """The Song's lanes it opens on, and a slot's notes, each settle."""
     ws, drv, mu, page = _music(hh)
-    assert _settles(ws, drv)
+    assert mu.hh == "song" and _settles(ws, drv)
+    mu.set_view("notes")
+    assert mu.hh == "notes" and _settles(ws, drv)
     drv.click(*_cell(mu, page, 0, mu.view.grid.at[4] + 2))
     drv.frame(DT)
     assert _settles(ws, drv)
