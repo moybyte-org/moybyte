@@ -110,7 +110,7 @@ static int is_stop(int kind)
 {
     return kind == UIT_LINK || kind == UIT_BUTTON || kind == UIT_TOGGLE || kind == UIT_SEG ||
            kind == UIT_SLIDER || kind == UIT_FIELD || kind == UIT_ITEM || kind == UIT_TABS ||
-           kind == UIT_CARD || kind == UIT_BUBBLE || kind == UIT_CELLS || kind == UIT_STEPPER;
+           kind == UIT_CARD || kind == UIT_BUBBLE || kind == UIT_CELLS || kind == UIT_STEPPER || kind == UIT_ITEMS;
 }
 
 // The case child of `k` ("case:VALUE") whose value is v, else its "case:_", else -1.
@@ -1306,6 +1306,10 @@ static void band_items(uit_t *e, uit_buf_t *b, int pages)
         if (F->kind == UIT_CELLS && F->node >= 0 && NODE(F->node)->changed >= 0) {
             hint_add(b, "confirm", 7);      // a cells' pick=: Enter takes the cell
             hint_add(b, "Use", 3);
+        }
+        if (F->kind == UIT_ITEMS) {
+            hint_add(b, "confirm", 7);
+            hint_add(b, e->items && e->items->lift >= 0 ? "Drop" : "Lift", 4);
         }
         if (F->kind == UIT_TOGGLE) {
             int t = F->gen == e->gen && F->node >= 0 ? NODE(F->node)->t_aux : -1;
@@ -4060,6 +4064,8 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     case UIT_ROW:                       // a row in a column: its cells' height in the cell
         moy_ui_api_at(c, x, y, w, 0);
         return flow_row(e, c, s, g, model, row, 1);
+    case UIT_ITEMS:
+        return G->nbtn * 24 * e->fs;
     case UIT_CANVAS: {
         int32_t ch = canvas_h(e, g);
         return ch > 0 ? size_of(e, ch) : h_row(e);
@@ -4963,6 +4969,48 @@ static UIT_OWN_FRAME void draw_canvas(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
     }
 }
 
+// A game's item grid (moy_uitree.h's ITEM GRIDS), centred in the room it was given: its cells
+// drawn from the sheet the skin names, the lifted item off its cell and, where the keys carry
+// it, raised over the one they are on.
+static UIT_OWN_FRAME void draw_items(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
+                                     int row)
+{
+    const uit_node_t *N = NODE(k);
+    const char *key = uit_str(e, N->key);
+    int side = 24 * e->fs, n = N->btn * N->nbtn;
+    int16_t tile[UIT_ITEM_CELLS], count[UIT_ITEM_CELLS];
+    int32_t one = 1, r[5];
+    moy_ui_over_t o;
+    moy_ui_over_none(&o);
+    moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(key, strlen(key)));
+    moy_ui_over_put(&o, MOY_UI_OV_BARE, &one);
+    moy_ui_over_put(&o, MOY_UI_OV_MARK, &(int32_t){0});     // its mark is the cell the keys are on
+    id_put(e, k, model, row, key);
+    moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, N->nbtn * side, &o, r);
+    int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
+    put_rect(e, k, at);
+    int x = at[0] + (at[2] > N->btn * side ? (at[2] - N->btn * side) / 2 : 0);
+    const uit_grid_t *g = uit_items_at(e, k, x, at[1]);
+    if (!g || c->pa_none)
+        return;
+    for (int i = 0; i < n; i++) {
+        int v;
+        tile[i] = (int16_t)uit_items_cell(e, k, i, &v);
+        count[i] = (int16_t)v;
+    }
+    const uit_items_t *it = e->items;
+    int focused = (r[4] & MOY_UI_ST_FOCUS) && moy_ui_sink_marks(s), carry = -1, v;
+    if (focused && it->lift >= 0 && !it->drag)
+        carry = uit_items_cell(e, it->g[it->lift].node < 0 ? k : it->g[it->lift].node, it->cell, &v);
+    int32_t saved[4];
+    if (!e->in_scroll || scroll_clip_push(c, s, saved))
+        moy_ui_items_paint(s, x, at[1], N->btn, n, tile, count, focused ? g->cur : -1,
+                           it->lift >= 0 && &it->g[it->lift] == g ? it->cell : -1, carry,
+                           moy_ui_token(s->look, MOY_UI_T_INK), e->fs);
+    if (e->in_scroll)
+        scroll_clip_pop(s, saved);
+}
+
 // An empty (`ui.empty`): its words and its controls, centred down its room.
 static UIT_OWN_FRAME void draw_empty(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                      int row)
@@ -5404,6 +5452,9 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
         break;
     case UIT_CANVAS:
         draw_canvas(e, c, s, k, model, row);
+        break;
+    case UIT_ITEMS:
+        draw_items(e, c, s, k, model, row);
         break;
     case UIT_EMPTY:
         draw_empty(e, c, s, k, model, row);
@@ -5943,6 +5994,8 @@ static int32_t fixed_h(uit_t *e, int k)
 {
     const uit_node_t *N = NODE(k);
     switch (N->kind) {
+    case UIT_ITEMS:
+        return N->nbtn * 24 * e->fs;
     case UIT_CANVAS:
         return canvas_h(e, k) ? canvas_h(e, k) * ((e->flags & UIT_F_DESK) ? 1 : e->fs) : -1;
     case UIT_SWITCH:
@@ -8460,6 +8513,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
         e->page_gen = gen;
     }
     e->foot = (int16_t)foot_of(e);
+    uit_items_frame(e);
     int redone = 0;                 // the page's pass runs again, clamped (moy_ui_api_page_again)
     int moved = 0;
     char ahead[UIT_ID_MAX + 1];
@@ -8649,6 +8703,12 @@ ids:;
     e->te_node = e->te_now;
     e->page_tabs = e->page_tabs_now;
     e->page_tabs_gen = e->gen;
+    if (e->items && e->items->drag) {   // the item a finger carries, over the page
+        const uit_items_t *it = e->items;
+        int v, t = it->g[it->lift].node < 0 ? -1 : uit_items_cell(e, it->g[it->lift].node, it->cell, &v);
+        if (t >= 0)
+            moy_ui_item_paint(s, t, it->px - 8 * fs, it->py - 8 * fs, fs);
+    }
     // after: what holds focus, and whether the band named another node's verbs
     int had = e->has_focused, was_editing = e->editing, was_passing = e->passing;
     uit_id_t was = e->focused;

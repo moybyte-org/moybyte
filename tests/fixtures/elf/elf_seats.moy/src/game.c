@@ -7,7 +7,8 @@
 // console whose game falls behind. One whose id ends in ".hang" stops taking
 // frames after its thirtieth, until it is stopped. In a match it says the
 // hash as its world (moy_match_digest) where the consoles look at one; a
-// copy whose id ends in ".parted" says another from its hundredth frame.
+// copy whose id ends in ".parted" says another from its hundredth frame. A
+// row of its own chosen on the pause card it folds into the hash too.
 #include <poll.h>
 #include <stdint.h>
 #include <string.h>
@@ -44,6 +45,14 @@ static uint32_t fold(uint32_t h, uint32_t v) {
     return h;
 }
 
+static void row(const moy_evq_ev_t *ev, const char *args) {
+    if (ev->from <= 1u && strcmp(ev->name, "moy_menu") == 0) {
+        int32_t index = 0;
+        moy_game_num_(args, &index);
+        h = fold(h, 0x6d656e75u + (uint32_t)index);
+    }
+}
+
 int main(int argc, char **argv) {
     moy_canvas c;
     uint8_t *px = moy_game_screen(&c);
@@ -54,7 +63,8 @@ int main(int argc, char **argv) {
     int hangs = argc > 0 && ends(argv[0], ".hang");
     int parted = argc > 0 && ends(argv[0], ".parted");
     moy_frame_t f;
-    while (moy_game_frame(&f, NULL)) {
+    moy_on("moy_menu", 1);
+    while (moy_game_frame(&f, row)) {
         int32_t players = moy_frame_players(&f);
         h = fold(h, (uint32_t)players);
         for (int32_t p = 0; p < players; p++) {

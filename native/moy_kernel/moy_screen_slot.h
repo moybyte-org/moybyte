@@ -58,6 +58,7 @@
 #define MOY_SCREEN_SLOTS 4u             // programs with a screen at once
 #define MOY_SCREEN_SLOT_MIXED 3         // a depth: indices or RGB565, frame by frame
 #define MOY_SCREEN_SLOT_IN 24           // words a frame message carries at most (MOY_OS_FRAME_WORDS)
+#define MOY_SCREEN_SLOT_IN_SEED 17      // the word set in a match's frame alone (MOY_OS_FRAME_IN_SEED)
 
 // The VM's task. Open: 0, or an errno negated (ENOSPC every slot another's,
 // EINVAL a size or depth refused, ENOMEM). Close: the slot freed, a present
@@ -123,7 +124,9 @@ void moy_screen_slot_lend(uint32_t pid, int on);
 void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 
 // The VM's task, once a frame: the frame message posted unless one waits
-// unread (its arguments followed by the `n_in` words at `in`; none at all
+// unread, or whatever waits where the frame is a match's, each a tick its
+// console held until the last was read (runtime/run/elf_run.py's
+// lockstep_ready) and what waits before it a message for that tick (its arguments followed by the `n_in` words at `in`; none at all
 // where `n_in` is below 0: a match's tick the program has not taken yet,
 // whose frames it still presents, moy_os.h's moy_os_game_serve), then up to
 // `max_ms` waiting for a present (the frame taken let go to it), the

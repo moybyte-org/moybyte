@@ -4430,7 +4430,8 @@ class Workstation:
                 under.keep(cv, b[0], b[1], b[2], b[3])
                 _pointers.draw(cv, fam, shape, p.x, p.y, px, self.look.pointer_fill)
                 under.drawn(cv)
-                d[0], d[1], d[2], d[3] = b[0], b[1], b[2], b[3]
+                d[0], d[1] = b[0], b[1]
+                d[2], d[3] = b[2], b[3]
 
     def pointer_owes(self):
         """Whether the cursor changes pixels this frame: it is visible, or a

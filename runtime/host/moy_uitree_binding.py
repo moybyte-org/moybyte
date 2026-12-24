@@ -31,7 +31,7 @@ PART = native_build.Part("uitree", ("moy_uitree.h", "moy_uitree_int.h", "moy_uit
                                     "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_aot.c", "moy_uitree_run.c",
                                     "moy_uitree_check.c", "moy_uitree_check.h", "moy_uitree_schema.h",
                                     "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c",
-                                    "moy_uitree_pics.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
+                                    "moy_uitree_pics.c", "moy_uitree_items.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
                                     "moy_png.c", "moy_img.h"),
                           (_DIR, os.path.join(native_build.ROOT, "native", "moy_png"),
                            os.path.join(native_build.ROOT, "native", "moy_store")))
@@ -62,6 +62,11 @@ _SIGS = (
     ("uit_action", [_P, _S, _S, _S, _S, _I, _I, _S, _S], _I),
     ("uit_letter", [_P, _I], _I),
     ("uit_role_keys", [_P, _I, _I], _I),
+    ("uit_items_keys", [_P, _I, _I, _I, _P], _I),
+    ("uit_items_point", [_P, _I, _I, _I, _I], _I),
+    ("uit_items_back", [_P], _I),
+    ("uit_page_game", [_P, _P], _I),
+    ("uit_digest", [_P, c.c_uint32], c.c_uint32),
     ("uit_labels", [_P, _S, _S, _Z, _S, _Z], _I),
     ("uit_derive", [_P, _I, _S, _I], _I),
     ("uit_derive_settle", [_P], _I),
@@ -348,6 +353,21 @@ class Engine:
     def role_keys(self, pad, key):
         return self._L.uit_role_keys(self._e, pad, key)
 
+    def items_keys(self, dx, dy, confirm, box):
+        return self._L.uit_items_keys(self._e, dx, dy, confirm, _addr(box, 4))
+
+    def items_point(self, x, y, press, down):
+        return bool(self._L.uit_items_point(self._e, x, y, 1 if press else 0, 1 if down else 0))
+
+    def items_back(self):
+        return bool(self._L.uit_items_back(self._e))
+
+    def page_game(self, out):
+        return bool(self._L.uit_page_game(self._e, _addr(out, 6)))
+
+    def digest(self, h):
+        return self._L.uit_digest(self._e, h)
+
     def labels(self, name, keys, words):
         return self._L.uit_labels(self._e, b(name), keys, len(keys), words, len(words))
 
@@ -513,7 +533,7 @@ class Engine:
         self._L.uit_set_scale(self._e, int(scale))
 
     def set_app(self, app):
-        self._L.uit_set_app(self._e, 1 if app else 0)
+        self._L.uit_set_app(self._e, int(app))
 
     def panes_set(self, du, pane_cur, mouse, clock):
         self._L.uit_panes_set(self._e, du, b(pane_cur or ""), 1 if mouse else 0, clock & 0xffffffff)

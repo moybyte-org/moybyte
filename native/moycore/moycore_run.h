@@ -51,6 +51,7 @@ enum {
     SNAP_MODS,           // the modifiers held now, every source's (moy_input_mods)
     SNAP_WHEEL_X,        // the frame's wheel notches, every source's (moy_input_wheel):
     SNAP_WHEEL_Y,        // an app's ui frame scrolls the page under the pointer by them
+    SNAP_MATCH,          // the ticks of a match simulated, this one among them; 0 outside one
     SNAP_LEN,
 };
 

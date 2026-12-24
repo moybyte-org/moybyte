@@ -1,0 +1,10 @@
+{
+  "format": "moy-1",
+  "title": "World Crowd",
+  "id": "moybyte.world_crowd",
+  "runtime": "python",
+  "main": "main.py",
+  "fps": 60,
+  "extensions": ["moybyte.world"],
+  "moybyte": {"type": "game", "api": 21, "config": {}, "world": {"view": "side", "actors": 256}}
+}

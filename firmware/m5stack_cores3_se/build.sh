@@ -61,6 +61,8 @@ moybyte_patch_fatfs_close
 moybyte_patch_fatfs_names
 moybyte_patch_import_cache
 moybyte_patch_map_load
+# A world's actor is a value (tools/patch_actor_value.py): every console takes it.
+moybyte_patch_actor_value
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
 # section 4.2): pages where they can be, the reserve kept for the C side.
 moybyte_patch_gc_ledger

@@ -1,7 +1,8 @@
-"""A game's own rows on the pause card (`moybyte.menuitem`, runtime/shell/
-shell_cards.py's PauseMenu, `Player.menu`): the rows after Resume, chosen
-with the pad, the keys and touch on the handheld and the desk, the run
-given back hearing `moy_menu(index)`, on the Python and the Lua tier.
+"""A game's own rows on the pause card (`menuitem` and `moybyte.menuitem`,
+runtime/shell/shell_cards.py's PauseMenu, `Player.menu_rows`): the rows after
+Resume, chosen with the pad, the keys and touch on the handheld and the desk,
+the run given back hearing its row, on every tier, and in a match on both
+consoles in the same tick.
 """
 
 import json
@@ -258,7 +259,7 @@ def test_restart_and_a_new_run_start_with_no_rows(tmp_path):
                      'if not cfg("again", 0): moybyte.menuitem(2, "Swap sides")')
     ws, drv = _py(tmp_path, src=src)
     pl = ws.run.player
-    assert pl.menu == {1: "Choose another game", 2: "Swap sides"}
+    assert pl.menu_rows() == [(1, "Choose another game"), (2, "Swap sides")]
     pl.menu_item(3, "Left over")
     card = _pause(ws, drv)
     _key(drv, "down")
@@ -267,7 +268,7 @@ def test_restart_and_a_new_run_start_with_no_rows(tmp_path):
     assert card.focused() == "Restart"
     _key(drv, "a")
     _frames(drv, 2)
-    assert pl.menu == {1: "Choose another game", 2: "Swap sides"}, "the run's own, made again"
+    assert pl.menu_rows() == [(1, "Choose another game"), (2, "Swap sides")], "the run's own, made again"
     ws.spine.exit_to_caller()
     assert pl.menu is None
 
@@ -278,7 +279,7 @@ def test_a_row_is_one_of_five_with_a_label(tmp_path):
     pl = ws.run.player
     assert not pl.menu_item(0, "x") and not pl.menu_item(6, "x") and not pl.menu_item("1", "x")
     assert pl.menu_item(5, "A label far longer than the card has room to show")
-    assert pl.menu[5] == "A label far longer than "[:24]
+    assert pl.menu_rows()[-1] == (5, "A label far longer than ")
     assert pl.menu_item(5, "") and 5 not in pl.menu
     # a label the card already has is the card's: Quit stays the console's
     assert pl.menu_item(3, "Quit")
@@ -292,27 +293,199 @@ def test_a_row_is_one_of_five_with_a_label(tmp_path):
     assert moybyte.menuitem(1, "Shell") == 0
 
 
-def test_a_stop_card_and_a_match_show_no_rows_of_the_games(tmp_path):
+def test_a_stop_card_shows_no_rows_of_the_games(tmp_path):
     ws, drv = _py(tmp_path)
     card = ws.pause
-
-    class _Match:
-        index = 0
-
-        def pause(self, on):
-            pass
-
-    ws.netplay = _Match()
-    try:
-        card.show()
-        assert card.rows == card.HOST_MATCH_ITEMS and not card._own
-        card._shut()
-        ws.run.player.pace.resume()
-    finally:
-        ws.netplay = None
     ws.run.player.cart_error = "boom"
     card.show()
     assert card.stopped and "Choose another game" not in card.rows and not card._own
+
+
+# -- the cart verb: menuitem(index, label, fn) ---------------------------------------
+
+VERB_PY = """
+got = []
+ticks = [0]
+def swap():
+    got.append(ticks[0])
+    menuitem(1, "Swap %d" % len(got), swap)
+def _init():
+    menuitem(1, "Swap 0", swap)
+    menuitem(2, "Gone", swap)
+    menuitem(2)
+    menuitem(3, "No function")
+def _update(dt):
+    ticks[0] += 1
+def _draw():
+    cls(1)
+"""
+
+VERB_LUA = """
+GOT, TICKS, AT = 0, 0, -1
+local function swap()
+  GOT, AT = GOT + 1, TICKS
+  menuitem(1, "Swap " .. GOT, swap)
+end
+function _init()
+  menuitem(1, "Swap 0", swap)
+  menuitem(2, "Gone", swap)
+  menuitem(2)
+  menuitem(3, "No function")
+end
+function _update(dt) TICKS = TICKS + 1 end
+function _draw() cls(1) end
+"""
+
+
+def _folder(root, name, text, lua, **moybyte):
+    d = root / "carts" / (name.lower().replace(" ", "_") + ".moy")
+    d.mkdir(parents=True)
+    main = "main.lua" if lua else "main.py"
+    (d / "manifest.json").write_text(json.dumps(
+        {"title": name, "runtime": "lua" if lua else "python", "main": main, "fps": 30,
+         "moybyte": dict({"id": "local." + d.name[:-4], "type": "game"}, **moybyte)}))
+    (d / main).write_text(text)
+    (d / "config.json").write_text("{}")
+
+
+def _state(ws):
+    """(times the row was heard, the tick it was last heard at, ticks)."""
+    pl = ws.run.player
+    if pl.lua is not None:
+        g = pl.lua.get_global
+        return int(g("GOT")), int(g("AT")), int(g("TICKS"))
+    ns = pl.ns
+    return len(ns["got"]), ns["got"][-1] if ns["got"] else -1, ns["ticks"][0]
+
+
+@pytest.mark.parametrize("lua", [False, True], ids=["python", "lua"])
+def test_menuitem_calls_its_function_as_the_next_tick_starts(tmp_path, lua):
+    _folder(tmp_path, "Verb", VERB_LUA if lua else VERB_PY, lua)
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    open_cart(ws, "Verb")
+    _frames(drv, 3)
+    pl = ws.run.player
+    assert pl.cart_error is None, pl.cart_error
+    assert pl.menu_rows() == [(1, "Swap 0")]
+    for i in range(2):
+        card = _pause(ws, drv)
+        at = _state(ws)[2]
+        assert _own(card) == ("Swap %d" % i,)
+        _onto(drv, card, "Swap %d" % i)
+        _key(drv, "a")
+        _frames(drv, 2)
+        assert pl.cart_error is None, pl.cart_error
+        assert _state(ws)[:2] == (i + 1, at), "heard once, before the tick after the choice"
+        assert _state(ws)[2] > at
+
+
+@pytest.mark.parametrize("lua", [False, True], ids=["python", "lua"])
+def test_an_error_in_a_rows_function_is_the_carts_crash(tmp_path, lua):
+    src = (VERB_LUA.replace("GOT, AT = GOT + 1, TICKS", "error('row broke')") if lua else
+           VERB_PY.replace("got.append(ticks[0])", "raise ValueError('row broke')"))
+    _folder(tmp_path, "Verb", src, lua)
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    open_cart(ws, "Verb")
+    _frames(drv, 3)
+    card = _pause(ws, drv)
+    _onto(drv, card, "Swap 0")
+    _key(drv, "a")
+    _frames(drv, 2)
+    assert "row broke" in (ws.run.player.cart_error or ""), ws.run.player.cart_error
+    assert ws.pause.open and ws.pause.stopped
+
+
+MENU_P8 = """pico-8 cartridge // http://www.pico-8.com
+version 42
+__lua__
+-- options
+on=false
+function _init()
+ menuitem(1,"shake: off",function(b)
+  on=not on
+  menuitem(nil,"shake: "..(on and "on" or "off"))
+  return true
+ end)
+ menuitem(2,"reset",function() run() end)
+end
+function _update() end
+function _draw()
+ cls(on and 11 or 8)
+end
+"""
+
+
+def test_an_imported_carts_options_are_on_the_card(tmp_path):
+    from tools import import_p8
+    p8 = tmp_path / "menu.p8"
+    p8.write_text(MENU_P8)
+    import_p8.import_p8(str(p8), str(tmp_path / "carts" / "menu.moy"))
+    title = json.loads((tmp_path / "carts" / "menu.moy" / "manifest.json").read_text())["title"]
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    open_cart(ws, title)
+    _frames(drv, 6)
+    pl = ws.run.player
+    assert pl.cart_error is None, pl.cart_error
+    for was, now in (("shake: off", "shake: on"), ("shake: on", "shake: off")):
+        card = _pause(ws, drv)
+        assert _own(card) == (was, "reset")
+        _onto(drv, card, was)
+        _key(drv, "a")
+        _frames(drv, 4)
+        assert pl.cart_error is None, pl.cart_error
+        assert pl.menu_rows()[0] == (1, now)
+
+
+def test_a_label_of_any_bytes_is_shown_as_its_ascii(tmp_path):
+    _folder(tmp_path, "Verb", VERB_LUA.replace('"Swap 0"', '"Hard \\135\\255mode"'), True)
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    open_cart(ws, "Verb")
+    _frames(drv, 3)
+    assert ws.run.player.menu_rows() == [(1, "Hard mode")]
+
+
+@pytest.mark.parametrize("lua", [False, True], ids=["python", "lua"])
+def test_in_a_match_both_consoles_hear_a_row_in_the_same_tick(tmp_path, monkeypatch, lua):
+    """The guest, then the host, then both at once choose their row on the
+    pause card, over an air that loses a third of the packets: the row rides
+    the input frame, so each console's game hears it in the same tick, once."""
+    from test_espnow_link import _two_consoles
+    for c in ("c0", "c1"):
+        _folder(tmp_path / c, "Verb", VERB_LUA if lua else VERB_PY, lua,
+                permissions=["multiplayer"])
+    states = ({}, {})
+
+    def choose(ws):
+        card = ws.pause
+        card.show()
+        rows = _own(card)
+        assert len(rows) == 1 and rows[0].startswith("Swap"), (card.rows, card._more)
+        if card._more:
+            card.choose(card.rows.index(card.GAME_MENU))
+        card.choose(card.rows.index(rows[0]))
+        assert not card.open
+
+    def each(k, wss):
+        for i in (0, 1):
+            np = wss[i].run.player.netplay
+            if np is not None and np.frame:
+                states[i].setdefault(np.frame, _state(wss[i]))
+        if k in (150, 450):
+            choose(wss[1])
+        if k in (300, 450):
+            choose(wss[0])
+
+    _w, wss = _two_consoles(tmp_path, monkeypatch, "Verb", 0.35, 700, tamper=each)
+    both = sorted(set(states[0]) & set(states[1]))
+    assert len(both) > 200, "the premise: a long match"
+    assert [f for f in both if states[0][f] != states[1][f]] == []
+    assert _state(wss[0])[0] == _state(wss[1])[0] == 4, "each choice heard once on each"
+    for ws in wss:
+        assert ws.run.player.netplay.desync < 0 and ws.run.player.netplay.checks >= 4
 
 
 def test_a_lua_game_holds_the_same_rows_and_hears_its_choice(tmp_path):
@@ -330,7 +503,7 @@ def test_a_lua_game_holds_the_same_rows_and_hears_its_choice(tmp_path):
     _frames(drv, 3)
     pl = ws.run.player
     assert pl.cart_error is None and pl.lua is not None, pl.cart_error
-    assert pl.menu == {1: "Choose another game", 2: "Swap sides"}
+    assert pl.menu_rows() == [(1, "Choose another game"), (2, "Swap sides")]
     card = _pause(ws, drv)
     assert _own(card) == ("Choose another game", "Swap sides")
     _onto(drv, card, "Swap sides")
@@ -381,7 +554,7 @@ def test_a_native_game_holds_rows_and_its_hook_hears_the_choice(tmp_path):
     from runtime.elf_run import ElfGame
     ws, drv, pl = _compiled(tmp_path, True)
     assert isinstance(pl.lua, ElfGame)
-    assert pl.menu == {1: "Choose another game", 2: "Swap sides"}
+    assert pl.menu_rows() == [(1, "Choose another game"), (2, "Swap sides")]
     cv = ws.run.canvas
     assert cv.pix(5, 5) == 1
     card = _pause(ws, drv)
@@ -391,7 +564,7 @@ def test_a_native_game_holds_rows_and_its_hook_hears_the_choice(tmp_path):
     _frames(drv, 4)
     assert not card.open and pl.cart_error is None, pl.cart_error
     assert cv.pix(5, 5) == 11, "row 2 was not heard"
-    assert pl.menu == {1: "Choose another game"}, "the row it took away"
+    assert pl.menu_rows() == [(1, "Choose another game")], "the row it took away"
     card = _pause(ws, drv)
     _onto(drv, card, "Choose another game")
     _key(drv, "a")
@@ -403,7 +576,7 @@ def test_a_wasm_game_holds_rows_through_the_app_imports(tmp_path):
     """The wasm module of the same source: its rows through moybyte.app's
     `moybyte_menuitem`; the choice is the message `moy_menu` on its queue."""
     ws, drv, pl = _compiled(tmp_path, False)
-    assert pl.menu == {1: "Choose another game", 2: "Swap sides"}
+    assert pl.menu_rows() == [(1, "Choose another game"), (2, "Swap sides")]
     card = _pause(ws, drv)
     assert _own(card) == ("Choose another game", "Swap sides")
     _onto(drv, card, "Choose another game")

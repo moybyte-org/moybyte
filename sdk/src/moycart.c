@@ -857,13 +857,14 @@ extern void draw(void) HOOK;
 extern void par_item(int32_t i, int32_t arg) HOOK;
 extern void moy_menu(int32_t index) HOOK;
 
-// The row of the game's own the pause card's choice named (the console's
-// message `moy_menu`), until the next update hears it.
-static int32_t g_menu;
+// The rows of the game's own chosen on the pause card (the console's message
+// `moy_menu`), until the next update hears them: a match's two players may
+// each have chosen one for the same tick.
+static int32_t g_menu[2];
 
 static void heard(const moy_evq_ev_t *ev, const char *args) {
     if (ev->from <= 1u && strcmp(ev->name, "moy_menu") == 0) {
-        moy_game_num_(args, &g_menu);
+        moy_game_num_(args, &g_menu[g_menu[0] != 0]);
     }
 }
 
@@ -1171,10 +1172,12 @@ int main(int argc, char **argv) {
         if (g_f.in[MOY_FRAME_SEED] != 0) {
             r_srand(&g_con, (uint32_t)g_f.in[MOY_FRAME_SEED]);
         }
-        if (g_menu != 0) {
-            int32_t row = g_menu;
-            g_menu = 0;
-            moy_menu(row);
+        for (int i = 0; i < 2; i++) {
+            int32_t row = g_menu[i];
+            g_menu[i] = 0;
+            if (row != 0) {
+                moy_menu(row);
+            }
         }
         if (update != NULL) {
             update((float)g_f.ms / 1000.0f);

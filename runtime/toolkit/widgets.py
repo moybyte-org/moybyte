@@ -420,8 +420,8 @@ class SceneWorld:
     the world never drifts the scene's parse cache), and dropped by Scenes.reset() at
     each run's start, so a fresh run always projects from the scene again.
 
-    The declarative floor of #85 Section 8 lives HERE, not in a C engine: the actor
-    blocks compile to plain calls on these verbs -- `actors(tag)` (a SNAPSHOT list, so
+    This is a classic cart's world; a cart that requires `moybyte.world` has the
+    event world in its place (native/moy_world). The actor blocks compile to plain calls on these verbs -- `actors(tag)` (a SNAPSHOT list, so
     a for-each can safely remove during iteration), `touching(a, b)` (AABB over the
     8px tile boxes; `b` an Actor or a tag string), `move_actor`/`move_actor_to`,
     `remove_actor`, `add_actor` -- and the SAME verbs ship in make_api, so a kid who graduates to

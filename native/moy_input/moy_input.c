@@ -32,6 +32,7 @@ const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS] = {
 // on a board, every field written under the table's spinlock.
 typedef struct {
     uint32_t held;
+    uint32_t seen;                  // ...and every button that went down since the merge
     int32_t key;                    // the key this source holds now (a level)
     int32_t q[MOY_INPUT_KEYQ];      // one-shot keys awaiting their frame
     uint8_t qn;
@@ -321,6 +322,7 @@ static void put_locked(moy_input_t *t, int s, uint8_t kind, uint16_t a, uint16_t
 }
 
 static void put_buttons_locked(moy_input_t *t, int s, uint32_t was, uint32_t now) {
+    t->front->src[s].seen |= now & ~was;
     for (uint32_t d = was ^ now, i = 0; d >> i; i++) {
         if (d & (1u << i)) {
             put_locked(t, s, MOY_EV_BTN, (uint16_t)i, 0, (now >> i) & 1u);
@@ -1282,19 +1284,21 @@ void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
         wx += l->wx;
         wy += l->wy;
         l->wx = l->wy = 0;
-        held |= l->held;
-        ph[t->player[i]] |= l->held;
+        uint32_t lh = l->held | l->seen;    // so is a press between merges
+        l->seen = 0;
+        held |= lh;
+        ph[t->player[i]] |= lh;
         if ((l->pflags & P_SET) && better(l, best)) {
             best = l;
         }
         // news: a button going down, a new key, or a press of its pointer
-        if ((l->held & ~t->was[i]) || (l->key != 0 && l->key != t->was_key[i])
+        if ((lh & ~t->was[i]) || (l->key != 0 && l->key != t->was_key[i])
             || (l->pflags & (P_DOWN | P_EDGE)) == (P_DOWN | P_EDGE)) {
             t->news = (uint8_t)(i + 1);
         }
         was[i] = t->was[i];
         typing[i] = repeats_as(l->typing);
-        t->was[i] = l->held;
+        t->was[i] = lh;
         t->was_key[i] = l->key;
     }
     if (best != NULL) {
@@ -1456,7 +1460,7 @@ void moy_input_release_all(moy_input_t *t) {
     LOCK(t);
     for (uint8_t i = 0; i < t->nsrc; i++) {
         put_buttons_locked(t, i, t->front->src[i].held, 0);
-        t->front->src[i].held = 0;
+        t->front->src[i].held = t->front->src[i].seen = 0;
         t->front->src[i].mods = 0;
         t->front->src[i].pbuttons = 0;
     }
@@ -1818,6 +1822,17 @@ void moy_input_slots_tick(int32_t *st) {
             s[3] &= ~MOY_INPUT_P_CLICK;
         }
     }
+}
+
+void moy_input_cart_pointer(int32_t *ptr, int32_t x, int32_t y, int32_t flags) {
+    int32_t owed = ptr[2] & MOY_INPUT_P_CLICK;
+    if (owed && !(flags & MOY_INPUT_P_HELD)) {
+        ptr[2] = MOY_INPUT_P_LIVE | MOY_INPUT_P_CLICK;
+        return;
+    }
+    ptr[0] = x;
+    ptr[1] = y;
+    ptr[2] = flags | owed;
 }
 
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) {

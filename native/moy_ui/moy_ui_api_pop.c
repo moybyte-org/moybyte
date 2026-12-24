@@ -346,6 +346,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
     if (id.n == 0) {
         if (c->n_nest && c->nest[c->n_nest - 1].kind == 3) {
             int used = c->nest[c->n_nest - 1].used;
+            int most = c->page.w - 2 * pop_lp(c);   // a button row wider than this stacks
             moy_ui_keep_t *pk = mua_page_keep(c);
             int took = mua_nest_close(c, s, 3);
             int bw = c->brow_w;
@@ -354,6 +355,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
             // deepest row middle plus half the fade above it, so the top
             // of a row's words shows over the fade
             int peek = c->pop.cut > 0 && took > c->pop.cut && !c->pop.inside ? c->pop.peek : 0;
+            int first = c->pop.hide || mua_lent_of(c, 3) != NULL;
             if (mua_lent_of(c, 3) != NULL) {
                 if (pk != NULL) {
                     pk->peek = (int16_t)peek;   // its first frame lands cut there
@@ -368,6 +370,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
             }
             c->pop.cut = 0;
             if (bw != c->brow_was) {
+                c->pop.again = first && (bw <= most) != (c->brow_was <= most);
                 c->brow_was = (int16_t)bw;
                 c->owe = 1;             // its button row laid out for other widths
             }
@@ -402,7 +405,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
     uint32_t pid = mua_hash(id.p, id.n, POPOVER_SALT);
     moy_ui_keep_t *kb = mua_keep_of(c, pid);
     int body = kb != NULL && kb->rows > 0 ? kb->rows : rh;
-    if (!c->modal) {
+    if (!c->modal || c->pop.again) {
         c->owe = 1;                     // its first frame: focus opens in it on the next
     }
     int pad = moy_ui_modal_band(fs, c->cls);
@@ -436,7 +439,8 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
     // showing it at that size
     c->pop.hide = 0;
     int lent = 0;
-    if (kb == NULL) {
+    if (kb == NULL || c->pop.again) {
+        c->pop.again = 0;
         moy_ui_box_t t = {card.x, (int16_t)(sf.y + gap), (int16_t)w, (int16_t)(sf.h - 2 * gap)};
         if (t.h >= 2 * pad + rh && mua_lend(c, s, t, 3)) {
             lent = 1;

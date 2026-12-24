@@ -139,13 +139,31 @@ def game_table(header=None):
 
 def reserved_table():
     """The names the API keeps for what a later level binds, so nothing else
-    takes them: the manifest fields and extensions
-    (moy_store_base.RESERVED_FIELDS, RESERVED_EXTENSIONS) and the cart verbs
-    (cart_verbs.RESERVED_VERBS)."""
-    from runtime.moy_store_base import RESERVED_FIELDS, RESERVED_EXTENSIONS
-    from runtime.cart_verbs import RESERVED_VERBS
-    return {"manifest": sorted(RESERVED_FIELDS), "extensions": sorted(RESERVED_EXTENSIONS),
-            "verbs": sorted(RESERVED_VERBS)}
+    takes them: the cart verbs (cart_verbs.RESERVED_VERBS) and a world cart's
+    (WORLD_RESERVED)."""
+    from runtime.cart_verbs import RESERVED_VERBS, WORLD_RESERVED
+    return {"verbs": sorted(RESERVED_VERBS), "world": sorted(WORLD_RESERVED)}
+
+
+WORLD = os.path.join(ROOT, "native", "moy_world", "moy_world.c")
+
+
+def world_table(text=None):
+    """The 2D event world of a cart that requires the extension
+    `moybyte.world`: its names (cart_verbs.WORLD_VERBS, WORLD_TABLE,
+    WORLD_DROPS), the manifest field's keys (world2d.KEYS), and an actor's
+    fields, a kind's props and the events (native/moy_world/moy_world.c). A
+    preview: it may change between levels, where the other tables only grow."""
+    from runtime.cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
+    from runtime.player import WORLD_EXT
+    from runtime.world2d import KEYS
+    c = _read(WORLD) if text is None else text
+    lists = {"props": sorted(["groups"] + re.findall(r'TAKE\("(\w+)"', c))}
+    for name in ("FIELDS", "EVENTS"):
+        body = re.search(r"static const char \*const %s\[\w*\] = \{(.*?)\};" % name, c, re.S)
+        lists[name.lower()] = sorted(re.findall(r'"(\w+)"', body.group(1)))
+    return dict(lists, mark="preview", extension=WORLD_EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
+                drops=sorted(WORLD_DROPS), settings=sorted(KEYS))
 
 
 # The public tables, by name, in the fingerprint's order. A new app-facing
@@ -157,6 +175,7 @@ TABLES = (
     ("uitree", uitree_table),
     ("game", game_table),
     ("reserved", reserved_table),
+    ("world", world_table),
 )
 
 
@@ -241,6 +260,10 @@ _SSPR = re.compile(r"\bsspr\b")
 _LUA_SPR = re.compile(r"(?<![.:\w])spr\s*\(\s*(\w+)")
 # Level 6, add_actor: a cart that makes an actor in code.
 _ADDS_ACTOR = re.compile(r"(?<![.:\w])add_actor\s*\(")
+# Level 21, menuitem: a cart that calls the console's, and defines none of its
+# own (a PICO-8 port's shim).
+_MENUITEM = re.compile(r"(?<![.:\w])menuitem\s*\(")
+_OWN_MENUITEM = re.compile(r"\b(?:function|def)\s+menuitem\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
 
@@ -304,7 +327,8 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): 7 for a
+    """(the level the cart folder's files show it uses, why): 21 for a source
+    that calls the console's menuitem, 7 for a
     compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 6 for
     a source that calls add_actor, 2 for a level-2 surface (LEVEL_2_IMPORTS,
     sspr beside an Image, a Lua screen spr of an Image), else the lowest."""
@@ -327,6 +351,10 @@ def source_level(folder):
                 if re.search(r"\b%s\b" % name, text):
                     return 2, "%s calls %s.%s" % (n, mod, name)
     texts = list(_texts(folder, _SOURCE))
+    if not any(_OWN_MENUITEM.search(text) for _n, text in texts):
+        for n, text in texts:
+            if _MENUITEM.search(text):
+                return 21, "%s calls menuitem" % n
     for n, text in texts:
         if _ADDS_ACTOR.search(text):
             return 6, "%s calls add_actor" % n
@@ -346,11 +374,14 @@ def source_level(folder):
 def cart_level(folder, man):
     """The console API level the cart in `folder`, whose manifest is `man`,
     needs: the higher of the level its manifest names (`"moybyte": {"api":
-    N}`) and the one its files show (source_level). An official cart is
-    published at this level (tools/web_pack.py's seed_entry)."""
+    N}`) and the one its files show (source_level; 22 for a game with UI tree
+    pages). An official cart is published at this level (tools/web_pack.py's
+    seed_entry)."""
     from runtime.moy_store_base import API_LOWEST, api_of
     named = api_of(man)
     named = named if type(named) is int and named > API_LOWEST else API_LOWEST
+    if "moybyte.uitree" in (man.get("extensions") or ()) and (man.get("moybyte") or {}).get("type") != "app":
+        named = max(named, 22)
     return max(named, source_level(folder)[0])
 
 

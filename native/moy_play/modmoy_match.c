@@ -519,6 +519,12 @@ static mp_obj_t mt_hold(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_hold_obj, mt_hold);
 
+static mp_obj_t mt_choose(mp_obj_t self, mp_obj_t index) {
+    moy_lockstep_choose(M(self), mp_obj_get_int(index));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mt_choose_obj, mt_choose);
+
 static mp_obj_t mt_gate(mp_obj_t self, mp_obj_t now, mp_obj_t due) {
     return mp_obj_new_bool(moy_lockstep_gate(M(self), now_of(now), mp_obj_is_true(due)));
 }
@@ -554,6 +560,12 @@ static mp_obj_t mt_world_check(mp_obj_t self, mp_obj_t on) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_world_check_obj, mt_world_check);
+
+static mp_obj_t mt_tree(mp_obj_t self, mp_obj_t ticks, mp_obj_t digest) {
+    moy_lockstep_tree(M(self), mp_obj_get_int(ticks), (uint32_t)mp_obj_get_int_truncated(digest));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mt_tree_obj, mt_tree);
 
 static mp_obj_t mt_world_due(mp_obj_t self) {
     return mp_obj_new_bool(moy_lockstep_world_due(M(self)));
@@ -651,8 +663,15 @@ static void match_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR_m_ema:
             dest[0] = s->has_ema ? mp_obj_new_float((mp_float_t)s->m_ema) : mp_const_none;
             return;
-        case MP_QSTR_held: {
-            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(s->held[0]), MP_OBJ_NEW_SMALL_INT(s->held[1])};
+        case MP_QSTR_choice: {
+            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(s->choice[0]), MP_OBJ_NEW_SMALL_INT(s->choice[1])};
+            dest[0] = mp_obj_new_tuple(2, t);
+            return;
+        }
+        case MP_QSTR_held:
+        case MP_QSTR_pressed: {
+            const uint16_t *b = attr == MP_QSTR_held ? s->held : s->pressed;
+            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(b[0]), MP_OBJ_NEW_SMALL_INT(b[1])};
             dest[0] = mp_obj_new_tuple(2, t);
             return;
         }
@@ -706,9 +725,11 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_due), MP_ROM_PTR(&mt_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_advance), MP_ROM_PTR(&mt_advance_obj) },
     { MP_ROM_QSTR(MP_QSTR_hold), MP_ROM_PTR(&mt_hold_obj) },
+    { MP_ROM_QSTR(MP_QSTR_choose), MP_ROM_PTR(&mt_choose_obj) },
     { MP_ROM_QSTR(MP_QSTR_resend), MP_ROM_PTR(&mt_resend_obj) },
     { MP_ROM_QSTR(MP_QSTR_packet), MP_ROM_PTR(&mt_packet_obj) },
     { MP_ROM_QSTR(MP_QSTR_tps), MP_ROM_PTR(&mt_tps_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree), MP_ROM_PTR(&mt_tree_obj) },
     { MP_ROM_QSTR(MP_QSTR_world_due), MP_ROM_PTR(&mt_world_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_arm_worlds), MP_ROM_PTR(&mt_world_check_obj) },
     { MP_ROM_QSTR(MP_QSTR_hz_at), MP_ROM_PTR(&mt_hz_at_obj) },

@@ -524,6 +524,13 @@ class MoycoreRun:
             err = run_prelude(_moycore.exec)
             if err:
                 raise RuntimeError(err)
+            world = ns.get("_moy_world")
+            if world is not None:
+                # The 2D event world's verbs over the prelude's actor world
+                # (native/moycore/moycore_world.h).
+                err = _moycore.world2d(world)
+                if err:
+                    raise RuntimeError(err)
             # The namespace's OWN prelude, if it brought one (the text console's
             # `print`/`input` binding -- runtime/apps/text_console.py's).
             # A string, so the registration loop above skipped it.
@@ -855,6 +862,16 @@ class MoycoreRun:
         if not _moycore.use(self._h):
             return "the run has closed"
         return _moycore.call(fn, args)
+
+    def menu_rows(self):
+        """The cart's `menuitem` rows, [(index, label)], a label its bytes."""
+        return _moycore.menu_rows() if _moycore.use(self._h) else ()
+
+    def menu(self, index):
+        """Row `index` of the cart's own, chosen on the pause card: its next
+        tick starts with it (moycore_lua_menu)."""
+        if _moycore.use(self._h):
+            _moycore.menu(index)
 
     def heap(self):
         """The run's Lua heap in bytes, Lua's own count, or None: a run with
@@ -1242,6 +1259,7 @@ class WasmRun(MoycoreRun):
 
     interp = False
     interp_cause = None
+    menu = None                         # it hears a row chosen as a message (Player.menu_hear)
 
     def __init__(self, ws, ns, src):
         del src                          # a compiled cart has no source text

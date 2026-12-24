@@ -267,6 +267,23 @@ typedef struct {
     uint8_t mouse, owe;         // the pointer hovers; a let-go wrote held sizes this pass
 } uit_arr_t;
 
+// The item grids' keep (moy_uitree_items.c): by its model's name, the cell a
+// grid's keys are on and where the last frame drew it (`node` -1: it did not);
+// and the item lifted (the grid's index, -1 none, and its cell), by a finger
+// at (px, py) while `drag`. An items node's `slot` is its model, `cur` and
+// `mark` the model's tile and count fields, `btn` and `nbtn` its cols and rows.
+#define UIT_GRIDS 6
+typedef struct {
+    uint32_t key;
+    int16_t cur, node, x, y;
+} uit_grid_t;
+typedef struct {
+    uit_grid_t g[UIT_GRIDS];
+    uint8_t n, drag;
+    int8_t lift;
+    int16_t cell, px, py;
+} uit_items_t;
+
 // A label table: its name, keys and words NUL-separated in the pool.
 typedef struct {
     uint16_t name, keys, words, n;
@@ -335,6 +352,8 @@ struct uit {
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
     char code[4];               // the contract's code of a UIT_E_CHECK error
     int ccur;                   // while a prop compiles: its list's current= slot, or -1
+    struct uit_page *page;      // a game's page on a run (moy_uitree_run.c), made at its first
+    uit_items_t *items;         // the item grids, made at the first frame that draws one
     uit_buf_t pool;
     uit_slot_t *slots;
     int nslots, cslots;
@@ -460,7 +479,7 @@ struct uit {
     uit_buf_t cells;            // a table's columns and cells, made again where its key moved
     uint32_t cells_key;         // what they were made from: the build, the model's and the cols' states' versions
     int16_t cells_node;         // the table they are, + 1 (0 none)
-    uint8_t app;                // an app's store: the shell's own names are refused (`uit_set_app`)
+    uint8_t app;                // an app's store (a game's 2): the shell's own names are refused (`uit_set_app`)
     uint8_t has_panes;          // `arr` answers a page's panes (in the padding after cells_node)
     uit_vrows_t *vr;            // the rows lists laid out in view only
     int nvr, cvr;
@@ -558,7 +577,7 @@ int uit_set_text_q(uit_t *e, int slot, const char *s, size_t n);   // no version
 // (the fields templates read). Every read of the store's values a frame or a front makes runs it.
 void uit_docs_sync(uit_t *e);
 // The engine is going: the run's hooks that name it let go (moy_ui_run_forget).
-void uit_run_forget(uit_t *e);
+void uit_run_forget(uit_t *e);      // ...and its page's layers given back
 // Whether slot `s` is a document's state: a row_of over its "#doc" model.
 int uit_doc_slot(const uit_t *e, int s);
 void uit_after_removal(uit_t *e, int node);
@@ -568,6 +587,11 @@ void uit_after_append(uit_t *e, int node, int from);
 const char *uit_label_word(const uit_t *e, int table, const char *key, size_t n);
 
 // moy_uitree_walk.c
+// The item grids (moy_uitree_items.c): a frame begins; grid node `k` drew at
+// (x, y), its keep; cell `i` of node `k`: its tile (-1 empty) and count.
+void uit_items_frame(uit_t *e);
+const uit_grid_t *uit_items_at(uit_t *e, int k, int x, int y);
+int uit_items_cell(uit_t *e, int k, int i, int *count);
 int uit_act_can(uit_t *e, int a, int model, int row);
 int uit_shown(uit_t *e, int node, int model, int row);
 void uit_cur_moved(uit_t *e, int node, const char *v, size_t n, const char *why, int user);

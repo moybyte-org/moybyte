@@ -423,6 +423,15 @@ int hl_exec(host_lua *r, const char *src, int len, const char *name,
     return moycore_lua_exec(src, (size_t)len, name, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
+/* The run's 2D event world (moycore_lua_world2d), and its digest alone. */
+int hl_world2d(host_lua *r, const int *cfg, char *err, int errlen)
+{
+    if (!LIVE(r)) return 1;
+    return moycore_lua_world2d(cfg, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+}
+
+uint32_t hl_world2d_digest(host_lua *r) { return LIVE(r) ? moycore_lua_world2d_digest() : 0; }
+
 /* The run's `moybyte` table for process `pid` (moycore_lua_own), and its
  * global `fn` called with a JSON array's values (moycore_lua_call): 0, or 1
  * with the message in err. */
@@ -436,6 +445,18 @@ int hl_call(host_lua *r, const char *fn, const char *json, int len, char *err, i
 {
     if (!LIVE(r) || !RUN.L) return 0;
     return moycore_lua_call(fn, json, (size_t)len, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+}
+
+/* modmoycore.c's menu_rows and menu: a `menuitem` row's label or NULL, and a
+ * row of the run's own chosen (moycore_lua_menu). */
+const char *hl_menu_label(host_lua *r, int index)
+{
+    return LIVE(r) && RUN.L ? moy_lua_menu_label(RUN.L, index) : NULL;
+}
+
+void hl_menu(host_lua *r, int index)
+{
+    if (LIVE(r) && RUN.L) moycore_lua_menu(&RUN, index);
 }
 
 /* The chunks given in order, then the cart's own scripts where `cart` (its

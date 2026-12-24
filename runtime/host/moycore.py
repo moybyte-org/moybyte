@@ -185,6 +185,9 @@ class _Compiled:
     def call(self, fn, args):
         return "a compiled cart has no chunks to run"
 
+    def menu_rows(self):
+        return []
+
     def flag_xor(self, n, mask):
         pass
 
@@ -380,8 +383,24 @@ def own(pid):
     return _run().own(pid)
 
 
+def world2d(settings):
+    return _run().world2d(settings)
+
+
+def world2d_digest():
+    return _run().world2d_digest()
+
+
 def call(fn, args):
     return _run().call(fn, args)
+
+
+def menu_rows():
+    return _run().menu_rows()
+
+
+def menu(index):
+    _run().menu(index)
 
 
 def load(chunks, layout=None):

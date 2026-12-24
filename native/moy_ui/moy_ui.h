@@ -765,6 +765,8 @@ int moy_ui_skin_on(const moy_ui_sink_t *s);
 int moy_ui_items_paint(const moy_ui_sink_t *s, int x, int y, int cols, int n,
                        const int16_t *tile, const int16_t *count, int focus, int lift,
                        int carry, int ink, int fs);
+// One item of the sheet moy_ui_skin_set names, twice the scale `fs`, at (x, y).
+int moy_ui_item_paint(const moy_ui_sink_t *s, int tile, int x, int y, int fs);
 // Skin cell `which` stretched over `b` on sink `s` at scale `fs`: 1, or 0
 // (nothing drawn) where no skin names it or the sink is no cart's.
 int moy_ui_skin_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int which, int fs);

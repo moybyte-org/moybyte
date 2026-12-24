@@ -1107,11 +1107,14 @@ class Decl:
         self.works = {}
         self.posts = []
         self.app = None         # its `ui.app(...)` declaration, where it is an app
+        self.game = _GAME[0]    # a game's (`named`): its pages stand over its frame
+        self.skin = None        # ...and draw from its sheet (`skin`)
 
 
 _DECLS = {}             # module name -> its Decl, made by its ui.state(...)
 _DECLARING = [None]     # the Decl the last ui.state(...) made: a board's only way to the declaring module
 _NAMED = [None]         # the module name a declaration made with no frames to read is made under
+_GAME = [False]         # ...and whether what it declares is a game's
 
 
 def _caller_frame():
@@ -1177,11 +1180,13 @@ def _d():
     return d
 
 
-def named(name):
+def named(name, game=False):
     """Make the declarations that follow under module name `name` where
     no frame names the declaring module (a board): a cart's namespace, run
-    as no module (`player_tree`). None: the frames' name alone."""
+    as no module (`player_tree`), a game's where `game`. None: the frames'
+    name alone."""
     _NAMED[0] = name
+    _GAME[0] = game
 
 
 def forget(d):
@@ -1259,6 +1264,20 @@ def app(title, **fields):
     _direct_src("app", "title", title, "text", where)
     d.app = AppDecl(title, fields, where)
     return d.app
+
+
+def skin(panel=None, button=None, focus=None, item=None, ink=None, dim=None, focus_ink=None, ground=0,
+         key=0):
+    """A game's look for its pages, once, at the top level: the 9-slices they
+    draw from on the game's own sheet, each named by the top-left tile of a
+    3x3 block of 8-pixel tiles (`item` an item cell's); the inks of their
+    text and the ground a `world="run"` page is cleared to, palette indices;
+    and the sheet's transparent index `key`."""
+    _declaring("skin")
+    d = _d()
+    if not d.game:
+        raise UIError("N09", "ui.skin is a game's, not an app's", where=_caller(), fix="drop it")
+    d.skin = ((panel, button, focus, item), key, (ink, dim, focus_ink), ground)
 
 
 def labels(name, table):
@@ -1546,7 +1565,8 @@ class Node:
 # contract's (`_check_prop`); this table only routes what that check let through.
 _C = {"shown": "cond"}
 SCHEMA = {
-    "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit"},
+    "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
+             "rect": "ints"},
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
                   lines="lit", align="lit", scale="int", w="int"),
@@ -1560,6 +1580,7 @@ SCHEMA = {
                   on="action0", pick="action0", focus="cond"),
     "stepper": dict(_C, value="text", prev="action0", next="action0", tone="lit", grow="lit", focus="cond"),
     "hints": dict(_C, keys="text", label="text", tail="cond", drop="cond", on="action1"),
+    "items": dict(_C, cols="lit", rows="lit", move="action2", focus="cond"),
     "info": dict(_C, label="text", value="text", icon="text", signal="int", tag="text", tone="text"),
     "link": dict(_C, value="text", label="text", icon="text", signal="int", focus="cond", tag="text",
                  tone="text", swatch="text", sub="text", count="text", mark="text", acts="cond"),
@@ -1627,7 +1648,7 @@ def _vclass(v):
         4 if t is tuple or t is list else 5 if t is dict else 6 if callable(v) else 0
 
 
-_VC_APP = 16            # moy_uitree_check.h's UIT_VC_APP: the call is an app's
+_VC_APP, _VC_GAME = 16, 32      # moy_uitree_check.h's UIT_VC_APP, UIT_VC_GAME: the call is an app's, a game's
 
 
 def _is_cart(module):
@@ -1635,11 +1656,12 @@ def _is_cart(module):
     return str(module).startswith("cart:")
 
 
-def _shell_refused(kind, props, where):
-    """N09 at the call's line where an app's node names what the contract marks the shell's own:
-    the kind, a prop, or a prop's word."""
+def _not_its_own(d, kind, props, where):
+    """N09 at the call's line where the node of an app or a game (declaration `d`) names what the
+    contract marks another's own: the kind, a prop, or a prop's word."""
+    who = _VC_GAME if d.game else _VC_APP
     for k, v in [("", None)] + [(k, v) for k, v in props.items() if v is not None]:
-        bad = _check_prop(kind, k, _VC_APP | _vclass(v), v if type(v) is str else None)
+        bad = _check_prop(kind, k, who | _vclass(v), v if type(v) is str else None)
         if bad is not None and bad[0] == "N09":
             code, what, expected, fix = bad
             raise UIError(code, what, fix=fix, where=where)
@@ -1670,7 +1692,7 @@ def _node(kind, key, props, where, act=None):
     schema = SCHEMA[kind]
     d = getattr(b, "decl", None)
     if _check_prop and d is not None and _is_cart(d.module):
-        _shell_refused(kind, props, where)
+        _not_its_own(d, kind, props, where)
     n = Node(kind, key, where)
     n.act = act
     n.ctx = b.ctx
@@ -1700,8 +1722,8 @@ def _node(kind, key, props, where, act=None):
                               where=where, found=repr(v), fix='%s={"blocks": "has_blocks"}' % k)
             for c in v.values():
                 _direct_src(kind, k, c, "cond", where)
-        elif pt in ("action0", "action1", "actionp"):
-            want = "row" if pt == "action1" else "pointer" if pt == "actionp" else "none"
+        elif pt in ("action0", "action1", "action2", "actionp"):
+            want = {"action1": "row", "action2": "cells", "actionp": "pointer"}.get(pt, "none")
             n.l[k] = _action(v, want, "ui.%s %s=" % (kind, k), where, seen=False,
                              code="W01" if kind in TWO_WAY and k in ("on", "changed") else "A02")
         else:
@@ -1788,7 +1810,9 @@ def _state_name(name, want, site, where):
 def page(title, **p):
     """The page's root. `arg=` names the `row_of` a push hands its row to
     (`ui.push(page, row)`): the push writes it, and the Back onto the page
-    writes it again while that row stands."""
+    writes it again while that row stands. A game's page pauses the game
+    under it, or with `world="run"` paints over its frames in `rect=` (x, y,
+    w, h) and takes no input; `back=False` holds it against B."""
     b = _b()
     where = _caller()
     if b.stack:
@@ -2170,6 +2194,19 @@ def hints(model_name, **p):
         b.ctx = ctx
     n.l["model"] = model_name
     return n
+
+
+def items(model_name, **p):
+    """A game's item grid: model `model_name`'s rows as cells, `cols=` to a
+    row and `rows=` of them, a cell a row of the model in order: its int
+    fields `tile` (on the game's sheet, -1 an empty cell) and `count`. One
+    stop: the arrows walk the cells, A lifts the item in one and A again
+    drops it in another, of this grid or another on the page, B puts it back;
+    a finger presses, drags and lets go. A drop runs `move=` (an action that
+    `takes="cells"`), handed the two cells, from and to, each (model name,
+    index): the model is the game's to write."""
+    where = _caller()
+    return _node("items", _state_name(model_name, (Model,), "ui.items", where), p, where)
 
 
 def cards(model_name, **p):
@@ -3023,7 +3060,7 @@ def _collecting(fn, returns_node):
 NODE_CALLS = ("page", "group", "label", "info", "link", "button", "item", "card", "toggle", "slider",
               "field", "seg", "table", "col", "rows", "cards", "picture", "progress", "empty", "dialog",
               "popover", "menu", "split", "grid", "panel", "canvas", "foot", "scroll", "rule", "note",
-              "bubble", "month", "toast", "cells", "stepper", "hints", "text_view", "switch", "tabs", "panes", "pane", "text_editor", "slot", "row", "tools", "lent", "status")
+              "bubble", "month", "toast", "cells", "stepper", "hints", "items", "text_view", "switch", "tabs", "panes", "pane", "text_editor", "slot", "row", "tools", "lent", "status")
 DECL_CALLS = ("action", "hook", "labels", "work", "derive", "app")
 COMMAND_CALLS = ("push", "pop", "focus", "after", "post")
 for _n in NODE_CALLS:

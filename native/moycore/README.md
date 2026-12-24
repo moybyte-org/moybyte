@@ -480,6 +480,10 @@ the load (`scene_put`), are parsed there into Lua row tables, and
 keeps its text for the run, and its indices are a cache the run may drop
 and decode again (moycore_lua.c's THE INDICES ARE A CACHE).
 
+A cart that requires `moybyte.world` has the 2D event world over those scene
+verbs (`moycore_world.h`), opened after the preludes (`world2d`), stepped
+inside `moycore_lua_tick` and in C whole, in a build that takes `moy_world`.
+
 A compiled cart reaches the same tables through
 three import modules named for the extensions its manifest declares
 (`moycore_wasm_ext.h`: `moybyte.scenes`, `moybyte.images`,

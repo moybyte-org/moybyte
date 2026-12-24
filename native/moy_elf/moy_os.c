@@ -1858,6 +1858,9 @@ static moy_os_proc_t *game_of(uint32_t pid) {
     return p != NULL && p->game ? p : NULL;
 }
 
+_Static_assert(MOY_SCREEN_SLOT_IN_SEED == MOY_OS_FRAME_IN_SEED
+               && MOY_SCREEN_SLOT_IN >= MOY_OS_FRAME_WORDS, "the slot reads the frame's words");
+
 int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                       uint32_t max_us, const int32_t *in, int n_in) {
     moy_os_proc_t *p = game_of(pid);

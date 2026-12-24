@@ -31,11 +31,12 @@ DOC = os.path.join(ROOT, "docs", "app_api_v1.md")
 # a contract type's number in the table (moy_uitree.h's UIT_T_*); `word:A,B` is WORD with its words
 TYPES = ("tpl", "cond", "name", "action", "hook", "action|hook", "int", "bool", "list", "lit", "fn",
          "key", "table", "takes", "text", "word", "list:tpl", "list:action", "conds", "list|conds", "int|word", "int|name")
-F_SHELL = 1             # the shell's own: an app is refused it (N09)
+# whose a kind or a prop is: any other's page is refused it (N09)
+OWNERS = {"shell": 1, "game": 2}
 
 
 def _shell(d):
-    return F_SHELL if d.get("owner") == "shell" else 0
+    return OWNERS.get(d.get("owner"), 0)
 
 
 def _words(t):
@@ -76,7 +77,8 @@ def render(contract):
            "enum {",
            "    " + ",\n    ".join("UIT_T_%s%s" % (t.replace("|", "_").replace(":", "_").upper(), " = 1" if i == 0 else "")
                                   for i, t in enumerate(TYPES)),
-           "};", "#define UIT_SF_SHELL %d          // the shell's own: an app is refused it (N09)" % F_SHELL, "",
+           "};", "#define UIT_SF_SHELL %d          // the shell's own: an app is refused it (N09)" % OWNERS["shell"],
+           "#define UIT_SF_GAME %d           // a game's page's own: an app is refused it (N09)" % OWNERS["game"], "",
            "// the table's names and words, each once, NUL-ended: a row holds offsets into it (0: none)",
            "static const char UIT_SSTR[] ="]
     blob, at = [""], {"": 0}
@@ -207,24 +209,26 @@ def _props(ps):
                      if not _shell(d)) or "none"
 
 
-def _shell_names(contract):
-    """Every name the contract marks the shell's own, as the freeze list names them."""
+def _owned_names(contract, owner):
+    """Every name the contract marks `owner`'s own ("shell", "game"), as the freeze list names them."""
     out = []
     for k, d in contract["kinds"].items():
         if _shell(d):
-            out.append("kind `%s`" % k)
+            if d["owner"] == owner:
+                out.append("kind `%s`" % k)
             continue
         for p, pd in d["props"].items():
-            if _shell(pd):
+            if pd.get("owner") == owner:
                 out.append("`%s %s=`" % (k, p))
-            out += ['`%s %s="%s"`' % (k, p, w) for w in pd.get("shell_words", ())]
-    out += ["app field `%s`" % f for f, d in contract["app_fields"].items() if _shell(d)]
-    return out
+            if owner == "shell":
+                out += ['`%s %s="%s"`' % (k, p, w) for w in pd.get("shell_words", ())]
+    out += ["app field `%s`" % f for f, d in contract["app_fields"].items() if d.get("owner") == owner]
+    return ", ".join(out)
 
 
 def render_freeze(contract):
     """docs/app_api_v1.md's freeze list: every name of the contract, an
-    app's, then the shell's own apart."""
+    app's, then the shell's own and a game's apart."""
     kinds = contract["kinds"]
     out = [FREEZE_BEGIN, "",
            "| kind | level | head | props |", "|---|---|---|---|"]
@@ -248,13 +252,15 @@ def render_freeze(contract):
                 ", ".join("`%s`" % o for o in contract["offs"])),
             "- **Roles an app's keys name:** %s." % ", ".join("`%s`" % r for r, d in roles.items() if not _shell(d)),
             "- **Verbs** (besides a kind's, its name): %s. **Queries:** %s." % (
-                ", ".join("`%s`" % v for v in contract["verbs"]),
+                ", ".join("`%s`" % v for v, d in contract["verbs"].items() if not _shell(d)),
                 ", ".join("`%s`" % q for q in contract["queries"])),
             "- **App fields (`ui.app`):** %s. **System values (`@NAME`):** %s." % (
                 ", ".join("`%s`" % f for f, d in contract["app_fields"].items() if not _shell(d)),
                 ", ".join("`%s` %s" % (v, t) for v, t in contract["system_values"].items())),
             "- **The shell's own**, kept on the shell's pages: %s, refused in an app (N09); roles %s (K01)." % (
-                ", ".join(_shell_names(contract)), ", ".join("`%s`" % r for r, d in roles.items() if _shell(d))),
+                _owned_names(contract, "shell"), ", ".join("`%s`" % r for r, d in roles.items() if _shell(d))),
+            "- **A game's own**, on the pages of a game (A game's pages): %s, and the verb `skin`, refused in an "
+            "app (N09)." % _owned_names(contract, "game"),
             "- **Error codes:** %s." % ", ".join(sorted(contract["codes"])),
             "- **Reserved codes**, never raised: %s." % ", ".join(sorted(contract["reserved_codes"])),
             "- **Retired names**, each refused with its replacement (N04): %s." % "; ".join(

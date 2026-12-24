@@ -60,6 +60,7 @@ from players import (BYE_STOPPED as _BYE_STOPPED, mask_of as _netplay_mask,
                      world_text as _world_text)
 from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
+from cart_verbs import WORLD_DROPS
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
@@ -121,6 +122,7 @@ _C_WORLD = ("lua", "wasm")
 # construction, which is the honest trade its author is making. Before this
 # list existed the gate refused every namespaced name, so a cart that truthfully
 # declared what it used was rejected by the one console that implements it.
+WORLD_EXT = "moybyte.world"  # a cart that has the 2D event world
 SUPPORTED_EXTENSIONS = (
     "layers",             # CORE now (SPEC.md 6): make_layer/draw_layer/background
     "viewport",           # CORE now (SPEC.md 6): view(w, h)
@@ -131,12 +133,26 @@ SUPPORTED_EXTENSIONS = (
     "moybyte.app",        # #224: a compiled app's role imports (native/moy_app/moy_app_wasm.h)
     "moybyte.uitree",     # the UI tree API, Lua (runtime/run/uitree.lua)
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
+    WORLD_EXT,            # the 2D event world (runtime/run/world2d.py)
 )
 APP_EXT = "moybyte.app"
-# A run's own rows on the pause card (`moybyte.menuitem`): how many, and the
-# characters of a label the card shows.
+# A run's own rows on the pause card (`menuitem`, `moybyte.menuitem`): how
+# many, and the characters of a label the card shows.
 MENU_ROWS = 5
 MENU_LABEL = 24
+
+
+def _menu_label(v):
+    """A row's label as the card shows it; a Lua cart's is its bytes, and one
+    that is no UTF-8 (a PICO-8 glyph) keeps its ASCII."""
+    if isinstance(v, bytes):
+        try:
+            v = v.decode("utf-8")
+        except UnicodeError:
+            v = "".join([chr(b) for b in v if 32 <= b < 127])
+    return str(v or "").strip()[:MENU_LABEL]
+
+
 PREFS_EXT = "moybyte.prefs"
 
 
@@ -296,7 +312,7 @@ class Player(PlayerDiag):
     ws.run.player.update/... is byte-for-byte unchanged; they are reset per run in start()."""
 
     play = None                      # the run's frame in C: Pace.bind
-    press_owed = False               # a pointer press waiting for a logic tick
+    press_at = None                  # (x, y) of a pointer press waiting for a logic tick
     stack_pre = None                  # the task's stack mark before the open: start
     # The task manager's accounting (runtime/shell/procs.py, `Procs.account`):
     # the microseconds this run's `_update` and `_draw` took since the last
@@ -353,7 +369,8 @@ class Player(PlayerDiag):
         self._stopping = False        # the kernel stops the VM for the run
         self._stop_again = False      # ...once its load here has found no room
         self.menu = None              # the run's own rows on the pause card,
-                                      # {index: label} (`menu_item`)
+                                      # {index: (label, fn)} (`menu_item`)
+        self._menu_due = []           # ...the chosen ones a Python cart's next tick hears
         # (path, say, text): a run the kernel stopped the VM for that failed,
         # which the next start of that cart shows instead of loading it
         # (Pace.reopen_failed).
@@ -391,6 +408,7 @@ class Player(PlayerDiag):
         self.ui = None               # a Python app's frame of ui verbs: [context, input, canvas]
         self.tree = None             # a Python app's UI tree engine (player_tree.CartTree)
         self.game_ui = None          # a Python game's pages (player_tree.GameTree)
+        self.world = None            # a Python game's 2D world (world2d.WorldRun)
         self._run_handle = 0          # the kernel Player's handle on this run, or 0
         self.app_ctx = None          # a user app's, script's or game's context: its run grant
         self._grant_perms = None     # a game's grant's permissions (_game_perms)
@@ -849,6 +867,7 @@ class Player(PlayerDiag):
         self._front_want = False
         self._drop_cards(True)
         self.menu = None
+        self._menu_due = []
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
@@ -1080,6 +1099,7 @@ class Player(PlayerDiag):
         self._left = False
         self._exit = None
         self.menu = None
+        self._menu_due = []
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
@@ -1293,7 +1313,8 @@ class Player(PlayerDiag):
             # the cart's globals entering a checkpoint frame. The names here
             # before the cart runs are the console's.
             api = set(ns)
-            self.netplay.world = lambda: _world_text(ns, api)
+            w = self.world
+            self.netplay.world = lambda: _world_text(ns, api, w)
         self._t_exec = -1
         try:
             t4 = _ticks_ms()
@@ -1357,9 +1378,12 @@ class Player(PlayerDiag):
         self.ns = ns
         tree = self.tree
         self.update = ns.get("_update") if tree is None else tree.update
-        if self.game_ui is not None and self.update is not None:
-            self.update = self.game_ui.tick_with(self.update)
         self.draw = ns.get("_draw") if tree is None else tree.draw
+        if self.world is not None:
+            self.draw = self.world.start(ns)
+            self.update = self.world.tick
+        if self.game_ui is not None:
+            self.update = self.game_ui.tick_with(self.update)
         # Declared background (#63): the api's frame-start restore hook. Cached here so
         # tick() pays one attribute read; it early-outs when the cart declared nothing.
         self._restore_bg = ns.get("_moy_restore_bg")
@@ -1518,14 +1542,18 @@ class Player(PlayerDiag):
         return False
 
     def _close_tree(self):
-        """The run's UI tree engine (`player_tree.CartTree`, a game's `GameTree`) closed and let go."""
-        for tree in (self.tree, self.game_ui):
+        """The run's UI tree engine (`player_tree.CartTree`, a game's `GameTree`)
+        and its 2D world closed and let go."""
+        w = self.world
+        if w is not None:
+            _moybyte._ENTER.pop(w.pid, None)
+        for tree in (self.tree, self.game_ui, w):
             if tree is not None:
                 try:
                     tree.close()
                 except Exception:  # noqa: BLE001 -- teardown must never raise
                     pass
-        self.tree = self.game_ui = None
+        self.tree = self.game_ui = self.world = None
 
     def _begin_run(self, ws, project, t0):
         """Reset the previous run's world and stamp this run's per-run flags.
@@ -1590,6 +1618,11 @@ class Player(PlayerDiag):
                    if e not in SUPPORTED_EXTENSIONS]
         if missing:
             return "needs extension: " + ", ".join(missing)
+        if cart and WORLD_EXT in (cart.get("extensions") or ()):
+            import world2d
+            why = world2d.refusal(cart)
+            if why is not None:
+                return why
         # The launch check (runtime/shell/app_perms.py): what Settings turned
         # off, what the console lacks, a permission an update added unasked
         # are absent; a `required` one absent refuses the run by name.
@@ -1862,6 +1895,14 @@ class Player(PlayerDiag):
                 if _tree.wants_game(cart):
                     self.game_ui = _tree.GameTree(self)
                     self.game_ui.namespace(ns, cart)
+                if WORLD_EXT in (cart.get("extensions") or ()):
+                    import world2d
+                    self.world = w = world2d.WorldRun(self, cart)
+                    w.namespace(ns, WORLD_DROPS)
+                    _moybyte._ENTER[self.pid] = w.use
+            elif rt == "lua" and WORLD_EXT in (cart.get("extensions") or ()):
+                import world2d
+                ns["_moy_world"] = world2d.settings(cart)
         if console is not None:
             ns.update(console.api())
         # A permission the manifest lists that Settings turned off reads None
@@ -2078,17 +2119,20 @@ class Player(PlayerDiag):
             rows = getattr(inp, "game_contacts", None)
             _mi.slots_frame(sl, rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0,
                             cv.w, cv.h)
-        # The pointer's press edge on a frame with no tick waits for the next
-        # one, as moy_play's latch keeps it where the kernel drives the run.
+        # The pointer's press on a frame with no tick waits for the next one,
+        # as the kernel keeps it (moy_input.h's moy_input_cart_pointer): its
+        # edge, and once it lifts the place it lifted from.
         gp = getattr(inp, "game_pointer", None)
+        at = self.press_at
+        if gp is not None:
+            if not n:
+                if gp[2] or (at is not None and gp[3]):
+                    self.press_at = (gp[0], gp[1])
+            elif at is not None and not gp[2]:
+                inp.game_pointer = (gp[0], gp[1], True, True) if gp[3] else (at[0], at[1], True, False)
         if not n:
-            if gp is not None and gp[2]:
-                self.press_owed = True
             return
-        if self.press_owed:
-            self.press_owed = False
-            if gp is not None and not gp[2]:
-                inp.game_pointer = (gp[0], gp[1], True, len(gp) > 3 and gp[3])
+        self.press_at = pressed = None
         sched = self.sched
         i = 0
         while i < n:
@@ -2129,6 +2173,14 @@ class Player(PlayerDiag):
                 sched.note_tick(cost)
             if sl is not None:
                 _mi.slots_tick(sl)
+            if i == 1 < n:
+                # one tick reads one press: the frame's others see it held
+                gp = getattr(inp, "game_pointer", None)
+                if gp is not None and gp[2]:
+                    pressed = gp
+                    inp.game_pointer = (gp[0], gp[1], False, len(gp) > 3 and gp[3])
+        if pressed is not None:
+            inp.game_pointer = pressed
 
     def _start_runtime(self, runtime, ns, src, t0, h0, t_pre):
         """Start a cart on a runtime other than the console's Python: `"lua"`
@@ -2404,6 +2456,8 @@ class Player(PlayerDiag):
             dt, stalled, np = self._lockstep_step(ws, dt)
             if stalled:
                 render = False
+        if self._menu_due and not stalled:
+            self._hear_rows()
         # Declared background (#63): restore the cart's named backdrop BEFORE
         # its frame runs, so a naive cart draws only its actors. No-op (one
         # early-out) when the cart never called background(). Skipped on a
@@ -2432,7 +2486,8 @@ class Player(PlayerDiag):
                 _ui_draw.paste(_ui_draw.RUN_UI, t)
         _tb = _ticks_us() if _perf else 0
         gt = self.game_ui
-        held = gt is not None and gt.holds()     # a page pauses the game: its frame is held
+        # a page pauses the game: its frame is held (a match's page steps in its tick)
+        held = gt is not None and gt.holds()
         rb = self._restore_bg
         if render and rb is not None and not held:
             rb()
@@ -2455,7 +2510,12 @@ class Player(PlayerDiag):
         # once, at the EMA, so every public number stays in ms.
         _ts = _ticks_us() if _perf else 0
         if held:
-            pass
+            if np is None:
+                gt.clocked(self.n_ticks if self.tick_ms else 1,
+                           self._tick_dt if self.tick_ms else self._loop_dt(dt))
+            elif not stalled:
+                gt.clocked(1, dt)
+                gt.match_tick(ws, self.run.canvas, dt)
         elif np is not None:
             self._run_ticks(0 if stalled else 1, dt, render)
         elif self.tick_ms:
@@ -2463,8 +2523,11 @@ class Player(PlayerDiag):
         else:
             self._run_ticks(1, self._loop_dt(dt), render)
         _tm = _ticks_us()
+        if gt is not None and np is not None and not stalled:
+            gt.told(np)
         if held:
-            gt.held_frame(ws, self.run.canvas, dt, render)
+            if np is None:
+                gt.held_frame(ws, self.run.canvas, dt, render)
         elif render and self.draw:
             self._hook = "_draw"
             self.draw()
@@ -2626,6 +2689,12 @@ class Player(PlayerDiag):
                 else:
                     stalled = not np.advance(
                         _netplay_mask(ws.input, self.run.buttons), _nowp)
+                    if not stalled:
+                        a, b = np.choice
+                        if a:
+                            self.menu_hear(a)
+                        if b:
+                            self.menu_hear(b)
             else:
                 # Between ticks: do not simulate, but KEEP SENDING. The
                 # frame loop is faster than the lockstep clock, so these
@@ -2786,6 +2855,8 @@ class Player(PlayerDiag):
         return True
 
     def handle_pointer(self, px, py, click):
+        if not click:
+            return True                 # (a moving pointer's frame maps nothing here)
         # A running cart + the editors live in the 320x240 GAME viewport, so translate
         # the panel pointer into game coords (#39; identity in the degradation case).
         ws = self.ws
@@ -2798,26 +2869,24 @@ class Player(PlayerDiag):
         # show). One chrome case DOES hit-test a tap: a running TOOL/APP's minimal bar
         # (Part 4: its context-X / wifi / ≡), through a thin ws helper so this file never
         # reaches the bar surface directly.
-        if click and self._tool and self.cart_error is None:
+        if self._tool and self.cart_error is None:
             if not self.run.app_window_canvas and ws.tool_bar_tap(px, py, sx, sy):   # ‹ exits
                 # The bar consumed the tap -> clear the published game pointer's tap so the
                 # tool doesn't ALSO act on it this frame (mirrors the overlay-suppress rule).
                 gp = ws.input.game_pointer
                 ws.input.game_pointer = (gp[0], gp[1], False, False)
             # else the tap falls through to the tool (game pointer already published)
-        elif click:
-            if ws.show_fps and _in(px, py, ws.perf_ui._fps_tap_rect()):
-                # Tapping the FPS readout toggles the frame-time breakdown HUD
-                # (#43/#44 perf). Deliberate, no keyboard, doesn't fight game
-                # input -- the touch lands on a small bottom-right corner box.
-                ws.perf_hud = not ws.perf_hud
+        elif ws.show_fps and _in(px, py, ws.perf_ui._fps_tap_rect()):
+            # Tapping the FPS readout toggles the frame-time breakdown HUD
+            # (#43/#44 perf). Deliberate, no keyboard, doesn't fight game
+            # input -- the touch lands on a small bottom-right corner box.
+            ws.perf_hud = not ws.perf_hud
         return True
 
     def window_event(self, name, *args):
-        """Tell a Python cart its window was minimised or restored, that
-        a notification it posted was acted on, or that a row of its own was
-        chosen on the pause card: its `_minimise()`, `_restore()`,
-        `moy_action(id, key)` or `moy_menu(index)`, where it defines one
+        """Tell a Python cart its window was minimised or restored, or that
+        a notification it posted was acted on: its `_minimise()`,
+        `_restore()` or `moy_action(id, key)`, where it defines one
         (docs/os_2026-11/processes.md §1 and §7). What it raises is its
         crash, as a frame's is. A Lua run hears each through its
         namespace's `_moy_events` (lua_ext.LUA_EVENTS). False when the run
@@ -2831,6 +2900,8 @@ class Player(PlayerDiag):
         if fn is None and ev is None:
             return True
         ws = self.ws
+        if self.world is not None:
+            self.world.use()
         _was = _cart_text(self._boundary)
         t0 = _ticks_us()
         try:
@@ -2850,40 +2921,69 @@ class Player(PlayerDiag):
         _cart_text(_was)
         return True
 
-    # -- the run's own rows on the pause card (`moybyte.menuitem`) -------------
+    # -- the run's own rows on the pause card (`menuitem`, `moybyte.menuitem`) --
 
-    def menu_item(self, index, label):
+    def menu_item(self, index, label, fn=None):
         """Row `index` (1 to MENU_ROWS) of the run's own rows on the pause
-        card: `label` its words (MENU_LABEL characters at most shown), None
-        or empty the row taken away. True where `index` names a row."""
+        card: `label` its words, None or empty the row taken away, `fn` what
+        a Python cart's `menuitem` calls when it is chosen. True where
+        `index` names a row."""
         if not isinstance(index, int) or not 1 <= index <= MENU_ROWS:
             return False
-        label = str(label or "").strip()[:MENU_LABEL]
+        label = _menu_label(label)
         if label:
             if self.menu is None:
                 self.menu = {}
-            self.menu[index] = label
+            self.menu[index] = (label, fn)
         elif self.menu is not None:
             self.menu.pop(index, None)
         return True
 
     def menu_rows(self):
-        """The run's own rows in their order, [(index, label)]."""
-        m = self.menu
-        return [(i, m[i]) for i in sorted(m)] if m else []
+        """The run's own rows in their order, [(index, label)]: a Lua cart's
+        `menuitem` rows are its state's, over `moybyte.menuitem`'s."""
+        m = {i: row[0] for i, row in (self.menu or {}).items()}
+        of = getattr(self.lua, "menu_rows", None)
+        for i, label in of() if of is not None else ():
+            m[i] = _menu_label(label)
+        return [(i, m[i]) for i in sorted(m) if m[i]]
 
     def menu_chosen(self, index):
-        """A row of the run's own was chosen on the pause card, the run
-        given back: its `moy_menu(index)` hears it before its next tick, a
-        native game as the message `moy_menu` on its queue, which its
-        frame loop reads before the frame's (sdk/src/moycart.c)."""
-        if not self.menu or index not in self.menu:
-            return
-        ns = self.ns
-        if ns and (ns.get("moy_menu") is not None or ns.get("_moy_events") is not None):
-            self.window_event("moy_menu", index)
+        """A row of the run's own was chosen on the pause card, the run given
+        back. Outside a match the run hears it before its next tick; in one
+        the row rides the console's next input frame, and both consoles' runs
+        hear it as that frame starts (moy_match.h, `choose`)."""
+        if self.netplay is not None:
+            self.netplay.choose(index)
+        else:
+            self.menu_hear(index)
+
+    def menu_hear(self, index):
+        """The run hears row `index` as its next tick starts: a Lua cart's in
+        its state (moycore_lua_menu), a compiled one's as the message
+        `moy_menu`, which its frame loop reads before the frame's
+        (sdk/src/moycart.c), a Python cart's here (`_hear_rows`)."""
+        lua = self.lua
+        if lua is None:
+            self._menu_due.append(index)
+        elif getattr(lua, "menu", None) is not None:
+            lua.menu(index)
         elif self.pid:
             _moybyte.WAKES.post(self.pid, "moy_menu", (index,))
+
+    def _hear_rows(self):
+        """The rows chosen since the last tick: a `menuitem` row's function,
+        a `moybyte.menuitem` row's the cart's `moy_menu(index)`. One the cart
+        took away since is none."""
+        due, self._menu_due = self._menu_due, []
+        for index in due:
+            row = self.menu.get(index) if self.menu else None
+            if row is None:
+                continue
+            if row[1] is not None:
+                row[1]()
+            elif self.ns.get("moy_menu") is not None:
+                self.ns["moy_menu"](index)
 
     # -- crash chrome (the Player's own UX) -----------------------------------
 

@@ -131,13 +131,11 @@ class PauseMenu:
     menu and control center (Volume). The desk shows no bar over a paused
     game, so its card keeps Options, a second page with the console's Volume
     (Esc goes back). The game's own rows follow Resume, each its label
-    under the game's icon (`moybyte.menuitem`, five at most, `Player.menu`):
-    one chosen gives the run back, which hears `moy_menu(index)` before its
-    next tick. Where the card would not hold them whole on what it centres
+    under the game's icon (`menuitem`, five at most, `Player.menu_rows`):
+    one chosen gives the run back, which hears it as its next tick starts; in
+    a match both consoles' runs do, in the same tick (`Player.menu_chosen`). Where the card would not hold them whole on what it centres
     on (`_holds`), they stand behind one row, Game menu: a second page of
-    the card with the game's rows alone, B back to the first. A match's
-    card has none: the pause is outside the lockstep,
-    and a choice is no button of the input frame. The card is
+    the card with the game's rows alone, B back to the first. The card is
     runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
     drawn on the system canvas over the frozen frame; its keys and taps are
     its engine's, and a row chosen acts at the frame's tail.
@@ -250,16 +248,14 @@ class PauseMenu:
         self.stopped = False
         self._own = self._more = self._first = None
         np = ws.netplay
+        offers = getattr(ws.wm, "offers_window", None)
         if np is not None:
             np.pause(True)
             if np.index == 0:
                 self.rows, self.icons = self.HOST_MATCH_ITEMS, self.HOST_MATCH_ICONS
             else:
                 self.rows, self.icons = self.GUEST_MATCH_ITEMS, self.GUEST_MATCH_ICONS
-            self._open()
-            return
-        offers = getattr(ws.wm, "offers_window", None)
-        if offers is not None and offers():
+        elif offers is not None and offers():
             self.rows, self.icons = self.DESK_ITEMS, self.DESK_ICONS
         elif ws.procs.handheld() and ws.procs._detachable():
             self.rows, self.icons = self.HAND_ITEMS, self.HAND_ICONS
