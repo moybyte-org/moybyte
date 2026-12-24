@@ -121,6 +121,7 @@ static int field(qstr q) {
         case MP_QSTR_size: return MOY_WF_SIZE;
         case MP_QSTR_rot: return MOY_WF_ROT;
         case MP_QSTR_say: return MOY_WF_SAY;
+        case MP_QSTR_gravity: return MOY_WF_GRAVITY;
         case MP_QSTR_solid: return MOY_WF_SOLID;
         case MP_QSTR_tag: return MOY_WF_TAG;
         case MP_QSTR_cx: return MOY_WF_CX;

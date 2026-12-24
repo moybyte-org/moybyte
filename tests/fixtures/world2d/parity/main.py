@@ -25,6 +25,7 @@ def _init():
     load_scene("room")
     for p in range(3):
         stage.heroes[p] = spawn("hero", 20 + 40 * p, 10, player=p)
+    stage.heroes[2].gravity = 412.5
     world.every(stage, 0.5, "drop")
 
 def _update(dt):

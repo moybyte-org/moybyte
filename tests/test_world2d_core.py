@@ -131,6 +131,33 @@ def test_a_jump_is_as_high_at_either_rate_and_lands_on_the_floor(rate):
     assert h.y == 100.0 and mw.on_floor(h)
 
 
+def test_an_actor_s_own_gravity_is_read_every_tick():
+    g = Game(FLOOR, side=True, rate=60)
+    mw.kind("hero", w=8, h=12, gravity=0)
+    h, still = mw.spawn("hero", 40, 60), mw.spawn("hero", 80, 60)
+    h.gravity = 540
+    h.vy = -180                                 # 30 px up at 540 a second, down at 900
+    top = 60
+    for _ in range(20):
+        g.run()
+        top = min(top, h.y)
+    assert (h.gravity, top) == (540.0, 30.0)
+    h.gravity = 900
+    g.secs(1)
+    assert (h.y, mw.on_floor(h), still.y, mw.on_floor(still)) == (100.0, True, 60.0, False)
+    h.gravity = 0                               # it hangs where it is, and stands on nothing
+    g.run()
+    assert (h.y, mw.on_floor(h)) == (100.0, False)
+    h.gravity = 100
+    g.run()
+    assert mw.on_floor(h)
+    top_view = Game(FLOOR)
+    mw.kind("hero")
+    with pytest.raises(ValueError, match='gravity needs the world.s "view": "side"'):
+        mw.spawn("hero", 0, 0).gravity = 5
+    assert top_view.heard == []
+
+
 def test_a_fast_character_stops_at_a_thin_wall_and_slides():
     g = Game(["......#.....", "......#.....", "......#.....", "............"])
     mw.kind("ball")

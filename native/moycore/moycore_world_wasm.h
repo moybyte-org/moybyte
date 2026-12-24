@@ -259,8 +259,8 @@ static int mw_row(void *ctx, int32_t k, const char *r, const char *re)
         int f = moy_world_field(buf.s);
         mw_value(v, ve, &buf, &val);
         if (f == MOY_WF_HIDDEN) val = (moy_wval_t){ .t = MOY_WV_BOOL, .i = moy_json_truthy(v, ve) };
-        else if ((f != MOY_WF_SIZE && f != MOY_WF_ROT && f != MOY_WF_SAY) || val.t == MOY_WV_NONE
-                 || val.t == MOY_WV_OTHER) continue;
+        else if ((f != MOY_WF_SIZE && f != MOY_WF_ROT && f != MOY_WF_SAY && f != MOY_WF_GRAVITY)
+                 || val.t == MOY_WV_NONE || val.t == MOY_WV_OTHER) continue;
         if (moy_world_set(c->w, moy_world_slot(c->w, a), f, &val) != 0) {
             c->bad = true;
             return 1;

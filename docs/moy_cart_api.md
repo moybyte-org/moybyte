@@ -657,7 +657,8 @@ end
 `spawn(kind, x, y, ...)` answers a live actor at once; more fields may be given
 by name (`spawn("ball", 0, 0, vx=60)`, in Lua `spawn("ball", 0, 0, {vx=60})`). An actor has `x y vx vy` (pixels, and
 pixels a second), `tile flip hidden turn player`, `size` (a percent, 100: its picture
-is drawn as many whole times larger), `rot` (its kind's), `say` (a text of up to ten letters in a bubble
+is drawn as many whole times larger), `rot` and `gravity` (its kind's
+until you write its own: `a.gravity = 200` on the moon), `say` (a text of up to ten letters in a bubble
 over it, or `None`), its kind's own fields, and,
 only read, `tag` (its kind), `cx cy` (the map cell of its middle), `solid` and `live`.
 `size`, `rot` and `say` change its picture alone, never its box.

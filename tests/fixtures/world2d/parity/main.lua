@@ -26,6 +26,7 @@ function _init()
   world.every(stage, 0.5, "drop")
   load_scene("room")
   for p = 0, 2 do stage.heroes[p] = spawn("hero", 20 + 40 * p, 10, {player=p}) end
+  stage.heroes[2].gravity = 412.5
   world.every(stage, 0.5, "drop")
 end
 

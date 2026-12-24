@@ -58,6 +58,7 @@ typedef struct {
 
 typedef struct {
     uint32_t serial;                        // the order of spawning
+    int32_t gravity;                        // its kind's, until a script wrote one
     uint16_t next, prev;                    // the draw list of its layer
     uint16_t gen;
     int16_t tile;
@@ -138,8 +139,8 @@ enum { LEFT = 0, RIGHT, UP, DOWN };
 static const char *const BUTTONS[] = { "left", "right", "up", "down", "a", "b", "run",
                                        "x", "y", "l", "r", "select", "start" };
 static const char *const FIELDS[MOY_WF_COUNT] = { "x", "y", "vx", "vy", "tile", "flip", "hidden", "turn",
-                                                  "player", "size", "rot", "say", "tag", "cx", "cy", "live",
-                                                  "solid" };
+                                                  "player", "size", "rot", "say", "gravity", "tag", "cx", "cy",
+                                                  "live", "solid" };
 static const char *const ROTS[] = { "none", "all", "left-right" };
 
 __attribute__((format(printf, 2, 3)))
@@ -512,6 +513,7 @@ void moy_world_get(const moy_world_t *w, int s, int field, moy_wval_t *o) {
         case MOY_WF_VX: number(o, w->vx[s]); return;
         case MOY_WF_VY: number(o, w->vy[s]); return;
         case MOY_WF_SIZE: number(o, w->looks[s].size); return;
+        case MOY_WF_GRAVITY: number(o, c->gravity); return;
         case MOY_WF_ROT: o->t = MOY_WV_TEXT; o->s = ROTS[c->rot]; return;
         case MOY_WF_SAY: o->t = w->looks[s].say[0] ? MOY_WV_TEXT : MOY_WV_NONE; o->s = w->looks[s].say; return;
         case MOY_WF_SOLID: o->t = MOY_WV_BOOL; o->i = w->kinds[w->kind[s]].solid; return;
@@ -644,6 +646,12 @@ int moy_world_set(moy_world_t *w, int s, int field, const moy_wval_t *v) {
         case MOY_WF_FLIP: c->flip = (uint8_t)(i & 3); return 0;
         case MOY_WF_TURN: point(c, down(u, ONE / DEGREE)); return 0;
         case MOY_WF_SIZE: w->looks[s].size = u; looked(w, s); return 0;
+        case MOY_WF_GRAVITY:
+            if (u != 0 && !w->cfg.side) {
+                return fail(w, "gravity needs the world's \"view\": \"side\"");
+            }
+            c->gravity = clamp(u, 8192 * ONE);
+            return 0;
         default:
             if (i < 0 || i >= MOY_WORLD_PLAYERS) {
                 return fail(w, "player takes 0 to %d", MOY_WORLD_PLAYERS - 1);
@@ -704,6 +712,7 @@ static moy_actor_t make(moy_world_t *w, int k, int32_t x, int32_t y) {
     w->flag[s] = LIVE | NEW;
     w->fresh = true;
     c->serial = w->serial++;
+    c->gravity = d->gravity;
     c->turn = 90 * DEGREE;
     c->flip = c->player = c->turned = 0;
     c->rot = d->rot;
@@ -977,7 +986,7 @@ static int32_t share(const moy_world_t *w, int32_t v, int8_t *rem) {
 // One actor's move: the sides something stopped it on, 1 << each.
 static uint8_t motion(moy_world_t *w, int s) {
     const kind_t *k = &w->kinds[w->kind[s]];
-    int32_t v = w->vy[s], fell = k->gravity / w->rate;
+    int32_t v = w->vy[s], gravity = w->cold[s].gravity, fell = gravity / w->rate;
     if (fell != 0) {
         w->vy[s] = clamp(v + fell, FASTEST);
         v = w->vy[s] - fell / 2;            // the tick's middle: a jump is as high at 30 as at 60
@@ -996,11 +1005,11 @@ static uint8_t motion(moy_world_t *w, int s) {
         w->rx[s] = 0;
     }
     if (hit & 2) {
-        stops |= (uint8_t)(dy < 0 ? 1u << UP : k->gravity > 0 ? 0u : 1u << DOWN);  // a floor is `land`'s
+        stops |= (uint8_t)(dy < 0 ? 1u << UP : gravity > 0 ? 0u : 1u << DOWN);  // a floor is `land`'s
         w->vy[s] = 0;
         w->ry[s] = 0;
     }
-    if (k->gravity > 0) {
+    if (gravity > 0) {
         bool on = w->vy[s] >= 0 && stands(w, s, &w->rides[s]);
         if (on) {
             w->vy[s] = 0;
@@ -1009,6 +1018,9 @@ static uint8_t motion(moy_world_t *w, int s) {
             w->rides[s] = NONE;
         }
         w->flag[s] = (uint8_t)(on ? w->flag[s] | FLOOR : w->flag[s] & ~FLOOR);
+    } else if (w->flag[s] & FLOOR) {        // it stood when its gravity was taken off
+        w->rides[s] = NONE;
+        w->flag[s] = (uint8_t)(w->flag[s] & ~FLOOR);
     }
     return stops;
 }
@@ -2134,6 +2146,9 @@ uint32_t moy_world_digest(const moy_world_t *w) {
             h = mix_text(mix(h, (uint32_t)w->looks[s].size), w->looks[s].say);
         }
         h = mix(mix(h, c->serial), c->stops);
+        if (c->gravity != w->kinds[w->kind[s]].gravity) {
+            h = mix(h, (uint32_t)c->gravity);
+        }
     }
     for (int s = w->top; s < w->cap; s++) {
         h = mix(h, w->cold[s].gen);

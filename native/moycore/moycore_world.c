@@ -553,7 +553,7 @@ static int l_load_scene(lua_State *L) {
                 if (f == MOY_WF_HIDDEN) {
                     moy_wval_t v = { .t = MOY_WV_BOOL, .i = lua_toboolean(L, key + 1) };
                     moy_world_set(t->w, s, f, &v);
-                } else if (f == MOY_WF_SIZE || f == MOY_WF_ROT || f == MOY_WF_SAY) {
+                } else if (f == MOY_WF_SIZE || f == MOY_WF_ROT || f == MOY_WF_SAY || f == MOY_WF_GRAVITY) {
                     set(L, t, s, key, key + 1);
                 } else if (f < 0) {
                     table(L, t, R_OWN);

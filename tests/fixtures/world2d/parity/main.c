@@ -70,6 +70,7 @@ void init(void) {
     name[world_slot(list[0])] = "row";
     worth[world_slot(list[3])] = 0.25f;
     for (int32_t p = 0; p < 3; p++) heroes[p] = hero(p, 3);
+    world_set(heroes[2], WORLD_GRAVITY, 412.5f);
     world_every(WORLD_STAGE, 0.5f, S("drop"));
 }
 

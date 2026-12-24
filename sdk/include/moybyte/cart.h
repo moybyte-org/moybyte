@@ -243,10 +243,10 @@ enum { WORLD_LEFT = 1, WORLD_RIGHT, WORLD_UP, WORLD_DOWN };
 // An actor's fields for world_get and world_set, from WORLD_CX on only read.
 enum {
     WORLD_X = 0, WORLD_Y, WORLD_VX, WORLD_VY, WORLD_TILE, WORLD_FLIP, WORLD_HIDDEN, WORLD_TURN,
-    WORLD_PLAYER, WORLD_SIZE, WORLD_CX = 13, WORLD_CY, WORLD_LIVE, WORLD_SOLID_BODY
+    WORLD_PLAYER, WORLD_SIZE, WORLD_GRAVITY = 12, WORLD_CX = 14, WORLD_CY, WORLD_LIVE, WORLD_SOLID_BODY
 };
 // ...and those that are a text, WORLD_TAG (its kind) only read.
-enum { WORLD_ROT = 10, WORLD_SAY, WORLD_TAG };
+enum { WORLD_ROT = 10, WORLD_SAY, WORLD_TAG = 13 };
 
 // The cart's handler, called after update() for every event world_on asked
 // for, `id` the one it gave: `self` the actor (WORLD_STAGE for the stage), `with`

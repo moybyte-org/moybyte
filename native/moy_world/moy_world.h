@@ -95,7 +95,7 @@ const char *moy_world_kind_name(const moy_world_t *w, int kind);
 // The engine's fields, by number; -1 for a name that is not one of them.
 enum {
     MOY_WF_X = 0, MOY_WF_Y, MOY_WF_VX, MOY_WF_VY, MOY_WF_TILE, MOY_WF_FLIP, MOY_WF_HIDDEN,
-    MOY_WF_TURN, MOY_WF_PLAYER, MOY_WF_SIZE, MOY_WF_ROT, MOY_WF_SAY,
+    MOY_WF_TURN, MOY_WF_PLAYER, MOY_WF_SIZE, MOY_WF_ROT, MOY_WF_SAY, MOY_WF_GRAVITY,
     MOY_WF_TAG, MOY_WF_CX, MOY_WF_CY, MOY_WF_LIVE, MOY_WF_SOLID, MOY_WF_COUNT     // from TAG on, only read
 };
 int moy_world_field(const char *name);
