@@ -193,6 +193,9 @@ paths:
     did not run in it; allow ~10s
     after a first `open projects` (cover pop-in, #155). `state`'s
     `uncap` is the RUNNING cart's; the switch the next run takes is `ws.uncap`.
+  - **A test presses a button through its own source**
+    (`ws.input.source('local').set_button`): a driver writes its source's whole
+    mask from what it holds, so a hold injected into `kbd` or `ble` ends there.
   - **Look system-app carts up by TITLE, never folder name** — the device seeds
     from the title slug, the host copies the source folder, and that mismatch is
     what broke `AppearanceAppLayer.is_app` on device (pinned by

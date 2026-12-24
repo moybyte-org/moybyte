@@ -2,7 +2,8 @@
 
 A paced game takes no tick on some of the console's frames. A finger that
 pressed and lifted on such frames is read by the next tick: tapped, not held,
-where the finger last was, once. Each check runs the cart in the console's
+where the finger last was, once; a button let go before the game's first
+frame is read by its first tick. Each check runs the cart in the console's
 frame, and a Lua one in the kernel's too (`moy_play_front`).
 """
 
@@ -28,6 +29,8 @@ def _update(dt):
     t = touch()
     if t and t[2]:
         taps.append((t[0], t[1], t[3]))
+    if btnp("a"):
+        taps.append((200, 100, False))
 
 def _draw():
     cls(0)
@@ -41,6 +44,7 @@ taps = {}
 function _update(dt)
   local x, y, tapped, held = touch()
   if x and tapped then taps[#taps + 1] = { x, y, held } end
+  if btnp("a") then taps[#taps + 1] = { 200, 100, false } end
 end
 function _draw()
   cls(0)
@@ -94,6 +98,26 @@ def test_a_tap_between_two_ticks_keeps_its_place(tmp_path, runtime):
     cv = ws.run.canvas
     assert (cv.w, cv.h) == (W, H)
     _one_tap(_lit(memoryview(bytes(cv._buf)).cast("H")))
+
+
+@pytest.mark.parametrize("runtime", ("python", "lua"))
+def test_a_press_as_the_game_starts_reaches_its_first_tick(tmp_path, runtime):
+    """A game's start is one long frame: a button pressed and let go inside
+    it, before the first frame reads the input, is read by the first tick."""
+    _cart(tmp_path / "carts", runtime)
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    open_cart(ws, "Short Tap")
+    drv = make_drv(ws)
+    quiesce(ws)
+    src = ws.input.source("local")
+    src.set_button("a", True)
+    src.set_button("a", False)
+    for _ in range(12):
+        drv.frame(1 / 120)
+    assert ws.cart_error is None, ws.cart_error
+    cv = ws.run.canvas
+    assert _lit(memoryview(bytes(cv._buf)).cast("H")) == {(200, 100), (10, 239)}
 
 
 def test_a_tap_between_two_ticks_keeps_its_place_in_front(tmp_path):

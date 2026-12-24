@@ -16,7 +16,8 @@
 // an ISR, the poller task and NimBLE's host task may write it while the cache is
 // off. moy_input_begin_frame is the merge's one author: it takes the latches
 // once per frame, unions them into the table (PSRAM on a board), and computes
-// the edges. A read between a write and the next begin_frame answers for the
+// the edges. A button pressed and let go between two merges is held for one
+// frame, so a frame as long as a game's start loses no press. A read between a write and the next begin_frame answers for the
 // frame still current.
 //
 // THE KEY. A source's key is a level (the byte it holds now) and the table's
