@@ -10,10 +10,15 @@ CACHES, made only from headroom, dropped in the declared order on the VM's
 task alone, and the chaos lever. Phase 5's: THE RUNS, a run's need held as a
 reservation the reserve counts, and THE SHORTFALL, posted to the VM's task."""
 
+import os
+import sys
+
 import pytest
 
 from runtime import moy_mem as mm
 from runtime import moy_play as mp
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 
 KIB, MIB = 1024, 1 << 20
 CONSOLES = ("tdeck", "guition_s3", "cores3", "p4", "guition_p4", "elecrow_p4")
