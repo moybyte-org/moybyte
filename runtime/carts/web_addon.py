@@ -423,6 +423,11 @@ class AddonStep:
             self._stamp = self.inst.op(lambda: official_stamp(root))
         return self._stamp != want
 
+    def left_out(self):
+        """Whether the last attempt brought no add-on because the store has
+        no room for one."""
+        return self.phase is None and self._addon_short
+
     def busy(self):
         return self.phase is not None
 

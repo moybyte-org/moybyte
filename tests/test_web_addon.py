@@ -779,6 +779,21 @@ def test_a_rolled_back_image_keeps_its_own_add_on(tmp_path, monkeypatch, board):
         assert not moy_carts.addon_removed(store)
 
 
+def test_an_update_with_no_room_for_the_add_on_says_so(tmp_path, monkeypatch, board):
+    """No room for the add-on is no failure: the image goes on alone, and
+    the screen that asks for the restart says what it leaves out."""
+    said = "No room for the browser console"
+    ws, _pages, _root = _offer(tmp_path / "full", monkeypatch, lambda r, n: Sized(r, n, room=1))
+    assert _download(ws) == "confirm" and ws.updater.began is not None
+    ws.updater.slot = lambda: "ota_0"
+    ws.updater.version_label = lambda: "0.25"
+    assert said in str(ws.update_ui._screen())
+    ws, _pages, _root = _offer(tmp_path / "roomy", monkeypatch)
+    ws.updater.slot = lambda: "ota_0"
+    ws.updater.version_label = lambda: "0.25"
+    assert _download(ws) == "confirm" and said not in str(ws.update_ui._screen())
+
+
 def test_an_add_on_that_fails_fails_the_update(tmp_path, monkeypatch, board):
     """The add-on's failure is the update's, with its reason, and no image
     is begun; an image with no room in the store beside the add-on fails
