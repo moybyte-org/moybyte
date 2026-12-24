@@ -3165,8 +3165,14 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
                 said = _svc_look(zero)[4]
             finally:
                 _mesh_unbenched(zero, found)
-            pytest.skip("Moy Mesh's service does not run on %s: %s; its log %s"
-                        % (zero.name, info, said))
+            why = ("Moy Mesh's service does not run on %s: %s; its log %s"
+                   % (zero.name, info, said))
+            # Without the Lua signing key the C3 has only its scripts' text,
+            # which its Python heap cannot read (_mesh_benched).
+            import lua_sign
+            if lua_sign.signing_key() is None:
+                pytest.skip(why)
+            pytest.fail(why)
     serving, _refused = zero.peek(SSH_STATE)
     if serving:
         _mesh_unbenched(zero, found)
@@ -4181,13 +4187,10 @@ def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_
                                % (SERVICES, ECHO))
             assert ids, "the services host does not list the Echo app"
             refused = _echo_room(zero, ids[0])
-            if refused:
-                _absent(zero, "lua", "the board refuses a service at its idle: %s" % refused)
-                print("%s: %s" % (zero.name, refused))
-            else:
-                got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
-                if got:
-                    over["lua"] = got
+            assert not refused, "%s refuses a service at its idle: %s" % (zero.name, refused)
+            got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
+            if got:
+                over["lua"] = got
         finally:
             with zero.repl(clean=False) as r:
                 if ssh_was is not False:
