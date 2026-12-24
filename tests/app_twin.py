@@ -782,7 +782,7 @@ class Files(_Role):
     def save(self, kind, name, blob):
         return self._op("save", kind, "write", _layer().save_file, kind, name, blob)
 
-    def delete(self, kind, name):
+    def delete(self, kind, name, final=False):
         """(None, None) where `name` names nothing, as load answers."""
         return self._op("delete", kind, "write", _delete_or_none, kind, name)
 

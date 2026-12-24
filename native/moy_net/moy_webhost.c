@@ -14,6 +14,7 @@
 //                                              {"tls":1} while it starts, {"tls":2} up
 //   GET  /carts.json, /files.json, /apps.json  sealed: the store, streamed; of the
 //                                              files, none past FILE_MAX
+//   GET  /trash.json                           sealed: what the Trash holds, by name
 //   GET  /media                                sealed: the music folder's songs, the
 //                                              bytes a browser's Music plays (below)
 //   POST /sync                                 sealed: a batch applied
@@ -103,7 +104,11 @@
 // root (the apps' private folders, all bytes), in chunks through one 8 KB
 // buffer, a file read in 4 KB pieces, so a pull's cost never scales with the
 // biggest file. What the wire skips (moy_store_skip) stays home, and a files
-// root is walked through its kinds alone (which keeps .history and trash home).
+// root is walked through its kinds alone (which keeps .history and .Trash home).
+// `GET /files.json?f=<hex>` is the one file at that path, or all in that
+// folder, in the same shape, its path's UTF-8 bytes in hex; `GET /trash.json`
+// is the Trash by name alone, {"trash": [".Trash/<kind>/<item>", ...]}, newest
+// first, a folder item with a last `/`, and null where the image has no Trash.
 // A file the page does not get whole is null: one that is not UTF-8 to its
 // last byte, one past FILE_MAX, one the card gave up on, a folder that did not
 // list. That shows only once some of a value is out, so the null may follow a
@@ -179,6 +184,7 @@
 #include "moy_json.h"
 #include "moy_net.h"
 #pragma weak moy_gpio_pins
+#include "moy_ufiles.h"
 #include "moy_vol.h"
 #include "moy_webauth.h"
 #include "moy_ws.h"
@@ -1959,15 +1965,14 @@ static uint32_t query_u32(const char *t, size_t tn, const char *name, int *ok) {
     return (uint32_t)x;
 }
 
-// `f`'s hex as a song's name in the music folder: its path into `path`, 1;
-// else 0.
-static int song_path(const char *t, size_t tn, char *path, size_t cap) {
+// The query's `f`, the UTF-8 bytes of a name in hex, into `name` (`cap`
+// bytes, NUL-ended): its length, 0 for none.
+static size_t query_name(const char *t, size_t tn, char *name, size_t cap) {
     const char *v;
     size_t vn;
     moy_http_query(t, tn, "f", 1, &v, &vn);
     size_t n = vn / 2u;
-    char name[MEDIA_NAME_MAX + 1];
-    if (vn == 0 || vn % 2u || n > MEDIA_NAME_MAX) {
+    if (vn == 0 || vn % 2u || n >= cap) {
         return 0;
     }
     for (size_t i = 0; i < n; i++) {
@@ -1981,12 +1986,20 @@ static int song_path(const char *t, size_t tn, char *path, size_t cap) {
             }
         }
         name[i] = (char)(d[0] << 4 | d[1]);
-        if (name[i] == '/' || name[i] == '\\' || name[i] == '\0') {
+        if (name[i] == '\0') {
             return 0;
         }
     }
     name[n] = '\0';
-    if (!moy_sync_song(name, n) || moy_store_skip(name, n, 0) || !moy_utf8_valid(name, n)) {
+    return moy_utf8_valid(name, n) ? n : 0;
+}
+
+// `f` as a song's name in the music folder: its path into `path`, 1; else 0.
+static int song_path(const char *t, size_t tn, char *path, size_t cap) {
+    char name[MEDIA_NAME_MAX + 1];
+    size_t n = query_name(t, tn, name, sizeof name);
+    if (n == 0 || strpbrk(name, "/\\") != NULL || !moy_sync_song(name, n)
+        || moy_store_skip(name, n, 0)) {
         return 0;
     }
     int k = snprintf(path, cap, "%s/" MEDIA_DIR "/%s", W->files, name);
@@ -2025,6 +2038,74 @@ static void song_bytes(out_t *o, moy_vol_file_t *f, uint32_t n) {
         raw(o, rh, sizeof rh);
         raw(o, tag, sizeof tag);
     }
+}
+
+// GET /files.json?f=<hex>: the pull of what lies at that one path (THE PULLS).
+static void pull_one(out_t *o, const char *t, size_t tn) {
+    walk_t *w = moy_store_alloc(sizeof(walk_t));
+    size_t n = w != NULL ? query_name(t, tn, w->rel, sizeof w->rel) : 0;
+    size_t top = n ? strcspn(w->rel, "/") : 0;
+    int k = n ? snprintf(w->path, sizeof w->path, "%s/%s", W->files, w->rel) : 0;
+    if (w == NULL || moy_sync_path(w->rel, n, 0) < 2 || !in_list(W->kinds, w->rel, top)
+        || k <= 0 || (size_t)k >= sizeof w->path) {
+        json(o, w == NULL ? 503 : 400, "{\"error\":\"bad path\"}");
+    } else {
+        store_gate();
+        chunked_head(o);
+        body(o, "{", 1);
+        moy_vol_stat_t st;
+        int first = 1;
+        w->max = FILE_MAX;
+        if (moy_fs_stat(w->path, &st) == 0) {
+            if (st.is_dir) {
+                walk(o, w, (size_t)k, n, 0, &first);
+            } else if (is_binary(strrchr(w->rel, '/') + 1)) {
+                binary_value(o, w->path, w->rel, w->max, &first);
+            } else {
+                text_value(o, w->path, w->rel, w->max, &first);
+            }
+        }
+        body(o, "}", 1);
+        chunked_end(o);
+    }
+    if (w != NULL) {
+        moy_store_free(w, sizeof(walk_t));
+    }
+}
+
+// The user-files layer's Trash (weak: an image that denies moy_app
+// links no such layer).
+#pragma weak moy_uf_trash_list
+#pragma weak moy_uf_trash_rel
+
+// GET /trash.json (THE PULLS).
+static void trash_list(out_t *o) {
+    moy_buf_t b = { 0 };
+    uint32_t n = 0;
+    store_gate();
+    if (moy_uf_trash_list == NULL) {
+        json(o, 200, "{\"trash\":null}");
+        return;
+    }
+    if (moy_uf_trash_list(W->carts, &b, &n) != 0) {
+        json(o, 503, "{\"error\":\"trash\"}");
+        return;
+    }
+    chunked_head(o);
+    body(o, "{\"trash\":[", 10);
+    const char *p = b.p;
+    int first = 1;
+    for (uint32_t i = 0; i < n && !o->err; i++) {
+        char rel[MOY_UF_NAME_MAX + 48];
+        const char *kind = p, *name = p + strlen(p) + 1u;
+        p = name + strlen(name) + 1u;
+        if (moy_uf_trash_rel(kind, name, rel, sizeof rel) == 0) {
+            key(o, rel, &first);
+        }
+    }
+    moy_buf_free(&b);
+    body(o, "]}", 2);
+    chunked_end(o);
 }
 
 static void media(out_t *o, const char *t, size_t tn) {
@@ -2083,7 +2164,8 @@ static int gated(int post, int get, const char *p, size_t pn) {
     return (post && path_is(p, pn, "/sync"))
            || (get && (path_is(p, pn, "/carts.json") || path_is(p, pn, "/term")
                        || path_is(p, pn, "/live")
-                       || ((path_is(p, pn, "/files.json") || path_is(p, pn, "/media"))
+                       || ((path_is(p, pn, "/files.json") || path_is(p, pn, "/media")
+                            || path_is(p, pn, "/trash.json"))
                            && W->has_files)
                        || (path_is(p, pn, "/apps.json") && W->has_apps)))
            || ((post || get) && (path_is(p, pn, "/gpio") || path_is(p, pn, "/open")));
@@ -2219,6 +2301,16 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     }
     if (path_is(t, pn, "/media") && W->has_files) {
         media(o, t, tn);
+        return ROUTE_DONE;
+    }
+    if (path_is(t, pn, "/trash.json") && W->has_files) {
+        trash_list(o);
+        return ROUTE_DONE;
+    }
+    const char *fv;
+    size_t fn;
+    if (path_is(t, pn, "/files.json") && W->has_files && moy_http_query(t, tn, "f", 1, &fv, &fn)) {
+        pull_one(o, t, tn);
         return ROUTE_DONE;
     }
     int carts = path_is(t, pn, "/carts.json");

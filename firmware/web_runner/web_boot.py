@@ -699,6 +699,10 @@ def _build_watchers(carts_root, site, seeded=None):
                 top=root.watch_top(site), read=moy_sync_watch.watch_read(root),
                 keeps=root.watch_keeps(site),
                 theirs=None if site else (_S.get("theirs") or {}).get(root.id, ()))
+            if root.id == moy_sync.FILES_ROOT_ID and (site or _S.get("trash")):
+                import trash_link
+                trash_link.Trash(out[root.id], carts_root,
+                                 True if site else json.loads(_S["trash"]))
     except Exception as exc:  # noqa: BLE001 -- sync must never block a boot
         print("sync watcher unavailable:", exc)
         return {}
@@ -1231,6 +1235,7 @@ def _step(dt, played):
     if ws.page is not None:
         ws.page.type_step(ws)
     _S["driver"].frame(dt)
+    _trash_step(ws)
     painted = ws.frame_state.frames_drawn != painted_before
     clip = _clip_out()
     pcm = _PCM
@@ -1766,7 +1771,7 @@ def _gamepad(on):
         ws.input_left(web_input.GAMEPAD_SOURCE)
 
 
-def store_mode(mode=None, seeded=None, theirs=None):
+def store_mode(mode=None, seeded=None, theirs=None, trash=""):
     """Which world this page is in, told to us by the worker BEFORE boot().
 
     The worker decides it (moy_store.probeMode) before anything is written,
@@ -1785,8 +1790,11 @@ def store_mode(mode=None, seeded=None, theirs=None):
     `seeded` is the ids of the roots the worker seeded (None: unknown, every
     present root): a board-mode page watches only what its board served.
     `theirs` is what the board holds and did not send whole, as JSON: the names
-    by root id (StoreWatcher's `theirs`).
+    by root id (StoreWatcher's `theirs`). `trash` is what its Trash holds as
+    JSON (`GET /trash.json`), "null" for a board with none, "" for firmware
+    without the question.
     """
+    _S["trash"] = trash
     _S["store_mode"] = mode or None
     _S["seeded"] = None if seeded is None else tuple(seeded)
     _S["theirs"] = json.loads(theirs) if theirs else {}
@@ -1874,6 +1882,92 @@ def sync_theirs(root_id, theirs, prefix=""):
     if w is not None:
         w.pulled(json.loads(theirs), prefix)
     return ""
+
+
+def sync_landed(root_id, rel, ok):
+    """The kept file `rel` of `root_id` (`sync_kept_json`) is in the page's
+    store, or could not be written there: what waits for it goes, or stays
+    (StoreWatcher.landed)."""
+    w = (_S.get("watchers") or {}).get(root_id)
+    if w is not None:
+        w.landed(rel, bool(ok))
+    return ""
+
+
+# -- the Trash (trash_link.py) ----------------------------------------------------
+
+def _trash():
+    w = (_S.get("watchers") or {}).get("files")
+    return None if w is None else w.trash
+
+
+def _trash_step(ws):
+    """A frame's: what the files layer did to the Trash, taken down, and the
+    question about what could not go into it."""
+    bin = _trash()
+    if bin is None:
+        return
+    bin.follow()
+    if not bin.asks or ws.confirm.open:
+        return
+    asks, bin.asks = bin.asks, []
+    names = [p[p.rfind("/") + 1:] for p in asks]
+
+    def final():
+        for p in asks:
+            trash_link.remove(bin.top + "/" + p)
+        _files_moved(ws, "Deleted")
+    import trash_link
+    _files_moved(ws, "")
+    ws.confirm.ask_close("Delete for good?", "%s can't go into the Trash." % (
+        names[0] if len(names) == 1 else "%d items" % len(names)), final, "delete")
+
+
+def _files_moved(ws, status=None):
+    """Files, where it is open, lists again, saying `status`."""
+    again = getattr(ws.registered_app("files"), "relist", None)
+    if again is not None:               # not its slot: it has run
+        again(status)
+
+
+def trash_wants_json():
+    """What the Trash's moves left the page to ask its board, each once:
+    `pull`, the files to pull, and `list`, its Trash's names again; "" for
+    nothing, and while a move is still to go."""
+    bin = _trash()
+    if bin is None or bin.owes() or not (bin.wants or bin.relist):
+        return ""
+    wants, bin.wants = bin.wants, []
+    again, bin.relist = bin.relist, False
+    if bin.lost:
+        lost, bin.lost = bin.lost, []
+        _S["ws"].notices.notice("Can't restore", ", ".join(lost) + ": no longer in the Trash", "warn")
+    return json.dumps({"pull": wants, "list": again})
+
+
+def trash_owes():
+    """Whether a move of the Trash's is still to go, which a pull of the
+    board's files would undo here."""
+    bin = _trash()
+    return bin is not None and bin.owes()
+
+
+def trash_pulled(rel):
+    """The board's file, or folder, at `rel` is in the VFS."""
+    w = (_S.get("watchers") or {}).get("files")
+    if w is not None:
+        w.adopt(rel)
+        _files_moved(_S["ws"])
+    return ""
+
+
+def trash_listed(names):
+    """The board's Trash, a JSON list newest first, into the page's
+    (trash_link.Trash.listed)."""
+    bin = _trash()
+    out = None if bin is None or bin.none else bin.listed(json.loads(names) or [])
+    if out is not None and _S.get("ws") is not None:
+        _files_moved(_S["ws"])
 
 
 def sync_blocked_json():

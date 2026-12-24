@@ -1298,10 +1298,12 @@ static mp_obj_t name_row(mp_obj_t self, mp_obj_t kind, mp_obj_t name, name_row_f
     return named_answer(&st, rc, out);
 }
 
-static mp_obj_t files_delete(mp_obj_t self, mp_obj_t kind, mp_obj_t name) {
-    return name_row(self, kind, name, moy_app_files_delete, 1);
+// delete(kind, name, final=False)
+static mp_obj_t files_delete(size_t n_args, const mp_obj_t *args) {
+    return name_row(args[0], args[1], args[2], n_args > 3 && mp_obj_is_true(args[3])
+                    ? moy_app_files_delete_final : moy_app_files_delete, 1);
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(files_delete_obj, files_delete);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(files_delete_obj, 3, 4, files_delete);
 
 static mp_obj_t files_duplicate(mp_obj_t self, mp_obj_t kind, mp_obj_t name) {
     return name_row(self, kind, name, moy_app_files_duplicate, 0);

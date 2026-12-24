@@ -1399,6 +1399,12 @@ int moy_app_files_delete(moy_appabi_t *a, uint32_t g, const char *kind,
                  name, name_out);
 }
 
+int moy_app_files_delete_final(moy_appabi_t *a, uint32_t g, const char *kind,
+                               const char *name, char *name_out) {
+    return named(a, g, MOY_ROW_FILES_DELETE, a->uf != NULL ? a->uf->del_final : NULL, kind,
+                 name, name_out);
+}
+
 int moy_app_files_duplicate(moy_appabi_t *a, uint32_t g, const char *kind,
                             const char *name, char *name_out) {
     return named(a, g, MOY_ROW_FILES_DUPLICATE, a->uf != NULL ? a->uf->duplicate : NULL,

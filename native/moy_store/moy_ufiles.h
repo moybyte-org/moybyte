@@ -168,6 +168,10 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
 // delete: NONE where `name` names nothing.
 int moy_uf_delete(const char *root, const char *kind, const char *name,
                   char *name_out);
+// ...and where it can't go into the trash (no room, a file in the way), removed
+// for good: `name_out` is "" then. For a person who was asked.
+int moy_uf_delete_final(const char *root, const char *kind, const char *name,
+                        char *name_out);
 int moy_uf_restore(const char *root, const char *kind, const char *name,
                    char *name_out);
 // move: the file into kind `to` under the name that kind keeps it by (a
@@ -183,6 +187,32 @@ int moy_uf_move(const char *root, const char *kind, const char *name,
 // NUL-terminated, `*count` pairs.
 int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count);
 int moy_uf_prune_trash(const char *root, uint32_t keep);
+
+// The same by path under the files root, for a page whose store of record
+// this is (native/moy_net/moy_sync_apply.c): the item at `rel` ("Pictures/a.moyimg",
+// "Recordings/one") into the trash at `trash` (".Trash/drawings/a.moyimg") and
+// back, each under the name the page gave it, and one removed for good (0
+// where it is gone already). BAD where a path is not such an item's or the
+// two are of different kinds, NONE where nothing is at the first,
+// MOY_EEXIST where something is at the second; nothing moved on any error.
+int moy_uf_trash_in(const char *root, const char *rel, const char *trash);
+int moy_uf_trash_out(const char *root, const char *trash, const char *rel);
+int moy_uf_trash_drop(const char *root, const char *trash);
+// The path of trashed item `name` of `kind`, a folder's with a last `/`.
+int moy_uf_trash_rel(const char *kind, const char *name, char *out, size_t cap);
+
+// What this layer's own verbs did to the trash since the last call, for a page
+// whose store of record is elsewhere (runtime/carts/moy_sync_trash.py):
+// `*count` records of four NUL-terminated strings, a verb, the kind, a name
+// and what it became. 'i': a file into the trash as; 'o': a trashed one
+// back as; 'e': one gone for good, the trash emptied; 'p': one pruned. The
+// first call starts it. No board carries it.
+#if __has_include("esp_heap_caps.h")    // moy_platform.h's MOY_ON_BOARD
+#define MOY_UF_LOG 0
+#else
+#define MOY_UF_LOG 1
+#endif
+int moy_uf_trash_log(moy_buf_t *out, uint32_t *count);
 
 // -- the sidecars ------------------------------------------------------------------------
 
@@ -258,6 +288,7 @@ typedef struct moy_uf_ops {
     int (*rename)(const char *, const char *, const char *, const char *, char *);
     int (*duplicate)(const char *, const char *, const char *, char *);
     int (*del)(const char *, const char *, const char *, char *);
+    int (*del_final)(const char *, const char *, const char *, char *);
     int (*restore)(const char *, const char *, const char *, char *);
     int (*trash_list)(const char *, moy_buf_t *, uint32_t *);
     int (*prune_trash)(const char *, uint32_t);

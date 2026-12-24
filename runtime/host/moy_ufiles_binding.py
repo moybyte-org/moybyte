@@ -295,6 +295,16 @@ def binding():
     def empty_trash(root=CARTS_DIR):
         prune_trash(root, 0)
 
+    def trash_log():
+        buf, n = _Buf(), c.c_uint32()
+        rc = lib().moy_uf_trash_log(c.byref(buf), c.byref(n))
+        if rc:
+            _raise(rc)
+        if not n.value:
+            return None
+        parts = _take(lib(), buf).split("\0")
+        return [tuple(parts[4 * i:4 * i + 4]) for i in range(n.value)]
+
     def _json(fn, kind, name, root):
         buf = _Buf()
         rc = fn(_root(root), _b(kind), _b(name), c.byref(buf))
