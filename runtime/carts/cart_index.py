@@ -41,8 +41,8 @@ What it does the way `moy install` does:
 
 What it does differently, because a console is not a PC:
   * it installs only THIS console's compiled module (`main.<chip>.f<format>.aot`,
-    tools/wasm_cart.py's `aot_name`) beside main.wasm; the other modules stream
-    past unwritten. With none for this console the cart plays on the
+    tools/wasm_cart.py's `aot_name`) and its native ones (`<stem>.<chip>.elf`)
+    beside main.wasm; another chip's stream past unwritten. With none for this console the cart plays on the
     interpreter (native/moy_wasm/README.md, "A cart survives its firmware").
   * it streams. The release asset is a STORED zip (a carts repository builds
     it sorted and uncompressed), so its members are cut out of the socket as
@@ -436,6 +436,13 @@ def module_parts(fn):
     if len(bits) < 3 or not bits[-1].startswith("f") or not bits[-1][1:].isdigit():
         return None
     return (".".join(bits[:-2]), bits[-2], bits[-1][1:])
+
+
+def native_chip(fn):
+    """The chip of a native module's file name (`gbc.esp32p4.elf`,
+    tools/elf_cart.py's `module_name`), else None."""
+    bits = fn.split(".")
+    return bits[1] if len(bits) == 3 and bits[2] == "elf" else None
 
 
 # -- the index ------------------------------------------------------------------
@@ -989,7 +996,8 @@ def plan(cart, chip=None, fmt=None, ranges=False):
         for fn, meta in a["files"].items():
             parts = module_parts(fn)
             if parts is None:
-                files[fn] = meta
+                if native_chip(fn) in (None, chip or "host"):
+                    files[fn] = meta
             elif chip and parts[1] == chip and parts[2] == fmt:
                 files[fn] = meta
                 module = fn

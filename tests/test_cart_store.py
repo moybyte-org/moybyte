@@ -168,6 +168,19 @@ def test_a_console_with_no_module_of_its_own_takes_none(chip, fmt):
     assert not [fn for fn in p["files"] if fn.endswith(".aot")]
 
 
+@pytest.mark.parametrize("chip,fmt", [("esp32s3", 2), ("esp32p4", 2), (None, None)])
+def test_a_console_takes_no_native_module_of_another_chip(chip, fmt):
+    """Retro's S3 modules are no use on a P4, nor any of them in the browser,
+    and there are as many as the cart has emulators."""
+    meta = {"size": 10, "sha256": "0" * 64}
+    names = ["main.wasm", "gbc.wasm", "main.esp32s3.elf", "gbc.esp32s3.elf", "main.esp32p4.elf",
+             "gbc.esp32p4.elf", "gba.esp32p4.elf", "notes.elf"]
+    cart = {"runtime": "wasm", "assets": [{"size": 100, "files": dict((n, meta) for n in names)}]}
+    want = {"main.wasm", "gbc.wasm", "notes.elf"} | {n for n in names if chip and ".%s." % chip in n}
+    p = ci.plan(cart, chip, fmt)
+    assert set(p["files"]) == want and p["store_bytes"] == 10 * len(want)
+
+
 def test_module_names_are_read_by_the_wasm_cart_rule():
     sys.path.insert(0, str(ROOT))
     from tools.wasm_cart import aot_name
