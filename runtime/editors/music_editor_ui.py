@@ -1731,7 +1731,7 @@ class MusicEditorUI(_Music):
         self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not (self.popped() or self.ctrl))
         pg.paint(0, cv, ws.theme_colors, r, desk)
         self._host.end()
-        if pg._focus_key() != was:
+        if self.ctrl and pg._focus_key() != was:
             ws.request_frame()                # (the keys moved focus in the paint: the step row's cells show it)
         g = pg.rect_of("grid")
         if not self._host.still() or (g is not None and (g[2], g[3]) != self._grid_wh
