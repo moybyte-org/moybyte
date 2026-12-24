@@ -25,13 +25,8 @@ _Static_assert(offsetof(state_t, xacc) == 208 && offsetof(state_t, base) == 232,
 
 #include "vec_forms.h"
 
-#define STR(w) #w
-#define CODE(w, st, ix, n) ".word " STR(w) "\n.word 0x00008067\n"
-__attribute__((naked, aligned(16))) static void forms(void) {
-    __asm__(VEC_FORMS(CODE));
-}
-#define ROW(w, st, ix, n) {st, ix, n},
-static const struct { uint8_t store, indexed; const char *name; } FORM[] = { VEC_FORMS(ROW) };
+#define ROW(w, st, ix, n) {w, st, ix, n},
+static const struct { uint32_t word; uint8_t store, indexed; const char *name; } FORM[] = { VEC_FORMS(ROW) };
 #define FORMS (int)(sizeof FORM / sizeof FORM[0])
 #define MAP 4096u
 
@@ -46,8 +41,21 @@ static void num(unsigned long v) {
     put(b + i);
 }
 
+// Every form and a return after it, written as the process starts: a module
+// with the 49 moy_elf_check.c's HALF_DONE names in its text does not load.
+static uint32_t *g_forms;
+static void forms(void) {
+    size_t n = sizeof FORM / sizeof FORM[0] * 8u;
+    g_forms = mmap(NULL, MAP, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    for (int f = 0; f < FORMS; f++) {
+        g_forms[2 * f] = FORM[f].word;
+        g_forms[2 * f + 1] = 0x00008067u;
+    }
+    moy_code_publish(g_forms, n);
+}
+
 static void go(int f, const state_t *in, state_t *out) {
-    vec_go(in, out, (const uint8_t *)forms + f * 8);
+    vec_go(in, out, g_forms + 2 * f);
 }
 
 // A state of its own for each seed, the index register 0.
@@ -245,12 +253,53 @@ static void *keep_thread(void *p) {
     return NULL;
 }
 
+// What a unit's registers add to a switch: two threads of one core hand a turn
+// to each other `rounds` times, each turn using no unit (0), the vector unit
+// (1) or the FPU (2).
+typedef struct { pthread_mutex_t *mine, *other; uint32_t rounds; int use; } swap_t;
+
+static void *swap_thread(void *p) {
+    swap_t *s = p;
+    for (uint32_t i = 0; i < s->rounds; i++) {
+        pthread_mutex_lock(s->mine);
+        if (s->use == 1) {
+            __asm__ volatile("li a1, 0\n.word 0x90b1805f\n" ::: "a1");      // esp.movx.w.sar a1
+        } else if (s->use == 2) {
+            __asm__ volatile("fmv.w.x fa0, zero\n" ::: "fa0");
+        }
+        pthread_mutex_unlock(s->other);
+    }
+    return NULL;
+}
+
+static unsigned long swaps(uint32_t rounds, int use) {
+    pthread_mutex_t turn[2];
+    swap_t s[2];
+    pthread_t t[2];
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (int i = 0; i < 2; i++) {
+        pthread_mutex_init(&turn[i], NULL);
+        pthread_mutex_lock(&turn[i]);
+    }
+    for (int i = 0; i < 2; i++) {
+        s[i] = (swap_t){ &turn[i], &turn[!i], rounds, use };
+        pthread_create(&t[i], NULL, swap_thread, &s[i]);
+    }
+    pthread_mutex_unlock(&turn[0]);
+    pthread_join(t[0], NULL);
+    pthread_join(t[1], NULL);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    return (unsigned long)((t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000);
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
     unsigned long a = argc > 2 ? strtoul(argv[2], NULL, 0) : 0;
     unsigned long b = argc > 3 ? strtoul(argv[3], NULL, 0) : 0;
     unsigned long c = argc > 4 ? strtoul(argv[4], NULL, 0) : 0;
     state_t in, out;
+    forms();
     if (strcmp(mode, "zero") == 0) {            // what a process finds in the unit
         memset(&out, 0, sizeof out);
         vec_snap(&out);
@@ -293,7 +342,7 @@ int main(int argc, char **argv) {
         in.base = (uint32_t)(map() - 16);
         go((int)a, &in, &out);
     } else if (strcmp(mode, "text") == 0) {     // the module's own code
-        in.base = (uint32_t)forms & ~15u;
+        in.base = (uint32_t)vec_go & ~15u;
         go((int)a, &in, &out);
     } else if (strcmp(mode, "index") == 0) {    // base inside, index LANE outside
         in.base = (uint32_t)map();
@@ -347,6 +396,13 @@ int main(int argc, char **argv) {
         }
         put("\n");
         return 0;
+    } else if (strcmp(mode, "swap") == 0) {     // swap ROUNDS: us with no unit, the vector unit, the FPU
+        for (int use = 0; use < 3; use++) {
+            put(use ? " " : "");
+            num(swaps((uint32_t)a, use));
+        }
+        put("\n");
+        return 0;
     } else if (strcmp(mode, "ill") == 0) {      // no such instruction, the unit on
         vec_snap(&out);
         __asm__ volatile(".word 0xffffffff\n");
@@ -391,7 +447,7 @@ int main(int argc, char **argv) {
     } else {
         put("usage: vec forms|bits|zero|fill|edge|window|ill|v3|loop, at FORM ADDR [CFG], over FORM [CFG], across|into|under|text FORM, "
             "words SEED N ADDR, word INSN, "
-            "index FORM LANE, keep THREADS ROUNDS SPIN [SEED]\n");
+            "index FORM LANE, keep THREADS ROUNDS SPIN [SEED], swap ROUNDS\n");
         return 2;
     }
     put("survived\n");

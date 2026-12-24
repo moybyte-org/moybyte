@@ -115,9 +115,11 @@ typedef struct {
 // run again whole, which 49 of the 175 do not survive: the multiply-accumulates
 // that also load or store (esp.v[cs]mulas.*.qacc|xacc.*.ld|st|ldbc.*) have
 // added to their accumulator before the trap and add again, and
-// esp.fft.ams.s16.st.incp stores another value. A module that uses one of
-// those gets a wrong result, in its own memory alone, whenever the kernel
-// loads a window under it. A call on the VM's task (BIND) has no vector unit.
+// esp.fft.ams.s16.st.incp stores another value. A module with one of those in
+// its text does not load (moy_elf_check.c, HALF_DONE). What a module writes at
+// run time and publishes is not looked at: one of them there gives a wrong
+// result, in the module's own memory alone, whenever the kernel loads a window
+// under it. A call on the VM's task (BIND) has no vector unit.
 #define MOY_U_MSTATUS_FS (3u << 13)
 #define MOY_U_CSR_PIE 0x7f2         // bits 1:0: off, initial, clean, dirty
 #define MOY_U_CSR_ILL 0x7f0         // EXT_ILL, why an instruction was illegal
