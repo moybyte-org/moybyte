@@ -58,6 +58,10 @@ authority; this is where each defence lives):
 - **The scrub.** A module's block, its stacks and its mappings are zeroed
   when taken and when let go (`moy_os_u_scrub_free` in `native/moy_elf/moy_os.c`),
   so no process reads what the last holder left.
+- **The FPU's registers** are zeroed at a thread's first use, and for a
+  module's BIND, which runs on the VM's task (`moy_u_run_vm`).
+- **The hardware loops** are off in U-mode (`moy_u_return`), so no process
+  leaves one armed for the next.
 - **The trap context.** A U call's saved kernel context carries a canary
   checked at its end (THE SEAL, `native/moy_elf/moy_umode.c`); a trap is
   closed with `mret` before kernel code runs in it (`moy_u_close`).

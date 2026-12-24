@@ -120,6 +120,13 @@ static inline int moy_u_fpu_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus) 
     return (insn & 0x7fu) == 0x73u && (insn >> 20) >= 1u && (insn >> 20) <= 3u;
 }
 
+// THE HARDWARE LOOPS. A loop's start, end and count are registers of the core,
+// and ESP-IDF turns the unit on (CSR 0x7F1) at every context switch without
+// zeroing them, so a module could leave a loop armed over the addresses the
+// next process's code is loaded at. Every way into U-mode turns the unit off:
+// its instructions are illegal there. The kernel has none of its own.
+#define MOY_U_CSR_HWLP 0x7f1
+
 // THE CODE's two turns, over the extent table alone (moy_umode.c holds its
 // lock around them). Extent `lo` turned code, RX when `rx`, else RW: 0, or
 // -1 when the process has no extent there. An extent that stands that way
@@ -219,6 +226,9 @@ uint32_t moy_u_new_id(void);
 // = `sp` and s11 its process's, until it returns to `ret` (the gate's
 // return): its a0.
 int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]);
+// As moy_u_run, for a call on the VM's own task (BIND): the FPU zeroed for the
+// module, and the VM's registers back after it.
+int moy_u_run_vm(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]);
 
 // The process's extents: an add answers 0, or -1 when it has MOY_U_EXTENTS.
 int moy_u_add(moy_u_proc_t *p, uint32_t lo, uint32_t hi, uint32_t perm);

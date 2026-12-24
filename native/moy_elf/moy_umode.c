@@ -395,6 +395,27 @@ static inline moy_uctx_t *uctx_of(uint32_t *f) {
     return (moy_uctx_t *)(f + FRAME_WORDS);
 }
 
+// The FPU's registers, f0..f31 and fcsr: `op` "fsw" to w, "flw" from it.
+#define EACH_F(op) \
+    op " f0, 0(%0)\n" op " f1, 4(%0)\n" op " f2, 8(%0)\n" op " f3, 12(%0)\n" \
+    op " f4, 16(%0)\n" op " f5, 20(%0)\n" op " f6, 24(%0)\n" op " f7, 28(%0)\n" \
+    op " f8, 32(%0)\n" op " f9, 36(%0)\n" op " f10, 40(%0)\n" op " f11, 44(%0)\n" \
+    op " f12, 48(%0)\n" op " f13, 52(%0)\n" op " f14, 56(%0)\n" op " f15, 60(%0)\n" \
+    op " f16, 64(%0)\n" op " f17, 68(%0)\n" op " f18, 72(%0)\n" op " f19, 76(%0)\n" \
+    op " f20, 80(%0)\n" op " f21, 84(%0)\n" op " f22, 88(%0)\n" op " f23, 92(%0)\n" \
+    op " f24, 96(%0)\n" op " f25, 100(%0)\n" op " f26, 104(%0)\n" op " f27, 108(%0)\n" \
+    op " f28, 112(%0)\n" op " f29, 116(%0)\n" op " f30, 120(%0)\n" op " f31, 124(%0)\n"
+
+static void fpu_store(uint32_t w[33]) {
+    __asm__ volatile(EACH_F("fsw") :: "r"(w) : "memory");
+    w[32] = RV_READ_CSR(fcsr);
+}
+
+static void fpu_load(const uint32_t w[33]) {
+    __asm__ volatile(EACH_F("flw") :: "r"(w) : "memory");
+    RV_WRITE_CSR(fcsr, w[32]);
+}
+
 int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]) {
     moy_u_go_t go = { .space = s, .entry = entry, .ret = ret, .sp = sp & ~15u,
                       .s11 = s->proc->s11 };
@@ -405,6 +426,20 @@ int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const
     go.ghi = assist_debug_ll_sp_spill_get_max(core);
     RV_SET_CSR(mstatus, mie & MSTATUS_MIE);
     int r = moy_u_enter(&go);
+    return r;
+}
+
+// A thread's task is its own, its FPU zeroed at its first use (ESP-IDF as
+// patched: patches/p4_fpu_zeroed_at_first_use.patch). A call no thread owns
+// (BIND) runs on the VM's task: the module finds the FPU zeroed there too, and
+// the VM's registers come back after it.
+int moy_u_run_vm(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]) {
+    static const uint32_t zero[33];
+    uint32_t vm[33];
+    fpu_store(vm);
+    fpu_load(zero);
+    int r = moy_u_run(s, entry, ret, sp, a);
+    fpu_load(vm);
     return r;
 }
 
@@ -436,8 +471,9 @@ static IRAM_ATTR void guard_on(const moy_uctx_t *u) {
 }
 
 // Every way into U-mode, interrupts off: an ending process's thread parks, the
-// core's windows become the thread's, and the stack guard (which watches sp,
-// U-mode's too) stops until the next trap.
+// core's windows become the thread's, the hardware loops go off (THE HARDWARE
+// LOOPS), and the stack guard (which watches sp, U-mode's too) stops until the
+// next trap.
 IRAM_ATTR void moy_u_return(uint32_t *f) {
     moy_u_space_t *s = uctx_of(f)->space;
     if (*s->ending) {
@@ -450,6 +486,7 @@ IRAM_ATTR void moy_u_return(uint32_t *f) {
     if (moy_u_behind(s->proc, s_gen[core]) || s_id[core] != s->id) {
         windows_load(s, core);
     }
+    RV_WRITE_CSR(MOY_U_CSR_HWLP, 0);
     assist_debug_ll_sp_spill_monitor_disable((uint32_t)core);
 }
 

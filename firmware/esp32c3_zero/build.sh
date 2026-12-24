@@ -139,6 +139,9 @@ moybyte_patch_gc_empty_area
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
 
+# DECLINED moybyte_patch_p4_fpu_first_use -- an ESP32-P4 FreeRTOS patch: the
+# P4's FPU between tasks. This board is no P4.
+
 # DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
 # P4's SDMMC host's DMA, which this chip's boards do not use.
 

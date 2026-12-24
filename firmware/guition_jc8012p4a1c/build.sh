@@ -58,6 +58,9 @@ moybyte_patch_p4_coredump_dram
 #     lib says why).
 moybyte_patch_p4_restart_system
 
+#     The FPU's registers zeroed at a task's first use (the lib says why).
+moybyte_patch_p4_fpu_first_use
+
 #     The low SRAM's heap priority on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_heap_low_sram
 
