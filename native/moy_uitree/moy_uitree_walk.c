@@ -2749,6 +2749,31 @@ static const moy_ui_over_t *pop_over(const uit_node_t *N, moy_ui_over_t *o)
     return o;
 }
 
+// The stop an anchor names, as this frame drew it (a list's current row for "LIST.cur"), its box
+// in `box`; NULL none.
+static const uit_id_t *anchor_stop(uit_t *e, moy_ui_ctx_t *c, const char *want, size_t n, int32_t box[4])
+{
+    if (n > 4 && !memcmp(want + n - 4, ".cur", 4))
+        for (int l = 0; l < e->nnodes; l++) {
+            const uit_node_t *L = NODE(l);
+            if (!UIT_IS_LIST(L->kind) || L->cur < 0 || L->slot < 0)
+                continue;
+            const char *mn = uit_str(e, e->slots[L->slot].name);
+            if (strlen(mn) == n - 4 && !memcmp(mn, want, n - 4)) {
+                const uit_slot_t *C = &e->slots[L->cur];
+                want = C->s ? C->s : "", n = C->sn;
+                break;
+            }
+        }
+    for (int i = 0; i < e->nids; i++) {
+        const uit_id_t *I = &e->ids[i];
+        const char *got = I->row >= 0 ? row_key(e, uit_model_of(e, I->node), I->row) : uit_str(e, NODE(I->node)->key);
+        if (strlen(got) == n && !memcmp(got, want, n))
+            return moy_ui_api_box(c, span_of(I->id, strlen(I->id)), box) ? I : NULL;
+    }
+    return NULL;
+}
+
 static UIT_OWN_FRAME void draw_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                        int row)
 {
@@ -2761,40 +2786,20 @@ static UIT_OWN_FRAME void draw_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_s
     int32_t w = size_of(e, int_of(e, N->t_aux, model, row, 200));
     if (N->t_value >= 0) {
         uint32_t n, mark = e->scratch.n, a = uit_tmpl_render(e, N->t_value, model, row, &n);
-        const char *want = e->scratch.p + a;
-        size_t wn = n;
-        if (n > 4 && !memcmp(want + n - 4, ".cur", 4))
-            for (int l = 0; l < e->nnodes; l++) {
-                const uit_node_t *L = NODE(l);
-                if (!UIT_IS_LIST(L->kind) || L->cur < 0 || L->slot < 0)
-                    continue;
-                const char *mn = uit_str(e, e->slots[L->slot].name);
-                if (strlen(mn) == n - 4 && !memcmp(mn, want, n - 4)) {
-                    const uit_slot_t *C = &e->slots[L->cur];
-                    want = C->s ? C->s : "", wn = C->sn;
-                    break;
-                }
+        int32_t box[4];
+        const uit_id_t *I = anchor_stop(e, c, e->scratch.p + a, n, box);
+        if (I) {
+            int32_t x = e->rect[0] + (e->rect[2] - w) / 2, y = box[1] - 8;
+            int kd = NODE(I->node)->kind;
+            if ((e->flags & UIT_F_DESK) && I->row < 0 && (kd == UIT_BUTTON || kd == UIT_LINK)) {
+                // on the desk a button's or a link's hangs under it, its left edge at
+                // the anchor's, kept inside the page
+                int32_t most = e->rect[0] + e->rect[2] - w;
+                x = box[0] < most ? box[0] : most;
+                x = x > e->rect[0] ? x : e->rect[0];
+                y = box[1] + box[3] + 4;
             }
-        for (int i = 0; i < e->nids; i++) {
-            const uit_id_t *I = &e->ids[i];
-            const char *got = I->row >= 0 ? row_key(e, uit_model_of(e, I->node), I->row) : uit_str(e, NODE(I->node)->key);
-            int32_t box[4];
-            if (strlen(got) == wn && !memcmp(got, want, wn)) {
-                if (moy_ui_api_box(c, span_of(I->id, strlen(I->id)), box)) {
-                    int32_t x = e->rect[0] + (e->rect[2] - w) / 2, y = box[1] - 8;
-                    int kd = NODE(I->node)->kind;
-                    if ((e->flags & UIT_F_DESK) && I->row < 0 && (kd == UIT_BUTTON || kd == UIT_LINK)) {
-                        // on the desk a button's or a link's hangs under it, its left edge at
-                        // the anchor's, kept inside the page
-                        int32_t most = e->rect[0] + e->rect[2] - w;
-                        x = box[0] < most ? box[0] : most;
-                        x = x > e->rect[0] ? x : e->rect[0];
-                        y = box[1] + box[3] + 4;
-                    }
-                    moy_ui_api_at(c, x, y, w, 0);
-                }
-                break;
-            }
+            moy_ui_api_at(c, x, y, w, 0);
         }
         e->scratch.n = mark;
     }
@@ -8146,6 +8151,9 @@ static void placed_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
                 a[2] = w, a[3] = 0;
             }
             moy_ui_api_at(c, a[0], a[1], a[2], a[3]);
+        } else if (n > 4 && !memcmp(name + n - 4, ".cur", 4) && anchor_stop(e, c, name, n, a)) {
+            // a list's current row's: centred over the row, from its top, as a flowing page's is
+            moy_ui_api_at(c, a[0] + fdiv(a[2] - w, 2), a[1] - 8, w, 0);
         }
         e->scratch.n = mark;
     }

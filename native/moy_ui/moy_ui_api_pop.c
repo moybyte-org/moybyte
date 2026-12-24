@@ -61,7 +61,8 @@ static void wash_view(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_
 // room, its body cut to that room (pop_body: it scrolls to focus, a fade at
 // the cut edge). An anchor that is a point (a finger's, `h` 0) starts the
 // card there and slides it to fit whole where the surface has the room, as
-// a phone's context menu does.
+// a phone's context menu does. An anchor with no room for a row on either
+// side (it fills the surface) has the card inside it, at the surface's foot.
 // How far a popover's card keeps off the surface's sides: one hung from
 // ui.at's rect the page's gutters (8 px at the scale, 12 on the desk), any
 // other the modal band.
@@ -112,6 +113,9 @@ static moy_ui_box_t pop_place(moy_ui_ctx_t *c, const moy_ui_keep_t *kb, int body
         int room = dn ? below : above;
         if (a.h == 0 && 2 * pad + bh > room && 2 * pad + bh <= y1 - y0) {
             y = dn ? y1 - (2 * pad + bh) : y0;
+        } else if (room < 2 * pad + (bh < rh ? bh : rh)) {
+            bh = pop_body(c, kb, bh, y1 - y0 - 2 * pad, rh);
+            y = y1 - (2 * pad + bh);
         } else {
             bh = pop_body(c, kb, bh, room - 2 * pad, rh);
             y = dn ? top : foot - (2 * pad + bh);
@@ -454,7 +458,8 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
             if (!c->pop.mid) {
                 int top = a.y + a.h + gap > y0 ? a.y + a.h + gap : y0;
                 int foot = a.y - gap < y1 ? a.y - gap : y1;
-                room = y1 - top >= foot - y0 ? y1 - top : foot - y0;
+                int side = y1 - top >= foot - y0 ? y1 - top : foot - y0;
+                room = side < 2 * pad + rh ? room : side;
             }
             c->pop.cut = (int16_t)(room - 2 * pad > 0 ? room - 2 * pad : 1);
             c->pop.peek = 0;
