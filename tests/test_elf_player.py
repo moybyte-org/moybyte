@@ -225,6 +225,41 @@ def test_a_module_whose_wasm_is_the_browsers_alone_is_refused_on_another_chip(tm
     assert p.notice_title == en["strings"]["say.faster"]
 
 
+def test_a_module_whose_wasm_the_copy_went_without_says_where_it_plays(tmp_path, built, monkeypatch):
+    """A console whose store had no room for the whole cart installs it
+    without the browser's wasm (cart_index.plan): the page it serves, which
+    has no native tier, says the game plays on the console, and the console,
+    with the cart's native code off, how to turn it on."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    from runtime import cart_modules
+    import app_perms
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    dst = carts / "elf_game.moy"
+    shutil.copytree(built, str(dst))
+    man = json.loads((dst / "manifest.json").read_text())
+    man["runtime"] = "wasm"
+    man["memory"] = 1
+    man["moybyte"]["modules"] = {"gbc": {"types": ["application/x-gba-rom"], "native": ["host"]}}
+    (dst / "manifest.json").write_text(json.dumps(man))
+    ws = build_workstation(str(carts))
+    if "wasm" not in ws.runtimes:
+        pytest.skip("no host wasm tier")
+    ws.input = InputTable()
+    cart = next(c for c in ws.carts.all if c["title"] == "Game Native")
+    run = cart_modules.run_of(cart, "application/x-gba-rom", str(tmp_path / "x.gba"))
+    assert run["main"] == "gbc.wasm"
+    words = json.load(open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json")))["strings"]
+    p = ws.run.player
+    monkeypatch.setattr(app_perms, "tier_of", lambda cart, rec=None: "wasm")
+    for chip, say in ((None, "say.no_browser"), ("host", "say.no_wasm")):
+        monkeypatch.setitem(app_perms._HERE, "chip", chip)
+        monkeypatch.setattr(app_perms, "CONFINING", ())
+        ws.open(dict(run))
+        assert p.notice_title == words[say] and p.notice == words[say + "_text"]
+
+
 def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path, built, monkeypatch):
     """A module's `heap` (cart_modules.py), with the ROM it holds, is
     in what its start is held to: more than the console has free, in all or

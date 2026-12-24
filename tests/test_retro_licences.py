@@ -4,6 +4,8 @@ import importlib.util
 import os
 import sys
 
+import pytest
+
 RETRO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                      "experiments", "retro_go")
 
@@ -103,3 +105,24 @@ def test_a_module_names_no_day_and_no_folder_of_its_build():
     assert 'os.environ["SOURCE_DATE_EPOCH"] = "315532800"' in text
     assert text.count('"--cart", "--unsigned", "-o", out,') == text.count('*("--cflag=" + f for f in NAMES)]') == 6
     assert '"-o", out, *NAMES, *more]' in text
+
+
+def test_the_gba_s_bios_is_what_its_source_builds():
+    """port/gba_bios/bios.bin is built here, not taken as it came, and has no
+    logo (experiments/retro_go/gba_bios.py)."""
+    sys.path.insert(0, RETRO)
+    import gba_bios
+    with open(gba_bios.OUT, "rb") as f:
+        data = f.read()
+    assert 0 < len(data) <= 16384
+    gcc = gba_bios.compiler()
+    if gcc is None or not os.path.isdir(gba_bios.SOURCE):
+        pytest.skip("no GNU Arm toolchain %s, or gpSP is not fetched" % gba_bios.VERSION)
+    assert gba_bios.build(gcc) == data
+
+
+def test_the_modules_text_face_is_the_console_s():
+    sys.path.insert(0, RETRO)
+    import console_font
+    with open(console_font.OUT, encoding="utf-8") as f:
+        assert f.read() == console_font.source()

@@ -8,6 +8,8 @@
 // library, `moybyte.lobby()`), and a ROM picked there opens with LOBBY_CELL
 // set, so its module opens that screen over the game it booted, hosting a
 // lobby for that ROM (moy_sdl.c, runtime/run/link_file.py). B goes back.
+//   LICENCES, the list's last row, reads the cart's SOURCE.txt, whose first
+// lines say where the source of every module is, and its LICENSES.txt.
 //   A game the library opened ends at the library, run again
 // (runtime/system/cart_modules.py's `follows`): the list opens on the ROM
 // last picked, which the pmem cell PICK_CELL names by its name's hash.
@@ -24,6 +26,7 @@
 #endif
 #include "moybyte/cart.h"
 #include "moy_rg.h"
+#include "reader.h"
 #include "snes_chip.h"
 
 #define MAX 256
@@ -36,6 +39,17 @@ static char names[MAX][NAME];
 static int count, sel, top, opening;
 static const char *said;                // why the ROM picked last does not play here
 static int multi;                       // the list is a match's (MULTIPLAYER)
+
+// The page of licences: the file open, 0 for none, where its page starts and
+// where the next one does.
+static const char *const TEXTS[] = { "SOURCE.txt", "LICENSES.txt" };
+static int reading;
+static int32_t page, page_end;
+
+static int32_t reader_get(int32_t off, char *buf, int32_t n) {
+    const char *name = TEXTS[reading - 1];
+    return moy_read(name, (int32_t)strlen(name), off, buf, n);
+}
 
 static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
@@ -114,10 +128,30 @@ MOY_EXPORT("_init") void init(void) {
     }
 }
 
+static void read_text(int which) {
+    reading = which;
+    page = page_end = 0;
+    reader_open();
+}
+
+static void read_update(void) {
+    if (moy_btnp(MOY_B, 0)) { reading = 0; return; }
+    if (moy_btnp(MOY_A, 0)) { read_text(3 - reading); return; }
+    int32_t next = page;
+    char line[READER_COLS + 1];
+    int x, more = reader_at(page_end) != 0;
+    if (moy_btnp(MOY_DOWN, 0) && more) next = reader_line(page, line, &x);
+    if (moy_btnp(MOY_RIGHT, 0) && more) next = page_end;
+    int back = moy_btnp(MOY_LEFT, 0) ? ROWS : moy_btnp(MOY_UP, 0) ? 1 : 0;
+    while (back--) next = reader_back(next);
+    page = next;
+}
+
 // The rows: one above the ROMs (MULTIPLAYER, or in a match's list JOIN),
-// then the ROMs; a ROM's row is `sel - 1`.
+// then the ROMs, then LICENCES but in a match's list; a ROM's row is `sel - 1`.
 MOY_EXPORT("_update") void update(float dt) {
     (void)dt;
+    if (reading) { read_update(); return; }
     if (moy_btnp(MOY_DOWN, 0) || moy_btnp(MOY_UP, 0) || moy_btnp(MOY_LEFT, 0) || moy_btnp(MOY_RIGHT, 0) ||
         moy_btnp(MOY_A, 0) || moy_btnp(MOY_B, 0)) {
         said = NULL;
@@ -127,7 +161,7 @@ MOY_EXPORT("_update") void update(float dt) {
         sel = top = 0;
         return;
     }
-    int rows = count + 1;
+    int rows = count + 1 + !multi;
     if (moy_btnp(MOY_DOWN, 0)) sel = (sel + 1) % rows;
     if (moy_btnp(MOY_UP, 0)) sel = (sel + rows - 1) % rows;
     if (moy_btnp(MOY_RIGHT, 0)) sel = sel + ROWS / 2 < rows ? sel + ROWS / 2 : rows - 1;
@@ -144,6 +178,7 @@ MOY_EXPORT("_update") void update(float dt) {
         if (count == 0) scan();
         return;
     }
+    if (sel == count + 1) { read_text(1); return; }
     char item[NAME + sizeof PREFIX];
     strcpy(item, PREFIX);
     strcat(item, names[sel - 1]);
@@ -156,17 +191,38 @@ MOY_EXPORT("_update") void update(float dt) {
 
 static void text(const char *s, int x, int y, int c) { moy_print(s, strlen(s), x, y, c); }
 
+static void read_draw(void) {
+    char line[READER_COLS + 1];
+    moy_cls(0);
+    moy_rect(0, 0, 320, 12, 1);
+    text(reading == 1 ? "WHERE THE SOURCE IS" : "THE LICENCES", 4, 2, 7);
+    page_end = page;
+    for (int r = 0; r < ROWS; r++) {
+        int x;
+        page_end = reader_line(page_end, line, &x);
+        text(line, 4 + 8 * x, 14 + r * 9, 7);
+    }
+    if (page_end == 0) text("This copy has no such file.", 4, 14, 7);
+    moy_rect(0, 230, 320, 10, 1);
+    text(reading == 1 ? "A licences   B back" : "A source   B back", 4, 231, 6);
+}
+
 MOY_EXPORT("_draw") void draw(void) {
+    if (reading) { read_draw(); return; }
     moy_cls(0);
     moy_rect(0, 0, 320, 12, 1);
     text(multi ? "RETRO - MULTIPLAYER" : "RETRO", 4, 2, 7);
     if (multi) text("B back", 268, 2, 6);
-    for (int r = top; r <= count && r < top + ROWS; r++) {
+    for (int r = top; r <= count + !multi && r < top + ROWS; r++) {
         int y = 16 + (r - top) * 9;
         if (r == sel) moy_rect(0, y - 1, 320, 9, 2);
         if (r == 0) {
             text(multi ? "Join a game nearby" : "Multiplayer", 4, y, r == sel ? 7 : 12);
             if (multi && count) text("or host one:", 4 + 8 * 19, y, 5);
+            continue;
+        }
+        if (r == count + 1) {
+            text("Licences and source", 4, y, r == sel ? 7 : 12);
             continue;
         }
         int i = r - 1, s = system_of(names[i]);

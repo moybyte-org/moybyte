@@ -115,6 +115,8 @@ void __wrap_video_line_draw(const video_line *line) {
     __real_video_line_draw(line);
 }
 
+__attribute__((weak)) void jit_opened(void);     // check_jit.py's
+
 int main(int argc, char **argv) {
     static const char *const NAMES[] = {"left", "right", "up",     "down",  "a", "b", "run",
                                         "x",    "y",     "l",      "r",     "select", "start"};
@@ -140,6 +142,9 @@ int main(int argc, char **argv) {
     g_lag = getenv("LINES_LAG") != NULL ? (unsigned)atoi(getenv("LINES_LAG")) : 0;
     g_emulator = pthread_self();
     init();
+    if (jit_opened != NULL) {
+        jit_opened();
+    }
     for (g_update = 0; g_update < updates; g_update++) {
         g_picture = NULL;
         update(1.001f / 60.0f);

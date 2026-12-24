@@ -51,13 +51,11 @@ PROJECTS = {
     RG + "libs/cJSON/": ("cJSON", "MIT", "its header"),
     RG + "libs/lodepng/": ("LodePNG", "Zlib", "its header"),
     RG + "libs/miniz/": ("miniz", "MIT", "its header"),
-    RG + "fonts/DejaVu": ("DejaVu", "Bitstream-Vera", "fonts/LICENSE"),
-    RG + "fonts/VeraBold": ("Bitstream Vera", "Bitstream-Vera", "fonts/LICENSE"),
     ".mame/": ("MAME", "BSD-3-Clause", "the file's header"),
     ".gpsp/": ("gpSP", "GPL-any", "its COPYING"),
     ".gpsp/bios/": ("Normmatt", "GPL-2.0-or-later", "bios/source/"),
     ".gpsp/libretro/libretro-common/": ("libretro-common", "MIT", "its headers"),
-    "build/gba_bios.c": ("Normmatt", "GPL-2.0-or-later", "the bytes of .gpsp/bios/"),
+    "build/gba_bios.c": ("Normmatt", "GPL-2.0-or-later", "gba_bios.py builds it from .gpsp/bios/source/"),
     # Nearly every file states version 2 or later; those that state nothing
     # (types.h, config.h, ppu_common.h, ppu_common.inc, ppu_mtrender.h,
     # cart/dsp1-datarom-synth.h) are under the repository's COPYING.
@@ -77,6 +75,7 @@ PROJECTS = {
     "build/musashi/": ("Musashi", "MIT", "its m68kmake makes them from m68k_in.c"),
     # Moybyte's own, but for the files with an emulator's lines in them.
     "port/": ("Moybyte", "MIT", "SOURCE.txt"),
+    "port/console_font.c": ("MicroPython", "MIT", "its header"),
     "port/ps1.c": ("pcsx-esp32", "GPL-3.0-or-later", "its header"),
     "port/ps1_regs.S": ("pcsx-esp32", "GPL-3.0-or-later", "its header"),
     "port/gen_core.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
@@ -120,7 +119,7 @@ REFUSED = (r"ask (the )?author|written permission of the author"
            r"|all rights reserved(?!.{0,400}(granted|permitted))")
 
 FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.1-or-later", "MIT", "BSD-3-Clause",
-        "Zlib", "Unlicense", "public domain", "Bitstream-Vera", "SunPro", "0BSD"}
+        "Zlib", "Unlicense", "public domain", "SunPro", "0BSD"}
 # Each module's own licence and what goes into it. The Affero GPL's version 3
 # takes in what the GPL's version 3 does, and the other way (section 13 of
 # each).
@@ -251,6 +250,8 @@ def notices():
 
     bsd = re.search(r"```\n(Copyright 2003-2013 smf.*?)```", text(".pcsx", "THIRD_PARTY_NOTICES.md"), re.S)
     bsd = bsd.group(1).strip()
+    face = re.search(r"((?:// ?.*\n)+)#include", text("port", "console_font.c")).group(1)
+    face = re.sub(r"(?m)^// ?", "", face.split("//\n", 1)[1]).split("\n", 1)[1].strip("\n")
     common = ".gpsp/libretro/libretro-common/file/file_path.c"
     parts = (
         ("The GNU General Public License, version 2", text(".src", "COPYING")),
@@ -265,12 +266,13 @@ def notices():
         ("miniz (MIT)", comment(RG + "libs/miniz/miniz.c", "Permission is hereby")),
         ("LodePNG (Zlib)", comment(RG + "libs/lodepng/lodepng.c", "as-is")),
         ("libretro-common (MIT)", comment(common, "Permission is hereby")),
-        ("The DejaVu and Bitstream Vera fonts", text(RG + "fonts", "LICENSE")),
+        ("The console's text face, MicroPython's (MIT)", face),
         ("Moybyte's own part, and its SDK (MIT)", text("..", "..", "LICENSES", "MIT.md")),
         ("The SDK's mathematics: fdlibm", comment("../../sdk/libc/m/libm/ef_sqrt.c", "Sun")),
         ("newlib, in a board's module", text("newlib.txt")),
-        ("musl (MIT): the SDK's mathematics, and wasi-libc in a wasm module",
+        ("musl (MIT): the SDK's mathematics",
          text("..", "..", "sdk", "libc", "m", "libm_dbl", "README").split("-" * 70)[1].strip("\n")),
+        ("wasi-libc, in a browser's module", text("wasi-libc.txt")),
     )
     rule = "=" * 72
     return "The licences of what Retro's modules are made of. SOURCE.txt says which is\n" \

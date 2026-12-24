@@ -660,15 +660,16 @@ class Pkg:
         root = inst.root()
         chip, fmt = inst.chip()
         ranges = bool(getattr(inst.net(), "ranges", False))
+        free = inst.op(inst.free)
 
         def scan():
             rec = _ci.load_record(root)
             out = []
             for c in carts:
-                p = _ci.plan(c, chip, fmt, ranges)
+                entry = rec.get(c["folder"])
+                p = _ci.plan(c, chip, fmt, ranges, free, entry)
                 folder = "%s/%s" % (root, c["folder"])
                 present = moy_store.exists(folder)
-                entry = rec.get(c["folder"])
                 man = None
                 if present and (entry is None or entry.get("id") != c["id"]
                                 or _ci.is_official(c)):
