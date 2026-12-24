@@ -1123,13 +1123,19 @@ class Procs:
     def menu_item(self, pid, index, label):
         """`moybyte.menuitem` from process `pid`: its run's own row on the
         pause card (`Player.menu_item`). False for a process with no run."""
-        pl = self.ws.run.player
-        if pl is None or pl.pid != pid:
-            pl = None
+        pl = self.player(pid)
+        return pl is not None and pl.menu_item(index, label)
+
+    def player(self, pid):
+        """The Player of process `pid`'s run, or None."""
+        if pid is not None:
+            pl = self.ws.run.player
+            if pl is not None and pl.pid == pid:
+                return pl
             for p in self.list:
                 if p.player.pid == pid:
-                    pl = p.player
-        return pl is not None and pid is not None and pl.menu_item(index, label)
+                    return p.player
+        return None
 
     def match_digest(self, pid, ticks, digest):
         """`moybyte.match_digest` from process `pid`: its run's match told
