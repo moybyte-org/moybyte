@@ -60,7 +60,7 @@ diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnubo
 index 5e9bc73..a21c479 100644
 --- a/retro-core/components/gnuboy/gnuboy.c
 +++ b/retro-core/components/gnuboy/gnuboy.c
-@@ -174,21 +174,80 @@ int gnuboy_load_bios_file(const char *file)
+@@ -174,21 +174,82 @@ int gnuboy_load_bios_file(const char *file)
  }
  
  
@@ -76,8 +76,10 @@ index 5e9bc73..a21c479 100644
 +// back, and what it has free moves while a game plays, so there it is asked.
 +#ifdef __wasm__
 +#define BANK_ROOM (256 * 1024)
++#define moy_rg_room_try(n) realloc(NULL, n)
 +#else
 +#define BANK_ROOM (1024 * 1024)
++void *moy_rg_room_try(size_t n);
 +#endif
 +#define ROOM_PARTS 8
 +int moy_rg_opened_kib(void);
@@ -97,9 +99,9 @@ index 5e9bc73..a21c479 100644
 +	}
 +#endif
 +
-+	while (n < ROOM_PARTS && (part[n] = realloc(NULL, BANK_ROOM / ROOM_PARTS))) // the port zeroes a malloc
++	while (n < ROOM_PARTS && (part[n] = moy_rg_room_try(BANK_ROOM / ROOM_PARTS)))
 +		n++;
-+	bool room = n == ROOM_PARTS && (part[n] = realloc(NULL, BANK_SIZE)) != NULL;
++	bool room = n == ROOM_PARTS && (part[n] = moy_rg_room_try(BANK_SIZE)) != NULL;
 +	if (room)
 +		n++;
 +	while (n > 0)
@@ -143,7 +145,7 @@ index 5e9bc73..a21c479 100644
  		{
  			MESSAGE_INFO("reclaiming bank %d.\n", i);
  			cart.rombanks[bank] = cart.rombanks[i];
-@@ -447,6 +506,14 @@ int gnuboy_load_rom_file(const char *file)
+@@ -447,6 +508,14 @@ int gnuboy_load_rom_file(const char *file)
  	MESSAGE_INFO("Preloading the first %d banks\n", preload);
  	for (int i = 0; i < preload; i++)
  	{

@@ -178,7 +178,8 @@ def sources(core, chip):
     return files + [os.path.join(PORT, f) for f in port_files(core, chip)]
 
 
-STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
+STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c), and --room's and
+               # --stats' own
 PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
 GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.c's P_
 # What the Mega Drive module does in place of its core, each by its own switch
@@ -574,6 +575,9 @@ def main():
     ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")
     ap.add_argument("--flips", action="store_true",
                     help="ps1: that, a frame an update, each picture held to the list's (check_ps1.py --flips)")
+    ap.add_argument("--stats", type=int, metavar="FRAMES",
+                    help="the log's line of frames run and drawn comes every so many frames, not every "
+                    "3600 (tools/retro_speed.py)")
     ap.add_argument("--room", action="store_true",
                     help="a chip's module that logs the blocks its start takes (port/moy_rg_room.c)")
     ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
@@ -592,6 +596,8 @@ def main():
         BENCH.extend(["-DSNES_BENCH", "-DBENCH_WARM=%d" % args.bench])
     if args.room:
         STATE.append("-DMOY_RG_ROOM")
+    if args.stats:
+        STATE.append("-DSTATS_FRAMES=%d" % args.stats)
     if args.proof:
         PROF.append("-DGEN_PROOF")
     if args.prof:

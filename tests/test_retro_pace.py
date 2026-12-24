@@ -8,6 +8,7 @@ emulator runs sixty frames a second of it.
 import ctypes
 import itertools
 import os
+import re
 import shutil
 import subprocess
 
@@ -18,7 +19,8 @@ HARNESS = os.path.join(ROOT, "tests", "retro_pace_harness")
 PORT = os.path.join(ROOT, "experiments", "retro_go", "port")
 # The clock and the sleep are the harness's (harness.c).
 CFLAGS = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-shared", "-fPIC",
-          "-Dusleep=h_usleep", "-Dclock_gettime=h_clock_gettime"]
+          "-Dusleep=h_usleep", "-Dclock_gettime=h_clock_gettime",
+          '-DMOY_RG_CORE="gbc"', "-DSTATS_FRAMES=300"]
 LOADS = itertools.count()
 
 
@@ -107,3 +109,16 @@ def test_a_match_runs_its_ticks_and_never_waits(library, hz, ms):
                 g.lib.draw()
                 assert g.now == at, "a match's update waited"
                 assert g.frames - before == 60 // hz, (said, tick)
+
+
+def test_the_log_says_what_was_run_and_what_was_drawn(library, capfd):
+    """tools/retro_speed.py reads a system's speed from these lines: a console
+    that comes round thirty times a second runs sixty frames and draws half."""
+    game = Game(library)
+    game.play(33333, seconds=11)
+    lines = [ln for ln in capfd.readouterr().err.splitlines() if ln.startswith("gbc: ")]
+    got = [tuple(int(w) for w in re.findall(r"\d+", ln)) for ln in lines]
+    assert len(got) == 2, lines
+    for frames, drawn, ms in got:
+        assert frames == pytest.approx(300, abs=3) and ms == pytest.approx(5000, abs=60)
+        assert drawn == pytest.approx(150, abs=2)
