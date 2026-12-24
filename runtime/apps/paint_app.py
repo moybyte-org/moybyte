@@ -721,6 +721,8 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         d = self._doc
         if d is None:
             d = self._doc = PaintDocument(*self._board_size())
+        elif d.pix is None:
+            d.wake()                  # it was put away
         return d
 
     @doc.setter
@@ -735,8 +737,8 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         is another: what the open drawing is read straight into."""
         d = self._doc
         if d is None or d.W != w or d.H != h:
-            self.doc = d = PaintDocument(w, h)
-        return d.pix
+            self.doc = PaintDocument(w, h)
+        return self.doc.pix
 
     def _board_size(self):
         """The drawings this board makes: a desk board's, else a handheld's."""
@@ -857,10 +859,13 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
 
     def put_away(self):
         """Nothing shows it now (`Spine.release_closed`; it stays built):
-        the undo its strokes held goes, which the next open would let go
-        as it reads the drawing (`PaintDocument.load`)."""
+        the undo its strokes held goes, and a saved drawing's pixels (600 KB
+        on a desk): the next open lets go of both as it reads the drawing
+        (`PaintDocument.load`)."""
         if self._doc is not None:
             self._doc.forget_undo()
+            if not self._unsaved:
+                self._doc.rest()
 
     def _leaving(self):
         """The service is about to point at another picture: the open one
