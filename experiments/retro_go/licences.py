@@ -270,8 +270,9 @@ def notices():
         ("Moybyte's own part, and its SDK (MIT)", text("..", "..", "LICENSES", "MIT.md")),
         ("The SDK's mathematics: fdlibm", comment("../../sdk/libc/m/libm/ef_sqrt.c", "Sun")),
         ("newlib, in a board's module", text("newlib.txt")),
-        ("musl (MIT): the SDK's mathematics, and wasi-libc in a wasm module",
+        ("musl (MIT): the SDK's mathematics",
          text("..", "..", "sdk", "libc", "m", "libm_dbl", "README").split("-" * 70)[1].strip("\n")),
+        ("wasi-libc, in a browser's module", text("wasi-libc.txt")),
     )
     rule = "=" * 72
     return "The licences of what Retro's modules are made of. SOURCE.txt says which is\n" \

@@ -170,6 +170,7 @@ core that lets a large block go has not made room for another.
 | the cart's LICENSES.txt | the licences' texts, which a copy of the cart carries (`licences.py --texts`, run with the library's build; ignored by git) |
 | `licences.py` | every file each module is made of, with its licence as the file or its project says it; judges each module alone: fails on a licence that does not go with its module's, on a file for non-commercial use in a module with a GPL one, on a newlib function in a board's module that `newlib.txt` does not speak for, and on a project or pin `SOURCE.txt` leaves out |
 | `newlib.txt` | the notices of the C library functions a board's module takes from the ESP-IDF's toolchain, a part of LICENSES.txt |
+| `wasi-libc.txt` | the same for a browser's module and the WASI SDK's C library |
 | `nes_database.py` | nofrendo's `database.h` from Nestopia UE's database |
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with`, its Multiplayer row (below), and its last row, Licences and source, which reads the cart's `SOURCE.txt` and `LICENSES.txt` on the screen (`port/reader.h`) |
 | `gba_bios.py`, `port/gba_bios/` | the GBA module's BIOS, `bios.bin`, built from gpSP's own source of it less the logo, by the one Arm compiler the script names; `--check` holds the file to it |

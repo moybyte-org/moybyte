@@ -128,9 +128,10 @@ Rich Felker and others, MIT. A module also has in it what its compiler puts
 in every program: for a board, pieces of GCC's libgcc and, where the core is
 C++, of libstdc++'s headers, under the GPL with the GCC Runtime Library
 Exception, and string functions of its C library, newlib, whose notices are in
-LICENSES.txt; in wasm, of wasi-libc, which is musl's, MIT, and dlmalloc, by
-Doug Lea, in the public domain, and of LLVM's runtime and C++ headers, under
-the Apache licence with the LLVM exception.
+LICENSES.txt; in wasm, of wasi-libc, which is musl's, MIT, cloudlibc's,
+BSD-2-Clause, their notices in LICENSES.txt too, and dlmalloc, by Doug Lea, in
+the public domain, and of LLVM's runtime and C++ headers, under the Apache
+licence with the LLVM exception.
 
 THE COMPLETE SOURCE, with the scripts that build it, is the folder
 experiments/retro_go of
