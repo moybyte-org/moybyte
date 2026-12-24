@@ -237,3 +237,15 @@ def test_a_lua_cart_s_numerals_are_one_float_in_the_browser_and_on_a_board(tmp_p
         got = rows[kind].split()
         apart = [(n, g, w) for n, g, w in zip(NUMERALS, got, want) if g != w]
         assert len(got) == len(want) and not apart, (kind, apart)
+
+
+def test_the_event_world_is_one_in_the_browser_and_on_a_board(tmp_path):
+    """The 2D event world (native/moy_world) over tests/world2d_driver.py's
+    play: its digest, tick for tick, in dist/'s wasm and in the boards' model."""
+    exe = unix_mp.require_unix_mp("moy_world", board_model=True)
+    src = (ROOT / "tests" / "world2d_driver.py").read_text()
+    page = _wasm(tmp_path, "try:\n    import moy_world\n    print('has')\nexcept ImportError:\n    print('none')\n")
+    if page[:1] != ["has"]:
+        pytest.skip("dist/ predates the event world -- rebuild it with firmware/web_runner/build.sh")
+    page = _wasm(tmp_path, src)
+    assert page == _board(str(exe), src) and len(page) == 120

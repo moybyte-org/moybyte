@@ -438,7 +438,7 @@ typedef struct {
     mp_obj_base_t base;
     moy_walk_t k;
 } walk_t;
-MP_STATIC_ASSERT(sizeof(walk_t) <= sizeof(mp_obj_iter_buf_t));
+_Static_assert(sizeof(walk_t) <= sizeof(mp_obj_iter_buf_t), "a loop fits the iterator buffer");
 
 static walk_t s_walk;
 
