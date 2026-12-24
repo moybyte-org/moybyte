@@ -25,6 +25,8 @@ assembly (unai_poly_rows.S, unai_poly_gt.S) where a macro cannot stand in
 for a Zba, Zbb or Zbs instruction (port/ps1_zb.inc has the rest), and in
 .text, the one section a module's code loads from. And its
 picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
+And a disc's sheet, its index or its commands to the GPU that say more than
+the core has room for, which a broken file's do, are refused or cut there.
 
 diff --git a/components/pcsx/core/frontend/libretro.c b/components/pcsx/core/frontend/libretro.c
 index 7bacbd5..243bfb2 100644
@@ -42,6 +44,131 @@ index 7bacbd5..243bfb2 100644
  #ifdef _3DS
     // Place psx vram in linear mem to take advantage of its supersection mapping.
     // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
+diff --git a/components/pcsx/core/libpcsxcore/cdriso.c b/components/pcsx/core/libpcsxcore/cdriso.c
+index c563da8..3f92477 100644
+--- a/components/pcsx/core/libpcsxcore/cdriso.c
++++ b/components/pcsx/core/libpcsxcore/cdriso.c
+@@ -255,6 +255,8 @@ static int parsetoc(const char *isofile) {
+ 		token = strtok(tmp, " ");
+ 
+ 		if (token == NULL) continue;
++		time[0] = time2[0] = 0;		// Moybyte: a line may not have its fields
++		t = 0;
+ 
+ 		if (!strcmp(token, "TRACK")) {
+ 			sector_offs += current_zero_gap;
+@@ -262,6 +264,10 @@ static int parsetoc(const char *isofile) {
+ 
+ 			// get type of track
+ 			token = strtok(NULL, " ");
++			if (token == NULL)		// Moybyte
++				continue;
++			if (numtracks >= MAXTRACKS - 1)
++				break;
+ 			numtracks++;
+ 
+ 			if (!strncmp(token, "MODE2_RAW", 9)) {
+@@ -306,8 +312,7 @@ static int parsetoc(const char *isofile) {
+ 		}
+ 		else if (!strcmp(token, "ZERO") || !strcmp(token, "SILENCE")) {
+ 			// skip unneeded optional fields
+-			while (token != NULL) {
+-				token = strtok(NULL, " ");
++			while ((token = strtok(NULL, " ")) != NULL) {	// Moybyte: the line may end
+ 				if (strchr(token, ':') != NULL)
+ 					break;
+ 			}
+@@ -471,8 +476,8 @@ static int parsecue(const char *isofile) {
+ 		}
+ 		else if (!strcmp(token, "FILE")) {
+ 			t = sscanf(linebuf, " FILE \"%255[^\"]\"", tmpb);
+-			if (t != 1)
+-				sscanf(linebuf, " FILE %255s", tmpb);
++			if (t != 1 && sscanf(linebuf, " FILE %255s", tmpb) != 1)
++				continue;	// Moybyte: it names none
+ 
+ 			// absolute path?
+ 			ti[numtracks + 1].handle = fopen(tmpb, "rb");
+@@ -588,6 +593,8 @@ static int parseccd(const char *isofile) {
+ 
+ 	while (fgets(linebuf, sizeof(linebuf), fi) != NULL) {
+ 		if (!strncmp(linebuf, "[TRACK", 6)){
++			if (numtracks >= MAXTRACKS - 1)		// Moybyte
++				break;
+ 			numtracks++;
+ 		}
+ 		else if (!strncmp(linebuf, "MODE=", 5)) {
+@@ -667,6 +674,8 @@ static int parsemds(const char *isofile) {
+ 		goto fail_io;
+ 	s = SWAP16(s);
+ 	numtracks = s;
++	if (s >= MAXTRACKS)	// Moybyte
++		goto fail_io;
+ 
+ 	// get offset to track blocks
+ 	fseek(fi, 4, SEEK_CUR);
+@@ -733,6 +742,7 @@ fail_io:
+ 	SysPrintf(_("File IO error in <%s:%s>.\n"), __FILE__, __func__);
+ #endif
+ 	fclose(fi);
++	numtracks = 0;		// Moybyte: none of them is known
+ 	return -1;
+ }
+ 
+@@ -844,6 +854,8 @@ static int handlepbp(const char *isofile) {
+ 	if (fread(&toc_entry, 1, sizeof(toc_entry), cdHandle) != sizeof(toc_entry))
+ 		goto fail_io;
+ 	numtracks = btoi(toc_entry.index1[0]);
++	if (numtracks < 1 || numtracks >= MAXTRACKS)	// Moybyte
++		goto fail_io;
+ 
+ 	if (fread(&toc_entry, 1, sizeof(toc_entry), cdHandle) != sizeof(toc_entry))
+ 		goto fail_io;
+@@ -919,6 +931,7 @@ fail_io:
+ 	rewind(cdHandle);
+ 
+ done:
++	numtracks = 0;		// Moybyte
+ 	if (compr_img != NULL) {
+ 		free(compr_img);
+ 		compr_img = NULL;
+diff --git a/components/pcsx/core/libpcsxcore/ppf.c b/components/pcsx/core/libpcsxcore/ppf.c
+index e257e62..da1bd49 100644
+--- a/components/pcsx/core/libpcsxcore/ppf.c
++++ b/components/pcsx/core/libpcsxcore/ppf.c
+@@ -402,7 +402,7 @@ int LoadSBI(const char *fname, int sector_count) {
+ 			break;
+ 		}
+ 		s = MSF2SECT(btoi(sbitime[0]), btoi(sbitime[1]), btoi(sbitime[2]));
+-		if (s < sector_count) {
++		if (s >= 0 && s < sector_count) {	// Moybyte: a time before the disc's first
+ 			sbi_sectors[s >> 3] |= 1 << (s&7);
+ 			good_sectors++;
+ 		}
+diff --git a/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h b/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
+index 5a3c4f2..82bc732 100644
+--- a/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
++++ b/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
+@@ -127,6 +127,9 @@ void gpuDrawLineF(PtrUnion packet, const PSD gpuPixelSpanDriverIn)
+ 	const int xmax = gpu_unai.DrawingArea[2] - 1;
+ 	const int ymax = gpu_unai.DrawingArea[3] - 1;
+ 
++	// Moybyte: an area that ends before it begins, whose runs had no end
++	if (xmin > xmax || ymin > ymax) return;
++
+ 	x0 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[2])) + gpu_unai.DrawingOffset[0];
+ 	y0 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[3])) + gpu_unai.DrawingOffset[1];
+ 	x1 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[4])) + gpu_unai.DrawingOffset[0];
+@@ -373,6 +376,9 @@ void gpuDrawLineG(PtrUnion packet, const PSD gpuPixelSpanDriverIn)
+ 	const int xmax = gpu_unai.DrawingArea[2] - 1;
+ 	const int ymax = gpu_unai.DrawingArea[3] - 1;
+ 
++	// Moybyte: an area that ends before it begins, whose runs had no end
++	if (xmin > xmax || ymin > ymax) return;
++
+ 	x0 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[2])) + gpu_unai.DrawingOffset[0];
+ 	y0 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[3])) + gpu_unai.DrawingOffset[1];
+ 	x1 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[6])) + gpu_unai.DrawingOffset[0];
 diff --git a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp b/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
 index 8ff79e6..4d784f9 100644
 --- a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
@@ -128,9 +255,18 @@ index 8ff79e6..4d784f9 100644
        } break;
  
 diff --git a/components/pcsx/core/plugins/gpulib/gpu.c b/components/pcsx/core/plugins/gpulib/gpu.c
-index c515719..b9ebbae 100644
+index c515719..e654dc0 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu.c
 +++ b/components/pcsx/core/plugins/gpulib/gpu.c
+@@ -707,7 +707,7 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
+   {
+     uint32_t sy1 = sy, dy1 = dy;
+     for (y = 0; y < h; y++, sy1++, dy1++) {
+-      memcpy(VRAM_MEM_XY(vram, dx, dy1 & 0x1ff),
++      memmove(VRAM_MEM_XY(vram, dx, dy1 & 0x1ff),
+              VRAM_MEM_XY(vram, sx, sy1 & 0x1ff), w * 2);
+     }
+   }
 @@ -896,8 +896,13 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
          cmd = -1; // incomplete cmd, can't consume yet
          break;
@@ -156,6 +292,15 @@ index c515719..b9ebbae 100644
      }
      else {
        pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
+@@ -977,6 +984,8 @@ void GPUwriteData(uint32_t data)
+   gpu.cmd_buffer[gpu.cmd_len++] = HTOLE32(data);
+   if (gpu.cmd_len >= CMD_BUFFER_LEN) {
+     flush_cmd_buffer(&gpu);
++    if (gpu.cmd_len >= CMD_BUFFER_LEN)      // Moybyte: no command is so long
++      gpu.cmd_len = 0;
+     sync_ecmds_status_bits(&gpu);
+   }
+ }
 diff --git a/components/pcsx/core/plugins/gpulib/gpu_async.c b/components/pcsx/core/plugins/gpulib/gpu_async.c
 index 5e821d1..9fcca76 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu_async.c

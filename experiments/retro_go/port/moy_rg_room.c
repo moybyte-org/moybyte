@@ -99,6 +99,19 @@ void moy_rg_room_spare(size_t n) {
     g_spare = n;
 }
 
+static const char *g_refusal;           // the file is none the core plays
+
+_Noreturn void moy_rg_refuse(const char *why) {
+    void (*end)(void) = g_end;
+    fprintf(stderr, "retro: %s\n", why);
+    if (end != NULL && pthread_self() == g_starter) {
+        g_end = NULL;
+        g_refusal = why;
+        end();
+    }
+    abort();
+}
+
 void moy_rg_room_short(size_t n) {
     void (*end)(void) = g_end;
     if (end == NULL || pthread_self() != g_starter) {
@@ -181,6 +194,11 @@ static void amount(char *out, size_t size, size_t n, int up) {
 }
 
 int moy_rg_room_draw(void) {
+    if (g_refusal != NULL) {
+        moy_cls(0);
+        moy_print(g_refusal, (int32_t)strlen(g_refusal), 4, 4, 8);
+        return 1;
+    }
     if (g_want == 0) {
         return 0;
     }

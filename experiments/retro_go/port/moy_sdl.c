@@ -385,6 +385,7 @@ void update(float dt) {
 #ifdef __wasm__
 const char *moy_rg_log(uint32_t *n);
 static int32_t g_halted = -1;
+static const char *g_refusal;           // the file is none the core plays
 
 _Noreturn void moy_rg_halt(int32_t code) {
     g_halted = code;
@@ -393,9 +394,19 @@ _Noreturn void moy_rg_halt(int32_t code) {
     }
 }
 
+_Noreturn void moy_rg_refuse(const char *why) {
+    g_refusal = why;
+    moy_rg_halt(1);
+}
+
 static int draw_halt(void) {
     if (g_halted < 0) {
         return 0;
+    }
+    if (g_refusal != NULL) {
+        moy_cls(0);
+        moy_print(g_refusal, (int32_t)strlen(g_refusal), 4, 4, 8);
+        return 1;
     }
     uint32_t n;
     const char *log = moy_rg_log(&n);
