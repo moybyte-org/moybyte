@@ -550,11 +550,12 @@ class ElfRuntime:
     def hold(self, cart, fit):
         """The Player's reservation (moy_mem.h, THE RUNS) of `fit`, which it
         has, made larger by what more the cart's module plays better with
-        (cart_modules.py's `heap`), where the ledger's drops leave a megabyte
-        beside it: the run then reads it as cfg("room_kib"), else 0."""
+        (cart_modules.py's `heap`), where the ledger's drops leave half a
+        megabyte beside it for the console: the run then reads it as
+        cfg("room_kib"), else 0."""
         more = (cart.get("heap") or (0,))[4:]
         if more and more[0]:
-            held = _mem.need(fit[0] + more[0] + MIB, fit[1]) and _mem.need(fit[0] + more[0], fit[1])
+            held = _mem.need(fit[0] + more[0] + MIB // 2, fit[1]) and _mem.need(fit[0] + more[0], fit[1])
             cart["room_kib"] = more[0] // 1024 if held else 0
 
     def memory(self):

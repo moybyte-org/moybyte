@@ -886,13 +886,13 @@ def test_what_more_a_module_plays_better_with_is_held_for_it_or_not_promised(s3_
     """A module's `heap` with a fifth number (runtime/system/cart_modules.py):
     the room the run is told of is free when it is told, the caches that were
     in it dropped, and stays free until its start has taken it from a task
-    that can drop nothing; where the drops cannot make it, a megabyte beside
+    that can drop nothing; where the drops cannot make it, half a megabyte beside
     it, the run is told 0 and the stated need alone stays held."""
     from runtime.run.elf_run import ElfRuntime
     rt = ElfRuntime.__new__(ElfRuntime)
     more = 2 * MIB
     stated = (3 * MIB, 1 * MIB)
-    for free, told in ((6 * MIB + 300 * KIB, 2048), (6 * MIB - 300 * KIB, 0)):
+    for free, told in ((5 * MIB + 812 * KIB, 2048), (5 * MIB + 212 * KIB, 0)):
         filler = _down_to(free)
         stamp = mm.cache_raw(mm.STAMP, 600 * KIB)
         assert stamp and mm.need(*stated)

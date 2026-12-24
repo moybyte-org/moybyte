@@ -323,7 +323,7 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
                             or room or total <= with_heap[0])
         ws.open(dict(better))
         assert str(p.ns["_moy_cfg"]["room_kib"]) == told
-        assert needs[:2] == [with_heap[0], with_heap[0] + 3 * 1024 * 1024]
+        assert needs[:2] == [with_heap[0], with_heap[0] + 2560 * 1024]
         assert needs[-1] == 0               # a host game's memory is not the ledger's
         p.lua.close()
 
