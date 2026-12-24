@@ -175,7 +175,7 @@ int moy_world_timer(moy_world_t *w, moy_actor_t a, bool stage, float secs, const
 void moy_world_pause(moy_world_t *w, bool on);
 void moy_world_step_once(moy_world_t *w);
 // Every actor and timer goes and the rest of the tick's events, at once.
-void moy_world_reset(moy_world_t *w);
+void moy_world_reset(moy_world_t *w);   // but a message already sent is still heard
 // A scene's row: its actor, of the kind its tag names, or of one made here
 // for it (an 8x8 area). It draws the row's tile, its kind's where the row's is
 // 0, a scene's tile unset.

@@ -698,7 +698,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts); `rot` says whether its picture turns |
 | `world.later(a, secs, name)`, `world.again(a, secs, name)` | a timer on an actor or on `stage`, once or again and again; the same name sets it anew, and 0 seconds stops it |
 | `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
-| `world.reset()` | takes every actor and timer out |
+| `world.reset()` | takes every actor and timer out; a message already sent is still heard |
 | `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is a still thing drawing the row's tile, solid where the tile is a wall. A row's flags set the fields of the same names. With no name, the scene the game stands at: its first, until it loads another |
 | `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw` |
 | `world.log(on)` | prints each event, its handler and the handler's line |

@@ -831,7 +831,6 @@ void moy_world_reset(moy_world_t *w) {
     }
     w->nqueue = w->qi = 0;
     w->nwas = 0;
-    w->nsent = w->nmail = 0;
 }
 
 // -- motion ------------------------------------------------------------------

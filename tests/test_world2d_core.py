@@ -325,6 +325,19 @@ def test_reset_drops_the_actors_the_timers_and_the_rest_of_the_tick():
     assert g.run(8) == [] and len(heard) == 9   # each start begins again
 
 
+def test_a_message_sent_before_a_reset_is_heard_by_who_is_there_then():
+    g = Game()
+    mw.kind("a", body="area")
+    heard = []
+    g.on("a", "receive", "go", fn=lambda self: heard.append(self.x))
+    mw.spawn("a", 1, 0)
+    mw.send("go")
+    mw.reset()
+    mw.spawn("a", 2, 0)
+    assert g.run() == [] and heard == [2]
+    assert g.run() == [] and heard == [2]
+
+
 @pytest.mark.parametrize("props, why", [
     (dict(body="rock"), "body"), (dict(w=0), "w"), (dict(layer=99), "layer"), (dict(leave="stay"), "leave"),
     (dict(body="area", solid=True), "area"), (dict(gravity=5), "gravity"), (dict(tag=1), "tag"),
