@@ -76,7 +76,8 @@ PRESS = {
 }
 APART = ("nes",)                        # its cities fall in a minute with nobody at the pad
 
-_LINE = re.compile(r"\b(gbc|nes|sms|pce|gba|gen|ps1): (\d+) frames, (\d+) drawn in (\d+) ms")
+_LINE = re.compile(r"\b(%s): (\d+) frames, (\d+) drawn in (\d+) ms" % "|".join(
+    e["system"] for e in retro_bench.BENCH))
 
 
 def lines_of(log, system):

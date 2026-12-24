@@ -22,6 +22,9 @@ def test_a_window_is_the_lines_that_began_in_it():
     assert rs.speed(LOG, "gbc") == (60.0, 30.0, 10.1)
     assert rs.speed(LOG, "nes") is None         # its one line began before the window
     assert rs.speed([], "ps1") is None
+    for e in retro_bench.BENCH:                 # every system of the bench is read
+        line = "%s: 300 frames, 150 drawn in 5000 ms" % e["system"]
+        assert rs.speed([line] * 2, e["system"]) == (60.0, 30.0, 5.0)
 
 
 def test_each_module_logs_the_line_the_tool_reads():
