@@ -285,6 +285,15 @@ def test_new_verbs_are_reserved():
         assert blocks.is_reserved_name(name)
 
 
+def test_a_new_block_may_not_take_a_name_of_the_event_world():
+    """...while a program saved with one compiles as it did."""
+    from runtime.cart_verbs import WORLD_VERBS
+    assert all(blocks.is_reserved_name(n) for n in WORLD_VERBS)
+    prog = _program(scripts=[mk("on_update", children=[mk("call", {"name": "stage", "args": []})])])
+    prog["procs"] = [{"t": "proc_def", "p": {"name": "stage", "params": []}, "c": []}]
+    assert "def stage():" in blocks.compile_blocks(prog)
+
+
 def test_actor_program_round_trips_for_graduation():
     prog = _program(vars_=["score"], scripts=[
         mk("on_update", children=[
