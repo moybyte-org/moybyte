@@ -1175,7 +1175,7 @@ class MusicEditorUI(_Music):
     def _hh_vals(self, me):
         """The handheld's own values for `hh_sync`."""
         if me is None:
-            return ("sounds", False, False, [], "0", 100, "", False, False, "")
+            return ("sounds", False, False, [], "0", 100, "", False, False, "", 20, 22)
         sid = me.slot_sound() if me.in_song() else -1
         lanes = self._lanes(me) if self.hh == "song" else ([], "0", 100)
         n = me.uses(sid) if sid >= 0 else 0
@@ -1185,7 +1185,7 @@ class MusicEditorUI(_Music):
             word = ""
         t = me.cur_track()
         return (self.hh, self.ctrl, self._touch()) + lanes + (word, sid < 0, n > 1,
-                tempo_word(t.speed) if t is not None else "")
+                tempo_word(t.speed) if t is not None else "") + ((34, 32) if _ui_draw.tap_floor() else (20, 22))
 
     def _chips(self, me, fs, th):
         """The Sounds chip row's values: (what its canvases draw, its pages

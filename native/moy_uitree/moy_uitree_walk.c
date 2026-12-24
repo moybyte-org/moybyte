@@ -3759,8 +3759,9 @@ static int btn_icon(uit_t *e, int k, int model, int row)
 // Cells `w` of a row `used` wide in `room`: where they do not fit, a labelled button with an
 // icon, from the end, stands as its icon alone until they do (the toolkit drops a label that keeps
 // no character beside its icon); a row from a model's cells are `fit_cells`' to cut. `km`, `kr`
-// each cell's model and row, NULL for `model`, `row`. Answers the width they take then.
-#define ALONE_W(e) (((e)->flags & UIT_F_DESK) ? 36 : 26 * (e)->fs)
+// each cell's model and row, NULL for `model`, `row`. Answers the width they take then. Under
+// the board's tap floor an icon left alone keeps a finger's width.
+#define ALONE_W(e) (((e)->flags & UIT_F_DESK) ? 36 : ((e)->tap ? 30 : 26) * (e)->fs)
 static int32_t icons_alone(uit_t *e, const int16_t *kids, const int16_t *km, const int16_t *kr, int model,
                         int row, int32_t *w, int n, int32_t used, int32_t room)
 {
@@ -6570,8 +6571,10 @@ static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         } else if (e->placing || gk == UIT_ROW)
             place_at(e, c, s, g, km[i], kr[i], cell);   // a placement records the cells, drawing none
         else if (gk == UIT_BUTTON) {
-            int32_t hh = h_row(e);      // a line tall, centred in a row a canvas made taller
-            if (cell[3] > hh && canvas_tall(e, k)) {
+            // a line tall, centred in a row a canvas made taller; under the board's tap
+            // floor as tall as that row, a finger's
+            int32_t hh = h_row(e);
+            if (cell[3] > hh && !e->tap && canvas_tall(e, k)) {
                 cell[1] += (cell[3] - hh) / 2;
                 cell[3] = hh;
             }
@@ -8309,6 +8312,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->input = input;
     e->taps = moy_ui_api_taps(c);
     e->seek_row = moy_ui_api_seek_row(c);
+    e->tap = c->tap;
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;

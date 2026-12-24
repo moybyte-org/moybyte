@@ -48,7 +48,7 @@ s = ui.state(
     hints=ui.model(key="k", k="", keys="", words="", tail=False, spare=False),
     stops=False,
     mode=ui.enum("sounds", "song", "notes", init="sounds"),
-    ctrl=False, touch=False, lanes_h=120,
+    ctrl=False, touch=False, bar_h=20, more_w=22, lanes_h=120,
     lpages=ui.model(key="k", k="", sig=""), lpage=ui.row_of("lpages"),
     slot_word="", slot_empty=False, shared=False, tempo_label="",
     asking=ui.enum("none", "ask", "value", "tempo", "name", "rec", "chord", "del", init="none"),
@@ -95,9 +95,10 @@ def hh_sync(vals):
     a slot's notes; whether the buttons hold the keys; touch; the lanes'
     pages (a key and their sig each), the slot's page and a page's height:
     its view's; the picked slot's words, whether it is silent, whether its
-    sound is shared; the Tempo's word)."""
+    sound is shared; the Tempo's word; the button rows' height and More's
+    width, a finger's under the board's tap floor)."""
     (s.mode, s.ctrl, s.touch, pages, cur, s.lanes_h, s.slot_word, s.slot_empty, s.shared,
-     s.tempo_label) = vals
+     s.tempo_label, s.bar_h, s.more_w) = vals
     if s.lpages != pages:
         s.lpages = pages
     if s.lpage != cur:
@@ -311,10 +312,10 @@ def music_page():
             ui.button("tempo", label="{tempo_label}", icon="sliders", shown="mode=song")
             ui.button("swap", label="Swap", shown="mode=notes && !shared")
             ui.button("copy", label="Copy", shown="mode=notes && shared")
-            ui.canvas("head_gap", _draw_none, w=0, grow=True, h=20, ground="panel", mark=False)
+            ui.canvas("head_gap", _draw_none, w=0, grow=True, h="{bar_h}", ground="panel", mark=False)
             ui.button("play", label="{playing?Pause:Hear}", icon="{playing?pause:music}", marked="playing",
                       w="{hear_w}", shown="heard")
-            ui.button("more", icon="more", alone=True)
+            ui.button("more", icon="more", alone=True, w="{more_w}")
         with ui.row("chip_row", gap=0, shown="!none && mode=sounds"):
             # a bank longer than the row: its chips' pages, a table a page tall kept on the sound's
             with ui.table("cpages", row="{cpage_h}", cur="cpage", focus="stops"):
@@ -328,7 +329,7 @@ def music_page():
                 ui.canvas("lanes", _draw_lanes, pointer="lanes_press", ground="panel", mark=False)
         with ui.row("slot_bar", pad=2, gap=2, shown="!none && mode=song"):
             ui.label("{slot_word}", tone="dim", size="text")
-            ui.canvas("bar_gap", _draw_none, w=0, grow=True, h=20, ground="panel", mark=False)
+            ui.canvas("bar_gap", _draw_none, w=0, grow=True, h="{bar_h}", ground="panel", mark=False)
             ui.button("pick", label="Pick", shown="!slot_empty")
             ui.button("edit", label="Edit", kind="primary", shown="!slot_empty")
             ui.button("clear", label="Clear", shown="!slot_empty")
@@ -349,6 +350,7 @@ def music_page():
             ui.button("again", icon="mic", alone=True, shown="mic")
             ui.button("rename", icon="pencil", alone=True)
             ui.button("loop", icon="loop", alone=True, marked="looping")
+            ui.canvas("clip_gap", _draw_none, w=0, h="{bar_h}", ground="panel", mark=False)
             ui.label("{clip_len}", tone="dim", align="end")
         with ui.row("hint_row", pad=4, shown="!none && !touch && heard"):
             ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare")
