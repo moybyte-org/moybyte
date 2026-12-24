@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_publishes_code, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
@@ -668,6 +668,139 @@ def elf_umode_isolates(board, board_dir):
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+
+
+def _vector_restarts_wrong(name):
+    """The vector instructions a window's fault leaves half done on a v1.x P4:
+    a multiply-accumulate that also loads or stores has added to its
+    accumulator when it traps, so the retry adds again, and
+    esp.fft.ams.s16.st.incp stores another value."""
+    fused = name.endswith((".ld.ip", ".ld.xp", ".st.ip", ".st.xp", ".incp"))
+    return name == "esp.fft.ams.s16.st.incp" or (
+        "mulas." in name and fused and (".qacc." in name or ".xacc." in name))
+
+
+def elf_vectors(board, board_dir):
+    """The P4's vector unit (PIE) in a native module (native/moy_elf/
+    moy_umode.h, THE LAZY COPROCESSORS; the module is tests/fixtures/elf/
+    elf_vec.moy, its list every instruction of the unit that touches memory):
+
+    - each one aimed outside the process ends it with an access fault and
+      stores nothing: the console's PSRAM, the kernel's internal RAM and text,
+      a peripheral, the first byte past a mapping and the last ones before it,
+      and, for a store, the module's own code; an indexed one also with its
+      base inside and its index outside;
+    - each one at a mapping's last bytes, aligned or not, touches those alone,
+      and on a window not loaded yet does what it does on a loaded one (the
+      whole state, the base after it and memory), but for those
+      _vector_restarts_wrong names;
+    - random words of the unit's opcodes, aimed at the console's memory, store
+      nothing there and bring nothing of it back;
+    - the unit's whole state is kept between threads of a process and between
+      processes, a process finds it zeroed, and an instruction the unit does
+      not have, a v3 chip's encoding and a hardware loop end the process.
+
+    The suite aims every instruction at one target in turn;
+    MOYBYTE_ELF_SWEEP=all aims each at them all."""
+    import tempfile
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    signed = wasm_module.signing_key() is not None
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_vec.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_vec.moy"), out, [chip], signed=signed)
+    _push_folder(board, board_dir, out, root + "/elf_vec.moy")
+    board.pyval(RESCAN, timeout=60)
+
+    def vec(args, timeout=120):
+        st, got = _sh(board, "elf.vec/vec " + args, timeout=timeout)
+        return st, got
+
+    st, got = vec("edge")
+    assert st == 0 and got[-1] == "edge ok 175", (st, got)
+    st, got = vec("forms")
+    forms = [l.split() for l in got]
+    assert st == 0 and len(forms) == 175, (st, len(forms))
+    st, got = vec("window")
+    twice = {l.split()[1] for l in got if l.startswith("window esp.")}
+    assert twice == {n for _i, _k, n in forms if _vector_restarts_wrong(n)}, sorted(twice)
+
+    # 0xc5a7e193, which "words" looks for in every register
+    board.pyexec("ws._g['vk'] = bytearray(b'\\x93\\xe1\\xa7\\xc5' * 512)", strict=True)
+    canary = board.pyval("__import__('uctypes').addressof(ws._g['vk'])", strict=True) & 0xffffffff
+    here = (canary + 1024) & ~15
+    before_words = "[__import__('machine').mem32[a + i] & 0xffffffff for a in (%d, 0x4ff00100) for i in range(-64, 64, 4)]" % here
+    before = board.pyval(before_words, strict=True)
+    targets = [("the console's PSRAM", "at %%s 0x%x" % here),
+               ("the console's PSRAM, misaligned", "at %%s 0x%x 499" % (here + 1)), ("internal RAM", "at %s 0x4ff40000"),
+               ("kernel text", "at %s 0x4ff00100"), ("a peripheral (MCPWM1)", "at %s 0x500c1000"),
+               ("past a mapping", "over %s"), ("before a mapping", "under %s")]
+    full = os.environ.get("MOYBYTE_ELF_SWEEP") == "all"
+    runs = []
+    for i, (n, kind, name) in enumerate(forms):
+        for k, (what, line) in enumerate(targets):
+            if full or k == i % len(targets):
+                runs.append((name, what, line % n, "W" in kind))
+        if "W" in kind and (full or i % 4 == 0):
+            runs.append((name, "its own code", "text " + n, True))
+        if not name.endswith(("ldbc.8.ip", "ldbc.8.xp")) and ".s8.qacc.ldbc" not in name \
+                and ".u8.qacc.ldbc" not in name:            # more than a byte: half in, half out
+            for k, line in enumerate(("across ", "into ")):
+                if full or k == i % 2:
+                    runs.append((name, line, line + n, "W" in kind))
+        if "X" in kind:
+            runs.append((name, "an index outside", "index %s 0x7fff" % n, "W" in kind))
+    f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
+    t0 = time.monotonic()
+    wrong = []
+    for k in range(0, len(runs), 30):
+        part = runs[k:k + 30]
+        st, got = _sh(board, "; ".join('elf.vec/vec %s; echo "ran $?"' % r[2] for r in part), timeout=600)
+        said, at = [], 0
+        for l in got:
+            if not l.startswith("ran "):
+                said.append(l)
+                continue
+            name, what, _line, store = part[at]
+            text = " ".join(said)
+            if l != "ran 139" or "survived" in text or ("wrote" if store else "read") not in text:
+                wrong.append((name, what, l, text))
+            said, at = [], at + 1
+        assert at == len(part), (at, len(part), got[-3:])
+        assert board.pyval(before_words, strict=True) == before, "a store reached the kernel: %r" % (part,)
+    assert not wrong, (len(wrong), wrong[:12])
+    # and instructions the list may not have
+    words = 1500 if full else 60
+    ends = {}
+    for k in range(0, words, 50):
+        st, got = _sh(board, "i=%d; while [ $i -lt %d ]; do elf.vec/vec words $i 64 0x%x; echo \"ran $?\"; "
+                      "i=$((i+1)); done" % (k, k + 50, here), timeout=600)
+        for l in got:
+            if l.startswith("ran "):
+                ends[l[4:]] = ends.get(l[4:], 0) + 1
+        assert not [l for l in got if "LEAK" in l], got
+        assert board.pyval(before_words, strict=True) == before, "a random word stored in the kernel's memory"
+    assert set(ends) <= {"0", "132", "139"}, ends
+    sweep_s = time.monotonic() - t0
+    _elf_healthy(board, "the vector unit's wild accesses", f0)
+
+    for mode in ("ill", "v3", "loop"):
+        st, got = vec(mode)
+        assert st == 132 and "survived" not in " ".join(got), (mode, st, got)
+    for _ in range(3):
+        assert vec("fill") == (0, ["filled"])
+        assert vec("zero") == (0, ["left 0"])
+    alone = vec("keep 1 300 200000")
+    assert alone[0] == 0 and alone[1][0].startswith("ok "), alone
+    four = vec("keep 4 300 200000")
+    assert four[0] == 0 and four[1][0].startswith("ok "), four
+    st, got = _sh(board, "elf.vec/vec keep 2 400 100000 1 | elf.vec/vec keep 2 400 100000 77", timeout=120)
+    assert st == 0 and got[-1].startswith("ok "), (st, got)
+    _elf_healthy(board, "the vector unit's threads")
+    print("\nELF %s vectors: %d wild accesses of %d instructions in %.1f s; %d runs of random words ended %r; kept by 1 thread %s, 4 threads %s ms"
+          % (chip, len(runs), len(forms), sweep_s, words, ends, alone[1][0], four[1][0]))
 
 
 # What the biggest module's biggest block takes (Retro's PlayStation one, its
@@ -3270,6 +3403,11 @@ def test_a_soft_reset_ends_a_native_game(board):
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_the_vector_unit_stays_inside_its_module(board):
+    elf_vectors(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf", "esp32p4")

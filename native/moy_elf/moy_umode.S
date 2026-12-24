@@ -15,8 +15,8 @@
  *   an ecall is a table row (moy_u_ecall), or ordinal -1, the module
  *     returning to moy_u_enter's caller;
  *   any other exception is moy_u_fault's: a window to load and a retry, an
- *     FPU instruction for IDF's lazy enable (_panic_handler's coprocessor
- *     path, which returns to u_resume), or the thread killed.
+ *     FPU or vector instruction for IDF's lazy enable (_panic_handler's
+ *     coprocessor path, which returns to u_resume), or the thread killed.
  *
  * The stubs' targets are vectors_clic.S's; moy_u_ready refuses to install
  * when IDF's _mtvt_table says otherwise (u_mtvt_want). */

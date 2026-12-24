@@ -11,6 +11,9 @@
 #define SHT_DYNSYM_ 11
 #define SHN_UNDEF_ 0
 #define STB_WEAK_ 2
+#define SHT_PROGBITS_ 1
+#define SHF_EXECINSTR_ 4u
+#define EM_RISCV_ 243
 
 static uint16_t u16(const uint8_t *p) {
     return (uint16_t)(p[0] | p[1] << 8);
@@ -24,8 +27,46 @@ static uint64_t u64(const uint8_t *p) {
     return (uint64_t)u32(p) | (uint64_t)u32(p + 4) << 32;
 }
 
+// The vector instructions of a v1.x P4 that change a register before their
+// memory access traps, so the retry on a window just loaded gives another
+// result (moy_umode.h, THE VECTOR UNIT): esp.v[cs]mulas.*.qacc|xacc.* with a
+// load or a store in them, and esp.fft.ams.s16.st.incp, 49 in all, as the bits
+// that name them and their values.
+static const uint32_t HALF_DONE[][2] = {
+    { 0x0000207fu, 0x0000203fu },
+    { 0x000061ffu, 0x000060bbu },
+    { 0x000063ffu, 0x000022ffu },
+    { 0x0008637fu, 0x0000207fu },
+    { 0x000863ffu, 0x000820ffu },
+    { 0x0080637fu, 0x0080633bu },
+    { 0x039863ffu, 0x000061bbu },
+};
+
+// The first of them in `n` bytes of code, or `n`. The code is read from its
+// start, each instruction as long as its low bits say.
+static uint32_t half_done(const uint8_t *text, uint32_t n) {
+    uint32_t at = 0;
+    while (n - at >= 4u) {
+        uint32_t w = u32(text + at);
+        if ((w & 3u) != 3u) {
+            at += 2u;
+            continue;
+        }
+        if ((w & 0x3bu) == 0x3bu) {             // the opcodes they are all in
+            for (size_t i = 0; i < sizeof HALF_DONE / sizeof HALF_DONE[0]; i++) {
+                if ((w & HALF_DONE[i][0]) == HALF_DONE[i][1]) {
+                    return at;
+                }
+            }
+        }
+        at += 4u;
+    }
+    return n;
+}
+
 typedef struct {
     uint32_t type;
+    uint32_t flags;
     uint64_t off;
     uint64_t size;
     uint32_t name;
@@ -68,6 +109,7 @@ int moy_elf_check(const uint8_t *f, size_t n, uint16_t machine, uint32_t rows,
         const uint8_t *s_ = f + shoff + (uint64_t)(i) * shentsize; \
         (out).name = u32(s_); \
         (out).type = u32(s_ + 4); \
+        (out).flags = u32(s_ + 8); \
         (out).off = wide ? u64(s_ + 24) : u32(s_ + 16); \
         (out).size = wide ? u64(s_ + 32) : u32(s_ + 20); \
         (out).link = u32(s_ + (wide ? 40 : 24)); \
@@ -109,6 +151,13 @@ int moy_elf_check(const uint8_t *f, size_t n, uint16_t machine, uint32_t rows,
                     info->highest = r;
                 }
                 info->rows++;
+            }
+        } else if (machine == EM_RISCV_ && s.type == SHT_PROGBITS_ && (s.flags & SHF_EXECINSTR_)) {
+            uint32_t at = half_done(f + s.off, (uint32_t)s.size);
+            if (at != s.size) {
+                snprintf(err, errlen, "the vector instruction at %s+0x%x gives a module wrong results "
+                         "on this chip", name, (unsigned)at);
+                return -1;
             }
         } else if (s.type == SHT_DYNSYM_ && !imports_ok) {
             shdr_t str;

@@ -128,6 +128,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 # rev < v3 P4's high-SRAM data section. The S3's linker script has none.
 
+# DECLINED moybyte_patch_p4_pie_state -- an ESP32-P4 FreeRTOS patch: the P4's
+# vector unit between tasks. This board is no P4.
+
 # DECLINED moybyte_patch_p4_fpu_first_use -- an ESP32-P4 FreeRTOS patch: the
 # P4's FPU between tasks. This board is no P4.
 

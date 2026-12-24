@@ -104,6 +104,7 @@ typedef struct {
     int trace_on;
 #ifdef AUD_STEREO
     moy_aud_up_t up;            // the stereo output's upsampler
+    int up_still;               // the frames of silence it has had in a row, to its history's length
 #endif
 #if !MOY_ON_BOARD
     aud_out_t out;
@@ -904,15 +905,28 @@ static void render_lock(void) {
     }
 }
 
+// Whether the session's next frames are silence that moves nothing in it: no
+// source, and no voice's reverb still ringing.
+static int silent(const aud_sess_t *r) {
+    for (int i = 0; i < MOY_A_CHANNELS; i++) {
+        if (r->a->v[i].fxtail > 0) {
+            return 0;
+        }
+    }
+    return !sounding(r);
+}
+
 // What the mix's rate carries, `n` frames: the focused session's synth and
-// sample voices, or silence.
-static void render_sessions(aud_sess_t *r, int16_t *out, int n) {
-    if (r != NULL) {
+// sample voices, or silence, and whether it was silence (`silent`): a game
+// that plays its own stream has the synth at rest all along.
+static int render_sessions(aud_sess_t *r, int16_t *out, int n) {
+    if (r != NULL && !silent(r)) {
         moy_audio_render(r->a, out, n);
         mix_samples(r, out, n);
-    } else {
-        memset(out, 0, (size_t)n * sizeof(int16_t));
+        return 0;
     }
+    memset(out, 0, (size_t)n * sizeof(int16_t));
+    return 1;
 }
 
 // `n` output frames rendered, `samples` of them in `out`: the counters, and
@@ -1006,8 +1020,13 @@ void moy_aud_render_st(int16_t *out, int n) {
         int16_t *o = out + 2 * off;
         render_lock();
         aud_sess_t *r = A.focus;
-        render_sessions(r, mono, k / 2);
-        moy_aud_up2(&A.up, mono, k / 2, up);
+        int still = render_sessions(r, mono, k / 2);
+        if (still && A.up_still >= 2 * MOY_AUD_UP_TAPS) {
+            memset(up, 0, (size_t)k * sizeof up[0]);    // a history of nothing but silence
+        } else {
+            moy_aud_up2(&A.up, mono, k / 2, up);
+            A.up_still = still ? A.up_still + k / 2 : 0;
+        }
         mix_streams(up, k, 2 * A.rate);
         for (int i = 0; i < k; i++) {
             o[2 * i] = o[2 * i + 1] = up[i];

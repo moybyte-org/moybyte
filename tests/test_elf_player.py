@@ -334,6 +334,12 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
         assert needs[:2] == [with_heap[0], with_heap[0] + 2560 * 1024]
         assert needs[-1] == 0               # a host game's memory is not the ledger's
         p.lua.close()
+    # Whether the console keeps the vector unit for it: this one has none.
+    assert "vectors" not in p.ns["_moy_cfg"]
+    monkeypatch.setattr(rt.engine, "VECTORS", 1, raising=False)
+    ws.open(dict(run))
+    assert str(p.ns["_moy_cfg"]["vectors"]) == "1"
+    p.lua.close()
 
 
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):

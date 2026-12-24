@@ -191,6 +191,34 @@ def test_a_module_for_each_chip_passes_its_verdict(chip, check, tmp_path):
     assert [ln for ln in syms.splitlines() if re.search(r"\sUND\s+\S+$", ln)] == []
 
 
+def test_a_vector_instruction_a_window_leaves_half_done_does_not_load(check, tmp_path):
+    """moy_elf_check.c's HALF_DONE against tests/fixtures/elf/elf_vec.moy's
+    list of every vector instruction that touches memory, by the rule the glass
+    test (tests/glass/test_compiled.py, elf_vectors) holds its measurement to."""
+    if not elf_cart.available("esp32p4"):
+        pytest.skip("no esp32p4 toolchain")
+    from tests.glass.test_compiled import _vector_restarts_wrong
+    forms = [(int(w, 16), n) for w, n in re.findall(
+        r'F\((0x[0-9a-f]+), \d, \d, "([^"]+)"\)',
+        open(os.path.join(FIXTURES, "elf_vec.moy", "src", "vec_forms.h")).read())]
+    assert len(forms) == 175
+    src = tmp_path / "main.c"
+    src.write_text("__attribute__((naked, used)) static void at(void) {\n"
+                   '    __asm__(".option push\\n.option norvc\\nlui a0,0x12345\\n.word 0x7ab07013\\nret\\n.option pop");\n'
+                   "}\nint main(void) { at(); return 0; }\n")
+    mod = open(elf_cart.build_module([str(src)], "esp32p4", str(tmp_path / "m.elf"), signed=False), "rb").read()
+    mark = bytes.fromhex("1370b07a")
+    assert mod.count(mark) == 1
+    rows = len(_table()["rows"])
+
+    def why(code):
+        return check(mod.replace(mark, code), MACHINE["esp32p4"], rows)[0]
+
+    assert why(mark) is None
+    refused = {n for w, n in forms if "vector instruction" in (why(w.to_bytes(4, "little")) or "")}
+    assert refused == {n for _w, n in forms if _vector_restarts_wrong(n)} and len(refused) == 49
+
+
 @pytest.mark.parametrize("chip", sorted(MACHINE))
 def test_a_signed_module_carries_the_native_scheme(chip, tmp_path):
     if not elf_cart.available(chip):

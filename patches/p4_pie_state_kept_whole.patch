@@ -1,0 +1,112 @@
+--- a/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S
++++ b/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S
+@@ -270,6 +270,7 @@
+     esp.vst.128.ip  q0, \frame, 16
+     esp.vst.128.ip  q1, \frame, 16
+     esp.vst.128.ip  q2, \frame, 16
++    esp.vst.128.ip  q3, \frame, 16
+     esp.vst.128.ip  q4, \frame, 16
+     esp.vst.128.ip  q5, \frame, 16
+     esp.vst.128.ip  q6, \frame, 16
+@@ -281,20 +282,20 @@
+     esp.st.qacc.h.h.128.ip \frame, 16
+     /* UA_STATE register (128 bits) */
+     esp.st.ua.state.ip \frame, 16
+-    /* XACC register (40 bits) */
+-    esp.st.u.xacc.ip \frame, 8
+-    /* The following registers will be stored in the same word */
+-    /* SAR register (6 bits) */
+-    esp.movx.r.sar a1
+-    slli a2, a1, 8
+-    /* SAR_BYTES register (4 bits) */
++    /* Moybyte P4: the last 8 bytes, as ESP-IDF master packs them, and CFG:
++     * XACC (40 bits), FFT_BIT_WIDTH | SAR_BYTES << 4, SAR | CFG << 6 (SAR has
++     * 6 bits, CFG 9) */
++    esp.st.u.xacc.ip \frame, 0
+     esp.movx.r.sar.bytes a1
+-    slli a1, a1, 4
+-    or   a2, a2, a1
+-    /* FFT_BIT_WIDTH register (4 bits) */
++    slli  a2, a1, 4
+     esp.movx.r.fft.bit.width a1
+-    or  a2, a2, a1
+-    sw  a2, (\frame)
++    or    a2, a2, a1
++    sb    a2, 5(\frame)
++    esp.movx.r.sar a1
++    esp.movx.r.cfg a2
++    slli  a2, a2, 6
++    or    a1, a1, a2
++    sh    a1, 6(\frame)
+ .endm
+ 
+ 
+@@ -303,6 +304,7 @@
+     esp.vld.128.ip  q0, \frame, 16
+     esp.vld.128.ip  q1, \frame, 16
+     esp.vld.128.ip  q2, \frame, 16
++    esp.vld.128.ip  q3, \frame, 16
+     esp.vld.128.ip  q4, \frame, 16
+     esp.vld.128.ip  q5, \frame, 16
+     esp.vld.128.ip  q6, \frame, 16
+@@ -314,24 +316,46 @@
+     esp.ld.qacc.h.h.128.ip \frame, 16
+     /* UA_STATE register (128 bits) */
+     esp.ld.ua.state.ip \frame, 16
+-    /* XACC register (40 bits) */
+-    esp.ld.xacc.ip \frame, 8
+-    /* The following registers are stored in the same word */
+-    lw  a2, (\frame)
+-    /* FFT_BIT_WIDTH register (4 bits) */
+-    andi a1, a2, 0xf
+-    esp.movx.w.sar a1
+-    /* SAR_BYTES register (4 bits) */
+-    srli a2, a2, 4
+-    andi a1, a2, 0xf
++    /* The last 8 bytes, as pie_save_regs packs them */
++    esp.ld.xacc.ip \frame, 0
++    lbu   a1, 5(\frame)
++    esp.movx.w.fft.bit.width a1
++    srli  a1, a1, 4
+     esp.movx.w.sar.bytes a1
+-    /* SAR register (6 bits) */
+-    srli a2, a2, 4
+-    andi a1, a2, 0x3f
++    lhu   a1, 6(\frame)
++    andi  a2, a1, 0x3f
++    esp.movx.w.sar a2
++    srli  a1, a1, 6
++    esp.movx.w.cfg a1
++.endm
++
++.macro pie_clear_regs
++    esp.zero.q q0
++    esp.zero.q q1
++    esp.zero.q q2
++    esp.zero.q q3
++    esp.zero.q q4
++    esp.zero.q q5
++    esp.zero.q q6
++    esp.zero.q q7
++    esp.zero.qacc
++    esp.zero.xacc
++    /* UA_STATE has no instruction that zeroes it: 16 zero bytes below sp */
++    addi  a0, sp, -32
++    andi  a0, a0, -16
++    sw    zero, 0(a0)
++    sw    zero, 4(a0)
++    sw    zero, 8(a0)
++    sw    zero, 12(a0)
++    esp.ld.ua.state.ip a0, 0
++    li    a1, 0
+     esp.movx.w.fft.bit.width a1
++    esp.movx.w.sar.bytes a1
++    esp.movx.w.sar a1
++    esp.movx.w.cfg a1
+ .endm
+ 
+-generate_coprocessor_routine pie, PIE_COPROC_IDX, pie_enable, pie_save_regs, pie_restore_regs
++generate_coprocessor_routine pie, PIE_COPROC_IDX, pie_enable, pie_save_regs, pie_restore_regs, pie_clear_regs
+ 
+ #endif /* SOC_CPU_HAS_PIE */
+ 

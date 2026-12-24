@@ -91,6 +91,14 @@ static size_t beyond(void) {
     return (size_t)atoi(s) * 1024u;
 }
 
+// Whether the console keeps the vector unit for this module's threads
+// (runtime/run/elf_run.py): the recompiler then makes the GTE's RTPS and RTPT
+// with it.
+int rv32rec_vectors(void) {
+    char s[2];
+    return moy_cfg("vectors", 7, s, sizeof s) == 1 && s[0] == '1';
+}
+
 // The recompiler's one code cache, 256-aligned for its cache-line work. It is
 // asked for at its full size first (build.py's PCSX_CODE_KB), which is given
 // where the console has that much beyond what the manifest states; else at its
@@ -188,8 +196,10 @@ static const char *option(const char *key) {
         {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
 #ifdef PS1_INLINE                       // a check build's, the emulator drawing
         {"pcsx_rearmed_gpu_thread_rendering", "disabled"},
+        {"pcsx_rearmed_spu_thread", "disabled"},
 #else
         {"pcsx_rearmed_gpu_thread_rendering", "enabled"},
+        {"pcsx_rearmed_spu_thread", "enabled"},
 #endif
     };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
@@ -342,7 +352,7 @@ static void *thread_run(void *arg) {
 }
 
 struct sthread *pcsxr_sthread_create(void (*run)(void *), enum pcsxr_thread_type type) {
-    struct sthread *t = type == PCSXRT_GPU ? malloc(sizeof *t) : NULL;
+    struct sthread *t = type == PCSXRT_GPU || type == PCSXRT_SPU ? malloc(sizeof *t) : NULL;
     if (t == NULL) {
         return NULL;
     }
@@ -351,7 +361,7 @@ struct sthread *pcsxr_sthread_create(void (*run)(void *), enum pcsxr_thread_type
         free(t);
         return NULL;
     }
-    g_threaded = 1;
+    g_threaded |= type == PCSXRT_GPU;
     return t;
 }
 

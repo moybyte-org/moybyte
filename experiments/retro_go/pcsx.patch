@@ -1,7 +1,8 @@
 pcsx-esp32 in a module (port/ps1.c). Its RV32 recompiler on an ESP32-P4
 before v3: the seven Zba and Zbb instructions it generates in base ones
-(RV32REC_NO_ZB), since that chip has neither, and a switch (RV32REC_NO_PIE)
-for its GTE routines without the vector unit, which U-mode does not have.
+(RV32REC_NO_ZB), since that chip has neither, and its vector instructions in
+that chip's encodings (RV32REC_PIE_V1), which its GTE routines are made with
+where the console keeps that unit for a module (rv32rec_vectors).
 Its publications held until the next entry of generated code, since a
 module's code there is writable or executable and each change between the
 two is a trap. A load still pending at a block's entry landed before the
@@ -315,7 +316,7 @@ index 5e821d1..9fcca76 100644
        WRPOS(agpu->pos_added, pos_added);
        if (rendered)
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
-index 7d900ed..7696408 100644
+index 7d900ed..2dd0466 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
 +++ b/components/pcsx/rv32rec/rv32rec.c
 @@ -62,6 +62,10 @@ struct ndrc_globals ndrc_g;
@@ -489,14 +490,25 @@ index 7d900ed..7696408 100644
  }
  
  #else
-@@ -4159,10 +4238,22 @@ static void env_setup(void)
+@@ -4128,6 +4207,10 @@ static u32 rec_slow_build(u32 ret, const u32 *frame)
+ 	return code_addr(out);
+ }
+ 
++#ifdef RV32REC_PIE_V1
++int rv32rec_vectors(void);
++#endif
++
+ static void env_setup(void)
+ {
+ 	rec.env.dirty = (uintptr_t)&rec_dirty;
+@@ -4159,10 +4242,22 @@ static void env_setup(void)
  	/* PIE functions clear the q4-q6 rows bit in this task only */
  	rv32rec_gte_task = RV32REC_GTE_SELF();
  	rec.env.gte_nclip = 1;
-+#ifdef RV32REC_NO_PIE
-+	/* RTPS and RTPT by their C handlers: a module in U-mode has no vector
-+	   unit (Moybyte). */
-+	rec.env.gte_rtps = 0;
++#ifdef RV32REC_PIE_V1
++	/* RTPS and RTPT by their C handlers where the console keeps no vector
++	   unit for a module (Moybyte). */
++	rec.env.gte_rtps = rv32rec_vectors();
 +#else
  	rec.env.gte_rtps = 1;
 +#endif
@@ -512,7 +524,7 @@ index 7d900ed..7696408 100644
  	rec.env.store_partial[0] = (uintptr_t)store_swl;
  	rec.env.store_partial[1] = (uintptr_t)store_swr;
  	rec.env.cop2_mem[0] = (uintptr_t)cop2_lwc2;
-@@ -4315,17 +4406,50 @@ static int resume_ok(const psxRegisters *regs)
+@@ -4315,17 +4410,50 @@ static int resume_ok(const psxRegisters *regs)
  	return 1;
  }
  
@@ -566,7 +578,7 @@ index 7d900ed..7696408 100644
  	body = block_at(regs);
  	if (!body || rec.failed || block_first(body))
  		return NULL;
-@@ -4335,8 +4459,16 @@ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
+@@ -4335,8 +4463,16 @@ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
  	ready->value = regs->dloadVal[sel];
  	ready->previous = regs->GPR.r[ready->reg];
  	regs->GPR.r[ready->reg] = ready->value;
@@ -586,7 +598,7 @@ index 7d900ed..7696408 100644
  	STAT(ready_entries, 1);
  	return body;
 diff --git a/components/pcsx/rv32rec/rv32rec_gen.c b/components/pcsx/rv32rec/rv32rec_gen.c
-index 78f71e4..201f1a0 100644
+index 78f71e4..464658f 100644
 --- a/components/pcsx/rv32rec/rv32rec_gen.c
 +++ b/components/pcsx/rv32rec/rv32rec_gen.c
 @@ -504,6 +504,20 @@ static noinline void emit_jump(struct gen *g, u32 w)
@@ -685,6 +697,30 @@ index 78f71e4..201f1a0 100644
  /* Moves sp by n bytes in generated code; state offsets follow. */
  static void sp_move(struct gen *g, int n)
  {
+@@ -8810,6 +8885,15 @@ enum {
+    Registers in x8-x15, x24-x31. */
+ #define PIE_RS(r)	(((r) >> 4 & 1) << 18 | ((r) & 7) << 15)
+ #define PIE_RD(r)	(((r) >> 4 & 1) << 10 | ((r) & 7) << 7)
++#ifdef RV32REC_PIE_V1
++/* the encodings of a chip before v3; its SRS takes no mode. imm 0 or 8. */
++#define PIE_ZERO_XACC	0x0000005bu
++#define PIE_VMULAS_XACC(qx, qy)	((u32)(qx) << 29 | (u32)(qy) << 26 | 0x02c3005fu)
++#define PIE_SRS_XACC(rd, rs)	(0x94f0005fu | PIE_RD(rd) | PIE_RS(rs))
++#define PIE_ZERO_Q(q)	(0x0040005bu | (u32)(q) << 7)
++#define PIE_MOVI16_Q(q, rs, sel)	(0x80e0005fu | (u32)(q) << 26 | PIE_RS(rs) | (u32)(sel) << 7)
++#define PIE_VLD_L64_IP(q, rs, imm)	(0x0400203bu | (u32)((imm) / 8) << 9 | (u32)(q) << 10 | PIE_RS(rs))
++#else
+ #define PIE_ZERO_XACC	0x0000001bu
+ #define PIE_VMULAS_XACC(qx, qy)	((u32)(qx) << 29 | (u32)(qy) << 26 | 0x02a3a01bu)
+ /* sat 1, rm 0 (FLOOR) */
+@@ -8818,6 +8902,7 @@ enum {
+ #define PIE_MOVI16_Q(q, rs, sel)	(0x00d0201bu | (u32)(q) << 26 | PIE_RS(rs) | (u32)(sel) << 7)
+ #define PIE_VLD_L64_IP(q, rs, imm)	(0x0360001fu | ((u32)((imm) / 8) >> 4 & 15) << 26 \
+ 	| ((u32)((imm) / 8) >> 3 & 1) << 23 | ((u32)((imm) / 8) & 7) << 7 | (u32)(q) << 10 | PIE_RS(rs))
++#endif
+ 
+ /* q4-q6 = rotation matrix rows from CP2C 0-4 (x10 scratch) */
+ static void pie_rows(struct gen *g)
 diff --git a/components/pcsx/unai/unai_poly_gt.S b/components/pcsx/unai/unai_poly_gt.S
 index a513cb3..ab09bbb 100644
 --- a/components/pcsx/unai/unai_poly_gt.S

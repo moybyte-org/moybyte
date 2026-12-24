@@ -43,9 +43,9 @@
 // handler as one of M-mode code on the thread's kernel stack (its FreeRTOS
 // stack), so a context switch never sees U-mode; an ecall is a table row,
 // checked against the process's memory by the row's own argument rule
-// (moy_os_check.c, generated from os_table.json) before it runs; an FPU
-// instruction reaches IDF's lazy enable; any other fault ends the process
-// with a fault record (moy_os.c).
+// (moy_os_check.c, generated from os_table.json) before it runs; an FPU or
+// vector instruction reaches IDF's lazy enable; any other fault ends the
+// process with a fault record (moy_os.c).
 
 #ifndef MOY_UMODE_H
 #define MOY_UMODE_H
@@ -63,7 +63,10 @@
 #define MOY_U_UP(n) (((uint32_t)(n) + MOY_U_ALIGN - 1u) & ~(MOY_U_ALIGN - 1u))
 #define MOY_U_DOWN(n) ((uint32_t)(n) & ~(MOY_U_ALIGN - 1u))
 
-// A fault's cause beyond the core's mcause codes (0..15).
+// A fault's cause beyond the standard's mcause codes (0..15): the P4's own for
+// an instruction of the vector unit's opcodes that it does not have, and the
+// kernel's.
+#define MOY_U_BAD_VEC 31u
 #define MOY_U_BAD_ROW 0x100u     // an ecall with no such row
 #define MOY_U_BAD_ARG 0x200u     // a row's pointer outside the process (| the row)
 
@@ -95,23 +98,45 @@ typedef struct {
     uint32_t fault;             // a call no thread owns: its fault's cause + 1
 } moy_u_space_t;
 
-// THE LAZY FPU. ESP-IDF turns the FPU off (mstatus.FS = Off) on every
-// interrupt and every context switch, and turns it back on in _panic_handler
-// when the next FPU instruction traps (vectors.S's coprocessor path, which
-// also takes fflags/frm/fcsr CSR accesses). An interrupt can land between that
-// enable and the instruction's retry, so the same instruction traps again with
-// the FPU off; only a trap taken with the FPU ON is an illegal instruction.
+// THE LAZY COPROCESSORS. ESP-IDF turns the FPU off (mstatus.FS = Off) and the
+// vector unit off (PIE, CSR 0x7F2) on every interrupt and every context switch,
+// and turns one back on in _panic_handler when its next instruction traps
+// (vectors.S's coprocessor path, which also takes fflags/frm/fcsr CSR
+// accesses): the last owner's registers go to its own kernel stack, this
+// task's come back, zeroed at its first use
+// (patches/p4_fpu_zeroed_at_first_use.patch, p4_pie_state_kept_whole.patch). An interrupt can land
+// between that enable and the instruction's retry, so the same instruction
+// traps again with its unit off; only a trap taken with the unit ON is an
+// illegal instruction.
+//
+// THE VECTOR UNIT. Each of its memory instructions goes through the PMP as a
+// scalar one does, at a window's edge and misaligned too (tests/glass,
+// elf_vectors, on a v1.3 P4). One that faults on a window not loaded yet is
+// run again whole, which 49 of the 175 do not survive: the multiply-accumulates
+// that also load or store (esp.v[cs]mulas.*.qacc|xacc.*.ld|st|ldbc.*) have
+// added to their accumulator before the trap and add again, and
+// esp.fft.ams.s16.st.incp stores another value. A module with one of those in
+// its text does not load (moy_elf_check.c, HALF_DONE). What a module writes at
+// run time and publishes is not looked at: one of them there gives a wrong
+// result, in the module's own memory alone, whenever the kernel loads a window
+// under it. A call on the VM's task (BIND) has no vector unit.
 #define MOY_U_MSTATUS_FS (3u << 13)
+#define MOY_U_CSR_PIE 0x7f2         // bits 1:0: off, initial, clean, dirty
+#define MOY_U_CSR_ILL 0x7f0         // EXT_ILL, why an instruction was illegal
+#define MOY_U_ILL_PIE 4u            // EXT_ILL: an instruction of the vector unit
 
 // Whether a U-mode illegal-instruction trap of `insn` (mtval), with `ill` the
-// EXT_ILL reason and `mstatus` read at the trap, goes to IDF's lazy enable:
-// an FPU instruction taken while the FPU was off. A module has the FPU alone
-// of the chip's coprocessors. The vector unit (PIE, EXT_ILL bit 2) IDF would
-// enable lazily for a task by the same path (rtos_save_pie_coproc), and this
-// rule does not send it there: no module is granted it (#467 has what a
-// grant takes). A hardware-loop instruction IDF aborts on.
-static inline int moy_u_fpu_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus) {
-    if ((mstatus & MOY_U_MSTATUS_FS) != 0u || (ill & 4u) || (insn & 0x7fu) == 0x2bu) {
+// EXT_ILL reason and `mstatus` and `pie` (CSR 0x7F2) read at the trap, goes to
+// IDF's lazy enable: an instruction of a unit that was off. A hardware-loop
+// instruction IDF aborts on.
+static inline int moy_u_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus, uint32_t pie) {
+    if ((insn & 0x7fu) == 0x2bu) {
+        return 0;
+    }
+    if (ill & MOY_U_ILL_PIE) {
+        return (pie & 3u) == 0u;
+    }
+    if ((mstatus & MOY_U_MSTATUS_FS) != 0u) {
         return 0;
     }
     if ((ill & 1u) || (insn & 0x5fu) == 0x07u || (insn & 0x6001u) == 0x6000u) {

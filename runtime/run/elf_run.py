@@ -494,6 +494,8 @@ class ElfRuntime:
         if cart.get("type") in ("command", "service"):
             raise RuntimeError("a native %s runs in the Terminal" % cart["type"])
         told = {k: cart[k] for k in ("opened_kib", "room_kib") if cart.get(k) is not None}
+        if getattr(self.engine, "VECTORS", 0):
+            told["vectors"] = 1         # a module may use the chip's vector unit
         if told:
             ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, **told)
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)
