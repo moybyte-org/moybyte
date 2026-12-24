@@ -27,6 +27,7 @@ _SIGS = (
                                      ctypes.c_char_p], ctypes.c_int),
     ("moy_screen_slot_lend", [ctypes.c_uint32, ctypes.c_int], None),
     ("moy_screen_slot_shown", [ctypes.c_uint32, ctypes.c_char_p], None),
+    ("moy_screen_slot_glass", [ctypes.c_uint32, ctypes.c_int], None),
     ("moy_screen_slot_await", [ctypes.c_uint32, ctypes.c_uint32], ctypes.c_int),
     ("moy_screen_slot_sized", [ctypes.c_uint32] + [ctypes.c_int] * 6, ctypes.c_int),
     ("moy_screen_slot_sized_frame", [ctypes.c_uint32, ctypes.POINTER(ctypes.c_int * 6)],
@@ -399,3 +400,47 @@ def test_a_sized_frame_reads_as_the_nearest_scale_a_module_made_itself():
         assert _screen(pid) == want
     finally:
         lib.moy_screen_slot_close(pid)
+
+
+class _Sized(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_int16) for n in ("x", "y", "w", "h", "sx", "sy")]
+
+
+# What Retro's modules name on a 320x240 screen, and a module of any size.
+GLASS = [(256, 224, 14, 8, 292, 224), (240, 160, 0, 13, 320, 213), (320, 224, 0, 8, 320, 224),
+         (256, 224, 0, 8, 320, 224), (368, 240, 0, 0, 320, 240), (250, 190, 3, 5, 301, 229)]
+
+
+@pytest.mark.parametrize("scale", [1, 2, 3])
+@pytest.mark.parametrize("g", GLASS)
+def test_the_slots_copy_lies_where_the_glass_has_the_picture(slot, g, scale):
+    """Under the pause card the picture is the slot's copy, `scale` times: each
+    edge of it within half a screen pixel of the glass's own (moy_sized_place),
+    and the same edge where that one is a whole pixel."""
+    slot.moy_sized_place.argtypes = [ctypes.POINTER(ctypes.c_int)] + [ctypes.c_int] * 3 + [
+        ctypes.POINTER(_Sized)]
+    slot.moy_sized_place.restype = ctypes.c_bool
+    p, pid = _Sized(), PID + 3
+    assert slot.moy_sized_place((ctypes.c_int * 6)(*g), 0, 0, scale, ctypes.byref(p))
+    assert slot.moy_screen_slot_open(pid, 320, 240, 2) == 0
+    try:
+        assert slot.moy_screen_slot_sized(pid, *g) == 0
+        for glass in (0, scale):            # the glass is bound over a frame of before
+            slot.moy_screen_slot_glass(pid, glass)
+            frame = b"\xff\xff" * (g[0] * g[1])
+            t, rc = _present_in_thread(slot, frame, len(frame), pid)
+            try:
+                assert moy_evq.screen_frame(pid, 0, 0, 0, 1000) & SHOWN
+            finally:
+                t.join(5)
+            assert rc == [0]
+        px = memoryview(bytes(moy_evq.screen_pixels(pid))).cast("H", (240, 320))
+        lit = [(x, y) for y in range(240) for x in range(320) if px[y, x]]
+    finally:
+        slot.moy_screen_slot_close(pid)
+    x0, y0 = lit[0]
+    x1, y1 = lit[-1][0] + 1, lit[-1][1] + 1
+    assert len(lit) == (x1 - x0) * (y1 - y0)
+    for at, want in ((x0, p.x), (y0, p.y), (x1, p.x + p.w), (y1, p.y + p.h)):
+        assert abs(2 * (at * scale - want)) <= scale
+        assert want % scale or at * scale == want

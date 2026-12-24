@@ -1951,9 +1951,13 @@ def test_open_wifi_opens_settings_at_its_wifi_page(capsys, tmp_path):
 
 
 class FakeKernel:
-    def __init__(self, tasks, bands=None):
+    def __init__(self, tasks, bands=None, pool=0):
         self._tasks = tasks
         self._bands = bands
+        self._pool = pool
+
+    def sram_pool(self):
+        return self._pool
 
     def tasks(self):
         return self._tasks
@@ -1994,6 +1998,17 @@ def test_the_sram_line_names_the_part_each_task_and_block_holds():
     line = sram_line(esp, k, FakeMoycore(0))
     assert line.startswith("SRAM total=300000 free=50000 largest=15000 low=13000 ")
     assert " tasks=wifi:radio:6500," in line and "IDLE0:system:1900" in line
+
+
+def test_the_dma_pool_inside_the_heap_is_counted_once():
+    """ESP-IDF's DMA pool is a block of the first heap and a heap of its own:
+    300,000 bytes with 32,768 of them the pool, 30,000 of it free, hold what
+    they hold, not 32,768 more."""
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000), (32768, 30000, 30000, 30000)]})
+    from runtime.boot.dev_channel import sram_parts
+    got = sram_parts(esp, FakeKernel([("mp_task", 16384, 16700, True)], pool=32768), None)
+    assert got["total"] == 300000 and got["free"] == 80000
+    assert got["unnamed"] == 300000 - 80000 - 16700
 
 
 def test_the_sram_line_names_the_kernel_allocators_blocks_by_their_site():

@@ -305,6 +305,12 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
         monkeypatch.setattr(type(rt), "memory", lambda self, free=free: (free - spare, 4000000))
         total, _block = rt.footprint(paged)
         assert (total - alone[0], paged["opened_kib"]) == ((2048 + kib) * 1024, kib)
+        assert paged["room_kib"] == max(0, free - total - 1024 * 1024) // 1024
+    # A run that states what it takes is told what there is beyond it.
+    monkeypatch.setattr(type(rt), "memory", lambda self: (alone[0] + 8 * 1024 * 1024 - spare, 4000000))
+    ws.open(dict(run))
+    assert p.ns["_moy_cfg"]["room_kib"] == 2048
+    p.lua.close()
 
 
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):

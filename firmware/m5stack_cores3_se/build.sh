@@ -85,6 +85,9 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# A socket's waits are named, and a name's lookup is off the watchdog
+# (tools/patch_socket_wait.py).
+moybyte_patch_socket_wait
 # The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
 # A saved copy's machine code runs in place from the code area (#320).
@@ -122,6 +125,9 @@ moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 # rev < v3 P4's high-SRAM data section. The S3's linker script has none.
+
+# DECLINED moybyte_patch_p4_fpu_first_use -- an ESP32-P4 FreeRTOS patch: the
+# P4's FPU between tasks. This board is no P4.
 
 # DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
 # P4's SDMMC host's DMA, which this chip's boards do not use.

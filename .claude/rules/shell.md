@@ -166,7 +166,8 @@ to whoever called it.
     sidecars.** Get Carts draws a cart the console holds through that same
     cache (`image.cart`, `uitree_pics.py`), never a fetch or a decode of its own.
   - **A FILE's DELETE moves it to `files/.Trash/`, restorable, and never confirms**; emptying
-    the Trash is Files' one verb that asks first (a `ui.dialog`). A CART has no
+    the Trash asks first (a `ui.dialog`), and so does a Delete of what can't go into it. On a page it is
+    the board's Trash (`web.md`), and what cannot go into it is asked about. A CART has no
     Trash: its delete removes the folder, so every route asks first in the
     same `ui.dialog`. WALL/GAME/wallpaper
     are **copy-on-use** — a kid's drawing is never mutated by being used

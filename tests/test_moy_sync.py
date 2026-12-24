@@ -720,6 +720,8 @@ def test_a_page_that_keeps_its_files_takes_what_no_batch_carries(tmp_path):
     (roms / "b.gb").unlink()
     w.sweep()
     assert w.take_kept() == ["Roms/c.gb"] and w.take_kept() == []
+    assert w.take() is None, "neither goes before what came with it is there"
+    w.landed("Roms/c.gb", True)
     assert w.take() == [{"p": "Roms/a.gb", "d": 1}, {"p": "Roms/b.gb", "d": 1}]
     w.ack(True)
     # Written over with other bytes, then with a text the wire does carry.
@@ -730,6 +732,35 @@ def test_a_page_that_keeps_its_files_takes_what_no_batch_carries(tmp_path):
     _bump_mtime(roms / "c.gb")
     w.sweep()
     assert w.take_kept() == [] and w.take() == [{"p": "Roms/c.gb", "t": "a note"}]
+
+
+def test_a_rename_the_browser_has_no_room_for_leaves_it_the_old_file(tmp_path):
+    """A ROM under BIG renamed goes by its bytes under the new name, which a
+    full storage refuses: the old one stays there, whatever it is renamed to
+    after, until one name of it has landed."""
+    root = _files_store(tmp_path)
+    (root / "Roms").mkdir()
+    (root / "Roms/a.gb").write_bytes(b"\xff\xfea")
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID, keeps=True)
+
+    def rename(a, b):
+        (root / "Roms" / a).rename(root / "Roms" / b)
+        w.sweep()
+        return w.take_kept()
+
+    assert rename("a.gb", "b.gb") == ["Roms/b.gb"]
+    assert rename("b.gb", "c.gb") == ["Roms/c.gb"]
+    w.landed("Roms/b.gb", True)             # written late, under the name between
+    w.sweep()
+    assert w.take() is None
+    w.landed("Roms/c.gb", False)
+    w.sweep()
+    # What stood under the name between goes; the first name's file does not.
+    assert w.take() in (None, [{"p": "Roms/b.gb", "d": 1}])
+    w.ack(True)
+    assert rename("c.gb", "d.gb") == ["Roms/d.gb"]
+    w.landed("Roms/d.gb", True)
+    assert "Roms/a.gb" not in [op["p"] for op in w.take() or ()]
 
 
 def test_a_big_file_is_named_and_never_read(tmp_path):
@@ -758,6 +789,10 @@ def test_a_big_file_is_named_and_never_read(tmp_path):
     w.sweep()
     assert w.take_kept() == ["Documents/tale.md"]
     assert not any(op.get("d") for op in w.take() or ())
+    # One the page has not said it wrote may be there all the same.
+    w.ack(True)
+    w.landed("Documents/tale.md", True)
+    assert w.take() == [{"p": "Documents/story.md", "d": 1}]
     assert not {"long.md", "story.md", "tale.md"} & set(read)
 
 

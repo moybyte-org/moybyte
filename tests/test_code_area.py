@@ -1597,3 +1597,44 @@ print("S2", sorted(moy_code.stats().items()))
     # it, and the held `one`: free counts them, the longest run does not
     assert got["S2"]["free"] == area - 2 * 4096
     assert got["S2"]["largest"] == area - 4 * 4096
+
+
+HANGS = """import helper
+while True:
+    try:
+        while True:
+            pass
+    except:
+        pass
+"""
+
+
+def test_a_start_the_watch_stops_hard_leaves_nothing_of_its_code_held(tmp_path):
+    """The VM abort runs no handler (native/moy_play/moy_play.h): what a
+    cart's start put on the path, imported, mounted or pinned goes with
+    `abandon`, from its source and from the area."""
+    cart = tmp_path / "c.moy"
+    (cart / "lib").mkdir(parents=True)
+    (cart / "lib" / "helper.mpy").write_bytes(_mpy(tmp_path, "x = 1\n").read_bytes())
+    (cart / "main.mpy").write_bytes(_mpy(tmp_path, HANGS).read_bytes())
+    out = _run(tmp_path, '''
+import moy_store, moy_play
+import code_area
+moy_store.kvol_load(None, 4000)
+moy_play.watch(300)
+path = %r
+src = {"id": "local.s", "path": path, "version": 1, "main": "main.py"}
+area = {"id": "moybyte.c", "path": path, "version": 1, "main": "main.mpy"}
+was = list(sys.path)
+for name, fn, args in (
+        ("source", code_area.run_source,
+         (src, lambda: exec(compile(%r, "<cart>", "exec"), {}), lambda f: f())),
+        ("area", code_area.run, (area, {}))):
+    try:
+        moy_play.guest(5, -1, fn, *args)
+    except moy_play.Stuck:
+        held = "helper" in sys.modules or list(sys.path) != was
+        code_area.abandon()
+        print(name, held, "helper" in sys.modules, list(sys.path) == was)
+''' % (str(cart), HANGS))
+    assert out[-2:] == ["source True False True", "area True False True"], out

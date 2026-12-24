@@ -176,7 +176,7 @@ notes are below, and every note is edited where it plays.
   is PICO-8's and TIC-80's: the song from the slot's row, a sound alone
   the sound, and again it stops (Pause while it plays). It is a button at
   the end of the Music editor's head row: the pane's head on the desk, the
-  chip row beside "row 5/12" on a handheld, as wide reading Pause as
+  Music tab's head before More on a handheld, as wide reading Pause as
   Hear. Space is its key on the desk, H on a handheld's keyboard and X on
   a pad. A clip's tools hold its own Hear, so the head shows none over a
   clip. The bar's Play stays the game. An edit, an undo or a redo while it
@@ -214,30 +214,13 @@ notes are below, and every note is edited where it plays.
   slot's row, with cells a finger can hit, and the volume and effect of the
   touched step are set from the step's row alone. The Vol and FX lanes,
   the focus rings and the hints are not drawn.
-- **The T-Deck (320×240).**
-  - The arrangement is one lane of slot chips beside its channel's number,
-    "row 5/12" says where the slot is in the song, and Hear ends the row.
-    A longer song pages its chips the way the desk pages its lanes.
-  - The step's row is the sound and its count, its note, its wave, its
-    volume and its effect, whose cell offers the eight by name. For a game
-    sound alone, the row ends with the rows where the song leaves it no
-    channel. The step menu (holding ↵, then Steps) reaches the rest on the
-    keys alone: insert, copy, paste and delete a run of steps, the effect,
-    the chord and every step's wave. The piano rows are the desk's alone:
-    the T-Deck's letters step its slots and lanes.
-  - The grid is one page: the slot's 8 steps over an octave.
-  - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab":
-    W and S step the lanes, and Q and E step the Editor's tabs as they do on
-    every other tab (`music_handheld-song` is on lane 2). Where the strip
-    runs short, Lane goes first; the tab keys keep its end.
-  - A note put with ↵ (a pad's A) sounds as it lands.
-  - The game the Editor starts behind it is not heard while the Editor
-    holds the screen, so opening the Editor plays nothing until Play or
-    Hear (`InputPolicy.heard`).
-  - A sound alone puts the sounds in a row of chips in place of the lane.
-  - On a loop, the step's row becomes the loop's row ("Loops from step 5",
-    with the value row's chevron). Its strip reads "← → Start, ↵ Loop off,
-    K Back".
+- **The T-Deck (320×240)** is `docs/design/tdeck_music_ux_2026-12.md`
+  (owner, 2026-12-23), which replaced the one lane of slot chips drawn
+  here (`music_handheld-*`). It keeps this design's step row, one page of
+  the grid over an octave, a note sounding as it lands (↵, a pad's A), the
+  loop's row ("Loops from step 5": ← → Start, ↵ Loop off, Back), and
+  nothing heard from the game behind the Editor until Play or Hear
+  (`InputPolicy.heard`).
 
 **Why this design, from the research:**
 - PICO-8, TIC-80 and LSDJ each split a song into screens: SFX or phrase,
@@ -729,7 +712,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 | `moy-dark_music_desk-touch` | under touch: the grid zoomed to the slot's row, no Vol and FX lanes |
 | `moy-dark_music_desk-sound` | Jump, a sound only the game plays, alone in neutral ink, warning that the song leaves it no channel at rows 4–7 |
 | `*_music_desk-loop` | Wind, a looping sound: the loop's bar from step 5 with its handle focused, then the looped steps again |
-| `*_music_handheld-song` | the T-Deck on lane 2: the lane's slot chips and "row 5/12", the step's row, one page of the grid, the lane's keys in the hints |
+| `*_music_handheld-song` | the T-Deck's 2026-12-01 layout, which `docs/design/tdeck_music_ux_2026-12.md` replaced on 2026-12-23: lane 2's slot chips and "row 5/12", the step's row, one page of the grid, the lane's keys in the hints |
 | `moy-dark_music_handheld-ask` | the once-only ask on the T-Deck |
 | `moy-dark_music_handheld-sound`, `moy-dark_music_handheld-loop` | a sound alone on the T-Deck, and its loop's row focused |
 | `*_junior_rules` | the blob's rules, the game with the keys, Play from level 1 |

@@ -3,7 +3,7 @@
 #   -- What the Player decides about a cart  player_fit; its diagnostics, player_diag
 #   Player.start          start or re-run a cart under make_api
 #   Player.frame_plan     what this loop frame is for the cart
-#   Player.tick           one frame of the running cart
+#   Player.tick           one frame of the running cart; the cart's part, _tick_cart
 #   Player.release_world  drop the dead run's world at exit
 #   Player.is_app         whether the run has the shell's bar; its parts: face, pace
 """The cart PLAYER -- the run-loop black box (Stage 2 of
@@ -65,6 +65,7 @@ import devices as _devices
 import moybyte as _moybyte
 from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
+_Stuck = _moy_play.Stuck         # what the runaway watch stops a Python run with
 import moy_mem as _mem
 import moy_input as _mi
 from lua_ext import uitree_chunks as _uitree_chunks, LUA_EVENTS
@@ -450,6 +451,7 @@ class Player(PlayerDiag):
         # cart's: Junior's hints while its Play holds the game full screen,
         # where Junior's own frame is not drawn (EditorApp.junior_play).
         self.watch = None
+        self._tick_fn = self._tick_cart     # bound once: a tick allocates none
         # Its two parts: the app-cart face and the pacing half with the
         # front hand-off. A frame calls no method through either: the six
         # a frame runs are bound here, once.
@@ -1289,6 +1291,7 @@ class Player(PlayerDiag):
             # before the cart runs are the console's.
             api = set(ns)
             self.netplay.world = lambda: _world_text(ns, api)
+        self._t_exec = -1
         try:
             t4 = _ticks_ms()
             if code is None and not mpy:
@@ -1299,58 +1302,19 @@ class Player(PlayerDiag):
                 # version -- a repeat PLAY re-execs the same code object (see above).
                 _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
             t_compile = t_compile_native + _ticks_diff(_ticks_ms(), t4)
-            t5 = _ticks_ms()
             _was = _cart_text(self._boundary)
             a0 = _allocated()
             self._hook = None
             try:
-                if mpy:
-                    try:
-                        self.code = _code_area.run(cart, ns)
-                    except ValueError as exc:
-                        # A copy the loader refuses as another VM's, before
-                        # any of it ran: main's source runs in its place.
-                        if _compiled(cart) or not _code_area.foreign(exc):
-                            raise
-                        print("Moybyte code: %s's copy is another console's: its source runs"
-                              % (cart.get("id") or cart.get("title")))
-                        _code_area.drop_copy(cart)
-                        code = compile(_carts.source_text(cart), "<cart>", "exec")
-                        self.code = _code_area.run_source(
-                            cart, lambda: exec(code, ns), ws.with_sd)
-                else:
-                    self.code = _code_area.run_source(
-                        cart, lambda: exec(code, ns), ws.with_sd)
-                t_exec = _ticks_diff(_ticks_ms(), t5)
-                t6 = _ticks_ms()
-                # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so
-                # the cart's own state is built against the size it will draw at
-                # rather than against a default it then has to correct.
-                if self._app_id is not None:
-                    self._app_layout = ns.get("_layout")
-                    if self._app_layout is not None:
-                        self._app_wh = self._layout_args()
-                        self._hook = "_layout"
-                        self._app_layout(*self._app_wh)
-                gt = self.game_ui
-                if gt is not None:
-                    gt.start(ns)
-                if ns.get("_init"):
-                    self._hook = "_init"
-                    if gt is not None:
-                        gt.run(ns["_init"])
-                    else:
-                        ns["_init"]()
-                self._hook = None
-                if self.ui is not None and _tree.wants(cart):
-                    self.tree = _tree.CartTree(self, ns)
+                t6 = _moy_play.guest(self.pid, -1, self._start_code, cart, ns, code, mpy)
             finally:
                 _cart_text(_was)
                 a1 = _allocated()
                 self.mem = (a1 - a0) & _ALLOC_WRAP if a0 is not None and a1 is not None \
                     else None
             t_init = _ticks_diff(_ticks_ms(), t6)
-        except Exception as exc:  # noqa: BLE001
+        except (Exception, _Stuck) as exc:  # noqa: BLE001
+            _code_area.abandon()
             # The device's native run loop starves USB, so a print() never reaches
             # serial -- stash the failure so tick() can paint an on-canvas panel.
             # Print only the _err_text-guarded string, never the raw `exc`: a cart
@@ -1365,7 +1329,7 @@ class Player(PlayerDiag):
             self.ns = ns
             self._start_diag = (t_reclaim, t_audio, t_api,
                                 locals().get("t_compile", t_compile_native),
-                                locals().get("t_exec", -1),
+                                self._t_exec,
                                 locals().get("t_init", -1),
                                 _ticks_diff(_ticks_ms(), t0),
                                 h0[0], h1[0], h0[1], h1[1])
@@ -1385,13 +1349,60 @@ class Player(PlayerDiag):
         # tick() pays one attribute read; it early-outs when the cart declared nothing.
         self._restore_bg = ns.get("_moy_restore_bg")
         h1 = _hs()
-        self._start_diag = (t_reclaim, t_audio, t_api, t_compile, t_exec, t_init,
+        self._start_diag = (t_reclaim, t_audio, t_api, t_compile, self._t_exec, t_init,
                             _ticks_diff(_ticks_ms(), t0),
                             h0[0], h1[0], h0[1], h1[1])
         self.pace.arm(cart)
         self._print_run_diag("RUNSTART")
         return True
 
+
+    def _start_code(self, cart, ns, code, mpy):
+        """A Python run's start, the runaway watch's one tick of it: its code
+        runs, its `_layout` and `_init`. When its `_layout` began (ms)."""
+        ws = self.ws
+        t5 = _ticks_ms()
+        if mpy:
+            try:
+                self.code = _code_area.run(cart, ns)
+            except ValueError as exc:
+                # A copy the loader refuses as another VM's, before
+                # any of it ran: main's source runs in its place.
+                if _compiled(cart) or not _code_area.foreign(exc):
+                    raise
+                print("Moybyte code: %s's copy is another console's: its source runs"
+                      % (cart.get("id") or cart.get("title")))
+                _code_area.drop_copy(cart)
+                code = compile(_carts.source_text(cart), "<cart>", "exec")
+                self.code = _code_area.run_source(
+                    cart, lambda: exec(code, ns), ws.with_sd)
+        else:
+            self.code = _code_area.run_source(
+                cart, lambda: exec(code, ns), ws.with_sd)
+        self._t_exec = _ticks_diff(_ticks_ms(), t5)
+        t6 = _ticks_ms()
+        # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so
+        # the cart's own state is built against the size it will draw at
+        # rather than against a default it then has to correct.
+        if self._app_id is not None:
+            self._app_layout = ns.get("_layout")
+            if self._app_layout is not None:
+                self._app_wh = self._layout_args()
+                self._hook = "_layout"
+                self._app_layout(*self._app_wh)
+        gt = self.game_ui
+        if gt is not None:
+            gt.start(ns)
+        if ns.get("_init"):
+            self._hook = "_init"
+            if gt is not None:
+                gt.run(ns["_init"])
+            else:
+                ns["_init"]()
+        self._hook = None
+        if self.ui is not None and _tree.wants(cart):
+            self.tree = _tree.CartTree(self, ns)
+        return t6
 
     def follow_buttons(self):
         """The run's button order for the input in use (`cart_api.cart_buttons`),
@@ -2335,137 +2346,150 @@ class Player(PlayerDiag):
             # The cart's code prints and measures in petme128, whatever the
             # theme names (docs/theme_and_shell_2026-11.md §3.7).
             _was = _cart_text(self._boundary)
-            if self.lua is None:
-                _moy_play.ticking(self.pid)     # the crash record names this run
             try:
-                # A RESPONSIVE app cart follows its surface (#181): a window
-                # resize, a font-scale change or a mode switch re-runs `_layout`
-                # BEFORE the frame that would draw against the new geometry.
-                # Costs a game exactly one `is not None`, and an app three
-                # compares -- there is no clock and no probe here.
-                if self._app_layout is not None and self._layout_moved():
-                    self._app_layout(*self._app_wh)
-                # A match's tick is decided before anything draws: a frame
-                # that did not simulate draws nothing (frame_plan).
-                np = self.netplay
-                stalled = False
-                if np is not None:
-                    dt, stalled, np = self._lockstep_step(ws, dt)
-                    if stalled:
-                        render = False
-                # Declared background (#63): restore the cart's named backdrop BEFORE
-                # its frame runs, so a naive cart draws only its actors. No-op (one
-                # early-out) when the cart never called background(). Skipped on a
-                # logic-only frame (nothing draws over it this frame).
-                #
-                # TIMED, and charged to RENDER, not chrome (#172, on-glass
-                # 2026-08-02): this restore IS the cart's drawing (it stands in
-                # for its first cls()), and letting it fall out of the bracket
-                # once put ~4.7ms of Brick Siege's frame under CHROME and sent
-                # #172 hunting the shell for a regression that was never there.
-                lua = getattr(self, "lua", None)
-                if (self._tool and lua is not None and not (self.deaf or self.detached)
-                        and not getattr(lua, "own_screen", False)):
-                    s = _RUN_STEPS              # into the run face's frame begun next
-                    _steps(ws.input, s, 0)
-                    _ui_draw._C.api_run_steps(s[0], s[1])
-                    inp = ws.input              # the pad's X and Y, which no cart reads: the page's roles'
-                    _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0)
-                                            | self._take_pad())     # (and the ones the system menu pressed)
-                if self.ui is not None and lua is None:
-                    self._ui_begin(ws, render)
-                elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE
-                        and not getattr(lua, "own_screen", False)):
-                    t = _ui_draw.paste_text()   # the console's Paste, into the run's next frame
-                    if t:
-                        _ui_draw.paste(_ui_draw.RUN_UI, t)
-                _tb = _ticks_us() if _perf else 0
-                gt = self.game_ui
-                held = gt is not None and gt.holds()     # a page pauses the game: its frame is held
-                rb = self._restore_bg
-                if render and rb is not None and not held:
-                    rb()
-                bg = _ticks_diff(_ticks_us(), _tb) if _perf else 0
-                # Multiplayer (#65): deliver any inbound net.* messages to the cart's
-                # on_net handler BEFORE its _update runs (incoming shared state applied
-                # first -- the lockstep-friendly order). Every frame, drawn or
-                # not. No-op when the cart has no net permission.
-                if self._net is not None:
-                    self._net.pump()
-                # The Editor's flag edits since the last frame, into the run's
-                # own table (E-02: the cart's fset stays the run's).
-                if self._flag_put is not None:
-                    self.run.project.flag_edits(self._flag_put)
-                # MICROSECONDS, not ms. These three brackets and the backdrop one
-                # above feed DRAWBRK's split, and `chrome` is what is left after
-                # subtracting them from the frame -- on a ms clock every one of
-                # them truncated toward zero and the residual collected the whole
-                # error. ws._pf_* are microsecond ints; _frame_perf_end divides
-                # once, at the EMA, so every public number stays in ms.
-                _ts = _ticks_us() if _perf else 0
-                if held:
-                    pass
-                elif np is not None:
-                    self._run_ticks(0 if stalled else 1, dt, render)
-                elif self.tick_ms:
-                    self._run_ticks(self.n_ticks, self._tick_dt, render)
-                else:
-                    self._run_ticks(1, self._loop_dt(dt), render)
-                _tm = _ticks_us()
-                if held:
-                    gt.held_frame(ws, self.run.canvas, dt, render)
-                elif render and self.draw:
-                    self._hook = "_draw"
-                    self.draw()
-                    self._hook = None
-                    if self.ui is not None and getattr(self, "lua", None) is None:
-                        self._ui_close()
-                    if gt is not None:
-                        gt.drawn(ws, self.run.canvas, dt)
-                _cart_text(_was)
-                _td = _ticks_us()
-                self.us_draw += _ticks_diff(_td, _tm)
-                if ws.audio_out is not None and not self.detached:
-                    ws.audio_out.tick(dt)  # pull the mix where no feeder task does (#16)
-                if _perf:
-                    upd = _ticks_diff(_tm, _ts)           # cart _update -> game LOGIC
-                    cart = _ticks_diff(_td, _tm) + bg     # cart _draw + backdrop -> RENDERING
-                    # A runtime that runs the WHOLE cart frame inside update()
-                    # (moycore: _update and _draw back to back in C) makes those
-                    # two clocks read `logic = everything, render = 0`. It can
-                    # still say where its own time went, in microseconds, so ask
-                    # -- otherwise every logic/render pair this project has
-                    # recorded since #67 becomes incomparable to the next one.
-                    _fs = self._lua_split
-                    if _fs is not None:
-                        _sp = _fs()
-                        if _sp is not None:
-                            # frame_split keeps its ms contract (the glue's);
-                            # this side is us, so convert rather than widening it.
-                            # The draw half is the last tick's; the rest of the
-                            # bracket is every logic tick this frame ran.
-                            _dr = int(_sp[1] * 1000.0)
-                            cart = _dr + bg
-                            upd = upd - _dr if upd > _dr else 0
-                    aud = _ticks_diff(_ticks_us(), _td)   # audio_out.tick (the pull)
-                    ws.pf_upd = upd
-                    ws.pf_cart = cart
-                    ws.pf_audio = aud
-                    ws.pf_bg = bg        # the backdrop's share of cart, for DRAWBRK
-                    self._maybe_diag_slow_logic(upd, cart, aud)
-                # CRASH GUARD heal (#160): a rendered frame that got here ran the
-                # cart's body, its _init, its _update and its _draw without
-                # raising. Outside the perf brackets above on purpose -- the
-                # HEALING frame pays one small settings write, and charging that
-                # to the cart's render slice would put a flash hitch in DRAWBRK
-                # under the cart's name.
-                if render and self._app_id is not None:
-                    self._app_drawn = True
-                    ws.app_guard.frame()
-            except Exception as exc:  # noqa: BLE001
+                if self.lua is None:
+                    render = _moy_play.guest(self.pid, self._rate(), self._tick_fn,
+                                             ws, dt, render, _perf, _was)
+                else:               # the kernel watches its own runs
+                    render = self._tick_cart(ws, dt, render, _perf, _was)
+            except (Exception, _Stuck) as exc:  # noqa: BLE001
                 _cart_text(_was)
                 self.capture_frame_error(ws, exc)
         self._tick_tail(ws, render)
+
+    def _rate(self):
+        """The runaway watch's rate for a tick of this run: 0 unpaced."""
+        return 1000 // self.tick_ms if self.tick_ms else 0
+
+    def _tick_cart(self, ws, dt, render, _perf, _was):
+        """The cart's part of one frame, whose raise is its crash; `_was` the
+        console's text face, back once the cart has drawn. Whether the frame
+        drew: a match's stalled one does not."""
+        # A RESPONSIVE app cart follows its surface (#181): a window
+        # resize, a font-scale change or a mode switch re-runs `_layout`
+        # BEFORE the frame that would draw against the new geometry.
+        # Costs a game exactly one `is not None`, and an app three
+        # compares -- there is no clock and no probe here.
+        if self._app_layout is not None and self._layout_moved():
+            self._app_layout(*self._app_wh)
+        # A match's tick is decided before anything draws: a frame
+        # that did not simulate draws nothing (frame_plan).
+        np = self.netplay
+        stalled = False
+        if np is not None:
+            dt, stalled, np = self._lockstep_step(ws, dt)
+            if stalled:
+                render = False
+        # Declared background (#63): restore the cart's named backdrop BEFORE
+        # its frame runs, so a naive cart draws only its actors. No-op (one
+        # early-out) when the cart never called background(). Skipped on a
+        # logic-only frame (nothing draws over it this frame).
+        #
+        # TIMED, and charged to RENDER, not chrome (#172, on-glass
+        # 2026-08-02): this restore IS the cart's drawing (it stands in
+        # for its first cls()), and letting it fall out of the bracket
+        # once put ~4.7ms of Brick Siege's frame under CHROME and sent
+        # #172 hunting the shell for a regression that was never there.
+        lua = getattr(self, "lua", None)
+        if (self._tool and lua is not None and not (self.deaf or self.detached)
+                and not getattr(lua, "own_screen", False)):
+            s = _RUN_STEPS              # into the run face's frame begun next
+            _steps(ws.input, s, 0)
+            _ui_draw._C.api_run_steps(s[0], s[1])
+            inp = ws.input              # the pad's X and Y, which no cart reads: the page's roles'
+            _ui_draw._C.api_run_pad((1 if inp.pressed("x") else 0) | (2 if inp.pressed("y") else 0)
+                                    | self._take_pad())     # (and the ones the system menu pressed)
+        if self.ui is not None and lua is None:
+            self._ui_begin(ws, render)
+        elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE
+                and not getattr(lua, "own_screen", False)):
+            t = _ui_draw.paste_text()   # the console's Paste, into the run's next frame
+            if t:
+                _ui_draw.paste(_ui_draw.RUN_UI, t)
+        _tb = _ticks_us() if _perf else 0
+        gt = self.game_ui
+        held = gt is not None and gt.holds()     # a page pauses the game: its frame is held
+        rb = self._restore_bg
+        if render and rb is not None and not held:
+            rb()
+        bg = _ticks_diff(_ticks_us(), _tb) if _perf else 0
+        # Multiplayer (#65): deliver any inbound net.* messages to the cart's
+        # on_net handler BEFORE its _update runs (incoming shared state applied
+        # first -- the lockstep-friendly order). Every frame, drawn or
+        # not. No-op when the cart has no net permission.
+        if self._net is not None:
+            self._net.pump()
+        # The Editor's flag edits since the last frame, into the run's
+        # own table (E-02: the cart's fset stays the run's).
+        if self._flag_put is not None:
+            self.run.project.flag_edits(self._flag_put)
+        # MICROSECONDS, not ms. These three brackets and the backdrop one
+        # above feed DRAWBRK's split, and `chrome` is what is left after
+        # subtracting them from the frame -- on a ms clock every one of
+        # them truncated toward zero and the residual collected the whole
+        # error. ws._pf_* are microsecond ints; _frame_perf_end divides
+        # once, at the EMA, so every public number stays in ms.
+        _ts = _ticks_us() if _perf else 0
+        if held:
+            pass
+        elif np is not None:
+            self._run_ticks(0 if stalled else 1, dt, render)
+        elif self.tick_ms:
+            self._run_ticks(self.n_ticks, self._tick_dt, render)
+        else:
+            self._run_ticks(1, self._loop_dt(dt), render)
+        _tm = _ticks_us()
+        if held:
+            gt.held_frame(ws, self.run.canvas, dt, render)
+        elif render and self.draw:
+            self._hook = "_draw"
+            self.draw()
+            self._hook = None
+            if self.ui is not None and getattr(self, "lua", None) is None:
+                self._ui_close()
+            if gt is not None:
+                gt.drawn(ws, self.run.canvas, dt)
+        _cart_text(_was)
+        _td = _ticks_us()
+        self.us_draw += _ticks_diff(_td, _tm)
+        if ws.audio_out is not None and not self.detached:
+            ws.audio_out.tick(dt)  # pull the mix where no feeder task does (#16)
+        if _perf:
+            upd = _ticks_diff(_tm, _ts)           # cart _update -> game LOGIC
+            cart = _ticks_diff(_td, _tm) + bg     # cart _draw + backdrop -> RENDERING
+            # A runtime that runs the WHOLE cart frame inside update()
+            # (moycore: _update and _draw back to back in C) makes those
+            # two clocks read `logic = everything, render = 0`. It can
+            # still say where its own time went, in microseconds, so ask
+            # -- otherwise every logic/render pair this project has
+            # recorded since #67 becomes incomparable to the next one.
+            _fs = self._lua_split
+            if _fs is not None:
+                _sp = _fs()
+                if _sp is not None:
+                    # frame_split keeps its ms contract (the glue's);
+                    # this side is us, so convert rather than widening it.
+                    # The draw half is the last tick's; the rest of the
+                    # bracket is every logic tick this frame ran.
+                    _dr = int(_sp[1] * 1000.0)
+                    cart = _dr + bg
+                    upd = upd - _dr if upd > _dr else 0
+            aud = _ticks_diff(_ticks_us(), _td)   # audio_out.tick (the pull)
+            ws.pf_upd = upd
+            ws.pf_cart = cart
+            ws.pf_audio = aud
+            ws.pf_bg = bg        # the backdrop's share of cart, for DRAWBRK
+            self._maybe_diag_slow_logic(upd, cart, aud)
+        # CRASH GUARD heal (#160): a rendered frame that got here ran the
+        # cart's body, its _init, its _update and its _draw without
+        # raising. Outside the perf brackets above on purpose -- the
+        # HEALING frame pays one small settings write, and charging that
+        # to the cart's render slice would put a flash hitch in DRAWBRK
+        # under the cart's name.
+        if render and self._app_id is not None:
+            self._app_drawn = True
+            ws.app_guard.frame()
+        return render
 
     def _tick_keys(self, ws):
         """The keyboard edge for the cart's key()/keyp(), or for the focused
@@ -2775,10 +2799,10 @@ class Player(PlayerDiag):
         t0 = _ticks_us()
         try:
             if fn is not None:
-                fn(*args)
+                _moy_play.guest(self.pid, 0, fn, *args)
             else:
                 ev.event(name, args)
-        except Exception as exc:  # noqa: BLE001 -- the cart's, as a frame's is
+        except (Exception, _Stuck) as exc:  # noqa: BLE001 -- the cart's, as a frame's is
             _cart_text(_was)
             self.capture_frame_error(ws, exc)
             return False

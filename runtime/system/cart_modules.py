@@ -41,7 +41,9 @@ loaded module among them. A third number is for one that holds the file it was
 opened with: the most of it, counted at the file's own size; a fourth, for
 one that plays with less of it in memory, the least. Its run is then asked
 the most the console can make room for, which it reads as
-`cfg("opened_kib")`. The Player holds the start to
+`cfg("opened_kib")`. What the console could give beyond all of that is
+`cfg("room_kib")`, for a module that plays better with more (the PlayStation's
+translated code). The Player holds the start to
 it before anything loads, as it holds a module's file and screen
 (runtime/run/elf_run.py's `footprint`), and refuses one there is no room for
 with the notice that names both amounts.

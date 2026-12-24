@@ -37,6 +37,7 @@ typedef struct {
     int16_t next[6];            // A SIZED FRAME: what the next present's frame is
     int16_t geo[6];             // ...and the frame lent or kept: fw, fh, x, y, w, h
     uint8_t clear;              // the slot's pixels outside a sized frame's rect are old
+    uint8_t glass;              // the glass's scale of the screen (moy_screen_slot_glass)
     volatile uint32_t room;     // moved where the frame is let go or the slot closed
     volatile uint32_t shown;    // moved where a present made it READY, or a hop was queued
     volatile uint32_t hops;     // the program's hops queued (moy_screen_slot_kick)
@@ -72,14 +73,50 @@ static const uint8_t *frame_of(const slot_t *s) {
     return sized(s) ? s->px : s->lent != NULL ? s->lent : s->kept != NULL ? s->kept : s->px;
 }
 
-// A SIZED FRAME copied in: `from`, g[0] x g[1] RGB565 words, by nearest into
-// the rectangle (g[2], g[3], g[4], g[5]) of the slot's pixels, the rest of
-// them black once.
-static void sized_in(slot_t *s, const uint8_t *from, const int16_t *g) {
+bool moy_sized_place(const int *g, int ox, int oy, int scale, moy_sized_t *p) {
+    int bw = g[4] * scale, bh = g[5] * scale;
+    int sx = bw * 16 / g[0], sy = bh * 16 / g[1];
+    int w = g[0] * sx / 16, h = g[1] * sy / 16;
+    if (sx < 1 || sy < 1 || w < 1 || h < 1) {
+        return false;
+    }
+    *p = (moy_sized_t){ (int16_t)(ox + g[2] * scale + (bw - w) / 2),
+                        (int16_t)(oy + g[3] * scale + (bh - h) / 2), (int16_t)w, (int16_t)h,
+                        (int16_t)sx, (int16_t)sy };
+    return true;
+}
+
+// A sized frame's words and its rectangle of the slot's pixels: the module's,
+// or on a glass that scales such a frame itself the pixels nearest its place
+// there, each edge by itself.
+static void sized_at(const int16_t *geo, int scale, int g[6]) {
+    for (int i = 0; i < 6; i++) {
+        g[i] = geo[i];
+    }
+    moy_sized_t p;
+    if (scale > 0 && moy_sized_place(g, 0, 0, scale, &p)) {
+        int x = (p.x + scale / 2) / scale, y = (p.y + scale / 2) / scale;
+        int x1 = (p.x + p.w + scale / 2) / scale, y1 = (p.y + p.h + scale / 2) / scale;
+        if (x1 > x && y1 > y) {
+            g[2] = x, g[3] = y, g[4] = x1 - x, g[5] = y1 - y;
+        }
+    }
+}
+
+// A SIZED FRAME copied in: `from`, geo[0] x geo[1] RGB565 words, by nearest
+// into its rectangle (sized_at) of the slot's pixels, the rest of them black
+// once.
+static void sized_in(slot_t *s, const uint8_t *from, const int16_t *geo) {
     uint16_t *px = (uint16_t *)(void *)s->px;
-    if (s->clear) {
+    int g[6];
+    MOY_SYNC_LOCK(&s_lock);
+    int scale = s->glass;
+    bool clear = s->clear != 0;
+    s->clear = 0;
+    MOY_SYNC_UNLOCK(&s_lock);
+    sized_at(geo, scale, g);
+    if (clear) {
         memset(px, 0, 2u * (size_t)s->w * (size_t)s->h);
-        s->clear = 0;
     }
     // Dot x is the frame's x * g[0] / g[4], reached by its steps: a division a
     // dot is most of the time a 256x224 frame takes.
@@ -340,6 +377,20 @@ const uint8_t *moy_screen_slot_sized_frame(uint32_t pid, int g[6]) {
     return s->lent != NULL ? s->lent : s->kept;
 }
 
+void moy_screen_slot_glass(uint32_t pid, int scale) {
+    slot_t *s = slot_of(pid);
+    uint8_t v = scale > 0 && scale < 256 ? (uint8_t)scale : 0u;
+    if (s == NULL) {
+        return;
+    }
+    MOY_SYNC_LOCK(&s_lock);
+    if (s->glass != v) {
+        s->glass = v;
+        s->clear = 1;
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
+}
+
 void moy_screen_slot_lend(uint32_t pid, int on) {
     slot_t *s = slot_of(pid);
     if (s == NULL) {
@@ -529,7 +580,8 @@ int moy_screen_slot_wire(uint32_t pid, uint16_t *dst, int stride, const uint16_t
         // The sized frame lent or kept, by nearest into its rectangle, as
         // the slot's copy of it would read (sized_in).
         const uint8_t *from = s->lent != NULL ? s->lent : s->kept;
-        const int16_t *g = s->geo;
+        int g[6];
+        sized_at(s->geo, s->glass, g);
         bool le = s->depth == MOY_SCREEN_SLOT_MIXED;
         for (int y = 0; y < h; y++) {
             uint16_t *d = dst + (size_t)y * (size_t)stride;
