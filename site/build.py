@@ -601,7 +601,7 @@ TARGETS = [
      "10.1&Prime; 1024&times;600 touch screen, the same desktop as the "
      "Waveshare."),
     ("Guition JC3248W535", "ESP32-S3",
-     "3.5&Prime; 480&times;320 touch screen."),
+     "3.5&Prime; 320&times;480 touch screen, held upright."),
     ("M5Stack CoreS3 SE", "ESP32-S3",
      "2&Prime; 320&times;240 touch screen with a gamepad, the T-Deck's "
      "console."),
@@ -1738,7 +1738,7 @@ body.noscroll{overflow:hidden}
       <p class="lead">Its software is cartridges &mdash; games, wallpapers and
         tools &mdash; and you can open, change and run any of them on the board
         itself, with no computer attached.</p>
-      <p class="sub">It runs on five off-the-shelf ESP32 boards, on a PC, and in
+      <p class="sub">It runs on eight off-the-shelf ESP32 boards, on a PC, and in
         the browser below.</p>
       <div class="btns">
         <button class="btn pri" id="go" type="button">Try it in the browser &#9656;</button>

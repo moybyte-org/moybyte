@@ -247,19 +247,17 @@ def blocks(carts):
     return _image(ws)
 
 
-def sounds(carts):
-    """The handheld's Sounds tab over Moy's Jump, on a song of five rows made
-    of the cart's own sounds (4 its chords, 5 its drums)."""
-    from runtime import audio
+def world(carts):
+    """Harpoon Pop on the handheld: its menu, a page drawn from the game's own
+    sheet, over the world it holds still."""
     ws = _handheld(carts)
-    _edit(ws, "Moy's Jump", "music")
-    ws.run.audio.bank.music[:] = [audio.MusicTrack(
-        [[4, -1], [4, 5], [4, 5, 0], [4, 5, 0, 3], [-1, 5, 1]], speed=2)]
-    mu = ws.music_ui
-    mu.musicedit = None                 # its editor made again over that song
-    mu.build()
-    mu.set_view("song")
-    _frames(ws, 10)
+    drv = host_app.ConsoleDriver(ws)
+    ws.home.select_cart(next(c for c in ws.home.runnable_items()
+                             if c.get("title") == "Harpoon Pop"))
+    ws.open()
+    _frames(ws, 60)
+    _keys(drv, "\r")
+    _frames(ws, 20)
     return _image(ws)
 
 
@@ -276,19 +274,19 @@ def _upright(carts):
 
 
 def upright(carts):
-    """The upright glass twice, at half its size: Star Catcher's Code tab, and
-    the game over the touch pad."""
+    """The upright glass twice, at half its size: Star Catcher's Sprites tab,
+    and the game over the touch pad."""
     from PIL import Image
     ws = _upright(carts)
-    _edit(ws, "Star Catcher", "code")
-    code = _image(ws)
+    _edit(ws, "Star Catcher", "paint")
+    sprites = _image(ws)
     ws = _upright(carts)
     ws.home.select_cart(next(c for c in ws.home.runnable_items()
                              if c.get("title") == "Star Catcher"))
     ws.open()
     _frames(ws, 60)
     out = Image.new("RGB", (320, 240), (0, 0, 0))
-    for x, glass in ((6, code), (164, _image(ws))):
+    for x, glass in ((6, sprites), (164, _image(ws))):
         out.paste(glass.resize((150, 225), Image.LANCZOS), (x, 7))
     return out
 
@@ -302,8 +300,8 @@ SHOTS = {
     "0.25/completion": completion,
     "0.25/services": services,
     "0.25/island": island_blueprint,
+    "0.26/world": world,
     "0.26/blocks": blocks,
-    "0.26/sounds": sounds,
     "0.26/upright": upright,
 }
 
