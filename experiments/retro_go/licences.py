@@ -57,7 +57,7 @@ PROJECTS = {
     ".gpsp/": ("gpSP", "GPL-any", "its COPYING"),
     ".gpsp/bios/": ("Normmatt", "GPL-2.0-or-later", "bios/source/"),
     ".gpsp/libretro/libretro-common/": ("libretro-common", "MIT", "its headers"),
-    "build/gba_bios.c": ("Normmatt", "GPL-2.0-or-later", "the bytes of .gpsp/bios/"),
+    "build/gba_bios.c": ("Normmatt", "GPL-2.0-or-later", "gba_bios.py builds it from .gpsp/bios/source/"),
     # Nearly every file states version 2 or later; those that state nothing
     # (types.h, config.h, ppu_common.h, ppu_common.inc, ppu_mtrender.h,
     # cart/dsp1-datarom-synth.h) are under the repository's COPYING.

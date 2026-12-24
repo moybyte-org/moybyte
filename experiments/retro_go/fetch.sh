@@ -86,6 +86,9 @@ patched .gpsp gpsp.patch
 if [ ! -d .gpsp ]; then
     git init -q .gpsp
     git -C .gpsp fetch -q --depth 1 https://github.com/midworld/gpsp.git "$GPSP_PIN"
+    # Its open BIOS as it comes is built already, by a compiler it does not
+    # name, and draws a logo: gba_bios.py builds the source without that.
+    (cd .gpsp && rm bios/open_gba_bios.bin bios/source/logo* bios/Makefile bios_data.S)
     git -C .gpsp checkout -q FETCH_HEAD
     git -C .gpsp apply ../gpsp.patch
     changed .gpsp gpsp.patch

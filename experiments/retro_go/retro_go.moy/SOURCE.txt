@@ -53,8 +53,8 @@ General Public License, version 3. It has no Retro-Go code in it.
     commit 3f112aec2417bc0bf9656f265b29e62516b42fac
   and in it:
     an open BIOS, by Normmatt and the VBA and VBA-M teams, GPL version 2 or
-      any later version, its source in that repository's bios/source; no
-      console's own BIOS is here;
+      any later version, built by gba_bios.py from that repository's
+      bios/source, less its logo; no console's own BIOS is here;
     libretro-common, by the RetroArch team, MIT.
 
 THE SUPER NINTENDO MODULE (snes.*) is a work based on Supafaust, under the GNU
