@@ -526,7 +526,7 @@ class MusicSection:
         return music_card.page
 
     def height(self, desk):
-        return music_card.H_DESK if desk else music_card.H
+        return music_card.H_DESK if desk else music_card.H_TAP if _D.tap_floor() else music_card.H
 
     def open(self):
         if self.nav is not None:

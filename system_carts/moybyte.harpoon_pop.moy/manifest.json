@@ -1,12 +1,16 @@
 {
   "format": "moy-1",
-  "version": 19,
+  "version": 22,
   "title": "Harpoon Pop",
   "id": "moybyte.harpoon_pop",
-  "fps": "free",
+  "fps": 60,
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
+  "extensions": [
+    "moybyte.uitree",
+    "moybyte.world"
+  ],
   "description": "Bubbles bounce around the arena. Fire a harpoon straight up: a hit bubble splits in two, the smallest pop.",
   "genre": "arcade",
   "moybyte": {
@@ -18,6 +22,9 @@
       "input",
       "multiplayer"
     ],
+    "world": {
+      "view": "side"
+    },
     "achievements": [
       {
         "id": "first_clear",

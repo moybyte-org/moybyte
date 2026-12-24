@@ -1,7 +1,7 @@
 {
  "surface": "editor_desk_row",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "43bbc4924",
+ "commit": "2ff60fc15",
  "script": [
   "cell:ws:art",
   "cell:ws:world",
@@ -23,7 +23,7 @@
  "frames": [
   [
    "(open)",
-   "cb3989bf1c73ee1765b3ceedb39c9c63f191802bad6d9bd01f6167cbb5c1b3fd"
+   "9d3227add574066c5d43d5ae254c033f9768e2c881ab3d16c0789ebb0f518e5e"
   ],
   [
    "cell:ws:art",
@@ -43,70 +43,70 @@
   ],
   [
    "cell:ws:code",
-   "1a2e2a56d784c38b8018f8ee1417999082ecd8cdb341d74c3454da6d710a42d9"
+   "78dd6db079243009cf62bcd1496278d20fe1da3fb4af1f452bead8cc96f0ba01"
   ],
   [
    "k:down",
-   "896df1d0713711d4cce7c8146737f86fe786f4106e7187fead8394079788521c"
+   "85ea4776f6b2ac163784292f66976013e97012e2a12db9d308e8b60026934389"
   ],
   [
    "t:x",
-   "9d03e4cc8e27f29df6f1af29acabfa6569aadd5f438de4c69180a2b99d899dd3"
+   "354412e39f984da711db09a3f55f77292466221f9d7c89407b7a204b8d88e82a"
   ],
   [
    "cell:undo",
-   "497a866eafc49de74d5825aaed005759caee2eb6951114e11d7a38f757fa2f11"
+   "85ea4776f6b2ac163784292f66976013e97012e2a12db9d308e8b60026934389"
   ],
   [
    "cell:redo",
-   "9d03e4cc8e27f29df6f1af29acabfa6569aadd5f438de4c69180a2b99d899dd3"
+   "354412e39f984da711db09a3f55f77292466221f9d7c89407b7a204b8d88e82a"
   ],
   [
    "cell:undo",
-   "497a866eafc49de74d5825aaed005759caee2eb6951114e11d7a38f757fa2f11"
+   "85ea4776f6b2ac163784292f66976013e97012e2a12db9d308e8b60026934389"
   ],
   [
    "cell:play",
-   "f67bbb6e2487581039d4fd9af96f88ca16d632fb7fdc3586feebfb3ba2276a37"
+   "ddc255af4623b24e50a568d409304057d5f10cb03540ca3554b9587c8402ea22"
   ],
   [
    "f:4",
-   "f67bbb6e2487581039d4fd9af96f88ca16d632fb7fdc3586feebfb3ba2276a37"
+   "ddc255af4623b24e50a568d409304057d5f10cb03540ca3554b9587c8402ea22"
   ],
   [
    "cell:restart",
-   "f67bbb6e2487581039d4fd9af96f88ca16d632fb7fdc3586feebfb3ba2276a37"
+   "ddc255af4623b24e50a568d409304057d5f10cb03540ca3554b9587c8402ea22"
   ],
   [
    "f:4",
-   "f67bbb6e2487581039d4fd9af96f88ca16d632fb7fdc3586feebfb3ba2276a37"
+   "ddc255af4623b24e50a568d409304057d5f10cb03540ca3554b9587c8402ea22"
   ],
   [
    "cell:stop",
-   "67bf9a4a7b01345979addd5f4f80eec87da6175ae045c603b5fa5b64ec18aa5b"
+   "57bb674025d193e7f318357f5c415320f7ee6cd7335d70daf181a77769f362ce"
   ],
   [
    "f:4",
-   "67bf9a4a7b01345979addd5f4f80eec87da6175ae045c603b5fa5b64ec18aa5b"
+   "57bb674025d193e7f318357f5c415320f7ee6cd7335d70daf181a77769f362ce"
   ]
  ],
  "states": [
-  "tab=code text=fced51d08b21 undo=False redo=False playing=False top=menu ws=code",
-  "tab=paint text=fced51d08b21 undo=False redo=False playing=False top=menu ws=art",
-  "tab=scene text=fced51d08b21 undo=False redo=False playing=False top=menu ws=world",
-  "tab=scene text=fced51d08b21 undo=False redo=False playing=False top=menu ws=sound",
-  "tab=cards text=fced51d08b21 undo=False redo=False playing=False top=menu ws=settings",
-  "tab=code text=fced51d08b21 undo=False redo=False playing=False top=menu ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=False playing=False top=menu ws=code",
-  "tab=code text=6fc2a8b27eca undo=True redo=False playing=False top=menu ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=False top=menu ws=code",
-  "tab=code text=6fc2a8b27eca undo=True redo=False playing=False top=menu ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=False top=menu ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=True top=desktop ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=True top=desktop ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=True top=desktop ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=True top=desktop ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=False top=menu ws=code",
-  "tab=code text=fced51d08b21 undo=False redo=True playing=False top=menu ws=code"
+  "tab=code text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=code",
+  "tab=paint text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=art",
+  "tab=scene text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=world",
+  "tab=scene text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=sound",
+  "tab=cards text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=settings",
+  "tab=code text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=False playing=False top=menu ws=code",
+  "tab=code text=cf4e0aeecc9f undo=True redo=False playing=False top=menu ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=False top=menu ws=code",
+  "tab=code text=cf4e0aeecc9f undo=True redo=False playing=False top=menu ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=False top=menu ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=True top=desktop ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=True top=desktop ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=True top=desktop ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=True top=desktop ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=False top=menu ws=code",
+  "tab=code text=7d777bd99a59 undo=False redo=True playing=False top=menu ws=code"
  ]
 }

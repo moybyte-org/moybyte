@@ -1002,6 +1002,10 @@
   },
   "pictures": {
    "level": 2
+  },
+  "skin": {
+   "level": 3,
+   "owner": "game"
   }
  },
  "queries": {
@@ -1095,6 +1099,21 @@
     "shown": {
      "type": "action|hook",
      "level": 2
+    },
+    "world": {
+     "type": "word:pause,run",
+     "level": 3,
+     "owner": "game"
+    },
+    "back": {
+     "type": "bool",
+     "level": 3,
+     "owner": "game"
+    },
+    "rect": {
+     "type": "list",
+     "level": 3,
+     "owner": "game"
     }
    },
    "heads": "Python: a page is a function opening `with ui.page(TITLE):`, pushed as `ui.push(FUNCTION)` (L2); Lua and C: a named page, `ui.page(NAME, BUILD, { title = ... })`, pushed by its name"
@@ -2388,6 +2407,29 @@
     "on": {
      "type": "action|hook",
      "level": 2
+    }
+   }
+  },
+  "items": {
+   "head": "model",
+   "level": 3,
+   "owner": "game",
+   "props": {
+    "cols": {
+     "type": "int",
+     "level": 3
+    },
+    "rows": {
+     "type": "int",
+     "level": 3
+    },
+    "move": {
+     "type": "action",
+     "level": 3
+    },
+    "focus": {
+     "type": "cond",
+     "level": 3
     }
    }
   }

@@ -280,12 +280,12 @@ class Zero:
         run = subprocess.run([sys.executable, str(ROOT / "tools" / "board.py"), self.name,
                               "reboot", "--port", self.port],
                              capture_output=True, text=True, timeout=240, cwd=str(ROOT))
-        self.b = P4Board(self.port, board_dir=str(self.dir))
-        self.resets += 1
-        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         up = [ln for ln in run.stdout.splitlines() if " is up on " in ln]
         assert run.returncode == 0 and up, "%s did not come back from its reset: %s" % (
             self.name, (run.stdout + run.stderr)[-800:])
+        self.b = P4Board(self.port, board_dir=str(self.dir))
+        self.resets += 1
+        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         assert (then or "ZERO serving") in up[-1], up[-1]
         m = SERVING.search(up[-1])
         if m:
@@ -877,6 +877,10 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
 
 BOOTED = "window.__moyState().then(function (s) { return s && s.stack ? " \
          "Math.round(performance.now()) : 0; })"
+# The page reloaded, and the page it leaves gone: that one still answers for as
+# long as the board takes to send the next, so a wait begun at once reads it.
+RELOAD = [{"js": "window.__leaving = 1, location.reload(), 1"},
+          {"waitFor": "!window.__leaving", "timeout": 30000}]
 
 
 @needs("headless")
@@ -893,7 +897,7 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
              {"js": "'LINK ' + JSON.stringify((document.getElementById('s') || {}).textContent"
                     " || null)"},
              {"waitFor": BOOTED, "timeout": 120000},
-             {"js": "location.reload(), 1"},
+             *RELOAD,
              {"waitFor": BOOTED, "timeout": 120000},
              {"js": "'BOOT ' + JSON.stringify({boot: window.moyBoot || null})"}]
     for name, base in (("ip", zero.url), ("local", zero.local)):
@@ -928,7 +932,7 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},
         {"key": "Enter"}, {"wait": 8000},
-        {"js": "location.reload(), 1"},
+        *RELOAD,
         {"waitFor": "document.getElementById('s').textContent == 'live'", "timeout": 120000},
         {"js": "pzAsk(), 1"}, {"wait": 1000},
         {"js": "(window.__moyCarts || []).join(',')"},
@@ -1157,7 +1161,7 @@ def _page_held(zero, tmp_path, name, query):
     the page holds it)."""
     zero.restart()
     steps = sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
-                             {"js": "location.reload(), 1"},
+                             *RELOAD,
                              {"waitFor": BOOTED, "timeout": 120000}, {"wait": 5000},
                              {"js": REQS % "HELD"}]
     with _fresh_browser(zero, tmp_path / name) as b:
@@ -1625,7 +1629,7 @@ def _fast_round(zero, out_dir):
     low = "ln => ln.indexOf('%s') >= 0" % FAST_TERM_LOW
     first = sign_in(zero) + [
         {"waitFor": BOOTED, "timeout": 120000},
-        {"js": "location.reload(), 1"},
+        *RELOAD,
         {"waitFor": BOOTED, "timeout": 120000},
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.term && "
                     "s.term.some(function (ln) { return (%s)(ln) || (%s)(ln); })); })"
@@ -2485,7 +2489,7 @@ FILES_SENT = [{"wait": 5000}, {"waitFor": "window.__moyState().then(function (s)
               {"wait": 3000}, {"shot": "after"}]
 
 
-def _walk(page, key, stop, most=30):
+def _walk(page, key, stop, most=120):
     """`key` pressed until the page's focus rests on `stop`: where a button
     lies differs with the board's desk and radios, its name does not."""
     seen = []
@@ -2501,10 +2505,13 @@ def _in_files(page, place, verb):
     """In the open Files: `place`'s first row, then `verb` (Delete's key, or
     the foot's button of that name)."""
     _walk(page, "Tab", place + "/open_place")
-    page.run([{"key": "Enter"}, {"wait": 1000}], quiet=True)
-    # On the place's first row at once, or on nothing: a walk from an empty
+    page.run([{"key": "Enter"}], quiet=True)
+    # On the place's first row by itself, or on nothing: a walk from an empty
     # place comes to another's rows, which are a person's.
-    _walk(page, "Tab", "r0/open", most=1)
+    out = page.run([{"waitFor": "%s.then(function (s) { return s == 'STOP \"r0/open\"'; })" % STOP,
+                     "timeout": 20000}, {"shot": "opened"}, {"js": STOP}], quiet=True)
+    assert _tagged(out, "STOP") == "r0/open", "no row of %s after 20 s: the focus is on %s" % (
+        place, _tagged(out, "STOP"))
     if verb == "Delete":
         page.run([{"shot": "before"}, {"key": verb}, {"wait": 1000}])
         return
@@ -3165,8 +3172,14 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
                 said = _svc_look(zero)[4]
             finally:
                 _mesh_unbenched(zero, found)
-            pytest.skip("Moy Mesh's service does not run on %s: %s; its log %s"
-                        % (zero.name, info, said))
+            why = ("Moy Mesh's service does not run on %s: %s; its log %s"
+                   % (zero.name, info, said))
+            # Without the Lua signing key the C3 has only its scripts' text,
+            # which its Python heap cannot read (_mesh_benched).
+            import lua_sign
+            if lua_sign.signing_key() is None:
+                pytest.skip(why)
+            pytest.fail(why)
     serving, _refused = zero.peek(SSH_STATE)
     if serving:
         _mesh_unbenched(zero, found)
@@ -3870,7 +3883,7 @@ def test_zy_a_session_soak_keeps_the_board_s_ram(zero, mirror, ssh, tmp_path):
     free0, big0 = _heap(zero, "before the soak")
     looks = [zero.look()]
     archive, folder, _c = _bench_cart(tmp_path, "soak", "Zero Bench Soak")
-    steps = sign_in(zero) + [{"js": "location.reload(), 1"}, {"wait": 3000}, LIVE_NOW] + \
+    steps = sign_in(zero) + [*RELOAD, {"wait": 3000}, LIVE_NOW] + \
         _import_steps("IMPORTED") + _get_carts_steps() + \
         [{"js": "location.search = '?handheld=1&dev=1', 1"}, {"wait": 3000}, LIVE_NOW]
     rounds, frees, log = [], [], []
@@ -4181,13 +4194,10 @@ def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_
                                % (SERVICES, ECHO))
             assert ids, "the services host does not list the Echo app"
             refused = _echo_room(zero, ids[0])
-            if refused:
-                _absent(zero, "lua", "the board refuses a service at its idle: %s" % refused)
-                print("%s: %s" % (zero.name, refused))
-            else:
-                got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
-                if got:
-                    over["lua"] = got
+            assert not refused, "%s refuses a service at its idle: %s" % (zero.name, refused)
+            got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
+            if got:
+                over["lua"] = got
         finally:
             with zero.repl(clean=False) as r:
                 if ssh_was is not False:
@@ -4825,6 +4835,8 @@ def _zmake(d, name, n):
     return _zsum(_zroot + '/' + d + '/' + name)
 def _zblock(kind):
     _zrm(_ztrash + '/' + kind)
+    if _zls(_ztrash) is None:
+        _zos.mkdir(_ztrash)             # an emptied Trash leaves no folder
     with open(_ztrash + '/' + kind, 'w') as f:
         f.write('')
 def _zfiles(place, name):
@@ -4835,7 +4847,7 @@ def _zfiles(place, name):
     a.select(name)
     return a.sel_name()
 def _zbox(key):
-    r = ws.app('files').engine.box(key)
+    r = ws.app('files').page_host().box(key)
     if r is None:
         return None
     w = getattr(ws.wm, 'windows', {}).get('files')
@@ -4940,11 +4952,11 @@ def test_the_page_and_the_console_share_one_trash(board, tmp_path):
         on("g['_zblock'](%r)" % kind)
         act(kind, "DEL")
         asked = "[ws.app('files').dialog, ws.app('files').engine.focus_key, ws.app('files').status]"
-        assert board.pyval(asked, strict=True)[:2] == ["final", "cancel"]
-        tap("cancel")
+        assert board.pyval(asked, strict=True)[:2] == ["final", "Cancel"]
+        tap("Cancel")
         assert board.pyval("ws.app('files').dialog") is None and where()[0] == crc, "Cancel"
         act(kind, "DEL")
-        tap("delete_it")
+        tap("Delete")
         assert where() == (None, None), "Delete"
         assert board.pyval(asked, strict=True)[::2] == [None, "Deleted"]
     finally:

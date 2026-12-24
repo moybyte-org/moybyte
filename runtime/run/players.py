@@ -335,7 +335,7 @@ import json
 
 import moy_play as _mp
 
-PROTO = 6
+PROTO = 7
 PROTO_OLD = 4           # the oldest whose beacon is listed, as needing an update
 PORT_PROTO = 3          # what a port frame says (moy_match.h, THE PORT WIRE)
 T_BEACON, T_JOIN, T_START, T_INPUT, T_MSG, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 5, 6, 7, 8
@@ -477,13 +477,15 @@ def _plain(v, depth, kinds=()):
     return None
 
 
-def world_text(ns, api=()):
+def world_text(ns, api=(), world=None):
     """A Python cart's world as text, for the desync check's world digest:
     every global that is data (names with a leading underscore are the
     console's), three containers deep, an object of a class the cart wrote
     counting as the container of its fields. `api` names what the console
     put in the namespace before the cart ran: its classes are not the cart's,
-    and nor are its objects and functions."""
+    and nor are its objects and functions. `world` is the run's 2D world
+    (world2d.WorldRun) or None: its `stage`'s fields are the cart's data, its
+    actors its own digest."""
     kinds = tuple(v for k, v in ns.items() if isinstance(v, type) and k not in api)
     out = []
     for k in sorted(ns):
@@ -492,6 +494,9 @@ def world_text(ns, api=()):
         t = _plain(ns[k], 3, kinds)
         if t is not None:
             out.append(k + "=" + t)
+    if world is not None:
+        out.append("stage=" + _plain(world.stage.__dict__, 3, kinds))
+        out.append(world.text())
     return "\n".join(out)
 
 
@@ -549,7 +554,7 @@ class LockstepSession:
                     "lowers", "peer_margin", "step_from", "tick_hz", "desync",
                     "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms",
                     "local_paused", "peer_paused", "lobby_id", "frame_seed",
-                    "held"):
+                    "held", "pressed", "choice"):
             # self._m, never self.__dict__: on a board __dict__ is a copy
             # of the instance's attributes, made at every read.
             return getattr(self._m, name)
@@ -620,10 +625,21 @@ class LockstepSession:
         m = self._m
         return bool(m.live and m.session == self.session and m.told(ticks, digest))
 
+    def tree(self, ticks, digest):
+        """The digest of the game's pages after `ticks` (`player_tree`,
+        moy_lockstep_tree)."""
+        self._m.tree(ticks, digest)
+
     def hold(self):
         """A tick this console's game has not taken its last by: a STALL,
         counted as a missing input's (moy_lockstep_hold)."""
         self._m.hold()
+
+    def choose(self, index):
+        """Row `index` of the game's own chosen on this console's pause card
+        (`menuitem`): the next frame sampled carries it, and both consoles'
+        games hear it as that frame starts (`choice`)."""
+        self._m.choose(index)
 
     def _apply(self, slot, mask):
         if slot is not None:

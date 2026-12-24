@@ -551,6 +551,105 @@ def test_the_device_guest_stops_a_native_loop_and_a_swallowed_stop(tmp_path):
     assert out.endswith("ALIVE\n"), out
 
 
+# A game with a world and pages, whose handler swallows the first stop: the
+# abort passes the `finally`s of the page engine and of the world's step.
+WORLD = """
+import sys
+sys.path.insert(0, %r)
+import moy_play, moy_world, player, player_tree, uitree
+moy_play.watch(300)
+now = uitree._NOW
+
+def hang(self):
+    while True:
+        try:
+            while True:
+                pass
+        except:
+            pass
+
+def start(self):
+    print("start", self.x)
+
+class Stage:
+    pass
+
+def tick(w, fns):
+    now.app, now.action, now.building = w, "tick", True
+    try:
+        moy_world.begin(w, 60)
+        moy_world.run(fns, None)
+    finally:
+        now.app, now.action, now.building = None, None, False
+
+pl = object.__new__(player.Player)
+pl.pid = 5
+for fn in (hang, start):
+    w = moy_world.open(40, 32, 0, True, None, 160, 120, Stage())
+    moy_world.kind("hero", w=8, h=14)
+    moy_world.level(None, 0, 0, bytes(512))
+    moy_world.on("hero", "start", None)
+    moy_world.spawn("hero", 5, 6)
+    try:
+        moy_play.guest(5, 60, tick, w, [fn])
+    except moy_play.Stuck as e:
+        print("left", now.app is w)
+        pl._crashed(e, "stuck")
+    print("now", now.app, now.action, now.building)
+"""
+
+
+def test_a_world_stopped_hard_leaves_the_next_game_its_own(tmp_path):
+    import subprocess
+    import unix_mp
+    exe = unix_mp.require_unix_mp("moy_world", why="the runaway watch over the VM", board_model=True)
+    (tmp_path / "world.py").write_text(WORLD % unix_mp.runtime_tree())
+    r = subprocess.run([exe, "-X", "heapsize=16m", "world.py"], cwd=str(tmp_path),
+                       capture_output=True, text=True, timeout=60)
+    said = [ln for ln in r.stdout.splitlines() if ln.split(" ")[0] in ("left", "now", "start")]
+    assert said == ["left True", "now None None False", "start 5", "now None None False"], \
+        r.stdout + r.stderr
+
+
+def test_a_world_s_stuck_handler_is_ended_on_its_line(tmp_path, watch):
+    from test_world2d import world_ws
+    ws, drv = world_ws(tmp_path, """world.kind("hero", w=8, h=8)
+def _init():
+    spawn("hero", 20, 20)
+    world.every(stage, 0.1, "hang")
+@on(stage, "timer", "hang")
+def hang(self):
+    while True:
+        btn(0)
+""")
+    p = ws.run.player
+    assert p.cart_error is None, p.cart_error
+    for _ in range(8):
+        drv.frame(1 / 30)
+    assert "stuck: " in (p.cart_error or "") and p.crash_line in (7, 8), (p.cart_error, p.crash_line)
+
+
+def test_a_world_game_held_past_its_budget_plays_on(tmp_path, watch):
+    """Under a page of its own and under the pause card."""
+    from ws_helpers import make_drv, open_cart
+    ws = build_ws(tmp_path)
+    open_cart(ws, "Harpoon Pop")
+    drv = make_drv(ws)
+    p = ws.run.player
+    for _ in range(4):
+        drv.frame(1 / 30)
+    drv.press("a")
+    end = time.monotonic() + 2.5 * BUDGET_MS / 1000.0
+    while time.monotonic() < end:
+        drv.frame(1 / 30)
+        time.sleep(0.01)
+    assert p.cart_error is None and p.world is not None and p.game_ui.holds()
+    p.pace.pause()
+    time.sleep(1.5 * BUDGET_MS / 1000.0)
+    drv.frame(1 / 30)
+    assert p.paused_at and p.cart_error is None
+
+
 def test_the_card_of_a_cart_stuck_on_the_network_names_moybyte_http(tmp_path):
     from runtime import moy_play
     ws = _py_ws(tmp_path, "Net Py", "def _update(dt):\n    pass\n")

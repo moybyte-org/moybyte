@@ -292,6 +292,11 @@ def open_calc(ws):
     ws.open(cart)
 
 
+def things(ws, tag):
+    """The actors of kind `tag` in the running cart's event world."""
+    return list(ws.run.player.world.each(tag))
+
+
 def open_cart(ws, title, plan="solo"):
     """Open a seeded cart by TITLE. Games, the kid's carts and apps live in
     the home's tabs; a WALLPAPER leaves them (spec shell_ux_v1.md) but stays

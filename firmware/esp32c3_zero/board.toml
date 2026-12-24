@@ -149,15 +149,17 @@ with the reason and runs in the page."""
 # Mesh and the SSH server together do not.
 floor_kib = 40
 # ram_kib: every service's Lua state summed (THE BUDGET), and a start's
-# need where its app names none (zero_svc.need): what is left of the idle
-# heap past the floor, a service's COST and the first start's FIRST, less
-# the idle heap's spread between boots, which leaves little over (the
-# figures on #320): a block the idle board newly keeps refuses every
-# service's start at the idle desk, and the Zero's memory cycle then reads
-# its Lua runtime absent. Moy Mesh's state, its scripts' images held in flash (#320,
+# need where its app names none (zero_svc.need). A start is charged its whole
+# room, with the service's COST and the first start's FIRST, against the idle
+# heap less the floor, so it is sized to what the services hold with room for
+# them to grow, never to all that is left: a block the idle board newly keeps
+# then has the difference to land in before every start is refused (the
+# figures on #320). Moy Mesh's state, its scripts' images held in flash (#320,
 # native/moy_store/code_area.md section 5) and its collector paced at once
-# (THE PACE), stays well under it.
-ram_kib = 36
+# (THE PACE), stays under it with a fifth of it over
+# (tests/test_code_area.py), and the Zero suite fails where the idle board
+# refuses a service.
+ram_kib = 32
 
 [store]
 # The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
@@ -343,6 +345,10 @@ why = "Nothing draws here (the XIAO's reason)."
 [[native.shared.deny]]
 module = "moy_uitree"
 why = "Nothing draws here (the XIAO's reason)."
+
+[[native.shared.deny]]
+module = "moy_world"
+why = "It runs no carts (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_gfx"

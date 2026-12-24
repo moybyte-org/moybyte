@@ -67,6 +67,7 @@ def cart_chunks(ns, src):
 UITREE_EXT = "moybyte.uitree"
 UITREE_FILE = "uitree.lua"
 UITREE_BACK = "uitree_engine.lua"
+UITREE_GAME = "uitree_game.lua"
 _uitree_src = {}
 
 
@@ -89,12 +90,14 @@ def uitree_source(name=UITREE_FILE):
 
 
 def uitree_chunks(cart, pre):
-    """`pre` (the cart's scripts before main, as (name, text)) with the layer
-    and its back end (UITREE_BACK) first when the cart declares UITREE_EXT;
-    `pre` itself otherwise."""
+    """`pre` (the cart's scripts before main, as (name, text)) with the layer,
+    a game's part of it (UITREE_GAME) where the cart is one, and its back end
+    (UITREE_BACK) first when the cart declares UITREE_EXT; `pre` itself
+    otherwise."""
     if UITREE_EXT not in (cart.get("extensions") or ()):
         return pre
-    return [(UITREE_FILE, uitree_source()), (UITREE_BACK, uitree_source(UITREE_BACK))] + list(pre or ())
+    files = (UITREE_FILE, UITREE_GAME, UITREE_BACK) if cart.get("type") != "app" else (UITREE_FILE, UITREE_BACK)
+    return [(f, uitree_source(f)) for f in files] + list(pre or ())
 
 
 _LAYOUT_DEFS = ("function _layout(", "_layout = function", "_layout=function")
@@ -472,6 +475,7 @@ LIBMOY_VERBS = frozenset((
     "touch", "key", "keyp", "textmode",
     # core since the layers promotion
     "view", "background",
+    "menuitem",                            # SPEC.md 9: its rows are the state's
     # 9.1, the cart's files (native/moycore/moycore_files.h)
     "read", "write", "erase", "list",
 ))
@@ -488,7 +492,9 @@ LIBMOY_VERBS = frozenset((
 # The placement verbs (#214) are the prelude's Lua over the run's C
 # (moycore_scene.h): scene()/load_scene()/actors() answer a LIST of row
 # tables, and draw_scene draws them. A trampoline registered over any of them
-# would replace the prelude's.
+# would replace the prelude's. In a cart that requires `moybyte.world` the
+# event world's C verbs replace some of them after the prelude
+# (moycore_world.h).
 #
 # libmoy installs make_layer/draw_layer as CORE since moy-spec b9dbba1
 # (2026-08-19): they stopped being SPEC.md 10 extensions because a verb that
@@ -506,7 +512,7 @@ NOT_REGISTRABLE = frozenset((
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
-    "moy_menu",
+    "moy_menu",                            # ...its tick calls it (moycore_lua_menu)
     "list_files",                          # Python's name for libmoy's `list`
 ))
 
@@ -984,7 +990,7 @@ def run_prelude(exec_chunk):
 
 # Moybyte's extensions a compiled cart imports from (native/moycore/
 # moycore_wasm_ext.h), bit i the i-th; moycore_run.h's MOYCORE_EXT_NAMES.
-WASM_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs")
+WASM_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs", "moybyte.world")
 
 
 def wasm_exts(cart):
@@ -1009,7 +1015,7 @@ def put_wasm_media(ns, exts, image_put, scene_put):
             blob = imgs[name]
             if isinstance(blob, (str, bytes, tuple)):
                 image_put(name, blob)
-    if exts & 1:
+    if exts & 9:                        # the event world's world_load_scene reads them too
         put_scenes(ns, scene_put)
 
 
@@ -1103,7 +1109,7 @@ class _RunEvents:
 
 
 # The window events a Lua app hears in its own state (Player.window_event).
-LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open", "moy_menu")
+LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open")
 
 
 def _moybyte_call(verb, text):

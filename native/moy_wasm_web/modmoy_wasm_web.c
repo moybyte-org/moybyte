@@ -134,6 +134,20 @@ EM_JS(int, web_hook, (int hook, float dt, char *err, int errlen), {
     return 1;
 });
 
+EM_JS(int, web_event, (int32_t id, int32_t self, int32_t other, char *err, int errlen), {
+    var why = Module.moyEngine.event(id, self, other);
+    if (why === null) return 0;
+    stringToUTF8(why, err, errlen);
+    return 1;
+});
+
+// A compiled cart's `world_event` (native/moycore/moycore_world_wasm.h).
+int moy_wasm_session_event(int32_t id, int32_t self, int32_t other, char *err, size_t errlen);
+int moy_wasm_session_event(int32_t id, int32_t self, int32_t other, char *err, size_t errlen)
+{
+    return web_event(id, self, other, err, (int)errlen);
+}
+
 // A compiled app's canvas draw (native/moy_uitree/moy_uitree_wasm.c): its
 // exported `_uitree_draw(node, x, y, w, h)`, called inside the frame the
 // module's own uitree_frame runs. 1 drawn, 0 the module exports none, -1 it

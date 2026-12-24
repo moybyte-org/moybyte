@@ -79,8 +79,8 @@ def test_harpoon_pop_alone_fields_one_hunter(tmp_path):
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 4)
     assert ws.cart_error is None
-    assert len(ws.ns["hunters"]) == 1
-    hu = ws.ns["hunters"][0]
+    assert len(ws.ns["stage"].hunters) == 1
+    hu = ws.ns["stage"].hunters[0]
     assert hu.player == 0
     # Alone, you start in the middle -- exactly where you always did.
     assert abs(hu.x - (320 / 2 - ws.ns["PW"] / 2)) < 0.01
@@ -148,7 +148,7 @@ def test_harpoon_pop_fields_a_second_hunter_who_starts_apart(tmp_path):
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 4)
     assert ws.cart_error is None
-    hunters = ws.ns["hunters"]
+    hunters = ws.ns["stage"].hunters
     assert len(hunters) == 2
     assert hunters[0].x < hunters[1].x, "one third in from each wall"
     assert ws.ns["BODY"][0] != ws.ns["BODY"][1], "and told apart by colour"
@@ -159,7 +159,7 @@ def test_each_harpoon_pop_hunter_answers_only_its_own_pad(tmp_path):
     slot = _join(ws)
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 2)
-    hunters = ws.ns["hunters"]
+    hunters = ws.ns["stage"].hunters
     a0, b0 = hunters[0].x, hunters[1].x
 
     _hold(slot, "left")
@@ -178,12 +178,13 @@ def test_each_harpoon_pop_hunter_has_their_own_rope(tmp_path):
     _join(ws)
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 2)
-    hunters = ws.ns["hunters"]
+    hunters = ws.ns["stage"].hunters
     ws.ns["shoot"](hunters[0])
-    assert hunters[0].shooting
-    assert not hunters[1].shooting, "one kid firing must not spend the other's shot"
+    shooting = ws.ns["shooting"]
+    assert shooting(hunters[0])
+    assert not shooting(hunters[1]), "one kid firing must not spend the other's shot"
     ws.ns["shoot"](hunters[1])
-    assert hunters[1].shooting
+    assert shooting(hunters[1])
 
 
 def test_harpoon_pop_is_co_op_and_ends_only_when_everybody_is_out(tmp_path):
@@ -191,17 +192,17 @@ def test_harpoon_pop_is_co_op_and_ends_only_when_everybody_is_out(tmp_path):
     _join(ws)
     _open_cart(ws, "Harpoon Pop")
     _run(ws, 2)
-    hunters = ws.ns["hunters"]
+    hunters = ws.ns["stage"].hunters
 
     hunters[0].lives = 1
     ws.ns["hurt"](hunters[0])
     assert hunters[0].lives == 0
-    assert ws.ns["mode"] == "play", "one player down is not game over"
+    assert ws.ns["stage"].mode == "play", "one player down is not game over"
 
     hunters[1].lives = 1
     ws.ns["hurt"](hunters[1])
     _run(ws, 1)
-    assert ws.ns["mode"] == "over", "both down IS"
+    assert ws.ns["stage"].mode == "over", "both down IS"
 
 
 def test_the_carts_run_a_two_player_frame_without_error(tmp_path):
@@ -270,22 +271,26 @@ def test_the_world_check_reads_the_fields_of_a_carts_own_objects(tmp_path):
 
 
 def _match_state(ws):
-    ns = ws.ns
-    return ns["mode"], ns["score"], ns["level"], [(h.x, h.lives) for h in ns["hunters"]]
+    import moy_world
+    moy_world.use(ws.run.player.world.w)        # this console's, of the two in the process
+    st = ws.ns["stage"]
+    return (st.mode, st.score, st.level, [(h.x, h.lives) for h in st.hunters],
+            [(b.x, b.y) for b in ws.ns["world"].each("bubble")])
 
 
 def test_harpoon_pop_starts_again_on_both_consoles(tmp_path, monkeypatch):
     """After a game over either kid's button starts the next game on both
-    consoles of a match, in the same tick."""
+    consoles of a match, in the same tick, and the two are one game throughout."""
     import test_espnow_link as link
     seen, over = ({}, {}), []
 
     def watch(_k, wss):
         for i, ws in enumerate(wss):
             np = ws.run.player.netplay
-            if np is not None and ws.ns is not None and "hunters" in ws.ns:
+            if np is not None and ws.ns is not None and hasattr(ws.ns.get("stage"), "hunters"):
+                assert not ws.run.player.game_ui.pausing(), "no menu stands before a match"
                 seen[i].setdefault(np.frame, _match_state(ws))
-    link._two_consoles(tmp_path, monkeypatch, "Harpoon Pop", 0.2, 1500, tamper=watch, step=22)
+    link._two_consoles(tmp_path, monkeypatch, "Harpoon Pop", 0.2, 2500, tamper=watch, step=22)
     both = sorted(set(seen[0]) & set(seen[1]))
     over = [f for f in both if seen[0][f][0] == "over"]
     assert over and seen[0][both[-1]][0] != "over", "the premise: a game ended, and another began"

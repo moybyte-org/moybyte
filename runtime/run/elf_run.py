@@ -99,7 +99,7 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
         9: "killed", 11: "a memory fault", 31: "a call the console lacks"}
 
 from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
-from moy_input import pointer_state
+from moy_input import pointer_state, P_LIVE, P_HELD, P_CLICK
 from moy_store_base import run_writable
 from players import start_players
 import moy_play as _moy_play
@@ -336,9 +336,10 @@ def fill_words(ws, words, ptr, ring, lay=None, quiet=False):
     """An app's input words for this frame (IN_*), into the array('i')
     `words`; `ptr` a four-item list pointer_state fills, `ring` the keys
     typed and not yet sent (key_ring): this frame's joins it, and the
-    oldest is the word; `lay` the (w, h, fs) its `_layout` was last told
-    (the Player's), None for none. `quiet` (a run held aside) reads no
-    pointer, key or step."""
+    oldest is the word; a press no message has carried keeps its edge, and
+    once it lifts its place (moy_input.h's moy_input_cart_pointer); `lay`
+    the (w, h, fs) its `_layout` was last told (the Player's), None for none.
+    `quiet` (a run held aside) reads no pointer, key or step."""
     inp = ws.input
     try:
         if quiet:
@@ -347,9 +348,14 @@ def fill_words(ws, words, ptr, ring, lay=None, quiet=False):
             pointer_state(inp, ptr)
     except Exception:  # noqa: BLE001 -- no pointer this frame, not a dead app
         ptr[2] = 0
-    words[IN_X] = int(ptr[0])
-    words[IN_Y] = int(ptr[1])
-    words[IN_PTR] = int(ptr[2])
+    f = int(ptr[2])
+    owed = 0 if quiet else words[IN_PTR] & P_CLICK
+    if owed and not f & P_HELD:
+        words[IN_PTR] = P_LIVE | P_CLICK
+    else:
+        words[IN_X] = int(ptr[0])
+        words[IN_Y] = int(ptr[1])
+        words[IN_PTR] = f | owed
     key = 0 if quiet else int(getattr(inp, "last_key", 0) or 0)
     if key and ring[1] < KEYS_HELD:
         ring[2 + (ring[0] + ring[1]) % KEYS_HELD] = key
@@ -390,7 +396,8 @@ def add_steps(inp, words):
 
 
 def sent(words):
-    """A posted frame message carried the steps."""
+    """A posted frame message carried the press and the steps."""
+    words[IN_PTR] &= ~P_CLICK
     words[IN_REP] = words[IN_KEYREP] = 0
 
 

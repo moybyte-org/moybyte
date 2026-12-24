@@ -38,7 +38,7 @@ MODULES = ("block_editor_ui", "block_pictures", "cards_layer", "clip_record", "c
            "editor_music", "editor_scene", "editor_sound", "editor_ui", "editors_base",
            "editors_block", "editors_music", "editors_scene", "map_editor_ui",
            "handbook_book", "music_editor_ui", "music_view", "note_grid", "paint_layer", "scene_editor_ui",
-           "history_router", "uitree_editor", "uitree_pics", "view_host")
+           "history_router", "uitree_editor", "uitree_pics", "view_host", "world2d")
 
 DRIVER = r'''
 def visits(loop):

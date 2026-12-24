@@ -655,7 +655,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_kalloc_late_obj, mod_kalloc_late);
 // function, a method, a lambda or a closure the cart wrote, or an object of a
 // class whose __call__ it wrote. One that has none (a built-in) or another
 // module's is not known for the run's and goes on, as the shell's and a
-// service's do.
+// service's do. An image with no screen has no Player, and no run.
+#if MOY_KERNEL_SCR
 #include "driver/gpio.h"
 #include "machine_timer.h"
 
@@ -713,6 +714,7 @@ static mp_obj_t mod_end_irqs(mp_obj_t ns) {
     return MP_OBJ_NEW_SMALL_INT(n);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_end_irqs_obj, mod_end_irqs);
+#endif
 
 bool moy_kernel_py_threads(void) {
     return xTaskGetHandle("mp_thread") != NULL;
@@ -733,7 +735,9 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_gc_refs), MP_ROM_PTR(&moy_gcwalk_refs_obj) },
     { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
     { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
+    #if MOY_KERNEL_SCR
     { MP_ROM_QSTR(MP_QSTR_end_irqs), MP_ROM_PTR(&mod_end_irqs_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_threads), MP_ROM_PTR(&mod_threads_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_dip), MP_ROM_PTR(&mod_sram_dip_obj) },

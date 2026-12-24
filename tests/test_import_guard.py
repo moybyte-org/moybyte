@@ -93,7 +93,7 @@ def test_a_staged_lua_layer_never_stands_in_for_the_source(tmp_path,
     from runtime import lua_ext
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "uitree_lua.py").write_text(
-        "SRC = {'uitree.lua': 'stale', 'uitree_engine.lua': 'stale'}\n")
+        "SRC = {'uitree.lua': 'stale', 'uitree_game.lua': 'stale', 'uitree_engine.lua': 'stale'}\n")
     guard = next(f for f in sys.meta_path
                  if isinstance(f, import_guard.StagedCopyRefusal))
     monkeypatch.setattr(guard, "_dirs",

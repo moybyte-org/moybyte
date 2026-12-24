@@ -1666,8 +1666,8 @@ def _editor(g, ws, tab):
 
 
 # The Code tab's state in the shots: the caret before the "b" of Star
-# Catcher's `basket_x` (line 56, column 5), with line 48 the first shown.
-CODE_TOP, CODE_ROW, CODE_COL = 47, 55, 4
+# Catcher's `basket.x =` (line 74, column 5), with line 66 the first shown.
+CODE_TOP, CODE_ROW, CODE_COL = 65, 73, 4
 
 
 def _code(g, ws):

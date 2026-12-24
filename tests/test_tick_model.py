@@ -461,9 +461,7 @@ def _count(ws):
     return calls
 
 
-# The paced-game fixture. It was Star Catcher until 2026-09-06, when that cart
-# declared `"fps": "free"` (SPEC 5's opt-out: dt-scaled logic, unpaced) -- so
-# a seed game that still carries the guaranteed 30 stands in.
+# The paced-game fixture: a seed game on the guaranteed 30.
 PACED_GAME = "Coin Quest"
 
 
@@ -655,6 +653,7 @@ class _FakeSession:
     dt = 1 / 30
     config = None
     waiting = False
+    choice = (0, 0)
 
     def __init__(self):
         self.on = False
@@ -816,10 +815,10 @@ def test_uncapped_draws_every_frame_while_logic_keeps_its_rate():
 
 
 def test_a_free_seed_game_runs_with_the_loop(tmp_path):
-    """Star Catcher declares `"fps": "free"`: no tick, every loop frame ticks
+    """Letter Blitz declares `"fps": "free"`: no tick, every loop frame ticks
     AND draws, and dt is the loop's own -- the whole point of the opt-out."""
     ws = _ws(tmp_path)
-    _open(ws, "Star Catcher")
+    _open(ws, "Letter Blitz")
     assert ws.run.player.tick_ms == 0 and ws.run.player._free is True
     calls = _count(ws)
     drawn0 = ws.frame_state.frames_drawn

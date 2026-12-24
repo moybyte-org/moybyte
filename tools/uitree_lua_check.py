@@ -115,9 +115,13 @@ def hostlua():
     return out
 
 
-def scripts_of(cart):
+def manifest_of(cart):
     with open(os.path.join(cart, "manifest.json")) as f:
-        man = json.load(f)
+        return json.load(f)
+
+
+def scripts_of(cart):
+    man = manifest_of(cart)
     return man.get("sources") or [man.get("main", "main.lua")]
 
 
@@ -125,6 +129,8 @@ def run(cart, after=()):
     """The run's lines (half 1); `after` are scripts run once the pages are
     built (a test's ui._fire calls)."""
     names = scripts_of(cart) + (["--"] + list(after) if after else [])
+    if (manifest_of(cart).get("moybyte") or {}).get("type") != "app":
+        names.insert(0, "--game")
     r = subprocess.run([hostlua(), DRIVER, LAYER, cart] + names, capture_output=True, text=True, timeout=120)
     lines = r.stdout.splitlines()
     if r.returncode != 0:

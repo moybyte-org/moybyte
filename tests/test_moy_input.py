@@ -46,6 +46,25 @@ def test_a_one_shot_key_is_delivered_for_one_frame_with_a_gap_between_equal_keys
     assert seen == [0x61, 0, 0x61, 0x62, 0, 0]
 
 
+def test_a_button_let_go_before_the_merge_is_held_for_one_frame():
+    """A press shorter than a frame -- a game's start is a long one -- or one
+    a source's own driver wrote over reads pressed, once, then released."""
+    t = mi.InputTable()
+    src = t.source("local")
+    src.set_button("a", True)
+    src.set_button("a", False)
+    got = []
+    for _ in range(3):
+        t.begin_frame()
+        got.append((t.held("a"), t.pressed("a")))
+    assert got == [(True, True), (False, False), (False, False)]
+    src.set_button("a", True)
+    src.set_button("a", False)
+    t.release_all()                 # every button dropped: the press too
+    t.begin_frame()
+    assert not t.held("a") and not t.pressed("a")
+
+
 def test_a_level_write_drops_the_sources_queue():
     t = mi.InputTable()
     kbd = t.source("kbd")

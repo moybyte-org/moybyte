@@ -30,5 +30,6 @@ FACES = (
     ("moy_ui", "moy_ui_binding", True, False),
     ("moy_uitree", "moy_uitree_binding", False, True),
     ("moy_usb", "moy_usb", False, True),
+    ("moy_world", "moy_world", False, True),
     ("moycore", "moycore", False, True),
 )

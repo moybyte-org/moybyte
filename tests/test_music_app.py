@@ -292,6 +292,44 @@ def test_the_section_is_music_s_card_in_the_control_center_and_acts(tmp_path, fa
     assert opened == ["jukebox"]
 
 
+def test_a_section_s_card_is_drawn_inside_the_popover_as_it_scrolls(tmp_path, face):
+    """A section taller than the room the control center leaves it is laid
+    out in its whole slot and cut to the rows' rect: nothing of it on the
+    card's padding under them, and scrolled its head goes up with its slot."""
+    ws = build_ws(tmp_path)
+    ws.spine.open_app(_app(ws))
+    _settle(ws, 1)
+    M.STREAM.play("radio", GROOVE[0], GROOVE[2])
+    ws.home.go_home()
+    _settle(ws)
+    ws.widget_tap("control")
+    _settle(ws, 3)
+    comp = ws.sysmenu.comp
+    sc = next(s for s in comp.secs if s is not None)
+    m = ws.sysmenu
+    m.size = (m.size[0], m.size[1] - 20)        # a card that must scroll
+    comp.lay = ws.layout
+    ws.popover_touch()
+    _settle(ws, 2)
+
+    def under():
+        px, py, pw, ph = m.panel_rect()
+        cv = ws.sys_canvas
+        at = ((py + ph - 4) * cv.w + px + 20) * 2
+        return {bytes(cv._buf[at + 2 * x:at + 2 * x + 2]) for x in range(pw - 40)}
+    slot = sc.engine.slot_rect("head")
+    assert sc.rect[3] < 84 and len(under()) == 1, (sc.rect, under())
+    drv = make_drv(ws)
+    for _ in range(6):
+        drv.press("down")
+        for _ in range(2):
+            drv.frame(1 / 30)
+    was, slot = slot, sc.engine.slot_rect("head")
+    assert slot[1] < was[1] and slot[3] == was[3], (was, slot)
+    assert len(under()) == 1, under()
+    M.STREAM.stop()
+
+
 def test_add_a_station_refuses_https_and_keeps_an_http_one(tmp_path, face):
     ws = build_ws(tmp_path)
     app = _app(ws)

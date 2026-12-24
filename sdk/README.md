@@ -193,7 +193,8 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
   `make vendor-libmoy`), with Moybyte's extension rows (`scene`, `image`,
   `get`, ...), `moybyte_menuitem` (a row of the game's own on the pause
   card) and the hooks `init`, `update(dt)`, `draw`, `par_item` and
-  `moy_menu(index)`, which hears such a row chosen.
+  `moy_menu(index)`, which hears such a row chosen. The event world
+  (`moybyte.world`, `world_*`) is a wasm module's alone.
   Built for wasm they are the `"moy"` imports and the extensions' (SPEC.md
   §16, `native/moycore/moycore_wasm_ext.h`).
 - **Built for a chip they are the SDK's adapter**, `src/moycart.c`, which
@@ -229,7 +230,7 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
   `"type"` other than `"game"`; a permission outside `graphics`, `input`,
   `audio`, `multiplayer`, `full_access` and `"files:<folder>"`; an
   extension the Python console serves (`moybyte.scenes`, `moybyte.images`,
-  `moybyte.prefs`); or, for a game declaring `moybyte.app`, a row it
+  `moybyte.prefs`, `moybyte.world`); or, for a game declaring `moybyte.app`, a row it
   imports that the Python console serves. `check` runs the console's own
   rule over each module the cart runs and warns where one misses the front,
   naming the clause.

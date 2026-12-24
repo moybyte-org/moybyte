@@ -108,7 +108,10 @@ WBITS = 10
 SECTIONS = ("The shape of a cart", "Drawing", "Sprites, sheets & tilemaps",
             "Scroll layers", "Scenes", "Input", "Multiplayer", "Pins",
             "Audio", "State & utility")
-SKIP_SUBS = ("Moybyte-side verbs",)
+# Nor the verbs only a cart that requires the event world has: a page each
+# would offer them to every game, so The Event World (docs/handbook/cheats.md)
+# names them all.
+SKIP_SUBS = ("Moybyte-side verbs", "The event world (`moybyte.world`)")
 GROUP = {"The shape of a cart": "Lifecycle", "Sprites, sheets & tilemaps": "Sprites and maps",
          "State & utility": "State and utility", "Files": "Files"}
 

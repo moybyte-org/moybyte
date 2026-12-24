@@ -56,7 +56,7 @@ Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks str
 Try: Your first game already looks before it steps: its walk() is this check. Paint a maze in your room. Can the ghost still catch you?
 
 ### In a real game
-*Moy's Jump* checks flag 0 the same way, so Moy can stand on its bricks.
+*Moy's Jump* has flag 0 on its bricks too, so Moy can stand on them.
 
 ## Jump and fall
 <!-- id=jump card=do_jump example_cart=moybyte.moys_jump -->
@@ -99,10 +99,10 @@ Try: Change 0.4 to 0.1. Moon jump! Change -5 to -8 for a super jump.
 Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump in mid-air, again and again, all the way to the sky.
 
 ### In a real game
-*Moy's Jump* has the falling half: walk Moy off a ledge and gravity pulls it down.
+*Moy's Jump* has the falling half: Moy has a `gravity`, and the console pulls it down when it walks off a ledge.
 
 ## Boxes that touch
-<!-- id=aabb card=do_aabb example_cart=moybyte.star_catcher -->
+<!-- id=aabb card=do_aabb example_cart=moybyte.brick_siege -->
 
 Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time. touching() answers it for two actors as 8 by 8 boxes. When a box should be another size, check it yourself.
 
@@ -140,7 +140,7 @@ Moy: Four checks, and it never gets it wrong. Most games use this, or something 
 Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and nobody says "that wasn't fair!"
 
 ### In a real game
-*Star Catcher* checks every falling star against your catcher like this.
+*Brick Siege* checks a door like this, so a new tank never lands on another one.
 
 ## Hearts and safe time
 <!-- id=damage card=do_damage example_cart=moybyte.harpoon_pop -->

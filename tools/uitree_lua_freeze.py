@@ -3,7 +3,7 @@
 
     python tools/uitree_lua_freeze.py MODULES_DIR [--text]
 
-writes MODULES_DIR/uitree_lua.py, `SRC = {name: bytes}` over the layer's two
+writes MODULES_DIR/uitree_lua.py, `SRC = {name: bytes}` over the layer's three
 files (runtime/run/lua_ext.py's UITREE_FILE and UITREE_BACK), which the image
 freezes: each value is the file's text raw-deflated with a window of
 2**WBITS bytes, a bytes constant in flash. moycore takes a bytes chunk as
@@ -28,7 +28,7 @@ RUN = os.path.join(os.path.dirname(HERE), "runtime", "run")
 sys.path.insert(0, RUN)
 import lua_ext  # noqa: E402
 
-FILES = (lua_ext.UITREE_FILE, lua_ext.UITREE_BACK)
+FILES = (lua_ext.UITREE_FILE, lua_ext.UITREE_GAME, lua_ext.UITREE_BACK)
 WBITS = 12
 _LONG = re.compile(r"\[(=*)\[")
 

@@ -524,6 +524,13 @@ class MoycoreRun:
             err = run_prelude(_moycore.exec)
             if err:
                 raise RuntimeError(err)
+            world = ns.get("_moy_world")
+            if world is not None:
+                # The 2D event world's verbs over the prelude's actor world
+                # (native/moycore/moycore_world.h).
+                err = _moycore.world2d(world)
+                if err:
+                    raise RuntimeError(err)
             # The namespace's OWN prelude, if it brought one (the text console's
             # `print`/`input` binding -- runtime/apps/text_console.py's).
             # A string, so the registration loop above skipped it.
@@ -855,6 +862,16 @@ class MoycoreRun:
         if not _moycore.use(self._h):
             return "the run has closed"
         return _moycore.call(fn, args)
+
+    def menu_rows(self):
+        """The cart's `menuitem` rows, [(index, label)], a label its bytes."""
+        return _moycore.menu_rows() if _moycore.use(self._h) else ()
+
+    def menu(self, index):
+        """Row `index` of the cart's own, chosen on the pause card: its next
+        tick starts with it (moycore_lua_menu)."""
+        if _moycore.use(self._h):
+            _moycore.menu(index)
 
     def heap(self):
         """The run's Lua heap in bytes, Lua's own count, or None: a run with
@@ -1242,6 +1259,7 @@ class WasmRun(MoycoreRun):
 
     interp = False
     interp_cause = None
+    menu = None                         # it hears a row chosen as a message (Player.menu_hear)
 
     def __init__(self, ws, ns, src):
         del src                          # a compiled cart has no source text
@@ -1328,6 +1346,10 @@ class WasmRun(MoycoreRun):
                 frame.drop()
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
+            world = ns.get("_moy_world")
+            err = None if world is None else _moycore.world2d(world)    # before its _init
+            if err:
+                raise RuntimeError(err)
             err = _moycore.wasm_open(path, main, int(pages), _moy_wasm.CHIP, _moy_wasm.FORMAT,
                                      swapped, unsigned_ok, joined, ring, app, lay, exts)
             self.interp_cause = _moycore.wasm_interp()

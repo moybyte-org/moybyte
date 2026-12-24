@@ -59,7 +59,7 @@ COLOURS = {
 _SET_DEFAULT = "moy"
 
 _IDX = {}                     # family -> (outline, fill, accent, alpha), indices
-_FONT = [None, 0, None]       # the one file loaded: (family, size), its font id, its bytes
+_FONT = [None, 0, None]       # the one file loaded: (family, size), its font id, its bytes (False: no such file)
 _HAVE = {}                    # (family, size) -> the image carries it
 
 
@@ -192,7 +192,7 @@ def _font(family, px):
     """The font id of `family` at `px`, loaded in place of the one before;
     0 where the image holds none or no slot is free."""
     f = _FONT
-    if f[0] is not None and f[0][0] == family and f[0][1] == px and f[1]:
+    if f[0] is not None and f[0][0] == family and f[0][1] == px and (f[1] or f[2] is False):
         return f[1]
     if f[1]:
         _ui_draw.font_free(f[1])
@@ -201,7 +201,7 @@ def _font(family, px):
     if src is not None:
         rc, got = _ui_draw.font_load(src)
         fid = got if rc == 0 and got is not None else 0
-    f[0], f[1], f[2] = (family, px), fid, src if fid else None
+    f[0], f[1], f[2] = (family, px), fid, False if src is None else src if fid else None
     return fid
 
 
@@ -255,7 +255,8 @@ def box(family, shape, x, y, px, out=None):
     d = _shadow(family, shape, px)
     if out is None:
         return (x + x0, y - up, w + d, h + d)
-    out[0], out[1], out[2], out[3] = x + x0, y - up, w + d, h + d
+    out[0], out[1] = x + x0, y - up         # (a four-way unpack builds a tuple)
+    out[2], out[3] = w + d, h + d
     return out
 
 
@@ -397,7 +398,8 @@ class Under:
             s[5] = bytearray(n)
             s[6] = bytearray(n)
         gfx.copy_block(s[5], w, buf, st, 0, 0, x, y, w, h)
-        s[1], s[2], s[3], s[4] = x, y, w, h
+        s[1], s[2] = x, y
+        s[3], s[4] = w, h
 
     def drawn(self, cv):
         """Take the stamp just drawn over what `keep` took."""

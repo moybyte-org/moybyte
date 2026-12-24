@@ -4,14 +4,19 @@
 
 score = 0
 
+# The kinds of thing it has
+world.kind("player")
+world.kind("coin")
+
 def _init():
     global score
+    load_scene()
     score = 0
 
 def _update(dt):
-    for player in actors("player"):
+    for player in world.each("player"):
         update_player(player)
-    for coin in actors("coin"):
+    for coin in world.each("coin"):
         update_coin(coin)
 
 def _draw():
@@ -23,13 +28,13 @@ def _draw():
 # Each player's scripts
 def update_player(player):
     if btn("left"):
-        move_actor(player, -2, 0)
+        player.x -= 2
     if btn("right"):
-        move_actor(player, 2, 0)
+        player.x += 2
     if btn("up"):
-        move_actor(player, 0, -2)
+        player.y -= 2
     if btn("down"):
-        move_actor(player, 0, 2)
+        player.y += 2
 
 # Each coin's scripts
 def update_coin(coin):

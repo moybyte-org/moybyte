@@ -35,6 +35,9 @@ _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM 
 #include "moycore_uitree.h"
 #endif
 #include "moycore_scene.h"
+#if MOYCORE_WORLD
+#include "moycore_world.h"
+#endif
 #include "moy_codec.h"
 #include "moy_img.h"
 #include "moy_buf.h"
@@ -1389,9 +1392,7 @@ static int scene_at(const char *name, size_t n)
 
 // Scene `i`'s rows, as Scenes._parse reads them: each object of the list it
 // is, in order, to fn(ctx, k, row) until it answers non-zero. The rows seen.
-typedef int (*scene_row_fn)(void *ctx, int32_t k, const char *o, const char *oe);
-
-static int32_t scene_walk(int i, scene_row_fn fn, void *ctx)
+static int32_t scene_walk(int i, moycore_scene_row_fn fn, void *ctx)
 {
     const char *t = g_scenes->text[i], *end = t + g_scenes->len[i];
     const char *v = moy_json_ws(t, end), *ve, *k, *ke, *e, *ee;
@@ -1422,14 +1423,10 @@ typedef struct {
     uint32_t cap;
 } rows_t;
 
-// One actor's record (moycore_lua.h), its tag as mcs_push_tag spells it.
-static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
+void moycore_scene_record(const char *o, const char *oe, uint8_t *p)
 {
-    rows_t *r = (rows_t *)ctx;
     const char *v, *ve, *tag = "";
     size_t tn = 0;
-    if ((uint32_t)(k + 1) * MOYCORE_ACTOR > r->cap) return 0;
-    uint8_t *p = r->out + (size_t)k * MOYCORE_ACTOR;
     put_i32(p, (int32_t)mcs_int_field(o, oe, "tile"));
     put_i32(p + 4, (int32_t)mcs_int_field(o, oe, "x"));
     put_i32(p + 8, (int32_t)mcs_int_field(o, oe, "y"));
@@ -1439,7 +1436,7 @@ static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
         switch (moy_json_kind(v, ve)) {
         case MOY_JSON_STR:
             moy_json_strcut(v, ve, (char *)p + 16, MOYCORE_ACTOR_TAG - 1);
-            return 0;
+            return;
         case MOY_JSON_TRUE: tag = "True"; break;
         case MOY_JSON_FALSE: tag = "False"; break;
         case MOY_JSON_NULL: tag = "None"; break;
@@ -1451,7 +1448,20 @@ static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
     }
     if (tn == 0) tn = strlen(tag);
     memcpy(p + 16, tag, tn < MOYCORE_ACTOR_TAG - 1 ? tn : MOYCORE_ACTOR_TAG - 1);
+}
+
+static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
+{
+    rows_t *r = (rows_t *)ctx;
+    if ((uint32_t)(k + 1) * MOYCORE_ACTOR <= r->cap)
+        moycore_scene_record(o, oe, r->out + (size_t)k * MOYCORE_ACTOR);
     return 0;
+}
+
+int32_t moycore_scene_each(const char *name, size_t n, moycore_scene_row_fn fn, void *ctx)
+{
+    int i = scene_at(name, n);
+    return i < 0 ? -1 : scene_walk(i, fn, ctx);
 }
 
 int32_t moycore_scene_rows(const char *name, size_t n, uint8_t *out, uint32_t cap)
@@ -1683,6 +1693,46 @@ int moycore_lua_own(uint32_t pid, char *err, size_t n)
         return -1;
     }
     return 0;
+}
+
+int moycore_lua_world2d(const int *cfg, char *err, size_t n)
+{
+#if MOYCORE_WORLD
+    const moy_canvas *cv = RUN.c.con.canvas;
+    if (cv == NULL || RUN.world != NULL) {
+        put_err(err, n, "moycore: no run for a world");
+        return -1;
+    }
+    moy_world_cfg_t c = { .actors = cfg[0], .events = cfg[1], .solid = cfg[2], .side = cfg[3] != 0,
+                          .bounded = cfg[4] != 0, .w = cv->w, .h = cv->h };
+    memcpy(c.bounds, cfg + 5, sizeof(c.bounds));
+    RUN.world = moycore_world_open(RUN.L, &c, err, n);
+    return RUN.world != NULL ? 0 : -1;
+#else
+    (void)cfg;
+    put_err(err, n, "this build has no event world");
+    return -1;
+#endif
+}
+
+int moycore_lua_step(int run, char *err, size_t n)
+{
+    int due = !RUN.stepped;
+    RUN.stepped = 1;
+#if MOYCORE_WORLD
+    if (run && due && RUN.world != NULL) return moycore_world_step(RUN.world, err, n);
+#else
+    (void)run; (void)due; (void)err; (void)n;
+#endif
+    return 0;
+}
+
+uint32_t moycore_lua_world2d_digest(void)
+{
+#if MOYCORE_WORLD
+    if (moycore_RUN.world != NULL) return moycore_world_digest(moycore_RUN.world);
+#endif
+    return 0u;
 }
 
 int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, size_t n)
@@ -2013,7 +2063,44 @@ uint32_t moycore_lua_digest(void)
         lua_pop(L, 1);
     }
     lua_settop(L, top);
+    sum += moycore_lua_world2d_digest();      // its actors: a world cart's `stage` is a global
     return sum ? sum : 1u;
+}
+
+int moycore_lua_tree(int32_t out[2])
+{
+    out[0] = RUN.tree[0];
+    out[1] = RUN.tree[1];
+    RUN.tree[0] = 0;
+    return out[0] > 0;
+}
+
+void moycore_lua_menu(moycore_run *r, int index)
+{
+    if (index > 0 && index <= MOY_MENU_ROWS) {
+        r->menu[r->menu[0] != 0u] = (uint8_t)index;
+    }
+}
+
+// The rows chosen since the last tick, heard. 0, or -1 with `err`.
+static int menu_serve(char *err, size_t n)
+{
+    for (int i = 0; i < 2; i++) {
+        int row = RUN.menu[i];
+        RUN.menu[i] = 0;
+        if (row == 0) continue;
+        if (moy_lua_menu_label(RUN.L, row) != NULL) {
+            if (moy_lua_menu(RUN.L, row, err, n) != 0) return -1;
+            continue;
+        }
+        char arg[8];
+        int len = snprintf(arg, sizeof arg, "[%d]", row);
+        if (moycore_mb_global(RUN.L, "moy_menu", arg, (size_t)len, err, n) != 0
+                && strstr(err, "moy.quit") == NULL) {
+            return -1;
+        }
+    }
+    return 0;
 }
 
 int moycore_lua_tick(float dt, int draw, char *err, size_t n)
@@ -2027,9 +2114,16 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     if (RUN.mb_open && moycore_mb_serve(RUN.L, &RUN.mb, err, n) < 0) {
         return -1;
     }
+    if (RUN.menu[0] != 0u && menu_serve(err, n) != 0) {
+        return -1;
+    }
     HOOK(frame_begin, pm);
     uint32_t t0 = moycore_run_now_us();
-    if (moy_lua_update(RUN.L, dt, err, n) != 0) {
+#if MOYCORE_WORLD
+    if (RUN.world != NULL) moycore_world_begin(RUN.world, dt);
+#endif
+    RUN.stepped = 0;
+    if (moy_lua_update(RUN.L, dt, err, n) != 0 || moycore_lua_step(1, err, n) != 0) {
         return -1;
     }
     uint32_t t1 = moycore_run_now_us();
@@ -2098,6 +2192,10 @@ void moycore_lua_close(void)
         lua_close(RUN.L);
     }
     RUN.L = NULL;
+#if MOYCORE_WORLD
+    moycore_world_close(RUN.world);
+    RUN.world = NULL;
+#endif
     code_let_go();
     moycore_files_bind(&RUN.c.con, &RUN.files, NULL, NULL, 0);
     media_release();                 // after the VM: its canvases point at the layers

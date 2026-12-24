@@ -529,9 +529,9 @@ def test_console_runs_game_cart_and_scores(tmp_path):
     # `best` survives the game-over reset, so it's the honest "did it score" check.
     for _ in range(1200):
         ws.frame(1 / 30)
-        if ws.ns["best"] >= 1:
+        if ws.ns["stage"].best >= 1:
             break
-    assert ws.ns["best"] >= 1
+    assert ws.ns["stage"].best >= 1
 
 
 def _select_by_title(ws, title):

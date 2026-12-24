@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+from ws_helpers import things                     # noqa: E402
 from runtime import host_app                    # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
 from runtime import junior_kinds as K           # noqa: E402
@@ -105,7 +106,7 @@ def test_always_and_level_starts_stand_on_as_many_rows_as_a_child_makes():
     src = blocks.compile_blocks(prog)
     coin = src[src.index('def update_coin(coin):'):]
     coin = coin[:coin.index("\n\n")]
-    assert coin.count("_show(coin, False)") == 1 and coin.count("_move(coin, \"left\", 1)") == 1
+    assert coin.count("coin.hidden = True") == 1 and coin.count("_move(coin, \"left\", 1)") == 1
     assert coin.count("score += 1") == 2
     init = src[src.index("def _init():"):]
     assert init[:init.index("\n\n")].count("score += 1") == 2
@@ -452,14 +453,13 @@ def test_bumps_the_ground_and_back_to_start_on_a_things_page(junior):
     j.edit(R.add_rule, "coin", "ground", [R.make_action(j.program(), "home")])
     assert [s.when for s in R.strips(j.program(), "coin")][-2:] == ["ground", "always"]
     _frames(ws, drv, 2)
-    world = ws.ns["_moy_scenes"].world()
-    c = world.actors("coin")[0]
+    c = things(ws, "coin")[0]
     row = [r for r in ws.ns["scene"]() if r.tag == "coin"][0]
     ys = []
     for _ in range(240):
         drv.frame(DT)
         ys.append(c.y)
-    assert c.flags["_home"] == (row.x, row.y) and c.x == row.x
+    assert c.home == (row.x, row.y) and c.x == row.x
     backs = [k for k in range(1, len(ys)) if ys[k] < ys[k - 1] - 8]
     assert max(ys) >= row.y + 16 and len(backs) >= 2     # fell, and came back
     j.tap(("page", "coin"))
@@ -566,7 +566,7 @@ def test_counter_reaches_fires_once_as_it_becomes_the_number(junior):
     j.edit(R.add_rule, "coin", "reach:score", [R.make_action(j.program(), "minus:counter")])
     j.play_level(3)                                   # coins on it
     _frames(ws, drv, 3)
-    assert len(ws.ns["actors"]("coin")) > 1
+    assert len(things(ws, "coin")) > 1
     ws.ns["score"] = 0
     ws.ns["counter"] = 0
     _frames(ws, drv, 3)
@@ -631,11 +631,11 @@ def test_the_level_page_s_counters_row_is_edited_in_place(junior):
 def _apex(ws, drv):
     """How high "jump 3" takes Moy from where it stands, in pixels."""
     _frames(ws, drv, 20)
-    y0 = top = ws.ns["y"]
+    y0 = top = things(ws, "moy")[0].y
     ws.ns["jump"](3, "a")
     for _ in range(150):
         drv.frame(DT)
-        top = min(top, ws.ns["y"])
+        top = min(top, things(ws, "moy")[0].y)
     return y0 - top
 
 
@@ -659,14 +659,14 @@ def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     assert 2.2 * h5 <= h2 <= 2.8 * h5
     _tap(ws, drv, lambda t: t == ("tile", 2, 0))
     _tap(ws, drv, lambda t: t == ("num", 0))
-    x, y = ws.ns["x"], ws.ns["y"]
-    assert _apex(ws, drv) == 0 and ws.ns["x"] == x + 24 and ws.ns["y"] == y
+    x, y = things(ws, "moy")[0].x, things(ws, "moy")[0].y
+    assert _apex(ws, drv) == 0 and things(ws, "moy")[0].x == x + 24 and things(ws, "moy")[0].y == y
     # no fall rule at all is no pull too: the strip's bin
     _tap(ws, drv, lambda t: t == ("tile", 2, -1))
     _tap(ws, drv, lambda t: t == ("bin",))
     assert [s.when for s in R.strips(ws.block_ui.blocks_ed.program, "moy")] == [
         "held:lr", "press:a"]
-    assert _apex(ws, drv) == 0 and ws.ns["x"] == x + 24      # the edit restarted the level
+    assert _apex(ws, drv) == 0 and things(ws, "moy")[0].x == x + 24      # the edit restarted the level
 
 
 def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
@@ -684,10 +684,10 @@ def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
             for a in R.strips(ws.block_ui.blocks_ed.program, "spikes")[0].acts] == ["sfx"]
     heard = []
     ws.ns["sfx"] = lambda n, *a: heard.append(n)
-    spike = ws.ns["actors"]("spikes")[0]
-    ws.ns["x"], ws.ns["y"] = spike.x, spike.y
+    spike = things(ws, "spikes")[0]
+    things(ws, "moy")[0].x, things(ws, "moy")[0].y = spike.x, spike.y
     _frames(ws, drv, 30)
-    assert heard.count(0) == 1 and ws.ns["x"] == spike.x
+    assert heard.count(0) == 1 and things(ws, "moy")[0].x == spike.x
     assert j.page == "spikes"
 
 
@@ -1056,7 +1056,7 @@ def _stamp(ws, drv, key, cx, cy, same=False):
 
 
 def _actors(ws, tag):
-    return [(a.x, a.y) for a in ws.ns["actors"](tag)]
+    return [(a.x, a.y) for a in things(ws, tag)]
 
 
 def _scene_file(ws, n):
@@ -1158,7 +1158,7 @@ def test_the_moy_stamp_moves_the_levels_start(jmap):
     moys = [a for a in _scene_file(ws, 1) if a["tag"] == "moy"]
     assert [(a["x"], a["y"]) for a in moys] == [(32, 72)]
     _frames(ws, drv, 3)
-    assert ws.ns["x"] == 32
+    assert things(ws, "moy")[0].x == 32
 
 
 def test_a_drag_on_the_page_pans_it_and_stamps_nothing(jmap):
@@ -2349,8 +2349,8 @@ def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior
     assert at(x - 3, y + h // 2) == memoryview(ink._buf).cast("H")[0]   # the ring
     x, y, w, h = _rect(ws, lambda t: t == ("page", "moy"))
     assert at(x - 3, y + h // 2) != memoryview(ink._buf).cast("H")[0]
-    door = ws.ns["actors"]("door")[0]
-    ws.ns["x"] = door.x - 8                                # against the door
+    door = things(ws, "door")[0]
+    things(ws, "moy")[0].x = door.x - 8                                # against the door
     _frames(ws, drv, 2)
     assert hn.asked() == "door" and hn.bumps == 0           # it got further: no stall
     assert _rect(ws, lambda t: t == ("goal", "coin"))       # Moy asks, beside the game
@@ -2359,9 +2359,9 @@ def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior
     assert hn.asked() is None and _rect(ws, lambda t: t == ("goal", "coin"))
     for n in range(3):
         assert hn.current() is None
-        ws.ns["x"] = door.x - 40
+        things(ws, "moy")[0].x = door.x - 40
         _frames(ws, drv, 2)
-        ws.ns["x"] = door.x - 8
+        things(ws, "moy")[0].x = door.x - 8
         _frames(ws, drv, 2)
         assert hn.bumps == n + 1
     assert hn.current() == (Hn.LEVEL, 3, 1)
@@ -2378,7 +2378,7 @@ def test_hint_one_shows_where_moy_stopped_getting_further(junior):
     j = _j(ws)
     j.play_level(1)
     _frames(ws, drv, 3)
-    ws.ns["x"] = 160 + 40                  # Moy at the gap's edge
+    things(ws, "moy")[0].x = 160 + 40                  # Moy at the gap's edge
     _frames(ws, drv, 3)
     _restart(ws, drv, 3)
     hn = j.hints
@@ -2534,7 +2534,7 @@ def test_catch_the_stars_opens_in_junior_and_its_goal_is_the_score(tmp_path):
     for n in (1, 2):
         j.play_level(n)
         _frames(ws, drv, 2)
-        ws.ns["x"] = n * 160 + 40                    # nowhere near the right edge
+        things(ws, "moy")[0].x = n * 160 + 40                    # nowhere near the right edge
         ws.ns["next_level"]()
         _frames(ws, drv, 2)
     assert hn.stars() == {1, 2} and awarded == [Hn.BADGE]
@@ -2563,7 +2563,7 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
         j.play_level(n)
         _frames(ws, drv, 2)
         # Moy in the level's right quarter as the game moves on
-        ws.ns["x"] = n * 160 + 140
+        things(ws, "moy")[0].x = n * 160 + 140
         _frames(ws, drv, 2)
         ws.ns["next_level"]()
         _frames(ws, drv, 2)
@@ -2573,7 +2573,7 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
     j.play_level(6)
     _frames(ws, drv, 2)
     assert not awarded
-    ws.ns["x"] = 140                                             # level 7: the second row of screens
+    things(ws, "moy")[0].x = 140                                             # level 7: the second row of screens
     _frames(ws, drv, 2)
     ws.ns["next_level"]()                                         # the last: YOU WIN
     _frames(ws, drv, 2)
@@ -2653,7 +2653,7 @@ def test_play_full_screen_counts_and_a_level_beaten_there_earns_its_star(junior)
     assert ws.wm.windows["desktop"].own and not ws.editor_app.playing()
     _restart(ws, drv, 3)
     assert j.hints.current() == (Hn.LEVEL, 1, 1)
-    ws.ns["x"] = 160 + 140
+    things(ws, "moy")[0].x = 160 + 140
     _frames(ws, drv, 2)
     ws.ns["next_level"]()
     _frames(ws, drv, 2)

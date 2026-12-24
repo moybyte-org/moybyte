@@ -214,6 +214,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2); `"heap": [KB, KB]` is what its native build takes beside its file once it runs, in all and its largest block (a third number: the most of the opened file it holds; a fourth, where it plays with less of it, the least, its run then told how much there is room for as `cfg("opened_kib")`; a fifth, what more it plays better with, which its run reads as `cfg("room_kib")` where the console holds it, else 0), and a console with less free refuses the start with both amounts | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
+| `world` | the 2D event world's settings, an object: a game that requires the extension `moybyte.world` | `docs/moy_cart_api.md`, The event world |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
@@ -223,13 +224,6 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `api` | the console API level the cart needs (an integer); none is the lowest | "The API level", below |
 | `read_only` | `true`: a shipped cart the Editor opens read-only, from every door (the home's Look inside, See why, a project file's return): an edit is taken back and offers Make my own, the user's own copy, which carries no flag (owner, 2026-12-20, #452). The shell's apps carry it, the games do not | `Workstation.looks_inside` |
 | `system`, `order`, `targets`, `app`, `fixture`, `seed` | the seed carts' (`system_carts/`): a system cart, its place, the targets it ships to, a shipped app's declaration, `true` for a test fixture, which only the host seeds: no console image or browser bundle carries it and no release publishes it as an official cart; and `seed: false` for an official cart no store is seeded with: the release publishes it, Get Carts installs it, and no image, browser bundle or host store carries it | §13 |
-
-One name is reserved in the object and is no field yet: `world`, the 2D
-event world's settings (`docs/future/world2d_2026-12.md`,
-`moy_store_base.RESERVED_FIELDS`). A world cart requires the extension
-`moybyte.world` (`RESERVED_EXTENSIONS`, reserved in SPEC.md §10), which no
-build supports yet, so a cart that lists it is refused at start. No console
-reads either name, and nothing else may take them.
 
 ### The API level
 
@@ -245,14 +239,17 @@ compiled and WASI imports, the ELF table), a manifest field
 prose is left out), or the game verbs Moybyte adds to moy-spec's (the cart
 verbs' names, a layer's methods, the verbs that also draw an Image and each
 `moybyte.*` extension a compiled cart imports, `tools/api_level.py`'s
-`game_table`), or the names reserved for a later level (a manifest field, a
-cart verb: its `reserved_table`). `tools/api_level.py` pins a
+`game_table`), or the names reserved for a later level (its
+`reserved_table`), or the 2D event world's (its `world_table`: a world
+cart's names, a kind's props, an actor's fields and the events). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
 The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
-change bumps the level, and the API is add-only. Level 1 is the API as it was
+change bumps the level, and the API is add-only, but for the event world,
+a preview: what a world cart sees may change between levels until it is
+marked stable (`docs/future/world2d_2026-12.md` §F). Level 1 is the API as it was
 before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
@@ -265,10 +262,8 @@ length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 additions the Blocks editor first used: a table's `look="peek"`, a
 button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
 `selected=`; level 9 the manifest's `read_only`; level 10 the reserved
-names: the manifest field `world`, the extension `moybyte.world` and the
-cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
-`RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
-binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
+names (`cart_verbs.RESERVED_VERBS`), each of which joins its table at the
+level that binds it: level 21 binds them all; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 `modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
 SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
 slider's `look="seek"`; level 15 the OS row `moy_code_publish` (a P4 module's
@@ -282,7 +277,11 @@ own rows on the pause card: the row `moybyte.menuitem` and the event
 what a match's two consoles compare: a module's `match`, its number
 (`runtime/system/cart_modules.py`), and the row `moybyte.match_digest`
 (`docs/moy_cart_api.md`, A match's world, compared); level 20 a module's
-`heap`, the memory its native build takes. A console
+`heap`, the memory its native build takes; level 21 the cart verb
+`menuitem` (moy-spec's SPEC.md §9, its format level 5) and the event world:
+the extension `moybyte.world`, the manifest's `world` and a world cart's
+names (`docs/moy_cart_api.md`, The event world); level 22 a game's
+UI tree pages (A game's pages, below). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1172,6 +1171,64 @@ EXPORT(_update) void _update(float dt) {}
 EXPORT(_draw) void _draw(void) { ut_frame(); }
 ```
 
+### A game's pages
+
+A game (Python or Lua) that declares `moybyte.uitree` keeps its `_update` and
+`_draw` and opens pages over them. It has the kinds, state and actions an app
+has, no `ui.app`, and what the contract marks a game's own. With no page open
+the tree draws nothing and takes no input.
+
+```python
+s = ui.state(bag=ui.model(key="id", id="", tile=0, count=0))
+ui.skin(panel=32, button=41, focus=35, item=38, ink=7, dim=6, focus_ink=10, key=14)
+ui.action("move", "Move", move, takes="cells")
+
+def bag():
+    with ui.page("Bag"):                    # holds the game; B closes it
+        with ui.popover("card", w=120):
+            ui.items("bag", cols=4, rows=2, move="move")
+
+def _update(dt):
+    if btnp("a"):
+        ui.push(bag)
+```
+
+- **`ui.push(page)`** from the game's code opens a page, over the one shown
+  where there is one; **`ui.pop()`** there closes every page. In a page's
+  handler they are an app's, and a pop on the first page closes it.
+- **A page pauses the game** (`world="pause"`, the default): no `_update`, no
+  `_draw`, the game's last frame kept under it, and the page takes the keys, the
+  gamepad and the pointer first: what it takes is no `btnp` and no `press` of
+  the game's. An event world (`moybyte.world`) stands still with the game, its
+  timers too, and a handler of it may open the page. B closes it, unless
+  `back=False`.
+- **`world="run"`** leaves the game running. The page paints into its
+  `rect=(x, y, w, h)` where a state it shows moves, over the skin's `ground`,
+  is drawn over every frame of the game and takes no input. It does not
+  scroll, so one shorter than a row (22 px) that holds a row is refused (N01).
+- **`ui.skin(...)`**, once at the top level, is the game's look: `panel`,
+  `button`, `focus` and `item`, each the top-left tile of a 3x3 block of 8 px
+  tiles on the game's own sheet, drawn as a 9-slice; the inks `ink`, `dim` and
+  `focus_ink` and the `ground`, palette indices; and `key`, the sheet's
+  transparent index.
+- **`ui.items(MODEL, cols=, rows=, move=)`** is a grid of 24 px cells, a cell a
+  row of the model in order: its int fields `tile` (-1 an empty cell) and
+  `count`. It is one stop: the arrows walk its cells and go on past its edge, A
+  lifts the item and A again drops it, in this grid or another of the page, B
+  puts it back, and a finger drags. The drop runs `move=`, an action that
+  `takes="cells"`, with the two cells, from and to, each the model's name and
+  the row's index (from 0 in Python, from 1 in Lua); the model is the game's
+  to write.
+- **`ui.after(ms, ACTION)`** counts the time of the game's ticks, whether a
+  page is open or not: it fires at the first tick that reaches it.
+- **In a match a page is both players'** ([the page in a match](netplay_v1.md)):
+  whoever opens it, both see it and either one's buttons work it.
+
+A Lua game writes `ui.skin { panel = 32, ... }`,
+`ui.page("bag", build, { world = "run", rect = { 0, 0, 320, 24 } })` and
+`ui.items("bag", { cols = 4, rows = 2, move = "move" })`. A compiled game hosts
+no pages.
+
 ### No immediate verbs
 
 An app's interface is a UI tree page on every tier: the immediate verbs
@@ -1264,6 +1321,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
+- **A game's own**, on the pages of a game (A game's pages): `page world=`, `page back=`, `page rect=`, kind `items`, and the verb `skin`, refused in an app (N09).
 - **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
 - **Reserved codes**, never raised: A04, A05, A06, D03, D05, D06, F01, F02, F03, F04, F05, F06, F07, F08, I01, L01, L02, M01, M02, M03, M04, O03, S10, U01, U03, U04, U05, U06, U07, U10, V01, V02, Y01, Y02, Y03, Y04, Y05, Y06.
 - **Retired names**, each refused with its replacement (N04): verbs `at`, `cell`, `fmt`, `has_symbols`, `head`, `key`, `peek`, `per`, `rebuild`, `ref`, `scope`; kinds `cell`, `text`; props `below@scroll`, `disabled`, `does@action`, `fixed@split`, `ink`, `key@action`, `keyname@item`, `lit`, `mkind@item`, `paint@cards`, `tools@app`; takes `change`; system values `fs`, `h`, `symbols`, `w`.
@@ -1417,7 +1475,8 @@ there.
 
 **A finger's rows come by themselves.** On a board whose tap floor stands
 (the Guition S3's 3.5-inch glass), a list row, a menu's row and an info,
-link, toggle, slider, seg or tabs row are 36 px tall and a bubble takes larger pads and
+link, toggle, slider, seg or tabs row are 36 px tall, a button, a stepper and a
+field 30 with a placed row grown to hold them, and a bubble takes larger pads and
 faces; the app's code is the same on every board (`docs/history/ui_api_2026-10.md`,
 the tap floor).
 

@@ -94,6 +94,8 @@ moybyte_patch_lwip_pcb_pool
 #    image is REPR_A (the XIAO's reason).
 # DECLINED moybyte_patch_gc_run_hints -- paid inside a frame loop this board has
 #    not got (the XIAO's reason).
+# DECLINED moybyte_patch_actor_value -- this board runs no carts and denies
+#    moy_world (the XIAO's reason).
 # DECLINED moybyte_patch_map_load -- heap on every map above twelve slots, out
 #    of a 32 KB Python heap, for a frame loop this board has not got (the
 #    XIAO's reason).

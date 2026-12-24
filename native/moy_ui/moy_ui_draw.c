@@ -629,6 +629,16 @@ int moy_ui_items_paint(const moy_ui_sink_t *s, int x, int y, int cols, int n,
     return MOY_UI_OK;
 }
 
+int moy_ui_item_paint(const moy_ui_sink_t *s, int tile, int x, int y, int fs) {
+    if (s_skin.pix == NULL) {
+        return MOY_UI_BAD;
+    }
+    draw_t d;
+    open_draw(s, &d);
+    skin_tile(&d, tile, x, y, 2 * fs);
+    return MOY_UI_OK;
+}
+
 // The part's surface in `state`, painted in place of its field and edge when
 // the theme gives it one: 1, or 0 for "draw the field and edge as ever". A
 // part with a sprite in the sheet draws the sprite instead (the title
@@ -1358,6 +1368,9 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     open_draw(s, &d);
     int fs = k->fs, x = b.x, y = b.y, w = b.w, h = b.h;
     int state = moy_ui_state_of(mark_flags(flags & ~MOY_UI_F_HOT), interact);
+    if ((flags & (MOY_UI_F_ON | MOY_UI_F_DISABLED)) == MOY_UI_F_ON && moy_ui_skin_on(s)) {
+        state = MOY_UI_ON;      // a skin has no mark for the current one: its focus block is
+    }
     moy_ui_btn_style_t bs;
     moy_ui_button_style(d.look, kind, state, k->app, &bs);
     for (int i = 0; i < 3; i++) {

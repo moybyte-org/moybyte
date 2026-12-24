@@ -253,120 +253,172 @@ def test_harpoon_pop_opens_and_is_lively(tmp_path):
     assert len(snaps) > 3, "Harpoon Pop is static in attract mode"
 
 
+def _arena(tmp_path, size, x, y, vx=0.0, vy=0.0):
+    """Harpoon Pop in play with one bubble of `size`, its middle at x, y:
+    the console, the cart's `stage` and the one hunter."""
+    from runtime import host_app
+
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _open_cart(ws, "Harpoon Pop")
+    ns = ws.ns
+    ns["stage"].mode = "play"
+    _bubble(ws, size, x, y, vx, vy)
+    return ws, ns["stage"], ns["stage"].hunters[0]
+
+
+def _bubble(ws, size, x, y, vx=0.0, vy=0.0):
+    """The room's bubbles replaced with that one."""
+    ns = ws.ns
+    for b in ns["world"].each("bubble"):
+        ns["remove_actor"](b)
+    ns["blow"](size, x, y, vx).vy = vy
+
+
+def _step(ws, *held):
+    for b in held:
+        ws.input.set_held(b, True)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    for b in held:
+        ws.input.set_held(b, False)
+
+
 def test_harpoon_pop_harpoon_pops_and_splits(tmp_path):
     # A harpoon fired under a size-2 bubble pops it (scores) and splits it into
     # two smaller (size-1) bubbles -- the core split mechanic.
-    from runtime import host_app
-
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    _open_cart(ws, "Harpoon Pop")
-    ns = ws.ns
-    ns["mode"] = "play"
-    ns["bubbles"][:] = [ns["Bubble"](160.0, 120.0, 0.0, 0.0, 2)]     # one size-2 bubble, centred
-    hu = ns["hunters"][0]
-    hu.x = 160.0 - ns["PW"] / 2                          # player directly under it
-    hu.shooting = False
-    ns["score"] = 0
-    ws.input.set_held("a", True)                         # fire
-    ws.input.begin_frame()
-    ws.frame(1 / 30)
-    ws.input.set_held("a", False)
+    ws, st, hu = _arena(tmp_path, 2, 160.0, 120.0)
+    hu.x = 160 - ws.ns["PW"] / 2                         # player directly under it
+    _step(ws, "a")                                       # fire
     for _ in range(60):                                  # let the harpoon rise and hit
-        ws.input.begin_frame()
-        ws.frame(1 / 30)
-        if ns["score"] > 0:
+        _step(ws)
+        if st.score > 0:
             break
-    assert ns["score"] > 0, "harpoon never popped the bubble"
-    assert len(ns["bubbles"]) == 2, "a size-2 bubble must split into two"
-    assert all(b.size == 1 for b in ns["bubbles"]), "children must be one size smaller"
+    assert st.score == 15, "harpoon never popped the bubble"
+    halves = list(ws.ns["world"].each("bubble"))
+    assert [b.tag for b in halves] == ["bubble1", "bubble1"], "it splits into two, one size smaller"
+    assert halves[0].vx == -halves[1].vx != 0, "one each way"
 
 
 def test_harpoon_pop_smallest_bubble_pops_outright(tmp_path):
-    from runtime import host_app
-
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    _open_cart(ws, "Harpoon Pop")
-    ns = ws.ns
-    ns["bubbles"][:] = [ns["Bubble"](160.0, 120.0, 0.0, 0.0, 0)]     # a size-0 bubble
-    hu = ns["hunters"][0]
-    hu.x = 160.0 - ns["PW"] / 2
-    hu.shooting = False
-    for _ in range(4):                                   # fire and let it rise
-        ws.input.set_held("a", True)
-        ws.input.begin_frame()
-        ws.frame(1 / 30)
-        ws.input.set_held("a", False)
-        for _ in range(60):
-            ws.input.begin_frame()
-            ws.frame(1 / 30)
-            if not ns["bubbles"]:
-                break
-        if not ns["bubbles"]:
+    ws, st, hu = _arena(tmp_path, 0, 160.0, 120.0)
+    hu.x = 160 - ws.ns["PW"] / 2
+    _step(ws, "a")
+    for _ in range(60):
+        _step(ws)
+        if st.mode == "clear":
             break
-    assert not ns["bubbles"], "the smallest bubble must vanish, not split"
+    assert st.score == 30 and st.mode == "clear", "the smallest bubble must vanish, not split"
 
 
 def test_harpoon_pop_contact_costs_a_life(tmp_path):
-    from runtime import host_app
+    ws, st, hu = _arena(tmp_path, 1, 160.0, 120.0)
+    over = (hu.x + ws.ns["PW"] / 2, hu.y + 2)
+    _bubble(ws, 1, *over)
+    _step(ws)
+    assert hu.lives == 2 and hu.down and hu.hidden, "touching a bubble must cost a life"
+    _step(ws)
+    for _ in range(30):
+        _step(ws)
+        assert hu.lives == 2, "one touch, one life"
+    assert not hu.down and hu.safe > 0
 
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    _open_cart(ws, "Harpoon Pop")
-    ns = ws.ns
-    ns["mode"] = "play"
-    hu = ns["hunters"][0]
-    hu.lives = 3
-    hu.safe = 0.0
-    hu.down = 0.0
-    ns["bubbles"][:] = [ns["Bubble"](hu.x + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1)]
-    ws.input.begin_frame()
-    ws.frame(1 / 30)
-    assert hu.lives == 2, "touching a bubble must cost a life"
+    # While he blinks a bubble costs nothing, and he walks out of it.
+    _bubble(ws, 1, *over)
+    x = hu.x
+    _step(ws, "left")
+    assert hu.lives == 2 and hu.x < x
 
     # Losing the last life stays on Game Over past the 1.6s countdown instead
     # of falling through into empty bouncing bubbles, and A restarts cleanly.
     hu.lives = 1
     hu.safe = 0.0
-    hu.down = 0.0
-    ns["bubbles"][:] = [ns["Bubble"](hu.x + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1)]
-    ws.input.begin_frame()
-    ws.frame(1 / 30)
-    assert ns["mode"] == "over"
+    _bubble(ws, 1, hu.x + ws.ns["PW"] / 2, hu.y + 2)
+    _step(ws)
+    assert st.mode == "over"
     for _ in range(90):
-        ws.input.begin_frame()
-        ws.frame(1 / 30)
-    assert ns["mode"] == "over", "Game Over must stay up until a button is pressed"
-    ws.input.set_held("a", True)
-    ws.input.begin_frame()
-    ws.frame(1 / 30)
-    ws.input.set_held("a", False)
-    assert ns["mode"] == "title"
+        _step(ws)
+    assert st.mode == "over", "Game Over must stay up until a button is pressed"
+    _step(ws, "a")
+    assert st.mode == "title"
 
 
 def test_harpoon_pop_high_score_persists(tmp_path):
     # The best score rides pmem(0), so it survives a restart of the cart.
+    ws, st, hu = _arena(tmp_path, 0, 160.0, 120.0)     # pop one -> scores -> new best
+    hu.x = 160 - ws.ns["PW"] / 2
+    _step(ws, "a")
+    for _ in range(60):
+        _step(ws)
+        if st.score > 0:
+            break
+    assert st.score > 0
+    assert st.best == st.score
+    assert ws.ns["pmem"](0) == st.best, "best score must be written to pmem"
+
+
+def test_harpoon_pop_s_menu_is_a_page_over_the_title(tmp_path):
+    """A opens the player pick over the title card, B comes back to it, and
+    SINGLE PLAYER starts the game; nothing moves until then."""
     from runtime import host_app
 
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
-    ns = ws.ns
-    ns["bubbles"][:] = [ns["Bubble"](160.0, 120.0, 0.0, 0.0, 0)]     # pop one -> scores -> new best
-    ns["hunters"][0].x = 160.0 - ns["PW"] / 2
-    ns["score"] = 0
-    for _ in range(4):
-        ws.input.set_held("a", True)
-        ws.input.begin_frame()
-        ws.frame(1 / 30)
-        ws.input.set_held("a", False)
-        for _ in range(60):
-            ws.input.begin_frame()
-            ws.frame(1 / 30)
-            if ns["score"] > 0:
-                break
-        if ns["score"] > 0:
-            break
-    assert ns["score"] > 0
-    assert ns["best"] == ns["score"]
-    assert ns["pmem"](0) == ns["best"], "best score must be written to pmem"
+    st, page = ws.ns["stage"], ws.run.player.game_ui
+    where = [(b.x, b.y) for b in ws.ns["world"].each("bubble")]
+    _step(ws)
+    assert st.mode == "title" and not page.pausing()
+    _step(ws, "a")
+    _step(ws)
+    assert page.pausing()
+    _step(ws, "b")
+    _step(ws)
+    assert not page.pausing() and st.mode == "title"
+    _step(ws, "a")
+    _step(ws)
+    assert [(b.x, b.y) for b in ws.ns["world"].each("bubble")] == where
+    _step(ws, "a")
+    for _ in range(3):
+        _step(ws)
+    assert not page.pausing() and st.mode == "play"
+    assert [(b.x, b.y) for b in ws.ns["world"].each("bubble")] != where
+
+
+def test_harpoon_pop_s_menu_blips_and_lights_the_line_you_are_on(tmp_path):
+    """Up and down in the menu make a sound each, and the line they are on is
+    lit whatever was last used, a finger too; the menu opens on the first."""
+    import ui_draw
+    from runtime import host_app
+
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _open_cart(ws, "Harpoon Pop")
+    was = ui_draw.input_kind()
+    heard = []
+    ws.ns["sfx"] = lambda n, *_a: heard.append(n)
+
+    def lit():
+        cv = ws.run.canvas              # the bar's blue at the left end of either line
+        at = [bytes(cv._buf[(y * cv.w + 70) * 2:(y * cv.w + 70) * 2 + 2]) for y in (137, 159)]
+        assert at[0] != at[1]
+        return at.index(max(at))
+    try:
+        for kind in ("keys", "touch"):
+            ui_draw.input_kind(kind)
+            _step(ws)
+            _step(ws, "a")
+            _step(ws)
+            _step(ws)
+            assert lit() == 0 and heard == [0]
+            for key, line in (("down", 1), ("up", 0), ("down", 1)):
+                _step(ws, key)
+                _step(ws)
+                assert lit() == line
+            assert heard == [0] * 4
+            _step(ws, "b")
+            _step(ws)
+            assert ws.ns["stage"].mode == "title"
+            del heard[:]
+    finally:
+        ui_draw.input_kind(was)
 
 
 def test_harpoon_pop_runs_long_without_error(tmp_path):
@@ -404,17 +456,11 @@ def test_harpoon_pop_is_deterministic_from_a_seed(tmp_path):
         ws.saves.apply()
         for _ in range(frames):
             ws.input.begin_frame()
-            ws.frame(1 / 30)
-        ns = ws.ns
-        bubbles = tuple(
-            (round(b.x, 9), round(b.y, 9), round(b.vx, 9), round(b.vy, 9), b.size)
-            for b in ns["bubbles"]
-        )
-        hunters = tuple(
-            (round(hu.x, 9), hu.lives, round(hu.safe, 9), round(hu.down, 9))
-            for hu in ns["hunters"]
-        )
-        return (hunters, ns["score"], ns["level"], bubbles)
+            ws.frame(1 / 60)                    # a tick each, however slow the host
+        st = ws.ns["stage"]
+        bubbles = tuple((b.x, b.y, b.vx, b.vy, b.tag) for b in ws.ns["world"].each("bubble"))
+        hunters = tuple((hu.x, hu.lives, hu.safe, hu.down) for hu in st.hunters)
+        return (hunters, st.score, st.level, bubbles)
 
     a = _play("a")
     b = _play("b")

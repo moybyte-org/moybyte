@@ -11,6 +11,8 @@ loss is healed by redundancy rather than retransmit, a missing input stalls
 instead of guessing, and the two consoles' player slots agree about who is who.
 """
 
+import random
+
 from runtime import players as netplay, players as players_mod
 from ws_helpers import build_ws
 
@@ -502,6 +504,46 @@ def test_a_stalled_retry_never_resamples_a_frame_already_on_the_air():
     assert sa.stall_ticks > 3, "...and it did stall"
     assert [f for f in sorted(both) if played[0][f] != played[1][f]] == [], \
         "both consoles play the same buttons on every frame"
+
+
+def test_a_chosen_row_is_one_frame_s_on_both_consoles_whatever_the_link_drops():
+    """`menuitem`'s row rides the frame it is sampled in, above the buttons,
+    which it moves none of: each console applies it once, in the same frame,
+    under loss, and where the delay is raised in the frame that samples it."""
+    wire = _Wire()
+    a, b = _match(wire)
+    a[2].down = {"a"}
+    heard = ({}, {})
+    rng = random.Random(3)
+    for k in range(400):
+        if k in (40, 200):
+            b[0].choose(3)
+        if k in (120, 200):
+            a[0].choose(5)
+        if k == 199:
+            a[0].delay = min(a[0].delay + 1, 3)
+        wire.cut = {i for i in (0, 1) if rng.random() < 0.3}
+        for i, ok in enumerate(_step(a, b, wire)[0]):
+            s = (a, b)[i][0]
+            if ok and any(s.choice):
+                heard[i][s.frame] = tuple(s.choice)
+            assert not ok or s.held[0] in (0, netplay.mask_of(a[2], BUTTONS))
+    assert heard[0] == heard[1]
+    assert sorted(heard[0].values()) in ([(0, 3), (0, 3), (5, 0), (5, 0)],
+                                         [(0, 3), (5, 0), (5, 3)])
+    assert min(a[0].frame, b[0].frame) > 150
+
+
+def test_a_chosen_row_ends_with_the_match_and_no_other_index_is_taken():
+    wire = _Wire()
+    a, b = _match(wire)
+    for bad in (0, -1, 8):
+        a[0].choose(bad)
+    _step(a, b, wire, 20)
+    assert tuple(a[0].choice) == tuple(b[0].choice) == (0, 0)
+    a[0].choose(2)
+    a[0].close()
+    assert tuple(a[0].choice) == (0, 0)
 
 
 def test_a_raise_writes_the_frame_it_skips_before_it_can_be_emitted():

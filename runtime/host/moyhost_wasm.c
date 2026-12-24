@@ -740,7 +740,10 @@ int hw_tick(host_wasm *r, float dt, int draw, char *err, int errlen)
     moycore_run_tick_begin();              /* h_time counts from here */
     moycore_run_tick_dt(dt);
     moy_reset_state(&WRUN.c.canvas);
+    moycore_world_t *world = WRUN.world;
+    if (world) moycore_world_begin(world, dt);
     if (moy_wasm_update(&r->w, dt, err, (size_t)errlen)) return trapped(r);
+    if (world && !r->w.quitting && mw_tick(world, &r->w, err, (size_t)errlen)) return trapped(r);
     if (draw && !r->w.quitting && moy_wasm_draw(&r->w, err, (size_t)errlen))
         return trapped(r);
     moycore_run_pmem_tick(&WRUN.c);        /* the frame's end: the run's save */
@@ -790,6 +793,14 @@ int hw_world(host_wasm *r, const char *dir, int world, int scenes)
     hw_row(r);
     if (moycore_files_world(&WRUN.c, dir, world) != 0) return 1;
     return world && scenes && moycore_files_scenes(dir) != 0;
+}
+
+/* The run's 2D event world (moycore_lua_world2d). Before hw_load. */
+int hw_world2d(host_wasm *r, const int *cfg, char *err, int errlen)
+{
+    if (!r->rh) return 1;
+    hw_row(r);
+    return moycore_lua_world2d(cfg, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
 int hw_get_view(host_wasm *r, int *w, int *h)

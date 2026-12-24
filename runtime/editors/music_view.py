@@ -522,7 +522,8 @@ class MusicView:
         tw = _ui_draw.text_width
         p, wv, v = st[0], st[1], st[2]
         f = st[3] if len(st) > 3 else 0
-        bh = min(h - 4 * u, 26 * u)
+        tap = not desk and _ui_draw.tap_floor()     # the cells a finger's tall and wide
+        bh = min(h - 4 * u, (_ui_draw.TAP_CTL if tap else 26) * u)
         by = y + (h - bh) // 2
         cx = x if desk else x + 4 * u
         sel, sel_ink = th["selection"], th["selection_ink"]
@@ -550,11 +551,13 @@ class MusicView:
             lab(cv, (cx + 28 * u, y, 12 * u, h), str(v), th["ink"])
             self._hit("step", cx, by, 42 * u, bh, "vol+")
             cx += 42 * u
-            cv.rrect(cx, by, 24 * u, bh, 5 * u, alt, ring=th["value"] if focus == "fx" else th["border"])
-            fx_glyph(cv, f, cx, by, 24 * u, bh, th["ink"], u)
-            self._hit("step", cx, by, 24 * u, bh, "fx_menu")
+            fw = _ui_draw.TAP_CTL if tap else 24 * u
+            cv.rrect(cx, by, fw, bh, 5 * u, alt, ring=th["value"] if focus == "fx" else th["border"])
+            fx_glyph(cv, f, cx, by, fw, bh, th["ink"], u)
+            self._hit("step", cx, by, fw, bh, "fx_menu")
+            cx += fw + 6 * u
             if not me.in_song():
-                self._no_channel(cv, th, me, cx + 30 * u, y, x + w - cx - 30 * u, h, u)
+                self._no_channel(cv, th, me, cx, y, x + w - cx, h, u)
             return
         lab(cv, (cx, y, 44 * u, h), "Wave", th["ink_dim"])
         cx += 46 * u

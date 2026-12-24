@@ -300,7 +300,7 @@ UNIX_MP_NATIVE := native
 # (docs/history/kernel_appabi_2026-10.md), moy_ui sprint 6's toolkit
 # (docs/history/kernel_toolkit_2026-10.md).
 UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store moy_elf \
-    moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree
+    moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_world
 UNIX_MP_INDEX ?= c
 UNIX_MP_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
@@ -320,6 +320,9 @@ host-mpy-cross:
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
+# An immediate object past True is a world's actor, as on every console board
+# (tools/patch_actor_value.py).
+	@$(PYTHON) tools/patch_actor_value.py $(UNIX_MP_SRC)
 # A native function raises where bytecode raises and names its line, as on
 # every board (tools/patch_native_lines.py).
 	@$(PYTHON) tools/patch_native_lines.py $(UNIX_MP_SRC)

@@ -519,6 +519,10 @@ why = """
 The UI engine, which draws through the widget toolkit this board denies: it
 runs no apps."""
 
+[[native.shared.deny]]
+module = "moy_world"
+why = "The 2D event world of a running game: this board runs no carts."
+
 [[native.shared.take]]
 module = "moy_gfx"
 why = """

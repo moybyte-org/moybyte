@@ -1161,7 +1161,7 @@ print("EACH", [(e[3], e[1]) for e in moy_code.entries()])
         # until the reset, fit the C3's floor (board.toml's code_floor_kib)
         assert 2 * int(got["BYTES"]) <= floor, (got["BYTES"], floor, got["EACH"])
     print("MESH two images (most, now):", runs[3], "each alone:", runs[0], "bytes:", got["BYTES"])
-    assert runs[3][0] < budget, (runs, budget)
+    assert runs[3][0] < budget * 4 // 5, (runs, budget)     # room for it to grow
     assert runs[3][0] < runs[0][0], runs           # its most: nothing of mesh.lua undumped
 
 

@@ -106,3 +106,48 @@ def slot_spans(ui, b, tx):
         if sg[2]:
             out[sg[1]] = (tx + sg[3], tx + sg[3] + sg[4])
     return out
+
+
+def blocks_run(tmp_path, prog, rows=(), title="Made", scenes=None, flags=None, **kw):
+    """Block program `prog` saved as a cart's (blocks.json, the main.py made of
+    it, its manifest) whose scene `main` holds `rows`, and opened on a real
+    console with `_init` run: (ws, frame), `frame(n, held=(), tap=None)` its
+    next frames with those buttons held and that place touched."""
+    import json
+    import os
+    from runtime import host_app
+    from ws_helpers import open_cart
+    store = host_app.moy_carts
+    carts = str(tmp_path / "carts")
+    store.ensure_dirs(carts)
+    scenes = scenes or {"main": list(rows)}
+    kw = dict({"fps": 30, "format": "moy-1", "type": "game"}, **kw)
+    cart = store.create(title, carts, src="", scenes={k: json.dumps(v) for k, v in scenes.items()},
+                        scene_order=list(scenes), **kw)
+    if flags is not None:
+        with open(os.path.join(cart["path"], "flags.moyflags"), "w") as f:
+            f.write("".join("%02x" % flags.get(t, 0) for t in range(512)))
+    assert store.save_blocks(cart, prog) == (store.SAVE_OK, "")
+    ws = host_app.build_workstation(carts)
+    open_cart(ws, title)
+    assert ws.cart_error is None, ws.cart_error
+    return ws, stepper(ws, kw["fps"])
+
+
+def stepper(ws, fps=30):
+    clock = [0.0]
+    if "time" in ws.ns:                 # the frames' own milliseconds, not the wall's
+        ws.ns["time"] = lambda: clock[0]
+
+    def frame(n=1, held=(), tap=None):
+        for _ in range(n):
+            clock[0] += 1000 / fps
+            for k in ("left", "right", "up", "down", "a", "b"):
+                ws.input.set_held(k, k in held)
+            ws.input.begin_frame()
+            if tap is not None:
+                ws.input.pointer.place(*tap)
+            ws.input.game_pointer = None if tap is None else (tap[0], tap[1], True)
+            ws.frame(1 / fps)
+            assert ws.cart_error is None, ws.cart_error
+    return frame

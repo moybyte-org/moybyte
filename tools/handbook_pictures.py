@@ -153,7 +153,7 @@ _START = {5: ["a"], 30: ["a"]}
 RECIPE_FRAMES = {
     "do_walls": (30, _RIGHT),
     "do_jump": (101, _RIGHT),           # Moy falling into the first gap
-    "do_aabb": (35, {}),
+    "do_aabb": (200, {5: ["a"], 20: ["a"]}),
     "do_damage": (200, _START),
     "do_particles": (55, {}),
     "do_juice": (100, {5: ["a"], 20: ["a"]}),

@@ -44,9 +44,9 @@ def bag():
     with ui.page(""):
         with ui.popover("bag", w=120):
             ui.label("BAG", align="center")
-            ui.items("bag", "bag", cols=4, rows=2, move="move")
+            ui.items("bag", cols=4, rows=2, move="move")
             ui.label("CHEST", align="center")
-            ui.items("chest", "chest", cols=4, rows=1, move="move")
+            ui.items("chest", cols=4, rows=1, move="move")
 
 
 def _init():

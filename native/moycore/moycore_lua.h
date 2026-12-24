@@ -71,6 +71,11 @@ typedef struct moycore_run {
     uint32_t    proc;            // its process row's handle (the binding's), or 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
     uint8_t     mb_open;
+    uint8_t     menu[2];         // rows of its own chosen on the pause card, one of a
+                                 // match's players' each: its next tick's (moycore_lua_menu)
+    int32_t     tree[2];         // its pages' digest and the match's ticks it is of, 0 none
+    struct moycore_world *world; // a world cart's 2D event world (moycore_world.h), or NULL
+    uint8_t     stepped;         // this tick's step of it is done, or held by a page (moycore_lua_step)
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
@@ -141,6 +146,20 @@ int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int 
 // Its wakes are served as each of the run's frames starts (moycore_lua_tick,
 // moycore_mb_serve), before its _update.
 int moycore_lua_own(uint32_t pid, char *err, size_t n);
+
+// The run's 2D event world opened (moycore_world.h), after the preludes and
+// before the cart: `cfg` is the actors' and the events' caps, the wall flag,
+// whether the view is from the side, whether bounds are given, and they (x,
+// y, w, h). 0, or -1 with why: a build without native/moy_world has none.
+// The run's ticks step it and its close gives it back.
+#define MOYCORE_WORLD_CFG 9
+int moycore_lua_world2d(const int *cfg, char *err, size_t n);
+// This tick's step of the run's world, once: its pages take it inside their own
+// tick (uitree_game.lua), or hold it (`run` 0), and moycore_lua_tick takes the
+// one nobody did. 0, or -1 with why.
+int moycore_lua_step(int run, char *err, size_t n);
+// The world's digest alone (moy_world_digest), 0 with none.
+uint32_t moycore_lua_world2d_digest(void);
 // The run's global `fn` called with the values of `json` (len bytes, a JSON
 // array), protected: 0, or -1 with `err` (the window's events).
 int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, size_t n);
@@ -181,6 +200,10 @@ int moycore_lua_load_finish(const int32_t *layout, char *err, size_t n);
 int moycore_lua_layout(int32_t w, int32_t h, int32_t fs, char *err, size_t n);
 // One frame: _update, then _draw unless `draw` is 0. 0, or -1 with `err`.
 int moycore_lua_tick(float dt, int draw, char *err, size_t n);
+// Row `index` of run `r`'s own, chosen on the pause card: its next tick starts
+// with the function its `menuitem` gave the row (moy_lua_menu), or for a row of
+// `moybyte.menuitem`'s with the cart's `moy_menu(index)`.
+void moycore_lua_menu(moycore_run *r, int index);
 // The frame's halves are the console's: moycore_run_split.
 // The VM closed and the pool given back. Safe with no VM.
 void moycore_lua_close(void);
@@ -189,6 +212,9 @@ void moycore_lua_close(void);
 // layout cannot move it; functions and userdata are not the world. 0 with
 // no VM. The lockstep desync check's Lua half (native/moy_play/moy_match.h).
 uint32_t moycore_lua_digest(void);
+// The digest of the pages a game holds (uitree_game.lua's, uit_digest) a tick
+// of a match left, once: 1 with the match's ticks it is of and the digest.
+int moycore_lua_tree(int32_t out[2]);
 
 // The runaway watch (native/moy_play/moy_play.h): from the watcher's task,
 // make the open Lua run raise at its next instruction, `what` after its
@@ -288,6 +314,12 @@ int moycore_lua_scene_put(const char *name, const char *text, size_t n);
 //                        `cap` bytes; its whole length, 0 for none, -1 for no
 //                        such scene or actor
 //
+//   moycore_scene_each   each row of scene `name` (NULL: the active one), its
+//                        JSON object's span to fn(ctx, k, o, oe), which ends the
+//                        walk by a non-zero answer; the rows seen, or -1 for no
+//                        such scene
+//   moycore_scene_record a row's record
+//
 // An actor's record: its tile, x, y and flip as four little-endian int32 (a
 // number int() would refuse is 0), then its tag as Python's str() spells it,
 // cut at MOYCORE_ACTOR_TAG - 1 bytes and NUL-padded.
@@ -299,6 +331,9 @@ int32_t moycore_scene_rows(const char *name, size_t n, uint8_t *out, uint32_t ca
 int32_t moycore_scene_load(const char *name, size_t n);
 int32_t moycore_scene_name(int32_t i, uint8_t *dst, uint32_t cap);
 int32_t moycore_scene_flags(const char *name, size_t n, int32_t i, uint8_t *dst, uint32_t cap);
+typedef int (*moycore_scene_row_fn)(void *ctx, int32_t k, const char *o, const char *oe);
+int32_t moycore_scene_each(const char *name, size_t n, moycore_scene_row_fn fn, void *ctx);
+void moycore_scene_record(const char *o, const char *oe, uint8_t *p);
 
 // The p8 machine's buffers (65536 and 0x4300 bytes), or NULLs: no machine.
 // The next moycore_lua_open's: its row holds them from then, so two runs at

@@ -103,8 +103,8 @@ def _slot(name, kind, **extra):
 # Statement entries carry "emit": a code template (single line) similarly filled
 # (e.g. cls -> "cls({color})"); c-block entries carry a special emitter name.
 # An actor block's "bound" is its template where a loop binds the current
-# actor ({__actor__} its name): `star.x` where "expr" asks a helper `_ax`,
-# which answers for an actor that may be None.
+# actor ({__actor__} its name); its "emit" or "expr" is what it does outside
+# any: nothing, or the answer of a thing that is not there.
 
 CATALOG = {
 
@@ -125,29 +125,27 @@ CATALOG = {
         "slots": [], "lifecycle": "_draw",
     },
     # #85/#93: a per-sprite tap event (Scratch's "when this sprite clicked"). Its body
-    # runs in _update guarded by a hit-test on the current actor -- see _HAT_GUARD. On
-    # the Stage (no `self`) it's a safe no-op.
+    # runs in _update guarded by a hit-test on the current actor (blocks._hat_guard_expr).
+    # On the Stage (no `self`) it's a safe no-op.
     "on_tap": {
         "category": CAT_EVENTS, "shape": SHAPE_HAT,
         "label": "when I'm tapped",
         "slots": [], "lifecycle": "_update",
     },
-    # "when {button} pressed" -- body runs on the frame that button is first pressed
-    # (btnp edge). Slot resolved into the guard (see _hat_guard_expr).
+    # "when {button} pressed": the event world's "press" (blocks._event_line).
     "on_key": {
         "category": CAT_EVENTS, "shape": SHAPE_HAT,
         "label": "when {key} pressed",
         "slots": [_slot("key", SLOT_DROPDOWN, options="BUTTONS", default="a")],
         "lifecycle": "_update",
     },
-    # broadcast / receive (Scratch's messages). broadcast is a plain statement; the
-    # message is delivered to every "when I hear" hat on the NEXT frame (a deterministic
-    # 1-frame, order-independent double-buffer -- see _pump_msgs).
+    # broadcast / receive (Scratch's messages): the event world's `send`, heard by
+    # every "when I hear" hat in the NEXT frame.
     "broadcast": {
         "category": CAT_EVENTS, "shape": SHAPE_STATEMENT,
         "label": "broadcast {msg}",
         "slots": [_slot("msg", SLOT_TEXT, default="go")],
-        "emit": "broadcast({msg})",
+        "emit": "send({msg})",
     },
     "on_receive": {
         "category": CAT_EVENTS, "shape": SHAPE_HAT,
@@ -388,15 +386,7 @@ CATALOG = {
         "category": CAT_INPUT, "shape": SHAPE_EXPR,
         "label": "solid at x {x} y {y}?",
         "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
-        "expr": "_solid({x}, {y})",
-    },
-    # The top edge of what is solid at world pixel (x, y): its cell's, or the
-    # solid thing's; 9999 where nothing is.
-    "solid_top": {
-        "category": CAT_INPUT, "shape": SHAPE_EXPR,
-        "label": "top of solid at x {x} y {y}",
-        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
-        "expr": "_top({x}, {y})",
+        "expr": "world.solid({x}, {y})",
     },
 
     # -- variables -----------------------------------------------------------
@@ -594,11 +584,11 @@ CATALOG = {
     },
 
     # -- actors (#109): placed-actor scenes, the declarative game-object rung ------
-    # These operate on the LIVE actor world make_api builds from the active scene
-    # (widgets.SceneWorld): for_each_actor iterates the placed actors of a tag and
+    # These operate on the event world's actors (docs/moy_cart_api.md, "The event
+    # world"), the standing scene's: for_each_actor iterates the actors of a tag and
     # binds an implicit "current actor"; touching?/move/remove act on THAT current
     # actor (the innermost for-each's loop var, threaded through the compile ctx). A
-    # move/remove/touching block outside any for-each-actor compiles against `None`,
+    # move/remove/touching block outside any for-each-actor compiles to nothing
     # which every verb treats as a safe no-op (the same "a stray block never breaks
     # the cart" discipline as break_loop). draw_scene draws every remaining actor.
     "for_each_actor": {
@@ -612,7 +602,7 @@ CATALOG = {
         "label": "touching {tag}?",
         # the current actor overlaps ANY live actor of tag {tag} (AABB, 8px boxes).
         "slots": [_slot("tag", SLOT_TEXT, default="")],
-        "expr": "touching({__actor__}, {tag})",
+        "expr": "False", "bound": "touching({__actor__}, {tag})",
     },
     "actor_bumps": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
@@ -620,7 +610,7 @@ CATALOG = {
         # true on the frame the current actor STARTS touching an actor of tag
         # {tag}: once a touch, as Editor Junior's bump fires.
         "slots": [_slot("tag", SLOT_TEXT, default="")],
-        "expr": "_bump({__actor__}, {tag})",
+        "expr": "False", "bound": "_bump({__actor__}, {tag})",
     },
     # Editor Junior's "bumps the ground" (§5): true on the frame the current
     # actor starts touching a Ground cell (a map cell whose picture has flag
@@ -629,7 +619,7 @@ CATALOG = {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
         "label": "bumps the ground?",
         "slots": [],
-        "expr": "_gbump({__actor__})",
+        "expr": "False", "bound": "_gbump({__actor__})",
     },
     # Editor Junior's "back to start" (§5): the current actor where its
     # level's scene placed it, its move's way afresh.
@@ -637,138 +627,163 @@ CATALOG = {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "back to start",
         "slots": [],
-        "emit": "_home({__actor__})",
-    },
-    # A body rides the solid thing it stands on (docs/junior_learning_2026-12.md
-    # §2.1): "stand" keeps the thing under the current actor and where it was,
-    # "ride step" is how far it moved since along x or y (and, along x, how far
-    # a solid thing pushed the actor).
-    "ride_step": {
-        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
-        "label": "ride step {axis}",
-        "slots": [_slot("axis", SLOT_DROPDOWN, options="AXES", default="x")],
-        "expr": "_ride({__actor__}, {axis})",
-    },
-    "stand": {
-        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
-        "label": "stand on what is under me",
-        "slots": [],
-        "emit": "_stand({__actor__})",
+        "emit": "pass", "bound": "_home({__actor__})",
     },
     # Editor Junior's move (§5): the current actor goes its way, n half-pixels
     # a frame, and turns round at Ground, a solid thing and its level's edges
-    # (a screen-sized region of the world); a solid one carries what stands on
-    # it and pushes a body it walks into.
+    # (a screen-sized region of the world); the world has a solid one carry
+    # what stands on it and push what it walks into.
     "actor_move": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "move {dir} speed {n}",
         "slots": [_slot("dir", SLOT_DROPDOWN, options="DIRS", default="right"),
                   _slot("n", SLOT_NUMBER, default=1, pick=(1, 10))],
-        "emit": "_move({__actor__}, {dir}, {n})",
+        "emit": "pass", "bound": "_move({__actor__}, {dir}, {n})",
     },
     "touching_edge": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
         "label": "touching edge?",
         "slots": [],
-        "expr": "_atedge({__actor__})",
+        "expr": "False", "bound": "_atedge({__actor__})",
     },
     # -- self motion (#85/#93, Scratch's Motion category): read/set MY position -----
     "my_x": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
-        "label": "my x", "slots": [], "expr": "_ax({__actor__})",
-        "bound": "{__actor__}.x",
+        "label": "my x", "slots": [], "expr": "0", "bound": "{__actor__}.x",
     },
     "my_y": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
-        "label": "my y", "slots": [], "expr": "_ay({__actor__})",
-        "bound": "{__actor__}.y",
+        "label": "my y", "slots": [], "expr": "0", "bound": "{__actor__}.y",
     },
     "set_my_x": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "set my x to {x}",
         "slots": [_slot("x", SLOT_EXPR, default=0)],
-        "emit": "_setax({__actor__}, {x})", "bound": "{__actor__}.x = {x}",
+        "emit": "pass", "bound": "{__actor__}.x = {x}",
     },
     "set_my_y": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "set my y to {y}",
         "slots": [_slot("y", SLOT_EXPR, default=0)],
-        "emit": "_setay({__actor__}, {y})", "bound": "{__actor__}.y = {y}",
+        "emit": "pass", "bound": "{__actor__}.y = {y}",
     },
     "change_my_x": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "change my x by {dx}",
         "slots": [_slot("dx", SLOT_EXPR, default=0)],
-        "emit": "_chax({__actor__}, {dx})", "bound": "{__actor__}.x += {dx}",
+        "emit": "pass", "bound": "{__actor__}.x += {dx}",
     },
     "change_my_y": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "change my y by {dy}",
         "slots": [_slot("dy", SLOT_EXPR, default=0)],
-        "emit": "_chay({__actor__}, {dy})", "bound": "{__actor__}.y += {dy}",
+        "emit": "pass", "bound": "{__actor__}.y += {dy}",
+    },
+    # -- what the world moves: a speed in pixels a second, and the pull that
+    # makes a thing fall and stand (none where no block pulls it)
+    "set_speed_x": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "set my speed x to {n}",
+        "slots": [_slot("n", SLOT_EXPR, default=60)],
+        "emit": "pass", "bound": "{__actor__}.vx = {n}",
+    },
+    "set_speed_y": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "set my speed y to {n}",
+        "slots": [_slot("n", SLOT_EXPR, default=-180)],
+        "emit": "pass", "bound": "{__actor__}.vy = {n}",
+    },
+    "my_speed_x": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "my speed x", "slots": [], "expr": "0", "bound": "{__actor__}.vx",
+    },
+    "my_speed_y": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "my speed y", "slots": [], "expr": "0", "bound": "{__actor__}.vy",
+    },
+    "pull_down": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "pull me down {n}",
+        # every frame: 5 is the usual pull, 0 none
+        "slots": [_slot("n", SLOT_EXPR, default=5)],
+        "emit": "pass", "bound": "_pull({__actor__}, {n})",
+    },
+    "jump_high": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "jump {n} pixels high",
+        "slots": [_slot("n", SLOT_EXPR, default=28)],
+        "emit": "pass", "bound": "_jump({__actor__}, {n})",
+    },
+    "standing": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "standing?",
+        # on Ground or a solid thing, which a thing with a gravity can be
+        "slots": [],
+        "expr": "False", "bound": "world.on_floor({__actor__})",
     },
     # -- direction / steps (Scratch's default motion) --------------------------
     "point_dir": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "point in direction {d}",
         "slots": [_slot("d", SLOT_NUMBER, default=90)],
-        "emit": "_setdir({__actor__}, {d})",
+        "emit": "pass", "bound": "{__actor__}.turn = {d}",
     },
     "turn_deg": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "turn {d} degrees",
         "slots": [_slot("d", SLOT_NUMBER, default=15)],
-        "emit": "_turn({__actor__}, {d})",
+        "emit": "pass", "bound": "{__actor__}.turn += {d}",
     },
     "move_steps": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "move {n} steps",
         "slots": [_slot("n", SLOT_EXPR, default=10)],
-        "emit": "_movesteps({__actor__}, {n})",
+        "emit": "pass", "bound": "_movesteps({__actor__}, {n})",
     },
     "my_dir": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
-        "label": "my direction", "slots": [], "expr": "_getdir({__actor__})",
+        "label": "my direction", "slots": [], "expr": "90", "bound": "{__actor__}.turn",
     },
     "bounce_edge": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "if on edge, bounce",
-        "slots": [], "emit": "_bounce({__actor__})",
+        "slots": [], "emit": "pass", "bound": "_bounce({__actor__})",
     },
     "set_rot_style": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "set rotation style {style}",
         "slots": [_slot("style", SLOT_DROPDOWN, options="ROTSTYLES",
-                        default="all around")],
-        "emit": "_setrot({__actor__}, {style})",
+                        default="all around",
+                        code={"all around": "all", "don't rotate": "none"})],
+        "emit": "pass", "bound": "{__actor__}.rot = {style}",
     },
     "move_actor_by": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "move by {dx} {dy}",
         "slots": [_slot("dx", SLOT_EXPR, default=0), _slot("dy", SLOT_EXPR, default=0)],
-        "emit": "move_actor({__actor__}, {dx}, {dy})",
+        "emit": "pass", "bound": "_by({__actor__}, {dx}, {dy})",
     },
     "move_actor_to": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "go to x {x} y {y}",
         "slots": [_slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
-        "emit": "move_actor_to({__actor__}, {x}, {y})",
+        "emit": "pass", "bound": "_goto({__actor__}, {x}, {y})",
     },
     "remove_actor": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "remove me",
         "slots": [],
-        "emit": "remove_actor({__actor__})",
+        "emit": "pass", "bound": "remove_actor({__actor__})",
     },
-    # an actor made in code (docs/moy_cart_api.md "The actor world"): it
-    # joins the live world after the others, so it draws in front of them
+    # an actor made in code (`spawn`): it
+    # joins the world after the others, so it draws in front of them
     "add_actor": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "add {tag} actor sprite {tile} at x {x} y {y}",
         "slots": [_slot("tag", SLOT_TEXT, default=""),
                   _slot("tile", SLOT_NUMBER, default=1),
                   _slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
-        "emit": "add_actor({tag}, {tile}, {x}, {y})",
+        "emit": "spawn({tag}, int({x}), int({y}), tile=int({tile}))",
     },
     # a scene by name (docs/moy_cart_api.md "Scenes"): load_scene starts the
     # actor world afresh from it, so the same scene again restarts a level
@@ -776,7 +791,7 @@ CATALOG = {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "go to scene {name}",
         "slots": [_slot("name", SLOT_EXPR, default="main")],
-        "emit": "load_scene({name})",
+        "emit": "_scene({name})",
     },
     "scene_size": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
@@ -794,50 +809,47 @@ CATALOG = {
     # -- looks (#85/#93, Scratch's Looks): the current sprite's appearance -----
     "show": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
-        "label": "show", "slots": [], "emit": "_show({__actor__}, True)",
+        "label": "show", "slots": [], "emit": "pass", "bound": "{__actor__}.hidden = False",
     },
     "hide": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
-        "label": "hide", "slots": [], "emit": "_show({__actor__}, False)",
+        "label": "hide", "slots": [], "emit": "pass", "bound": "{__actor__}.hidden = True",
     },
     "set_size": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
         "label": "set size to {n} %",
         "slots": [_slot("n", SLOT_NUMBER, default=100)],
-        "emit": "_setsize({__actor__}, {n})",
+        "emit": "pass", "bound": "{__actor__}.size = {n}",
     },
     "change_size": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
         "label": "change size by {n}",
         "slots": [_slot("n", SLOT_NUMBER, default=10)],
-        "emit": "_chsize({__actor__}, {n})",
+        "emit": "pass", "bound": "{__actor__}.size += {n}",
     },
     "switch_costume": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
         "label": "switch costume to {n}",
         "slots": [_slot("n", SLOT_NUMBER, default=0)],
-        "emit": "_setcostume({__actor__}, {n})",
-        "bound": "{__actor__}.tile = int({n})",
+        "emit": "pass", "bound": "{__actor__}.tile = int({n})",
     },
     "next_costume": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
-        "label": "next costume", "slots": [], "emit": "_nextcostume({__actor__})",
-        "bound": "{__actor__}.tile += 1",
+        "label": "next costume", "slots": [], "emit": "pass", "bound": "{__actor__}.tile += 1",
     },
     "say": {
         "category": CAT_LOOKS, "shape": SHAPE_STATEMENT,
         "label": "say {text}",
         "slots": [_slot("text", SLOT_TEXT, default="Hi!")],
-        "emit": "_say({__actor__}, {text})",
+        "emit": "pass", "bound": "{__actor__}.say = {text}",
     },
     "my_size": {
         "category": CAT_LOOKS, "shape": SHAPE_EXPR,
-        "label": "my size", "slots": [], "expr": "_getsize({__actor__})",
+        "label": "my size", "slots": [], "expr": "100", "bound": "{__actor__}.size",
     },
     "my_costume": {
         "category": CAT_LOOKS, "shape": SHAPE_EXPR,
-        "label": "costume #", "slots": [], "expr": "_getcostume({__actor__})",
-        "bound": "{__actor__}.tile",
+        "label": "costume #", "slots": [], "expr": "0", "bound": "{__actor__}.tile",
     },
 
     # -- sound ---------------------------------------------------------------
@@ -895,12 +907,11 @@ COLORS = ["black", "dark_blue", "dark_purple", "dark_green", "brown", "dark_grey
 BUTTONS = ["left", "right", "up", "down", "a", "b"]
 ROTSTYLES = ["all around", "left-right", "don't rotate"]   # #85/#93 Scratch rotation styles
 DIRS = ["right", "left", "up", "down"]                   # Editor Junior's move
-AXES = ["x", "y"]
 # How Editor Junior's counter shows: its picture and the number, or the
 # picture once for each.
 COUNTER_SHOWS = ["number", "each"]
 OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES, "DIRS": DIRS,
-               "AXES": AXES, "COUNTER_SHOWS": COUNTER_SHOWS}
+               "COUNTER_SHOWS": COUNTER_SHOWS}
 
 
 # ============================================================================

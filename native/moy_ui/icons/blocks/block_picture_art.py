@@ -646,7 +646,7 @@ PICTURES = {
         "................",
         "................",
     ),
-    "solid_top": (                   # an arrow down onto a brick's top
+    "pull_down": (                   # an arrow down onto the ground
         "......##........",
         "......##........",
         "......##........",
@@ -1334,25 +1334,7 @@ PICTURES = {
         "................",
         "................",
     ),
-    "ride_step": (                   # a thing riding a block that moves
-        "................",
-        "....####........",
-        "...######.......",
-        "...#.##.#.......",
-        "...######.......",
-        "...######.......",
-        "................",
-        ".##########.....",
-        ".#.#..#..##.....",
-        ".##########.....",
-        "................",
-        "..........#.....",
-        ".##########.....",
-        "..........#.....",
-        "................",
-        "................",
-    ),
-    "stand": (                       # a thing standing on a block
+    "standing": (                    # a thing standing on a block
         "................",
         "................",
         ".....####.......",
@@ -2086,6 +2068,11 @@ PICTURES["tl_again"] = PICTURES["repeat"]
 # loop that comes back.
 PICTURES["ground_bumps"] = PICTURES["actor_bumps"]
 PICTURES["actor_home"] = PICTURES["repeat"]
+# A speed along x is the arrow a move goes by, along y the one up to a place;
+# a jump is the hop.
+PICTURES["set_speed_x"] = PICTURES["my_speed_x"] = PICTURES["actor_move"]
+PICTURES["set_speed_y"] = PICTURES["my_speed_y"] = PICTURES["set_my_y"]
+PICTURES["jump_high"] = PICTURES["change_my_y"]
 # Junior's dice is the random number's.
 PICTURES["dice"] = PICTURES["op_rnd"]
 # Junior's counter shows a variable as a picture; "reaches" is the equals.
