@@ -354,7 +354,7 @@ def ps1_defs(chip):
         ["-DPS1_PLAIN"] if "polys" in PLAIN else
         ["-DPCSX_UNAI_FAST_POLYS", "-DPCSX_VRAM_STRIDE=1056", "-DHAVE_bgr555_to_rgb565"] + (
             ["-DPCSX_UNAI_ROWS_ASM"] if chip == "esp32p4" else [])) + (
-        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_NO_PIE", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB,
+        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_PIE_V1", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB,
          "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (

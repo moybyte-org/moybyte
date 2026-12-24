@@ -91,6 +91,14 @@ static size_t beyond(void) {
     return (size_t)atoi(s) * 1024u;
 }
 
+// Whether the console keeps the vector unit for this module's threads
+// (runtime/run/elf_run.py): the recompiler then makes the GTE's RTPS and RTPT
+// with it.
+int rv32rec_vectors(void) {
+    char s[2];
+    return moy_cfg("vectors", 7, s, sizeof s) == 1 && s[0] == '1';
+}
+
 // The recompiler's one code cache, 256-aligned for its cache-line work. It is
 // asked for at its full size first (build.py's PCSX_CODE_KB), which is given
 // where the console has that much beyond what the manifest states; else at its
