@@ -727,6 +727,10 @@ __attribute__((weak)) void moy_play_reserve(void *(*alloc)(size_t n)) {
 __attribute__((weak)) void moy_aud_reserve(void) {
 }
 
+// The runs' render-ahead streams at a soft reset, there too.
+__attribute__((weak)) void moy_audio_snd_close_all(void) {
+}
+
 // The links' teardown (native/moy_net/moy_ota.h): the client's connections and
 // an update still streaming are closed with the VM that opened them. Weak, so
 // an image without moy_net links.
@@ -1648,6 +1652,7 @@ soft_reset_exit:
         if (moy_os_services_end != NULL) {
             moy_os_services_end();
         }
+        moy_audio_snd_close_all();
     }
     moy_play_vm_stop();
     if (moycore_svc_vm_stop != NULL) {

@@ -163,6 +163,7 @@ def _load(path):
         ("moy_audio_snd_open", [u32], i),
         ("moy_audio_snd", [i, p, u32], u32),
         ("moy_audio_snd_close", [i], None),
+        ("moy_audio_snd_close_all", [], None),
         ("moy_aud_bg", [p], None),
         ("moy_aud_render_st", [p, i], None),
         ("moy_aud_up2", [p, p, i, p], None),
@@ -377,6 +378,10 @@ class Module:
 
     def snd_close(self, s):
         self._d.moy_audio_snd_close(int(s))
+
+    def snd_close_all(self):
+        """Every stream closed, as a board's soft reset does."""
+        self._d.moy_audio_snd_close_all()
 
 
 def get():
