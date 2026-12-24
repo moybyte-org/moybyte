@@ -1716,6 +1716,116 @@ def signed_native_runs_by_default(board, board_dir):
     print("\nSIGNED native: read %d us, kept %d us" % tuple(cost))
 
 
+_PROCS = "[p for p in range(2, 1024) if __import__('moy_elf').info(p)]"
+
+
+def native_game_ends_with_a_soft_reset(board, board_dir):
+    """A soft reset of the VM (`kstop 1`) with no game, then with the dual
+    cart's native module open: the game's process is gone with its record
+    and its memory (left behind, it polled its closed queue without rest on a
+    core of its own). Its memory is read at the next reset: any open cart's
+    console state, 50 KB of it, is given back only there. The game then opens
+    and ends as before. Prints both readings."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_dual_"), "dual.moy")
+    wasm_cart.build(src, out, chips=())
+    elf_cart.build(out, out, [chip], signed=True)
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
+    _push_folder(board, board_dir, out, dest)
+    board.pyval(RESCAN, timeout=60)
+
+    def reset():
+        """PSRAM's free bytes with the VM down."""
+        at = len(board.lines)
+        board.cmd("kstop 1", wait_for="REMOTE kstop")
+        free, end = None, time.time() + 60
+        while free is None and time.time() < end:
+            line, at = _line_since(board, at, "KSTOP ", max(0.1, end - time.time()))
+            if line is not None and " after " in line:
+                free = int(line.split("psram=", 1)[1].split("/")[0])
+        assert free is not None, "the soft reset never came back"
+        end = time.time() + 120
+        while True:
+            try:
+                if board.state(keys=("stack",))["stack"]:
+                    return free
+            except RuntimeError:
+                pass
+            assert time.time() < end, "no console after the soft reset"
+
+    def opened():
+        board.cmd("run dual c", wait_for="REMOTE run")
+        cart_up(board)
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
+        return board.pyval("ws.run.player.lua.pid", strict=True)
+
+    before = board.pyval(_PROCS, timeout=20, strict=True)
+    reset()                                 # what the session before it held
+    bare = reset()
+    pid = opened()
+    reset()
+    left = board.pyval(_PROCS, timeout=20, strict=True)
+    free = reset()
+    print("\nSOFT RESET: PSRAM free with the VM down %d B with no game, %d B after one"
+          " (%d B less); the compiled processes before %r, after %r, the game %d"
+          % (bare, free, bare - free, before, left, pid))
+    pid = opened()
+    ran = board.pyval("__import__('moy_elf').info(%d)" % pid)
+    board.leave_cart()
+    assert ran is not None
+    assert board.pyval("__import__('moy_elf').info(%d)" % pid) is None
+    assert left == [p for p in left if p in before], (before, left)
+    assert bare - free < 65536, (bare, free)
+
+
+def native_service_starts_and_stops(board, board_dir):
+    """A signed native service on the scheduler: running on its task with its
+    queue, waiting (its own 20 ms tick wakes it and nothing else), stopped with exit 0 and its
+    record gone; and one whose queue closes under it ends by itself."""
+    import tempfile
+    from tools import elf_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_svc_"), "elf_svc.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_svc.moy"), out, [chip],
+                   signed=True)
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, dest + "/elf_svc.moy")
+    board.pyval(RESCAN, timeout=60)
+    info = "__import__('moy_elf').info(ws._np)"
+    row = "(lambda p: (p.state, p.code))(__import__('scheduler').SCHED.procs[ws._np])"
+
+    def start():
+        board.pyexec("import scheduler as S\n"
+                     "ws._np = S.start_cart(ws, next(c for c in ws.carts.all"
+                     " if c.get('id') == 'elf.svc'))", strict=True)
+        assert board.pyval("ws._np", strict=True) is not None
+        time.sleep(1)
+        a = board.pyval(info, strict=True)
+        time.sleep(2)
+        b = board.pyval(info, strict=True)
+        assert b[2] - a[2] < 400, "a service on a 20 ms tick woke %d times in 2 s" % (b[2] - a[2])
+
+    try:
+        start()
+        assert board.pyval("__import__('scheduler').SCHED.stop(ws._np)", timeout=20, strict=True)
+        assert board.pyval(row, strict=True)[1] == 0
+        assert board.pyval(info) is None
+        start()
+        board.pyval("__import__('moy_evq').close(ws._np)", strict=True)
+        end = time.time() + 10
+        while board.pyval(info) is not None:
+            assert time.time() < end, "its queue is closed and it runs on"
+            time.sleep(0.5)
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._np)")
+        board.pyexec("ws.consent.forget('elf.svc')")
+
+
 # -- a cart too big for the board (native/moy_wasm/README.md) --------------
 #
 # A compiled cart above what a board can fit is allowed, and the board refuses
@@ -3110,6 +3220,16 @@ def test_a_posted_shortfall_is_served_on_the_vms_task(board, stuck_carts):
 @needs("console", "elf")
 def test_elf_commands_run_in_the_shell(board):
     elf_commands_run(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf")
+def test_a_native_service_starts_and_stops(board):
+    native_service_starts_and_stops(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "vm_stop")
+def test_a_soft_reset_ends_a_native_game(board):
+    native_game_ends_with_a_soft_reset(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf", "esp32p4")
