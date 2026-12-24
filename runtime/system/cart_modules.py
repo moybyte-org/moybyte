@@ -31,8 +31,8 @@ whose chip its `native` does not name refuses it before anything loads
 Where the console's store has no room for the whole cart, Get Carts installs
 it without the wasm of the modules it lists a native build of
 (cart_index.plan's `console_only`): the console plays its native ones, and
-the page it serves says the game plays on the console only (player.py,
-`_module_left`).
+a page given a copy of the cart says the game plays on the console only
+(player.py, `_module_left`).
 
 A module that takes a large part of a console's memory once it runs states
 it, `"heap": [KB, KB]`: beside its file, what its native build takes in all

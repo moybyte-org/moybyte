@@ -45,9 +45,11 @@ What it does differently, because a console is not a PC:
     beside main.wasm; another chip's stream past unwritten. With none for this
     console the cart plays on the interpreter (native/moy_wasm/README.md, "A
     cart survives its firmware"). A cart the store has no room for whole goes
-    without its modules' wasm, which the page the console serves plays
-    (`plan`'s `console_only`, kept in the record): it plays on the console,
-    and that page says so (player.py's `say.no_browser`).
+    without its modules' wasm, which only a browser's console plays
+    (`plan`'s `console_only`, kept in the record): Get Carts says it plays
+    on the console only. The page a console with a screen serves lists no
+    compiled cart (moy_sync.py, `_skip`); one given a copy of this cart says
+    why it does not play there (player.py's `say.no_browser`).
   * it streams. The release asset is a STORED zip (a carts repository builds
     it sorted and uncompressed), so its members are cut out of the socket as
     they pass, and an external file from its mirror goes straight to the store
