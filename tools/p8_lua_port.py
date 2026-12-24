@@ -2781,9 +2781,11 @@ do
       m_sfx(fl(n), ch and fl(ch) or -1, off and fl(off) or 0, len and fl(len) or 0)
     end
   end
+  local p8_song = false       -- the last music() started a song (stat 57)
   function music(n)
     -- p8 music(n) takes a PATTERN index; __music_map (baked per cart) maps the
     -- song starts to Moybyte track ids, nearest-lower for a mid-song index.
+    if n then p8_song = n ~= -1 end
     if n == -1 then m_music_stop()
     elseif n then
       local t = mm and mm[n]
@@ -3337,6 +3339,8 @@ do
                                                           -- keypress char
     if n == 30 or n == 120 or n == 121 then return false end
     if n == 28 then return false end                      -- key held (b, key)
+    if n == 57 then return p8_song end                    -- music playing: until
+                                                          -- music(-1), its end unseen
     if n >= 16 and n <= 26 then return -1 end             -- sfx/music channels
     -- THE MOUSE, off the console's own pointer (touch(): the glass on a board,
     -- a mouse on a desktop or in a browser). Latched once a tick beside the
