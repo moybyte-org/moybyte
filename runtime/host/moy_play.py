@@ -857,8 +857,8 @@ class Stuck(BaseException):
 
 
 _RAISE = ctypes.pythonapi.PyThreadState_SetAsyncExc
-_RAISE.argtypes = [ctypes.c_ulong, ctypes.c_void_p]     # a class by its address, None: drop it
-_GUEST = [0, False]         # the thread being watched, whether it was stopped
+_RAISE.argtypes = [ctypes.c_ulong, ctypes.c_void_p]     # a class by its address
+_GUEST = [0, False, False]  # the thread being watched, whether it was stopped, whether it may be
 
 
 def _debugged(tid):
@@ -876,10 +876,27 @@ def _guest_stop(stage):
     bytecode; again as the second stage, CPython having no abort."""
     if stage == 0:
         return False
-    if not _debugged(_GUEST[0]):
+    if _GUEST[2] and not _debugged(_GUEST[0]):
         _GUEST[1] = True
         _RAISE(_GUEST[0], id(Stuck))
     return True
+
+
+def _guest_end(d):
+    """The watched call is over, and nothing is raised for it any more: past
+    the C's end (it waits for a stop under way) one still pending is taken
+    here. Never dropped by raising None: CPython 3.11 clears its pending mark
+    only where it raises one, and with the mark left on, a traced call spins
+    at its first instruction for good."""
+    try:
+        _GUEST[2] = False
+        d.moy_play_watch_guest_end()
+        if _GUEST[1]:
+            for _ in range(8):          # a jump back is where one is raised
+                pass
+    except Stuck:
+        _GUEST[2] = False
+        d.moy_play_watch_guest_end()
 
 
 _GUEST_STOP = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_int)(_guest_stop)
@@ -900,18 +917,17 @@ def guest(pid, rate, fn, *args):
         d.moy_play_watch_guest.argtypes = [ctypes.c_int, type(_GUEST_STOP)]
         d.moy_play_watch_guest.restype = _U32
         d.moy_play_watch_guest_end.restype = ctypes.c_int
-    _GUEST[0], _GUEST[1] = threading.get_ident(), False
     budget = d.moy_play_watch_guest(int(rate), _GUEST_STOP)
     if not budget:
         return fn(*args)
     try:
         try:
+            _GUEST[:] = threading.get_ident(), False, True
             return fn(*args)
         finally:
-            d.moy_play_watch_guest_end()
-            if _GUEST[1]:
-                _RAISE(_GUEST[0], None)     # one not raised yet, dropped
+            _guest_end(d)
     except Stuck as exc:
+        _guest_end(d)                   # raised on the way into the end
         exc.args = (_say("moy_chrome_stuck_text", budget),)
         raise
 
