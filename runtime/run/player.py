@@ -312,7 +312,7 @@ class Player(PlayerDiag):
     ws.run.player.update/... is byte-for-byte unchanged; they are reset per run in start()."""
 
     play = None                      # the run's frame in C: Pace.bind
-    press_owed = False               # a pointer press waiting for a logic tick
+    press_at = None                  # (x, y) of a pointer press waiting for a logic tick
     stack_pre = None                  # the task's stack mark before the open: start
     # The task manager's accounting (runtime/shell/procs.py, `Procs.account`):
     # the microseconds this run's `_update` and `_draw` took since the last
@@ -2087,17 +2087,20 @@ class Player(PlayerDiag):
             rows = getattr(inp, "game_contacts", None)
             _mi.slots_frame(sl, rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0,
                             cv.w, cv.h)
-        # The pointer's press edge on a frame with no tick waits for the next
-        # one, as moy_play's latch keeps it where the kernel drives the run.
+        # The pointer's press on a frame with no tick waits for the next one,
+        # as the kernel keeps it (moy_input.h's moy_input_cart_pointer): its
+        # edge, and once it lifts the place it lifted from.
         gp = getattr(inp, "game_pointer", None)
+        at = self.press_at
+        if gp is not None:
+            if not n:
+                if gp[2] or (at is not None and gp[3]):
+                    self.press_at = (gp[0], gp[1])
+            elif at is not None and not gp[2]:
+                inp.game_pointer = (gp[0], gp[1], True, True) if gp[3] else (at[0], at[1], True, False)
         if not n:
-            if gp is not None and gp[2]:
-                self.press_owed = True
             return
-        if self.press_owed:
-            self.press_owed = False
-            if gp is not None and not gp[2]:
-                inp.game_pointer = (gp[0], gp[1], True, len(gp) > 3 and gp[3])
+        self.press_at = pressed = None
         sched = self.sched
         i = 0
         while i < n:
@@ -2138,6 +2141,14 @@ class Player(PlayerDiag):
                 sched.note_tick(cost)
             if sl is not None:
                 _mi.slots_tick(sl)
+            if i == 1 < n:
+                # one tick reads one press: the frame's others see it held
+                gp = getattr(inp, "game_pointer", None)
+                if gp is not None and gp[2]:
+                    pressed = gp
+                    inp.game_pointer = (gp[0], gp[1], False, len(gp) > 3 and gp[3])
+        if pressed is not None:
+            inp.game_pointer = pressed
 
     def _start_runtime(self, runtime, ns, src, t0, h0, t_pre):
         """Start a cart on a runtime other than the console's Python: `"lua"`

@@ -687,11 +687,7 @@ int moy_play_input(uint32_t run, const moy_play_in_t *in) {
     if (r == NULL) {
         return MOY_PLAY_STALE;
     }
-    r->ptr[0] = in->x;
-    r->ptr[1] = in->y;
-    // A paced run takes no tick on some frames: the press edge such a frame
-    // carries waits for the next tick, as a button's does (moy_input_tick_edges).
-    r->ptr[2] = in->touch | (r->ptr[2] & 4);
+    moy_input_cart_pointer(r->ptr, in->x, in->y, in->touch);
     r->face = in->face;
     memcpy(r->room, in->room, sizeof(r->room));
     return MOY_PLAY_OK;
@@ -1005,6 +1001,7 @@ int moy_play_hold(uint32_t run, uint32_t ms) {
         return MOY_PLAY_STALE;
     }
     r->start_ms += ms;
+    r->ptr[2] = 0;                      // a tap from before the pause is not the game's
     return MOY_PLAY_OK;
 }
 
@@ -1470,9 +1467,7 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
         if (smp.edge && !in && pad <= 0) {
             return front_back();
         }
-        r->ptr[0] = x;
-        r->ptr[1] = y;
-        r->ptr[2] = (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0) | (r->ptr[2] & 4);
+        moy_input_cart_pointer(r->ptr, x, y, (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0));
     }
     // The other contacts, into the run's touch(1)..touch(4), each mapped as
     // the pointer is; one the pad holds is not the game's (C_OUT).
@@ -1649,6 +1644,9 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
             r->prog_pressed = r->prog_ms = 0;
             r->prog_key = 0;
             r->ptr[2] &= ~4;
+            if (in != NULL && r->prog_n > IN_KEY) {
+                in[IN_PTR] &= ~4;       // the console's frames fill the same words
+            }
             if (r->prog_n > IN_KEYREP) {
                 in[IN_REP] = in[IN_KEYREP] = 0;
             }

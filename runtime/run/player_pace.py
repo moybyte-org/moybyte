@@ -77,6 +77,7 @@ class Pace:
         if _loop is not None:
             _loop.tick(pl.tick_ms)
         pl.keyp_latch = 0
+        pl.press_at = None
         inp = ws.input
         pl.tick_edges = getattr(inp, "tick_edges", None)
         pl.keep_edges = getattr(inp, "keep_edges", None)
@@ -464,6 +465,7 @@ class Pace:
         resume on a press made before it was covered."""
         pl = self.pl
         pl.keyp_latch = 0
+        pl.press_at = None
         if pl.detached:
             return                      # the edges are the front run's
         de = getattr(pl.ws.input, "drop_edges", None)

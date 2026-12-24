@@ -1820,6 +1820,17 @@ void moy_input_slots_tick(int32_t *st) {
     }
 }
 
+void moy_input_cart_pointer(int32_t *ptr, int32_t x, int32_t y, int32_t flags) {
+    int32_t owed = ptr[2] & MOY_INPUT_P_CLICK;
+    if (owed && !(flags & MOY_INPUT_P_HELD)) {
+        ptr[2] = MOY_INPUT_P_LIVE | MOY_INPUT_P_CLICK;
+        return;
+    }
+    ptr[0] = x;
+    ptr[1] = y;
+    ptr[2] = flags | owed;
+}
+
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) {
     const moy_input_sample_t *s = &t->smp;
     p->cancel = s->any && s->cancel;
