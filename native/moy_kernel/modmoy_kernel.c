@@ -580,6 +580,18 @@ static mp_obj_t mod_bands(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
+// sram_pool() -> the bytes of internal SRAM ESP-IDF took from the heap at boot
+// for DMA and registered as a heap of its own (esp_psram_extram_reserve_dma_pool):
+// heap_caps_get_info counts them in both. 0 on a board without PSRAM.
+static mp_obj_t mod_sram_pool(void) {
+    #if CONFIG_SPIRAM_USE_MALLOC && CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL
+    return MP_OBJ_NEW_SMALL_INT(CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL);
+    #else
+    return MP_OBJ_NEW_SMALL_INT(0);
+    #endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_sram_pool_obj, mod_sram_pool);
+
 // kalloc_sites(psram=False) -> [(ra, bytes, blocks, spare)], the internal SRAM
 // moy_kalloc's blocks hold now (`psram` True or 1: every PSRAM block the
 // ledger booked; 2: those outside the region) by the code that asked
@@ -713,6 +725,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_threads_obj, mod_threads);
 
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_kalloc_sites), MP_ROM_PTR(&mod_kalloc_sites_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_pool), MP_ROM_PTR(&mod_sram_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_kalloc_late), MP_ROM_PTR(&mod_kalloc_late_obj) },
     { MP_ROM_QSTR(MP_QSTR_kmem_mark), MP_ROM_PTR(&mod_kmem_mark_obj) },
     { MP_ROM_QSTR(MP_QSTR_gc_islands), MP_ROM_PTR(&moy_gcwalk_islands_obj) },

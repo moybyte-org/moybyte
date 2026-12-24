@@ -375,6 +375,8 @@ int moy_app_files_save(moy_appabi_t *a, uint32_t g, const char *kind,
                        const char *name, const char *data, size_t n, char *name_out);
 int moy_app_files_delete(moy_appabi_t *a, uint32_t g, const char *kind,
                          const char *name, char *name_out);
+int moy_app_files_delete_final(moy_appabi_t *a, uint32_t g, const char *kind,
+                               const char *name, char *name_out);
 int moy_app_files_duplicate(moy_appabi_t *a, uint32_t g, const char *kind,
                             const char *name, char *name_out);
 int moy_app_files_rename(moy_appabi_t *a, uint32_t g, const char *kind,

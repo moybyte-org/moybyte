@@ -3,6 +3,7 @@
 .pcsx/
 .mame/
 .nestopia/
+.faust/
 roms/
 build/
 *.moy/*.elf

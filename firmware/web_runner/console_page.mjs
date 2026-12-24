@@ -26,11 +26,26 @@ globalThis.fetch = async (url) => {
 };
 
 // The VM's loader handed to the worker as a loader page hands it its assets,
-// wrapped so that this test has the VM the worker made.
-// Each load's is a module of its own, for the loader keeps its VM in one.
+// wrapped so that this test has the VM the worker made. Each load's is a module
+// of its own AND keeps its VM to itself. The port's glue keeps the one VM of a
+// worker on globalThis: its Module, the tables of proxies between JS and Python,
+// and the registry whose callbacks free a dead proxy's slot. A test's loads
+// share one globalThis, where a closed page's last promises would call into the
+// next page's VM and its dead proxies free that VM's slots.
+const OWN = ["proxy_js_ref", "proxy_js_ref_next", "proxy_js_ref_map", "proxy_js_map",
+             "proxy_js_existing", "pyProxyFinalizationRegistry"];
+const GLUE = (() => {
+    const at = new URL("micropython.mjs", DIST);
+    const glue = readFileSync(at, "utf-8").replaceAll("import.meta.url", JSON.stringify(at.href))
+        .replace(/globalThis\.Module\s*=\s*(\w+)/, "__own($1)")
+        .replace(new RegExp("globalThis\\.(" + OWN.join("|") + ")\\b", "g"), "$1");
+    if (!glue.includes("__own(") || /globalThis\.(Module|\w*[pP]roxy)/.test(glue))
+        throw new Error("console_page.mjs: the port's glue keeps its VM some other way");
+    return glue + "\nvar Module, " + OWN.join(", ") + ";\nfunction __own(m) { Module = m; }\n";
+})();
 const door = (n) => "data:text/javascript," + encodeURIComponent(
-    `import { loadMicroPython as real } from "${DIST}micropython.mjs?load=${n}";
-     export const loadMicroPython = async (o) => (globalThis.__vm = await real(o));`);
+    GLUE.replace("export async function loadMicroPython(", "async function __load(")
+    + "export async function loadMicroPython(o) { return globalThis.__vm = await __load(o); }\n// load " + n);
 
 const PRE = `import json, os, moy_ufiles as uf
 def ls(*dirs):

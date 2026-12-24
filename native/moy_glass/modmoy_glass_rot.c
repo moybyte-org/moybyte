@@ -5,6 +5,13 @@
 
 #if MOY_GLASS_PRESENT
 
+#if __has_include("moy_ppa.h")
+#include "moy_ppa.h"
+#else
+int moy_ppa_k_rotate_sized(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw, int sh, int s16x, int s16y, int angle, bool nb);
+#endif
+#pragma weak moy_ppa_k_rotate_sized
+
 // -- present: the rotated DSI compositor (moy_present.h) -----------------------------
 //
 // RotatedCompositor(dsi, ppa, angle=90): the Guition P4's landscape desk over
@@ -133,6 +140,19 @@ static int rot_copy_scale(void *ctx, int fb, int pw, int ph, int px, int py, int
     return (int)mp_obj_get_int(mp_call_function_n_kw(c->copy_scale, 11, 0, a));
 }
 
+static int rot_rotate_sized(void *ctx, bool nb, int fb, int pw, int ph, int px, int py, int sw,
+                            int sh, int sx, int sy, int angle) {
+    glass_rot_obj_t *c = ctx;
+    mp_buffer_info_t d, s;
+    mp_get_buffer_raise(c->bufs[fb], &d, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(c->bufs[MOY_ROT_GAME], &s, MP_BUFFER_READ);
+    int e = moy_ppa_k_rotate_sized(d.buf, pw, ph, px, py, s.buf, sw, sh, sx, sy, angle, nb);
+    if (e != 0 && !nb) {
+        mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("ppa rotate_sized failed: %d"), e);
+    }
+    return e == 0 ? 0 : -1;
+}
+
 // The game into the paint buffer: the game composite of the game canvas or
 // of the kernel's front's compiled frame (its snapshot), or the console's
 // compiled frame through the callable present_frame registered.
@@ -143,6 +163,16 @@ static void rot_paint(void *ctx) {
         return;
     }
     const moy_rot_game_t *g = &c->r.game;
+    if (g->sx != 0) {
+        mp_buffer_info_t d, s;
+        mp_get_buffer_raise(c->bufs[MOY_ROT_PAINT0 + c->r.pi], &d, MP_BUFFER_WRITE);
+        mp_get_buffer_raise(c->bufs[MOY_ROT_GAME], &s, MP_BUFFER_READ);
+        rot_snap_wait(c);
+        moy_sized_paint(d.buf, c->r.w, s.buf, g->sw, g->sh, &(moy_sized_t){
+            (int16_t)g->ox, (int16_t)g->oy, (int16_t)(g->sw * g->sx / 16),
+            (int16_t)(g->sh * g->sy / 16), (int16_t)g->sx, (int16_t)g->sy });
+        return;
+    }
     glass_game(c->bufs[MOY_ROT_PAINT0 + c->r.pi], c->r.w, c->r.h, g->ox, g->oy,
                c->bufs[MOY_ROT_GAME], g->sw, g->sh, g->scale, false, g->frame);
 }
@@ -276,6 +306,7 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     c->ops.rotate_scale = rot_rotate_scale;
     c->ops.bounce = c->bounce == mp_const_none ? NULL : rot_bounce;
     c->ops.copy_scale = c->copy_scale == mp_const_none ? NULL : rot_copy_scale;
+    c->ops.rotate_sized = moy_ppa_k_rotate_sized == NULL ? NULL : rot_rotate_sized;
     c->ops.paint = rot_paint;
     c->ops.quiet = rot_quiet;
     c->ops.scratch = rot_scratch;
@@ -424,6 +455,7 @@ static mp_obj_t rot_mark_game(size_t n_args, const mp_obj_t *a, mp_map_t *kw) {
     g->ox = mp_obj_get_int(a[4]);
     g->oy = mp_obj_get_int(a[5]);
     g->scale = mp_obj_get_int(a[6]);
+    g->sx = g->sy = 0;
     c->paint = a[7];
     c->quiet = a[8];
     g->direct = a[7] == mp_const_none

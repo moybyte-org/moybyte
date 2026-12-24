@@ -98,6 +98,7 @@ moybyte_patch_p4_usb_hcd_buffer_flash
 # A task on core 1 runs at the tick that ends its wait, not half a tick later
 # (the lib says why).
 moybyte_patch_tick_wakes_other_core
+moybyte_patch_heap_alloc_top
 
 # The USB host's reset recovery behind a hub (the lib says why).
 moybyte_patch_usb_ext_port_recovery
@@ -127,6 +128,9 @@ moybyte_patch_native_code_free
 moybyte_patch_native_code_icache
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# A socket's waits are named, and a name's lookup is off the watchdog
+# (tools/patch_socket_wait.py).
+moybyte_patch_socket_wait
 # The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
 # A saved copy's machine code runs in place from the code area (#320).

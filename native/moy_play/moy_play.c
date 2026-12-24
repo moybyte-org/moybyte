@@ -67,6 +67,10 @@ _Static_assert(MOY_PLAY_UPC == MOY_UPC_CLASSES, "a run's books carry every cross
 #endif
 #endif
 
+#include "moy_kernel.h"
+#pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watchdog
+
 // -- the runaway watch (moy_play.h) ----------------------------------------------
 //
 // The tick's start and budget, written by the run's task around each tick
@@ -80,6 +84,11 @@ static struct {
     volatile bool fired;            // the watcher ended it
     uint32_t override;              // moy_play_watch_budget's, 0: the slots' rule
     const char *what;               // the stuck words the live tick's run ends with
+    bool (*stop)(int stage);        // a guest's: how its VM is stopped (moy_play_watch_guest)
+    uint8_t stage;                  // ...the stages fired
+    uint32_t taken;                 // ...when its VM had taken the first, at the latest
+    uint32_t hold_at;               // ...a wait of the console's own runs since, 0 none
+    uint32_t held;                  // ...ms such waits were given back
     bool on;                        // the watcher polls
 } W;
 
@@ -167,7 +176,20 @@ bool moy_play_watch(void) {
     // it, a tick begun while the poll waited for the lock started after
     // `now`, and the unsigned difference wrapped past every budget.
     uint32_t now_ms = moycore_run_now_ms();
-    if (W.since != 0u && !W.fired && moy_play_watch_over(now_ms, W.since, W.budget)) {
+    if (W.since != 0u && W.stop != NULL) {
+        bool waits = W.hold_at != 0u
+                     && now_ms - W.hold_at < MOY_PLAY_WATCH_HOLD_MS - W.held;
+        if (W.stage == 1u && W.stop(0)) {
+            W.taken = now_ms;           // still to be taken: its VM is in a call
+        } else if (!waits && W.stage == 0u && moy_play_watch_over(now_ms, W.since, W.budget)) {
+            W.stage = 1u;
+            W.taken = now_ms;
+            fire = W.stop(1);
+        } else if (W.stage == 1u && moy_play_watch_over(now_ms, W.taken, MOY_PLAY_WATCH_HARD_MS)) {
+            W.stage = 2u;
+            fire = W.stop(2);
+        }
+    } else if (W.since != 0u && !W.fired && moy_play_watch_over(now_ms, W.since, W.budget)) {
         W.fired = fire = true;
         moycore_stuck(W.what != NULL ? W.what : "stuck");
     }
@@ -181,18 +203,25 @@ void moy_play_watch_budget(uint32_t ms) {
 
 // The budget a run's ticks get: MOY_PLAY_STUCK_SLOTS of its pacing slot
 // (a paced run's rate, else the console's 30), within the floor and ceiling.
-static uint32_t watch_budget(const moy_tick_t *t) {
+static uint32_t watch_budget_at(uint32_t rate) {
     if (W.override != 0u) {
         return W.override;
     }
-    uint32_t rate = t != NULL && t->rate > 0 ? (uint32_t)t->rate : 30u;
+    rate = rate != 0u ? rate : 30u;
     uint32_t ms = MOY_PLAY_STUCK_SLOTS * 1000u / rate;
     return ms < MOY_PLAY_STUCK_MIN_MS ? MOY_PLAY_STUCK_MIN_MS
          : ms > MOY_PLAY_STUCK_MAX_MS ? MOY_PLAY_STUCK_MAX_MS : ms;
 }
 
-static void watch_begin(uint32_t budget, const char *what) {
+static uint32_t watch_budget(const moy_tick_t *t) {
+    return watch_budget_at(t != NULL && t->rate > 0 ? (uint32_t)t->rate : 0u);
+}
+
+static void watch_begin_as(uint32_t budget, const char *what, bool (*stop)(int stage)) {
     watch_lock();
+    W.stop = stop;
+    W.stage = 0u;
+    W.hold_at = W.held = 0u;
     uint32_t now = moycore_run_now_ms();
     W.budget = budget;
     W.what = what;
@@ -201,13 +230,30 @@ static void watch_begin(uint32_t budget, const char *what) {
     watch_unlock();
 }
 
+static void watch_begin(uint32_t budget, const char *what) {
+    watch_begin_as(budget, what, NULL);
+}
+
+// A tick that took this long feeds the task watchdog as it ends: each tick is
+// held to its own budget, and two in one frame may pass the timeout together.
+#define WATCH_LONG_MS 1000u
+
+static void watch_close(void) {
+    uint32_t since = W.since;
+    W.since = 0u;
+    watch_unlock();
+    if (since != 0u && moy_kernel_feed != NULL
+        && moy_play_watch_over(moycore_run_now_ms(), since, WATCH_LONG_MS)) {
+        moy_kernel_feed();
+    }
+}
+
 // The tick is over: whether the watcher ended it.
 static bool watch_end(void) {
     watch_lock();
-    W.since = 0u;
     bool fired = W.fired;
     W.fired = false;
-    watch_unlock();
+    watch_close();
     return fired;
 }
 
@@ -223,7 +269,6 @@ uint32_t moy_play_stack_free(void) {
 
 // The crash record's OPEN id (moy_crash.h's GAME role): the board's kernel
 // keeps it; weak, so an image or a host without one arms nothing.
-#include "moy_kernel.h"
 #pragma weak moy_kernel_arm
 #pragma weak moy_kernel_arm_pid
 // The OS log's current process (moy_log.h): the run's, which its start in
@@ -824,9 +869,48 @@ static bool aud_op(run_t *r, const int32_t *q) {
 #endif
 }
 
+uint32_t moy_play_watch_guest(int rate, bool (*stop)(int stage)) {
+    if (W.since != 0u) {
+        return 0u;                      // inside another tick, which is watched
+    }
+    uint32_t budget;
+    if (rate < 0) {
+        budget = W.override != 0u ? W.override : moy_play_watch_open_ms();
+        if (moy_kernel_feed != NULL) {
+            moy_kernel_feed();          // its load before it is over
+        }
+    } else {
+        budget = watch_budget_at((uint32_t)rate);
+    }
+    watch_run(true);
+    watch_begin_as(budget, NULL, stop);
+    return budget;
+}
+
+int moy_play_watch_guest_end(void) {
+    watch_lock();
+    int stage = W.stage;
+    W.stop = NULL;
+    watch_close();
+    return stage;
+}
+
+void moy_play_watch_hold(bool on) {
+    watch_lock();
+    uint32_t now = moycore_run_now_ms();
+    if (on) {
+        W.hold_at = W.since != 0u ? (now != 0u ? now : 1u) : 0u;
+    } else if (W.hold_at != 0u) {
+        uint32_t ms = now - W.hold_at, room = MOY_PLAY_WATCH_HOLD_MS - W.held;
+        ms = ms < room ? ms : room;
+        W.held += ms;
+        W.since += ms;
+        W.hold_at = 0u;
+    }
+    watch_unlock();
+}
+
 static char s_open_what[96];
-#pragma weak moy_kernel_feed
-#pragma weak moy_kernel_watchdog
 
 uint32_t moy_play_watch_open_ms(void) {
     uint32_t timeout = 0, gap, frames;
@@ -1296,6 +1380,7 @@ int moy_play_front(uint32_t run) {
         // Its presents lend their pixels from here (moy_screen_slot.h's
         // THE LEND): the board shows a frame from where it lies, as a
         // compiled cart's from its memory, and fences it as that does.
+        moy_screen_slot_glass(r->prog, F.ops->frame_sized != NULL ? F.ops->sized_scale : 0);
         moy_screen_slot_lend(r->prog, F.ops->frame != NULL);
         return MOY_PLAY_OK;
     }
@@ -1943,6 +2028,9 @@ int moy_play_close(uint32_t pid, const char *why) {
     sweep(pid);
     if (i >= 0) {
         set_current();
+    }
+    if (g_set.n == 0u && W.since == 0u) {
+        watch_run(g_runs != NULL && any_live());
     }
     return i >= 0 ? MOY_PLAY_OK : MOY_PLAY_STALE;
 }

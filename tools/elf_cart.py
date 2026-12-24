@@ -297,7 +297,7 @@ def cached(out_dir, name, make):
     path = os.path.join(out_dir, name)
     if os.path.exists(path):
         return path
-    from runtime import native_build     # a quarter second: a miss's cost only
+    from runtime.host import native_build    # a quarter second: a miss's cost only
     parent, base = os.path.split(out_dir)
     os.makedirs(parent, exist_ok=True)
     with native_build.build_lock(out_dir + ".lock"):

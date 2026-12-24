@@ -1,0 +1,133 @@
+--- a/components/heap/heap_caps.c
++++ b/components/heap/heap_caps.c
+@@ -537,6 +537,23 @@ HEAP_IRAM_ATTR void *heap_caps_aligned_alloc_default(size_t alignment, size_t si
+     return ret;
+ }
+ 
++#ifdef HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP
++/* Moybyte: see esp_heap_caps.h */
++void *heap_caps_aligned_alloc_top(size_t alignment, size_t size, uint32_t caps)
++{
++    heap_t *heap;
++    SLIST_FOREACH(heap, &registered_heaps, next) {
++        if (heap->heap != NULL && (get_all_caps(heap) & caps) == caps) {
++            void *ret = multi_heap_aligned_alloc_top(heap->heap, size, alignment);
++            if (ret != NULL) {
++                return ret;
++            }
++        }
++    }
++    return NULL;
++}
++#endif
++
+ HEAP_IRAM_ATTR void *heap_caps_aligned_alloc(size_t alignment, size_t size, uint32_t caps)
+ {
+     void *ret = NULL;
+--- a/components/heap/include/esp_heap_caps.h
++++ b/components/heap/include/esp_heap_caps.h
+@@ -147,6 +147,15 @@ void *heap_caps_realloc( void *ptr, size_t size, uint32_t caps);
+  */
+ void *heap_caps_aligned_alloc(size_t alignment, size_t size, uint32_t caps);
+ 
++#if CONFIG_HEAP_POISONING_DISABLED && !CONFIG_HEAP_TASK_TRACKING && !CONFIG_HEAP_TLSF_USE_ROM_IMPL
++/* Moybyte: heap_caps_aligned_alloc with the block cut from the high end of a
++ * free block, at the last address of that alignment it fits, where every other
++ * allocation is cut from the low end (multi_heap_aligned_alloc_top). A failure
++ * answers NULL and calls no failure callback. */
++#define HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP 1
++void *heap_caps_aligned_alloc_top(size_t alignment, size_t size, uint32_t caps);
++#endif
++
+ /**
+  * @brief Used to deallocate memory previously allocated with heap_caps_aligned_alloc
+  *
+--- a/components/heap/include/multi_heap.h
++++ b/components/heap/include/multi_heap.h
+@@ -190,6 +190,9 @@ void multi_heap_get_info(multi_heap_handle_t heap, multi_heap_info_t *info);
+  */
+ void *multi_heap_aligned_alloc_offs(multi_heap_handle_t heap, size_t size, size_t alignment, size_t offset);
+ 
++/* Moybyte: an aligned block cut from the high end of a free block (multi_heap.c) */
++void *multi_heap_aligned_alloc_top(multi_heap_handle_t heap, size_t size, size_t alignment);
++
+ /**
+  * @brief Reset the minimum_free_bytes value (setting it to free_bytes) and return the former value
+  *
+--- a/components/heap/multi_heap.c
++++ b/components/heap/multi_heap.c
+@@ -17,6 +17,7 @@
+ 
+ #include "tlsf.h"
+ #include "tlsf_block_functions.h"
++#include "tlsf_control_functions.h"
+ 
+ /* Note: Keep platform-specific parts in this header, this source
+    file should depend on libc only */
+@@ -308,6 +309,66 @@ void *multi_heap_aligned_alloc_impl(multi_heap_handle_t heap, size_t size, size_
+     return multi_heap_aligned_alloc_impl_offs(heap, size, alignment, 0);
+ }
+ 
++/* Moybyte: `size` bytes at the last address of `alignment` that a free block
++ * holds them at, the block's front left free in one piece. The free lists are
++ * searched from the size's own class up, so the block is of the smallest class
++ * that takes it, and the smallest there. Nothing but the bytes asked for is
++ * ever off the free lists. */
++void *multi_heap_aligned_alloc_top(multi_heap_handle_t heap, size_t size, size_t alignment)
++{
++    if (heap == NULL || size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0) {
++        return NULL;
++    }
++    control_t *control = (control_t *)heap->heap_data;
++    const size_t adjust = adjust_request_size(control, size, ALIGN_SIZE);
++    if (adjust == 0) {
++        return NULL;
++    }
++    void *result = NULL;
++    int fl = 0, sl = 0;
++    mapping_insert(control, adjust, &fl, &sl);
++    multi_heap_internal_lock(heap);
++    while (result == NULL && fl < (int)control->fl_index_count) {
++        block_header_t *head = search_suitable_block(control, &fl, &sl);
++        block_header_t *best = NULL;
++        size_t gap = 0;
++        for (block_header_t *b = head; b != NULL && b != &control->block_null; b = b->next_free) {
++            const uintptr_t at = (uintptr_t)block_to_ptr(b);
++            if (block_size(b) < adjust || (best != NULL && block_size(b) >= block_size(best))) {
++                continue;
++            }
++            uintptr_t top = (at + block_size(b) - adjust) & ~(uintptr_t)(alignment - 1);
++            if (top > at && top - at < sizeof(block_header_t)) {
++                top -= alignment;       /* no room for a free block under it */
++            }
++            if (top >= at && top <= at + block_size(b)) {
++                best = b;
++                gap = top - at;
++            }
++        }
++        if (best != NULL) {
++            remove_free_block(control, best, fl, sl);
++            if (gap != 0) {
++                best = block_trim_free_leading(control, best, gap);
++            }
++            result = block_prepare_used(control, best, adjust);
++        } else if (head == NULL) {
++            break;
++        } else if (++sl == (int)control->sl_index_count) {
++            sl = 0;
++            fl++;
++        }
++    }
++    if (result != NULL) {
++        heap->free_bytes -= tlsf_block_size(result) + tlsf_alloc_overhead();
++        if (heap->free_bytes < heap->minimum_free_bytes) {
++            heap->minimum_free_bytes = heap->free_bytes;
++        }
++    }
++    multi_heap_internal_unlock(heap);
++    return result;
++}
++
+ #ifdef MULTI_HEAP_POISONING
+ /*!
+  * @brief Global definition of print_errors set in multi_heap_check() when

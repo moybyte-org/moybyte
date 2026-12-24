@@ -4,13 +4,14 @@
 #   _stock              a file as the checkout's git HEAD has it
 #   apply               write every patched file, all or nothing
 #   main                the command line
-"""A native function raises where bytecode raises, and names its line.
+"""A native function raises where bytecode raises, names its line, and can be
+stopped in a loop.
 
     python3 tools/patch_native_lines.py <micropython checkout>
 
 The Player compiles a Python cart's top-level functions with the native
 emitter (`player_fit._nativize`, #67). Stock native code differs from
-bytecode in two ways a cart author meets:
+bytecode in three ways a cart author meets:
 
 - It never checks that a local is bound. A function that assigns a name it
   meant as a global (`x += 1` without `global x`) reads its unbound local as
@@ -20,6 +21,9 @@ bytecode in two ways a cart author meets:
   `NameError: local variable referenced before assignment`.
 - It adds nothing to a traceback, so an error in it named no line on a
   board, where the host's CPython names the line.
+- Its loops take no pending exception, which bytecode takes at every jump: a
+  `while True:` that calls nothing ran until the task watchdog restarted the
+  console.
 
 With this patch, on the three architectures that run carts (Xtensa windowed,
 RV32, and the host's x86-64; never when saving persistent code):
@@ -40,6 +44,10 @@ RV32, and the host's x86-64; never when saving persistent code):
   stack-pointer offset, the machine code's length, and a table from machine
   code offset to line in the bytecode's line-info format, written where the
   line rises as bytecode writes it. Nothing is stored per statement.
+- The top of every loop in a native (not viper) function, the label a jump goes
+  back to, reads `mp_native_go` through `mp_fun_table.native_go` and branches
+  over a call to `native_loop_stop`, which takes what is pending. The console's
+  runaway watch (native/moy_play/moy_play.h) clears the word as it stops a cart.
 - `nlr_jump` (MP_NLR_JUMP_HEAD) calls `mp_native_unwind` before it jumps,
   while every frame it leaves is still on the stack. It scans the stack
   from its own frame up to the target nlr_buf for marks: each marked frame
@@ -56,7 +64,7 @@ RV32, and the host's x86-64; never when saving persistent code):
   module stay as they are.
 
 What it costs: a compare and a branch over a call at each read it cannot
-prove bound, a slot and the call through the entry wrapper per native call,
+prove bound, two loads and a branch each turn of a loop, a slot and the call through the entry wrapper per native call,
 a store at its exit, and the table in the prelude (outside executable memory
 on Xtensa); the scan runs only as an exception is raised.
 
@@ -136,6 +144,8 @@ HUNKS = [
      "    && !((emit)->scope->scope_flags & MP_SCOPE_FLAG_GENERATOR))\n"
      "#define MP_F_NATIVE_FRAME_ENTER_IDX (offsetof(mp_fun_table_t, native_frame_enter) / sizeof(uintptr_t))\n"
      "#define MP_F_NATIVE_UNBOUND_IDX (offsetof(mp_fun_table_t, native_unbound) / sizeof(uintptr_t))\n"
+     "#define MP_F_NATIVE_GO_IDX (offsetof(mp_fun_table_t, native_go) / sizeof(uintptr_t))\n"
+     "#define MP_F_NATIVE_LOOP_STOP_IDX (offsetof(mp_fun_table_t, native_loop_stop) / sizeof(uintptr_t))\n"
      % MARKER),
     ("py/emitnative.c", "emit_t",
      "    uint *label_slot;\n"
@@ -150,25 +160,52 @@ HUNKS = [
      "    byte *lines;              // NATIVE_LINES: the line table, for the prelude\n"
      "    uint64_t bound;           // NATIVE_BOUND: the locals (below 64) bound on every path here\n"
      "    size_t label_bound_len;\n"
-     "    uint64_t *label_bound;    // NATIVE_BOUND: per label, those bound on every jump to it\n"),
+     "    uint64_t *label_bound;    // NATIVE_BOUND: per label, those bound on every jump to it\n"
+     "    byte *label_loop;         // per label: NATIVE_LABEL_HERE, NATIVE_LABEL_LOOP\n"),
     ("py/emitnative.c", "new",
      "    mp_asm_base_init(&emit->as->base, max_num_labels);\n"
      "    return emit;\n",
      "    mp_asm_base_init(&emit->as->base, max_num_labels);\n"
      "    emit->label_bound_len = max_num_labels;\n"
      "    emit->label_bound = m_new(uint64_t, max_num_labels);\n"
+     "    emit->label_loop = m_new0(byte, max_num_labels);\n"
      "    return emit;\n"),
     ("py/emitnative.c", "free",
      "    m_del(stack_info_t, emit->stack_info, emit->stack_info_alloc);\n",
      "    m_del(stack_info_t, emit->stack_info, emit->stack_info_alloc);\n"
      "    m_del(uint64_t, emit->label_bound, emit->label_bound_len);\n"
+     "    m_del(byte, emit->label_loop, emit->label_bound_len);\n"
      "    m_del(byte, emit->lines, emit->lines_alloc);\n"),
     ("py/emitnative.c", "helpers",
      "static void emit_native_start_pass(emit_t *emit, pass_kind_t pass, scope_t *scope) {\n",
+     "// A label passed in this pass, and one a jump goes back to: a loop's, known\n"
+     "// from the function's first pass on.\n"
+     "#define NATIVE_LABEL_HERE (1)\n"
+     "#define NATIVE_LABEL_LOOP (2)\n"
+     "\n"
      "// NATIVE_BOUND: a jump to `label` from here, and a label's own set\n"
      "static void native_bound_edge(emit_t *emit, mp_uint_t label) {\n"
      "    if (label < emit->label_bound_len) {\n"
      "        emit->label_bound[label] &= emit->bound;\n"
+     "        if (emit->label_loop[label] & NATIVE_LABEL_HERE) {\n"
+     "            emit->label_loop[label] |= NATIVE_LABEL_LOOP;\n"
+     "        }\n"
+     "    }\n"
+     "}\n"
+     "\n"
+     "// A call of `idx`, which raises, unless `reg` is non-zero: its return\n"
+     "// address names the line. The branch over the call is emitted with a\n"
+     "// placeholder distance and written again once the call's size is known.\n"
+     "static void native_call_unless(emit_t *emit, int reg, size_t idx) {\n"
+     "    mp_asm_base_t *base = &emit->as->base;\n"
+     "    size_t at = base->code_offset;\n"
+     "    NATIVE_BRANCH_IF_NONZERO(emit->as, reg, 0);\n"
+     "    ASM_CALL_IND(emit->as, idx);\n"
+     "    size_t end = base->code_offset;\n"
+     "    if (base->pass == MP_ASM_PASS_EMIT && end != at) {\n"
+     "        base->code_offset = at;\n"
+     "        NATIVE_BRANCH_IF_NONZERO(emit->as, reg, end - at);\n"
+     "        base->code_offset = end;\n"
      "    }\n"
      "}\n"
      "\n"
@@ -223,6 +260,7 @@ HUNKS = [
      "    }\n"
      "    for (size_t i = 0; i < emit->label_bound_len; i++) {\n"
      "        emit->label_bound[i] = ~(uint64_t)0;\n"
+     "        emit->label_loop[i] = pass == MP_PASS_STACK_SIZE ? 0 : emit->label_loop[i] & NATIVE_LABEL_LOOP;\n"
      "    }\n"
      "    emit->lines_len = 0;\n"
      "    emit->last_line = 1;\n"
@@ -291,7 +329,19 @@ HUNKS = [
      "    // code just before it, and a local stays bound once stored.\n"
      "    if (l < emit->label_bound_len) {\n"
      "        emit->bound &= emit->label_bound[l];\n"
+     "        emit->label_loop[l] |= NATIVE_LABEL_HERE;\n"
      "    }\n"),
+    ("py/emitnative.c", "label_assign loop",
+     "    mp_asm_base_label_assign(&emit->as->base, l);\n"
+     "    emit_post(emit);\n",
+     "    mp_asm_base_label_assign(&emit->as->base, l);\n"
+     "    if (NATIVE_BOUND(emit) && l < emit->label_bound_len && (emit->label_loop[l] & NATIVE_LABEL_LOOP)) {\n"
+     "        // each turn of a loop: on, unless the console has it stopped\n"
+     "        ASM_LOAD_REG_REG_OFFSET(emit->as, REG_TEMP0, REG_FUN_TABLE, MP_F_NATIVE_GO_IDX);\n"
+     "        ASM_LOAD_REG_REG_OFFSET(emit->as, REG_TEMP0, REG_TEMP0, 0);\n"
+     "        native_call_unless(emit, REG_TEMP0, MP_F_NATIVE_LOOP_STOP_IDX);\n"
+     "    }\n"
+     "    emit_post(emit);\n"),
     ("py/emitnative.c", "exit",
      "static void emit_native_global_exc_exit(emit_t *emit) {\n"
      "    // Label for end of function\n"
@@ -307,20 +357,9 @@ HUNKS = [
     ("py/emitnative.c", "load_fast",
      "static void emit_native_load_fast(emit_t *emit, qstr qst, mp_uint_t local_num) {\n",
      "// NATIVE_BOUND: the local read into `reg` is NULL, never bound: raise the\n"
-     "// bytecode's NameError from a call here, whose return address names this\n"
-     "// line. The branch over the call is emitted with a placeholder distance and\n"
-     "// written again once the call's size is known.\n"
+     "// bytecode's NameError from a call here.\n"
      "static void emit_native_check_bound(emit_t *emit, int reg) {\n"
-     "    mp_asm_base_t *base = &emit->as->base;\n"
-     "    size_t at = base->code_offset;\n"
-     "    NATIVE_BRANCH_IF_NONZERO(emit->as, reg, 0);\n"
-     "    ASM_CALL_IND(emit->as, MP_F_NATIVE_UNBOUND_IDX);\n"
-     "    size_t end = base->code_offset;\n"
-     "    if (base->pass == MP_ASM_PASS_EMIT && end != at) {\n"
-     "        base->code_offset = at;\n"
-     "        NATIVE_BRANCH_IF_NONZERO(emit->as, reg, end - at);\n"
-     "        base->code_offset = end;\n"
-     "    }\n"
+     "    native_call_unless(emit, reg, MP_F_NATIVE_UNBOUND_IDX);\n"
      "}\n"
      "\n"
      "static void emit_native_load_fast(emit_t *emit, qstr qst, mp_uint_t local_num) {\n"),
@@ -420,6 +459,8 @@ HUNKS = [
      "    // %s: last, so no index above moves\n"
      "    void (*native_frame_enter)(mp_code_state_native_t *code_state, size_t n_args, size_t n_kw, const mp_obj_t *args);\n"
      "    void (*native_unbound)(void);\n"
+     "    volatile uintptr_t *native_go;\n"
+     "    void (*native_loop_stop)(void);\n"
      "} mp_fun_table_t;\n" % MARKER),
     ("py/nativeglue.c", "include",
      "#include \"py/nativeglue.h\"\n",
@@ -448,6 +489,14 @@ HUNKS = [
      "// A native function read a local never bound, from the call at the read.\n"
      "static MP_NORETURN void mp_native_unbound(void) {\n"
      "    mp_raise_msg(&mp_type_NameError, MP_ERROR_TEXT(\"%s\"));\n"
+     "}\n"
+     "\n"
+     "// 0 while whoever scheduled an exception wants every native loop's next turn\n"
+     "// to take it, as bytecode's jumps take one always; anything else lets them on.\n"
+     "volatile uintptr_t mp_native_go = 1;\n"
+     "\n"
+     "static void mp_native_loop_stop(void) {\n"
+     "    mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);\n"
      "}\n"
      "\n"
      "#if MP_NATIVE_LINES\n"
@@ -586,6 +635,8 @@ HUNKS = [
      "    &mp_stream_write_obj,\n"
      "    mp_native_frame_enter,\n"
      "    mp_native_unbound,\n"
+     "    &mp_native_go,\n"
+     "    mp_native_loop_stop,\n"
      "};\n"
      "\n"
      "#elif"),

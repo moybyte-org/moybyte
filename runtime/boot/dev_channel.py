@@ -520,7 +520,8 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
     which code holds it. `unnamed` is the heap's used bytes less the parts'
     heap blocks and `kalloc`: IDF's drivers (the radio's buffers
     once it is up, USB's records, the I2S DMA), libc and every block no part
-    names. A static stack (IDF's idle tasks) is internal SRAM outside the
+    names. The heap's total counts ESP-IDF's DMA pool, a heap inside the heap
+    (`moy_kernel.sram_pool`), once. A static stack (IDF's idle tasks) is internal SRAM outside the
     heap: its part counts it and `unnamed` does not. Read once at a probe:
     a heap walk per task."""
     tasks = getattr(kernel, "tasks", None)
@@ -532,6 +533,7 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
         free += r[1]
         low += r[3]
         big = max(big, r[2])
+    total -= kernel.sram_pool()
     parts = {p: 0 for p in SRAM_PARTS}
     for part, names in SRAM_HAS.items():
         if not _importable(names):

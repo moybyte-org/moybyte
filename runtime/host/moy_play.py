@@ -6,6 +6,7 @@
 #   shares            THE SHARES' rows: the lines, the fit check, the kill threshold
 #   front_ops         the run in the kernel loop's front, on the host
 #   begin             the running set: begin, detach, promote, close, serve, front_pid, spine
+#   Stuck             the runaway watch over a Python tick: guest, named, fed
 #   Match             the radio link and its lockstep session
 #   chrome_panel      the chrome's pieces: panel, toast, banner, strip, menu
 """The kernel's Player (native/moy_play) on CPython, by ctypes: the module
@@ -56,6 +57,8 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
+import threading
 
 import host_native
 import native_build
@@ -849,15 +852,98 @@ def serve(pid):
     return int(_set().moy_play_serve(int(pid)))
 
 
-def ticking(pid):
-    """Python run `pid` ticks: the crash record names it (moy_play_ticking)."""
-    _set().moy_play_ticking(int(pid))
+class Stuck(BaseException):
+    """What the runaway watch stops a Python run with (moy_play.h, A PYTHON
+    RUN IS A GUEST): no Exception, so a cart's own handlers let it by."""
+
+
+_RAISE = ctypes.pythonapi.PyThreadState_SetAsyncExc
+_RAISE.argtypes = [ctypes.c_ulong, ctypes.c_void_p]     # a class by its address
+_GUEST = [0, False, False]  # the thread being watched, whether it was stopped, whether it may be
+
+
+def _debugged(tid):
+    """Whether a debugger holds thread `tid` (a prompt, a breakpoint)."""
+    f = sys._current_frames().get(tid)
+    while f is not None:
+        if f.f_globals.get("__name__") in ("pdb", "bdb"):
+            return True
+        f = f.f_back
+    return False
+
+
+def _guest_stop(stage):
+    """The watcher's thread: the exception, raised at the run's next
+    bytecode; again as the second stage, CPython having no abort."""
+    if stage == 0:
+        return False
+    if _GUEST[2] and not _debugged(_GUEST[0]):
+        _GUEST[1] = True
+        _RAISE(_GUEST[0], id(Stuck))
+    return True
+
+
+def _guest_end(d):
+    """The watched call is over, and nothing is raised for it any more: past
+    the C's end (it waits for a stop under way) one still pending is taken
+    here. Never dropped by raising None: CPython 3.11 clears its pending mark
+    only where it raises one, and with the mark left on, a traced call spins
+    at its first instruction for good."""
+    try:
+        _GUEST[2] = False
+        d.moy_play_watch_guest_end()
+        if _GUEST[1]:
+            for _ in range(8):          # a jump back is where one is raised
+                pass
+    except Stuck:
+        _GUEST[2] = False
+        d.moy_play_watch_guest_end()
+
+
+_GUEST_STOP = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_int)(_guest_stop)
+
+
+def guest(pid, rate, fn, *args):
+    """fn(*args) as one tick of Python run `pid`, which the crash record
+    names, under the runaway watch (moy_play_watch_guest): `rate` its frames
+    a second (0: unpaced), or -1 its start. Raises Stuck where the watch
+    ended it. A plain call off the main thread, inside a tick already
+    watched, and while a debugger traces this one."""
+    d = _set()
+    d.moy_play_ticking(int(pid))
+    if (threading.current_thread() is not threading.main_thread()
+            or sys.gettrace() is not None):
+        return fn(*args)
+    if not d.moy_play_watch_guest.argtypes:
+        d.moy_play_watch_guest.argtypes = [ctypes.c_int, type(_GUEST_STOP)]
+        d.moy_play_watch_guest.restype = _U32
+        d.moy_play_watch_guest_end.restype = ctypes.c_int
+    budget = d.moy_play_watch_guest(int(rate), _GUEST_STOP)
+    if not budget:
+        return fn(*args)
+    try:
+        try:
+            _GUEST[:] = threading.get_ident(), False, True
+            return fn(*args)
+        finally:
+            _guest_end(d)
+    except Stuck as exc:
+        _guest_end(d)                   # raised on the way into the end
+        exc.args = (_say("moy_chrome_stuck_text", budget),)
+        raise
 
 
 def named():
     """The host's crash record: (id, pid) of the run it names, ("", 0) none."""
     pid = _U32(0)
     return _set().moy_play_host_named(ctypes.byref(pid)).decode(), pid.value
+
+
+def fed():
+    """How often the run path fed the task watchdog."""
+    d = _set()
+    d.moy_play_host_fed.restype = _U32
+    return int(d.moy_play_host_fed())
 
 
 def front_pid():

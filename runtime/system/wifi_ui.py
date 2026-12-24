@@ -2,8 +2,9 @@
 
 - Settings' page: the connection (joined or not, its network and address)
   and the panel's line, the networks the last scan found (a lock where one
-  needs a password, Saved where this console keeps it), Scan again, and
-  Forget for the network picked where it is saved.
+  needs a password, Saved where this console keeps it) and the saved ones
+  it did not hear (Not heard), Scan again, and Forget for the network
+  picked where it is saved.
 - The bar's Wi-Fi popover: the connection on its head, then the networks
   as a menu (the joined one checked) and Scan again.
 
@@ -76,10 +77,10 @@ def poll(page):
         page.nets, page.known, page.sel = nets, known, -1
         rows = []
         for k in range(min(len(nets), NETS)):
-            name, _sig, locked = nets[k]
+            name, sig, locked = nets[k]
             name = str(name)
             lock = "lock" if locked else "wifi"
-            rows.append({"id": "net%d" % k, "name": name[:24], "saved": "Saved" if name in known else "",
+            rows.append({"id": "net%d" % k, "name": name[:24], "saved": "" if name not in known else "Not heard" if sig is None else "Saved",
                          "icon": lock, "mark": "check" if c and name == got["ssid"] else lock})
         got["nets"] = rows
     # The network picked is the rows' cursor: focus walks it, and Forget

@@ -25,7 +25,7 @@ site:
 | needed | already there |
 |---|---|
 | a region for blocks that last | the kernel's small-block pool, a private `multi_heap` (`native/moy_kernel/moy_kernel.c`, `moy_kpool_*`) |
-| growth placed at the top of PSRAM | the pads (`pg_run_alloc`, `native/moy_pages/moy_pages_esp.c`): every paged gc area is lifted to the top of the largest free block |
+| growth placed at the top of PSRAM | the high-end cut (`patches/esp_heap_aligned_alloc_top.patch`, `native/moy_pages/moy_pages_esp.c`): every block of pages, a gc area or a layer, is the top of a free block |
 | a census that names who holds PSRAM, by call site | `tools/board.py BOARD psram` over the ledger's block table |
 | "lasting Python state is made at boot", with a test | `zero_host.LASTING` (`device/zero_host.py`) and `tests/test_zero_heap.py` |
 
@@ -39,7 +39,7 @@ What is missing is the rule that joins them:
    the VM heap's areas and split PSRAM's free space: with board-life blocks
    alone in it (2026-12-20) the S3s' and the T-Deck's end psram room fell
    below their floors (#456).
-3. Only one mechanism places at the top: the pads, for gc areas. Runs do not
+3. Only one mechanism places at the top: the high-end cut, for blocks of pages. Runs do not
    take the high end, because the two fought (section 5).
 4. Three exact on-glass assertions name a block that breaks the rules, by call
    site (section 6).
@@ -80,7 +80,7 @@ a service is `KEPT`.
 | `KEPT` | 1 KiB or less: the region; bigger: the general heap, where one that really lasts, made after boot, is a residue site by name and is retagged `BOARD` | the internal heap | the heap |
 | `RUN` | the general heap (TLSF's low end) | the internal heap | the heap |
 | `BRIEF` | the general heap | the internal heap | the heap |
-| gc areas | the top, by the pads | none | the fixed gc heap |
+| gc areas, layers (blocks of pages) | the top, by the high-end cut | none | the fixed gc heap |
 | BUFS (Python's off-heap buffers) | the general heap; one a shell keeps is a residue site | | |
 | caches | where their bytes stand; droppable, bounded | | |
 
@@ -154,14 +154,18 @@ run's exact bytes; that is a phase of its own.
 
 ## 5. Placing at the top
 
-The pads lift every paged gc area to the top of PSRAM's largest free block. A
-compiled run's blocks are made the plain way. THE HIGH END, which cut them
-from the same top, went in phase 2 (2026-12-20): together the two left a gc
-area grown during a run just under the run, and a hole above it at the run's
-end. Phase 2 was judged with Wi-Fi up and a service running, since the high
-end was the one shield against unowned blocks made during a run. A patch to ESP-IDF's heap (a high-end cut built on TLSF's
-`block_trim_free_leading`, in `components/heap/multi_heap.c`) is a
-contingency taken only if the pads' window is shown to fail, never a phase.
+Every block of pages is cut from the high end of the smallest free block that
+takes it (`heap_caps_aligned_alloc_top`, a patch to ESP-IDF's heap on TLSF's
+`block_trim_free_leading`, `patches/esp_heap_aligned_alloc_top.patch`), under
+the heap's lock and holding nothing but the block. It replaced the pads
+(2026-12-24), which took the free space under a run for a few allocations: left
+to the ledger's floor they lifted nothing where PSRAM was one block, as after
+every boot, and held past it they were PSRAM's low mark and another core's
+refusal. A compiled run's blocks are made the plain way. THE HIGH END, which
+cut them from the same top, went in phase 2 (2026-12-20): together the two left
+a gc area grown during a run just under the run, and a hole above it at the
+run's end. Phase 2 was judged with Wi-Fi up and a service running, since the
+high end was the one shield against unowned blocks made during a run.
 
 ## 6. The guards
 
@@ -279,7 +283,7 @@ optional piece; one fixed budget for every board is a spec question.
 | `MOY_KMEM_SMALL` | deleted in 1b; `BOARD` routes there |
 | #449's `MOY_KMEM_LASTING` and its `*_lasting` allocators | `MOY_LIFE_BOARD` on the same sites |
 | THE LANDING (`moy_kmem_landing`, a board without PSRAM) | stays; a Zero cuts it right after the mark's table is made |
-| the pads | stay; the one top mechanism |
+| the pads | replaced by the high-end cut (2026-12-24), which holds nothing while it places: the one top mechanism |
 | THE HIGH END | deleted in phase 2, with `heapwalk run` |
 | the glass pool | stays, a bounded cache |
 | `MOY_PAGES_MIN`, `MOY_KMEM_PAGES`, `MOY_KMEM_SPILL` | unchanged |

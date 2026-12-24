@@ -45,6 +45,17 @@ const char *moy_play_host_named(uint32_t *pid) {
     return s_rec.id;
 }
 
+// The task watchdog on the host: how often it was fed.
+static uint32_t s_fed;
+
+void moy_kernel_feed(void) {
+    s_fed++;
+}
+
+uint32_t moy_play_host_fed(void) {
+    return s_fed;
+}
+
 typedef struct {
     const char *path;
     char *out;

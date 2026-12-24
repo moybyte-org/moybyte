@@ -625,6 +625,11 @@ class _MusicLayer(Layer):
         """Up goes on to the bar from the first step (InputRouter._bar_keys)."""
         return self.ws.music_ui.at_top()
 
+    def back(self):
+        """Back one level inside the tab (`InputPolicy.back`: the T-Deck's
+        Backspace): False from its buttons, which leaves the Editor."""
+        return self.ws.music_ui.back()
+
     def handle_input(self, i):
         # D-pad navigates the steps (#50): up/down move the step/slot cursor,
         # left/right change the value under it (pitch / SFX-id), A plays/stops the

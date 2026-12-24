@@ -803,6 +803,137 @@ def elf_vectors(board, board_dir):
           % (chip, len(runs), len(forms), sweep_s, words, ends, alone[1][0], four[1][0]))
 
 
+# What the biggest module's biggest block takes (Retro's PlayStation one, its
+# manifest's `heap`), and PSRAM cut so that no free block holds it: 64 KB
+# buffers until the largest is under 1 MB, then all but every ninth freed.
+BIG_MAP_KB = 2176
+_IN_PIECES = """
+import moy_alloc, moy_elf, uctypes
+fill = []
+while moy_elf.mem()[3] >= 192 * 1024 and len(fill) < 500:
+    fill.append(moy_alloc.alloc(64 * 1024))
+fill.sort(key=uctypes.addressof)
+ws._pins = fill[::9]
+for i, v in enumerate(fill):
+    if i % 9:
+        moy_alloc.free(v)
+"""
+_UNPIN = """
+for v in getattr(ws, '_pins', None) or ():
+    __import__('moy_alloc').free(v)
+ws._pins = None
+"""
+
+
+def elf_maps_out_of_pieces(board, board_dir):
+    """A native module's mapping and its zeroed data are given where PSRAM has
+    the bytes and no one block of them (native/moy_elf/moy_os.c,
+    moy_os_u_take): the largest free block under 1 MB, a process maps
+    BIG_MAP_KB, reads it zeroed, holds a word a page and lets it go, twice,
+    and the free bytes come back. A console used for an hour refused the
+    PlayStation so, 9.8 MB free and 1.9 MB the largest of it."""
+    import tempfile
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_wild.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
+                   signed=wasm_module.signing_key() is not None)
+    _push_folder(board, board_dir, out, root + "/elf_wild.moy")
+    board.pyval(RESCAN, timeout=60)
+    mem = "__import__('moy_elf').mem()[2:]"
+    line = "elf.wild/wild map %d" % BIG_MAP_KB
+    assert _sh(board, line, timeout=60) == (0, ["whole"])
+    try:
+        board.pyexec(_IN_PIECES, strict=True, timeout=60)
+        free, largest, pages = board.pyval(mem, strict=True)
+        assert pages and largest < 1024 * 1024 and free > 2 * BIG_MAP_KB * 1024, (free, largest)
+        for _ in range(2):
+            got = _sh(board, line, timeout=60)
+            assert got == (0, ["whole"]), "%r with %d free, the largest %d" % (got, free, largest)
+        after = board.pyval(mem, strict=True)[0]
+    finally:
+        board.pyexec(_UNPIN, strict=True)
+    assert after > free - 64 * 1024, "%d bytes free before the maps, %d after" % (free, after)
+    print("\nELF map: %d KB with %d free, the largest %d" % (BIG_MAP_KB, free, largest))
+
+
+# A round of what a person opens, and what PSRAM's free space is after it.
+ROUND = ("Notes", "Paint", "Music", "Star Catcher", "Bullet Storm", "Files", "Handbook",
+         "Brick Siege")
+PIECES = 1024 * 1024
+
+
+def ordinary_use_leaves_psram_whole(board):
+    """From a boot, apps and games opened and closed: PSRAM's largest free
+    block still holds the biggest block a module takes, and is all but PIECES
+    of what is free. Layers cut from the top of the free space
+    (native/moy_pages/moy_pages_esp.c, THE TOP) stand apart from the small blocks that
+    last; with the layers among those, eight apps left two free megabytes
+    outside the largest block."""
+    from on_glass import reboot
+    st = perf.stage(board)
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    mem = "__import__('moy_elf').mem()[2:4]"
+    try:
+        said = ["boot %d/%d" % board.pyval(mem, strict=True)]
+        for title in ROUND:
+            st.open_close(title, secs=4.0)
+            board.drain(2.0)
+            free, largest = board.pyval(mem, strict=True)
+            said.append("%s %d/%d" % (title, free, largest))
+    finally:
+        # what an app keeps built (Paint's drawing) is no drift of the session's
+        reboot(board, glass.BOARD_DIR)
+        glass.arm(board)
+    print("\nPSRAM free/largest: " + ", ".join(said))
+    assert largest >= BIG_MAP_KB * 1024 and free - largest < PIECES, ", ".join(said)
+
+
+# PSRAM taken down half a megabyte under its lowest since the boot, 64 KB at a
+# time, and given back: (the low before, the free bytes at the bottom, the low
+# after).
+_TO_A_LOW = """
+import esp32, moy_alloc
+def ps():
+    return [r for r in esp32.idf_heap_info(esp32.HEAP_DATA) if r[0] > (4 << 20)][0]
+low0 = ps()[3]
+held = []
+try:
+    while ps()[1] > low0 - 512 * 1024:
+        held.append(moy_alloc.alloc(64 * 1024))
+    bottom = ps()[1]
+finally:
+    for v in held:
+        moy_alloc.free(v)
+ws._low = (low0, bottom, ps()[3])
+"""
+
+
+def psrams_low_mark_reads_a_shortage(board):
+    """`heap psram low` is how a real shortage shows, so nothing the console
+    does in passing may stand in it: at a fresh boot's desk it is within a
+    quarter of the free bytes (the layers and gc areas made since took no more
+    than themselves: patches/esp_heap_aligned_alloc_top.patch), and PSRAM
+    taken half a megabyte lower and given back reads that depth."""
+    low = ("[r for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA) "
+           "if r[0] > (4 << 20)][0]")
+    from on_glass import reboot
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    _total, free, _largest, least = board.pyval(low, strict=True)
+    assert least > free * 3 // 4, "%d free, the low mark %d" % (free, least)
+    board.pyexec(_TO_A_LOW, strict=True, timeout=60)
+    low0, bottom, low1 = board.pyval("ws._low", strict=True)
+    board.pyexec("del ws._low", strict=True)
+    print("\nPSRAM low: %d free, low %d; taken to %d, low %d" % (free, low0, bottom, low1))
+    assert bottom <= low0 - 512 * 1024 and bottom - 128 * 1024 <= low1 <= bottom, (
+        low0, bottom, low1)
+
+
 def elf_publishes_code(board, board_dir):
     """A P4 module makes code and runs it (native/moy_elf/README.md, Code a
     module makes): a function rewritten in place and published runs its new
@@ -1716,6 +1847,116 @@ def signed_native_runs_by_default(board, board_dir):
     finally:
         board.pyexec("ws.consent.forget(%s)" % aid)
     print("\nSIGNED native: read %d us, kept %d us" % tuple(cost))
+
+
+_PROCS = "[p for p in range(2, 1024) if __import__('moy_elf').info(p)]"
+
+
+def native_game_ends_with_a_soft_reset(board, board_dir):
+    """A soft reset of the VM (`kstop 1`) with no game, then with the dual
+    cart's native module open: the game's process is gone with its record
+    and its memory (left behind, it polled its closed queue without rest on a
+    core of its own). Its memory is read at the next reset: any open cart's
+    console state, 50 KB of it, is given back only there. The game then opens
+    and ends as before. Prints both readings."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_dual_"), "dual.moy")
+    wasm_cart.build(src, out, chips=())
+    elf_cart.build(out, out, [chip], signed=True)
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
+    _push_folder(board, board_dir, out, dest)
+    board.pyval(RESCAN, timeout=60)
+
+    def reset():
+        """PSRAM's free bytes with the VM down."""
+        at = len(board.lines)
+        board.cmd("kstop 1", wait_for="REMOTE kstop")
+        free, end = None, time.time() + 60
+        while free is None and time.time() < end:
+            line, at = _line_since(board, at, "KSTOP ", max(0.1, end - time.time()))
+            if line is not None and " after " in line:
+                free = int(line.split("psram=", 1)[1].split("/")[0])
+        assert free is not None, "the soft reset never came back"
+        end = time.time() + 120
+        while True:
+            try:
+                if board.state(keys=("stack",))["stack"]:
+                    return free
+            except RuntimeError:
+                pass
+            assert time.time() < end, "no console after the soft reset"
+
+    def opened():
+        board.cmd("run dual c", wait_for="REMOTE run")
+        cart_up(board)
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
+        return board.pyval("ws.run.player.lua.pid", strict=True)
+
+    before = board.pyval(_PROCS, timeout=20, strict=True)
+    reset()                                 # what the session before it held
+    bare = reset()
+    pid = opened()
+    reset()
+    left = board.pyval(_PROCS, timeout=20, strict=True)
+    free = reset()
+    print("\nSOFT RESET: PSRAM free with the VM down %d B with no game, %d B after one"
+          " (%d B less); the compiled processes before %r, after %r, the game %d"
+          % (bare, free, bare - free, before, left, pid))
+    pid = opened()
+    ran = board.pyval("__import__('moy_elf').info(%d)" % pid)
+    board.leave_cart()
+    assert ran is not None
+    assert board.pyval("__import__('moy_elf').info(%d)" % pid) is None
+    assert left == [p for p in left if p in before], (before, left)
+    assert bare - free < 65536, (bare, free)
+
+
+def native_service_starts_and_stops(board, board_dir):
+    """A signed native service on the scheduler: running on its task with its
+    queue, waiting (its own 20 ms tick wakes it and nothing else), stopped with exit 0 and its
+    record gone; and one whose queue closes under it ends by itself."""
+    import tempfile
+    from tools import elf_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_svc_"), "elf_svc.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_svc.moy"), out, [chip],
+                   signed=True)
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, dest + "/elf_svc.moy")
+    board.pyval(RESCAN, timeout=60)
+    info = "__import__('moy_elf').info(ws._np)"
+    row = "(lambda p: (p.state, p.code))(__import__('scheduler').SCHED.procs[ws._np])"
+
+    def start():
+        board.pyexec("import scheduler as S\n"
+                     "ws._np = S.start_cart(ws, next(c for c in ws.carts.all"
+                     " if c.get('id') == 'elf.svc'))", strict=True)
+        assert board.pyval("ws._np", strict=True) is not None
+        time.sleep(1)
+        a = board.pyval(info, strict=True)
+        time.sleep(2)
+        b = board.pyval(info, strict=True)
+        assert b[2] - a[2] < 400, "a service on a 20 ms tick woke %d times in 2 s" % (b[2] - a[2])
+
+    try:
+        start()
+        assert board.pyval("__import__('scheduler').SCHED.stop(ws._np)", timeout=20, strict=True)
+        assert board.pyval(row, strict=True)[1] == 0
+        assert board.pyval(info) is None
+        start()
+        board.pyval("__import__('moy_evq').close(ws._np)", strict=True)
+        end = time.time() + 10
+        while board.pyval(info) is not None:
+            assert time.time() < end, "its queue is closed and it runs on"
+            time.sleep(0.5)
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._np)")
+        board.pyexec("ws.consent.forget('elf.svc')")
 
 
 # -- a cart too big for the board (native/moy_wasm/README.md) --------------
@@ -3114,6 +3355,16 @@ def test_elf_commands_run_in_the_shell(board):
     elf_commands_run(board, glass.BOARD_DIR)
 
 
+@needs("console", "elf")
+def test_a_native_service_starts_and_stops(board):
+    native_service_starts_and_stops(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf")
+def test_a_soft_reset_ends_a_native_game(board):
+    native_game_ends_with_a_soft_reset(board, glass.BOARD_DIR)
+
+
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
@@ -3122,6 +3373,21 @@ def test_elf_modules_run_isolated_in_u_mode(board):
 @needs("console", "elf", "esp32p4")
 def test_the_vector_unit_stays_inside_its_module(board):
     elf_vectors(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_module_maps_what_is_free_in_pieces(board):
+    elf_maps_out_of_pieces(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_ordinary_use_leaves_psram_whole(board):
+    ordinary_use_leaves_psram_whole(board)
+
+
+@needs("console", "caches")
+def test_psrams_low_mark_reads_a_shortage(board):
+    psrams_low_mark_reads_a_shortage(board)
 
 
 @needs("console", "elf", "esp32p4")
@@ -3147,10 +3413,11 @@ def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
 # picture on the buffer the last frame drew into is one colour, a green.
 # With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
 # the screen's rows 13 to 226: where the board scales such a frame itself
-# (`front_stats`' layout 3, a DSI board keeping three buffers) the picture is
-# the PPA's, the largest sixteenth that fits those rows, centred, and the
-# game's box around it is black on EVERY buffer, also after a notice, the
-# task manager and the pause drew over it from the canvas.
+# (`front_stats`' layout 3, a DSI board keeping three buffers and the rotated
+# one) the picture is the PPA's, each way the largest sixteenth that fits
+# those rows, centred, and the game's box around it is black on EVERY buffer, also after a notice, the task manager and the
+# pause drew over it from the canvas. A rotated board's buffers are read
+# turned, each landscape row a column of the panel's.
 
 SCRIBBLE_TITLE = "Scribble"
 
@@ -3163,16 +3430,23 @@ def _scribble_proof(sized, every):
     fbw, fbh = comp.size()
     bw, bh = 320 * scale, 240 * scale
     x0, y0, ow, oh = ox, oy, bw, bh
+    pw = getattr(comp, '_pw', None)
     if sized and moy_glass.front_stats()[2] == 3:
         rh = 213 * scale
-        s16 = min(bw * 16 // 240, rh * 16 // 160)
-        ow, oh = 240 * s16 // 16, 160 * s16 // 16
+        sx, sy = bw * 16 // 240, rh * 16 // 160
+        ow, oh = 240 * sx // 16, 160 * sy // 16
         x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
     elif sized:
         y0, oh = oy + 13 * scale, 213 * scale
+    if pw:                      # the box and the picture as the panel has them
+        turn = lambda x, y, w, h: ((y, fbw - x - w, h, w) if comp.angle == 90
+                                   else (fbh - y - h, x, h, w))
+        ox, oy, bw, bh = turn(ox, oy, bw, bh)
+        x0, y0, ow, oh = turn(x0, y0, ow, oh)
+        fbw = pw
     n = len(comp._fbs)
     out = []
-    for k in (range(n) if every else ((comp._back - 1) % n,)):
+    for k in (range(n) if every else (comp._front if pw else (comp._back - 1) % n,)):
         fb = memoryview(comp._fbs[k])
         a = 2 * (y0 * fbw + x0)
         word = bytes(fb[a:a + 2])
@@ -3188,6 +3462,17 @@ def _scribble_proof(sized, every):
                         or fb[p + 2 * ow:a + 2 * bw] != black[:a + 2 * bw - p - 2 * ow])
         out.append((word[0] | word[1] << 8, bad))
     return out
+
+def _scribble_rows():
+    import moy_evq
+    _, _, scale = _ff_rect()
+    px = moy_evq.screen_pixels(ws.run.player.lua.pid)
+    lit = [y for y in range(240) if any(px[640 * y:640 * y + 640])]
+    rh = 213 * scale
+    h = 160 * (rh * 16 // 160) // 16
+    y0 = 13 * scale + (rh - h) // 2
+    near = lambda v: (v + scale // 2) // scale
+    return (lit[0], lit[-1] + 1), (near(y0), near(y0 + h))
 """
 
 _GREENS = frozenset(k << 5 for k in range(1, 63))
@@ -3264,6 +3549,9 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
             while "tasks" not in (board.state(keys=("stack",)).get("stack") or ()):
                 assert time.monotonic() < end, "the task manager never opened"
                 board.drain(0.3)
+            if sized and fmt == 3:      # the console's picture is where the glass had it
+                rows, want = board.pyval("ws._g['_scribble_rows']()", timeout=60, strict=True)
+                assert rows == want, "the slot's copy lies in other rows than the glass's picture"
         finally:
             assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
         assert board.pyexec("ws.close_tasks()"), board.last_error
@@ -3300,8 +3588,6 @@ def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
 
 @needs("console", "wasm", "esp32p4")
 def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
-    if glass.fact("panel", "rotated"):
-        pytest.skip("the proof reads a DSI compositor's buffers")
     _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, True)
     if board.pyval("len(ws.comp._fbs)", strict=True) >= 3:
         assert fmt == 3, "the board did not scale the sized frame itself"

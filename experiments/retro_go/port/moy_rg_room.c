@@ -17,11 +17,51 @@
 #include "moy_rg.h"
 
 void *__real_calloc(size_t n, size_t size);
+void *__real_malloc(size_t n);
 
 static void (*g_end)(void);             // ends the start, while there is one
 static pthread_t g_starter;
+
+// A --room build (build.py) reads the cart's room.txt (room_check.py): the
+// start's block to refuse, counted from 1, and, where a second number
+// follows, the KB this console's heap gives on top of what is taken as the
+// first block is asked for, and an opened_kib of nobody's saying, as on an S3.
+#ifdef MOY_RG_ROOM
+#include <malloc.h>
+static int g_refused = -1, g_heap_kib;
+static size_t g_heap_from;
+
+static size_t taken(void) {
+    struct mallinfo2 m = mallinfo2();
+    return m.uordblks + m.hblkhd;
+}
+
+static void room_txt(void) {
+    if (g_refused < 0) {
+        char at[24] = "";
+        moy_read("room.txt", 8, 0, at, sizeof at - 1);
+        g_refused = 0;
+        sscanf(at, "%d %d", &g_refused, &g_heap_kib);
+        g_heap_from = taken();
+    }
+}
+
+static int past_heap(size_t n) {
+    room_txt();
+    return g_heap_kib > 0 && taken() + n > g_heap_from + (size_t)g_heap_kib * 1024;
+}
+#else
+#define past_heap(n) 0
+#endif
+
 int moy_rg_opened_kib(void) {
     static int kib = -2;
+#ifdef MOY_RG_ROOM
+    room_txt();
+    if (g_heap_kib > 0) {
+        return -1;
+    }
+#endif
     if (kib == -2) {
         char s[12];
         int32_t n = moy_cfg("opened_kib", 10, s, sizeof s - 1);
@@ -89,27 +129,23 @@ int moy_rg_start(void (*start)(void)) {
     return 1;
 }
 
-// A --room build (build.py) writes the start's blocks in the run's log, and
-// refuses the one the cart's room.txt counts to (room_check.py).
+// A --room build writes the start's blocks in the run's log too.
 #ifdef MOY_RG_ROOM
 static int refuse(size_t n) {
     static int count;
     if (g_end == NULL || pthread_self() != g_starter) {
         return 0;
     }
-    static char at[8];
-    if (count == 0) {
-        moy_read("room.txt", 8, 0, at, sizeof at - 1);
-    }
+    room_txt();
     fprintf(stderr, "retro: block %d of %u bytes\n", ++count, (unsigned)n);
-    return atoi(at) == count;
+    return count == g_refused;
 }
 #else
 #define refuse(n) 0
 #endif
 
 static void *block(size_t n, size_t size) {
-    void *p = refuse(n * size) ? NULL : __real_calloc(n, size);
+    void *p = refuse(n * size) || past_heap(n * size) ? NULL : __real_calloc(n, size);
     if (p == NULL && n != 0 && size != 0 && n * size != g_spare) {
         moy_rg_room_short(n * size);
     }
@@ -126,6 +162,11 @@ void *__wrap_calloc(size_t n, size_t size) {
 // zeroed).
 void *__wrap_malloc(size_t n) {
     return block(1, n);
+}
+
+// The SDK's realloc of nothing is a malloc, and so one of the above.
+void *moy_rg_room_try(size_t n) {
+    return past_heap(n) ? NULL : __real_malloc(n);
 }
 
 // `n` bytes as the console's notice writes them: one decimal of a megabyte,

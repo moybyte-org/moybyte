@@ -433,7 +433,11 @@ class Running:
     cart's own `lib/`. The release takes the folder off the path, forgets
     every module imported from it, and unmounts the image."""
 
+    # The start under way, which a hard stop leaves with no handler run.
+    starting = None
+
     def __init__(self, at, where, mount=None, lib=None):
+        Running.starting = self
         self.at = at
         self.where = where
         self.mount = mount
@@ -447,7 +451,13 @@ class Running:
         return [(name, mod) for name, mod in list(sys.modules.items())
                 if str(getattr(mod, "__file__", "")).startswith(at)]
 
+    def ran(self):
+        """Its start came back: the caller holds it."""
+        Running.starting = None
+        return self
+
     def release(self):
+        Running.starting = None
         for name, _mod in self.modules():
             del sys.modules[name]
         lib, self.lib = self.lib, None
@@ -460,6 +470,13 @@ class Running:
         if self.at is not None:
             _code.pin(self.at, False)
             self.at = None
+
+
+def abandon():
+    """A start the runaway watch's hard stop ended (native/moy_play/moy_play.h):
+    no `except` of run or run_source ran, so what it held goes here."""
+    if Running.starting is not None:
+        Running.starting.release()
 
 
 def run(cart, ns):
@@ -483,7 +500,7 @@ def run(cart, ns):
     except BaseException:
         run.release()
         raise
-    return run
+    return run.ran()
 
 
 def run_source(cart, main, gate):
@@ -502,7 +519,7 @@ def run_source(cart, main, gate):
     except BaseException:
         run.release()
         raise
-    return run
+    return run.ran()
 
 
 def _source_lib(cart):
@@ -540,7 +557,7 @@ def run_at(at, ns, lib=None):
     except BaseException:
         run.release()
         raise
-    return run
+    return run.ran()
 
 
 def _has_lib(fs):

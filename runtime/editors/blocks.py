@@ -493,8 +493,12 @@ def _emit_statement(block, ctx, indent, lines):
     if tid == "wait":
         secs = _render_value(params.get("secs", 1), {"name": "secs", "type": SLOT_NUMBER},
                              ctx, 7)
+        try:
+            ms = str(int(float(secs) * 1000))
+        except ValueError:                  # an expression
+            ms = secs + " * 1000"
         wvar = _local_name(ctx, "until")
-        lines.append(pad + wvar + " = time() + " + secs)
+        lines.append(pad + wvar + " = time() + " + ms)
         lines.append(pad + "while time() < " + wvar + ":")
         lines.append(pad + _INDENT + "yield 1")
         return

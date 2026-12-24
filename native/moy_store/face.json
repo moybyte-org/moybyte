@@ -42,6 +42,7 @@
       {"py": "trash_list(root='/sd/moybyte/carts')", "hand": true},
       {"py": "prune_trash(root='/sd/moybyte/carts', keep=50)", "hand": true},
       {"py": "empty_trash(root='/sd/moybyte/carts')", "hand": true},
+      {"py": "trash_log()", "hand": true},
       {"py": "load_history(kind, name, root='/sd/moybyte/carts')", "hand": true},
       {"py": "history_ops(kind, name, root='/sd/moybyte/carts')", "hand": true},
       {"py": "history_commit(kind, name, ops, keyframe=None, root='/sd/moybyte/carts')", "hand": true},

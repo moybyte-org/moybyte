@@ -258,11 +258,11 @@ def test_the_dev_channel_vocabulary_parsed():
                          % ", ".join(missing))
 
 
-def _help(tool, cwd):
-    """`tool --help`, from `cwd`, with no port named in the environment."""
+def _help(tool, cwd, *verb):
+    """`tool [verb] --help`, from `cwd`, with no port named in the environment."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("MOYBYTE_")}
     env.pop("DISPLAY", None)
-    return subprocess.run([sys.executable, str(tool), "--help"], cwd=str(cwd),
+    return subprocess.run([sys.executable, str(tool), *verb, "--help"], cwd=str(cwd),
                           env=env, capture_output=True, text=True,
                           timeout=HELP_TIMEOUT_S)
 
@@ -302,14 +302,17 @@ def test_a_board_tool_asks_which_board(tool, tmp_path):
     `add_board_args`). Read off the HELP TEXT, because that is what a person
     reads and what a rename would leave behind. The board is `--board`, or
     a positional whose choices are every board id (`tools/board.py tdeck
-    state`).
+    state`), the tool's own or a subcommand's (`tools/retro_speed.py run
+    tdeck`).
     """
     if tool.name in NO_BOARD_FLAG:
         pytest.skip("it is the driver itself; its tour takes --port")
-    done = _help(tool, tmp_path)
-    ids = sorted(p4_autotest.board_dirs())
-    positional = "{%s" % ",".join(ids) in done.stdout
-    assert "--board" in done.stdout or positional, (
+    text = _help(tool, tmp_path).stdout
+    ids = "{%s" % ",".join(sorted(p4_autotest.board_dirs()))
+    verbs = re.search(r"\{([\w,-]+)\} \.\.\.", text)     # argparse's subcommands
+    if verbs and ids not in text:
+        text += "".join(_help(tool, tmp_path, v).stdout for v in verbs.group(1).split(","))
+    assert "--board" in text or ids in text, (
         "%s sends serial verbs but its help offers no --board" % tool.name)
 
 

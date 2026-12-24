@@ -369,16 +369,19 @@ static size_t env_len(const char *e) {
 
 // A U-mode process's memory -- its stacks and its maps -- is a block of the
 // PSRAM ledger's PROCS row (moy_mem.h), so the run's reservation sees it
-// taken (THE RUNS).
-static void *u_take(size_t len) {
-    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN, MOY_KMEM_PSRAM);
+// taken (THE RUNS). One no free block of PSRAM holds is made of its pages
+// (moy_kmem.h, MOY_KMEM_SPILL), so a game that fits what is free starts
+// however many pieces it is in.
+void *moy_os_u_take(size_t len) {
+    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN,
+                        MOY_KMEM_PSRAM | MOY_KMEM_SPILL);
 }
 
 // Memory a process could read, zeroed and freed: what a dead process held
 // never reaches the next holder of the heap's block.
 void moy_os_u_scrub_free(void *mem) {
     if (mem != NULL) {
-        memset(mem, 0, heap_caps_get_allocated_size(mem));
+        moy_kmem_scrub(mem);
         (void)moy_mem_give(mem);
     }
 }
@@ -392,7 +395,7 @@ static int u_thread(thr_t *t) {
     size_t extra = first ? u_strings(p->argv, &argc) + (argc + 1) * sizeof(char *)
                            + env_len(p->env) + 16 : 0;
     uint32_t len = MOY_U_UP(p->caps.stack + sizeof(u_area_t) + extra);
-    uint8_t *mem = u_take(len);
+    uint8_t *mem = moy_os_u_take(len);
     moy_u_space_t *u = moy_os_alloc(sizeof *u);
     if (mem == NULL || u == NULL || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + len,
                                               MOY_U_R | MOY_U_W) != 0) {
@@ -1280,6 +1283,16 @@ int moy_os_moy_screen(int *w, int *h) {
     return r;
 }
 
+// A game's first frame handed over: its start is over, so what it had still to
+// take of its run's reservation goes back to the heap and the caches (moy_mem.h,
+// THE RUNS). Until then its memory, asked for on its own task, is held for it.
+static void begun(moy_os_proc_t *p, int r) {
+    if (r == 0 && !p->begun) {
+        p->begun = 1;
+        (void)moy_mem_need(moy_mem_kind_row(MOY_MEM_PROCS), 0u, 0u);
+    }
+}
+
 int moy_os_moy_present(const void *px, size_t n) {
     thr_t *t = moy_os_enter();
     if (t == NULL || !t->p->game) {
@@ -1288,6 +1301,7 @@ int moy_os_moy_present(const void *px, size_t n) {
         return -1;
     }
     int r = moy_screen_slot_present(t->p->pid, px, n);
+    begun(t->p, r);
     if (r != 0) {
         // a game's slot gone is its stop
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
@@ -1327,6 +1341,7 @@ int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut
     }
     int r = lut_n == MOY_SCREEN_SLOT_PAL_BYTES
             ? moy_screen_slot_present_lut(t->p->pid, px, n, (const uint16_t *)lut) : -EINVAL;
+    begun(t->p, r);
     if (r != 0) {
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
         r = -1;
@@ -1598,10 +1613,14 @@ int moy_os_moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst
 // The process's event queue (moy_evq.h), read as descriptor MOY_EVQ_FD: by
 // read (evq_read), poll and select (poll_in), on the calling thread.
 
+bool moy_os_evq_over(const moy_os_proc_t *p) {
+    return p->hup || (p->service && !moy_evq_has(p->pid));
+}
+
 // A record of `p`'s queue into buf: its bytes, 0 once its stop hung the
 // descriptor up, or -1 with errno.
 long moy_os_evq_read(moy_os_proc_t *p, void *buf, size_t n) {
-    if (p->hup) {
+    if (moy_os_evq_over(p)) {
         return 0;
     }
     size_t len = 0;
@@ -1674,7 +1693,7 @@ void *moy_os_u_map(moy_os_proc_t *p, size_t len) {
     }
     uint32_t n = MOY_U_UP(len);
     map_t *m = moy_os_alloc(sizeof *m);
-    void *mem = u_take(n);
+    void *mem = moy_os_u_take(n);
     if (m == NULL || mem == NULL
         || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + n, MOY_U_R | MOY_U_W) != 0) {
         moy_os_free(m);

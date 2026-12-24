@@ -131,7 +131,7 @@ static int g_has_wire;
 // verb drew over a direct one, merged.
 #define UNDRAWN 0xFFu
 #define PAL_BYTES 512u          // moy_screen_slot.h's MOY_SCREEN_SLOT_PAL_BYTES
-enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX };
+enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX, SHOWN_SIZED };
 static uint16_t *g_direct, *g_out;
 static int g_direct_on;
 static const uint16_t *g_owed;
@@ -698,6 +698,7 @@ static void settle(void) {
     } else if (g_shown == SHOWN_IDX) {
         words_idx(g_direct, g_shown_at, g_lut, n);
     } else {
+        g_shown = SHOWN_NONE;           // a sized one: the screen instead of it
         return;
     }
     direct_begin();
@@ -777,6 +778,7 @@ static void present(void *px) {
         // A sized frame is the console's to scale: no verb draws over it, and
         // none is drawn from it.
         moy_present(g_owed, 2u * g_owed_words);
+        g_shown = SHOWN_SIZED;
         g_owed = NULL;
         g_owed_words = 0u;
         return;

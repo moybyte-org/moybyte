@@ -9,6 +9,7 @@
 #   test_a_cart_runs_and_exits      the tests start here
 #   test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front  Python's due callbacks behind it
 #   test_the_crash_record_names_a_python_cart  a hang or a fault in it is its own, not the console's
+#   test_a_python_cart_that_hangs_is_stopped  a loop, a swallowed stop, a silent socket, a slow start
 #   test_a_thread_and_the_console_print_at_once  the wire and the GIL, never waited for in a ring
 #   test_a_carts_own_interrupts_end_with_it  a cart's machine.Timer and Pin.irq at its close
 #   test_the_console_s_atan2_is_the_wasm_s  the numbers a match's two sides agree on
@@ -26,6 +27,7 @@ import time
 import pytest
 
 import glass
+import push_cart
 from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
@@ -757,8 +759,110 @@ def test_the_crash_record_names_a_python_cart(board, tmp_path):
         assert board.pyval(armed, strict=True) is None
     finally:
         board.leave_cart()
-        board.pyval("ws._g['_rm'](str(ws.carts_root)+'/named.moy') if '_rm' in ws._g else 0")
-        board.pyval(RESCAN, timeout=60)
+        push_cart.remove_folders(board, ["named.moy"])
+
+
+HANGS = {
+    # name: (main.py, its error's head, its line)
+    "loop": ("""n = 0
+def _update(dt):
+    global n
+    n += 1
+    while n > 30:
+        try:
+            n += 1
+        except Exception:
+            pass
+""", "stuck: one frame ran over", (5, 6, 7, 8)),
+    "swallowed": ("""n = 0
+def _update(dt):
+    global n
+    n += 1
+    while n > 30:
+        try:
+            while True:
+                pass
+        except:
+            pass
+""", "stuck: one frame ran over", (7, 8)),
+    "network": ("""n = 0
+def _update(dt):
+    global n
+    n += 1
+    if n == 30:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("127.0.0.1", 47123))
+        s.recv(10)
+""", "stuck: waited over", (9,)),
+    "start": ("def _init():\n    while True:\n        pass\n", "stuck: one frame ran over", (2, 3)),
+}
+
+
+@needs("console")
+@pytest.mark.parametrize("name", sorted(HANGS))
+def test_a_python_cart_that_hangs_is_stopped(board, tmp_path, name):
+    """moy_play.h, A PYTHON RUN IS A GUEST: the console stops it on its line
+    and goes on, the same boot."""
+    src, error, lines = HANGS[name]
+    _clear_to_console(board, _door()["clear"])
+    board.pyexec("ws._g['_same_boot'] = 1")
+    cart = tmp_path / "hang.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(
+        '{"format": "moy-4", "title": "Hang", "id": "local.hang", "runtime": "python",'
+        ' "main": "main.py", "canvas": "320x240"}')
+    (cart / "main.py").write_text(src + "def _draw():\n    cls(1)\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(cart), root + "/hang.moy")
+    board.pyval(RESCAN, timeout=60)
+    try:
+        board.cmd("run hang", wait_for="REMOTE run", timeout=30)
+        board.drain(7.0 if name != "start" else 1.0)
+        err, line = board.pyval("(ws.run.player.cart_error, ws.run.player.crash_line)",
+                                timeout=20, strict=True)
+        assert err is not None and err.startswith(error) and line in lines, (err, line)
+        assert board.pyval("ws._g.get('_same_boot')", strict=True) == 1
+    finally:
+        board.leave_cart()
+        push_cart.remove_folders(board, ["hang.moy"])
+
+
+EXITS = {
+    "init": ("import sys\ndef _init():\n    sys.exit()\n", None),
+    "update": ("import sys\ndef _update(dt):\n    sys.exit()\n", None),
+    "handler": ("import sys, moybyte\ndef _init():\n    moybyte.after(0, sys.exit)\n", None),
+    "words": ("import sys\ndef _update(dt):\n    sys.exit('no map here')\n", "no map here"),
+}
+
+
+@needs("console")
+@pytest.mark.parametrize("name", sorted(EXITS))
+def test_a_python_carts_sys_exit_ends_that_cart_alone(board, tmp_path, name):
+    """A cart's SystemExit is its own end (Player.left), not the VM's reset:
+    the console goes on, the same boot."""
+    src, error = EXITS[name]
+    _clear_to_console(board, _door()["clear"])
+    board.pyexec("ws._g['_same_boot'] = 1")
+    cart = tmp_path / "leave.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(
+        '{"format": "moy-4", "title": "Leave", "id": "local.leave", "runtime": "python",'
+        ' "main": "main.py", "canvas": "320x240"}')
+    (cart / "main.py").write_text(src + "def _draw():\n    cls(1)\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(cart), root + "/leave.moy")
+    board.pyval(RESCAN, timeout=60)
+    try:
+        board.cmd("run leave", wait_for="REMOTE run", timeout=30)
+        board.drain(2.0)
+        assert board.pyval("ws._g.get('_same_boot')", timeout=20, strict=True) == 1
+        err, plays = board.pyval("(ws.run.player.cart_error, ws.wm.top_is_player())",
+                                 timeout=20, strict=True)
+        assert err == error and bool(plays) is (error is not None), (err, plays)
+    finally:
+        board.leave_cart()
+        push_cart.remove_folders(board, ["leave.moy"])
 
 
 PRINTERS = """def _printers():

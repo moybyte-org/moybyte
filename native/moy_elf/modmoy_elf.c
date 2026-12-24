@@ -80,6 +80,7 @@
 #endif
 #ifdef MOY_OS_UMODE
 #include "riscv/csr.h"
+#include "moy_pages.h"
 #include "moy_umode.h"
 #endif
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -148,7 +149,7 @@ void *__wrap_esp_elf_malloc(uint32_t n, bool exec) {
     }
     for (int i = 0; i < BLOCKS; i++) {
         if (g_block[i] == NULL) {
-            uint8_t *b = heap_caps_aligned_alloc(MOY_U_ALIGN, GATE + MOY_U_UP(n), PSRAM_CAPS);
+            uint8_t *b = moy_os_u_take(GATE + MOY_U_UP(n));
             if (b == NULL) {
                 return NULL;
             }
@@ -164,8 +165,7 @@ void *__wrap_esp_elf_malloc(uint32_t n, bool exec) {
 void __wrap_esp_elf_free(void *ptr) {
     for (int i = 0; ptr != NULL && i < BLOCKS; i++) {
         if (g_block[i] != NULL && g_block[i] + GATE == ptr) {
-            memset(g_block[i], 0, heap_caps_get_allocated_size(g_block[i]));
-            heap_caps_free(g_block[i]);
+            moy_os_u_scrub_free(g_block[i]);
             g_block[i] = NULL;
             return;
         }
@@ -271,6 +271,7 @@ bool moy_code_admit_elf(const uint8_t *p, size_t n) {
     return moy_xip_admit(p, n, CHIP, MACHINE, &x, err, sizeof err) == NULL;
 }
 
+#if CONFIG_IDF_TARGET_ESP32S3
 static void scrub_free(void *p) {
     if (p != NULL) {
         memset(p, 0, heap_caps_get_allocated_size(p));
@@ -278,7 +279,6 @@ static void scrub_free(void *p) {
     }
 }
 
-#if CONFIG_IDF_TARGET_ESP32S3
 // The file's copy is moy_kalloc's on an S3 (load()), heap_caps' on a P4.
 #define FILE_FREE moy_kfree
 #define PAGE MOY_XIP_LIT_PAGE
@@ -466,7 +466,7 @@ static int xip_copy(xip_run_t *r, const moy_xip_t *x, uint8_t *buf, uint32_t pid
 static void xip_unload(void *loaded) {
     xip_run_t *r = loaded;
     moy_elf_maps_drop(r);
-    scrub_free(r->block);
+    moy_os_u_scrub_free(r->block);
     FILE_FREE(r->file);
     if (r->extent != NULL) {
         moy_code_done(r->extent);
@@ -494,7 +494,7 @@ static int xip_module(const moy_xip_t *x, uintptr_t exec, xip_run_t *r, moy_os_m
                       char *err, size_t errlen) {
     size_t got;
     size_t rw = MOY_U_UP(moy_xip_block(x, &got));
-    uint8_t *b = heap_caps_aligned_alloc(MOY_U_ALIGN, GATE + rw, PSRAM_CAPS);
+    uint8_t *b = moy_os_u_take(GATE + rw);
     if (b == NULL) {
         snprintf(err, errlen, "out of memory: no PSRAM for the module's data");
         return -1;
@@ -1232,14 +1232,22 @@ static mp_obj_t mod_stats(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stats_obj, mod_stats);
 
+// mem() -> (internal free, largest, PSRAM free, largest, pages): `pages` the
+// size from which a module's data and mappings are PSRAM's pages where no one
+// block holds them (moy_os_u_take), 0 where each takes one block.
 static mp_obj_t mod_mem(void) {
-    mp_obj_t t[4] = {
+    mp_obj_t t[5] = {
         mp_obj_new_int_from_uint(heap_caps_get_free_size(INTERNAL_CAPS)),
         mp_obj_new_int_from_uint(heap_caps_get_largest_free_block(INTERNAL_CAPS)),
         mp_obj_new_int_from_uint(heap_caps_get_free_size(PSRAM_CAPS)),
         mp_obj_new_int_from_uint(heap_caps_get_largest_free_block(PSRAM_CAPS)),
+#ifdef MOY_OS_UMODE
+        mp_obj_new_int_from_uint((mp_uint_t)moy_pages_from()),
+#else
+        MP_OBJ_NEW_SMALL_INT(0),
+#endif
     };
-    return mp_obj_new_tuple(4, t);
+    return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_mem_obj, mod_mem);
 

@@ -173,7 +173,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   and both serve their steps through `native/moy_sh/moy_sh_prog.h`'s one loop.
 - Memory a module maps (`mmap`, the SDK's heap arenas) and its sockets are
   handles in the same record, so the end frees and closes them
-  (`moy_os.h`'s MEMORY and SOCKETS).
+  (`moy_os.h`'s MEMORY and SOCKETS). On a P4 a mapping, or a
+  module's own block, of 256 KB or more needs no one free block of PSRAM: where
+  none holds it, it is made of pages (`moy_os_u_take`, `native/moy_pages/moy_pages.h`),
+  and `moy_elf.mem()`'s last number tells the Player so.
 - The network is the radio's `native` lease tag
   (`native/moy_kernel/moy_lease.h`): a process's first socket calls the net
   hook (`moy_elf.on_net` on a board, `elf_binding.on_net` on the host) on

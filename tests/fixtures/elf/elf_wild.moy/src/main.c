@@ -973,6 +973,29 @@ static void fregs_store(uint32_t *w) { memset(w, 0, 33 * 4); }
 static void fregs_load(const uint32_t *w) { (void)w; }
 #endif
 
+// One mapping of `kb`, every page of it its own: a word a page written, read
+// back once all are.
+static int whole_map(size_t kb) {
+    size_t n = kb * 256u;               // words
+    uint32_t *m = mmap(NULL, n * 4u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m == MAP_FAILED) {
+        put("no map\n");
+        return 1;
+    }
+    size_t wrong = 0;
+    for (size_t i = 0; i < n; i++) {
+        wrong += m[i] != 0;
+    }
+    for (size_t i = 0; i < n; i += 1024u) {
+        m[i] = (uint32_t)i ^ 0x5a5a5a5au;
+    }
+    for (size_t i = 0; i < n; i += 1024u) {
+        wrong += m[i] != ((uint32_t)i ^ 0x5a5a5a5au);
+    }
+    put(wrong != 0 ? "wrong\n" : "whole\n");
+    return munmap(m, n * 4u) != 0 || wrong != 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 1 && strcmp(argv[0], "elf.wild") == 0) {
         return hold();                  // started as a service
@@ -998,6 +1021,8 @@ int main(int argc, char **argv) {
         num(v);
     } else if (strcmp(mode, "stack") == 0) {
         num((unsigned long)deep(0));
+    } else if (strcmp(mode, "map") == 0) {
+        return whole_map((size_t)a);
     } else if (strcmp(mode, "float") == 0) {
         volatile float x = 0.5f;
         float s = 0;
