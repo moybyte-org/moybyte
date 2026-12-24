@@ -7,7 +7,9 @@
 // The bus is the core's: a word at a time, by the word's index, with the
 // cycles this call has run when it is asked, and a flag it sets to end the
 // call. A level the bus changes is seen one instruction later, as the
-// core's own CPU sees it.
+// core's own CPU sees it, and its interrupt taken there and then, before the
+// call ends: the core may raise another before the next one, and the console
+// would take the acknowledgement of this level as that one's.
 #include <stddef.h>
 
 #include "libraries/clown68000/source/interpreter/clown68000.h"
@@ -28,6 +30,7 @@ static Clown68000_State *g_cpu;         // the console's 68000: the first one re
 static cc_u32f g_before;                // this call's cycles before the slice that runs
 static cc_bool g_end;                   // the bus ended the call
 static int g_level, g_raised;
+int m68k_take_irq(unsigned int level);   // musashi.patch
 unsigned int g_gen_touched;              // gen_m68kconf.h
 
 static const ClownMDEmu *emu_of(void) {
@@ -234,8 +237,9 @@ cc_u32f Clown68000_DoCycles(Clown68000_State *state, const Clown68000_ReadWriteC
         if (g_raised) {
             int level = g_level;
             g_raised = 0;
-            g_before += (cc_u32f)m68k_execute(1);       // one instruction more at the level before
-            m68k_set_irq((unsigned int)level);
+            m68k_set_irq(0);                            // one instruction more, which takes none
+            g_before += (cc_u32f)m68k_execute(1);
+            g_before += (cc_u32f)m68k_take_irq((unsigned int)level);
             continue;
         }
         g_before += (cc_u32f)m68k_execute((int)(cycles_to_do - g_before));

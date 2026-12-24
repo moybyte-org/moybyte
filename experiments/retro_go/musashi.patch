@@ -108,7 +108,7 @@ index e8dd8d9..0d3d021 100644
  		USE_CYCLES(CYC_DBCC_F_NOEXP);
  		return;
 diff --git a/m68kcpu.c b/m68kcpu.c
-index 4c9981f..2e41a4d 100644
+index 4c9981f..90dea3d 100644
 --- a/m68kcpu.c
 +++ b/m68kcpu.c
 @@ -45,11 +45,12 @@ extern unsigned char m68ki_cycles[][0x10000];
@@ -222,7 +222,25 @@ index 4c9981f..2e41a4d 100644
  
  			/* Trace m68k_exception, if necessary */
  			m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
-@@ -1092,6 +1150,9 @@ void m68k_init(void)
+@@ -1062,6 +1120,17 @@ void m68k_set_irq(unsigned int int_level)
+ 		m68ki_cpu.nmi_pending = TRUE;
+ }
+ 
++/* The level set and its interrupt taken now, where the mask lets it, with no
++ * instruction run: the cycles it took. */
++int m68k_take_irq(unsigned int int_level)
++{
++	SET_CYCLES(0);
++	m68ki_initial_cycles = 0;
++	m68k_set_irq(int_level);
++	m68ki_check_interrupts();
++	return m68ki_initial_cycles - GET_CYCLES();
++}
++
+ void m68k_set_virq(unsigned int level, unsigned int active)
+ {
+ 	uint state = m68ki_cpu.virq_state;
+@@ -1092,6 +1161,9 @@ void m68k_init(void)
  	if(!emulation_initialized)
  		{
  		m68ki_build_opcode_table();
@@ -232,7 +250,7 @@ index 4c9981f..2e41a4d 100644
  		emulation_initialized = 1;
  	}
  
-@@ -1109,10 +1170,6 @@ void m68k_init(void)
+@@ -1109,10 +1181,6 @@ void m68k_init(void)
  }
  
  /* Trigger a Bus Error exception */

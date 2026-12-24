@@ -27,7 +27,9 @@ cartridge's end; maps save RAM over the cartridge, writes it, and maps it out
 and in again; takes the Z80's bus and gives it back; starts a DMA, from work
 RAM just written and from a bank just switched, which stops the 68000 while it
 runs; and plays the FM chip a note, reads its timer, and resets it. Another
-mostly waits (waits()), which is where the 68000's fast way skips. Each leaves what it read in work RAM, and the plain core's
+mostly waits (waits()), which is where the 68000's fast way skips. A third takes an
+interrupt every line in the middle of long instructions, and must miss none of
+the pictures' (interrupts()). Each leaves what it read in work RAM, and the plain core's
 answers are held to what the console does, so a test that stopped testing
 fails too.
 
@@ -363,16 +365,58 @@ def waits():
     p.word(0xDEAD, RESULTS)
     p.put(0x60FE)
 
+    return one_bank(p, fault, count[BY_HINT], count[BY_VINT]), p.names
+
+
+LINES_MAX = 226                                     # the lines a picture's interrupt comes after
+
+
+def interrupts():
+    """(a cartridge that takes an interrupt every line and one every picture
+    in the middle of the 68000's longest instructions, so that the last line's
+    is often taken late, right before the picture's, its results' names). The
+    picture's counts the lines' since the one before it: one lost leaves two
+    pictures' lines."""
+    p = Program(0x400)
+    p.put(0x46FC, 0x2700)
+    most, least = p.place("most lines in a picture"), p.place("least lines in a picture")
+    p.word(0, most)
+    p.word(0xFFFF, least)
+    p.put(0x3C3C, 0xFFFF)                           # move.w #-1,d6: no picture yet
+    for v in (0x8014, 0x8174, 0x8230, 0x8407, 0x8578, 0x8700, 0x8A00, 0x8B00, 0x8C81, 0x8D3F, 0x8F02, 0x9001):
+        p.word(v, VDP_CTRL)
+    p.put(0x46FC, 0x2300)
+    again = p.pc()
+    p.put(0x203C, 0x0001, 0x2345, 0x80FC, 7)        # move.l #$12345,d0; divu.w #7,d0
+    p.put(0x223C, 0xFFFF, 0x1234, 0x83FC, 0x7001)   # move.l #-60876,d1; divs.w #$7001,d1
+    p.put(0xC0FC, 0x5555, 0x4E71)                   # mulu.w #$5555,d0; nop
+    p.put(0x46FC, 0x2700, 0x80FC, 7, 0x46FC, 0x2300)        # one with both held off
+    p.put(0x6000, again - (p.pc() + 2) & 0xFFFF)
+    line = p.pc()
+    p.put(0x5247, 0x4E73)                           # addq.w #1,d7; rte
+    picture = p.pc()
+    p.put(0x4A46, 0x661C)                           # tst.w d6; bne first
+    for op, at in ((0x6506, most), (0x6206, least)):
+        p.put(0xBE79, at >> 16, at & 0xFFFF, op, 0x33C7, at >> 16, at & 0xFFFF)     # cmp.w; bcs or bhi past; move.w d7
+    p.put(0x4246, 0x4247, 0x4E73)                   # first: clr.w d6; clr.w d7; rte
+    fault = p.pc()
+    p.word(0xDEAD, RESULTS)
+    p.put(0x60FE)
+    return one_bank(p, fault, line, picture), p.names
+
+
+def one_bank(p, fault, line, picture):
+    """The program as a cartridge, the two interrupts' handlers its own."""
     rom = bytearray(BANK)
     vectors = [0x00FFFE00, 0x400] + [fault] * 62
-    vectors[28], vectors[30] = count[BY_HINT], count[BY_VINT]
+    vectors[28], vectors[30] = line, picture
     for i, v in enumerate(vectors):
         rom[4 * i:4 * i + 4] = v.to_bytes(4, "big")
     rom[0x100:0x110] = b"SEGA MEGA DRIVE "
     rom[0x1F0] = ord("U")
     for i, w in enumerate(p.words):
         rom[0x400 + 2 * i:0x402 + 2 * i] = w.to_bytes(2, "big")
-    return bytes(rom), p.names
+    return bytes(rom)
 
 
 # The second cartridge's program plays a list of words in pairs, a kind and a
@@ -639,6 +683,15 @@ def main():
         if len({ln.split()[1] for ln in lines if ln[0].isdigit()}) < 900 or any(
                 ln.split()[2] == "dead" for ln in lines if ln.startswith("ram ")):
             sys.exit("the waits' cartridge does not get round its waits")
+        rom, names = interrupts()
+        path = os.path.join(tmp, "interrupts.md")
+        with open(path, "wb") as f:
+            f.write(rom)
+        lines, _had = play(path, 900, [], len(names))
+        most, least = (int(ln.split()[2], 16) for ln in lines if ln.startswith("ram "))
+        if not 224 <= least <= most <= LINES_MAX:
+            sys.exit("a picture's interrupt comes after %d to %d of the lines', not 224 to %d" % (least, most, LINES_MAX))
+        print("the interrupts' cartridge: every picture's comes, after %d to %d of the lines'" % (least, most))
         play(DRAGON, args.updates, args.press or PRESSES)
         play(DRAGON, args.updates // 3, ["130-140:run", "166-172:run", "200-400:right"], frames=3)
 
