@@ -310,12 +310,12 @@ def test_what_a_start_was_stated_to_take_is_the_consoles_own_count(tmp_path, mon
     rt.ws = type("W", (), {"run": None})()
     rt.module = lambda cart: str(mod)
     rt.memory = lambda: (64 << 20, 32 << 20)
-    rt.pages = lambda: 0
+    rt.pages = lambda: 256 << 10
     rt.engine = type("E", (), {"load": staticmethod(lambda: (0, 0, 0, 0, 0, 2, 77))})
     ws = rt.ws
     ws.runtimes, ws.cart = {"elf": rt}, {}
     monkeypatch.setitem(sys.modules, "moy_mem", type("M", (), {
-        "PROCS": 2, "held": staticmethod(lambda kind: 7 * kind)}))
+        "PROCS": 2, "KERNEL": 9, "held": staticmethod(lambda kind: 7 * kind)}))
     env = {}
     exec(rs._HELPER, env)
     assert env["_speed_held"](ws) == (14, None, 0, 0, 0, 0)
@@ -326,6 +326,8 @@ def test_what_a_start_was_stated_to_take_is_the_consoles_own_count(tmp_path, mon
     ws.cart.update(opened_kib=100, room_kib=33)
     assert env["_speed_held"](ws) == (14, whole - 300000 + 100 * 1024, 5000, 77, 2, 33)
     assert ws.cart["heap"][2] == 8 << 20            # the run's own is left as it was
+    rt.pages = lambda: 0                            # an S3: its mappings are the kernel's
+    assert env["_speed_held"](ws)[0] == 14 + 63
 
 
 def test_the_table_sets_flash_beside_psram(tmp_path):

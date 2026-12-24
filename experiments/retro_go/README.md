@@ -116,23 +116,24 @@ empty one. `save_check.py` plays all of it through the host console, a ROM
 of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 `moy_rg_save.c` alone to it.
 
-**Memory.** A P4's emulators take a good part of the console's memory once
-they run, far past their file, so their modules state it in the manifest
-(`heap`, `runtime/system/cart_modules.py`): the console holds a start to it
-before anything loads, drops its picture caches to make the room, and where
-there is none says so with what the game needs and what is free. A change to
-what a core allocates changes that figure: `build.py --room NAME` makes a
-module that writes its start's blocks in the console's log, and
-`tools/board.py BOARD psram` counts what the run holds. Behind the figure
-stands `port/moy_rg_room.c`, on every chip: a block the console refuses while
-a core starts ends the start on a screen that names both amounts, so no core
-runs on with an address of 0 (`room_check.py`). A console keeps what a
-running game unmaps until the game ends (`native/moy_elf/moy_os.c`), so a
-core that lets a large block go has not made room for another. What a core
-needs whatever the game does it takes before the opened file fills the rest:
-gpSP's JIT its code and its tables of a game's ROM code (`gpsp.patch`), whose
-growth in play a full console refused. `tools/retro_speed.py` fails a play whose module holds
-more than the manifest states, or that left its game to the interpreter.
+**Memory.** An emulator takes a good part of the console's memory once it
+runs, far past its file, so every module states it in the manifest (`heap`,
+`runtime/system/cart_modules.py`), one figure for both chips, the larger of
+what each takes: the console holds a start to it before anything loads, drops
+its picture caches to make the room, and where there is none says so with what
+the game needs and what is free. A change to what a core allocates changes
+that figure: `build.py --room NAME` makes a module that writes its start's
+blocks in the console's log, and `tools/board.py BOARD psram` counts what the
+run holds. Behind the figure stands `port/moy_rg_room.c`, on every chip: a
+block the console refuses while a core starts ends the start on a screen that
+names both amounts, so no core runs on with an address of 0 (`room_check.py`).
+A console keeps what a running game unmaps until the game ends
+(`native/moy_elf/moy_os.c`), so a core that lets a large block go has not made
+room for another. What a core needs whatever the game does it takes before the
+opened file fills the rest: gpSP's JIT its code and its tables of a game's ROM
+code (`gpsp.patch`), whose growth in play a full console refused.
+`tools/retro_speed.py` fails a play whose module holds more than the manifest
+states, or that left its game to the interpreter.
 
 | file | what it is |
 |---|---|
