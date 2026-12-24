@@ -52,8 +52,8 @@ typedef struct {
     // The heap's largest free block.
     size_t (*largest)(void);
     // The bytes of whole pages its free blocks could give as runs, each
-    // block's alignment, tail and size-class rounding left out, counting
-    // only the `pieces` blocks that give the most.
+    // block's front below its first page and its tail left out, counting only
+    // the `pieces` blocks that give the most.
     size_t (*room)(uint32_t pieces);
     // The physical page numbers of the pages a run's `bytes` touch, the
     // lines of those bytes under its heap address dropped (no further: the
@@ -75,7 +75,7 @@ typedef struct {
     void (*lock)(void);
     void (*unlock)(void);
     // The heap bytes the block behind a run of `bytes` holds: its bytes, its
-    // tail and whatever of the block lies in front of its first page.
+    // tail and what its size was rounded up by.
     size_t (*run_held)(void *run, size_t bytes);
 } moy_pages_ops_t;
 

@@ -248,6 +248,9 @@ int moy_os_check(const moy_u_space_t *s, uint32_t row, const uint32_t *a);
 // moy_os.c's side: a row from the frame's registers (a0..a7, the ordinal in
 // t0), its result written back; a thread killed where it stands (never
 // returns); a thread of an ending process parked.
+// A process's memory, 128-aligned, and its free, zeroed first (moy_os.c).
+void *moy_os_u_take(size_t len);
+void moy_os_u_scrub_free(void *mem);
 void moy_os_u_row(moy_u_space_t *s, uint32_t *frame);
 void moy_os_u_fault(moy_u_space_t *s, uint32_t *frame, uint32_t cause, uint32_t pc,
                     uint32_t addr) __attribute__((noreturn));

@@ -548,9 +548,11 @@ MP_REGISTER_ROOT_POINTER(mp_obj_exception_t moy_play_stuck);
 
 // Cleared, a native loop's next turn takes what is pending
 // (tools/patch_native_lines.py).
-extern volatile uintptr_t mp_native_go __attribute__((weak));
+extern volatile uintptr_t mp_native_go;
+#pragma weak mp_native_go
 // The VM's thread is in a socket's wait or a lookup (tools/patch_socket_wait.py).
-extern volatile uint8_t moy_socket_waits __attribute__((weak));
+extern volatile uint8_t moy_socket_waits;
+#pragma weak moy_socket_waits
 
 static volatile bool s_guest_net;       // the budget ran out in one
 

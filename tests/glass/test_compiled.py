@@ -670,6 +670,137 @@ def elf_umode_isolates(board, board_dir):
     assert stats[3] == 0, stats
 
 
+# What the biggest module's biggest block takes (Retro's PlayStation one, its
+# manifest's `heap`), and PSRAM cut so that no free block holds it: 64 KB
+# buffers until the largest is under 1 MB, then all but every ninth freed.
+BIG_MAP_KB = 2176
+_IN_PIECES = """
+import moy_alloc, moy_elf, uctypes
+fill = []
+while moy_elf.mem()[3] >= 192 * 1024 and len(fill) < 500:
+    fill.append(moy_alloc.alloc(64 * 1024))
+fill.sort(key=uctypes.addressof)
+ws._pins = fill[::9]
+for i, v in enumerate(fill):
+    if i % 9:
+        moy_alloc.free(v)
+"""
+_UNPIN = """
+for v in getattr(ws, '_pins', None) or ():
+    __import__('moy_alloc').free(v)
+ws._pins = None
+"""
+
+
+def elf_maps_out_of_pieces(board, board_dir):
+    """A native module's mapping and its zeroed data are given where PSRAM has
+    the bytes and no one block of them (native/moy_elf/moy_os.c,
+    moy_os_u_take): the largest free block under 1 MB, a process maps
+    BIG_MAP_KB, reads it zeroed, holds a word a page and lets it go, twice,
+    and the free bytes come back. A console used for an hour refused the
+    PlayStation so, 9.8 MB free and 1.9 MB the largest of it."""
+    import tempfile
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_wild.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
+                   signed=wasm_module.signing_key() is not None)
+    _push_folder(board, board_dir, out, root + "/elf_wild.moy")
+    board.pyval(RESCAN, timeout=60)
+    mem = "__import__('moy_elf').mem()[2:]"
+    line = "elf.wild/wild map %d" % BIG_MAP_KB
+    assert _sh(board, line, timeout=60) == (0, ["whole"])
+    try:
+        board.pyexec(_IN_PIECES, strict=True, timeout=60)
+        free, largest, pages = board.pyval(mem, strict=True)
+        assert pages and largest < 1024 * 1024 and free > 2 * BIG_MAP_KB * 1024, (free, largest)
+        for _ in range(2):
+            got = _sh(board, line, timeout=60)
+            assert got == (0, ["whole"]), "%r with %d free, the largest %d" % (got, free, largest)
+        after = board.pyval(mem, strict=True)[0]
+    finally:
+        board.pyexec(_UNPIN, strict=True)
+    assert after > free - 64 * 1024, "%d bytes free before the maps, %d after" % (free, after)
+    print("\nELF map: %d KB with %d free, the largest %d" % (BIG_MAP_KB, free, largest))
+
+
+# A round of what a person opens, and what PSRAM's free space is after it.
+ROUND = ("Notes", "Paint", "Music", "Star Catcher", "Bullet Storm", "Files", "Handbook",
+         "Brick Siege")
+PIECES = 1024 * 1024
+
+
+def ordinary_use_leaves_psram_whole(board):
+    """From a boot, apps and games opened and closed: PSRAM's largest free
+    block still holds the biggest block a module takes, and is all but PIECES
+    of what is free. Layers cut from the top of the free space
+    (native/moy_pages/moy_pages_esp.c, THE TOP) stand apart from the small blocks that
+    last; with the layers among those, eight apps left two free megabytes
+    outside the largest block."""
+    from on_glass import reboot
+    st = perf.stage(board)
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    mem = "__import__('moy_elf').mem()[2:4]"
+    try:
+        said = ["boot %d/%d" % board.pyval(mem, strict=True)]
+        for title in ROUND:
+            st.open_close(title, secs=4.0)
+            board.drain(2.0)
+            free, largest = board.pyval(mem, strict=True)
+            said.append("%s %d/%d" % (title, free, largest))
+    finally:
+        # what an app keeps built (Paint's drawing) is no drift of the session's
+        reboot(board, glass.BOARD_DIR)
+        glass.arm(board)
+    print("\nPSRAM free/largest: " + ", ".join(said))
+    assert largest >= BIG_MAP_KB * 1024 and free - largest < PIECES, ", ".join(said)
+
+
+# PSRAM taken down half a megabyte under its lowest since the boot, 64 KB at a
+# time, and given back: (the low before, the free bytes at the bottom, the low
+# after).
+_TO_A_LOW = """
+import esp32, moy_alloc
+def ps():
+    return [r for r in esp32.idf_heap_info(esp32.HEAP_DATA) if r[0] > (4 << 20)][0]
+low0 = ps()[3]
+held = []
+try:
+    while ps()[1] > low0 - 512 * 1024:
+        held.append(moy_alloc.alloc(64 * 1024))
+    bottom = ps()[1]
+finally:
+    for v in held:
+        moy_alloc.free(v)
+ws._low = (low0, bottom, ps()[3])
+"""
+
+
+def psrams_low_mark_reads_a_shortage(board):
+    """`heap psram low` is how a real shortage shows, so nothing the console
+    does in passing may stand in it: at a fresh boot's desk it is within a
+    quarter of the free bytes (the layers and gc areas made since took no more
+    than themselves: patches/esp_heap_aligned_alloc_top.patch), and PSRAM
+    taken half a megabyte lower and given back reads that depth."""
+    low = ("[r for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA) "
+           "if r[0] > (4 << 20)][0]")
+    from on_glass import reboot
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    _total, free, _largest, least = board.pyval(low, strict=True)
+    assert least > free * 3 // 4, "%d free, the low mark %d" % (free, least)
+    board.pyexec(_TO_A_LOW, strict=True, timeout=60)
+    low0, bottom, low1 = board.pyval("ws._low", strict=True)
+    board.pyexec("del ws._low", strict=True)
+    print("\nPSRAM low: %d free, low %d; taken to %d, low %d" % (free, low0, bottom, low1))
+    assert bottom <= low0 - 512 * 1024 and bottom - 128 * 1024 <= low1 <= bottom, (
+        low0, bottom, low1)
+
+
 def elf_publishes_code(board, board_dir):
     """A P4 module makes code and runs it (native/moy_elf/README.md, Code a
     module makes): a function rewritten in place and published runs its new
@@ -2984,6 +3115,21 @@ def test_elf_commands_run_in_the_shell(board):
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_module_maps_what_is_free_in_pieces(board):
+    elf_maps_out_of_pieces(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_ordinary_use_leaves_psram_whole(board):
+    ordinary_use_leaves_psram_whole(board)
+
+
+@needs("console", "caches")
+def test_psrams_low_mark_reads_a_shortage(board):
+    psrams_low_mark_reads_a_shortage(board)
 
 
 @needs("console", "elf", "esp32p4")

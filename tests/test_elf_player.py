@@ -287,6 +287,10 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
     rt = ws.runtimes["elf"]
     alone, with_heap = rt.footprint(cart), rt.footprint(run)
     assert with_heap == (alone[0] + 5 * 1024 * 1024, 1024 * 1024)
+    # A console that makes a big mapping of pages needs no one block for it.
+    with monkeypatch.context() as m:
+        m.setattr(type(rt), "pages", lambda self: 256 * 1024)
+        assert rt.footprint(run) == (with_heap[0], alone[1])
     p = ws.run.player
     for free, want in (((5000000, 4000000), "4.7 MB free"), ((9000000, 1000000), "is 0.9 MB")):
         monkeypatch.setattr(type(rt), "memory", lambda self, free=free: free)

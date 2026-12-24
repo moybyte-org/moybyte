@@ -95,6 +95,7 @@ moybyte_patch_p4_usb_hcd_buffer_flash
 # A task on core 1 runs at the tick that ends its wait, not half a tick later
 # (the lib says why).
 moybyte_patch_tick_wakes_other_core
+moybyte_patch_heap_alloc_top
 
 # The USB host's reset recovery behind a hub (the lib says why).
 moybyte_patch_usb_ext_port_recovery

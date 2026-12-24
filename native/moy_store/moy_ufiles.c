@@ -1158,6 +1158,38 @@ static int path_pair(char **a, char **b) {
     return 0;
 }
 
+// Item `name` of kind `k` moved from where `from` keeps it to where `to` does,
+// as `as` of kind `t`, and then its sidecar, whose own trouble is no failure:
+// the item is there. A sidecar's folder is made for a sidecar alone.
+static int item_move(const char *root, int k, const char *name, path_fn from, path_fn from_h,
+                     int t, const char *as, path_fn to, path_fn to_h) {
+    int rc;
+    char *src = from(root, k, name), *dst = to(root, t, as);
+    if ((rc = path_pair(&src, &dst)) != 0) {
+        return rc;
+    }
+    rc = moy_fs_rename(src, dst);
+    if (rc == 0) {
+        moy_fs_forget_bak(src);     // the backup does not follow it
+    }
+    str_free(src);
+    str_free(dst);
+    if (rc != 0) {
+        return rc;
+    }
+    src = from_h(root, k, name);
+    dst = to_h(root, t, as);
+    if (path_pair(&src, &dst) == 0) {
+        if (exists(src) && (to_h == history_path ? ensure_history_dir(root, t)
+                                                 : ensure_history_trash_dir(root, t)) == 0) {
+            sidecar_move(src, dst);
+        }
+        str_free(src);
+        str_free(dst);
+    }
+    return 0;
+}
+
 int moy_uf_rename(const char *root, const char *kind, const char *name,
                   const char *title, char *name_out) {
     if (!has_alnum(title)) {
@@ -1176,32 +1208,8 @@ int moy_uf_rename(const char *root, const char *kind, const char *name,
         return MOY_UF_BAD;
     }
     rc = unique_name(root, k, s, file_path, name_out);
-    if (rc != 0) {
-        return rc;
-    }
-    char *src = file_path(root, k, name), *dst = file_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
-    if (rc == 0) {
-        moy_fs_forget_bak(src);
-        rc = ensure_history_dir(root, k);
-    }
-    str_free(src);
-    str_free(dst);
-    if (rc != 0) {
-        return rc;
-    }
-    src = history_path(root, k, name);
-    dst = history_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    sidecar_move(src, dst);
-    str_free(src);
-    str_free(dst);
-    return 0;
+    return rc != 0 ? rc : item_move(root, k, name, file_path, history_path, k, name_out,
+                                    file_path, history_path);
 }
 
 // The item `name` of kind `to` would be once moved from kind `k`, unslugged,
@@ -1253,41 +1261,17 @@ int moy_uf_move(const char *root, const char *kind, const char *name,
     if (src == NULL) {
         return MOY_ENOMEM;
     }
-    if (!exists(src)) {
-        str_free(src);
+    int there = exists(src);
+    str_free(src);
+    if (!there) {
         return MOY_UF_NONE;
     }
     rc = ensure_kind_dir(root, t);
     if (rc == 0) {
         rc = unique_name(root, t, s, file_path, name_out);
     }
-    char *dst = rc == 0 ? file_path(root, t, name_out) : NULL;
-    if (rc != 0) {
-        str_free(src);
-        return rc;
-    }
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
-    if (rc == 0) {
-        moy_fs_forget_bak(src);
-        rc = ensure_history_dir(root, t);
-    }
-    str_free(src);
-    str_free(dst);
-    if (rc != 0) {
-        return rc;
-    }
-    src = history_path(root, k, name);
-    dst = history_path(root, t, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    sidecar_move(src, dst);
-    str_free(src);
-    str_free(dst);
-    return 0;
+    return rc != 0 ? rc : item_move(root, k, name, file_path, history_path, t, name_out,
+                                    file_path, history_path);
 }
 
 static int copy_tree(const char *src, const char *dst) {
@@ -1343,9 +1327,6 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     }
     str_free(src);
     str_free(dst);
-    if (rc == 0) {
-        rc = ensure_history_dir(root, k);
-    }
     if (rc != 0) {
         return rc;
     }
@@ -1354,7 +1335,7 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     if ((rc = path_pair(&src, &dst)) != 0) {
         return rc;
     }
-    if (exists(src)) {
+    if (exists(src) && ensure_history_dir(root, k) == 0) {
         copy_file(src, dst);
     }
     str_free(src);
@@ -1362,6 +1343,7 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     return 0;
 }
 
+static char *order_path(const char *root);
 static int order_note(const char *root, int k, const char *name);
 static int prune_but(const char *root, uint32_t keep, int kk, const char *name);
 
@@ -1420,34 +1402,6 @@ static int ensure_trash_dir(const char *root, int k) {
     return mkdirs(root, 0, TRASH_DIR, KINDS[k].name, NULL);
 }
 
-// Item `name` moved from where `from` keeps it to where `to` does, as `as`,
-// and then its sidecar, whose own trouble is no failure: the item is there.
-static int item_move(const char *root, int k, const char *name, const char *as,
-                     path_fn from, path_fn to, path_fn from_h, path_fn to_h) {
-    int rc;
-    char *src = from(root, k, name), *dst = to(root, k, as);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
-    if (rc == 0) {
-        moy_fs_forget_bak(src);     // the backup does not follow it
-    }
-    str_free(src);
-    str_free(dst);
-    if (rc != 0) {
-        return rc;
-    }
-    src = from_h(root, k, name);
-    dst = to_h(root, k, as);
-    if (path_pair(&src, &dst) == 0) {
-        sidecar_move(src, dst);
-        str_free(src);
-        str_free(dst);
-    }
-    return 0;
-}
-
 // The item where `at` keeps it removed for good, and its sidecar.
 static int item_remove(const char *root, int k, const char *name, path_fn at, path_fn at_h) {
     char *p = at(root, k, name), *h = at_h(root, k, name);
@@ -1471,18 +1425,54 @@ static int item_remove(const char *root, int k, const char *name, path_fn at, pa
 }
 
 static int trashed(const char *root, int k, const char *name, const char *as) {
-    int rc = ensure_history_trash_dir(root, k);
-    if (rc == 0) {
-        order_note(root, k, as);    // one that fails still goes: prune_but keeps it now
+    order_note(root, k, as);        // one that fails still goes: prune_but keeps it now
+    return item_move(root, k, name, file_path, history_path, k, as,
+                     trash_path, history_trash_path);
+}
+
+// The trash's folders that hold nothing go, and its record with the last: on
+// littlefs a folder is two blocks, of a store that may have a few hundred. A
+// folder that holds something is no volume's to remove.
+static void trash_tidy(const char *root) {
+    char *f = files_root(root);
+    char *top = f ? cat(f, "/", TRASH_DIR, NULL) : NULL;
+    str_free(f);
+    if (top == NULL) {
+        return;
     }
-    return rc != 0 ? rc : item_move(root, k, name, as, file_path, trash_path,
-                                    history_path, history_trash_path);
+    for (int k = 0; k <= MOY_UF_KINDS; k++) {
+        const char *kind = k < MOY_UF_KINDS ? KINDS[k].name : HISTORY_DIR;
+        char *a = cat(top, "/", HISTORY_DIR, "/", kind, NULL), *b = cat(top, "/", kind, NULL);
+        if (path_pair(&a, &b) == 0) {
+            moy_fs_remove(a);
+            moy_fs_remove(b);
+            str_free(a);
+            str_free(b);
+        }
+    }
+    entries_t es;
+    int missing;
+    if (list_dir(top, &es, &missing) == 0) {
+        if (es.n == 1 && strcmp(es.e[0].name, ".order") == 0) {
+            char *order = order_path(root);
+            if (order != NULL) {
+                moy_fs_remove(order);
+            }
+            str_free(order);
+        }
+        entries_free(&es);
+        moy_fs_remove(top);
+    }
+    str_free(top);
 }
 
 static int restored(const char *root, int k, const char *name, const char *as) {
-    int rc = ensure_history_dir(root, k);
-    return rc != 0 ? rc : item_move(root, k, name, as, trash_path, file_path,
-                                    history_trash_path, history_path);
+    int rc = item_move(root, k, name, trash_path, history_trash_path, k, as,
+                       file_path, history_path);
+    if (rc == 0) {
+        trash_tidy(root);
+    }
+    return rc;
 }
 
 int moy_uf_delete(const char *root, const char *kind, const char *name,
@@ -1715,6 +1705,9 @@ static int prune_but(const char *root, uint32_t keep, int kk, const char *name) 
         entries_free(&raw);
     }
     if (total <= keep) {
+        if (total == 0) {
+            trash_tidy(root);
+        }
         return 0;
     }
     entries_t es;
@@ -1729,6 +1722,7 @@ static int prune_but(const char *root, uint32_t keep, int kk, const char *name) 
         }
     }
     entries_free(&es);
+    trash_tidy(root);
     return 0;
 }
 
@@ -1821,6 +1815,7 @@ int moy_uf_trash_drop(const char *root, const char *trash) {
         return MOY_UF_BAD;
     }
     remove_trash_entry(root, k, name);
+    trash_tidy(root);
     return 0;
 }
 

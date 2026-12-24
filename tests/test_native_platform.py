@@ -92,7 +92,7 @@ ALLOWED = {
         "a buffer's registry node: read once a buffer, any internal heap serves it",
     ("moy_kernel/moy_devbus.c", "alloc"): "a bus transfer's DMA bounce buffer",
     ("moy_pages/moy_pages_esp.c", "alloc"):
-        "a block's runs, 64 KB-aligned PSRAM heap blocks, and the pads that place them",
+        "a block's runs, 64 KB-aligned PSRAM heap blocks",
     ("moy_net/moy_lora.c", "alloc"): "the radio's SPI transfer buffers, DMA-capable",
     ("moy_sd/moy_sd.c", "alloc"): "the card's bounce buffer, in the caps the host's DMA takes",
     ("moy_elf/modmoy_elf.c", "alloc"): "a program's memory: aligned to its sandbox's unit",
@@ -202,6 +202,8 @@ FOREIGN_WEAK = {
     # FatFs (MicroPython's lib/oofatfs), where an image builds the FAT VFS.
     "f_mount", "f_open", "f_read", "f_write", "f_close", "f_lseek", "f_stat", "f_opendir",
     "f_readdir", "f_closedir", "f_mkdir", "f_unlink", "f_rename", "f_chdir",
+    # MicroPython's own, put there by our patches: patch_native_lines, patch_socket_wait.
+    "mp_native_go", "moy_socket_waits",
 }
 
 UNGATED = re.compile(r'(?P<pre>[^\n]*\n)#include "(?P<h>[\w.]+)"\n#pragma weak')
