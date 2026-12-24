@@ -46,7 +46,6 @@ def started(tmp_path, folder, seed, fps=60, **config):
     main.write_text(DICE[main.name] % seed + main.read_text())
     ws = host_app.build_workstation(str(carts))
     cart = next(c for c in ws.carts.all if c.get("path") == str(out))
-    ws.consent.made(man["id"])
     open_cart(ws, cart["title"])
     assert ws.cart_error is None, ws.cart_error
     return ws, stepper(ws, fps)

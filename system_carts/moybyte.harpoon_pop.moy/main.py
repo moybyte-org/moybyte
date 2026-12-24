@@ -122,7 +122,6 @@ def _draw():
         draw_harpoon(harpoon)
     palt(0, True)       # black is see-through on a sprite
     draw_scene()        # the bubbles and the hunters
-    palt()
     draw_info()
     if stage.mode == "title":
         draw_title()

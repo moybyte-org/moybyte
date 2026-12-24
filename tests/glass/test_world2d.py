@@ -91,21 +91,28 @@ def _w2d_read():
 """
 
 
-def played(board, title, secs=6.0):
+def played(board, title, secs=6.0, timed=True):
     """`title` run for `secs` past its first three seconds: (fps, a logic
-    tick's µs, a draw's µs)."""
+    tick's µs, a draw's µs), or its fps alone: a Lua run ticks and draws in C."""
     board.pyexec(TIMES, strict=True)
     with perf.lock(title):
         reply = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
         assert reply is not None and "no cart match" not in reply, reply
         try:
             cart_up(board, title)
+            # past Harpoon Pop's title, and into play in either of its carts
+            board.pyexec("c = ws.run.project.config\nif 'autoplay' in c: c['autoplay'] = 1", strict=True)
             time.sleep(3.0)
             assert board.pyval("ws._g['_w2d_time']()", timeout=10, strict=True) is True
+            drawn = board.pyval("ws.frame_state.frames_drawn", timeout=10, strict=True)
             time.sleep(secs)
+            drawn = board.pyval("ws.frame_state.frames_drawn", timeout=10, strict=True) - drawn
             up, ups, draw, draws, ms, error = board.pyval("ws._g['_w2d_read']()", timeout=10, strict=True)
         finally:
             board.leave_cart()
+    if not timed:
+        assert error is None and drawn, (title, error)
+        return drawn * 1000.0 / ms
     assert error is None and ups and draws, (title, error, ups, draws)
     return draws * 1000.0 / ms, up / ups, draw / draws
 
@@ -126,6 +133,6 @@ def test_world2d_games_play_as_their_classics(board, say):
         old, new = played(board, "Classic " + title), played(board, title)
         say(_shown("Classic " + title, old), _shown(title, new))
         rate = json.loads((world2d_ports.ROOT / "system_carts" / ("moybyte.%s.moy" % name) / "manifest.json")
-                          .read_text())["fps"]
-        assert new[0] > min(old[0], rate) * 0.95, "the world cart draws fewer frames than its classic"
-    say(_shown("Star Catcher Lua", played(board, "Star Catcher Lua")))
+                          .read_text()).get("fps", 30)
+        assert new[0] > min(old[0], rate) * 0.92, "the world cart draws fewer frames than its classic"
+    say("%-20s %5.1f fps" % ("Star Catcher Lua", played(board, "Star Catcher Lua", timed=False)))

@@ -44,6 +44,7 @@ def classic(name, dest):
     del man["extensions"]
     man["moybyte"].pop("world", None)
     man["fps"] = fps
+    man["moybyte"]["permissions"] = ["graphics", "input"]       # nothing to ask a board's owner
     (out / "manifest.json").write_text(json.dumps(man))
     return out
 

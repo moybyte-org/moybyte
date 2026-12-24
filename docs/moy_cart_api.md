@@ -704,7 +704,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
 | `world.reset()` | takes every actor and timer out; a message already sent is still heard |
 | `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is a still thing drawing the row's tile, solid where the tile is a wall. A row's flags set the fields of the same names. With no name, the scene the game stands at: its first, until it loads another |
-| `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw`, every pixel of its picture: `palt(0, True)` before it (and `palt()` after) makes black see-through |
+| `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw`, every pixel of its picture: `palt(0, True)` before it makes black see-through, for the rest of the frame |
 | `world.log(on)` | prints each event, its handler and the handler's line |
 | `world.boxes(on)` | `draw_scene` draws each actor's box and name over it |
 
