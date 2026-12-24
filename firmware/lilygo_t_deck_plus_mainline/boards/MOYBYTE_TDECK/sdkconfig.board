@@ -254,14 +254,9 @@ CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
 # from the Settings Bluetooth picker. It is not active at boot, so the cost
 # below is paid the moment someone opens that picker and not before.
 #
-# BLE is by far the most expensive thing on this board's internal SRAM --
-# measured over the dev channel, activating it costs ~51.7KB total / ~21.8KB
-# out of the main region, more than running a cart does, while WiFi costs
-# ~144 B because TRY_ALLOCATE_WIFI_LWIP puts its buffers in PSRAM. The squeeze
-# is BLE, not "BLE + WiFi"; that is the number to attack if you go hunting.
-# Right-sized as below, cart + WiFi + BLE all up coexist -- with roughly 18KB
-# of main-region headroom left, which is enough and not much: a feature wanting
-# another 20KB in that state does not have it.
+# BLE is the start that takes most of this board's internal SRAM: its
+# controller's memory must be internal, where WiFi's buffers may lie in PSRAM
+# (TRY_ALLOCATE_WIFI_LWIP). The figures are on #389.
 #
 # The stack ships at MicroPython's generic defaults: four simultaneous
 # connections, six radio activities, 24x255B of ACL buffers. A console that
@@ -308,6 +303,11 @@ CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
 # Its priority is NimBLE's own (configMAX_PRIORITIES - 4, no Kconfig names
 # it), above the flush feeder's.
 CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y
+
+# NimBLE's own memory (its packet buffers and the pools its start allocates,
+# 14 KB while Bluetooth is on) comes from PSRAM: the host task copies each
+# packet in and out of the controller, whose memory stays internal.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 
 # NimBLE's host pools are static (.bss), not allocated by nimble_port_init:
 # the kernel's BLE task starts and stops the host (native/moy_input/
