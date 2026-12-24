@@ -1296,6 +1296,7 @@ int moy_play_front(uint32_t run) {
         // Its presents lend their pixels from here (moy_screen_slot.h's
         // THE LEND): the board shows a frame from where it lies, as a
         // compiled cart's from its memory, and fences it as that does.
+        moy_screen_slot_glass(r->prog, F.ops->frame_sized != NULL ? F.ops->sized_scale : 0);
         moy_screen_slot_lend(r->prog, F.ops->frame != NULL);
         return MOY_PLAY_OK;
     }

@@ -3004,10 +3004,11 @@ def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
 # picture on the buffer the last frame drew into is one colour, a green.
 # With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
 # the screen's rows 13 to 226: where the board scales such a frame itself
-# (`front_stats`' layout 3, a DSI board keeping three buffers) the picture is
-# the PPA's, the largest sixteenth that fits those rows, centred, and the
-# game's box around it is black on EVERY buffer, also after a notice, the
-# task manager and the pause drew over it from the canvas.
+# (`front_stats`' layout 3, a DSI board keeping three buffers and the rotated
+# one) the picture is the PPA's, each way the largest sixteenth that fits
+# those rows, centred, and the game's box around it is black on EVERY buffer, also after a notice, the task manager and the
+# pause drew over it from the canvas. A rotated board's buffers are read
+# turned, each landscape row a column of the panel's.
 
 SCRIBBLE_TITLE = "Scribble"
 
@@ -3020,16 +3021,23 @@ def _scribble_proof(sized, every):
     fbw, fbh = comp.size()
     bw, bh = 320 * scale, 240 * scale
     x0, y0, ow, oh = ox, oy, bw, bh
+    pw = getattr(comp, '_pw', None)
     if sized and moy_glass.front_stats()[2] == 3:
         rh = 213 * scale
-        s16 = min(bw * 16 // 240, rh * 16 // 160)
-        ow, oh = 240 * s16 // 16, 160 * s16 // 16
+        sx, sy = bw * 16 // 240, rh * 16 // 160
+        ow, oh = 240 * sx // 16, 160 * sy // 16
         x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
     elif sized:
         y0, oh = oy + 13 * scale, 213 * scale
+    if pw:                      # the box and the picture as the panel has them
+        turn = lambda x, y, w, h: ((y, fbw - x - w, h, w) if comp.angle == 90
+                                   else (fbh - y - h, x, h, w))
+        ox, oy, bw, bh = turn(ox, oy, bw, bh)
+        x0, y0, ow, oh = turn(x0, y0, ow, oh)
+        fbw = pw
     n = len(comp._fbs)
     out = []
-    for k in (range(n) if every else ((comp._back - 1) % n,)):
+    for k in (range(n) if every else (comp._front if pw else (comp._back - 1) % n,)):
         fb = memoryview(comp._fbs[k])
         a = 2 * (y0 * fbw + x0)
         word = bytes(fb[a:a + 2])
@@ -3045,6 +3053,17 @@ def _scribble_proof(sized, every):
                         or fb[p + 2 * ow:a + 2 * bw] != black[:a + 2 * bw - p - 2 * ow])
         out.append((word[0] | word[1] << 8, bad))
     return out
+
+def _scribble_rows():
+    import moy_evq
+    _, _, scale = _ff_rect()
+    px = moy_evq.screen_pixels(ws.run.player.lua.pid)
+    lit = [y for y in range(240) if any(px[640 * y:640 * y + 640])]
+    rh = 213 * scale
+    h = 160 * (rh * 16 // 160) // 16
+    y0 = 13 * scale + (rh - h) // 2
+    near = lambda v: (v + scale // 2) // scale
+    return (lit[0], lit[-1] + 1), (near(y0), near(y0 + h))
 """
 
 _GREENS = frozenset(k << 5 for k in range(1, 63))
@@ -3121,6 +3140,9 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
             while "tasks" not in (board.state(keys=("stack",)).get("stack") or ()):
                 assert time.monotonic() < end, "the task manager never opened"
                 board.drain(0.3)
+            if sized and fmt == 3:      # the console's picture is where the glass had it
+                rows, want = board.pyval("ws._g['_scribble_rows']()", timeout=60, strict=True)
+                assert rows == want, "the slot's copy lies in other rows than the glass's picture"
         finally:
             assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
         assert board.pyexec("ws.close_tasks()"), board.last_error
@@ -3157,8 +3179,6 @@ def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
 
 @needs("console", "wasm", "esp32p4")
 def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
-    if glass.fact("panel", "rotated"):
-        pytest.skip("the proof reads a DSI compositor's buffers")
     _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, True)
     if board.pyval("len(ws.comp._fbs)", strict=True) >= 3:
         assert fmt == 3, "the board did not scale the sized frame itself"

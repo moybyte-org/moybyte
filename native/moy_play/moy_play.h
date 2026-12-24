@@ -732,6 +732,9 @@ typedef struct {
     // answers and fences. NULL, or false: the slot's own copy of it, scaled
     // into the canvas, is what the front shows.
     bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
+    // The glass `frame_sized` scales for: the canvas's scale there, which
+    // the slot's own copy follows (moy_screen_slot_glass).
+    int sized_scale;
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);
