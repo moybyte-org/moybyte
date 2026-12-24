@@ -286,7 +286,10 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
     run = cart_modules.run_of(cart, "application/x-gba-rom", str(rom))
     rt = ws.runtimes["elf"]
     alone, with_heap = rt.footprint(cart), rt.footprint(run)
-    assert with_heap == (alone[0] + 5 * 1024 * 1024, 1024 * 1024)
+    assert with_heap == (alone[0] + 5 * 1024 * 1024, 3 * 1024 * 1024)       # the file whole in one
+    small = tmp_path / "y.gba"
+    small.write_bytes(bytes(4096))
+    assert rt.footprint(dict(run, opened=str(small))) == (alone[0] + 2048 * 1024 + 4096, 1024 * 1024)
     # A console that makes a big mapping of pages needs no one block for it.
     with monkeypatch.context() as m:
         m.setattr(type(rt), "pages", lambda self: 256 * 1024)
@@ -307,8 +310,12 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
     paged = dict(run, heap=run["heap"][:3] + (1024 * 1024,))
     for free, kib in ((9000000, 3072), (alone[0] + (2048 + 2688) * 1024 + 5, 1664), (4000000, 1024)):
         monkeypatch.setattr(type(rt), "memory", lambda self, free=free: (free - spare, 4000000))
-        total, _block = rt.footprint(paged)
+        total, block = rt.footprint(paged)
+        assert block == 1024 * 1024             # which it need not hold in one
         assert (total - alone[0], paged["opened_kib"]) == ((2048 + kib) * 1024, kib)
+    held = dict(run, heap=(2048 * 1024, 4096, 4096 * 1024, 1024 * 1024))
+    total, block = rt.footprint(held)           # nor the least of it, given that alone
+    assert held["opened_kib"] == 1024 and block < 1024 * 1024
     # What more it plays better with is no part of what it is refused for, and
     # its run is told whether the console holds it.
     assert cart_modules._heap([1, 2]) == (1024, 2048, 0, 0, 0)
@@ -317,6 +324,7 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
     better = dict(run, heap=run["heap"][:4] + (2 * 1024 * 1024,))
     assert rt.footprint(better) == with_heap
     monkeypatch.setattr(type(rt), "memory", lambda self: (9000000, 4000000))
+    monkeypatch.setattr(type(rt), "pages", lambda self: 256 * 1024)
     for room, told in ((True, "2048"), (False, "0")):
         needs = []
         monkeypatch.setattr(elf_run._mem, "need", lambda total, block, room=room: needs.append(total)

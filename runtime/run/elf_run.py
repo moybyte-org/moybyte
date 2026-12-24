@@ -236,9 +236,14 @@ def game_data(ws, cart, ns):
         put(D_WIRE, "", struct.pack("<64H", *[int(wire[i]) for i in range(64)]))
     put(D_SEATS, "", struct.pack("<I", min(start_players(ws), PLAYERS_MAX)))
     total = 12 + sum(len(p) for p in parts)
-    out = bytearray(b"MOYG" + struct.pack("<II", total, len(parts) // 2))
+    parts.insert(0, b"MOYG" + struct.pack("<II", total, len(parts) // 2))
+    # Off the gc heap: the sheet alone is 32 KB, and the heap may not grow
+    # while the start holds its room (Player._start_runtime).
+    out, at = _mem.buf(total), 0
+    view = memoryview(out)
     for p in parts:
-        out += p
+        view[at:at + len(p)] = memoryview(p)
+        at += len(p)
     return out
 
 
@@ -526,6 +531,8 @@ class ElfRuntime:
                 rom = min(rom, os.stat(cart["opened"])[6])
             except (KeyError, OSError):
                 rom = 0
+            if least >= rom:
+                most = max(most, rom)           # one that needs it whole reads it into one block
             if least < rom:
                 # What the ledger's drops could make room for, in pieces of
                 # 64 KB, a megabyte kept back.
@@ -552,7 +559,14 @@ class ElfRuntime:
         has, made larger by what more the cart's module plays better with
         (cart_modules.py's `heap`), where the ledger's drops leave half a
         megabyte beside it for the console: the run then reads it as
-        cfg("room_kib"), else 0."""
+        cfg("room_kib"), else 0.
+
+        Where a module's memory is no pages (an S3) part of what is free lies in
+        pieces too small for its blocks, so caches are dropped for half a
+        megabyte past `fit`, or a quarter: what they give, and no refusal."""
+        if cart.get("heap") and not self.pages():
+            if _mem.need(fit[0] + MIB // 2, fit[1]) or _mem.need(fit[0] + MIB // 4, fit[1]):
+                _mem.need(fit[0], fit[1])
         more = (cart.get("heap") or (0,))[4:]
         if more and more[0]:
             held = _mem.need(fit[0] + more[0] + MIB // 2, fit[1]) and _mem.need(fit[0] + more[0], fit[1])
