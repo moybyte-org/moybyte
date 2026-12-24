@@ -9,7 +9,7 @@
 #   _Music.music_keys  the keys both pages take: the grid's cursor, the slots, the lanes, the loop's handle
 #   MusicEditorUI      the handheld Music tab: hosts its page, the keys, the preview
 #   MusicEditorUI.set_view  Sounds, the Song's lanes or a slot's notes
-#   MusicEditorUI.lift the keys from the grid or the lanes to the buttons (B)
+#   MusicEditorUI.lift  the keys from the grid or the lanes to the buttons (B)
 #   SoundPane          the desk's Music pane under the Song pane: hosts its page and the desk's half
 #   SoundPane.keys     the desk's keys: the piano rows, the steps' insert, delete, copy and paste
 """The full Music editor's UI layer (docs/media/editor_2026-12/README.md,
