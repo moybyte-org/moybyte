@@ -446,7 +446,8 @@ int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_
         settle(s);
     }
     int out = 0;
-    if (n_in >= 0 && moy_evq_queued(pid) == 0u) {
+    bool tick = n_in > MOY_SCREEN_SLOT_IN_SEED && in[MOY_SCREEN_SLOT_IN_SEED] != 0;
+    if (n_in >= 0 && (tick || moy_evq_queued(pid) == 0u)) {
         char args[40 + 12 * MOY_SCREEN_SLOT_IN];
         int k = snprintf(args, sizeof args, "[%u,%u,%u", (unsigned)held, (unsigned)pressed,
                          (unsigned)ms);
