@@ -147,6 +147,11 @@ static int add_row(uint32_t *h, moy_buf_row_t **out) {
     return MOY_GLASS_OK;
 }
 
+// Whether a buffer is the pool's to lend and to keep: a layer on loan to a run.
+static int pooled(uint8_t role, uint32_t owner) {
+    return role == MOY_ROLE_LAYER && owner != 0u;
+}
+
 // A pool row of exactly `nbytes`, or NOSLOT.
 static uint32_t pool_find(uint32_t nbytes) {
     for (uint32_t s = 0; s < moy_htab_slots(G.bufs); s++) {
@@ -255,7 +260,10 @@ int moy_buf_new(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner) {
     }
     uint8_t *px = NULL;
     uint8_t origin = MOY_ORIGIN_ALLOC;
-    uint32_t s = pool_find((uint32_t)nbytes);
+    // Only what goes back to the pool comes out of it (moy_buf_release): a
+    // window that took a run's layer and let it go would leave a hole among
+    // the buffers cut under it.
+    uint32_t s = pooled(role, owner) ? pool_find((uint32_t)nbytes) : MOY_HTAB_NOSLOT;
     if (s != MOY_HTAB_NOSLOT) {
         // The pooled row goes and a fresh one takes its bytes, so a handle to
         // the buffer's last loan never validates against this one.
@@ -399,7 +407,7 @@ int moy_buf_release(uint32_t h) {
     }
     // A lent layer waits in the pool for the next of its size, while the pool
     // has room; a window, a bake, a scratch and a HEAP row are let go.
-    int keep = r->px != NULL && r->owner != 0u && r->role == MOY_ROLE_LAYER
+    int keep = r->px != NULL && pooled(r->role, r->owner)
                && G.pool_bytes + r->nbytes <= G.pool_bound;
     if (!keep) {
         free_px(r);
