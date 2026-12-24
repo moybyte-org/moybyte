@@ -128,7 +128,10 @@ stands `port/moy_rg_room.c`, on every chip: a block the console refuses while
 a core starts ends the start on a screen that names both amounts, so no core
 runs on with an address of 0 (`room_check.py`). A console keeps what a
 running game unmaps until the game ends (`native/moy_elf/moy_os.c`), so a
-core that lets a large block go has not made room for another.
+core that lets a large block go has not made room for another. What a core
+needs whatever the game does it takes before the opened file fills the rest:
+gpSP's JIT its code and its tables of a game's ROM code (`gpsp.patch`), whose
+growth in play a full console refused.
 
 | file | what it is |
 |---|---|
@@ -152,7 +155,7 @@ core that lets a large block go has not made room for another.
 | `check_ps1.py`, `port/ps1_check.c` | the PlayStation frontend and core built with no console and a disc played over the same presses: the GPU's thread, and pcsx-esp32's polygon spans it draws with, against the emulator's own drawing with the core's, every picture and the sound, on this machine; with `--rec`, the module as a P4 has it, a RISC-V program under qemu's user mode, its recompiler against the interpreter; with `--flips`, the list of a run's presses and pictures a console's check build plays |
 | `port/ps1_vram.h` | a picture's halfwords in the core's video memory, whatever its rows' distance, for the check builds' hashes |
 | `port/ps1_script.c` | a check or measuring build's half of the PlayStation module (`build.py ps1 --script`, `--budget`, `--flips`, `--inline`): the pad played from the cart's `flips.ref` by the emulated frame, a line of the log every 600 frames saying how long they took (in a `--budget` build, where in the core the time went), and in a `--flips` build each picture held to the list's |
-| `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the console maker's logo, which it held a ROM to, taken out |
+| `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the JIT's tables of a game's ROM code taken whole at the start, the one a block cannot do without flushed with the code when it is full; and the console maker's logo, which it held a ROM to, taken out |
 | `port/moy_wait.h` | the frames an update runs: its time's worth, a match's tick the same on a native module and a wasm one, and a native module's wait for one not yet due |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
 | `port/faust/snes.c` | the Super Nintendo module: Supafaust, libretro's port of Mednafen's SNES core, over the cart (its header says how it is paced). The P4s, the host and wasm have it, an S3 is too slow for it; in wasm each frame draws its own picture, on the cart's one thread. `--bench 0` builds one that plays a script of buttons from the frame in its cart's `warm.txt` and logs what frames take, undrawn, drawn, and drawn beside the emulator |
@@ -206,7 +209,8 @@ core that lets a large block go has not made room for another.
 | `gen_z80_check.py`, `port/gen_z80_check.cpp` | the Mega Drive's two Z80s, MAME's and the core's own, every opcode from random registers and memory: what they do not agree on is a list with names, and which side the Z80's papers are on |
 | `check_gen.py`, `port/gen_check.c` | the Mega Drive frontend and core built for this machine with no console, once with every fast way off and once with each, over the core's own Z80 and over MAME's: a homebrew game and cartridges it writes itself (video memory, bank switches, save RAM, the Z80's bus, a DMA that stops the 68000, the FM chip's timer and reset; and random pictures in every mode, changed mid-frame) play the same, memory, pictures and sound, the second thread held up or not, and built to run ahead, in a match or out of one, where the picture the console shows stands while the emulator runs |
 | `check_lines.py`, `port/lines_check.c` | the GBA frontend and core built for this machine with no console, a homebrew game played twice over the same presses, the emulator drawing every line and the thread drawing them late: every picture and the sound the same |
-| `port/check_none.c` | the cart's verbs a match's run never calls, a match keeping no save, which `check_lines.py` and `check_gen.py` link so a frontend builds with no console: each ends the check |
+| `check_jit.py` | the GBA module's P4 build, its JIT among it, run by qemu's user mode, a homebrew game played with memory to spare, with none left once it is open, and with tables it fills: never left to the interpreter, every picture and the sound the same |
+| `port/check_none.c` | the cart's verbs a match's run never calls, a match keeping no save, which `check_lines.py`, `check_jit.py` and `check_gen.py` link so a frontend builds with no console: each ends the check, but the settings' own, which has none to give |
 
 ```
 sh experiments/retro_go/fetch.sh
@@ -217,6 +221,7 @@ python3 experiments/retro_go/build.py gba --chip esp32p4
 python3 experiments/retro_go/build.py gen --chip esp32p4
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/ps1-triangle.iso --press 30:a
 python3 experiments/retro_go/check_lines.py
+python3 experiments/retro_go/check_jit.py
 python3 experiments/retro_go/check_gen.py
 python3 experiments/retro_go/check_ps1.py
 python3 experiments/retro_go/check_ps1.py --rec
