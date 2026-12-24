@@ -49,6 +49,10 @@ _Noreturn void moy_rg_halt(int32_t code) {
 }
 #endif
 
+#ifndef STATS_FRAMES
+#define STATS_FRAMES 3600
+#endif
+
 int moy_rg_readable(const char *name) {
     return !moy_rg_match() || strcmp(name, g_rom) == 0;
 }
@@ -259,7 +263,7 @@ void update(float dt) {
     static float secs;
     emulated += (uint32_t)n;
     secs += dt;
-    if (emulated >= 3600) {
+    if (emulated >= STATS_FRAMES) {
         fprintf(stderr, "snes: %u frames, %u drawn in %u ms\n", (unsigned)emulated,
                 (unsigned)(faust_drawn() - drawn), (unsigned)(secs * 1000.0f));
         emulated = 0;
