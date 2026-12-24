@@ -1096,6 +1096,41 @@ def test_the_map_load_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):
         assert pml.MARKER not in g.read_text(encoding="utf-8")
 
 
+# -- a world's actor is an immediate object ---------------------------------------
+
+def test_the_actor_value_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):
+    """Its three hunks land in mp_obj_get_type; a warm tree is left as it is,
+    and a stock tree where a hunk changed shape stops the build with nothing
+    written."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_actor_value as pav
+    finally:
+        sys.path.pop(0)
+
+    def patched(where, hunks):
+        f = where / "py" / "obj.c"
+        if hunks is not None:
+            f.parent.mkdir(parents=True)
+            f.write_text("\n// ...\n\n".join(hunks), encoding="utf-8")
+        return f, sh("moybyte_patch_actor_value", MPY_DIR=str(where), REPO_ROOT=str(ROOT),
+                     BUILD_PYTHON=sys.executable)
+
+    stock = [s for s, _p in pav.HUNKS]
+    f, r = patched(tmp_path / "a", stock)
+    assert r.returncode == 0, r.stderr
+    once = f.read_text(encoding="utf-8")
+    assert pav.MARKER in once and once.count("return &moy_type_actor;") == 2
+    f, r = patched(tmp_path / "a", None)
+    assert r.returncode == 0 and f.read_text(encoding="utf-8") == once
+    for i in range(len(stock)):
+        changed = list(stock)
+        changed[i] = changed[i].replace("o_in", "o", 1)
+        f, r = patched(tmp_path / ("b%d" % i), changed)
+        assert r.returncode != 0 and "did not apply" in r.stderr
+        assert pav.MARKER not in f.read_text(encoding="utf-8")
+
+
 # -- a found extensible built-in enters sys.modules ------------------------------
 
 def _import_cache():

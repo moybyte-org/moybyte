@@ -763,6 +763,15 @@ moybyte_patch_map_load() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}" || exit 1
 }
 
+# An immediate object past True is a world's actor (native/moy_world): a value
+# with no memory of its own. tools/patch_actor_value.py is the patch:
+# all-or-nothing, idempotent, one branch of the type lookup. A board that
+# runs no carts has no world and declines it.
+moybyte_patch_actor_value() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_actor_value.py" "${MPY_DIR}" || exit 1
+}
+
 # An extensible built-in (`json`, `array`, `time`, ...) is entered in
 # sys.modules once an import has found it: stock searches every sys.path entry
 # for the name on EVERY import of it, 24 ms a miss on a T-Deck.
