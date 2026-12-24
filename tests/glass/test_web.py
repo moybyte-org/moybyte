@@ -3053,8 +3053,18 @@ def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_p
 SSH_SWITCH = "ssh/on"            # the Services page's SSH switch (console_services.SSH)
 NOTE_JS = ("window.__moyState().then(s => '%s ' + JSON.stringify({note: s.note_up, "
            "stack: s.stack, focus: (s.settings || {}).sub_focus, svc: s.svc && s.svc.board}))")
+# The middle of the notification's banner, which stands BANNER_MS
+# (runtime/system/notifications.py); None with none up.
+NOTE_AT = ("window.__moyState().then(s => s.note_up && "
+           "[s.note_up.rect[0] + (s.note_up.rect[2] >> 1), "
+           "s.note_up.rect[1] + (s.note_up.rect[3] >> 1)])")
 NO_MEMORY_UP = ("window.__moyState().then(s => !!(s.note_up && "
                 "/not enough memory/.test(s.note_up.summary)))")
+
+
+def _ssh_lines(log):
+    """The board's last serial lines on SSH and its services."""
+    return [ln for ln in log if re.search(r"ssh|svc|memory|restart|ZERO", ln, re.I)][-12:]
 
 
 def _to_switch(key):
@@ -3145,6 +3155,8 @@ def _mesh_unbenched(zero, found):
 SVC_EXITED = 4                   # device/zero_svc.py's SVC_EXITED
 SSH_SWITCHED = ("(lambda z, s: s.switched_on(z._state['ws']))"
                 "(__import__('zero_shell'), __import__('ssh_service'))")
+# The board's memory floor (device/zero_shell.py's THE FLOOR), None without one.
+SSH_FLOOR = "__import__('zero_shell')._free()"
 # The SSH switch moved as a page's batch moves it (zero_host.keys_changed).
 SSH_SWITCH_TO = ("import zero_shell\nzero_shell._state['ws'].system.rows.set('ssh', %r)\n"
                  "zero_shell.switched()")
@@ -3161,8 +3173,11 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
     opens Settings, Services, whose SSH row says so beside its switch, and
     SSH switched off there leaves Moy Mesh running on the board (owner,
     2026-12-09: the person chooses what to turn off). A run with
-    MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page."""
+    MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page. A board
+    that keeps no floor (the XIAO) refuses nothing for memory: skipped."""
     _needs_password(zero)
+    if zero.peek(SSH_FLOOR) is None:
+        pytest.skip("%s keeps no memory floor: SSH is never refused for memory" % zero.name)
     info = _mesh_up(zero, 5)
     found = None
     if not _mesh_runs(info):
@@ -3206,16 +3221,24 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
             + _to_switch(SSH_SWITCH) + [{"wait": 800}, {"page": "2_services_before"},
                                         {"key": "Enter"},
                                         {"waitFor": NO_MEMORY_UP, "timeout": 60000},
-                                        {"page": "3_notification"}, {"js": NOTE_JS % "NOTE"}],
-            query="?handheld=1&dev=1", out=shots, on_line=keep)
+                                        {"page": "3_notification"}, {"js": NOTE_JS % "NOTE"},
+                                        # One scenario from the banner to its click: it goes
+                                        # by itself, and this side reads the board's lines
+                                        # between two.
+                                        {"key": "Escape"}, {"wait": 300},
+                                        {"key": "Escape"}, {"wait": 300},
+                                        {"js": NOTE_JS % "LEFT"},
+                                        {"page": "3b_settings_left"}, {"click": NOTE_AT}],
+            query="?handheld=1&dev=1", out=shots, on_line=keep, check=False)
         note = (_tagged(out, "NOTE") or {}).get("note")
-        assert note and "SSH" in note["summary"], "no notification of SSH refused: %s" % (
-            _tagged(out, "NOTE"),)
-        x, y, w, h = note["rect"]
-        out += page.run([{"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300},
-                         {"js": NOTE_JS % "LEFT"}, {"page": "3b_settings_left"},
-                         {"click": [x + w // 2, y + h // 2]},
-                         {"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+        if not note or "SSH" not in note["summary"]:
+            log.extend(_board_lines(zero, 2.0))
+            pytest.fail("no notification of SSH refused: %s; SSH (serves, refused) on the board "
+                        "%s, its switch %r; the board: %s"
+                        % (_tagged(out, "NOTE"), zero.peek(SSH_STATE), zero.peek(SSH_SWITCHED),
+                           _ssh_lines(log)))
+        assert "STEP FAILED" not in out, "the click on the notification: %s" % out[-1500:]
+        out += page.run([{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
                           "timeout": 15000}, {"wait": 1000}, {"page": "4_services_opened"},
                          {"js": NOTE_JS % "OPENED"}]
                         + _to_switch(SSH_SWITCH) + [{"wait": 600}, {"page": "5_ssh_row"},
@@ -3233,7 +3256,7 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
         print("%s: the notification %s; Services after its click %s; after SSH off %s; "
               "Moy Mesh %s; the ssh switch %r; the board: %s"
               % (zero.name, note, opened, _tagged(out, "AFTER"), info, ssh_now,
-                 [ln for ln in log if re.search(r"ssh|svc|memory|restart|ZERO", ln, re.I)][-12:]))
+                 _ssh_lines(log)))
         assert _mesh_runs(info), "Moy Mesh does not run after SSH off: %s" % (info,)
         assert ssh_now is False, "the SSH switch after its turn off: %r" % (ssh_now,)
     finally:

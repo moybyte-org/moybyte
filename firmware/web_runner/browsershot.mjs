@@ -17,6 +17,9 @@
 //   {"drag":[x0,y0,x1,y1,steps]} {"key":"a"} {"key":"z","mods":["ctrl"]}
 //   {"key":"v","mods":["ctrl"],"commands":["paste"]} (the browser's paste)
 //   {"key":"Meta"} (a modifier alone) {"click":[x,y],"mods":["shift"]}
+//   {"click":"<js expression>"} the point is the expression's [x,y], read as
+//                  the click is made (a thing that stands for a few seconds);
+//                  one that names none fails the step
 //   {"tap":[x,y]} a finger's tap (touch events: a touch device's pointer),
 //                  held `hold` ms (80); `hold` 0 sends the lift with the
 //                  press, so it reaches the page before anything the console
@@ -468,9 +471,11 @@ async function runSteps(steps, env = {}) {
             if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
             if (step.click) {
                 const m = (step.mods || []).reduce((a, k) => a | MODKEY[k][3], 0);
-                await mouse("mousePressed", step.click[0], step.click[1], "left", 1, m);
+                const at = typeof step.click === "string" ? await evaluate(step.click) : step.click;
+                if (!Array.isArray(at)) throw new Error("click: no point at " + step.click);
+                await mouse("mousePressed", at[0], at[1], "left", 1, m);
                 await sleep(80);
-                await mouse("mouseReleased", step.click[0], step.click[1], "left", 1, m);
+                await mouse("mouseReleased", at[0], at[1], "left", 1, m);
                 await sleep(step.settle ?? 400);
             }
             if (step.dblclick) {
