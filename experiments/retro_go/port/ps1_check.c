@@ -3,7 +3,7 @@
 // updates of one frame each and prints a hash of the picture each one shows
 // and, last, of the sound.
 //
-//     ps1_check DISC UPDATES [inline|settle] [lag=US] [batch=N] [shot=N]
+//     ps1_check DISC UPDATES [inline|settle] [lag=US] [batch=N] [shot=N] [sound=FILE]
 //         [flips=FILE] [FROM-TO:BUTTON ...]
 //
 // It prints the picture each update shows, by its hash, and a last line: the
@@ -51,6 +51,7 @@ static struct {
 } g_press[64];
 static int g_presses;
 static uint64_t g_sound = FNV;
+static FILE *g_pcm;                     // sound=FILE: every frame of it
 static const uint16_t *g_picture;
 static int g_inline, g_settle;
 static unsigned g_lag, g_seed = 12345, g_shot;
@@ -127,6 +128,9 @@ int32_t moy_read(const char *name, int32_t name_len, int32_t offset, void *dst, 
 }
 
 int32_t moy_snd(const int16_t *pcm, int32_t n) {
+    if (g_pcm != NULL) {
+        fwrite(pcm, 2, (size_t)n, g_pcm);
+    }
     for (int32_t i = 0; i < n; i++) {
         g_sound = (g_sound ^ (uint16_t)pcm[i]) * FNV_PRIME;
     }
@@ -397,7 +401,9 @@ int main(int argc, char **argv) {
     for (int i = 3; i < argc; i++) {
         int from, to;
         char name[16];
-        if (strncmp(argv[i], "flips=", 6) == 0) {
+        if (strncmp(argv[i], "sound=", 6) == 0) {
+            g_pcm = fopen(argv[i] + 6, "wb");
+        } else if (strncmp(argv[i], "flips=", 6) == 0) {
             flips = argv[i] + 6;
         } else if (strcmp(argv[i], "inline") == 0) {
             g_inline = 1;
@@ -444,6 +450,9 @@ int main(int argc, char **argv) {
     printf("handed %u %016llx sound %016llx\n", g_handed_n, (unsigned long long)g_handed,
            (unsigned long long)g_sound);
     fflush(stdout);
+    if (g_pcm != NULL) {
+        fclose(g_pcm);
+    }
 #ifdef PS1_FLIPS
     if (flips != NULL) {
         flips_write(flips, (uint32_t)updates);

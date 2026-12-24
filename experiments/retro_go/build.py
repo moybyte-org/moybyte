@@ -354,13 +354,13 @@ def ps1_defs(chip):
          "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
-        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU"])
+        ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU", "-DUSE_ASYNC_SPU"])
 
 
 def ps1_flags(chip):
     inc = [revision_h()] + [os.path.join(PCSX, d) for d in (
         "core/deps/libretro-common/include", "core/include", "core/libpcsxcore",
-        "core/deps/libchdr/deps/miniz-3.1.2", "unai")]
+        "core/deps/libchdr/deps/miniz-3.1.2", "unai")] + [PORT]        # port/semaphore.h
     return ps1_defs(chip) + STATE + FLIPS + ["-I" + d for d in inc]
 
 
