@@ -275,7 +275,8 @@ def test_the_bundle_s_keys_are_the_ones_every_board_trusts(tmp_path):
     assert ns["KEYS"], "a release keyless would make no index official"
 
 
-def test_each_channel_s_player_names_its_channel_s_index_on_the_site():
+def test_each_channel_s_player_names_its_channel_s_index_on_the_site(monkeypatch):
+    monkeypatch.delitem(sys.modules, "build", raising=False)      # Retro's build.py has the name too
     import build as site_build
     assert site_build.RELEASE_MIRROR == ci.RELEASE_MIRROR
     assert site_build.RELEASE_INDEX == web_pack.INDEX_NAME % "p4"
