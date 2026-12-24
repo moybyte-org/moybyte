@@ -150,6 +150,23 @@ def test_every_stream_is_open_at_once_and_one_more_is_refused(aud):
     assert aud.snd_open(64) == 0
 
 
+def test_a_soft_reset_closes_every_stream(aud):
+    """A run cut off by a board's soft reset has no VM left to close its
+    stream; every id left open would leave the runs after it without one. The
+    kernel closes them all there, beside the processes it ends, and not at a
+    VM stop, whose run plays on."""
+    for _ in range(2):
+        assert 0 not in [aud.snd_open(64) for _ in range(aud.SND_STREAMS)]
+        assert aud.snd_open(64) == 0
+        aud.snd_close_all()
+        assert aud.snd_counts(0)[4] == 0
+    s = aud.snd_open(64)
+    assert s == 1 and aud.snd(s, bytes(64)) == 32
+    k = _src("native/moy_kernel/moy_kernel.c")
+    ended = k[k.index("    if (!keep) {"):]
+    assert "moy_audio_snd_close_all();" in ended[:ended.index("\n    }")]
+
+
 def test_the_face_gives_the_ring_to_one_process_and_sweeps_it(aud):
     from runtime import moybyte
     moybyte.SND[:] = [0, 0]

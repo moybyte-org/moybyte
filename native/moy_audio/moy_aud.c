@@ -1278,6 +1278,14 @@ void moy_audio_snd_close(int s) {
     }
 }
 
+void moy_audio_snd_close_all(void) {
+    for (int s = 1; s <= MOY_AUDIO_SND_STREAMS; s++) {
+        if (A.snd[s - 1].open) {
+            moy_audio_snd_close(s);
+        }
+    }
+}
+
 int moy_aud_snd_counts(int s, uint32_t c[5], int *open) {
     int any = 0;
     memset(c, 0, 5 * sizeof(uint32_t));

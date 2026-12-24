@@ -1719,6 +1719,9 @@ def signed_native_runs_by_default(board, board_dir):
 _PROCS = "[p for p in range(2, 1024) if __import__('moy_elf').info(p)]"
 
 
+_SND = "__import__('moy_audio')."
+
+
 def native_game_ends_with_a_soft_reset(board, board_dir):
     """A soft reset of the VM (`kstop 1`) with no game, then with the dual
     cart's native module open: the game's process is gone with its record
@@ -1726,8 +1729,9 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
     core of its own). Its memory is read at the next reset, where the
     console state any open cart leaves is given back, after each of three
     games: what the first leaves until the next (the touch pad's faces, 85 KB
-    on a 320x480 glass) is not a loss, what every one leaves is. The game then opens and ends as before. Prints every reading, with
-    the bytes the ledger could still drop."""
+    on a 320x480 glass) is not a loss, what every one leaves is. The game then
+    opens and ends as before, the fourth in a row, with a sound stream of its
+    own. Prints every reading, with the bytes the ledger could still drop."""
     import tempfile
     from tools import elf_cart, wasm_cart
     wasm_signing_key()
@@ -1778,6 +1782,14 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
             time.sleep(0.2)
         st = cart_up(board, "Dual C")
         assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame", st
+        # its own stream, the one open, and the speaker plays from it: the
+        # games before it, each cut off by a reset, left none
+        s = board.pyval("(ws.run.player.lua._snd or (0, 0))[1]", strict=True)
+        assert s > 0 and board.pyval(_SND + "snd_counts(0)[4]", strict=True) == 1, s
+        out = board.pyval(_SND + "snd_counts(%d)[1]" % s, strict=True)
+        assert board.pyval(_SND + "snd(%d, bytes(512))" % s, strict=True) > 0
+        time.sleep(0.3)
+        assert board.pyval(_SND + "snd_counts(%d)[1]" % s, strict=True) > out
         return pid
 
     def spare():
