@@ -3227,7 +3227,7 @@ def test_a_native_service_starts_and_stops(board):
     native_service_starts_and_stops(board, glass.BOARD_DIR)
 
 
-@needs("console", "elf", "vm_stop")
+@needs("console", "elf")
 def test_a_soft_reset_ends_a_native_game(board):
     native_game_ends_with_a_soft_reset(board, glass.BOARD_DIR)
 
