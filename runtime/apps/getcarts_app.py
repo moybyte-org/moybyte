@@ -1302,15 +1302,16 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         ranges = bool(getattr(inst.net(), "ranges", False))
         carts = self.carts
         board = inst.board()
+        free = self._board_free
 
         def _row(c, rec):
-            p = _ci.plan(c, chip, fmt, ranges)
+            entry = rec.get(c["folder"])
+            p = _ci.plan(c, chip, fmt, ranges, free, entry)
             if board is not None:           # where it stands is the board's store's
                 return {"cart": c, "plan": p, "state": c.get("state") or "get",
                         "had": c.get("had"), "runs": _ci.runs_on(c, have), "fit": None}
             folder = "%s/%s" % (root, c["folder"])
             present = root is not None and moy_store.exists(folder)
-            entry = rec.get(c["folder"])
             man = None
             if present and (entry is None or entry.get("id") != c["id"]
                             or _ci.is_official(c)):
@@ -1323,8 +1324,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                     "had": entry.get("version") if entry is not None else None,
                     "runs": _ci.runs_on(c, have), "fit": None}
         try:
-            rec = inst.op(lambda: _ci.load_record(root)) \
-                if board is None and root is not None else {}
+            rec = {}
+            if board is None:
+                free = None
+                if root is not None:
+                    rec = inst.op(lambda: _ci.load_record(root))
+                    free = inst.op(inst.free)
             rows = []
             t = _ticks_ms()
             for c in carts:                 # a store op a cart
@@ -1333,11 +1338,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                     t = _ticks_ms()
                 rows.append(inst.op(lambda: _row(c, rec)))
             if budget_ms is not None:
-                yield                       # the store's room and the fits, a frame of their own
-            if board is not None:
-                free = self._board_free
-            else:
-                free = inst.op(inst.free) if root is not None else None
+                yield                       # the fits, a frame of their own
         except Exception as exc:  # noqa: BLE001 -- an unreadable store lists everything as GET
             _ci._log("store scan failed: %s" % exc)
             rows = [{"cart": c, "plan": _ci.plan(c, chip, fmt, ranges), "state": "get",
@@ -2047,6 +2048,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             out.append(("Needs", e["path"] if there == home else "%s from %s" % (e["path"], there)))
         if p["slow"]:
             out.append(("Plays slowly on this console", ""))
+        if p["console_only"]:
+            out.append(("Plays on the console only", ""))
         return out
 
     # -- the desk's pane and foot ------------------------------------------------

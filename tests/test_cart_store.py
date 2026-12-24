@@ -181,6 +181,77 @@ def test_a_console_takes_no_native_module_of_another_chip(chip, fmt):
     assert set(p["files"]) == want and p["store_bytes"] == 10 * len(want)
 
 
+def _modules_cart(repo, native=("esp32s3", "esp32p4"), **kw):
+    """A cart of a library and three modules, one of them a P4's alone and one
+    with no native build at all, as Retro lays them out."""
+    files = {"main.wasm": b"m" * 5000, "gbc.wasm": b"g" * 400000, "gba.wasm": b"a" * 600000,
+             "tune.wasm": b"t" * 3000, "cover.txt": b"c" * 100}
+    for chip in native:
+        for stem in ("main", "gbc") + (("gba",) if chip == "esp32p4" else ()):
+            files["%s.%s.elf" % (stem, chip)] = (stem + chip).encode() * 10000
+    repo.add("many", runtime="wasm", files=files, **kw)
+    return _cart(repo, "many")
+
+
+def test_a_cart_the_store_cannot_hold_whole_goes_without_the_browser_s_wasm():
+    """The console keeps its own modules, main.wasm and a module that is wasm
+    alone; a store it still does not fit refuses it for room."""
+    cart = _modules_cart(Repo(BASE))
+    whole = ci.plan(cart, "esp32s3", 2, free=(8 << 20, 4096))
+    assert not whole["console_only"] and whole == ci.plan(cart, "esp32s3", 2)
+    need = ci.need_bytes(whole, 4096)
+    assert ci.plan(cart, "esp32s3", 2, free=(need, 4096)) == whole
+    p = ci.plan(cart, "esp32s3", 2, free=(need - 1, 4096))
+    assert p["console_only"]
+    assert set(whole["files"]) - set(p["files"]) == {"gbc.wasm", "gba.wasm"}
+    assert {"main.wasm", "tune.wasm", "main.esp32s3.elf", "gbc.esp32s3.elf"} <= set(p["files"])
+    assert p["store_bytes"] == whole["store_bytes"] - 1000000
+    assert ci.room_why(ci.need_bytes(p, 4096), need - 1) is None
+    small = ci.plan(cart, "esp32s3", 2, free=(100000, 4096))
+    assert ci.room_why(ci.need_bytes(small, 4096), 100000) is not None
+
+
+@pytest.mark.parametrize("chip,native", [("esp32s3", ("esp32p4",)), (None, ("esp32s3",))])
+def test_a_cart_with_no_native_module_here_is_refused_for_room_whole(chip, native):
+    """Another chip's native modules, or a console that plays no module (a
+    Zero, whose page plays its carts), leave nothing to go without."""
+    p = ci.plan(_modules_cart(Repo(BASE), native), chip, 2 if chip else None, free=(100000, 4096))
+    assert not p["console_only"] and "gbc.wasm" in p["files"]
+    assert ci.room_why(ci.need_bytes(p, 4096), 100000) is not None
+
+
+def test_a_copy_without_the_browser_s_wasm_stays_that_way_until_its_next_version(tmp_path):
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+    cart = _modules_cart(repo)
+    tight = (ci.need_bytes(ci.plan(cart, "esp32s3", 2), 4096) - 1, 4096)
+
+    def install(cart, free, entry=None):
+        job = ci.Install(cart, ci.plan(cart, "esp32s3", 2, free=free, entry=entry),
+                         MemNet(repo.routes()), root, _session, [])
+        _whole_job = 0
+        while job.step():
+            _whole_job += 1
+            assert _whole_job < 10000
+        assert job.path, job.error
+        return ci.load_record(root)["many.moy"]
+    entry = install(cart, tight)
+    assert entry["console_only"] is True
+    assert not (Path(root) / "many.moy" / "gbc.wasm").exists()
+    assert (Path(root) / "many.moy" / "gbc.esp32s3.elf").exists()
+    for free in (None, tight, (64 << 20, 4096)):    # room later is no update
+        p = ci.plan(cart, "esp32s3", 2, free=free, entry=entry)
+        assert p["console_only"] and ci.cart_state(cart, p, entry, True) == "installed"
+    cart = _modules_cart(repo, version=2)
+    p = ci.plan(cart, "esp32s3", 2, free=(64 << 20, 4096), entry=entry)
+    assert not p["console_only"] and ci.cart_state(cart, p, entry, True) == "update"
+    entry = install(cart, (64 << 20, 4096), entry)
+    assert "console_only" not in entry and (Path(root) / "many.moy" / "gbc.wasm").exists()
+    # one that is whole stays whole on a store that filled up since
+    p = ci.plan(cart, "esp32s3", 2, free=tight, entry=entry)
+    assert ci.cart_state(cart, p, entry, True) == "installed"
+
+
 def test_module_names_are_read_by_the_wasm_cart_rule():
     sys.path.insert(0, str(ROOT))
     from tools.wasm_cart import aot_name

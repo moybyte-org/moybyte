@@ -230,7 +230,7 @@ import app_perms as _perms
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, _NoRoom, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
-                        _cart_missing, _import_retyped, _out_of_memory, _lua_err_text,
+                        _cart_missing, _module_left, _import_retyped, _out_of_memory, _lua_err_text,
                         _lua_cart_where,
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
@@ -1130,6 +1130,12 @@ class Player(PlayerDiag):
         failed, self._stopped = self._stopped, None
         if failed is not None and failed[0] == cart.get("path"):
             return self._stopped_failed(make, _rt, failed[1], failed[2])
+        if _rt == "wasm" and _module_left(ws, cart):
+            here = _perms.native_choice(cart)
+            return self._refuse_notice(_ui_draw.s("say.no_wasm_text" if here
+                                                  else "say.no_browser_text"),
+                                       _ui_draw.s("say.no_wasm" if here else "say.no_browser"),
+                                       "installed without %s, for want of room" % cart["main"])
         if _rt == "wasm":
             # A compiled cart's imports against this console's table, before
             # the kernel's launch: a cart the table refuses never stops the VM.
