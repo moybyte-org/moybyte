@@ -267,3 +267,27 @@ def test_the_world_check_reads_the_fields_of_a_carts_own_objects(tmp_path):
     assert "net=" not in world and "prefs=" not in world
     tank.x += 1
     assert world_text(ws.ns, api) != world
+
+
+def _match_state(ws):
+    ns = ws.ns
+    return ns["mode"], ns["score"], ns["level"], [(h.x, h.lives) for h in ns["hunters"]]
+
+
+def test_harpoon_pop_starts_again_on_both_consoles(tmp_path, monkeypatch):
+    """After a game over either kid's button starts the next game on both
+    consoles of a match, in the same tick."""
+    import test_espnow_link as link
+    seen, over = ({}, {}), []
+
+    def watch(_k, wss):
+        for i, ws in enumerate(wss):
+            np = ws.run.player.netplay
+            if np is not None and ws.ns is not None and "hunters" in ws.ns:
+                seen[i].setdefault(np.frame, _match_state(ws))
+    link._two_consoles(tmp_path, monkeypatch, "Harpoon Pop", 0.2, 1500, tamper=watch, step=22)
+    both = sorted(set(seen[0]) & set(seen[1]))
+    over = [f for f in both if seen[0][f][0] == "over"]
+    assert over and seen[0][both[-1]][0] != "over", "the premise: a game ended, and another began"
+    apart = [f for f in both if seen[0][f] != seen[1][f]]
+    assert not apart, (apart[0], seen[0][apart[0]], seen[1][apart[0]])

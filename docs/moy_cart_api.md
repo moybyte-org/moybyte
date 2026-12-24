@@ -728,8 +728,10 @@ game (`docs/netplay_lobby_2026-12.md`):
 > **Writing a game that works two-console:** always read `btn(name, 0)` and
 > `btn(name, 1)` with an explicit player number, never bare `btn(name)`, for
 > anything that moves the game. Bare `btn(name)` means "whoever is holding *this*
-> console", which is a different answer on each screen. Keep it for things where
-> that is what you want, like "press anything to restart".
+> console", which is a different answer on each screen. That goes for a menu and
+> for "press anything to restart" too: ask every player,
+> `for p in range(players()): if btnp("a", p): ...`, or one console starts again
+> and the other does not.
 >
 > Two linked consoles run the *same game twice*, one on each screen, and they stay
 > in step by trading only which buttons are held. That works as long as both sides

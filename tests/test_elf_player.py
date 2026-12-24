@@ -309,12 +309,23 @@ def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path,
         monkeypatch.setattr(type(rt), "memory", lambda self, free=free: (free - spare, 4000000))
         total, _block = rt.footprint(paged)
         assert (total - alone[0], paged["opened_kib"]) == ((2048 + kib) * 1024, kib)
-        assert paged["room_kib"] == max(0, free - total - 1024 * 1024) // 1024
-    # A run that states what it takes is told what there is beyond it.
-    monkeypatch.setattr(type(rt), "memory", lambda self: (alone[0] + 8 * 1024 * 1024 - spare, 4000000))
-    ws.open(dict(run))
-    assert p.ns["_moy_cfg"]["room_kib"] == 2048
-    p.lua.close()
+    # What more it plays better with is no part of what it is refused for, and
+    # its run is told whether the console holds it.
+    assert cart_modules._heap([1, 2]) == (1024, 2048, 0, 0, 0)
+    assert cart_modules._heap([1, 2, 3]) == (1024, 2048, 3072, 3072, 0)
+    assert cart_modules._heap([1, 2, 3, 2]) == (1024, 2048, 3072, 2048, 0)
+    better = dict(run, heap=run["heap"][:4] + (2 * 1024 * 1024,))
+    assert rt.footprint(better) == with_heap
+    monkeypatch.setattr(type(rt), "memory", lambda self: (9000000, 4000000))
+    for room, told in ((True, "2048"), (False, "0")):
+        needs = []
+        monkeypatch.setattr(elf_run._mem, "need", lambda total, block, room=room: needs.append(total)
+                            or room or total <= with_heap[0])
+        ws.open(dict(better))
+        assert str(p.ns["_moy_cfg"]["room_kib"]) == told
+        assert needs[:2] == [with_heap[0], with_heap[0] + 2560 * 1024]
+        assert needs[-1] == 0               # a host game's memory is not the ledger's
+        p.lua.close()
 
 
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):

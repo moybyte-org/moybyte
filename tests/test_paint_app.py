@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime import host_app, moy_carts
+from runtime import host_app, moy_carts, moy_mem
 from ws_helpers import select_on_home, settle_badges  # noqa: E402
 
 
@@ -1269,3 +1269,29 @@ def test_paints_letters_stay_off_the_consoles_tab_keys():
     from runtime import paint_app
     assert paint_app._TOOL_KEYS[ord("x")] == paint_app.ERASER
     assert not {ord("q"), ord("e")} & (set(paint_app._TOOL_KEYS) | set(paint_app.KEYS))
+
+
+def test_a_closed_paint_holds_no_drawing_and_opens_the_saved_one(tmp_path):
+    """Put away, Paint gives its document's pixels back in place, and the
+    next open reads the drawing into new ones; one whose save failed keeps
+    them, and one never saved opens as clean paper."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = _open_paint(ws)
+    doc = app.doc
+    held = moy_mem.held(moy_mem.BUFS)
+    size = doc.W * doc.H
+    doc.pix[7] = 9
+    app._mark_changed()
+    painted = bytes(doc.pix)
+    app.close()
+    app.put_away()
+    assert doc.pix is None and doc.image.pix is None
+    assert held - moy_mem.held(moy_mem.BUFS) >= size
+    app.put_away()                       # again: nothing more to give
+    app.open()
+    assert app.doc is doc and bytes(doc.pix) == painted and doc.image.pix is doc.pix
+    app._unsaved = True
+    app.put_away()
+    assert doc.pix is not None and bytes(doc.pix) == painted
+    doc.rest()
+    assert set(bytes(app.doc.pix)) == {doc.PAPER}
