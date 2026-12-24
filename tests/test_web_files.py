@@ -39,6 +39,17 @@ def test_a_persons_files_stand_at_the_next_start():
     assert p.returncode == 0, p.stdout[-6000:] + p.stderr[-3000:]
 
 
+@needs_page
+def test_each_page_load_of_a_node_test_has_a_vm_of_its_own():
+    """The tests here load page after page in one process
+    (console_page.mjs). The port keeps a worker's one VM on globalThis, and
+    a closed page's proxies, freed late, would take the next page's
+    `moy_sync` with them."""
+    p = subprocess.run(["node", "--expose-gc", "console_page_test.mjs"], cwd=_RUNNER,
+                       capture_output=True, text=True, timeout=120)
+    assert p.returncode == 0, p.stdout[-6000:] + p.stderr[-3000:]
+
+
 def _on_board(tmp_path, script, *args):
     """`script` over a board's twin that serves the files of `tmp_path`."""
     for name in "xy":                       # two: a page of one cart opens it
