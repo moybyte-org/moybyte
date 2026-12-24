@@ -280,7 +280,7 @@ LIFE_CLAIMS = {
     "moycore/moycore_lua.c": (0, 1),
     "moycore/moycore_moybyte.c": (1, 0),
     "moycore/moycore_run.c": (0, 3),
-    "moycore/moycore_world.c": (0, 1),
+    "moycore/moycore_world.c": (0, 2),
 }
 
 # The C library's allocator in native files, outside the allocator, the
