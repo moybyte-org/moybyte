@@ -98,6 +98,30 @@ def jump(self, player):
         self.name = "jumper"
     stage.seen += player + 1
 
+@on("hero", "land")
+def down(self):
+    self.hp += 1
+    send("down")
+
+@on("things", "bump")
+def stopped(self, side):
+    self.vx = -30 if side == "right" else 30
+    if side == "up":
+        send("up")
+
+@on("hero", "untouch", "crate")
+def apart(self, crate):
+    crate.vy = -20
+    stage.seen += 6
+
+@on("coin", "receive", "down")
+def shaken(self):
+    self.vx += 8
+
+@on(stage, "receive", "up")
+def heard(self):
+    self.seen += 7
+
 @on(stage, "timer", "drop")
 def drop(self):
     spawn("coin", die(150), die(60))

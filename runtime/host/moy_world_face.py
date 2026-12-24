@@ -46,6 +46,7 @@ class moy_world_call_t(_c.Structure):
         ("self", _c.c_uint32),
         ("other", _c.c_uint32),
         ("player", _c.c_int),
+        ("side", _c.c_char_p),
     ]
 
 

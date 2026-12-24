@@ -477,6 +477,11 @@ static int timer(lua_State *L, bool again) {
     return 0;
 }
 
+static int l_send(lua_State *L) {
+    moycore_world_t *t = self_of(L);
+    return moy_world_send(t->w, text(L, 1)) != 0 ? refuse(L, t) : 0;
+}
+
 static int l_later(lua_State *L) { return timer(L, false); }
 static int l_again(lua_State *L) { return timer(L, true); }
 
@@ -625,10 +630,13 @@ static int l_tick(lua_State *L) {
         } else {
             push_actor(L, c->self);
         }
-        if (c->event == MOY_WE_TOUCH) {
+        if (c->other != 0u) {
             takes += push_actor(L, c->other);
         } else if (c->event == MOY_WE_PRESS) {
             lua_pushinteger(L, c->player);
+            takes++;
+        } else if (c->side != NULL) {
+            lua_pushstring(L, c->side);
             takes++;
         }
         lua_call(L, takes, 0);
@@ -695,7 +703,7 @@ static const luaL_Reg WORLD[] = {
     { "reset", l_reset }, { "log", l_log }, { "boxes", l_boxes }, { NULL, NULL },
 };
 static const luaL_Reg BARE[] = {
-    { "on", l_on }, { "spawn", l_spawn }, { "touching", l_touching }, { "move_actor", l_move },
+    { "on", l_on }, { "spawn", l_spawn }, { "send", l_send }, { "touching", l_touching }, { "move_actor", l_move },
     { "remove_actor", l_remove }, { "load_scene", l_load_scene }, { "draw_scene", l_draw_scene }, { NULL, NULL },
 };
 static const luaL_Reg ACTOR[] = {

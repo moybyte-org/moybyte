@@ -205,11 +205,10 @@ def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
     neither is a verb now, a custom block may not take the verb, and dropping
     or adding a reservation moves the fingerprint."""
     from runtime import blocks
-    from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS, WORLD_VERBS
+    from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS
     table = api_level.reserved_table()
-    assert table == {"verbs": ["menuitem"], "world": ["send"]}
+    assert table == {"verbs": ["menuitem"]}
     assert not set(table["verbs"]) & set(CART_VERBS)
-    assert not set(table["world"]) & set(WORLD_VERBS)
     assert all(blocks.is_reserved_name(n) for n in RESERVED_VERBS)
     fewer = dict(table, verbs=[])
     assert api_level.fingerprint(_tables_with("reserved", fewer)) != api_level.fingerprint()
@@ -225,8 +224,8 @@ def test_the_world_is_a_preview_table_of_its_own():
     assert "world" in moy_store_base.VENDOR_FIELDS
     assert not (set(w["verbs"]) - {"world"}) & set(CART_VERBS) and set(WORLD_DROPS) < set(CART_VERBS)
     assert {"x", "vx", "live"} < set(w["fields"]) and {"body", "leave"} < set(w["props"])
-    assert w["events"] == ["leave", "press", "start", "timer", "touch"]
-    assert api_level.fingerprint(_tables_with("world", dict(w, table=w["table"] + ["send"]))) \
+    assert w["events"] == ["bump", "land", "leave", "press", "receive", "start", "timer", "touch", "untouch"]
+    assert api_level.fingerprint(_tables_with("world", dict(w, table=w["table"] + ["warp"]))) \
         != api_level.fingerprint()
 
 

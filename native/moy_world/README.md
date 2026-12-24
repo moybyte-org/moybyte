@@ -34,7 +34,9 @@ core with no VM at all.
   Gravity is taken at the tick's middle, so a jump is one height at both.
   Time is counted in 60ths of a second.
 - **The step**: starts, timers, each actor's motion in slot order (x then y,
-  8 pixels at most between two looks at the map), contacts, presses. The queue
+  8 pixels at most between two looks at the map) with what it landed on or
+  bumped, who left, contacts begun and ended, presses, and the messages sent
+  the tick before. The queue
   is filled in that order and then drained; the first event past its cap and
   the rest of the tick's are dropped, and counted.
 - **Contacts** go through a wrapped grid of 32 x 16 buckets of 16 pixels, a

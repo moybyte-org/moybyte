@@ -117,6 +117,29 @@ on("hero", "press", "a", function(self, player)
   stage.seen = stage.seen + player + 1
 end)
 
+on("hero", "land", function(self)
+  self.hp = self.hp + 1
+  send("down")
+end)
+
+on("things", "bump", function(self, side)
+  self.vx = side == "right" and -30 or 30
+  if side == "up" then send("up") end
+end)
+
+on("hero", "untouch", "crate", function(self, crate)
+  crate.vy = -20
+  stage.seen = stage.seen + 6
+end)
+
+on("coin", "receive", "down", function(self)
+  self.vx = self.vx + 8
+end)
+
+on(stage, "receive", "up", function(self)
+  self.seen = self.seen + 7
+end)
+
 on(stage, "timer", "drop", function(self)
   spawn("coin", die(150), die(60))
   self.seen = self.seen + 5

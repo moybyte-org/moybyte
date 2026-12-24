@@ -121,6 +121,7 @@ class WorldRun:
         ns["stage"] = self.stage
         ns["on"] = self.on
         ns["spawn"] = _mw.spawn
+        ns["send"] = _mw.send
         ns["touching"] = _mw.touching
         ns["move_actor"] = _mw.move
         ns["remove_actor"] = _mw.remove

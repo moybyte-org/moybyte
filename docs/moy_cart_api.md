@@ -665,9 +665,13 @@ kind, a group or `stage`, the game itself: `stage` keeps the game's own numbers
 |---|---|---|---|
 | `"start"` | | the tick after the actor was spawned | `self` |
 | `"timer"` | the timer's name | a `world.later` or `world.again` is due | `self` |
+| `"land"` | | it came down on a wall or a solid actor. One that starts on the floor has not landed | `self` |
+| `"bump"` | a side, or none for any | something stopped it: `side` is `"left"`, `"right"`, `"up"`, or in a `"top"` view `"down"`. Once, until it comes free | `self, side` |
 | `"leave"` | | its box is out of the bounds (`leave="event"`) | `self` |
 | `"touch"` | a kind or a group, or none for any | two actors began to touch | `self, other` |
+| `"untouch"` | the same | they no longer touch, both still there | `self, other` |
 | `"press"` | a button | the actor's `player` pressed it; the stage hears every player | `self, player` |
+| `"receive"` | the message | `send("message")` was called in the tick before | `self` |
 
 Each tick runs `_update`, then moves every actor, then calls the handlers in
 the table's order. For one actor its kind's handlers come first, then its
@@ -676,6 +680,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | call | does |
 |---|---|
 | `remove_actor(a)` | takes it out now |
+| `send(message)` | tells every handler of that message, in the next tick: once, however often it is sent |
 | `move_actor(a, dx, dy)` | moves it now, stopped by what stops it |
 | `touching(a, b)` | the actor of the kind, group or actor `b` that `a` overlaps, or `None` |
 | `world.each(kind)` | a loop over a kind's or a group's actors (in Lua `for a in world.each("coin") do`); removing one on the way is fine |

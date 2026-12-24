@@ -139,10 +139,9 @@ def game_table(header=None):
 
 def reserved_table():
     """The names the API keeps for what a later level binds, so nothing else
-    takes them: the cart verbs (cart_verbs.RESERVED_VERBS) and a world cart's
-    (WORLD_RESERVED)."""
-    from runtime.cart_verbs import RESERVED_VERBS, WORLD_RESERVED
-    return {"verbs": sorted(RESERVED_VERBS), "world": sorted(WORLD_RESERVED)}
+    takes them: the cart verbs (cart_verbs.RESERVED_VERBS)."""
+    from runtime.cart_verbs import RESERVED_VERBS
+    return {"verbs": sorted(RESERVED_VERBS)}
 
 
 WORLD = os.path.join(ROOT, "native", "moy_world", "moy_world.c")

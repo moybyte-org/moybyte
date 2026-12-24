@@ -32,6 +32,7 @@ def parity(lang, dest):
     out = Path(dest) / ("moybyte.world_parity_%s.moy" % lang)
     (out / "scenes").mkdir(parents=True)
     shutil.copyfile(src / main, out / main)
+    shutil.copyfile(src / "map.moymap", out / "map.moymap")
     shutil.copyfile(src / "room.moyscene", out / "scenes" / "room.moyscene")
     (out / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": parity_title(lang), "id": "moybyte.world_parity_" + lang,

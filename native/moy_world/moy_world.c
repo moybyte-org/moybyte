@@ -46,7 +46,7 @@ typedef struct {
     uint8_t name, body, solid, leave, tw, th, scale, layer, ngroups;
     bool falls;                             // `gravity` is the cart's own
     uint8_t group[MOY_WORLD_GROUPS];
-    uint8_t hears;                          // the events some handler is for
+    uint16_t hears;                         // the events some handler is for
     kinds_t wants;                          // the kinds whose touch one is for
     bool wanted;                            // some kind wants this one's
 } kind_t;
@@ -56,8 +56,11 @@ typedef struct {
     uint16_t next, prev;                    // the draw list of its layer
     uint16_t gen;
     int16_t tile, turn;
-    uint8_t flip, player;
-} cold_t;
+    uint8_t flip : 4, player : 4;
+    uint8_t stops;                          // the sides something stopped it on in its last
+} cold_t;                                   // step, 1 << a bump's side; FIRST: it had none yet
+
+#define FIRST 0x80u
 
 typedef struct {
     int32_t left, period;                   // 60ths; a period of 0 is once
@@ -103,6 +106,8 @@ struct moy_world {
     int nqueue, qi, side, step_who;
     int hi;                                 // the handler row to try next, plus one
     uint32_t pressed[MOY_WORLD_PLAYERS];
+    uint8_t sent[MOY_WORLD_SENDS], mail[MOY_WORLD_SENDS];   // names: this tick's, the next step's
+    uint8_t nsent, nmail;
     uint16_t first[MOY_WORLD_LAYERS], last[MOY_WORLD_LAYERS];
     name_t names[MOY_WORLD_NAMES];
     int nnames;
@@ -113,7 +118,10 @@ struct moy_world {
     uint8_t stage[MOY_WE_COUNT];            // the stage's handlers
 };
 
-static const char *const EVENTS[MOY_WE_COUNT] = { "start", "timer", "leave", "touch", "press" };
+static const char *const EVENTS[MOY_WE_COUNT] = { "start", "timer", "land", "bump", "leave", "touch",
+                                                  "untouch", "press", "receive" };
+// A bump's sides, by the button of the same name.
+enum { LEFT = 0, RIGHT, UP, DOWN };
 static const char *const BUTTONS[] = { "left", "right", "up", "down", "a", "b", "run",
                                        "x", "y", "l", "r", "select", "start" };
 static const char *const FIELDS[MOY_WF_COUNT] = { "x", "y", "vx", "vy", "tile", "flip", "hidden",
@@ -586,6 +594,7 @@ static moy_actor_t make(moy_world_t *w, int k, int32_t x, int32_t y) {
     c->tile = d->tile;
     c->turn = 90;
     c->flip = c->player = 0;
+    c->stops = FIRST;
     c->next = NONE;
     c->prev = w->last[d->layer];
     if (c->prev == NONE) {
@@ -720,6 +729,7 @@ void moy_world_reset(moy_world_t *w) {
     }
     w->nqueue = w->qi = 0;
     w->nwas = 0;
+    w->nsent = w->nmail = 0;
     free_slots(w);
 }
 
@@ -855,7 +865,8 @@ static int32_t share(const moy_world_t *w, int32_t v, int8_t *rem) {
     return d;
 }
 
-static void motion(moy_world_t *w, int s) {
+// One actor's move: the sides something stopped it on, 1 << each.
+static uint8_t motion(moy_world_t *w, int s) {
     const kind_t *k = &w->kinds[w->kind[s]];
     int32_t v = w->vy[s], fell = k->gravity / w->rate;
     if (fell != 0) {
@@ -866,14 +877,17 @@ static void motion(moy_world_t *w, int s) {
     if (k->body == AREA) {
         w->x[s] = clamp(w->x[s] + dx, FAR_AWAY);
         w->y[s] = clamp(w->y[s] + dy, FAR_AWAY);
-        return;
+        return 0;
     }
     int hit = dx | dy ? slide(w, s, dx, dy) : 0;
+    uint8_t stops = 0;
     if (hit & 1) {
+        stops |= (uint8_t)(1u << (dx > 0 ? RIGHT : LEFT));
         w->vx[s] = 0;
         w->rx[s] = 0;
     }
     if (hit & 2) {
+        stops |= (uint8_t)(dy < 0 ? 1u << UP : k->gravity > 0 ? 0u : 1u << DOWN);  // a floor is `land`'s
         w->vy[s] = 0;
         w->ry[s] = 0;
     }
@@ -887,6 +901,7 @@ static void motion(moy_world_t *w, int s) {
         }
         w->flag[s] = (uint8_t)(on ? w->flag[s] | FLOOR : w->flag[s] & ~FLOOR);
     }
+    return stops;
 }
 
 void moy_world_move(moy_world_t *w, moy_actor_t a, int32_t dx, int32_t dy) {
@@ -1150,7 +1165,8 @@ int moy_world_on(moy_world_t *w, const char *who, const char *event, const char 
         e++;
     }
     if (e == MOY_WE_COUNT) {
-        return fail(w, "on(\"%.24s\", \"%.24s\"): the events are start, timer, leave, touch and press", whom, event);
+        return fail(w, "on(\"%.24s\", \"%.24s\"): the events are start, timer, land, bump, leave, touch, "
+                    "untouch, press and receive", whom, event);
     }
     if (w->sealed) {
         return fail(w, "on(\"%.24s\", \"%s\"): handlers are made before the first tick", whom, event);
@@ -1163,9 +1179,16 @@ int moy_world_on(moy_world_t *w, const char *who, const char *event, const char 
         if (f < 0) {
             return fail(w, "on(\"%.24s\", \"press\", ...) names a button", whom);
         }
-    } else if (e == MOY_WE_TIMER || (e == MOY_WE_TOUCH && filter != NULL)) {
+    } else if (e == MOY_WE_BUMP && filter != NULL) {
+        f = moy_world_button(filter);
+        if (f < LEFT || f > DOWN) {
+            return fail(w, "on(\"%.24s\", \"bump\", ...) names a side: left, right, up or down", whom);
+        }
+    } else if (e == MOY_WE_TIMER || e == MOY_WE_RECEIVE
+               || ((e == MOY_WE_TOUCH || e == MOY_WE_UNTOUCH) && filter != NULL)) {
         if (filter == NULL) {
-            return fail(w, "on(\"%.24s\", \"timer\", ...) names the timer", whom);
+            return fail(w, "on(\"%.24s\", \"%s\", ...) names the %s", whom, event,
+                        e == MOY_WE_TIMER ? "timer" : "message");
         }
         f = name_make(w, filter);
         if (f < 0) {
@@ -1213,12 +1236,14 @@ static void listen(moy_world_t *w) {
         d->wants.w[0] = d->wants.w[1] = 0;
         for (int i = 0; (row = heard(w, d, i)) != NULL; i++) {
             for (int e = 0; e < MOY_WE_COUNT; e++) {
-                d->hears |= (uint8_t)(row[e] != 0u ? 1u << e : 0u);
+                d->hears |= (uint16_t)(row[e] != 0u ? 1u << e : 0u);
             }
-            for (int h = row[MOY_WE_TOUCH]; h != 0; h = w->handlers[h - 1].next) {
-                int f = w->handlers[h - 1].filter;
-                d->wants.w[0] |= f == NO_FILTER ? 0xffffffffu : w->names[f].kinds.w[0];
-                d->wants.w[1] |= f == NO_FILTER ? 0xffffffffu : w->names[f].kinds.w[1];
+            for (int e = MOY_WE_TOUCH; e <= MOY_WE_UNTOUCH; e++) {
+                for (int h = row[e]; h != 0; h = w->handlers[h - 1].next) {
+                    int f = w->handlers[h - 1].filter;
+                    d->wants.w[0] |= f == NO_FILTER ? 0xffffffffu : w->names[f].kinds.w[0];
+                    d->wants.w[1] |= f == NO_FILTER ? 0xffffffffu : w->names[f].kinds.w[1];
+                }
             }
         }
         wanted.w[0] |= d->wants.w[0];
@@ -1244,8 +1269,9 @@ static int seal(moy_world_t *w) {
     }
     for (int i = 0; i < w->nhandlers; i++) {
         const handler_t *h = &w->handlers[i];
-        if (h->event == MOY_WE_TOUCH && h->filter != NO_FILTER && !any(&w->names[h->filter].kinds)) {
-            return fail(w, "on(..., \"touch\", \"%s\"): no kind or group is named \"%s\"",
+        if ((h->event == MOY_WE_TOUCH || h->event == MOY_WE_UNTOUCH) && h->filter != NO_FILTER
+            && !any(&w->names[h->filter].kinds)) {
+            return fail(w, "on(..., \"%s\", \"%s\"): no kind or group is named \"%s\"", EVENTS[h->event],
                         w->names[h->filter].s, w->names[h->filter].s);
         }
     }
@@ -1316,7 +1342,36 @@ void moy_world_press(moy_world_t *w, int p, uint32_t mask) {
     }
 }
 
+static void post(moy_world_t *w, uint8_t *box, uint8_t *n, int name) {
+    for (int i = 0; i < *n; i++) {
+        if (box[i] == name) {
+            return;                         // one message, however often it is sent
+        }
+    }
+    if (*n < MOY_WORLD_SENDS) {
+        box[(*n)++] = (uint8_t)name;
+    } else {
+        w->dropped++;
+    }
+}
+
+int moy_world_send(moy_world_t *w, const char *name) {
+    int n = w->sealed ? name_find(w, name) : name_make(w, name);
+    if (n >= 0) {
+        post(w, w->sent, &w->nsent, n);
+    } else if (!w->sealed) {
+        return -1;
+    } else {
+        w->unheard++;                       // no handler is for it
+    }
+    return 0;
+}
+
 void moy_world_begin(moy_world_t *w, int rate) {
+    for (int i = 0; i < w->nsent; i++) {
+        post(w, w->mail, &w->nmail, w->sent[i]);
+    }
+    w->nsent = 0;
     w->rate = rate > 45 ? 60 : 30;
     w->per = SECOND / w->rate;
     free_slots(w);
@@ -1348,15 +1403,20 @@ static bool hears(const moy_world_t *w, int s, int event) {
     return (w->kinds[w->kind[s]].hears >> event) & 1;
 }
 
+// An event of one actor's, where some handler is for it.
+static void tell(moy_world_t *w, int event, int s, int arg) {
+    if (hears(w, s, event)) {
+        put(w, event, s, NONE, arg, 0);
+    } else {
+        w->unheard++;
+    }
+}
+
 static void starts(moy_world_t *w) {
     for (int s = 0; w->due && s < w->top; s++) {
         if (w->flag[s] & DUE) {
             w->flag[s] = (uint8_t)(w->flag[s] & ~DUE);
-            if (hears(w, s, MOY_WE_START)) {
-                put(w, MOY_WE_START, s, NONE, 0, 0);
-            } else {
-                w->unheard++;
-            }
+            tell(w, MOY_WE_START, s, 0);
         }
     }
     w->due = false;
@@ -1414,7 +1474,18 @@ static void motions(moy_world_t *w) {
             }
             w->life[s] = (uint16_t)(w->life[s] - w->per);
         }
-        motion(w, s);
+        uint8_t floor = w->flag[s] & FLOOR, was = w->cold[s].stops, stops = motion(w, s);
+        // An edge each: one that walks on against a wall has bumped it once,
+        // and one spawned on the floor has not landed.
+        if ((w->flag[s] & FLOOR) && !floor && !(was & FIRST)) {
+            tell(w, MOY_WE_LAND, s, 0);
+        }
+        for (int side = LEFT; side <= DOWN; side++) {
+            if (stops & ~was & (1u << side)) {
+                tell(w, MOY_WE_BUMP, s, side);
+            }
+        }
+        w->cold[s].stops = stops;
     }
     // After every push and ride, so a carried actor leaves in the same tick.
     for (int s = 0; s < w->top; s++) {
@@ -1422,10 +1493,8 @@ static void motions(moy_world_t *w) {
         if (leave != LEAVE_NOTHING && (w->flag[s] & LIVE) && left(w, s)) {
             if (leave == LEAVE_REMOVE) {
                 drop(w, s);
-            } else if (hears(w, s, MOY_WE_LEAVE)) {
-                put(w, MOY_WE_LEAVE, s, NONE, 0, 0);
             } else {
-                w->unheard++;
+                tell(w, MOY_WE_LEAVE, s, 0);
             }
         }
     }
@@ -1535,13 +1604,15 @@ static void contacts(moy_world_t *w) {
             }
         }
     }
-    // A contact that began: in this tick's list and not in the last's.
-    for (int i = 0, j = 0; i < w->npairs; i++) {
-        while (j < w->nwas && w->was[j] < w->pairs[i]) {
-            j++;
-        }
-        if (j >= w->nwas || w->was[j] != w->pairs[i]) {
-            put(w, MOY_WE_TOUCH, (int)(w->pairs[i] >> 16), (int)(w->pairs[i] & 0xffffu), 0, 0);
+    // A contact in this tick's list alone began, one in the last's alone
+    // ended: both of its actors live, or it went with the one removed.
+    for (int i = 0, j = 0; i < w->npairs || j < w->nwas;) {
+        uint32_t now = i < w->npairs ? w->pairs[i] : 0xffffffffu, old = j < w->nwas ? w->was[j] : 0xffffffffu;
+        uint32_t p = now < old ? now : old;
+        i += now == p;
+        j += old == p;
+        if (now != old && (now == p || ((w->flag[p >> 16] & LIVE) && (w->flag[p & 0xffffu] & LIVE)))) {
+            put(w, now == p ? MOY_WE_TOUCH : MOY_WE_UNTOUCH, (int)(p >> 16), (int)(p & 0xffffu), 0, 0);
         }
     }
     uint32_t *t = w->was;
@@ -1590,6 +1661,28 @@ static void presses(moy_world_t *w) {
     }
 }
 
+// Last tick's messages, each in the order sent: to the actors by slot, then
+// to the stage.
+static void receives(moy_world_t *w) {
+    for (int m = 0; m < w->nmail; m++) {
+        int name = w->mail[m], n = w->nqueue;
+        for (int s = 0; s < w->top; s++) {
+            const kind_t *k = &w->kinds[w->kind[s]];
+            for (int i = 0; (w->flag[s] & LIVE) && hears(w, s, MOY_WE_RECEIVE) && i <= k->ngroups; i++) {
+                if (any_for(w, heard(w, k, i)[MOY_WE_RECEIVE], name)) {
+                    put(w, MOY_WE_RECEIVE, s, NONE, name, 0);
+                    break;
+                }
+            }
+        }
+        if (any_for(w, w->stage[MOY_WE_RECEIVE], name)) {
+            put(w, MOY_WE_RECEIVE, (int)STAGE, NONE, name, 0);
+        }
+        w->unheard += n == w->nqueue;
+    }
+    w->nmail = 0;
+}
+
 int moy_world_step(moy_world_t *w) {
     w->ticks++;
     w->nqueue = w->qi = 0;
@@ -1607,6 +1700,7 @@ int moy_world_step(moy_world_t *w) {
     motions(w);
     contacts(w);
     presses(w);
+    receives(w);
     return 0;
 }
 
@@ -1617,7 +1711,7 @@ int moy_world_step(moy_world_t *w) {
 bool moy_world_next(moy_world_t *w, moy_world_call_t *c) {
     while (w->qi < w->nqueue) {
         const event_t *q = &w->queue[w->qi];
-        bool touch = q->event == MOY_WE_TOUCH, stage = q->a == STAGE;
+        bool touch = q->event == MOY_WE_TOUCH || q->event == MOY_WE_UNTOUCH, stage = q->a == STAGE;
         int self = w->side ? q->b : q->a, other = w->side ? q->a : q->b;
         if ((!stage && !(w->flag[self] & LIVE)) || (touch && !(w->flag[other] & LIVE))) {
             w->qi++;                        // an actor removed hears nothing more
@@ -1628,7 +1722,7 @@ bool moy_world_next(moy_world_t *w, moy_world_call_t *c) {
         const uint8_t *row = NULL;
         if (stage) {
             row = w->step_who == 0 ? w->stage : NULL;
-        } else if (!(q->event == MOY_WE_PRESS && w->step_who > k->ngroups)) {
+        } else if (!((q->event == MOY_WE_PRESS || q->event == MOY_WE_RECEIVE) && w->step_who > k->ngroups)) {
             row = heard(w, k, w->step_who);
         }
         if (row == NULL) {
@@ -1660,6 +1754,7 @@ bool moy_world_next(moy_world_t *w, moy_world_call_t *c) {
         c->self = stage ? 0u : handle(w, self);
         c->other = touch ? handle(w, other) : 0u;
         c->player = q->player;
+        c->side = q->event == MOY_WE_BUMP ? BUTTONS[q->arg] : NULL;
         return true;
     }
     return false;
@@ -1674,10 +1769,12 @@ int moy_world_line(const moy_world_t *w, const moy_world_call_t *c, char *b, siz
     char self[40], more[48] = "";
     const event_t *q = &w->queue[w->qi < w->nqueue ? w->qi : 0];
     who_text(w, c->self, self, sizeof self);
-    if (c->event == MOY_WE_TOUCH) {
+    if (c->event == MOY_WE_TOUCH || c->event == MOY_WE_UNTOUCH) {
         more[0] = ' ';
         who_text(w, c->other, more + 1, sizeof more - 1u);
-    } else if (c->event == MOY_WE_TIMER) {
+    } else if (c->event == MOY_WE_BUMP) {
+        snprintf(more, sizeof more, " %s", c->side);
+    } else if (c->event == MOY_WE_TIMER || c->event == MOY_WE_RECEIVE) {
         snprintf(more, sizeof more, " %s", w->names[q->arg].s);
     } else if (c->event == MOY_WE_PRESS) {
         snprintf(more, sizeof more, " %s (player %d)", BUTTONS[q->arg], c->player);
@@ -1806,7 +1903,7 @@ uint32_t moy_world_digest(const moy_world_t *w) {
         h = mix(h, (uint32_t)(uint8_t)w->rx[s] | (uint32_t)(uint8_t)w->ry[s] << 8 | (uint32_t)w->life[s] << 16);
         h = mix(h, (uint32_t)w->rides[s] | (uint32_t)(uint16_t)c->tile << 16);
         h = mix(h, (uint32_t)(uint16_t)c->turn | (uint32_t)c->flip << 16 | (uint32_t)c->player << 24);
-        h = mix(h, c->serial);
+        h = mix(mix(h, c->serial), c->stops);
     }
     for (int s = w->top; s < w->cap; s++) {
         h = mix(h, w->cold[s].gen);
@@ -1817,6 +1914,9 @@ uint32_t moy_world_digest(const moy_world_t *w) {
     }
     for (int i = 0; i < w->nwas; i++) {
         h = mix(h, w->was[i]);
+    }
+    for (int i = 0; i < w->nsent + w->nmail; i++) {
+        h = mix_text(mix(h, i < w->nsent), w->names[i < w->nsent ? w->sent[i] : w->mail[i - w->nsent]].s);
     }
     return mix(h, (uint32_t)(w->nqueue - w->qi));
 }

@@ -58,14 +58,17 @@ def _draw():
 '''
 
 
-def world_ws(tmp_path, src, title="World", world=None, fps=30, type="game", **kw):
+def world_ws(tmp_path, src, title="World", world=None, fps=30, type="game", level=None, **kw):
     """A workstation with one world cart of source `src` run, and its driver;
-    `world` is the manifest's field."""
+    `world` is the manifest's field, `level` its map's text."""
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
     kept = None if world is None else {"world": world}
-    host_app.moy_carts.create(title, carts, src=src, type=type, format="moy-1", fps=fps,
+    made = host_app.moy_carts.create(title, carts, src=src, type=type, format="moy-1", fps=fps,
                               extensions=["moybyte.world"], vendor_kept=kept, **kw)
+    if level is not None:
+        with open(os.path.join(made["path"], "map.moymap"), "w") as f:
+            f.write(level)
     ws = host_app.build_workstation(carts)
     open_cart(ws, title)
     return ws, make_drv(ws)
@@ -91,7 +94,7 @@ def test_only_a_world_cart_gets_the_world_s_names(tmp_path):
     ws, _drv = world_ws(tmp_path, "def _draw():\n    cls(0)\n")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     world = _names(ws)
-    assert set(WORLD_VERBS) <= world and not set(WORLD_DROPS) & world and "send" not in world
+    assert set(WORLD_VERBS) <= world and not set(WORLD_DROPS) & world
     assert set(k for k in vars(ws.run.player.ns["world"])) == set(WORLD_TABLE)
     ws = build_ws_with_cart(tmp_path / "plain", "def _draw():\n    cls(0)\n", type="game")
     plain = _names(ws)
@@ -214,19 +217,26 @@ def test_the_world_is_in_the_desync_check_s_text_and_goes_with_the_run(tmp_path)
 # -- the Lua face --------------------------------------------------------------------
 
 PARITY = os.path.join(os.path.dirname(__file__), "fixtures", "world2d", "parity")
-with open(os.path.join(PARITY, "room.moyscene")) as _f:
-    PARITY_SCENE = _f.read()
+
+def _parity_ws(folder, lang, permissions=None):
+    """A console of its own with the parity cart in `lang` run."""
+    import world2d_ports
+    carts = str(folder / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    man = world2d_ports.parity(lang, carts) / "manifest.json"
+    m = json.loads(man.read_text())
+    m["moybyte"]["permissions"] = permissions or ["graphics", "input"]
+    man.write_text(json.dumps(m))
+    return host_app.build_workstation(carts), world2d_ports.parity_title(lang)
 
 
 def _played(tmp_path, name, ticks, digest, pixels):
     """The parity cart in its language `name`, played `ticks` ticks with A and
     LEFT pressed now and then: its world's digest after each, and every tenth
     frame's pixels."""
-    with open(os.path.join(PARITY, name)) as f:
-        src = f.read()
-    lua = name.endswith(".lua")
-    ws, drv = world_ws(tmp_path, src, fps=60, scenes={"room": PARITY_SCENE}, scene_order=["room"],
-                       world={"view": "side", "actors": 64}, runtime="lua" if lua else "python", main=name)
+    ws, title = _parity_ws(tmp_path, "lua" if name.endswith(".lua") else "python")
+    open_cart(ws, title)
+    drv = make_drv(ws)
     pl = ws.run.player
     assert pl.cart_error is None, pl.cart_error
     out = []
@@ -256,13 +266,9 @@ def test_a_lua_world_is_one_on_every_vm_and_its_ticks_allocate_nothing(tmp_path)
     """The parity cart through the module `moycore` on this host, the desktop
     MicroPython and the boards' object model; and a cart whose every tick
     spawns, loops, touches and removes leaves its VM's heap at the byte."""
+    import world2d_ports
     from unix_mp import require_unix_mp, runtime_tree
-    folder = tmp_path / "parity.moy"
-    os.makedirs(folder / "scenes")
-    (folder / "manifest.json").write_text(json.dumps({
-        "format": "moy-1", "title": "Parity", "runtime": "lua", "main": "main.lua", "scenes": ["room"]}))
-    (folder / "main.lua").write_text(open(os.path.join(PARITY, "main.lua")).read())
-    (folder / "scenes" / "room.moyscene").write_text(PARITY_SCENE)
+    folder = world2d_ports.parity("lua", tmp_path)
     with open(os.path.join(os.path.dirname(__file__), "world2d_lua_driver.py")) as f:
         body = "FOLDER = %r\nTICKS = 300\n" % str(folder) + f.read()
     script = tmp_path / "drive.py"
@@ -297,14 +303,14 @@ def test_a_lua_world_cart_has_the_names_a_python_one_has(tmp_path):
         for k in pairs(world) do t[#t + 1] = k end
         table.sort(t)
         NAMES = table.concat(t, " ")
-        GONE = tostring(actors) .. tostring(move_actor_to) .. tostring(add_actor) .. tostring(send)
-        HAS = type(on) .. type(spawn) .. type(stage)
+        GONE = tostring(actors) .. tostring(move_actor_to) .. tostring(add_actor)
+        HAS = type(on) .. type(spawn) .. type(stage) .. type(send)
         for _, f in ipairs({touching, move_actor, remove_actor, load_scene, draw_scene}) do HAS = HAS .. type(f) end
     ''')
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert _global("NAMES").split() == sorted(WORLD_TABLE)
-    assert _global("GONE") == "nil" * 4
-    assert _global("HAS") == "functionfunctiontable" + "function" * 5
+    assert _global("GONE") == "nil" * 3
+    assert _global("HAS") == "functionfunctiontable" + "function" * 6
 
 
 def test_a_lua_actor_is_a_value_no_cart_can_forge(tmp_path):
@@ -489,31 +495,16 @@ def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, 
     wire, n = _Wire(), [0, 0]
     ends = []
     for i, tier in enumerate(tiers):
-        main = "main.lua" if tier == "lua" else "main.py"
-        with open(os.path.join(PARITY, main)) as f:
-            src = f.read()
         send = wire.sender(i)
 
         def lossy(payload, i=i, send=send):
             n[i] += 1
             if n[i] % 5 != i and n[i] % 211 > 12:       # one in five, and now and then 13 in a row
                 send(bytes(payload))
-        carts = str(tmp_path / str(i))
-        host_app.moy_carts.ensure_dirs(carts)
-        made = host_app.moy_carts.create(
-            "Match", carts, src=src, type="game", format="moy-1", fps=60, extensions=["moybyte.world"],
-            vendor_kept={"world": {"view": "side", "actors": 64}}, scenes={"room": PARITY_SCENE},
-            scene_order=["room"], runtime=tier, main=main)
-        man = os.path.join(made["path"], "manifest.json")
-        with open(man) as f:
-            m = json.load(f)
-        m["moybyte"]["permissions"] = ["graphics", "input", "multiplayer"]
-        with open(man, "w") as f:
-            json.dump(m, f)
-        ws = host_app.build_workstation(carts)
+        ws, title = _parity_ws(tmp_path / str(i), tier, ["graphics", "input", "multiplayer"])
         s = players.LockstepSession(i, 77, lossy, players.CART_BUTTONS, ws.input.players, tick_hz=60)
         ws.netplay = s
-        open_cart(ws, "Match")
+        open_cart(ws, title)
         pl = ws.run.player
         assert pl.cart_error is None and pl.netplay is s, pl.cart_error
         ends.append((ws, s, make_drv(ws), {}))
@@ -540,3 +531,81 @@ def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, 
     assert [f for f in both if a[f] != b[f]][:5] == []
     assert sa.stall_ticks > 10 and sb.stall_ticks > 10
     assert sa.desync < 0 and sb.desync < 0
+
+
+EDGES = '''
+world.kind("hero", tile=1)
+world.kind("wall", tile=2, solid=True, gravity=0)
+world.kind("gem", tile=3, body="area")
+log = []
+
+def _init():
+    for x in range(40):
+        mset(x, 20, 1)
+    fset(1, 0, 1)
+    stage.t = 0
+    stage.hero = spawn("hero", 50, 152)         # its feet on the floor
+    spawn("wall", 90, 152)
+    spawn("gem", 70, 150)
+
+def _update(dt):
+    stage.t += 1
+    hero = stage.hero
+    hero.vx = 60 if stage.t < 60 else 0
+    if stage.t == 5:
+        hero.vy = -60
+    if stage.t == 70:
+        send("tell")
+        send("tell")
+
+@on("hero", "land")
+def land(self):
+    log.append(("land", stage.t))
+
+@on("hero", "bump")
+def bump(self, side):
+    log.append((side, stage.t))
+    send("bumped")
+
+@on("hero", "bump", "left")
+def never(self, side):
+    log.append(("wrong side", side))
+
+@on("gem", "touch", "hero")
+def touch(self, hero):
+    log.append(("touch", stage.t))
+
+@on("gem", "untouch", "hero")
+def untouch(self, hero):
+    log.append(("untouch", stage.t))
+
+@on(stage, "receive", "tell")
+@on("gem", "receive", "tell")
+def hears(self):
+    log.append(("heard", stage.t, self is stage))
+
+@on("wall", "receive", "bumped")
+def shaken(self):
+    log.append(("shaken", stage.t))
+
+def _draw():
+    cls(0)
+    draw_scene()
+'''
+
+
+def test_land_bump_untouch_and_receive_are_edges(tmp_path):
+    """An actor spawned on the floor has not landed, one that walks on against
+    a wall has bumped it once, a contact ends once, and a message arrives a
+    tick after it was sent, once however often, to actors and then the stage."""
+    ws, drv = world_ws(tmp_path, EDGES, fps=60, world={"view": "side"}, level="40 30\n" + ("00" * 40 + "\n") * 30)
+    for _ in range(90):
+        drv.frame(1 / 60)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    log = ws.run.player.ns["log"]
+    names = [e[0] for e in log]
+    assert names == ["land", "touch", "right", "shaken", "untouch", "heard", "heard"] or names == [
+        "touch", "land", "untouch", "right", "shaken", "heard", "heard"], log
+    at = dict((e[0], e[1]) for e in log)
+    assert 10 < at["land"] < 20 and at["shaken"] == at["right"] + 1
+    assert [e for e in log if e[0] == "heard"] == [("heard", 71, False), ("heard", 71, True)]

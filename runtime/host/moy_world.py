@@ -60,6 +60,7 @@ _SIGS = (
     ("moy_world_walk_within", [_P, _WP, _U, _I32, _S], _I),
     ("moy_world_walk_next", [_P, _WP], _U),
     ("moy_world_on", [_P, _S, _S, _S], _I),
+    ("moy_world_send", [_P, _S], _I),
     ("moy_world_timer", [_P, _U, _B, ctypes.c_float, _S, _B], _I),
     ("moy_world_pause", [_P, _B], None),
     ("moy_world_step_once", [_P], None),
@@ -79,7 +80,7 @@ _SIGS = (
 )
 
 _NONE, _BOOL, _INT, _NUM, _TEXT, _OTHER = range(6)
-_TOUCH, _PRESS = 3, 4
+_PRESS = 7
 _OWN = 16
 _NOW = [None]
 
@@ -387,6 +388,12 @@ def on(who, event, filter):  # noqa: A002
     return h
 
 
+def send(name):
+    o = _now()
+    if _lib().moy_world_send(o.w, _text(name)) != 0:
+        _refuse(o)
+
+
 def _timer(a, secs, name, again):
     o = _now()
     stage = a is o.stage
@@ -441,10 +448,12 @@ def run(fns, say):
         fn = fns[call.handler]
         a = getattr(call, "self")
         args = [_actor(o, a) if a else o.stage]
-        if call.event == _TOUCH:
+        if call.other:
             args.append(_actor(o, call.other))
         elif call.event == _PRESS:
             args.append(call.player)
+        elif call.side:
+            args.append(call.side.decode())
         if say is not None:
             line = ctypes.create_string_buffer(120)
             d.moy_world_line(o.w, call, line, 120)

@@ -148,7 +148,14 @@ int moy_world_walk_within(moy_world_t *w, moy_walk_t *k, moy_actor_t centre, int
 moy_actor_t moy_world_walk_next(const moy_world_t *w, moy_walk_t *k);
 
 // -- events ------------------------------------------------------------------
-enum { MOY_WE_START = 0, MOY_WE_TIMER, MOY_WE_LEAVE, MOY_WE_TOUCH, MOY_WE_PRESS, MOY_WE_COUNT };
+enum {
+    MOY_WE_START = 0, MOY_WE_TIMER, MOY_WE_LAND, MOY_WE_BUMP, MOY_WE_LEAVE, MOY_WE_TOUCH,
+    MOY_WE_UNTOUCH, MOY_WE_PRESS, MOY_WE_RECEIVE, MOY_WE_COUNT
+};
+#define MOY_WORLD_SENDS 32          // the different messages a tick carries
+
+// Message `name`, for every handler of it in the next tick: 0, or -1.
+int moy_world_send(moy_world_t *w, const char *name);
 
 // A handler of `who` (a kind's or a group's name, NULL the stage) for
 // `event`, its filter or NULL: its number, counted from 0 in the order they
@@ -185,8 +192,9 @@ int moy_world_step(moy_world_t *w);
 
 typedef struct {
     int handler, event;
-    moy_actor_t self, other;        // self 0: the stage; other: a touch's
+    moy_actor_t self, other;        // self 0: the stage; other: a touch's, an untouch's
     int player;                     // a press's
+    const char *side;               // a bump's: "left", "right", "up" or "down"
 } moy_world_call_t;
 bool moy_world_next(moy_world_t *w, moy_world_call_t *c);
 // The call moy_world_next just gave, as world.log prints it.

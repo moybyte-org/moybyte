@@ -68,6 +68,9 @@ static void run(uint32_t seed, int ticks, bool side, bool map, int cap, int even
         { "bat", "touch", "things" }, { "crate", "leave", NULL }, { "bat", "leave", NULL },
         { NULL, "press", "a" }, { "hero", "press", "left" }, { "coin", "start", NULL },
         { NULL, "start", NULL }, { "hero", "timer", "t1" }, { NULL, "timer", "t2" },
+        { "hero", "land", NULL }, { "things", "bump", "left" }, { "crate", "bump", NULL }, { NULL, "bump", "down" },
+        { "hero", "untouch", "coin" }, { "crate", "untouch", NULL }, { "coin", "receive", "m1" },
+        { NULL, "receive", "m1" }, { "things", "receive", "m2" },
     };
     int handlers = (int)(sizeof ON / sizeof *ON);
     for (int i = 0; i < handlers; i++) {
@@ -117,7 +120,7 @@ static void run(uint32_t seed, int ticks, bool side, bool map, int cap, int even
                     said += o;
                     break;
                 }
-                case 14: case 15: {
+                case 14: {
                     moy_walk_t k;
                     if (moy_world_walk_within(w, &k, a, rnd(20000), NAMES[rnd(7)]) == 0) {
                         for (moy_actor_t o; (o = moy_world_walk_next(w, &k)) != 0; ) {
@@ -129,6 +132,7 @@ static void run(uint32_t seed, int ticks, bool side, bool map, int cap, int even
                     }
                     break;
                 }
+                case 15: moy_world_send(w, rnd(3) == 0 ? "m1" : rnd(2) ? "m2" : "m3"); break;
                 case 16: said += (uint32_t)moy_world_on_floor(w, a); break;
                 default: cells[rnd(cw * ch)] = (uint8_t)rnd(3); break;
             }

@@ -289,7 +289,7 @@ API_LEVEL = 21
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
 # selected=; level 9 the manifest's read_only; level 10 the reserved names
-# (cart_verbs.RESERVED_VERBS, and the world's, which level 21 binds); level 11
+# (cart_verbs.RESERVED_VERBS); level 11
 # a UI tree handler's takes="cells"; level 12 the manifest's "modules" (a
 # cart's module for the file types it opens, runtime/system/cart_modules.py);
 # level 13 a pad's other buttons (moy-spec format level 4: x y l r select
@@ -307,7 +307,7 @@ API_LEVEL = 21
 # level 21 the 2D event world, a preview: the extension moybyte.world, the
 # manifest's "world" and a world cart's names (cart_verbs.WORLD_VERBS).
 API_FROZEN = True
-# API fingerprint: level 21 sha256 82d033dad6466f16adf559ab353604976f3cfef968c0f15fb91a3390f8e0e733
+# API fingerprint: level 21 sha256 4ac80abbe16aacc04f672adc08929a8925d5da1fc6f84d3f54955d9344e557fb
 API_LOWEST = 1
 
 

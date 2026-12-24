@@ -562,6 +562,16 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mw_button_obj, mw_button);
 
 // level(cells, w, h, flags): the map and the tiles' flags, read as they are
 // from here on (`cells` None: no map).
+// send(name): a message for the next tick's `receive` handlers.
+static mp_obj_t mw_send(mp_obj_t name) {
+    world_obj_t *o = now();
+    if (moy_world_send(o->w, mp_obj_str_get_str(name)) != 0) {
+        refuse(o->w);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mw_send_obj, mw_send);
+
 static mp_obj_t mw_level(size_t n, const mp_obj_t *a) {
     (void)n;
     world_obj_t *o = now();
@@ -596,10 +606,12 @@ static mp_obj_t mw_run(mp_obj_t handlers, mp_obj_t say) {
         const moy_world_call_t *c = &o->call;
         mp_obj_t fn = fns[c->handler], args[2] = { c->self == 0u ? o->stage : actor(c->self), mp_const_none };
         size_t takes = 1;
-        if (c->event == MOY_WE_TOUCH) {
+        if (c->other != 0u) {
             args[takes++] = actor(c->other);
         } else if (c->event == MOY_WE_PRESS) {
             args[takes++] = MP_OBJ_NEW_SMALL_INT(c->player);
+        } else if (c->side != NULL) {
+            args[takes++] = MP_OBJ_NEW_QSTR(qstr_from_str(c->side));
         }
         if (say != mp_const_none) {
             char line[120];
@@ -720,6 +732,7 @@ static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_begin), MP_ROM_PTR(&mw_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_press), MP_ROM_PTR(&mw_press_obj) },
     { MP_ROM_QSTR(MP_QSTR_button), MP_ROM_PTR(&mw_button_obj) },
+    { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&mw_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_level), MP_ROM_PTR(&mw_level_obj) },
     { MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mw_run_obj) },
     { MP_ROM_QSTR(MP_QSTR_rows), MP_ROM_PTR(&mw_rows_obj) },
