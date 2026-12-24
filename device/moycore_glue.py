@@ -524,6 +524,13 @@ class MoycoreRun:
             err = run_prelude(_moycore.exec)
             if err:
                 raise RuntimeError(err)
+            world = ns.get("_moy_world")
+            if world is not None:
+                # The 2D event world's verbs over the prelude's actor world
+                # (native/moycore/moycore_world.h).
+                err = _moycore.world2d(world)
+                if err:
+                    raise RuntimeError(err)
             # The namespace's OWN prelude, if it brought one (the text console's
             # `print`/`input` binding -- runtime/apps/text_console.py's).
             # A string, so the registration loop above skipped it.

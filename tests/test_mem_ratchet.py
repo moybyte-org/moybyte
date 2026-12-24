@@ -274,11 +274,13 @@ LIFE_CLAIMS = {
     "moy_wasm/moy_wasm_mem.c": (0, 2),   # the runtime platform's blocks: a run
     "moy_wasm/moy_wasm_tlane.c": (0, 1),
     "moy_wasm_web/modmoy_wasm_web.c": (1, 0),
+    "moy_world/moy_world.c": (0, 3),     # a world's two blocks: its cart's run
     "moycore/modmoycore.c": (1, 0),
     "moycore/moycore_files.c": (0, 2),
     "moycore/moycore_lua.c": (0, 1),
     "moycore/moycore_moybyte.c": (1, 0),
     "moycore/moycore_run.c": (0, 3),
+    "moycore/moycore_world.c": (0, 1),
 }
 
 # The C library's allocator in native files, outside the allocator, the

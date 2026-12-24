@@ -129,6 +129,9 @@ moybyte_patch_usj_improv
 #    request. Taken the day something here allocates at a rate, with the
 #    rebuild and the boot check that costs.
 #
+# DECLINED moybyte_patch_actor_value -- the 2D world's actors as values, for a
+#    board that runs carts; this one denies moy_world.
+#
 # DECLINED moybyte_patch_map_load -- a hash map grown at three quarters full
 #    shortens the probe a missing attribute walks, paid for in heap on every
 #    map above twelve slots. It is bought per frame and this board has no

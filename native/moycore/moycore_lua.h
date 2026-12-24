@@ -74,6 +74,8 @@ typedef struct moycore_run {
     uint8_t     menu[2];         // rows of its own chosen on the pause card, one of a
                                  // match's players' each: its next tick's (moycore_lua_menu)
     int32_t     tree[2];         // its pages' digest and the match's ticks it is of, 0 none
+    struct moycore_world *world; // a world cart's 2D event world (moycore_world.h), or NULL
+    uint8_t     stepped;         // this tick's step of it is done, or held by a page (moycore_lua_step)
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
@@ -144,6 +146,20 @@ int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int 
 // Its wakes are served as each of the run's frames starts (moycore_lua_tick,
 // moycore_mb_serve), before its _update.
 int moycore_lua_own(uint32_t pid, char *err, size_t n);
+
+// The run's 2D event world opened (moycore_world.h), after the preludes and
+// before the cart: `cfg` is the actors' and the events' caps, the wall flag,
+// whether the view is from the side, whether bounds are given, and they (x,
+// y, w, h). 0, or -1 with why: a build without native/moy_world has none.
+// The run's ticks step it and its close gives it back.
+#define MOYCORE_WORLD_CFG 9
+int moycore_lua_world2d(const int *cfg, char *err, size_t n);
+// This tick's step of the run's world, once: its pages take it inside their own
+// tick (uitree_game.lua), or hold it (`run` 0), and moycore_lua_tick takes the
+// one nobody did. 0, or -1 with why.
+int moycore_lua_step(int run, char *err, size_t n);
+// The world's digest alone (moy_world_digest), 0 with none.
+uint32_t moycore_lua_world2d_digest(void);
 // The run's global `fn` called with the values of `json` (len bytes, a JSON
 // array), protected: 0, or -1 with `err` (the window's events).
 int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, size_t n);

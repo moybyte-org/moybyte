@@ -1146,7 +1146,9 @@ I.BACK.keep = function()
   check(X:keep(), "the game's frame under a page", "frame")
 end
 I.BACK.over = function() X:over() end
-I.BACK.seats = function() return now():seats() end
+-- (neither reads the state, whose changes are the next page's to see)
+I.BACK.seats = function() made(); return X:seats() end
+I.BACK.step = function(run) made(); X:step(run) end
 I.BACK.tell = function(ticks, front)
   now():tell(ticks, front)
 end

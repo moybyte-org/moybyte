@@ -25,7 +25,7 @@
  *   e:page(btnp, from)          -> uit_run_page over the run's canvas and sheet, a game's page
  *   e:pausing()                 -> whether the page lowered last pauses the game
  *   e:keep() e:over()           uit_run_keep, uit_run_over with the run's canvas
- *   e:skin(...) e:seats() e:tell(ticks, front)     a game's look, a match's presses and digest
+ *   e:skin(...) e:seats() e:tell(ticks, front) e:step(run)     a game's look, a match's presses and digest, its world's step
  *   e:backed()                  -> whether the host took the way back the frame
  *                               drawn last offered (uit_run_backed), once
  *   e:keys_taken()              the front's canvas took this tick's keys: the
@@ -959,6 +959,18 @@ static int l_uit_seats(lua_State *L)
     return 3;
 }
 
+// step(run): the run's world steps now, in the page layer's tick, or with
+// `run` false not at all this tick (moycore_lua_step)
+static int l_uit_step(lua_State *L)
+{
+    char err[256];
+    if (moycore_lua_step(lua_toboolean(L, 2), err, sizeof err) != 0) {
+        lua_pushstring(L, err);
+        return lua_error(L);
+    }
+    return 0;
+}
+
 // tell(ticks, front): the digest of the pages after the match's `ticks`, the
 // front's own part (its page stack and timers, a text) mixed in first
 static int l_uit_tell(lua_State *L)
@@ -1255,7 +1267,7 @@ static void moycore_uitree_open(lua_State *L)
         {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
 #ifndef MOYCORE_UITREE_STORE
         {"frame", l_uit_frame}, {"page", l_uit_page}, {"pausing", l_uit_pausing}, {"keep", l_uit_keep},
-        {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell},
+        {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell}, {"step", l_uit_step},
 #endif
         {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},

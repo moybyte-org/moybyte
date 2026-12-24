@@ -53,6 +53,7 @@ target_sources(usermod_moycore INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moycore_wasm.c
     ${CMAKE_CURRENT_LIST_DIR}/moycore_run.c
     ${CMAKE_CURRENT_LIST_DIR}/moycore_lua.c
+    ${CMAKE_CURRENT_LIST_DIR}/moycore_world.c
     ${CMAKE_CURRENT_LIST_DIR}/moycore_files.c
     ${CMAKE_CURRENT_LIST_DIR}/moycore_svc.c
     ${CMAKE_CURRENT_LIST_DIR}/moycore_sandbox.c

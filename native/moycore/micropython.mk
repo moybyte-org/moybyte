@@ -28,6 +28,7 @@ SRC_USERMOD += $(MOYCORE_MOD_DIR)/moycore_pmu.c
 SRC_USERMOD += $(MOYCORE_MOD_DIR)/moycore_wasm.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_run.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_lua.c
+SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_world.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_files.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_svc.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_sandbox.c

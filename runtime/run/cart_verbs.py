@@ -82,3 +82,17 @@ IMAGE_DRAWS = ("spr", "sspr")
 # (blocks._RESERVED_NAMES), and it joins CART_VERBS at the API level that
 # binds it (tools/api_level.py's reserved table).
 RESERVED_VERBS = ()
+
+# A cart that requires the extension `moybyte.world` (docs/moy_cart_api.md,
+# "The event world") gets these beside the verbs above, on the Python and the
+# Lua tier alike: three bare names and one table. No other cart sees them.
+# `touching`, `move_actor`, `remove_actor`, `load_scene` and `draw_scene` are
+# then the world's, and WORLD_DROPS, whose work the world has its own way of
+# doing, are no names at all. `send` is kept for the event `receive`, which no
+# build has yet (docs/future/world2d_2026-12.md section A5).
+WORLD_VERBS = ("on", "spawn", "stage", "world")
+WORLD_RESERVED = ("send",)
+WORLD_TABLE = ("kind", "each", "count", "nearest", "within", "cast", "on_floor",
+               "turn", "forward", "face", "later", "again", "pause", "step",
+               "reset", "log", "boxes")
+WORLD_DROPS = ("actors", "move_actor_to", "add_actor")

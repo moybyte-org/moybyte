@@ -477,13 +477,15 @@ def _plain(v, depth, kinds=()):
     return None
 
 
-def world_text(ns, api=()):
+def world_text(ns, api=(), world=None):
     """A Python cart's world as text, for the desync check's world digest:
     every global that is data (names with a leading underscore are the
     console's), three containers deep, an object of a class the cart wrote
     counting as the container of its fields. `api` names what the console
     put in the namespace before the cart ran: its classes are not the cart's,
-    and nor are its objects and functions."""
+    and nor are its objects and functions. `world` is the run's 2D world
+    (world2d.WorldRun) or None: its `stage`'s fields are the cart's data, its
+    actors its own digest."""
     kinds = tuple(v for k, v in ns.items() if isinstance(v, type) and k not in api)
     out = []
     for k in sorted(ns):
@@ -492,6 +494,9 @@ def world_text(ns, api=()):
         t = _plain(ns[k], 3, kinds)
         if t is not None:
             out.append(k + "=" + t)
+    if world is not None:
+        out.append("stage=" + _plain(world.stage.__dict__, 3, kinds))
+        out.append(world.text())
     return "\n".join(out)
 
 

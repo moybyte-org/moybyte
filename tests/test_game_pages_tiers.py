@@ -213,6 +213,26 @@ def test_a_running_page_a_timer_and_a_page_b_does_not_close_go_alike_in_both(tmp
     assert gt.eng._shut, "the game's ui.pop() closed every page"
 
 
+def test_a_timer_that_only_writes_repaints_a_running_page_in_both(tmp_path):
+    py = PY.replace("    ui.push(over)\n", "").replace("        s.score += 1", "        pass")
+    lua = LUA.replace('; ui.push("over")', "").replace("then s.score = s.score + 1 end", "then end")
+    py, lua = py.replace("SCORE {score}", "LATE {times}"), lua.replace("SCORE {score}", "LATE {times}")
+    assert py.count("LATE {times}") == lua.count("LATE {times}") == 2, "the premise"
+    runs = [_open(tmp_path / r, _score(tmp_path / ("c" + r), r, src=src), "Score")
+            for r, src in (("python", py), ("lua", lua))]
+    seen = []
+    for frames in (4, 20):
+        for _ws, drv in runs:
+            pages._frames(drv, frames)
+        for ws, _drv in runs:
+            assert ws.cart_error is None, ws.cart_error
+        quiesce(runs[0][0]), quiesce(runs[1][0])
+        a, b = [bytes(ws.run.canvas._buf[:2 * 320 * 20]) for ws, _drv in runs]
+        assert a == b
+        seen.append(a)
+    assert seen[0] != seen[1], "the timer's write is on the page"
+
+
 @pytest.mark.parametrize("runtime", ["python", "lua"])
 def test_an_app_has_no_skin_and_no_item_grid(tmp_path, runtime):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
@@ -222,3 +242,119 @@ def test_an_app_has_no_skin_and_no_item_grid(tmp_path, runtime):
     open_cart(ws, "Score")
     pages._frames(make_drv(ws), 2)
     assert "N09" in str(ws.cart_error)
+
+
+WORLD_PY = '''
+SEEN = ""
+s = ui.state(opens=0)
+ui.skin(ground=7, ink=1)
+
+def bag():
+    with ui.page(""):
+        ui.label("BAG {opens}")
+
+def said():
+    global SEEN
+    SEEN = "%d %d %d" % (stage.beats, stage.b, s.opens)
+
+def _init():
+    stage.beats = stage.b = 0
+    world.again(stage, 0.1, "beat")
+
+@on(stage, "timer", "beat")
+def beat(self):
+    stage.beats += 1
+    said()
+
+@on(stage, "press", "a")
+def opens(self, player):
+    s.opens += 1
+    ui.push(bag)
+    said()
+
+@on(stage, "press", "b")
+def b(self, player):
+    stage.b += 1
+    said()
+
+def _draw():
+    cls(stage.beats % 16)
+'''
+
+WORLD_LUA = '''
+SEEN = ""
+s = ui.state { opens = 0 }
+ui.skin { ground = 7, ink = 1 }
+
+ui.page("bag", function()
+  ui.label("BAG {opens}")
+end)
+
+local function said() SEEN = stage.beats .. " " .. stage.b .. " " .. s.opens end
+
+function _init()
+  stage.beats, stage.b = 0, 0
+  world.again(stage, 0.1, "beat")
+end
+
+on(stage, "timer", "beat", function(self)
+  stage.beats = stage.beats + 1
+  said()
+end)
+
+on(stage, "press", "a", function(self, player)
+  s.opens = s.opens + 1
+  ui.push("bag")
+  said()
+end)
+
+on(stage, "press", "b", function(self, player)
+  stage.b = stage.b + 1
+  said()
+end)
+
+function _draw() cls(stage.beats % 16) end
+'''
+
+
+@pytest.mark.parametrize("tier", ["python", "lua"])
+def test_a_world_s_handler_opens_a_page_which_holds_the_world(tmp_path, tier):
+    """The page takes a button first (docs/moy_cart_api.md, The event world):
+    a `press` handler opens it, the press that opened it is not the page's
+    first, the world's timers and handlers stand still under it, and the B
+    that closes it is no `press` of the world's; the next one is."""
+    import moycore
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    lua = {"runtime": "lua", "main": "main.lua"} if tier == "lua" else {}
+    host_app.moy_carts.create("Held", carts, src=WORLD_LUA if lua else WORLD_PY, type="game", format="moy-1",
+                              fps=30, extensions=["moybyte.world", "moybyte.uitree"], **lua)
+    ws = host_app.build_workstation(carts)
+    no_unlock_banner(ws)
+    open_cart(ws, "Held")
+    drv = make_drv(ws)
+
+    def seen():
+        assert ws.cart_error is None, ws.cart_error
+        v = moycore.get_global("SEEN") if lua else ws.run.player.ns["SEEN"]
+        return [int(x) for x in v.split()]
+
+    def top():                                  # clear of the host's pointer, which fades by the clock
+        quiesce(ws)
+        return bytes(ws.run.canvas._buf[:2 * 320 * 60])
+
+    pages._frames(drv, 30)
+    assert seen()[0] >= 5 and seen()[1:] == [0, 0]
+    pages._press(drv, "a")
+    beats, b, opens = seen()
+    assert (b, opens) == (0, 1)
+    page = top()
+    pages._frames(drv, 30)
+    assert seen() == [beats, 0, 1] and top() == page, "the world stands still under the page"
+    pages._press(drv, "b")
+    assert seen()[1:] == [0, 1], "the B that closes the page is the page's alone"
+    assert top() != page
+    pages._frames(drv, 10)
+    assert seen()[0] > beats
+    pages._press(drv, "b")
+    assert seen()[1:] == [1, 1]

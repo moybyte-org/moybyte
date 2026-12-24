@@ -492,7 +492,9 @@ LIBMOY_VERBS = frozenset((
 # The placement verbs (#214) are the prelude's Lua over the run's C
 # (moycore_scene.h): scene()/load_scene()/actors() answer a LIST of row
 # tables, and draw_scene draws them. A trampoline registered over any of them
-# would replace the prelude's.
+# would replace the prelude's. In a cart that requires `moybyte.world` the
+# event world's C verbs replace some of them after the prelude
+# (moycore_world.h).
 #
 # libmoy installs make_layer/draw_layer as CORE since moy-spec b9dbba1
 # (2026-08-19): they stopped being SPEC.md 10 extensions because a verb that

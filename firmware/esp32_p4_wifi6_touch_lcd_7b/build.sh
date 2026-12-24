@@ -181,6 +181,8 @@ moybyte_patch_import_cache
 # A hash map grows at three quarters full: every console board takes it, and
 # tools/patch_map_load.py carries the measurement.
 moybyte_patch_map_load
+# A world's actor is a value (tools/patch_actor_value.py): every console takes it.
+moybyte_patch_actor_value
 # The VM's thread state in a `__thread` variable, not a FreeRTOS TLS slot
 # whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
 # P4 profile behind it.

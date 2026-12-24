@@ -214,6 +214,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2); `"heap": [KB, KB]` is what its native build takes beside its file once it runs, in all and its largest block (a third number: the most of the opened file it holds; a fourth, where it plays with less of it, the least, its run then told how much there is room for as `cfg("opened_kib")`), and a console with less free refuses the start with both amounts | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
+| `world` | the 2D event world's settings, an object: a game that requires the extension `moybyte.world` | `docs/moy_cart_api.md`, The event world |
 | `config`, `edit` | the "Make it mine" values `cfg(key)` reads and the Editor's rows that change them | `runtime/carts/moy_carts.py`, `NEW_TEMPLATE` |
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
@@ -223,13 +224,6 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `api` | the console API level the cart needs (an integer); none is the lowest | "The API level", below |
 | `read_only` | `true`: a shipped cart the Editor opens read-only, from every door (the home's Look inside, See why, a project file's return): an edit is taken back and offers Make my own, the user's own copy, which carries no flag (owner, 2026-12-20, #452). The shell's apps carry it, the games do not | `Workstation.looks_inside` |
 | `system`, `order`, `targets`, `app`, `fixture`, `seed` | the seed carts' (`system_carts/`): a system cart, its place, the targets it ships to, a shipped app's declaration, `true` for a test fixture, which only the host seeds: no console image or browser bundle carries it and no release publishes it as an official cart; and `seed: false` for an official cart no store is seeded with: the release publishes it, Get Carts installs it, and no image, browser bundle or host store carries it | §13 |
-
-One name is reserved in the object and is no field yet: `world`, the 2D
-event world's settings (`docs/future/world2d_2026-12.md`,
-`moy_store_base.RESERVED_FIELDS`). A world cart requires the extension
-`moybyte.world` (`RESERVED_EXTENSIONS`, reserved in SPEC.md §10), which no
-build supports yet, so a cart that lists it is refused at start. No console
-reads either name, and nothing else may take them.
 
 ### The API level
 
@@ -245,14 +239,17 @@ compiled and WASI imports, the ELF table), a manifest field
 prose is left out), or the game verbs Moybyte adds to moy-spec's (the cart
 verbs' names, a layer's methods, the verbs that also draw an Image and each
 `moybyte.*` extension a compiled cart imports, `tools/api_level.py`'s
-`game_table`), or the names reserved for a later level (a manifest field, a
-cart verb: its `reserved_table`). `tools/api_level.py` pins a
+`game_table`), or the names reserved for a later level (its
+`reserved_table`), or the 2D event world's (its `world_table`: a world
+cart's names, a kind's props, an actor's fields and the events). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
 The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
-change bumps the level, and the API is add-only. Level 1 is the API as it was
+change bumps the level, and the API is add-only, but for the event world,
+a preview: what a world cart sees may change between levels until it is
+marked stable (`docs/future/world2d_2026-12.md` §F). Level 1 is the API as it was
 before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
@@ -265,9 +262,8 @@ length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 additions the Blocks editor first used: a table's `look="peek"`, a
 button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
 `selected=`; level 9 the manifest's `read_only`; level 10 the reserved
-names, each of which joins its table at the level that binds it: the
-manifest field `world` and the extension `moybyte.world`
-(`moy_store_base.RESERVED_FIELDS` and `RESERVED_EXTENSIONS`); level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
+names (`cart_verbs.RESERVED_VERBS`), each of which joins its table at the
+level that binds it: level 21 binds them all; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 `modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
 SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
 slider's `look="seek"`; level 15 the OS row `moy_code_publish` (a P4 module's
@@ -282,7 +278,9 @@ what a match's two consoles compare: a module's `match`, its number
 (`runtime/system/cart_modules.py`), and the row `moybyte.match_digest`
 (`docs/moy_cart_api.md`, A match's world, compared); level 20 a module's
 `heap`, the memory its native build takes; level 21 the cart verb
-`menuitem` (moy-spec's SPEC.md §9, its format level 5); level 22 a game's
+`menuitem` (moy-spec's SPEC.md §9, its format level 5) and the event world:
+the extension `moybyte.world`, the manifest's `world` and a world cart's
+names (`docs/moy_cart_api.md`, The event world); level 22 a game's
 UI tree pages (A game's pages, below). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
@@ -1200,7 +1198,10 @@ def _update(dt):
   handler they are an app's, and a pop on the first page closes it.
 - **A page pauses the game** (`world="pause"`, the default): no `_update`, no
   `_draw`, the game's last frame kept under it, and the page takes the keys, the
-  gamepad and the pointer. B closes it, unless `back=False`.
+  gamepad and the pointer first: what it takes is no `btnp` and no `press` of
+  the game's. An event world (`moybyte.world`) stands still with the game, its
+  timers too, and a handler of it may open the page. B closes it, unless
+  `back=False`.
 - **`world="run"`** leaves the game running. The page paints into its
   `rect=(x, y, w, h)` where a state it shows moves, over the skin's `ground`,
   is drawn over every frame of the game and takes no input. It does not

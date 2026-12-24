@@ -35,6 +35,9 @@ _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM 
 #include "moycore_uitree.h"
 #endif
 #include "moycore_scene.h"
+#if MOYCORE_WORLD
+#include "moycore_world.h"
+#endif
 #include "moy_codec.h"
 #include "moy_img.h"
 #include "moy_buf.h"
@@ -1685,6 +1688,46 @@ int moycore_lua_own(uint32_t pid, char *err, size_t n)
     return 0;
 }
 
+int moycore_lua_world2d(const int *cfg, char *err, size_t n)
+{
+#if MOYCORE_WORLD
+    const moy_canvas *cv = RUN.c.con.canvas;
+    if (RUN.L == NULL || cv == NULL || RUN.world != NULL) {
+        put_err(err, n, "moycore: no VM for a world");
+        return -1;
+    }
+    moy_world_cfg_t c = { .actors = cfg[0], .events = cfg[1], .solid = cfg[2], .side = cfg[3] != 0,
+                          .bounded = cfg[4] != 0, .w = cv->w, .h = cv->h };
+    memcpy(c.bounds, cfg + 5, sizeof(c.bounds));
+    RUN.world = moycore_world_open(RUN.L, &c, err, n);
+    return RUN.world != NULL ? 0 : -1;
+#else
+    (void)cfg;
+    put_err(err, n, "this build has no event world");
+    return -1;
+#endif
+}
+
+int moycore_lua_step(int run, char *err, size_t n)
+{
+    int due = !RUN.stepped;
+    RUN.stepped = 1;
+#if MOYCORE_WORLD
+    if (run && due && RUN.world != NULL) return moycore_world_step(RUN.world, err, n);
+#else
+    (void)run; (void)due; (void)err; (void)n;
+#endif
+    return 0;
+}
+
+uint32_t moycore_lua_world2d_digest(void)
+{
+#if MOYCORE_WORLD
+    if (moycore_RUN.world != NULL) return moycore_world_digest(moycore_RUN.world);
+#endif
+    return 0u;
+}
+
 int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, size_t n)
 {
     if (RUN.L == NULL) return 0;
@@ -2013,6 +2056,7 @@ uint32_t moycore_lua_digest(void)
         lua_pop(L, 1);
     }
     lua_settop(L, top);
+    sum += moycore_lua_world2d_digest();      // its actors: a world cart's `stage` is a global
     return sum ? sum : 1u;
 }
 
@@ -2068,7 +2112,11 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     }
     HOOK(frame_begin, pm);
     uint32_t t0 = moycore_run_now_us();
-    if (moy_lua_update(RUN.L, dt, err, n) != 0) {
+#if MOYCORE_WORLD
+    if (RUN.world != NULL) moycore_world_begin(RUN.world, dt);
+#endif
+    RUN.stepped = 0;
+    if (moy_lua_update(RUN.L, dt, err, n) != 0 || moycore_lua_step(1, err, n) != 0) {
         return -1;
     }
     uint32_t t1 = moycore_run_now_us();
@@ -2137,6 +2185,10 @@ void moycore_lua_close(void)
         lua_close(RUN.L);
     }
     RUN.L = NULL;
+#if MOYCORE_WORLD
+    moycore_world_close(RUN.world);
+    RUN.world = NULL;
+#endif
     code_let_go();
     moycore_files_bind(&RUN.c.con, &RUN.files, NULL, NULL, 0);
     media_release();                 // after the VM: its canvases point at the layers

@@ -1,0 +1,1 @@
+[{"tag":"hero","x":80,"y":20,"flags":{"hp":9,"name":"row","mood":1}},{"tag":"crate","x":120,"y":50},{"tag":"bush","tile":3,"x":100,"y":40,"flip":1},{"tag":"coin","x":60,"y":30,"flags":{"hidden":true}}]

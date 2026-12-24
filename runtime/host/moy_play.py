@@ -683,9 +683,11 @@ def frame(run, ticks, dt, render, x, y, touch, face=0, room=None, rows=None, n=0
     kernel's while it runs, as it is on a board, and what its pages told
     given to it."""
     m, _ADVANCED[0] = _ADVANCED[0], None
-    if m is None:
-        return _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n)
     d, _ = _play()
+    d.moy_match_kernel.restype = ctypes.c_void_p
+    if m is None or d.moy_match_kernel():       # none, or a test's own is the kernel's
+        return _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n)
+    d.moy_match_kernel_use.argtypes = [ctypes.c_void_p]
     d.moy_match_kernel_use(m._p)
     try:
         return _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n)

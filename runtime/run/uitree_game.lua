@@ -6,8 +6,8 @@
 -- ui.push(NAME) from the game's code opens a page over the game; ui.pop()
 -- there closes every page, and in a page's handler the one on top. A page
 -- with world = "pause" (the default) holds the game: no _update, no _draw,
--- its last frame kept under the page, which takes the buttons; B closes it
--- unless back = false. One with world = "run" leaves the game running, is
+-- its world (moybyte.world) not stepped, its last frame kept under the page,
+-- which takes the buttons; B closes it unless back = false. One with world = "run" leaves the game running, is
 -- drawn over its frame in rect = { x, y, w, h } and takes no input.
 --
 -- A page is laid out and painted in the tick, into a layer of its own that
@@ -55,6 +55,12 @@ local function look(btnp, from)
   end
 end
 
+-- the game's tick: its _update, then its world's step, whose handlers may open a page
+local function play(dt)
+  if own._update then own._update(dt) end
+  BACK.step(true)
+end
+
 local drive = {}
 
 function drive._init()
@@ -69,13 +75,14 @@ function drive._update(dt)
   local match, one, two = BACK.seats()
   local from = match > 0 and 1 or 0
   if framed and pausing() then
+    BACK.step(false)                    -- the game's world stands still with it
     if not kept then kept = true; BACK.keep() end
     for seat = 1, match > 0 and two ~= 0 and 2 or 1 do
       if not pausing() then break end   -- the first player closed it
       look(seat == 1 and one or two, from)
     end
   else
-    run("_update", dt)
+    I.as_handler("tick", play, dt)
     if top() and not pausing() then BACK.page(top(), 0, from) end
   end
   -- the tick of each checkpoint's 32 it is told for (moy_match.h's MOY_MATCH_TOLD_LAG)

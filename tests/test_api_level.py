@@ -117,7 +117,8 @@ def test_the_api_is_frozen_at_level_22_with_the_image_verbs():
     row moy_present_size; level 18 a game's own rows on the pause card (the
     OS row moybyte.menuitem); level 19 a module's "match" and
     the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
-    menuitem (format level 5); level 22 a game's UI tree pages."""
+    menuitem (format level 5) and the 2D event world, a preview; level 22 a
+    game's UI tree pages."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (22, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
@@ -190,7 +191,7 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved", "world"]
     from runtime import cart_modules
     assert api_level.manifest_table() == sorted(
         list(moy_store_base.VENDOR_FIELDS) + ["modules." + f for f in cart_modules.FIELDS])
@@ -200,16 +201,30 @@ def test_the_tables_are_the_ones_the_level_names():
 
 
 def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
-    """The world's extension and manifest field are kept for the level that
-    binds them (docs/future/world2d_2026-12.md, #414's marks, SPEC.md 10):
-    neither is supported or a field now, and dropping or adding a reservation moves the fingerprint."""
+    """A world cart's `send` is kept for the level that binds it
+    (docs/future/world2d_2026-12.md, #414's marks): it is no verb now, and
+    dropping or adding a reservation moves the fingerprint."""
+    from runtime.cart_verbs import WORLD_VERBS
     table = api_level.reserved_table()
-    assert table == {"manifest": ["world"], "extensions": ["moybyte.world"], "verbs": []}
-    assert not set(table["manifest"]) & set(moy_store_base.VENDOR_FIELDS)
-    from runtime.player import SUPPORTED_EXTENSIONS
-    assert not set(table["extensions"]) & set(SUPPORTED_EXTENSIONS)
-    fewer = dict(table, extensions=[])
+    assert table == {"verbs": [], "world": ["send"]}
+    assert not set(table["world"]) & set(WORLD_VERBS)
+    fewer = dict(table, world=[])
     assert api_level.fingerprint(_tables_with("reserved", fewer)) != api_level.fingerprint()
+
+
+def test_the_world_is_a_preview_table_of_its_own():
+    """A world cart's names are in no table a plain cart sees, and one more
+    moves the fingerprint."""
+    from runtime.cart_verbs import CART_VERBS, WORLD_DROPS
+    from runtime.player import SUPPORTED_EXTENSIONS
+    w = api_level.world_table()
+    assert w["mark"] == "preview" and w["extension"] in SUPPORTED_EXTENSIONS
+    assert "world" in moy_store_base.VENDOR_FIELDS
+    assert not (set(w["verbs"]) - {"world"}) & set(CART_VERBS) and set(WORLD_DROPS) < set(CART_VERBS)
+    assert {"x", "vx", "live"} < set(w["fields"]) and {"body", "leave"} < set(w["props"])
+    assert w["events"] == ["leave", "press", "start", "timer", "touch"]
+    assert api_level.fingerprint(_tables_with("world", dict(w, table=w["table"] + ["send"]))) \
+        != api_level.fingerprint()
 
 
 # -- the gate ----------------------------------------------------------------------
