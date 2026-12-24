@@ -170,12 +170,12 @@ def sources(core, chip):
                 "libs/lodepng/*.c", "libs/miniz/*.c"):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
-    files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
     # rg_display.c, rg_input.c, rg_system.c and rg_utils.c come in through
     # the port's moy_rg_display.c, moy_rg_input.c, moy_rg_system.c and
     # moy_rg_utils.c.
-    for f in ("rg_display.c", "rg_input.c", "rg_system.c", "rg_utils.c"):
-        files.remove(os.path.join(RG, f))
+    out = {os.path.join(RG, f) for f in ("drivers/audio/sdl2.c", "rg_display.c", "rg_input.c",
+                                         "rg_system.c", "rg_utils.c")}
+    files = [f for f in files if f not in out]
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     return files + [os.path.join(PORT, f) for f in port_files(core, chip)]
