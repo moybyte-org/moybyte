@@ -248,7 +248,7 @@ def test_guard_cheat_sheets_match_palette_buttons_and_blocks_sources():
 # best score in pmem."): the code in that cart that makes the claim true.
 _RECIPE_CART_CHECKS = {
     "walls": (r"world\.solid\(",),                                    # stops at a tile with flag 0
-    "jump": (r"vy \+= ", r"fall\("),                                # off a ledge, gravity pulls
+    "jump": (r"\.gravity = ", r"fall\("),                        # off a ledge, gravity pulls
     "aabb": (r"abs\(e\.x - x\) < TANK", r"abs\(e\.y - y\) < TANK"),    # a tank in the door
     "damage": (r"hunter\.safe = SAFE_TIME", r"hunter\.safe > 0"),   # a blink after every hit
     "particles": (r'spawn\("spark"',),                              # sparks on every catch

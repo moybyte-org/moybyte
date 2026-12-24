@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 4,
+  "version": 5,
   "title": "Catch the Stars",
   "id": "moybyte.catch_the_stars",
   "fps": 60,
@@ -58,6 +58,7 @@
           ]
         }
       ]
-    }
+    },
+    "world": {"view": "side"}
   }
 }

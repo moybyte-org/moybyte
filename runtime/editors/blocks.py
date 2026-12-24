@@ -1003,13 +1003,6 @@ _HELPER_TOUCH_Y = (
     "    t = touch()\n"
     "    return t[1] if t else -100\n"
 )
-# "top of solid at x y": the top edge of what is solid there, 9999 for nothing.
-_HELPER_TOP = (
-    "def _top(x, y):\n"
-    "    # the top of what is solid at x, y\n"
-    "    t = world.top(x, y)\n"
-    "    return 9999 if t is None else t\n"
-)
 # What a kind's actors keep between frames, by the helper that keeps it: the
 # fields the program's kinds declare (`_kinds`), each a name a kid's never has.
 # `mem` is a dict of its own for each actor, made as it is first needed: its
@@ -1026,11 +1019,8 @@ _KEEPS = {
     "_mem": (("mem", "None"),),
     "_bump": (("bumps", "None"),),
     "_gbump": (("ground", "False"),),
-    "_home": (("home", "None"), ("way", "None"), ("part", "0")),
-    "_move": (("way", "None"), ("part", "0")),
-    "_push": (("stood", "False"), ("push", "0")),
-    "_stand": (("stood", "False"), ("on", "None"), ("on_x", "0"), ("on_y", "0")),
-    "_ride": (("push", "0"), ("on", "None"), ("on_x", "0"), ("on_y", "0")),
+    "_home": (("home", "None"), ("way", "None")),
+    "_move": (("way", "None"),),
 }
 # "bumps TAG?": true on the frame the actor STARTS touching one of TAG, so a
 # rule on it fires once a touch. Each actor keeps its last answer for each tag
@@ -1060,54 +1050,12 @@ _HELPER_OVER = (
     "            return True\n"
     "    return False\n"
 )
-# A body riding a solid thing (§2.1): "stand" keeps the solid thing under the
-# actor's feet and where it stood; "ride step" is how far it has moved since
-# (along x, not into Ground or another solid thing), and along x also the push
-# a solid thing gave the actor (`_move`). Only one that has `stood` is pushed.
-_HELPER_STAND = (
-    "def _stand(a):\n"
-    "    # keep the solid thing a stands on\n"
-    "    y = a.y + 8\n"
-    "    o = world.solid(a.x + 1, y, a)\n"
-    "    if o is None or o == 'wall':\n"
-    "        o = world.solid(a.x + 6, y, a)\n"
-    "        if o == 'wall':\n"
-    "            o = None\n"
-    "    a.stood = True\n"
-    "    a.on = o\n"
-    "    if o is not None:\n"
-    "        a.on_x = o.x\n"
-    "        a.on_y = o.y\n"
-)
-_HELPER_RIDE = (
-    "def _ride(a, axis):\n"
-    "    # how far what a stands on moved\n"
-    "    o = a.on\n"
-    "    if o is not None and not o.live:\n"
-    "        o = None\n"
-    "    if axis == 'y':\n"
-    "        if o is None:\n"
-    "            return 0\n"
-    "        return o.y - a.on_y\n"
-    "    d = a.push\n"
-    "    a.push = 0\n"
-    "    if o is None or o.x == a.on_x:\n"
-    "        return d\n"
-    "    c = o.x - a.on_x\n"
-    "    e = a.x + d + c + (6 if c > 0 else 1)\n"
-    "    y = a.y\n"
-    "    if not (world.solid(e, y + 1, o)\n"
-    "            or world.solid(e, y + 7, o)):\n"
-    "        d = d + c\n"
-    "    return d\n"
-)
 # "move WAY speed N" (§5): the thing goes its own way (its tile's until it
 # first turns), N half-pixels a frame, and turns round instead of going into
 # Ground, a solid thing of another kind or past its level's edges (the
 # screen-sized region of the world it stands in): things of one kind move
-# together. A solid one pushes a body it walks into (`_push`), and turns
-# round where the push would put the body into Ground, a solid thing or past
-# its level's edges; one going down turns round at a body under it.
+# together. The world moves it, so a solid one carries what stands on it and
+# pushes what it walks into, and turns round where that can go no further.
 _HELPER_MOVE = (
     "_WAYS = {'right': (1, 0), 'left': (-1, 0),\n"
     "         'up': (0, -1), 'down': (0, 1)}\n"
@@ -1119,76 +1067,26 @@ _HELPER_MOVE = (
     "    # frame, and turns at what stops it\n"
     "    if not a.live or way not in _WAYS:\n"
     "        return\n"
-    "    w = a.way\n"
-    "    if w is None:\n"
-    "        w = a.way = way\n"
-    "    m = a.part + n / 2\n"
-    "    s = int(m)\n"
-    "    a.part = m - s\n"
-    "    if s <= 0:\n"
-    "        return\n"
-    "    v = _WAYS[w]\n"
-    "    dx = v[0] * s\n"
-    "    dy = v[1] * s\n"
-    "    x = a.x + dx\n"
-    "    y = a.y + dy\n"
-    "    lx = (a.x + 4) // W * W\n"
-    "    ly = (a.y + 4) // H * H\n"
-    "    turn = (x < lx or x > lx + W - 8\n"
-    "            or y < ly or y > ly + H - 8)\n"
+    "    w = a.way or way\n"
+    "    dx, dy = _WAYS[w]\n"
+    "    x = a.x\n"
+    "    y = a.y\n"
+    "    nx = x + dx * n / 2\n"
+    "    ny = y + dy * n / 2\n"
+    "    lx = (x + 4) // W * W\n"
+    "    ly = (y + 4) // H * H\n"
+    "    # the corners it leads with\n"
+    "    ex = nx + 4 + dx * 3.9\n"
+    "    ey = ny + 4 + dy * 3.9\n"
     "    t = a.tag\n"
-    "    if not turn and dx:\n"
-    "        e = x + 7 if dx > 0 else x\n"
-    "        turn = (world.solid(e, y + 1, t)\n"
-    "                or world.solid(e, y + 6, t))\n"
-    "    elif not turn:\n"
-    "        e = y + 7 if dy > 0 else y\n"
-    "        turn = (world.solid(x + 1, e, t)\n"
-    "                or world.solid(x + 6, e, t))\n"
-    "    if not turn and a.solid:\n"
-    "        turn = _push(a, x, y, dx, dy)\n"
-    "    if turn:\n"
-    "        a.way = _BACK[w]\n"
-    "        return\n"
-    "    a.x = x\n"
-    "    a.y = y\n"
-)
-_HELPER_PUSH = (
-    "def _push(a, x, y, dx, dy):\n"
-    "    # solid a going to x, y pushes the\n"
-    "    # bodies it walks into: True where\n"
-    "    # one can't go, or a lands on one\n"
-    "    turn = False\n"
-    "    t = a.tag\n"
-    "    lx = (a.x + 4) // W * W\n"
-    "    for o in world.each('_things'):\n"
-    "        if o == a or not o.stood:\n"
-    "            continue\n"
-    "        if not (x < o.x + 7 and o.x + 1 < x + 8\n"
-    "                and y < o.y + 8 and o.y < y + 8):\n"
-    "            continue\n"
-    "        if dy > 0:\n"
-    "            turn = True\n"
-    "            continue\n"
-    "        if not dx:\n"
-    "            continue\n"
-    "        if dx > 0:\n"
-    "            p = x + 7 - o.x\n"
-    "            k = 6\n"
-    "        else:\n"
-    "            p = x - 7 - o.x\n"
-    "            k = 1\n"
-    "        q = o.x + p\n"
-    "        e = q + k\n"
-    "        oy = o.y\n"
-    "        if (q < lx or q > lx + W - 8\n"
-    "                or world.solid(e, oy + 1, t)\n"
-    "                or world.solid(e, oy + 7, t)):\n"
-    "            turn = True\n"
-    "            continue\n"
-    "        o.x = q\n"
-    "        o.push = o.push + p\n"
-    "    return turn\n"
+    "    if not (nx < lx or nx > lx + W - 8\n"
+    "            or ny < ly or ny > ly + H - 8\n"
+    "            or world.solid(ex - dy * 3, ey - dx * 3, t)\n"
+    "            or world.solid(ex + dy * 3, ey + dx * 3, t)):\n"
+    "        move_actor(a, nx - x, ny - y)\n"
+    "    if a.x == x and a.y == y:\n"
+    "        w = _BACK[w]\n"
+    "    a.way = w\n"
 )
 # Editor Junior's timelines (_emit_timeline): a strip's place, [running,
 # part, when its wait ends in time()'s milliseconds], in its actor's `_mem`
@@ -1305,7 +1203,6 @@ _HELPER_HOME = (
     "        a.x = a.home[0]\n"
     "        a.y = a.home[1]\n"
     "    a.way = None\n"
-    "    a.part = 0\n"
 )
 # List helpers (#48). 1-based indexing (kid-friendly, Scratch-style) and bounds-safe
 # so a bad index never crashes the cart: get returns 0, remove/set ignore it.
@@ -1357,6 +1254,23 @@ _HELPER_SCENE = (
     "    except ValueError:\n"
     "        pass\n"
 )
+# "pull me down N" and "jump N pixels high": 5 is the pull a platform game is
+# played at. A thing rises on six tenths of its pull, so a jump hangs a little
+# and lands firmly, and falls at 180 pixels a second at most. A jump is that
+# high at a pull of 5, higher at a lower one.
+_HELPER_PULL = (
+    "def _pull(a, n):\n"
+    "    # the pull on a, 5 the usual one\n"
+    "    up = a.vy < 0\n"
+    "    a.gravity = n * (108 if up else 180)\n"
+    "    if a.vy > 180:\n"
+    "        a.vy = 180\n"
+)
+_HELPER_JUMP = (
+    "def _jump(a, n):\n"
+    "    # up n pixels where the pull is 5\n"
+    "    a.vy = -((1080 * max(n, 0)) ** 0.5)\n"
+)
 # "touching edge?" -- the current actor's 8px box past any edge of the cart's
 # canvas (`W` x `H`, its manifest's size; Scratch sensing).
 _HELPER_ATEDGE = (
@@ -1405,15 +1319,11 @@ _HELPERS = (
     (("_touched",), _HELPER_TOUCHED, ()),
     (("_touch_x",), _HELPER_TOUCH_X, ()),
     (("_touch_y",), _HELPER_TOUCH_Y, ()),
-    (("_move",), _HELPER_MOVE, ("_push",)),
-    (("_push",), _HELPER_PUSH, ()),
-    (("_stand",), _HELPER_STAND, ()),
-    (("_ride",), _HELPER_RIDE, ()),
+    (("_move",), _HELPER_MOVE, ()),
     (("_bump",), _HELPER_BUMP, ()),
     (("_over",), _HELPER_OVER, ()),
     (("_gbump",), _HELPER_GBUMP, ()),
     (("_home",), _HELPER_HOME, ()),
-    (("_top",), _HELPER_TOP, ()),
     (("_by",), _HELPER_BY, ()),
     (("_goto",), _HELPER_GOTO, ()),
     (("_scene",), _HELPER_SCENE, ()),
@@ -1425,6 +1335,8 @@ _HELPERS = (
     (("_lremove",), _HELPER_LREMOVE, ()),
     (("_lset",), _HELPER_LSET, ()),
     (("_letter",), _HELPER_LETTER, ()),
+    (("_pull",), _HELPER_PULL, ()),
+    (("_jump",), _HELPER_JUMP, ()),
     (("_atedge",), _HELPER_ATEDGE, ()),
     (("_taphit",), _HELPER_TAPHIT, ()),
     (("_movesteps",), _HELPER_MOVESTEPS, ()),
@@ -2048,13 +1960,18 @@ def _hoisted(ctx, known_vars, known_lists, skip=()):
 # The blocks a program is in the event world for: those that act on things, or
 # are its events.
 _THINGS = tuple(k for k, d in CATALOG.items() if "bound" in d) + (
-    "for_each_actor", "add_actor", "load_scene", "draw_scene", "solid_at", "solid_top",
+    "for_each_actor", "add_actor", "load_scene", "draw_scene", "solid_at",
     "broadcast", "on_key", "on_receive", "on_tap")
 # The blocks that ask whether a thing is solid, which is as its picture says.
-_SOLIDS = ("solid_at", "solid_top", "actor_bumps", "stand", "ride_step", "actor_move")
+_SOLIDS = ("solid_at", "actor_bumps", "actor_move", "standing")
+# Those the world, or a part of a pixel a frame, moves a thing with.
+_SPEEDS = ("set_speed_x", "set_speed_y", "pull_down", "jump_high", "actor_move")
 _PLACES = ("set_my_x", "set_my_y", "change_my_x", "change_my_y")
 _TURNS = ("point_dir", "turn_deg", "bounce_edge")
 
+# What every kind says in a program that sets a gravity, and in no other: only
+# what a block pulls falls.
+NO_PULL = "gravity=0"
 # The first line of the `_init` of every program in the world, and of no other.
 _FIRST_LEVEL = "load_scene()"
 
@@ -2069,6 +1986,12 @@ def in_world(src):
     return "\n" + _INDENT + _FIRST_LEVEL + "\n" in src
 
 
+def side_view(src):
+    """Whether it is one whose things have a gravity, so the world is seen from
+    the side."""
+    return NO_PULL in src
+
+
 def _things_in(objects, trees):
     """(tags, whole) of the program's things: the tags it names, each once (its
     objects', then its blocks'), and whether no block puts a thing between two
@@ -2079,7 +2002,7 @@ def _things_in(objects, trees):
     def visit(node):
         t = node.get("t")
         p = node.get("p", {}) or {}
-        if t in _PLACES and not all(_is_whole(v) for v in p.values()):
+        if t in _SPEEDS or t in _PLACES and not all(_is_whole(v) for v in p.values()):
             part[0] = True
         for slot in (CATALOG.get(t) or {}).get("slots", ()):
             if slot["name"] == "tag":
@@ -2101,8 +2024,8 @@ def _kinds(tags, used, code):
         props.append('solid="tile"')
     if _any_in(used, _TURNS):
         props.append('rot="all"')
-    if _calls(code, "_push"):
-        props.append('groups=["_things"]')
+    if _any_in(used, ("pull_down",)):
+        props.append(NO_PULL)
     for name in sorted(_KEEPS):
         if _calls(code, name):
             for field, first in _KEEPS[name]:

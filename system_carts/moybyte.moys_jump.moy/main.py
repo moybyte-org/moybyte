@@ -11,11 +11,10 @@ x = 0
 y = 0
 vx = 0
 vy = 0
-new_x = 0
-new_y = 0
 air = 0
 want_jump = 0
 jump_height = 0
+jump_way = 0
 gravity = 0
 heard = 0
 got_coin = 0
@@ -29,8 +28,6 @@ way_x = 0
 way_y = 0
 face_x = 0
 face_y = 0
-jump_x = 0
-jump_y = 0
 push = 0
 push_x = 0
 push_y = 0
@@ -38,10 +35,8 @@ push_y = 0
 # The kinds of thing it has
 for _k in ("moy", "coin", "flag", "critter", "spikes",
            "door", "gate"):
-    world.kind(_k, solid="tile", rot="all",
-               groups=["_things"], bumps=None, way=None,
-               part=0, stood=False, push=0, on=None,
-               on_x=0, on_y=0)
+    world.kind(_k, solid="tile", rot="all", gravity=0,
+               bumps=None, way=None)
 
 def _init():
     load_scene()
@@ -60,8 +55,10 @@ def _draw():
     global cam_x
     palt(col("black"), True)
     cls(col("blue"))
-    cam_x = min(x - 76, level_x + level_w - 160)
-    cam_x = round(max(cam_x, level_x))
+    for moy in world.each("moy"):
+        cam_x = moy.x - 76
+    cam_x = round(max(min(cam_x, level_x + level_w - 160),
+                      level_x))
     _image("backdrop", round((level_x - cam_x) / 2), 0)
     if level_w > 160:
         _image("backdrop",
@@ -110,39 +107,19 @@ def update_critter(critter):
     _move(critter, "right", 1)
 
 # My Blocks
-def aim(way):
-    global way_x, way_y, face_x, face_y
-    way_x = 0
-    way_y = 0
-    if (way == "left"
-            or (way == "left or right" and btn("left"))):
-        way_x = -1
-    if (way == "right"
-            or (way == "left or right" and btn("right"))):
-        way_x = 1
-    if way == "up":
-        way_y = -1
-    if way == "down":
-        way_y = 1
-    if way_x != 0 or way_y != 0:
-        face_x = way_x
-        face_y = way_y
-
 def walk(speed, way):
     global vx, vy
     aim(way)
     if way_x != 0:
-        vx = way_x * speed / 2
+        vx = way_x * speed * 30
     if way_y != 0:
-        vy = way_y * speed / 2
+        vy = way_y * speed * 30
 
 def jump(height, way):
-    global want_jump, jump_height, jump_x, jump_y
+    global want_jump, jump_height, jump_way
     want_jump = 8
     jump_height = height
-    aim(way)
-    jump_x = way_x
-    jump_y = way_y
+    jump_way = way
 
 def fall(n):
     global gravity
@@ -154,10 +131,10 @@ def sound(n):
     sfx(n)
 
 def restart():
-    global x, y, vx, vy, air, want_jump, gate_open, level_x
-    global level_y, level_w, face_x, face_y, push
+    global air, want_jump, gate_open, level_x, level_y
+    global level_w, face_x, face_y, push
     for spikes in world.each("spikes"):
-        if abs(spikes.x - x) < 8 and abs(spikes.y - y) <= 8:
+        if abs(spikes.x - x) < 9 and abs(spikes.y - y) < 9:
             gate_open = 1
     level_w = cfg("screens" + str(level + 1), 0)
     if level_w > 0:
@@ -170,25 +147,18 @@ def restart():
     level_w = min(level_w, 3) * 160
     _scene("level" + str(level + 1))
     for moy in world.each("moy"):
-        x = moy.x
-        y = moy.y
-    for i in range(100000):
-        if (y < level_y + 1
-                or not (world.solid(x + 1, y + 1)
-                        or world.solid(x + 6, y + 1)
-                        or world.solid(x + 1, y + 7)
-                        or world.solid(x + 6, y + 7))):
-            break
-        y -= 8
-    y = max(level_y, y)
+        for i in range(100000):
+            if (moy.y < level_y + 1
+                    or not world.solid(moy.x + 4,
+                                       moy.y + 4)):
+                break
+            moy.y -= 8
     if door_open == 1:
         for door in world.each("door"):
             remove_actor(door)
     if gate_open == 1:
         for gate in world.each("gate"):
             remove_actor(gate)
-    vx = 0
-    vy = 0
     air = 0
     want_jump = 0
     push = 0
@@ -215,34 +185,35 @@ def open_doors():
     got_coin = 0
 
 def body():
-    global level, frames, started, vx, vy, gravity
+    global level, frames, started, x, y, vx, vy, air
+    global gravity
     frames += 1
     if started == 0:
         level = cfg("level", 0)
         restart()
         started = 1
-    ride()
+    for moy in world.each("moy"):
+        x = moy.x
+        y = moy.y
+        if world.on_floor(moy) or gravity == 0:
+            air = 0
+        else:
+            air += 1
     find_coin()
     keep_pushing()
-    step_across()
     start_jump()
-    step_down()
     show_moy()
+    stop_at_edges()
+    move_moy()
+    keep_in_level()
     vx = 0
-    if gravity == 0 and push == 0:
-        vy = 0
+    vy = 0
     gravity = 0
-
-def ride():
-    global x, y
-    for moy in world.each("moy"):
-        x += _ride(moy, "x")
-        y += _ride(moy, "y")
 
 def find_coin():
     global got_coin
     for coin in world.each("coin"):
-        if abs(coin.x - x) < 8 and abs(coin.y - y) <= 8:
+        if abs(coin.x - x) < 9 and abs(coin.y - y) < 9:
             got_coin = 1
 
 def keep_pushing():
@@ -250,83 +221,32 @@ def keep_pushing():
     if push > 0:
         push -= 1
         if push_x != 0:
-            vx = push_x * 2
+            vx = push_x * 120
         if push_y != 0:
-            vy = push_y * 2
-
-def step_across():
-    global x, new_x
-    new_x = x + vx
-    if (vx < 0
-            and (world.solid(new_x + 1, y + 1)
-                 or world.solid(new_x + 1, y + 7))):
-        new_x = x
-    if (vx > 0
-            and (world.solid(new_x + 6, y + 1)
-                 or world.solid(new_x + 6, y + 7))):
-        new_x = x
-    x = max(level_x, new_x)
-    if x > level_x + level_w - 8:
-        next_level()
-        x = min(x, level_x + level_w - 8)
+            vy = push_y * 120
 
 def start_jump():
-    global vy, air, want_jump, push, push_x, push_y
-    if gravity == 0:
-        air = 0
+    global want_jump, push, push_x, push_y
     if want_jump > 0 and air < 8 and push == 0:
-        push_x = jump_x
-        push_y = jump_y
-        if push_x == 0 and push_y == 0:
-            if gravity > 0:
-                push_y = -1
-            else:
-                push_x = face_x
-                push_y = face_y
-        if push_y < 0 and gravity > 0:
-            vy = 0 - (0.3 * (jump_height * 8 + 4)) ** 0.5
-            air = 8
-        else:
-            push = jump_height * 4
         want_jump = 0
         sfx(1)
-    if want_jump > 0:
-        want_jump -= 1
+        aim(jump_way)
+        if gravity > 0 and way_x == 0 and way_y < 1:
+            leap()
+        else:
+            push = jump_height * 4
+            push_x = face_x
+            push_y = face_y
+    want_jump -= 1
 
-def step_down():
-    global y, vy, new_y, air
-    if vy < 0:
-        vy += gravity * 3 / 100
-    else:
-        vy += gravity / 20
-    vy = min(vy, 3)
-    new_y = y + vy
-    air += 1
-    if (vy >= 0
-            and (world.solid(x + 1, new_y + 8)
-                 or world.solid(x + 6, new_y + 8))):
-        y = min(_top(x + 1, new_y + 8),
-                _top(x + 6, new_y + 8)) - 8
-        vy = 0
-        air = 0
-    elif (vy < 0
-            and (world.solid(x + 1, new_y + 1)
-                 or world.solid(x + 6, new_y + 1))):
-        y = min(_top(x + 1, new_y + 1),
-                _top(x + 6, new_y + 1)) + 7
-        vy = 0
-    else:
-        y = new_y
-    if y < level_y:
-        y = level_y
-        vy = 0
-    if y > level_y + 120:
-        sfx(2)
-        restart()
+def leap():
+    global air
+    for moy in world.each("moy"):
+        _jump(moy, jump_height * 8 + 4)
+        air = 8
 
 def show_moy():
     for moy in world.each("moy"):
-        _goto(moy, x, y)
         moy.rot = "left-right"
         if vx < 0:
             moy.turn = 270
@@ -334,11 +254,55 @@ def show_moy():
             moy.turn = 90
         if air > 2:
             moy.tile = 4
-        elif vx != 0 or (gravity == 0 and vy != 0):
+        elif vx != 0 or vy != 0:
             moy.tile = int(2 + frames / 6 % 2)
         else:
             moy.tile = 1
-        _stand(moy)
+
+def stop_at_edges():
+    global vx, vy
+    for moy in world.each("moy"):
+        if moy.x < level_x + 1:
+            moy.x = level_x
+            vx = max(vx, 0)
+        if moy.y < level_y + 1:
+            moy.y = level_y
+            vy = max(vy, 0)
+            moy.vy = max(moy.vy, 0)
+
+def move_moy():
+    for moy in world.each("moy"):
+        moy.vx = vx
+        if vy != 0 or gravity == 0:
+            moy.vy = vy
+        _pull(moy, gravity)
+
+def keep_in_level():
+    for moy in world.each("moy"):
+        if moy.x > level_x + level_w - 8:
+            moy.x = level_x + level_w - 8
+            next_level()
+        if moy.y > level_y + 120:
+            sfx(2)
+            restart()
+
+def aim(way):
+    global way_x, way_y, face_x, face_y
+    way_x = 0
+    way_y = 0
+    if (way == "left"
+            or (way == "left or right" and btn("left"))):
+        way_x = -1
+    if (way == "right"
+            or (way == "left or right" and btn("right"))):
+        way_x = 1
+    if way == "up":
+        way_y = -1
+    if way == "down":
+        way_y = 1
+    if way_x != 0 or way_y != 0:
+        face_x = way_x
+        face_y = way_y
 
 # The helpers the blocks use
 
@@ -358,110 +322,26 @@ def _move(a, way, n):
     # frame, and turns at what stops it
     if not a.live or way not in _WAYS:
         return
-    w = a.way
-    if w is None:
-        w = a.way = way
-    m = a.part + n / 2
-    s = int(m)
-    a.part = m - s
-    if s <= 0:
-        return
-    v = _WAYS[w]
-    dx = v[0] * s
-    dy = v[1] * s
-    x = a.x + dx
-    y = a.y + dy
-    lx = (a.x + 4) // W * W
-    ly = (a.y + 4) // H * H
-    turn = (x < lx or x > lx + W - 8
-            or y < ly or y > ly + H - 8)
-    t = a.tag
-    if not turn and dx:
-        e = x + 7 if dx > 0 else x
-        turn = (world.solid(e, y + 1, t)
-                or world.solid(e, y + 6, t))
-    elif not turn:
-        e = y + 7 if dy > 0 else y
-        turn = (world.solid(x + 1, e, t)
-                or world.solid(x + 6, e, t))
-    if not turn and a.solid:
-        turn = _push(a, x, y, dx, dy)
-    if turn:
-        a.way = _BACK[w]
-        return
-    a.x = x
-    a.y = y
-
-def _push(a, x, y, dx, dy):
-    # solid a going to x, y pushes the
-    # bodies it walks into: True where
-    # one can't go, or a lands on one
-    turn = False
-    t = a.tag
-    lx = (a.x + 4) // W * W
-    for o in world.each('_things'):
-        if o == a or not o.stood:
-            continue
-        if not (x < o.x + 7 and o.x + 1 < x + 8
-                and y < o.y + 8 and o.y < y + 8):
-            continue
-        if dy > 0:
-            turn = True
-            continue
-        if not dx:
-            continue
-        if dx > 0:
-            p = x + 7 - o.x
-            k = 6
-        else:
-            p = x - 7 - o.x
-            k = 1
-        q = o.x + p
-        e = q + k
-        oy = o.y
-        if (q < lx or q > lx + W - 8
-                or world.solid(e, oy + 1, t)
-                or world.solid(e, oy + 7, t)):
-            turn = True
-            continue
-        o.x = q
-        o.push = o.push + p
-    return turn
-
-def _stand(a):
-    # keep the solid thing a stands on
-    y = a.y + 8
-    o = world.solid(a.x + 1, y, a)
-    if o is None or o == 'wall':
-        o = world.solid(a.x + 6, y, a)
-        if o == 'wall':
-            o = None
-    a.stood = True
-    a.on = o
-    if o is not None:
-        a.on_x = o.x
-        a.on_y = o.y
-
-def _ride(a, axis):
-    # how far what a stands on moved
-    o = a.on
-    if o is not None and not o.live:
-        o = None
-    if axis == 'y':
-        if o is None:
-            return 0
-        return o.y - a.on_y
-    d = a.push
-    a.push = 0
-    if o is None or o.x == a.on_x:
-        return d
-    c = o.x - a.on_x
-    e = a.x + d + c + (6 if c > 0 else 1)
+    w = a.way or way
+    dx, dy = _WAYS[w]
+    x = a.x
     y = a.y
-    if not (world.solid(e, y + 1, o)
-            or world.solid(e, y + 7, o)):
-        d = d + c
-    return d
+    nx = x + dx * n / 2
+    ny = y + dy * n / 2
+    lx = (x + 4) // W * W
+    ly = (y + 4) // H * H
+    # the corners it leads with
+    ex = nx + 4 + dx * 3.9
+    ey = ny + 4 + dy * 3.9
+    t = a.tag
+    if not (nx < lx or nx > lx + W - 8
+            or ny < ly or ny > ly + H - 8
+            or world.solid(ex - dy * 3, ey - dx * 3, t)
+            or world.solid(ex + dy * 3, ey + dx * 3, t)):
+        move_actor(a, nx - x, ny - y)
+    if a.x == x and a.y == y:
+        w = _BACK[w]
+    a.way = w
 
 def _bump(a, tag):
     # true as a starts touching a tag
@@ -472,15 +352,6 @@ def _bump(a, tag):
     was = d.get(tag, False)
     d[tag] = t
     return t and not was
-
-def _top(x, y):
-    # the top of what is solid at x, y
-    t = world.top(x, y)
-    return 9999 if t is None else t
-
-def _goto(a, x, y):
-    a.x = int(x)
-    a.y = int(y)
 
 def _scene(name):
     # the level of that name, if any
@@ -502,3 +373,14 @@ def _counter(v, s, x, y, how):
     white = col('white')
     print(v, x + 11, y + 2, shadow)
     print(v, x + 10, y + 1, white)
+
+def _pull(a, n):
+    # the pull on a, 5 the usual one
+    up = a.vy < 0
+    a.gravity = n * (108 if up else 180)
+    if a.vy > 180:
+        a.vy = 180
+
+def _jump(a, n):
+    # up n pixels where the pull is 5
+    a.vy = -((1080 * max(n, 0)) ** 0.5)

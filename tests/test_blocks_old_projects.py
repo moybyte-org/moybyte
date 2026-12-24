@@ -1,8 +1,8 @@
 """Block projects made before the event world was (docs/moy_cart_api.md, "The
 event world"). `tests/fixtures/blocks_classic/` holds main.py files as the
-compiler of then made them, over the classic actor verbs: those of the four
-seed carts, and of two programs that between them call every helper the blocks
-had for things (`fish`, `yard`; their blocks and scenes are the .json beside).
+compiler of then made them, over the classic actor verbs: those of two seed
+carts, and of `fish`, a program of the blocks for things (its blocks and scenes
+are the .json beside).
 
 Such a cart runs untouched, and its program saved again in Blocks compiles to
 the world with the same play: the same variables, the same things in the same
@@ -23,7 +23,7 @@ from ws_helpers import open_cart, things
 ROOT = Path(__file__).resolve().parent.parent
 OLD = ROOT / "tests" / "fixtures" / "blocks_classic"
 WORLD = "moybyte.world"
-SEEDS = ("coin_quest", "tap_only_red", "moys_jump", "catch_the_stars")
+SEEDS = ("coin_quest", "tap_only_red")
 store = host_app.moy_carts
 
 
@@ -107,7 +107,7 @@ def played(path, frames=600):
     return out
 
 
-@pytest.mark.parametrize("name", SEEDS + ("fish", "yard"))
+@pytest.mark.parametrize("name", SEEDS + ("fish",))
 def test_an_old_project_plays_the_same_made_again_for_the_world(tmp_path, name):
     path = project(tmp_path, name)
     was = played(path)

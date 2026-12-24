@@ -123,15 +123,15 @@ actors. The kinds name what is there.
   hero's page has no switch, because the hero is the body (§2.3).
 - **The body stops the hero at a solid thing as at Ground:** the hero stands
   on it, walks into its side and bumps its underside.
-- **Riding.** A hero standing on a solid thing moves with it. Each frame the
-  body first moves the hero by the step the thing took, then applies the
-  hero's own walk and pull, so the hero can walk along a moving cloud and
-  jump off it. Standing is tested again after that step, so a thing moving
-  down takes the hero down with it, and a thing moving out from under the
-  hero lets it fall.
+- **Riding.** A hero standing on a solid thing moves with it: the world
+  carries it, so the hero can walk along a moving cloud and jump off it. A
+  thing moving down takes the hero down with it, and a thing moving out from
+  under the hero lets it fall. At fall 0 the hero stands on nothing and rides
+  nothing.
 - **Pushing.** A solid thing that moves into the hero's side pushes it. A
   push that would put the hero into Ground or another solid thing does not
-  happen: the thing turns round instead, as it does at Ground (§5's move).
+  happen: the thing turns round instead, as it does at Ground (§5's move). At
+  the level's edge the thing goes over the hero, which keeps its life.
 - **In "show me"** (§6.1) a solid thing is ringed with its dot like every
   thing, and hatched inside the ring like Ground.
 
@@ -159,10 +159,10 @@ actors. The kinds name what is there.
 
 The hero is the thing the player steers: Moy in the starter, named by the
 cart's Junior field (§8.3). The hero has a **body**, the starter's hidden
-proc that moves it, stops it at Ground and at solid things, carries it on a
-solid thing it stands on (§2.1), takes it to the next level at the open
-right edge of a level, and starts the level again when it falls out of the
-bottom. The body is the only rule kept out of sight, as the bare `fall()` is
+proc that gives it its speed and its pull, takes it to the next level at the
+open right edge of a level, and starts the level again when it falls out of
+the bottom. Ground, solid things, landing and riding are the event world's
+(docs/moy_cart_api.md, "The event world"), whose view is from the side. The body is the only rule kept out of sight, as the bare `fall()` is
 today.
 
 **The hero's moves go their rule's way** (owner, 2026-12-01, #359). Junior
@@ -945,17 +945,15 @@ where used:
 - **bump:** the edge of the overlap, the last frame's answer kept on the
   thing; with a solid thing it counts edge contact, the body's stand on it
   or stop against it;
-- **solid at / top of solid:** a point is solid where its map cell's
+- **solid at:** a point is solid where its map cell's
   picture has flag 0 or a thing whose picture has it covers it
-  (`world.solid`, `world.top`): what the body's walls, floor and ceiling
-  read;
-- **ride step and stand:** the hero moved by the step of the solid thing it
-  stands on, and pushed out of one that moved into it, then the thing it
-  stands on noted for the next frame;
+  (`world.solid`): what lifts a buried hero;
+- **set my speed, pull me down n, jump n pixels high, standing?:** what the
+  body tells the world of the hero (`vx`, `vy`, `gravity`, `on_floor`);
 - **move direction n:** n half-pixels a frame along the thing's way, kept
   on the thing; it turns round at Ground, at a solid thing of another kind
   and at the edges of the screen it is on (on a wide level, of that one
-  screen), and a solid mover pushes the hero (§2.1);
+  screen), and the world has a solid mover push the hero and carry it (§2.1);
 - **bumps the ground:** the block `ground_bumps`, the edge of a Ground cell
   at a side of the thing's 8-pixel box (`_gbump`), kept on the thing;
 - **back to start:** the block `actor_home` (`_home`): the scene's place of
@@ -989,8 +987,7 @@ today (`_PROC_ACTIONS`):
   strip's key names (§2.3);
 - `fall(n)` sets the frame's pull;
 - `sound(n)` plays a sound and tells the doors one played;
-- the body proc, a bare call, stays hidden. It stops the hero at Ground and
-  at the solid things (the actors whose picture has flag 0), and moves a hero standing on one by that thing's step (§2.1).
+- the body proc, a bare call, stays hidden (§2.3).
 
 The solid switch is no block: it is the picture's flag in the flags file
 (§8.2).

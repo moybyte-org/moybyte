@@ -99,7 +99,7 @@ Try: Change 0.4 to 0.1. Moon jump! Change -5 to -8 for a super jump.
 Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump in mid-air, again and again, all the way to the sky.
 
 ### In a real game
-*Moy's Jump* has the falling half: walk Moy off a ledge and gravity pulls it down.
+*Moy's Jump* has the falling half: Moy has a `gravity`, and the console pulls it down when it walks off a ledge.
 
 ## Boxes that touch
 <!-- id=aabb card=do_aabb example_cart=moybyte.brick_siege -->

@@ -388,14 +388,6 @@ CATALOG = {
         "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
         "expr": "world.solid({x}, {y})",
     },
-    # The top edge of what is solid at world pixel (x, y): its cell's, or the
-    # solid thing's; 9999 where nothing is.
-    "solid_top": {
-        "category": CAT_INPUT, "shape": SHAPE_EXPR,
-        "label": "top of solid at x {x} y {y}",
-        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
-        "expr": "_top({x}, {y})",
-    },
 
     # -- variables -----------------------------------------------------------
     "set_var": {
@@ -637,26 +629,10 @@ CATALOG = {
         "slots": [],
         "emit": "pass", "bound": "_home({__actor__})",
     },
-    # A body rides the solid thing it stands on (docs/junior_learning_2026-12.md
-    # §2.1): "stand" keeps the thing under the current actor and where it was,
-    # "ride step" is how far it moved since along x or y (and, along x, how far
-    # a solid thing pushed the actor).
-    "ride_step": {
-        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
-        "label": "ride step {axis}",
-        "slots": [_slot("axis", SLOT_DROPDOWN, options="AXES", default="x")],
-        "expr": "0", "bound": "_ride({__actor__}, {axis})",
-    },
-    "stand": {
-        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
-        "label": "stand on what is under me",
-        "slots": [],
-        "emit": "pass", "bound": "_stand({__actor__})",
-    },
     # Editor Junior's move (§5): the current actor goes its way, n half-pixels
     # a frame, and turns round at Ground, a solid thing and its level's edges
-    # (a screen-sized region of the world); a solid one carries what stands on
-    # it and pushes a body it walks into.
+    # (a screen-sized region of the world); the world has a solid one carry
+    # what stands on it and push what it walks into.
     "actor_move": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "move {dir} speed {n}",
@@ -702,6 +678,48 @@ CATALOG = {
         "label": "change my y by {dy}",
         "slots": [_slot("dy", SLOT_EXPR, default=0)],
         "emit": "pass", "bound": "{__actor__}.y += {dy}",
+    },
+    # -- what the world moves: a speed in pixels a second, and the pull that
+    # makes a thing fall and stand (none where no block pulls it)
+    "set_speed_x": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "set my speed x to {n}",
+        "slots": [_slot("n", SLOT_EXPR, default=60)],
+        "emit": "pass", "bound": "{__actor__}.vx = {n}",
+    },
+    "set_speed_y": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "set my speed y to {n}",
+        "slots": [_slot("n", SLOT_EXPR, default=-180)],
+        "emit": "pass", "bound": "{__actor__}.vy = {n}",
+    },
+    "my_speed_x": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "my speed x", "slots": [], "expr": "0", "bound": "{__actor__}.vx",
+    },
+    "my_speed_y": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "my speed y", "slots": [], "expr": "0", "bound": "{__actor__}.vy",
+    },
+    "pull_down": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "pull me down {n}",
+        # every frame: 5 is the usual pull, 0 none
+        "slots": [_slot("n", SLOT_EXPR, default=5)],
+        "emit": "pass", "bound": "_pull({__actor__}, {n})",
+    },
+    "jump_high": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "jump {n} pixels high",
+        "slots": [_slot("n", SLOT_EXPR, default=28)],
+        "emit": "pass", "bound": "_jump({__actor__}, {n})",
+    },
+    "standing": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "standing?",
+        # on Ground or a solid thing, which a thing with a gravity can be
+        "slots": [],
+        "expr": "False", "bound": "world.on_floor({__actor__})",
     },
     # -- direction / steps (Scratch's default motion) --------------------------
     "point_dir": {
@@ -889,12 +907,11 @@ COLORS = ["black", "dark_blue", "dark_purple", "dark_green", "brown", "dark_grey
 BUTTONS = ["left", "right", "up", "down", "a", "b"]
 ROTSTYLES = ["all around", "left-right", "don't rotate"]   # #85/#93 Scratch rotation styles
 DIRS = ["right", "left", "up", "down"]                   # Editor Junior's move
-AXES = ["x", "y"]
 # How Editor Junior's counter shows: its picture and the number, or the
 # picture once for each.
 COUNTER_SHOWS = ["number", "each"]
 OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES, "DIRS": DIRS,
-               "AXES": AXES, "COUNTER_SHOWS": COUNTER_SHOWS}
+               "COUNTER_SHOWS": COUNTER_SHOWS}
 
 
 # ============================================================================

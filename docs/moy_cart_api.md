@@ -552,8 +552,11 @@ A platformer adds the map: *draw the map* under *camera to x y*, so each level i
 a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to
 find the solid tiles. *make black see-through* lets the sky show around sprites
 and tiles, and *play music* starts a song from the bank.
-`system_carts/moybyte.moys_jump.moy` is the built-in demo: its walls, gravity and
-jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
+A thing that is *pulled down* by a number (5 is the usual pull) falls, lands, is
+stopped by the ground and by solid things and rides the one it stands on; *set my
+speed x to*, *jump N pixels high* and *standing?* are the rest of a hero.
+`system_carts/moybyte.moys_jump.moy` is the built-in demo: its custom blocks
+(`walk`, `jump`, `fall`) say what the hero should do, and the world does it.
 
 ### The event world (`moybyte.world`)
 
@@ -644,7 +647,7 @@ end
 |---|---|
 | `body` | `"character"` (the default): stopped by walls and solid actors. `"area"`: goes through everything and is only touched |
 | `w`, `h` | its box in pixels (8 by 8), whose top-left corner is the actor's `x`, `y` |
-| `solid` | `True`: characters stand on it, are stopped by it, and it pushes and carries them (a platform, a crate). `"tile"`: it is where the tile of a level's first one has the wall flag, as a map's is |
+| `solid` | `True`: characters stand on it, are stopped by it, and it pushes and carries them (a platform, a crate). Platforms of one kind that nothing pulls take no notice of each other in a `"side"` view, so one may be made of several pieces. `"tile"`: it is where the tile of a level's first one has the wall flag, as a map's is |
 | `rot` | how `turn` turns its picture: `"none"` (the default) not at all, `"all"` all around, `"left-right"` mirrored when it points left |
 | `gravity` | pixels a second a second, in a `"side"` view: 800 for a character, 0 for an area |
 | `tile`, `tw`, `th`, `scale`, `ox`, `oy` | its picture: a sheet tile, how many across and down, how big, and how far from the box |

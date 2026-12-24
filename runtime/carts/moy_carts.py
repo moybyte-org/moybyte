@@ -975,18 +975,23 @@ def follow_blocks(cart, src):
     (`blocks.in_world`) and none where it is not, as code made before the world
     was. The world ticks at 30 or 60; a rate it does not know becomes 30, what
     a game that says none runs at. A scene fuller than a world is by default
-    has the manifest's `world.actors` say so, which is never made less. `cart`
+    has the manifest's `world.actors` say so, which is never made less, and a
+    program that gives a thing a gravity its `world.view` "side". `cart`
     follows in RAM, and one with no folder is that alone."""
-    want = _import_blocks().in_world(src)
+    _blocks = _import_blocks()
+    want = _blocks.in_world(src)
     was = list(cart.get("extensions") or ())
     exts = was
     if want != (WORLD_EXT in was):
         exts = was + [WORLD_EXT] if want else [e for e in was if e != WORLD_EXT]
     fps = 30 if want and cart.get("fps") not in (30, 60) else cart.get("fps")
     hold = _world_actors(cart, src) if want else 0
-    if exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS:
-        return
     path = cart.get("path")
+    has = (world_of(path) if path else cart.get("world")) if want else None
+    has = has if isinstance(has, dict) else {}
+    view = "side" if want and _blocks.side_view(src) else "top"
+    if exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS and view == has.get("view", "top"):
+        return
     man = {}
     if path:
         try:
@@ -999,16 +1004,16 @@ def follow_blocks(cart, src):
         del man["extensions"]
     if fps != cart.get("fps"):
         man["fps"] = fps
-    if hold > _WORLD_ACTORS:
-        ven = vendor(man)
-        world = ven.get("world")
-        world = dict(world) if isinstance(world, dict) else {}
-        n = world.get("actors")
-        if type(n) is not int or n < hold:
-            world["actors"] = hold
-            man[VENDOR_KEY] = dict(ven, world=world)
-            if not path:
-                cart["world"] = world
+    world = dict(has)
+    n = world.get("actors")
+    if hold > _WORLD_ACTORS and (type(n) is not int or n < hold):
+        world["actors"] = hold
+    if view != world.get("view", "top"):
+        world["view"] = view
+    if world != has:
+        man[VENDOR_KEY] = dict(vendor(man), world=world)
+        if not path:
+            cart["world"] = world
     if path and json.dumps(man) != before:
         _write_atomic(path + "/manifest.json", json.dumps(man))
     cart["extensions"] = exts

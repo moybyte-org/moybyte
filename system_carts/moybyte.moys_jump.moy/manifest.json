@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 16,
+  "version": 17,
   "title": "Moy's Jump",
   "id": "moybyte.moys_jump",
   "fps": 60,
@@ -99,6 +99,7 @@
           ]
         }
       ]
-    }
+    },
+    "world": {"view": "side"}
   }
 }
