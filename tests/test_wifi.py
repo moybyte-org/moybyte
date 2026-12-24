@@ -585,6 +585,48 @@ def test_the_panel_with_no_radio_says_no_wi_fi_device_alone(tmp_path):
     assert ws2.settings_layer.wifi.engine._ui.box("rescan") is not None
 
 
+@pytest.mark.parametrize("exc, says", [
+    (OSError(257), "Not enough memory to start Wi-Fi."),
+    (OSError(259), "Wi-Fi couldn't start (259).")])
+def test_a_radio_that_cannot_start_is_not_an_empty_neighbourhood(tmp_path, monkeypatch, exc, says):
+    """The station's start refused (257 is ESP_ERR_NO_MEM, seen on a CoreS3
+    after a while of games): the panel says so, and never that there are no
+    networks. Once the radio starts, Scan again lists them."""
+    from ws_helpers import build_ws
+    net = _FakeNetwork()
+    dev = _device_wifi_over(net, tmp_path / "dev")
+    refuse = [exc]
+
+    class Sta(_FakeSta):
+        def active(self, v=None):
+            if v and refuse:
+                raise refuse[0]
+            return _FakeSta.active(self, v)
+
+        def scan(self):
+            return [(b"home", b"", 1, -40, 3, False)]
+
+    net._sta = Sta(net.log)
+    monkeypatch.setitem(type(dev)._ensure_wlan.__globals__, "kernel_wlan", lambda: net.WLAN(0))
+    ws = build_ws(tmp_path)
+    ws.wifi = dev
+    ws.open_wifi_panel()
+    sl = ws.settings_layer
+
+    def frames():
+        for _ in range(6):
+            ws.input.begin_frame()
+            ws.frame(1 / 30)
+    frames()
+    import wifi_ui
+    assert sl.wifi_msg.startswith(says), sl.wifi_msg
+    assert len(wifi_ui.s.nets) == 0 and wifi_ui.s.msg
+    refuse.clear()
+    sl._wifi_rescan()
+    frames()
+    assert [n[0] for n in sl.wifi_nets] == ["home"] and sl.wifi_msg == ""
+
+
 def _network_cart(carts_dir):
     """A cart that declares the "network" permission."""
     import json

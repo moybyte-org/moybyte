@@ -658,8 +658,7 @@ class SetupServer:
         # phone is waiting for, and a machine.reset() on the way out of a
         # handler resets before those bytes leave the board.
         self.reboot_at = ticks_ms() + REBOOT_MS
-        print("ZERO SETUP saved: name=%s ssid=%s -- rebooting"
-              % (clean["name"], clean["ssid"]))
+        print("ZERO SETUP saved: name=%s -- rebooting" % clean["name"])
         return http_response(200, _DONE % (clean["ssid"], clean["name"], clean["name"]),
                              "text/html; charset=utf-8")
 

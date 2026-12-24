@@ -252,7 +252,7 @@ class ZeroWifi:
         if sw[4] == "leave":
             if waited < self.leave_ms:
                 return False
-            print("ZERO wifi: switching to", sw[1])
+            print("ZERO wifi: switching networks")
             self._phase("join")
             try:
                 self.radio.wifi_connect(sw[1], sw[2])
@@ -265,7 +265,7 @@ class ZeroWifi:
             if up and ssid == sw[1]:
                 self._save(sw[1], sw[2], True)
                 self._mdns()
-                print("ZERO wifi: switched to", sw[1], ip)
+                print("ZERO wifi: switched, at", ip)
                 return self._settle(True, sw[1])
             if reason in REFUSED:
                 sw[6] = "the password was refused"
@@ -273,11 +273,11 @@ class ZeroWifi:
                 sw[6] = "no answer"
             else:
                 return False
-            print("ZERO wifi: %s on %s -- going back" % (sw[6], sw[1]))
+            print("ZERO wifi: %s -- going back" % sw[6])
             return self._back()
         if up:                              # back
             self._mdns()
-            print("ZERO wifi: back on", ssid, ip)
+            print("ZERO wifi: back at", ip)
             return self._settle(False, ssid)
         if waited < self.back_ms:
             return False

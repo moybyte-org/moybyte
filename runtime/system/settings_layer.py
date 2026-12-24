@@ -90,7 +90,16 @@ _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
 
 WIFI_LOOKING = "Looking for networks..."  # the panel's line while a scan runs
+WIFI_NO_MEMORY = "Not enough memory to start Wi-Fi. Restart Moybyte and try again."
+WIFI_NO_START = "Wi-Fi couldn't start (%s). Restart Moybyte and try again."
 WIFI_POLL_MS = 100            # a running scan or join, asked this often
+
+
+def _wifi_down(exc):
+    """The panel's words for a radio that did not start (the service's
+    `start_error`): 257 is ESP_ERR_NO_MEM."""
+    code = exc.args[0] if exc.args else type(exc).__name__
+    return WIFI_NO_MEMORY if code == 257 else WIFI_NO_START % (code,)
 
 
 def _capital(s):
@@ -685,7 +694,10 @@ class SettingsLayer(Layer):
             # None: one far off is missed by some scans, and it can be joined
             # or forgotten all the same.
             self.wifi_nets = list(nets) + [(k, None, False) for k in known if k not in heard]
-            if self.wifi_msg == WIFI_LOOKING:
+            down = getattr(w, "start_error", None)
+            if down is not None:
+                self.wifi_msg = _wifi_down(down)
+            elif self.wifi_msg == WIFI_LOOKING:
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
             self.wifi_nets = []

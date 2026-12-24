@@ -467,12 +467,12 @@ def connect(wait_ms=15000, hostname=None):
         for _ in range(wait_ms // 250):
             st = moy_net.wifi_status()
             if st[2] and st[4]:
-                print("ZERO wifi:", net["ssid"], st[4])
+                print("ZERO wifi: joined, at", st[4])
                 if not moy_net.wifi_mdns(hostname or board_name()):
                     print("ZERO mDNS unavailable")
                 return st[4]
             _wait_ms(250)
-        print("ZERO wifi: no answer from", net["ssid"])
+        print("ZERO wifi: no answer from a saved network")
     moy_net.wifi_disconnect()
     return None
 
@@ -1127,18 +1127,18 @@ class ImprovBoard:
         try:
             moy_net.wifi_connect(ssid, password)
         except OSError as e:
-            print("ZERO improv: the radio refused to join", ssid, e)
+            print("ZERO improv: the radio refused to join", e)
             return None
         t0 = time.ticks_ms()
         for _ in range(wait_ms // 250):
             st = moy_net.wifi_status()
             if st[2] and st[4]:
-                print("ZERO improv: joined", ssid, st[4], "in",
+                print("ZERO improv: joined, at", st[4], "in",
                       time.ticks_diff(time.ticks_ms(), t0), "ms")
                 moy_net.wifi_mdns(self.name())
                 return st[4]
             _wait_ms(250)
-        print("ZERO improv: no answer from", ssid, "reason", moy_net.wifi_status()[5])
+        print("ZERO improv: no answer, reason", moy_net.wifi_status()[5])
         connect(hostname=self.name())    # back onto a saved network, if one answers
         return None
 

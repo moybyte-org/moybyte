@@ -549,6 +549,8 @@ typedef struct {
     uint8_t back;               // the host's back took the popover: gone next frame
     uint8_t mid;                // it opened with nothing to hang from: centred
     uint8_t placed;             // it hangs from ui.at's rect
+    uint8_t whole;              // its body is never cut (moy_ui_api_whole)
+    uint8_t whole_next;         // ...said for the next popover to open
     uint32_t id;                // the popover drawn this frame (0: none)
     // Its body's cut while its rows lay out (content coordinates, 0: not
     // cut): the deepest row middle at or above it, and whether it already
@@ -2032,6 +2034,9 @@ int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y);
 // that opened the menu of what it was held on).
 void moy_ui_api_press_end(moy_ui_ctx_t *c);
 void moy_ui_api_at(moy_ui_ctx_t *c, int x, int y, int w, int h);
+// The next popover's body cannot scroll (a drawing): where no side of its anchor has the room
+// for it, its card lies over the anchor instead of being cut to that room.
+void moy_ui_api_whole(moy_ui_ctx_t *c);
 // While `on`, what a ui.at rect places draws clipped to the view the rows stack in now, as a
 // stacked row's does: a flowing row's cells scroll with its page and end at its view. Answers
 // whether it was on.
