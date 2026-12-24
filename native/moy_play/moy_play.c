@@ -758,8 +758,10 @@ static void refresh(run_t *r, int32_t *s) {
         }
         // time() is the match's clock: two consoles' wall clocks are two worlds.
         s[SNAP_TIME_MS] = moy_lockstep_ms(m, m->s.frame);
+        s[SNAP_MATCH] = m->s.frame;
         return;
     }
+    s[SNAP_MATCH] = 0;
     uint32_t held = 0, pressed = 0;
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
@@ -1115,6 +1117,10 @@ bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
         uint32_t held = 0, pressed = 0;
         if (r->in != NULL) {
             moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
+        }
+        int32_t tree[2];
+        if (moycore_lua_tree(tree)) {
+            moy_lockstep_tree(m, tree[0], (uint32_t)tree[1]);
         }
         if (moy_lockstep_world_due(m)) {
             moy_lockstep_world(m, m->s.frame, moycore_lua_digest());

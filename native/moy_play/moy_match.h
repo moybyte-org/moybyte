@@ -549,6 +549,8 @@ typedef struct {
     uint32_t world_d;
     int32_t told_f;                     // the ticks a game last gave a digest for, -1 none
     uint32_t told_d;
+    int32_t tree_f;                     // ...and those the game's pages last did, -1 none
+    uint32_t tree_d;
     int32_t ck_f[MOY_MATCH_CHECKS];
     uint32_t ck_in[MOY_MATCH_CHECKS], ck_w[MOY_MATCH_CHECKS];
     int32_t ck_last;                    // the newest checkpoint's frame, -1 none
@@ -936,6 +938,10 @@ void moy_lockstep_world(moy_match_t *m, int32_t frame, uint32_t digest);
 // same tick's, whatever tier each is on.
 #define MOY_MATCH_TOLD_LAG 4
 bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest);
+// The digest of the UI tree pages a game holds after `ticks` (moy_uitree.h's
+// uit_digest), said by the tier that hosts them: the checkpoint takes it for
+// the same tick, mixed with the game's own where it said one.
+void moy_lockstep_tree(moy_match_t *m, int32_t ticks, uint32_t digest);
 // FNV-1a over `n` bytes, folded into `h` (start from MOY_LOCKSTEP_HASH0).
 #define MOY_LOCKSTEP_HASH0 2166136261u
 uint32_t moy_lockstep_hash(uint32_t h, const uint8_t *p, size_t n);
@@ -958,6 +964,9 @@ size_t moy_match_offset_s(void);
 // The board's link over native/moy_net's ring (NULL where the image has no
 // link, or before the first start); the loop's tail polls it.
 moy_match_t *moy_match_kernel(void);
+// A build with no link (the host, whose consoles each hold a match): `m` is the
+// kernel's until the next call, NULL none.
+void moy_match_kernel_use(moy_match_t *m);
 // Made on first use, over the board's radio: NULL where there is none.
 moy_match_t *moy_match_kernel_make(const char *name, const char *board, uint32_t entropy);
 // The frame tail's poll of the kernel's link, when it is live.

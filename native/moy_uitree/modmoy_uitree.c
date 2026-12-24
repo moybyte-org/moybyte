@@ -723,10 +723,10 @@ static mp_obj_t eng_set_scale(mp_obj_t self, mp_obj_t sc)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_set_scale_obj, eng_set_scale);
 
-// set_app(app)
+// set_app(app): 0 the shell's, 1 an app's, 2 a game's
 static mp_obj_t eng_set_app(mp_obj_t self, mp_obj_t a)
 {
-    uit_set_app(eng(self), mp_obj_is_true(a));
+    uit_set_app(eng(self), mp_obj_get_int(a));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_set_app_obj, eng_set_app);
@@ -1235,6 +1235,44 @@ static mp_obj_t eng_role_keys(mp_obj_t self, mp_obj_t pad, mp_obj_t key)
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(eng_role_keys_obj, eng_role_keys);
 
+// items_keys(dx, dy, confirm, box) (uit_items_keys): box an array('i') of 4; whether a grid took them
+static mp_obj_t eng_items_keys(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    return MP_OBJ_NEW_SMALL_INT(uit_items_keys(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                               mp_obj_get_int(a[3]), words_of(a[4], 4)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_items_keys_obj, 5, 5, eng_items_keys);
+
+// items_point(x, y, press, down) (uit_items_point): whether a grid took the pointer
+static mp_obj_t eng_items_point(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    return mp_obj_new_bool(uit_items_point(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                           mp_obj_is_true(a[3]), mp_obj_is_true(a[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_items_point_obj, 5, 5, eng_items_point);
+
+static mp_obj_t eng_items_back(mp_obj_t self)
+{
+    return mp_obj_new_bool(uit_items_back(eng(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_items_back_obj, eng_items_back);
+
+// page_game(out) (uit_page_game): out an array('i') of 6
+static mp_obj_t eng_page_game(mp_obj_t self, mp_obj_t out)
+{
+    return mp_obj_new_bool(uit_page_game(eng(self), words_of(out, 6)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_page_game_obj, eng_page_game);
+
+// digest(h) (uit_digest)
+static mp_obj_t eng_digest(mp_obj_t self, mp_obj_t h)
+{
+    return mp_obj_new_int_from_uint(uit_digest(eng(self), (uint32_t)mp_obj_get_int_truncated(h)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_digest_obj, eng_digest);
+
 static mp_obj_t eng_back_dialog(mp_obj_t self)
 {
     char evbuf[EVBUF];
@@ -1535,6 +1573,11 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_unit), MP_ROM_PTR(&eng_set_unit_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_scale), MP_ROM_PTR(&eng_set_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_app), MP_ROM_PTR(&eng_set_app_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_keys), MP_ROM_PTR(&eng_items_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_point), MP_ROM_PTR(&eng_items_point_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_back), MP_ROM_PTR(&eng_items_back_obj) },
+    { MP_ROM_QSTR(MP_QSTR_page_game), MP_ROM_PTR(&eng_page_game_obj) },
+    { MP_ROM_QSTR(MP_QSTR_digest), MP_ROM_PTR(&eng_digest_obj) },
     { MP_ROM_QSTR(MP_QSTR_panes), MP_ROM_PTR(&eng_panes_obj) },
     { MP_ROM_QSTR(MP_QSTR_splits), MP_ROM_PTR(&eng_splits_obj) },
     { MP_ROM_QSTR(MP_QSTR_split_held), MP_ROM_PTR(&eng_split_held_obj) },

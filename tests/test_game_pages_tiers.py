@@ -1,0 +1,202 @@
+"""A game's pages in Python and in Lua, one behaviour (docs/app_api_v1.md, A
+game's pages): the same game in both languages draws the same page, its
+timers count its ticks under a page as in play, `back=False` holds B, the
+game's own `ui.pop()` closes every page, and a running page is drawn over
+each frame."""
+
+import hashlib
+import json
+import random
+import shutil
+from pathlib import Path
+
+import pytest
+
+import pixel_goldens
+import test_game_pages as pages
+from runtime import host_app
+from ws_helpers import make_drv, no_unlock_banner, open_cart, quiesce
+
+FIXTURES = pages.FIXTURES
+
+
+@pytest.fixture(autouse=True)
+def _keys():
+    yield from pages._keys.__wrapped__()
+
+
+def _open(tmp_path, folder, title):
+    random.seed(7)
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    shutil.copytree(folder, Path(ws.carts_root) / Path(folder).name)
+    ws.carts.rescan()
+    open_cart(ws, title)
+    drv = make_drv(ws)
+    quiesce(ws)
+    pages._frames(drv, 4)
+    assert ws.cart_error is None, ws.cart_error
+    return ws, drv
+
+
+def _pixels(ws):
+    quiesce(ws)
+    cv = ws.run.canvas
+    return hashlib.sha256(b"".join(pixel_goldens.rgb565_rows(cv._buf, cv.w, cv.h))).hexdigest()[:16]
+
+
+def test_the_lua_bag_draws_what_the_python_bag_draws_step_by_step(tmp_path):
+    """Tiny Bag and its Lua twin on the same presses: the bag opened, an item
+    lifted, carried past the bag's edge into the chest and dropped, one put
+    back by B, the bag closed: the same frame after each."""
+    a, da = _open(tmp_path / "py", FIXTURES / "inventory.moy", "Tiny Bag")
+    b, db = _open(tmp_path / "lua", FIXTURES / "inventory_lua.moy", "Tiny Bag Lua")
+    assert _pixels(a) == _pixels(b)
+    seen = set()
+    for i, k in enumerate(("a", "a", "right", "down", "down", "a", "a", "left", "b", "b", "right")):
+        for d in (da, db):
+            pages._press(d, k)
+        assert b.cart_error is None, b.cart_error
+        assert _pixels(a) == _pixels(b), (i, k)
+        seen.add(_pixels(a))
+        if i == 2:
+            assert _pixels(b) == pages.GOLDEN["bag_lifted"]
+    assert len(seen) >= 9, "the premise: the presses moved the page"
+
+
+def test_a_finger_drags_an_item_in_lua(tmp_path):
+    ws, drv = _open(tmp_path, FIXTURES / "inventory_lua.moy", "Tiny Bag Lua")
+    pages._press(drv, "a")
+    before = _pixels(ws)
+    x, y = 112, 82                              # the bag's first cell (the bag_lifted golden's)
+    drv.touch(x + 12, y + 12)
+    pages._frames(drv, 2)
+    drv.touch_drag(x + 2 * 24 + 12, y + 12)
+    pages._frames(drv, 2)
+    drv.touch_up()
+    pages._frames(drv, 2)
+    assert ws.cart_error is None and _pixels(ws) != before
+
+
+PY = '''
+s = ui.state(score=0, times=0)
+ui.skin(ground=7, ink=1)
+ticks = 0
+
+def late():
+    s.times += 1
+    ui.push(over)
+
+def again():
+    ui.pop()
+
+ui.action("late", "Late", late)
+ui.action("again", "Again", again)
+
+def hud():
+    with ui.page("", world="run", rect=(0, 0, 320, 24)):
+        ui.label("SCORE {score}")
+
+def over():
+    with ui.page("", back=False):
+        with ui.popover("card", w=120):
+            ui.label("LATE {times}")
+            ui.button("again")
+
+def _init():
+    ui.push(hud)
+    ui.after(500, "late")
+
+def _update(dt):
+    global ticks
+    ticks += 1
+    if ticks % 10 == 0:
+        s.score += 1
+    if btnp("b"):
+        ui.pop()
+
+def _draw():
+    cls(2)
+    rect(ticks % 300, 100, 8, 8, 8)
+'''
+
+LUA = '''
+s = ui.state { score = 0, times = 0 }
+ui.skin { ground = 7, ink = 1 }
+local ticks = 0
+ui.action("late", "Late", function() s.times = s.times + 1; ui.push("over") end)
+ui.action("again", "Again", function() ui.pop() end)
+ui.page("hud", function() ui.label("SCORE {score}") end, { world = "run", rect = { 0, 0, 320, 24 } })
+ui.page("over", function()
+  ui.popover("card", { w = 120 }, function()
+    ui.label("LATE {times}")
+    ui.button("again")
+  end)
+end, { back = false })
+function _init()
+  ui.push("hud")
+  ui.after(500, "late")
+end
+function _update(dt)
+  ticks = ticks + 1
+  if ticks % 10 == 0 then s.score = s.score + 1 end
+  if btnp("b") then ui.pop() end
+end
+function _draw()
+  cls(2)
+  rect(ticks % 300, 100, 8, 8, 8)
+end
+'''
+
+
+def _score(tmp_path, runtime, kind="game", src=None):
+    main = "main.py" if runtime == "python" else "main.lua"
+    d = tmp_path / ("score_%s.moy" % runtime)
+    d.mkdir(parents=True)
+    (d / main).write_text(src or (PY if runtime == "python" else LUA))
+    shutil.copy(FIXTURES / "inventory.moy" / "sprites.moygfx", d)
+    (d / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "version": 1, "title": "Score", "id": "moybyte.score_test", "fps": 30, "runtime": runtime,
+        "main": main, "canvas": "320x240", "extensions": ["moybyte.uitree"],
+        "moybyte": {"type": kind, "permissions": ["graphics", "input"]}}))
+    return d
+
+
+def test_a_running_page_a_timer_and_a_page_b_does_not_close_go_alike_in_both(tmp_path):
+    """The score's page over the running game, repainted as it moves; half a
+    second of ticks on, the timer's page over it, which holds the game and B;
+    its button back to the score's page; and the game's own ui.pop() closing
+    that one."""
+    runs = [_open(tmp_path / r, _score(tmp_path / ("c" + r), r), "Score") for r in ("python", "lua")]
+    shots = []
+
+    def both(frames, press=None):
+        for ws, drv in runs:
+            if press:
+                drv.press(press)
+            pages._frames(drv, frames)
+            assert ws.cart_error is None, ws.cart_error
+        shots.append([_pixels(ws) for ws, _d in runs])
+        assert shots[-1][0] == shots[-1][1], (len(shots), press)
+        return shots[-1][0]
+
+    both(8)
+    held = both(12)                 # past 500 ms: LATE stands over the game
+    assert both(30) == held, "the page holds the game"
+    assert both(3, "b") == held, "back=False"
+    assert both(4, "a") != held     # its button: the game goes on under the score
+    playing = both(3)
+    assert both(3, "b") != playing
+    gt = runs[0][0].run.player.game_ui
+    assert gt.eng._shut, "the game's ui.pop() closed every page"
+
+
+@pytest.mark.parametrize("runtime", ["python", "lua"])
+def test_an_app_has_no_skin_and_no_item_grid(tmp_path, runtime):
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    shutil.copytree(_score(tmp_path / "c", runtime, "app"), Path(ws.carts_root) / "score.moy")
+    ws.carts.rescan()
+    open_cart(ws, "Score")
+    pages._frames(make_drv(ws), 2)
+    assert "N09" in str(ws.cart_error)

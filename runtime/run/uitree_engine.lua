@@ -28,7 +28,8 @@ local PICS, BACK_PICS = I.PICS, I.BACK_PICS
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 -- or'ed into a state's type: an optional one (ui.opt), which a site that takes one asks for
 local OPTIONAL = 0x80
-local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC = 1, 2, 3, 4
+local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 1, 2, 3, 4, 5
+local LEFT, OWES = 0x100000, 0x200000    -- UIT_RUN_LEFT, UIT_RUN_OWES: a game's page left by B; another pass due
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
@@ -39,7 +40,7 @@ local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, 
                 seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,
                 item = 18, split = 19, switch = 22, case = 23, table = 24, col = 25, foot = 26, popover = 30,
                 canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
-                bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
+                bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48, items = 49,
                 status = 33, tools = 31, text_editor = 34, panes = 35, pane = 36 }
 -- an image is its text ("own:KEY"), which a card's image= hands the picture body
 local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL, image = TEXT }
@@ -47,7 +48,7 @@ local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT, 
 -- a prop whose value is a literal the dump prints as one (its Python repr)
 local LIT = { kind = 1, wrap = 1, face = 1, size = 1, align = 1, alone = 1, span = 1, arg = 1, grow = 1, max = 1,
               secret = 1, commit = 1, look = 1, cur = 1, current = 1, check = 1, follow = 1, snap = 1, gutter = 1, filter = 1, dir = 1,
-              icons = 1, rule = 1, flow = 1, edit = 1, find = 1, marks = 1 }
+              icons = 1, rule = 1, flow = 1, edit = 1, find = 1, marks = 1, world = 1 }
 -- a document's fields, as its model holds them (uitree.py's DOC_ORDER: their names' order), after
 -- the row's key "doc"
 local DOC_ORDER = { "can_redo", "can_undo", "col", "edits", "line", "lines", "match", "matches", "sel", "word" }
@@ -250,11 +251,14 @@ local function push(name)
   else put(s, t, v) end
 end
 
--- each state whose writes moved since it was pushed, pushed; a derive is the engine's own
+-- each state whose writes moved since it was pushed, pushed; a derive is the engine's own.
+-- Whether any had
 local function committed()
+  local moved = false
   for name, ty in pairs(DECL) do
-    if not ty.derived and PUSHED[name] ~= (VER[name] or 0) then push(name) end
+    if not ty.derived and PUSHED[name] ~= (VER[name] or 0) then moved = true; push(name) end
   end
+  return moved
 end
 
 -- a value the engine wrote into slot `s`, into the layer's state
@@ -304,6 +308,9 @@ local function drain()
       touched(name)
       PUSHED[name] = VER[name]
     elseif k == EV_CELL then pull_cell(a, m, r)
+    elseif k == EV_CELLS then     -- an item dropped: the two cells, from and to
+      local src, one, two = text:match("^(.-)\2(.-)\2(.*)$")
+      fire_placed(ACTS[a].name, src, { one, m + 1 }, { two, r + 1 })
     elseif k == EV_ACTION then
       local act = ACTS[a]
       local src = text:match("^([^\2]*)")
@@ -337,7 +344,7 @@ local function c_key(n)
   if k == "item" or k == "card" then return n.action end
   if k == "toggle" or k == "slider" or k == "field" or k == "seg" or k == "text_view" or k == "tabs" or k == "cells"
      or k == "text_editor" then return n.a[2] end
-  if k == "rows" or k == "table" or k == "cards" or k == "hints" then return n.a[1] end
+  if k == "rows" or k == "table" or k == "cards" or k == "hints" or k == "items" then return n.a[1] end
   if k == "switch" then return "switch:" .. n.a[1] end
   if k == "foot" then return "foot" end
   return n.o.key or n.rkey
@@ -385,13 +392,14 @@ local SHAPE = {
            last = function(n) return { pair("labels", n.o.labels), pair("text", n.o.text) } end },
   cards = { model = true },
   hints = { model = true },
+  items = { model = true },
   panes = { takes = { "dir" }, last = function(n) return { pair("dir", n.o.dir) } end },
   pane = { takes = { "min", "offered" } },
 }
 -- the kinds that stand only on a placed page: a page that holds one is placed (uit_set_placed)
 local PLACED = { panes = true, pane = true, tools = true, text_editor = true }
 -- a prop given as a list that is one prop: its values joined, as the Python layer joins a tuple
-local JOINED = { sizes = 1 }
+local JOINED = { sizes = 1, rect = 1 }
 
 local function lower_node(n, parent, path, model, modal)
   local kind = KINDS[n.kind]
@@ -563,6 +571,7 @@ end
 local function made()
   if X then return X end
   X = NEW()
+  X:set_app(I.game_clock() and 2 or 1)
   X:run(RUNNING, -1)
   X:pics((rawget(_G, "W") or 320) * (rawget(_G, "H") or 240) * 4, pic_source)
   BACK_PICS.moved = function(text) X:pics_changed(text) end
@@ -586,6 +595,8 @@ local function made()
   end)
   declare()
   for name, ty in pairs(DECL) do if not ty.derived then push(name) end end
+  local k = I.SKIN
+  if k.key and X.skin then X:skin(k.panel, k.button, k.focus, k.item, k.key, k.ink, k.dim, k.focus_ink, k.ground) end
   X:open()
   return X
 end
@@ -1039,18 +1050,18 @@ local function back_grown()
   return true
 end
 
-I.BACK.frame = function(p)
+-- page `p` in the store, built and lowered where another was
+local function lowered(p)
   made()
-  if LOWERED ~= p then
-    if not p.root then build_page(p) end
-    lower(p)
-    LOWERED = p
-    if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
-  end
-  local took = pane_keys() or canvas_keys()
-  committed()
-  pointers()
-  if not took then letters() end
+  if LOWERED == p then return end
+  if not p.root then build_page(p) end
+  lower(p)
+  LOWERED = p
+  if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
+end
+
+-- a handler's ui.focus, before the frame it moves focus in
+local function asked()
   local fa = R.focus_asked                   -- the last frame judged an app's ui.focus
   if fa then
     R.focus_asked = nil
@@ -1062,19 +1073,82 @@ I.BACK.frame = function(p)
     check(X:want_focus(pf.key), "ui.focus(" .. q(pf.key) .. ")", pf.at)
     R.focus_asked = pf
   end
+end
+
+-- a frame's end, `r` its answer: its units shown, its events, its focus
+local function framed(r)
+  if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
+  live_units()
+  drain()
+end
+local function focused()
+  R.focused = X:focused()
+  I.SYS.focus = R.focused or ""
+end
+
+I.BACK.frame = function(p)
+  lowered(p)
+  local took = pane_keys() or canvas_keys()
+  committed()
+  pointers()
+  if not took then letters() end
+  asked()
   if X:backed() and not back_grown() then back() end
   FRAMES = FRAMES + 1
   local root = #PANE_ROOTS > 0 and panes_shown() or nil
   if root then panes_point(root) end
   if X:pics_owed() then X:pics_step() end    -- one owed picture a frame, before it paints
-  local r = X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES)
-  if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
-  live_units()
-  drain()
+  framed(X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES))
   if root then workspace(root) end
   FRAMED = root
-  R.focused = X:focused()
-  I.SYS.focus = R.focused or ""
+  focused()
+end
+
+-- -- a game's pages (uitree_game.lua) ------------------------------------------------
+
+local PAINTED = nil             -- the page a running game's layer holds
+
+-- whether page `p` pauses the game
+I.BACK.pausing = function(p)
+  lowered(p)
+  return X:pausing()
+end
+
+-- one pass of page `p` with the presses `btnp`, `from` this console (0), a match's player (1) or
+-- nobody (2): one that pauses the game each time, one over a running game where a
+-- state it shows moved. Whether another pass shows what this one's input did
+I.BACK.page = function(p, btnp, from)
+  lowered(p)
+  local pauses, moved = X:pausing(), committed()
+  if not pauses and not moved and PAINTED == p and not X:pics_owed() then return end
+  if pauses and from == 0 then
+    if not canvas_keys() then letters() end
+    pointers()
+    committed()
+  end
+  asked()
+  FRAMES = FRAMES + 1
+  if X:pics_owed() then X:pics_step() end
+  local r = X:page(btnp, from)
+  framed(r)
+  PAINTED = p
+  if r > 0 and r & LEFT ~= 0 then           -- B: a dialog's first button, else the page closes
+    if X:dialog() >= 0 then back() else fire_fn(T.pop, "back", "B") end
+  end
+  focused()
+  return r > 0 and r & OWES ~= 0
+end
+
+I.BACK.keep = function()
+  for i = 1, #stack - 1 do                  -- a running page under this one still shows
+    if stack[i] == PAINTED then X:over() end
+  end
+  check(X:keep(), "the game's frame under a page", "frame")
+end
+I.BACK.over = function() X:over() end
+I.BACK.seats = function() return now():seats() end
+I.BACK.tell = function(ticks, front)
+  now():tell(ticks, front)
 end
 
 -- the store's tree as text (the dump's grammar, uitree.py's): the page the last frame drew

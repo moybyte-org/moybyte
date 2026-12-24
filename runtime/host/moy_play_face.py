@@ -188,6 +188,8 @@ class moy_lockstep_t(_c.Structure):
         ("world_d", _c.c_uint32),
         ("told_f", _c.c_int32),
         ("told_d", _c.c_uint32),
+        ("tree_f", _c.c_int32),
+        ("tree_d", _c.c_uint32),
         ("ck_f", _c.c_int32 * 4),
         ("ck_in", _c.c_uint32 * 4),
         ("ck_w", _c.c_uint32 * 4),

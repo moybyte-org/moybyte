@@ -206,7 +206,7 @@ def test_a_board_with_moycore_and_moy_uitree_freezes_the_lua_layer(tmp_path):
     run()
     ns = {}
     exec((mods / "uitree_lua.py").read_text(encoding="utf-8"), ns)
-    assert sorted(ns["SRC"]) == ["uitree.lua", "uitree_engine.lua"]
+    assert sorted(ns["SRC"]) == ["uitree.lua", "uitree_engine.lua", "uitree_game.lua"]
     (board / "native" / "moycore").rmdir()
     run()
     assert not (mods / "uitree_lua.py").exists()

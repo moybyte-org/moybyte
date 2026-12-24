@@ -2016,6 +2016,14 @@ uint32_t moycore_lua_digest(void)
     return sum ? sum : 1u;
 }
 
+int moycore_lua_tree(int32_t out[2])
+{
+    out[0] = RUN.tree[0];
+    out[1] = RUN.tree[1];
+    RUN.tree[0] = 0;
+    return out[0] > 0;
+}
+
 void moycore_lua_menu(moycore_run *r, int index)
 {
     if (index > 0 && index <= MOY_MENU_ROWS) {

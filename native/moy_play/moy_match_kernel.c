@@ -66,6 +66,12 @@ moy_match_t *moy_match_kernel(void) {
     return g_kernel;
 }
 
+#ifndef K_HAS_LINK
+void moy_match_kernel_use(moy_match_t *m) {
+    g_kernel = m;
+}
+#endif
+
 moy_match_t *moy_match_kernel_make(const char *name, const char *board, uint32_t entropy) {
 #ifdef K_HAS_LINK
     if (g_kernel == NULL) {

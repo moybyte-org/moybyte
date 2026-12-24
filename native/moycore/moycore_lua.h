@@ -73,6 +73,7 @@ typedef struct moycore_run {
     uint8_t     mb_open;
     uint8_t     menu[2];         // rows of its own chosen on the pause card, one of a
                                  // match's players' each: its next tick's (moycore_lua_menu)
+    int32_t     tree[2];         // its pages' digest and the match's ticks it is of, 0 none
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
@@ -195,6 +196,9 @@ void moycore_lua_close(void);
 // layout cannot move it; functions and userdata are not the world. 0 with
 // no VM. The lockstep desync check's Lua half (native/moy_play/moy_match.h).
 uint32_t moycore_lua_digest(void);
+// The digest of the pages a game holds (uitree_game.lua's, uit_digest) a tick
+// of a match left, once: 1 with the match's ticks it is of and the digest.
+int moycore_lua_tree(int32_t out[2]);
 
 // The runaway watch (native/moy_play/moy_play.h): from the watcher's task,
 // make the open Lua run raise at its next instruction, `what` after its

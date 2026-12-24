@@ -160,6 +160,7 @@ int moy_lockstep_begin(moy_match_t *m, int index, uint32_t seed, uint8_t session
     s->hist = MOY_LOCKSTEP_HASH0;
     s->world_f = -1;
     s->told_f = -1;
+    s->tree_f = -1;
     s->ck_last = -1;
     s->peer_ck_f = -1;
     s->peer_ck_cmp = -1;
@@ -371,6 +372,23 @@ bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest) {
     return true;
 }
 
+void moy_lockstep_tree(moy_match_t *m, int32_t ticks, uint32_t digest) {
+    m->s.tree_f = ticks;
+    m->s.tree_d = digest;
+}
+
+// What a checkpoint at `f` says of the world: 0 nothing.
+static uint32_t world_of(const moy_lockstep_t *s, int32_t f) {
+    int32_t at = f - MOY_MATCH_TOLD_LAG;
+    uint32_t told = s->told_f == at ? s->told_d : 0u;
+    if (s->tree_f == at) {
+        uint32_t h = moy_lockstep_hash(told ? told : MOY_LOCKSTEP_HASH0, (const uint8_t *)&s->tree_d,
+                                       sizeof s->tree_d);
+        return h ? h : 1u;
+    }
+    return told ? told : s->world_f == f ? s->world_d : 0u;
+}
+
 // One checkpoint against another: the first disagreement is the match's
 // desync, said once.
 static void compare(moy_match_t *m, int32_t f, uint32_t in_a, uint32_t w_a, uint32_t in_b,
@@ -412,7 +430,7 @@ static void checkpoint(moy_match_t *m) {
     unsigned i = (unsigned)(f / MOY_MATCH_CHECK_EVERY) % MOY_MATCH_CHECKS;
     s->ck_f[i] = f;
     s->ck_in[i] = s->hist;
-    s->ck_w[i] = s->told_f == f - MOY_MATCH_TOLD_LAG ? s->told_d : s->world_f == f ? s->world_d : 0u;
+    s->ck_w[i] = world_of(s, f);
     s->ck_last = f;
     check_peer(m);
 }

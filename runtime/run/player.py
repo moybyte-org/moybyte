@@ -1388,7 +1388,7 @@ class Player(PlayerDiag):
         self.ns = ns
         tree = self.tree
         self.update = ns.get("_update") if tree is None else tree.update
-        if self.game_ui is not None and self.update is not None:
+        if self.game_ui is not None:
             self.update = self.game_ui.tick_with(self.update)
         self.draw = ns.get("_draw") if tree is None else tree.draw
         # Declared background (#63): the api's frame-start restore hook. Cached here so
@@ -2393,7 +2393,8 @@ class Player(PlayerDiag):
                         _ui_draw.paste(_ui_draw.RUN_UI, t)
                 _tb = _ticks_us() if _perf else 0
                 gt = self.game_ui
-                held = gt is not None and gt.holds()     # a page pauses the game: its frame is held
+                # a page pauses the game: its frame is held (a match's page steps in its tick)
+                held = gt is not None and gt.holds()
                 rb = self._restore_bg
                 if render and rb is not None and not held:
                     rb()
@@ -2416,7 +2417,12 @@ class Player(PlayerDiag):
                 # once, at the EMA, so every public number stays in ms.
                 _ts = _ticks_us() if _perf else 0
                 if held:
-                    pass
+                    if np is None:
+                        gt.clocked(self.n_ticks if self.tick_ms else 1,
+                                   self._tick_dt if self.tick_ms else self._loop_dt(dt))
+                    elif not stalled:
+                        gt.clocked(1, dt)
+                        gt.match_tick(ws, self.run.canvas, dt)
                 elif np is not None:
                     self._run_ticks(0 if stalled else 1, dt, render)
                 elif self.tick_ms:
@@ -2424,8 +2430,11 @@ class Player(PlayerDiag):
                 else:
                     self._run_ticks(1, self._loop_dt(dt), render)
                 _tm = _ticks_us()
+                if gt is not None and np is not None and not stalled:
+                    gt.told(np)
                 if held:
-                    gt.held_frame(ws, self.run.canvas, dt, render)
+                    if np is None:
+                        gt.held_frame(ws, self.run.canvas, dt, render)
                 elif render and self.draw:
                     self._hook = "_draw"
                     self.draw()

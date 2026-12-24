@@ -231,16 +231,6 @@ def install(m, lib, tokens):
         _check(lib.moy_ui_fill_uncovered(c.byref(sink(cv, None)), box_of(inner),
                                          box_of(outer), int(ci)))
 
-    def items_paint(cv, x, y, cols, tiles, counts, focus, lift, carry, ink):
-        s = sink(cv, None)
-        n = len(tiles)
-        t = (c.c_int16 * n)(*tiles)
-        k = (c.c_int16 * n)(*counts)
-        return lib.moy_ui_items_paint(c.byref(s), int(x), int(y), int(cols), n, c.addressof(t),
-                                      c.addressof(k), int(focus), int(lift), int(carry), int(ink),
-                                      s.fs)
-    m.items_paint = items_paint
-
     def fade(cv, rect, ci, up, look=None):
         s = sink(cv, look)
         _check(lib.moy_ui_fade(c.byref(s), box_of(rect), int(ci), 1 if up else 0, s.fs, 0))

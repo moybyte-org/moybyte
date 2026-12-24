@@ -675,7 +675,28 @@ def open(run):  # noqa: A001 -- the module's verb
 _CONTACTS = []
 
 
+_ADVANCED = [None]      # the match that advanced last: the frame run next is its tick
+
+
 def frame(run, ticks, dt, render, x, y, touch, face=0, room=None, rows=None, n=0):
+    """The run's frame (moy_play_frame); a match's tick with the match the
+    kernel's while it runs, as it is on a board, and what its pages told
+    given to it."""
+    m, _ADVANCED[0] = _ADVANCED[0], None
+    if m is None:
+        return _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n)
+    d, _ = _play()
+    d.moy_match_kernel_use(m._p)
+    try:
+        return _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n)
+    finally:
+        d.moy_match_kernel_use(None)
+        told = (_I32 * 2)()
+        if d.moycore_lua_tree(told):
+            m.tree(told[0], told[1])
+
+
+def _frame(run, ticks, dt, render, x, y, touch, face, room, rows, n):
     d, lb = _play()
     out = _U32(0)
     if rows is not None:
@@ -1216,6 +1237,7 @@ _MSIGS = (
     ("moy_lockstep_world_due", [ctypes.c_void_p], _B),
     ("moy_lockstep_world", [ctypes.c_void_p, _I32, _U32], None),
     ("moy_lockstep_told", [ctypes.c_void_p, _I32, _U32], _B),
+    ("moy_lockstep_tree", [ctypes.c_void_p, _I32, _U32], None),
     ("moy_match_world_check", [ctypes.c_void_p, _B], None),
     ("moy_match_set_rate", [ctypes.c_void_p, ctypes.c_int, _B], None),
     ("moy_lockstep_hz_at", [ctypes.c_void_p, _I32], ctypes.c_int),
@@ -1657,9 +1679,11 @@ class Match:
         return bool(self._d.moy_lockstep_due(self._p, int(now) & 0xFFFFFFFF))
 
     def advance(self, held, now=None):
-        return self._d.moy_lockstep_advance(self._p, int(held) & 0xFFFF,
-                                            0 if now is None else int(now) & 0xFFFFFFFF,
-                                            now is not None)
+        got = self._d.moy_lockstep_advance(self._p, int(held) & 0xFFFF,
+                                           0 if now is None else int(now) & 0xFFFFFFFF,
+                                           now is not None)
+        _ADVANCED[0] = self if got == 1 else None
+        return got
 
     def hold(self):
         return self._d.moy_lockstep_hold(self._p)
@@ -1701,6 +1725,9 @@ class Match:
 
     def told(self, ticks, digest):
         return bool(self._d.moy_lockstep_told(self._p, int(ticks), int(digest) & 0xFFFFFFFF))
+
+    def tree(self, ticks, digest):
+        self._d.moy_lockstep_tree(self._p, int(ticks), int(digest) & 0xFFFFFFFF)
 
     def expand(self, f16):
         return self._d.moy_lockstep_expand(self._p, int(f16) & 0xFFFF)

@@ -199,11 +199,22 @@ compared against another (a Python cart's data globals as text,
 its own world says it with no diag asked for, a compiled one as any other:
 `moybyte.match_digest(ticks, digest)`, a word over its state after `ticks` of
 the match (`docs/moy_cart_api.md`), which the checkpoint takes for the tick
-`MOY_MATCH_TOLD_LAG` before it. A cart that reads local
+`MOY_MATCH_TOLD_LAG` before it. The checkpoint takes a game's UI tree pages for
+the same tick, with no diag either: `uit_digest` over their state, the focused
+stop, the item grids' cells and lift, the pages open and the timers pending
+(`moy_lockstep_tree`), mixed with the word the game said. A cart that reads local
 state on purpose -- Harpoon Pop's high score is each console's own `pmem` --
 reads as a world desync there. The check rides the input packet, so
 `MOY_MATCH_PROTO` went to 2 with it (3 with the step down's notice), and
 consoles on different protocols do not see each other.
+
+**A game's page in a match is both players'** (`docs/app_api_v1.md`, A game's
+pages). It steps inside the tick, from the two players' presses as the match
+applied them: a pass of the page for the first player, and one for the second
+where that one pressed. So either player opens it, works it and closes it, and
+nothing of it goes on the air. Focus moves through what the pass before drew,
+so each tick lays the page out on both consoles alike: as keys, with no tap
+floor, at scale 1, with no typed key, repeat or pointer.
 
 **Two consoles meet on one channel** (2026-11-06). ESP-NOW is heard only on
 the channel it is sent on, and a station associated to an AP -- SSH's while it

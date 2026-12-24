@@ -282,7 +282,8 @@ what a match's two consoles compare: a module's `match`, its number
 (`runtime/system/cart_modules.py`), and the row `moybyte.match_digest`
 (`docs/moy_cart_api.md`, A match's world, compared); level 20 a module's
 `heap`, the memory its native build takes; level 21 the cart verb
-`menuitem` (moy-spec's SPEC.md §9, its format level 5). A console
+`menuitem` (moy-spec's SPEC.md §9, its format level 5); level 22 a game's
+UI tree pages (A game's pages, below). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1172,6 +1173,61 @@ EXPORT(_update) void _update(float dt) {}
 EXPORT(_draw) void _draw(void) { ut_frame(); }
 ```
 
+### A game's pages
+
+A game (Python or Lua) that declares `moybyte.uitree` keeps its `_update` and
+`_draw` and opens pages over them. It has the kinds, state and actions an app
+has, no `ui.app`, and what the contract marks a game's own. With no page open
+the tree draws nothing and takes no input.
+
+```python
+s = ui.state(bag=ui.model(key="id", id="", tile=0, count=0))
+ui.skin(panel=32, button=41, focus=35, item=38, ink=7, dim=6, focus_ink=10, key=14)
+ui.action("move", "Move", move, takes="cells")
+
+def bag():
+    with ui.page("Bag"):                    # holds the game; B closes it
+        with ui.popover("card", w=120):
+            ui.items("bag", cols=4, rows=2, move="move")
+
+def _update(dt):
+    if btnp("a"):
+        ui.push(bag)
+```
+
+- **`ui.push(page)`** from the game's code opens a page, over the one shown
+  where there is one; **`ui.pop()`** there closes every page. In a page's
+  handler they are an app's, and a pop on the first page closes it.
+- **A page pauses the game** (`world="pause"`, the default): no `_update`, no
+  `_draw`, the game's last frame kept under it, and the page takes the keys, the
+  gamepad and the pointer. B closes it, unless `back=False`.
+- **`world="run"`** leaves the game running. The page paints into its
+  `rect=(x, y, w, h)` where a state it shows moves, over the skin's `ground`,
+  is drawn over every frame of the game and takes no input. It does not
+  scroll, so one shorter than a row (22 px) that holds a row is refused (N01).
+- **`ui.skin(...)`**, once at the top level, is the game's look: `panel`,
+  `button`, `focus` and `item`, each the top-left tile of a 3x3 block of 8 px
+  tiles on the game's own sheet, drawn as a 9-slice; the inks `ink`, `dim` and
+  `focus_ink` and the `ground`, palette indices; and `key`, the sheet's
+  transparent index.
+- **`ui.items(MODEL, cols=, rows=, move=)`** is a grid of 24 px cells, a cell a
+  row of the model in order: its int fields `tile` (-1 an empty cell) and
+  `count`. It is one stop: the arrows walk its cells and go on past its edge, A
+  lifts the item and A again drops it, in this grid or another of the page, B
+  puts it back, and a finger drags. The drop runs `move=`, an action that
+  `takes="cells"`, with the two cells, from and to, each the model's name and
+  the row's index (from 0 in Python, from 1 in Lua); the model is the game's
+  to write.
+- **`ui.after(ms, ACTION)`** counts the time of the game's ticks, whether a
+  page is open or not: it fires at the first tick that reaches it.
+- **In a match a page is both players'** ([the page in a match](netplay_v1.md)):
+  whoever opens it, both see it and either one's buttons work it.
+
+A Lua game writes `ui.skin { panel = 32, ... }`,
+`ui.page("bag", build, { world = "run", rect = { 0, 0, 320, 24 } })` and
+`ui.items("bag", { cols = 4, rows = 2, move = "move" })`. A compiled game hosts
+no pages.
+
 ### No immediate verbs
 
 An app's interface is a UI tree page on every tier: the immediate verbs
@@ -1264,6 +1320,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
+- **A game's own**, on the pages of a game (A game's pages): `page world=`, `page back=`, `page rect=`, kind `items`, and the verb `skin`, refused in an app (N09).
 - **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
 - **Reserved codes**, never raised: A04, A05, A06, D03, D05, D06, F01, F02, F03, F04, F05, F06, F07, F08, I01, L01, L02, M01, M02, M03, M04, O03, S10, U01, U03, U04, U05, U06, U07, U10, V01, V02, Y01, Y02, Y03, Y04, Y05, Y06.
 - **Retired names**, each refused with its replacement (N04): verbs `at`, `cell`, `fmt`, `has_symbols`, `head`, `key`, `peek`, `per`, `rebuild`, `ref`, `scope`; kinds `cell`, `text`; props `below@scroll`, `disabled`, `does@action`, `fixed@split`, `ink`, `key@action`, `keyname@item`, `lit`, `mkind@item`, `paint@cards`, `tools@app`; takes `change`; system values `fs`, `h`, `symbols`, `w`.

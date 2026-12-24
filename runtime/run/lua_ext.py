@@ -67,6 +67,7 @@ def cart_chunks(ns, src):
 UITREE_EXT = "moybyte.uitree"
 UITREE_FILE = "uitree.lua"
 UITREE_BACK = "uitree_engine.lua"
+UITREE_GAME = "uitree_game.lua"
 _uitree_src = {}
 
 
@@ -89,12 +90,14 @@ def uitree_source(name=UITREE_FILE):
 
 
 def uitree_chunks(cart, pre):
-    """`pre` (the cart's scripts before main, as (name, text)) with the layer
-    and its back end (UITREE_BACK) first when the cart declares UITREE_EXT;
-    `pre` itself otherwise."""
+    """`pre` (the cart's scripts before main, as (name, text)) with the layer,
+    a game's part of it (UITREE_GAME) where the cart is one, and its back end
+    (UITREE_BACK) first when the cart declares UITREE_EXT; `pre` itself
+    otherwise."""
     if UITREE_EXT not in (cart.get("extensions") or ()):
         return pre
-    return [(UITREE_FILE, uitree_source()), (UITREE_BACK, uitree_source(UITREE_BACK))] + list(pre or ())
+    files = (UITREE_FILE, UITREE_GAME, UITREE_BACK) if cart.get("type") != "app" else (UITREE_FILE, UITREE_BACK)
+    return [(f, uitree_source(f)) for f in files] + list(pre or ())
 
 
 _LAYOUT_DEFS = ("function _layout(", "_layout = function", "_layout=function")

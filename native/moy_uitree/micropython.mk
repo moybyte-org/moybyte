@@ -6,6 +6,7 @@ SRC_USERMOD_C += $(MOY_UITREE_DIR)/modmoy_uitree.c $(MOY_UITREE_DIR)/modmoy_uitr
 SRC_USERMOD_LIB_C += $(MOY_UITREE_DIR)/moy_uitree.c $(MOY_UITREE_DIR)/moy_uitree_lang.c \
     $(MOY_UITREE_DIR)/moy_uitree_walk.c $(MOY_UITREE_DIR)/moy_uitree_aot.c $(MOY_UITREE_DIR)/moy_uitree_run.c \
     $(MOY_UITREE_DIR)/moy_uitree_pics.c \
+    $(MOY_UITREE_DIR)/moy_uitree_items.c \
     $(MOY_UITREE_DIR)/moy_uitree_check.c \
     $(MOY_UITREE_DIR)/moy_uitree_wasm.c \
     $(MOY_UITREE_DIR)/moy_uitree_doc.c

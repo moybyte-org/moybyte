@@ -549,7 +549,7 @@ class LockstepSession:
                     "lowers", "peer_margin", "step_from", "tick_hz", "desync",
                     "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms",
                     "local_paused", "peer_paused", "lobby_id", "frame_seed",
-                    "held", "choice"):
+                    "held", "pressed", "choice"):
             # self._m, never self.__dict__: on a board __dict__ is a copy
             # of the instance's attributes, made at every read.
             return getattr(self._m, name)
@@ -619,6 +619,11 @@ class LockstepSession:
         (`moybyte.match_digest`, moy_lockstep_told)."""
         m = self._m
         return bool(m.live and m.session == self.session and m.told(ticks, digest))
+
+    def tree(self, ticks, digest):
+        """The digest of the game's pages after `ticks` (`player_tree`,
+        moy_lockstep_tree)."""
+        self._m.tree(ticks, digest)
 
     def hold(self):
         """A tick this console's game has not taken its last by: a STALL,

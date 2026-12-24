@@ -465,7 +465,7 @@ void uit_free(uit_t *e)
     UIT_FREE(e->conds); UIT_FREE(e->terms); UIT_FREE(e->nodes); UIT_FREE(e->props);
     UIT_FREE(e->btns); UIT_FREE(e->ids); UIT_FREE(e->prev); UIT_FREE(e->evs);
     UIT_FREE(e->drew); UIT_FREE(e->orders); UIT_FREE(e->want); UIT_FREE(e->drafts);
-    UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->arr);
+    UIT_FREE(e->items); UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->arr);
     UIT_FREE(e->car); UIT_FREE(e->cel); UIT_FREE(e->anc); UIT_FREE(e->mcells); UIT_FREE(e->err);
     uit_buf_free(&e->pool); uit_buf_free(&e->scratch); uit_buf_free(&e->evtext); uit_buf_free(&e->cells);
     uit_buf_free(&e->trace);
@@ -1155,7 +1155,7 @@ static int check_fail(uit_t *e, const char *code, char *out);
 
 void uit_set_app(uit_t *e, int app)
 {
-    e->app = (uint8_t)(app != 0);
+    e->app = (uint8_t)app;
 }
 
 // Whether node `node` was given prop `name`.
@@ -1206,7 +1206,7 @@ int uit_node(uit_t *e, int kind, const char *key, int parent)
         return uit_fail(e, UIT_E_ARG, UIT_MSG("node %s: parent %d", "node %s %d"), key, parent);
     if (e->app) {
         char out[200];
-        int r = check_fail(e, uit_check_prop(uit_kind_names[kind], "", UIT_VC_APP, NULL, out, sizeof out), out);
+        int r = check_fail(e, uit_check_prop(uit_kind_names[kind], "", e->app > 1 ? UIT_VC_GAME : UIT_VC_APP, NULL, out, sizeof out), out);
         if (r)
             return r;
     }
@@ -1296,7 +1296,7 @@ const char *const uit_kind_names[UIT_KINDS] = {"", "page", "group", "label", "in
                                                "popover", "tools", "row", "status", "text_editor",
                                                "panes", "pane", "slot", "panel", "lent",
                                                "rule", "note", "grid", "bubble", "month", "toast", "cells",
-                                               "stepper", "hints"};
+                                               "stepper", "hints", "items"};
 
 static const char *const TONES[] = {"ink", "dim", "value", "danger"};
 static const char *const BKINDS[] = {"normal", "primary", "tonal", "danger", "toggle", "bar"};   // moy_ui's, then its bar item
@@ -1492,7 +1492,7 @@ static int api_check(uit_t *e, int kind, const char *name, const char *src)
                 return 0;
     }
     char out[600];
-    return check_fail(e, uit_check_prop(kn, name, e->app ? UIT_VC_APP : UIT_VC_ANY, src, out, sizeof out), out);
+    return check_fail(e, uit_check_prop(kn, name, e->app > 1 ? UIT_VC_GAME : e->app ? UIT_VC_APP : UIT_VC_ANY, src, out, sizeof out), out);
 }
 
 int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *repr)
@@ -2050,7 +2050,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     if (!strcmp(name, "bind")) {
         int s = uit_slot_find(e, src, strlen(src));
         int t = s < 0 ? 0 : e->slots[s].type;
-        int ok = kind == UIT_TOGGLE ? t == UIT_BOOL : UIT_IS_LIST(kind) || kind == UIT_HINTS ? t == UIT_MODEL
+        int ok = kind == UIT_TOGGLE ? t == UIT_BOOL : UIT_IS_LIST(kind) || kind == UIT_HINTS || kind == UIT_ITEMS ? t == UIT_MODEL
                  : kind == UIT_TABS ? t == UIT_ENUM || t == UIT_ROWOF
                  : kind == UIT_SEG ? t == UIT_ENUM || t == UIT_ROWOF : kind == UIT_SLIDER || kind == UIT_CELLS ? t == UIT_INT
                  : kind == UIT_FIELD ? t == UIT_TEXT : kind == UIT_TEXT_VIEW ? t == UIT_TEXT || t == UIT_MODEL : 0;
@@ -2060,6 +2060,16 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             return uit_check_fail(e, "T03", UIT_MSG("%s bound to %s, which is a %s", "%s %s %s"), uit_kind_names[kind], src,
                                   uit_type_name(t));
         N->slot = (int16_t)s;
+        if (kind == UIT_ITEMS) {        // its cells' tile and count, int fields of the model
+            static const char *const FIELDS[] = {"tile", "count"};
+            for (int i = 0; i < 2; i++) {
+                int f = uit_field_find(e, s, FIELDS[i], strlen(FIELDS[i]));
+                if (f < 0 || e->slots[s].mf->ftype[f] != UIT_INT)
+                    return uit_check_fail(e, "T03", UIT_MSG("ui.items(%s): the model has no int field %s", "%s %s"),
+                                          src, FIELDS[i]);
+                *(i ? &N->mark : &N->cur) = (int16_t)f;
+            }
+        }
         return 0;               // the head, not a prop the dump lists
     }
     if (!strcmp(name, "labels") && (kind == UIT_SEG || kind == UIT_TABS)) {
@@ -2127,6 +2137,15 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= NL_NAME;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
+    if (kind == UIT_ITEMS && (!strcmp(name, "cols") || !strcmp(name, "rows"))) {
+        int v = (int)strtol(src, NULL, 10);
+        if (v < 1 || v > UIT_ITEM_CELLS)
+            return uit_check_fail(e, "N01", UIT_MSG("ui.items %s=%s, not 1 to 64", "%s=%s"), name, src);
+        *(name[0] == 'c' ? &N->btn : &N->nbtn) = (uint16_t)v;
+        return add_prop(e, node, name, src, repr, PK_LIT, v);
+    }
+    if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect")))
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game)
     if (kind == UIT_CELLS && !strcmp(name, "edge")) {
         if (!strcmp(src, "True"))
             N->lit |= NL_EDGE;
@@ -2138,7 +2157,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         (!strcmp(name, "changed") && kind == UIT_FIELD) || (!strcmp(name, "cut") && kind == UIT_BUBBLE) ||
         (!strcmp(name, "close") && (kind == UIT_POPOVER || kind == UIT_ROW || kind == UIT_GROUP)) ||
         ((kind == UIT_MONTH || kind == UIT_STEPPER) && (!strcmp(name, "prev") || !strcmp(name, "next"))) ||
-        (kind == UIT_CELLS && !strcmp(name, "pick")) || (kind == UIT_PAGE && !strcmp(name, "shown"))) {
+        (kind == UIT_CELLS && !strcmp(name, "pick")) || (kind == UIT_ITEMS && !strcmp(name, "move")) || (kind == UIT_PAGE && !strcmp(name, "shown"))) {
         // on= (and close=, a month's or a stepper's prev=) in `on`; changed= (cut=, next=, a cells' pick=, a
         // page's shown=) in `changed`
         for (int a = 0; a < e->nacts; a++)
@@ -2542,6 +2561,20 @@ static void trim(void **p, int n, int *cap, size_t size)
 
 #define TRIM(e, arr, n, cap) trim((void **)&(e)->arr, (e)->n, &(e)->cap, sizeof *(e)->arr)
 
+// The kinds a page lays out a row tall at a game's scale (`h_row`).
+enum { UIT_ROW_H = 22 };
+static int is_row_tall(int kind)
+{
+    switch (kind) {
+    case UIT_ROW: case UIT_ROWS: case UIT_LINK: case UIT_BUTTON: case UIT_TOGGLE: case UIT_FIELD:
+    case UIT_SLIDER: case UIT_SEG: case UIT_CARDS: case UIT_TABLE: case UIT_INFO: case UIT_MENU:
+    case UIT_ITEMS:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int uit_build_end(uit_t *e)
 {
     intern_drop(e);
@@ -2563,10 +2596,29 @@ int uit_build_end(uit_t *e)
         }
     }
     e->has_panes = 0;
+    int32_t gp[6];
+    if (uit_page_game(e, gp) && gp[0]) {
+        // a page the game runs under paints in its rect, and does not scroll: what the rect cuts
+        // never shows
+        if (gp[4] < 1 || gp[5] < 1)
+            return uit_check_fail(e, "N01", UIT_MSG("a world=\"run\" page names no rect=", ""));
+        for (int k = 1; k < e->nnodes && gp[5] < UIT_ROW_H; k++)
+            if (is_row_tall(e->nodes[k].kind)) {
+                e->err_node = (int16_t)k;
+                return uit_check_fail(e, "N01", UIT_MSG("a world=\"run\" page %d pixels tall holds a ui.%s, a row of %d",
+                                                        "%d %s %d"), (int)gp[5], uit_kind_names[e->nodes[k].kind],
+                                      UIT_ROW_H);
+            }
+    }
     for (int k = 0; k < e->nnodes; k++) {
         if (e->nodes[k].kind == UIT_PANES)
             e->has_panes = 1;
         const uit_node_t *N = &e->nodes[k];
+        if (N->kind == UIT_ITEMS && (!N->btn || !N->nbtn || N->btn * N->nbtn > UIT_ITEM_CELLS)) {
+            e->err_node = (int16_t)k;
+            return uit_check_fail(e, "N01", UIT_MSG("ui.items(%s) is cols=%d by rows=%d, not 1 to 64 cells", "%s %d %d"),
+                                  uit_str(e, N->key), (int)N->btn, (int)N->nbtn);
+        }
         if (N->kind == UIT_DIALOG) {    // labels=: one a button, or none
             int nl = 0;
             for (int p = N->props; p != (int)UIT_NONE; p = e->props[p].next)

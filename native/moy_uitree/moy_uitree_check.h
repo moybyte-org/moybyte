@@ -13,6 +13,8 @@ enum { UIT_VC_ANY = 0, UIT_VC_TEXT, UIT_VC_INT, UIT_VC_BOOL, UIT_VC_LIST, UIT_VC
 // or'ed into a class: the call is an app's, so a name the contract marks the
 // shell's own (`"owner": "shell"`, a prop's `shell_words`) is refused (N09)
 #define UIT_VC_APP 0x10
+// ...or a game's page's, which alone takes what the contract marks `"owner": "game"`
+#define UIT_VC_GAME 0x20
 // NULL where kind `kind` takes prop `prop` with a value of class `vc`
 // (UIT_VC_ANY: not checked) whose text is `word` (NULL: not a text); `prop`
 // "" checks the kind alone. Else the contract's code ("N01" no such kind or prop,
