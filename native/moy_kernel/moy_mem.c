@@ -687,6 +687,17 @@ uint32_t moy_mem_ra_of(const void *p) {
     return ra;
 }
 
+uint32_t moy_mem_bytes_of(const void *p) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return 0u;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p);
+    uint32_t n = s == UINT32_MAX ? 0u : BYTES_OF(M.tab[s].nr);
+    unlock();
+    return n;
+}
+
 uint32_t moy_mem_row_of(const void *p) {
     if (p == NULL || !made() || M.cap == 0u) {
         return 0u;
@@ -1219,10 +1230,6 @@ size_t moy_mem_heap_room(void) {
     size_t free = psram_free(), keep = reserve(), big = psram_largest();
     size_t room = free > keep ? free - keep : 0u;
     return big < room ? big : room;
-}
-
-size_t moy_mem_heap_floor(void) {
-    return reserve() + M.step;
 }
 
 void *moy_mem_heap_area(size_t n) {

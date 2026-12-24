@@ -152,6 +152,10 @@ uint32_t moy_kmem_site_of(const void *p);
 void *moy_kalloc(size_t n, moy_life_t life, unsigned flags);
 void *moy_krealloc(void *p, size_t n, moy_life_t life, unsigned flags);
 void moy_kfree(void *p);
+// A block of the ledger's zeroed where it lies, for one whose bytes must not
+// reach the heap's next holder: a block of pages is written back too, since
+// its free drops the window's lines unwritten (moy_pages.h, THE CACHE RULES).
+void moy_kmem_scrub(void *p);
 // THE SRAM BUDGET's reading (native/moy_play/moy_play.h): the internal
 // DMA-capable heap's free bytes now, the tightest internal figure on every
 // board.

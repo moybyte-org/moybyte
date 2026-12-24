@@ -503,7 +503,8 @@ class ElfRuntime:
         what loads), its `w` x `h` screen twice (the module's and the
         process's frame), at two bytes a pixel for an app, its thread's
         stack (an app's twice a game's), and what its module states it takes
-        once it runs (cart_modules.py's `heap`); None with no module."""
+        once it runs (cart_modules.py's `heap`), its largest block no part of
+        `block` where the console makes it of pages; None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -533,6 +534,9 @@ class ElfRuntime:
                 rom = min(rom, max(least, room // 65536 * 65536))
                 cart["opened_kib"] = rom // 1024
             cart["room_kib"] = max(0, room - rom) // 1024
+        pages = self.pages()
+        if pages and most >= pages:
+            most = 0
         return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
@@ -553,6 +557,12 @@ class ElfRuntime:
             return 32 * 1024 * 1024, 32 * 1024 * 1024
         got = mem()
         return got[2], got[3]
+
+    def pages(self):
+        """The size from which a module's own memory is pages where PSRAM is
+        free in pieces (moy_elf.mem's last), 0 where it is one block."""
+        got = getattr(self.engine, "mem", tuple)()
+        return got[4] if len(got) > 4 else 0
 
     def module(self, cart):
         """The path of the cart's module for this console, or None: its

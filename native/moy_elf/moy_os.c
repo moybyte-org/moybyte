@@ -369,16 +369,19 @@ static size_t env_len(const char *e) {
 
 // A U-mode process's memory -- its stacks and its maps -- is a block of the
 // PSRAM ledger's PROCS row (moy_mem.h), so the run's reservation sees it
-// taken (THE RUNS).
-static void *u_take(size_t len) {
-    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN, MOY_KMEM_PSRAM);
+// taken (THE RUNS). One no free block of PSRAM holds is made of its pages
+// (moy_kmem.h, MOY_KMEM_SPILL), so a game that fits what is free starts
+// however many pieces it is in.
+void *moy_os_u_take(size_t len) {
+    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN,
+                        MOY_KMEM_PSRAM | MOY_KMEM_SPILL);
 }
 
 // Memory a process could read, zeroed and freed: what a dead process held
 // never reaches the next holder of the heap's block.
 void moy_os_u_scrub_free(void *mem) {
     if (mem != NULL) {
-        memset(mem, 0, heap_caps_get_allocated_size(mem));
+        moy_kmem_scrub(mem);
         (void)moy_mem_give(mem);
     }
 }
@@ -392,7 +395,7 @@ static int u_thread(thr_t *t) {
     size_t extra = first ? u_strings(p->argv, &argc) + (argc + 1) * sizeof(char *)
                            + env_len(p->env) + 16 : 0;
     uint32_t len = MOY_U_UP(p->caps.stack + sizeof(u_area_t) + extra);
-    uint8_t *mem = u_take(len);
+    uint8_t *mem = moy_os_u_take(len);
     moy_u_space_t *u = moy_os_alloc(sizeof *u);
     if (mem == NULL || u == NULL || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + len,
                                               MOY_U_R | MOY_U_W) != 0) {
@@ -1674,7 +1677,7 @@ void *moy_os_u_map(moy_os_proc_t *p, size_t len) {
     }
     uint32_t n = MOY_U_UP(len);
     map_t *m = moy_os_alloc(sizeof *m);
-    void *mem = u_take(n);
+    void *mem = moy_os_u_take(n);
     if (m == NULL || mem == NULL
         || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + n, MOY_U_R | MOY_U_W) != 0) {
         moy_os_free(m);

@@ -40,7 +40,8 @@ the most the console can make room for, which it reads as
 translated code). The Player holds the start to
 it before anything loads, as it holds a module's file and screen
 (runtime/run/elf_run.py's `footprint`), and refuses one there is no room for
-with the notice that names both amounts.
+with the notice that names both amounts; the largest block counts only where
+the console cannot make it of pages.
 """
 
 import json

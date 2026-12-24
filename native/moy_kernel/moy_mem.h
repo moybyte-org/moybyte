@@ -234,9 +234,6 @@ bool moy_mem_heap_lent(void);
 // The bytes one growth could take now: PSRAM's free bytes less the reserve,
 // at most its largest block. A pure query, for gc_info under the gc's mutex.
 size_t moy_mem_heap_room(void);
-// The PSRAM an allocator's passing hold leaves free: the reserve and one
-// growth step, read without the lock like the room.
-size_t moy_mem_heap_floor(void);
 // The VM's first area: a HEAP block of exactly `n` bytes, or NULL.
 void *moy_mem_heap_area(size_t n);
 // A grown area of at least `needed` and at most `want` bytes, its size in
@@ -252,6 +249,7 @@ uint32_t moy_mem_unbook(void *p);
 int moy_mem_move(void *p, uint32_t row);                // a block to another row
 uint32_t moy_mem_ra_of(const void *p);                  // its caller, 0 for none
 uint32_t moy_mem_row_of(const void *p);                 // its row, 0 for none
+uint32_t moy_mem_bytes_of(const void *p);               // the bytes asked, 0 for none
 // Every block of `row` given back (the VM's end, for its BUFS row): how many.
 uint32_t moy_mem_give_row(uint32_t row);
 
