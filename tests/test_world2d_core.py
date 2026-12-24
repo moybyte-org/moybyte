@@ -209,10 +209,10 @@ def test_a_start_comes_the_tick_after_the_spawn_and_a_timer_when_it_is_due():
     g.on(g.stage, "timer", "tick")
     a = mw.spawn("a", 1, 1)
     mw.later(a, 0.5, "t")
-    mw.every(g.stage, 0.2, "tick")
+    mw.again(g.stage, 0.2, "tick")
     got = [(i, e[0]) for i in range(1, 22) for e in g.run()]
     assert got == [(1, "start"), (6, "timer tick"), (12, "timer tick"), (15, "timer t"), (18, "timer tick")]
-    mw.every(g.stage, 0, "tick")
+    mw.again(g.stage, 0, "tick")
     assert g.run(20) == []
 
 

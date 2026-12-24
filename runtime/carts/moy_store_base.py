@@ -307,7 +307,7 @@ API_LEVEL = 21
 # level 21 the 2D event world, a preview: the extension moybyte.world, the
 # manifest's "world" and a world cart's names (cart_verbs.WORLD_VERBS).
 API_FROZEN = True
-# API fingerprint: level 21 sha256 c0658b4b80371dc65b458193cf4b108f2ca70d4cbe8ad4ee115e71ee922ee512
+# API fingerprint: level 21 sha256 82d033dad6466f16adf559ab353604976f3cfef968c0f15fb91a3390f8e0e733
 API_LOWEST = 1
 
 

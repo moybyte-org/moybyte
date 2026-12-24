@@ -398,7 +398,7 @@ def later(a, secs, name):
     _timer(a, secs, name, False)
 
 
-def every(a, secs, name):
+def again(a, secs, name):
     _timer(a, secs, name, True)
 
 

@@ -13,7 +13,7 @@ def _init():
     for i in range(12):
         spawn("lift", i * 26, 120 + i % 3 * 8, vx=20 if i % 2 else -20)
     stage.hero = spawn("hero", 100, 90)
-    world.every(stage, 0.1, "wave")
+    world.again(stage, 0.1, "wave")
 
 def _update(dt):
     stage.ticks += 1

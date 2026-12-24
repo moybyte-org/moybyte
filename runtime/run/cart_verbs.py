@@ -92,6 +92,6 @@ RESERVED_VERBS = ("menuitem",)
 WORLD_VERBS = ("on", "spawn", "stage", "world")
 WORLD_RESERVED = ("send",)
 WORLD_TABLE = ("kind", "each", "count", "nearest", "within", "cast", "on_floor",
-               "turn", "forward", "face", "later", "every", "pause", "step",
+               "turn", "forward", "face", "later", "again", "pause", "step",
                "reset", "log", "boxes")
 WORLD_DROPS = ("actors", "move_actor_to", "add_actor")

@@ -71,7 +71,7 @@ def run(seed, ticks):
         mw.spawn("coin", rnd(150), rnd(60))
         seen.append(5)
 
-    mw.every(stage, 0.5, "drop")
+    mw.again(stage, 0.5, "drop")
     cells = bytearray(20 * 15)
     flags = bytearray(512)
     flags[1] = 1

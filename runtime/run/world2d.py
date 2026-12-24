@@ -117,7 +117,7 @@ class WorldRun:
         (cart_verbs.WORLD_DROPS) out of it."""
         t = _Names()
         for k in ("kind", "each", "count", "nearest", "within", "cast", "on_floor", "turn",
-                  "forward", "face", "later", "every", "pause", "step", "reset"):
+                  "forward", "face", "later", "again", "pause", "step", "reset"):
             setattr(t, k, getattr(_mw, k))
         t.log = self.log
         t.boxes = self.boxes

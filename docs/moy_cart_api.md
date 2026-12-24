@@ -632,7 +632,7 @@ kind, a group or `stage`, the game itself: `stage` keeps the game's own numbers
 | event | filter | when | the function takes |
 |---|---|---|---|
 | `"start"` | | the tick after the actor was spawned | `self` |
-| `"timer"` | the timer's name | a `world.later` or `world.every` is due | `self` |
+| `"timer"` | the timer's name | a `world.later` or `world.again` is due | `self` |
 | `"leave"` | | its box is out of the bounds (`leave="event"`) | `self` |
 | `"touch"` | a kind or a group, or none for any | two actors began to touch | `self, other` |
 | `"press"` | a button | the actor's `player` pressed it; the stage hears every player | `self, player` |
@@ -652,7 +652,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `world.cast(x, y, dx, dy)` | the first actor on the line from `x, y`, or `None`: a wall ends it |
 | `world.on_floor(a)` | `True` if it stands on a wall or a solid actor |
 | `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts), and does not turn its picture |
-| `world.later(a, secs, name)`, `world.every(a, secs, name)` | a timer on an actor or on `stage`, once or again and again; the same name sets it anew, and 0 seconds stops it |
+| `world.later(a, secs, name)`, `world.again(a, secs, name)` | a timer on an actor or on `stage`, once or again and again; the same name sets it anew, and 0 seconds stops it |
 | `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
 | `world.reset()` | takes every actor and timer out |
 | `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is an area drawing the row's tile. A row's flags set the fields of the same names |
