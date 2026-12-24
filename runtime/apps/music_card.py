@@ -11,7 +11,7 @@ import uitree_app
 import music_app as M
 
 H = 84                      # the card at font scale 1: 6 + head 40 + 6 + transport 26 + 6
-H_TAP = H + 4               # under the board's tap floor: the transport 30
+H_TAP = 106                 # under the board's tap floor, its pads twice: 12 + 40 + 12 + transport 30 + 12
 H_DESK = 156                # the desk's: 10 + the card (10 + 40 + 10 + 26 + 10) + 10 + the volume's 30 + 10
 
 s = ui.state(main_icon="pause", vol=0, tall=H, bar=26, tap=False)

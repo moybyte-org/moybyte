@@ -1286,7 +1286,7 @@
     "music_add": [14, 10],
     "music_add_https": [14, 11],
     "music_bar_paused": [0, 0],
-    "music_cc": [61, 23],
+    "music_cc": [57, 23],
     "music_files": [32, 32],
     "music_files_empty": [7, 10],
     "music_files_nosd": [7, 10],
