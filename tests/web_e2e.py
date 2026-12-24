@@ -392,6 +392,12 @@ def ceilinged(steps):
     return out
 
 
+def told(text):
+    """browsershot's output without the worker's line of timings a second,
+    which bury what a page that never started said."""
+    return "\n".join(ln for ln in text.splitlines() if "[moy worker] step " not in ln)
+
+
 def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         device=None, scheme=None, ua=None, init=None, timezone=None):
     """One browsershot scenario against `base` in the Chrome profile
@@ -421,10 +427,11 @@ def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         cwd=RUNNER, env=dict(os.environ, MOY_BASE=base, MOY_PROFILE=str(profile),
                              **(env or {})),
         capture_output=True, text=True, timeout=300)
-    failed = [ln for ln in r.stdout.splitlines() if ln.startswith("STEP FAILED")
+    out = told(r.stdout)
+    failed = [ln for ln in out.splitlines() if ln.startswith(("STEP FAILED", "boot -> "))
               or "waitFor ran out" in ln]
     assert r.returncode == 0, "browsershot %s failed:\n%s\n...\n%s\n%s" % (
-        name, "\n".join(failed), r.stdout[-4000:], r.stderr[-500:])
+        name, "\n".join(failed), out[-4000:], r.stderr[-500:])
     js = [json.loads(j) for j in re.findall(r"js -> (.*)$", r.stdout, re.M)]
     return r.stdout, js
 

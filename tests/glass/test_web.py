@@ -672,12 +672,13 @@ class Browser:
             got.append(line)
             if on_line is not None:
                 on_line(line)
-        text = _scrub("".join(got), self.z)
+        text = _scrub(web_e2e.told("".join(got)), self.z)
         if not quiet:
             print(text[-4000:])
         if check:
             assert failed is not None, "the browser did not finish:\n" + text[-3000:]
-            assert failed == 0 and "STEP FAILED" not in text, text[-3000:]
+            assert failed == 0 and "STEP FAILED" not in text, "%s\n...\n%s" % (
+                "\n".join(re.findall(r"^boot -> .*$", text, re.M)), text[-3000:])
         return text
 
     def leave(self):
