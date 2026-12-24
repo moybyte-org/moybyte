@@ -137,6 +137,19 @@ void moy_ui_run_role_keys(int32_t out[2]);
 // run's frame begun next sees no press, typed key or step, its pointer as it is.
 void moy_ui_run_keys_taken(void);
 
+// A game's page's pass of the run's frame begun next (moy_uitree_run.c), of
+// which a tick may have several (a match's, one a player): the buttons
+// pressed, and of the snapshot's other input its keys, its pointer, neither;
+// MOY_UI_RUN_MATCH is a match's, with no tap floor, which is one console's.
+enum { MOY_UI_RUN_KEYS = 1, MOY_UI_RUN_POINTER = 2, MOY_UI_RUN_MATCH = 4 };
+void moy_ui_run_own(int32_t btnp, int what);
+// Whether the frame after the one drawn last shows what it did not: the input
+// it took acts after its pass, or the pass owes the next (moy_ui_api_owes).
+int moy_ui_run_owes(void);
+// The inks the open run's look takes in place of its theme's, palette indices
+// (-1: the theme's): its text, its dim text and the focused part's.
+void moy_ui_run_inks(const int16_t ink[3]);
+
 // A drawing of the caller's over the run's frame, as a row draws: `fn` is
 // called with the run's context (begun for this tick), the RUN sink over
 // `target`, the surface the frame lays out in (the run's content rect) and

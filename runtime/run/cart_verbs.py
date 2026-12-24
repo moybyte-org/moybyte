@@ -56,6 +56,8 @@ CART_VERBS = (
     "sfx", "beep", "music", "music_stop", "sound_stop", "volume",
     # Misc / lifecycle
     "time", "pmem", "cfg", "rnd", "srand", "flr", "quit",
+    # The cart's own rows on the pause card (SPEC.md 9)
+    "menuitem",
     # The cart's files (SPEC.md 9.1); Python's listing is `list_files`, its
     # own `list` kept
     "read", "write", "erase", "list_files",
@@ -75,12 +77,11 @@ CART_VERBS = (
 # (tools/api_level.py's game table).
 IMAGE_DRAWS = ("spr", "sspr")
 
-# Names the cart verb table keeps for a verb no tier binds yet: `menuitem`,
-# PICO-8's rows on the pause card (docs/future/world2d_2026-12.md section B3,
-# #414's marks). A reserved name is no verb on any tier, a custom block may
-# not take it (blocks._RESERVED_NAMES), and it joins CART_VERBS at the API
-# level that binds it (tools/api_level.py's reserved table).
-RESERVED_VERBS = ("menuitem",)
+# Names the cart verb table keeps for a verb no tier binds yet (#414's marks):
+# a reserved name is no verb on any tier, a custom block may not take it
+# (blocks._RESERVED_NAMES), and it joins CART_VERBS at the API level that
+# binds it (tools/api_level.py's reserved table).
+RESERVED_VERBS = ()
 
 # A cart that requires the extension `moybyte.world` (docs/moy_cart_api.md,
 # "The event world") gets these beside the verbs above, on the Python and the

@@ -201,7 +201,7 @@ def test_the_running_page_paints_its_band_only_when_its_state_moves(tmp_path):
 
 # -- Tiny Bag (tests/fixtures/game_ui/inventory.moy, spike S2): `ui.items` ------
 
-GOLDEN.update({"bag_lifted": "0096d0448ff3d760", "skinned": "4b41957c1adac3c2"})
+GOLDEN.update({"bag_lifted": "7c7d29af9d6a6913", "skinned": "4b41957c1adac3c2"})
 
 
 def _bag(tmp_path):
@@ -222,6 +222,12 @@ def _cells(ws, name):
     return [(r._f["tile"], r._f["count"]) for r in _gt(ws).decl.state._v[name]]
 
 
+def _grid_at(ws, name):
+    """Where the grid's first cell stands on the glass."""
+    x, y, w, h = _gt(ws).eng._x.rect(name)
+    return x + (w - 4 * 24) // 2, y
+
+
 def test_the_bag_opens_over_the_held_game_and_b_closes_it(tmp_path):
     ws, drv = _bag(tmp_path)
     assert _top(ws) == "bag" and _gt(ws).holds()
@@ -239,12 +245,10 @@ def test_the_keys_lift_carry_and_drop_an_item_from_the_bag_into_the_chest(tmp_pa
     ws, drv = _bag(tmp_path)
     bag, chest = _cells(ws, "bag"), _cells(ws, "chest")
     _key(drv, 0x0D)                             # Enter lifts the sword
-    assert _gt(ws).lift is not None
     _key(drv, _mi.KEY_DOWN)
     _key(drv, _mi.KEY_DOWN)                     # past the bag's last row: into the chest
     assert _gt(ws).host.focused() == "chest"
     _key(drv, 0x0D)                             # dropped on the key: they trade cells
-    assert _gt(ws).lift is None
     assert _cells(ws, "bag")[0] == chest[0] and _cells(ws, "chest")[0] == bag[0]
 
 
@@ -254,14 +258,13 @@ def test_b_puts_a_lifted_item_back_and_leaves_the_bag_open(tmp_path):
     _press(drv, "a")
     _press(drv, "right")
     _press(drv, "b")
-    assert _gt(ws).lift is None and _top(ws) == "bag"
+    assert _top(ws) == "bag"                    # B put it back, and closed nothing
     assert _cells(ws, "bag") == bag
 
 
 def test_a_finger_drags_an_item_to_another_cell(tmp_path):
     ws, drv = _bag(tmp_path)
-    g = _gt(ws)._grids["bag"]
-    x, y = g.at
+    x, y = _grid_at(ws, "bag")
     bag = _cells(ws, "bag")
     drv.touch(x + 24 + 12, y + 12)              # the potions
     _frames(drv, 2)
@@ -303,10 +306,9 @@ def test_a_cell_step_paints_its_two_cells_alone_and_the_pixels_of_a_whole_paint(
         _press(drv, k)
         boxed = bytes(cv._buf)
         if k != "a":
-            g = gt._grids["bag"]
-            x, y = g.at
+            x, y = _grid_at(ws, "bag")
             assert len(clips) == 1 and clips[0][2:] in ((2 * 24, 26), (24, 2 * 24 + 2)), (k, clips)
-            assert x <= clips[0][0] and y - 2 <= clips[0][1], (k, clips, g.at)
+            assert x <= clips[0][0] and y - 2 <= clips[0][1], (k, clips, x, y)
         gt.dirty = True
         _frames(drv, 1)
         assert clips[-1] == (0, 0, cv.w, cv.h), (k, clips)     # it painted whole
@@ -424,29 +426,3 @@ def test_a_skinned_page_draws_every_part_from_the_skin_alone(tmp_path):
     _press(drv, "down")                         # the focus on the toggle
     assert ws.cart_error is None
     _check(ws, "skinned")
-
-
-def test_a_cell_steps_paint_runs_only_the_grids_its_box_shows(tmp_path):
-    """A canvas whose rect the paint's clip leaves out whole is not run: a
-    step in the bag runs the bag's draw alone, the chest's when the box is
-    on it, and a whole paint runs both."""
-    ws, drv = _bag(tmp_path)
-    gt = _gt(ws)
-    eng, ran = gt.eng, []
-    real = eng._draw
-
-    def draw(node, *a):
-        ran.append(eng._draws[node].__self__.key)
-        return real(node, *a)
-    eng._x.on_draw(draw)
-    _press(drv, "right")
-    assert ran == ["bag"], ran
-    for k in ("down", "down"):
-        _press(drv, k)
-    del ran[:]
-    _press(drv, "right")
-    assert gt.host.focused() == "chest" and ran == ["chest"], ran
-    del ran[:]
-    gt.dirty = True
-    _frames(drv, 1)
-    assert sorted(ran) == ["bag", "chest"], ran

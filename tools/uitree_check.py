@@ -262,18 +262,27 @@ def _import(target):
     again. A file is executed afresh as a module of its own. A cart (a
     `.moy` folder, or its main script) names `ui` without importing it, as
     the Player hands it the API (runtime/run/player_tree.py), and is an
-    app's (`cart:NAME`): the shell's own names are refused it (N09)."""
+    app's (`cart:NAME`): the shell's own names are refused it (N09), and a
+    game's own unless its folder's manifest says it is one."""
+    game = False
     if os.path.isdir(target):
         with open(os.path.join(target, "manifest.json"), encoding="utf-8") as f:
-            target = os.path.join(target, json.load(f).get("main") or "main.py")
+            man = json.load(f)
+        target = os.path.join(target, man.get("main") or "main.py")
+        game = (man.get("moybyte") or {}).get("type") != "app"
     if target.endswith(".py") or os.sep in target:
         path = os.path.abspath(target)
         name = "cart:" + os.path.basename(path)[:-3]
         spec = importlib.util.spec_from_file_location(name, path)
         mod = importlib.util.module_from_spec(spec)
         mod.ui = S
+        mod.W, mod.H = 320, 240
         sys.modules[name] = mod
-        spec.loader.exec_module(mod)
+        S.named(None, game)
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            S.named(None)
         return mod, path
     sys.modules.pop(target, None)
     mod = importlib.import_module(target)

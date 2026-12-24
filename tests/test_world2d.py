@@ -447,7 +447,7 @@ def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, 
     and the pace they are held to steps the match from 60 ticks a second to
     30. After every tick both simulated, the two worlds are one. The Lua
     run takes its ticks and its buttons from the session in C, as a board's
-    does from the kernel's (`moy_match_kernel_stand_in`)."""
+    does from the kernel's (`moy_match_kernel_use`)."""
     import ctypes
     import moy_play
     import player
@@ -456,8 +456,8 @@ def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, 
     now = [1000]
     monkeypatch.setattr(player, "_ticks_ms", lambda: now[0])
     lib = moy_play._play()[0]
-    lib.moy_match_kernel_stand_in.argtypes = [ctypes.c_void_p]
-    lib.moy_match_kernel_stand_in.restype = None
+    lib.moy_match_kernel_use.argtypes = [ctypes.c_void_p]
+    lib.moy_match_kernel_use.restype = None
     ticks = ctypes.c_uint8()
     moy_play.lockstep(0)                # (it types the call)
     monkeypatch.setattr(moy_play, "lockstep", lambda run: ticks.value if lib.moy_play_lockstep(
@@ -485,11 +485,11 @@ def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, 
             wire.queues[i] = []
             ws.input.set_held("a", (k // (3 + i)) % 7 == 0)
             f = s.frame
-            lib.moy_match_kernel_stand_in(s._m._p if tiers[i] == "lua" else None)
+            lib.moy_match_kernel_use(s._m._p if tiers[i] == "lua" else None)
             try:
                 drv.frame(1 / 45)
             finally:
-                lib.moy_match_kernel_stand_in(None)
+                lib.moy_match_kernel_use(None)
             assert ws.run.player.cart_error is None, ws.run.player.cart_error
             if s.frame != f:
                 seen[s.frame] = _digest_of(ws)

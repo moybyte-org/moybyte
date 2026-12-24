@@ -19,7 +19,7 @@
 //      console's own sampling lead, so the two sides may run different
 //      values.
 //   2. REDUNDANCY, NOT RETRANSMIT: every packet carries the last REDUNDANCY
-//      frames of input (a byte each), and the frame its sender is waiting
+//      frames of input (two bytes each), and the frame its sender is waiting
 //      for, so a stalled peer is served the frame it is stuck on (the fixed
 //      window deadlocked two consoles on a desk). The radio's ack
 //      lies (64 of 200 messages arrived while every send said True).
@@ -155,7 +155,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_MATCH_PROTO 6
+#define MOY_MATCH_PROTO 7
+#define MOY_MATCH_ROW_SHIFT 13          // an input frame's mask: thirteen buttons, then the row chosen
 #define MOY_MATCH_PROTO_OLD 4           // from this one on, an older beacon is parsed to list "needs an update", never answered
 #define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
@@ -533,6 +534,11 @@ typedef struct {
     uint32_t tps_ms;
     // The two global players' buttons as the last advance applied them.
     uint16_t held[2], prev[2], pressed[2];     // a cart's buttons, SPEC.md 7.3's order
+    // A row of the game's own on the pause card (`menuitem`), 1..5 and 0 none,
+    // rides the frame's mask above the thirteen buttons (ROW_SHIFT): the one
+    // this console's player chose, until a frame samples it, and the two
+    // players' in the frame the last advance applied.
+    uint8_t choose, choice[2];
     uint32_t frame_seed;                // the seed the last advance's frame starts from
     char config[MOY_MATCH_CFG + 1];     // the host's tuning, "" for none
     // The desync check. `hist` folds every applied frame's inputs; a
@@ -543,6 +549,8 @@ typedef struct {
     uint32_t world_d;
     int32_t told_f;                     // the ticks a game last gave a digest for, -1 none
     uint32_t told_d;
+    int32_t tree_f;                     // ...and those the game's pages last did, -1 none
+    uint32_t tree_d;
     int32_t ck_f[MOY_MATCH_CHECKS];
     uint32_t ck_in[MOY_MATCH_CHECKS], ck_w[MOY_MATCH_CHECKS];
     int32_t ck_last;                    // the newest checkpoint's frame, -1 none
@@ -900,6 +908,10 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due);
 // players' buttons and the frame's seed are set), 0 STALL, -1 no session.
 // `timed` false: no clock (the phase controller and arrival stamps idle).
 int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed);
+// Row `index` of the game's own chosen on this console's pause card: the next
+// frame it samples carries it, and both consoles' games hear it as that frame
+// starts (`choice`, player 0's first).
+void moy_lockstep_choose(moy_match_t *m, int index);
 // A frame this console's game has not taken its last tick by (a native
 // game's frame message unread, runtime/run/elf_run.py): a STALL counted as a
 // missing input's is, so a game that never takes it ends the match at
@@ -926,6 +938,10 @@ void moy_lockstep_world(moy_match_t *m, int32_t frame, uint32_t digest);
 // same tick's, whatever tier each is on.
 #define MOY_MATCH_TOLD_LAG 4
 bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest);
+// The digest of the UI tree pages a game holds after `ticks` (moy_uitree.h's
+// uit_digest), said by the tier that hosts them: the checkpoint takes it for
+// the same tick, mixed with the game's own where it said one.
+void moy_lockstep_tree(moy_match_t *m, int32_t ticks, uint32_t digest);
 // FNV-1a over `n` bytes, folded into `h` (start from MOY_LOCKSTEP_HASH0).
 #define MOY_LOCKSTEP_HASH0 2166136261u
 uint32_t moy_lockstep_hash(uint32_t h, const uint8_t *p, size_t n);
@@ -948,6 +964,9 @@ size_t moy_match_offset_s(void);
 // The board's link over native/moy_net's ring (NULL where the image has no
 // link, or before the first start); the loop's tail polls it.
 moy_match_t *moy_match_kernel(void);
+// A build with no link (the host, whose consoles each hold a match): `m` is the
+// kernel's until the next call, NULL none.
+void moy_match_kernel_use(moy_match_t *m);
 // Made on first use, over the board's radio: NULL where there is none.
 moy_match_t *moy_match_kernel_make(const char *name, const char *board, uint32_t entropy);
 // The frame tail's poll of the kernel's link, when it is live.

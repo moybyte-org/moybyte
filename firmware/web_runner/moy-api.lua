@@ -368,6 +368,14 @@ function list(prefix) end
 ---textmode(true) cart.
 function quit() end
 
+---Your own row on the console's pause menu: `label` its words, `fn` called with
+---no argument at the top of the tick after the player chose it (SPEC.md 9).
+---Without either, the row goes. A console with no pause menu shows nothing.
+---@param index integer 1 to 5, the rows' order
+---@param label? string its first 16 characters at least are shown
+---@param fn? fun()
+function menuitem(index, label, fn) end
+
 ---Declare a logical viewport: the console composites the centered w x h region
 ---of the canvas at the largest integer scale that fits (a 128x128 game fills the
 ---display); one that presents pixel-for-pixel draws it unscaled. view() resets.

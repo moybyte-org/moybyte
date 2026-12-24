@@ -67,10 +67,9 @@ moy_match_t *moy_match_kernel(void) {
 }
 
 #ifndef K_HAS_LINK
-// A build with no radio (the host's): the session a test holds, as the
-// kernel's, so a run reads its buttons and its lockstep where a board's does.
-void moy_match_kernel_stand_in(moy_match_t *m);
-void moy_match_kernel_stand_in(moy_match_t *m) {
+// A build with no radio (the host's): the session a run is stepped with, as
+// the kernel's, so it reads its buttons and its lockstep where a board's does.
+void moy_match_kernel_use(moy_match_t *m) {
     g_kernel = m;
 }
 #endif

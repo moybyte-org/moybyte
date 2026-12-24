@@ -60,8 +60,8 @@ to the sampling lead is written before a packet carries it.
 
 **Redundancy instead of retransmit, and the window must chase the peer.** Every
 packet repeats the last few frames of input (a mask is two bytes, a cart's thirteen
-buttons in SPEC.md 7.3's order, protocol 5 since 2026-12-21, so it is free,
-and a drop heals on the next packet rather than a round trip — the
+buttons in SPEC.md 7.3's order, and above them the row its player chose on the
+pause card, so it is free, and a drop heals on the next packet rather than a round trip — the
 acknowledgement lies, §4) and states **the frame its sender is still stuck on**.
 Fixed span is a deadlock: a console stalled past it drops out, and then each
 side waits on a frame the other has scrolled past. Two boards ran to frame ~150
@@ -200,11 +200,22 @@ them; a Lua cart's by `moycore_lua_digest`). A game that knows
 its own world says it with no diag asked for, a compiled one as any other:
 `moybyte.match_digest(ticks, digest)`, a word over its state after `ticks` of
 the match (`docs/moy_cart_api.md`), which the checkpoint takes for the tick
-`MOY_MATCH_TOLD_LAG` before it. A cart that reads local
+`MOY_MATCH_TOLD_LAG` before it. The checkpoint takes a game's UI tree pages for
+the same tick, with no diag either: `uit_digest` over their state, the focused
+stop, the item grids' cells and lift, the pages open and the timers pending
+(`moy_lockstep_tree`), mixed with the word the game said. A cart that reads local
 state on purpose -- Harpoon Pop's high score is each console's own `pmem` --
 reads as a world desync there. The check rides the input packet, so
 `MOY_MATCH_PROTO` went to 2 with it (3 with the step down's notice), and
 consoles on different protocols do not see each other.
+
+**A game's page in a match is both players'** (`docs/app_api_v1.md`, A game's
+pages). It steps inside the tick, from the two players' presses as the match
+applied them: a pass of the page for the first player, and one for the second
+where that one pressed. So either player opens it, works it and closes it, and
+nothing of it goes on the air. Focus moves through what the pass before drew,
+so each tick lays the page out on both consoles alike: as keys, with no tap
+floor, at scale 1, with no typed key, repeat or pointer.
 
 **Two consoles meet on one channel** (2026-11-06). ESP-NOW is heard only on
 the channel it is sent on, and a station associated to an AP -- SSH's while it
@@ -290,6 +301,16 @@ answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
 resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
+
+**A row of the game's own on the pause card is an input** (2026-12-24, #461).
+The card is outside the lockstep, so the row a player chooses (`menuitem`,
+`docs/moy_cart_api.md`) is not acted on there: the next frame that console
+samples carries it in the mask's three bits above the thirteen buttons
+(`MOY_MATCH_ROW_SHIFT`, `moy_lockstep_choose`), once, where a delay raised in
+that frame samples two. Both consoles' games hear it as that frame starts,
+player 0's row first where both chose. The packet is as long as it was; the
+protocol went to 7 with it, since a console that did not know the bits would
+play on without the row.
 
 **A native game plays a match one tick a message** (2026-12-22, #467). Its
 game runs on its own thread, and the console hands it frames as it takes

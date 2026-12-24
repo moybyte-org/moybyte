@@ -279,7 +279,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 21
+API_LEVEL = 22
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -304,10 +304,12 @@ API_LEVEL = 21
 # consoles compare: a module's "match" (cart_modules.py: its number) and the
 # OS row moybyte.match_digest (the world of a game's match in a word); level
 # 20 a module's "heap" (cart_modules.py: the memory its native build takes);
-# level 21 the 2D event world, a preview: the extension moybyte.world, the
-# manifest's "world" and a world cart's names (cart_verbs.WORLD_VERBS).
+# level 21 the cart verb menuitem (moy-spec format level 5) and the 2D event
+# world, a preview: the extension moybyte.world, the manifest's "world" and a
+# world cart's names (cart_verbs.WORLD_VERBS); level 22 a game's UI tree pages
+# (ui.skin, ui.items, a page's world=, back= and rect=, in Python and Lua).
 API_FROZEN = True
-# API fingerprint: level 21 sha256 d31648e3036efe1ed929b79865e64f267dc53bad1e2a7032c444b67695265391
+# API fingerprint: level 22 sha256 6f1327da6a288d75020c1f64d45358e0c8b459174e029f97b86c83d92a6ecd41
 API_LOWEST = 1
 
 

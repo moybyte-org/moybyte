@@ -655,6 +655,7 @@ class _FakeSession:
     dt = 1 / 30
     config = None
     waiting = False
+    choice = (0, 0)
 
     def __init__(self):
         self.on = False

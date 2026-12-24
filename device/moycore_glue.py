@@ -863,6 +863,16 @@ class MoycoreRun:
             return "the run has closed"
         return _moycore.call(fn, args)
 
+    def menu_rows(self):
+        """The cart's `menuitem` rows, [(index, label)], a label its bytes."""
+        return _moycore.menu_rows() if _moycore.use(self._h) else ()
+
+    def menu(self, index):
+        """Row `index` of the cart's own, chosen on the pause card: its next
+        tick starts with it (moycore_lua_menu)."""
+        if _moycore.use(self._h):
+            _moycore.menu(index)
+
     def heap(self):
         """The run's Lua heap in bytes, Lua's own count, or None: a run with
         no VM, or one that has closed."""
@@ -1249,6 +1259,7 @@ class WasmRun(MoycoreRun):
 
     interp = False
     interp_cause = None
+    menu = None                         # it hears a row chosen as a message (Player.menu_hear)
 
     def __init__(self, ws, ns, src):
         del src                          # a compiled cart has no source text

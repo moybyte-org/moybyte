@@ -36,7 +36,7 @@ PY_FILES = [str(runtime_file(f)) for f in
              "uitree_pics.py")] + \
            [os.path.join(ROOT, "tools", "uitree_check.py")]
 LUA_FILES = [str(runtime_file("lua_ext.py").parent / f)
-             for f in ("uitree.lua", "uitree_engine.lua", "uitree_check.lua")] + \
+             for f in ("uitree.lua", "uitree_game.lua", "uitree_engine.lua", "uitree_check.lua")] + \
             [os.path.join(ROOT, "tools", "uitree_lua_check.py")]
 # the engine's own checks, which every front raises (its compiler, the derives, the frame's
 # focus and lending, and the declaration and build rules and the prop check every front marshals
@@ -212,9 +212,9 @@ def test_the_table_is_whole():
         assert d["meaning"] and d["stage"] and d["fix"]["python"] and d["fix"]["lua"], c
     assert not set(codes) & set(TABLE["reserved_codes"])
     for k, d in TABLE["kinds"].items():
-        assert d["level"] in (1, 2), k
+        assert d["level"] in (1, 2, 3), k
         for p, pd in d["props"].items():
-            assert pd["type"] and pd["level"] in (1, 2), (k, p)
+            assert pd["type"] and pd["level"] in (1, 2, 3), (k, p)
             assert p not in TABLE["retired"]["props"], (k, p)
     for k in TABLE["retired"]["kinds"]:
         assert k not in TABLE["kinds"]

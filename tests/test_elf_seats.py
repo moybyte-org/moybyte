@@ -180,6 +180,38 @@ def test_two_native_games_one_slow_read_the_same_frames(tmp_path, monkeypatch, b
 
 
 @pytest.mark.serial  # its games run on the wall clock
+def test_two_native_games_hear_a_row_of_the_pause_card_in_the_same_tick(
+        tmp_path, monkeypatch, built):
+    """The guest, then the host choose the game's row on the pause card
+    mid-match: both games fold it in, at the same frame, so the hash of every
+    frame each has read still agrees."""
+    from ws_helpers import own_calls
+    clock, wss = own_calls(lambda: _match(tmp_path, monkeypatch, built, (None, "elf.slow"),
+                                          {"runtime": "wasm", "memory": 2,
+                                           "extensions": ["moybyte.app"]}))
+    seen = ({}, {})
+    heard = []
+    for ws in wss:
+        pl = ws.run.player
+        pl.menu_item(1, "Fold")     # the game's moy_menuitem
+        monkeypatch.setattr(pl, "menu_hear", lambda i, pl=pl, was=pl.menu_hear:
+                            (heard.append((pl.netplay.index, pl.netplay.frame, i)), was(i)))
+    for i in (1, 0):
+        _play(clock, wss, 60, step=33, seen=seen, real=True)
+        card = wss[i].pause
+        card.show()
+        if card._more:
+            card.choose(card.rows.index(card.GAME_MENU))
+        card.choose(card.rows.index("Fold"))
+    _play(clock, wss, 60, step=33, seen=seen, real=True)
+    assert len(heard) == 4 and sorted(h[1:] for h in heard if h[0]) == sorted(
+        h[1:] for h in heard if not h[0])
+    both = sorted(set(seen[0]) & set(seen[1]))
+    assert len(both) > 60, "the premise: the games read many ticks (%d)" % len(both)
+    assert [k for k in both if seen[0][k] != seen[1][k]] == []
+
+
+@pytest.mark.serial  # its games run on the wall clock
 @pytest.mark.parametrize("ids, parted", (((None, "elf.slow"), None), ((None, "elf.parted"), 128)))
 def test_two_native_games_worlds_are_compared_and_one_that_parted_is_said(
         tmp_path, monkeypatch, built, ids, parted):

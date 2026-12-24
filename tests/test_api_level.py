@@ -93,7 +93,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     calls["roles"][0] = dict(calls["roles"][0], grant="floor")
     assert api_level.fingerprint(_tables_with("os_calls", calls)) != base
     assert api_level.fingerprint(_tables_with("manifest", ["type"])) != base
-    assert api_level.fingerprint(_tables_with("format", 5)) != base
+    assert api_level.fingerprint(_tables_with("format", player_fit.FORMAT_LEVEL + 1)) != base
     with open(api_level.OS_CALLS, encoding="utf-8") as f:
         doc = json.load(f)
     doc["about"] = "other words"
@@ -103,7 +103,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_21_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_22_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -117,13 +117,14 @@ def test_the_api_is_frozen_at_level_21_with_the_image_verbs():
     row moy_present_size; level 18 a game's own rows on the pause card (the
     OS row moybyte.menuitem); level 19 a module's "match" and
     the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
-    the 2D event world, a preview."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (21, True)
+    menuitem (format level 5) and the 2D event world, a preview; level 22 a
+    game's UI tree pages."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (22, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
-    assert api_level.format_table() == 4
+    assert api_level.format_table() == 5
     game = api_level.game_table()
-    assert "add_actor" in game["verbs"]
+    assert {"add_actor", "menuitem"} <= set(game["verbs"])
     assert game["image_draws"] == ["spr", "sspr"]
     assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]
     before = dict(game, image_draws=[], extensions=dict(game["extensions"], **{
@@ -200,18 +201,16 @@ def test_the_tables_are_the_ones_the_level_names():
 
 
 def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
-    """PICO-8's menuitem and a world cart's `send` are kept for the level that
-    binds them (docs/future/world2d_2026-12.md, #414's marks, SPEC.md 9):
-    neither is a verb now, a custom block may not take the verb, and dropping
-    or adding a reservation moves the fingerprint."""
+    """A verb kept for the level that binds it is no verb now, a custom block
+    may not take it, and adding a reservation moves the fingerprint."""
     from runtime import blocks
     from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS
     table = api_level.reserved_table()
-    assert table == {"verbs": ["menuitem"]}
+    assert table == {"verbs": sorted(RESERVED_VERBS)}
     assert not set(table["verbs"]) & set(CART_VERBS)
     assert all(blocks.is_reserved_name(n) for n in RESERVED_VERBS)
-    fewer = dict(table, verbs=[])
-    assert api_level.fingerprint(_tables_with("reserved", fewer)) != api_level.fingerprint()
+    more = dict(table, verbs=table["verbs"] + ["later"])
+    assert api_level.fingerprint(_tables_with("reserved", more)) != api_level.fingerprint()
 
 
 def test_the_world_is_a_preview_table_of_its_own():
@@ -340,6 +339,8 @@ def _cart(tmp_path, files, api=None):
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    add_actor('hero', 1, 8, 8)\n"}, 6),
     ({"main.lua": "function _init() add_actor('hero', 1, 8, 8) end\n"}, 6),
+    ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),
+    ({"p8.lua": "function menuitem(i, l, f) end\n", "main.lua": "menuitem(1, 'x')\n"}, 1),
     ({"main.lua": "local w = {}\nfunction w.add_actor(t) end\nw.add_actor(1)\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
       "src/main.c": "image_sspr\n"}, 1),
@@ -355,6 +356,14 @@ def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_ne
     assert api_level.cart_level(folder, man) == level, api_level.source_level(folder)
     folder, man = _cart(tmp_path, files, api=3)
     assert api_level.cart_level(folder, man) == max(3, level)   # the higher of the two stands
+
+
+def test_a_game_with_ui_tree_pages_needs_the_level_that_hosts_them(tmp_path):
+    folder, man = _cart(tmp_path, {"main.py": "ui.push(1)\n"})
+    man["extensions"] = ["moybyte.uitree"]
+    assert api_level.cart_level(folder, man) == 22
+    man["moybyte"]["type"] = "app"
+    assert api_level.cart_level(folder, man) == 1
 
 
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):

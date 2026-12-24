@@ -67,6 +67,7 @@ def cart_chunks(ns, src):
 UITREE_EXT = "moybyte.uitree"
 UITREE_FILE = "uitree.lua"
 UITREE_BACK = "uitree_engine.lua"
+UITREE_GAME = "uitree_game.lua"
 _uitree_src = {}
 
 
@@ -89,12 +90,14 @@ def uitree_source(name=UITREE_FILE):
 
 
 def uitree_chunks(cart, pre):
-    """`pre` (the cart's scripts before main, as (name, text)) with the layer
-    and its back end (UITREE_BACK) first when the cart declares UITREE_EXT;
-    `pre` itself otherwise."""
+    """`pre` (the cart's scripts before main, as (name, text)) with the layer,
+    a game's part of it (UITREE_GAME) where the cart is one, and its back end
+    (UITREE_BACK) first when the cart declares UITREE_EXT; `pre` itself
+    otherwise."""
     if UITREE_EXT not in (cart.get("extensions") or ()):
         return pre
-    return [(UITREE_FILE, uitree_source()), (UITREE_BACK, uitree_source(UITREE_BACK))] + list(pre or ())
+    files = (UITREE_FILE, UITREE_GAME, UITREE_BACK) if cart.get("type") != "app" else (UITREE_FILE, UITREE_BACK)
+    return [(f, uitree_source(f)) for f in files] + list(pre or ())
 
 
 _LAYOUT_DEFS = ("function _layout(", "_layout = function", "_layout=function")
@@ -472,6 +475,7 @@ LIBMOY_VERBS = frozenset((
     "touch", "key", "keyp", "textmode",
     # core since the layers promotion
     "view", "background",
+    "menuitem",                            # SPEC.md 9: its rows are the state's
     # 9.1, the cart's files (native/moycore/moycore_files.h)
     "read", "write", "erase", "list",
 ))
@@ -508,7 +512,7 @@ NOT_REGISTRABLE = frozenset((
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
-    "moy_menu",
+    "moy_menu",                            # ...its tick calls it (moycore_lua_menu)
     "list_files",                          # Python's name for libmoy's `list`
 ))
 
@@ -1105,7 +1109,7 @@ class _RunEvents:
 
 
 # The window events a Lua app hears in its own state (Player.window_event).
-LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open", "moy_menu")
+LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open")
 
 
 def _moybyte_call(verb, text):

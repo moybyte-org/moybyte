@@ -33,6 +33,9 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
 #pragma weak moy_mem_need_end
 #pragma weak moy_mem_kind_row
 #pragma weak moy_play_interrupt_pending
+#include "moy_evq.h"
+#pragma weak moy_evq_close
+#pragma weak moy_evq_post
 #include "moy_rt.h"
 #include "moy_tick.h"
 #include "moycore_lua.h"
@@ -755,8 +758,10 @@ static void refresh(run_t *r, int32_t *s) {
         }
         // time() is the match's clock: two consoles' wall clocks are two worlds.
         s[SNAP_TIME_MS] = moy_lockstep_ms(m, m->s.frame);
+        s[SNAP_MATCH] = m->s.frame;
         return;
     }
+    s[SNAP_MATCH] = 0;
     uint32_t held = 0, pressed = 0;
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
@@ -1071,6 +1076,24 @@ bool moy_play_lock_seed(uint32_t *seed) {
     return true;
 }
 
+// The rows of the game's own the frame about to be simulated carries, player
+// 0's first: a Lua run hears each as its tick starts, any other run's process
+// as the message `moy_menu` its game reads before the tick's frame.
+static void hear_rows(const run_t *r, const moy_lockstep_t *s) {
+    for (int i = 0; i < 2; i++) {
+        if (s->choice[i] == 0u) {
+            continue;
+        }
+        if (r->mc != NULL && r->mc->L != NULL) {
+            moycore_lua_menu(r->mc, s->choice[i]);
+        } else if (r->pid != 0u && moy_evq_post != NULL) {
+            char arg[8];
+            int n = snprintf(arg, sizeof(arg), "[%d]", s->choice[i]);
+            moy_evq_post(r->pid, 0u, "moy_menu", arg, (size_t)n);
+        }
+    }
+}
+
 bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
     *ticks = 0;
     run_t *r = live(run);
@@ -1095,6 +1118,10 @@ bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
         if (r->in != NULL) {
             moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         }
+        int32_t tree[2];
+        if (moycore_lua_tree(tree)) {
+            moy_lockstep_tree(m, tree[0], (uint32_t)tree[1]);
+        }
         if (moy_lockstep_world_due(m)) {
             moy_lockstep_world(m, m->s.frame, moycore_lua_digest());
         }
@@ -1102,6 +1129,7 @@ bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
                                  true) == 1) {
             *ticks = 1;
             r->reseed = true;
+            hear_rows(r, &m->s);
         }
     } else {
         // Between ticks: no simulation, but the newest input goes out again
@@ -1802,14 +1830,12 @@ size_t moy_play_state_json(char *o, size_t n) {
 // -- the running set (moy_play.h, THE RUNNING SET) -------------------------------
 
 #include "moy_lease.h"
-#include "moy_evq.h"
 #include "moy_vmq.h"
 #include "moy_super.h"
 #pragma weak moy_log_spawn
 #pragma weak moy_log_write
 #pragma weak moy_log_set_current
 #pragma weak moy_lease_sweep
-#pragma weak moy_evq_close
 #pragma weak moy_vmq_drop
 #pragma weak moy_super_forget
 

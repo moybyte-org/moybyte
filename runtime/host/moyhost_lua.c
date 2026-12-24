@@ -447,6 +447,18 @@ int hl_call(host_lua *r, const char *fn, const char *json, int len, char *err, i
     return moycore_lua_call(fn, json, (size_t)len, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
+/* modmoycore.c's menu_rows and menu: a `menuitem` row's label or NULL, and a
+ * row of the run's own chosen (moycore_lua_menu). */
+const char *hl_menu_label(host_lua *r, int index)
+{
+    return LIVE(r) && RUN.L ? moy_lua_menu_label(RUN.L, index) : NULL;
+}
+
+void hl_menu(host_lua *r, int index)
+{
+    if (LIVE(r) && RUN.L) moycore_lua_menu(&RUN, index);
+}
+
 /* The chunks given in order, then the cart's own scripts where `cart` (its
  * folder) is not NULL (moy_play.h, THE SCRIPTS), then _layout with
  * `layout`'s (w, h, fs) where it is not NULL, then _init (modmoycore.c's

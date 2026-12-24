@@ -29,6 +29,7 @@
 #include "moy_cartpath.h"
 
 #define CONSOLE_KEY "moy.console"
+#define MENU_KEY "moy.menu"     /* menuitem's rows, {label, fn} by index */
 
 static moy_console *con_of(lua_State *L)
 {
@@ -566,6 +567,32 @@ static int l_quit(lua_State *L)
     return luaL_error(L, "moy.quit");
 }
 
+/* The rows are kept here, in the registry, and not handed to the host: what a
+ * host with a pause menu wants is them as the menu opens (moy_lua_menu_label),
+ * and a cart that sets a label every frame then costs its host nothing. */
+static int l_menuitem(lua_State *L)
+{
+    int i = argi(L, 1, 0);
+    size_t n = 0;
+    if (i < 1 || i > MOY_MENU_ROWS) return 0;
+    if (lua_type(L, 2) == LUA_TSTRING || lua_type(L, 2) == LUA_TNUMBER) {
+        lua_tolstring(L, 2, &n);
+    }
+    lua_settop(L, 3);
+    luaL_getsubtable(L, LUA_REGISTRYINDEX, MENU_KEY);
+    if (n > 0 && lua_isfunction(L, 3)) {
+        lua_createtable(L, 2, 0);
+        lua_pushvalue(L, 2);
+        lua_rawseti(L, -2, 1);
+        lua_pushvalue(L, 3);
+        lua_rawseti(L, -2, 2);
+    } else {
+        lua_pushnil(L);
+    }
+    lua_rawseti(L, -2, i);
+    return 0;
+}
+
 static int l_sfx(lua_State *L)
 {
     moy_console *con = con_of(L);
@@ -840,6 +867,7 @@ static const luaL_Reg VERBS[] = {
     {"time", l_time}, {"pmem", l_pmem}, {"cfg", l_cfg},
     {"read", l_read}, {"write", l_write}, {"erase", l_erase}, {"list", l_list},
     {"rnd", l_rnd}, {"srand", l_srand}, {"flr", l_flr}, {"quit", l_quit},
+    {"menuitem", l_menuitem},
     {"sfx", l_sfx}, {"music", l_music}, {"beep", l_beep},
     {"music_stop", l_music_stop}, {"sound_stop", l_sound_stop},
     {"volume", l_volume},
@@ -910,15 +938,9 @@ int moy_lua_open(struct lua_State *Ls, moy_console *con)
     return 0;
 }
 
-static int call_hook(lua_State *L, const char *name, int nargs,
-                     char *err, size_t errlen)
+/* The function under its `nargs` arguments on the stack, called. */
+static int call_fn(lua_State *L, int nargs, char *err, size_t errlen)
 {
-    /* An absent hook is not an error: SPEC.md 4 says all three are optional. */
-    if (lua_getglobal(L, name) != LUA_TFUNCTION) {
-        lua_pop(L, 1 + nargs);
-        return 0;
-    }
-    if (nargs) lua_insert(L, -1 - nargs);
     if (lua_pcall(L, nargs, 0, 0) != LUA_OK) {
         const char *msg = lua_tostring(L, -1);
         /* quit() is a normal ending, not a failure (SPEC.md 9). */
@@ -936,6 +958,52 @@ static int call_hook(lua_State *L, const char *name, int nargs,
         return 1;
     }
     return 0;
+}
+
+static int call_hook(lua_State *L, const char *name, int nargs,
+                     char *err, size_t errlen)
+{
+    /* An absent hook is not an error: SPEC.md 4 says all three are optional. */
+    if (lua_getglobal(L, name) != LUA_TFUNCTION) {
+        lua_pop(L, 1 + nargs);
+        return 0;
+    }
+    if (nargs) lua_insert(L, -1 - nargs);
+    return call_fn(L, nargs, err, errlen);
+}
+
+/* Part `part` of menu row `index` (1 its label, 2 its function) pushed: 1, or
+ * 0 with nothing pushed for no such row. */
+static int push_menu(lua_State *L, int index, int part)
+{
+    int top = lua_gettop(L);
+    if (!lua_checkstack(L, 3)) return 0;
+    luaL_getsubtable(L, LUA_REGISTRYINDEX, MENU_KEY);
+    if (lua_rawgeti(L, -1, index) != LUA_TTABLE) {
+        lua_settop(L, top);
+        return 0;
+    }
+    lua_rawgeti(L, -1, part);
+    lua_replace(L, top + 1);
+    lua_settop(L, top + 1);
+    return 1;
+}
+
+const char *moy_lua_menu_label(struct lua_State *Ls, int index)
+{
+    lua_State *L = (lua_State *)Ls;
+    const char *label = NULL;
+    if (push_menu(L, index, 1)) {
+        label = lua_tostring(L, -1);    /* the row keeps it */
+        lua_pop(L, 1);
+    }
+    return label;
+}
+
+int moy_lua_menu(struct lua_State *L, int index, char *err, size_t errlen)
+{
+    if (!push_menu((lua_State *)L, index, 2)) return 0;
+    return call_fn((lua_State *)L, 0, err, errlen);
 }
 
 int moy_lua_init(struct lua_State *L, char *err, size_t errlen)

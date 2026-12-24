@@ -945,7 +945,8 @@ function T.page(name, build, o)
   o = o or {}
   rule("page", at, name, build, o)
   if PAGES[name] then rule("twice", at, name, "page", "page", PAGES[name].at) end
-  PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at }
+  PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at,
+                  world = o.world, back = o.back, rect = o.rect }
   PAGE_ORDER[#PAGE_ORDER + 1] = name
 end
 
@@ -985,7 +986,9 @@ local OWN = {}
 -- the kinds whose own prop it is
 local CHILD = { span = "button", grow = "field" }
 local CHILD_OWN = { ["pane.grow"] = true, ["panes.grow"] = true }
-local VC_APP = 16       -- moy_uitree_check.h's UIT_VC_APP: every Lua page is an app's
+-- whose the page is: moy_uitree_check.h's UIT_VC_APP, or a game's UIT_VC_GAME (uitree_game.lua);
+-- a game's `clock` is its ticks', which its timers run on
+local OWNER, GAME_CLOCK = 16, nil
 local STOPS = { button = 1, link = 1, toggle = 1, slider = 1, field = 1, bubble = 1, rows = 1 }
 
 -- a value's class, as the table's check names them (moy_uitree_check.h's UIT_VC_*)
@@ -997,6 +1000,12 @@ local function vclass(v)
   if t == "function" then return 6 end
   if t == "table" then return (v[1] ~= nil or next(v) == nil) and 4 or 5 end
   return 0
+end
+
+-- a kind the table marks a game's own (N09)
+local function game_only(kind, at)
+  local _, code, what, expected, fix = CHECK(kind, "", OWNER, nil)
+  if code then fail(code, at, what, expected, nil, fix ~= "" and fix or nil) end
 end
 
 local function check_opts(kind, o, at)
@@ -1013,7 +1022,7 @@ local function check_opts(kind, o, at)
       fail("E00", at, "the Lua layer does not build ui." .. kind .. "'s " .. k .. " yet",
            CHILD[k] and "it on ui." .. CHILD[k] .. " alone" or "a prop this layer builds", q(k), "drop it")
     end
-    local ty, code, what, expected, fix = CHECK(kind, k, vclass(v) | VC_APP, type(v) == "string" and v or nil)
+    local ty, code, what, expected, fix = CHECK(kind, k, vclass(v) | OWNER, type(v) == "string" and v or nil)
     if code then
       fail(code, at, what, expected ~= "" and expected or fix, ty and describe(v) or q(k), fix ~= "" and fix or nil)
     end
@@ -1026,10 +1035,10 @@ local function check_opts(kind, o, at)
     elseif ty == "list" or ty == "list:tpl" then
       if ty == "list" and #v == 0 then fail("N01", at, "ui." .. kind .. "'s " .. k .. " is an empty table", "a list: { ... }", "{}") end
       for _, x in ipairs(v) do
-        local ints = k == "sizes" or k == "min"
-        if not (type(x) == "string" and k ~= "min" or (ints and math.type(x) == "integer")) then
+        local ints = k == "sizes" or k == "min" or k == "rect"
+        if not (type(x) == "string" and k ~= "min" and k ~= "rect" or (ints and math.type(x) == "integer")) then
           fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(x),
-               k == "sizes" and "ints or weights (\"2*\")" or k == "min" and "two ints, { w, h }" or "texts", describe(x))
+               k == "sizes" and "ints or weights (\"2*\")" or k == "min" and "two ints, { w, h }" or k == "rect" and "four ints, { x, y, w, h }" or "texts", describe(x))
         end
       end
     elseif ty == "int" and kind == "grid" and type(v) == "number" and v < 1 then
@@ -1651,6 +1660,41 @@ function T.hints(name, o)
   return n
 end
 
+-- a game's item grid: a cell a row of the model in order, its int fields `tile` (on the game's
+-- sheet, -1 an empty cell) and `count`, cols= to a row and rows= of them. One stop: the arrows walk
+-- the cells, A lifts the item in one and drops it in another of the page, B puts it back; a finger
+-- drags. A drop runs move= (an action that takes "cells") with the two cells, from and to, each
+-- { the model's name, the row's index }: the model is the game's to write
+function T.items(name, o)
+  local at = where()
+  game_only("items", at)
+  local n = node("items", at)
+  model_arg("items", name, at)
+  n.a[1] = name
+  n.o = check_opts("items", o, at)
+  if n.o.move ~= nil then use_action(n.o.move, "cells", at, "ui.items' move", true) end
+  return n
+end
+
+-- a game's look for its pages, once: the 9-slices they draw from on the game's own sheet, each
+-- named by the top-left tile of a 3x3 block (panel, button, focus, item: an item cell's), the inks of
+-- their text (ink, dim, focus_ink) and the ground a world = "run" page is cleared to, palette
+-- indices, and the sheet's transparent index (key)
+local SKIN = {}
+function T.skin(o)
+  local at = where()
+  no_build("ui.skin", at)
+  if not GAME_CLOCK then fail("N09", at, "ui.skin is a game's, not an app's", nil, nil, "drop it") end
+  local want = { panel = -1, button = -1, focus = -1, item = -1, ink = -1, dim = -1, focus_ink = -1, ground = 0, key = 0 }
+  for k, v in pairs(o or {}) do
+    if want[k] == nil then
+      fail("N01", at, "ui.skin has no " .. describe(k), "one of " .. table.concat(sorted_keys(want), ", "), describe(k))
+    end
+    if math.type(v) ~= "integer" then fail("N01", at, "ui.skin's " .. k .. " is " .. describe(v), "an int", describe(v)) end
+  end
+  for k, v in pairs(want) do SKIN[k] = o and o[k] or v end
+end
+
 function T.card(name, o)
   local at = where()
   local n = node("card", at)
@@ -1882,7 +1926,9 @@ end
 -- -- pages, the commit and the commands --------------------------------------------------
 
 local function build_page(p)
-  local root = setmetatable({ kind = "page", a = { p.def.title }, o = { status = p.def.status }, kids = {}, at = p.def.at }, NodeMT)
+  local root = setmetatable({ kind = "page", a = { p.def.title },
+                              o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect },
+                              kids = {}, at = p.def.at }, NodeMT)
   building = p.def.name
   local ran = BACK.runs(RUN_BUILD)
   local ok, err = pcall(run_body, root, p.def.fn)
@@ -1958,7 +2004,10 @@ end
 function T.pop()
   local at = where()
   gate(OP_COMMAND, "pop", at)
-  if #stack > 1 then
+  if in_handler == "tick" then                        -- the game's own code closes every page
+    for i = #stack, 1, -1 do stack[i] = nil end
+    GEN = GEN + 1
+  elseif #stack > 1 then
     local under = stack[#stack - 1]
     trace("page", "back", "page " .. (#stack - 1) .. (under.refocus_name and ", focus back to " .. q(under.refocus_name) or ""))
     stack[#stack] = nil
@@ -1968,6 +2017,9 @@ function T.pop()
       setv(arg, under.arg, "back", at)
     end
     if under.def.shown then fire(under.def.shown, "the page shown") end
+    GEN = GEN + 1
+  elseif GAME_CLOCK then
+    stack[1] = nil                                    -- a game's last page: the game goes on
     GEN = GEN + 1
   else
     fail("P05", where(), "ui.pop() on the app's first page", "a page ui.push opened", "the first page")
@@ -1989,6 +2041,7 @@ end
 -- the console's clock in ms since the app began (the cart's time()); a
 -- host with no clock counts frames
 local function now_ms()
+  if GAME_CLOCK then return GAME_CLOCK() end
   local t = type(time) == "function" and time() or nil
   if type(t) == "number" then return math.floor(t * 1000) end
   return frame_no * 1000 // 30
@@ -2156,7 +2209,9 @@ local function where_on(from)
   return " on " .. q(page_title(stack[#stack]))
 end
 
+-- the actions and hooks queued, run; whether any was
 local function run_queue()
+  local ran = queue[1] ~= nil
   while queue[1] do               -- again for what the batch queued: a page's shown=
     local q_ = queue
     queue = {}
@@ -2194,6 +2249,7 @@ local function run_queue()
       end
     end
   end
+  return ran
 end
 
 -- one action's or hook's handler, run as a frame's queue runs it, with no
@@ -2229,10 +2285,8 @@ local function open()
   end
 end
 
-function _draw()
-  frame_no = frame_no + 1
-  T.stats.frames = T.stats.frames + 1
-  if not opened then opened = true; open() end
+-- a frame's start: the posts made since the last and the timers due, run
+local function start()
   for _, p in ipairs(posted) do queue[#queue + 1] = p end
   posted = {}
   for i = #timers, 1, -1 do
@@ -2243,6 +2297,13 @@ function _draw()
     end
   end
   run_queue()
+end
+
+function _draw()
+  frame_no = frame_no + 1
+  T.stats.frames = T.stats.frames + 1
+  if not opened then opened = true; open() end
+  start()
   BACK.frame(stack[#stack])
   run_queue()
   run_works()
@@ -2256,7 +2317,7 @@ function T._check()
   local function err(e) report.errors[#report.errors + 1] = e end
   local ok, e = pcall(seal)
   if not ok then err(e) return report end
-  if not APP then
+  if not APP and not GAME_CLOCK then
     err("error[D04] load: the app has no ui.app declaration; fix: ui.app(\"TITLE\", { icon = \"...\" }) (expected an app declaration, found none)")
   end
   if not PAGE_ORDER[1] then err("error[P01] load: the app registers no page; fix: ui.page(NAME, BUILD) (expected a page, found none)") end
@@ -2294,7 +2355,8 @@ T._in = {
   fail = fail, q = q, show = show, trace = trace,
   frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,
-  RUN = RUN,
+  RUN = RUN, SKIN = SKIN, seal = seal, start = start, run_queue = run_queue, timers = timers,
+  game = function(clock) OWNER, GAME_CLOCK = 32, clock end, game_clock = function() return GAME_CLOCK end,
   -- fn(...) run as a handler named `label` (its writes allowed), its answer returned
   as_handler = function(label, fn, ...)
     handling(label)

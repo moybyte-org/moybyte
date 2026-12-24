@@ -1708,6 +1708,18 @@ int moycore_lua_world2d(const int *cfg, char *err, size_t n)
 #endif
 }
 
+int moycore_lua_step(int run, char *err, size_t n)
+{
+    int due = !RUN.stepped;
+    RUN.stepped = 1;
+#if MOYCORE_WORLD
+    if (run && due && RUN.world != NULL) return moycore_world_step(RUN.world, err, n);
+#else
+    (void)run; (void)due; (void)err; (void)n;
+#endif
+    return 0;
+}
+
 uint32_t moycore_lua_world2d_digest(void)
 {
 #if MOYCORE_WORLD
@@ -2048,6 +2060,42 @@ uint32_t moycore_lua_digest(void)
     return sum ? sum : 1u;
 }
 
+int moycore_lua_tree(int32_t out[2])
+{
+    out[0] = RUN.tree[0];
+    out[1] = RUN.tree[1];
+    RUN.tree[0] = 0;
+    return out[0] > 0;
+}
+
+void moycore_lua_menu(moycore_run *r, int index)
+{
+    if (index > 0 && index <= MOY_MENU_ROWS) {
+        r->menu[r->menu[0] != 0u] = (uint8_t)index;
+    }
+}
+
+// The rows chosen since the last tick, heard. 0, or -1 with `err`.
+static int menu_serve(char *err, size_t n)
+{
+    for (int i = 0; i < 2; i++) {
+        int row = RUN.menu[i];
+        RUN.menu[i] = 0;
+        if (row == 0) continue;
+        if (moy_lua_menu_label(RUN.L, row) != NULL) {
+            if (moy_lua_menu(RUN.L, row, err, n) != 0) return -1;
+            continue;
+        }
+        char arg[8];
+        int len = snprintf(arg, sizeof arg, "[%d]", row);
+        if (moycore_mb_global(RUN.L, "moy_menu", arg, (size_t)len, err, n) != 0
+                && strstr(err, "moy.quit") == NULL) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int moycore_lua_tick(float dt, int draw, char *err, size_t n)
 {
     // The hooks bracket the cart's OWN halves and nothing else: a frame that
@@ -2059,19 +2107,18 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     if (RUN.mb_open && moycore_mb_serve(RUN.L, &RUN.mb, err, n) < 0) {
         return -1;
     }
+    if (RUN.menu[0] != 0u && menu_serve(err, n) != 0) {
+        return -1;
+    }
     HOOK(frame_begin, pm);
     uint32_t t0 = moycore_run_now_us();
 #if MOYCORE_WORLD
     if (RUN.world != NULL) moycore_world_begin(RUN.world, dt);
 #endif
-    if (moy_lua_update(RUN.L, dt, err, n) != 0) {
+    RUN.stepped = 0;
+    if (moy_lua_update(RUN.L, dt, err, n) != 0 || moycore_lua_step(1, err, n) != 0) {
         return -1;
     }
-#if MOYCORE_WORLD
-    if (RUN.world != NULL && moycore_world_step(RUN.world, err, n) != 0) {
-        return -1;
-    }
-#endif
     uint32_t t1 = moycore_run_now_us();
     HOOK(frame_mid, pm);
     if (draw && moy_lua_draw(RUN.L, err, n) != 0) {

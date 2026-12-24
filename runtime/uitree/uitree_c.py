@@ -159,7 +159,7 @@ class EngineGap(S.UIError):
 # the engine's numbers (native/moy_uitree/moy_uitree.h)
 BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 OPTIONAL = 0x80             # UIT_OPTIONAL: or'ed into a state's type, an optional one (ui.opt)
-EV_NONE, EV_ACTION, EV_WRITE, EV_CELL = 0, 1, 2, 3
+EV_NONE, EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 0, 1, 2, 3, 4, 5
 F_DESK, F_ON_BAR, F_BAND, F_BARE, F_TRACE, F_UP, F_DOWN, F_GEN = 1, 2, 4, 8, 16, 32, 64, 128
 F_PAGES_SHIFT = 8
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
@@ -183,7 +183,7 @@ _KINDS = {"page": 1, "group": 2, "label": 3, "info": 4, "link": 5, "button": 6, 
           "cards": 27, "card": 28, "picture": 29, "popover": 30,
           "tools": 31, "row": 32, "status": 33, "text_editor": 34, "panes": 35, "pane": 36,
           "slot": 37, "panel": 38, "lent": 39, "rule": 40, "note": 41, "grid": 42,
-          "bubble": 43, "month": 44, "toast": 45, "cells": 46, "stepper": 47, "hints": 48}
+          "bubble": 43, "month": 44, "toast": 45, "cells": 46, "stepper": 47, "hints": 48, "items": 49}
 # the placed kinds: a page the engine's layout places holds them (`CEditorPage`); a
 # `tools` that lends its row (`lend=`) stands on any page, drawn at the site it lends to
 _PLACED_KINDS = ("tools", "row", "status", "text_editor", "panes", "pane", "slot", "panel", "lent")
@@ -193,7 +193,7 @@ _PANE_KINDS = ("panes", "pane")
 _HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",), "page": ("arg",)}
 _KIND_NAMES = dict((v, k) for k, v in _KINDS.items())
 _KIND_NAMES[len(_KINDS) + 1] = "cycle"          # UIT_KINDS: a seg of the cycle look
-_BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints")       # a two-way control: bound to the state of its key
+_BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints", "items")       # a two-way control: bound to the state of its key
 _LIT_ONLY = {"seg": ("values", "words", "model", "labels"), "text_view": ("name",),
              "switch": ("name",), "case": ("v",), "tabs": ("labels", "values", "model")}    # a switch's and a case's: in their keys   # what the Builder keeps beside a node's props
 _TYPED = "typed in "
@@ -285,7 +285,7 @@ class CEngine(Engine):
         if x is None:
             self._x = x = _New(self.lasting)
             x.run(S.RUN_HANDLER, -1)    # an engine that acts runs the app's code: a handler's, a hook's
-            x.set_app(S._is_cart(self.decl.module))
+            x.set_app(2 if self.decl.game else 1 if S._is_cart(self.decl.module) else 0)
             if self.PLACED:
                 x.set_placed(1)
             if self._band_extra:
@@ -686,6 +686,9 @@ class CEngine(Engine):
                 self._pull(a)
             elif k == EV_CELL:
                 self._pull_cell(a, m, r)
+            elif k == EV_CELLS:                 # an item dropped: the two cells, (grid, index) each
+                src, one, two = text.split("\x02")
+                self.q.append((self._acts[a], ((one, m), (two, r)), src))
             elif k == EV_ACTION:
                 act = self._acts[a]
                 row = self.s._v[self._names[m]][r] if m >= 0 and r >= 0 else None
