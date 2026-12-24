@@ -1725,8 +1725,8 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
     and its memory (left behind, it polled its closed queue without rest on a
     core of its own). Its memory is read at the next reset, where the
     console state any open cart leaves is given back, after each of three
-    games: what the first leaves for good is not a loss, what every one leaves
-    is. The game then opens and ends as before. Prints every reading, with
+    games: what the first leaves until the next (the touch pad's faces, 85 KB
+    on a 320x480 glass) is not a loss, what every one leaves is. The game then opens and ends as before. Prints every reading, with
     the bytes the ledger could still drop."""
     import tempfile
     from tools import elf_cart, wasm_cart
@@ -1739,6 +1739,9 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
     dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
     _push_folder(board, board_dir, out, dest)
     board.pyval(RESCAN, timeout=60)
+    # `kstop` saves nothing first: the consent the rescan made would go with a
+    # reset inside its write-behind, and the launch then waits on its question.
+    assert board.pyval("ws.prefs.write_now()", timeout=20, strict=True)
 
     def reset():
         """PSRAM's free bytes with the VM down."""
@@ -1769,7 +1772,9 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
             if pid is not None:
                 break
             st = board.state(keys=("stack", "cart", "notice", "cart_error"))
-            assert time.time() < end and not st.get("notice") and not st.get("cart_error"), (said, st)
+            asked = board.pyval("ws.confirm.open", strict=True)     # its first launch's question
+            assert (time.time() < end and not st.get("notice") and not st.get("cart_error")
+                    and not asked), (said, st, "asked first" if asked else "")
             time.sleep(0.2)
         st = cart_up(board, "Dual C")
         assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame", st
