@@ -912,6 +912,8 @@ def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
     assert got["code largest"]["value"] == 960.0
     assert got["code free"]["better"] == pp.HIGHER
     assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
+    # What is installed is the board's: only the area's size is the image's.
+    assert [n for n, m in got.items() if pp.gated(m)] == ["code area"]
     for line in ("CODE -", None):
         assert all(m["value"] is None for m in pp.code_metrics(line).values())
 

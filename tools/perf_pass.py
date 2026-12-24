@@ -1141,10 +1141,10 @@ def _fields(line, head):
 
 
 # The CODE line's figures (runtime/boot/dev_channel.py, code_line) the record
-# keeps: metric, field, better. The area's numbers are its state, which the
-# carts a board has run move by whole extents, so the gate holds them loosely
-# (CODE_BAND, CODE_MIN_MOVE); what a cart's open and close may leave in it is
-# the cycle's (tools/perf_drift.py, CYCLE).
+# keeps: metric, field, better. The area's size is the image's, and gated.
+# The rest says what is installed on the board (one Retro is a megabyte of
+# modules), so it is information; what a cart's open and close may leave in
+# the area is the cycle's to gate (tools/perf_drift.py, CYCLE).
 CODE_SPEC = (("code area", "area", HIGHER), ("code used", "used", LOWER),
              ("code free", "free", HIGHER), ("code largest", "largest", HIGHER),
              ("code held", "held", LOWER),
@@ -1161,7 +1161,8 @@ def code_metrics(line):
     out = {}
     for name, key, better in CODE_SPEC:
         v = got.get(key)
-        m = metric(None if v is None else v / 1024.0, "KiB", better, n=1)
+        m = metric(None if v is None else v / 1024.0, "KiB", better, n=1,
+                   gated=key == "area")
         m["band"], m["min_move"] = CODE_BAND, CODE_MIN_MOVE
         out[name] = m
     return out
