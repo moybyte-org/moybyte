@@ -13,7 +13,8 @@ the sound are what the other ways are held to, which draw with pcsx-esp32's
 
 The GPU drawn on its own thread (port/ps1.c, THE RENDERER), twice. Waited
 for after every frame, it shows every update the same picture and makes the
-same sound. Left to run behind, each of its turns held up by up to --lag
+same sound, which has a thread of its own (all but one frame in a thousand,
+SOUND_OTHER). Left to run behind, each of its turns held up by up to --lag
 microseconds, the sound is the same, the pictures the core hands over are
 the same ones in the same order (each hashed as it leaves video memory),
 and what the updates show are the emulator's pictures in its order, some of
@@ -42,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from array import array
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -131,28 +133,42 @@ def plain(make, *args):
 
 
 def play(cmd, cwd):
+    pcm = os.path.join(cwd, "sound.pcm")
+    cmd = cmd + ["sound=" + pcm]
     out = subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout.splitlines()
     if len(out) < 2 or not out[-1].startswith("handed "):
         sys.exit("%s drew no picture" % " ".join(cmd))
-    return out[:-1], out[-1]
+    sound = array("h")
+    with open(pcm, "rb") as f:
+        sound.frombytes(f.read())
+    return out[:-1], out[-1], sound
 
 
-def same_made(name, what, a, b):
+# What the sound's thread may change: the core gives a block the volume that
+# stands when it collects it, and its last few are not yet collected at the end.
+SOUND_OTHER, SOUND_LATE = 1000, 4 * 1024      # one frame in, and frames
+
+
+def same_made(name, what, a, b, threads=False):
     """The last lines agree: the pictures the core handed over, each and in
-    order, and the sound."""
+    order, and the sound, with `threads` but for what the sound's may change."""
     handed, sound = a[1].split(" sound "), b[1].split(" sound ")
     if handed[0] != sound[0]:
         sys.exit("%s: %s hands over other pictures (%s, the emulator's %s)" % (name, what, sound[0], handed[0]))
     if handed[1] != sound[1]:
-        sys.exit("%s: %s makes another sound" % (name, what))
+        other = sum(x != y for x, y in zip(a[2], b[2]))
+        late = len(a[2]) - len(b[2])
+        if not threads or other * SOUND_OTHER > len(a[2]) or not 0 <= late <= SOUND_LATE:
+            sys.exit("%s: %s makes another sound: %d of %d frames, %d late" % (
+                name, what, other, len(a[2]), late))
 
 
-def same(name, what, a, b):
+def same(name, what, a, b, threads=False):
     differ = [x.split()[0] for x, y in zip(a[0], b[0]) if x != y]
     if len(a[0]) != len(b[0]) or differ:
         sys.exit("%s: %s shows other pictures: %d of %d (%s)" % (
             name, what, len(differ) + abs(len(a[0]) - len(b[0])), len(a[0]), " ".join(differ[:12])))
-    same_made(name, what, a, b)
+    same_made(name, what, a, b, threads)
 
 
 # The screen before its first picture: 320x240 zeros, as ps1_check.c hashes them.
@@ -232,9 +248,10 @@ def main():
                 print("%s: %d pictures and the sound, the recompiler's the interpreter's" % (name, len(want[0])))
                 continue
             want = play([own] + tail + ["inline"], tmp)
-            same(name, "the thread, waited for,", want, play([exe] + tail + ["settle", "lag=%d" % args.lag], tmp))
+            same(name, "the thread, waited for,", want, play([exe] + tail + ["settle", "lag=%d" % args.lag], tmp),
+                 threads=True)
             behind = play([exe] + tail + ["lag=%d" % args.lag], tmp)
-            same_made(name, "the thread, behind,", want, behind)
+            same_made(name, "the thread, behind,", want, behind, threads=True)
             said = "%s: %d updates' pictures and the sound, the thread's the emulator's own; behind, each of the %s" \
                 " it hands over" % (name, len(want[0]), want[1].split()[1])
             if args.batch == 1:

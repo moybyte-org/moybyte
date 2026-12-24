@@ -152,6 +152,34 @@ def test_the_stereo_render_is_the_mono_mix_upsampled_with_the_streams_after_it(a
     assert max(played) > 0 and played[-1] >= played[64]
 
 
+def test_a_silent_synth_costs_no_upsampling_and_changes_no_frame(aud):
+    """Beeps with rests between them, longer and shorter than the upsampler's
+    history: the stereo render, which leaves a silent stretch out, against
+    every frame of the same session upsampled."""
+    heard, twin = aud.open(9103), aud.open(9104)
+    try:
+        aud.focus(heard)
+        buf = (ctypes.c_int16 * (2 * 4096))()
+        for _ in range(4):                      # nothing left in the history
+            aud._d.moy_aud_render_st(buf, 4096)
+        got, mono = [], []
+        for hz, frames in ((700.0, 2048), (0, 64), (900.0, 256), (0, 4096), (440.0, 1024), (0, 512)):
+            if hz:
+                for h in (heard, twin):
+                    aud.beep(h, hz, frames / 2 / OUT_RATE)
+            aud._d.moy_aud_render_st(buf, frames)
+            got += list(buf[0:2 * frames:2])
+            half = bytearray(frames)
+            aud.dump(twin, half, frames // 2)
+            mono += array("h", bytes(half))
+        assert any(got) and got == _up(aud, mono)
+        assert 0 < got.index(next(filter(None, got))) < 2 * TAPS + 4
+    finally:
+        aud.focus(0)
+        aud.close(heard)
+        aud.close(twin)
+
+
 @pytest.fixture
 def p4_line():
     from runtime import moy_play as mp
