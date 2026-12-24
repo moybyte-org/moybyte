@@ -86,19 +86,43 @@ def test_a_lua_page_wears_the_cart_s_skin_with_no_vm_in_the_tick(tmp_path, monke
     assert _pixels(b) == pages.GOLDEN["bag_lifted"]
 
 
-def test_a_finger_drags_an_item_in_lua(tmp_path):
-    ws, drv = _open(tmp_path, FIXTURES / "inventory_lua.moy", "Tiny Bag Lua")
-    pages._press(drv, "a")
-    before = _pixels(ws)
-    x, y = 112, 82                              # the bag's first cell (the bag_lifted golden's)
-    drv.touch(x + 12, y + 12)
-    pages._frames(drv, 2)
-    drv.touch_drag(x + 2 * 24 + 12, y + 12)
-    pages._frames(drv, 2)
-    drv.touch_up()
-    pages._frames(drv, 2)
-    assert ws.cart_error is None and _pixels(ws) != before
+def test_a_finger_drags_an_item_in_lua(tmp_path, monkeypatch):
+    """Tiny Bag's sword dragged two cells on: the frame Python draws after the
+    same drag, though a pointer let go has no place, as on a board."""
+    import moy_play
+    frame, ups = moy_play.frame, []
 
+    def bare(run, ticks, dt, render, x, y, touch, *a, **kw):
+        if not touch & 2:
+            ups.append((x, y))
+            x = y = 0
+        return frame(run, ticks, dt, render, x, y, touch, *a, **kw)
+
+    monkeypatch.setattr(moy_play, "frame", bare)
+    seen = []
+    for name, title in (("inventory.moy", "Tiny Bag"), ("inventory_lua.moy", "Tiny Bag Lua")):
+        ws, drv = _open(tmp_path / name, FIXTURES / name, title)
+        pages._press(drv, "a")
+        shots = [_top(ws)]
+        x, y = 112, 82                              # the bag's first cell (the bag_lifted golden's)
+        drv.touch(x + 12, y + 12)
+        pages._frames(drv, 2)
+        drv.touch_drag(x + 2 * 24 + 12, y + 12)
+        pages._frames(drv, 2)
+        drv.touch_up()
+        pages._frames(drv, 2)
+        assert ws.cart_error is None, ws.cart_error
+        shots.append(_top(ws))
+        assert shots[0] != shots[1]
+        seen.append(shots)
+    assert any(p != (0, 0) for p in ups), "the premise: a place was taken from the pointer let go"
+    assert seen[0] == seen[1]
+
+
+def _top(ws):
+    """The bag's first row of cells, clear of the pointer below it."""
+    quiesce(ws)
+    return bytes(ws.run.canvas._buf[2 * 320 * 60:2 * 320 * 92])
 
 PY = '''
 s = ui.state(score=0, times=0)

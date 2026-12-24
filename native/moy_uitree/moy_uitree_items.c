@@ -178,10 +178,11 @@ int uit_items_point(uit_t *e, int x, int y, int press, int down)
     }
     if (!it->drag)
         return 0;
-    it->px = (int16_t)x, it->py = (int16_t)y;
-    if (!down) {
+    if (down) {
+        it->px = (int16_t)x, it->py = (int16_t)y;
+    } else {                            // let go where it last was: a pointer that is up may have no place
         for (int i = 0; i < it->n; i++) {
-            int k = cell_at(e, &it->g[i], x, y);
+            int k = cell_at(e, &it->g[i], it->px, it->py);
             if (k >= 0) {
                 drop(e, &it->g[i], k);
                 return 1;
