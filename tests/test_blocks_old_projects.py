@@ -192,3 +192,93 @@ def test_things_are_for_a_game(tmp_path):
     prog = {"scripts": [blocks.make_block("on_draw", children=[blocks.make_block("draw_scene")])]}
     assert store.save_blocks(cart, prog) == (store.SAVE_BAD_SYNTAX, "things are for a game")
     assert (Path(cart["path"]) / "main.py").read_text() == "cls(1)\n"
+
+
+def crowd(n):
+    return [dict(tag="coin" if i else "hero", tile=1 + i % 3, x=8 * (i % 40), y=8 * (i // 40), flip=0) for i in range(n)]
+
+
+CROWD = {"vars": ["n"], "scripts": [
+    blocks.make_block("on_draw", children=[blocks.make_block("cls", {"color": "black"}), blocks.make_block("draw_scene")])],
+    "objects": [{"tag": "coin", "scripts": [blocks.make_block("on_update", children=[
+        blocks.make_block("change_var", {"var": "n", "value": 1}),
+        blocks.make_block("if", {"cond": blocks.make_block("actor_touching", {"tag": "hero"})},
+                          children=[blocks.make_block("remove_actor")])])]},
+        {"tag": "hero", "scripts": [blocks.make_block("on_update", children=[
+            blocks.make_block("move_actor_by", {"dx": 1, "dy": 0})])]}]}
+OLD_CROWD = """n = 0
+
+def _update(dt):
+    global n
+    for coin in actors("coin"):
+        n += 1
+        if touching(coin, "hero"):
+            remove_actor(coin)
+    for hero in actors("hero"):
+        move_actor(hero, 1, 0)
+
+def _draw():
+    cls(col("black"))
+    draw_scene()
+"""
+
+
+def crowded(tmp_path, rows):
+    carts = str(tmp_path / "carts")
+    store.ensure_dirs(carts)
+    path = store.create("Old", carts, src=OLD_CROWD, type="game", format="moy-1", fps=30,
+                        scenes={"main": json.dumps(crowd(rows))})["path"]
+    (Path(path) / "blocks.json").write_text(json.dumps(dict(CROWD, made=blocks.made_digest(OLD_CROWD))))
+    return path
+
+
+def holds(path):
+    man = json.loads((Path(path) / "manifest.json").read_text())
+    return man["moybyte"].get("world", {}).get("actors")
+
+
+def test_an_old_project_with_300_things_plays_the_same(tmp_path):
+    """The classic verbs drew a scene of any size, a world holds 256 things
+    unless its manifest says more: a save says so where a scene needs it."""
+    path = crowded(tmp_path, 300)
+    was = played(path, 60)
+    cart = store.load(path)
+    assert store.save_blocks(cart, cart["blocks"]) == (store.SAVE_OK, "")
+    assert holds(path) == 300
+    now = played(path, 60)
+    assert was == now and was[-1][0]["n"] > 10000
+
+
+def test_a_save_says_how_many_things_the_world_holds(tmp_path):
+    """A small scene asks nothing; one that grows, saved in the Scene tab,
+    asks more; the scripts' own things have room beside a full scene's; a
+    number its owner wrote is never made less; and 1024 is the most."""
+    path = crowded(tmp_path, 200)
+    cart = store.load(path)
+    assert store.save_blocks(cart, cart["blocks"])[0] == store.SAVE_OK and holds(path) is None
+    store.save_scene(cart, "big", json.dumps(crowd(280)))
+    assert holds(path) == 280
+    prog = dict(CROWD, scripts=CROWD["scripts"] + [blocks.make_block("on_start", children=[
+        blocks.make_block("add_actor", {"tag": "coin", "tile": 2, "x": 4, "y": 200})])])
+    assert store.save_blocks(cart, prog)[0] == store.SAVE_OK and holds(path) == 280 + 128
+    store.save_scene(cart, "big", "[]")
+    assert store.save_blocks(cart, CROWD)[0] == store.SAVE_OK and holds(path) == 408
+    store.save_scene(cart, "big", json.dumps(crowd(1100)))
+    assert holds(path) == 1024
+
+
+def test_a_level_past_what_the_game_holds_says_what_to_do(tmp_path):
+    for rows, blocks_saved, why in (
+            (1100, True, "this level has more than 1024 things: take some out"),
+            (300, False, 'this level has more than 256 things: take some out, or let the game hold more '
+                         '("world": {"actors": 1024} in its manifest)')):
+        path = crowded(tmp_path / str(rows), rows)
+        cart = store.load(path)
+        assert store.save_blocks(cart, cart["blocks"])[0] == store.SAVE_OK
+        if not blocks_saved:                            # a cart written by hand
+            man = json.loads((Path(path) / "manifest.json").read_text())
+            del man["moybyte"]["world"]
+            (Path(path) / "manifest.json").write_text(json.dumps(man))
+        ws = host_app.build_workstation(str(Path(path).parent))
+        open_cart(ws, "Old")
+        assert ws.cart_error.endswith(why), ws.cart_error

@@ -272,6 +272,8 @@ def save_scene(cart, name, text):
     elif name not in (cart.get("scene_names") or []):
         # No/bad manifest to update -- keep the live ordered list consistent anyway.
         cart["scene_names"] = list(cart.get("scene_names") or []) + [name]
+    if cart.get("blocks") is not None and WORLD_EXT in (cart.get("extensions") or ()):
+        follow_blocks(cart, cart.get("src") or "")      # a fuller scene asks more of its world
 
 
 # --- sibling stores ----------------------------------------------------------
@@ -947,34 +949,68 @@ def save_blocks(cart, program):
 WORLD_EXT = "moybyte.world"
 
 
+# What a world holds unless its manifest says more, the most it may say
+# (native/moy_world/moy_world.h), and the room a cart whose scripts make
+# things gets over its fullest scene.
+_WORLD_ACTORS, _WORLD_MOST, _WORLD_ROOM = 256, 1024, 128
+
+
+def _world_actors(cart, src):
+    """How many things a Blocks cart's world must hold: its fullest scene's,
+    and room for what its code `src` makes."""
+    most = 0
+    for name in cart.get("scene_names") or ():
+        text = (cart.get("scenes") or {}).get(name)
+        if text is None and cart.get("path"):
+            text = load_scene(cart["path"], name)
+        most = max(most, (text or "").count('"tag"'))
+    if "spawn(" in src:
+        most += _WORLD_ROOM
+    return min(most, _WORLD_MOST)
+
+
 def follow_blocks(cart, src):
     """`cart`'s manifest made what its code `src`, which the blocks made, needs:
     the extension `moybyte.world` where it is a cart of the event world
     (`blocks.in_world`) and none where it is not, as code made before the world
     was. The world ticks at 30 or 60; a rate it does not know becomes 30, what
-    a game that says none runs at. `cart` follows in RAM, and one with no folder
-    is that alone."""
+    a game that says none runs at. A scene fuller than a world is by default
+    has the manifest's `world.actors` say so, which is never made less. `cart`
+    follows in RAM, and one with no folder is that alone."""
     want = _import_blocks().in_world(src)
-    exts = list(cart.get("extensions") or ())
-    if want == (WORLD_EXT in exts) and not (want and cart.get("fps") not in (30, 60)):
+    was = list(cart.get("extensions") or ())
+    exts = was
+    if want != (WORLD_EXT in was):
+        exts = was + [WORLD_EXT] if want else [e for e in was if e != WORLD_EXT]
+    fps = 30 if want and cart.get("fps") not in (30, 60) else cart.get("fps")
+    hold = _world_actors(cart, src) if want else 0
+    if exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS:
         return
-    if want != (WORLD_EXT in exts):
-        exts = exts + [WORLD_EXT] if want else [e for e in exts if e != WORLD_EXT]
-    fps = cart.get("fps")
-    if want and fps not in (30, 60):
-        fps = 30
-    if cart.get("path"):
-        path = cart["path"] + "/manifest.json"
+    path = cart.get("path")
+    man = {}
+    if path:
         try:
-            man = json.loads(_read_recover(path))
+            man = json.loads(_read_recover(path + "/manifest.json"))
         except (OSError, ValueError):
             return
-        man["extensions"] = exts
-        if not exts:
-            del man["extensions"]
-        if fps != cart.get("fps"):
-            man["fps"] = fps
-        _write_atomic(path, json.dumps(man))
+    before = json.dumps(man)
+    man["extensions"] = exts
+    if not exts:
+        del man["extensions"]
+    if fps != cart.get("fps"):
+        man["fps"] = fps
+    if hold > _WORLD_ACTORS:
+        ven = vendor(man)
+        world = ven.get("world")
+        world = dict(world) if isinstance(world, dict) else {}
+        n = world.get("actors")
+        if type(n) is not int or n < hold:
+            world["actors"] = hold
+            man[VENDOR_KEY] = dict(ven, world=world)
+            if not path:
+                cart["world"] = world
+    if path and json.dumps(man) != before:
+        _write_atomic(path + "/manifest.json", json.dumps(man))
     cart["extensions"] = exts
     cart["fps"] = fps
 

@@ -86,7 +86,7 @@ typedef struct { uint16_t a, b; uint8_t event, arg, player; } event_t;
 
 struct moy_world {
     moy_world_cfg_t cfg;
-    char err[128];
+    char err[160];
     uint32_t bytes;
     int cap, bits, gens;                    // slots, a handle's slot bits, its generations
     int rate, per;                          // ticks a second, 60ths a tick
@@ -745,6 +745,11 @@ moy_actor_t moy_world_place(moy_world_t *w, const char *tag, int32_t x, int32_t 
         }
     }
     moy_actor_t a = make(w, k, x, y);
+    if (a == 0u && w->live >= w->cap) {
+        fail(w, w->cap >= MOY_WORLD_ACTORS_MAX ? "this level has more than %d things: take some out"
+                : "this level has more than %d things: take some out, or let the game hold more "
+                  "(\"world\": {\"actors\": 1024} in its manifest)", w->cap);
+    }
     if (a != 0u) {
         cold_t *c = &w->cold[moy_world_slot_of(w, a)];
         if (tile != 0 || c->tile < 0) {
