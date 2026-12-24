@@ -51,6 +51,9 @@ moybyte_patch_native_code_free
 # internal SRAM, which no cache stands in front of.
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# A socket's waits are named, and a name's lookup is off the watchdog
+# (tools/patch_socket_wait.py).
+moybyte_patch_socket_wait
 # DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #320) is the console boards'; this headless board runs no game cart and its header does not carry it
 # DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 # An equal-length slice store moves no tail: every board takes it.
@@ -136,12 +139,16 @@ moybyte_patch_gc_empty_area
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
 
+# DECLINED moybyte_patch_p4_fpu_first_use -- an ESP32-P4 FreeRTOS patch: the
+# P4's FPU between tasks. This board is no P4.
+
 # DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
 # P4's SDMMC host's DMA, which this chip's boards do not use.
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- no card, and no PSRAM stack to bounce from.
 # DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA off PSRAM; no PSRAM.
 # DECLINED moybyte_patch_tick_wakes_other_core -- one core.
+# DECLINED moybyte_patch_heap_alloc_top -- no PSRAM, so no page window.
 
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the

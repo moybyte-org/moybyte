@@ -41,9 +41,15 @@ What it does the way `moy install` does:
 
 What it does differently, because a console is not a PC:
   * it installs only THIS console's compiled module (`main.<chip>.f<format>.aot`,
-    tools/wasm_cart.py's `aot_name`) beside main.wasm; the other modules stream
-    past unwritten. With none for this console the cart plays on the
-    interpreter (native/moy_wasm/README.md, "A cart survives its firmware").
+    tools/wasm_cart.py's `aot_name`) and its native ones (`<stem>.<chip>.elf`)
+    beside main.wasm; another chip's stream past unwritten. With none for this
+    console the cart plays on the interpreter (native/moy_wasm/README.md, "A
+    cart survives its firmware"). A cart the store has no room for whole goes
+    without its modules' wasm, which only a browser's console plays
+    (`plan`'s `console_only`, kept in the record): Get Carts says it plays
+    on the console only. The page a console with a screen serves lists no
+    compiled cart (moy_sync.py, `_skip`); one given a copy of this cart says
+    why it does not play there (player.py's `say.no_browser`).
   * it streams. The release asset is a STORED zip (a carts repository builds
     it sorted and uncompressed), so its members are cut out of the socket as
     they pass, and an external file from its mirror goes straight to the store
@@ -436,6 +442,13 @@ def module_parts(fn):
     if len(bits) < 3 or not bits[-1].startswith("f") or not bits[-1][1:].isdigit():
         return None
     return (".".join(bits[:-2]), bits[-2], bits[-1][1:])
+
+
+def native_chip(fn):
+    """The chip of a native module's file name (`gbc.esp32p4.elf`,
+    tools/elf_cart.py's `module_name`), else None."""
+    bits = fn.split(".")
+    return bits[1] if len(bits) == 3 and bits[2] == "elf" else None
 
 
 # -- the index ------------------------------------------------------------------
@@ -964,10 +977,29 @@ def _kept(asset, files):
     return keep if 0 < len(keep) < len(asset["files"]) else None
 
 
-def plan(cart, chip=None, fmt=None, ranges=False):
+def _browser_only(files, cart, chip):
+    """The names in `files` a console of `chip` that runs the cart's native
+    modules can do without: each `<stem>.wasm` of a module the index lists a
+    native build of (cart_modules.py), but never the cart's own main.wasm,
+    which the console reads whatever runs. () for a cart with no native
+    module for `chip`."""
+    if not any(native_chip(fn) == chip for fn in files):
+        return ()
+    native = set(fn.split(".")[0] for a in cart["assets"] for fn in a["files"]
+                 if native_chip(fn) is not None)
+    return [fn for fn in files if fn.endswith(".wasm") and fn != "main.wasm"
+            and fn[:-5] in native]
+
+
+def plan(cart, chip=None, fmt=None, ranges=False, free=None, entry=None):
     """What installing `cart` means on a console of `chip` running compiled-code
     format `fmt` (both None where no compiled tier exists, the host), whose
-    transport can (`ranges`) read part of a file or cannot:
+    transport can (`ranges`) read part of a file or cannot. `free` is the
+    store's (free bytes, block size), None where it cannot say: a cart that
+    does not fit it whole goes without the wasm only a browser runs
+    (`_browser_only`), where that leaves the console its native modules. `entry` is
+    the record's of the copy here: one of this version installed that way
+    stays that way. The parts:
 
       files           {name: {"size", "sha256"}} -- everything written
       module          this console's module's name, or None
@@ -981,6 +1013,7 @@ def plan(cart, chip=None, fmt=None, ranges=False):
       load_bytes      the file a compiled cart's load reads -- this console's
                       module, or main.wasm when it plays on the interpreter --
                       which the fit check sizes it by; None for other runtimes
+      console_only    whether it goes without the browser's wasm
     """
     files = {}
     module = None
@@ -989,13 +1022,23 @@ def plan(cart, chip=None, fmt=None, ranges=False):
         for fn, meta in a["files"].items():
             parts = module_parts(fn)
             if parts is None:
-                files[fn] = meta
+                if native_chip(fn) in (None, chip or "host"):
+                    files[fn] = meta
             elif chip and parts[1] == chip and parts[2] == fmt:
                 files[fn] = meta
                 module = fn
     ext = list(cart.get("external") or ())
     for e in ext:
         files[e["path"]] = {"size": e["size"], "sha256": e["sha256"]}
+    here = entry if entry is not None and entry.get("id") == cart.get("id") \
+        and entry.get("version") == cart.get("version") else None
+    if here is not None:
+        short = here.get("console_only") is True
+    else:
+        short = free is not None and need_bytes({"files": files}, free[1]) > free[0]
+    leave = _browser_only(files, cart, chip) if chip and short else ()
+    for fn in leave:
+        del files[fn]
     store = 0
     for meta in files.values():
         store += meta["size"]
@@ -1019,6 +1062,7 @@ def plan(cart, chip=None, fmt=None, ranges=False):
             main = files.get(stem + ".wasm")
             load = main["size"] if main is not None else None
     return {"files": files, "module": module, "external": ext, "load_bytes": load,
+            "console_only": bool(leave),
             "slow": cart["runtime"] == "wasm" and bool(chip) and module is None,
             "store_bytes": store, "download_bytes": down}
 
@@ -1104,9 +1148,12 @@ def _record_steps(root, text, again):
 
 
 def record_entry(cart, p):
-    return {"id": cart["id"], "index": cart.get("index", ""), "name": cart["name"],
-            "version": cart["version"], "module": p["module"],
-            "files": dict((fn, meta["sha256"]) for fn, meta in p["files"].items())}
+    out = {"id": cart["id"], "index": cart.get("index", ""), "name": cart["name"],
+           "version": cart["version"], "module": p["module"],
+           "files": dict((fn, meta["sha256"]) for fn, meta in p["files"].items())}
+    if p["console_only"]:
+        out["console_only"] = True
+    return out
 
 
 def cart_state(cart, p, entry, present, manifest=None):

@@ -950,6 +950,52 @@ static int code_cross(void) {
     return 0;
 }
 
+// The FPU's registers as this thread finds them (`load` 0: stored to `w`, 33
+// words, fcsr last), or left holding `w`.
+#ifdef __riscv
+#define EACH_F(op) \
+    op " f0, 0(a0)\n" op " f1, 4(a0)\n" op " f2, 8(a0)\n" op " f3, 12(a0)\n" \
+    op " f4, 16(a0)\n" op " f5, 20(a0)\n" op " f6, 24(a0)\n" op " f7, 28(a0)\n" \
+    op " f8, 32(a0)\n" op " f9, 36(a0)\n" op " f10, 40(a0)\n" op " f11, 44(a0)\n" \
+    op " f12, 48(a0)\n" op " f13, 52(a0)\n" op " f14, 56(a0)\n" op " f15, 60(a0)\n" \
+    op " f16, 64(a0)\n" op " f17, 68(a0)\n" op " f18, 72(a0)\n" op " f19, 76(a0)\n" \
+    op " f20, 80(a0)\n" op " f21, 84(a0)\n" op " f22, 88(a0)\n" op " f23, 92(a0)\n" \
+    op " f24, 96(a0)\n" op " f25, 100(a0)\n" op " f26, 104(a0)\n" op " f27, 108(a0)\n" \
+    op " f28, 112(a0)\n" op " f29, 116(a0)\n" op " f30, 120(a0)\n" op " f31, 124(a0)\n"
+__attribute__((naked)) static void fregs_store(uint32_t *w) {
+    __asm__(EACH_F("fsw") "csrr a1, fcsr\nsw a1, 128(a0)\nret\n");
+}
+__attribute__((naked)) static void fregs_load(const uint32_t *w) {
+    __asm__(EACH_F("flw") "lw a1, 128(a0)\ncsrw fcsr, a1\nret\n");
+}
+#else
+static void fregs_store(uint32_t *w) { memset(w, 0, 33 * 4); }
+static void fregs_load(const uint32_t *w) { (void)w; }
+#endif
+
+// One mapping of `kb`, every page of it its own: a word a page written, read
+// back once all are.
+static int whole_map(size_t kb) {
+    size_t n = kb * 256u;               // words
+    uint32_t *m = mmap(NULL, n * 4u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m == MAP_FAILED) {
+        put("no map\n");
+        return 1;
+    }
+    size_t wrong = 0;
+    for (size_t i = 0; i < n; i++) {
+        wrong += m[i] != 0;
+    }
+    for (size_t i = 0; i < n; i += 1024u) {
+        m[i] = (uint32_t)i ^ 0x5a5a5a5au;
+    }
+    for (size_t i = 0; i < n; i += 1024u) {
+        wrong += m[i] != ((uint32_t)i ^ 0x5a5a5a5au);
+    }
+    put(wrong != 0 ? "wrong\n" : "whole\n");
+    return munmap(m, n * 4u) != 0 || wrong != 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 1 && strcmp(argv[0], "elf.wild") == 0) {
         return hold();                  // started as a service
@@ -975,6 +1021,8 @@ int main(int argc, char **argv) {
         num(v);
     } else if (strcmp(mode, "stack") == 0) {
         num((unsigned long)deep(0));
+    } else if (strcmp(mode, "map") == 0) {
+        return whole_map((size_t)a);
     } else if (strcmp(mode, "float") == 0) {
         volatile float x = 0.5f;
         float s = 0;
@@ -983,6 +1031,30 @@ int main(int argc, char **argv) {
         }
         num((unsigned long)s);
         put("\n");
+        return 0;
+    } else if (strcmp(mode, "hwloop") == 0) {
+#ifdef __riscv
+        __asm__ volatile("li a4, 3\n.word 0x0007202b\n" ::: "a4");     // esp.lp.count 0, a4
+#endif
+    } else if (strcmp(mode, "fregs") == 0) {        // what a process finds in the FPU
+        uint32_t w[33];
+        unsigned long left = 0;
+        fregs_store(w);
+        for (int i = 0; i < 33; i++) {
+            left += w[i] != 0;
+        }
+        put("left ");
+        num(left);
+        put("\n");
+        return 0;
+    } else if (strcmp(mode, "ffill") == 0) {        // leaves every register of it full
+        uint32_t w[33];
+        for (int i = 0; i < 33; i++) {
+            w[i] = 0x3f800001u + (uint32_t)i;
+        }
+        w[32] = 0x1f;
+        fregs_load(w);
+        put("filled\n");
         return 0;
     } else if (strcmp(mode, "spin") == 0) {
         int bad = spin(a, b);
@@ -1053,7 +1125,7 @@ int main(int argc, char **argv) {
         put("\n");
         return 0;
     } else {
-        put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, spin N SEED, "
+        put("usage: wild store|load|jump|row ADDR, ecall, csr, stack, float N, fregs, ffill, hwloop, spin N SEED, "
             "spins N SEED, rows N, cases [FOREIGN], sweep CASE PSRAM FOREIGN, nulls, zeros, "
             "handles THREAD MUTEX MAP [PARTS], unmapped, pivot ADDR ecall|ill|spin|sib, churn MS, "
             "code N, code_race N, code_cross, code_unpublished, code_wx\n");

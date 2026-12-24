@@ -133,6 +133,7 @@ import os
 import sys
 import threading
 import time
+import urllib.parse
 
 _here = os.path.dirname(os.path.abspath(__file__))
 args = [a for a in sys.argv[1:]]
@@ -349,6 +350,7 @@ else:
     # what cuts a client off, is the board's own.
     _LINK_CHUNK = 65536
     from runtime import moy_sync                        # noqa: E402
+    from runtime import moy_ufiles                      # noqa: E402
 
     class TwinConsole(moy_webhost.StoreSystem):
         """The board's Settings, the badges among them, as a board keeps them
@@ -735,12 +737,23 @@ else:
                 return
             if path == "/files.json":
                 # The #108 user files beside the carts, kind-filtered so
-                # .history/ and trash/ stay home -- and serving this at all is
+                # .history/ and .Trash/ stay home -- and serving this at all is
                 # what tells the page this twin speaks files.
-                body = json.dumps(moy_webhost.pack_store(
-                    moy_sync.files_root(carts_dir),
-                    tops=moy_sync.file_folders())).encode()
-                self._send(200, body)
+                got = moy_webhost.pack_store(moy_sync.files_root(carts_dir),
+                                             tops=moy_sync.file_folders())
+                query = urllib.parse.parse_qs(self.path.partition("?")[2])
+                if "f" in query:        # one file, or a folder's
+                    one = bytes.fromhex(query["f"][0]).decode()
+                    got = {k: v for k, v in got.items() if k == one or k.startswith(one + "/")}
+                self._send(200, json.dumps(got).encode())
+                return
+            if path == "/trash.json":
+                # The files layer's Trash by name, as a board's C answers it.
+                names = [os.path.relpath(moy_ufiles.trash_path(k, n, carts_dir),
+                                         moy_sync.files_root(carts_dir))
+                         + ("/" if moy_ufiles.kinds()[k][1] else "")
+                         for k, n in moy_ufiles.trash_list(carts_dir)]
+                self._send(200, json.dumps({"trash": names}).encode())
                 return
             if path == moy_sync.APPS_ROOT.endpoint:
                 # The apps' private folders, every file as bytes.
@@ -882,7 +895,7 @@ if board_to is not None:
             local = self.translate_path(path)
             # The store is the board's, sealed: the bundle's seed carts.json
             # never stands in for it.
-            if path in ("/carts.json", "/files.json", "/apps.json"):
+            if path in ("/carts.json", "/files.json", "/apps.json", "/trash.json"):
                 return False
             return path == "/" or os.path.isfile(local)
 

@@ -268,7 +268,9 @@ int moy_sync_song(const char *name, size_t n);
 // the apps root, NULL when the receiver has none, which refuses every apps
 // op. An apps op names `<id>/<key>`, one file of one app's folder, as bytes
 // ("b"), never text; its dc names `<id>`, the folder whole; a name holding
-// '~' (a write's staging, moy_files.h) is refused.
+// '~' (a write's staging, moy_files.h) is refused. A files op may move an
+// item into the store's Trash, back, or remove one of it (runtime/carts/
+// moy_sync.py has the four ops): the user-files layer's own moves, by name.
 typedef struct {
     const char *carts;
     const char *files;              // NULL: no files layer

@@ -30,6 +30,9 @@ RG = os.path.join(SRC, "components", "retro-go")
 CORE = os.path.join(SRC, "retro-core")
 PORT = os.path.join(HERE, "port")
 sys.path.insert(0, ROOT)
+# A file a module names (__FILE__) is named from here, so that a build gives
+# the same bytes in any folder.
+NAMES = ["-fmacro-prefix-map=%s/=" % ROOT, "-fmacro-prefix-map=%s/=" % HERE]
 
 # What each core compiles beside Retro-Go's system: its emulator's C and its
 # front end, and its include folders.
@@ -58,7 +61,7 @@ PORT_OF = {"sms": (["moy_z80.cpp"], [os.path.join(PORT, "mame"), MAME])}
 GPSP = os.path.join(HERE, ".gpsp")
 GPSP_CORE = ["main.c", "gba_memory.c", "gba_rom_scan.c", "savestate.c", "input.c", "sound.c",
              "cheats.c", "memmap.c", "serial.c", "gbp.c", "rfu.c", "serial_proto.c",
-             "libretro/libretro.c", "gba_cc_lut.c", "video.cc", "cpu.cc", "bios_data.S"] + [
+             "libretro/libretro.c", "gba_cc_lut.c", "video.cc", "cpu.cc"] + [
     "libretro/libretro-common/" + f for f in (
         "compat/compat_posix_string.c", "compat/compat_strl.c", "compat/fopen_utf8.c",
         "encodings/encoding_utf.c", "file/file_path.c", "file/file_path_io.c",
@@ -148,6 +151,8 @@ def port_files(stem, chip):
     elif stem == "ps1":
         own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["ps1_regs.S"] if chip == "esp32p4" else []) + (
             ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else [])
+    elif stem == "snes":
+        own = ["faust/snes.c", "faust/rt.c", "moy_rg_match.c", "moy_rg_save.c"]
     elif stem == "gen":
         own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
                "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
@@ -155,28 +160,29 @@ def port_files(stem, chip):
     else:
         return ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
                 "moy_rg_utils.c", "moy_rg_state.c", "moy_rg_match.c", "moy_rg_save.c", "save_core.c",
-                "main_core.c"] + (WASM if chip == "wasm" else NATIVE) + PORT_OF.get(stem, ([], []))[0]
+                "console_font.c", "main_core.c"] + (WASM if chip == "wasm" else NATIVE) + PORT_OF.get(stem, ([], []))[0]
     return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_files.c", "moy_time.c", "moy_rg_room.c"])
 
 
 def sources(core, chip):
     files = []
-    for pat in ("*.c", "drivers/audio/*.c", "fonts/*.c", "libs/cJSON/*.c",
+    for pat in ("*.c", "drivers/audio/*.c", "libs/cJSON/*.c",
                 "libs/lodepng/*.c", "libs/miniz/*.c"):
         files += sorted(glob.glob(os.path.join(RG, pat)))
     # The port is the SDL2 sink (moy_sdl.c): Retro-Go's paces by the wall clock.
-    files.remove(os.path.join(RG, "drivers", "audio", "sdl2.c"))
     # rg_display.c, rg_input.c, rg_system.c and rg_utils.c come in through
     # the port's moy_rg_display.c, moy_rg_input.c, moy_rg_system.c and
     # moy_rg_utils.c.
-    for f in ("rg_display.c", "rg_input.c", "rg_system.c", "rg_utils.c"):
-        files.remove(os.path.join(RG, f))
+    out = {os.path.join(RG, f) for f in ("drivers/audio/sdl2.c", "rg_display.c", "rg_input.c",
+                                         "rg_system.c", "rg_utils.c")}
+    files = [f for f in files if f not in out]
     for pat in CORES[core][0]:
         files += sorted(glob.glob(os.path.join(CORE, pat)))
     return files + [os.path.join(PORT, f) for f in port_files(core, chip)]
 
 
-STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c)
+STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c), and --room's and
+               # --stats' own
 PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
 GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.c's P_
 # What the Mega Drive module does in place of its core, each by its own switch
@@ -217,10 +223,10 @@ def flags(core):
 
 
 def bios_c():
-    """gpSP's open BIOS as C, for wasm, whose assembler takes no .incbin of
-    unsized data (bios_data.S on every other target)."""
-    with open(os.path.join(GPSP, "bios", "open_gba_bios.bin"), "rb") as f:
-        data = f.read()
+    """gpSP's open BIOS as C, the 16 KB of a console's: port/gba_bios/bios.bin,
+    which gba_bios.py builds from its source."""
+    with open(os.path.join(PORT, "gba_bios", "bios.bin"), "rb") as f:
+        data = f.read().ljust(16384, b"\0")
     out = os.path.join(HERE, "build", "gba_bios.c")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
@@ -233,11 +239,8 @@ def bios_c():
 
 def gba_sources(chip):
     jit = chip == "esp32p4"
-    core = [f for f in GPSP_CORE if not (chip == "wasm" and f == "bios_data.S")]
-    files = [os.path.join(GPSP, f) for f in core + (GPSP_JIT if jit else [])]
-    if chip == "wasm":
-        files.append(bios_c())
-    else:
+    files = [os.path.join(GPSP, f) for f in GPSP_CORE + (GPSP_JIT if jit else [])] + [bios_c()]
+    if chip != "wasm":
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))
     return files + [os.path.join(PORT, f) for f in port_files("gba", chip)]
@@ -284,7 +287,8 @@ def build_gba(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in gba_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
@@ -370,7 +374,8 @@ def build_ps1(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
@@ -421,15 +426,50 @@ def build_gen(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in gen_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
+BENCH = []     # --bench: a Super Nintendo module plays a script and logs a frame's time
+
+# The Super Nintendo module: Supafaust (.faust/, fetch.sh), Mednafen's SNES
+# core, under port/faust/snes.c as its frontend, with no Retro-Go code in it.
+FAUST = os.path.join(HERE, ".faust", "mednafen")
+FAUST_CORE = ["apu.cpp", "cart.cpp", "cpu.cpp", "input.cpp", "ppu.cpp", "ppu_mt.cpp", "ppu_mtrender.cpp", "snes.cpp"] + [
+    "cart/" + f for f in ("cx4.cpp", "dsp1.cpp", "dsp2.cpp", "sdd1.cpp")]
+
+
+def snes_sources(chip):
+    return [os.path.join(FAUST, "snes_faust", f) for f in FAUST_CORE] + [
+        os.path.join(PORT, f) for f in port_files("snes", chip)]
+
+
+def snes_flags(chip):
+    inc = [os.path.join(PORT, "faust"), os.path.join(PORT, "faust", "mednafen"), PORT, os.path.dirname(FAUST), FAUST]
+    return ["-I" + d for d in inc] + [
+        "-DLSB_FIRST", "-DNDEBUG", "-DMDFN_DISABLE_PICPIE_ERRWARN", "-DFAUST_SMALL", "-fsigned-char", "-fwrapv",
+        "-ffp-contract=off", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-w"] + BENCH + STATE + (
+        [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
+
+
+def build_snes(chip, out):
+    if os.path.exists(out):
+        os.remove(out)          # a build that fails leaves no older module
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
+           *snes_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
+    cmd += ["--cflag=" + f for f in snes_flags(chip)]
+    cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
+    return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
+
+
 def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *sources(core, chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *sources(core, chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in flags(core)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT)
@@ -447,7 +487,7 @@ def clang(out, more, module=None):
     cmd = [os.path.join(sdk, "bin", "clang"), "--target=wasm32-wasip1",
            "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"), "-O2",
            "-mexec-model=reactor", "-Wl,--initial-memory=" + mem, "-Wl,--max-memory=" + mem,
-           "-I", os.path.join(ROOT, "sdk", "include"), "-o", out, *more]
+           "-I", os.path.join(ROOT, "sdk", "include"), "-o", out, *NAMES, *more]
     return subprocess.call(cmd)
 
 
@@ -461,7 +501,8 @@ def strip(out):
 
 def build_library_native(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           os.path.join(PORT, "library.c"), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           os.path.join(PORT, "library.c"), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     return subprocess.call(cmd, cwd=ROOT)
 
 
@@ -499,6 +540,15 @@ def build_gen_wasm(out):
     return 0
 
 
+def build_snes_wasm(out):
+    """The Super Nintendo module in wasm, on the cart's own thread: each frame
+    draws its own picture (port/faust/drawer.h)."""
+    if clang(out, [*snes_flags("wasm"), *snes_sources("wasm")], "snes") != 0:
+        return 1
+    strip(out)
+    return 0
+
+
 def build_wasm(core, out):
     raw = out + ".raw"
     if clang(raw, ["-Wl,--export=__stack_pointer", *flags(core), *sources(core, "wasm")],
@@ -516,7 +566,7 @@ def build_wasm(core, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", metavar="library|gba|gen|ps1|" + "|".join(sorted(CORES)))
+    ap.add_argument("names", nargs="*", metavar="library|gba|gen|ps1|snes|" + "|".join(sorted(CORES)))
     ap.add_argument("--chip", default="host")
     ap.add_argument("--state", action="store_true",
                     help="each update's emulator state into pmem (match_check.py)")
@@ -534,20 +584,32 @@ def main():
     ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")
     ap.add_argument("--flips", action="store_true",
                     help="ps1: that, a frame an update, each picture held to the list's (check_ps1.py --flips)")
+    ap.add_argument("--stats", type=int, metavar="FRAMES",
+                    help="the log's line of frames run and drawn comes every so many frames, not every "
+                    "3600 (tools/retro_speed.py)")
     ap.add_argument("--room", action="store_true",
                     help="a chip's module that logs the blocks its start takes (port/moy_rg_room.c)")
     ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
+    ap.add_argument("--bench", metavar="FRAMES", type=int,
+                    help="the Super Nintendo module plays a script this far, then logs what a frame takes")
     args = ap.parse_args()
+    # Retro-Go and PCSX name the day they were compiled on (__DATE__): this
+    # one, so that a build gives the same bytes on any.
+    os.environ["SOURCE_DATE_EPOCH"] = "315532800"
     PLAIN.extend(args.plain)
     if args.ahead:
         AHEAD.append("-DGEN_AHEAD")
     for name in args.names:
-        if name not in ("library", "gba", "gen", "ps1") and name not in CORES:
+        if name not in ("library", "gba", "gen", "ps1", "snes") and name not in CORES:
             ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
+    if args.bench is not None:
+        BENCH.extend(["-DSNES_BENCH", "-DBENCH_WARM=%d" % args.bench])
     if args.room:
         STATE.append("-DMOY_RG_ROOM")
+    if args.stats:
+        STATE.append("-DSTATS_FRAMES=%d" % args.stats)
     if args.proof:
         PROF.append("-DGEN_PROOF")
     if args.prof:
@@ -556,7 +618,7 @@ def main():
     FLIPS.extend((["-DPS1_SCRIPT"] if args.script or args.budget or args.flips else [])
                  + (["-DPS1_BUDGET"] if args.budget else []) + (["-DPS1_FLIPS"] if args.flips else [])
                  + (["-DPS1_INLINE"] if args.inline else []))
-    if not os.path.isdir(SRC):
+    if not os.path.isdir(SRC) and args.names != ["snes"]:
         sys.exit("no Retro-Go: run fetch.sh first")
     names = args.names or ["library"] + sorted(CORES) + ["gba", "gen"]
     for name in names:
@@ -582,6 +644,15 @@ def main():
                 r = build_gen_wasm(os.path.join(CART, "gen.wasm"))
             else:
                 r = build_gen(args.chip, os.path.join(CART, "gen.%s.elf" % args.chip))
+        elif name == "snes":
+            if not os.path.isdir(FAUST):
+                sys.exit("no Supafaust: run fetch.sh first")
+            if args.chip == "wasm":
+                r = build_snes_wasm(os.path.join(CART, "snes.wasm"))
+            elif args.chip == "esp32s3":
+                continue                # an S3 is too slow for it (README.md)
+            else:
+                r = build_snes(args.chip, os.path.join(CART, "snes.%s.elf" % args.chip))
         elif name == "gba":
             if not os.path.isdir(GPSP):
                 sys.exit("no gpSP: run fetch.sh first")
@@ -597,7 +668,7 @@ def main():
             r = build_native(name, args.chip, os.path.join(CART, "%s.%s.elf" % (name, args.chip)))
         if r != 0:
             sys.exit("%s: failed" % name)
-        if name != "library":
+        if name != "library" and not BENCH:
             sys.modules["build"] = sys.modules[__name__]        # this one, with its switches
             import match_number
             match_number.write([name])

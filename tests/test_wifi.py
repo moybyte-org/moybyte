@@ -1105,6 +1105,53 @@ def test_a_saved_locked_network_that_fails_asks_for_its_password_again(tmp_path)
     assert sl.wifi_pick == "Cafe"
 
 
+class _WeakWifi(_SlowWifi):
+    """Two saved networks, the second not heard by the scan."""
+
+    def __init__(self):
+        super().__init__()
+        self.polls = 10
+        self.saved = ["Cafe", "Attic"]
+        self.asked = []
+
+    def known(self):
+        return list(self.saved)
+
+    def forget(self, ssid):
+        self.saved.remove(ssid)
+
+    def join(self, ssid, password=""):
+        self.asked.append(ssid)
+        return None
+
+
+def test_a_saved_network_the_scan_missed_is_listed_joined_and_forgotten(tmp_path):
+    from runtime import wifi_ui
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _WeakWifi()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    ws.frame(1 / 30)
+    assert [n[0] for n in sl.wifi_nets] == ["Cafe", "Attic"]
+    assert [(r.name, r.saved) for r in wifi_ui.s.nets] == [("Cafe", "Saved"), ("Attic", "Not heard")]
+    sl.wifi_sel = 1
+    sl._wifi_activate()
+    w.verdict = False
+    sl._wifi_tick()
+    # Out of range is no wrong password: none is asked.
+    assert w.asked == ["Attic"] and sl.wifi_pick is None and not sl.wifi_busy()
+    sl.wifi_sel = 1
+    sl._wifi_forget()
+    assert w.saved == ["Cafe"] and [n[0] for n in sl.wifi_nets] == ["Cafe"] and sl.wifi_sel == 0
+    # A heard one forgotten stays listed, unsaved.
+    sl._wifi_forget()
+    ws.frame(1 / 30)
+    assert w.saved == [] and [(r.name, r.saved) for r in wifi_ui.s.nets] == [("Cafe", "")]
+
+
 class _LateWifi(_SlowWifi):
     """The Guition P4's join through its C6: the verdict reads failed (a
     retry's reason, or JOIN_MS passed) while the kernel's driver retries,

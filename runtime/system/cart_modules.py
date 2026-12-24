@@ -28,6 +28,12 @@ A module whose wasm build is too slow for a board's wasm tier names
 whose chip its `native` does not name refuses it before anything loads
 (app_perms.plays_here, the Player's "Needs a faster console." notice).
 
+Where the console's store has no room for the whole cart, Get Carts installs
+it without the wasm of the modules it lists a native build of
+(cart_index.plan's `console_only`): the console plays its native ones, and
+a page given a copy of the cart says the game plays on the console only
+(player.py, `_module_left`).
+
 A module that takes a large part of a console's memory once it runs states
 it, `"heap": [KB, KB]`: beside its file, what its native build takes in all
 (its zeroed data and the blocks it asks for) and the largest block of it, the
@@ -35,12 +41,14 @@ loaded module among them. A third number is for one that holds the file it was
 opened with: the most of it, counted at the file's own size; a fourth, for
 one that plays with less of it in memory, the least. Its run is then asked
 the most the console can make room for, which it reads as
-`cfg("opened_kib")`. What the console could give beyond all of that is
-`cfg("room_kib")`, for a module that plays better with more (the PlayStation's
-translated code). The Player holds the start to
+`cfg("opened_kib")`. A fifth is what more a module plays better with (the
+PlayStation's translated code): the Player holds that much for its start too
+where the console can give it, and the run reads what it got, all of it or 0,
+as `cfg("room_kib")`. The Player holds the start to
 it before anything loads, as it holds a module's file and screen
 (runtime/run/elf_run.py's `footprint`), and refuses one there is no room for
-with the notice that names both amounts.
+with the notice that names both amounts; the largest block counts only where
+the console cannot make it of pages.
 """
 
 import json
@@ -105,11 +113,12 @@ def _number(text):
 
 def _heap(got):
     """A manifest's `heap` in bytes, (total, largest block, the most of the
-    opened file, the least); None for what is none."""
+    opened file, the least, what more it plays better with); None for what is
+    none."""
     try:
-        got = [int(n) * 1024 for n in got] + [0]
-        total, block, most = (got[:-1] + [0])[:3]
-        return total, block, most, got[3] if len(got) > 4 else most
+        got = [int(n) * 1024 for n in got]
+        total, block, most, least, more = got[:5] + [0, 0, None, 0][len(got) - 1:]
+        return total, block, most, most if least is None else least, more
     except (TypeError, ValueError):
         return None
 

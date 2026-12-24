@@ -301,8 +301,13 @@ class PythonProcs:
             code = code if isinstance(code, int) else EXIT_CRASHED
             if p is not None and p.kind == SERVICE:
                 s._exit(p, code)
-            elif w is not None:
+                return
+            if w is not None:
                 s.wakes.cancel(w[0])
+            procs = getattr(s.ws, "procs", None)
+            run = procs.player(pid) if procs is not None else None
+            if run is not None:
+                run.handler_exit(exc)   # an app's handler ends its app
             return
         from os_log import crashed
         crashed(pid, exc)

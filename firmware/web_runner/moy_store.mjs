@@ -498,6 +498,9 @@ async function removeAt(store, parts, recursive) {
 //   {p, pub: 1}       publish the buffered chunks
 //   {p, d: 1}         delete one file
 //   {p, dc: 1}        delete a whole cart folder
+//   {p, d: 1, trash: t}   the file moved to `t`, its place in the Trash
+//   {p, restore: t}       ...and back from it
+// A move that cannot be made is refused with the file where it was.
 // A bad op SKIPS; it never aborts the batch, because the client would only
 // replay the same poison forever.
 export async function applyOps(store, ops) {
@@ -537,6 +540,17 @@ async function applyOne(store, op) {
     // plain write: a cart's undo journal is the record of its last commits.
     const put = r.top ? async (data) => commitFile(...await namedAt(store, key, true), data)
                       : (data) => writeText(store, parts, data);
+    if (op.trash !== undefined || op.restore !== undefined) {
+        const t = op.d ? op.trash : op.restore;
+        if (typeof t !== "string" || !partsIn(r.id, t)) return "not a Trash path";
+        try {
+            if (op.d) await moveFile(store, key, t);
+            else await moveFile(store, t, key);
+        } catch (e) {
+            return e && e.name === "NotFoundError" ? "not there" : String((e && e.name) || e);
+        }
+        return null;
+    }
     if (op.d) {
         if (r.top) {
             try { await dropFile(...await namedAt(store, key, false)); } catch (e) { /* none */ }
@@ -582,8 +596,8 @@ async function applyOne(store, op) {
 // Every syncable file in the local store as {rel: text, or its bytes when it
 // is not UTF-8, or for a big one its File}: what a site-mode boot writes into
 // the VFS before the VM decides what of the served bundle to add. Only a
-// file's size is asked of a big one.
-export async function readAll(store) {
+// file's size is asked of a big one. `when(rel, ms)`: when each was written.
+export async function readAll(store, when) {
     const out = {};
     if (store.root.songs) await dropPoured(store);
     if (store.root.top) {
@@ -609,7 +623,7 @@ export async function readAll(store) {
         }
         return out;
     }
-    await walk(store.root.id, store.carts, "", out, store.root.songs ? rules.song : null);
+    await walk(store.root.id, store.carts, "", out, store.root.songs ? rules.song : null, when);
     return out;
 }
 
@@ -622,20 +636,22 @@ function asValue(bytes) {
 // Each file of root `rootId`'s store under `dir` the VM's rules keep: a
 // folder `rules.folder` reads, a file `rules.path` keeps (the journal comes
 // BACK too) or a big one, none `leave` names.
-async function walk(rootId, dir, prefix, out, leave) {
+async function walk(rootId, dir, prefix, out, leave, when) {
     const entries = [];
     for await (const [name, handle] of dir.entries()) entries.push([name, handle]);
     entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     for (const [name, handle] of entries) {
         const rel = prefix ? prefix + "/" + name : name;
         if (handle.kind === "directory") {
-            if (rules.folder(rootId, rel)) await walk(rootId, handle, rel, out, leave);
+            if (rules.folder(rootId, rel)) await walk(rootId, handle, rel, out, leave, when);
             continue;
         }
         if (leave && leave(rel)) continue;
         const f = await handle.getFile();
         if (rules.big(rootId, rel, f.size)) out[rel] = f;
         else if (partsIn(rootId, rel)) out[rel] = asValue(new Uint8Array(await f.arrayBuffer()));
+        else continue;
+        if (when) when(rel, f.lastModified);
     }
 }
 

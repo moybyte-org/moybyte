@@ -387,14 +387,14 @@ def test_esc_pauses_a_game_that_declares_no_input(tmp_path, path):
 
 # -- the right button on the rest of the surfaces -----------------------------------------
 
-from test_music_editor_ui import DT, _hit, _menu, _on, desk, hh  # noqa: E402,F401 (the fixtures)
+from test_music_editor_ui import DT, _hit, _lanes_node, _menu, _on, desk, hh, lanes  # noqa: E402,F401 (the fixtures)
 
 
 @pytest.mark.parametrize("mouse", MICE)
-def test_a_right_click_on_a_music_slot_opens_its_menu(hh, mouse):
-    """The slot's canvas is handed a "menu" event (`uitree_c.CEngine.context`)."""
-    ws, drv, mu, me = hh
-    x, y = _on(mu.page, "0/chips", _hit(mu.view, "chips:0", "slot", (2, 0)))
+def test_a_right_click_on_a_music_slot_opens_its_menu(lanes, mouse):
+    """The lanes' canvas is handed a "menu" event (`uitree_c.CEngine.context`)."""
+    ws, drv, mu, me = lanes
+    x, y = _on(mu.page, _lanes_node(mu), _hit(mu.view, mu._lanes_key, "slot", (2, 0)))
     _right_click(drv, x, y, mouse)
     drv.frame(DT)
     assert me.slot == 2 and _menu(ws)[0] == "copy"

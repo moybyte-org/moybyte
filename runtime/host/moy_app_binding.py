@@ -152,6 +152,7 @@ _SIGS = (
                             c.POINTER(c.c_int)], c.c_int),
     ("moy_app_files_save", [_P, _U32, _PCHAR, _PCHAR, _PCHAR, _SIZE, _PCHAR], c.c_int),
     ("moy_app_files_delete", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
+    ("moy_app_files_delete_final", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_duplicate", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_restore", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_rename", [_P, _U32, _PCHAR, _PCHAR, _PCHAR, _PCHAR], c.c_int),
@@ -830,8 +831,9 @@ def binding(sanitize=False):
             b = blob if isinstance(blob, bytes) else _str(str(blob))
             return self._named(lib.moy_app_files_save, _str(kind), _str(name), b, len(b))
 
-        def delete(self, kind, name):
-            return self._named(lib.moy_app_files_delete, _str(kind), _str(name),
+        def delete(self, kind, name, final=False):
+            return self._named(lib.moy_app_files_delete_final if final else
+                               lib.moy_app_files_delete, _str(kind), _str(name),
                                absent_none=True)
 
         def duplicate(self, kind, name):

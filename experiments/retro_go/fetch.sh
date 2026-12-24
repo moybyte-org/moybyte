@@ -1,16 +1,17 @@
 #!/bin/sh
 # Retro-Go at its pin, with the moybyte target's patch applied, midworld's
-# gpSP and pcsx-esp32, clownmdemu, Musashi, MAME's Z80 and Nestopia's games
-# at theirs, and the homebrew ROMs the spike plays, into .src/, .gpsp/,
-# .pcsx/, .clownmdemu/, .musashi/, .mame/, .nestopia/ and roms/ (all
-# ignored). No copy is edited: a fix to Retro-Go is moybyte.patch, one to
-# gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to clownmdemu
-# clownmdemu.patch, one to Musashi musashi.patch.
+# gpSP and pcsx-esp32, clownmdemu, Musashi, Supafaust, MAME's Z80
+# and Nestopia's games at theirs, and the homebrew ROMs the spike plays, into
+# .src/, .gpsp/, .pcsx/, .clownmdemu/, .musashi/, .faust/, .mame/,
+# .nestopia/ and roms/ (all ignored). No copy is edited: a fix to Retro-Go is
+# moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to
+# clownmdemu clownmdemu.patch, one to Musashi musashi.patch, one to Supafaust
+# faust.patch. With --sources, no ROM: what a module is built of alone.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
 changed() {     # the tree, what changed it
-    for f in $(git -C "$1" diff --ignore-submodules --name-only); do
+    for f in $(git -C "$1" diff --ignore-submodules --diff-filter=d --name-only); do
         printf '\n/* Changed for Moybyte by %s, December 2026. */\n' "$2" >> "$1/$f"
     done
 }
@@ -27,6 +28,7 @@ made() {
     sha256sum < "$2" > "$1/.git/patched"
 }
 PIN=4ced120669750ca7228fd0414211430c1d923166
+patched .src moybyte.patch
 if [ ! -d .src ]; then
     git init -q .src
     git -C .src fetch -q --depth 1 https://github.com/ducalex/retro-go.git "$PIN"
@@ -36,13 +38,15 @@ if [ ! -d .src ]; then
     # the cart plays no ColecoVision, so it goes.
     echo 'const unsigned char ColecoVision_BIOS[1];' \
         > .src/retro-core/components/smsplus/coleco_bios.h
-    # The fonts' licence, which Retro-Go does not carry, and which a changed
-    # font may not go by the name of: these are bitmaps of them.
-    fonts=components/retro-go/fonts
-    curl -fsSL -o ".src/$fonts/LICENSE" \
-        https://raw.githubusercontent.com/dejavu-fonts/dejavu-fonts/version_2_37/LICENSE
-    sed -i 's/\.name = "VeraBold /.name = "Sans Bold /' ".src/$fonts/VeraBold11.c" ".src/$fonts/VeraBold14.c"
+    # Its fonts, whose terms do not let them be sold by themselves: the
+    # modules' text is in the console's own (port/console_font.c).
+    rm .src/components/retro-go/fonts/*.c
+    # nofrendo is under the GNU Library GPL, version 2, whose section 3 lets a
+    # copy be taken under the GPL's version 2 once its notices say that one.
+    grep -rlZ "Library General" .src/retro-core/components/nofrendo | xargs -0 \
+        sed -i 's/GNU Library General/GNU General/; s/^\*\* Library General Public/** General Public/'
     changed .src "moybyte.patch and fetch.sh"
+    made .src moybyte.patch
 fi
 # The NES module's table of games, made from Nestopia UE's database
 # (GPL-2.0-or-later) in the place of Mesen's, a GPL-3.0 program's, which the
@@ -75,17 +79,23 @@ fi
 # midworld/gpsp: libretro's gpSP with the RV32 JIT (GPL-2.0-or-later, its
 # RV32 headers GPL-3.0-or-later), the GBA module's core (port/gba.c).
 GPSP_PIN=3f112aec2417bc0bf9656f265b29e62516b42fac
+patched .gpsp gpsp.patch
 if [ ! -d .gpsp ]; then
     git init -q .gpsp
     git -C .gpsp fetch -q --depth 1 https://github.com/midworld/gpsp.git "$GPSP_PIN"
     git -C .gpsp checkout -q FETCH_HEAD
     git -C .gpsp apply ../gpsp.patch
     changed .gpsp gpsp.patch
+    # Its open BIOS as it comes is built already, by a compiler it does not
+    # name, and draws a logo: gba_bios.py builds the source without that.
+    (cd .gpsp && rm bios/open_gba_bios.bin bios/source/logo* bios/Makefile bios_data.S)
+    made .gpsp gpsp.patch
 fi
 # midworld/pcsx-esp32: PCSX ReARMed for the P4 (GPL-3.0; its core
 # GPL-2.0-or-later) with its RV32 recompiler, the PlayStation module's core
 # (port/ps1.c), and the two of its submodules the core builds with.
 PCSX_PIN=dd84609b375ce9064125cc8558df673862d76758
+patched .pcsx pcsx.patch
 if [ ! -d .pcsx ]; then
     git init -q .pcsx
     git -C .pcsx fetch -q --depth 1 https://github.com/midworld/pcsx-esp32.git "$PCSX_PIN"
@@ -94,6 +104,7 @@ if [ ! -d .pcsx ]; then
         components/pcsx/core/deps/libretro-common components/pcsx/core/deps/libchdr
     git -C .pcsx apply ../pcsx.patch
     changed .pcsx pcsx.patch
+    made .pcsx pcsx.patch
 fi
 # clownmdemu, Clownacy's Mega Drive emulator (AGPL-3.0-or-later), the Mega
 # Drive module's core (port/gen.c), with its submodules: clown68000 and
@@ -129,6 +140,20 @@ if [ ! -d .musashi ]; then
     made .musashi musashi.patch
 fi
 rm -rf .musashi/softfloat .musashi/m68kfpu.c .musashi/m68kmmu.h
+# libretro/supafaust: Mednafen's snes_faust core (GPL-2.0-or-later; the files
+# of it that say nothing GPL-2.0, its COPYING), the Super Nintendo module's
+# (port/faust/).
+FAUST_PIN=642d1d1b6684aa7e306a02a89885f3f5456a5157
+patched .faust faust.patch
+if [ ! -d .faust ]; then
+    git init -q .faust
+    git -C .faust fetch -q --depth 1 https://github.com/libretro/supafaust.git "$FAUST_PIN"
+    git -C .faust checkout -q FETCH_HEAD
+    git -C .faust apply ../faust.patch
+    changed .faust faust.patch
+    made .faust faust.patch
+fi
+[ "${1:-}" != "--sources" ] || exit 0
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
     https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc
@@ -151,6 +176,17 @@ if [ ! -f roms/zexall.sms ]; then
     echo "704e39402516fba832b923395c7579b617896e1f00d2f036696342ab4b5fde7c  $t/zexall.zip" \
         | sha256sum -c --quiet
     unzip -q "$t/zexall.zip" zexall.sms -d roms
+    rm -rf "$t"
+fi
+# inidisp_hammer_0f of undisbeliever's SNES test ROMs (MIT): a background and
+# sprites, for the Super Nintendo's core.
+if [ ! -f roms/snes_hammer.sfc ]; then
+    t=$(mktemp -d)
+    curl -fsSL -o "$t/tests.zip" \
+        https://github.com/undisbeliever/snes-test-roms/releases/download/v20210217/snes-test-roms-20210217.zip
+    echo "00945927bee494317663accaeb21d854b6cdfef674813e6c119877a8eeacb1c4  $t/tests.zip" \
+        | sha256sum -c --quiet
+    unzip -q -p "$t/tests.zip" snes-test-roms/inidisp_hammer_0f.sfc > roms/snes_hammer.sfc
     rm -rf "$t"
 fi
 # PCE Mouse Test (MIT), a homebrew PC Engine program, for the PC Engine core.

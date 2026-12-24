@@ -2,6 +2,26 @@
 
 Design proposal for authoring sounds and music on Moybyte's 320×240 handheld tier: the T-Deck (QWERTY keyboard, trackball, touch), the CoreS3 (Faces Gamepad3, no keyboard), and phones (touch only).
 
+**Chosen and built (owner, 2026-12-23: "Let's build it, it looks really
+good").** §3's proposal is the T-Deck's Music tab (`runtime/editors/editor_music.py`,
+hosted by `runtime/editors/music_editor_ui.py`). Where the build differs, and why:
+- **B steps out, as everywhere** (`docs/history/input_review_2026-12.md`): a slot's
+  notes to the lanes, the grid or the lanes to the buttons, the buttons out
+  of the Editor. An up past the grid's top does not lift (the grid's top is
+  the highest pitch, dozens of presses away); an up from lane 1 does. The
+  T-Deck's back is Backspace (moy_ui's hint table), not K.
+- **Song (→ Song)** drops the sound into a new row, never over the slot
+  last picked.
+- The Song toggle in a slot's notes is its way back to the lanes, so there
+  is no `< Song` button; **Copy** takes **Swap**'s place where the sound
+  is shared.
+- The step row's cells the keys reach are wave, volume and effect; the
+  chord, the rate and the loop stay in More and the step menu. The Sounds
+  strip has no dashed `+` chip (the head's New), and the hint strip names
+  no Hear key (moy_ui's hint vocabulary has none): Hear is the head's
+  button.
+- §1's screenshots and §4's mockups are the 2026-12-02 drawings.
+
 References: `runtime/editors/editor_music.py`, `runtime/editors/editor_sound.py`, `runtime/editors/music_editor_ui.py`, `runtime/editors/music_view.py`, `tests/test_editor_hh_tabs.py`, `docs/media/editor_2026-12/README.md`, `docs/theme_and_shell_2026-11.md`, and `firmware/m5stack_cores3_se/README.md`.
 
 ---

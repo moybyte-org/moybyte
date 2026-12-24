@@ -105,6 +105,8 @@ int moy_chrome_crash_title(char *out, size_t n, const char *text, int line);
 // The error a frame the runaway watch ended carries, its budget in ms; a Lua
 // run's has its `chunk:N:` position before it.
 int moy_chrome_stuck_text(char *out, size_t n, uint32_t budget_ms);
+// ...and a Python run's whose budget ran out while it waited for a socket.
+int moy_chrome_stuck_net(char *out, size_t n, uint32_t budget_ms);
 // The fit notice: `title` needs (total, block) bytes where (free, largest)
 // are free; total 0 when the need could not be read. Megabytes to one
 // decimal, the need rounded up and what is free rounded down, so a refusal

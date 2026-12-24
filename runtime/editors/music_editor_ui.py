@@ -8,6 +8,8 @@
 #   _Music.press       a press on a part (the lanes, the chips, the head, the step's row, the strip, the lanes under)
 #   _Music.music_keys  the keys both pages take: the grid's cursor, the slots, the lanes, the loop's handle
 #   MusicEditorUI      the handheld Music tab: hosts its page, the keys, the preview
+#   MusicEditorUI.set_view  Sounds, the Song's lanes or a slot's notes
+#   MusicEditorUI.lift  the keys from the grid or the lanes to the buttons (B)
 #   SoundPane          the desk's Music pane under the Song pane: hosts its page and the desk's half
 #   SoundPane.keys     the desk's keys: the piano rows, the steps' insert, delete, copy and paste
 """The full Music editor's UI layer (docs/media/editor_2026-12/README.md,
@@ -15,8 +17,9 @@
 song's lanes of slots over one note grid across its rows, a sound alone
 in the same grid -- its keys, and the live preview (played on the same
 audio session the running cart uses). On the handheld the Music tab is
-the `uitree` page of `runtime/editors/editor_music.py`, which
-`MusicEditorUI` hosts; on a desk the Sound workspace is the Sounds list,
+the `uitree` page of `runtime/editors/editor_music.py` (Sounds, the
+Song's lanes and a slot's notes: docs/design/tdeck_music_ux_2026-12.md),
+which `MusicEditorUI` hosts; on a desk the Sound workspace is the Sounds list,
 the Song pane (its lanes, `editor_parts.py`'s) and under it the Music
 pane, the page of `runtime/editors/editor_sound.py`, which `SoundPane`
 hosts. Both draw with `music_view.MusicView`.
@@ -33,6 +36,8 @@ import ui_draw as _ui_draw
 import layout_base as _layout_base
 from layout_base import LayoutBase
 import uitree_editor
+import uitree_app
+import view_host
 import editor_music      # declared at import, never inside another page's handler
 import editor_sound
 import music_view
@@ -180,7 +185,12 @@ PIANO = {"z": 0, "s": 1, "x": 2, "d": 3, "c": 4, "v": 5, "g": 6, "b": 7, "h": 8,
          "y": 21, "7": 22, "u": 23}
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
-_NO_CHIPS = ("", [], "", 0, 0, 32, 0)
+# the handheld's hints with the buttons holding the keys, and on the Song's lanes
+_STEP_CELLS = ("wave", "vol", "fx")     # the step row's cells the keys walk on the handheld
+_HINTS_CTRL = (("confirm", "Choose"), ("back", "Leave"), ("tabs", "Tab"))
+_HINTS_PICK = (("confirm", "Pick"), ("move", "Slot"), ("back", "Tools"), ("tabs", "Tab"))
+_HINTS_EDIT = (("confirm", "Edit"), ("move", "Slot"), ("back", "Tools"), ("tabs", "Tab"))
+_NO_CHIPS = ("", [], "", 32, 0)
 
 
 def _page_unit(fs):
@@ -447,6 +457,8 @@ class _Music(_ClipHost):
             got.append(dict(k="fine", label="Fine: %+d %+d" % on if on != (0, 0) else "Fine", icon="sliders"))
         elif which == "steps":
             got = self._step_rows(me)
+        elif which == "pick":
+            got = self._pick_menu(me)
         else:
             got = self._menu_rows(me, note)
         rows = []
@@ -479,7 +491,7 @@ class _Music(_ClipHost):
         `page` laid the lanes' or the chips' rows out last (`rows`: their
         canvas's name, "slots" or "chips"), else None."""
         want = ("slot", (me.slot, me.lane)) if me.in_song() else ("sound", me.sfx_idx)
-        base = "lanes:" if rows == "slots" else "chips:"
+        base = "lanes:" if rows in ("slots", "lanes") else "chips:"
         for key, hs in self.view.hits.items():
             if not key.startswith(base):
                 continue
@@ -956,6 +968,10 @@ class MusicEditorUI(_Music):
     from `set_menu_view("music")` the first time a cart's music editor is
     opened."""
 
+    hh = "sounds"               # the handheld's view: "sounds", "song" (its lanes) or "notes" (a slot's)
+    ctrl = False                # the head's and the slot bar's buttons hold the keys, not the grid or the lanes
+    _hh_shown = None            # what `_sync` handed `hh_sync` last
+
     def __init__(self, ws, names):
         self.ws = ws
         self.mu = self
@@ -1015,6 +1031,8 @@ class MusicEditorUI(_Music):
         """Where the slot menu the keys open hangs: under the slot's chip
         (a sound alone: the sound's), else at the page's top."""
         lay = self.layout
+        if self.hh == "song":
+            return self._slot_on(self.page, "lanes", me) or self._glass(lay.cx + 12, lay.cy + 12)
         return self._slot_on(self.page, "chips", me) or self._glass(lay.cx + 12, lay.cy + 12)
 
     def pointer(self, px, py, click):
@@ -1046,6 +1064,8 @@ class MusicEditorUI(_Music):
                 me.select_slot(0, 0)
             elif bank.sfx:
                 me.pick_sound(0)
+            self.hh = "song" if me.in_song() else "sounds"
+            self.ctrl = False
 
     def release_mic(self):
         """A take in progress lets the microphone go (the Editor closed)."""
@@ -1057,6 +1077,8 @@ class MusicEditorUI(_Music):
         """Drop the active editor + preview flag -- called from Workstation.open()
         (switching carts)."""
         self.musicedit = None
+        self.hh = "sounds"
+        self.ctrl = False
         self.music_preview = None
         self._pending = None
         if self.page is not None and self.s.asking != "none":
@@ -1079,20 +1101,23 @@ class MusicEditorUI(_Music):
         return sig
 
     def _hints(self, me):
-        """The hint strip's rows: the grid's keys, a sound alone's, the
-        loop's. The tab keys keep the strip's end, and where the rows run
-        into them Lane goes first. Hear is the chip row's button."""
-        if self.view.loop_focus:
+        """The hint strip's rows: the buttons', the lanes', a slot's grid's,
+        a sound alone's, the loop's. The tab keys keep the strip's end, and
+        where the rows run into them Tools goes first. Hear is the head's
+        button."""
+        if self.ctrl:
+            items = _HINTS_CTRL
+        elif self.view.loop_focus:
             items = (("change", "Start"), ("confirm", "Loop off"), ("back", "Back"))
-        elif me.in_song() and me.slot_sound() < 0:
-            items = (("confirm", "Sound"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
-        elif me.in_song():
-            items = (("confirm", "Note"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
+        elif self.hh == "song":
+            items = _HINTS_PICK if me.slot_sound() < 0 else _HINTS_EDIT
+        elif self.hh == "notes":
+            items = (("confirm", "Note"), ("change", "Slot"), ("back", "Song"), ("tabs", "Tab"))
         else:
-            items = (("confirm", "Note"), ("change", "Sound"), ("tabs", "Tab"))
+            items = (("confirm", "Note"), ("change", "Sound"), ("back", "Tools"), ("tabs", "Tab"))
         got = self._parts.get("hints")
         if got is None or got[0] is not items:
-            got = (items, [dict(k=str(i), keys=k, words=wd, tail=k == "tabs", spare=wd == "Lane")
+            got = (items, [dict(k=str(i), keys=k, words=wd, tail=k == "tabs", spare=wd == "Tools")
                            for i, (k, wd) in enumerate(items)])
             self._parts["hints"] = got
         return got[1]
@@ -1108,16 +1133,17 @@ class MusicEditorUI(_Music):
             vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * pu, "", 24 * pu, [], "", 12,
                     [], "", 0)
         else:
+            self._follow(me)
             th = self.ws.theme_colors
-            now = _ticks_ms()
             s = me.cur_sfx()
             clip = self._clip_open(me)
-            flash = self.view.flashing(now)
-            chips = self._chips(me, fs, flash, th)
+            self.view.flashing(_ticks_ms())     # a copy's flash runs out
+            chips = self._chips(me, fs, th)
             st = me.cur_step()
+            ring = self._cell if self.ctrl and self.page._focus_key() == "step_row" else -1
             step = self._part("step", (me.bank.rev, me.view, me.sfx_idx, me.step, me.lane, me.slot,
                                        me.track_idx, tuple(st) if st is not None else None,
-                                       th.get("surface_light", False)))
+                                       th.get("surface_light", False), ring))
             if clip or self._empty(me):
                 grid, grid_at, rh = [], "", 12
                 self._grid_wh = None
@@ -1130,36 +1156,63 @@ class MusicEditorUI(_Music):
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
+        hv = self._hh_vals(me)
+        if hv != self._hh_shown:
+            self._hh_shown = hv
+            self.run("hh_sync", hv)
 
-    def _chips(self, me, fs, flash, th):
-        """The chip row's values: (what its canvases draw, its pages (a key
-        and that sig each), the slot's page (a sound alone: the sound's),
-        the badge's width, the word's width, a page's height: its view's,
-        so the slot's page shows whole, Hear's width: its wider word's, so
-        Pause takes no chip off the page). Its pages are as many as the
-        song's slots (a sound alone, the bank's sounds) take at the chips a
-        page holds, which the view's width sets."""
+    def _follow(self, me):
+        """The handheld's view kept in step with the core's: a slot picked
+        (a menu's Into a slot) shows the Song, a sound alone (its New sound)
+        Sounds, a silent slot no notes."""
+        if me.in_song() and self.hh == "sounds":
+            self.hh = "song"
+        elif not me.in_song() and self.hh != "sounds" and me.slot_count():
+            self.hh = "sounds"
+        if self.hh == "notes" and me.slot_sound() < 0:
+            self.hh = "song"
+
+    def _hh_vals(self, me):
+        """The handheld's own values for `hh_sync`."""
+        if me is None:
+            return ("sounds", False, False, [], "0", 100, "", False, False, "")
+        sid = me.slot_sound() if me.in_song() else -1
+        lanes = self._lanes(me) if self.hh == "song" else ([], "0", 100)
+        n = me.uses(sid) if sid >= 0 else 0
+        if me.in_song():
+            word = "R%d · %s" % (me.slot + 1, "silent" if sid < 0 else sound_word(me, sid) + (" ×%d" % n if n > 1 else ""))
+        else:
+            word = ""
+        t = me.cur_track()
+        return (self.hh, self.ctrl, self._touch()) + lanes + (word, sid < 0, n > 1,
+                tempo_word(t.speed) if t is not None else "")
+
+    def _chips(self, me, fs, th):
+        """The Sounds chip row's values: (what its canvases draw, its pages
+        (a key and that sig each), the sound's page, a page's height: its
+        view's, so the sound's page shows whole, Hear's width: its wider
+        word's, so Pause moves nothing in the head). Its pages are as many
+        as the bank's sounds take at the chips a page holds, which the
+        view's width sets."""
         u = fs
         view = self.view
-        bw, room, pitch, k, ww = view.chips_geom(me, self.layout.cw, u, fs)
+        pitch, k = view.chips_geom(self.layout.cw, u)
         r = self.page.rect_of("cpages") if self.page is not None else None
         ph = 32 * fs
         if r is not None and r[2] > 0 and r[3] > 0:
             k = max(1, r[2] // pitch)
             ph = r[3]
-        song = me.in_song()
-        n = me.slot_count() if song else len(me.bank.sfx)
-        at = (me.slot if song else me.sfx_idx) // k
+        n = len(me.bank.sfx)
+        at = me.sfx_idx // k
         # in the page's unit: a labelled button's natural width is its word's in the UI font and 28
         hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui"))
                // _page_unit(fs)) + 28
-        made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, flash, k, ph,
-                th.get("surface_light", False), hw)
+        made = (me.bank.rev, me.view, me.sfx_idx, n, k, ph, th.get("surface_light", False), hw)
         got = self._parts.get("chips")
         if got is None or got[0] != made:
             sig = str(made)
             pages = [dict(k=str(p), sig=sig) for p in range(view.pages(n, k))]
-            got = self._parts["chips"] = (made, (sig, pages, str(min(at, len(pages) - 1)), bw, ww, ph, hw))
+            got = self._parts["chips"] = (made, (sig, pages, str(min(at, len(pages) - 1)), ph, hw))
         self.view.per_page["chips"] = k
         view.unit = u
         return got[1]
@@ -1167,6 +1220,248 @@ class MusicEditorUI(_Music):
     def chips_pointer(self, page, kind, x, y):
         """A press on page `page` of the chips, in its coordinates."""
         self.press(page_key("chips", page), kind, x, y)
+
+    # -- the handheld's views: Sounds, the Song's lanes, a slot's notes ----------------
+
+    _lanes_key = None           # the hits' key of the lanes' page the slot is on
+
+    def _lanes(self, me):
+        """The lanes' table's values: (its pages, a key and that sig each,
+        the slot's page, a page's height: its view's, so the slot's page
+        shows whole). Its pages are as many as the song's rows take at the
+        rows a page shows, which the view's size sets."""
+        view = self.view
+        fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
+        r = self.page.rect_of("lpages") if self.page is not None else None
+        if r is not None and r[2] > 0 and r[3] > 0:
+            w, ph = r[2], r[3]
+        else:
+            lay = self.layout
+            w, ph = lay.cw, max(40 * fs, lay.ch - (24 + 24 + 28) * fs)
+        k = view.lanes_geom(me, w - 4 * fs, ph - 2 * fs, fs, True)[2]
+        n = me.slot_count()
+        at = me.slot // max(1, k)
+        made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, k, ph,
+                view.flashing(_ticks_ms()), self.ws.theme_colors.get("surface_light", False))
+        got = self._parts.get("lanes")
+        if got is None or got[0] != made:
+            sig = str(made)
+            pages = [dict(k=str(p), sig=sig) for p in range(view.pages(n, k))]
+            got = self._parts["lanes"] = (made, (pages, str(min(at, len(pages) - 1)), ph))
+        view.per_page["lanes"] = k
+        view.unit = fs
+        self._lanes_key = page_key("lanes", int(got[1][1]))
+        return got[1]
+
+    def lanes_pointer(self, page, kind, x, y):
+        """A press on page `page` of the lanes, in its coordinates."""
+        self.press(page_key("lanes", page), kind, x, y)
+
+    def set_view(self, v):
+        """Show Sounds (the slot's sound alone), the Song's lanes (the slot
+        last picked) or the picked slot's notes (the lanes where it is
+        silent)."""
+        me = self.musicedit
+        if me is None:
+            return
+        if v == "sounds":
+            sid = me.slot_sound() if me.in_song() else me.sfx_idx
+            me.pick_sound(sid if sid >= 0 else me.sfx_idx)
+        elif me.slot_count():
+            if not me.in_song():
+                me.select_slot(me.slot, me.lane)
+            if v == "notes" and me.slot_sound() < 0:
+                v = "song"
+        self.hh = v
+        self.view.loop_focus = False
+        self.ws.mark_dirty()
+
+    def _btn(self, key):
+        """Under the page's button `key` on the glass, where a menu or a
+        popover it opens hangs; None where it is not placed."""
+        r = self.page.rect_of(key) if self.page is not None else None
+        return self._glass(r[0] + r[2] // 2, r[1] + r[3]) if r is not None else None
+
+    def lift(self):
+        """The keys go up from the grid or the lanes to the head's
+        buttons, its view's first verb focused."""
+        self.ctrl = True
+        self.view.loop_focus = False
+        self.run("lift", {"sounds": "new_sound", "song": "add_row"}.get(self.hh, "to_song"))
+        self.ws.mark_dirty()
+
+    _cell = 0                   # the step row's cell the keys are on (`_STEP_CELLS`), while it holds them
+
+    def step_keys(self, i):
+        """The step row's keys while it holds focus among the buttons: left
+        and right walk its cells (wave, volume, effect), A changes the one
+        on (the next wave, the next volume, the effects at the cell). An
+        arrow past its ends is the page's, which moves focus on."""
+        me = self.musicedit
+        if me is None or me.cur_step() is None:
+            return False
+        d = i.steps("right") - i.steps("left")
+        took = False
+        if d and 0 <= self._cell + d < len(_STEP_CELLS):
+            self._cell += d
+            took = True
+        if i.pressed("a"):
+            took = True
+            c = _STEP_CELLS[self._cell]
+            if c == "wave":
+                self.edit(lambda: me.cycle_wave(1))
+            elif c == "vol":
+                self.edit(lambda: me.cycle_vol(1))
+            else:
+                r = self.page.rect_of("step_row")
+                at = None
+                for hx, hy, hw, hh, verb, _a in self.view.hits.get("step", ()):
+                    if verb == "fx_menu" and r is not None:
+                        at = self._glass(r[0] + hx + hw // 2, r[1] + hy + hh)
+                self.open_menu(at, which="fx")
+        if took:
+            self.ws.mark_dirty()
+        return took
+
+    def act(self, verb):
+        """The handheld's buttons (a clip's tools: `_Music.act`). A view's
+        switch, a menu and a popover leave the keys with the buttons; the
+        rest hand them back to the grid or the lanes."""
+        me = self.musicedit
+        if me is None:
+            return
+        keep = verb in ("to_sounds", "to_song", "tempo", "more", "swap", "pick", "pick_new", "record")
+        if verb == "to_sounds":
+            self.set_view("sounds")
+        elif verb == "to_song":
+            self.set_view("song")
+        elif verb == "edit":
+            self.set_view("notes")
+        elif verb == "new_sound":
+            self.new_sound()
+        elif verb == "record":
+            self.take(False)
+            self.run("rec_open", self._pop_at(self._btn("record")))
+        elif verb == "add_row":
+            me.add_row()
+        elif verb == "tempo":
+            self.run("tempo_open", self._tempo_vals(me) + (self._pop_at(self._btn("tempo")),))
+        elif verb == "copy":
+            me.make_copy()
+        elif verb == "more":
+            self.open_menu(self._btn("more"))
+        elif verb == "into_song":
+            me.append_sound(me.sfx_idx)
+            self.hh = "song"
+        elif verb in ("pick", "pick_new", "swap"):
+            self.open_menu(self._btn(verb), which="pick")
+        elif verb == "clear":
+            me.assign(-1)
+        else:
+            _Music.act(self, verb)
+            return
+        if not keep:
+            self.ctrl = False
+        self.done()
+
+    def _pick_menu(self, me):
+        """The sound picker of the slots selected: New sound, then the
+        bank's sounds."""
+        rows = [dict(k="newin", label="New sound", icon="plus")]
+        for n in range(len(me.bank.sfx)):
+            rows.append(dict(k="s%d" % n, label=sound_name(me.bank, n), icon="music"))
+        return rows
+
+    def menu_pick(self, k):
+        """A menu's row picked; the picker's New sound gives the slots a new
+        sound and opens its notes."""
+        me = self.musicedit
+        if me is not None and k == "newin":
+            if me.new_into() is not None:
+                self.hh = "notes"
+            self.done()
+            return
+        _Music.menu_pick(self, k)
+
+    def press(self, part, kind, x, y, extend=False):
+        """A press on the handheld's lanes: a slot picked; on the slot
+        picked, let go, its notes (a silent one: the sound picker); the
+        dashed column, a row; a vertical swipe turns their page; a "menu"
+        press (a right click, a long press) the slot's menu. A press lands
+        within the page's paint, whose frame clears the dirty mark after
+        it, so a menu or a view it opens asks for the next frame
+        (`request_frame`). Every other part's: `_Music.press`."""
+        if not part.startswith("lanes:"):
+            _Music.press(self, part, kind, x, y, extend)
+            return
+        me = self.musicedit
+        if me is None:
+            return
+        verb, arg = self.view.hit(part, x, y)
+        if kind == "menu":
+            self._swipe = self._again = None
+            if verb == "slot":
+                me.select_slot(arg[0], arg[1])
+                self.open_menu(self._pointer_at())
+                self.done()
+                self.ws.request_frame()
+            return
+        if kind != "down" and self._paged(part, kind, x, y):
+            return
+        got = self._again
+        if kind == "up" and got is not None and got[0] == "lanes":
+            self._again = None
+            if got[1] is not None:
+                me.select_slot(got[1][0], got[1][1])
+            elif me.slot_sound() < 0:
+                self.open_menu(self._pointer_at(), which="pick")
+            else:
+                self.set_view("notes")
+            self.done()
+            self.ws.request_frame()
+            return
+        if kind != "down":
+            return
+        self._swipe = [part, x, y, False]
+        self.ctrl = False
+        if verb == "add_row":
+            me.add_row()
+        elif verb == "slot":
+            # let go without a swipe: the slot picked, or on the slot picked its notes
+            self._again = ("lanes", None if me.in_song() and arg == (me.slot, me.lane) else arg)
+        self.done()
+
+    def music_keys(self, code, ch, n=1, shift=False):
+        """The handheld's keys over `_Music.music_keys`: on the Song's
+        lanes the arrows step the slot (left and right) and the lane (up
+        and down), Enter opens the slot's notes (a silent one: the sound
+        picker); an up past the lanes' or the grid's top lifts the keys to
+        the buttons (`lift`)."""
+        me = self.musicedit
+        if me is None:
+            return False
+        if self.hh == "song":
+            if code in (_LEFT, _RIGHT):
+                me.select_slot(me.slot + (-n if code == _LEFT else n), me.lane)
+            elif code == _DOWN:
+                me.select_slot(me.slot, me.lane + n)
+            elif code == _UP and me.lane == 0:
+                self.lift()
+            elif code == _UP:
+                me.select_slot(me.slot, me.lane - n)
+            elif code in _ENTERS:
+                if me.slot_sound() < 0:
+                    self.open_menu(which="pick")
+                else:
+                    self.set_view("notes")
+            else:
+                return _Music.music_keys(self, code, ch, n, shift)
+            self.ws.mark_dirty()
+            return True
+        if code == _UP and not self.view.loop_focus and self.view.grid.at_top(me):
+            self.lift()
+            return True
+        return _Music.music_keys(self, code, ch, n, shift)
 
     def _over(self, key):
         """Whether the pointer rests on the page's node `key`."""
@@ -1220,14 +1515,15 @@ class MusicEditorUI(_Music):
         if part == "chips":
             self.view.draw_chips(cv, th, me, x, y, w, h, u, _ticks_ms(), page)
             self._origin(page_key("chips", page), x, y)
-        elif part == "badge":
-            self.view.draw_badge(cv, th, me, x, y, w, h, u)
-        elif part == "word":
-            self.view.draw_word(cv, th, me, x, y, w, h, u)
         elif part == "names":
             self.view.grid.draw_names(cv, th, me, x, y, w, h)
+        elif part == "lanes":
+            self.view.draw_lanes(cv, th, me, x + 2 * u, y + 2 * u, w - 4 * u, h - 2 * u, u, _ticks_ms(), page,
+                                 True)
+            self._origin(page_key("lanes", page), x, y)
         else:
-            self.view.draw_step(cv, th, me, x, y, w, h, u, False)
+            on = self.ctrl and self.page is not None and self.page._focus_key() == "step_row"
+            self.view.draw_step(cv, th, me, x, y, w, h, u, False, _STEP_CELLS[self._cell] if on else None)
             self._origin("step", x, y)
 
     def _names(self, me, grid):
@@ -1316,9 +1612,7 @@ class MusicEditorUI(_Music):
         me = self.musicedit
         if me is None or self.popped():
             return False
-        if self._clip_open(me) or self._empty(me):
-            return True
-        return self.view.grid.at_top(me)
+        return self.ctrl and view_host.went_up(self.page)
 
     def _music_input(self):
         """The page's popover takes the keys while it is open (B closes it);
@@ -1339,13 +1633,27 @@ class MusicEditorUI(_Music):
             self._sync()
             self.page.keys(i)
             return
+        if self.ctrl:
+            # the buttons hold the keys: the page's focus; down past them hands the keys back
+            self._sync()
+            self.page.keys(i)
+            if self.ctrl and (self.page.edge() & uitree_app.EDGE_DOWN
+                              or self.page._focus_key() in ("grid", "lpages")):
+                self.ctrl = False
+                ws.mark_dirty()
+            ws.home.leave_or_home(ws.spine.exit)
+            return
+        if i.pressed("b") and self.back():
+            return
         key = i.last_key or 0
         ch = chr(key).lower() if 0x20 < key < 0x7F else ""
         shift = bool((getattr(i, "mods", 0) or 0) & _SHIFT)
         wy = getattr(i, "wheel_y", 0) or 0
         if wy and me is not None and self._over("cpages"):
             self.turn("chips", 1 if wy > 0 else -1)     # the wheel over the chips turns their page
-        if me is not None and self._clip_open(me):
+        elif wy and me is not None and self.hh == "song" and self._over("lpages"):
+            self.turn("lanes", 1 if wy > 0 else -1)
+        if me is not None and self._clip_open(me) and self.hh != "song":
             if i.pressed("a") or i.pressed("x") or ch == "h":
                 self.act("hear")
             elif i.pressed("y"):
@@ -1366,18 +1674,34 @@ class MusicEditorUI(_Music):
                 self.open_menu()
         ws.home.leave_or_home(ws.spine.exit)
 
-    _a_at = None                # when A (the T-Deck's Enter) went down, while it is held
+    def back(self):
+        """B's and the T-Deck's Backspace's step out (`InputPolicy.back`,
+        the Music layer's `back`): the loop's handle let go, a slot's notes
+        to the lanes, the grid or the lanes to the buttons. False from the
+        buttons, which the Editor is left from."""
+        if self.musicedit is None or self.ctrl or self.popped():
+            return False
+        if self.view.loop_focus:
+            self.view.loop_focus = False
+            self.ws.mark_dirty()
+        elif self.hh == "notes":
+            self.set_view("song")
+        else:
+            self.lift()
+        return True
+
+    _a_at = None                # when A (the T-Deck's Enter, `run`) went down, while it is held
     _a_held = False             # ...and whether its hold opened the slot menu
 
     def _confirm(self, i):
         """A: let go, the step's note put or taken off; held, the slot menu
         (`HOLD_MS`)."""
         now = _ticks_ms()
-        if i.pressed("a"):
+        if i.pressed("a") or i.pressed("run"):
             self._a_at, self._a_held = now, False
         if self._a_at is None:
             return
-        if i.held("a"):
+        if i.held("a") or i.held("run"):
             if not self._a_held and _ticks_diff(now, self._a_at) >= HOLD_MS:
                 self._a_held = True
                 if self.musicedit.in_song():
@@ -1403,9 +1727,12 @@ class MusicEditorUI(_Music):
         self.rec_frame()
         self.tick_song()
         self._sync()
-        self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not self.popped())
+        was = pg._focus_key()
+        self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not (self.popped() or self.ctrl))
         pg.paint(0, cv, ws.theme_colors, r, desk)
         self._host.end()
+        if self.ctrl and pg._focus_key() != was:
+            ws.request_frame()                # (the keys moved focus in the paint: the step row's cells show it)
         g = pg.rect_of("grid")
         if not self._host.still() or (g is not None and (g[2], g[3]) != self._grid_wh
                                       and self._grid_wh is not None):

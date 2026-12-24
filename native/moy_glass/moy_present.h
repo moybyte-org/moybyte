@@ -19,6 +19,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "moy_screen_slot.h"           // moy_sized_t
 #if __has_include("sdkconfig.h")
 #include "sdkconfig.h"
 #endif
@@ -239,6 +241,12 @@ typedef struct {
     // is not to be had. NULL: none.
     int (*copy_scale)(void *ctx, int fb, int pw, int ph, int px, int py, int sw, int sh,
                       int scale, int angle);
+    // A sized frame (THE SIZED FRAME, below) from MOY_ROT_GAME (sw x sh) into
+    // scan buffer `fb` at (px, py), scaled by sx and sy sixteenths and turned
+    // by `angle`. As rotate_scale: queued when nb, -1 for a refused queue.
+    // NULL: none.
+    int (*rotate_sized)(void *ctx, bool nb, int fb, int pw, int ph, int px, int py, int sw,
+                        int sh, int sx, int sy, int angle);
     void (*paint)(void *ctx);           // composite the game into the paint buffer
     bool (*quiet)(void *ctx);           // nothing but the game drew this frame
     void (*scratch)(void *ctx, size_t n);   // MOY_ROT_SCRATCH holds n bytes
@@ -256,6 +264,7 @@ typedef struct {
 
 typedef struct {
     int sw, sh, ox, oy, scale;
+    int sx, sy;                 // a sized frame's scales, sixteenths; 0: `scale`
     bool direct, frame;
     int16_t bx, by, bw, bh;     // a compiled cart's view block of the snapshot
     int rows;                   // ...its patch picture's rows
@@ -351,5 +360,15 @@ bool moy_game_direct(int dw, int dh, int dx, int dy, int sw, int sh, int scale);
 int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int dy,
                        const uint16_t *src, size_t scap, int sw, int sh, int scale,
                        bool defer, bool frame);
+
+// THE SIZED FRAME (moy_present_game.c): a game's frame of another size than
+// its canvas on a P4's glass, at moy_sized_place's place (moy_screen_slot.h).
+// The canvas's box (x, y, w, h) of a picture `stride` pixels a row, black
+// around the frame's place in it.
+void moy_sized_box(uint16_t *dst, int stride, int x, int y, int w, int h, const moy_sized_t *p);
+// The frame at its place by nearest, on the CPU: what a whole rotate of the
+// paint buffer shows of it.
+void moy_sized_paint(uint16_t *dst, int stride, const uint16_t *src, int sw, int sh,
+                     const moy_sized_t *p);
 
 #endif // MOY_PRESENT_H

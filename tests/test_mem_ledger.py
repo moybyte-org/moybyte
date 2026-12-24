@@ -882,6 +882,42 @@ def test_a_runs_need_drops_caches_until_it_fits_and_holds_its_room(s3_line):
     mm.give(filler)
 
 
+def test_what_more_a_module_plays_better_with_is_held_for_it_or_not_promised(s3_line):
+    """A module's `heap` with a fifth number (runtime/system/cart_modules.py):
+    the room the run is told of is free when it is told, the caches that were
+    in it dropped, and stays free until its start has taken it from a task
+    that can drop nothing; where the drops cannot make it, half a megabyte beside
+    it, the run is told 0 and the stated need alone stays held."""
+    from runtime.run.elf_run import ElfRuntime
+    rt = ElfRuntime.__new__(ElfRuntime)
+    more = 2 * MIB
+    stated = (3 * MIB, 1 * MIB)
+    for free, told in ((5 * MIB + 812 * KIB, 2048), (5 * MIB + 212 * KIB, 0)):
+        filler = _down_to(free)
+        stamp = mm.cache_raw(mm.STAMP, 600 * KIB)
+        assert stamp and mm.need(*stated)
+        cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, more)}
+        rt.hold(cart, stated)
+        assert cart["room_kib"] == told
+        assert mm.cached(stamp) == (not told), "dropped for the room, or left where it cannot make it"
+        held = stated[0] + (more if told else 0)
+        assert mm.stats()[RESERVED] == held
+        assert not mm.cache_raw(mm.STAMP, 1 * MIB), "no cache comes back into it"
+        mm.elsewhere(True)
+        takes = [mm.take(mm.kind_row(mm.PROCS), 1 * MIB) for _ in range(held // MIB)]
+        mm.elsewhere(False)
+        assert all(takes), mm.why()
+        for p in takes:
+            mm.give(p)
+        mm.need_end()
+        if not told:
+            mm.uncache(stamp, 0)
+        mm.give(filler)
+    cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, 0)}
+    rt.hold(cart, stated)
+    assert "room_kib" not in cart and not mm.heap_lent()
+
+
 def test_a_need_counts_what_other_runs_have_still_to_take(s3_line):
     filler = _down_to(4 * MIB)
     a = mm.row(mm.PROCS, "a run")

@@ -152,7 +152,8 @@ let fbAddr = null, fbLen = null;
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
 let syncPoll = null, syncKept = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null,
-    syncTheirs = null, syncBlocked = null, rescan = null;
+    syncTheirs = null, syncBlocked = null, syncLanded = null, rescan = null,
+    trashWants = null, trashOwes = null, trashPulled = null, trashListed = null;
 let openJson = null, openSaid = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
@@ -1016,6 +1017,8 @@ let bigs = null;
 let seededRoots = null;
 // What the board's first pulls did not send whole, by root id (writePull).
 const theirs = {};
+// What the board's Trash holds, as web_boot.store_mode takes it (askTrash).
+let boardTrash = "";
 
 function writeStore(root, files) {
     // mkdirs(root) even for an empty set: a root with no files YET (a board's
@@ -1144,11 +1147,15 @@ async function seedRoot(root, data, site) {
 // order -- each cart's manifest last, so a reload part-way is seeded again.
 // "seed" (a first visit) vs "load" is the evidence the E2E reads back.
 async function seedLocal(root, s, data) {
+    const at = [];                       // when the Trash's files were written: its order
     if (root.songs) {
         bigs = bigFiles(mp.FS, root.vfs);
         mp._module.moyClone = bigs.clone;
     }
-    writeStore(root.vfs, await store.readAll(s));
+    writeStore(root.vfs, await store.readAll(s, (rel, ms) => {
+        if (rel.startsWith(".")) at.push([root.vfs + "/" + rel, ms]);
+    }));
+    for (const [path, ms] of at) mp.FS.utime(path, ms, ms);
     writeStore(VFS.seed, data);
     mp.runPython("import moy_sync, moy_seed, json\n_moy_seeded = json.dumps(moy_sync.seed_store("
                  + [root.id, VFS.seed, VFS.carts].map((v) => JSON.stringify(v)).join(", ")
@@ -1219,6 +1226,17 @@ async function initStore(fetched) {
     }
     if (site) await seedWritten();
     if (site) await siteDoor();
+    if (!site && fetched.files) {
+        boardTrash = "null";             // unanswered: each Delete is asked about
+        for (let tries = 1; tries <= GONE_TRIES; tries++) {
+            const names = await askTrash();
+            if (names !== undefined) {
+                boardTrash = names === false ? "" : JSON.stringify(names);
+                break;
+            }
+            await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
+        }
+    }
     if (!site) {
         persist("board", "carts are kept on the console");
     } else if (!anySite) {
@@ -2117,7 +2135,8 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         // `mode || ""` and not `mode`: JSON.stringify(null) is the token `null`,
         // which is a NameError in the Python this string becomes.
         + "web_boot.store_mode(" + JSON.stringify(mode || "") + ", "
-        + JSON.stringify(seededRoots || []) + ", " + JSON.stringify(JSON.stringify(theirs)) + ")\n"
+        + JSON.stringify(seededRoots || []) + ", " + JSON.stringify(JSON.stringify(theirs))
+        + ", " + JSON.stringify(boardTrash) + ")\n"
         // indexes.json: the shelves Get Carts lists and the release it lists
         // official carts from, chosen by whoever SERVES this page.
         + (shelves ? "web_boot.site_sources(" + JSON.stringify(VFS.carts) + ", "
@@ -2156,7 +2175,8 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
         + "sync_poll_json, sync_kept_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
-        + "sync_theirs, sync_blocked_json, "
+        + "sync_theirs, sync_blocked_json, sync_landed, "
+        + "trash_wants_json, trash_owes, trash_pulled, trash_listed, "
         + "open_json, open_said, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
@@ -2182,6 +2202,12 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     syncRoot = mp.globals.get("sync_root");
     syncTheirs = mp.globals.get("sync_theirs");
     syncBlocked = mp.globals.get("sync_blocked_json");
+    syncLanded = mp.globals.get("sync_landed");
+    trashWants = mp.globals.get("trash_wants_json");
+    trashOwes = mp.globals.get("trash_owes");
+    trashPulled = mp.globals.get("trash_pulled");
+    trashListed = mp.globals.get("trash_listed");
+    trashListed(boardTrash || "null");
     openJson = mp.globals.get("open_json");
     openSaid = mp.globals.get("open_said");
     rescan = mp.globals.get("rescan_store");
@@ -2373,6 +2399,7 @@ function pushPump() {
     if (!storeHintAt || storeBusy || !storePulled || now - storeHintAt < STORE_QUIET_MS) return;
     if (outstanding) return;                 // this page's own change goes first
     if (cartsLive.size) return;              // ...and Get Carts' request in hand, which brings its own
+    if (trashOwes()) return;                 // ...and what goes into its Trash
     storeHintAt = 0;
     storeBusy = true;
     storePull().finally(() => { storeBusy = false; });
@@ -2409,6 +2436,51 @@ async function storePull() {
     });
     HINTS.pulls++;
     try { storePulled(); } catch (e) { }
+    if (boardTrash) await trashAgain();
+}
+
+// THE BOARD'S TRASH (trash_link.py). Its names: a list, null from a board
+// that has none, false from firmware without the question (404), undefined
+// where it did not answer.
+async function askTrash() {
+    try {
+        const r = await sealed("GET", "/trash.json");
+        if (r.status === 404) return false;
+        const doc = r.status === 200 ? sealedJson(r) : null;
+        if (doc) return doc.trash;
+    } catch (e) { }
+    return undefined;
+}
+async function trashAgain() {
+    const names = await askTrash();
+    if (Array.isArray(names)) trashListed(JSON.stringify(names));
+}
+// What its moves left to ask: the files a Restore brought back there, each
+// pulled by itself, and the Trash's names again.
+let trashBusy = false;
+function trashPump() {
+    if (trashBusy || outstanding || !trashWants) return;
+    const doc = trashWants();
+    if (!doc) return;
+    trashBusy = true;
+    trashAsk(JSON.parse(doc)).catch((e) => console.log("[moy] trash: " + e))
+        .finally(() => { trashBusy = false; });
+}
+async function trashAsk(want) {
+    const root = store.rootById("files");
+    for (const rel of want.pull) {
+        const r = await sealed("GET", "/" + root.endpoint + "?f=" + hexUtf8(rel));
+        const doc = r.status === 200 ? sealedJson(r) : null;
+        if (!doc) {
+            self.postMessage({ t: "imported", ok: false,
+                s: rel.slice(rel.lastIndexOf("/") + 1) + " is back on the console, which did not "
+                   + "send it. Load this page again to open it." });
+            continue;
+        }
+        writePull(root, doc, doc[rel] === undefined ? rel + "/" : rel);
+        trashPulled(rel);
+    }
+    if (want.list) await trashAgain();
 }
 
 function wifiPump() {
@@ -3238,7 +3310,8 @@ async function pumpLocal(body) {
 
 // The files the sweep found changed that no batch carries (a ROM moved or
 // renamed in Files, a recording, whatever is big), written into their store by
-// their bytes, before the batch that takes the old name out. A big one then
+// their bytes; the old name of one goes once the VM hears that the new one is
+// there (syncLanded), and stays where it could not be. A big one then
 // leaves the VFS its name alone, once nothing has it open. One the browser has
 // no room for is said once and stays in this tab.
 const keptLate = new Set();              // the big ones open or changed meanwhile
@@ -3256,28 +3329,28 @@ async function keepOne(rel) {
     if (!s) return;
     const t0 = performance.now();
     const n = bigs.node(rel);
-    if (!n) {                            // gone again: a big one's older copy goes
-        if (!placed(rel)) await store.removeFile(s, rel);
-        return;
-    }
-    if (n.file) return;                  // the storage has it: bigPump's
+    if (!n) return;                      // gone again: the sweep finds it
+    if (n.file) { syncLanded("files", rel, 1); return; }     // the storage has it: bigPump's
     const size = n.usedBytes, big = isBig(rel, size), was = n.mtime;
     if (big && bigs.open(n)) { keptLate.add(rel); return; }
     try {
         const land = await store.keepFile(s, rel, new Blob([n.contents.subarray(0, size)]));
-        if (!land) return;
+        if (!land) { syncLanded("files", rel, 0); return; }
         await still(async () => {
             await clearPlace(s, rel);
             const f = await land();
-            if (bigs.at(n) !== rel) {
-                if (!bigs.node(rel)) await store.removeFile(s, rel);
-            } else if (n.mtime !== was || n.usedBytes !== size) keptLate.add(rel);
+            // Gone meanwhile, it is the sweep's to delete, once what it became
+            // is kept: it has not landed.
+            if (bigs.node(rel)) syncLanded("files", rel, 1);
+            if (bigs.at(n) !== rel) return;
+            if (n.mtime !== was || n.usedBytes !== size) keptLate.add(rel);
             else if (big && !bigs.open(n)) bigs.leave(n, rel, f);
             else if (big) keptLate.add(rel);
         });
         persistBatches++;
         sitePersist("files kept " + rel + " in " + (performance.now() - t0).toFixed(1) + "ms");
     } catch (e) {
+        syncLanded("files", rel, 0);
         console.log("[moy] persist: " + rel + " not kept -- " + e);
         self.postMessage({ t: "imported", ok: false,
             s: "this browser could not keep " + rel.slice(rel.lastIndexOf("/") + 1) });
@@ -3760,7 +3833,7 @@ function syncPump() {
     try { body = syncPoll(); } catch (e) { return; }
     if (LOOP) longest("sweep", performance.now() - now);
     if (bigs) keptPump();
-    if (mode === "board") blockedSaid();
+    if (mode === "board") { blockedSaid(); trashPump(); }
     if (!body) { heartbeat(now); holdsSay(now); return; }
     outstanding = true;
     syncBusy = true;

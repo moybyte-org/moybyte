@@ -270,6 +270,20 @@ moybyte_patch_aes_dma_psram_bounce() {
   fi
 }
 
+# The ESP32-P4 FPU-state patch (every P4 board, marker-guarded like the ones
+# above). ESP-IDF gives the FPU to the task whose FPU instruction traps, and
+# restores its registers when it has used the FPU before. A task's first use
+# finds what the last owner left in f0..f31 and fcsr: for two native modules
+# (native/moy_elf/moy_umode.h), one process reads another's. The patch zeroes
+# them there.
+moybyte_patch_p4_fpu_first_use() {
+  local f="${IDF_DIR}/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: a task's first use finds the registers zeroed" "${f}"; then
+    echo "== applying P4 FPU-state patch (the registers zeroed at a task's first use)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_fpu_zeroed_at_first_use.patch" || exit 1
+  fi
+}
+
 # esp_lcd's SPI colour write without the bus acquire (#66,
 # patches/esp_lcd_tx_color_noacquire.patch): a continuation write (lcd_cmd < 0)
 # is queue-only, but esp_lcd still calls spi_device_acquire_bus first, which
@@ -281,6 +295,21 @@ moybyte_patch_esp_lcd_tx_color() {
   if [ -f "${f}" ] && ! grep -q "Moybyte #66" "${f}"; then
     echo "== applying esp_lcd tx_color no-acquire patch (#66)"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_lcd_tx_color_noacquire.patch" || exit 1
+  fi
+}
+
+# A block cut from the high end of the heap's free space
+# (patches/esp_heap_aligned_alloc_top.patch): heap_caps_aligned_alloc_top, on
+# TLSF's own trim of a free block's front. ESP-IDF's heap cuts every block from
+# the low end, so the layers and gc areas moy_pages takes (2 MB each on a P4)
+# stood among the small blocks that last and left PSRAM in pieces when they
+# went (native/moy_pages/moy_pages_esp.c, which does not build without it).
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_heap_alloc_top() {
+  local f="${IDF_DIR}/components/heap/multi_heap.c"
+  if [ -f "${f}" ] && ! grep -q "multi_heap_aligned_alloc_top" "${f}"; then
+    echo "== applying the heap's high-end allocation patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_heap_aligned_alloc_top.patch" || exit 1
   fi
 }
 
@@ -302,8 +331,10 @@ moybyte_idf_patches() {
   moybyte_patch_p4_ppa_trans_context
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram
+  moybyte_patch_heap_alloc_top
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
+  moybyte_patch_p4_fpu_first_use
   moybyte_patch_p4_usb_fsls_only
   moybyte_patch_p4_usb_hcd_buffer_flash
   moybyte_patch_usb_ext_port_recovery

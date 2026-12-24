@@ -503,7 +503,8 @@ class ElfRuntime:
         what loads), its `w` x `h` screen twice (the module's and the
         process's frame), at two bytes a pixel for an app, its thread's
         stack (an app's twice a game's), and what its module states it takes
-        once it runs (cart_modules.py's `heap`); None with no module."""
+        once it runs (cart_modules.py's `heap`), its largest block no part of
+        `block` where the console makes it of pages; None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -518,21 +519,22 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        heap, most, rom, least = cart.get("heap") or (0, 0, 0, 0)
+        heap, most, rom, least = (cart.get("heap") or (0, 0, 0, 0))[:4]
         total = size + 2 * px + stack + heap
         if rom:
             try:
                 rom = min(rom, os.stat(cart["opened"])[6])
             except (KeyError, OSError):
                 rom = 0
-        if heap:
-            # What the ledger's drops could make room for, a megabyte kept
-            # back; the file's in pieces of 64 KB.
-            room = self.memory()[0] + _mem.stats()[SPARE] - total - MIB
             if least < rom:
-                rom = min(rom, max(least, room // 65536 * 65536))
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
+                room = self.memory()[0] + _mem.stats()[SPARE] - total
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
                 cart["opened_kib"] = rom // 1024
-            cart["room_kib"] = max(0, room - rom) // 1024
+        pages = self.pages()
+        if pages and most >= pages:
+            most = 0
         return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
@@ -545,6 +547,17 @@ class ElfRuntime:
         have = self.memory()
         return need[0], need[1], have[0], have[1]
 
+    def hold(self, cart, fit):
+        """The Player's reservation (moy_mem.h, THE RUNS) of `fit`, which it
+        has, made larger by what more the cart's module plays better with
+        (cart_modules.py's `heap`), where the ledger's drops leave half a
+        megabyte beside it for the console: the run then reads it as
+        cfg("room_kib"), else 0."""
+        more = (cart.get("heap") or (0,))[4:]
+        if more and more[0]:
+            held = _mem.need(fit[0] + more[0] + MIB // 2, fit[1]) and _mem.need(fit[0] + more[0], fit[1])
+            cart["room_kib"] = more[0] // 1024 if held else 0
+
     def memory(self):
         """(free, largest block) of the memory a module and its frame take:
         a board's PSRAM (moy_elf.mem), the host's limit."""
@@ -553,6 +566,12 @@ class ElfRuntime:
             return 32 * 1024 * 1024, 32 * 1024 * 1024
         got = mem()
         return got[2], got[3]
+
+    def pages(self):
+        """The size from which a module's own memory is pages where PSRAM is
+        free in pieces (moy_elf.mem's last), 0 where it is one block."""
+        got = getattr(self.engine, "mem", tuple)()
+        return got[4] if len(got) > 4 else 0
 
     def module(self, cart):
         """The path of the cart's module for this console, or None: its
@@ -746,6 +765,11 @@ class ElfGame(RunInput):
         self._match_us = [0]            # and a match's
         self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
+        # Its memory is the ledger's own (moy_os_u_take), so the run's
+        # reservation goes down as its start takes it, on its own task, and
+        # its first frame ends it (moy_os.c, begun).
+        umode = getattr(self._e, "umode", None)
+        self.takes = umode is not None and umode() is not None
         self.presented = 0              # the frames it has presented
         self.from_slot = False          # its frames are shown from `kept`
         self.owe = False                # the next draw puts `kept` in the canvas

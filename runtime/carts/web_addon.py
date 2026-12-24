@@ -1101,10 +1101,10 @@ class OfficialCarts:
             rec = _ci.load_record(root)
             out = []
             for c in carts:
-                p = _ci.plan(c, chip, fmt, ranges)
+                entry = rec.get(c["folder"])
+                p = _ci.plan(c, chip, fmt, ranges, None, entry)
                 folder = _cart_path(root, c["folder"])
                 present = _exists(folder)
-                entry = rec.get(c["folder"])
                 man = None
                 if present and (entry is None or entry.get("id") != c["id"]
                                 or _ci.is_official(c)):
@@ -1159,8 +1159,10 @@ class OfficialCarts:
             return True
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
-        p = _ci.plan(cart, chip, fmt, ranges)
-        keep, arc = _archive_keep(p)
+        keep, arc = _archive_keep(_ci.plan(cart, chip, fmt, ranges))
+        free = (room[0] - (arc if keep == "store" else 0), room[1]) if room is not None else None
+        p = _ci.plan(cart, chip, fmt, ranges, free,
+                     self.inst.op(lambda: _ci.load_record(root)).get(cart["folder"]))
         if room is not None:
             why = _ci.room_why(_ci.need_bytes(p, room[1]) + (arc if keep == "store" else 0),
                                room[0])

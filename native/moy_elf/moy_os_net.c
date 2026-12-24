@@ -638,7 +638,7 @@ static int poll_in(thr_t *t, struct pollfd *fds, nfds_t n, int timeout_ms) {
             }
             int k = f->fd >= MOY_OS_SOCK_FD && m < (int)MOY_OS_HANDLES ? moy_os_sock_of(t, f->fd) : -1;
             if (f->fd == MOY_EVQ_FD) {
-                if (p->hup) {
+                if (moy_os_evq_over(p)) {
                     f->revents = (short)(POLLHUP | (f->events & POLLIN));
                 } else if (!moy_evq_has(p->pid)) {
                     f->revents = POLLNVAL;

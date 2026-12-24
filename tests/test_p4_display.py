@@ -2452,7 +2452,9 @@ def test_a_frames_view_and_patches_are_source_blocks_on_both_scalers():
     src = PPA_C.read_text(encoding="utf-8")
     assert "srm_block(n_args, args, 9," in src          # blit_scale / blit_async
     assert "srm_block(n_args, args, 12," in src         # rotate_scale
-    for body in (_ppa_verb_body("rotate_scale"),
+    assert "sw, sh, blk, (float)scale" in _ppa_verb_body("rotate_scale")
+    at = src.index("static esp_err_t rs_do(")            # rotate_scale's transaction
+    for body in (src[at:src.index("\n}\n", at)],
                  src[src.index("static mp_obj_t srm_blit("):]):
         assert ".block_offset_x = (uint32_t)blk[0]" in body
 

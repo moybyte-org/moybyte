@@ -156,10 +156,9 @@ static const struct {
     [MOY_SAY_CONSOLE] = { MOY_S_SAY_CONSOLE, -1, MOY_S_SAY_CONSOLE_TEXT },
 };
 
-// The runaway watch's words (stuck.text) are recognised in a crash's text by
-// their head, the text before its first conversion.
-static bool stuck_head_in(const char *text) {
-    const char *f = moy_str(MOY_S_STUCK_TEXT);
+// The runaway watch's words (stuck.text, stuck.net) are recognised in a crash's
+// text by their head, the text before its first conversion.
+static bool head_in(const char *text, const char *f) {
     const char *pc = strchr(f, '%');
     size_t n = pc != NULL ? (size_t)(pc - f) : strlen(f);
     if (n == 0) {
@@ -184,12 +183,17 @@ int moy_chrome_title(char *out, size_t n, int say, int line) {
 }
 
 int moy_chrome_crash_title(char *out, size_t n, const char *text, int line) {
-    bool stuck = text != NULL && stuck_head_in(text);
+    bool stuck = text != NULL && (head_in(text, moy_str(MOY_S_STUCK_TEXT))
+                                  || head_in(text, moy_str(MOY_S_STUCK_NET)));
     return moy_chrome_title(out, n, stuck ? MOY_SAY_STUCK : MOY_SAY_CRASH, line);
 }
 
 int moy_chrome_stuck_text(char *out, size_t n, uint32_t budget_ms) {
     return moy_str_fmt(out, n, MOY_S_STUCK_TEXT, (unsigned)((budget_ms + 999u) / 1000u));
+}
+
+int moy_chrome_stuck_net(char *out, size_t n, uint32_t budget_ms) {
+    return moy_str_fmt(out, n, MOY_S_STUCK_NET, (unsigned)((budget_ms + 999u) / 1000u));
 }
 
 const char *moy_chrome_say_text(int say) {

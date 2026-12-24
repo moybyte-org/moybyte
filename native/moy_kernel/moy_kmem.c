@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <string.h>
 
+#include "esp_cache.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_memory_utils.h"
@@ -180,6 +181,19 @@ static void *ledger_resize(void *p, size_t n) {
 
 static bool paged(const void *p) {
     return moy_pages_owns != NULL && moy_pages_owns(p);
+}
+
+void moy_kmem_scrub(void *p) {
+    size_t n = moy_mem_bytes_of(p);
+    if (n == 0u) {
+        n = p != NULL ? heap_caps_get_allocated_size(p) : 0u;
+    }
+    memset(p, 0, n);
+#ifdef MOY_HAS_PSRAM
+    if (paged(p)) {
+        (void)esp_cache_msync(p, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+#endif
 }
 
 static size_t page_room(void) {

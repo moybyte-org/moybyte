@@ -16,6 +16,7 @@ What each check watches for:
 
 import os
 import time
+import types
 
 import pytest
 
@@ -345,3 +346,222 @@ def test_a_stuck_guest_leaves_the_match_and_the_host_is_told(tmp_path, monkeypat
     assert b.netplay is None and b.run.player.netplay is None and b.link.session is None
     assert said == ["n1's game stopped"], said
     assert a.netplay is None and a.run.player.cart_error is None
+
+
+# -- a Python run, the watch's guest ---------------------------------------------
+
+def _py_ws(tmp_path, title, src):
+    ws = build_ws(tmp_path)
+    _open(ws, moy_carts.create(title, str(tmp_path / "carts"), src=src))
+    return ws
+
+
+def test_a_python_loop_that_never_ends_is_ended_on_its_line(tmp_path, watch):
+    """`except Exception` lets the watch's stop by, and the run after it is
+    not hit by it."""
+    from runtime import chrome_ops
+    ws = _py_ws(tmp_path, "Loop Py", """n = 0
+def _update(dt):
+    global n
+    n += 1
+    while n > 2:
+        n = 3               # CPython 3.10 takes nothing at a loop's own `try`
+        try:
+            btn(0)
+        except Exception:
+            pass
+def _draw():
+    cls(1)
+""")
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    t0 = time.monotonic()
+    for _ in range(3):
+        ws.frame(1 / 30)
+    took = time.monotonic() - t0
+    err = ws.run.player.cart_error
+    assert err == "stuck: one frame ran over 1 s. Look for a loop that never ends.", err
+    assert ws.run.player.crash_line in (5, 6, 7, 8), ws.run.player.crash_line
+    assert BUDGET_MS / 1000.0 <= took < 5.0, took
+    assert chrome_ops.crash_title(err, 5) == "Got stuck on line 5."
+    ws.frame(1 / 30)
+    assert ws.run.player.cart_error == err
+
+
+def test_a_python_start_that_never_ends_is_ended(tmp_path, watch):
+    ws = _py_ws(tmp_path, "Start Py", "def _init():\n    while True:\n        pass\n")
+    p = ws.run.player
+    assert "stuck: " in p.cart_error and p.crash_line in (2, 3), (p.cart_error, p.crash_line)
+
+
+def test_a_slow_python_frame_within_its_budget_runs_on(tmp_path, watch):
+    ws = _py_ws(tmp_path, "Slow Py", "import time\ndef _update(dt):\n    time.sleep(0.1)\n")
+    for _ in range(5):
+        ws.frame(1 / 30)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+
+
+def test_a_long_tick_feeds_the_task_watchdog_as_it_ends(watch):
+    """Each run of a frame is held to its own budget; two that use it up
+    may not pass the watchdog's timeout together."""
+    watch.watch(5000)
+    was = watch.fed()
+    watch.guest(0, 0, int)
+    assert watch.fed() == was, "an ordinary tick feeds nothing"
+    watch.guest(0, 0, time.sleep, 1.05)
+    assert watch.fed() == was + 1
+
+
+def test_a_traced_python_tick_is_not_watched(watch):
+    """Under a debugger a stop is a person's."""
+    import sys
+    from runtime import moy_play
+    had = sys.gettrace()
+    sys.settrace(lambda *a: None)
+    try:
+        moy_play.guest(0, 0, time.sleep, 2 * BUDGET_MS / 1000.0)
+        sum(range(1000))
+    finally:
+        sys.settrace(had)
+
+
+# Run apart: the fault it looks for is a call that never returns.
+AFTER = """
+import sys, time
+from runtime import moy_play
+moy_play.watch(100)
+
+def spin():
+    while True:
+        pass
+
+def late():
+    try:
+        spin()
+    except moy_play.Stuck:
+        pass
+
+for fn in (spin, late):
+    try:
+        moy_play.guest(0, 0, fn)
+    except moy_play.Stuck:
+        pass
+# Calls that end about when the watcher stops them, whichever is first.
+ended = stopped = 0
+for i in range(60):
+    try:
+        moy_play.guest(0, 0, time.sleep, 0.095 + i % 12 * 0.005)
+        ended += 1
+    except moy_play.Stuck:
+        stopped += 1
+    for _ in range(2000):       # one raised out here ends the script
+        pass
+seen = []
+sys.settrace(lambda *a: seen.append(a[1]))
+(lambda: None)()
+sys.settrace(None)
+print("over", ended > 0, stopped > 0, "call" in seen)
+"""
+
+
+def test_nothing_is_raised_or_left_pending_once_a_python_tick_is_over():
+    """CPython 3.11 spun at the first traced call after a stop whose pending
+    mark was left on (a debugger, a coverage run, the traced tick above)."""
+    import subprocess
+    import sys
+    got = subprocess.run([sys.executable, "-c", AFTER], capture_output=True, text=True,
+                         timeout=120, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert got.stdout.split("\n")[0] == "over True True True", got.stdout + got.stderr
+
+
+# The device's own C, on the desktop MicroPython: the emitter's loops, the
+# second stage and what is left behind. `moy_play.guest` as the Player calls it.
+GUEST = """
+import sys, time
+import moy_play
+moy_play.watch(300)
+
+@micropython.native
+def loop():
+    while True:
+        pass
+
+@micropython.native
+def each():
+    for i in range(1 << 29):
+        pass
+
+def swallow():
+    while True:
+        try:
+            while True:
+                pass
+        except:
+            pass
+
+def ended():
+    try:
+        loop()
+    except:
+        return "went on"
+
+def quick(a, b):
+    return a + b
+
+def boom():
+    raise ValueError("own")
+
+for fn in (loop, each, swallow):
+    t = time.ticks_ms()
+    try:
+        moy_play.guest(5, 0, fn)
+        print(fn.__name__, "RETURNED")
+    except Exception as e:
+        print(fn.__name__, "AS EXCEPTION", repr(e))
+    except moy_play.Stuck as e:
+        took = time.ticks_diff(time.ticks_ms(), t)
+        print(fn.__name__, "stuck" if "ran over 1 s" in str(e) else str(e), 250 < took < 4000)
+        sys.print_exception(e)
+print(moy_play.guest(5, 0, ended))
+for i in range(200000):         # nothing is left pending
+    pass
+print(moy_play.guest(5, 0, quick, 2, 3))
+try:
+    moy_play.guest(5, -1, boom)
+except ValueError as e:
+    print("ValueError", e)
+print("ALIVE")
+"""
+
+
+def test_the_device_guest_stops_a_native_loop_and_a_swallowed_stop(tmp_path):
+    import subprocess
+    import unix_mp
+    exe = unix_mp.require_unix_mp(why="the runaway watch over the VM")
+    (tmp_path / "guest.py").write_text(GUEST)
+    r = subprocess.run([exe, "guest.py"], cwd=str(tmp_path), capture_output=True,
+                       text=True, timeout=60)
+    out = r.stdout
+    assert r.returncode == 0, "the VM died (%d): %s%s" % (r.returncode, out, r.stderr)
+    for name in ("loop", "each", "swallow"):
+        assert name + " stuck True" in out, out
+    lines = GUEST.splitlines()
+    assert 'line %d, in loop' % (lines.index("def loop():") + 2) in out \
+        or 'line %d, in loop' % (lines.index("def loop():") + 3) in out, out
+    assert "went on" in out and "\n5\n" in out and "ValueError own" in out, out
+    assert out.endswith("ALIVE\n"), out
+
+
+def test_the_card_of_a_cart_stuck_on_the_network_names_moybyte_http(tmp_path):
+    from runtime import moy_play
+    ws = _py_ws(tmp_path, "Net Py", "def _update(dt):\n    pass\n")
+    p = ws.run.player
+    exc = moy_play.Stuck(moy_play._say("moy_chrome_stuck_net", 4000))
+    p.capture_frame_error(ws, exc)
+    assert p.cart_error == ("stuck: waited over 4 s for the network. Use moybyte.http, "
+                            "which does not wait."), p.cart_error
+    for _ in range(3):
+        ws.frame(1 / 30)
+    assert ws.pause.open and ws.pause.stopped
+    card = types.SimpleNamespace()
+    ws.pause.put(card)
+    assert card.sentence.startswith("Got stuck") and "moybyte.http" in card.words, card
