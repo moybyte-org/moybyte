@@ -100,6 +100,8 @@ def _init():
     stage.wait = 0.0    # seconds left of clear or over
     stage.clock = 0.0   # for blinking
     stage.popped = 0    # for the Pop Star badge
+    s.ways = [{"id": "solo", "label": "SINGLE PLAYER"},
+              {"id": "duo", "label": "MULTIPLAYER"}]
     start_level()
 
 def _update(dt):
@@ -468,9 +470,12 @@ def update_title():
         stage.mode = "play"
     elif btnp("a") or btnp("run") or tapped():
         sfx(0)
+        s.way = "solo"
         ui.push(pick)       # B there comes back to the title
 
-ui.state()      # the menu shows nothing that changes
+s = ui.state(
+    ways=ui.model(key="id", id="", label=""),
+    way=ui.row_of("ways"))      # the line you are on
 
 # Its look is on the sheet: 3 by 3 tiles for its box, for a
 # line of it, and for the line you are on.
@@ -481,21 +486,24 @@ def pick():
     with ui.page(""):
         with ui.popover("pick", w=216):
             ui.canvas("head", draw=draw_head, h=58)
-            ui.button("single")
-            ui.button("multi")
+            with ui.rows("ways", cur="way", current="way",
+                         changed="moved"):
+                ui.button("choose", label="{.label}",
+                          marked="@current")
 
-def single():
+def moved(row):
     sfx(0)
-    stage.mode = "play"
-    ui.pop()
 
-def multi():
+def choose(row):
     sfx(0)
-    moybyte.lobby()     # find a friend to play with
+    if row.id == "solo":
+        stage.mode = "play"
+        ui.pop()
+    else:
+        moybyte.lobby()     # find a friend to play with
 
-ui.action("single", "SINGLE PLAYER", single)
-ui.action("multi", "MULTIPLAYER", multi)
-
+ui.hook("moved", moved, takes="row")
+ui.action("choose", "Choose", choose, takes="row")
 # -- drawing ----------------------------------------------
 
 def blink_on():

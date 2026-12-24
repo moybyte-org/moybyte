@@ -383,6 +383,44 @@ def test_harpoon_pop_s_menu_is_a_page_over_the_title(tmp_path):
     assert [(b.x, b.y) for b in ws.ns["world"].each("bubble")] != where
 
 
+def test_harpoon_pop_s_menu_blips_and_lights_the_line_you_are_on(tmp_path):
+    """Up and down in the menu make a sound each, and the line they are on is
+    lit whatever was last used, a finger too; the menu opens on the first."""
+    import ui_draw
+    from runtime import host_app
+
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _open_cart(ws, "Harpoon Pop")
+    was = ui_draw.input_kind()
+    heard = []
+    ws.ns["sfx"] = lambda n, *_a: heard.append(n)
+
+    def lit():
+        cv = ws.run.canvas              # the bar's blue at the left end of either line
+        at = [bytes(cv._buf[(y * cv.w + 70) * 2:(y * cv.w + 70) * 2 + 2]) for y in (137, 159)]
+        assert at[0] != at[1]
+        return at.index(max(at))
+    try:
+        for kind in ("keys", "touch"):
+            ui_draw.input_kind(kind)
+            _step(ws)
+            _step(ws, "a")
+            _step(ws)
+            _step(ws)
+            assert lit() == 0 and heard == [0]
+            for key, line in (("down", 1), ("up", 0), ("down", 1)):
+                _step(ws, key)
+                _step(ws)
+                assert lit() == line
+            assert heard == [0] * 4
+            _step(ws, "b")
+            _step(ws)
+            assert ws.ns["stage"].mode == "title"
+            del heard[:]
+    finally:
+        ui_draw.input_kind(was)
+
+
 def test_harpoon_pop_runs_long_without_error(tmp_path):
     # A plain endurance smoke: 300+ frames in attract mode (spawns, splits,
     # bounces, level clears all fire) with no cart crash.
