@@ -71,6 +71,10 @@ typedef struct {
     const char *s;                  // TEXT
 } moy_wval_t;
 
+// The next world's stepped fields in PSRAM too (the board check's A/B,
+// tests/glass/test_world2d.py).
+extern bool moy_world_hot_psram;
+
 // The world, or NULL with no memory for it or a cfg out of range.
 moy_world_t *moy_world_new(const moy_world_cfg_t *cfg);
 void moy_world_free(moy_world_t *w);

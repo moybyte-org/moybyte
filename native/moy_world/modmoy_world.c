@@ -684,6 +684,12 @@ static mp_obj_t mw_stats(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mw_stats_obj, mw_stats);
 
+static mp_obj_t mw_hot_psram(mp_obj_t on) {
+    moy_world_hot_psram = mp_obj_is_true(on);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mw_hot_psram_obj, mw_hot_psram);
+
 static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_world) },
     { MP_ROM_QSTR(MP_QSTR_Actor), MP_ROM_PTR(&moy_type_actor) },
@@ -719,6 +725,7 @@ static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_rows), MP_ROM_PTR(&mw_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_box), MP_ROM_PTR(&mw_box_obj) },
     { MP_ROM_QSTR(MP_QSTR_digest), MP_ROM_PTR(&mw_digest_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hot_psram), MP_ROM_PTR(&mw_hot_psram_obj) },
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&mw_stats_obj) },
 };
 static MP_DEFINE_CONST_DICT(globals, globals_table);

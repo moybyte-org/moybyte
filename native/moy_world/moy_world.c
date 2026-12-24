@@ -160,6 +160,8 @@ static bool any(const kinds_t *s) {
 
 // -- the context -------------------------------------------------------------
 
+bool moy_world_hot_psram;
+
 moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
     if (c == NULL || c->actors < 1 || c->actors > MOY_WORLD_ACTORS_MAX || c->events < 1
         || c->events > MOY_WORLD_EVENTS_MAX || c->solid < 0 || c->solid > 7) {
@@ -178,7 +180,7 @@ moy_world_t *moy_world_new(const moy_world_cfg_t *c) {
     }
     moy_world_t *w = (moy_world_t *)b;
     size_t hot = n * (4u * sizeof(int32_t) + 2u * sizeof(uint16_t) + 4u);
-    uint8_t *h = moy_kalloc(hot, MOY_LIFE_RUN, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    uint8_t *h = moy_world_hot_psram ? NULL : moy_kalloc(hot, MOY_LIFE_RUN, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
     w->bytes_in = h != NULL ? (uint32_t)hot : 0u;
     w->bytes_ps = (uint32_t)(h != NULL ? all : all + hot);
     if (h == NULL) {
