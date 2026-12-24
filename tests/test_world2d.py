@@ -214,9 +214,8 @@ def test_the_world_is_in_the_desync_check_s_text_and_goes_with_the_run(tmp_path)
 # -- the Lua face --------------------------------------------------------------------
 
 PARITY = os.path.join(os.path.dirname(__file__), "fixtures", "world2d", "parity")
-PARITY_SCENE = ('[{"tag":"hero","x":80,"y":20,"flags":{"hp":9,"name":"row","mood":1}},'
-                '{"tag":"crate","x":120,"y":50},{"tag":"bush","tile":3,"x":100,"y":40,"flip":1},'
-                '{"tag":"coin","x":60,"y":30,"flags":{"hidden":true}}]')
+with open(os.path.join(PARITY, "room.moyscene")) as _f:
+    PARITY_SCENE = _f.read()
 
 
 def _played(tmp_path, name, ticks, digest, pixels):
@@ -389,3 +388,155 @@ def test_a_lua_world_makes_no_call_into_python(tmp_path, monkeypatch):
     _ws, drv = lua_ws(tmp_path / "other", 'function _draw() moybyte.menuitem(1, "Row") end')
     drv.frame(1 / 30)
     assert calls                                # a verb that does cross is counted
+
+
+def _port_ws(tmp_path, name, title):
+    """A shelf with the ports beside the seeds, `title` run."""
+    import world2d_ports
+    carts = tmp_path / title.replace(" ", "_") / "carts"
+    carts.mkdir(parents=True)
+    world2d_ports.build(name, carts)
+    ws = host_app.build_workstation(str(carts))
+    open_cart(ws, title)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws, make_drv(ws)
+
+
+def test_coin_quest_s_port_is_the_classic_pixel_for_pixel(tmp_path):
+    """The hand-written world cart against the seed game its blocks made: one
+    script of buttons, and every frame of the two is the same picture, to the
+    last coin."""
+    import world2d_ports
+    title, classic = world2d_ports.PORTS["coin_quest"]
+    new, old = _port_ws(tmp_path, "coin_quest", title), _port_ws(tmp_path, "coin_quest", classic)
+    # over every coin in turn, as each walk's pixels: the player starts at (152, 116)
+    path = ([("up", 38), ("right", 4)] + [("right", 56), ("left", 56 + 4)] + [("left", 56)]
+            + [("down", 20), ("right", 30), ("down", 36), ("left", 30), ("down", 20)]
+            + [("right", 116), ("up", 20), ("left", 30), ("up", 36)])
+    n = 0
+    for ws, drv in (new, old):
+        drv.frame(1 / 30)
+        ws.ach.toast, ws.toast_until = None, 0      # the first launch's badge, over the picture
+    for key, steps in path:
+        for ws, _drv in (new, old):
+            ws.input.set_held(key, True)
+        for _ in range(steps):
+            for ws, drv in (new, old):
+                drv.frame(1 / 30)
+                assert ws.run.player.cart_error is None, ws.run.player.cart_error
+            n += 1
+            a, b = (bytes(ws.run.canvas._buf[:320 * 2 * 240]) for ws, _drv in (new, old))
+            assert a == b, "frame %d differs" % n
+        for ws, _drv in (new, old):
+            ws.input.set_held(key, False)
+    assert new[0].run.player.ns["stage"].score == old[0].run.player.ns["score"] >= 7
+
+
+def test_star_catcher_s_port_plays_its_rules(tmp_path):
+    """Caught stars score, make a combo and throw sparks, missed ones cost a
+    heart, and the third miss ends the game for 1.2 seconds."""
+    import world2d_ports
+    ws, drv = _port_ws(tmp_path, "star_catcher", world2d_ports.PORTS["star_catcher"][0])
+    pl = ws.run.player
+    st, world = pl.ns["stage"], pl.ns["world"]
+    scored = sparks = over = 0
+    for i in range(2400):
+        held = "left" if i % 200 < 100 else "right"
+        ws.input.set_held("left", held == "left")
+        ws.input.set_held("right", held == "right")
+        for s in world.each("star"):        # over the basket for ten seconds, then beside it
+            s.x = st.basket.x + 10 if i < 600 else (st.basket.x + 150) % 300
+        drv.frame(1 / 60)
+        assert pl.cart_error is None, pl.cart_error
+        assert 4 <= st.basket.x <= 280 and 0 <= st.lives <= 3 and world.count("star") == 5
+        if i < 600:
+            assert st.lives == 3
+            scored, sparks = st.score, max(sparks, world.count("spark"))
+        over += st.over
+    assert scored > 10 and sparks >= 6 and st.best == scored
+    assert over > 72, over
+
+
+def _digest_of(ws):
+    import moy_world
+    import moycore
+    pl = ws.run.player
+    return moycore.world2d_digest() if pl.lua is not None else moy_world.digest(pl.world.w)
+
+
+@pytest.mark.parametrize("tiers", (("python", "python"), ("lua", "python")))
+def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, monkeypatch, tiers):
+    """Two consoles in one match of the parity cart (#65), the second pair one
+    in each language: the link drops packets, bursts of them, so both stall,
+    and the pace they are held to steps the match from 60 ticks a second to
+    30. After every tick both simulated, the two worlds are one. The Lua
+    run takes its ticks and its buttons from the session in C, as a board's
+    does from the kernel's (`moy_match_kernel_stand_in`)."""
+    import ctypes
+    import moy_play
+    import player
+    from runtime import players
+    from test_netplay import _Wire
+    now = [1000]
+    monkeypatch.setattr(player, "_ticks_ms", lambda: now[0])
+    lib = moy_play._play()[0]
+    lib.moy_match_kernel_stand_in.argtypes = [ctypes.c_void_p]
+    lib.moy_match_kernel_stand_in.restype = None
+    ticks = ctypes.c_uint8()
+    moy_play.lockstep(0)                # (it types the call)
+    monkeypatch.setattr(moy_play, "lockstep", lambda run: ticks.value if lib.moy_play_lockstep(
+        run, now[0], ctypes.byref(ticks)) else None)
+    wire, n = _Wire(), [0, 0]
+    ends = []
+    for i, tier in enumerate(tiers):
+        main = "main.lua" if tier == "lua" else "main.py"
+        with open(os.path.join(PARITY, main)) as f:
+            src = f.read()
+        send = wire.sender(i)
+
+        def lossy(payload, i=i, send=send):
+            n[i] += 1
+            if n[i] % 5 != i and n[i] % 211 > 12:       # one in five, and now and then 13 in a row
+                send(bytes(payload))
+        carts = str(tmp_path / str(i))
+        host_app.moy_carts.ensure_dirs(carts)
+        made = host_app.moy_carts.create(
+            "Match", carts, src=src, type="game", format="moy-1", fps=60, extensions=["moybyte.world"],
+            vendor_kept={"world": {"view": "side", "actors": 64}}, scenes={"room": PARITY_SCENE},
+            scene_order=["room"], runtime=tier, main=main)
+        man = os.path.join(made["path"], "manifest.json")
+        with open(man) as f:
+            m = json.load(f)
+        m["moybyte"]["permissions"] = ["graphics", "input", "multiplayer"]
+        with open(man, "w") as f:
+            json.dump(m, f)
+        ws = host_app.build_workstation(carts)
+        s = players.LockstepSession(i, 77, lossy, players.CART_BUTTONS, ws.input.players, tick_hz=60)
+        ws.netplay = s
+        open_cart(ws, "Match")
+        pl = ws.run.player
+        assert pl.cart_error is None and pl.netplay is s, pl.cart_error
+        ends.append((ws, s, make_drv(ws), {}))
+    for k in range(4000):
+        for i, (ws, s, drv, seen) in enumerate(ends):
+            for p in wire.queues[i]:
+                s.on_packet(p, now[0])
+            wire.queues[i] = []
+            ws.input.set_held("a", (k // (3 + i)) % 7 == 0)
+            f = s.frame
+            lib.moy_match_kernel_stand_in(s._m._p if tiers[i] == "lua" else None)
+            try:
+                drv.frame(1 / 45)
+            finally:
+                lib.moy_match_kernel_stand_in(None)
+            assert ws.run.player.cart_error is None, ws.run.player.cart_error
+            if s.frame != f:
+                seen[s.frame] = _digest_of(ws)
+        now[0] += 22
+    (_, sa, _, a), (_, sb, _, b) = ends
+    assert sa.step_from is not None and sa.step_from == sb.step_from and sa.tick_hz == 30
+    both = sorted(set(a) & set(b))
+    assert len(both) > 1000 and both[-1] > sa.step_from + 300
+    assert [f for f in both if a[f] != b[f]][:5] == []
+    assert sa.stall_ticks > 10 and sb.stall_ticks > 10
+    assert sa.desync < 0 and sb.desync < 0
