@@ -230,11 +230,12 @@ def _parity_ws(folder, lang, permissions=None):
     return host_app.build_workstation(carts), world2d_ports.parity_title(lang)
 
 
-def _played(tmp_path, name, ticks, digest, pixels):
-    """The parity cart in its language `name`, played `ticks` ticks with A and
+def _played(tmp_path, lang, ticks, pixels):
+    """The parity cart in `lang`, played `ticks` ticks with A and
     LEFT pressed now and then: its world's digest after each, and every tenth
     frame's pixels."""
-    ws, title = _parity_ws(tmp_path, "lua" if name.endswith(".lua") else "python")
+    import world2d_ports
+    ws, title = _parity_ws(tmp_path, lang)
     open_cart(ws, title)
     drv = make_drv(ws)
     pl = ws.run.player
@@ -245,18 +246,16 @@ def _played(tmp_path, name, ticks, digest, pixels):
         ws.input.set_held("left", i % 17 < 5)
         drv.frame(1 / 60)
         assert pl.cart_error is None, (i, pl.cart_error)
-        out.append(digest(pl))
+        out.append(world2d_ports.digest_of(lang, pl))
         if i % 10 == 0:
             pixels.append(bytes(ws.run.canvas._buf[:320 * 2 * 130]))    # over the console's toast
     return out
 
 
-def test_the_two_tiers_play_one_world_tick_by_tick(tmp_path):
-    import moy_world
-    import moycore
+def test_the_tiers_play_one_world_tick_by_tick(tmp_path):
     shots = [], []
-    py = _played(tmp_path / "py", "main.py", 600, lambda pl: moy_world.digest(pl.world.w), shots[0])
-    lua = _played(tmp_path / "lua", "main.lua", 600, lambda pl: moycore.world2d_digest(), shots[1])
+    py = _played(tmp_path / "py", "python", 600, shots[0])
+    lua = _played(tmp_path / "lua", "lua", 600, shots[1])
     assert len(set(py)) == 600
     assert [i for i in range(600) if py[i] != lua[i]][:3] == []
     assert shots[0] == shots[1] and len(set(shots[0])) > 50
@@ -389,7 +388,7 @@ def test_a_lua_world_makes_no_call_into_python(tmp_path, monkeypatch):
     calls = []
     real = lua_binding.HostLuaRun._dispatch
     monkeypatch.setattr(lua_binding.HostLuaRun, "_dispatch", lambda self, *a: calls.append(1) or real(self, *a))
-    _played(tmp_path / "world", "main.lua", 120, lambda pl: None, [])
+    _played(tmp_path / "world", "lua", 120, [])
     assert calls == []
     _ws, drv = lua_ws(tmp_path / "other", 'function _draw() moybyte.menuitem(1, "Row") end')
     drv.frame(1 / 30)
@@ -403,10 +402,10 @@ def _digest_of(ws):
     return moycore.world2d_digest() if pl.lua is not None else moy_world.digest(pl.world.w)
 
 
-@pytest.mark.parametrize("tiers", (("python", "python"), ("lua", "python")))
+@pytest.mark.parametrize("tiers", (("python", "python"), ("lua", "python"), ("wasm", "wasm")))
 def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, monkeypatch, tiers):
     """Two consoles in one match of the parity cart (#65), the second pair one
-    in each language: the link drops packets, bursts of them, so both stall,
+    in each language, the third both compiled: the link drops packets, bursts of them, so both stall,
     and the pace they are held to steps the match from 60 ticks a second to
     30. After every tick both simulated, the two worlds are one. The Lua
     run takes its ticks and its buttons from the session in C, as a board's
@@ -416,6 +415,9 @@ def test_a_match_keeps_one_world_through_lost_packets_and_a_step_down(tmp_path, 
     import player
     from runtime import players
     from test_netplay import _Wire
+    if "wasm" in tiers:
+        from test_world2d_compiled import needs_compiler
+        needs_compiler()
     now = [1000]
     monkeypatch.setattr(player, "_ticks_ms", lambda: now[0])
     lib = moy_play._play()[0]

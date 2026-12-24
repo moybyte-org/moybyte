@@ -1346,6 +1346,10 @@ class WasmRun(MoycoreRun):
                 frame.drop()
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
+            world = ns.get("_moy_world")
+            err = None if world is None else _moycore.world2d(world)    # before its _init
+            if err:
+                raise RuntimeError(err)
             err = _moycore.wasm_open(path, main, int(pages), _moy_wasm.CHIP, _moy_wasm.FORMAT,
                                      swapped, unsigned_ok, joined, ring, app, lay, exts)
             self.interp_cause = _moycore.wasm_interp()

@@ -406,6 +406,10 @@ refused:
     return fail(w, "world.kind(\"%s\"): %s takes %s", moy_world_kind_name(w, kind), p, want);
 }
 
+int moy_world_kind_none(moy_world_t *w, int kind, const char *p) {
+    return fail(w, "world.kind(\"%s\"): no prop is named \"%.24s\"", moy_world_kind_name(w, kind), p);
+}
+
 int moy_world_kind_done(moy_world_t *w, int kind) {
     kind_t *d = &w->kinds[kind];
     if ((d->solid || d->as_tile) && d->body == AREA) {

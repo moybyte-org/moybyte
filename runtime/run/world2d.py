@@ -12,8 +12,9 @@
 (docs/moy_cart_api.md, "The event world"; docs/future/world2d_2026-12.md
 section A). The world itself is native/moy_world, reached as the module
 `moy_world`; this is a Python run's side of it, which the Player opens beside
-the cart's namespace and ticks in place of its `_update`. A Lua run's side is
-C (native/moycore/moycore_world.h) and takes `settings` alone from here."""
+the cart's namespace and ticks in place of its `_update`. A Lua and a compiled
+run's side is C (native/moycore/moycore_world.h, moycore_world_wasm.h) and
+takes `settings` alone from here."""
 
 from array import array
 
@@ -64,7 +65,7 @@ def refusal(cart):
     """Why this world cart may not start, or None."""
     if cart.get("type", "game") != "game":
         return 'the world is for a "type": "game" cart'
-    if cart.get("runtime", "python") not in ("python", "lua"):
+    if cart.get("runtime", "python") not in ("python", "lua", "wasm"):
         return "the world is not for a %s cart yet" % cart["runtime"]
     if cart.get("fps") not in (30, 60):
         return 'a world cart runs at "fps": 30 or 60'

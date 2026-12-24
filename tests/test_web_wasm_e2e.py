@@ -27,6 +27,7 @@ What it proves, in real Chrome against the built dist/:
     its run holds, reads its scenes, places its paint image and reads the
     mouse through Moybyte's own extensions, the page's adapters over the
     same C (native/moycore/moycore_wasm_ext.h);
+  * a compiled cart of the event world has the host's world after its ticks;
   * Get Carts offers a compiled cart from a local index and installs it --
     reading only the members this console keeps, by range, so not one byte
     of a chip's module crosses -- and the installed cart plays on the next
@@ -297,6 +298,26 @@ def test_a_compiled_game_reaches_its_badges_scenes_image_and_mouse(tmp_path):
     assert p[15:18] == [1, 4 << 16 | 2, 0], p[15:18]
     assert p[19] >= 1 and p[20] == 1, p[19:23]             # down, one press
     assert abs(p[21] - 60) <= 1 and abs(p[22] - 70) <= 1, p[21:23]
+
+
+def test_a_compiled_world_is_the_hosts(tmp_path):
+    """The event world's parity cart in C, whose pmem holds its world's digest:
+    each one read is the host's after some tick, a later one each time."""
+    import world2d_ports
+    web_e2e.require("store")
+    host = {}
+    for t, d in enumerate(world2d_ports.digests("wasm", 3000)):
+        host.setdefault(d, t + 1)
+    cart = world2d_ports.parity("wasm", tmp_path)
+    read = "__moyState().then(s => JSON.stringify([s.cart_error, s.pmem && s.pmem[0]]))"
+    out, js = _play(tmp_path, _site(tmp_path, [cart]), "world2d", "?handheld=1&dev=1&cart=" + cart.name,
+                    [{"waitFor": "__moyState().then(s => s.pmem && s.pmem[0] != 0)", "timeout": 20000}]
+                    + [{"wait": 700}, {"js": read}] * 8)
+    assert len(js) == 8, "the scenario did not run to its end:\n%s" % out[-4000:]
+    got = [json.loads(j) for j in js]
+    assert [e for e, _d in got if e] == []
+    ticks = [host.get(d & 0xFFFFFFFF) for _e, d in got]
+    assert None not in ticks and ticks == sorted(set(ticks)), ticks
 
 
 def test_the_jet_carts_play_in_the_browser(tmp_path):

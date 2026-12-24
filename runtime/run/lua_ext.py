@@ -990,7 +990,7 @@ def run_prelude(exec_chunk):
 
 # Moybyte's extensions a compiled cart imports from (native/moycore/
 # moycore_wasm_ext.h), bit i the i-th; moycore_run.h's MOYCORE_EXT_NAMES.
-WASM_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs")
+WASM_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs", "moybyte.world")
 
 
 def wasm_exts(cart):
@@ -1015,7 +1015,7 @@ def put_wasm_media(ns, exts, image_put, scene_put):
             blob = imgs[name]
             if isinstance(blob, (str, bytes, tuple)):
                 image_put(name, blob)
-    if exts & 1:
+    if exts & 9:                        # the event world's world_load_scene reads them too
         put_scenes(ns, scene_put)
 
 

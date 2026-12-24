@@ -123,6 +123,7 @@
 #define MOYBYTE_IMAGES(name) __attribute__((import_module("moybyte.images"), import_name(#name)))
 #define MOYBYTE_PREFS(name) __attribute__((import_module("moybyte.prefs"), import_name(#name)))
 #define MOYBYTE_APP_ROW(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
+#define MOYBYTE_WORLD(name) __attribute__((import_module("moybyte.world"), import_name(#name)))
 #else
 #undef MOY_EXPORT
 #define MOY_EXPORT(name)
@@ -228,6 +229,94 @@ int32_t moybyte_menuitem(int32_t index, const char *label,
 #define MOYBYTE_MATCH_CHECK 32
 #define MOYBYTE_MATCH_AT 28
 int32_t moybyte_match_digest(int32_t ticks, int32_t digest) MOYBYTE_APP_ROW(moybyte_match_digest);
+
+#ifdef __wasm__
+// moybyte.world
+// The 2D event world (docs/moy_cart_api.md, "A compiled cart's event world"),
+// for a game whose manifest sets one up; a wasm module's alone. An actor is a
+// number that stays its own: once it is removed the number names nobody. A
+// number is in pixels, pixels a second, degrees or seconds. What a Python cart
+// has raised as an error ends the run with the same words.
+typedef int32_t world_actor_t;      // 0: none
+enum { WORLD_STAGE = 1, WORLD_WALL = 3 };       // no actor's number
+enum { WORLD_LEFT = 1, WORLD_RIGHT, WORLD_UP, WORLD_DOWN };
+// An actor's fields for world_get and world_set, from WORLD_CX on only read.
+enum {
+    WORLD_X = 0, WORLD_Y, WORLD_VX, WORLD_VY, WORLD_TILE, WORLD_FLIP, WORLD_HIDDEN, WORLD_TURN,
+    WORLD_PLAYER, WORLD_SIZE, WORLD_CX = 13, WORLD_CY, WORLD_LIVE, WORLD_SOLID_BODY
+};
+// ...and those that are a text, WORLD_TAG (its kind) only read.
+enum { WORLD_ROT = 10, WORLD_SAY, WORLD_TAG };
+
+// The cart's handler, called after update() for every event world_on asked
+// for, `id` the one it gave: `self` the actor (WORLD_STAGE for the stage), `with`
+// the other actor of a touch or an untouch, the player of a press, the side a
+// bump was on (WORLD_LEFT...), else 0.
+MOY_EXPORT("world_event") void world_event(int32_t id, world_actor_t self, int32_t with);
+
+// A kind of actor, its props a JSON object of world.kind's:
+// {"w": 14, "h": 12, "body": "area", "groups": ["things"]}. A kind's own fields are
+// the cart's to keep, by world_slot.
+void world_kind(const char *name, uint32_t name_n, const char *props, uint32_t props_n) MOYBYTE_WORLD(world_kind);
+// world_event hears `event` of `who` (a kind or a group, who_n 0: the stage) as `id`.
+void world_on(int32_t id, const char *who, uint32_t who_n, const char *event, uint32_t event_n,
+              const char *filter, uint32_t filter_n) MOYBYTE_WORLD(world_on);
+
+world_actor_t world_spawn(const char *kind, uint32_t kind_n, float x, float y) MOYBYTE_WORLD(world_spawn);
+void world_remove(world_actor_t a) MOYBYTE_WORLD(world_remove);
+void world_reset(void) MOYBYTE_WORLD(world_reset);
+// Scene `name` (name_n 0: the one the run stands at) in place of what is there: its
+// actors at `out` in the order of its rows, as many as `cap` bytes hold; how many.
+int32_t world_load_scene(const char *name, uint32_t name_n, world_actor_t *out,
+                         uint32_t cap) MOYBYTE_WORLD(world_load_scene);
+float world_get(world_actor_t a, int32_t field) MOYBYTE_WORLD(world_get);
+void world_set(world_actor_t a, int32_t field, float to) MOYBYTE_WORLD(world_set);
+int32_t world_get_text(world_actor_t a, int32_t field, char *dst, uint32_t cap) MOYBYTE_WORLD(world_get_text);
+void world_set_text(world_actor_t a, int32_t field, const char *text,
+                    uint32_t text_n) MOYBYTE_WORLD(world_set_text);
+// The actor's place, below the manifest's "actors" (256 where it names none):
+// what the cart keeps its own fields of an actor by. A later actor takes a
+// removed one's.
+int32_t world_slot(world_actor_t a) MOYBYTE_WORLD(world_slot);
+
+void world_move(world_actor_t a, float dx, float dy) MOYBYTE_WORLD(world_move);
+void world_forward(world_actor_t a, float n) MOYBYTE_WORLD(world_forward);
+void world_turn(world_actor_t a, float by) MOYBYTE_WORLD(world_turn);
+void world_face(world_actor_t a, world_actor_t to) MOYBYTE_WORLD(world_face);
+int32_t world_on_floor(world_actor_t a) MOYBYTE_WORLD(world_on_floor);
+
+// `kind` is a kind or a group. The actors of one at `out`, as many as `cap`
+// bytes hold; how many there are.
+int32_t world_count(const char *kind, uint32_t kind_n) MOYBYTE_WORLD(world_count);
+int32_t world_each(const char *kind, uint32_t kind_n, world_actor_t *out, uint32_t cap) MOYBYTE_WORLD(world_each);
+int32_t world_within(world_actor_t a, float r, const char *kind, uint32_t kind_n, world_actor_t *out,
+                     uint32_t cap) MOYBYTE_WORLD(world_within);
+world_actor_t world_touching(world_actor_t a, const char *kind, uint32_t kind_n) MOYBYTE_WORLD(world_touching);
+int32_t world_overlap(world_actor_t a, world_actor_t b) MOYBYTE_WORLD(world_overlap);
+world_actor_t world_nearest(world_actor_t a, const char *kind, uint32_t kind_n,
+                            float r) MOYBYTE_WORLD(world_nearest);
+// The actor in the way, WORLD_WALL, or 0.
+world_actor_t world_cast(float x, float y, float dx, float dy) MOYBYTE_WORLD(world_cast);
+// What is solid at a point, the same; `skip` and the kind `but` do not count.
+world_actor_t world_solid(float x, float y, world_actor_t skip, const char *but,
+                          uint32_t but_n) MOYBYTE_WORLD(world_solid);
+// The top edge of it, not a number where nothing is.
+float world_top(float x, float y) MOYBYTE_WORLD(world_top);
+
+// A timer of `a` or of WORLD_STAGE, once or again and again.
+void world_later(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_later);
+void world_again(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_again);
+void world_send(const char *message, uint32_t message_n) MOYBYTE_WORLD(world_send);
+void world_pause(int32_t on) MOYBYTE_WORLD(world_pause);
+void world_step(void) MOYBYTE_WORLD(world_step);
+
+void world_draw(void) MOYBYTE_WORLD(world_draw);    // draw_scene
+void world_boxes(int32_t on) MOYBYTE_WORLD(world_boxes);
+void world_log(int32_t on) MOYBYTE_WORLD(world_log);
+// A word of everything in the world, for moybyte_match_digest, where the cart
+// adds what it keeps itself.
+int32_t world_digest(void) MOYBYTE_WORLD(world_digest);
+#endif
 
 #ifdef __cplusplus
 }

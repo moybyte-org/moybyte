@@ -557,11 +557,12 @@ jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
 
 ### The event world (`moybyte.world`)
 
-A Python or a Lua game can hand its actors to the console: it says what kinds
+A game can hand its actors to the console: it says what kinds
 of thing there are and what happens when they meet, and the console moves them, finds
 the meetings and calls the game's functions. It is a **preview**: what it
 offers may change between API levels until it is marked stable
-(`docs/future/world2d_2026-12.md`). A compiled cart has no event world yet.
+(`docs/future/world2d_2026-12.md`). It is written here for Python and Lua; a
+compiled cart has it too ([its own section](#a-compiled-carts-event-world)).
 Two seed games are carts of it to read: Star Catcher, the short one, and
 Harpoon Pop, for one or two players with its menu a page (`ui`, A game's pages
 in `docs/app_api_v1.md`, which stop the world while they are open).
@@ -1330,11 +1331,62 @@ the boards, the host and the browser run.
 | `moybyte.scenes` | `scene(name, name_n, out, cap)`, `load_scene(name, name_n)`, `scene_name(i, dst, cap)`, `scene_flags(name, name_n, i, dst, cap)` | `scene()`, `scene(name)` and `load_scene(name)` above: the actors as 32-byte records (tile, x, y, flip as `int32`, then the tag cut at 15 bytes), the count answered, -1 for no such scene; an empty name is the active scene, the first at each run. A scene's names and an actor's `flags` object (as JSON text) have their own rows. The live actor world is the cart's own arrays |
 | `moybyte.images` | `image(name, name_n)`, `image_size(h)`, `image_spr(h, x, y)`, `image_sspr(h, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | `image(name)`: a handle, 0 for none; its size as `w << 16 \| h`; placed on the draw target (the screen, or the layer `target` chose) under its camera, clip, `pal` and `palt`; `image_sspr` is Python's and Lua's `sspr(img, ...)` with every argument passed |
 | `moybyte.prefs` | `get(key, key_n, json, cap)`, `set(key, key_n, json, json_n)`, `clear(key, key_n)` | `prefs.get`, `prefs.set` and `prefs.clear` (State & utility): a value as its JSON text, its length answered, -8 for a key never set, -7 for text that is no JSON value. `sdk/include/moybyte/cart.h` names them `game_prefs_get`, `game_prefs_set` and `game_prefs_clear` (an app's `prefs_get` is `moybyte.app`'s). The game's run holds a grant with the prefs role, and these are its app-extension rows `prefs_get`, `prefs_set` and `prefs_clear` |
+| `moybyte.world` | `world_kind`, `world_on`, `world_spawn`, ... | [the event world](#a-compiled-carts-event-world) |
 | `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, `moybyte_menuitem`, `moybyte_match_digest`, ... | a game's achievements, device handles, rows on the pause card and world in a match (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
 
-A cart declaring `moybyte.scenes`, `moybyte.images` or `moybyte.prefs` keeps
-the VM up (`native/moy_play/moy_play.h`'s rule): the console hands the run its
-scenes and paint images, and makes the grant its prefs are served from. `tests/fixtures/wasm/game_ext.moy` uses every row.
+A cart declaring `moybyte.scenes`, `moybyte.images`, `moybyte.prefs` or
+`moybyte.world` keeps the VM up (`native/moy_play/moy_play.h`'s rule): the
+console hands the run its scenes, its paint images and its world's settings, and
+makes the grant its prefs are served from. `tests/fixtures/wasm/game_ext.moy`
+uses every row but the world's.
+
+### A compiled cart's event world
+
+A compiled game's manifest asks for [the event world](#the-event-world-moybyteworld)
+and sets it up as a script's does, and the module `moybyte.world` holds its
+verbs by the same names behind `world_`: `world.nearest` is `world_nearest`,
+`spawn` is `world_spawn`, `draw_scene` is `world_draw`. It is a preview as the
+rest is, and a wasm module's alone: a native module has none.
+`sdk/include/moybyte/cart.h` declares every row, and
+`tests/fixtures/world2d/parity/main.c` is a whole cart of it.
+
+```c
+enum { CAUGHT, GONE };
+
+void init(void) {
+    world_kind(S("star"), S("{\"tile\": 2, \"w\": 8, \"h\": 8, \"body\": \"area\", \"leave\": \"event\"}"));
+    world_kind(S("basket"), S("{\"tile\": 1, \"w\": 16, \"h\": 8}"));
+    world_on(CAUGHT, S("star"), S("touch"), S("basket"));
+    world_on(GONE, S("star"), S("leave"), S(""));
+}
+
+void world_event(int32_t id, world_actor_t self, int32_t with) {
+    if (id == CAUGHT) score++;
+    world_set(self, WORLD_Y, -20);
+}
+```
+
+`S(s)` is `s, sizeof(s) - 1`: a name crosses as a pointer and its length. What
+is not as in a script:
+
+- **One function hears every event.** A function cannot cross to the console, so
+  `world_on(id, ...)` gives a number and the module's export `world_event(id,
+  self, with)` hears it, in the order a script's handlers are called. `with` is
+  the other actor of a touch or an untouch, the player of a press, or the side
+  of a bump (`WORLD_LEFT`...); `self` is `WORLD_STAGE` for the stage's.
+- **A kind's own fields are the cart's.** `world_kind` takes the engine's props
+  alone, as JSON; what Python would add (`hp=3`) is an array of the cart's
+  indexed by `world_slot(actor)`, set where the actor is spawned.
+  `world_load_scene` writes the actors in the order of the scene's rows, whose
+  own `flags` `moybyte.scenes` reads.
+- **An actor is a number**, 0 for none, and its fields are read and written with
+  `world_get(a, WORLD_VX)` and `world_set`, the texts with `world_get_text` and
+  `world_set_text`.
+- **A loop is a list.** `world_each` and `world_within` fill an array with the
+  actors as they are at the call; a script's loop asks as it goes.
+- What raises an error in a script ends a compiled run with the same words.
+- A cart played in a match gives its own check
+  (`moybyte_match_digest`): `world_digest()` and what it keeps itself.
 
 ---
 

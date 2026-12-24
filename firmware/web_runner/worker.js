@@ -656,6 +656,19 @@ export function installCartEngine(M) {
                 return String(e.message || e);
             }
         },
+        // A compiled cart's `world_event` (the C face's moy_wasm_session_event),
+        // answered as a hook is.
+        event(id, self, other) {
+            const fn = instance.exports.world_event;
+            if (!fn) return "the module exports no world_event(i32, i32, i32)";
+            try {
+                fn(id, self, other);
+                return null;
+            } catch (e) {
+                if (!(e instanceof Error)) throw e;
+                return String(e.message || e);
+            }
+        },
         // A compiled app's canvas draw, its `_uitree_draw` (the C face's
         // moycore_ui_draw_call): 1 drawn, 0 it exports none, -1 it threw.
         draw(node, x, y, w, h) {

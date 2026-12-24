@@ -58,26 +58,52 @@ def lua_twin(dest):
     return out
 
 
-def parity(lang, dest):
-    """The parity cart in `lang` ("python", "lua") as a folder under `dest`."""
+def parity(lang, dest, chips=()):
+    """The parity cart in `lang` ("python", "lua", "wasm": C, built here, for
+    `chips` too) as a folder under `dest`."""
     src = FIXTURES / "world2d" / "parity"
-    main = "main.lua" if lang == "lua" else "main.py"
+    main = {"python": "main.py", "lua": "main.lua", "wasm": "main.wasm"}[lang]
     out = Path(dest) / ("moybyte.world_parity_%s.moy" % lang)
     (out / "scenes").mkdir(parents=True)
-    shutil.copyfile(src / main, out / main)
+    if lang == "wasm":
+        (out / "src").mkdir()
+        shutil.copyfile(src / "main.c", out / "src" / "main.c")
+    else:
+        shutil.copyfile(src / main, out / main)
     shutil.copyfile(src / "map.moymap", out / "map.moymap")
     shutil.copyfile(src / "room.moyscene", out / "scenes" / "room.moyscene")
-    (out / "manifest.json").write_text(json.dumps({
+    man = {
         "format": "moy-1", "title": parity_title(lang), "id": "moybyte.world_parity_" + lang,
         "runtime": lang, "main": main, "canvas": "320x240", "fps": 60,
         "extensions": ["moybyte.world"], "scenes": ["room"],
         "moybyte": {"type": "game", "api": 21, "config": {}, "world": {"view": "side", "actors": 64},
-                    "assets": {"scenes": ["room"]}}}))
+                    "assets": {"scenes": ["room"]}}}
+    if lang == "wasm":
+        man.update(format="moy-2", memory=2)
+    (out / "manifest.json").write_text(json.dumps(man))
+    if lang == "wasm":
+        from tools import wasm_cart
+        built = out.with_suffix(".built")
+        wasm_cart.build(str(out), str(built), chips=chips)
+        shutil.rmtree(out)
+        built.rename(out)
     return out
 
 
 def parity_title(lang):
     return "World Parity " + lang
+
+
+def digest_of(lang, pl):
+    """The world's digest of the parity cart Player `pl` plays, its actors' own
+    fields in it: the compiled cart's from its pmem, which adds them itself."""
+    if lang == "python":
+        import moy_world
+        return moy_world.digest(pl.world.w)
+    if lang == "wasm":
+        return pl.lua.pmem_cells()[0] & 0xFFFFFFFF
+    import moycore
+    return moycore.world2d_digest()
 
 
 def digests(lang, ticks):
@@ -97,8 +123,6 @@ def _play(lang, ticks):
     import tempfile
     sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
     from runtime import host_app
-    import moy_world
-    import moycore
     from ws_helpers import make_drv, open_cart
     with tempfile.TemporaryDirectory() as tmp:
         parity(lang, tmp)
@@ -109,7 +133,7 @@ def _play(lang, ticks):
         for _ in range(ticks):
             drv.frame(1 / 60)
             assert pl.cart_error is None, pl.cart_error
-            print(moycore.world2d_digest() if lang == "lua" else moy_world.digest(pl.world.w))
+            print(digest_of(lang, pl))
 
 
 if __name__ == "__main__":

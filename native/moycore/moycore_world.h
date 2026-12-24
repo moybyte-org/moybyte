@@ -26,20 +26,59 @@
 
 typedef struct moycore_world moycore_world_t;
 
-// The current run's world opened in its VM, once the run's preludes have run
-// (it captures `load_scene`) and before its cart does. NULL and why in `err`.
+// The current run's world opened. `L` is a Lua run's VM, its preludes run (the
+// world captures `load_scene`) and its cart not; NULL for a compiled run, whose
+// module is not open yet (moycore_world_wasm.h). NULL and why in `err`.
 moycore_world_t *moycore_world_open(lua_State *L, const moy_world_cfg_t *cfg, char *err, size_t n);
 // Given back once the VM has closed (NULL: nothing).
 void moycore_world_close(moycore_world_t *t);
 
 // The two halves of the world's tick, around the cart's _update: the tick's
-// start, then the presses, the step and the handlers. 0, or -1 with the
+// start, then a Lua run's presses, step and handlers. 0, or -1 with the
 // cart's error.
 void moycore_world_begin(moycore_world_t *t, float dt);
 int moycore_world_step(moycore_world_t *t, char *err, size_t n);
 
-// The world's digest with its actors' own fields (moy_world_digest), as
-// moy_world.digest answers it for a Python run.
+// The world's digest with a Lua run's actors' own fields (moy_world_digest),
+// as moy_world.digest answers it for a Python run.
 uint32_t moycore_world_digest(moycore_world_t *t);
+
+#if MOYCORE_WORLD
+
+#include "moy.h"
+
+// What both kinds of run use of it.
+#define MOYCORE_WORLD_LOOPS 8   // a Lua cart's loops at once with no garbage
+#define MOYCORE_WORLD_ROWS 64   // tiles drawn between two looks at the canvas
+
+typedef struct {
+    moy_walk_t k;
+    bool used;
+} moycore_loop_t;
+
+struct moycore_world {
+    moy_world_t *w;
+    uint32_t presses;           // the buttons some handler is for
+    uint32_t dropped;
+    bool log, boxes;
+    moy_world_call_t call;
+    int16_t rows[MOYCORE_WORLD_ROWS * 4];
+    uint8_t *turned;            // a turned picture's pixels, made when one is drawn
+    int room;
+    lua_State *L;
+    int refs;                   // the registry's table: moycore_world.c's R_*
+    moycore_loop_t loops[MOYCORE_WORLD_LOOPS];
+    int32_t ids[];              // a compiled run's: its number for each handler
+};
+
+// The presses taken and the step made, moy_world_next's calls then the
+// caller's to make: 0, or -1 (moy_world_error says why).
+int moycore_world_go(moycore_world_t *t);
+// The tick's calls are made: the first tick that dropped events is said.
+void moycore_world_told(moycore_world_t *t);
+// draw_scene, on `to`.
+void moycore_world_draw(moycore_world_t *t, moy_canvas *to);
+
+#endif
 
 #endif // MOYCORE_WORLD_H

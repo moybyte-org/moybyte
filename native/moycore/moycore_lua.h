@@ -314,6 +314,12 @@ int moycore_lua_scene_put(const char *name, const char *text, size_t n);
 //                        `cap` bytes; its whole length, 0 for none, -1 for no
 //                        such scene or actor
 //
+//   moycore_scene_each   each row of scene `name` (NULL: the active one), its
+//                        JSON object's span to fn(ctx, k, o, oe), which ends the
+//                        walk by a non-zero answer; the rows seen, or -1 for no
+//                        such scene
+//   moycore_scene_record a row's record
+//
 // An actor's record: its tile, x, y and flip as four little-endian int32 (a
 // number int() would refuse is 0), then its tag as Python's str() spells it,
 // cut at MOYCORE_ACTOR_TAG - 1 bytes and NUL-padded.
@@ -325,6 +331,9 @@ int32_t moycore_scene_rows(const char *name, size_t n, uint8_t *out, uint32_t ca
 int32_t moycore_scene_load(const char *name, size_t n);
 int32_t moycore_scene_name(int32_t i, uint8_t *dst, uint32_t cap);
 int32_t moycore_scene_flags(const char *name, size_t n, int32_t i, uint8_t *dst, uint32_t cap);
+typedef int (*moycore_scene_row_fn)(void *ctx, int32_t k, const char *o, const char *oe);
+int32_t moycore_scene_each(const char *name, size_t n, moycore_scene_row_fn fn, void *ctx);
+void moycore_scene_record(const char *o, const char *oe, uint8_t *p);
 
 // The p8 machine's buffers (65536 and 0x4300 bytes), or NULLs: no machine.
 // The next moycore_lua_open's: its row holds them from then, so two runs at

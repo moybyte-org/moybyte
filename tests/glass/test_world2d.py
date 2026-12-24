@@ -1,5 +1,5 @@
 """The 2D event world on a board (native/moy_world, docs/future/world2d_2026-12.md):
-its digest is the host's, in both languages, through the Player; and the
+its digest is the host's, in Python, Lua and C, through the Player; and the
 seed games of the world against their classics. `tools/board.py pass BOARD -k
 world2d` is the whole of it, and prints the numbers."""
 
@@ -13,11 +13,12 @@ import glass
 import p4_perf
 import world2d_ports
 from glass import needs, perf
-from on_glass import RESCAN, _push_folder, cart_up, push_fixture
+from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, push_fixture, wasm_signing_key
 
 WORLD = "__import__('moy_world')"
 DIGEST = {"python": WORLD + ".digest(ws.run.player.world.w)",
-          "lua": "__import__('moycore').world2d_digest()"}
+          "lua": "__import__('moycore').world2d_digest()",
+          "wasm": "ws.run.player.lua.pmem_cells()[0] & 0xffffffff"}
 # The parity cart's ticks a sample may come from: the reads end before them.
 TICKS = 3000
 
@@ -32,7 +33,7 @@ def push(board, make):
 
 
 @needs("console", "lua")
-@pytest.mark.parametrize("lang", ("python", "lua"))
+@pytest.mark.parametrize("lang", ("python", "lua", pytest.param("wasm", marks=needs("wasm"))))
 def test_world2d_digest_is_the_hosts(board, say, lang):
     """The parity cart run by the board's own Player, its world read now and
     then for fifteen seconds: each digest is the host's after some tick, a
@@ -40,7 +41,11 @@ def test_world2d_digest_is_the_hosts(board, say, lang):
     host = {}
     for t, d in enumerate(world2d_ports.digests(lang, TICKS)):
         host.setdefault(d, t + 1)
-    push(board, lambda tmp: [world2d_ports.parity(lang, tmp)])
+    chips = ()
+    if lang == "wasm":
+        wasm_signing_key()
+        chips = (_wasm_chip(glass.BOARD_DIR),)
+    push(board, lambda tmp: [world2d_ports.parity(lang, tmp, chips)])
     title = world2d_ports.parity_title(lang)
     reply = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
     assert reply is not None and "no cart match" not in reply, reply

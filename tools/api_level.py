@@ -145,14 +145,16 @@ def reserved_table():
 
 
 WORLD = os.path.join(ROOT, "native", "moy_world", "moy_world.c")
+WORLD_WASM = os.path.join(ROOT, "native", "moycore", "moycore_world_wasm.h")
 
 
 def world_table(text=None):
     """The 2D event world of a cart that requires the extension
     `moybyte.world`: its names (cart_verbs.WORLD_VERBS, WORLD_TABLE,
-    WORLD_DROPS), the manifest field's keys (world2d.KEYS), and an actor's
-    fields, a kind's props and the events (native/moy_world/moy_world.c). A
-    preview: it may change between levels, where the other tables only grow."""
+    WORLD_DROPS), the manifest field's keys (world2d.KEYS), an actor's
+    fields, a kind's props and the events (native/moy_world/moy_world.c), and
+    what a compiled cart imports (native/moycore/moycore_world_wasm.h), whose
+    fields are numbers, their places in the C's list. A preview: it may change between levels, where the other tables only grow."""
     from runtime.cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
     from runtime.player import WORLD_EXT
     from runtime.world2d import KEYS
@@ -160,7 +162,11 @@ def world_table(text=None):
     lists = {"props": sorted(["groups"] + re.findall(r'TAKE\("(\w+)"', c))}
     for name in ("FIELDS", "EVENTS"):
         body = re.search(r"static const char \*const %s\[\w*\] = \{(.*?)\};" % name, c, re.S)
-        lists[name.lower()] = sorted(re.findall(r'"(\w+)"', body.group(1)))
+        named = re.findall(r'"(\w+)"', body.group(1))
+        lists[name.lower()] = sorted(named)
+        if name == "FIELDS":
+            lists["compiled"] = {"imports": sorted(list(r) for r in _EXT_ROW.findall(_read(WORLD_WASM))),
+                                 "fields": named}
     return dict(lists, mark="preview", extension=WORLD_EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
                 drops=sorted(WORLD_DROPS), settings=sorted(KEYS))
 

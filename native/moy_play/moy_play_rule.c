@@ -119,10 +119,11 @@ static bool declares(const moy_cat_entry_t *e, const char *name) {
 }
 
 // The extensions whose data the Python console hands a compiled run before
-// its load (device/moycore_glue.py's WasmRun), and the prefs, whose grant the
-// Player makes: a cart declaring one keeps the VM, its extension named as the
+// its load (device/moycore_glue.py's WasmRun), its event world's settings among
+// them, and the prefs, whose grant the Player makes: a cart declaring one keeps the VM, its extension named as the
 // import.
-static const char *const VM_EXTS[] = { "moybyte.scenes", "moybyte.images", "moybyte.prefs" };
+static const char *const VM_EXTS[] = { "moybyte.scenes", "moybyte.images", "moybyte.prefs",
+                                      "moybyte.world" };
 
 typedef struct {
     char *imp;

@@ -1868,7 +1868,7 @@ class Player(PlayerDiag):
                     self.world = w = world2d.WorldRun(self, cart)
                     w.namespace(ns, WORLD_DROPS)
                     _moybyte._ENTER[self.pid] = w.entry()
-            elif rt == "lua" and WORLD_EXT in (cart.get("extensions") or ()):
+            elif rt in ("lua", "wasm") and WORLD_EXT in (cart.get("extensions") or ()):
                 import world2d
                 ns["_moy_world"] = world2d.settings(cart)
         if console is not None:

@@ -1392,9 +1392,7 @@ static int scene_at(const char *name, size_t n)
 
 // Scene `i`'s rows, as Scenes._parse reads them: each object of the list it
 // is, in order, to fn(ctx, k, row) until it answers non-zero. The rows seen.
-typedef int (*scene_row_fn)(void *ctx, int32_t k, const char *o, const char *oe);
-
-static int32_t scene_walk(int i, scene_row_fn fn, void *ctx)
+static int32_t scene_walk(int i, moycore_scene_row_fn fn, void *ctx)
 {
     const char *t = g_scenes->text[i], *end = t + g_scenes->len[i];
     const char *v = moy_json_ws(t, end), *ve, *k, *ke, *e, *ee;
@@ -1425,14 +1423,10 @@ typedef struct {
     uint32_t cap;
 } rows_t;
 
-// One actor's record (moycore_lua.h), its tag as mcs_push_tag spells it.
-static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
+void moycore_scene_record(const char *o, const char *oe, uint8_t *p)
 {
-    rows_t *r = (rows_t *)ctx;
     const char *v, *ve, *tag = "";
     size_t tn = 0;
-    if ((uint32_t)(k + 1) * MOYCORE_ACTOR > r->cap) return 0;
-    uint8_t *p = r->out + (size_t)k * MOYCORE_ACTOR;
     put_i32(p, (int32_t)mcs_int_field(o, oe, "tile"));
     put_i32(p + 4, (int32_t)mcs_int_field(o, oe, "x"));
     put_i32(p + 8, (int32_t)mcs_int_field(o, oe, "y"));
@@ -1442,7 +1436,7 @@ static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
         switch (moy_json_kind(v, ve)) {
         case MOY_JSON_STR:
             moy_json_strcut(v, ve, (char *)p + 16, MOYCORE_ACTOR_TAG - 1);
-            return 0;
+            return;
         case MOY_JSON_TRUE: tag = "True"; break;
         case MOY_JSON_FALSE: tag = "False"; break;
         case MOY_JSON_NULL: tag = "None"; break;
@@ -1454,7 +1448,20 @@ static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
     }
     if (tn == 0) tn = strlen(tag);
     memcpy(p + 16, tag, tn < MOYCORE_ACTOR_TAG - 1 ? tn : MOYCORE_ACTOR_TAG - 1);
+}
+
+static int row_record(void *ctx, int32_t k, const char *o, const char *oe)
+{
+    rows_t *r = (rows_t *)ctx;
+    if ((uint32_t)(k + 1) * MOYCORE_ACTOR <= r->cap)
+        moycore_scene_record(o, oe, r->out + (size_t)k * MOYCORE_ACTOR);
     return 0;
+}
+
+int32_t moycore_scene_each(const char *name, size_t n, moycore_scene_row_fn fn, void *ctx)
+{
+    int i = scene_at(name, n);
+    return i < 0 ? -1 : scene_walk(i, fn, ctx);
 }
 
 int32_t moycore_scene_rows(const char *name, size_t n, uint8_t *out, uint32_t cap)
@@ -1692,8 +1699,8 @@ int moycore_lua_world2d(const int *cfg, char *err, size_t n)
 {
 #if MOYCORE_WORLD
     const moy_canvas *cv = RUN.c.con.canvas;
-    if (RUN.L == NULL || cv == NULL || RUN.world != NULL) {
-        put_err(err, n, "moycore: no VM for a world");
+    if (cv == NULL || RUN.world != NULL) {
+        put_err(err, n, "moycore: no run for a world");
         return -1;
     }
     moy_world_cfg_t c = { .actors = cfg[0], .events = cfg[1], .solid = cfg[2], .side = cfg[3] != 0,

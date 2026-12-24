@@ -10,6 +10,7 @@ its phases are `docs/future/world2d_2026-12.md` (#461).
 | `moy_world.h`, `moy_world.c` | the core: one context a run, no statics, no VM |
 | `modmoy_world.c` | the module `moy_world`, a Python run's face |
 | `native/moycore/moycore_world.c` | a Lua run's face, compiled in a build that takes this module (`MOYCORE_WORLD`) |
+| `native/moycore/moycore_world_wasm.h` | a compiled run's face: the imports of the module `moybyte.world` and the events' export |
 | `face.json` | the C structs of the host's face (`runtime/host/moy_world.py`, by ctypes) |
 | `micropython.cmake`, `micropython.mk` | the board and unix builds' twins |
 
@@ -62,6 +63,7 @@ end. The fields the step walks are arrays at its front, and stay in PSRAM:
 measured on an S3 and a P4, internal SRAM buys too little of a full world's
 tick for their 6 KB. A run's own
 fields are lists on its VM's heap, made as the kinds are, and a Lua run has a
-small block of its own beside them in PSRAM. Nothing is allocated
+small block of its own beside them in PSRAM, a compiled run one with
+its number for each handler. Nothing is allocated
 in play: not by the step, a spawn, a loop over actors or a handler's call.
 `moy_world.stats(world)` gives a world's bytes.

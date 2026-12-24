@@ -1,4 +1,5 @@
-// moycore_world.c: a Lua cart's 2D event world. The contract is moycore_world.h.
+// moycore_world.c: a Lua cart's 2D event world, and what a compiled cart's
+// shares with it. The contract is moycore_world.h.
 
 #include "moy_platform.h"
 
@@ -15,28 +16,11 @@
 #include "moycore_lua.h"
 
 #define OWN 16                  // the fields of one kind's own
-#define LOOPS 8                 // loops at once with no garbage
-#define ROWS 64                 // tiles drawn between two looks at the canvas
+#define LOOPS MOYCORE_WORLD_LOOPS
+#define ROWS MOYCORE_WORLD_ROWS
 #define ID_END ((uintptr_t)1 << MOY_WORLD_ID_BITS)
 
-typedef struct {
-    moy_walk_t k;
-    bool used;
-} loop_t;
-
-struct moycore_world {
-    moy_world_t *w;
-    lua_State *L;
-    int refs;                   // the registry's table: R_* below
-    uint32_t presses;           // the buttons some handler is for
-    uint32_t dropped;
-    bool log, boxes;
-    loop_t loops[LOOPS];
-    moy_world_call_t call;
-    int16_t rows[ROWS * 4];
-    uint8_t *turned;            // a turned picture's pixels, made when one is drawn
-    int room;
-};
+typedef moycore_loop_t loop_t;
 
 // The run's tables. R_OWN by kind + 1: {field -> its column}; R_FIRST by kind
 // + 1: {column -> what it starts as}; R_COL by column: {slot + 1 -> value}.
@@ -592,7 +576,7 @@ static int l_load_scene(lua_State *L) {
 }
 
 // What the core gives as no run of tiles: a turned picture or a speech.
-static void look(moycore_world_t *t, const moy_console *con, moy_world_draw_t *at) {
+static void look(moycore_world_t *t, moy_canvas *to, const moy_sheet *sheet, moy_world_draw_t *at) {
     moy_world_look_t k;
     int w, h, more;
     moy_world_look(t->w, at, &k);
@@ -602,12 +586,12 @@ static void look(moycore_world_t *t, const moy_console *con, moy_world_draw_t *a
         for (const char *s = k.say; *s != 0; s++) {
             wide += ((uint8_t)*s & 0xc0u) == 0x80u ? 0 : 8;
         }
-        moy_rect(con->canvas, k.x, k.y, wide, 10, 7);
-        moy_rectb(con->canvas, k.x, k.y, wide, 10, 0);
-        moy_print(con->canvas, (const uint8_t *)k.say, n, k.x + 2, k.y + 1, 0);
+        moy_rect(to, k.x, k.y, wide, 10, 7);
+        moy_rectb(to, k.x, k.y, wide, 10, 0);
+        moy_print(to, (const uint8_t *)k.say, n, k.x + 2, k.y + 1, 0);
         return;
     }
-    while ((more = moy_world_turned(&k, con->sheet->pix, t->turned, t->room, &w, &h)) > 0) {
+    while ((more = moy_world_turned(&k, sheet->pix, t->turned, t->room, &w, &h)) > 0) {
         moy_kfree(t->turned);
         t->turned = moy_kalloc((size_t)more, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
         t->room = t->turned != NULL ? more : 0;
@@ -616,34 +600,37 @@ static void look(moycore_world_t *t, const moy_console *con, moy_world_draw_t *a
         }
     }
     const moy_bitmap b = { t->turned, w, h };
-    moy_bitmap_sspr(con->canvas, &b, 0, 0, w, h, k.x - w * k.scale / 2, k.y - h * k.scale / 2,
+    moy_bitmap_sspr(to, &b, 0, 0, w, h, k.x - w * k.scale / 2, k.y - h * k.scale / 2,
                     w * k.scale, h * k.scale, -1, 0);
 }
 
-static int l_draw_scene(lua_State *L) {
-    moycore_world_t *t = self_of(L);
-    const moy_console *con = &moycore_run_cur->con;
+void moycore_world_draw(moycore_world_t *t, moy_canvas *to) {
+    const moy_sheet *sheet = moycore_run_cur->con.sheet;
     moy_world_draw_t at = { 0 };
     int n, scale;
-    if (con->canvas == NULL) {
-        return 0;
+    if (to == NULL) {
+        return;
     }
-    while (con->sheet != NULL && (n = moy_world_draw(t->w, &at, t->rows, ROWS, &scale)) != 0) {
+    while (sheet != NULL && (n = moy_world_draw(t->w, &at, t->rows, ROWS, &scale)) != 0) {
         if (n < 0) {
-            look(t, con, &at);
+            look(t, to, sheet, &at);
         }
         for (const int16_t *r = t->rows; n > 0; n--, r += 4) {
-            moy_spr(con->canvas, con->sheet, r[0], r[1], r[2], -1, scale, r[3]);
+            moy_spr(to, sheet, r[0], r[1], r[2], -1, scale, r[3]);
         }
     }
     for (int s = 0; t->boxes && s < moy_world_top(t->w); s++) {
         int b[4];
         char label[40];
         if (moy_world_box(t->w, s, b, label, sizeof label)) {
-            moy_rectb(con->canvas, b[0], b[1], b[2], b[3], 8);
-            moy_print(con->canvas, (const uint8_t *)label, strlen(label), b[0], b[1] - 8, 8);
+            moy_rectb(to, b[0], b[1], b[2], b[3], 8);
+            moy_print(to, (const uint8_t *)label, strlen(label), b[0], b[1] - 8, 8);
         }
     }
+}
+
+static int l_draw_scene(lua_State *L) {
+    moycore_world_draw(self_of(L), moycore_run_cur->con.canvas);
     return 0;
 }
 
@@ -673,15 +660,28 @@ void moycore_world_begin(moycore_world_t *t, float dt) {
     level(t);
 }
 
-static int l_tick(lua_State *L) {
-    moycore_world_t *t = lua_touserdata(L, 1);
+int moycore_world_go(moycore_world_t *t) {
     const int32_t *snap = moycore_run_cur->snap;
-    moy_world_call_t *c = &t->call;
     if (snap != NULL) {
         moy_world_press(t->w, 0, (uint32_t)snap[SNAP_BTNP] & t->presses);
         moy_world_press(t->w, 1, (uint32_t)snap[SNAP_BTNP_P1] & t->presses);
     }
-    if (moy_world_step(t->w) < 0) {
+    return moy_world_step(t->w) < 0 ? -1 : 0;
+}
+
+void moycore_world_told(moycore_world_t *t) {
+    moy_world_stats_t st;
+    moy_world_stats(t->w, &st);
+    if (st.dropped != 0u && t->dropped == 0u) {
+        t->dropped = st.dropped;
+        printf("Moybyte world: a tick had more events than \"events\" allows: %u dropped\n", (unsigned)st.dropped);
+    }
+}
+
+static int l_tick(lua_State *L) {
+    moycore_world_t *t = lua_touserdata(L, 1);
+    moy_world_call_t *c = &t->call;
+    if (moycore_world_go(t) < 0) {
         return refuse(L, t);
     }
     table(L, t, R_FNS);
@@ -713,12 +713,7 @@ static int l_tick(lua_State *L) {
         }
         lua_call(L, takes, 0);
     }
-    moy_world_stats_t st;
-    moy_world_stats(t->w, &st);
-    if (st.dropped != 0u && t->dropped == 0u) {
-        t->dropped = st.dropped;
-        printf("Moybyte world: a tick had more events than \"events\" allows: %u dropped\n", (unsigned)st.dropped);
-    }
+    moycore_world_told(t);
     return 0;
 }
 
@@ -739,10 +734,10 @@ int moycore_world_step(moycore_world_t *t, char *err, size_t n) {
 uint32_t moycore_world_digest(moycore_world_t *t) {
     lua_State *L = t->L;
     uint32_t h = moy_world_digest(t->w);
-    int top = lua_gettop(L);
-    if (!lua_checkstack(L, 8)) {
+    if (L == NULL || !lua_checkstack(L, 8)) {
         return h;
     }
+    int top = lua_gettop(L);
     table(L, t, R_OWN);
     table(L, t, R_COL);
     for (int s = 0; s < moy_world_top(t->w); s++) {
@@ -838,7 +833,8 @@ static int l_open(lua_State *L) {
 }
 
 moycore_world_t *moycore_world_open(lua_State *L, const moy_world_cfg_t *cfg, char *err, size_t n) {
-    moycore_world_t *t = moy_kalloc(sizeof *t, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    size_t ids = L == NULL ? MOY_WORLD_HANDLERS * sizeof(int32_t) : 0;
+    moycore_world_t *t = moy_kalloc(sizeof *t + ids, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
     if (t != NULL) {
         t->w = moy_world_new(cfg);
         t->L = L;
@@ -847,6 +843,10 @@ moycore_world_t *moycore_world_open(lua_State *L, const moy_world_cfg_t *cfg, ch
         snprintf(err, n, "no memory for the world");
         moycore_world_close(t);
         return NULL;
+    }
+    if (L == NULL) {
+        level(t);
+        return t;
     }
     lua_pushcfunction(L, l_open);
     lua_pushlightuserdata(L, t);

@@ -84,6 +84,8 @@ const char *moy_world_error(const moy_world_t *w);
 // which the face keeps), -1 refused.
 int moy_world_kind(moy_world_t *w, const char *name);
 int moy_world_kind_set(moy_world_t *w, int kind, const char *prop, const moy_wval_t *v);
+// A name that is no prop refused, for a face that keeps no fields: -1.
+int moy_world_kind_none(moy_world_t *w, int kind, const char *prop);
 // Its props read together, once they are all set: 0, or -1.
 int moy_world_kind_done(moy_world_t *w, int kind);
 int moy_world_kinds(const moy_world_t *w);

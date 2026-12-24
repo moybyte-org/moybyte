@@ -130,7 +130,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
 WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
     "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moy_code_uses.h", "moycore_files.h",
-    "moycore_wasm_ext.h", "moycore_imports.h",
+    "moycore_wasm_ext.h", "moycore_world_wasm.h", "moycore_imports.h",
     "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
     "moy_wasi.c", "moy_wasi.h", "moy_wasi_os_rows.h", "moy_evq.h", "moy_screen_slot.h", "moy_vmq.h", "moy_super.h", "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc_exit.h"),
@@ -312,6 +312,12 @@ SNAP_MATCH = 36         # the ticks of a match simulated, 0 outside one
 AQ_SLOTS = 5
 AQ_MAX = 32
 AQ_SFX, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME = range(6)
+
+
+def world_cfg(settings):
+    """world2d.settings' tuple as moycore_lua_world2d takes it."""
+    actors, events, solid, side, bounds = settings
+    return (_I * 9)(actors, events, solid, bool(side), bounds is not None, *(bounds or ()))
 
 
 class HostLuaRun:
@@ -569,10 +575,8 @@ class HostLuaRun:
 
     def world2d(self, settings):
         """The run's 2D event world with world2d.settings': None, or the error."""
-        actors, events, solid, side, bounds = settings
-        cfg = (_I * 9)(actors, events, solid, bool(side), bounds is not None, *(bounds or ()))
         err = ctypes.create_string_buffer(256)
-        return self._err(self._d.hl_world2d(self._r, cfg, ctypes.cast(err, _P), 256), err)
+        return self._err(self._d.hl_world2d(self._r, world_cfg(settings), ctypes.cast(err, _P), 256), err)
 
     def world2d_digest(self):
         return self._d.hl_world2d_digest(self._r)
