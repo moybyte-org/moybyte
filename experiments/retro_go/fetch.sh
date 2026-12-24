@@ -11,7 +11,7 @@ set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
 changed() {     # the tree, what changed it
-    for f in $(git -C "$1" diff --ignore-submodules --name-only); do
+    for f in $(git -C "$1" diff --ignore-submodules --diff-filter=d --name-only); do
         printf '\n/* Changed for Moybyte by %s, December 2026. */\n' "$2" >> "$1/$f"
     done
 }
@@ -38,12 +38,9 @@ if [ ! -d .src ]; then
     # the cart plays no ColecoVision, so it goes.
     echo 'const unsigned char ColecoVision_BIOS[1];' \
         > .src/retro-core/components/smsplus/coleco_bios.h
-    # The fonts' licence, which Retro-Go does not carry, and which a changed
-    # font may not go by the name of: these are bitmaps of them.
-    fonts=components/retro-go/fonts
-    curl -fsSL -o ".src/$fonts/LICENSE" \
-        https://raw.githubusercontent.com/dejavu-fonts/dejavu-fonts/version_2_37/LICENSE
-    sed -i 's/\.name = "VeraBold /.name = "Sans Bold /' ".src/$fonts/VeraBold11.c" ".src/$fonts/VeraBold14.c"
+    # Its fonts, whose terms do not let them be sold by themselves: the
+    # modules' text is in the console's own (port/console_font.c).
+    rm .src/components/retro-go/fonts/*.c
     # nofrendo is under the GNU Library GPL, version 2, whose section 3 lets a
     # copy be taken under the GPL's version 2 once its notices say that one.
     grep -rlZ "Library General" .src/retro-core/components/nofrendo | xargs -0 \
@@ -89,6 +86,9 @@ if [ ! -d .gpsp ]; then
     git -C .gpsp checkout -q FETCH_HEAD
     git -C .gpsp apply ../gpsp.patch
     changed .gpsp gpsp.patch
+    # Its open BIOS as it comes is built already, by a compiler it does not
+    # name, and draws a logo: gba_bios.py builds the source without that.
+    (cd .gpsp && rm bios/open_gba_bios.bin bios/source/logo* bios/Makefile bios_data.S)
     made .gpsp gpsp.patch
 fi
 # midworld/pcsx-esp32: PCSX ReARMed for the P4 (GPL-3.0; its core

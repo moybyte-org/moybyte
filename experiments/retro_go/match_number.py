@@ -118,6 +118,9 @@ def parts(stem):
     # The headers of the port's that a core's own files ask for.
     asked = (["mame"] if "MAME_PIN" in pins else []) + (["SDL2"] if stem in build.CORES else [])
     asked += ["faust", "faust/mednafen", "faust/mednafen/sound"] if stem == "snes" else []
+    if stem == "gba":
+        with open(os.path.join(build.PORT, "gba_bios", "bios.bin"), "rb") as f:
+            out["the BIOS"] = hashlib.sha256(f.read()).hexdigest()
     files |= {"ps1_zb.inc"} if stem == "ps1" else set()    # by build.py's revision_h
     files |= {d + "/" + f for d in asked for f in os.listdir(os.path.join(build.PORT, d))
               if f.endswith(".h")}

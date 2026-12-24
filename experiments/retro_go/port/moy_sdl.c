@@ -77,8 +77,11 @@ static int g_match;
 // between two consoles.
 static uint32_t g_emu_frames;
 
+static void sound_frame(void);
+
 void moy_rg_frame(void) {
     g_emu_frames++;
+    sound_frame();
     moy_rg_save_frame();
 }
 
@@ -203,13 +206,30 @@ static int read_pad2(void) {
 //
 // Retro-Go's own SDL2 driver (drivers/audio/sdl2.c, which build.py leaves out)
 // paces the emulator by the wall clock; here the console paces it, so this
-// one only queues: stereo S16 at the app's rate in, mono at the stream's out
-// (nearest source frame; a spike's resampler).
+// one only queues: stereo S16 in, mono at the stream's rate out, the nearest
+// source frame for each.
+//
+// A frame of the game's is a sixtieth of a second here, so the samples a core
+// submits in one become a sixtieth of the stream's rate, however many they
+// are: a core rounds that number (the Game Boy's 532 of 32000 / 60), and a
+// stream fed at the rate the core names runs dry by it, a few hundred samples
+// in a quarter of a minute. A number further off than SND_OFF is no
+// sixtieth's (a 50 Hz game's) and goes at its rate.
+//
+// The stream starts SND_LEAD samples of silence ahead, which a console that
+// comes round unevenly eats before it runs dry. The first time it is empty
+// again it is given them once more: a browser's page takes its whole depth
+// the moment a sound begins.
+
+#define SND_OFF 32                      // a part in so many
+#define SND_LEAD (SND_RATE / 20)
 
 static int16_t g_snd[SND_RING];
 static uint32_t g_snd_head, g_snd_tail; // written by the emulator, read by update()
 static uint32_t g_snd_phase;            // the resampler's position, 16.16 of a source frame
 static uint32_t g_snd_rate;
+static int16_t g_in[2048];              // the frame's samples so far, the emulator's alone
+static uint32_t g_in_n;
 
 static bool audio_init(int device, int rate) {
     (void)device;
@@ -221,21 +241,48 @@ static bool audio_deinit(void) {
     return true;
 }
 
+static void sound_put(int16_t s) {
+    if (g_snd_head - g_snd_tail < SND_RING) {
+        g_snd[g_snd_head++ % SND_RING] = s;
+    }
+}
+
+// What the core submitted since the last call, to the stream: a frame's end,
+// or a full buffer.
+static void sound_frame(void) {
+    static uint32_t part;               // of an output sample, in sixtieths
+    uint32_t in = g_in_n, whole = g_snd_rate / 60u;
+    if (in == 0) {
+        return;
+    }
+    step_lock();
+    if (in + whole / SND_OFF >= whole && in <= whole + whole / SND_OFF) {
+        uint32_t n = (part + SND_RATE) / 60u;
+        part = (part + SND_RATE) % 60u;
+        for (uint32_t i = 0; i < n; i++) {
+            sound_put(g_in[i * in / n]);
+        }
+    } else {
+        uint32_t step = (uint32_t)(((uint64_t)g_snd_rate << 16) / SND_RATE);
+        for (; (g_snd_phase >> 16) < in; g_snd_phase += step) {
+            sound_put(g_in[g_snd_phase >> 16]);
+        }
+        g_snd_phase -= in << 16;
+    }
+    step_unlock();
+    g_in_n = 0;
+}
+
 static bool audio_submit(const rg_audio_frame_t *frames, size_t count) {
     if (g_snd_rate == 0) {
         return true;
     }
-    uint32_t step = (uint32_t)(((uint64_t)g_snd_rate << 16) / SND_RATE);
-    step_lock();
-    while ((g_snd_phase >> 16) < count) {
-        const rg_audio_frame_t *f = &frames[g_snd_phase >> 16];
-        if (g_snd_head - g_snd_tail < SND_RING) {
-            g_snd[g_snd_head++ % SND_RING] = (int16_t)(((int32_t)f->left + f->right) / 2);
+    for (size_t i = 0; i < count; i++) {
+        if (g_in_n == sizeof g_in / sizeof g_in[0]) {
+            sound_frame();
         }
-        g_snd_phase += step;
+        g_in[g_in_n++] = (int16_t)(((int32_t)frames[i].left + frames[i].right) / 2);
     }
-    g_snd_phase -= (uint32_t)count << 16;
-    step_unlock();
     return true;
 }
 
@@ -270,9 +317,20 @@ const rg_audio_driver_t rg_audio_driver_sdl2 = {
 };
 
 static void drain_sound(void) {
-    static int16_t out[SND_RING];
+    static int16_t out[SND_LEAD + SND_RING];
+    static int32_t whole;               // the stream's room when it is empty
+    static int leads = 2;
     step_lock();
     uint32_t n = 0;
+    if (leads > 0 && g_snd_tail != g_snd_head) {
+        int32_t room = moy_snd(out, 0);
+        whole = whole == 0 ? room : whole;
+        if (room == whole) {
+            leads--;
+            n = SND_LEAD;
+            memset(out, 0, SND_LEAD * sizeof out[0]);
+        }
+    }
     while (g_snd_tail != g_snd_head) {
         out[n++] = g_snd[g_snd_tail++ % SND_RING];
     }

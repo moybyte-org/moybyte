@@ -30,9 +30,8 @@ License, version 2:
       von Gluck IV and others, GPL version 2;
     cJSON, by Dave Gamble and its contributors, and miniz, by Rich Geldreich,
       RAD Game Tools and Valve Software, both MIT; LodePNG, by Lode
-      Vandevenne, zlib licence; the DejaVu and Bitstream Vera fonts, drawn as
-      bitmaps, under their own licence; font8x8, by Daniel Hepper, in the
-      public domain.
+      Vandevenne, zlib licence. Its fonts are taken out: the text is in the
+      console's own, MicroPython's, by Damien P. George, MIT.
   The Master System module's Z80 is MAME's, by Juergen Buchmueller,
   BSD-3-Clause:
     https://github.com/mamedev/mame, src/devices/cpu/z80/z80.cpp
@@ -53,8 +52,8 @@ General Public License, version 3. It has no Retro-Go code in it.
     commit 3f112aec2417bc0bf9656f265b29e62516b42fac
   and in it:
     an open BIOS, by Normmatt and the VBA and VBA-M teams, GPL version 2 or
-      any later version, its source in that repository's bios/source; no
-      console's own BIOS is here;
+      any later version, built by gba_bios.py from that repository's
+      bios/source, less its logo; no console's own BIOS is here;
     libretro-common, by the RetroArch team, MIT.
 
 THE SUPER NINTENDO MODULE (snes.*) is a work based on Supafaust, under the GNU
@@ -129,9 +128,10 @@ Rich Felker and others, MIT. A module also has in it what its compiler puts
 in every program: for a board, pieces of GCC's libgcc and, where the core is
 C++, of libstdc++'s headers, under the GPL with the GCC Runtime Library
 Exception, and string functions of its C library, newlib, whose notices are in
-LICENSES.txt; in wasm, of wasi-libc, which is musl's, MIT, and dlmalloc, by
-Doug Lea, in the public domain, and of LLVM's runtime and C++ headers, under
-the Apache licence with the LLVM exception.
+LICENSES.txt; in wasm, of wasi-libc, which is musl's, MIT, cloudlibc's,
+BSD-2-Clause, their notices in LICENSES.txt too, and dlmalloc, by Doug Lea, in
+the public domain, and of LLVM's runtime and C++ headers, under the Apache
+licence with the LLVM exception.
 
 THE COMPLETE SOURCE, with the scripts that build it, is the folder
 experiments/retro_go of
