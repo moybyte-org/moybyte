@@ -464,6 +464,13 @@ int moy_web_signout(void);
 // contains or one containing it, or the table is full); the page's are its
 // POST /open's, kept MOY_WEB_OPEN_MS from its last. moy_web_opens copies the
 // page's into `out`, each NUL-terminated and an empty one last: its length.
+// An image with no screen (a Zero) has no console beside its page: no side
+// to hold a path, so no /open (404, which the page asks once) and no table.
+#if defined(MOY_ON_BOARD) && !__has_include("moy_scr.h")
+#define MOY_WEB_SIDES 0
+#else
+#define MOY_WEB_SIDES 1
+#endif
 #define MOY_WEB_OPENS 8
 #define MOY_WEB_OPEN_MAX 128
 #define MOY_WEB_OPEN_MS 15000u

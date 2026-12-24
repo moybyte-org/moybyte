@@ -345,9 +345,11 @@ typedef struct {
     uint32_t taken_at;              // (mu) when the VM took it
     char *ans;                      // (mu) the VM's answer to it, for the pass to send
     size_t ans_n;
+    #if MOY_WEB_SIDES
     // THE TWO WRITERS (below), under `mu`: the board's open paths and the page's
     char opens[2][MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
     uint32_t page_at;               // the page's last POST /open
+    #endif
     uint32_t asked_at;              // the last request's start | 1, 0 before the bind's first
 } web_t;
 
@@ -1424,6 +1426,7 @@ static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
 
 // -- THE TWO WRITERS (the header) -----------------------------------------------------
 
+#if MOY_WEB_SIDES
 enum { OPEN_BOARD, OPEN_PAGE };
 
 static const char *root_name(int root) {
@@ -1587,6 +1590,19 @@ static void open_route(out_t *o, int post, const char *b, size_t bn) {
     body(o, "]}", 2);
     chunked_end(o);
 }
+#else
+int moy_web_open(const char *path, int on) {
+    (void)path, (void)on;
+    return 0;
+}
+
+size_t moy_web_opens(char *out, size_t cap) {
+    if (cap != 0) {
+        out[0] = '\0';
+    }
+    return 0;
+}
+#endif
 
 // -- the routes ------------------------------------------------------------------------
 
@@ -1895,7 +1911,9 @@ static void sync_run(void *arg) {
         .shelf_cap = sizeof(shelf),
         .apps = W->has_apps ? W->apps : NULL,
         .spend = 1,                 // the request's own buffer, opened in place
+        #if MOY_WEB_SIDES
         .held = board_held,
+        #endif
     };
     moy_sync_result_t r;
     store_gate();
@@ -2168,7 +2186,8 @@ static int gated(int post, int get, const char *p, size_t pn) {
                             || path_is(p, pn, "/trash.json"))
                            && W->has_files)
                        || (path_is(p, pn, "/apps.json") && W->has_apps)))
-           || ((post || get) && (path_is(p, pn, "/gpio") || path_is(p, pn, "/open")));
+           || ((post || get) && (path_is(p, pn, "/gpio")
+                                 || (MOY_WEB_SIDES && path_is(p, pn, "/open"))));
 }
 
 // A sealed route's request opened (`o->bn` its body's length, `o->seal` its
@@ -2255,10 +2274,12 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     if (post && path_is(t, pn, "/sync")) {
         return sync_post(o, b, bn) ? ROUTE_DONE : ROUTE_PARKED;
     }
+    #if MOY_WEB_SIDES
     if (path_is(t, pn, "/open") && (post || get)) {
         open_route(o, post, b, bn);
         return ROUTE_DONE;
     }
+    #endif
     const uint8_t *gpins;
     if (path_is(t, pn, "/gpio") && (post || get) && moy_gpio_pins != NULL
         && moy_gpio_pins(&gpins) > 0) {
