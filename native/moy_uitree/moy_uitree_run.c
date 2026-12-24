@@ -171,12 +171,14 @@ int uit_run_page(uit_t *e, const void *target, const uint8_t *sheet, int w, int 
     moy_ui_run_own(btnp, what);
     run_frame_t a = {e, UIT_F_BARE | UIT_F_TRACE, match ? UIT_IN_KEYS : -1};
     int was = moy_ui_input();
+    int cart = moy_ui_cart_text(MOY_UI_CART_ON);    // the cart's fonts and skin: a board ticks it with no VM in it
     if (match)
         moy_ui_set_input(MOY_UI_INPUT_KEYS);
     if (sheet)
         moy_ui_skin_set(sheet, w, h, p->cells, p->key);
     int r = moy_ui_run_with(&p->c, frame_on_run, &a);
     moy_ui_skin_set(NULL, 0, 0, NULL, 0);
+    moy_ui_cart_text(cart);
     if (match)
         moy_ui_set_input(was);
     return r < 0 ? r : r | left | (moy_ui_run_owes() ? UIT_RUN_OWES : 0);

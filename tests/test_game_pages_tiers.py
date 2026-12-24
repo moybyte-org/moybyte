@@ -64,6 +64,28 @@ def test_the_lua_bag_draws_what_the_python_bag_draws_step_by_step(tmp_path):
     assert len(seen) >= 9, "the premise: the presses moved the page"
 
 
+def test_a_lua_page_wears_the_cart_s_skin_with_no_vm_in_the_tick(tmp_path, monkeypatch):
+    """A board ticks a Lua game with no VM in it, so nothing has said that a
+    cart's code runs (`ui_draw.cart_text`): the page is the cart's all the same."""
+    import moy_play
+    import ui_draw
+    frame, seen = moy_play.frame, []
+
+    def bare(*a, **kw):
+        was = ui_draw.cart_text(False)
+        try:
+            return frame(*a, **kw)
+        finally:
+            seen.append(ui_draw.cart_text(was))
+
+    monkeypatch.setattr(moy_play, "frame", bare)
+    b, db = _open(tmp_path / "lua", FIXTURES / "inventory_lua.moy", "Tiny Bag Lua")
+    for k in ("a", "a", "right"):
+        pages._press(db, k)
+    assert seen and not any(seen), "the premise: each tick ran outside the boundary"
+    assert _pixels(b) == pages.GOLDEN["bag_lifted"]
+
+
 def test_a_finger_drags_an_item_in_lua(tmp_path):
     ws, drv = _open(tmp_path, FIXTURES / "inventory_lua.moy", "Tiny Bag Lua")
     pages._press(drv, "a")
