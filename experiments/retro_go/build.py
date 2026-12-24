@@ -30,6 +30,9 @@ RG = os.path.join(SRC, "components", "retro-go")
 CORE = os.path.join(SRC, "retro-core")
 PORT = os.path.join(HERE, "port")
 sys.path.insert(0, ROOT)
+# A file a module names (__FILE__) is named from here, so that a build gives
+# the same bytes in any folder.
+NAMES = ["-fmacro-prefix-map=%s/=" % ROOT, "-fmacro-prefix-map=%s/=" % HERE]
 
 # What each core compiles beside Retro-Go's system: its emulator's C and its
 # front end, and its include folders.
@@ -287,7 +290,8 @@ def build_gba(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *gba_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in gba_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
@@ -370,7 +374,8 @@ def build_ps1(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *ps1_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
@@ -421,7 +426,8 @@ def build_gen(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *gen_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in gen_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
@@ -453,7 +459,8 @@ def build_snes(chip, out):
     if os.path.exists(out):
         os.remove(out)          # a build that fails leaves no older module
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *snes_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *snes_sources(chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in snes_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
@@ -461,7 +468,8 @@ def build_snes(chip, out):
 
 def build_native(core, chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           *sources(core, chip), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           *sources(core, chip), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     cmd += ["--cflag=" + f for f in flags(core)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     return subprocess.call(cmd, cwd=ROOT)
@@ -479,7 +487,7 @@ def clang(out, more, module=None):
     cmd = [os.path.join(sdk, "bin", "clang"), "--target=wasm32-wasip1",
            "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"), "-O2",
            "-mexec-model=reactor", "-Wl,--initial-memory=" + mem, "-Wl,--max-memory=" + mem,
-           "-I", os.path.join(ROOT, "sdk", "include"), "-o", out, *more]
+           "-I", os.path.join(ROOT, "sdk", "include"), "-o", out, *NAMES, *more]
     return subprocess.call(cmd)
 
 
@@ -493,7 +501,8 @@ def strip(out):
 
 def build_library_native(chip, out):
     cmd = [sys.executable, os.path.join(ROOT, "tools", "elf_cart.py"), "module",
-           os.path.join(PORT, "library.c"), "--chip", chip, "--cart", "--unsigned", "-o", out]
+           os.path.join(PORT, "library.c"), "--chip", chip, "--cart", "--unsigned", "-o", out,
+           *("--cflag=" + f for f in NAMES)]
     return subprocess.call(cmd, cwd=ROOT)
 
 
@@ -584,6 +593,9 @@ def main():
     ap.add_argument("--bench", metavar="FRAMES", type=int,
                     help="the Super Nintendo module plays a script this far, then logs what a frame takes")
     args = ap.parse_args()
+    # Retro-Go and PCSX name the day they were compiled on (__DATE__): this
+    # one, so that a build gives the same bytes on any.
+    os.environ["SOURCE_DATE_EPOCH"] = "315532800"
     PLAIN.extend(args.plain)
     if args.ahead:
         AHEAD.append("-DGEN_AHEAD")

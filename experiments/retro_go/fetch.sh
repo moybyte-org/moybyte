@@ -6,7 +6,7 @@
 # .nestopia/ and roms/ (all ignored). No copy is edited: a fix to Retro-Go is
 # moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to
 # clownmdemu clownmdemu.patch, one to Musashi musashi.patch, one to Supafaust
-# faust.patch.
+# faust.patch. With --sources, no ROM: what a module is built of alone.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
@@ -28,6 +28,7 @@ made() {
     sha256sum < "$2" > "$1/.git/patched"
 }
 PIN=4ced120669750ca7228fd0414211430c1d923166
+patched .src moybyte.patch
 if [ ! -d .src ]; then
     git init -q .src
     git -C .src fetch -q --depth 1 https://github.com/ducalex/retro-go.git "$PIN"
@@ -43,7 +44,12 @@ if [ ! -d .src ]; then
     curl -fsSL -o ".src/$fonts/LICENSE" \
         https://raw.githubusercontent.com/dejavu-fonts/dejavu-fonts/version_2_37/LICENSE
     sed -i 's/\.name = "VeraBold /.name = "Sans Bold /' ".src/$fonts/VeraBold11.c" ".src/$fonts/VeraBold14.c"
+    # nofrendo is under the GNU Library GPL, version 2, whose section 3 lets a
+    # copy be taken under the GPL's version 2 once its notices say that one.
+    grep -rlZ "Library General" .src/retro-core/components/nofrendo | xargs -0 \
+        sed -i 's/GNU Library General/GNU General/; s/^\*\* Library General Public/** General Public/'
     changed .src "moybyte.patch and fetch.sh"
+    made .src moybyte.patch
 fi
 # The NES module's table of games, made from Nestopia UE's database
 # (GPL-2.0-or-later) in the place of Mesen's, a GPL-3.0 program's, which the
@@ -76,17 +82,20 @@ fi
 # midworld/gpsp: libretro's gpSP with the RV32 JIT (GPL-2.0-or-later, its
 # RV32 headers GPL-3.0-or-later), the GBA module's core (port/gba.c).
 GPSP_PIN=3f112aec2417bc0bf9656f265b29e62516b42fac
+patched .gpsp gpsp.patch
 if [ ! -d .gpsp ]; then
     git init -q .gpsp
     git -C .gpsp fetch -q --depth 1 https://github.com/midworld/gpsp.git "$GPSP_PIN"
     git -C .gpsp checkout -q FETCH_HEAD
     git -C .gpsp apply ../gpsp.patch
     changed .gpsp gpsp.patch
+    made .gpsp gpsp.patch
 fi
 # midworld/pcsx-esp32: PCSX ReARMed for the P4 (GPL-3.0; its core
 # GPL-2.0-or-later) with its RV32 recompiler, the PlayStation module's core
 # (port/ps1.c), and the two of its submodules the core builds with.
 PCSX_PIN=dd84609b375ce9064125cc8558df673862d76758
+patched .pcsx pcsx.patch
 if [ ! -d .pcsx ]; then
     git init -q .pcsx
     git -C .pcsx fetch -q --depth 1 https://github.com/midworld/pcsx-esp32.git "$PCSX_PIN"
@@ -95,6 +104,7 @@ if [ ! -d .pcsx ]; then
         components/pcsx/core/deps/libretro-common components/pcsx/core/deps/libchdr
     git -C .pcsx apply ../pcsx.patch
     changed .pcsx pcsx.patch
+    made .pcsx pcsx.patch
 fi
 # clownmdemu, Clownacy's Mega Drive emulator (AGPL-3.0-or-later), the Mega
 # Drive module's core (port/gen.c), with its submodules: clown68000 and
@@ -143,6 +153,7 @@ if [ ! -d .faust ]; then
     changed .faust faust.patch
     made .faust faust.patch
 fi
+[ "${1:-}" != "--sources" ] || exit 0
 mkdir -p roms
 [ -f roms/cgb-acid2.gbc ] || curl -sSL -o roms/cgb-acid2.gbc \
     https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc

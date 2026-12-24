@@ -13,12 +13,14 @@ which names where the project says it), and a file of no known project fails.
 Each module is a program of its own and is judged alone (judge): it fails on
 a licence that does not go with the module's (MODULES), on a file for
 non-commercial use in a module that has a GPL one, on terms that give nothing
-away (REFUSED), and on a project or a commit of fetch.sh's that SOURCE.txt
-does not name. It reads, and decides nothing a person should: a new project
+away (REFUSED), on a newlib function whose notice LICENSES.txt lacks, and on a
+project or a commit of fetch.sh's that SOURCE.txt does not name. It reads, and decides nothing a person should: a new project
 here is a row somebody read the terms for.
 """
 
 import argparse
+import glob
+import hashlib
 import os
 import re
 import subprocess
@@ -28,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import build  # noqa: E402
+from tools import elf_cart  # noqa: E402
 
 RG, CORE, PCSX = ".src/components/retro-go/", ".src/retro-core/components/", ".pcsx/components/pcsx/"
 
@@ -100,7 +103,7 @@ SAYS = (
     (("AGPL-3.0-or-later", r"Affero General Public License as published by the Free Software Foundation,? "
                            r"either version 3 of the License,? or \(?at your option|AGPL-3\.0-or-later"),
      ("GPL-3.0-or-later", r"version 3 of the License,? or \(?at your option|GPL-3\.0-or-later"),
-     ("LGPL-2.0-only", r"version 2 of the GNU Library General Public License as published"),
+     ("GPL-2.0-only", r"version 2 of the GNU General Public License as published"),
      ("GPL-2.0-or-later", r"version 2 of the License,? or \(?at your option|GPL-2\.0-or-later"
                           r"|GNU GPL ?v?,? ?(version )?2 or later|version 2,? or \(at your option\) any later"),
      ("LGPL-2.1-or-later", r"LGPL-2\.1-or-later"),
@@ -116,7 +119,7 @@ NON_COMMERCIAL = r"(?<!commercial or )non-?commercial|freeware|not be sold|perso
 REFUSED = (r"ask (the )?author|written permission of the author"
            r"|all rights reserved(?!.{0,400}(granted|permitted))")
 
-FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.0-only", "LGPL-2.1-or-later", "MIT", "BSD-3-Clause",
+FREE = {"GPL-2.0-or-later", "GPL-any", "LGPL-2.1-or-later", "MIT", "BSD-3-Clause",
         "Zlib", "Unlicense", "public domain", "Bitstream-Vera", "SunPro", "0BSD"}
 # Each module's own licence and what goes into it. The Affero GPL's version 3
 # takes in what the GPL's version 3 does, and the other way (section 13 of
@@ -210,6 +213,30 @@ def judge(own, takes, said):
     return wrong
 
 
+# The newlib functions newlib.txt speaks for: elf_cart.py lets a board's module
+# take any of its PURE, and each has a notice of its own.
+NEWLIB = set(("memchr memcmp memcpy memmove memset strcat strchr strcmp strcpy strlen strncmp "
+              "strncpy strnlen strrchr strstr strtok_r").split())
+
+
+def unspoken():
+    """{module: the newlib functions in it that newlib.txt does not speak
+    for}, of the boards' modules built here (elf_cart.py keeps each one's
+    symbols)."""
+    wrong = {}
+    for path in sorted(glob.glob(os.path.join(build.CART, "*.esp32*.elf"))):
+        with open(path, "rb") as f:
+            linked = os.path.join(elf_cart.SYMBOLS, hashlib.sha256(f.read()).hexdigest() + ".elf")
+        if not os.path.isfile(linked):
+            wrong[os.path.basename(path)] = "its symbols are not kept: build it again"
+            continue
+        out = subprocess.run(["nm", "--defined-only", linked], capture_output=True, text=True).stdout
+        more = {ln.split()[-1] for ln in out.splitlines()} & set(elf_cart.PURE) - NEWLIB
+        if more:
+            wrong[os.path.basename(path)] = "newlib.txt does not speak for %s" % ", ".join(sorted(more))
+    return wrong
+
+
 def notices():
     """LICENSES.txt: the texts the modules' licences ask a copy to carry."""
     def text(*path):
@@ -241,7 +268,8 @@ def notices():
         ("The DejaVu and Bitstream Vera fonts", text(RG + "fonts", "LICENSE")),
         ("Moybyte's own part, and its SDK (MIT)", text("..", "..", "LICENSES", "MIT.md")),
         ("The SDK's mathematics: fdlibm", comment("../../sdk/libc/m/libm/ef_sqrt.c", "Sun")),
-        ("The SDK's mathematics: musl (MIT)",
+        ("newlib, in a board's module", text("newlib.txt")),
+        ("musl (MIT): the SDK's mathematics, and wasi-libc in a wasm module",
          text("..", "..", "sdk", "libc", "m", "libm_dbl", "README").split("-" * 70)[1].strip("\n")),
     )
     rule = "=" * 72
@@ -286,6 +314,7 @@ def main():
             print("  %-16s %-34s %3d  %s" % (project, said, len(paths), where))
             for p in paths if args.list else ():
                 print("      " + p)
+    problems.update(unspoken())
     for what, why in sorted(problems.items()):
         print("PROBLEM %s: %s" % (what, why))
     sys.exit(1 if problems else 0)

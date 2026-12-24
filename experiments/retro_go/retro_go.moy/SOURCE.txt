@@ -19,8 +19,9 @@ License, version 2:
   and in it:
     gnuboy (Game Boy, Game Boy Color), by Laguna, Gilgamesh and others, GPL
       version 2;
-    nofrendo (NES), by Matthew Conte and others, GNU Library General Public
-      License, version 2, which lets it be taken under the GPL;
+    nofrendo (NES), by Matthew Conte and others, given under the GNU Library
+      General Public License, version 2, and taken here under the GPL's
+      version 2, as its section 3 lets a copy be: its notices say so;
     SMS Plus (Master System, Game Gear), by Charles MacDonald and Eke-Eke,
       GPL version 2 or any later version; its sound chip by Maxim, from his
       in_vgm (https://github.com/maxim-zhao/in_vgm), the Unlicense, with
@@ -124,12 +125,13 @@ them and stay under its licence:
   each patch to a program above, under the licence of the file it changes.
 The SDK each module is linked with (sdk/, and moy-spec's libmoy) is MIT, but
 for its mathematics, which are fdlibm's, by Sun Microsystems, and musl's, by
-Rich Felker and others, MIT. A module also has in it what its compiler puts in every program: for a
-board, pieces of GCC's libgcc and, where the core is C++, of libstdc++'s
-headers, under the GPL with the GCC Runtime Library Exception, and of its C
-library, newlib or picolibc, under their BSD-style licences; in wasm, of
-wasi-libc and LLVM's runtime and C++ headers, under the MIT and Apache
-licences, the latter with the LLVM exception.
+Rich Felker and others, MIT. A module also has in it what its compiler puts
+in every program: for a board, pieces of GCC's libgcc and, where the core is
+C++, of libstdc++'s headers, under the GPL with the GCC Runtime Library
+Exception, and string functions of its C library, newlib, whose notices are in
+LICENSES.txt; in wasm, of wasi-libc, which is musl's, MIT, and dlmalloc, by
+Doug Lea, in the public domain, and of LLVM's runtime and C++ headers, under
+the Apache licence with the LLVM exception.
 
 THE COMPLETE SOURCE, with the scripts that build it, is the folder
 experiments/retro_go of
@@ -137,8 +139,8 @@ experiments/retro_go of
     https://github.com/moybyte-org/moybyte
 
 Its fetch.sh takes each program above at the commit named here, applies
-moybyte.patch, gpsp.patch, pcsx.patch, clownmdemu.patch, musashi.patch and faust.patch and takes
-out what is not to be given away; port/ is the port, and build.py builds
+moybyte.patch, gpsp.patch, pcsx.patch, clownmdemu.patch, musashi.patch and
+faust.patch and takes out what is not to be given away; port/ is the port, and build.py builds
 every module, with that repository's sdk/ and tools/:
 
     sh experiments/retro_go/fetch.sh

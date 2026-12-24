@@ -58,3 +58,48 @@ def test_a_file_that_says_non_commercial_is_heard(tmp_path, monkeypatch):
     (tmp_path / "core" / "a.c").write_text("/* Free for non-commercial use. */\nint a;\n")
     (_project, said, _where), wrong = licences.licence("core/a.c")
     assert said == ["non-commercial"] and wrong is None
+
+
+def test_nofrendo_is_taken_under_the_gpl():
+    """fetch.sh writes the GPL into nofrendo's notices, as the Library GPL's
+    section 3 asks of a copy taken so; one that still says the Library GPL
+    does not go into the module."""
+    own, takes = licences.MODULES["nes"]
+    assert "LGPL-2.0-only" not in takes
+    with open(os.path.join(RETRO, "fetch.sh")) as f:
+        assert "s/GNU Library General/GNU General/" in f.read()
+    said = " version 2 of the GNU %sGeneral Public License as published by the Free Software Foundation"
+    names = [next(n for n, pat in licences.SAYS[0] if licences.re.search(pat, said % lib))
+             for lib in ("", "Library ")]
+    assert names == ["GPL-2.0-only", "a GPL"]
+    assert not licences.judge(own, takes, {"a.c": names[:1]}) and licences.judge(own, takes, {"a.c": names[1:]})
+
+
+def test_newlibs_notices_speak_for_what_a_module_takes_of_it(tmp_path, monkeypatch):
+    with open(os.path.join(RETRO, "newlib.txt")) as f:
+        head = f.read().split("\n\n")[0].replace("\n", " ")
+    for name in licences.NEWLIB:
+        assert licences.re.search(r"\b%s\b" % name, head), name
+    assert licences.NEWLIB <= set(licences.elf_cart.PURE)
+    # A module that takes another is named, and so is one whose symbols are gone.
+    monkeypatch.setattr(licences.build, "CART", str(tmp_path))
+    monkeypatch.setattr(licences.elf_cart, "SYMBOLS", str(tmp_path / "symbols"))
+    (tmp_path / "a.esp32p4.elf").write_bytes(b"a")
+    assert "not kept" in licences.unspoken()["a.esp32p4.elf"]
+    (tmp_path / "symbols").mkdir()
+    (tmp_path / "symbols" / (licences.hashlib.sha256(b"a").hexdigest() + ".elf")).write_bytes(b"")
+    for out, bad in (("0 T memcpy\n0 T update\n", False), ("0 T memcpy\n0 T qsort\n", True)):
+        monkeypatch.setattr(licences.subprocess, "run",
+                            lambda *a, _out=out, **k: type("P", (), {"stdout": _out})())
+        assert bool(licences.unspoken()) == bad
+
+
+def test_a_module_names_no_day_and_no_folder_of_its_build():
+    """What a copy is held to its source by: the same bytes on any day and
+    from any folder."""
+    assert len(licences.build.NAMES) == 2
+    with open(os.path.join(RETRO, "build.py")) as f:
+        text = f.read()
+    assert 'os.environ["SOURCE_DATE_EPOCH"] = "315532800"' in text
+    assert text.count('"--cart", "--unsigned", "-o", out,') == text.count('*("--cflag=" + f for f in NAMES)]') == 6
+    assert '"-o", out, *NAMES, *more]' in text
