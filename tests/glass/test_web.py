@@ -2502,11 +2502,18 @@ def test_a_delete_in_the_page_s_files_is_in_the_board_s_trash(zero, mirror, ssh,
     """Files on the page deletes a file: the board has it in its own Trash,
     byte for byte. A page loaded after that restores it by name alone; the
     board's shell takes it out of the Trash and the next page has it back;
-    emptied on the page, the board's Trash is empty."""
+    emptied on the page, the board's Trash is empty, its folders gone: the
+    files the store held before, and no folder more."""
     body = _text_file(5000, "trash")
     here, there = FILES + "/Downloads/zbench.txt", FILES + "/.Trash/downloads/zbench.txt"
-    held = [ln for ln in ssh.run("find %s/.Trash" % FILES)[1].decode().splitlines()
-            if ln.startswith(FILES) and "." in ln.rsplit("/", 1)[1].lstrip(".")]
+
+    def files():
+        return {ln for ln in ssh.run("find %s" % FILES)[1].decode().splitlines()
+                if ln.startswith(FILES) and not ln.endswith("/.sh_history")}
+
+    before = files()
+    held = [ln for ln in before if ln.startswith(FILES + "/.Trash/")
+            and "." in ln.rsplit("/", 1)[1].lstrip(".")]
     assert ssh.run("mkdir -p %s/Downloads; cat > %s" % (FILES, here), stdin=body)[0] == 0
     assert _cat(ssh, here) == body
 
@@ -2516,21 +2523,29 @@ def test_a_delete_in_the_page_s_files_is_in_the_board_s_trash(zero, mirror, ssh,
         zero.browser().run(FILES_SENT)
         zero.browser().leave()
 
-    page("delete", "downloads", "Delete")
-    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted on the page"
-    page("restore", "trash", "v_restore")
-    assert _cat(ssh, there) is None and _cat(ssh, here) == body, "restored on the page"
-    page("again", "downloads", "Delete")
-    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted again"
-    rc, out, err = ssh.run("mv %s %s" % (there, here))
-    assert rc == 0, out + err
-    page("last", "downloads", "Delete")
-    assert _cat(ssh, here) is None and _cat(ssh, there) == body, "the board's own restore, deleted"
-    if held:
-        print("%s: its Trash held %d before: not emptied" % (zero.name, len(held)))
-        return
-    page("empty", "trash", "empty")
-    assert _cat(ssh, here) is None and _cat(ssh, there) is None, "emptied on the page"
+    try:
+        page("delete", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted on the page"
+        page("restore", "trash", "v_restore")
+        assert _cat(ssh, there) is None and _cat(ssh, here) == body, "restored on the page"
+        page("again", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted again"
+        rc, out, err = ssh.run("mv %s %s" % (there, here))
+        assert rc == 0, out + err
+        page("last", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "the board's own restore, deleted"
+        if held:
+            print("%s: its Trash held %d before: not emptied" % (zero.name, len(held)))
+        else:
+            page("empty", "trash", "empty")
+            assert _cat(ssh, here) is None and _cat(ssh, there) is None, "emptied on the page"
+            more = {f for f in files() - before if f not in (FILES, FILES + "/Downloads")}
+            assert not more, "an emptied Trash leaves %s" % sorted(more)
+    finally:
+        ssh.run("rm -f %s %s" % (here, there))
+        for d in (FILES + "/Downloads", FILES):     # made here, and empty again
+            if d not in before:
+                ssh.run("rmdir %s" % d)
 
 
 def _pmem(ssh, folder, tmp):
