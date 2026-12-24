@@ -486,6 +486,16 @@ def junior_of(cart_dir):
     return got if isinstance(got, dict) else {}
 
 
+def world_of(cart_dir):
+    """The manifest's `moybyte.world` (docs/moy_cart_api.md, "The event
+    world"), else None."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return None
+    return vendor(man).get("world")
+
+
 def set_editor(cart_dir, editor):
     """Write the manifest's `moybyte.editor` (None removes it). True iff
     the manifest was rewritten."""
@@ -1202,8 +1212,9 @@ def _copy_cart_files(src, dst, main):
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
 # points and whether it draws every frame; and, read from its manifest, the
-# Editor it opens in and Junior's hero and challenges (`editor_of`,
-# `junior_of`), so a copy of a Junior starter opens in Junior with its hints.
+# Editor it opens in, Junior's hero and challenges and the event world's
+# settings (`editor_of`, `junior_of`, `world_of`), so a copy of a Junior
+# starter opens in Junior with its hints.
 # A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
 # a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
@@ -1214,11 +1225,13 @@ def _kept(cart):
     kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
     path = cart.get("path")
     if path:
-        editor, junior = editor_of(path), junior_of(path)
+        editor, junior, world = editor_of(path), junior_of(path), world_of(path)
         if editor:
             kept["editor"] = editor
         if junior:
             kept["junior"] = junior
+        if world is not None:
+            kept["world"] = world
     return kept
 
 

@@ -103,7 +103,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_20_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_21_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -116,8 +116,9 @@ def test_the_api_is_frozen_at_level_20_with_the_image_verbs():
     the OS row moy_code_publish; level 16 a module's "wasm"; level 17 the OS
     row moy_present_size; level 18 a game's own rows on the pause card (the
     OS row moybyte.menuitem); level 19 a module's "match" and
-    the OS row moybyte.match_digest; level 20 a module's "heap"."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (20, True)
+    the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
+    the 2D event world, a preview."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (21, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 4
@@ -189,7 +190,7 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game", "reserved", "world"]
     from runtime import cart_modules
     assert api_level.manifest_table() == sorted(
         list(moy_store_base.VENDOR_FIELDS) + ["modules." + f for f in cart_modules.FIELDS])
@@ -199,22 +200,34 @@ def test_the_tables_are_the_ones_the_level_names():
 
 
 def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
-    """The world's extension and manifest field and PICO-8's menuitem are
-    kept for the level that binds them (docs/future/world2d_2026-12.md,
-    #414's marks, SPEC.md 9 and 10): none is supported, a field or a verb
-    now, a custom block may not take the verb,
-    and dropping or adding a reservation moves the fingerprint."""
+    """PICO-8's menuitem and a world cart's `send` are kept for the level that
+    binds them (docs/future/world2d_2026-12.md, #414's marks, SPEC.md 9):
+    neither is a verb now, a custom block may not take the verb, and dropping
+    or adding a reservation moves the fingerprint."""
     from runtime import blocks
-    from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS
+    from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS, WORLD_VERBS
     table = api_level.reserved_table()
-    assert table == {"manifest": ["world"], "extensions": ["moybyte.world"], "verbs": ["menuitem"]}
-    assert not set(table["manifest"]) & set(moy_store_base.VENDOR_FIELDS)
-    from runtime.player import SUPPORTED_EXTENSIONS
-    assert not set(table["extensions"]) & set(SUPPORTED_EXTENSIONS)
+    assert table == {"verbs": ["menuitem"], "world": ["send"]}
     assert not set(table["verbs"]) & set(CART_VERBS)
+    assert not set(table["world"]) & set(WORLD_VERBS)
     assert all(blocks.is_reserved_name(n) for n in RESERVED_VERBS)
     fewer = dict(table, verbs=[])
     assert api_level.fingerprint(_tables_with("reserved", fewer)) != api_level.fingerprint()
+
+
+def test_the_world_is_a_preview_table_of_its_own():
+    """A world cart's names are in no table a plain cart sees, and one more
+    moves the fingerprint."""
+    from runtime.cart_verbs import CART_VERBS, WORLD_DROPS
+    from runtime.player import SUPPORTED_EXTENSIONS
+    w = api_level.world_table()
+    assert w["mark"] == "preview" and w["extension"] in SUPPORTED_EXTENSIONS
+    assert "world" in moy_store_base.VENDOR_FIELDS
+    assert not (set(w["verbs"]) - {"world"}) & set(CART_VERBS) and set(WORLD_DROPS) < set(CART_VERBS)
+    assert {"x", "vx", "live"} < set(w["fields"]) and {"body", "leave"} < set(w["props"])
+    assert w["events"] == ["leave", "press", "start", "timer", "touch"]
+    assert api_level.fingerprint(_tables_with("world", dict(w, table=w["table"] + ["send"]))) \
+        != api_level.fingerprint()
 
 
 # -- the gate ----------------------------------------------------------------------

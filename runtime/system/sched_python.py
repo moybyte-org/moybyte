@@ -239,6 +239,9 @@ class PythonProcs:
         was_pid = _L.current() if _L is not None else SHELL
         if _L is not None:
             _L.current(pid)
+        enter = _moybyte._ENTER.get(pid)
+        if enter is not None:
+            enter()
         g = s.guard
         t0 = _ticks_us()
         r = None

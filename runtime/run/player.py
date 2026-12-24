@@ -60,6 +60,7 @@ from players import (BYE_STOPPED as _BYE_STOPPED, mask_of as _netplay_mask,
                      world_text as _world_text)
 from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
+from cart_verbs import WORLD_DROPS
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
@@ -121,6 +122,7 @@ _C_WORLD = ("lua", "wasm")
 # construction, which is the honest trade its author is making. Before this
 # list existed the gate refused every namespaced name, so a cart that truthfully
 # declared what it used was rejected by the one console that implements it.
+WORLD_EXT = "moybyte.world"
 SUPPORTED_EXTENSIONS = (
     "layers",             # CORE now (SPEC.md 6): make_layer/draw_layer/background
     "viewport",           # CORE now (SPEC.md 6): view(w, h)
@@ -131,6 +133,7 @@ SUPPORTED_EXTENSIONS = (
     "moybyte.app",        # #224: a compiled app's role imports (native/moy_app/moy_app_wasm.h)
     "moybyte.uitree",     # the UI tree API, Lua (runtime/run/uitree.lua)
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
+    WORLD_EXT,            # the 2D event world (runtime/run/world2d.py)
 )
 APP_EXT = "moybyte.app"
 # A run's own rows on the pause card (`moybyte.menuitem`): how many, and the
@@ -389,6 +392,7 @@ class Player(PlayerDiag):
         self.ui = None               # a Python app's frame of ui verbs: [context, input, canvas]
         self.tree = None             # a Python app's UI tree engine (player_tree.CartTree)
         self.game_ui = None          # a Python game's pages (player_tree.GameTree)
+        self.world = None            # a Python game's 2D world (world2d.WorldRun)
         self._run_handle = 0          # the kernel Player's handle on this run, or 0
         self.app_ctx = None          # a user app's, script's or game's context: its run grant
         self._grant_perms = None     # a game's grant's permissions (_game_perms)
@@ -1282,7 +1286,8 @@ class Player(PlayerDiag):
             # the cart's globals entering a checkpoint frame. The names here
             # before the cart runs are the console's.
             api = set(ns)
-            self.netplay.world = lambda: _world_text(ns, api)
+            w = self.world
+            self.netplay.world = lambda: _world_text(ns, api, w)
         try:
             t4 = _ticks_ms()
             if code is None and not mpy:
@@ -1372,9 +1377,12 @@ class Player(PlayerDiag):
         self.ns = ns
         tree = self.tree
         self.update = ns.get("_update") if tree is None else tree.update
+        self.draw = ns.get("_draw") if tree is None else tree.draw
+        if self.world is not None:
+            self.draw = self.world.start(ns)
+            self.update = self.world.tick
         if self.game_ui is not None and self.update is not None:
             self.update = self.game_ui.tick_with(self.update)
-        self.draw = ns.get("_draw") if tree is None else tree.draw
         # Declared background (#63): the api's frame-start restore hook. Cached here so
         # tick() pays one attribute read; it early-outs when the cart declared nothing.
         self._restore_bg = ns.get("_moy_restore_bg")
@@ -1486,14 +1494,18 @@ class Player(PlayerDiag):
         return False
 
     def _close_tree(self):
-        """The run's UI tree engine (`player_tree.CartTree`, a game's `GameTree`) closed and let go."""
-        for tree in (self.tree, self.game_ui):
+        """The run's UI tree engine (`player_tree.CartTree`, a game's `GameTree`)
+        and its 2D world closed and let go."""
+        w = self.world
+        if w is not None:
+            _moybyte._ENTER.pop(w.pid, None)
+        for tree in (self.tree, self.game_ui, w):
             if tree is not None:
                 try:
                     tree.close()
                 except Exception:  # noqa: BLE001 -- teardown must never raise
                     pass
-        self.tree = self.game_ui = None
+        self.tree = self.game_ui = self.world = None
 
     def _begin_run(self, ws, project, t0):
         """Reset the previous run's world and stamp this run's per-run flags.
@@ -1558,6 +1570,11 @@ class Player(PlayerDiag):
                    if e not in SUPPORTED_EXTENSIONS]
         if missing:
             return "needs extension: " + ", ".join(missing)
+        if cart and WORLD_EXT in (cart.get("extensions") or ()):
+            import world2d
+            why = world2d.refusal(cart)
+            if why is not None:
+                return why
         # The launch check (runtime/shell/app_perms.py): what Settings turned
         # off, what the console lacks, a permission an update added unasked
         # are absent; a `required` one absent refuses the run by name.
@@ -1830,6 +1847,11 @@ class Player(PlayerDiag):
                 if _tree.wants_game(cart):
                     self.game_ui = _tree.GameTree(self)
                     self.game_ui.namespace(ns, cart)
+                if WORLD_EXT in (cart.get("extensions") or ()):
+                    import world2d
+                    self.world = w = world2d.WorldRun(self, cart)
+                    w.namespace(ns, WORLD_DROPS)
+                    _moybyte._ENTER[self.pid] = w.use
         if console is not None:
             ns.update(console.api())
         # A permission the manifest lists that Settings turned off reads None
@@ -2765,6 +2787,8 @@ class Player(PlayerDiag):
         if fn is None and ev is None:
             return True
         ws = self.ws
+        if self.world is not None:
+            self.world.use()
         _was = _cart_text(self._boundary)
         t0 = _ticks_us()
         try:

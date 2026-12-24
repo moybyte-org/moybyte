@@ -2773,3 +2773,48 @@ def test_a_running_page_costs_a_play_frame_nothing_more(game_result):
     assert sum(paged) / len(paged) <= per + SLACK / len(paged), (
         "a play frame under a running page: %d bytes a frame, %d with the score printed"
         % (sum(paged) / len(paged), per), [d for d in paged if d][:40])
+
+
+# -- a world cart, its actors spawned and removed in play (docs/moy_cart_api.md,
+#    "The event world") ----------------------------------------------------------
+
+WORLD_PLAY = r'''
+def world_play(loop):
+    ws = loop.ws
+    for _ in range(30):
+        loop.step()
+    info = {"title": _game_open(loop, "World Swarm"), "error": str(ws.cart_error)}
+    st = ws.ns["stage"]
+    at = lambda: [st.ticks, st.score, st.pops, ws.ns["world"].count("shot")]
+    _frames(loop, 500, False, 60)               # the launch's own last frames
+    before = at()
+    gc.collect()
+    gc.disable()
+    info["idle"] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
+    info["held"] = _pressing(loop, @WINDOW_MS@, @MIN_FRAMES@, ("up", "left"))
+    gc.enable()
+    info["at"] = [before, at()]
+    info["after"] = str(ws.cart_error)
+    print("RESULT " + json.dumps(info))
+'''
+
+
+def test_a_world_cart_s_frames_with_spawns_in_play_allocate_nothing(tmp_path):
+    """A shot spawned every tick and removed where it hits or leaves, loops
+    and queries, handlers of every event, the draw: an actor is a value and
+    the world's tables are made at launch, so a frame allocates nothing."""
+    def stage(dest):
+        d = dest / "carts" / "moybyte.world_swarm.moy"
+        shutil.copytree(ROOT / "tests" / "fixtures" / "world2d" / "swarm.moy", d)
+        man = json.loads((d / "manifest.json").read_text())
+        man["moybyte"]["system"] = True
+        (d / "manifest.json").write_text(json.dumps(man))
+    more = GAME_PAGES[:GAME_PAGES.index("def _gt_focus")] + WORLD_PLAY
+    info, text = _run(tmp_path, entry="world_play",
+                      more=more.replace("@WINDOW_MS@", str(WINDOW_MS)).replace("@MIN_FRAMES@", str(MIN_FRAMES)),
+                      stage=stage, why="This is the only check that a world cart's play allocates nothing.")
+    assert info["title"] == "World Swarm" and info["error"] == info["after"] == "None", text[-3000:]
+    (t0, s0, p0, _n0), (t1, s1, p1, _n1) = info["at"]
+    assert t1 - t0 > 100 and s1 > s0 and p1 > p0, info["at"]
+    _assert_quiet(info["idle"], "a world cart's play frame", text)
+    _assert_quiet(info["held"], "a world cart's play frame with buttons pressed", text)

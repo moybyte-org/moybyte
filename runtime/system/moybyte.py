@@ -732,6 +732,10 @@ def on_end(stage, fn):
     _END_AT.insert(i, s)
 
 WAKES = Wakes()
+# A process whose callbacks need something of its own in place first: its pid
+# -> what to call (a Python run's 2D world, runtime/run/world2d.py, whose
+# actors are values that name no world).
+_ENTER = {}
 
 # A compiled item's panel posts its presses. Bound here, with the boot's other
 # lasting objects: the bound method this makes lives as long as the console,

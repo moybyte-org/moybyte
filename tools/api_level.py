@@ -139,13 +139,30 @@ def game_table(header=None):
 
 def reserved_table():
     """The names the API keeps for what a later level binds, so nothing else
-    takes them: the manifest fields and extensions
-    (moy_store_base.RESERVED_FIELDS, RESERVED_EXTENSIONS) and the cart verbs
-    (cart_verbs.RESERVED_VERBS)."""
-    from runtime.moy_store_base import RESERVED_FIELDS, RESERVED_EXTENSIONS
-    from runtime.cart_verbs import RESERVED_VERBS
-    return {"manifest": sorted(RESERVED_FIELDS), "extensions": sorted(RESERVED_EXTENSIONS),
-            "verbs": sorted(RESERVED_VERBS)}
+    takes them: the cart verbs (cart_verbs.RESERVED_VERBS) and a world cart's
+    (WORLD_RESERVED)."""
+    from runtime.cart_verbs import RESERVED_VERBS, WORLD_RESERVED
+    return {"verbs": sorted(RESERVED_VERBS), "world": sorted(WORLD_RESERVED)}
+
+
+WORLD = os.path.join(ROOT, "native", "moy_world", "moy_world.c")
+
+
+def world_table(text=None):
+    """The 2D event world of a cart that requires the extension
+    `moybyte.world`: its names (cart_verbs.WORLD_VERBS, WORLD_TABLE,
+    WORLD_DROPS), the manifest field's keys (world2d.KEYS), and an actor's
+    fields, a kind's props and the events (native/moy_world/moy_world.c). A
+    preview: it may change between levels, where the other tables only grow."""
+    from runtime.cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
+    from runtime.world2d import EXT, KEYS
+    c = _read(WORLD) if text is None else text
+    lists = {"props": sorted(["groups"] + re.findall(r'TAKE\("(\w+)"', c))}
+    for name in ("FIELDS", "EVENTS"):
+        body = re.search(r"static const char \*const %s\[\w*\] = \{(.*?)\};" % name, c, re.S)
+        lists[name.lower()] = sorted(re.findall(r'"(\w+)"', body.group(1)))
+    return dict(lists, mark="preview", extension=EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
+                drops=sorted(WORLD_DROPS), settings=sorted(KEYS))
 
 
 # The public tables, by name, in the fingerprint's order. A new app-facing
@@ -157,6 +174,7 @@ TABLES = (
     ("uitree", uitree_table),
     ("game", game_table),
     ("reserved", reserved_table),
+    ("world", world_table),
 )
 
 

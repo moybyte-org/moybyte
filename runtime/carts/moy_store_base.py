@@ -271,17 +271,7 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
-                 "modules")
-# Names the "moybyte" object keeps for a designed field that no console reads
-# yet: `world`, the declaration of the 2D event world
-# (docs/future/world2d_2026-12.md, #414's marks). A reserved name is never
-# read, declared or documented as a field; it joins VENDOR_FIELDS at the API
-# level that binds it, and nothing else may take it.
-RESERVED_FIELDS = ("world",)
-# The extension a world cart requires (SPEC.md 10 reserves it): no build
-# supports it yet, so a cart that lists it is refused at start
-# (player.SUPPORTED_EXTENSIONS), as any unknown extension is.
-RESERVED_EXTENSIONS = ("moybyte.world",)
+                 "modules", "world")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -289,7 +279,7 @@ RESERVED_EXTENSIONS = ("moybyte.world",)
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 20
+API_LEVEL = 21
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
@@ -299,7 +289,7 @@ API_LEVEL = 20
 # level 8 the UI tree's additions for the Blocks editor: a table's
 # look="peek", a button's look="menu", a row_of tab row's icons=, a field's
 # selected=; level 9 the manifest's read_only; level 10 the reserved names
-# (RESERVED_FIELDS, RESERVED_EXTENSIONS, cart_verbs.RESERVED_VERBS); level 11
+# (cart_verbs.RESERVED_VERBS, and the world's, which level 21 binds); level 11
 # a UI tree handler's takes="cells"; level 12 the manifest's "modules" (a
 # cart's module for the file types it opens, runtime/system/cart_modules.py);
 # level 13 a pad's other buttons (moy-spec format level 4: x y l r select
@@ -313,9 +303,11 @@ API_LEVEL = 20
 # runtime/shell/shell_cards.py's PauseMenu); level 19 what a match's two
 # consoles compare: a module's "match" (cart_modules.py: its number) and the
 # OS row moybyte.match_digest (the world of a game's match in a word); level
-# 20 a module's "heap" (cart_modules.py: the memory its native build takes).
+# 20 a module's "heap" (cart_modules.py: the memory its native build takes);
+# level 21 the 2D event world, a preview: the extension moybyte.world, the
+# manifest's "world" and a world cart's names (cart_verbs.WORLD_VERBS).
 API_FROZEN = True
-# API fingerprint: level 20 sha256 44a9c5c811a16ed6d4fdfdc4af44bcc6e0d7d25c31b0459a08537c60f430c400
+# API fingerprint: level 21 sha256 c0658b4b80371dc65b458193cf4b108f2ca70d4cbe8ad4ee115e71ee922ee512
 API_LOWEST = 1
 
 

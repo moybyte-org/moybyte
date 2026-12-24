@@ -107,6 +107,10 @@ An app cart (`"type": "app"`) is the exception: it is drawn on change, its
 sits still (`docs/history/ui_api_2026-10.md`, "Drawn on change"), unless its
 manifest says `"animates": true` (`docs/app_api_v1.md` §3).
 
+A game that requires the event world (below) has its handlers beside these:
+the world moves its actors after `_update` and then calls them, before
+`_draw`.
+
 ## Writing a cart in Lua (#67)
 
 A cart can be **Lua instead of Python**: set `"runtime": "lua"` and
@@ -470,9 +474,8 @@ field"), so set it where you make the actor. `.flags` stays what a scene placed.
 `draw_scene` draws from `.tile`/`.x`/`.y`/`.flip`/`.flags` and ignores the rest.
 
 These verbs are marked keep for #414's freeze: published block carts call
-them, so they stay as they are. The 2D event world
-(`docs/future/world2d_2026-12.md`) binds the same names to itself only in a
-cart that declares it.
+them, so they stay as they are. The event world (below) binds some of the
+same names to itself, only in a cart that requires it.
 
 A full coin collector, in code — the actors made in `_init`, so it plays with no
 scene at all, and the win read from what's left:
@@ -550,6 +553,118 @@ find the solid tiles. *make black see-through* lets the sky show around sprites
 and tiles, and *play music* starts a song from the bank.
 `system_carts/moybyte.moys_jump.moy` is the built-in demo: its walls, gravity and
 jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
+
+### The event world (`moybyte.world`)
+
+A Python game can hand its actors to the console: it says what kinds of thing
+there are and what happens when they meet, and the console moves them, finds
+the meetings and calls the game's functions. It is a **preview**: what it
+offers may change between API levels until it is marked stable
+(`docs/future/world2d_2026-12.md`). A Lua cart has no event world yet.
+
+The manifest asks for it, and may set it up:
+
+```json
+"type": "game", "fps": 30, "extensions": ["moybyte.world"],
+"moybyte": {"world": {"view": "side"}}
+```
+
+| setting | is |
+|---|---|
+| `view` | `"side"`: characters fall. `"top"` (the default): nothing falls |
+| `solid` | the tile flag that makes a map tile a wall, 0 to 7 (0) |
+| `actors`, `events` | the most actors at once and the most events in a tick, 1 to 1024 (256) |
+| `bounds` | `[x, y, w, h]` in pixels, what an actor can `leave`: the map's extent, or the screen's with no map |
+
+```python
+world.kind("hero", tile=1, w=8, h=8, hearts=3)
+world.kind("coin", tile=2, body="area")
+
+def _init():
+    stage.score = 0
+    stage.hero = spawn("hero", 20, 100)
+    for i in range(5):
+        spawn("coin", 60 + i * 40, 60)
+
+def _update(dt):
+    hero = stage.hero
+    hero.vx = 80 if btn("right") else -80 if btn("left") else 0
+    hero.vy = 80 if btn("down") else -80 if btn("up") else 0
+
+@on("coin", "touch", "hero")
+def collect(self, hero):
+    stage.score += 1
+    remove_actor(self)
+
+def _draw():
+    cls(col("dark_blue"))
+    draw_scene()
+    print(stage.score, 4, 4, col("white"))
+```
+
+`world.kind(name, ...)` says what a kind is, before the first tick:
+
+| prop | is |
+|---|---|
+| `body` | `"character"` (the default): stopped by walls and solid actors. `"area"`: goes through everything and is only touched |
+| `w`, `h` | its box in pixels (8 by 8), whose top-left corner is the actor's `x`, `y` |
+| `solid` | `True`: characters stand on it, are stopped by it, and it pushes and carries them (a platform, a crate) |
+| `gravity` | pixels a second a second, in a `"side"` view: 800 for a character, 0 for an area |
+| `tile`, `tw`, `th`, `scale`, `ox`, `oy` | its picture: a sheet tile, how many across and down, how big, and how far from the box |
+| `layer` | -8 to 7 (0): a higher one draws over a lower; in one layer, the last spawned is on top |
+| `life` | seconds until it goes by itself |
+| `leave` | when it leaves the bounds, once it has been inside: `"remove"` takes it out, `"event"` tells its handler |
+| `groups` | a list of names several kinds share: a handler or a loop for the group is for all of them |
+| any other name | a field of its actors' own, with what it starts as (`hearts=3`) |
+
+`spawn(kind, x, y, ...)` answers a live actor at once; more fields may be given
+by name (`spawn("ball", 0, 0, vx=60)`). An actor has `x y vx vy` (pixels, and
+pixels a second), `tile flip hidden turn player`, its kind's own fields, and,
+only read, `tag` (its kind), `cx cy` (the map cell of its middle) and `live`.
+A field its kind did not declare is an error. **A removed actor is never
+another**: keep one as long as you like and ask `live`; reading its fields is
+an error, writing them does nothing.
+
+`@on(who, event, filter)` above a function makes it the handler. `who` is a
+kind, a group or `stage`, the game itself: `stage` keeps the game's own numbers
+(`stage.score`) and hears what no single actor does.
+
+| event | filter | when | the function takes |
+|---|---|---|---|
+| `"start"` | | the tick after the actor was spawned | `self` |
+| `"timer"` | the timer's name | a `world.later` or `world.every` is due | `self` |
+| `"leave"` | | its box is out of the bounds (`leave="event"`) | `self` |
+| `"touch"` | a kind or a group, or none for any | two actors began to touch | `self, other` |
+| `"press"` | a button | the actor's `player` pressed it; the stage hears every player | `self, player` |
+
+Each tick runs `_update`, then moves every actor, then calls the handlers in
+the table's order. For one actor its kind's handlers come first, then its
+groups', then the stage's. An actor removed on the way hears nothing more.
+
+| call | does |
+|---|---|
+| `remove_actor(a)` | takes it out now |
+| `move_actor(a, dx, dy)` | moves it now, stopped by what stops it |
+| `touching(a, b)` | the actor of the kind, group or actor `b` that `a` overlaps, or `None` |
+| `world.each(kind)` | a loop over a kind's or a group's actors; removing one on the way is fine |
+| `world.count(kind)` | how many there are |
+| `world.within(a, r, kind)`, `world.nearest(a, kind, r)` | a loop over those within `r` pixels of `a`, middle to middle; the closest of them, or `None` |
+| `world.cast(x, y, dx, dy)` | the first actor on the line from `x, y`, or `None`: a wall ends it |
+| `world.on_floor(a)` | `True` if it stands on a wall or a solid actor |
+| `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts), and does not turn its picture |
+| `world.later(a, secs, name)`, `world.every(a, secs, name)` | a timer on an actor or on `stage`, once or again and again; the same name sets it anew, and 0 seconds stops it |
+| `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
+| `world.reset()` | takes every actor and timer out |
+| `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is an area drawing the row's tile. A row's flags set the fields of the same names |
+| `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw` |
+| `world.log(on)` | prints each event, its handler and the handler's line |
+| `world.boxes(on)` | `draw_scene` draws each actor's box and name over it |
+
+`actors`, `move_actor_to` and `add_actor` are the classic world's alone: here
+`world.each`, `a.x = ...` and `spawn` do their work. `scene(name)` still reads
+a scene's rows.
+
+---
 
 ## Make it fast (five habits)
 
