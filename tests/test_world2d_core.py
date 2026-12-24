@@ -197,6 +197,19 @@ def test_a_platform_carries_its_rider():
     assert (lift.y, h.y, mw.on_floor(h)) == (30.0, 22.0, True)
 
 
+def test_a_platform_of_several_pieces_moves_as_one():
+    g = Game(["#" + "." * 18 + "#"], side=True)
+    mw.kind("lift", w=8, h=8, solid=True, gravity=0)
+    left, right = mw.spawn("lift", 40, 60), mw.spawn("lift", 48, 60)
+    for lift in (left, right):
+        lift.vx = 30
+    g.secs(1)
+    assert (left.x, right.x) == (70.0, 78.0)
+    right.vx = -30                              # and may turn at different walls
+    g.secs(0.5)
+    assert (left.x, right.x) == (85.0, 63.0)
+
+
 def test_a_solid_crate_pushes_what_is_in_its_way_as_far_as_a_wall():
     g = Game([".........#.."])
     mw.kind("hero", w=8, h=8)

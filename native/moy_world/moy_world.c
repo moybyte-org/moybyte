@@ -878,6 +878,12 @@ static bool pushes(const moy_world_t *w, int a, int b, int axis) {
     return !w->kinds[w->kind[b]].solid || w->rides[b] == a || axis == 0 || !w->cfg.side;
 }
 
+// Whether `a` and `b` are pieces of one platform: solid ones of a kind that
+// nothing pulls, in a side view, which take no notice of each other.
+static bool pieces(const moy_world_t *w, int a, int b) {
+    return w->kind[a] == w->kind[b] && w->cfg.side && w->cold[a].gravity == 0 && w->cold[b].gravity == 0;
+}
+
 // Actor `a` taken `d` units along `axis`, a cell at most, to the first thing
 // that stops it: a wall, or a solid actor it cannot push. A solid one pushes
 // the characters it walks into and carries what stands on it. What it
@@ -907,7 +913,7 @@ static int32_t go(moy_world_t *w, int a, int axis, int32_t d, int deep) {
             for (int i = 0; i < n; i++) {
                 int b = k->solid ? i : w->solids[i];
                 const kind_t *o = &w->kinds[w->kind[b]];
-                if (b == a || !(w->flag[b] & LIVE) || o->body != CHARACTER) {
+                if (b == a || !(w->flag[b] & LIVE) || o->body != CHARACTER || (k->solid && pieces(w, a, b))) {
                     continue;
                 }
                 bool may = k->solid && deep < PUSHES && pushes(w, a, b, axis);
