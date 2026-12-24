@@ -1851,7 +1851,7 @@ class Player(PlayerDiag):
                     import world2d
                     self.world = w = world2d.WorldRun(self, cart)
                     w.namespace(ns, WORLD_DROPS)
-                    _moybyte._ENTER[self.pid] = w.use
+                    _moybyte._ENTER[self.pid] = w.entry()
             elif rt == "lua" and WORLD_EXT in (cart.get("extensions") or ()):
                 import world2d
                 ns["_moy_world"] = world2d.settings(cart)
@@ -2792,7 +2792,7 @@ class Player(PlayerDiag):
             return True
         ws = self.ws
         if self.world is not None:
-            self.world.use()
+            _moybyte._ENTER[self.pid]()
         _was = _cart_text(self._boundary)
         t0 = _ticks_us()
         try:

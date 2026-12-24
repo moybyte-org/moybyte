@@ -186,8 +186,11 @@ class WorldRun:
         else:
             _mw.level(tm.cells, tm.w, tm.h, pr.play_flags)
 
-    def use(self):
-        _mw.use(self.w)
+    def entry(self):
+        """What puts this world in place for its process's callbacks. The table
+        that keeps it outlives a run, so it holds the world and no Player."""
+        w = self.w
+        return lambda: _mw.use(w)
 
     def tick(self, dt):
         _mw.begin(self.w, 60 if dt < 0.025 else 30)
