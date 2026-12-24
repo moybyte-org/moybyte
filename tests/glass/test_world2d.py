@@ -13,7 +13,7 @@ import pytest
 import glass
 import world2d_ports
 from glass import needs, perf
-from on_glass import RESCAN, _push_folder, cart_up
+from on_glass import RESCAN, _push_folder, cart_up, push_fixture
 
 WORLD = "__import__('moy_world')"
 DIGEST = {"python": WORLD + ".digest(ws.run.player.world.w)",
@@ -39,7 +39,7 @@ def crowd(dest):
 
 @needs("console", "lua")
 @pytest.mark.parametrize("lang", ("python", "lua"))
-def test_world2d_digest_is_the_hosts(board, lang):
+def test_world2d_digest_is_the_hosts(board, say, lang):
     """The parity cart run by the board's own Player, its world read now and
     then for fifteen seconds: each digest is the host's after some tick, a
     later one each time."""
@@ -60,57 +60,90 @@ def test_world2d_digest_is_the_hosts(board, lang):
             time.sleep(0.5)
     finally:
         board.leave_cart()
-    print("world2d: %s digest equal to the host's at ticks %s" % (lang, ticks))
+    say("%s digest equal to the host's at ticks %s" % (lang, ticks))
     assert ticks == sorted(ticks) and ticks[-1] > 300, ticks
 
 
-def _shown(st, label):
-    fps, frame = st.metrics.get(label + " fps"), st.metrics.get(label + " frame")
-    return "%-26s fps %s  frame ms %s  %s" % (
-        label, fps and fps["value"], frame and frame["value"],
-        st.conditions.get("split", {}).get(label))
+@pytest.fixture
+def say(capsys):
+    """Prints past pytest's capture: a check that passes shows its numbers."""
+    def out(*lines):
+        with capsys.disabled():
+            print("".join("\nworld2d: " + line for line in lines))
+    return out
+
+
+# The running cart's logic tick and its draw, each timed around the Player's
+# own call: [µs, times] of each, and when the counts began.
+TIMES = """
+import time
+def _w2d_time():
+    us, diff = time.ticks_us, time.ticks_diff
+    pl = ws.run.player
+    t = ws._g['_w2d_t'] = [0, 0, 0, 0, time.ticks_ms()]
+    def timed(f, i):
+        def g(*a):
+            t0 = us()
+            f(*a)
+            t[i] += diff(us(), t0)
+            t[i + 1] += 1
+        return g
+    pl.update = timed(pl.update, 0)
+    pl.draw = timed(pl.draw, 2)
+    return True
+def _w2d_read():
+    t = ws._g['_w2d_t']
+    pl = ws.run.player
+    return t[:4] + [time.ticks_diff(time.ticks_ms(), t[4]), None if pl.cart_error is None else str(pl.cart_error)]
+"""
+
+
+def played(board, title, secs=6.0):
+    """`title` run for `secs` past its first three seconds: (fps, a logic
+    tick's µs, a draw's µs)."""
+    board.pyexec(TIMES, strict=True)
+    with perf.lock(title):
+        reply = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
+        assert reply is not None and "no cart match" not in reply, reply
+        try:
+            cart_up(board, title)
+            time.sleep(3.0)
+            assert board.pyval("ws._g['_w2d_time']()", timeout=10, strict=True) is True
+            time.sleep(secs)
+            up, ups, draw, draws, ms, error = board.pyval("ws._g['_w2d_read']()", timeout=10, strict=True)
+        finally:
+            board.leave_cart()
+    assert error is None and ups and draws, (title, error, ups, draws)
+    return draws * 1000.0 / ms, up / ups, draw / draws
+
+
+def _shown(label, got):
+    return "%-20s %5.1f fps, a tick %6.0f us, a draw %6.0f us" % ((label,) + got)
 
 
 @needs("console")
-def test_world2d_ports_play_as_their_classics(board):
+def test_world2d_ports_play_as_their_classics(board, say):
     """Coin Quest and Star Catcher, each classic and then its world cart, on
     the same board in the same minutes."""
     push(board, lambda tmp: [world2d_ports.build(n, tmp) for n in world2d_ports.PORTS])
-    st = perf.stage(board)
-    st.begin()
-    pushed = []
-    try:
-        for name, (port, classic) in world2d_ports.PORTS.items():
-            pushed += st.push_fixtures([classic])
-            for title in (classic, port):
-                with perf.lock(title):
-                    st.cart(title, split=True)
-    finally:
-        st.end(pushed)
-    print("\n".join("world2d: " + _shown(st, t) for pair in world2d_ports.PORTS.values() for t in reversed(pair)))
-    for port, _classic in world2d_ports.PORTS.values():
-        assert port + " fps" in st.metrics, st.errors
+    for port, classic in world2d_ports.PORTS.values():
+        push_fixture(board, classic)
+        old, new = played(board, classic), played(board, port)
+        say(_shown(classic, old), _shown(port, new))
+        rate = 60 if port == "World Star Catcher" else 30
+        assert new[0] > min(old[0], rate) * 0.95, "the port draws fewer frames than its classic"
 
 
 @needs("console")
-def test_world2d_step_by_where_its_fields_live(board):
+def test_world2d_step_by_where_its_fields_live(board, say):
     """A full world (World Crowd: 240 actors on a map) with the fields its
-    step walks in internal SRAM and in PSRAM, turn about: PERF's logic time
-    is what the 6 KB buy."""
+    step walks in internal SRAM and in PSRAM, turn about: the tick's
+    difference is what the 6 KB buy."""
     push(board, lambda tmp: [crowd(tmp)])
-    st = perf.stage(board)
-    st.begin()
-    labels = []
     try:
-        for turn in (1, 2):
+        for _turn in range(3):
             for psram in (False, True):
                 board.pyval(WORLD + ".hot_psram(%r)" % psram, timeout=10, strict=True)
-                label = "crowd %s %d" % ("psram" if psram else "internal", turn)
-                labels.append(label)
-                with perf.lock("World Crowd"):
-                    st.cart("World Crowd", label=label, split=True)
+                say(_shown("crowd, " + ("PSRAM" if psram else "internal"), played(board, "World Crowd")))
     finally:
         board.pyval(WORLD + ".hot_psram(False)", timeout=10)
-        st.end()
-    print("\n".join("world2d: " + _shown(st, label) for label in labels))
-    assert all(label + " fps" in st.metrics for label in labels), st.errors
