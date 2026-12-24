@@ -16,7 +16,7 @@
   "writable": [
     "saves/"
   ],
-  "description": "Game Boy, Game Boy Color, NES, Master System, Game Gear, PC Engine, Game Boy Advance, Mega Drive and PlayStation games from your Roms folder, each played by its system's emulator. Emulators by Retro-Go (github.com/ducalex/retro-go, GPL-2.0), gpSP (github.com/midworld/gpsp) and PCSX ReARMed (github.com/midworld/pcsx-esp32), GPL-3.0, and clownmdemu (github.com/Clownacy/clownmdemu-core), AGPL-3.0; this port's source and patch: SOURCE.txt.",
+  "description": "Plays your own game files from the Roms folder: Game Boy, Game Boy Color, NES, Master System, Game Gear and PC Engine, and on an ESP32-P4 also Super Nintendo, Mega Drive, Game Boy Advance and PlayStation (experimental). Comes with no games.",
   "moybyte": {
     "type": "game",
     "native": [
@@ -32,13 +32,13 @@
       "application/x-gameboy-rom",
       "application/x-gameboy-color-rom",
       "application/x-nes-rom",
+      "application/x-snes-rom",
       "application/x-sms-rom",
       "application/x-gamegear-rom",
       "application/x-pc-engine-rom",
       "application/x-gba-rom",
       "application/x-genesis-rom",
       "application/x-cue",
-      "application/x-chd",
       "application/x-iso9660-image",
       "application/x-psp-eboot"
     ],
@@ -54,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "f17ee0b1",
+        "match": "28914a8e",
         "heap": [
           1700,
           712,
@@ -72,7 +72,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "dcb18629"
+        "match": "d6300f41"
       },
       "sms": {
         "types": [
@@ -85,7 +85,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "36919a26"
+        "match": "a526dc9a"
       },
       "pce": {
         "types": [
@@ -97,7 +97,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "d5fcf6bd"
+        "match": "c04595e1"
       },
       "gba": {
         "types": [
@@ -109,9 +109,9 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "1b33dc8c",
+        "match": "c05052b4",
         "heap": [
-          7900,
+          9100,
           4160,
           8192,
           1024
@@ -127,7 +127,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "23ffb18c",
+        "match": "2f5978f3",
         "heap": [
           2100,
           4160,
@@ -137,7 +137,6 @@
       "ps1": {
         "types": [
           "application/x-cue",
-          "application/x-chd",
           "application/x-iso9660-image",
           "application/x-psp-eboot"
         ],
@@ -147,10 +146,30 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "c4cff82b",
+        "match": "e4217b45",
         "heap": [
           14000,
-          2176
+          2176,
+          0,
+          0,
+          2048
+        ]
+      },
+      "snes": {
+        "types": [
+          "application/x-snes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 192,
+        "wasm": "browser",
+        "match": "2e76ab7e",
+        "heap": [
+          3000,
+          4160,
+          8192
         ]
       }
     },

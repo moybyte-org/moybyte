@@ -611,3 +611,28 @@ def test_a_native_game_that_only_reads_its_pmem_keeps_it(tmp_path):
     _frames(drv, 3)
     pm = ws.run.project.pmem
     assert (pm.cell(0), pm.cell(5)) == (1, 77)
+
+
+def _busy_ms():
+    """The processor time this process's threads take in 200 ms."""
+    import time
+    t0 = time.process_time()
+    time.sleep(0.2)
+    return (time.process_time() - t0) * 1000
+
+
+@pytest.mark.parametrize("how", ["its queue closed", "a soft reset"])
+def test_a_native_game_the_console_let_go_of_leaves_no_task(tmp_path, how):
+    """Its frame loop waits on its event queue. With the queue gone the wait
+    answered at once, and the game's task took a core for good; a soft reset
+    ended the services alone and left the game's task and memory."""
+    from runtime import elf_binding, moy_evq
+    _ws, _drv, pl = _compiled(tmp_path, True)
+    pid = pl.lua.pid
+    assert elf_binding.info(pid) is not None
+    if how == "a soft reset":
+        assert elf_binding.services_end() == 1
+        assert elf_binding.info(pid) is None
+    else:
+        moy_evq.close(pid)
+    assert _busy_ms() < 100

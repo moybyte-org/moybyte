@@ -34,7 +34,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "runtime")
 
 NAMES = ("left", "right", "up", "down", "a", "b")
 SYSTEM = {".gb": "gb", ".gbc": "gbc", ".nes": "nes", ".sms": "sms", ".gg": "gg", ".pce": "pce",
-          ".gba": "gba", ".iso": "ps1", ".md": "gen"}
+          ".gba": "gba", ".iso": "ps1", ".md": "gen", ".sfc": "snes"}
 
 
 def console(tmp, i, air, clock, rom):

@@ -10,7 +10,9 @@ back when a run ends with that one instruction: a jump whose delay slot
 loads (a script interpreter's dispatch) enters its target's code, where
 each such entry was an instruction or two run on their own. A switch
 (RV32REC_NO_RVC) for generated code with no compressed instruction, for a
-machine without Zcb (check_ps1.py's, under qemu). Its GPU's queue for
+machine without Zcb (check_ps1.py's, under qemu). A second, smaller size
+(RV32REC_CODE_LEAST_KB) for its code cache, asked for where the platform
+refuses the first. Its GPU's queue for
 a thread (gpu_async.c) held to what the emulator's own drawing does in a
 skipped frame: a copy within video memory that begins a buffer is copied,
 where the queue's way skipped it (a game that blurs each frame from the
@@ -168,10 +170,21 @@ index 5e821d1..9fcca76 100644
        WRPOS(agpu->pos_added, pos_added);
        if (rendered)
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
-index 7d900ed..31f43ad 100644
+index 7d900ed..7696408 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
 +++ b/components/pcsx/rv32rec/rv32rec.c
-@@ -399,13 +399,53 @@ static u8 *find_block(u32 pc)
+@@ -62,6 +62,10 @@ struct ndrc_globals ndrc_g;
+ #define RV32REC_CODE_KB	2048
+ #endif
+ #define CODE_SIZE	(RV32REC_CODE_KB * 1024)
++/* The least the cache is asked for where there is no room for that */
++#ifndef RV32REC_CODE_LEAST_KB
++#define RV32REC_CODE_LEAST_KB	RV32REC_CODE_KB
++#endif
+ /* Link records, about as many as the code cache holds at a usual 3.5
+    per KiB, at least 16384. A new exit without one stays unlinked until
+    link_recover() frees records and builds its owner again. */
+@@ -399,13 +403,53 @@ static u8 *find_block(u32 pc)
  	return block_pc(body) == pc ? body : NULL;
  }
  
@@ -228,7 +241,7 @@ index 7d900ed..31f43ad 100644
  }
  
  static void publish_slot_range(u8 *slot, unsigned prepare)
-@@ -2459,6 +2499,11 @@ static u64 enter(psxRegisters *regs, u8 *body, s32 budget)
+@@ -2459,6 +2503,11 @@ static u64 enter(psxRegisters *regs, u8 *body, s32 budget)
  		SysPrintf("RV32 recompiler: entry with regs %p, not psxRegs\n", (void *)regs);
  		abort();
  	}
@@ -240,7 +253,7 @@ index 7d900ed..31f43ad 100644
  	if (nested)
  		memcpy(keep, low, sizeof(keep));
  	rec_depth++;
-@@ -2509,9 +2554,13 @@ static u32 *resume_slots(void)
+@@ -2509,9 +2558,13 @@ static u32 *resume_slots(void)
  	return (u32 *)low;
  }
  
@@ -256,7 +269,7 @@ index 7d900ed..31f43ad 100644
  };
  
  static int run_code_ready(psxRegisters *regs, u8 *body, u32 *cont,
-@@ -2564,10 +2613,27 @@ static int run_code_ready(psxRegisters *regs, u8 *body, u32 *cont,
+@@ -2564,10 +2617,27 @@ static int run_code_ready(psxRegisters *regs, u8 *body, u32 *cont,
  	restored = ready && !done && regs->pc == ready->pc
  		&& (ret >> 1 >= RV32REC_X_EXEC || ret >> 1 == RV32REC_X_DUE);
  	if (restored) {
@@ -287,7 +300,7 @@ index 7d900ed..31f43ad 100644
  	}
  	STAT(enters, 1);
  	STAT(reason[ret >> 1], 1);
-@@ -3610,6 +3676,7 @@ static void jit_free(void)
+@@ -3610,14 +3680,23 @@ static void jit_free(void)
  {
  	if (rec.code)
  		rv32rec_exec_free(rec.code);
@@ -295,7 +308,43 @@ index 7d900ed..31f43ad 100644
  	tables_free();
  	memset(&rec, 0, sizeof(rec));
  }
-@@ -4159,10 +4226,22 @@ static void env_setup(void)
+ 
++static u32 code_size = CODE_SIZE;
++
+ static void jit_init(void)
+ {
+-	if (!rec.code)
+-		rec.code = rv32rec_exec_alloc(CODE_SIZE);
++	if (!rec.code) {
++		code_size = CODE_SIZE;
++		rec.code = rv32rec_exec_alloc(code_size);
++		if (!rec.code && RV32REC_CODE_LEAST_KB < RV32REC_CODE_KB) {
++			code_size = RV32REC_CODE_LEAST_KB * 1024;
++			rec.code = rv32rec_exec_alloc(code_size);
++		}
++	}
+ 	if (!rec.code) {
+ 		SysPrintf("RV32 recompiler: out of memory, using the interpreter\n");
+ 		return;
+@@ -3627,7 +3706,7 @@ static void jit_init(void)
+ 		jit_free();
+ 		return;
+ 	}
+-	if (!code_setup(rec.code, (u32)(uintptr_t)rec.code, CODE_SIZE)) {
++	if (!code_setup(rec.code, (u32)(uintptr_t)rec.code, code_size)) {
+ 		SysPrintf("RV32 recompiler: out of memory, using the interpreter\n");
+ 		jit_free();
+ 		return;
+@@ -3647,7 +3726,7 @@ static void jit_init(void)
+ 	}
+ 	rec.enabled = 1;
+ 	flush_all();
+-	SysPrintf("RV32 recompiler: %d KiB code cache\n", CODE_SIZE / 1024);
++	SysPrintf("RV32 recompiler: %d KiB code cache\n", code_size / 1024);
+ }
+ 
+ #else
+@@ -4159,10 +4238,22 @@ static void env_setup(void)
  	/* PIE functions clear the q4-q6 rows bit in this task only */
  	rv32rec_gte_task = RV32REC_GTE_SELF();
  	rec.env.gte_nclip = 1;
@@ -318,7 +367,7 @@ index 7d900ed..31f43ad 100644
  	rec.env.store_partial[0] = (uintptr_t)store_swl;
  	rec.env.store_partial[1] = (uintptr_t)store_swr;
  	rec.env.cop2_mem[0] = (uintptr_t)cop2_lwc2;
-@@ -4315,17 +4394,50 @@ static int resume_ok(const psxRegisters *regs)
+@@ -4315,17 +4406,50 @@ static int resume_ok(const psxRegisters *regs)
  	return 1;
  }
  
@@ -372,7 +421,7 @@ index 7d900ed..31f43ad 100644
  	body = block_at(regs);
  	if (!body || rec.failed || block_first(body))
  		return NULL;
-@@ -4335,8 +4447,16 @@ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
+@@ -4335,8 +4459,16 @@ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
  	ready->value = regs->dloadVal[sel];
  	ready->previous = regs->GPR.r[ready->reg];
  	regs->GPR.r[ready->reg] = ready->value;

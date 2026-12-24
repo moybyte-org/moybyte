@@ -771,6 +771,32 @@ class MusicEditor(OpHistoryMixin):
         self._anchor = self.slot
         self._end()
 
+    def append_sound(self, sid):
+        """A row after the last playing sound `sid` in the lane picked, its
+        other lanes silent, its slot picked; one undo step."""
+        if self.cur_track() is None or not 0 <= sid < len(self.bank.sfx):
+            return
+        self._begin()
+        self.add_row()
+        self.assign(sid)
+        self._end()
+
+    def new_into(self):
+        """A new sound of one rest step, appended to the bank and played by
+        the selected slots, picked to edit; one undo step. Its index, or
+        None where the bank is full."""
+        if self.cur_track() is None or len(self.bank.sfx) >= _ME_BANK_MAX:
+            return None
+        s = self._new_sfx()
+        if s is None:
+            return None
+        self._begin()
+        self.bank.sfx.append(s)
+        n = len(self.bank.sfx) - 1
+        self.assign(n)
+        self._end()
+        return n
+
     def _dup(self, sid):
         """A copy of sound `sid` appended to the bank, named after it ("Lead
         2"): its index, or None where the bank is full."""

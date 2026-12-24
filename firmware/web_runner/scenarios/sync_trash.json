@@ -1,0 +1,17 @@
+{"query": "?desktop=1&dev=1&size=1024x600", "boot_ms": 20000, "steps": [
+  {"note": "A BOARD-served page: Files on the desk, its places at the left with the board's own Trash counted", "wait": 1500},
+  {"js": "WORKER.postMessage({t:'open',cart:'moybyte.files.moy'}),'opened'"},
+  {"wait": 2500},
+  {"note": "Documents, and Delete on its one note"},
+  {"click": [380, 155]},
+  {"wait": 800},
+  {"click": [600, 125]},
+  {"wait": 300},
+  {"key": "Delete"},
+  {"note": "the move is the next sweep's; a board that refuses it has the page ask", "wait": 4000},
+  {"shot": "deleted"},
+  {"note": "where it asked, its Delete button; else the bare middle of the list"},
+  {"click": [635, 357]},
+  {"wait": 4000},
+  {"shot": "answered"}
+]}

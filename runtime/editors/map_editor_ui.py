@@ -25,7 +25,7 @@ from widgets import rect_in as _in   # one hit-test
 
 import editor_map
 from editors_paint_map import MapEditor
-from view_host import ViewHost, ViewLayout, BRUSH_PAD
+from view_host import ViewHost, ViewLayout
 
 # TIC-80-style zoom: a small ascending list of DETAIL CELL SIZES in px. Every rung
 # is a multiple of the 8px tile, so a tile UPSCALES to fill its cell exactly (scale
@@ -151,7 +151,7 @@ class MapEditorUI(ViewHost):
         tm = self.ws.run.project.tilemap
         u = lay.unit
         first, last, words = self.pager()
-        pad = BRUSH_PAD                 # the rows' pad at 1x
+        pad = lay.pad1
         if me is None or tm is None or self.ws.run.project.sheet is None:
             vals = (True, lay.pane, "pen", "none", False, False, False, first, last, words, "", "", "",
                     "", "", "", "", lay.view_w, lay.brushes_h, lay.lines, lay.pitch, pad, 160 * u)

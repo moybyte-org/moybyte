@@ -14,6 +14,7 @@
 #   board_share           the PROCS row admission counts (THE SHARES' rows)
 #   given_back            what closing the running set would give a load back
 #   app_need              what one app of the running set holds
+#   _module_left          a cart's module whose wasm this copy went without
 #   admit                 whether a cart fits beside the running set, else what to close
 """What the Player decides about a cart before and after it runs, as
 functions of the cart and its runtime: whether it fits and whether it was
@@ -32,6 +33,7 @@ import sys
 import chrome_ops as _ch
 from widgets import _err_text
 import moy_carts as _carts
+import moy_fs
 from moy_store_base import api_above as _api_above, needs_why as _needs_why, needs_text as _needs_text
 import moy_play as _moy_play
 
@@ -415,6 +417,20 @@ def _fits(fit):
     """A `_cart_fit` answer's verdict: the total and the largest block each
     within what the console has free."""
     return fit[0] <= fit[2] and fit[1] <= fit[3]
+
+
+def _module_left(ws, cart):
+    """Whether `cart` is a run of a cart's module (cart_modules.py) whose wasm
+    this copy of the cart does not have: a console whose store had no room
+    for the whole cart installed it without (cart_index.plan)."""
+    main = cart.get("main") or ""
+    if not cart.get("opened") or not cart.get("path") or not main.endswith(".wasm"):
+        return False
+
+    def there():
+        return moy_fs._exists(cart["path"] + "/" + main)
+    gate = getattr(ws, "with_sd", None)
+    return not (gate(there) if gate is not None else there())
 
 
 def _cart_missing(make, cart):

@@ -102,6 +102,7 @@ uint32_t mua_hash(const uint8_t *p, size_t n, uint32_t salt);
 int mua_kmetric(int kind, int slot);
 int mua_row_h(const moy_ui_ctx_t *c);
 int mua_vrow_h(const moy_ui_ctx_t *c);
+int mua_ctl_h(const moy_ui_ctx_t *c);
 int mua_inside(moy_ui_box_t b, int x, int y);
 int32_t mua_word(const uint8_t *w, int i);
 const moy_ui_over_t *mua_over(const moy_ui_over_t *o);

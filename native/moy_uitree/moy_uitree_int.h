@@ -390,6 +390,7 @@ struct uit {
     int flags, fs, input;
     int taps;                   // how the frame's activation came (moy_ui_api_taps)
     int seek_row;               // a seek bar's row (moy_ui_api_seek_row)
+    int tap;                    // the board's tap floor stands (moy_ui.h's MOY_UI_TAP)
     int16_t cx, cy, cw, ch;
     int16_t pw;                 // the page's width, as its page call placed it
     int16_t nderives;           // the derives (`uit_derive`), in what was padding

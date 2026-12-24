@@ -2992,16 +2992,36 @@ static int32_t cell_h(uit_t *e, int k, int model, int row)
     return h > 0 ? h : 0;
 }
 
+static int takes_tap(int kind);
+
+// The height cell `k` of a column split needs under the board's tap floor: a control's where a
+// finger takes something in it, 0 where none does.
+static int32_t cell_tap_h(uit_t *e, int k, int model, int row)
+{
+    const uit_node_t *N = NODE(k);
+    if (takes_tap(N->kind) || N->kind == UIT_SLIDER)
+        return MOY_UI_TAP_CTL;
+    int32_t h = 0;
+    if (N->kind == UIT_SPLIT || N->kind == UIT_GRID || N->kind == UIT_ROW)
+        KIDS(k, g)
+        if (!h && uit_shown(e, g, model, row))
+            h = cell_tap_h(e, g, model, row);
+    return h && N->kind == UIT_SPLIT ? h + 2 * gap_px(e, N->btn) : h;
+}
+
 // A column split's heights at a font scale over 1, where a build's sizes, its design's at 1,
-// no longer hold their text: each cell shorter than it needs (`cell_h`; a row of buttons) is
-// given it from the last cell, which takes what the others leave, down to that cell's own need.
+// no longer hold their text, or under the board's tap floor: each cell shorter than it needs
+// (`cell_h`; a row of buttons) is given it from the last cell, which takes what the others
+// leave, down to that cell's own need.
 static void fit_heights(uit_t *e, const int *kids, int nk, int model, int row, int32_t *spans, int nz)
 {
-    if (e->fs <= 1)
+    if (e->fs <= 1 && !e->tap)
         return;
     int last = (nk < nz ? nk : nz) - 1;
     for (int i = 0; i < last; i++) {
-        int32_t short_ = cell_h(e, kids[i], model, row) - spans[i];
+        int32_t need = e->fs > 1 ? cell_h(e, kids[i], model, row) : 0;
+        int32_t tap = e->tap ? cell_tap_h(e, kids[i], model, row) : 0;
+        int32_t short_ = (need > tap ? need : tap) - spans[i];
         int32_t give = spans[last] - cell_h(e, kids[last], model, row);
         give = give < short_ ? give : short_;
         if (give > 0)
@@ -3512,6 +3532,7 @@ static UIT_OWN_FRAME void draw_tabs(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
 {
     int desk = (e->flags & UIT_F_DESK) != 0, mn;
     int bh = moy_ui_metrics(MOY_UI_K_VALUE_ROW, &mn)[desk ? 17 : 16] * e->fs, pad = desk ? 8 : 0;
+    bh = e->tap && !desk && bh < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : bh;
     int32_t band[4], rest[4];
     moy_ui_cut(e->rect, MOY_UI_CUT_TOP, bh + 2 * pad, band, rest);
     memcpy(e->rect, rest, sizeof rest);
@@ -3702,6 +3723,16 @@ static int foot_line(uit_t *e, int k)
     return line * e->fs + ((e->flags & UIT_F_DESK) ? 8 : 4 * e->fs);
 }
 
+// How tall the foot's buttons stand: under the board's tap floor a finger's.
+static int foot_btn_h(uit_t *e, int k)
+{
+    int h = (e->flags & UIT_F_DESK) ? 30 : 20 * e->fs;
+    KIDS(k, g)
+    if (e->tap && h < MOY_UI_TAP_CTL && NODE(g)->kind == UIT_BUTTON && placed_shown(e, g, -1, -1))
+        return MOY_UI_TAP_CTL;
+    return h;
+}
+
 // The page's shown foot (`_foot_of`): at its root, or in the shown case of a switch there.
 static int foot_of(uit_t *e)
 {
@@ -3763,8 +3794,9 @@ static int btn_icon(uit_t *e, int k, int model, int row)
 // Cells `w` of a row `used` wide in `room`: where they do not fit, a labelled button with an
 // icon, from the end, stands as its icon alone until they do (the toolkit drops a label that keeps
 // no character beside its icon); a row from a model's cells are `fit_cells`' to cut. `km`, `kr`
-// each cell's model and row, NULL for `model`, `row`. Answers the width they take then.
-#define ALONE_W(e) (((e)->flags & UIT_F_DESK) ? 36 : 26 * (e)->fs)
+// each cell's model and row, NULL for `model`, `row`. Answers the width they take then. Under
+// the board's tap floor an icon left alone keeps a finger's width.
+#define ALONE_W(e) (((e)->flags & UIT_F_DESK) ? 36 : ((e)->tap ? 30 : 26) * (e)->fs)
 static int32_t icons_alone(uit_t *e, const int16_t *kids, const int16_t *km, const int16_t *kr, int model,
                         int row, int32_t *w, int n, int32_t used, int32_t room)
 {
@@ -3790,7 +3822,7 @@ static int32_t button_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     e->scratch.n = mark;
     int desk = (e->flags & UIT_F_DESK) != 0;
     if (icon && (N->btn & BT_ALONE))    // a bar item's (flat, no plate) the narrower
-        return desk ? (N->lit == 5 ? 28 : 36) : 26 * e->fs;
+        return desk ? (N->lit == 5 ? 28 : 36) : ALONE_W(e);
     int32_t w = out[2] + (icon ? (desk ? 20 : 14 * e->fs) : 0);
     if (N->btn & BT_HERO) {
         // look="hero": twice the pads, a least width half again the toolkit's
@@ -3804,7 +3836,8 @@ static int32_t button_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
 // A button's height on a flowing page: the toolkit's, half again for look="hero".
 static int32_t button_h(uit_t *e, int k, int32_t h)
 {
-    return (NODE(k)->btn & BT_HERO) ? h * 3 / 2 : h;
+    int32_t hero = (e->tap ? 20 * e->fs : h) * 3 / 2;
+    return (NODE(k)->btn & BT_HERO) && hero > h ? hero : h;
 }
 
 // An empty's line onto `b`, broken at word breaks into lines of its column (the width `w` it
@@ -3840,7 +3873,7 @@ static UIT_OWN_FRAME void draw_foot(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
 {
     int desk = (e->flags & UIT_F_DESK) != 0, fs = e->fs;
     int32_t x = e->foot_r[0], y = e->foot_r[1], w = e->foot_r[2], h = e->foot_r[3];
-    int fh = desk ? 30 : 20 * fs, pad = desk ? 7 : fs, m = desk ? 16 : 4 * fs;
+    int fh = foot_btn_h(e, k), pad = desk ? 7 : fs, m = desk ? 16 : 4 * fs;
     int by = y + h - fh - pad;
     if (NODE(k)->lit == 2) {            // a band: its rows edge to edge on the alternate surface
         int32_t r[4] = {x, y, w, h};
@@ -5515,11 +5548,18 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
 }
 
 
+// How tall an empty's control stands: a value row and 4 px, a finger's under the board's tap floor.
+static int32_t empty_control_h(const uit_t *e)
+{
+    int mn;
+    int32_t h = (moy_ui_metrics(MOY_UI_K_VALUE_ROW, &mn)[(e->flags & UIT_F_DESK) ? 17 : 16] + 4) * e->fs;
+    return e->tap && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
+}
+
 // The height an empty's controls take under what it says (empty_controls').
 static int32_t empty_controls_h(uit_t *e, int k, int model, int row)
 {
-    int desk = (e->flags & UIT_F_DESK) != 0, mn;
-    int32_t hh = (moy_ui_metrics(MOY_UI_K_VALUE_ROW, &mn)[desk ? 17 : 16] + 4) * e->fs, h = 0;
+    int32_t hh = empty_control_h(e), h = 0;
     KIDS(k, c2) {
         const uit_node_t *N = NODE(c2);
         if (!uit_shown(e, c2, model, row))
@@ -5531,13 +5571,12 @@ static int32_t empty_controls_h(uit_t *e, int k, int model, int row)
     return h;
 }
 
-// An empty's controls under what it says (from y), each its natural width and a value row
-// and 4 px tall, centred across x..x+w, one under the next.
+// An empty's controls under what it says (from y), each its natural width and
+// `empty_control_h` tall, centred across x..x+w, one under the next.
 static void empty_controls(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                            int32_t x, int32_t w, int32_t y)
 {
-    int desk = (e->flags & UIT_F_DESK) != 0, mn;
-    int32_t hh = (moy_ui_metrics(MOY_UI_K_VALUE_ROW, &mn)[desk ? 17 : 16] + 4) * e->fs;
+    int32_t hh = empty_control_h(e);
     KIDS(k, c2) {
         const uit_node_t *N = NODE(c2);
         if (!uit_shown(e, c2, model, row))
@@ -5894,6 +5933,31 @@ static int32_t h_row(const uit_t *e)
     return (e->flags & UIT_F_DESK) ? 48 : 22 * e->fs;
 }
 
+// The height of a placed row a finger takes something in: a row's, under the board's tap
+// floor a control's (moy_ui.h's MOY_UI_TAP_CTL) and the row's inset.
+static int32_t h_taps(const uit_t *e)
+{
+    int32_t h = h_row(e);
+    return e->tap && !(e->flags & UIT_F_DESK) && h < MOY_UI_TAP_CTL + 4 ? MOY_UI_TAP_CTL + 4 : h;
+}
+
+// Whether a finger takes a node of kind `kind` in a placed row.
+static int takes_tap(int kind)
+{
+    return kind == UIT_BUTTON || kind == UIT_TABS || kind == UIT_STEPPER || kind == UIT_FIELD ||
+           kind == UIT_TOOLS || kind == UIT_ROWS;
+}
+
+// Whether the row `k` shows one, itself or in a row in it.
+static int row_taps(uit_t *e, int k)
+{
+    KIDS(k, g)
+    if (placed_shown(e, g, -1, -1) &&
+        (takes_tap(NODE(g)->kind) || (NODE(g)->kind == UIT_ROW && row_taps(e, g))))
+        return 1;
+    return 0;
+}
+
 // Whether font `f` is a version 2 face (moy_text.h: its line holds its leading).
 static int font_v2(uint32_t f)
 {
@@ -5989,14 +6053,21 @@ static int32_t fixed_h(uit_t *e, int k)
         tap |= e->input == UIT_IN_TOUCH && NODE(g)->kind == UIT_BUTTON && placed_shown(e, g, -1, -1);
         if (st && !field && !tap)
             return status_h(e);         // a status line's
-        int32_t hh = h_row(e);
-        KIDS(k, g)                      // a row as tall as its tallest canvas of a fixed h=
-        if (NODE(g)->kind == UIT_CANVAS && fixed_h(e, g) > hh)
-            hh = fixed_h(e, g);
+        if (st && !field && e->tap)
+            return MOY_UI_TAP_CTL;      // its button's, which fills it (row_cells)
+        int32_t hh = row_taps(e, k) ? h_taps(e) : h_row(e);
+        KIDS(k, g) {                    // a row as tall as its tallest canvas of a fixed h=, and
+            int32_t gh = 0;             // under the board's tap floor a grid's in its inset
+            if (NODE(g)->kind == UIT_CANVAS)
+                gh = fixed_h(e, g);
+            else if (e->tap && NODE(g)->kind == UIT_GRID && uit_shown(e, g, -1, -1))
+                gh = fixed_h(e, g) + 4;
+            hh = gh > hh ? gh : hh;
+        }
         return hh;
     }
     }
-    return h_row(e);
+    return takes_tap(N->kind) ? h_taps(e) : h_row(e);
 }
 
 // Shown in a placed container: its condition holds and its action is on (or greys).
@@ -6324,7 +6395,7 @@ static int32_t natural(uit_t *e, int k, int model, int row, int32_t h)
         if (N->lit == MOY_UI_BUTTON_BAR)
             return bar_item_w(e, k, model, row, h);
         if (N->t_icon >= 0 && (N->btn & BT_ALONE))
-            return h;
+            return e->tap && h > MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
         // its label in the face and at the scale it draws in, and its plate's pads and icon
         moy_font_info_t fi;
         at = text(e, k, 0, model, row, &n);
@@ -6472,6 +6543,15 @@ static int canvas_tall(uit_t *e, int k)
     return 0;
 }
 
+// Whether row `k` holds a status line.
+static int has_status(uit_t *e, int k)
+{
+    KIDS(k, g)
+    if (NODE(g)->kind == UIT_STATUS)
+        return 1;
+    return 0;
+}
+
 // A wrap= row's cells on lines `room` wide (its pad= in from each end), each cell's line in
 // `line`: a fixed cell at its natural width, gap= apart, one that does not fit starting the next
 // line; a fill there with two rows' height at least, the rest of its line where it draws.
@@ -6608,8 +6688,10 @@ static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         int gk = NODE(g)->kind;
         if (gk == UIT_STATUS || gk == UIT_CASE || gk == UIT_SWITCH || gk == UIT_PANEL || gk == UIT_CANVAS ||
             gk == UIT_ROW || gk == UIT_STEPPER || gk == UIT_TABS ||
-            (gk == UIT_BUTTON && NODE(g)->lit == MOY_UI_BUTTON_BAR))
-            cell[1] = r[1], cell[3] = r[3];     // a band, a region, a bar item, a stepper, tabs: the row's height
+            (gk == UIT_BUTTON && (NODE(g)->lit == MOY_UI_BUTTON_BAR || (e->tap && r[3] < h_taps(e)))))
+            // a band, a region, a bar item, a stepper, tabs: the row's height, and a button's
+            // in a status line's row under the board's tap floor
+            cell[1] = r[1], cell[3] = r[3];
         else if (gk == UIT_BUTTON && (NODE(g)->btn & BT_ALONE) && NODE(g)->t_value >= 0 && kw < cell[3])
             cell[1] += (cell[3] - kw) / 2, cell[3] = kw;    // an icon of its own w=: square, centred down
         if (km[i] != model)
@@ -6623,8 +6705,10 @@ static void row_line(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         } else if (e->placing || gk == UIT_ROW)
             place_at(e, c, s, g, km[i], kr[i], cell);   // a placement records the cells, drawing none
         else if (gk == UIT_BUTTON) {
-            int32_t hh = h_row(e);      // a line tall, centred in a row a canvas made taller
-            if (cell[3] > hh && canvas_tall(e, k)) {
+            // a line tall, centred in a row a canvas made taller; a finger's tall under the
+            // board's tap floor, in a status line's row too (the lines over it hand it their rest)
+            int32_t hh = h_taps(e) - (e->tap ? 4 : 0);
+            if (cell[3] > hh && (canvas_tall(e, k) || (e->tap && has_status(e, k)))) {
                 cell[1] += (cell[3] - hh) / 2;
                 cell[3] = hh;
             }
@@ -6714,9 +6798,11 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
         int32_t one = 1;
         moy_ui_over_put(&o, MOY_UI_OV_BARE, &one);       // a bare page's canvases, and a foot's, sink no well
     }
-    if (NODE(k)->lit & CV_KEYS)
+    if (NODE(k)->lit & CV_KEYS) {
+        if (NODE(k)->lit & CV_NOMARK)
+            moy_ui_over_put(&o, MOY_UI_OV_MARK, &(int32_t){0});    // mark=False: no ring, as in a flowing page
         id_put(e, k, model, row, key);  // a stop while it takes the keys, as in a flowing page (`draw`)
-    else
+    } else
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &(int32_t){1});
     moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, 0, &o, got);
     int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
@@ -7102,7 +7188,7 @@ static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         draw_status(e, s, k, model, row, r);
         return;
     case UIT_BUTTON: {
-        int32_t hh = h_row(e);
+        int32_t hh = h_taps(e);
         moy_ui_api_at(c, r[0], r[1], r[2], r[3] < hh ? r[3] : hh);
         draw(e, c, s, k, model, row);
         return;
@@ -8360,6 +8446,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->input = input;
     e->taps = moy_ui_api_taps(c);
     e->seek_row = moy_ui_api_seek_row(c);
+    e->tap = c->tap;
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;
@@ -8566,7 +8653,7 @@ band:
         }
         int32_t fh = foot_stacked(e, e->foot), desk = (flags & UIT_F_DESK) != 0;
         int32_t dh = fh ? fh + (NODE(e->foot)->lit == 2 ? 0 : desk ? 14 : 2 * fs)
-                        : (desk ? 44 : 22 * fs) + foot_line(e, e->foot);
+                        : foot_btn_h(e, e->foot) + (desk ? 14 : 2 * fs) + foot_line(e, e->foot);
         if (moy_ui_api_dock(c, dh, got)) {
             memcpy(e->foot_r, got, sizeof got);
             e->rect[3] = got[1] - e->rect[1] > 0 ? got[1] - e->rect[1] : 0;

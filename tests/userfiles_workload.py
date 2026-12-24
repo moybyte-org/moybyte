@@ -49,7 +49,8 @@ def _norm(v):
 
 def _tree(top, step):
     """The digest of every folder's path and every file's path and bytes under
-    `top` but the Trash's `.order` (the publish marker's absolute path read as `<top>`), after setting
+    `top` but the Trash's `.order` and a hidden folder with no file below it
+    (the publish marker's absolute path read as `<top>`), after setting
     each real mtime to the workload's clock."""
     h = hashlib.sha256()
     for d, dirs, files in sorted(os.walk(top)):
@@ -58,6 +59,9 @@ def _tree(top, step):
             p = os.path.join(d, n)
             if os.stat(p).st_mtime >= FAKE_T0:
                 os.utime(p, (step, step))
+        if "/." in d[len(top):] and not any(f for _d, _s, fs in os.walk(d) for f in fs
+                                            if f != ".order"):
+            continue                        # the Python layer kept them, and made them early
         h.update(os.path.relpath(d, top).encode() + b"/\2")
         for n in sorted(files):
             if n == ".order":

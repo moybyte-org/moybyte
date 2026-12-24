@@ -135,6 +135,48 @@ def test_empty_trash_and_count_prune(tmp_path):
     assert moy_carts.trash_list(root) == [("drawings", "p4"), ("drawings", "p3")]
 
 
+def test_the_trash_keeps_no_empty_folder(tmp_path):
+    """A folder on littlefs is two of a small board's few hundred blocks: the
+    trash's go with their last item, restored, dropped or emptied, and a
+    sidecar's is made for a sidecar alone."""
+    root, files = _root(tmp_path), tmp_path / "files"
+
+    def folders():
+        return sorted(p.relative_to(files).as_posix() for p in files.rglob("*") if p.is_dir())
+
+    for kind, name in (("downloads", "a.txt"), ("docs", "b")):
+        moy_carts.save_file(kind, name, "x", root)
+    kept = folders()
+    assert kept == ["Documents", "Downloads"]
+    moy_carts.delete_file("downloads", "a.txt", root)
+    moy_carts.delete_file("docs", "b", root)
+    assert folders() == [".Trash", ".Trash/docs", ".Trash/downloads"] + kept
+    moy_carts.restore_file("docs", "b", root)
+    assert folders() == [".Trash", ".Trash/downloads"] + kept
+    moy_carts.restore_file("downloads", "a.txt", root)
+    assert folders() == kept and not (files / ".Trash").exists()
+
+    moy_carts.history_commit("docs", "b", [["ins", 1]], root=root)
+    moy_carts.delete_file("docs", "b", root)
+    assert (files / ".Trash/.history/docs/b.jsonl").is_file()
+    moy_carts.restore_file("docs", "b", root)
+    assert (files / ".history/docs/b.jsonl").is_file() and not (files / ".Trash").exists()
+    moy_carts.delete_file("docs", "b", root)
+    moy_carts.empty_trash(root)
+    assert not (files / ".Trash").exists()
+    # an emptied trash an older image left, its folders and all
+    (files / ".Trash/.history/docs").mkdir(parents=True)
+    (files / ".Trash/docs").mkdir()
+    (files / ".Trash/.order").write_text("docs/b.md\n")
+    moy_carts.empty_trash(root)
+    assert not (files / ".Trash").exists()
+    # a file no kind of the trash's own is no folder's to lose
+    (files / ".Trash").mkdir()
+    (files / ".Trash/mine.txt").write_text("x")
+    moy_carts.empty_trash(root)
+    assert (files / ".Trash/mine.txt").read_text() == "x"
+
+
 def _trash(root, name, mtime, kind="drawings"):
     """A file of its own time `mtime`, deleted."""
     moy_carts.save_file(kind, name, name, root)

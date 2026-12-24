@@ -11,9 +11,10 @@ import uitree_app
 import music_app as M
 
 H = 84                      # the card at font scale 1: 6 + head 40 + 6 + transport 26 + 6
+H_TAP = 106                 # under the board's tap floor, its pads twice: 12 + 40 + 12 + transport 30 + 12
 H_DESK = 156                # the desk's: 10 + the card (10 + 40 + 10 + 26 + 10) + 10 + the volume's 30 + 10
 
-s = ui.state(main_icon="pause", vol=0)
+s = ui.state(main_icon="pause", vol=0, tall=H, bar=26, tap=False)
 
 
 def _sec():
@@ -29,6 +30,8 @@ def changed():
 
 
 def opened():
+    s.tap = M._D.tap_floor()
+    s.tall, s.bar = (H_TAP, 30) if s.tap else (H, 26)
     changed()
 
 
@@ -99,19 +102,21 @@ ui.action("louder", "Louder", louder)
 
 def _card():
     ui.canvas("head", draw_head, keys=head_keys, pointer="head_at")
-    with ui.grid(5, 1, gap=6):
-        ui.button("prev", icon="prev", label="")
-        ui.button("main", "primary", icon="{main_icon}", label="", span=2)
-        ui.button("next", icon="next", label="")
-        ui.button("stop", icon="stop", label="")
+    # four alike under the board's tap floor, where a fifth of the card is under a finger
+    for cells, when in ((5, "!tap"), (4, "tap")):
+        with ui.grid(cells, 1, gap=6, shown=when):
+            ui.button("prev", icon="prev", label="")
+            ui.button("main", "primary", icon="{main_icon}", label="", span=cells - 3)
+            ui.button("next", icon="next", label="")
+            ui.button("stop", icon="stop", label="")
 
 
 def page():
     with ui.page(""):
         # each split ends in an empty weighted cell: its last fixed cell keeps its whole size
-        with ui.split("col", sizes=(84, "1*"), gap=0, pad=0, shown="!@desk"):
+        with ui.split("col", sizes="{tall} 1*", gap=0, pad=0, shown="!@desk"):
             with ui.group("", look="card"):
-                with ui.split("col", sizes=(40, 26, "1*"), gap=6, pad=6):
+                with ui.split("col", sizes="40 {bar} 1*", gap=6, pad=6):
                     _card()
                     ui.label("")
             ui.label("")

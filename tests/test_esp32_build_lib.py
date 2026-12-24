@@ -3210,6 +3210,7 @@ _KEYED = (
     ("patch_gc_empty_area", lambda: _gc_stock_of("patch_gc_empty_area"), ("MARKER",)),
     ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
     ("patch_fatfs_names", lambda: _fatfs_names_stock(), ("MARKER",)),
+    ("patch_socket_wait", lambda: _gc_stock_of("patch_socket_wait"), ("MARKER",)),
 )
 
 

@@ -205,14 +205,10 @@ class WifiPanel:
     def size(self):
         desk = _desk()
         fs = self.ws.layout.fs
-        row = _ui_draw.metrics("row")
-        rh, gap = row[6 if desk else 5] * fs, row[7] * fs
-        if _ui_draw.tap_floor():
-            rh = max(rh, _ui_draw.TAP_ROW)
         cap = _ui_draw.metrics("group")[4 if desk else 3] * fs
         n = self.ws.settings_layer.wifi_listed() + 2   # the head, the networks, Scan again
         foot = _foot(fs) if desk else 0
-        self.need = 2 * _pad(self.ws) + cap + n * (rh + gap) + foot
+        self.need = 2 * _pad(self.ws) + cap + _rows_h(n, fs, desk) + foot
         return ((300 if desk else 232) * fs, self.need)
 
     def keys(self):
@@ -365,6 +361,7 @@ class _Rows:
         self.page = None
         self.gen = -1                 # the items' gen the groups were written at
         self.secs = [None] * _CAP     # each group's page section, made as it shows
+        self.lay = ws.layout          # the console's layout it is sized in
         self.held = None              # the stop the page's focus was on last frame
 
     def items(self):
@@ -405,7 +402,8 @@ class _Rows:
         e = self._engine()
         e.band = _desk()          # a handheld's popover strip says its keys
         e.run(cc_ui.poll, self, action="cc_poll")
-        if g != self.gen and g != -1:
+        if g != self.gen and g != -1 or ws.layout is not self.lay:
+            self.lay = ws.layout        # laid out again: a docked keyboard came or went
             _fit(ws, self)
         cc_ui.ui.commit(e)        # (cc_ui's uitree)
         inner = _inner(ws, rect)
@@ -450,8 +448,13 @@ class _Rows:
             if held and (self.held != f or not sc.engine.focused_id()):
                 was = self.host.box(self.held) if self.held and self.held != f else None
                 sc.engine.want_focus = sc.end_stop(was is None or was[1] < r[1])
-            sc.host.begin(cv, th, sc.rect, desk, "panel", elsewhere=not held)
-            _ITEMS.run_as(it, sc.engine.paint, 0.0, cv, th, sc.rect, desk)
+            cut = sc.rect != tuple(r)       # laid out in its whole slot, drawn where the card shows it
+            if cut:
+                cv.clip(*sc.rect)
+            sc.host.begin(cv, th, r, desk, "panel", elsewhere=not held)
+            _ITEMS.run_as(it, sc.engine.paint, 0.0, cv, th, r, desk)
+            if cut:
+                cv.clip()
             if sc.host.due() or sc.host.tap == 2:
                 ws.popover_touch()
             any_ = True
@@ -518,9 +521,13 @@ class _Rows:
 
 
 def _rows_h(n, fs, desk=False):
-    """`n` stacked rows' height at font scale `fs`."""
+    """`n` stacked rows' height at font scale `fs`, a finger's rows under the
+    board's tap floor."""
     row = _ui_draw.metrics("row")
-    return n * (row[6 if desk else 5] + row[7]) * fs
+    h = row[6 if desk else 5] * fs
+    if _ui_draw.tap_floor():
+        h = max(h, _ui_draw.TAP_ROW)
+    return n * (h + row[7] * fs)
 
 
 def _item_h(it, fs, desk=False):

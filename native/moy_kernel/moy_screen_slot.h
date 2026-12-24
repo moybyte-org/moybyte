@@ -51,6 +51,7 @@
 #ifndef MOY_SCREEN_SLOT_H
 #define MOY_SCREEN_SLOT_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -93,6 +94,24 @@ int moy_screen_slot_sized(uint32_t pid, int fw, int fh, int x, int y, int w, int
 // The console's task: the sized frame lent or kept, its words, and `g` its
 // fw, fh, x, y, w, h; NULL where the frame held is the screen's size.
 const uint8_t *moy_screen_slot_sized_frame(uint32_t pid, int g[6]);
+
+// THE PICTURE'S PLACE, a P4's glass. Its PPA scales by sixteenths, so a sized
+// frame the glass scales itself is, each way, the largest of them that fits
+// the module's rectangle, centred in it: `g` as above, the screen lying at
+// (ox, oy) of the glass, `scale` times. The rectangle's shape is the module's
+// word (a console's dots are not square). False: smaller than the engine's
+// step.
+typedef struct {
+    int16_t x, y, w, h;                 // where the picture is on the glass
+    int16_t sx, sy;                     // its scales, in sixteenths
+} moy_sized_t;
+bool moy_sized_place(const int *g, int ox, int oy, int scale, moy_sized_t *p);
+// The console's task: the glass that shows this slot's sized frames scales
+// them itself, its screen `scale` times; 0, the slot's as long as none is
+// said: no glass does. The slot's own copy then lies on the screen pixels
+// nearest that place, so a picture the console draws from the slot (under the
+// pause card, a notice) is where the glass had it.
+void moy_screen_slot_glass(uint32_t pid, int scale);
 
 // The console's task. THE LEND (above): `on` lends from the next present;
 // off, a frame still lent or kept as the console's copy is written into the

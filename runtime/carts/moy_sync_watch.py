@@ -5,6 +5,7 @@
 #   StoreWatcher.ack    settle the batch in flight
 #   watch_read          how a watcher over a Root reads a file
 #   refused             which ops of a batch the far side did not take
+#   reasons             ...and why
 #   folders_json        a shelf's cart folders, for the export picker
 """The browser half of the store sync (runtime/carts/moy_sync.py): a watcher
 per root that sweeps its store and hands what changed out as wire batches,
@@ -100,6 +101,15 @@ def refused(text, n):
     except (ValueError, KeyError, TypeError, IndexError):
         pass
     return range(n)
+
+
+def reasons(text, n):
+    """{index: why} of the ops the answer `text` to a batch of `n` says were
+    refused, or of them all where it is a reason itself."""
+    try:
+        return dict((e[0], e[1]) for e in _json.loads(text or "").get("err") or ())
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return dict((i, text or "") for i in range(n))
 
 
 def folders_json(path):
@@ -266,8 +276,8 @@ class StoreWatcher:
     `keeps` (Root.watch_keeps) says such a file has another road to the store
     of record: a browser that keeps its own files writes one into its store
     by its bytes. Its path is then in `kept` once it is new or has changed,
-    for the page to take (`take_kept`), and its deletion is an op as any
-    file's. A big one (moy_sync.BIG) is named so whatever it holds, never
+    for the page to take (`take_kept`) and answer (`landed`), and its deletion
+    is an op as any file's. A big one (moy_sync.BIG) is named so whatever it holds, never
     read here, and its rename, move and deletion are the page's to follow.
 
     NOTHING THE FAR SIDE HOLDS IS LOST BY WHAT THIS SIDE LACKS. A sweep reads
@@ -278,13 +288,18 @@ class StoreWatcher:
         landed, and is dropped if one is refused: a full store, a tab closed
         half way, leave the old file, never neither;
       * where the new name is one no batch carries (a `.bin` renamed to a name
-        with no suffix), the old file stays there for good.
+        with no suffix), the old file stays there for good; where the page
+        carries it by its bytes (`keeps`), it waits for those.
 
     `theirs` (a page a board serves; None elsewhere) is what the board holds
     and this side does not have whole: {rel: None} for each name its pull
     answered null, a folder's for all in it, and {rel: crc} for a file left
     there by the rule above. No batch writes one or deletes one. A write to
     such a name is in `blocked` for the page to say (`take_blocked`).
+
+    `trash` (firmware/web_runner/trash_link.py), over the files root alone:
+    what the files layer moved into its Trash and back, carried out there as
+    the same moves, which go before any other change.
     """
 
     def __init__(self, root, listdir=None, isdir=None, read=None,
@@ -299,6 +314,10 @@ class StoreWatcher:
         self.blocked = []            # writes to a name of theirs, not yet said
         self._after = []             # [unit or None, {rel: crc}, {rel waited for}]
         self._came = {}              # a sweep's new files: rel -> size, None once carried
+        self.trash = None            # the Trash's moves (trash_link.Trash)
+        self._src = {}               # a write whose bytes the page's Trash holds: rel -> path
+        self._brought = set()        # what `trash` had written since the last sweep
+        self._unkept = set()         # what `take_kept` gave that is not in the store
         self._listdir = listdir      # injected for host tests; None = real fs
         self._isdir = isdir
         self._read = read or _read_payload
@@ -332,6 +351,11 @@ class StoreWatcher:
         self._partial = None
         self._after = []
         self.kept = []
+        self._src = {}
+        self._brought = set()
+        self._unkept = set()
+        if self.trash is not None:
+            self.trash.rebased()
         self._hot = ()
         self._newest = None
         for rel, size, mtime in self._walk():
@@ -345,22 +369,72 @@ class StoreWatcher:
         return None if text is None else _crc(text)
 
     def adopt(self, unit):
-        """Take the cart folder `unit` AS IS, with nothing pending for it: its
-        files reached the store of record by another road (an install the
+        """Take the folder `unit` (a cart's, a files item's), or the file, AS
+        IS, with nothing pending for it: its files reached the store of record by another road (an install the
         browser's keeper committed whole, runtime/carts/cart_index.py), so shipping
         them again would only rewrite what is there -- and the files the wire
         cannot carry would be missing from it."""
         prefix = unit + "/"
+        self.under(unit)
+        self.forget(unit)
         for rel in list(self._pending):
             if rel.startswith(prefix):
                 del self._pending[rel]
         if unit in self._pending_dc:
             self._pending_dc.remove(unit)
-        for rel in list(self._snap):
-            if rel.startswith(prefix):
-                del self._snap[rel]
+        at = _stat_file(store_path(self.root, unit)) if self._listdir is None else None
+        if at is not None and not _is_dir(store_path(self.root, unit)):
+            self._snap[unit] = (at[0], at[1], self._crc_of(unit, at[0]))
         for rel, size, mtime in self._walk_dir(store_path(self.root, unit), unit, 0):
             self._snap[rel] = (size, mtime, self._crc_of(rel, size))
+
+    # -- the Trash's side of it (`trash`) -------------------------------------
+
+    def forget(self, rel):
+        """`rel` let go: (size, mtime, crc, whether some of it is not on the
+        far side yet) as it was known, or None."""
+        fl = self._inflight
+        unsent = (rel in self._pending or rel in self._unkept or rel in self.kept
+                  or (fl is not None and rel in fl[0])
+                  or (self._partial is not None and self._partial[0] == rel))
+        self._pending.pop(rel, None)
+        if rel in self.kept:
+            self.kept.remove(rel)
+        self._unkept.discard(rel)
+        old = self._snap.pop(rel, None)
+        return None if old is None else old + (unsent,)
+
+    def under(self, folder):
+        """The files known in `folder`, let go."""
+        out = [rel for rel in self._snap if rel.startswith(folder + "/")]
+        for rel in out:
+            self.forget(rel)
+        return out
+
+    def send(self, rel, at):
+        """`rel` is to be written there with the bytes at `at`, the page's
+        Trash having the file."""
+        self._src[rel] = at
+        self._pending[rel] = "w"
+        self._brought.add(rel)
+
+    def keep(self, at, old):
+        """The file at `at` of the page's Trash is to be written by its bytes,
+        and `old` (None: nothing) deleted once it is."""
+        self.kept.append(at)
+        self._brought.add(at)
+        if old is not None:
+            self._after.append([None, {old: None}, {at}])
+
+    def unkept(self, rel):
+        """Whether the store has no copy of the file `take_kept` gave, or is
+        to give, as `rel`, which is let go."""
+        if rel in self.kept:
+            self.kept.remove(rel)
+        elif rel not in self._unkept:
+            return False
+        self._unkept.discard(rel)
+        return True
 
     # -- change detection ----------------------------------------------------
 
@@ -378,6 +452,7 @@ class StoreWatcher:
         self._sweep_hot = ()
         if self._sweep_known != before:
             self._vanished()
+        self._brought = set()
         # Files written in the newest observed second get re-read next sweep:
         # a second write inside that same second is invisible to stat. Not a
         # file the wire cannot carry: there is nothing such a write could ship.
@@ -402,6 +477,8 @@ class StoreWatcher:
             self._sweep_known += 1
             if old[0] == size and old[1] == mtime and rel not in self._sweep_hot:
                 return                        # the fast path: nothing moved
+        elif rel in self._src:
+            return                            # another of that name goes first
         else:
             self._came[rel] = size
         c = self._crc_of(rel, size)
@@ -443,7 +520,8 @@ class StoreWatcher:
             unit = self._unit(rel)
             if unit is not None:
                 units.add(unit)
-        came = set(rel for rel, size in self._came.items() if size is None)
+        came = set(rel for rel, size in self._came.items() if size is None or self.keeps)
+        came.update(self._brought)
         # The sizes that came under a name no batch carries; -1 for any size.
         lost = () if self.keeps else \
             set(size for size in self._came.values() if size is not None)
@@ -462,7 +540,8 @@ class StoreWatcher:
                     self._leave(row[1])
             if self._theirs_at(rel) is not None:
                 continue
-            if crc is None and (not self.keeps or size >= BIG):
+            unkept = self.unkept(rel)
+            if crc is None and (not self.keeps or (size >= BIG and not unkept)):
                 continue                      # never crossed: nothing to delete
             unit = self._unit(rel)
             if unit is not None and unit in units:
@@ -518,6 +597,9 @@ class StoreWatcher:
     def _landed(self, rel, ok):
         """`rel`, taken by a batch, is on the far side, or was refused there
         (`ok` false) and what waits for it stays."""
+        self._src.pop(rel, None)
+        if self.trash is not None:
+            self.trash.landed(rel)
         rows, self._after = self._after, []
         for row in rows:
             if rel in row[2]:
@@ -530,11 +612,12 @@ class StoreWatcher:
 
     def pulled(self, theirs, prefix=""):
         """A pull brought this side the far one's files again: `theirs` are
-        the names under `prefix` it holds and did not send whole."""
+        the names under `prefix` (a folder's, with its last `/`), or at it,
+        that it holds and did not send whole."""
         if self.theirs is None:
             return
         for rel in list(self.theirs):
-            if rel.startswith(prefix):
+            if rel.startswith(prefix) and (rel == prefix or prefix[-1:] in ("", "/")):
                 del self.theirs[rel]
         self.theirs.update(dict.fromkeys(theirs))
 
@@ -642,7 +725,14 @@ class StoreWatcher:
     def take_kept(self):
         """The files `keeps` speaks for that changed since the last take."""
         out, self.kept = self.kept, []
+        self._unkept.update(out)
         return out
+
+    def landed(self, rel, ok):
+        """The page wrote the kept file `rel` into its store, or could not."""
+        if ok:
+            self._unkept.discard(rel)
+        self._landed(rel, ok)
 
     # -- shipping ------------------------------------------------------------
 
@@ -676,6 +766,12 @@ class StoreWatcher:
                 self._ops = ops
                 return ops
             paths.append(rel)
+        elif self.trash is not None:
+            ops = self.trash.take()              # in batches of their own
+            if ops:
+                self._inflight = ([], [])
+                self._ops = ops
+                return ops
         for unit in self._pending_dc:
             ops.append({"p": unit, "dc": 1})
             dcs.append(unit)
@@ -689,16 +785,20 @@ class StoreWatcher:
         for rel in sorted(self._pending):
             if budget <= 0:
                 break
+            if self.trash is not None and rel not in self._src and self.trash.names(rel):
+                continue                         # a move of the Trash's goes first
             kind = self._pending[rel]
             if kind == "d":
                 ops.append({"p": rel, "d": 1})
                 paths.append(rel)
                 continue
-            text = self._read(store_path(self.root, rel))
+            text = self._read(store_path(self.root, self._src.get(rel, rel)))
             if text is None:
                 # Gone since the sweep, or no longer what a batch carries: the
                 # next sweep tells which.
                 del self._pending[rel]
+                if rel in self._src:
+                    self._landed(rel, False)
                 continue
             binary = not isinstance(text, str)
             if len(text) > (BINARY_PART if binary else PART_MAX):
@@ -738,11 +838,12 @@ class StoreWatcher:
         it. How many files it carried."""
         fl = self._inflight
         self._inflight = None
-        self._settle(range(len(self._ops)))
+        self._settle(range(len(self._ops)), "busy")
         n = len(fl[0]) if fl is not None else 0
         if self._partial is not None:
             n += 1
-            self._partial = None
+            rel, self._partial = self._partial[0], None
+            self._landed(rel, False)
         return n
 
     def smaller(self):
@@ -790,10 +891,13 @@ class StoreWatcher:
             return encode_batch(PROTOCOL_V, None, ops)
         return encode_batch(root.wire, root.id, ops)
 
-    def _settle(self, bad):
+    def _settle(self, bad, answer=None):
         """What each write of the batch in flight came to, `bad` the indices
-        of the ops the far side did not take."""
+        of the ops the far side did not take, as `answer` says."""
         ops, self._ops = self._ops, ()
+        if self.trash is not None and self.trash.out:
+            self.trash.settle(bad, reasons(answer, len(ops)))
+            return
         for i, op in enumerate(ops):
             if "d" in op or "dc" in op:
                 continue
@@ -814,8 +918,10 @@ class StoreWatcher:
         paths, dcs = fl
         if ok:
             self.shipped += 1
-            self._settle(() if answer is None else refused(answer, len(self._ops)))
+            self._settle(() if answer is None else refused(answer, len(self._ops)), answer)
             return
+        if self.trash is not None:
+            self.trash.out = 0                   # its moves are first in line still
         if self._partial is not None:
             # The failed batch carried part of a file still mid-flight: its
             # rel lives in neither `paths` nor pending (take() consumed it),
@@ -825,7 +931,9 @@ class StoreWatcher:
         dead = [op["p"] for op in self._ops if "d" in op]
         for rel in paths:
             # A write whose file is gone since is its deletion's (_after).
-            if rel not in self._pending and (rel in self._snap or rel in dead):
+            if rel in self._src:
+                self._pending[rel] = "w"
+            elif rel not in self._pending and (rel in self._snap or rel in dead):
                 self._pending[rel] = "w" if rel in self._snap else "d"
         for unit in dcs:
             if unit not in self._pending_dc:

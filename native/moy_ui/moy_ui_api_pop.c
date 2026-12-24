@@ -1111,7 +1111,7 @@ int moy_ui_api_tool(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t icon,
     int slot = moy_ui_icon_slot(icon.p, icon.n), glyph = moy_ui_icon_glyph(icon.p, icon.n);
     moy_ui_span_t word = tool_word(label);
     int stacked;
-    moy_ui_box_t b = mua_place(c, mua_row_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_ctl_h(c), &stacked);
     int disabled = o->disabled == 1;
     int st = disabled ? 0 : mua_stop(c, mua_id_of(c, o, word), b, 0, mua_name_of(o, word));
     if (st < 0) {

@@ -702,6 +702,28 @@ def test_a_corrupt_upload_leaves_the_old_file_in_place(tmp_path):
     assert dev.fs.files == {dst: b"the cart that still works\n"}
 
 
+def test_the_wait_for_the_boards_hash_grows_with_the_file(monkeypatch, tmp_path):
+    """The board reads the whole file back before it says `done`: a disc of
+    695 MB took it longer than the wait of any one window, and the push failed
+    with every byte on the card."""
+    waits = []
+    reply = push_cart._recv_reply
+
+    def timed(b, seen, timeout=60.0):
+        waits.append(timeout)
+        return reply(b, seen, timeout)
+
+    monkeypatch.setattr(push_cart, "_recv_reply", timed)
+    monkeypatch.setattr(push_cart, "READ_BACK_BPS", 100)
+    dev = _FakeConsole()
+    b, window = _raw(dev)
+    src = _cart(tmp_path, {"main.lua": BIG}) + "/main.lua"
+    dst = "/moy/carts/demo.moy/main.lua"
+    assert push_cart.push_file_raw(b, src, dst, push_cart.Link(window)) is True
+    assert waits[-1] == 60.0 + len(BIG) / 100
+    assert max(waits[:-1]) <= 60.0
+
+
 def test_an_empty_file_needs_no_window_at_all(tmp_path):
     """A cart can carry one, and a protocol that waits for an ack that is not
     coming would hang on it. Zero bytes: armed, nothing sent, hash of nothing."""

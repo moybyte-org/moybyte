@@ -679,8 +679,12 @@ class SettingsLayer(Layer):
             nets = poll() if poll is not None else w.scan()
             if nets is None:
                 return
-            self.wifi_nets = list(nets)
-            self.wifi_known = list(w.known())
+            self.wifi_known = known = list(w.known())
+            heard = [n[0] for n in nets]
+            # A saved network the scan did not hear is listed last, its signal
+            # None: one far off is missed by some scans, and it can be joined
+            # or forgotten all the same.
+            self.wifi_nets = list(nets) + [(k, None, False) for k in known if k not in heard]
             if self.wifi_msg == WIFI_LOOKING:
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
@@ -879,7 +883,9 @@ class SettingsLayer(Layer):
         ssid = self.wifi_nets[self.wifi_sel % len(self.wifi_nets)][0]
         try:
             w.forget(ssid)
-            self.wifi_known = list(w.known())
+            self.wifi_known = known = list(w.known())
+            self.wifi_nets = [n for n in self.wifi_nets if n[1] is not None or n[0] in known]
+            self.wifi_sel = max(0, min(self.wifi_sel, len(self.wifi_nets) - 1))
             self.wifi_msg = ("Forgot " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
             self.wifi_msg = "Can't forget: " + str(exc)

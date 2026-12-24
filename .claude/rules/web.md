@@ -281,7 +281,9 @@ nor those docs will warn you about:
     (`moy_store.mjs`, `idbData`): a listing reads every row it lists. The
     first start over a store of arrays makes them Blobs (`idbBlobs`).
   - **A small file the wire cannot carry is kept by its bytes** by the same
-    call (`StoreWatcher.take_kept`): a cartridge of 32 KB, a recording.
+    call (`StoreWatcher.take_kept`): a cartridge of 32 KB, a recording. The
+    worker answers each (`sync_landed`), and a renamed one's old name goes
+    only then: a full storage keeps the old file.
 - **A page never writes over, nor deletes, what its board did not send it
   whole.** A pull answers null for such a file (`moy_webhost.c`, THE PULLS: not
   UTF-8 to its last byte, past `FILE_MAX`, a card error), perhaps after a value
@@ -358,7 +360,22 @@ nor those docs will warn you about:
   `{"v": 2, "root": "files"}` — the bump is what makes a board flashed before it
   REFUSE the batch instead of writing `Pictures/…` into its carts store. A files
   path must start with a shared folder (`moy_store_base.SHARED_FOLDERS`), which
-  is the one rule keeping `.history/` and `.Trash/` home in both directions.
+  is the one rule keeping the files of `.history/` and `.Trash/` home in both
+  directions.
+- **The Trash is the store of record's** (`trash_link.py`, whose docstring has
+  the ops). The files layer logs what each of its verbs did to the page's
+  Trash (`moy_uf_trash_log`), and the same move is made on the board, or in
+  the browser's storage, by name: no byte crosses. The page shows a board's
+  Trash (`GET /trash.json`) by empty stand-ins, and a Restore of one pulls
+  that file alone (`GET /files.json?f=`). Moves go before any other change and
+  a move refused leaves the file where it was, on both sides.
+  - **What cannot go into the Trash is asked about first** ("Delete for
+    good?", the console's own confirm): a move the board refuses, and any on a
+    board with no Trash (`null`: an image that denies `moy_app`, and the
+    files layer with it; the Zeros take it).
+    Firmware that answers 404 gets the plain delete, final there.
+  - A cart has no Trash on any console, so the page's delete of one asks
+    first and is final, as the board's own is.
 - **The console's own documents are a THIRD root** (`moy_sync.SYSTEM_ROOT`,
   owner 2026-10-20): `system/settings` (the theme, every Setting and the
   apps' prefs, the achievements process's badges row among them), the edited

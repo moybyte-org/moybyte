@@ -735,6 +735,14 @@ moybyte_patch_native_lines() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_lines.py" "${MPY_DIR}" || exit 1
 }
 
+# A socket's waits are seen by the runaway watch, and a name's lookup runs off
+# the task watchdog. tools/patch_socket_wait.py is the patch; all-or-nothing,
+# idempotent.
+moybyte_patch_socket_wait() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_socket_wait.py" "${MPY_DIR}" || exit 1
+}
+
 moybyte_patch_slice_store() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}" || exit 1

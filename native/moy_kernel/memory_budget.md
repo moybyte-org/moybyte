@@ -176,7 +176,6 @@ bool moy_mem_post(size_t total, size_t block);                    // the shortfa
 bool moy_mem_post_pages(size_t total);                            // the same, in whole pages
 void moy_mem_poster(bool (*post)(void (*fn)(void *), void *));    // the kernel's way to the VM
 void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
-size_t moy_mem_heap_floor(void);                                  // the reserve and a step
 const char *moy_mem_why(void);  // the last refusal, with its fix
 void moy_mem_stats(moy_mem_stats_t *out);
 ```
@@ -245,11 +244,7 @@ today's reserve, tightening the heap exactly where the failures were.
 Each board's two figures are its `mpconfigboard.h`'s, which the kernel
 hands the ledger at boot (`moy_mem_heap_reserve`); the P4s keep no desk
 reserve (decided 2026-12-13), so their reserve is their runs' reservations
-alone. A hold that passes in a few allocations leaves the reserve and a
-growth step free too (`moy_mem_heap_floor`): a pad that would place a run of
-pages at the top of PSRAM's largest block (`native/moy_pages/moy_pages_esp.c`)
-is taken only where it leaves that free, since the gc grows and the other
-core allocates while it is held. The run in front reserves on the PROCS row. On
+alone. The run in front reserves on the PROCS row. On
 a board with the VM stop the kernel's verdict that a cart fits counts what the
 run takes ahead of its load too, the audio session and the frame's scratch
 (two bytes a pixel, or one for a module that imports no `blit565`), and reserves it with the footprint as it is given
@@ -393,7 +388,7 @@ frame's drop meets would take several covers (#386 has the readings).
 |---|---|---|
 | gc heap areas | `MP_PLAT_ALLOC_HEAP` under the split reserve | HEAP blocks, pages (section 9) |
 | a compiled run's blocks, window, frame scratch and AOT load | `moy_kalloc`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the frame scratch is made inside the reserved room. The run's blocks are made the plain way: a run cut from the high end of PSRAM's largest free block left the Python heap's areas grown under it mid-heap at its end (the high end went in phase 2 of `native/moy_kernel/memory_lifetimes_2026-12.md`, #456) |
-| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; its text the ELF loader's |
+| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; on a P4 its data, stacks and maps, made of pages where no free block holds one (`moy_os_u_take`); its text the ELF loader's |
 | a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the PROCS row's blocks, the chunks adding bytes; a chunk or big block PSRAM refuses posts its shortfall |
 | a Lua service's heap | the same, on its own task | the same, posted from its own task |
 | the media service, rings, lanes | the rings take from the RINGS row; the media service's figure and the lanes' pthread stacks (`stack_alloc_caps`, `native/moy_wasm/moy_wasm_thread.c`) are charged to their rows, their blocks `moy_kalloc`'s | takes; a pthread stack moved to a static task over a ledger block |

@@ -440,8 +440,11 @@ class PauseMenu:
             s.state = "Stopped"
             s.sentence = _ch.crash_title(ws.cart_error, player.crash_line)
             rows = self._stop_rows[0] if self.details and self._stop_rows else self.rows
-            s.words = _ui_draw.s("stop.yours" if self.SEE_WHY in rows else "stop.maker")
-            s.error = str(ws.cart_error or "").strip() or _ui_draw.s("chrome.no_text")
+            err = str(ws.cart_error or "").strip()
+            net = err.startswith(_ui_draw.s("stuck.net").split("%")[0])
+            s.words = _ui_draw.s("stop.maker" if self.SEE_WHY not in rows
+                                 else "stop.net" if net else "stop.yours")
+            s.error = err or _ui_draw.s("chrome.no_text")
         return focus
 
     def _put(self):

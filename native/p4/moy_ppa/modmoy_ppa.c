@@ -601,7 +601,7 @@ typedef struct {
     uint8_t *scr;        // RB_COPY_SCALE: the copy's destination, sw x h
     int32_t scale;
     uint32_t span, off;  // ...or `span` bytes of it, the picture `off` in (0: sw x h)
-    int32_t s16;         // ...scaled by `s16` sixteenths (0: by `scale`)
+    int32_t s16x, s16y;  // ...scaled by these sixteenths (0: by `scale`)
 } rb_job_t;
 
 static uint8_t *s_rb[2] = { NULL, NULL };
@@ -832,8 +832,8 @@ static void rb_copy_scale(const rb_job_t *job) {
         }
     }
     bool turned = job->angle == 90 || job->angle == 270;
-    int32_t oh = job->s16 != 0 ? job->h * job->s16 / 16 : (turned ? job->sw : job->h) * job->scale;
-    float by = job->s16 != 0 ? (float)job->s16 / 16.0f : (float)job->scale;
+    int32_t oh = job->s16y != 0 ? job->h * job->s16y / 16
+                                : (turned ? job->sw : job->h) * job->scale;
     ppa_srm_oper_config_t op = {
         .in = {
             .buffer = job->scr + job->off,
@@ -855,8 +855,8 @@ static void rb_copy_scale(const rb_job_t *job) {
             .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
         },
         .rotation_angle = rb_angle(job->angle),
-        .scale_x = by,
-        .scale_y = by,
+        .scale_x = job->s16x != 0 ? (float)job->s16x / 16.0f : (float)job->scale,
+        .scale_y = job->s16y != 0 ? (float)job->s16y / 16.0f : (float)job->scale,
         .mirror_x = false,
         .mirror_y = false,
         .rgb_swap = false,
@@ -1652,6 +1652,59 @@ static mp_obj_t moy_ppa_snap_stats(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_snap_stats_obj, moy_ppa_snap_stats);
 
+// The block `blk` of the sw x sh picture `src`, scaled and turned by `rot`
+// into rows dy to dy + oh of `dst`, dw pixels a row, at dx.
+static esp_err_t rs_do(void *dst, mp_int_t dw, mp_int_t dx, mp_int_t dy, mp_int_t oh,
+                       const void *src, mp_int_t sw, mp_int_t sh, const mp_int_t *blk,
+                       float scale_x, float scale_y, ppa_srm_rotation_angle_t rot, bool nb,
+                       bool wb) {
+    uint8_t *rows = (uint8_t *)dst + (size_t)dy * (size_t)dw * 2;   // see rotate()
+    size_t rows_len = (size_t)oh * (size_t)dw * 2;
+    ppa_srm_oper_config_t op = {
+        .in = {
+            .buffer = src,
+            .pic_w = (uint32_t)sw,
+            .pic_h = (uint32_t)sh,
+            .block_w = (uint32_t)blk[2],
+            .block_h = (uint32_t)blk[3],
+            .block_offset_x = (uint32_t)blk[0],
+            .block_offset_y = (uint32_t)blk[1],
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .out = {
+            .buffer = rows,
+            .buffer_size = (uint32_t)rows_len,
+            .pic_w = (uint32_t)dw,
+            .pic_h = (uint32_t)oh,
+            .block_offset_x = (uint32_t)dx,
+            .block_offset_y = 0,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .rotation_angle = rot,
+        .scale_x = scale_x,
+        .scale_y = scale_y,
+        .mirror_x = false,
+        .mirror_y = false,
+        .rgb_swap = false,
+        .byte_swap = false,
+        .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
+        .mode = nb ? PPA_TRANS_MODE_NON_BLOCKING : PPA_TRANS_MODE_BLOCKING,
+    };
+    esp_err_t err = ESP_OK;
+    if (wb) {                                     // see rotate()
+        err = esp_cache_msync(rows, rows_len,
+                              ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+    if (err == ESP_OK) {
+        s_submitted++;
+        err = ppa_submit_srm(&op);
+        if (err != ESP_OK) {
+            s_submitted--;
+        }
+    }
+    return err;
+}
+
 // rotate_scale(dst, dw, dh, dx, dy, src, sw, sh, scale, angle[, nb[, wb[,
 //              bx, by, bw, bh]]])
 //   The sw x sh RGB565 source -- or its (bx, by, bw, bh) block --
@@ -1702,50 +1755,8 @@ static mp_obj_t moy_ppa_rotate_scale(size_t n_args, const mp_obj_t *args) {
             || (mp_int_t)dst.len < dw * dh * 2) {
         mp_raise_ValueError(MP_ERROR_TEXT("rotate_scale dst block"));
     }
-    uint8_t *rows = (uint8_t *)dst.buf + (size_t)dy * (size_t)dw * 2;   // see rotate()
-    size_t rows_len = (size_t)oh * (size_t)dw * 2;
-    ppa_srm_oper_config_t op = {
-        .in = {
-            .buffer = src.buf,
-            .pic_w = (uint32_t)sw,
-            .pic_h = (uint32_t)sh,
-            .block_w = (uint32_t)blk[2],
-            .block_h = (uint32_t)blk[3],
-            .block_offset_x = (uint32_t)blk[0],
-            .block_offset_y = (uint32_t)blk[1],
-            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
-        },
-        .out = {
-            .buffer = rows,
-            .buffer_size = (uint32_t)rows_len,
-            .pic_w = (uint32_t)dw,
-            .pic_h = (uint32_t)oh,
-            .block_offset_x = (uint32_t)dx,
-            .block_offset_y = 0,
-            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
-        },
-        .rotation_angle = rot,
-        .scale_x = (float)scale,
-        .scale_y = (float)scale,
-        .mirror_x = false,
-        .mirror_y = false,
-        .rgb_swap = false,
-        .byte_swap = false,
-        .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
-        .mode = nb ? PPA_TRANS_MODE_NON_BLOCKING : PPA_TRANS_MODE_BLOCKING,
-    };
-    esp_err_t err = ESP_OK;
-    if (wb) {                                     // see rotate()
-        err = esp_cache_msync(rows, rows_len,
-                              ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
-    }
-    if (err == ESP_OK) {
-        s_submitted++;
-        err = ppa_submit_srm(&op);
-        if (err != ESP_OK) {
-            s_submitted--;
-        }
-    }
+    esp_err_t err = rs_do(dst.buf, dw, dx, dy, oh, src.buf, sw, sh, blk, (float)scale,
+                          (float)scale, rot, nb, wb);
     if (err != ESP_OK) {
         mp_raise_msg_varg(&mp_type_OSError,
                           MP_ERROR_TEXT("ppa rotate_scale failed: %d"), (int)err);
@@ -1978,16 +1989,18 @@ void moy_ppa_k_snap_wait(void) {
 // or this moment does not take it (no worker, its queue full, `scr` short, a
 // destination the engine does not take by rows): the caller scales from the
 // frame itself. The frame's memory is read until moy_ppa_k_copied() returns;
-// `scr` and the rows of `dst` until moy_ppa_k_sync() does. `s16` is the scale
-// in sixteenths, the engine's step: the picture lands sw * s16 / 16 by
-// sh * s16 / 16.
+// `scr` and the rows of `dst` until moy_ppa_k_sync() does. `s16x` and `s16y`
+// are the scales in sixteenths, the engine's step: the picture lands
+// sw * s16x / 16 by sh * s16y / 16.
 long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr,
-                          size_t len, const uint8_t *frame, int sw, int sh, int s16) {
+                          size_t len, const uint8_t *frame, int sw, int sh, int s16x,
+                          int s16y) {
     uintptr_t a0 = (uintptr_t)frame & ~MOY_CACHE_MASK;
     size_t off = (size_t)((uintptr_t)frame - a0);
     size_t span = (off + (size_t)sw * (size_t)sh * 2u + MOY_CACHE_MASK) & ~(size_t)MOY_CACHE_MASK;
-    int ow = sw * s16 / 16, oh = sh * s16 / 16;
-    if (s_srm == NULL || sw <= 0 || sh <= 0 || s16 < 1 || s16 > 255 || ow < 1 || oh < 1
+    int ow = sw * s16x / 16, oh = sh * s16y / 16;
+    if (s_srm == NULL || sw <= 0 || sh <= 0 || s16x < 1 || s16x > 255 || s16y < 1 || s16y > 255
+            || ow < 1 || oh < 1
             || len < span
             || dx < 0 || dy < 0 || dx + ow > dw || dy + oh > dh
             || (((uintptr_t)scr | (uintptr_t)dst | ((size_t)dw * 2u)) & MOY_CACHE_MASK) != 0
@@ -2010,7 +2023,8 @@ long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t
         .dst = (uint8_t *)dst, .dw = dw, .dh = dh, .dx = dx, .dy = dy,
         .src = (const uint8_t *)a0, .sw = sw, .w = sw, .h = sh, .angle = 0,
         .fence = s_submitted, .kind = RB_COPY_SCALE,
-        .scr = scr, .scale = 1, .span = (uint32_t)span, .off = (uint32_t)off, .s16 = s16,
+        .scr = scr, .scale = 1, .span = (uint32_t)span, .off = (uint32_t)off,
+        .s16x = s16x, .s16y = s16y,
     };
     __atomic_fetch_add(&s_rb_pending, 1, __ATOMIC_RELAXED);
     s_submitted += 2u;
@@ -2020,6 +2034,27 @@ long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t
         return -1;
     }
     return (long)off;
+}
+
+// A game's frame of another size than its canvas onto the rotated compositor's
+// scan buffer (moy_glass's rotate_sized op): `src`, sw x sh, scaled by s16x and
+// s16y sixteenths, the engine's step, and turned by `angle` (90 or 270) into
+// `dst` at (dx, dy); queued when `nb`. 0, the driver's error, or MOY_PPA_K_OFF
+// before init.
+int moy_ppa_k_rotate_sized(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src,
+                           int sw, int sh, int s16x, int s16y, int angle, bool nb) {
+    if (s_srm == NULL) {
+        return MOY_PPA_K_OFF;
+    }
+    int ow = sh * s16y / 16, oh = sw * s16x / 16;       // turned
+    if ((angle != 90 && angle != 270) || sw < 1 || sh < 1 || s16x < 1 || s16y < 1 || s16x > 255
+            || s16y > 255 || ow < 1 || oh < 1 || dx < 0 || dy < 0 || dx + ow > dw
+            || dy + oh > dh) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    mp_int_t blk[4] = { 0, 0, sw, sh };
+    return (int)rs_do(dst, dw, dx, dy, oh, src, sw, sh, blk, (float)s16x / 16.0f,
+                      (float)s16y / 16.0f, rb_angle(angle), nb, false);
 }
 
 // The copy of moy_ppa_k_copy_scale's job has landed and its scale is the

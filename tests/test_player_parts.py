@@ -27,6 +27,7 @@ from runtime.player_pace import Pace
 ROOT = Path(__file__).resolve().parents[1]
 PARTS = {"face": AppFace, "pace": Pace}
 ENTRIES = ("tick", "frame_plan", "handle_input", "handle_pointer")
+CRASH = "capture_frame_error"      # the crash path, wherever a run enters it
 
 
 def _names(cls):
@@ -66,7 +67,7 @@ def _frame_path(methods):
     seen, todo = set(), list(ENTRIES)
     while todo:
         name = todo.pop()
-        if name in seen or name not in methods:
+        if name in seen or name not in methods or name == CRASH:
             continue
         seen.add(name)
         for node in _walk_outside_handlers(methods[name]):

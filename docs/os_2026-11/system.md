@@ -443,7 +443,7 @@ host's and the wasm's the same release vendored (`native/moy_net/mbedtls/README.
   refuses the sign-in and every sealed route 410. A board without it (a
   console) signs in over `POST /auth`.
 - **Sealed routes**: the store's pulls (`GET /carts.json`, `GET
-  /files.json`, `GET /apps.json`, `GET /console.json`) and `POST /sync`, `/gpio`, `/term`, `/live`, and
+  /files.json`, `GET /trash.json`, `GET /apps.json`, `GET /console.json`) and `POST /sync`, `/gpio`, `/term`, `/live`, and
   `/run` and `/update`, which the VM answers and the C seals. All of them read or change a person's work or the firmware, so none
   is left open; the bundle is the same bytes for everybody and the marker
   says only that a board lives here.

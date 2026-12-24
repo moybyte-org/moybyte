@@ -345,6 +345,49 @@ def test_a_file_is_text_only_to_its_last_byte(tmp_path):
     assert {n: b["hop.moy/" + n] for n in whole} == whole
 
 
+def _files_host(tmp_path):
+    root = _store(tmp_path)
+    files = root.parent / "files"
+    for rel, data in {"Roms/game.gb": b"rom", "Roms/game.gbc": b"color", "Roms/big.gb": b"a" * (1 << 20) + b"b",
+                      "Recordings/one/part0.pcm": b"\0\1", "Recordings/one/take.json": b"{}",
+                      "Documents/\u0161.md": b"note", ".Trash/x": b""}.items():
+        (files / rel).parent.mkdir(parents=True, exist_ok=True)
+        (files / rel).write_bytes(data)
+    host = wh.WebHost(str(root))
+
+    def one(rel):
+        return host.handle_http("GET", "/files.json?f=" + rel.encode().hex(), b"")
+    return host, str(root), one
+
+
+def test_one_file_or_folder_is_pulled_by_its_path(tmp_path):
+    """What a page asks after a Restore of what it has by name alone."""
+    host, _root, one = _files_host(tmp_path)
+    assert _json(one("Roms/game.gb")) == {"Roms/game.gb": "rom"}
+    assert _json(one("Documents/\u0161.md")) == {"Documents/\u0161.md": "note"}
+    assert _json(one("Roms/big.gb")) == {"Roms/big.gb": None}
+    assert _json(one("Recordings/one")) == {"Recordings/one/part0.pcm": {"b": "AAE="},
+                                            "Recordings/one/take.json": "{}"}
+    assert _json(one("Roms/none.gb")) == {}
+    for bad in ("Roms", ".Trash/x", "../carts/hop.moy", "Roms/../../x", "Roms/a\0b", "Other/x"):
+        assert h_status(one(bad)).endswith(b"400 Bad Request"), bad
+    assert h_status(host.handle_http("GET", "/files.json?f=zz", b"")).endswith(b"400 Bad Request")
+    assert "Roms/game.gbc" in _json(host.handle_http("GET", "/files.json", b""))
+
+
+def test_the_trash_is_answered_by_name_newest_first(tmp_path):
+    from runtime import moy_ufiles as uf
+    host, root, _one = _files_host(tmp_path)
+    assert _json(host.handle_http("GET", "/trash.json", b"")) == {"trash": []}
+    for i, (kind, name) in enumerate((("roms", "game.gb"), ("docs", "\u0161"), ("recordings", "one"))):
+        os.utime(uf.file_path(kind, name, root), (1000 + i, 1000 + i))
+        uf.delete_file(kind, name, root)
+    os.utime(uf.trash_path("recordings", "one", root), (1002, 1002))
+    assert _json(host.handle_http("GET", "/trash.json", b"")) == {"trash": [
+        ".Trash/recordings/one/", ".Trash/docs/\u0161.md", ".Trash/roms/game.gb"]}
+    assert not [rel for rel in _json(host.handle_http("GET", "/files.json", b"")) if "Trash" in rel]
+
+
 def test_a_big_file_is_streamed_in_pieces_and_never_held(tmp_path):
     """The 2026-09-09 Guition fix, at the wire: no chunk is as big as the file
     it came from. A store with 142KB PICO-8 carts on it used to die every pull

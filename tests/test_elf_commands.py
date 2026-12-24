@@ -11,6 +11,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import time
 
 import pytest
@@ -787,3 +789,25 @@ def test_a_signature_that_is_present_must_verify(built, tmp_path):
     cut = tmp_path / "cut.elf"
     cut.write_bytes(data + b"\x00\x00\x00\x00moybyte-sig1")
     assert elf_binding.check(str(cut)) == "refused: malformed signature"
+
+
+def test_the_mit_files_alone_build_a_module(tmp_path):
+    """What a cart's source carries of ours to build its native module:
+    elf_cart.py with the files it reads, each one LICENSE.md calls MIT or
+    names a constant's, and no other of this repository."""
+    take = ["tools/elf_cart.py", "tools/elf_xip.py", "tools/wasm_module.py", "tools/ota_sign.py",
+            "tools/key_source.py", "runtime/host/native_build.py", "runtime/carts/rsa_check.py",
+            "native/os_calls.json", "native/moy_elf/moy_elf.h", "native/moy_net/moy_ota.h"]
+    for path in take:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(os.path.join(ROOT, path), str(tmp_path / path))
+    for folder in ("sdk", "native/moy_gfx/libmoy"):
+        shutil.copytree(os.path.join(ROOT, folder), str(tmp_path / folder))
+    out = tmp_path / "main.host.elf"
+    src = tmp_path / "main.c"
+    src.write_text('#include <moybyte/cart.h>\nvoid init(void) {}\nvoid update(float dt) { (void)dt; }\n'
+                   "void draw(void) {}\n")
+    p = subprocess.run([sys.executable, "-I", str(tmp_path / "tools" / "elf_cart.py"), "module", str(src),
+                        "--chip", "host", "--cart", "--unsigned", "-o", str(out)],
+                       capture_output=True, text=True, cwd=str(tmp_path))
+    assert p.returncode == 0 and out.stat().st_size, p.stderr
