@@ -102,7 +102,9 @@ def _draw():
     # shake the world a little sideways
     shake = stage.shake
     camera(rnd(2 * shake) - shake, 0)
+    palt(0, True)       # black is see-through
     draw_scene()        # the stars
+    palt()
     for spark in world.each("spark"):
         pix(spark.x, spark.y, col("yellow"))
     # wider than the screen for the shake

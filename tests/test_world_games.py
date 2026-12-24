@@ -46,6 +46,7 @@ def started(tmp_path, folder, seed, fps=60, **config):
     main.write_text(DICE[main.name] % seed + main.read_text())
     ws = host_app.build_workstation(str(carts))
     cart = next(c for c in ws.carts.all if c.get("path") == str(out))
+    ws.consent.made(man["id"])
     open_cart(ws, cart["title"])
     assert ws.cart_error is None, ws.cart_error
     return ws, stepper(ws, fps)
@@ -109,3 +110,52 @@ def test_star_catcher_in_lua_is_the_python_one(tmp_path):
             assert ws.ns["stage"].best > 0 and ws.ns["stage"].over > 0
     apart = [i for i, (a, b) in enumerate(zip(*seen)) if a != b]
     assert not apart, (len(apart), apart[:10])
+
+
+def test_harpoon_pop_keeps_its_rules_tick_by_tick(tmp_path):
+    """Both carts play themselves, the world's put where the classic one is
+    before every tick: the hunter then steps alike, the bubbles are where
+    they were but for the tick a new half is late, and what a harpoon pops and who a bubble hits
+    is the same but for a tick at the edge of a touch."""
+    old, step_old = started(tmp_path / "was", lambda d: world2d_ports.classic("harpoon_pop", d), 3, autoplay=1)
+    new, step_new = started(tmp_path / "now", seeded("harpoon_pop"), 3, autoplay=1)
+    was, ns = old.ns, new.ns
+    st, world, radii = ns["stage"], ns["world"], ns["RADII"]
+    step_old(3)
+    step_new(3)
+    ticks = apart = hits = pops = 0
+    while ticks < 4000:
+        a, b = was["hunters"][0], st.hunters[0]
+        if was["mode"] != "play" or a.down > 0:
+            step_old(1)
+            continue
+        if st.mode != "play" or b.down:         # out of step with the classic: in play again
+            ns["_init"]()
+            step_new(1)
+            continue
+        for actor in list(world.each("bubble")) + list(world.each("harpoon")):
+            ns["remove_actor"](actor)
+        for bub in was["bubbles"]:
+            ns["blow"](bub.size, bub.x, bub.y, bub.vx).vy = bub.vy
+        b.x, b.safe, b.lives, b.harpoon = a.x, a.safe, a.lives, None
+        if a.shooting:
+            b.harpoon = ns["spawn"]("harpoon", a.harpoon_x, a.harpoon_y)
+            b.harpoon.vy = -300
+        n, lives, safe = len(was["bubbles"]), a.lives, a.safe
+        step_old(1)
+        step_new(1)
+        ticks += 1
+        mine = sorted((x.size_no, x.x + radii[x.size_no], x.y + radii[x.size_no]) for x in things(new, "bubble"))
+        its = sorted((x.size, x.x, x.y) for x in was["bubbles"])
+        if a.lives < lives:
+            hits += 1
+            assert ns["hit"](b), "the bubble that hit the one hunter is not on the other"
+        elif safe <= 0:
+            assert not ns["hit"](b)
+        assert a.lives < lives or abs(a.x - b.x) < 0.1 or a.shooting != ns["shooting"](b), (a.x, b.x)
+        if len(mine) != len(its) or not all(
+                any(p[0] == q[0] and abs(p[1] - q[1]) < 2.5 and abs(p[2] - q[2]) < 7 for p in mine) for q in its):
+            apart += 1                          # a pop one tick on, or at a bubble's very edge
+        else:
+            pops += len(its) != n
+    assert hits > 3 and pops > 60 and apart < ticks // 40, (apart, hits, pops)

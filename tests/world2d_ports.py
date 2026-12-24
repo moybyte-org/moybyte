@@ -14,6 +14,7 @@ FIXTURES = ROOT / "tests" / "fixtures"
 CLASSICS = {
     "coin_quest": (FIXTURES / "blocks_classic" / "coin_quest.py", 30),
     "star_catcher": (FIXTURES / "world2d" / "classic" / "star_catcher.py", "free"),
+    "harpoon_pop": (FIXTURES / "world2d" / "classic" / "harpoon_pop.py", "free"),
 }
 
 
@@ -40,7 +41,7 @@ def classic(name, dest):
     main, fps = CLASSICS[name]
     out, man = _seed(name, dest, "Classic " + seed_title(name))
     shutil.copyfile(main, out / "main.py")
-    man["extensions"] = [e for e in man["extensions"] if e != "moybyte.world"]
+    del man["extensions"]
     man["moybyte"].pop("world", None)
     man["fps"] = fps
     (out / "manifest.json").write_text(json.dumps(man))
