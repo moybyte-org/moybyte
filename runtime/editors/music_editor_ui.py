@@ -9,7 +9,7 @@
 #   _Music.music_keys  the keys both pages take: the grid's cursor, the slots, the lanes, the loop's handle
 #   MusicEditorUI      the handheld Music tab: hosts its page, the keys, the preview
 #   MusicEditorUI.set_view  Sounds, the Song's lanes or a slot's notes
-#   MusicEditorUI.lift the keys from the grid or the lanes to the buttons (B)
+#   MusicEditorUI.lift  the keys from the grid or the lanes to the buttons (B)
 #   SoundPane          the desk's Music pane under the Song pane: hosts its page and the desk's half
 #   SoundPane.keys     the desk's keys: the piano rows, the steps' insert, delete, copy and paste
 """The full Music editor's UI layer (docs/media/editor_2026-12/README.md,
@@ -1731,7 +1731,7 @@ class MusicEditorUI(_Music):
         self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not (self.popped() or self.ctrl))
         pg.paint(0, cv, ws.theme_colors, r, desk)
         self._host.end()
-        if pg._focus_key() != was:
+        if self.ctrl and pg._focus_key() != was:
             ws.request_frame()                # (the keys moved focus in the paint: the step row's cells show it)
         g = pg.rect_of("grid")
         if not self._host.still() or (g is not None and (g[2], g[3]) != self._grid_wh

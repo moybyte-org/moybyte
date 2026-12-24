@@ -235,7 +235,7 @@ struct moy_os_proc {
     void (*hop_fn)(void *arg);
     void *hop_arg;
     // its event descriptor
-    volatile uint8_t hup;       // a service's stop asked: the descriptor hangs up
+    volatile uint8_t hup;       // a service's stop asked: the descriptor hangs up (moy_os_evq_over)
     uint8_t own_q;              // its event queue opened here, closed at its end
     int64_t woke_us;            // when its last poll of the descriptor returned (0: none yet)
     int64_t started_us;         // a service's start: its first wake runs from here
@@ -317,6 +317,9 @@ extern int moy_os_g_err_none;              // errno for a thread no process owns
 int moy_os_doze(thr_t *t, int64_t us);
 bool moy_os_ending(thr_t *t);
 thr_t *moy_os_enter(void);
+// Whether `p`'s event descriptor has hung up: its stop asked, or, a service's
+// or a game's, its queue closed under it (nothing will wake it again).
+bool moy_os_evq_over(const moy_os_proc_t *p);
 long moy_os_evq_read(moy_os_proc_t *p, void *buf, size_t n);
 long moy_os_fcall(thr_t *t, fcall_t *c);
 int moy_os_fd_owned(moy_os_proc_t *p, int fd);

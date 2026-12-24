@@ -79,8 +79,8 @@ static uint8_t *chunk_at(size_t i) {
 }
 
 // Mapped before the core takes its ROM's blocks (start), which it asks for
-// until there is no more: the interpreter that would stand in for the JIT is
-// no speed to play at.
+// until there is no more, as the JIT's tables are taken: the interpreter that
+// would stand in for the JIT is no speed to play at.
 static int code_map(void) {
     for (size_t n = PARTS; g_parts < PARTS;) {
         size_t len = n * PART + CODE_ALIGN;
@@ -97,7 +97,6 @@ static int code_map(void) {
             n /= 2;
         } else {
             moy_rg_room_short(len);
-            fprintf(stderr, "gba: no memory for the JIT's code: interpreting\n");
             return 0;
         }
     }
@@ -151,6 +150,8 @@ static void exec_log(gpsp_rv32_log_level level, const char *tag, const char *for
 static const struct gpsp_rv32_platform_ops g_exec = {
     exec_alloc, exec_free, exec_publish, exec_log,
 };
+
+bool rv32_tables_reserve(void);         // gpSP's cpu_threaded.c: the JIT's tables, whole
 #endif
 
 // -- the core's environment --------------------------------------------------
@@ -520,7 +521,9 @@ static void start(void) {
     }
     rom_limit();
 #if defined(GPSP_RV32_JIT)
-    code_map();
+    if (!code_map() || !rv32_tables_reserve()) {
+        return;                         // said on the screen (moy_rg_room.c)
+    }
 #endif
     moy_rg_room_spare(ROM_BLOCK);
     retro_init();

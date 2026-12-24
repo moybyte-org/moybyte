@@ -6,6 +6,7 @@
 #   shares            THE SHARES' rows: the lines, the fit check, the kill threshold
 #   front_ops         the run in the kernel loop's front, on the host
 #   begin             the running set: begin, detach, promote, close, serve, front_pid, spine
+#   Stuck             the runaway watch over a Python tick: guest, named, fed
 #   Match             the radio link and its lockstep session
 #   chrome_panel      the chrome's pieces: panel, toast, banner, strip, menu
 """The kernel's Player (native/moy_play) on CPython, by ctypes: the module

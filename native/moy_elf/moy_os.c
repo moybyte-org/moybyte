@@ -1613,10 +1613,14 @@ int moy_os_moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst
 // The process's event queue (moy_evq.h), read as descriptor MOY_EVQ_FD: by
 // read (evq_read), poll and select (poll_in), on the calling thread.
 
+bool moy_os_evq_over(const moy_os_proc_t *p) {
+    return p->hup || (p->service && !moy_evq_has(p->pid));
+}
+
 // A record of `p`'s queue into buf: its bytes, 0 once its stop hung the
 // descriptor up, or -1 with errno.
 long moy_os_evq_read(moy_os_proc_t *p, void *buf, size_t n) {
-    if (p->hup) {
+    if (moy_os_evq_over(p)) {
         return 0;
     }
     size_t len = 0;

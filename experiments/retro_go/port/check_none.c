@@ -1,6 +1,7 @@
 // The cart's verbs a build of check_gen.py's or check_lines.py's has no use
 // for: it is a match's run, which keeps no save and has no row on the pause
-// card (moy_rg_save.c, moy_rg_match.c), and calls none but the last.
+// card (moy_rg_save.c, moy_rg_match.c), and calls none but moy_cfg, whose
+// console set nothing, and the last.
 #include <stdlib.h>
 
 #include "moybyte/cart.h"
@@ -12,7 +13,7 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
 
 int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
     (void)key, (void)key_len, (void)dst, (void)n;
-    abort();
+    return -1;
 }
 
 int32_t moy_write(const char *name, int32_t name_len, const void *data, int32_t n) {
