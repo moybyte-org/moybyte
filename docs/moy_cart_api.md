@@ -556,11 +556,11 @@ jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
 
 ### The event world (`moybyte.world`)
 
-A Python game can hand its actors to the console: it says what kinds of thing
-there are and what happens when they meet, and the console moves them, finds
+A Python or a Lua game can hand its actors to the console: it says what kinds
+of thing there are and what happens when they meet, and the console moves them, finds
 the meetings and calls the game's functions. It is a **preview**: what it
 offers may change between API levels until it is marked stable
-(`docs/future/world2d_2026-12.md`). A Lua cart has no event world yet.
+(`docs/future/world2d_2026-12.md`). A compiled cart has no event world yet.
 
 The manifest asks for it, and may set it up:
 
@@ -602,6 +602,37 @@ def _draw():
     print(stage.score, 4, 4, col("white"))
 ```
 
+The same in Lua: what Python gives by name goes in a table, and `on` takes the
+function last, with or without a filter before it:
+
+```lua
+world.kind("hero", {tile=1, w=8, h=8, hearts=3})
+world.kind("coin", {tile=2, body="area"})
+
+function _init()
+  stage.score = 0
+  stage.hero = spawn("hero", 20, 100)
+  for i = 0, 4 do spawn("coin", 60 + i * 40, 60) end
+end
+
+function _update(dt)
+  local hero = stage.hero
+  hero.vx = btn("right") and 80 or btn("left") and -80 or 0
+  hero.vy = btn("down") and 80 or btn("up") and -80 or 0
+end
+
+on("coin", "touch", "hero", function(self, hero)
+  stage.score = stage.score + 1
+  remove_actor(self)
+end)
+
+function _draw()
+  cls(col("dark_blue"))
+  draw_scene()
+  print(stage.score, 4, 4, col("white"))
+end
+```
+
 `world.kind(name, ...)` says what a kind is, before the first tick:
 
 | prop | is |
@@ -618,14 +649,15 @@ def _draw():
 | any other name | a field of its actors' own, with what it starts as (`hearts=3`) |
 
 `spawn(kind, x, y, ...)` answers a live actor at once; more fields may be given
-by name (`spawn("ball", 0, 0, vx=60)`). An actor has `x y vx vy` (pixels, and
+by name (`spawn("ball", 0, 0, vx=60)`, in Lua `spawn("ball", 0, 0, {vx=60})`). An actor has `x y vx vy` (pixels, and
 pixels a second), `tile flip hidden turn player`, its kind's own fields, and,
 only read, `tag` (its kind), `cx cy` (the map cell of its middle) and `live`.
 A field its kind did not declare is an error. **A removed actor is never
 another**: keep one as long as you like and ask `live`; reading its fields is
 an error, writing them does nothing.
 
-`@on(who, event, filter)` above a function makes it the handler. `who` is a
+`@on(who, event, filter)` above a function makes it the handler (in Lua
+`on(who, event, filter, fn)`). `who` is a
 kind, a group or `stage`, the game itself: `stage` keeps the game's own numbers
 (`stage.score`) and hears what no single actor does.
 
@@ -646,7 +678,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `remove_actor(a)` | takes it out now |
 | `move_actor(a, dx, dy)` | moves it now, stopped by what stops it |
 | `touching(a, b)` | the actor of the kind, group or actor `b` that `a` overlaps, or `None` |
-| `world.each(kind)` | a loop over a kind's or a group's actors; removing one on the way is fine |
+| `world.each(kind)` | a loop over a kind's or a group's actors (in Lua `for a in world.each("coin") do`); removing one on the way is fine |
 | `world.count(kind)` | how many there are |
 | `world.within(a, r, kind)`, `world.nearest(a, kind, r)` | a loop over those within `r` pixels of `a`, middle to middle; the closest of them, or `None` |
 | `world.cast(x, y, dx, dy)` | the first actor on the line from `x, y`, or `None`: a wall ends it |

@@ -9,6 +9,7 @@ its phases are `docs/future/world2d_2026-12.md` (#461).
 |---|---|
 | `moy_world.h`, `moy_world.c` | the core: one context a run, no statics, no VM |
 | `modmoy_world.c` | the module `moy_world`, a Python run's face |
+| `native/moycore/moycore_world.c` | a Lua run's face, compiled in a build that takes this module (`MOYCORE_WORLD`) |
 | `face.json` | the C structs of the host's face (`runtime/host/moy_world.py`, by ctypes) |
 | `micropython.cmake`, `micropython.mk` | the board and unix builds' twins |
 
@@ -47,12 +48,17 @@ core with no VM at all.
   face adds the actors' own fields. It is the desync check's
   (`docs/netplay_v1.md`).
 
+- **Lua's actor** is a light userdata, whose type has one metatable: the
+  actors'. The run's other light userdata are upvalues, which no cart can
+  read, and a loop's state, which is checked where it comes back.
+
 ## What it costs
 
 Nothing until a cart that requires the extension runs. `moy_world_new` then
 makes two blocks for the run, which `moy_world_free` gives back at its end:
 the fields the step walks, 24 bytes an actor, in internal SRAM (PSRAM where
-there is none to give), and everything else in PSRAM. A Python run's own
-fields are lists on its VM's heap, made as the kinds are. Nothing is allocated
+there is none to give), and everything else in PSRAM. A run's own
+fields are lists on its VM's heap, made as the kinds are, and a Lua run has a
+small block of its own beside them in PSRAM. Nothing is allocated
 in play: not by the step, a spawn, a loop over actors or a handler's call.
 `moy_world.stats(world)` gives a world's bytes.

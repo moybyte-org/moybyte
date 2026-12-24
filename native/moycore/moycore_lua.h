@@ -71,6 +71,7 @@ typedef struct moycore_run {
     uint32_t    proc;            // its process row's handle (the binding's), or 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
     uint8_t     mb_open;
+    struct moycore_world *world; // a world cart's 2D event world (moycore_world.h), or NULL
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
@@ -141,6 +142,16 @@ int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int 
 // Its wakes are served as each of the run's frames starts (moycore_lua_tick,
 // moycore_mb_serve), before its _update.
 int moycore_lua_own(uint32_t pid, char *err, size_t n);
+
+// The run's 2D event world opened (moycore_world.h), after the preludes and
+// before the cart: `cfg` is the actors' and the events' caps, the wall flag,
+// whether the view is from the side, whether bounds are given, and they (x,
+// y, w, h). 0, or -1 with why: a build without native/moy_world has none.
+// The run's ticks step it and its close gives it back.
+#define MOYCORE_WORLD_CFG 9
+int moycore_lua_world2d(const int *cfg, char *err, size_t n);
+// The world's digest alone (moy_world_digest), 0 with none.
+uint32_t moycore_lua_world2d_digest(void);
 // The run's global `fn` called with the values of `json` (len bytes, a JSON
 // array), protected: 0, or -1 with `err` (the window's events).
 int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, size_t n);

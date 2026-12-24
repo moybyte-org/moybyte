@@ -96,7 +96,7 @@ def _lua_names():
 # context (native/moycore/moycore_uitree.h, native/moy_ui/moy_ui_run.h).
 PART = native_build.Part("lua", list(_RASTER) + [
     "moy_lua.c", "moy_cartpath.h", "moy_p8.c", "moycore_run.h", "moycore_run.c", "moycore_lua.h",
-    "moycore_lua.c", "moycore_sandbox.h", "moycore_sandbox.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
+    "moycore_lua.c", "moycore_world.h", "moycore_world.c", "moycore_sandbox.h", "moycore_sandbox.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
     "moycore_layers.h", "moycore_superset.h", "moycore_scene.h",
     "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
     "moy_text.h", "moy_text.c",
@@ -182,6 +182,8 @@ _SIGS = (
     ("hl_layer_pixels", [_P, _I, ctypes.POINTER(_P), ctypes.POINTER(_I), ctypes.POINTER(_I)], _I),
     ("hl_exec", [_P, _C, _I, _C, _P, _I], _I),
     ("hl_own", [_P, _U32, _P, _I], _I),
+    ("hl_world2d", [_P, ctypes.POINTER(_I), _P, _I], _I),
+    ("hl_world2d_digest", [_P], _U32),
     ("hl_call", [_P, _C, _C, _I, _P, _I], _I),
     ("hl_load", [_P, ctypes.POINTER(_C), ctypes.POINTER(_I), ctypes.POINTER(_C),
                  ctypes.POINTER(_C), _I, _C, _P, _P, _I], _I),
@@ -561,6 +563,16 @@ class HostLuaRun:
         """The run's `moybyte` table, process `pid`'s: None, or the error."""
         err = ctypes.create_string_buffer(256)
         return self._err(self._d.hl_own(self._r, int(pid), ctypes.cast(err, _P), 256), err)
+
+    def world2d(self, settings):
+        """The run's 2D event world with world2d.settings': None, or the error."""
+        actors, events, solid, side, bounds = settings
+        cfg = (_I * 9)(actors, events, solid, bool(side), bounds is not None, *(bounds or ()))
+        err = ctypes.create_string_buffer(256)
+        return self._err(self._d.hl_world2d(self._r, cfg, ctypes.cast(err, _P), 256), err)
+
+    def world2d_digest(self):
+        return self._d.hl_world2d_digest(self._r)
 
     def call(self, fn, args):
         """The run's global `fn` with the values of JSON array `args`: None,

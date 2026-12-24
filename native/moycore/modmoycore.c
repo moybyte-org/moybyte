@@ -875,6 +875,35 @@ static mp_obj_t mod_own(mp_obj_t pid)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_own_obj, mod_own);
 
+// world2d((actors, events, solid, side, bounds)) -> None, or the error text: the
+// run's 2D event world (moycore_world.h), its settings world2d.settings' (`bounds`
+// None or (x, y, w, h)). world2d_digest() is its digest alone, 0 with none.
+static mp_obj_t mod_world2d(mp_obj_t settings)
+{
+    mp_obj_t *v, *b;
+    int cfg[MOYCORE_WORLD_CFG] = { 0 };
+    char err[192];
+    mp_obj_get_array_fixed_n(settings, 5, &v);
+    for (int i = 0; i < 3; i++) cfg[i] = mp_obj_get_int(v[i]);
+    cfg[3] = mp_obj_is_true(v[3]);
+    if (v[4] != mp_const_none) {
+        cfg[4] = 1;
+        mp_obj_get_array_fixed_n(v[4], 4, &b);
+        for (int i = 0; i < 4; i++) cfg[5 + i] = mp_obj_get_int(b[i]);
+    }
+    if (moycore_lua_world2d(cfg, err, sizeof(err)) != 0) {
+        return mp_obj_new_str(err, strlen(err));
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_world2d_obj, mod_world2d);
+
+static mp_obj_t mod_world2d_digest(void)
+{
+    return mp_obj_new_int_from_uint(moycore_lua_world2d_digest());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_world2d_digest_obj, mod_world2d_digest);
+
 static mp_obj_t mod_call(mp_obj_t fn, mp_obj_t args)
 {
     size_t n = 0;
@@ -1701,6 +1730,8 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_exec),        MP_ROM_PTR(&mod_exec_obj) },
     { MP_ROM_QSTR(MP_QSTR_own),         MP_ROM_PTR(&mod_own_obj) },
     { MP_ROM_QSTR(MP_QSTR_call),        MP_ROM_PTR(&mod_call_obj) },
+    { MP_ROM_QSTR(MP_QSTR_world2d),     MP_ROM_PTR(&mod_world2d_obj) },
+    { MP_ROM_QSTR(MP_QSTR_world2d_digest), MP_ROM_PTR(&mod_world2d_digest_obj) },
     { MP_ROM_QSTR(MP_QSTR_load),        MP_ROM_PTR(&mod_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_layout),      MP_ROM_PTR(&mod_layout_obj) },
     { MP_ROM_QSTR(MP_QSTR_tick),        MP_ROM_PTR(&mod_tick_obj) },

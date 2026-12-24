@@ -122,7 +122,7 @@ _C_WORLD = ("lua", "wasm")
 # construction, which is the honest trade its author is making. Before this
 # list existed the gate refused every namespaced name, so a cart that truthfully
 # declared what it used was rejected by the one console that implements it.
-WORLD_EXT = "moybyte.world"
+WORLD_EXT = "moybyte.world"  # a cart that has the 2D event world
 SUPPORTED_EXTENSIONS = (
     "layers",             # CORE now (SPEC.md 6): make_layer/draw_layer/background
     "viewport",           # CORE now (SPEC.md 6): view(w, h)
@@ -1852,6 +1852,9 @@ class Player(PlayerDiag):
                     self.world = w = world2d.WorldRun(self, cart)
                     w.namespace(ns, WORLD_DROPS)
                     _moybyte._ENTER[self.pid] = w.use
+            elif rt == "lua" and WORLD_EXT in (cart.get("extensions") or ()):
+                import world2d
+                ns["_moy_world"] = world2d.settings(cart)
         if console is not None:
             ns.update(console.api())
         # A permission the manifest lists that Settings turned off reads None

@@ -155,13 +155,14 @@ def world_table(text=None):
     fields, a kind's props and the events (native/moy_world/moy_world.c). A
     preview: it may change between levels, where the other tables only grow."""
     from runtime.cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
-    from runtime.world2d import EXT, KEYS
+    from runtime.player import WORLD_EXT
+    from runtime.world2d import KEYS
     c = _read(WORLD) if text is None else text
     lists = {"props": sorted(["groups"] + re.findall(r'TAKE\("(\w+)"', c))}
     for name in ("FIELDS", "EVENTS"):
         body = re.search(r"static const char \*const %s\[\w*\] = \{(.*?)\};" % name, c, re.S)
         lists[name.lower()] = sorted(re.findall(r'"(\w+)"', body.group(1)))
-    return dict(lists, mark="preview", extension=EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
+    return dict(lists, mark="preview", extension=WORLD_EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
                 drops=sorted(WORLD_DROPS), settings=sorted(KEYS))
 
 

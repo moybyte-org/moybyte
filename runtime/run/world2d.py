@@ -1,6 +1,5 @@
 # Map (grep -n a name to jump there):
-#   wants                    whether a cart requires the extension
-#   settings                 the manifest's `world`, checked: what opens a world
+#   settings                 the manifest's `world`, checked: what opens a world, on either tier
 #   refusal                  why a world cart may not start, or None
 #   Stage                    the cart itself, as a handler's `self`
 #   WorldRun                 a Python cart's world, over the module moy_world
@@ -14,19 +13,14 @@
 section A). The world itself is native/moy_world, reached as the module
 `moy_world`; this is a Python run's side of it, which the Player opens beside
 the cart's namespace and ticks in place of its `_update`. A Lua run's side is
-C (native/moy_world/moy_world_lua.c) and takes `settings` alone from here."""
+C (native/moycore/moycore_world.h) and takes `settings` alone from here."""
 
 from array import array
 
 import moy_world as _mw
 
-EXT = "moybyte.world"
 KEYS = ("actors", "events", "solid", "view", "bounds")
 _BOX_INK = 8                    # the overlay's boxes and labels
-
-
-def wants(cart):
-    return bool(cart) and EXT in (cart.get("extensions") or ())
 
 
 def _number(d, key, lo, hi, first):
@@ -36,9 +30,11 @@ def _number(d, key, lo, hi, first):
     return v
 
 
-def settings(cart, w, h):
-    """What `moy_world.open` takes before the stage, from the cart's manifest
-    and its canvas. ValueError names the field that is wrong."""
+def settings(cart):
+    """The cart's world as its manifest sets it up: the actors' and the events'
+    caps, the wall flag, whether the view is from the side, and the bounds or
+    None (what `moycore.world2d` takes). ValueError names the field that is
+    wrong."""
     d = cart.get("world")
     if d is None and cart.get("path"):
         from moy_carts import world_of
@@ -60,19 +56,19 @@ def settings(cart, w, h):
             raise ValueError('world: "bounds" is [x, y, w, h] in pixels')
         b = tuple(b)
     return (_number(d, "actors", 1, 1024, 256), _number(d, "events", 1, 1024, 256),
-            _number(d, "solid", 0, 7, 0), view == "side", b, w, h)
+            _number(d, "solid", 0, 7, 0), view == "side", b)
 
 
 def refusal(cart):
     """Why this world cart may not start, or None."""
     if cart.get("type", "game") != "game":
         return 'the world is for a "type": "game" cart'
-    if cart.get("runtime", "python") not in ("python",):
+    if cart.get("runtime", "python") not in ("python", "lua"):
         return "the world is not for a %s cart yet" % cart["runtime"]
     if cart.get("fps") not in (30, 60):
         return 'a world cart runs at "fps": 30 or 60'
     try:
-        settings(cart, 0, 0)
+        settings(cart)
     except ValueError as exc:
         return str(exc)
     return None
@@ -99,7 +95,7 @@ class WorldRun:
         self.pid = pl.pid
         cv = pl.run.canvas
         self.stage = Stage()
-        self.w = _mw.open(*(settings(cart, cv.w, cv.h) + (self.stage,)))
+        self.w = _mw.open(*(settings(cart) + (cv.w, cv.h, self.stage)))
         self._fns = []              # a handler's function by its number
         self._press = []            # (bit, name) of each button some handler is for
         self._update = self._draw = self._btnp = self._players = None

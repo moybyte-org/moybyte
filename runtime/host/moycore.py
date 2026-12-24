@@ -380,6 +380,14 @@ def own(pid):
     return _run().own(pid)
 
 
+def world2d(settings):
+    return _run().world2d(settings)
+
+
+def world2d_digest():
+    return _run().world2d_digest()
+
+
 def call(fn, args):
     return _run().call(fn, args)
 

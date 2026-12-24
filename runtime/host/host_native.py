@@ -51,7 +51,7 @@ CACHE = os.path.join(native_build.ROOT, ".build", "host")
 # gives the kernel's Player its sessions side by side; MOYCORE_UITREE the Lua
 # face of the UI tree engine.
 CFLAGS = native_build.BASE_CFLAGS + [
-    "-DMOY_PIXEL_RGB565=1", "-DMOY_WITH_LUA=1", "-DMOY_PLAY_HOST=1", "-DMOYCORE_UITREE=1",
+    "-DMOY_PIXEL_RGB565=1", "-DMOY_WITH_LUA=1", "-DMOY_PLAY_HOST=1", "-DMOYCORE_UITREE=1", "-DMOYCORE_WORLD=1",
     # The web host's folders are a developer machine's: a tmp_path under a
     # long TMPDIR runs past a board's 96 bytes.
     "-DMOY_WEB_PATH_MAX=4096",
