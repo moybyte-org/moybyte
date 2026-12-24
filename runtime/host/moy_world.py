@@ -423,10 +423,10 @@ def send(name):
         _refuse(o)
 
 
-def _timer(a, secs, name, again):
+def _timer(a, secs, name, every):
     o = _now()
     stage = a is o.stage
-    if _lib().moy_world_timer(o.w, 0 if stage else _handle(a), stage, secs, _text(name), again) != 0:
+    if _lib().moy_world_timer(o.w, 0 if stage else _handle(a), stage, secs, _text(name), every) != 0:
         _refuse(o)
 
 
@@ -434,7 +434,7 @@ def later(a, secs, name):
     _timer(a, secs, name, False)
 
 
-def again(a, secs, name):
+def every(a, secs, name):
     _timer(a, secs, name, True)
 
 

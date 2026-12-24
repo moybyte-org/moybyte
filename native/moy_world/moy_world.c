@@ -1439,7 +1439,7 @@ static int seal(moy_world_t *w) {
     return 0;
 }
 
-int moy_world_timer(moy_world_t *w, moy_actor_t a, bool stage, float secs, const char *name, bool again) {
+int moy_world_timer(moy_world_t *w, moy_actor_t a, bool stage, float secs, const char *name, bool every) {
     int s = stage ? (int)STAGE : moy_world_slot(w, a), n = name_make(w, name), i;
     if (n < 0) {
         return -1;
@@ -1469,7 +1469,7 @@ int moy_world_timer(moy_world_t *w, moy_actor_t a, bool stage, float secs, const
     w->ntimers++;
     timer_t_ *t = &w->timers[i];
     t->left = ticks_of(w, secs);
-    t->period = again ? t->left : 0;
+    t->period = every ? t->left : 0;
     t->slot = (uint16_t)s;
     t->name = (uint8_t)n;
     return 0;

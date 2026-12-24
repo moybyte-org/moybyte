@@ -482,11 +482,11 @@ static int l_on(lua_State *L) {
     return 0;
 }
 
-static int timer(lua_State *L, bool again) {
+static int timer(lua_State *L, bool every) {
     moycore_world_t *t = self_of(L);
     bool stage = is_stage(L, t, 1);
     luaL_checktype(L, 2, LUA_TNUMBER);
-    if (moy_world_timer(t->w, stage ? 0u : arg_actor(L, 1), stage, (float)lua_tonumber(L, 2), text(L, 3), again) != 0) {
+    if (moy_world_timer(t->w, stage ? 0u : arg_actor(L, 1), stage, (float)lua_tonumber(L, 2), text(L, 3), every) != 0) {
         return refuse(L, t);
     }
     return 0;
@@ -498,7 +498,7 @@ static int l_send(lua_State *L) {
 }
 
 static int l_later(lua_State *L) { return timer(L, false); }
-static int l_again(lua_State *L) { return timer(L, true); }
+static int l_every(lua_State *L) { return timer(L, true); }
 
 static int l_pause(lua_State *L) {
     moy_world_pause(self_of(L)->w, lua_isnone(L, 1) || lua_toboolean(L, 1));
@@ -767,7 +767,7 @@ static const luaL_Reg WORLD[] = {
     { "kind", l_kind }, { "count", l_count }, { "nearest", l_nearest }, { "cast", l_cast },
     { "solid", l_solid }, { "top", l_top },
     { "on_floor", l_on_floor }, { "turn", l_turn }, { "forward", l_forward }, { "face", l_face },
-    { "later", l_later }, { "again", l_again }, { "pause", l_pause }, { "step", l_step },
+    { "later", l_later }, { "every", l_every }, { "pause", l_pause }, { "step", l_step },
     { "reset", l_reset }, { "log", l_log }, { "boxes", l_boxes }, { NULL, NULL },
 };
 static const luaL_Reg BARE[] = {

@@ -283,7 +283,7 @@ def said():
 
 def _init():
     stage.beats = stage.b = 0
-    world.again(stage, 0.1, "beat")
+    world.every(stage, 0.1, "beat")
 
 @on(stage, "timer", "beat")
 def beat(self):
@@ -318,7 +318,7 @@ local function said() SEEN = stage.beats .. " " .. stage.b .. " " .. s.opens end
 
 function _init()
   stage.beats, stage.b = 0, 0
-  world.again(stage, 0.1, "beat")
+  world.every(stage, 0.1, "beat")
 end
 
 on(stage, "timer", "beat", function(self)

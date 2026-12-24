@@ -172,7 +172,7 @@ int moy_world_on(moy_world_t *w, const char *who, const char *event, const char 
 // A timer named `name` on an actor (0: the stage), in `secs` seconds, once or
 // again and again; the one it had by that name goes. `secs` of 0 or less
 // stops it. 0, or -1.
-int moy_world_timer(moy_world_t *w, moy_actor_t a, bool stage, float secs, const char *name, bool again);
+int moy_world_timer(moy_world_t *w, moy_actor_t a, bool stage, float secs, const char *name, bool every);
 
 void moy_world_pause(moy_world_t *w, bool on);
 void moy_world_step_once(moy_world_t *w);

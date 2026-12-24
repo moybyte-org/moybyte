@@ -305,7 +305,7 @@ float world_top(float x, float y) MOYBYTE_WORLD(world_top);
 
 // A timer of `a` or of WORLD_STAGE, once or again and again.
 void world_later(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_later);
-void world_again(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_again);
+void world_every(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_every);
 void world_send(const char *message, uint32_t message_n) MOYBYTE_WORLD(world_send);
 void world_pause(int32_t on) MOYBYTE_WORLD(world_pause);
 void world_step(void) MOYBYTE_WORLD(world_step);

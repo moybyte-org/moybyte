@@ -21,11 +21,11 @@ def _init():
     stage.t = 0
     stage.seen = 0
     stage.heroes = [spawn("hero", 20 + 40 * p, 10, player=p) for p in range(3)]
-    world.again(stage, 0.5, "drop")
+    world.every(stage, 0.5, "drop")
     load_scene("room")
     for p in range(3):
         stage.heroes[p] = spawn("hero", 20 + 40 * p, 10, player=p)
-    world.again(stage, 0.5, "drop")
+    world.every(stage, 0.5, "drop")
 
 def _update(dt):
     stage.t += 1

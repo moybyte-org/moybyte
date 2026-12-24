@@ -64,13 +64,13 @@ void init(void) {
     for (int32_t i = 0; i < 20 * 15; i++)
         if (i >= 20 * 14 || die(9) == 0) moy_mset(i % 20, i / 20, 1);
     for (int32_t p = 0; p < 3; p++) heroes[p] = hero(p, 3);
-    world_again(WORLD_STAGE, 0.5f, S("drop"));
+    world_every(WORLD_STAGE, 0.5f, S("drop"));
     world_load_scene(S("room"), list, sizeof list);     // a hero of its own flags, a crate, a bush, a coin
     hp[world_slot(list[0])] = 9;
     name[world_slot(list[0])] = "row";
     worth[world_slot(list[3])] = 0.25f;
     for (int32_t p = 0; p < 3; p++) heroes[p] = hero(p, 3);
-    world_again(WORLD_STAGE, 0.5f, S("drop"));
+    world_every(WORLD_STAGE, 0.5f, S("drop"));
 }
 
 // Python's loop asks as it goes, so `c`, which its body moves, is asked about

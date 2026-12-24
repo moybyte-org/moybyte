@@ -309,7 +309,7 @@ API_LEVEL = 22
 # world cart's names (cart_verbs.WORLD_VERBS); level 22 a game's UI tree pages
 # (ui.skin, ui.items, a page's world=, back= and rect=, in Python and Lua).
 API_FROZEN = True
-# API fingerprint: level 22 sha256 b70b641ebc3f0e3403b6f9512cdea1d4ab165a674e155030a653b49cf6b248ae
+# API fingerprint: level 22 sha256 2c5138bf10ed108cf83b14c6e5e252f0b2659660fee57e40166d2ecaddebb4c4
 API_LOWEST = 1
 
 

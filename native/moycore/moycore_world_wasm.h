@@ -40,7 +40,7 @@
 //                                                 kind `but` do not count
 //   world_top(x, y) -> f32                        the top edge of it, NaN for none
 //   world_later(a, secs, name, name_n)            a timer of a, or of MW_STAGE
-//   world_again(a, secs, name, name_n)
+//   world_every(a, secs, name, name_n)
 //   world_send(name, name_n), world_pause(on), world_step()
 //   world_draw(), world_boxes(on), world_log(on)
 //   world_digest() -> i32                         the world check's word, the
@@ -501,13 +501,13 @@ static void mw_on(void *e, int32_t id, const uint8_t *who, uint32_t wn, const ui
     o.t->ids[h] = id;
 }
 
-static void mw_timer(void *e, int32_t a, float secs, const uint8_t *name, uint32_t n, bool again)
+static void mw_timer(void *e, int32_t a, float secs, const uint8_t *name, uint32_t n, bool every)
 {
     mw_t o;
     mw_name_t b;
     bool stage = a == MW_STAGE;
     if (mw_of(e, &o)
-        && moy_world_timer(o.t->w, stage ? 0u : mw_actor(a), stage, secs, mw_name(&b, name, n), again) != 0)
+        && moy_world_timer(o.t->w, stage ? 0u : mw_actor(a), stage, secs, mw_name(&b, name, n), every) != 0)
         mw_refuse(&o);
 }
 
@@ -516,7 +516,7 @@ static void mw_later(void *e, int32_t a, float secs, const uint8_t *name, uint32
     mw_timer(e, a, secs, name, n, false);
 }
 
-static void mw_again(void *e, int32_t a, float secs, const uint8_t *name, uint32_t n)
+static void mw_every(void *e, int32_t a, float secs, const uint8_t *name, uint32_t n)
 {
     mw_timer(e, a, secs, name, n, true);
 }
@@ -570,7 +570,7 @@ static int32_t mw_digest(void *e)
 
 // In strcmp order, as the others' tables are.
 static const NativeSymbol MX_WORLD[] = {
-    { "world_again", (void *)mw_again, "(if*~)", NULL },
+    { "world_every", (void *)mw_every, "(if*~)", NULL },
     { "world_boxes", (void *)mw_boxes, "(i)", NULL },
     { "world_cast", (void *)mw_cast, "(ffff)i", NULL },
     { "world_count", (void *)mw_count, "(*~)i", NULL },

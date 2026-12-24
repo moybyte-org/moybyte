@@ -674,7 +674,7 @@ kind, a group or `stage`, the game itself: `stage` keeps the game's own numbers
 | event | filter | when | the function takes |
 |---|---|---|---|
 | `"start"` | | the tick after the actor was spawned | `self` |
-| `"timer"` | the timer's name | a `world.later` or `world.again` is due | `self` |
+| `"timer"` | the timer's name | a `world.later` or `world.every` is due | `self` |
 | `"land"` | | it came down on a wall or a solid actor. One that starts on the floor has not landed | `self` |
 | `"bump"` | a side, or none for any | something stopped it: `side` is `"left"`, `"right"`, `"up"`, or in a `"top"` view `"down"`. Once, until it comes free | `self, side` |
 | `"leave"` | | its box is out of the bounds (`leave="event"`) | `self` |
@@ -701,7 +701,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `world.top(x, y)` | the `y` of the top edge of what is solid there, or `None` |
 | `world.on_floor(a)` | `True` if it stands on a wall or a solid actor |
 | `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts); `rot` says whether its picture turns |
-| `world.later(a, secs, name)`, `world.again(a, secs, name)` | a timer on an actor or on `stage`, once or again and again; the same name sets it anew, and 0 seconds stops it |
+| `world.later(a, secs, name)`, `world.every(a, secs, name)` | a timer on an actor or on `stage`, once or every `secs`; the same name sets it anew, and 0 seconds stops it. A world's timers count seconds of the game, where `moybyte.every` and `moybyte.after` count milliseconds of the clock |
 | `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
 | `world.reset()` | takes every actor and timer out; a message already sent is still heard |
 | `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is a still thing drawing the row's tile, solid where the tile is a wall. A row's flags set the fields of the same names. With no name, the scene the game stands at: its first, until it loads another |

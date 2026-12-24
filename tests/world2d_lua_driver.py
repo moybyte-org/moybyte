@@ -14,7 +14,7 @@ world.kind("spark", {body="area", life=0.1})
 seen, n = 0, 0
 function _init()
   hero = spawn("hero", 60, 60)
-  world.again(stage, 0.1, "wave")
+  world.every(stage, 0.1, "wave")
 end
 function _update()
   n = n + 1
