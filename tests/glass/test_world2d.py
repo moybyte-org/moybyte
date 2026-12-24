@@ -10,6 +10,7 @@ import time
 import pytest
 
 import glass
+import p4_perf
 import world2d_ports
 from glass import needs, perf
 from on_glass import RESCAN, _push_folder, cart_up, push_fixture
@@ -91,9 +92,9 @@ def _w2d_read():
 """
 
 
-def played(board, title, secs=6.0, timed=True):
+def played(board, title, secs=6.0):
     """`title` run for `secs` past its first three seconds: (fps, a logic
-    tick's µs, a draw's µs), or its fps alone: a Lua run ticks and draws in C."""
+    tick's µs, a draw's µs)."""
     board.pyexec(TIMES, strict=True)
     with perf.lock(title):
         reply = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
@@ -104,15 +105,10 @@ def played(board, title, secs=6.0, timed=True):
             board.pyexec("c = ws.run.project.config\nif 'autoplay' in c: c['autoplay'] = 1", strict=True)
             time.sleep(3.0)
             assert board.pyval("ws._g['_w2d_time']()", timeout=10, strict=True) is True
-            drawn = board.pyval("ws.frame_state.frames_drawn", timeout=10, strict=True)
             time.sleep(secs)
-            drawn = board.pyval("ws.frame_state.frames_drawn", timeout=10, strict=True) - drawn
             up, ups, draw, draws, ms, error = board.pyval("ws._g['_w2d_read']()", timeout=10, strict=True)
         finally:
             board.leave_cart()
-    if not timed:
-        assert error is None and drawn, (title, error)
-        return drawn * 1000.0 / ms
     assert error is None and ups and draws, (title, error, ups, draws)
     return draws * 1000.0 / ms, up / ups, draw / draws
 
@@ -135,4 +131,11 @@ def test_world2d_games_play_as_their_classics(board, say):
         rate = json.loads((world2d_ports.ROOT / "system_carts" / ("moybyte.%s.moy" % name) / "manifest.json")
                           .read_text()).get("fps", 30)
         assert new[0] > min(old[0], rate) * 0.92, "the world cart draws fewer frames than its classic"
-    say("%-20s %5.1f fps" % ("Star Catcher Lua", played(board, "Star Catcher Lua", timed=False)))
+    with perf.lock("Star Catcher Lua"):         # it ticks and draws in C: the console's own count
+        try:
+            got = p4_perf.measure(board, "star catcher lua", 6.0, lambda *_a: None)
+            error = board.pyval("ws.run.player.cart_error", timeout=10, strict=True)
+        finally:
+            board.leave_cart()
+    say("%-20s %5.1f fps" % (got["title"], got["fps"]))
+    assert error is None and got["title"] == "Star Catcher Lua" and got["fps"] > 30, (got, error)
