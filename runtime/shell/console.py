@@ -3947,7 +3947,11 @@ class Workstation:
         # back. Sits BEFORE the redraw gate so it never consumes dirty state. A
         # lockstep match (#65) owns its clock in there: the world moves only on
         # the shared tick, so a frame that tick is not due for holds the last
-        # agreed frame instead of repainting it.
+        # agreed frame instead of repainting it. A frame that a page over the
+        # game took keys on draws all the same: they act as the page is drawn.
+        waits = _ui_draw.KEYS_WAIT[0]
+        if waits:
+            _ui_draw.KEYS_WAIT[0] = False
         procs = self.procs
         procs.frame(dt)               # the running set's games, by their states
         # The front run, taken once for the frame's head: the running set
@@ -3958,7 +3962,7 @@ class Workstation:
         if (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
                 and not self.play_sheet.open
                 and not procs.front_minimised()):
-            if not player.frame_plan(dt):
+            if not player.frame_plan(dt) and not waits:
                 player.tick(dt, render=False)
                 return
         elif player.tick_ms:

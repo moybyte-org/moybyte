@@ -192,6 +192,8 @@ class AppHost:
         a[_IN_KEYREP] = (i.repeat_key & 0xFFFF) | kn << 16 if kn else 0
         moved = mid or mid != self.mid or a[7] or a[8] or rw or kn
         self.mid = mid
+        if b or typed or moved:
+            KEYS_WAIT[0] = True
         return (bool(b) or typed or self.owed or self.tap != 0 or bool(moved)
                 or _C.api_busy(self.ctx))
 
@@ -1138,7 +1140,7 @@ from ui_draw import (
     UI_IN_LEN, UI_TARGET, _AGAIN, _APP_SHIFT, _CHANGE, _DESK, _EDGE, _ELSEWHERE,
     _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _KEY_END, _KEY_PGUP, _MOVING, _ON_BAR,
     _PAINT, _PANEL, _PB_MIDDLE, _PF, _PF_WIN, _P_MIDDLE, _ROWS, _SHIFT, _TAP, _TAP_FLOOR,
-    _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER, TAKEN,
+    _WHOLE, _WINDOW, KEY_PASTE, KEYS_WAIT, POINTER, UNDER, TAKEN,
     _app_row, _drew_last, _fs, _look, _rep_dirs, paste_text, rows_drawn, ui_context,
     ui_context_reset,
     window_frame, within)

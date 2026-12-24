@@ -2086,6 +2086,10 @@ UNDER = [None]
 # The pointer's press was taken this frame by a second finger
 # (runtime/shell/two_fingers.py): its release, this frame, activates nothing.
 TAKEN = [False]
+# Whether a page took keys since the console's last frame. They act in the next
+# frame that draws the page, so the console draws this one, whatever a paced
+# game under the page planned (`Workstation.frame`).
+KEYS_WAIT = [False]
 
 
 def paste_text():
