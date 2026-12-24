@@ -159,9 +159,12 @@ def update_play(dt):
 def update_over(dt):
     global mode_time
     mode_time -= dt
-    # anyone may press to play again; autoplay waits
-    again = btnp("a") or btnp("run") or btnp("b")
-    again = again or tapped()
+    # any player may press to play again, each by number, so
+    # two linked consoles both hear it; autoplay waits
+    again = tapped()
+    for p in range(players()):
+        if btnp("a", p) or btnp("run", p) or btnp("b", p):
+            again = True
     if mode_time <= 0 and autoplay():
         again = True
     if again:

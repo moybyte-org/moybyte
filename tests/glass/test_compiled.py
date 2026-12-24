@@ -1852,13 +1852,19 @@ def signed_native_runs_by_default(board, board_dir):
 _PROCS = "[p for p in range(2, 1024) if __import__('moy_elf').info(p)]"
 
 
+_SND = "__import__('moy_audio')."
+
+
 def native_game_ends_with_a_soft_reset(board, board_dir):
     """A soft reset of the VM (`kstop 1`) with no game, then with the dual
     cart's native module open: the game's process is gone with its record
     and its memory (left behind, it polled its closed queue without rest on a
-    core of its own). Its memory is read at the next reset: any open cart's
-    console state, 50 KB of it, is given back only there. The game then opens
-    and ends as before. Prints both readings."""
+    core of its own). Its memory is read at the next reset, where the
+    console state any open cart leaves is given back, after each of three
+    games: what the first leaves until the next (the touch pad's faces, 85 KB
+    on a 320x480 glass) is not a loss, what every one leaves is. The game then
+    opens and ends as before, the fourth in a row, with a sound stream of its
+    own. Prints every reading, with the bytes the ledger could still drop."""
     import tempfile
     from tools import elf_cart, wasm_cart
     wasm_signing_key()
@@ -1870,6 +1876,9 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
     dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
     _push_folder(board, board_dir, out, dest)
     board.pyval(RESCAN, timeout=60)
+    # `kstop` saves nothing first: the consent the rescan made would go with a
+    # reset inside its write-behind, and the launch then waits on its question.
+    assert board.pyval("ws.prefs.write_now()", timeout=20, strict=True)
 
     def reset():
         """PSRAM's free bytes with the VM down."""
@@ -1891,28 +1900,52 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
             assert time.time() < end, "no console after the soft reset"
 
     def opened():
-        board.cmd("run dual c", wait_for="REMOTE run")
-        cart_up(board)
-        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
-        return board.pyval("ws.run.player.lua.pid", strict=True)
+        said = board.cmd("run dual c", wait_for="REMOTE run", timeout=30)
+        # cart_up alone answers the same for a run refused (the Player's
+        # notice), one that failed and one still starting after 2.5 s.
+        end = time.time() + 20
+        while True:
+            pid = board.pyval("getattr(ws.run.player.lua, 'pid', None)", strict=True)
+            if pid is not None:
+                break
+            st = board.state(keys=("stack", "cart", "notice", "cart_error"))
+            asked = board.pyval("ws.confirm.open", strict=True)     # its first launch's question
+            assert (time.time() < end and not st.get("notice") and not st.get("cart_error")
+                    and not asked), (said, st, "asked first" if asked else "")
+            time.sleep(0.2)
+        st = cart_up(board, "Dual C")
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame", st
+        # its own stream, the one open, and the speaker plays from it: the
+        # games before it, each cut off by a reset, left none
+        s = board.pyval("(ws.run.player.lua._snd or (0, 0))[1]", strict=True)
+        assert s > 0 and board.pyval(_SND + "snd_counts(0)[4]", strict=True) == 1, s
+        out = board.pyval(_SND + "snd_counts(%d)[1]" % s, strict=True)
+        assert board.pyval(_SND + "snd(%d, bytes(512))" % s, strict=True) > 0
+        time.sleep(0.3)
+        assert board.pyval(_SND + "snd_counts(%d)[1]" % s, strict=True) > out
+        return pid
+
+    def spare():
+        return board.pyval("__import__('moy_mem').stats()[21]", strict=True)
 
     before = board.pyval(_PROCS, timeout=20, strict=True)
     reset()                                 # what the session before it held
-    bare = reset()
-    pid = opened()
-    reset()
-    left = board.pyval(_PROCS, timeout=20, strict=True)
-    free = reset()
-    print("\nSOFT RESET: PSRAM free with the VM down %d B with no game, %d B after one"
-          " (%d B less); the compiled processes before %r, after %r, the game %d"
-          % (bare, free, bare - free, before, left, pid))
+    reads = [(reset(), spare())]
+    left = []
+    for _ in range(3):
+        opened()
+        reset()
+        left += board.pyval(_PROCS, timeout=20, strict=True)
+        reads.append((reset(), spare()))
+    print("\nSOFT RESET: (PSRAM free with the VM down, droppable) with no game, then after each"
+          " of three: %r; the compiled processes before %r, after %r" % (reads, before, left))
     pid = opened()
     ran = board.pyval("__import__('moy_elf').info(%d)" % pid)
     board.leave_cart()
     assert ran is not None
     assert board.pyval("__import__('moy_elf').info(%d)" % pid) is None
     assert left == [p for p in left if p in before], (before, left)
-    assert bare - free < 65536, (bare, free)
+    assert reads[1][0] - reads[3][0] < 65536, reads
 
 
 def native_service_starts_and_stops(board, board_dir):

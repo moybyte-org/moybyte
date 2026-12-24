@@ -54,6 +54,10 @@ uint32_t moy_audio_snd(int s, const uint8_t *pcm, uint32_t n);
 // counters stay readable until the id opens again.
 void moy_audio_snd_close(int s);
 
+// Every stream closed: a soft reset's, which ends every run that has one with
+// no VM left to close it (a VM stop's run plays on, and keeps its own).
+void moy_audio_snd_close_all(void);
+
 // Drop what stream `s` queued and stop mixing it, from any task, the ring
 // kept until the close: what a struck timed lane's monitor calls
 // (native/moy_wasm/moy_wasm_session.h).
