@@ -570,13 +570,13 @@ static int32_t mw_digest(void *e)
 
 // In strcmp order, as the others' tables are.
 static const NativeSymbol MX_WORLD[] = {
-    { "world_every", (void *)mw_every, "(if*~)", NULL },
     { "world_boxes", (void *)mw_boxes, "(i)", NULL },
     { "world_cast", (void *)mw_cast, "(ffff)i", NULL },
     { "world_count", (void *)mw_count, "(*~)i", NULL },
     { "world_digest", (void *)mw_digest, "()i", NULL },
     { "world_draw", (void *)mw_draw, "()", NULL },
     { "world_each", (void *)mw_each, "(*~*~)i", NULL },
+    { "world_every", (void *)mw_every, "(if*~)", NULL },
     { "world_face", (void *)mw_face, "(ii)", NULL },
     { "world_forward", (void *)mw_forward, "(if)", NULL },
     { "world_get", (void *)mw_get, "(ii)f", NULL },

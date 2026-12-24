@@ -9,6 +9,7 @@ import os
 import pytest
 
 from runtime import host_app
+from test_wasm_cart import _binding_or_skip
 from test_world2d import _played
 from tools import jet_cart, wasm_cart
 from ws_helpers import make_drv, open_cart
@@ -22,9 +23,9 @@ static world_actor_t a, b;
 
 
 def needs_compiler():
-    from runtime import moy_wasm
-    if not moy_wasm.available() or jet_cart.wasi_sdk() is None:
-        pytest.skip("no host wasm binding, or no wasi-sdk")
+    _binding_or_skip()
+    if jet_cart.wasi_sdk() is None:
+        pytest.skip("no wasi-sdk")
 
 
 def c_ws(tmp_path, body, extensions=("moybyte.world",), world=None, scene=None, fps=60):

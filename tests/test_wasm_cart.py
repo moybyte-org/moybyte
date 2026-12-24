@@ -60,8 +60,9 @@ def _binding_or_skip():
     if moy_wasm.available():
         return
     why = wasm_binding.why_unavailable() or "unknown"
-    if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
-        pytest.fail("the host wasm binding did not build: %s" % why)
+    if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM") \
+            or "initialise" in why:         # it built: a table WAMR refuses, unsorted say
+        pytest.fail("no host wasm binding: %s" % why)
     pytest.skip("no host wasm binding: %s" % why)
 
 
