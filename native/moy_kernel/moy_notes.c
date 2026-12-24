@@ -80,7 +80,7 @@ static int32_t queue(uint32_t pid, const char *app, const char *summary, size_t 
     }
     s_t->wait[s_wait_n++] = n;
     MOY_SYNC_UNLOCK(&s_lock);
-    moy_evq_want(MOY_EVQ_WANT_POLL);
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     return (int32_t)n.id;
 }
 

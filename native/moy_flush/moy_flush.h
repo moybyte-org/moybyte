@@ -153,7 +153,9 @@
 // core 0 via its bus config's isr_cpu_id.
 #define MOY_FLUSH_FEED_CORE   0
 #define MOY_FLUSH_FEED_PRIO   12
-#define MOY_FLUSH_FEED_STACK  4096
+// Internal SRAM for the board's life; a T-Deck's feeder used 1.2 KB of it over
+// a session of the glass suite (moy_kernel.tasks' high water).
+#define MOY_FLUSH_FEED_STACK  3072
 
 // Both boards run two slots (three was tried and reverted on the T-Deck --
 // see #66's A/B). The array is fixed-size so the engine's state is one static

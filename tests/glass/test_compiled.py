@@ -28,7 +28,7 @@ import pytest
 
 import glass
 from glass import needs, chaos, perf
-from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
+from on_glass import (Background, cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
                       _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
@@ -1093,7 +1093,7 @@ def wasm_app_reaches_its_roles(board, root):
     at load naming prefs_get; App Shell Wasm's verdict keeps the VM, naming its
     shell-served import. Leaves the desk as it found it."""
     hops0 = board.pyval("__import__('moy_app').wasm_hops()", strict=True)
-    svc0 = service_counts(board)
+    svc0, others = service_counts(board), Background(board)
     line = board.cmd("run %s" % APP_ROLES[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
@@ -1103,7 +1103,7 @@ def wasm_app_reaches_its_roles(board, root):
         assert not st.get("notice"), st["notice"]
         # The run's books hold no crossing but the console's own frame.
         play = st.get("play")
-        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(play, others) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
     finally:
         board.leave_cart()
@@ -1154,14 +1154,13 @@ def services_since(board, n0):
     return dict((SVC_BITS[i], b - a) for i, (a, b) in enumerate(zip(n0, n1)) if b != a)
 
 
-def run_crossings(board, play, n0):
+def run_crossings(play, others):
     """A run's crossings past the console's frame (its books' upcalls[1:]),
-    less the SERVICE crossings the console's own scheduler tasks made since
-    `n0` (service_counts): a wake the console scheduled (a cron watch, a
-    notice's wait, the first boot's work after a flash) crosses on the
-    loop's frame whatever runs in front, and is no crossing of the run's."""
+    less the SERVICE crossings the background apps made since `others`
+    (on_glass.Background) was taken: an app on a task of its own crosses on
+    the loop's frame whatever runs in front."""
     ups = list(play["upcalls"][1:])
-    ups[2] = max(0, ups[2] - services_since(board, n0).get("tasks", 0))
+    ups[2] = max(0, ups[2] - sum(others.wanted().values()))
     return ups
 
 
@@ -1182,7 +1181,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         strict=True), board.pyval(_TIER, strict=True))
     pm_expr = ("(lambda a: (__import__('moycore').pmem_image(a), list(a))[1])"
                "(__import__('array').array('i', bytearray(1024)))")
-    svc0 = service_counts(board)
+    svc0, others = service_counts(board), Background(board)
     line = board.cmd("run %s" % APP_TREE[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
@@ -1190,7 +1189,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert st.get("cart") == APP_TREE[1], st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         play = st.get("play")
-        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(play, others) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
         pm = board.pyval(pm_expr, timeout=30, strict=True)
         assert pm[_UI_FAIL] == 0, "a uitree row answered -%d" % pm[_UI_FAIL]

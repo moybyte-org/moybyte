@@ -70,16 +70,23 @@ def test_a_dropped_cache_layer_draws_nothing_into_it_or_from_it(cv):
     cv.blit_strip_rect(lay, 0, 0, 0, 0, 64, 32)
 
 
-def test_a_refused_size_is_not_asked_again_until_a_layer_is_released(cv):
+def test_a_refused_size_is_not_asked_again_until_there_is_room_for_it(cv):
+    """Refused, a size is refused again without a count, a line in the log or
+    a layer's help; the room back, whatever gave it back, it is made. A
+    refusal that outlived its reason left a console with megabytes free and
+    every bar, frame and cover drawn without its cache."""
     refused = mm.stats()[9]
     mm.chaos(mm.CHAOS_REFUSE)
     assert not cv.new_cache(64, 32, mm.SNAPSHOT).live
-    mm.chaos(mm.CHAOS_OFF)
     assert not cv.new_cache(64, 64, mm.SNAPSHOT).live, "as large or larger: not asked"
-    assert cv.new_cache(16, 16, mm.SNAPSHOT).live, "smaller: asked"
-    assert mm.stats()[9] == refused + 1
+    assert not cv.cache_bytes(64 * 64 * 2, mm.SNAPSHOT).live
     cv.new_layer(8, 8).release()
+    assert not cv.new_cache(64, 64, mm.SNAPSHOT).live, "a release alone is no room"
+    assert mm.stats()[9] == refused + 1
+    mm.chaos(mm.CHAOS_OFF)
     assert cv.new_cache(64, 64, mm.SNAPSHOT).live
+    assert cv.cache_bytes(64 * 64 * 2, mm.SNAPSHOT).live
+    assert mm.stats()[9] == refused + 1
 
 
 def test_a_test_that_leaves_another_canvas_module_is_named(cv, monkeypatch):

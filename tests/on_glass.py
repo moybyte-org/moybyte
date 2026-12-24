@@ -8,6 +8,7 @@
 #   -- the sprite lane                the corpora the host tests share: sprites, fonts
 #   perf_diag                         PERF DIAG on for a block, put back after
 #   a_vm_free_frame_makes_no_crossing  the zero-crossing check carts and compiled runs share
+#   Background                        a background app's crossings told from the run's
 #   -- the WebAssembly engine         wasm_modules, wasm_push, wasm_run
 #   -- the Player path                wasm_carts_push, wasm_app_push, jet_push
 #   published                         a published cart (Doom, Moy Mesh) pushed for a check, taken off after
@@ -793,6 +794,42 @@ def _in_the_room(check):
     return run
 
 
+class Background:
+    """The background apps on a console as a check begins, and how often each
+    has wanted the VM since (moy_evq.asked). An app on a task of its own
+    crosses into Python at its own times, whatever plays in front (Moy Mesh
+    writes what it hears), so a run's SERVICE crossings are held to no more
+    than theirs: one of the console's own, or of the run's, is one too many.
+    Its reads are `py` lines, a console crossing, so none is made while a run
+    stands in the kernel's front."""
+
+    _READ = ("[(p.pid, p.name, __import__('moy_evq').asked(p.pid)) for p in"
+             " __import__('scheduler').SCHED.procs.values()"
+             " if p.kind == 'service' and p.state == 'background']")
+
+    def __init__(self, board):
+        self.board = board
+        self.n0 = {pid: n for pid, _name, n in board.pyval(self._READ, strict=True)}
+
+    def wanted(self):
+        """{app: its wants since the start}, the quiet ones left out."""
+        return {name: n - self.n0[pid] for pid, name, n in self.board.pyval(self._READ, strict=True)
+                if pid in self.n0 and n != self.n0[pid]}
+
+    def made(self, crossings, title):
+        """`crossings`, a run's SERVICE crossings, are all background apps'."""
+        if crossings:
+            wanted = self.wanted()
+            assert crossings <= sum(wanted.values()), \
+                "%s: %d SERVICE crossings, and the background apps wanted the VM %r" % (
+                    title, crossings, wanted)
+
+
+def less_service(ups):
+    """A run's upcalls by class without SERVICE, which Background.made judges."""
+    return list(ups[:3]) + [0] + list(ups[4:])
+
+
 @_in_the_room
 def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
                                       runtime="lua"):
@@ -811,9 +848,12 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
     from its first state there, where the console's crossings before it
     are the touch pad's paint. `state` reads the last finished frame, so
     each read is a different frame of the run. `door` and `clear` are
-    cart_runs_and_exits's."""
+    cart_runs_and_exits's. A SERVICE crossing a background app of the
+    console's made is no crossing of the run's (Background)."""
     import time
     _clear_to_console(board, clear)
+    others = Background(board)
+    service = 0
     # APP, SERVICE and REFUSED from before the launch: a cart's load -- a
     # Lua cart's _init reading its scene, a compiled cart's reading its own
     # files -- is in them too, and in the run's own books.
@@ -841,7 +881,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
         for _ in range(5):
             time.sleep(0.2)
             ups = board.state(keys=("upcalls",))["upcalls"]
-            assert ups[1:] == [0, 0, 0, 0, 0], \
+            assert less_service(ups)[1:] == [0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, ups)
         if st.get("front"):
             # The kernel's front: from its first state on, a crossing of any
@@ -853,17 +893,19 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
             # CONSOLE crossings before the front, where the pad stands, and
             # none of another class.
             launch = list(st["play"]["upcalls"])
-            assert launch[1:] == [0, 0, 0, 0, 0], \
+            assert less_service(launch)[1:] == [0, 0, 0, 0, 0], \
                 "%s crossed into Python before the front: %r" % (title, launch)
             st = board.state()
-            assert st["play"]["upcalls"] == launch, st["play"]
+            service = st["play"]["upcalls"][3]
+            assert less_service(st["play"]["upcalls"]) == less_service(launch), st["play"]
         else:
             # The run's frame is the kernel's Player's (native/moy_play), and
             # its books from launch to now hold no crossing but the console's.
             play = board.state()["play"]
             assert play is not None, "%s ticks through Python, not moy_play" % title
-            assert play["frames"] > 0 and play["upcalls"][1:] == [0, 0, 0, 0, 0], play
+            assert play["frames"] > 0 and less_service(play["upcalls"])[1:] == [0] * 5, play
             after = crossings()
+            service, after[1] = after[1] - before[1], before[1]
             assert after == before, \
                 "%s's launch or load crossed into Python: APP, SERVICE, REFUSED %r -> %r" % (
                     title, before, after)
@@ -875,6 +917,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
         else:
             board.cmd("py ws.spine.exit()", wait_for="PY")
         run_gone(board)
+    others.made(service, title)
     if launch[0]:
         # the console's frames before the front: the touch pad's, where it stood
         assert board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
@@ -899,6 +942,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
     # the run's end gives the pad back (TouchPad.release)
     board.cmd("run %s" % spec, wait_for="REMOTE run")
     board.drain(2.0)
+    others, service = Background(board), 0
     pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
     if board.state(keys=("front",)).get("front"):
         board.cmd("end", wait_for="REMOTE end")
@@ -918,7 +962,8 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         for _ in range(4):
             time.sleep(0.5)
             st = board.state(keys=("front", "play", "cart", "cart_error"))
-            assert st.get("front") and st["play"]["upcalls"] == books, st
+            assert st.get("front") and less_service(st["play"]["upcalls"]) == less_service(books), st
+            service = st["play"]["upcalls"][3]
         assert st["play"]["frames"] > f0 and st.get("cart_error") is None, st
     finally:
         # the finger lifts before the run ends: a swipe still playing holds
@@ -928,6 +973,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         if board.state(keys=("front",)).get("front"):
             board.cmd("end", wait_for="REMOTE end")
         run_gone(board)
+    others.made(service, title)
     held = board.pyval("ws.input.held_names()", strict=True)
     assert not held, "the stick's release left %r held" % (held,)
 

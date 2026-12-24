@@ -12,6 +12,7 @@ Needs a built dist/ (firmware/web_runner/build.sh [--stage-only]); skipped when
 that or node is absent, so a fresh checkout still runs the suite green.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -111,3 +112,28 @@ def test_the_shipped_worker_modules_carry_no_comments(name):
         out = f.read()
     left = re.findall(r"^\s*(//|/\*).*$", out, re.M)
     assert not left, "dist/%s still carries comments: %r" % (name, left[:3])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_page_says_every_change_the_console_refused():
+    """A batch the console answered 200 may name writes it did not make, and
+    nothing sends them again: the person is told, whatever the reason."""
+    worker = open(os.path.join(_RUNNER, "worker.js"), encoding="utf-8").read()
+    fn = worker[worker.index("function refusedSaid("):]
+    fn = fn[:fn.index("\n}\n") + 3]
+    js = ("const said = []; console.log = () => {};\n"
+          "const self = { postMessage: (m) => said.push(m) };\n" + fn
+          + "const ask = (err) => { said.length = 0; refusedSaid(JSON.stringify({ ok: 0, err })); "
+            "return said.map((m) => m.ok + ' ' + m.s); };\n"
+            "process.stdout.write(JSON.stringify([\n"
+            "  ask([[0, 'OSError: [Errno 5]']]), ask([[0, 'OSError: [Errno 28]'], [1, 'bad path']]),\n"
+            "  ask([[0, 'open on the board']]), ask([])]));\n")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    io, full, held, none = json.loads(out.stdout)
+    assert io == ["false The console could not save what you changed: 1 file was not saved "
+                  "on it (OSError: [Errno 5]). Save again."]
+    assert len(full) == 2 and "(bad path)" in full[0] and "storage is full: 1 file was" in full[1]
+    assert len(held) == 1 and "open on the console" in held[0]
+    assert none == []
+    assert "refusedSaid(r.text)" in worker, "no batch's answer is read for its refusals"

@@ -13,7 +13,7 @@
 #include "moy_screen_slot.h"
 #include "moy_sync.h"
 
-enum { FREE, HOP, HOP_DONE, CALL, ANSWERED };
+enum { FREE, HOP, HOP_RUN, HOP_DONE, CALL, ANSWERED };
 
 typedef struct {
     uint8_t kind;               // FREE .. ANSWERED
@@ -84,7 +84,10 @@ static int slot_of(uint32_t ticket) {
     return (int)i;
 }
 
-int moy_vmq_hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us) {
+#define HOP_LOOK_MS 20u         // how often a hop with a limit looks at it
+
+static int hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us,
+               uint32_t ms, const int *quit) {
     int64_t t = moy_now_us();
     MOY_SYNC_LOCK(&s_lock);
     int i = claim(HOP, pid);
@@ -99,11 +102,24 @@ int moy_vmq_hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us
     if (i < 0) {
         return MOY_VMQ_FULL;
     }
-    moy_evq_want(MOY_EVQ_WANT_POLL);
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     moy_screen_slot_kick(pid);
     while (__atomic_load_n(&s_slot[i].kind, __ATOMIC_ACQUIRE) != HOP_DONE) {
-        moy_sync_wait(&s_done[i], seen, 1000u);
+        moy_sync_wait(&s_done[i], seen, ms ? HOP_LOOK_MS : 1000u);
         seen = __atomic_load_n(&s_done[i], __ATOMIC_ACQUIRE);
+        if (ms && (moy_now_us() - t >= (int64_t)ms * 1000
+                   || (quit != NULL && __atomic_load_n(quit, __ATOMIC_ACQUIRE)))) {
+            MOY_SYNC_LOCK(&s_lock);
+            bool late = s_slot[i].kind == HOP;      // nobody began it: taken back
+            if (late) {
+                s_slot[i].kind = FREE;
+                s_who[i] = NULL;
+            }
+            MOY_SYNC_UNLOCK(&s_lock);
+            if (late) {
+                return MOY_VMQ_LATE;
+            }
+        }
     }
     MOY_SYNC_LOCK(&s_lock);
     s_slot[i].kind = FREE;
@@ -115,6 +131,14 @@ int moy_vmq_hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us
     // A kick the wait took is its event queue's again.
     moy_evq_kick(pid);
     return MOY_VMQ_OK;
+}
+
+int moy_vmq_hop(uint32_t pid, void (*fn)(void *), void *arg, uint32_t *waited_us) {
+    return hop(pid, fn, arg, waited_us, 0u, NULL);
+}
+
+int moy_vmq_hop_for(uint32_t pid, void (*fn)(void *), void *arg, uint32_t ms, const int *quit) {
+    return hop(pid, fn, arg, NULL, ms ? ms : 1u, quit);
 }
 
 int moy_vmq_post(uint32_t pid, const char *name, const char *args, size_t n, uint32_t *ticket) {
@@ -141,7 +165,7 @@ int moy_vmq_post(uint32_t pid, const char *name, const char *args, size_t n, uin
         moy_kfree(a);
         return MOY_VMQ_FULL;
     }
-    moy_evq_want(MOY_EVQ_WANT_POLL);
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     return MOY_VMQ_OK;
 }
 
@@ -208,6 +232,9 @@ uint32_t moy_vmq_serve(void) {
             }
             calls += s_slot[i].kind == CALL;
         }
+        if (pick >= 0) {
+            s_slot[pick].kind = HOP_RUN;
+        }
         MOY_SYNC_UNLOCK(&s_lock);
         if (pick < 0) {
             return calls;
@@ -217,6 +244,7 @@ uint32_t moy_vmq_serve(void) {
         MOY_SYNC_LOCK(&s_lock);
         if (s_defer) {
             s_slot[pick].vm = true;     // the VM's to run: its poster waits on
+            s_slot[pick].kind = HOP;
             MOY_SYNC_UNLOCK(&s_lock);
             continue;
         }
@@ -248,7 +276,7 @@ void moy_vmq_vm(bool up) {
         moy_loop_job(down_job, NULL);
     }
     if (up) {
-        moy_evq_want(MOY_EVQ_WANT_POLL);   // what waited for it is the poll's
+        moy_evq_want(0u, MOY_EVQ_WANT_POLL);   // what waited for it is the poll's
     }
 }
 
@@ -304,7 +332,7 @@ int moy_vmq_answer(uint32_t ticket, const char *ans, size_t n) {
 
 void moy_vmq_reset(void) {
     for (uint32_t i = 0; i < MOY_VMQ_SLOTS; i++) {
-        if (s_slot[i].kind != HOP) {
+        if (s_slot[i].kind != HOP && s_slot[i].kind != HOP_RUN) {
             moy_kfree(s_slot[i].args);
             moy_kfree(s_slot[i].ans);
             memset(&s_slot[i], 0, sizeof s_slot[i]);

@@ -7,7 +7,10 @@
 // a reader resumes from one), `pid` the process that wrote it, `level` a
 // syslog severity (RFC 5424, MOY_LOG_EMERG .. MOY_LOG_DEBUG) and `len` the
 // text's bytes, which may hold newlines (a traceback is one record). A text
-// longer than MOY_LOG_TEXT_MAX keeps its first MOY_LOG_TEXT_MAX bytes.
+// longer than MOY_LOG_TEXT_MAX keeps its first MOY_LOG_TEXT_MAX bytes, less a
+// character cut there. A record is UTF-8 whatever was written: a byte that is no
+// part of a sequence (a game's own bytes in its stderr) is a '?' in it, so
+// every reader takes a record as text.
 //
 // THE PROCESS ID. 0 is the kernel, 1 the shell; moy_log_spawn hands out the
 // rest, one per run, in order, and names each. The pid of the code running now

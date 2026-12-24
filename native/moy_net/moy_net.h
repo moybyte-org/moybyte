@@ -352,6 +352,9 @@ int moy_prefs_service_owns(const char *id, size_t n);
 
 #define MOY_WEB_CLOSING_MS 5000     // the goodbye window: outlasts the page's 3 s heartbeat
 #define MOY_WEB_DEFER_MS 3000
+// moy_vol_write_on for the webhost's passes: at most MOY_WEB_DEFER_MS, and
+// given up for a control call of the VM's, which waits for the pass.
+int moy_web_write_on(const char *path, void (*fn)(void *), void *arg);
 #define MOY_WEB_POLL_MAX 4          // new connections one poll accepts
 // The longest folder (a root or the system folder) a start takes, its NUL
 // with it: a board's are a few bytes under /sd; the host library takes a

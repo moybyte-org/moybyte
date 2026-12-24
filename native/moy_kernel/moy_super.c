@@ -110,7 +110,7 @@ int moy_super_charge(uint32_t pid, uint32_t cost_us, bool aborted) {
     }
     strikes = r->strikes;
     MOY_SYNC_UNLOCK(&s_lock);
-    moy_evq_want(MOY_EVQ_WANT_POLL);    // the row's rungs, read at the poll
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // the row's rungs, read at the poll
     char line[96];
     if (rung == MOY_SUPER_WARNED) {
         snprintf(line, sizeof line, "callback ran %u ms, over its %u ms slice",

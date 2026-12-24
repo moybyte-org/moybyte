@@ -2248,8 +2248,9 @@ static int svc_call(void *user, int what, float dt, char *err, size_t errlen)
     (void)err;
     (void)errlen;
     v->main = moy_wasi_main(v->w, v->env, v->err, sizeof(v->err));
+    uint32_t pid = v->pid;              // read before `returned`: v may be reaped from there
     v->returned = true;
-    moy_evq_want(MOY_EVQ_WANT_POLL);    // its reap is the VM's
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // its reap is the VM's
     return 0;
 }
 

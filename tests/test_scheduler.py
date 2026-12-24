@@ -656,6 +656,15 @@ def test_a_process_on_a_task_wants_the_vm_and_nothing_else_does():
         assert E.wanted(E.WANT_MAIL) == 0 and E.wants() == E.WANT_POLL
         assert E.wanted(E.WANT_POLL) == E.WANT_POLL and E.wants() == 0
         assert E.listening("pong") == 1 and E.listening("ping") == 0
+        # whose each want was: the listen, the message and the rung are the
+        # task's, the VM's process wanted nothing, and one with no queue
+        # counts as the console's
+        assert E.asked(svc) == 3 and E.asked(py) == 0
+        console = E.asked(0)
+        E.want(0, E.WANT_POLL)
+        E.want(py + svc + 1000, E.WANT_POLL)
+        assert E.asked(0) == console + 2 and E.asked(svc) == 3
+        E.wanted(E.WANT_POLL)
     finally:
         E.close(py)
         E.close(svc)
@@ -696,12 +705,12 @@ def test_a_board_runs_no_poll_and_woken_serves_what_was_wanted(sched):
     assert pid is not None and not sched._poll and sched._tasks
     assert not sched.wakes.radio_keep
     p = sched.procs[pid]
-    E.want(E.WANT_MAIL)
+    E.want(0, E.WANT_MAIL)
     sched.wakes.queued = 0
     sched.woken()
     assert sched.wakes.queued == 1 and p.state == S.BACKGROUND
     rt.ended = [(pid, 3)]
-    E.want(E.WANT_POLL)
+    E.want(0, E.WANT_POLL)
     sched.woken()
     assert p.state == S.EXITED and p.code == 3 and not sched._tasks
     assert E.wants() == 0

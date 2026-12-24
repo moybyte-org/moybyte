@@ -363,6 +363,10 @@ unix-micropython: host-mpy-cross
 # this proves the parity of a stale snapshot.
 	@for m in $(UNIX_MP_MODULES); do \
 	    ln -sfn $(abspath $(UNIX_MP_NATIVE))/$$m $(UNIX_MP_USERMODS)/$$m; done
+# A build killed mid-compile leaves an empty object newer than its source, which
+# make takes as built and the link then finds nothing in.
+	@find $(UNIX_MP_SRC)/ports/unix/build-moybyte $(UNIX_MP_SRC)/ports/unix/build-moybyte-board \
+	    -name '*.o' -size 0 -delete 2>/dev/null || true
 # The frozen bytecode carries a SUPPLEMENTARY qstr enum: every name the frozen
 # modules use that the compiled pool does not already have. A usermod that adds
 # or drops one of those names moves it across that boundary, and upstream's own

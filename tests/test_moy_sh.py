@@ -94,7 +94,7 @@ def _objects(cc, out):
         jobs.append((os.path.join(STORE, name), CFLAGS + ["-I", STORE, "-I", SPINE, "-I", KERNEL]))
     jobs.append((os.path.join(SPINE, "moy_settings.c"), CFLAGS + ["-I", SPINE, "-I", KERNEL]))
     jobs.append((os.path.join(SPINE, "moy_json.c"), CFLAGS + ["-I", SPINE, "-I", KERNEL]))
-    jobs.append((os.path.join(KERNEL, "moy_log.c"), CFLAGS + ["-I", KERNEL]))
+    jobs.append((os.path.join(KERNEL, "moy_log.c"), CFLAGS + ["-I", KERNEL, "-I", SPINE]))
     jobs.append((UI_TABLES, CFLAGS))
 
     def one(job):

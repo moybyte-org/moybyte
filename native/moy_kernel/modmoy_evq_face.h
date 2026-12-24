@@ -296,12 +296,19 @@ static mp_obj_t face_moy_evq_live(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_evq_live_obj, face_moy_evq_live);
 
-static mp_obj_t face_moy_evq_want(mp_obj_t a0) {
-    uint32_t bits = (uint32_t)mp_obj_get_int(a0);
-    moy_evq_want(bits);
+static mp_obj_t face_moy_evq_want(mp_obj_t a0, mp_obj_t a1) {
+    uint32_t pid = (uint32_t)mp_obj_get_int(a0);
+    uint32_t bits = (uint32_t)mp_obj_get_int(a1);
+    moy_evq_want(pid, bits);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_want_obj, face_moy_evq_want);
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_evq_want_obj, face_moy_evq_want);
+
+static mp_obj_t face_moy_evq_asked(mp_obj_t a0) {
+    uint32_t pid = (uint32_t)mp_obj_get_int(a0);
+    return mp_obj_new_int_from_uint(moy_evq_asked(pid));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_asked_obj, face_moy_evq_asked);
 
 static mp_obj_t face_moy_evq_wanted(mp_obj_t a0) {
     uint32_t mask = (uint32_t)mp_obj_get_int(a0);
@@ -364,6 +371,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_evq_listening_obj, face_moy_evq_listen
     { MP_ROM_QSTR(MP_QSTR_vm_stop), MP_ROM_PTR(&face_moy_evq_vm_stop_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_live), MP_ROM_PTR(&face_moy_evq_live_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_want), MP_ROM_PTR(&face_moy_evq_want_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_asked), MP_ROM_PTR(&face_moy_evq_asked_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wanted), MP_ROM_PTR(&face_moy_evq_wanted_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wants), MP_ROM_PTR(&face_moy_evq_wants_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_listening), MP_ROM_PTR(&face_moy_evq_listening_obj) }, \

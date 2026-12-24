@@ -41,8 +41,11 @@ stdout, a cart's error).
 
 import os
 import re
+import time
 
 import pytest
+
+import sched_python
 
 from runtime import console_home
 from runtime import host_app
@@ -163,6 +166,15 @@ TAPS = {
         "play it": (1, 0),
     },
 }
+
+
+@pytest.fixture(autouse=True)
+def _services_on_their_own_time(monkeypatch):
+    """A service's callback is charged the processor time it took, not the
+    wall's: a loaded machine takes the processor away in the middle of a
+    callback of a millisecond, and the supervisor struck it for 27. One that
+    works past its slice is struck here as on a board."""
+    monkeypatch.setattr(sched_python, "_ticks_us", lambda: time.thread_time_ns() // 1000)
 
 
 class Journey:
@@ -1077,3 +1089,21 @@ def test_a_copy_made_before_the_row_is_adopted(tmp_path, renamed):
     assert ws.system.get("starter_copy") == old["path"].rstrip("/").rsplit("/", 1)[-1]
     owns = sorted(c["path"] for c in ws.carts.all if ws.carts.is_own(c))
     assert len(owns) == 2 and old["path"] in owns, owns
+
+
+def test_a_service_that_works_past_its_slice_still_fails_a_journey(tmp_path):
+    """On its own time, and no less: the first overrun is a warning, the
+    second the strike a journey's record refuses."""
+    from scheduler import SCHED
+
+    def work():
+        t0 = time.thread_time_ns()
+        while time.thread_time_ns() - t0 < 25000000:
+            pass
+    j = Journey(tmp_path, "tdeck")
+    SCHED.python._guarded(4242, lambda: time.sleep(0.03))
+    j.errors("asleep")
+    SCHED.python._guarded(4242, work)
+    SCHED.python._guarded(4242, work)
+    with pytest.raises(AssertionError, match="strike 1 of 3"):
+        j.errors("at work")

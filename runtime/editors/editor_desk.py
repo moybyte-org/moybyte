@@ -1291,7 +1291,8 @@ class EditorDesk(Layer):
         key = (c, tab, self._acts, self.key, self._focus.get(self.key, 0), self.grown, pane,
                r, self.placed()[0], cv.w, cv.h, look.look_gen, look.effective_font_scale(),
                look.effective_chrome_scale(), None if strip else menu, data,
-               self._flash, self.paused, ws.editor_app.playing())
+               self._flash, self.paused, ws.editor_app.playing(),
+               ws.cart_error, ws.run.player.crash_line, ws.code_err, ws.code_err_row)   # the Log's
         if key != self._surround:
             self._surround = key
             self._gen = (self._gen + 1) & 0x3FFFFFFF

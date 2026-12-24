@@ -1275,8 +1275,8 @@ static void *run_task(void *arg) {
 }
 #endif
 
-// The task, at the first run: 0, or -1 where none can be made (the run is
-// then the caller's).
+// The run's task made: 0, or -1 where none can be made (the run is then the
+// caller's).
 static int run_start(moy_sh_runner_t *r) {
     if (r->live) {
         return 0;
@@ -1307,6 +1307,31 @@ static int run_start(moy_sh_runner_t *r) {
 #endif
     r->live = 1;
     return 0;
+}
+
+// The task ended with its run, which is done: a shell between two commands
+// holds no control block and no semaphore, which are internal SRAM on a board.
+static void run_over(moy_sh_runner_t *r) {
+    if (!r->live) {
+        return;
+    }
+    r->quit = 1;
+#ifdef MOY_ON_BOARD
+    to_run(r);
+    moy_task_delete(MOY_TASK_SH, r->task);
+    vSemaphoreDelete(r->go);
+    vSemaphoreDelete(r->back);
+    r->go = r->back = NULL;
+#else
+    pthread_mutex_lock(&r->m);
+    r->turn = 1;
+    pthread_cond_broadcast(&r->c);
+    pthread_mutex_unlock(&r->m);
+    pthread_join(r->task, NULL);
+    pthread_cond_destroy(&r->c);
+    pthread_mutex_destroy(&r->m);
+#endif
+    r->live = r->quit = 0;
 }
 
 // The runner whose task this is, while its session runs.
@@ -1356,7 +1381,11 @@ static int turn(moy_sh_runner_t *r) {
             r->fn(r->arg);
             continue;
         }
-        return r->state == R_PARKED ? MOY_SH_BUSY : r->result;
+        if (r->state == R_PARKED) {
+            return MOY_SH_BUSY;
+        }
+        run_over(r);
+        return r->result;
     }
 }
 
@@ -1447,25 +1476,9 @@ void moy_sh_board_runner_end(moy_sh_runner_t *r) {
     if (moy_loop_job_drop != NULL) {
         moy_loop_job_drop(resume, r);
     }
-    if (r->live && r->state != R_PARKED) {
-        r->quit = 1;
-#ifdef MOY_ON_BOARD
-        to_run(r);
-        moy_task_delete(MOY_TASK_SH, r->task);
-        vSemaphoreDelete(r->go);
-        vSemaphoreDelete(r->back);
-#else
-        pthread_mutex_lock(&r->m);
-        r->turn = 1;
-        pthread_cond_broadcast(&r->c);
-        pthread_mutex_unlock(&r->m);
-        pthread_join(r->task, NULL);
-        pthread_cond_destroy(&r->c);
-        pthread_mutex_destroy(&r->m);
-#endif
-    }
     // a run that would not end keeps its task and its record
     if (r->state != R_PARKED) {
+        run_over(r);
         b_free(NULL, r);
     }
 }

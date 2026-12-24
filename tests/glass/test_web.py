@@ -122,6 +122,7 @@ pass appends to the board's history for tools/perf_ledger.py.
 """
 
 import ast
+import base64
 import contextlib
 import gzip
 import hashlib
@@ -130,6 +131,7 @@ import os
 import queue
 import re
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
@@ -4383,97 +4385,178 @@ def _skip_served_off(board, why):
     pytest.skip(why)
 
 
+def _served(board):
+    """The browser console served: its address; skipped where the bench has no
+    network."""
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end and ("//" not in url or "//0.0.0.0" in url):
+        url = board.pyval("ws.webhost.serving and ws.webhost.url() or ''", timeout=20) or ""
+        time.sleep(1)
+    if "//" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    return url.split("#", 1)[0].rstrip("/")
+
+
+# The bench's store on the internal flash of a console whose own is a card.
+FLASH_STORE = "/zbench_web"
+WEB_BENCH = """
+import os as _zos
+def _zw(path):
+    def read():
+        try:
+            with open(path) as f:
+                return f.read()
+        except OSError:
+            return None
+    g = getattr(ws, 'with_sd', None)
+    return read() if g is None else g(read)
+_zwas = []
+def _zroots(root):
+    wh = ws.webhost
+    _zwas.append((wh.carts_root, wh.files_root, wh.auth, wh._auth_source))
+    wh.carts_root, wh.files_root, wh.auth = root + '/carts', root + '/files', root + '/system'
+    wh._auth_source = lambda: root + '/system'
+    wh._configure(wh.port)
+def _zback():
+    wh = ws.webhost
+    if _zwas:
+        wh.carts_root, wh.files_root, wh.auth, wh._auth_source = _zwas.pop()
+        wh._configure(wh.port)
+def _zkeys(path, text):
+    def write():
+        with open(path, 'w') as f:
+            f.write(text)
+    g = getattr(ws, 'with_sd', None)
+    write() if g is None else g(write)
+    net = __import__('moy_net')
+    net.web_auth(None)
+    net.web_auth(ws.webhost.auth)
+def _zkeep():
+    ws._g['_zkept'] = (ws.webhost.auth + '/webkeys', _zw(ws.webhost.auth + '/webkeys'))
+def _zmake(root):
+    for d in ('', '/carts', '/files', '/system'):
+        try:
+            _zos.mkdir(root + d)
+        except OSError:
+            pass
+def _zdrop(p):
+    try:
+        names = _zos.listdir(p)
+    except OSError:
+        try:
+            _zos.remove(p)
+        except OSError:
+            pass
+        return
+    for n in names:
+        _zdrop(p + '/' + n)
+    _zos.rmdir(p)
+"""
+
+
 @needs("console", "http")
 def test_sync_push_writes_the_store_and_the_shelf_follows(board):
-    """The 3.4 sync RPC against the REAL board: bring the webhost up, POST a
-    batch from this machine over the LAN, and read the result back over
-    serial -- the file on the TF card, the cart on the LIVE home's tabs (the
-    shelf rescan, with no reboot anywhere), then a dc batch that removes it
-    again. Skips rather than fails when the bench has no shared network:
-    everything up to the HTTP hop is the other tests' job.
+    """What a page saves is in this console's store: a batch posted to its own
+    web address, sealed as a page's is, answers that every op landed, and the
+    console reads each file back; a cart is on the live home at once. The
+    browser that paired is in system/webkeys and signs in again once the
+    console has read that file anew, as a restart does. On this console's own
+    store and, where that is a card, on its internal flash too, whose writes
+    the server's task hands to the VM's (moy_vol.h, THE WRITER'S TASK). Every
+    op is taken back the same way."""
+    import seal_client
+    base = _served(board)
+    at = urllib.parse.urlsplit(base)
 
-    Runs LAST-ish on purpose: it flips WiFi + the webhost on, and puts both
-    back the way it found them."""
-    import json as _json
-    import urllib.request
+    def send(method, target, body):
+        c = socket.create_connection((at.hostname, at.port or 80), timeout=60)
+        try:
+            c.sendall(b"%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n\r\n%s" % (
+                method.encode(), target.encode(), at.hostname.encode(), len(body), body))
+            got = b""
+            while True:
+                k = c.recv(65536)
+                if not k:
+                    return got
+                got += k
+        finally:
+            c.close()
 
-    line = board.cmd("web", wait_for="WEB ", timeout=30.0)
-    if line is None or "http://" not in line:
-        _skip_served_off(board,
-                       "webhost did not come up (no wifi on this bench): %r"
-                       % line)
-    # Since #197 the `web` line is the PAIRED url -- the pin rides ?pin= and
-    # every write batch must carry it (a bare batch is the 403 the pin exists
-    # to give). The browser console serves while this runs.
-    paired = "http://" + line.split("http://", 1)[1].split()[0].rstrip("/")
-    pin = paired.split("pin=", 1)[1].split("&")[0] if "pin=" in paired else None
-    url = paired.split("?", 1)[0].rstrip("/")
     try:
-        batch = _json.dumps({"v": 1, "pin": pin, "ops": [
-            {"p": "pytest_sync.moy/manifest.json",
-             "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
-            {"p": "pytest_sync.moy/main.py",
-             "t": "def _draw():\n    cls(11)\n"},
-        ]}).encode()
-        r = urllib.request.urlopen(urllib.request.Request(
-            url + "/sync", data=batch,
-            headers={"Content-Type": "application/json"}), timeout=15)
-        doc = _json.loads(r.read())
+        seal_client.Browser(send).hello()
     except OSError as exc:
-        _skip_served_off(board,
-                       "board url unreachable from this machine: %s" % exc)
+        _skip_served_off(board, "board url unreachable from this machine: %s" % exc)
+
+    def on(expr):
+        return board.pyval("(lambda g=ws._g: %s)()" % expr, timeout=60, strict=True)
+
+    def on_home():
+        board.drain(0.5)
+        return on("any((c.get('path') or '').endswith('pytest_sync.moy') "
+                  "for c in ws.home.runnable_items())")
+
+    def read(path):
+        return on("g['_zw'](%r)" % path)
+
+    def token():
+        """The QR's, minted now: base64url in the link, hex to a browser."""
+        link = on("ws.webhost.paired_url()")
+        t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
+        return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
+
+    main = "def _draw():\n    cls(11)\n"
+    note = "Documents/zbench_web.md"
+    words = "saved by a page %d\n" % int(time.time())
+
+    def round_trip(carts, files, auth, token, home):
+        page = seal_client.Browser(send, name="zbench")
+
+        def push(root, *ops):
+            status, doc = page.json("POST", "/sync", {
+                "v": 1 if root == "carts" else 2, "root": root, "ops": list(ops)})
+            assert (status, doc) == (200, {"ok": len(ops), "err": []}), (root, carts, doc)
+
+        page.pair_token(token)
+        kid = page.keys[page.board][0]
+        try:
+            assert kid in (read(auth + "/webkeys") or ""), \
+                "the paired browser is not kept in %s: gone at the next restart" % auth
+            board.pyexec("import moy_net\nmoy_net.web_auth(None)\nmoy_net.web_auth(%r)" % auth,
+                         strict=True)
+            page.sign_in()
+            push("carts", {"p": "pytest_sync.moy/manifest.json",
+                           "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
+                 {"p": "pytest_sync.moy/main.py", "t": main})
+            assert read(carts + "/pytest_sync.moy/main.py") == main
+            assert not home or on_home() is True, "the shelf did not follow the page's batch"
+            push("carts", {"p": "pytest_sync.moy", "dc": 1})
+            assert read(carts + "/pytest_sync.moy/main.py") is None
+            assert not home or on_home() is False
+            assert read(files + "/" + note) is None, "a note of the bench's name is there"
+            push("files", {"p": note, "t": words})
+            assert read(files + "/" + note) == words
+            assert page.json("GET", "/files.json")[1][note] == words
+            push("files", {"p": note, "d": 1})
+            assert read(files + "/" + note) is None
+        finally:
+            on("__import__('moy_net').web_key_drop(%r)" % kid)
+
     try:
-        assert doc == {"ok": 2, "err": []}, doc
-        if pin:
-            # The gate itself, on glass: the same batch without the pin.
-            import urllib.error
-            try:
-                urllib.request.urlopen(urllib.request.Request(
-                    url + "/sync",
-                    data=_json.dumps({"v": 1, "ops": []}).encode(),
-                    headers={"Content-Type": "application/json"}), timeout=15)
-                assert False, "a pinless batch was accepted"
-            except urllib.error.HTTPError as exc:
-                assert exc.code == 403, exc.code
-            # ...and the READ half is gated too since 2026-08-25: this board's
-            # store is a child's work, and it used to be there for the asking
-            # to anything on the same WiFi. The boot assets stay open, because
-            # the page is what asks for the pin.
-            for path in ("/carts.json", "/files.json"):
-                try:
-                    urllib.request.urlopen(url + path, timeout=20)
-                    assert False, "%s answered without a pin" % path
-                except urllib.error.HTTPError as exc:
-                    assert exc.code == 403, (path, exc.code)
-            r = urllib.request.urlopen(url + "/carts.json?pin=" + pin,
-                                       timeout=60)
-            assert "pytest_sync.moy/main.py" in _json.loads(r.read())
-            r = urllib.request.urlopen(url + "/sync", timeout=15)
-            assert _json.loads(r.read())["sync"] == 1, \
-                "the capability marker must stay open, or no page finds a board"
-        board.drain(0.5)
-        line = board.cmd(
-            "py print('SYNCED=' + repr(any((c.get('path') or '')"
-            ".endswith('pytest_sync.moy') for c in ws.home.runnable_items())))",
-            wait_for="SYNCED=", timeout=8.0)
-        assert line is not None and "SYNCED=True" in line, line
-        # ...and the dc op takes it back off the card AND the shelf.
-        batch = _json.dumps({"v": 1, "pin": pin,
-                             "ops": [{"p": "pytest_sync.moy",
-                                      "dc": 1}]}).encode()
-        r = urllib.request.urlopen(urllib.request.Request(
-            url + "/sync", data=batch,
-            headers={"Content-Type": "application/json"}), timeout=15)
-        assert _json.loads(r.read())["ok"] == 1
-        board.drain(0.5)
-        line = board.cmd(
-            "py import os; print('GONE=' + repr("
-            "any((c.get('path') or '').endswith('pytest_sync.moy') "
-            "for c in ws.home.runnable_items()) is False "
-            "and 'pytest_sync.moy' not in os.listdir(ws.carts_root)))",
-            wait_for="GONE=", timeout=8.0)
-        assert line is not None and "GONE=True" in line, line
+        board.pyexec(WEB_BENCH, strict=True)
+        on("g['_zkeep']()")         # a full table lets its oldest browser go for the bench's
+        own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
+        round_trip(*own, token(), home=True)
+        if own[0].startswith("/sd"):
+            on("g['_zmake'](%r)" % FLASH_STORE)
+            on("g['_zroots'](%r)" % FLASH_STORE)
+            round_trip(*(FLASH_STORE + d for d in ("/carts", "/files", "/system")),
+                       token(), home=False)
     finally:
+        on("(g['_zback'](), '_zkept' in g and g['_zkept'][1] and g['_zkeys'](*g['_zkept']), "
+           "g['_zdrop'](%r), [g.pop(k, None) for k in "
+           "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
+           % FLASH_STORE)
         _web_off(board)
 
 

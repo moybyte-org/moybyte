@@ -59,6 +59,7 @@ int moy_wa_later(char *doc, size_t cap);
 // key login, a pairing), for the live socket that signed in on itself:
 // sequence number 0, which no sealed request takes (moy_seal.h). 1 with
 // `out` filled, once; else 0.
+#define MOY_WA_ELSEWHERE (-1)   // moy_wa_auth's, for THE KEPT FILES below
 int moy_wa_fresh(moy_wa_seal_t *out);
 
 // A gated request's seal: MOY_WA_OK with the body opened in place (*bn its
@@ -97,6 +98,14 @@ int moy_wa_signout(void);
 // The webhost's poll: sessions unused past MOY_WA_SESSION_MS end, and a
 // stream whose session is gone is cut.
 void moy_wa_poll(void);
+// THE KEPT FILES are written on a task that may (moy_vol.h, THE WRITER'S
+// TASK). On one that may not, a key or a claim is noted as owed and
+// moy_wa_flush, called on one that may, writes it; moy_wa_owes says one
+// waits. The password is never owed: moy_wa_auth answers MOY_WA_ELSEWHERE,
+// nothing done, for the request that sets it, to be made again on such a task.
+int moy_wa_owes(void);
+const char *moy_wa_dir(void);     // their folder, "" with the sign-in off
+void moy_wa_flush(void);
 // A browser paired since the last call: 1, and the flag cleared.
 int moy_wa_paired(void);
 // A claim set the password since the last call: 1, and the flag cleared.

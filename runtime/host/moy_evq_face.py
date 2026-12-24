@@ -13,8 +13,8 @@ __all__ = (
     "notes_waiting", "notes_post", "notes_system", "notes_goal", "notes_award",
     "notes_progress", "notes_end", "notes_reset", "status_add", "status_show", "status_remove",
     "status_sweep", "status_reset", "timers", "fired", "wake_id", "drop", "vm_stop", "live",
-    "want", "wanted", "wants", "listening", "OK", "STALE", "FULL", "NOMEM", "DENIED", "DEAF",
-    "EMPTY", "RANGE", "FINE", "WARNED", "STRUCK", "SUSPENDED", "SLICE_US", "ABORT_US",
+    "want", "asked", "wanted", "wants", "listening", "OK", "STALE", "FULL", "NOMEM", "DENIED",
+    "DEAF", "EMPTY", "RANGE", "FINE", "WARNED", "STRUCK", "SUSPENDED", "SLICE_US", "ABORT_US",
     "STRIKES", "DEPTH", "SENDER", "BATCH", "WANT_MAIL", "WANT_POLL",
 )
 
@@ -115,7 +115,8 @@ _SIGS = (
     ("moy_vmq_drop", [_c.c_uint32], None),
     ("moy_evq_vm_stop", [], _c.c_uint32),
     ("moy_evq_live", [], _c.c_uint32),
-    ("moy_evq_want", [_c.c_uint32], None),
+    ("moy_evq_want", [_c.c_uint32, _c.c_uint32], None),
+    ("moy_evq_asked", [_c.c_uint32], _c.c_uint32),
     ("moy_evq_wanted", [_c.c_uint32], _c.c_uint32),
     ("moy_evq_wants", [], _c.c_uint32),
     ("moy_evq_listening", [_c.c_char_p], _c.c_uint32),
@@ -310,8 +311,12 @@ def live():
     return _lib().moy_evq_live()
 
 
-def want(bits):
-    _lib().moy_evq_want(int(bits))
+def want(pid, bits):
+    _lib().moy_evq_want(int(pid), int(bits))
+
+
+def asked(pid):
+    return _lib().moy_evq_asked(int(pid))
 
 
 def wanted(mask):

@@ -47,6 +47,8 @@ except ImportError:  # pyserial is the `device` extra -- hardware only. The
 
 BAUD = 115200
 WRITE_TIMEOUT_S = 2.0      # a write that does not drain in this long is a wedged port
+# How long an open port is given to hand over what its board held for it.
+OPEN_GRACE_S = 0.05
 
 BOOT_BANNER = "desktop running"
 
@@ -466,9 +468,11 @@ class P4Board:
             self.ser.port = port
         self._open()
         self._buf = b""
+        self._fresh = True
 
     def _init_reader(self, chunk):
         self._buf = b""
+        self._fresh = True        # nothing asked yet (_end_leftover)
         self.lines = []           # full transcript (PERF lines included)
         # Per instance, because the boards' rings differ (see declared_serial).
         if chunk:
@@ -485,9 +489,27 @@ class P4Board:
     # chunk at twice its size, escaped -- while a heap collection stalls the
     # reader.
     def _write_line(self, text):
+        if self._fresh:
+            self._end_leftover()
         self.ser.write(text.encode() + b"\n")
         self.ser.flush()
 
+    def _end_leftover(self):
+        """Before an open port's first question: the start of a reply its last
+        driver closed on, taken as a line of its own. A USB-Serial/JTAG board
+        keeps the one packet (64 bytes) nobody read in its endpoint and drops
+        the rest of the line with its newline, so the packet comes at the next
+        open, and the first reply would stand behind it on one line. Only
+        then: later, an unended line is a reply on its way."""
+        self._fresh = False
+        time.sleep(OPEN_GRACE_S)
+        if getattr(self.ser, "in_waiting", 0):
+            self._pump()
+        if self._buf:
+            line = self._buf.decode("utf-8", "replace")
+            self._buf = b""
+            self.lines.append(line)
+            self.log(line)
 
     def _pump(self):
         # ASK HOW MUCH IS THERE FIRST. `pyserial.read(n)` loops until it has n
