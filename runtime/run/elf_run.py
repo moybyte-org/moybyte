@@ -519,21 +519,19 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        heap, most, rom, least = cart.get("heap") or (0, 0, 0, 0)
+        heap, most, rom, least = (cart.get("heap") or (0, 0, 0, 0))[:4]
         total = size + 2 * px + stack + heap
         if rom:
             try:
                 rom = min(rom, os.stat(cart["opened"])[6])
             except (KeyError, OSError):
                 rom = 0
-        if heap:
-            # What the ledger's drops could make room for, a megabyte kept
-            # back; the file's in pieces of 64 KB.
-            room = self.memory()[0] + _mem.stats()[SPARE] - total - MIB
             if least < rom:
-                rom = min(rom, max(least, room // 65536 * 65536))
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
+                room = self.memory()[0] + _mem.stats()[SPARE] - total
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
                 cart["opened_kib"] = rom // 1024
-            cart["room_kib"] = max(0, room - rom) // 1024
         pages = self.pages()
         if pages and most >= pages:
             most = 0
@@ -548,6 +546,16 @@ class ElfRuntime:
             return None
         have = self.memory()
         return need[0], need[1], have[0], have[1]
+
+    def hold(self, cart, fit):
+        """The Player's reservation (moy_mem.h, THE RUNS) of `fit`, which it
+        has, made larger by what more the cart's module plays better with
+        (cart_modules.py's `heap`), where the ledger's drops leave a megabyte
+        beside it: the run then reads it as cfg("room_kib"), else 0."""
+        more = (cart.get("heap") or (0,))[4:]
+        if more and more[0]:
+            held = _mem.need(fit[0] + more[0] + MIB, fit[1]) and _mem.need(fit[0] + more[0], fit[1])
+            cart["room_kib"] = more[0] // 1024 if held else 0
 
     def memory(self):
         """(free, largest block) of the memory a module and its frame take:
@@ -756,6 +764,11 @@ class ElfGame(RunInput):
         self._match_us = [0]            # and a match's
         self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
+        # Its memory is the ledger's own (moy_os_u_take), so the run's
+        # reservation goes down as its start takes it, on its own task, and
+        # its first frame ends it (moy_os.c, begun).
+        umode = getattr(self._e, "umode", None)
+        self.takes = umode is not None and umode() is not None
         self.presented = 0              # the frames it has presented
         self.from_slot = False          # its frames are shown from `kept`
         self.owe = False                # the next draw puts `kept` in the canvas

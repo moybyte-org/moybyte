@@ -2166,7 +2166,8 @@ class Player(PlayerDiag):
                 # drops the unheld caches the load's takes would drop, in its
                 # order, until the need fits, then holds it, so neither the
                 # heap nor a cache grows into it before the load takes it
-                # (native/moy_kernel/moy_mem.h, THE RUNS). Met once the load
+                # (native/moy_kernel/moy_mem.h, THE RUNS). A runtime may hold
+                # more for a cart that plays better with it. Met once the load
                 # is answered; given back at the run's end (_close_lua).
                 if fit is not None:
                     reserved = _mem.need(fit[0], fit[1])
@@ -2179,6 +2180,8 @@ class Player(PlayerDiag):
                         raise _NoRoom(self._fit_said(runtime, fit_notice(
                                           cart.get("title"), fit[:2], fit[2:])),
                                       _ch.say_title(_ch.SAY_FIT))
+                    if getattr(make, "hold", None) is not None:
+                        make.hold(cart, fit)
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's
             # imports serve it. A game has none, and the console's state is
@@ -2206,7 +2209,7 @@ class Player(PlayerDiag):
                 lua = make(ns, src)
             finally:
                 _cart_text(_was)
-            if runtime == "wasm" or runtime == "elf":
+            if (runtime == "wasm" or runtime == "elf") and not getattr(lua, "takes", False):
                 _mem.need(0, 0)            # the load is answered: its need is met
             if runtime == "wasm" and getattr(lua, "interp", False):
                 # Not an error and not a panel: the cart plays, on the
