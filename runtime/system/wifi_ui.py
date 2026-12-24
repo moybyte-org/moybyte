@@ -175,7 +175,7 @@ def wifi_page():
             ui.info("Address", "{ip}", shown="ip")
             ui.label("{msg}", wrap="word", lines=3, shown="msg")
         with ui.group("Networks", shown="radio"):
-            ui.label("No networks found.", shown="!nets")
+            ui.label("No networks found.", shown="!nets && !msg")
             with ui.rows("nets", cur="sel", changed="picked"):
                 ui.link("join", "{.saved}", label="{.name}", icon="{.icon}")
         ui.button("rescan", shown="radio")  # an action, not a page: a button, as a selected one looks

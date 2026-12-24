@@ -182,6 +182,7 @@ class DeviceWifi:
         # the radio up only on first real use (scan/connect), never at boot. Whether WiFi
         # and the display can coexist at all on this RAM budget is an open #38 question.
         self.wlan = None
+        self.start_error = None  # why the last start failed (its exception), None once up
         self._driver_ran = False  # the port's network.WLAN has started this boot
         self._join = None        # (ssid, password, stored, started) while a join runs
         self._joined = None      # the last join's verdict
@@ -210,7 +211,9 @@ class DeviceWifi:
             self.wlan = kernel_wlan()
             self._driver_ran = True
             self.wlan.active(True)
+            self.start_error = None
         except Exception as exc:  # noqa: BLE001 -- no radio / no network module -> degrade
+            self.start_error = exc
             _diag_note("wifi", "WLAN unavailable, offline: %s" % (exc,))
             self.wlan = None
         return self.wlan
@@ -500,7 +503,7 @@ def autoconnect_wifi(wifi):
         join = getattr(wifi, "join", None) or wifi.connect
         ok = join(n["ssid"], n.get("password", ""))
         if ok:
-            _diag_note("wifi", "autoconnected: %s" % (n["ssid"],))
+            _diag_note("wifi", "autoconnected")
         return ok
     except Exception as exc:  # noqa: BLE001 -- autoconnect must never block/crash boot
         _diag_note("wifi", "autoconnect failed: %s" % (exc,))
