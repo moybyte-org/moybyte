@@ -30,7 +30,8 @@ def _steps():
             yield pid, i, st
 
 
-CODE = [(pid, i, st) for pid, i, st in _steps() if st.get("c")]
+# (The Event World's game needs a world: test_the_event_world_page_names_what_a_world_cart_has runs it.)
+CODE = [(pid, i, st) for pid, i, st in _steps() if st.get("c") and pid != "cheat.world"]
 CARTS = [(pid, i, st) for pid, i, st in CODE if st.get("cart")]
 
 
@@ -1183,10 +1184,10 @@ def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
     assert H.s.pid == "v.spr" and not H.s.has_crumb
 
 
-def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
-    """Phase 3: All four cheat sheets live on Look up and render cleanly."""
+def test_the_cheat_sheets_exist_and_render_on_lookup(tmp_path):
+    """The cheat sheets live on Look up and render cleanly."""
     import handbook_app as H
-    assert BOOK.pages("cheats") == ["cheat.colours", "cheat.keys", "cheat.grid", "cheat.blocks"]
+    assert BOOK.pages("cheats") == ["cheat.colours", "cheat.keys", "cheat.grid", "cheat.blocks", "cheat.world"]
     ws, drv, app = _book(tmp_path, "cheat.colours", code=False)
     for pid in BOOK.pages("cheats"):
         app.show(pid, deep=False)
@@ -1194,6 +1195,30 @@ def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
         for _ in range(3):
             drv.frame(DT)
         assert H.s.pid == pid
+
+
+def test_the_event_world_page_names_what_a_world_cart_has(tmp_path):
+    """The Event World names every verb and event a cart of the world has, and
+    its game runs as one: a coin walked into is a point."""
+    from cart_verbs import WORLD_TABLE, WORLD_VERBS
+    from tools import api_level
+    from test_world2d import world_ws
+    steps = BOOK.body("cheat.world")["s"]
+    words = json.dumps(steps)
+    for name in WORLD_VERBS:
+        assert name in words, name
+    for name in WORLD_TABLE:
+        assert "world." + name in words, name
+    for event in api_level.world_table()["events"]:
+        assert '\\"%s\\"' % event in words, event
+    code = next(st["c"] for st in steps if st.get("c"))
+    ws, drv = world_ws(tmp_path, code)
+    stage = ws.ns["stage"]
+    stage.hero.x, stage.hero.y = 60, 60
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.cart_error is None, ws.cart_error
+    assert stage.score == 1 and ws.ns["world"].count("coin") == 4
 
 
 def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):

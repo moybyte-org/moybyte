@@ -562,6 +562,9 @@ of thing there are and what happens when they meet, and the console moves them, 
 the meetings and calls the game's functions. It is a **preview**: what it
 offers may change between API levels until it is marked stable
 (`docs/future/world2d_2026-12.md`). A compiled cart has no event world yet.
+Two seed games are carts of it to read: Star Catcher, the short one, and
+Harpoon Pop, for one or two players with its menu a page (`ui`, A game's pages
+in `docs/app_api_v1.md`, which stop the world while they are open).
 
 The manifest asks for it, and may set it up:
 
@@ -574,7 +577,7 @@ The manifest asks for it, and may set it up:
 |---|---|
 | `view` | `"side"`: characters fall. `"top"` (the default): nothing falls |
 | `solid` | the tile flag that makes a map tile a wall, 0 to 7 (0) |
-| `actors`, `events` | the most actors at once and the most events in a tick, 1 to 1024 (256) |
+| `actors`, `events` | the most actors at once and the most events in a tick, 1 to 1024 (256). One actor more is an error, at a `spawn` or in a level `load_scene` loads; Blocks sets `actors` itself where a project's scene has more |
 | `bounds` | `[x, y, w, h]` in pixels, what an actor can `leave`: the map's extent, or the screen's with no map |
 
 ```python
@@ -701,7 +704,7 @@ groups', then the stage's. An actor removed on the way hears nothing more.
 | `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
 | `world.reset()` | takes every actor and timer out; a message already sent is still heard |
 | `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is a still thing drawing the row's tile, solid where the tile is a wall. A row's flags set the fields of the same names. With no name, the scene the game stands at: its first, until it loads another |
-| `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw` |
+| `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw`, every pixel of its picture: `palt(0, True)` before it (and `palt()` after) makes black see-through |
 | `world.log(on)` | prints each event, its handler and the handler's line |
 | `world.boxes(on)` | `draw_scene` draws each actor's box and name over it |
 
