@@ -3,6 +3,7 @@ what a game's file may say, what is pushed, and the table made of it."""
 
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -88,7 +89,8 @@ class _Console:
     """A board as Board.play drives it: the game's log grows by one line each
     `line` seconds of the clock, which `drain` moves on."""
 
-    def __init__(self, clock, fail=None, line=5):
+    def __init__(self, clock, fail=None, line=5, says=None, takes=900 << 10):
+        self.says, self.takes = says, takes
         self.clock, self.fail, self.cart, self.held = clock, fail, None, []
         self.line, self.at = line, []
         self.opened = self.asked = 0
@@ -120,7 +122,12 @@ class _Console:
         if "_speed_log" in src:
             seen = int(src.split("(")[1].rstrip(")"))
             n = int((self.clock[0] - self.opened) / self.line) if self.opened and self.line else 0
-            return n, ["gbc: 300 frames, 100 drawn in %d ms" % (self.line * 1000)] * (n - seen), ["[x]"]
+            lines = ["gbc: 300 frames, 100 drawn in %d ms" % (self.line * 1000)] * (n - seen)
+            said, self.says = [self.says] if self.says and self.cart else [], None if self.cart else self.says
+            return n, said + lines, ["[x]"]
+        if "_speed_held" in src:                # a service holds 100 KB throughout
+            return (100 << 10) + (self.takes if self.cart else 0), 1300 << 10 if self.cart else None, \
+                300 << 10, 50 << 10, 2, 0       # the file's 300, the load's 50, its code in flash
         if "_speed_read" in src:
             t = int(self.clock[0] * 1000)
             return [((t, t // 2, t // 100, 0, 1, 0), t, 3), (1 << 18, 1 << 17, 15 << 20, 14 << 20)]
@@ -138,9 +145,9 @@ def board(monkeypatch):
     clock = [100.0]
     monkeypatch.setattr(rs.time, "monotonic", lambda: clock[0])
 
-    def make(fail=None, line=5):
+    def make(fail=None, line=5, **more):
         d = os.path.join(ROOT, "firmware", "guition_jc3248w535")
-        return rs.Board(_Console(clock, fail, line), "guition_s3", d)
+        return rs.Board(_Console(clock, fail, line, **more), "guition_s3", d)
     return make
 
 
@@ -251,6 +258,74 @@ def test_a_game_that_stopped_is_said_and_left(board):
     rec = bd.play("gbc", GAME, ITEM, 2, 40.0)
     assert rec["error"] == "RuntimeError: stuck" and bd.b.cart is None
     assert "failed: RuntimeError: stuck" in rs.row(rec)
+
+
+def test_a_module_past_its_stated_memory_fails(board):
+    rec = board(takes=950 << 10).play("gbc", GAME, ITEM, 1, 40.0)
+    assert "error" not in rec and rec["held"] == rec["stated"] == 1000 << 10
+    bd = board(takes=951 << 10)
+    rec = bd.play("gbc", GAME, ITEM, 1, 40.0)
+    assert rec["error"] == "it holds 1001 KB, and 1000 are stated" and bd.b.cart is None
+
+
+def test_what_a_p4_module_holds_is_with_its_code_where_it_is_relocated(board):
+    """A P4's process rows hold the module's data, and its code where the load
+    relocated it: then its file counts in what is stated."""
+    for way, held, ok, system, room in (
+            (0, 1300, True, "gba", 9000), (0, 1301, False, "gba", 9000), (1, 1000, True, "gba", 0),
+            (2, 1001, False, "gba", 0), (0, 3348, True, "ps1", 2048), (0, 3349, False, "ps1", 2048),
+            (0, 1301, False, "ps1", 2047)):     # the larger code cache, where there was room for it
+        bd = board()
+        bd.chip = "esp32p4"
+        bd.b.pyval = lambda src, **_kw: (held << 10, 1300 << 10, 300 << 10, 1 << 20, way, room)
+        if ok:
+            assert bd.check(system, 0)[0] == held << 10
+        else:
+            with pytest.raises(RuntimeError, match="are stated"):
+                bd.check(system, 0)
+
+
+def test_what_the_playstation_takes_beyond_is_its_larger_code_cache():
+    text = open(os.path.join(ROOT, "experiments", "retro_go", "build.py"), encoding="utf-8").read()
+    most, least = re.search(r"PCSX_CODE_KB, PCSX_CODE_LEAST_KB = (\d+), (\d+)", text).groups()
+    assert rs.BEYOND == {"ps1": int(most) - int(least)}
+
+
+def test_a_game_left_to_the_interpreter_fails(board):
+    says = "gpsp_rv32_block: block lookup failed at 08000248; using interpreter"
+    bd = board(says=says)
+    rec = bd.play("gbc", GAME, ITEM, 1, 40.0)
+    assert rec["error"] == "left to the interpreter: " + says
+    assert "error" not in bd.play("gbc", GAME, ITEM, 1, 40.0)       # the next one's own
+
+
+def test_what_a_start_was_stated_to_take_is_the_consoles_own_count(tmp_path, monkeypatch):
+    """Over elf_run's footprint, with the part of the opened file this start
+    was given."""
+    import elf_run
+    mod, rom = tmp_path / "gba.esp32p4.elf", tmp_path / "a.gba"
+    mod.write_bytes(b"x" * 5000)
+    rom.write_bytes(b"x" * 300000)
+    rt = object.__new__(elf_run.ElfRuntime)
+    rt.ws = type("W", (), {"run": None})()
+    rt.module = lambda cart: str(mod)
+    rt.memory = lambda: (64 << 20, 32 << 20)
+    rt.pages = lambda: 0
+    rt.engine = type("E", (), {"load": staticmethod(lambda: (0, 0, 0, 0, 0, 2, 77))})
+    ws = rt.ws
+    ws.runtimes, ws.cart = {"elf": rt}, {}
+    monkeypatch.setitem(sys.modules, "moy_mem", type("M", (), {
+        "PROCS": 2, "held": staticmethod(lambda kind: 7 * kind)}))
+    env = {}
+    exec(rs._HELPER, env)
+    assert env["_speed_held"](ws) == (14, None, 0, 0, 0, 0)
+    ws.cart = {"opened": str(rom), "heap": (9 << 20, 4 << 20, 8 << 20, 1 << 20)}
+    assert env["_speed_held"](type("W", (), dict(vars(ws), cart={"opened": str(rom)}))())[1] is None
+    whole = rt.footprint(dict(ws.cart))[0]
+    assert env["_speed_held"](ws) == (14, whole, 5000, 77, 2, 0)
+    ws.cart.update(opened_kib=100, room_kib=33)
+    assert env["_speed_held"](ws) == (14, whole - 300000 + 100 * 1024, 5000, 77, 2, 33)
+    assert ws.cart["heap"][2] == 8 << 20            # the run's own is left as it was
 
 
 def test_the_table_sets_flash_beside_psram(tmp_path):

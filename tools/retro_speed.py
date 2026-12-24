@@ -19,7 +19,10 @@ play RUNS times SECS seconds with nothing asked of the board meanwhile. A
 figure is a sum over the module's own lines that began and ended inside the
 window. The cart, its saves and the games it put there go after. `--psram`
 plays each game once more with the code area off (`moy_elf.area(False)`), so
-the module runs from its copy in PSRAM.
+the module runs from its copy in PSRAM. A play fails, whatever its figures,
+where the module holds more memory than the manifest states for it (`heap`,
+which the console's fit goes by) or says it left the game to its core's
+interpreter.
 
 A system's game is retro_bench.BENCH's homebrew, after those `--games` names:
 a JSON object {system: [game, ...]}, a game {"rom": path, "kind": what it is,
@@ -64,6 +67,9 @@ SLOWEST = 0.1                           # of a game's own speed: one below it ha
 START_S = 25.0                          # ...which no game's loading reaches: a disc's is silent
 OPEN_S = 60.0                           # a disc's start from a card is slow
 
+# What a module takes past its `heap` where the console says it has that much
+# more (cfg("room_kib")), KB: the PlayStation's larger code cache.
+BEYOND = {"ps1": 2048}
 PRESS_S = 0.1                           # a menu repeats a button held a third of a second
 
 # The presses that take each homebrew into play, by the game's own seconds.
@@ -214,10 +220,25 @@ def _speed_read():
     except (ImportError, AttributeError):
         snd = None
     return [snd, __import__('moy_elf').mem()]
+def _speed_held(ws):
+    # The bytes the ledger's process rows hold; those the run on screen is
+    # stated to take, elf_run's footprint with the part of the opened file this
+    # start was given; its module's file's, counted in them; what its load took
+    # and which way (moy_elf.load); and the KB it was told there are beyond.
+    import moy_mem, os
+    held, rt, cart = moy_mem.held(moy_mem.PROCS), ws.runtimes['elf'], dict(ws.cart or {})
+    heap = cart.get('heap')
+    if not heap: return held, None, 0, 0, 0, 0
+    room = cart.get('room_kib', 0)              # footprint puts today's in its place
+    rom = min(heap[2], os.stat(cart['opened'])[6], cart.get('opened_kib', 1 << 20) * 1024)
+    cart['heap'] = (heap[0], heap[1], 0, 0)
+    load = rt.engine.load()
+    return held, rt.footprint(cart)[0] + rom, os.stat(rt.module(cart))[6], load[6], load[5], room
 def _speed_log(seen):
     # The log from entry `seen` on, and the entry after its last, in printable
-    # ASCII: the modules' lines of frames, and the last few of any, which say
-    # why a game stopped. No further than it reached at the call.
+    # ASCII: the modules' lines of frames and of an interpreter, and the last
+    # few of any, which say why a game stopped. No further than it reached at
+    # the call.
     from moy_log import next, read
     ours, last, end = [], [], next()
     while seen < end:
@@ -229,7 +250,7 @@ def _speed_log(seen):
         seen = got[-1][0] + 1
         for e in got:
             t = ''.join(c if ' ' <= c <= '~' else ' ' for c in e[-1][-160:])
-            if ' drawn in ' in t: ours.append(t)
+            if ' drawn in ' in t or 'interpret' in t: ours.append(t)
             else: last = last[-5:] + [t]
     return seen, ours, last
 def _speed_find(top, name, size):
@@ -253,6 +274,7 @@ def _speed_fresh(d):
     return _gated(go)
 """
 _READ = "ws._g['_speed_read']()"
+_HELD = "ws._g['_speed_held'](ws)"
 _WAY = {0: "PSRAM (relocated)", 1: "PSRAM (in place)", 2: "flash"}
 
 
@@ -280,15 +302,17 @@ class Board:
         self.b, self.name, self.dir = b, name, board_dir
         self.cfg = board_config.load(board_dir)
         self.chip = self.cfg["board"]["chip"]
-        self.seen, self.said = 0, []
+        self.seen, self.said, self.fell = 0, [], []
         self.root = str(b.pyval("__import__('moy_store_base').files_root(str(ws.carts_root))",
                                 timeout=20, strict=True)).rstrip("/")
         self.saves = b.pyval("__import__('cart_files').folder_of(str(ws.carts_root) + %r)" % (
             "/" + FOLDER), timeout=20, strict=True)
 
     def log(self):
-        """The modules' lines of frames since the last call."""
+        """The modules' lines of frames since the last call; one of an
+        interpreter is kept in `fell`."""
         self.seen, lines, last = self.b.pyval(_LOG % self.seen, timeout=30, strict=True)
+        self.fell += [t for t in lines if "interpret" in t]
         self.said = last or self.said
         return lines
 
@@ -337,6 +361,29 @@ class Board:
             self.b.pyexec("ws.input.source('perf').set_button(%r, %s)" % (button, down), strict=True)
             self.b.drain(PRESS_S)
 
+    def check(self, system, before):
+        """What the play did that its figures do not show, raised: a game left
+        to the interpreter, or more memory held than its start was let in on.
+        `before` is what the console's processes held with no game."""
+        if self.fell:
+            raise RuntimeError("left to the interpreter: " + self.fell[0])
+        held, stated, size, load, way, room = self.b.pyval(_HELD, timeout=20, strict=True)
+        held -= before
+        if stated is None:                      # a system whose manifest states nothing
+            return held, None
+        if self.chip == "esp32p4":              # its rows hold the module's data, and its code
+            if way != 0:                        # where that is relocated and not run in place
+                stated -= size
+        else:                                   # an S3's hold none of the module
+            held += load
+            if way == 2:
+                stated -= size
+        if room >= BEYOND.get(system, room + 1):
+            stated += BEYOND[system] * 1024
+        if held > stated:
+            raise RuntimeError("it holds %d KB, and %d are stated" % (held // 1024, stated // 1024))
+        return held, stated
+
     def play(self, system, game, item, runs, secs, shot=None):
         """`runs` windows of one play, or one of each of `runs` plays where
         the game is played `apart`."""
@@ -358,6 +405,7 @@ class Board:
         desk = self.desk()
         b.pyval("ws._g['_speed_fresh'](%r)" % self.saves, timeout=20)
         self.log()
+        self.fell, before = [], b.pyval(_HELD, timeout=20, strict=True)[0]
         rec = {"board": self.name, "system": system, "game": game["kind"], "runs": [], "desk": desk}
         held = []
         try:
@@ -385,6 +433,7 @@ class Board:
                 err = b.pyval("ws.run.player.cart_error", timeout=20)
                 if err:
                     raise RuntimeError(err)
+                rec["held"], rec["stated"] = self.check(system, before)
                 rec["runs"].append(self.window(speed(log, system), s0, s1, time.monotonic() - t))
             if shot:
                 self.picture(shot)

@@ -131,7 +131,8 @@ running game unmaps until the game ends (`native/moy_elf/moy_os.c`), so a
 core that lets a large block go has not made room for another. What a core
 needs whatever the game does it takes before the opened file fills the rest:
 gpSP's JIT its code and its tables of a game's ROM code (`gpsp.patch`), whose
-growth in play a full console refused.
+growth in play a full console refused. `tools/retro_speed.py` fails a play whose module holds
+more than the manifest states, or that left its game to the interpreter.
 
 | file | what it is |
 |---|---|
