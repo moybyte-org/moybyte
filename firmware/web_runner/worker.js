@@ -2008,6 +2008,18 @@ function crashMessage(e) {
 // where the length is the bytes' (none where the host compressed them).
 async function wasmFetched() {
     if (wasmUrl) return wasmUrl;
+    for (let tries = 1; ; tries++) {
+        try {
+            return await wasmOnce();
+        } catch (e) {
+            if (tries >= GONE_TRIES) throw e;
+            console.log("[moy] the engine's download broke off (" + e + "): asking again");
+            await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
+        }
+    }
+}
+
+async function wasmOnce() {
     const r = await fetch("micropython.wasm").catch(() => null);
     if (!r || !r.ok || !r.body) return undefined;
     const n = r.headers.get("content-encoding") ? 0 : +r.headers.get("content-length") || 0;
