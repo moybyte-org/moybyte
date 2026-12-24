@@ -238,3 +238,24 @@ def test_two_runs_on_the_boards_binding():
     assert lines[5] == "USE False True 1", lines
     assert lines[6] == "B 90909", lines
     assert lines[7] == "RUNS 0", lines
+
+
+def test_every_run_lays_its_names_out_alike():
+    """`pairs` over string keys goes in one order in every run: the VM's hash
+    seed is one (native/moy_lua/lua/MODIFICATIONS.md, item 8), so a cart's
+    tables, and its speed with them, are the same at each start."""
+    src = """
+    local t = {}
+    for i = 1, 60 do t["name" .. i * 7] = i end
+    ORDER = ""
+    for k in pairs(t) do ORDER = ORDER .. k .. " " end
+    function _draw() end
+    """
+    runs = [lb.HostLuaRun(bytearray(32 * 24 * 2), 32, 24) for _ in range(3)]
+    try:
+        assert [r.load([(src, "@cart")]) for r in runs] == [None] * 3
+        said = {r.get_global("ORDER") for r in runs}
+        assert len(said) == 1 and len(said.pop().split()) == 60
+    finally:
+        for r in runs:
+            r.close()

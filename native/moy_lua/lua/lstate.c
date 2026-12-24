@@ -64,6 +64,10 @@ typedef struct LG {
 ** A macro to create a "random" seed when a state is created;
 ** the seed is used to randomize string hashes.
 */
+/* Moybyte: every state hashes its strings alike (lrom.h), so a cart's tables
+** are laid out the same at each start, and its speed with them. */
+#define luai_makeseed(L)	((void)(L), LUA_ROMSEED)
+
 #if !defined(luai_makeseed)
 
 #include <time.h>
@@ -394,7 +398,7 @@ LUA_API lua_State *lua_newstaterom (lua_Alloc f, void *ud,
   g->ud_warn = NULL;
   g->mainthread = L;
   luaR_hold(g, rom, nrom);
-  g->seed = g->nrom > 0 ? LUA_ROMSEED : luai_makeseed(L);
+  g->seed = luai_makeseed(L);
   g->gcstp = GCSTPGC;  /* no GC while building state */
   g->strt.size = g->strt.nuse = 0;
   g->strt.hash = NULL;
