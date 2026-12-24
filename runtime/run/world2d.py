@@ -185,7 +185,6 @@ class WorldRun:
 
     def tick(self, dt):
         _mw.begin(self.w, 60 if dt < 0.025 else 30)
-        self._level()
         if self._update is not None:
             self._update(dt)
         rows = self._press
