@@ -842,8 +842,8 @@ that means, and it is the one thing only this hardware can test).
 
 **3. The reboot-into-STA leg.** Fill the form in with a real network and submit.
 *Pass:* the "saved" page names the network and `http://<name>.local/`; the
-monitor prints `ZERO SETUP saved: name=… ssid=… -- rebooting` and then, after
-the reset, `ZERO wifi: <ssid> <ip>` and `ZERO serving http://<ip>/`. Then check what landed:
+monitor prints `ZERO SETUP saved: name=… -- rebooting` and then, after
+the reset, `ZERO wifi: joined, at <ip>` and `ZERO serving http://<ip>/`. Then check what landed:
 `mpremote connect /dev/ttyACM0 fs cat :/moy/wifi.json` — the network just typed
 must be **first** and any older one still there — and `… fs cat :/moy/zero.json`
 → `{"name": …}`, and `… fs cat :/moy/system/password` → `$moy2$…`. *Fail:* the board reboots straight back into the
