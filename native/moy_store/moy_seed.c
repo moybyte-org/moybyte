@@ -491,6 +491,11 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
         moy_sb_str(b, ", \"junior\": ");
         sb_canon(b, f.v, f.e);
     }
+    f = get(c, ce, "world");                // the 2D event world as it sets it up
+    if (f.v != NULL && *f.v != 'n') {
+        moy_sb_str(b, ", \"world\": ");
+        sb_canon(b, f.v, f.e);
+    }
     span_t scenes = get(c, ce, "scenes");
     if (truthy(scenes) && *scenes.v == '{') {
         moy_sb_str(b, ", \"assets\": {\"scenes\": ");
