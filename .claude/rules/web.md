@@ -660,7 +660,8 @@ nor those docs will warn you about:
   SSH's is off until turned on on a console too). Its connection screen is
   how a browser pairs, opened from the row and left back to Settings with
   the server serving. **THE TWO WRITERS** are the guard's
-  (`runtime/system/open_guard.py`, over `moy_webhost.c`'s table): what one
+  (`runtime/system/open_guard.py`, over `moy_webhost.c`'s table; an image
+  with no screen has neither the table nor `/open`): what one
   side holds open is read-only to the other. The board's Editor holds its
   cart (`moy_net.web_open`), and a page's write into it is refused "open on
   the board"; the page says what it holds (sealed `POST /open`, the

@@ -14,6 +14,34 @@
 #include "moy_sync.h"
 #include "moy_vmq.h"
 
+#if defined(MOY_ON_BOARD) && !__has_include("moy_scr.h")
+// An image with no screen (moy_recovery.h, the headless Zeros) has no Player
+// to show a program's: no process opens a slot, and none has one.
+int moy_screen_slot_open(uint32_t pid, int w, int h, int depth) {
+    (void)pid, (void)w, (void)h, (void)depth;
+    return -EINVAL;
+}
+void moy_screen_slot_close(uint32_t pid) {
+    (void)pid;
+}
+int moy_screen_slot_size(uint32_t pid, int *w, int *h, int *depth) {
+    (void)pid, (void)w, (void)h, (void)depth;
+    return -ENODEV;
+}
+int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
+                          const int32_t *in, int n_in, uint32_t max_ms) {
+    (void)pid, (void)held, (void)pressed, (void)ms, (void)in, (void)n_in, (void)max_ms;
+    return -ENODEV;
+}
+void moy_screen_slot_kick(uint32_t pid) {
+    (void)pid;
+}
+const uint8_t *moy_screen_slot_pixels(uint32_t pid, int *w, int *h, int *depth) {
+    (void)pid, (void)w, (void)h, (void)depth;
+    return NULL;
+}
+#else
+
 #define SLOT_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 // A present waits in slices this long, so a closed slot answers it soon.
@@ -627,3 +655,4 @@ int moy_screen_slot_wire(uint32_t pid, uint16_t *dst, int stride, const uint16_t
     }
     return 0;
 }
+#endif
