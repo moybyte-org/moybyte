@@ -77,6 +77,19 @@ static void newest(void) {
     }
 }
 
+// Whether a console could start `rom`: its reset, at the end of a 32 KB bank
+// of the first two or of the fifth megabyte's first two, after a copier's 512
+// bytes or not, goes to where a cartridge is in bank 0.
+static int starts(const uint8_t *rom, uint32_t size) {
+    static const uint32_t AT[] = { 0x7FFC, 0xFFFC, 0x407FFC, 0x40FFFC };
+    for (int i = 0; i < 8; i++) {
+        uint32_t at = AT[i / 2] + (i & 1 ? 512 : 0);
+        unsigned pc = at + 1 < size ? rom[at] | rom[at + 1] << 8 : 0;
+        if (pc >= 0x8000 && pc != 0xFFFF) return 1;
+    }
+    return 0;
+}
+
 static int rom_load(void) {
     int32_t len = (int32_t)strlen(g_rom), size = moy_read(g_rom, len, 0, NULL, 0);
     if (size < 0x8000 || size > (8 << 20) + 512) return 0;
@@ -91,6 +104,7 @@ static int rom_load(void) {
         got = moy_read(g_rom, len, at, rom + at, size - at > 32768 ? 32768 : size - at);
         if (got <= 0) { free(rom); g_why = "This ROM did not load."; return 0; }
     }
+    if (!starts(rom, (uint32_t)size)) { free(rom); g_why = "This is not a Super Nintendo ROM."; return 0; }
     g_rate = faust_load(rom, (uint32_t)size);
     return g_rate != 0;
 }

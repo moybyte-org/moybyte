@@ -890,6 +890,7 @@ def test_what_more_a_module_plays_better_with_is_held_for_it_or_not_promised(s3_
     it, the run is told 0 and the stated need alone stays held."""
     from runtime.run.elf_run import ElfRuntime
     rt = ElfRuntime.__new__(ElfRuntime)
+    rt.pages = lambda: 256 * KIB
     more = 2 * MIB
     stated = (3 * MIB, 1 * MIB)
     for free, told in ((5 * MIB + 812 * KIB, 2048), (5 * MIB + 212 * KIB, 0)):
@@ -916,6 +917,30 @@ def test_what_more_a_module_plays_better_with_is_held_for_it_or_not_promised(s3_
     cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, 0)}
     rt.hold(cart, stated)
     assert "room_kib" not in cart and not mm.heap_lent()
+
+
+def test_a_start_with_no_pages_has_the_caches_dropped_past_what_it_states(s3_line):
+    """An S3's free bytes lie in pieces, some too small for a module's blocks:
+    the caches go for half a megabyte past the stated need, or a quarter, where
+    they hold it, and the reservation stays the stated one."""
+    from runtime.run.elf_run import ElfRuntime
+    rt = ElfRuntime.__new__(ElfRuntime)
+    rt.pages = lambda: 0
+    stated = (3 * MIB, 1 * MIB)
+    cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, 0)}
+    # beside a cache of 300 KB: what is free, and whether dropping it helps
+    for free, drops in ((3 * MIB + 312 * KIB, True), (3 * MIB + 100 * KIB, True), (4 * MIB, False)):
+        stamp = mm.cache_raw(mm.STAMP, 300 * KIB)
+        filler = _down_to(free)
+        assert stamp, mm.why()
+        assert mm.need(*stated), mm.why()
+        rt.hold(cart, stated)
+        assert mm.cached(stamp) == (not drops), (free, drops)
+        assert mm.stats()[RESERVED] == stated[0]
+        mm.need_end()
+        if mm.cached(stamp):
+            mm.uncache(stamp, 0)
+        mm.give(filler)
 
 
 def test_a_need_counts_what_other_runs_have_still_to_take(s3_line):

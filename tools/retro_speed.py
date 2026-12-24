@@ -221,12 +221,15 @@ def _speed_read():
         snd = None
     return [snd, __import__('moy_elf').mem()]
 def _speed_held(ws):
-    # The bytes the ledger's process rows hold; those the run on screen is
-    # stated to take, elf_run's footprint with the part of the opened file this
-    # start was given; its module's file's, counted in them; what its load took
-    # and which way (moy_elf.load); and the KB it was told there are beyond.
+    # The bytes the ledger's process rows hold, with the kernel's where those
+    # carry a module's mappings (an S3, whose modules have no pages); those the
+    # run on screen is stated to take, elf_run's footprint with the part of the
+    # opened file this start was given; its module's file's, counted in them;
+    # what its load took and which way (moy_elf.load); and the KB it was told
+    # there are beyond.
     import moy_mem, os
     held, rt, cart = moy_mem.held(moy_mem.PROCS), ws.runtimes['elf'], dict(ws.cart or {})
+    if not rt.pages(): held += moy_mem.held(moy_mem.KERNEL)
     heap = cart.get('heap')
     if not heap: return held, None, 0, 0, 0, 0
     room = cart.get('room_kib', 0)              # footprint puts today's in its place
@@ -374,10 +377,12 @@ class Board:
         if self.chip == "esp32p4":              # its rows hold the module's data, and its code
             if way != 0:                        # where that is relocated and not run in place
                 stated -= size
-        else:                                   # an S3's hold none of the module
+        else:                                   # an S3's hold what it maps, not its load
             held += load
             if way == 2:
                 stated -= size
+            else:
+                held -= size                    # the file's copy, a mapping and the load's too
         if room >= BEYOND.get(system, room + 1):
             stated += BEYOND[system] * 1024
         if held > stated:

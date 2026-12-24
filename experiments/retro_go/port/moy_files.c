@@ -81,7 +81,7 @@ ssize_t __wrap_read(int fd, void *buf, size_t n) {
         return __real_read(fd, buf, n);
     }
     int32_t got = moy_read(f->name, (int32_t)strlen(f->name), f->at, buf, (int32_t)n);
-    f->at += got;
+    f->at += got > 0 ? got : 0;
     return got;
 }
 

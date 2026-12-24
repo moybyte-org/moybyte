@@ -38,8 +38,8 @@ A module that takes a large part of a console's memory once it runs states
 it, `"heap": [KB, KB]`: beside its file, what its native build takes in all
 (its zeroed data and the blocks it asks for) and the largest block of it, the
 loaded module among them. A third number is for one that holds the file it was
-opened with: the most of it, counted at the file's own size; a fourth, for
-one that plays with less of it in memory, the least. Its run is then asked
+opened with: the most of it, counted at the file's own size and as one block; a
+fourth, for one that plays with less of it in memory, the least. Its run is then asked
 the most the console can make room for, which it reads as
 `cfg("opened_kib")`. A fifth is what more a module plays better with (the
 PlayStation's translated code): the Player holds that much for its start too

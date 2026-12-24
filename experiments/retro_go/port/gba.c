@@ -42,7 +42,7 @@ size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip'
 static uint16_t g_screen[W * H];
 static char g_rom[64] = "rom.gba";
 static int g_ready;                     // a game loaded
-static const char *g_why = "This ROM did not load.";
+static const char *g_why = "This ROM did not load.";    // or what else there is to say
 static uint32_t g_pad;                  // the buttons this frame, RETRO_DEVICE_ID_JOYPAD_* bits
 
 // -- the JIT's code: one code mapping, carved into the core's chunks ---------
@@ -465,18 +465,25 @@ static void rom_limit(void) {
     gpsp_set_rom_buffer_limit(mib < ROM_MIB_MAX ? mib : ROM_MIB_MAX);
 }
 
-// A ROM starts with a branch and Nintendo's logo. A file of zeroes (a failed
-// copy) has neither: the CPU would run it as four million no-ops, which the
-// JIT translates until its cache is full.
+// A ROM starts with a branch, has the byte 0x96 at 0xB2 and a sum of its
+// header at 0xBD; a file with none of the three is no ROM.
 static int rom_has_header(void) {
     uint8_t head[192];
     int32_t n = moy_read(g_rom, (int32_t)strlen(g_rom), 0, head, sizeof head);
-    for (int32_t i = 0; i < n; i++) {
-        if (head[i] != 0) {
-            return 1;
-        }
+    if (n != sizeof head) {
+        return 0;
     }
-    return 0;
+    uint8_t any = 0, sum = 0x19;
+    for (int i = 0; i < n; i++) {
+        any |= head[i];
+    }
+    if (any == 0) {
+        g_why = "This ROM file is empty.";      // a failed copy's
+    }
+    for (int i = 0xA0; i <= 0xBD; i++) {
+        sum += head[i];
+    }
+    return head[3] == 0xEA || head[0xB2] == 0x96 || sum == 0;
 }
 
 // -- the cart's hooks -------------------------------------------------------------
@@ -514,8 +521,8 @@ static void start(void) {
     retro_set_audio_sample_batch(audio_batch);
     retro_set_input_poll(input_poll);
     retro_set_input_state(input_state);
+    g_why = "This is not a GBA ROM.";
     if (!rom_has_header()) {
-        g_why = "This ROM file is empty.";
         fprintf(stderr, "gba: %s has no header\n", g_rom);
         return;
     }

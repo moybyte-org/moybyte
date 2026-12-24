@@ -116,6 +116,10 @@ void moy_rg_room_spare(size_t n);
 void *moy_rg_room_try(size_t n);
 int moy_rg_room_draw(void);
 #endif
+// Ends a Retro-Go core's start from its front end, on a file it cannot play:
+// draw() says why (a line of the screen, 39 letters at the most). It does not
+// return.
+_Noreturn void moy_rg_refuse(const char *why);
 
 // THE SAVE (moy_rg_save.c; README.md, Saves): a game's battery memory, kept
 // as one written file of the cart's, `saves/<name>.<id>.sav`. `mem` is that
