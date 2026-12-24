@@ -1649,6 +1649,7 @@ function signInWaitSays(ms) {
 
 let auth = { keys: {}, token: null, board: null, name: "a browser" };
 let authOpen = false;           // the host has no sign-in: plain requests
+let openBoard = false;          // ...and said so itself, as a board's twin does
 // A boot whose sign-in met no answer asks again this many times, the n-th
 // wait n times GONE_MS, before it says the console does not answer.
 const GONE_TRIES = 5, GONE_MS = 1000;
@@ -1738,7 +1739,7 @@ async function hello() {
     if (open || none) {
         if (!sealedOnce && Object.keys(auth.keys).length === 0
             && (open || (await store.probeMode((u, o) => fetch(u, o))) !== "board")) {
-            return { open: true };
+            return { open: true, board: open };
         }
         return { r: open ? { status: 0, doc: {} } : r };
     }
@@ -1789,6 +1790,7 @@ async function signInOnce() {
     let h = await hello();
     if (h.open) {
         authOpen = true;
+        openBoard = h.board;
         if (liveWs && liveWs.readyState === 1) liveUp(liveWs);
         return true;
     }
@@ -2076,7 +2078,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     // Every root's pull, at the endpoint the VM's registry names: the carts,
     // and the roots firmware before them 404s (the files layer, the console's
     // own documents, the apps' private folders).
-    let pulled, fetched, cartsRes, live = null, probed = false;
+    let pulled = [], fetched, lacks, live = null, probed = false;
     for (let tries = 1; ; tries++) {
         // The live socket first (its probe is open; a host without one
         // answers it 404): where the board takes requests on it (THE
@@ -2091,18 +2093,25 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
                 liveOpen();
             }
         }
-        pulled = await Promise.all(store.roots().map((r) => gated("/" + r.endpoint).catch(none)));
+        // What came whole is not asked for twice.
+        pulled = await Promise.all(store.roots().map((r, i) => pulled[i] && pulled[i].json !== null
+            ? pulled[i] : gated("/" + r.endpoint).catch(none)));
         fetched = {};
         store.roots().forEach((r, i) => { fetched[r.id] = pulled[i].json; });
-        cartsRes = pulled[store.roots().indexOf(store.rootById("carts"))];
-        if ((signedIn || authOpen) && cartsRes.json !== null) break;
+        // A board that has a root sends it whole or not at all: only its 404
+        // says there is none. A static host answers what it likes for the rest.
+        lacks = store.roots().filter((r, i) => pulled[i].json === null
+            && (r.id === "carts" || ((signedIn || openBoard) && pulled[i].status !== 404)));
+        if ((signedIn || authOpen) && !lacks.length) break;
         if (signedIn || authOpen || (authNeed && authNeed.gone)) {
-            // NO ANSWER AT ALL (a fetch that failed, a 5xx), or the carts'
+            // NO ANSWER AT ALL (a fetch that failed, a 5xx), or a root's
             // answer did not come whole (a sealed record that does not
             // open): a slow phone's first requests can meet a link or a
             // host still busy with the boot's downloads, so the boot asks
             // again, saying what it does, before it says the console does
-            // not answer. A shelf is never seeded from no carts.
+            // not answer. A console is never seeded without a root its
+            // board has: Files would be empty, and what a person made there
+            // would reach the board never.
             if (tries >= GONE_TRIES) break;
             say("Loading your carts");
             await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
@@ -2121,11 +2130,11 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         await new Promise((ok) => { pairWait = ok; });
         say("Loading your carts");
     }
-    if (cartsRes.json === null) {
+    if (lacks.length) {
         // The board went away between the page and its pulls, or never sent
-        // its carts whole: no shelf to seed.
+        // a root of its store whole: nothing to seed.
         say("the console does not answer");
-        console.log("[moy] sign-in: the console does not answer");
+        console.log("[moy] sign-in: the console did not send " + lacks.map((r) => r.endpoint).join(", "));
         return;
     }
     await initStore(fetched);

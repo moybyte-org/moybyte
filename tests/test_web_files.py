@@ -98,3 +98,13 @@ def test_what_a_boards_page_deletes_is_in_the_boards_trash(tmp_path):
         (tmp_path / "files" / rel).write_bytes(data)
     os.utime(tmp_path / "files/.Trash/roms/far.gb", (1000, 1000))
     _on_board(tmp_path, "board_trash_test.mjs")
+
+
+@needs_page
+def test_a_cut_list_of_files_is_asked_for_again(tmp_path):
+    notes = {"Documents/note.md": b"hello", "Documents/other.md": b"there"}
+    for rel, data in notes.items():
+        (tmp_path / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "files" / rel).write_bytes(data)
+    _on_board(tmp_path, "board_cut_test.mjs")
+    assert {rel: (tmp_path / "files" / rel).read_bytes() for rel in notes} == notes
