@@ -672,12 +672,13 @@ class Browser:
             got.append(line)
             if on_line is not None:
                 on_line(line)
-        text = _scrub("".join(got), self.z)
+        text = _scrub(web_e2e.told("".join(got)), self.z)
         if not quiet:
             print(text[-4000:])
         if check:
             assert failed is not None, "the browser did not finish:\n" + text[-3000:]
-            assert failed == 0 and "STEP FAILED" not in text, text[-3000:]
+            assert failed == 0 and "STEP FAILED" not in text, "%s\n...\n%s" % (
+                "\n".join(re.findall(r"^boot -> .*$", text, re.M)), text[-3000:])
         return text
 
     def leave(self):
@@ -4717,9 +4718,10 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
 
     # The board's serial is one port with one reader: this thread is its
     # only user until the finally below has joined it.
+    # It watches for as long as the page runs: a slow link's boot is no part of
+    # what is timed, which `took` below measures from the page's own word.
     def board_side():
-        end = time.monotonic() + 120
-        while time.monotonic() < end and "opens" not in seen and not page_done.is_set():
+        while "opens" not in seen and not page_done.is_set():
             got = board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()
             if "carts/" + page_cart in got:
                 seen["opens"] = (time.time(), list(got))

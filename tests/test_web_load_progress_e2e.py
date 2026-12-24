@@ -13,10 +13,12 @@ CDP. Each run prints its timings (`-s`).
 """
 
 import contextlib
+import http.server
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -248,3 +250,71 @@ def test_a_boot_whose_carts_do_not_come_whole_asks_again(tmp_path):
             browser.close()
     assert len(cut) == 1 and len(asked) >= 2, ("the carts were not asked again", asked)
     assert edited.startswith("editing "), edited
+
+
+@contextlib.contextmanager
+def _cutting(base, times):
+    """A door to `base` that drops the first `times` downloads of the engine
+    in the middle, as a board drops a client that took no bytes for
+    MOY_HTTP_SEND_MS on a poor link: (its address, the sizes it sent)."""
+    sent = []
+
+    class Door(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self._pass(None)
+
+        def do_POST(self):
+            self._pass(self.rfile.read(int(self.headers.get("content-length") or 0)))
+
+        def _pass(self, body):
+            head = {k: v for k, v in self.headers.items() if k.lower() != "host"}
+            try:
+                r = urllib.request.urlopen(urllib.request.Request(
+                    base + self.path, data=body, headers=head), timeout=30)
+            except urllib.error.HTTPError as e:
+                r = e
+            data = r.read()
+            self.send_response(r.status)
+            for k, v in r.headers.items():
+                if k.lower() not in ("content-length", "transfer-encoding", "connection"):
+                    self.send_header(k, v)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if "micropython.wasm" in self.path:
+                if len(sent) < times:
+                    data = data[:len(data) // 2]
+                sent.append(len(data))
+            self.wfile.write(data)
+            self.close_connection = True
+
+        def log_message(self, *_a):
+            pass
+
+    door = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Door)
+    threading.Thread(target=door.serve_forever, daemon=True).start()
+    try:
+        yield "http://127.0.0.1:%d" % door.server_address[1], sent
+    finally:
+        door.shutdown()
+        door.server_close()
+
+
+def test_a_boot_whose_engine_breaks_off_asks_for_it_again(tmp_path):
+    """The engine's download is most of a boot, and a board on a poor link
+    drops it in the middle: the page asks again and starts, where it said
+    "console crash" (guition_p4, 2026-12-24)."""
+    web_e2e.require()
+    from playwright.sync_api import sync_playwright
+    with _serve() as base, _cutting(base, 2) as (door, sent), sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+            page.goto(door + "/index.html", wait_until="commit")
+            page.wait_for_function("(window.__moyShown && window.__moyShown.console > 0)"
+                                   " || window.__moyCrash", timeout=90000)
+            crash = page.evaluate("window.__moyCrash || null")
+        finally:
+            browser.close()
+    assert crash is None, crash
+    assert len(sent) == 3 and sent[0] == sent[1] < sent[2], sent
