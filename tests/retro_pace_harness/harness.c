@@ -41,7 +41,14 @@ int h_clock_gettime(clockid_t id, struct timespec *ts) {
 
 int32_t moy_btn(int32_t b, int32_t p) { return (void)b, (void)p, 0; }
 int32_t moy_pmem(int32_t c, int32_t v, int32_t s) { return (void)c, (void)v, (void)s, 0; }
-void moy_snd(const int16_t *s, int32_t n) { (void)s; h_snd += n; }
+// The stream: `h_held` is what a test leaves in it, 2048 its whole.
+int h_held;
+int32_t moy_snd(const int16_t *s, int32_t n) {
+    (void)s;
+    h_snd += n;
+    h_held += n;
+    return n ? n : h_held > 2048 ? 0 : 2048 - h_held;
+}
 void moy_blit565(const uint16_t *px) { (void)px; }
 int32_t moy_lobby(void) { return 0; }
 int moy_rg_match(void) { return h_match; }

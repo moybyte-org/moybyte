@@ -214,9 +214,12 @@ static int read_pad2(void) {
 // are: a core rounds that number (the Game Boy's 532 of 32000 / 60), and a
 // stream fed at the rate the core names runs dry by it, a few hundred samples
 // in a quarter of a minute. A number further off than SND_OFF is no
-// sixtieth's (a 50 Hz game's) and goes at its rate. The stream starts
-// SND_LEAD samples ahead, which a console that comes round unevenly eats
-// before it runs dry.
+// sixtieth's (a 50 Hz game's) and goes at its rate.
+//
+// The stream starts SND_LEAD samples of silence ahead, which a console that
+// comes round unevenly eats before it runs dry. The first time it is empty
+// again it is given them once more: a browser's page takes its whole depth
+// the moment a sound begins.
 
 #define SND_OFF 32                      // a part in so many
 #define SND_LEAD (SND_RATE / 20)
@@ -315,12 +318,18 @@ const rg_audio_driver_t rg_audio_driver_sdl2 = {
 
 static void drain_sound(void) {
     static int16_t out[SND_LEAD + SND_RING];
-    static int started;
+    static int32_t whole;               // the stream's room when it is empty
+    static int leads = 2;
     step_lock();
     uint32_t n = 0;
-    if (!started && g_snd_tail != g_snd_head) {
-        started = 1;
-        n = SND_LEAD;                   // silence: the first call's `out` as it is
+    if (leads > 0 && g_snd_tail != g_snd_head) {
+        int32_t room = moy_snd(out, 0);
+        whole = whole == 0 ? room : whole;
+        if (room == whole) {
+            leads--;
+            n = SND_LEAD;
+            memset(out, 0, SND_LEAD * sizeof out[0]);
+        }
     }
     while (g_snd_tail != g_snd_head) {
         out[n++] = g_snd[g_snd_tail++ % SND_RING];

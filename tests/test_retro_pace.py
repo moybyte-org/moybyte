@@ -99,6 +99,19 @@ def test_the_sound_is_a_sixtieth_a_frame_whatever_a_core_rounds_it_to(library, s
     assert sound == ahead + (sum(ran) - 1) * 22050 // 60
 
 
+def test_a_stream_emptied_at_the_start_gets_its_lead_again_and_only_once(library):
+    """A page takes its whole depth the moment a sound begins."""
+    g = Game(library)
+    held = ctypes.c_int.in_dll(g.lib, "h_held")
+    g.play(16667, seconds=0.1)
+    for want in (22050 // 20, 0, 0):
+        held.value, before = 0, ctypes.c_int64.in_dll(g.lib, "h_snd").value
+        ran, _took = g.play(16667, seconds=0.016)
+        assert sum(ran) == 1
+        got = ctypes.c_int64.in_dll(g.lib, "h_snd").value - before
+        assert got - want in (367, 368)
+
+
 @pytest.mark.parametrize("work_us", (10000, 12500, 14400))
 def test_a_console_faster_than_the_game_shows_each_picture_once(library, work_us):
     ran, took = Game(library).play(work_us)
