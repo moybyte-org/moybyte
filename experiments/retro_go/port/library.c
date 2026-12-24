@@ -46,7 +46,7 @@ static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     // (a PlayStation disc's tracks among them), so a file of either is
     // listed where it has a cartridge's header (is_cartridge).
     { ".gen", "MD", 4 }, { ".smd", "MD", 4 }, { ".md", "MD", 4 }, { ".bin", "MD", 4 },
-    { ".cue", "PS1", 13 }, { ".chd", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
+    { ".cue", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
 };
 
 static int ends_with(const char *s, size_t n, const char *ext) {
