@@ -481,8 +481,9 @@ class ElfRuntime:
         cart = ws.cart or {}
         if cart.get("type") in ("command", "service"):
             raise RuntimeError("a native %s runs in the Terminal" % cart["type"])
-        if cart.get("opened_kib") is not None:
-            ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, opened_kib=cart["opened_kib"])
+        told = {k: cart[k] for k in ("opened_kib", "room_kib") if cart.get(k) is not None}
+        if told:
+            ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, **told)
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)
 
     def wants_layout(self, cart):
@@ -524,12 +525,14 @@ class ElfRuntime:
                 rom = min(rom, os.stat(cart["opened"])[6])
             except (KeyError, OSError):
                 rom = 0
+        if heap:
+            # What the ledger's drops could make room for, a megabyte kept
+            # back; the file's in pieces of 64 KB.
+            room = self.memory()[0] + _mem.stats()[SPARE] - total - MIB
             if least < rom:
-                # What the ledger's drops could make room for, in pieces of
-                # 64 KB, a megabyte kept back.
-                room = self.memory()[0] + _mem.stats()[SPARE] - total
-                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
+                rom = min(rom, max(least, room // 65536 * 65536))
                 cart["opened_kib"] = rom // 1024
+            cart["room_kib"] = max(0, room - rom) // 1024
         return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
