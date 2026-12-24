@@ -1315,7 +1315,6 @@ void moy_world_begin(moy_world_t *w, int rate) {
             }
         }
     }
-    w->ticks++;
 }
 
 static void put(moy_world_t *w, int event, int a, int b, int arg, int player) {
@@ -1578,6 +1577,7 @@ static void presses(moy_world_t *w) {
 }
 
 int moy_world_step(moy_world_t *w) {
+    w->ticks++;
     w->nqueue = w->qi = 0;
     w->side = w->step_who = w->hi = 0;
     if (!w->sealed && seal(w) != 0) {

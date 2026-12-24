@@ -166,7 +166,8 @@ void moy_world_reset(moy_world_t *w);
 moy_actor_t moy_world_place(moy_world_t *w, const char *tag, int32_t x, int32_t y, int tile, int flip);
 
 // -- the tick ----------------------------------------------------------------
-// The tick's start, at `rate` ticks a second (30 or 60).
+// The tick's start, at `rate` ticks a second (30 or 60). One with no step after
+// it (a page holds the game) moves no clock, timer or actor.
 void moy_world_begin(moy_world_t *w, int rate);
 // The level the step reads: `cells` w x h bytes of tile + 1 (0 empty; NULL:
 // no map) and the tiles' flag bytes (512). Kept, not copied, so a cart's mset
