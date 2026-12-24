@@ -207,7 +207,8 @@ int moy_uf_trash_rel(const char *kind, const char *name, char *out, size_t cap);
 // and what it became. 'i': a file into the trash as; 'o': a trashed one
 // back as; 'e': one gone for good, the trash emptied; 'p': one pruned. The
 // first call starts it. No board carries it.
-#if __has_include("esp_heap_caps.h")    // moy_platform.h's MOY_ON_BOARD
+#include "moy_platform.h"
+#ifdef MOY_ON_BOARD
 #define MOY_UF_LOG 0
 #else
 #define MOY_UF_LOG 1
