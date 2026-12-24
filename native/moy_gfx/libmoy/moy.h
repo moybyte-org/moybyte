@@ -461,6 +461,14 @@ int moy_lua_open(struct lua_State *L, moy_console *con);
 int moy_lua_init  (struct lua_State *L, char *err, size_t errlen);
 int moy_lua_update(struct lua_State *L, float dt, char *err, size_t errlen);
 int moy_lua_draw  (struct lua_State *L, char *err, size_t errlen);
+/* menuitem's rows (SPEC.md 9), for a host with a pause menu; one without calls
+ * neither. The label of row `index` (1 to MOY_MENU_ROWS) as the menu opens,
+ * NULL for no row: the cart's own bytes, good until it runs again. And the
+ * function of the row the player chose, called at the top of the tick after,
+ * before moy_lua_update; as the hooks above, and 0 for a row that is gone. */
+#define MOY_MENU_ROWS 5
+const char *moy_lua_menu_label(struct lua_State *L, int index);
+int moy_lua_menu  (struct lua_State *L, int index, char *err, size_t errlen);
 
 /* -- the PICO-8 machine, for ported carts (src/moy_p8.c, PICO8.md) --------
  *

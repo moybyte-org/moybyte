@@ -887,6 +887,32 @@ static mp_obj_t mod_call(mp_obj_t fn, mp_obj_t args)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_call_obj, mod_call);
 
+// menu_rows() -> [(index, label)], the run's `menuitem` rows; menu(index):
+// one of the run's own rows chosen on the pause card, its next tick's to hear
+// (moycore_lua_menu).
+static mp_obj_t mod_menu_rows(void)
+{
+    mp_obj_t out = mp_obj_new_list(0, NULL);
+    for (int i = 1; RUN.L != NULL && i <= MOY_MENU_ROWS; i++) {
+        const char *label = moy_lua_menu_label(RUN.L, i);
+        if (label != NULL) {
+            // bytes: a cart's label is any (Player.menu_rows cuts and decodes it)
+            mp_obj_t row[2] = { MP_OBJ_NEW_SMALL_INT(i),
+                                mp_obj_new_bytes((const byte *)label, strlen(label)) };
+            mp_obj_list_append(out, mp_obj_new_tuple(2, row));
+        }
+    }
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_menu_rows_obj, mod_menu_rows);
+
+static mp_obj_t mod_menu(mp_obj_t index)
+{
+    moycore_lua_menu(&RUN, mp_obj_get_int(index));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_menu_obj, mod_menu);
+
 // load(chunks, layout=None) -> None, or the error text. `chunks` is None or a
 // sequence of (src, chunkname) pairs run first, each src a text, a deflated
 // chunk (bytes), an installed extent's offset, or a (folder, file) pair whose
@@ -1701,6 +1727,8 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_exec),        MP_ROM_PTR(&mod_exec_obj) },
     { MP_ROM_QSTR(MP_QSTR_own),         MP_ROM_PTR(&mod_own_obj) },
     { MP_ROM_QSTR(MP_QSTR_call),        MP_ROM_PTR(&mod_call_obj) },
+    { MP_ROM_QSTR(MP_QSTR_menu_rows),   MP_ROM_PTR(&mod_menu_rows_obj) },
+    { MP_ROM_QSTR(MP_QSTR_menu),        MP_ROM_PTR(&mod_menu_obj) },
     { MP_ROM_QSTR(MP_QSTR_load),        MP_ROM_PTR(&mod_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_layout),      MP_ROM_PTR(&mod_layout_obj) },
     { MP_ROM_QSTR(MP_QSTR_tick),        MP_ROM_PTR(&mod_tick_obj) },

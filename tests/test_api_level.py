@@ -93,7 +93,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     calls["roles"][0] = dict(calls["roles"][0], grant="floor")
     assert api_level.fingerprint(_tables_with("os_calls", calls)) != base
     assert api_level.fingerprint(_tables_with("manifest", ["type"])) != base
-    assert api_level.fingerprint(_tables_with("format", 5)) != base
+    assert api_level.fingerprint(_tables_with("format", player_fit.FORMAT_LEVEL + 1)) != base
     with open(api_level.OS_CALLS, encoding="utf-8") as f:
         doc = json.load(f)
     doc["about"] = "other words"
@@ -103,7 +103,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_20_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_21_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -116,13 +116,14 @@ def test_the_api_is_frozen_at_level_20_with_the_image_verbs():
     the OS row moy_code_publish; level 16 a module's "wasm"; level 17 the OS
     row moy_present_size; level 18 a game's own rows on the pause card (the
     OS row moybyte.menuitem); level 19 a module's "match" and
-    the OS row moybyte.match_digest; level 20 a module's "heap"."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (20, True)
+    the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
+    menuitem (format level 5)."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (21, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
-    assert api_level.format_table() == 4
+    assert api_level.format_table() == 5
     game = api_level.game_table()
-    assert "add_actor" in game["verbs"]
+    assert {"add_actor", "menuitem"} <= set(game["verbs"])
     assert game["image_draws"] == ["spr", "sspr"]
     assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]
     before = dict(game, image_draws=[], extensions=dict(game["extensions"], **{
@@ -199,21 +200,15 @@ def test_the_tables_are_the_ones_the_level_names():
 
 
 def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
-    """The world's extension and manifest field and PICO-8's menuitem are
-    kept for the level that binds them (docs/future/world2d_2026-12.md,
-    #414's marks, SPEC.md 9 and 10): none is supported, a field or a verb
-    now, a custom block may not take the verb,
-    and dropping or adding a reservation moves the fingerprint."""
-    from runtime import blocks
-    from runtime.cart_verbs import CART_VERBS, RESERVED_VERBS
+    """The world's extension and manifest field are kept for the level that
+    binds them (docs/future/world2d_2026-12.md, #414's marks, SPEC.md 10):
+    neither is supported or a field now, and dropping or adding a reservation moves the fingerprint."""
     table = api_level.reserved_table()
-    assert table == {"manifest": ["world"], "extensions": ["moybyte.world"], "verbs": ["menuitem"]}
+    assert table == {"manifest": ["world"], "extensions": ["moybyte.world"], "verbs": []}
     assert not set(table["manifest"]) & set(moy_store_base.VENDOR_FIELDS)
     from runtime.player import SUPPORTED_EXTENSIONS
     assert not set(table["extensions"]) & set(SUPPORTED_EXTENSIONS)
-    assert not set(table["verbs"]) & set(CART_VERBS)
-    assert all(blocks.is_reserved_name(n) for n in RESERVED_VERBS)
-    fewer = dict(table, verbs=[])
+    fewer = dict(table, extensions=[])
     assert api_level.fingerprint(_tables_with("reserved", fewer)) != api_level.fingerprint()
 
 
@@ -328,6 +323,8 @@ def _cart(tmp_path, files, api=None):
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    add_actor('hero', 1, 8, 8)\n"}, 6),
     ({"main.lua": "function _init() add_actor('hero', 1, 8, 8) end\n"}, 6),
+    ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),
+    ({"p8.lua": "function menuitem(i, l, f) end\n", "main.lua": "menuitem(1, 'x')\n"}, 1),
     ({"main.lua": "local w = {}\nfunction w.add_actor(t) end\nw.add_actor(1)\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
       "src/main.c": "image_sspr\n"}, 1),

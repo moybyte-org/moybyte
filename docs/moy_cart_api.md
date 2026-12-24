@@ -51,7 +51,7 @@ a cart without one shows its icon instead, and a file outside the profile is
 ignored, never refused.
 
 A manifest's `format` says the console a cart needs (SPEC.md §13): `"moy-"` and a
-level. This console runs level 3 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
+level. This console runs level 5 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
 cart above it, in any language, is refused before any of its code runs, on the
 "Needs a newer console." notice a compiled cart missing an import gets. A `format`
 that names no level, such as the `"moybyte-cart-v1"` a cart made here carries, is a
@@ -1042,14 +1042,10 @@ same here as on any other console that implements the spec.
 | `rnd(n=1.0)` | random float in `[0, n)` |
 | `srand(seed=0)` | seed `rnd`: the same seed replays the same sequence on the same tier |
 | `flr(x)` | floor to int |
+| `menuitem(index, label, fn)` | the cart's own row `index` (1 to 5) on the pause card; without a label or a function the row goes. See **The pause card's rows** below |
 | `W`, `H` | canvas size (320, 240) |
 | `wifi` | Python's older, wider door to the radio: **only present** if the cart's manifest `moybyte.permissions` include `"network"` (capability-gated, `#38`), and `None` while that is turned off in Settings. A normal cart has no `wifi` name at all. The way in from every tier is `moybyte.http` under `"http"` (below); a Lua or wasm cart that asks for `"network"` is refused at install and launch, and `moy app check` says so |
 | `net` / `on_net` | **only present** if the cart's manifest `moybyte.permissions` include `"multiplayer"` (capability-gated, `#65`), and `None` while that is turned off in Settings. See **Multiplayer** above |
-
-`menuitem` is a reserved name, no verb on any tier: PICO-8's rows on the
-pause card, which a later level binds (`docs/future/world2d_2026-12.md` §B3,
-`cart_verbs.RESERVED_VERBS`). A custom block may not take it. Moybyte's own
-call for those rows is `moybyte.menuitem` (The pause card's rows, below).
 
 ### Files (SPEC.md §9.1)
 
@@ -1107,37 +1103,40 @@ players: `dev_set(h, "gather=0")` as a game starts, `"gather=1"` back in its
 lobby, which is all that lets consoles on two Wi-Fi channels meet without
 deafening a game under way (`docs/app_api_v1.md` §10 has the port).
 
-**The pause card's rows** (`moybyte.menuitem(index, label)`, API level 18):
-a game puts up to five rows of its own on the console's pause card, after
-Resume, each its label under the game's icon; `index` is 1 to 5 and orders
-them, a label is shown to 24 characters, and no label (`None`, `nil`, empty)
-takes the row away. A label the card already has (Quit) is the card's. A
-row chosen gives the run back, and the game hears `moy_menu(index)` before
-its next tick: a Python cart's `def moy_menu(index)`, a Lua cart's
-`function moy_menu(index)`, a native module's `void moy_menu(int32_t
-index)` (`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`); a wasm
-module reads the message `moy_menu` itself (`moybyte_on`, `moybyte_recv`).
-The rows are the run's: a restart starts with none. A match's card shows
-none (the pause is outside the lockstep, and a choice is no button of the
-input frame). Rows the card would not hold whole on its glass stand behind
-one row of it, Game menu, a second page with the game's rows alone, B back
-to the first (`PauseMenu._holds`: a handheld's 320x240 card holds one such
-row beside its own). The row is the Python console's, so a compiled cart
-that imports it keeps the VM (`native/moy_play/moy_play_rule.c`,
-WHY_IMPORT), as a native module's run does; a run the kernel stopped the
-VM for has no pause card. Retro's
-games put up Choose another game (`experiments/retro_go/port/moy_rg_match.c`).
+**The pause card's rows** (`menuitem(index, label, fn)`, SPEC.md §9, format
+level 5, API level 21): a game puts up to five rows of its own on the
+console's pause card, after Resume, each its label under the game's icon.
+`index` is 1 to 5 and orders them, a label is shown to 24 characters, and a
+call without a label or a function takes the row away. A label the card
+already has (Quit) is the card's. A row chosen gives the run back, and its
+function is called as the next tick starts, before `_update`; what it raises
+is the cart's crash. The rows are the run's: a restart starts with none. The
+same call in Python and in Lua, and what a PICO-8 import's own `menuitem`
+goes to (`PICO8.md` in moy-spec has what differs):
 
 ```python
-import moybyte
-
 def _init():
-    moybyte.menuitem(1, "Skip this level")
-
-def moy_menu(index):
-    if index == 1:
-        next_level()
+    menuitem(1, "Skip this level", next_level)
 ```
+
+Rows the card would not hold whole on its glass stand behind one row of it,
+Game menu, a second page with the game's rows alone, B back to the first
+(`PauseMenu._holds`: a handheld's 320x240 card holds one such row beside its
+own). In a match either player's card has the rows, and one chosen rides that
+console's next input frame, so both consoles' games hear it in the same tick
+(`docs/netplay_v1.md` §2).
+
+A compiled cart cannot hand over a function, so its rows are
+`moybyte.menuitem(index, label)` (API level 18), chosen as the event
+`moy_menu(index)`: a native module's `void moy_menu(int32_t index)`
+(`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`), a wasm module's the
+message `moy_menu` it reads itself (`moybyte_on`, `moybyte_recv`). A Python
+or Lua cart holds that call too, with a function named `moy_menu`; a cart uses
+one or the other. The row is the Python console's, so a compiled cart that
+imports it keeps the VM (`native/moy_play/moy_play_rule.c`, WHY_IMPORT), as a
+native module's run does; a run the kernel stopped the VM for has no pause
+card. Retro's games put up Choose another game
+(`experiments/retro_go/port/moy_rg_match.c`).
 
 **A match's world, compared** (`moybyte.match_digest(ticks, digest)`, API
 level 19): in a match, a game says its world in a word: `digest`, a 32-bit

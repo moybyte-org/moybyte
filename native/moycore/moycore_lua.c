@@ -2016,6 +2016,34 @@ uint32_t moycore_lua_digest(void)
     return sum ? sum : 1u;
 }
 
+void moycore_lua_menu(moycore_run *r, int index)
+{
+    if (index > 0 && index <= MOY_MENU_ROWS) {
+        r->menu[r->menu[0] != 0u] = (uint8_t)index;
+    }
+}
+
+// The rows chosen since the last tick, heard. 0, or -1 with `err`.
+static int menu_serve(char *err, size_t n)
+{
+    for (int i = 0; i < 2; i++) {
+        int row = RUN.menu[i];
+        RUN.menu[i] = 0;
+        if (row == 0) continue;
+        if (moy_lua_menu_label(RUN.L, row) != NULL) {
+            if (moy_lua_menu(RUN.L, row, err, n) != 0) return -1;
+            continue;
+        }
+        char arg[8];
+        int len = snprintf(arg, sizeof arg, "[%d]", row);
+        if (moycore_mb_global(RUN.L, "moy_menu", arg, (size_t)len, err, n) != 0
+                && strstr(err, "moy.quit") == NULL) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int moycore_lua_tick(float dt, int draw, char *err, size_t n)
 {
     // The hooks bracket the cart's OWN halves and nothing else: a frame that
@@ -2025,6 +2053,9 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     // The run's wakes gone off since its last frame (moycore_moybyte.h),
     // before its _update: what one raises is the frame's error.
     if (RUN.mb_open && moycore_mb_serve(RUN.L, &RUN.mb, err, n) < 0) {
+        return -1;
+    }
+    if (RUN.menu[0] != 0u && menu_serve(err, n) != 0) {
         return -1;
     }
     HOOK(frame_begin, pm);

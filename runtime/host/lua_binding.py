@@ -202,6 +202,8 @@ _SIGS = (
     ("moycore_files_list", [_P, _C, ctypes.c_size_t, _U32, _P, _U32], ctypes.c_int32),
     ("moycore_files_sheet", [_C, _P, ctypes.c_size_t], _I),
     ("moycore_files_flags", [_C, _P, ctypes.c_size_t], _I),
+    ("hl_menu_label", [_P, _I], _C),
+    ("hl_menu", [_P, _I], None),
     ("hl_get_global_num", [_P, _C, ctypes.POINTER(ctypes.c_double)], _I),
     ("hl_get_global_str", [_P, _C, _P, _I], _I),
     ("hl_get_global_len", [_P, _C], _I),
@@ -569,6 +571,15 @@ class HostLuaRun:
         b = args.encode("utf-8") if isinstance(args, str) else bytes(args)
         return self._err(self._d.hl_call(self._r, str(fn).encode(), b, len(b),
                                          ctypes.cast(err, _P), 256), err)
+
+    def menu_rows(self):
+        """The run's `menuitem` rows, [(index, label)], a label its bytes."""
+        rows = [(i, self._d.hl_menu_label(self._r, i)) for i in range(1, 6)]
+        return [r for r in rows if r[1] is not None]
+
+    def menu(self, index):
+        """Row `index` of the run's own chosen: its next tick's to hear."""
+        self._d.hl_menu(self._r, int(index))
 
     def load(self, chunks, layout=None, cart=None):
         """The chunks given in order, then the cart's own scripts where

@@ -265,10 +265,9 @@ length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
 additions the Blocks editor first used: a table's `look="peek"`, a
 button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
 `selected=`; level 9 the manifest's `read_only`; level 10 the reserved
-names: the manifest field `world`, the extension `moybyte.world` and the
-cart verb `menuitem` (`moy_store_base.RESERVED_FIELDS` and
-`RESERVED_EXTENSIONS`, `cart_verbs.RESERVED_VERBS`), which a later level
-binds; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
+names, each of which joins its table at the level that binds it: the
+manifest field `world` and the extension `moybyte.world`
+(`moy_store_base.RESERVED_FIELDS` and `RESERVED_EXTENSIONS`); level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
 `modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
 SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
 slider's `look="seek"`; level 15 the OS row `moy_code_publish` (a P4 module's
@@ -282,7 +281,8 @@ own rows on the pause card: the row `moybyte.menuitem` and the event
 what a match's two consoles compare: a module's `match`, its number
 (`runtime/system/cart_modules.py`), and the row `moybyte.match_digest`
 (`docs/moy_cart_api.md`, A match's world, compared); level 20 a module's
-`heap`, the memory its native build takes. A console
+`heap`, the memory its native build takes; level 21 the cart verb
+`menuitem` (moy-spec's SPEC.md §9, its format level 5). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level

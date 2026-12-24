@@ -1111,8 +1111,7 @@ def own_queue(pid):
 
 
 def _compiled_events(ns, pid):
-    """`_minimise`, `_restore`, `moy_action(id, key)`, `moy_menu(index)` and
-    `moy_open(item)`
+    """`_minimise`, `_restore`, `moy_action(id, key)` and `moy_open(item)`
     of the run of process `pid` into its namespace `ns`, each posted to it,
     `moy_open` by `hand_item`. Its event queue opens here (`own_queue`), so
     its `send` and `recv` (native/moy_app's C rows, on its own task) find it
@@ -1125,7 +1124,6 @@ def _compiled_events(ns, pid):
     ns["_minimise"] = lambda: post("_minimise")
     ns["_restore"] = lambda: post("_restore")
     ns["moy_action"] = lambda nid, key: post("moy_action", nid, key)
-    ns["moy_menu"] = lambda index: post("moy_menu", index)
     ns["moy_open"] = lambda g: hand_item(pid, g)
 
 

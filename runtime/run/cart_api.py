@@ -161,6 +161,7 @@ class _NoRun:
     cart_start_ms = None
     textmode = False
     slots = None
+    player = None
 
 
 def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
@@ -473,6 +474,15 @@ def _verbs():
         # textmode/quit; the run's (`Run.view`), cleared by Player.start each run.
         run.view = (int(w), int(h)) if w and h else None
 
+    def menuitem(index, label=None, fn=None):
+        # menuitem(index, label, fn) -> the cart's own row 1..5 on the pause
+        # card, `fn()` called as the tick after it was chosen starts; without
+        # a label or a function the row goes (SPEC.md 9). A namespace with no
+        # run on the glass has no card, and shows none.
+        p = run.player
+        if p is not None:
+            p.menu_item(index, label if fn is not None else None, fn)
+
     def _quit():
         # quit() -> END this cart and return to whoever launched it (the launcher, or
         # the Editor). A cart calls it from a key or an on-screen affordance it draws.
@@ -767,6 +777,7 @@ def _verbs():
                 "key": key, "keyp": keyp, "time": time, "pmem": pmem_fn,
                 "read": read, "write": write, "erase": erase, "list_files": list_,
                 "textmode": textmode, "quit": _quit, "view": view,
+                "menuitem": menuitem,
                 "col": color,
                 "rnd": _rnd, "srand": _srand, "flr": _flr,
                 "Image": Image,

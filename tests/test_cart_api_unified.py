@@ -153,7 +153,8 @@ def test_python_lua_and_wasm_name_the_spec_verb_table():
     binding is the same table: every verb moy-spec's table names is a Python
     name, a name the Lua tier leaves to libmoy's C (`LIBMOY_VERBS`, less the
     two its prelude replaces), and an import of the same name in the wasm
-    table every tier registers."""
+    table every tier registers, but for `menuitem`: a function cannot cross
+    an import (SPEC.md 16.3)."""
     from runtime.lua_ext import LIBMOY_VERBS, NOT_REGISTRABLE
 
     table = spec_table.verbs()
@@ -164,7 +165,7 @@ def test_python_lua_and_wasm_name_the_spec_verb_table():
         "the Lua tier's libmoy names and the table differ: only the table's %s, "
         "only the Lua tier's %s" % (sorted(table - LIBMOY_VERBS - replaced),
                                     sorted(LIBMOY_VERBS - table)))
-    assert table - set(spec_table.wasm_imports()) == set(), \
+    assert table - set(spec_table.wasm_imports()) == {"menuitem"}, \
         "the wasm import table lacks these"
 
 

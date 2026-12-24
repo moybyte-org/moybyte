@@ -472,6 +472,7 @@ LIBMOY_VERBS = frozenset((
     "touch", "key", "keyp", "textmode",
     # core since the layers promotion
     "view", "background",
+    "menuitem",                            # SPEC.md 9: its rows are the state's
     # 9.1, the cart's files (native/moycore/moycore_files.h)
     "read", "write", "erase", "list",
 ))
@@ -506,7 +507,7 @@ NOT_REGISTRABLE = frozenset((
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
-    "moy_menu",
+    "moy_menu",                            # ...its tick calls it (moycore_lua_menu)
     "list_files",                          # Python's name for libmoy's `list`
 ))
 
@@ -1103,7 +1104,7 @@ class _RunEvents:
 
 
 # The window events a Lua app hears in its own state (Player.window_event).
-LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open", "moy_menu")
+LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open")
 
 
 def _moybyte_call(verb, text):

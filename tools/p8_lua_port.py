@@ -2101,6 +2101,7 @@ do
   local m_sget, m_sset, m_palt = sget, sset, palt
   local m_fget, m_fset, m_map = fget, fset, map
   local m_sfx = sfx
+  local m_menuitem = menuitem
   local m_touch = touch
   -- p8's MOUSE (stat 32/33/34).
   --
@@ -2794,7 +2795,29 @@ do
       m_music(t or 0)
     end
   end
-  function menuitem() end                      -- p8 pause menu: nothing to add to
+  -- p8's pause menu, on the console's (SPEC.md 9; nil on a host before
+  -- format level 5). p8's forms the console's verb does not have: bits past
+  -- the index mask buttons, a label alone keeps the row's callback, and
+  -- inside a callback no index means the row that was chosen.
+  local menu_fn, menu_at = {}, nil
+  function menuitem(i, label, fn)
+    i = i and fl(i) & 0xff or menu_at
+    if m_menuitem == nil or i == nil or i < 1 or i > 5 then return end
+    if label == nil and fn == nil then
+      menu_fn[i] = nil
+      m_menuitem(i)
+      return
+    end
+    fn = fn or menu_fn[i] or function() end
+    menu_fn[i] = fn
+    if label ~= nil then
+      m_menuitem(i, p8str(label), function()
+        menu_at = i
+        menu_fn[i](112)
+        menu_at = nil
+      end)
+    end
+  end
 
   -- p8 table verbs. all() tolerates deleting the CURRENT item mid-loop
   -- (celeste's foreach(objects, ...) destroys objects while iterating).
@@ -4150,8 +4173,6 @@ def classify_body(body):
         if _call_sites(code, verb) and not _defines_function(body, verb):
             gaps.append("%s() does nothing; the cart's art and sound are already "
                         "in it and there is no editor behind a game here" % verb)
-    if _call_sites(code, "menuitem") and not _defines_function(body, "menuitem"):
-        gaps.append("its pause-menu entries (menuitem) are not shown; the console owns the menu")
     stat_sites = _call_sites(code, "stat")
     stat_ids = _hex_addr_calls(code, "stat")
     if stat_sites and not _defines_function(body, "stat") and (
