@@ -19,6 +19,7 @@ int moy_rg_room_draw(void) {
 extern const rg_audio_driver_t rg_audio_driver_sdl2;
 int h_frames, h_match;
 int64_t h_snd;
+int h_samples = 533;                    // a frame's, at 32000 a second
 int64_t h_now;                          // microseconds
 int h_locked, h_waits, h_waits_locked;
 static int g_new;
@@ -59,7 +60,9 @@ void step_frames(int n) {
     moy_rg_sample();
     for (int i = 0; i < n; i++) {
         moy_rg_frame();
-        rg_audio_driver_sdl2.submit(s, 32000 / 60);
+        // as gnuboy does, whose buffer is short of a frame: in two pieces
+        rg_audio_driver_sdl2.submit(s, 320);
+        rg_audio_driver_sdl2.submit(s, (size_t)h_samples - 320);
     }
     h_frames += n;
     g_new = 1;
