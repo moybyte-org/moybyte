@@ -112,11 +112,49 @@ index 9f077a6..e42b862 100644
  
      // Append a newline if needed only when possible
      if (len > 0 && buffer[len - 1] != '\n')
+diff --git a/retro-core/components/gnuboy/cpu.c b/retro-core/components/gnuboy/cpu.c
+index d677071..62bbb75 100644
+--- a/retro-core/components/gnuboy/cpu.c
++++ b/retro-core/components/gnuboy/cpu.c
+@@ -298,6 +298,7 @@ IRAM_ATTR int gb_cpu_emulate(int cycles)
+ 	int clen, temp;
+ 	int remaining = cycles;
+ 	int count = 0;
++	int period = gb_lcd_in_line ? 1 : COUNTERS_TICK_PERIOD;	// Moybyte: gb_lcd_bgp_change
+ 	byte op, b;
+ 	gb_cpu_reg_t acc;
+ 
+@@ -781,7 +782,7 @@ _skip:
+ 	count += clen;
+ 
+ #if COUNTERS_TICK_PERIOD > 1
+-	if (count >= COUNTERS_TICK_PERIOD || remaining <= 0)
++	if (count >= period || remaining <= 0)
+ #endif
+ 	{
+ 		/* Advance clock-bound counters */
+@@ -793,6 +794,7 @@ _skip:
+ 
+ 		/* Advance fixed-speed counters */
+ 		gb_lcd_emulate(count);
++		period = gb_lcd_in_line ? 1 : COUNTERS_TICK_PERIOD;
+ 		gb_sound_advance(count);
+ 		// gb_sound_emulate(count);
+ 
 diff --git a/retro-core/components/gnuboy/gnuboy.c b/retro-core/components/gnuboy/gnuboy.c
-index 5e9bc73..88d3d8c 100644
+index 5e9bc73..f6ad0c6 100644
 --- a/retro-core/components/gnuboy/gnuboy.c
 +++ b/retro-core/components/gnuboy/gnuboy.c
-@@ -92,7 +92,10 @@ void gnuboy_run(bool draw)
+@@ -81,6 +81,8 @@ void gnuboy_run(bool draw)
+ {
+ 	GB.video.enabled = draw;
+ 	GB.audio.pos = 0;
++	if (gb_lcd_in_line)
++		gb_lcd_in_line--;
+ 
+ 	int cycles = 0;
+ 
+@@ -92,7 +94,10 @@ void gnuboy_run(bool draw)
  	}
  
  	// We emulate until vblank (0..144)
@@ -128,7 +166,7 @@ index 5e9bc73..88d3d8c 100644
  		cycles += 228;
  		cycles -= gb_cpu_emulate(cycles);
  	}
-@@ -106,7 +109,7 @@ void gnuboy_run(bool draw)
+@@ -106,7 +111,7 @@ void gnuboy_run(bool draw)
  	gb_hw_vblank();
  
  	// Emulate vblank (145...0)
@@ -137,7 +175,7 @@ index 5e9bc73..88d3d8c 100644
  		cycles += 228;
  		cycles -= gb_cpu_emulate(cycles);
  	}
-@@ -174,21 +177,82 @@ int gnuboy_load_bios_file(const char *file)
+@@ -174,21 +179,82 @@ int gnuboy_load_bios_file(const char *file)
  }
  
  
@@ -222,7 +260,7 @@ index 5e9bc73..88d3d8c 100644
  		{
  			MESSAGE_INFO("reclaiming bank %d.\n", i);
  			cart.rombanks[bank] = cart.rombanks[i];
-@@ -198,8 +262,10 @@ void gnuboy_load_bank(int bank)
+@@ -198,8 +264,10 @@ void gnuboy_load_bank(int bank)
  	}
  
  	// Load the 16K page
@@ -235,7 +273,7 @@ index 5e9bc73..88d3d8c 100644
  	{
  		MESSAGE_WARN("ROM bank loading failed\n");
  		if (!feof(cart.romFile))
-@@ -230,6 +296,20 @@ int gnuboy_load_rom(const byte *data, size_t size)
+@@ -230,6 +298,20 @@ int gnuboy_load_rom(const byte *data, size_t size)
  	int romsize = header[0x0148];
  	int ramsize = header[0x0149];
  
@@ -256,7 +294,7 @@ index 5e9bc73..88d3d8c 100644
  	if (header[0x0143] == 0x80 || header[0x0143] == 0xC0)
  		hw.hwtype = GB_HW_CGB; // Game supports CGB mode so we go for that
  	else if (header[0x0146] == 0x03)
-@@ -447,6 +527,14 @@ int gnuboy_load_rom_file(const char *file)
+@@ -447,6 +529,14 @@ int gnuboy_load_rom_file(const char *file)
  	MESSAGE_INFO("Preloading the first %d banks\n", preload);
  	for (int i = 0; i < preload; i++)
  	{
@@ -271,8 +309,16 @@ index 5e9bc73..88d3d8c 100644
  		gnuboy_load_bank(i);
  	}
  
+@@ -883,6 +973,7 @@ static int do_save_load(const char *file, bool save)
+ 		cart.rambank &= (cart.ramsize - 1);
+ 
+ 		gb_lcd_pal_dirty();
++		gb_lcd_in_line = 0;
+ 		gb_sound_dirty();
+ 		gb_hw_updatemap();
+ 	}
 diff --git a/retro-core/components/gnuboy/hw.c b/retro-core/components/gnuboy/hw.c
-index 5998103..1d11abd 100644
+index 5998103..94885f4 100644
 --- a/retro-core/components/gnuboy/hw.c
 +++ b/retro-core/components/gnuboy/hw.c
 @@ -145,7 +145,7 @@ static void hw_hdma(byte c)
@@ -302,7 +348,16 @@ index 5998103..1d11abd 100644
  			else
  				cart.rombank = (cart.rombank & 0x1F) | ((int)(b&3)<<5);
  			break;
-@@ -685,7 +685,7 @@ byte gb_hw_read(unsigned a)
+@@ -579,6 +579,8 @@ void gb_hw_write(unsigned a, byte b)
+ 				hw_dma(b);
+ 				break;
+ 			case RI_BGP:
++				gb_lcd_bgp_change(b);
++				break;
+ 			case RI_OBP0:
+ 			case RI_OBP1:
+ 				if (REG(r) == b)
+@@ -685,7 +687,7 @@ byte gb_hw_read(unsigned a)
  		if (!cart.enableram)
  			return 0xFF;
  		if (cart.rtc.sel & 8)
@@ -334,10 +389,10 @@ index 13f6ea6..51a8088 100644
  	else
  	{
 diff --git a/retro-core/components/gnuboy/lcd.c b/retro-core/components/gnuboy/lcd.c
-index 2fd754f..b40416a 100644
+index 2fd754f..42076fa 100644
 --- a/retro-core/components/gnuboy/lcd.c
 +++ b/retro-core/components/gnuboy/lcd.c
-@@ -23,7 +23,9 @@ typedef struct
+@@ -23,8 +23,11 @@ typedef struct
  #define VBANKS GB.vbanks
  #define CYCLES GB.cycles
  
@@ -346,9 +401,11 @@ index 2fd754f..b40416a 100644
 +static byte BUF_[8 + 0x100];
 +static byte *const BUF = BUF_ + 8;
  static int WX, WY;
++#define LINE_LEAD 8	// Moybyte: from a write's instruction to the line's first dot, in dots
  static bool pal_dirty;
  
-@@ -188,6 +190,8 @@ static inline void wnd_scan(int WV, int *WND)
+ 
+@@ -188,6 +191,8 @@ static inline void wnd_scan(int WV, int *WND)
  	byte *src, *dest;
  	int *tile;
  
@@ -357,7 +414,123 @@ index 2fd754f..b40416a 100644
  	cnt = 160 - WX;
  	tile = WND;
  	dest = BUF + WX;
-@@ -635,7 +639,7 @@ static inline void lcd_renderline()
+@@ -463,6 +468,7 @@ void gb_lcd_pal_dirty(void)
+ 
+ void gb_lcd_reset(bool hard)
+ {
++	gb_lcd_in_line = 0;
+ 	if (hard)
+ 	{
+ 		memset(VBANKS, 0, 2 * 8192);
+@@ -530,6 +536,12 @@ void gb_lcd_stat_trigger()
+ }
+ 
+ 
++// Moybyte: a palette written while its line is drawn (gb_lcd_bgp_change), and
++// for how many frames yet the counters advance after every instruction.
++int gb_lcd_in_line;
++static int line_from = 160;		// where the last one written applies from
++static uint16_t shades[4];		// the background's, as the host has them
++
+ void gb_lcd_lcdc_change(byte b)
+ {
+ 	byte old = R_LCDC;
+@@ -537,6 +549,7 @@ void gb_lcd_lcdc_change(byte b)
+ 	if ((R_LCDC ^ old) & 0x80) /* lcd on/off change */
+ 	{
+ 		R_LY = 0;
++		line_from = 160;
+ 		stat_change(2);
+ 		CYCLES = 40;  // Correct value seems to be 38
+ 		WY = R_WY;
+@@ -544,6 +557,17 @@ void gb_lcd_lcdc_change(byte b)
+ }
+ 
+ 
++static inline uint16_t host_color(int c)
++{
++	int r = c & 0x1f;         // bit 0-4 red
++	int g = (c >> 5) & 0x1f;  // bit 5-9 green
++	int b = (c >> 10) & 0x1f; // bit 10-14 blue
++	int out = (r << 11) | (g << 6) | (b);
++
++	return host.video.format == GB_PIXEL_565_BE ? (out << 8) | (out >> 8) : out;
++}
++
++
+ static inline void sync_palette(void)
+ {
+ 	MESSAGE_DEBUG("Syncing palette...\n");
+@@ -577,25 +601,56 @@ static inline void sync_palette(void)
+ 			colors[(8+j) >> 1] = bgp[(R_BGP >> j) & 3];
+ 			colors[(64+j) >> 1] = obp0[(R_OBP0 >> j) & 3];
+ 			colors[(72+j) >> 1] = obp1[(R_OBP1 >> j) & 3];
++			shades[j >> 1] = host_color(bgp[j >> 1]);
+ 		}
+ 	}
+ 
+ 	for (int i = 0; i < 64; ++i)
+-	{
+-		int c = colors[i];        // Int is fine, we won't run in sign issues
+-		int r = c & 0x1f;         // bit 0-4 red
+-		int g = (c >> 5) & 0x1f;  // bit 5-9 green
+-		int b = (c >> 10) & 0x1f; // bit 10-14 blue
++		host.video.palette[i] = host_color(colors[i]);
+ 
+-		int out = (r << 11) | (g << 6) | (b);
++	pal_dirty = false;
++}
+ 
+-		if (host.video.format == GB_PIXEL_565_BE)
+-			host.video.palette[i] = (out << 8) | (out >> 8);
+-		else
+-			host.video.palette[i] = out;
+-	}
+ 
+-	pal_dirty = false;
++// The line's dots from the last palette written to `x`, in it.
++static void line_colors(int x)
++{
++	uint16_t *dst = host.video.buffer16 + R_LY * 160;
++
++	for (int i = line_from; i < x; ++i)
++		if (BUF[i] < 8)
++			dst[i] = host.video.palette[BUF[i]];
++	line_from = x;
++}
++
++
++/*
++ * A line is drawn whole as its transfer begins, in the palette it begins
++ * with. One written during the transfer colours the background from the dot
++ * the console has come to, which is only known with the counters advanced
++ * after every instruction: from the first such write until no frame has one.
++ */
++void gb_lcd_bgp_change(byte b)
++{
++	if ((R_STAT & 3) == 3 && (R_LCDC & 0x80) && !IS_CGB)
++	{
++		gb_lcd_in_line = 3;
++		if (host.video.enabled && host.video.buffer && host.video.format != GB_PIXEL_PALETTED)
++		{
++			int x = (86 - CYCLES) * 2 - LINE_LEAD;
++			x = x < 0 ? 0 : x > 160 ? 160 : x;
++			if (line_from < 160)
++				line_colors(x);
++			line_from = x;
++			for (int i = 0; i < 4; ++i)
++				host.video.palette[i] = host.video.palette[4 + i] = shades[(b >> (i * 2)) & 3];
++		}
++	}
++	if (R_BGP != b)
++	{
++		R_BGP = b;
++		pal_dirty = true;
++	}
+ }
+ 
+ 
+@@ -635,7 +690,7 @@ static inline void lcd_renderline()
  	if (!host.video.enabled || !host.video.buffer)
  		return;
  
@@ -366,6 +539,25 @@ index 2fd754f..b40416a 100644
  	int WND[64];
  	int BG[64];
  	gb_vs_t VS[10];
+@@ -813,6 +868,8 @@ void gb_lcd_emulate(int cycles)
+ 			break;
+ 		case 3:
+ 			/* transfer -> */
++			if (line_from < 160)
++				line_colors(160);
+ 			stat_change(0); /* -> hblank */
+ 			if (GB.hdma & 0x80)
+ 				gb_hw_hdma_cont();
+diff --git a/retro-core/components/gnuboy/lcd.h b/retro-core/components/gnuboy/lcd.h
+index f959790..f677a20 100644
+--- a/retro-core/components/gnuboy/lcd.h
++++ b/retro-core/components/gnuboy/lcd.h
+@@ -8,3 +8,5 @@ void gb_lcd_emulate(int cycles);
+ void gb_lcd_stat_trigger(void);
+ void gb_lcd_lcdc_change(byte b);
+ void gb_lcd_pal_dirty(void);
++void gb_lcd_bgp_change(byte b);
++extern int gb_lcd_in_line;
 diff --git a/retro-core/components/nofrendo/mappers/map004.c b/retro-core/components/nofrendo/mappers/map004.c
 index 63a8396..135e999 100644
 --- a/retro-core/components/nofrendo/mappers/map004.c

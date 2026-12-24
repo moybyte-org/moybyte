@@ -54,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "feb5e251",
+        "match": "2d8eec2a",
         "heap": [
           1950,
           712,
@@ -142,7 +142,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "feff5213",
+        "match": "c40ae930",
         "heap": [
           2100,
           4160,
