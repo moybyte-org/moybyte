@@ -2485,7 +2485,7 @@ FILES_SENT = [{"wait": 5000}, {"waitFor": "window.__moyState().then(function (s)
               {"wait": 3000}, {"shot": "after"}]
 
 
-def _walk(page, key, stop, most=30):
+def _walk(page, key, stop, most=120):
     """`key` pressed until the page's focus rests on `stop`: where a button
     lies differs with the board's desk and radios, its name does not."""
     seen = []
@@ -2501,10 +2501,13 @@ def _in_files(page, place, verb):
     """In the open Files: `place`'s first row, then `verb` (Delete's key, or
     the foot's button of that name)."""
     _walk(page, "Tab", place + "/open_place")
-    page.run([{"key": "Enter"}, {"wait": 1000}], quiet=True)
-    # On the place's first row at once, or on nothing: a walk from an empty
+    page.run([{"key": "Enter"}], quiet=True)
+    # On the place's first row by itself, or on nothing: a walk from an empty
     # place comes to another's rows, which are a person's.
-    _walk(page, "Tab", "r0/open", most=1)
+    out = page.run([{"waitFor": "%s.then(function (s) { return s == 'STOP \"r0/open\"'; })" % STOP,
+                     "timeout": 20000}, {"shot": "opened"}, {"js": STOP}], quiet=True)
+    assert _tagged(out, "STOP") == "r0/open", "no row of %s after 20 s: the focus is on %s" % (
+        place, _tagged(out, "STOP"))
     if verb == "Delete":
         page.run([{"shot": "before"}, {"key": verb}, {"wait": 1000}])
         return
@@ -4825,6 +4828,8 @@ def _zmake(d, name, n):
     return _zsum(_zroot + '/' + d + '/' + name)
 def _zblock(kind):
     _zrm(_ztrash + '/' + kind)
+    if _zls(_ztrash) is None:
+        _zos.mkdir(_ztrash)             # an emptied Trash leaves no folder
     with open(_ztrash + '/' + kind, 'w') as f:
         f.write('')
 def _zfiles(place, name):
@@ -4835,7 +4840,7 @@ def _zfiles(place, name):
     a.select(name)
     return a.sel_name()
 def _zbox(key):
-    r = ws.app('files').engine.box(key)
+    r = ws.app('files').page_host().box(key)
     if r is None:
         return None
     w = getattr(ws.wm, 'windows', {}).get('files')
@@ -4940,11 +4945,11 @@ def test_the_page_and_the_console_share_one_trash(board, tmp_path):
         on("g['_zblock'](%r)" % kind)
         act(kind, "DEL")
         asked = "[ws.app('files').dialog, ws.app('files').engine.focus_key, ws.app('files').status]"
-        assert board.pyval(asked, strict=True)[:2] == ["final", "cancel"]
-        tap("cancel")
+        assert board.pyval(asked, strict=True)[:2] == ["final", "Cancel"]
+        tap("Cancel")
         assert board.pyval("ws.app('files').dialog") is None and where()[0] == crc, "Cancel"
         act(kind, "DEL")
-        tap("delete_it")
+        tap("Delete")
         assert where() == (None, None), "Delete"
         assert board.pyval(asked, strict=True)[::2] == [None, "Deleted"]
     finally:
