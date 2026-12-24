@@ -577,13 +577,15 @@ def table(paths):
 
 
 def main(argv=None):
+    import board as bt
+    ids = sorted(bt.boards())
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="verb", required=True)
     systems = [e["system"] for e in retro_bench.BENCH]
     p = sub.add_parser("build")
     p.add_argument("--systems", default=",".join(systems))
     p = sub.add_parser("run")
-    p.add_argument("board")
+    p.add_argument("board", choices=ids)
     p.add_argument("--games")
     p.add_argument("--systems")
     p.add_argument("--runs", type=int, default=RUNS)
@@ -595,7 +597,7 @@ def main(argv=None):
     p = sub.add_parser("table")
     p.add_argument("files", nargs="+")
     p = sub.add_parser("put")
-    p.add_argument("board")
+    p.add_argument("board", choices=ids)
     a = ap.parse_args(argv)
     if a.verb == "build":
         return build(a.systems.split(","))
