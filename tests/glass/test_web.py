@@ -280,12 +280,12 @@ class Zero:
         run = subprocess.run([sys.executable, str(ROOT / "tools" / "board.py"), self.name,
                               "reboot", "--port", self.port],
                              capture_output=True, text=True, timeout=240, cwd=str(ROOT))
-        self.b = P4Board(self.port, board_dir=str(self.dir))
-        self.resets += 1
-        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         up = [ln for ln in run.stdout.splitlines() if " is up on " in ln]
         assert run.returncode == 0 and up, "%s did not come back from its reset: %s" % (
             self.name, (run.stdout + run.stderr)[-800:])
+        self.b = P4Board(self.port, board_dir=str(self.dir))
+        self.resets += 1
+        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         assert (then or "ZERO serving") in up[-1], up[-1]
         m = SERVING.search(up[-1])
         if m:
@@ -877,6 +877,10 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
 
 BOOTED = "window.__moyState().then(function (s) { return s && s.stack ? " \
          "Math.round(performance.now()) : 0; })"
+# The page reloaded, and the page it leaves gone: that one still answers for as
+# long as the board takes to send the next, so a wait begun at once reads it.
+RELOAD = [{"js": "window.__leaving = 1, location.reload(), 1"},
+          {"waitFor": "!window.__leaving", "timeout": 30000}]
 
 
 @needs("headless")
@@ -893,7 +897,7 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
              {"js": "'LINK ' + JSON.stringify((document.getElementById('s') || {}).textContent"
                     " || null)"},
              {"waitFor": BOOTED, "timeout": 120000},
-             {"js": "location.reload(), 1"},
+             *RELOAD,
              {"waitFor": BOOTED, "timeout": 120000},
              {"js": "'BOOT ' + JSON.stringify({boot: window.moyBoot || null})"}]
     for name, base in (("ip", zero.url), ("local", zero.local)):
@@ -928,7 +932,7 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},
         {"key": "Enter"}, {"wait": 8000},
-        {"js": "location.reload(), 1"},
+        *RELOAD,
         {"waitFor": "document.getElementById('s').textContent == 'live'", "timeout": 120000},
         {"js": "pzAsk(), 1"}, {"wait": 1000},
         {"js": "(window.__moyCarts || []).join(',')"},
@@ -1157,7 +1161,7 @@ def _page_held(zero, tmp_path, name, query):
     the page holds it)."""
     zero.restart()
     steps = sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
-                             {"js": "location.reload(), 1"},
+                             *RELOAD,
                              {"waitFor": BOOTED, "timeout": 120000}, {"wait": 5000},
                              {"js": REQS % "HELD"}]
     with _fresh_browser(zero, tmp_path / name) as b:
@@ -1625,7 +1629,7 @@ def _fast_round(zero, out_dir):
     low = "ln => ln.indexOf('%s') >= 0" % FAST_TERM_LOW
     first = sign_in(zero) + [
         {"waitFor": BOOTED, "timeout": 120000},
-        {"js": "location.reload(), 1"},
+        *RELOAD,
         {"waitFor": BOOTED, "timeout": 120000},
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.term && "
                     "s.term.some(function (ln) { return (%s)(ln) || (%s)(ln); })); })"
@@ -3873,7 +3877,7 @@ def test_zy_a_session_soak_keeps_the_board_s_ram(zero, mirror, ssh, tmp_path):
     free0, big0 = _heap(zero, "before the soak")
     looks = [zero.look()]
     archive, folder, _c = _bench_cart(tmp_path, "soak", "Zero Bench Soak")
-    steps = sign_in(zero) + [{"js": "location.reload(), 1"}, {"wait": 3000}, LIVE_NOW] + \
+    steps = sign_in(zero) + [*RELOAD, {"wait": 3000}, LIVE_NOW] + \
         _import_steps("IMPORTED") + _get_carts_steps() + \
         [{"js": "location.search = '?handheld=1&dev=1', 1"}, {"wait": 3000}, LIVE_NOW]
     rounds, frees, log = [], [], []
