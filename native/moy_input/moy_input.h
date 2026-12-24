@@ -16,7 +16,8 @@
 // an ISR, the poller task and NimBLE's host task may write it while the cache is
 // off. moy_input_begin_frame is the merge's one author: it takes the latches
 // once per frame, unions them into the table (PSRAM on a board), and computes
-// the edges. A read between a write and the next begin_frame answers for the
+// the edges. A button pressed and let go between two merges is held for one
+// frame, so a frame as long as a game's start loses no press. A read between a write and the next begin_frame answers for the
 // frame still current.
 //
 // THE KEY. A source's key is a level (the byte it holds now) and the table's
@@ -558,6 +559,10 @@ uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
 void moy_input_slots_frame(int32_t *st, const moy_input_contact_t *c, uint8_t n,
                            int32_t w, int32_t h);
 void moy_input_slots_tick(int32_t *st);
+// The same for touch(0): the frame's pointer (P_ flags) into the run's x, y
+// and flags. A press no tick has read keeps its edge, and once it lifts the
+// place it lifted from. The tick that reads the three clears P_CLICK.
+void moy_input_cart_pointer(int32_t *ptr, int32_t x, int32_t y, int32_t flags);
 
 // The loop's input stages (modmoy_input.c, over what moy_input.loop_bind
 // bound; moy_loop_board.c calls them): the inputs a frame merges, the

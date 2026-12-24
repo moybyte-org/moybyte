@@ -1343,6 +1343,7 @@ say("refuse", tried(host.source("kbd").set_held, "start", True),
     tried(board.source("kbd").set_held, "start", True),
     tried(board.source("kbd").set_held, "jump", True))
 board.source("kbd").set_held("start", False)
+board.begin_frame()                 # takes the press it was for one frame
 kbd, ble, touch = board.source("kbd"), board.source("ble", 1), board.source("touch")
 say("sources", h_(kbd.h), h_(ble.h), h_(touch.h))
 ptr = mi.Pointer(320, 240)
