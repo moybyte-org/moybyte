@@ -644,7 +644,7 @@ end
 | `tile`, `tw`, `th`, `scale`, `ox`, `oy` | its picture: a sheet tile, how many across and down, how big, and how far from the box |
 | `layer` | -8 to 7 (0): a higher one draws over a lower; in one layer, the last spawned is on top |
 | `life` | seconds until it goes by itself |
-| `leave` | when it leaves the bounds, once it has been inside: `"remove"` takes it out, `"event"` tells its handler |
+| `leave` | when it goes out of the bounds, once it has been inside: `"remove"` takes it out, `"event"` tells its handler. One your code puts somewhere else, more than 16 pixels away, has not left |
 | `groups` | a list of names several kinds share: a handler or a loop for the group is for all of them |
 | any other name | a field of its actors' own, with what it starts as (`hearts=3`) |
 

@@ -23,6 +23,7 @@
 #define GRID_W 32                           // the contact grid: 16 px buckets,
 #define GRID_H 16                           // wrapped
 #define BUCKET (16 * ONE)
+#define PLACED (16 * ONE)                   // the furthest a write moves an actor
 #define PUSHES 8                            // how deep a push or a ride goes
 
 enum { LIVE = 1, GONE = 2, NEW = 4, DUE = 8, INSIDE = 16, FLOOR = 32, HIDDEN = 64 };
@@ -489,6 +490,17 @@ void moy_world_get(const moy_world_t *w, int s, int field, moy_wval_t *o) {
     }
 }
 
+// A place written further than PLACED away is where the script put the actor,
+// not where it went: it has not left the bounds, and is outside them until it
+// comes in.
+static void put_at(moy_world_t *w, int s, int32_t *at, int32_t to) {
+    int64_t d = (int64_t)to - *at;
+    if (d > PLACED || d < -PLACED) {
+        w->flag[s] = (uint8_t)(w->flag[s] & ~INSIDE);
+    }
+    *at = to;
+}
+
 int moy_world_set(moy_world_t *w, int s, int field, const moy_wval_t *v) {
     cold_t *c = &w->cold[s];
     int32_t u;
@@ -508,8 +520,8 @@ int moy_world_set(moy_world_t *w, int s, int field, const moy_wval_t *v) {
     }
     i = down(u, ONE);
     switch (field) {
-        case MOY_WF_X: w->x[s] = u; return 0;
-        case MOY_WF_Y: w->y[s] = u; return 0;
+        case MOY_WF_X: put_at(w, s, &w->x[s], u); return 0;
+        case MOY_WF_Y: put_at(w, s, &w->y[s], u); return 0;
         case MOY_WF_VX: w->vx[s] = clamp(u, FASTEST); return 0;
         case MOY_WF_VY: w->vy[s] = clamp(u, FASTEST); return 0;
         case MOY_WF_TILE: c->tile = (int16_t)(i >= 0 && i < 512 ? i : -1); return 0;
