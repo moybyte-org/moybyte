@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 import build  # noqa: E402
 
 CHIPS = ("host", "esp32s3", "esp32p4", "wasm")
-STEMS = sorted(build.CORES) + ["gba", "gen", "ps1"]
+STEMS = sorted(build.CORES) + ["gba", "gen", "ps1", "snes"]
 MANIFEST = os.path.join(build.CART, "manifest.json")
 
 # What of a module's core is fetched and changed: fetch.sh's pins, the patches,
@@ -39,10 +39,11 @@ TREES = {
     "gba": (["GPSP_PIN"], ["gpsp.patch"]),
     "ps1": (["PCSX_PIN"], ["pcsx.patch"]),
     "gen": (["CLOWN_PIN", "MUSASHI_PIN", "MAME_PIN"], ["clownmdemu.patch", "musashi.patch"]),
+    "snes": (["FAUST_PIN"], ["faust.patch"]),
 }
 # The build's switches that play the same game: the state match_check.py
 # reads, what a log says, the blocks room_check.py refuses, and the frames run ahead, which no match does.
-SAME_GAME = ("-DMOY_RG_STATE", "-DMOY_RG_ROOM", "-DGEN_PROF", "-DGEN_PROOF", "-DGEN_AHEAD")
+SAME_GAME = ("-DMOY_RG_STATE", "-DMOY_RG_ROOM", "-DSTATS_FRAMES", "-DGEN_PROF", "-DGEN_PROOF", "-DGEN_AHEAD")
 
 COMMENT = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|//[^\n]*|/\*.*?\*/', re.S)
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
@@ -90,7 +91,8 @@ def flags(stem, chip):
     if stem in build.CORES:
         got = build.flags(stem)
     else:
-        got = {"gba": build.gba_flags, "gen": build.gen_defs, "ps1": build.ps1_defs}[stem](chip)
+        got = {"gba": build.gba_flags, "gen": build.gen_defs, "ps1": build.ps1_defs,
+               "snes": build.snes_flags}[stem](chip)
     return [f for f in got if not f.startswith("-I") and not f.startswith(SAME_GAME)]
 
 
@@ -101,7 +103,8 @@ def core_files(stem):
     return {"gba": build.GPSP_CORE + build.GPSP_JIT,
             "ps1": build.PCSX_CORE + build.PCSX_INTERP + build.PCSX_REC + build.PCSX_ASYNC + (
                 [] if "polys" in build.PLAIN else build.PCSX_POLYS + build.PCSX_ROWS),
-            "gen": build.CLOWN_CORE + ([build.CLOWN_Z80] if "z80" in build.PLAIN else [])}[stem]
+            "gen": build.CLOWN_CORE + ([build.CLOWN_Z80] if "z80" in build.PLAIN else []),
+            "snes": build.FAUST_CORE}[stem]
 
 
 def parts(stem):
@@ -114,8 +117,10 @@ def parts(stem):
     files = {f for chip in CHIPS for f in build.port_files(stem, chip)}
     # The headers of the port's that a core's own files ask for.
     asked = (["mame"] if "MAME_PIN" in pins else []) + (["SDL2"] if stem in build.CORES else [])
+    asked += ["faust", "faust/mednafen", "faust/mednafen/sound"] if stem == "snes" else []
     files |= {"ps1_zb.inc"} if stem == "ps1" else set()    # by build.py's revision_h
-    files |= {d + "/" + f for d in asked for f in os.listdir(os.path.join(build.PORT, d))}
+    files |= {d + "/" + f for d in asked for f in os.listdir(os.path.join(build.PORT, d))
+              if f.endswith(".h")}
     out.update(("port/" + name, bare(text)) for name, text in port_closure(files).items())
     out.update(("the flags for " + chip, " ".join(flags(stem, chip))) for chip in CHIPS)
     return out

@@ -138,6 +138,11 @@ static uint16_t g_window_px[W * H];
 static uint16_t g_canvas[2][W * H];
 static int g_on;                        // the canvas shown
 static int g_fresh;                     // a picture taken since it was drawn
+#ifndef STATS_FRAMES
+#define STATS_FRAMES 3600
+#endif
+static uint32_t g_emulated, g_shown;    // frames run, and pictures draw() was given
+static float g_secs;                    // and over how long
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags) {
     (void)title, (void)x, (void)y, (void)w, (void)h, (void)flags;
@@ -304,6 +309,15 @@ void update(float dt) {
     if (n > 0) {
         step_frames(n);
     }
+    // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
+    g_emulated += (uint32_t)n;
+    g_secs += dt;
+    if (g_emulated >= STATS_FRAMES) {
+        fprintf(stderr, MOY_RG_CORE ": %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+                (unsigned)(g_secs * 1000.0f));
+        g_emulated = g_shown = 0;
+        g_secs = 0;
+    }
     drain_sound();
 }
 
@@ -369,6 +383,7 @@ void draw(void) {
 #endif
     if (g_fresh) {
         g_fresh = 0;
+        g_shown++;
         g_on ^= 1;
         moy_rg_scale(g_canvas[g_on]);
     }

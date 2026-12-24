@@ -18,10 +18,30 @@ drawn on a thread of the module's own where a module has threads. Its Mega
 Drive module is Clownacy's clownmdemu
 (https://github.com/Clownacy/clownmdemu-core), a core with no frontend of
 its own, under `port/gen.c`, its 68000 Karl Stenerud's Musashi
-(https://github.com/kstenerud/Musashi) and its Z80 the Master System's. Retro-Go compiles UNMODIFIED as its
+(https://github.com/kstenerud/Musashi) and its Z80 the Master System's. Its
+Super Nintendo module is Supafaust (https://github.com/libretro/supafaust),
+under `port/faust/`, native on the P4s and the host, and in wasm. Retro-Go compiles UNMODIFIED as its
 own desktop target (`RG_TARGET_SDL2`) on both: the port stands in for SDL2,
 so a core is a row in `build.py`'s `CORES` and one in the manifest's
 `modules`.
+
+**What it plays.** The manifest's `modules` is the authority, and
+`port/library.c`'s SYSTEMS what the library lists.
+
+| system | files | emulator | the module's licence | plays on |
+|---|---|---|---|---|
+| Game Boy, Game Boy Color | `.gb` `.gbc` | gnuboy (Retro-Go) | GPL-2.0 | every board with a screen, the browser |
+| NES | `.nes` | nofrendo (Retro-Go) | GPL-2.0 | the same |
+| Master System, Game Gear | `.sms` `.gg` | SMS Plus (Retro-Go), MAME's Z80 | GPL-2.0 | the same |
+| PC Engine | `.pce` | PCE-GO (Retro-Go) | GPL-2.0 | the same |
+| Super Nintendo | `.sfc` `.smc` | Supafaust | GPL-2.0 | the P4s, the browser |
+| Mega Drive | `.md` `.gen` `.smd` `.bin` | clownmdemu, Musashi, MAME's Z80 | AGPL-3.0 | the P4s, the browser |
+| Game Boy Advance | `.gba` | gpSP | GPL-3.0 | the P4s, the browser |
+| PlayStation | `.cue` `.iso` `.pbp` | PCSX ReARMed | GPL-3.0 | the P4s, the browser |
+
+A Super Nintendo game whose cartridge has a Super FX or an SA-1 chip is
+refused in the library, on every console in the same words
+(`port/snes_chip.h`).
 
 **How a ROM plays.** The manifest asks for `files:roms`, which reads the
 console's `Roms/` folder as the cart's own `Roms/` files
@@ -38,8 +58,8 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 A Mega Drive ROM is a `.gen` or `.smd` file anywhere, and in the Roms folder
 a `.md` or `.bin` one too (`runtime/system/intents.py`'s `ROM_NAMES`: those
 are a note's name and any raw file's); the library lists a `.md` or `.bin`
-that has a cartridge's header. Mega Drive, Game Boy Advance and PlayStation
-games run natively on the P4s alone, and an S3 says it needs a faster
+that has a cartridge's header. Super Nintendo, Mega Drive, Game Boy Advance and
+PlayStation games run natively on the P4s alone, and an S3 says it needs a faster
 console: the manifest names no `esp32s3` module for them (`build.py gen
 --chip esp32s3` still builds one, to measure with).
 
@@ -112,7 +132,7 @@ core that lets a large block go has not made room for another.
 
 | file | what it is |
 |---|---|
-| `fetch.sh` | Retro-Go at its pin into `.src/` with `moybyte.patch` applied, SMS Plus's ColecoVision BIOS taken out (not its to license; the cart plays no ColecoVision) and its Z80 too (freeware "for non-commercial purposes"), MAME's `z80.cpp` as MAME 0.172 has it (the same author's, BSD-3-Clause) into `.mame/`, nofrendo's table of games made anew by `nes_database.py` (from Nestopia UE's, GPL-2.0-or-later; its own was Mesen's, GPL-3.0), a line in each file changed that says so, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; 2048, BSD-3-Clause; ZEXALL for the Master System, GPL-2.0-or-later; PCE Mouse Test, MIT; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 tests, MIT, each on a disc of its own made with genisoimage: animated-triangle, cop, gte-fuzz, the GTE's test-all and the GPU's benchmark), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with; clownmdemu at its pin into `.clownmdemu/` with its submodules, `clownmdemu.patch` applied and its Mega CD boot ROM taken out (a built program with no source beside it; the cart plays no Mega CD), Musashi at its pin into `.musashi/` with `musashi.patch` applied and its FPU, MMU and SoftFloat taken out, and Dragon's Castle (zlib), a homebrew Mega Drive game |
+| `fetch.sh` | what the modules are built of (`--sources`: that alone), a tree made with another patch than today's refused: Retro-Go at its pin into `.src/` with `moybyte.patch` applied, SMS Plus's ColecoVision BIOS taken out (not its to license; the cart plays no ColecoVision) and its Z80 too (freeware "for non-commercial purposes"), MAME's `z80.cpp` as MAME 0.172 has it (the same author's, BSD-3-Clause) into `.mame/`, nofrendo's table of games made anew by `nes_database.py` (from Nestopia UE's, GPL-2.0-or-later; its own was Mesen's, GPL-3.0), nofrendo's notices under the GPL, as the Library GPL's section 3 lets a copy be, a line in each file changed that says so, gpSP at its pin into `.gpsp/` with `gpsp.patch` applied, and the homebrew ROMs into `roms/` (cgb-acid2, MIT; µCity, GPLv3+; Thwaite, GPL-3.0; 2048, BSD-3-Clause; ZEXALL for the Master System, GPL-2.0-or-later; PCE Mouse Test, MIT; jsmolka's arm, thumb and memory GBA tests, MIT; uCity Advance, GPL-3.0-only; JaCzekanski's PS1 tests, MIT, each on a disc of its own made with genisoimage: animated-triangle, cop, gte-fuzz, the GTE's test-all and the GPU's benchmark), and pcsx-esp32 at its pin into `.pcsx/` with the two submodules its core builds with; clownmdemu at its pin into `.clownmdemu/` with its submodules, `clownmdemu.patch` applied and its Mega CD boot ROM taken out (a built program with no source beside it; the cart plays no Mega CD), Musashi at its pin into `.musashi/` with `musashi.patch` applied and its FPU, MMU and SoftFloat taken out, and Dragon's Castle (zlib), a homebrew Mega Drive game |
 | `port/gen.c` | the Mega Drive module: clownmdemu's frontend over the cart (the cartridge as the 68000's words, a copier's `.smd` un-interleaved; the console the game's header asks for, Europe's at 50 frames a second; each line turned to RGB565 as the core draws it, into a picture of the game's own size, 256 or 320 by 224 or 240, handed to the console with `moy_cart_blit565_sized` or scaled to the canvas's width here; the two sound chips averaged down to the stream; a six-button pad for each of two players), the lines of a frame that is not shown never drawn (its call to draw one comes to the frontend, `port/gen_core.c`); an update runs its frames itself, or with `build.py gen --ahead` on a thread of the emulator's own on a chip, out of a match, while the console shows the ones before (more frames drawn, a button seen an update later); a `--prof` build logs where a frame's time goes, part by part, and a `--proof` one what it played (memory, picture and sound as numbers), to hold a board's to this machine's |
 | `port/gen_core.c` | clownmdemu's three files that call its video chip's drawing, its FM chip and its Z80, compiled with those calls the frontend's |
 | `port/gen_z80.cpp`, `port/gen_z80.h` | the Mega Drive module's Z80: MAME's, between `port/mame/` and `port/gen_core.c`, in the place of clownmdemu's, which leaves out HALT and the port instructions and times some others wrong (`--plain z80`: the core's own) |
@@ -135,12 +155,21 @@ core that lets a large block go has not made room for another.
 | `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the console maker's logo, which it held a ROM to, taken out |
 | `port/moy_wait.h` | the frames an update runs: its time's worth, a match's tick the same on a native module and a wasm one, and a native module's wait for one not yet due |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
+| `port/faust/snes.c` | the Super Nintendo module: Supafaust, libretro's port of Mednafen's SNES core, over the cart (its header says how it is paced). The P4s, the host and wasm have it, an S3 is too slow for it; in wasm each frame draws its own picture, on the cart's one thread. `--bench 0` builds one that plays a script of buttons from the frame in its cart's `warm.txt` and logs what frames take, undrawn, drawn, and drawn beside the emulator |
+| `port/faust/lines.h`, `port/faust/objs.h` | the picture a line at a time: a line of each background's tiles and of the sprites, laid over one another four dots at a time, to the core's own dots; modes 5 and 6, the half dots and direct colour the core draws. Which sprites a line has is found once after a change to them |
+| `port/faust/voices.h` | the sound chips run late: the DSP and the timers catch up when the sound CPU looks at them and at a frame's end, the DSP then a voice at a time over a run of whole samples, to the core's own samples; what the sound CPU wrote meanwhile is made again in its place where the DSP touches it |
+| `port/faust/drawer.h`, `port/faust/entry.h`, `port/faust/faust.h` | the thread that draws from the core's log of what the picture needs, woken every 64 lines and at a picture's end; the core's calls |
+| `port/faust/mednafen/`, `port/faust/rt.c` | what the core takes from Mednafen (its types, states, surfaces) and from a C++ runtime, as little of each as it needs |
+| `port/snes_chip.h` | the chips in Super Nintendo cartridges, by a ROM's header: the DSP-1, DSP-2, S-DD1 and Cx4 play; a Super FX or SA-1 game, whose chip is a computer of its own, is refused by the library and by the module, which leaves it out, as is a chip the core does not have |
+| `faust.patch` | what `fetch.sh` applies to Supafaust: the core without Mednafen's settings, cheats, run-ahead, MSU-1 and resampler; an address looked up by its page in 128 KB and a few rows, where the published table is 16 MB; the cartridge held once, as long as it is; the one renderer that reads a log, with our lines; whether a frame is drawn decided before its first line's sprites are fetched; and a layer that a window cuts from the main screen still halved where the other screen shows it; and either CPU's waiting loops skipped to what can end them, with ROM and work RAM read in place; and the DSP-1's sines and arctangents worked out the same on every machine |
+| `check_snes.py`, `port/faust/check.c` | that core against the published one (which gets those sines) with no console, on the ROMs it is given: pictures and sound the same, and the whole machine and the pictures the same again with every second frame undrawn and with the drawing on its thread |
 | `port/moy_z80.cpp` | the Master System module's Z80: MAME's `z80.cpp`, unchanged, included between `port/mame/` (what it takes from MAME: `emu.h`, `z80.h`, `z80daisy.h`, `debugger.h`) and `port/cpu/z80.h` (what SMS Plus calls); its header says what SMS Plus counts on beside the instructions |
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens, and `saves/`, the folder it writes |
 | `retro_go.moy/SOURCE.txt` | whose each part of each module is, its licence, and where the complete source is |
 | the cart's LICENSES.txt | the licences' texts, which a copy of the cart carries (`licences.py --texts`, run with the library's build; ignored by git) |
-| `licences.py` | every file each module is made of, with its licence as the file or its project says it; judges each module alone: fails on a licence that does not go with its module's, on a file for non-commercial use in a module with a GPL one, and on a project or pin `SOURCE.txt` leaves out |
+| `licences.py` | every file each module is made of, with its licence as the file or its project says it; judges each module alone: fails on a licence that does not go with its module's, on a file for non-commercial use in a module with a GPL one, on a newlib function in a board's module that `newlib.txt` does not speak for, and on a project or pin `SOURCE.txt` leaves out |
+| `newlib.txt` | the notices of the C library functions a board's module takes from the ESP-IDF's toolchain, a part of LICENSES.txt |
 | `nes_database.py` | nofrendo's `database.h` from Nestopia UE's database |
 | `port/library.c` | the cart's main: the ROMs in `Roms/`, each opened with `moybyte.open_with`, and its Multiplayer row (below) |
 | `moybyte.patch` | fixes to Retro-Go: in its SDL2 target, its task messages spin on a plain int (hung at any `-O` above 0), its peek and receive never answer success (the display task ended at its first frame), and `rg_display_sync` spins without yielding (a coroutine never lets the display task run); in the Game Boy core's bank cache, a bank past the first two, which every game starts in, is read in only while the heap keeps room beside it (256 KB of a wasm module's memory at the preload; 1 MB of a chip's heap always, which is the console's own, for its radio and the screens it draws over a game; asked for in eight pieces, since a heap in use has it but not in one block; on a P4, which keeps what a running game gives back, nothing is asked for: the bank is held to the room the console made for the game's file, `opened_kib`), an eviction draws from the whole ROM, never bank 0 or the bank being loaded, and a bank with no memory and none to take the place of ends the module; SMS Plus's 32-bit types 32 bits on a 64-bit host (its tables overran their buffers there); PC Engine's sound made each frame on the emulator's thread, where its own task made it as fast as a sink took it; each core draws the frame its batch shows and no other; a NES game's row that names no mirroring leaves its header's; the Game Boy, NES and Master System front ends open the game's save once the ROM is in (`port/save_core.c`), and the Game Boy's clock is no longer set from the console's date at each start |
@@ -157,13 +186,15 @@ core that lets a large block go has not made room for another.
 | `port/moy_files.c` | on a chip, the cart's own files as read-only POSIX files over `moy_read`, linked with `--wrap` (a compiled game has no file root) |
 | `port/moy_rg_save.c` | a game's save, for every core: its name, its load, and when it is written (Saves) |
 | `port/save_core.c` | where each Retro-Go core's battery memory is, and the Game Boy cartridge's clock in its save |
-| `save_roms.py` | makes a ROM for each system that saves (Game Boy on an MBC1 and on an MBC3 with its clock, NES, Master System, GBA on SRAM and on 128 KB flash, Mega Drive, PlayStation on a disc of its own): a few instructions that count in the cartridge's save memory, at each start, at a press of A and while B is held |
+| `save_roms.py` | makes a ROM for each system that saves (Game Boy on an MBC1 and on an MBC3 with its clock, NES, Super Nintendo, Master System, GBA on SRAM and on 128 KB flash, Mega Drive, PlayStation on a disc of its own): a few instructions that count in the cartridge's save memory, at each start, at a press of A and while B is held |
 | `save_check.py` | those ROMs through Retro on the host console, a process a run: killed, closed, the ROM moved, renamed and replaced by another of its name, a write torn by a power cut, storage that refuses, and the Game Boy's clock from one run to the next; `--wasm` the wasm modules |
-| `room_check.py` | each block a system's start asks for refused in turn, on the host console, over modules of `build.py --room` |
+| `browser_check.py` | a ROM dropped on the hosted console's page in headless Chrome, opened from the library and played, its sound counted at the console's stream and at the page's own, and the page opened again on its storage, where the game's save goes on; `--phone` a phone's page |
+| `room_check.py` | each block a system's start asks for refused in turn, on the host console, over modules of `build.py --room`; and a 4 MB Game Boy cartridge played on a heap that holds only part of it, an S3's way |
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
 | `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |
 | `build.py` | the cart's modules into `retro_go.moy/`: the library's `main.wasm` (with `--chip host` or `wasm`) and `main.<chip>.elf`, and each core's `<core>.<chip>.elf` through `tools/elf_cart.py module --cart` (`--chip host`, `esp32s3` or `esp32p4`) or `<core>.wasm` (`--chip wasm`) by wasi-sdk's clang and `wasm-opt --asyncify` (the browser build's emsdk, or `WASM_OPT`) |
+| `tools/retro_speed.py` | how fast each system plays on a board: the modules built and signed as a published cart's are, each system's homebrew and the games a file of one's own names, from flash (`--psram`: and from PSRAM), the frames run and drawn from the line each module logs, its period cut by `build.py --stats`; and Retro put on a board from the same build |
 | `run_host.py` | plays the cart on the host console, the ROMs given in its `Roms` folder, headless, in real time, and saves frames; `--wasm` runs the wasm modules |
 | `node_host.mjs` | runs the wasm module under node over a stand-in for its verbs, and times its frames; with a match's tick, two players, scripted buttons and a jumping clock, hashes each frame it shows |
 | `match_number.py` | the number the manifest gives each module (`"match"`), over everything that decides its emulated game: a match's two consoles compare it, and one that differs is refused. The build writes it, `tests/test_retro_match_number.py` holds the manifest to it |
@@ -181,6 +212,7 @@ core that lets a large block go has not made room for another.
 sh experiments/retro_go/fetch.sh
 python3 experiments/retro_go/build.py
 python3 experiments/retro_go/build.py gbc nes gba --chip wasm
+python3 experiments/retro_go/build.py snes --chip wasm
 python3 experiments/retro_go/build.py gba --chip esp32p4
 python3 experiments/retro_go/build.py gen --chip esp32p4
 python3 experiments/retro_go/run_host.py experiments/retro_go/roms/ps1-triangle.iso --press 30:a
@@ -262,8 +294,9 @@ game nearby opens the console's Multiplayer screen (`moybyte.lobby()`), and
 a ROM picked there opens with the pmem cell `LOBBY_CELL` set, so its module
 opens that screen over the game it booted and hosts a lobby for its ROM.
 
-**In wasm** a cart has one thread (moy-spec's profile makes none), so the
-step's threads are coroutines: a yield unwinds the thread's calls into its
+**In wasm** a cart has one thread (moy-spec's profile makes none). The Super
+Nintendo, Mega Drive, Game Boy Advance and PlayStation modules run on it as
+they are; in the Retro-Go cores' the step's threads are coroutines: a yield unwinds the thread's calls into its
 own buffer and a resume rewinds them (Asyncify, in the module itself, through
 its `asyncify.*` imports, which `wasm-opt` answers). Two rules hold it up:
 the function that calls `start_unwind` is Asyncify's runtime and is left as it

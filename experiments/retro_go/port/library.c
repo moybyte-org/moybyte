@@ -24,6 +24,7 @@
 #endif
 #include "moybyte/cart.h"
 #include "moy_rg.h"
+#include "snes_chip.h"
 
 #define MAX 256
 #define NAME 96
@@ -33,17 +34,19 @@
 
 static char names[MAX][NAME];
 static int count, sel, top, opening;
+static const char *said;                // why the ROM picked last does not play here
 static int multi;                       // the list is a match's (MULTIPLAYER)
 
 static const struct { const char *ext, *system; int colour; } SYSTEMS[] = {
     { ".gbc", "GBC", 11 }, { ".gb", "GB", 3 }, { ".nes", "NES", 9 },
+    { ".sfc", "SNES", 6 }, { ".smc", "SNES", 6 },
     { ".sms", "SMS", 12 }, { ".gg", "GG", 14 }, { ".pce", "PCE", 8 },
     { ".gba", "GBA", 10 },
     // The Mega Drive's: its last two are also a note's and any raw file's
     // (a PlayStation disc's tracks among them), so a file of either is
     // listed where it has a cartridge's header (is_cartridge).
     { ".gen", "MD", 4 }, { ".smd", "MD", 4 }, { ".md", "MD", 4 }, { ".bin", "MD", 4 },
-    { ".cue", "PS1", 13 }, { ".chd", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
+    { ".cue", "PS1", 13 }, { ".iso", "PS1", 13 }, { ".pbp", "PS1", 13 },
 };
 
 static int ends_with(const char *s, size_t n, const char *ext) {
@@ -115,6 +118,10 @@ MOY_EXPORT("_init") void init(void) {
 // then the ROMs; a ROM's row is `sel - 1`.
 MOY_EXPORT("_update") void update(float dt) {
     (void)dt;
+    if (moy_btnp(MOY_DOWN, 0) || moy_btnp(MOY_UP, 0) || moy_btnp(MOY_LEFT, 0) || moy_btnp(MOY_RIGHT, 0) ||
+        moy_btnp(MOY_A, 0) || moy_btnp(MOY_B, 0)) {
+        said = NULL;
+    }
     if (moy_btnp(MOY_B, 0) && multi) {
         multi = 0;
         sel = top = 0;
@@ -140,6 +147,7 @@ MOY_EXPORT("_update") void update(float dt) {
     char item[NAME + sizeof PREFIX];
     strcpy(item, PREFIX);
     strcat(item, names[sel - 1]);
+    if (strcmp(SYSTEMS[system_of(item)].system, "SNES") == 0 && (said = snes_unplayed(item)) != NULL) return;
     if (multi) moy_pmem(LOBBY_CELL, 1, 1);
     moy_pmem(PICK_CELL, name_hash(names[sel - 1]), 1);
     opening = open_with(item) > 0;
@@ -164,7 +172,7 @@ MOY_EXPORT("_draw") void draw(void) {
         int i = r - 1, s = system_of(names[i]);
         text(SYSTEMS[s].system, 4, y, SYSTEMS[s].colour);
         const char *base = strrchr(names[i], '/');
-        int x = 36;
+        int x = 40;
         if (base) {                         // its folder, dim, before its name
             moy_print(names[i], (int32_t)(base + 1 - names[i]), x, y, 5);
             x += 8 * (int)(base + 1 - names[i]);
@@ -176,8 +184,12 @@ MOY_EXPORT("_draw") void draw(void) {
     }
     if (count == 0) {
         text("No ROMs yet.", 4, 40, 7);
-        text("Put games (.gb .gbc .nes .sms .gg .pce", 4, 56, 6);
-        text(".gba .md .gen, or a PlayStation disc)", 4, 66, 6);
-        text("in the Roms folder, then press A.", 4, 76, 6);
+        text("Put games (.gb .gbc .nes .sfc .sms .gg", 4, 56, 6);
+        text(".pce .gba .md .gen, or a PlayStation", 4, 66, 6);
+        text("disc) in the Roms folder, then press A.", 4, 76, 6);
+    }
+    if (said) {
+        moy_rect(0, 224, 320, 16, 8);
+        text(said, 4, 228, 7);
     }
 }
