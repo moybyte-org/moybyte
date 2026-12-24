@@ -1417,7 +1417,8 @@ there.
 
 **A finger's rows come by themselves.** On a board whose tap floor stands
 (the Guition S3's 3.5-inch glass), a list row, a menu's row and an info,
-link, toggle, slider, seg or tabs row are 36 px tall and a bubble takes larger pads and
+link, toggle, slider, seg or tabs row are 36 px tall, a button, a stepper and a
+field 30 with a placed row grown to hold them, and a bubble takes larger pads and
 faces; the app's code is the same on every board (`docs/history/ui_api_2026-10.md`,
 the tap floor).
 

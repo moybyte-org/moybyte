@@ -61,6 +61,12 @@ int mua_vrow_h(const moy_ui_ctx_t *c) {
     return h < least ? least : h;
 }
 
+// A button's and a field's height: the stacked row's, a finger's at least under the board's tap floor.
+int mua_ctl_h(const moy_ui_ctx_t *c) {
+    int h = mua_row_h(c);
+    return c->tap && !c->cls && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
+}
+
 int moy_ui_api_seek_row(const moy_ui_ctx_t *c) {
     return c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
 }
@@ -4234,17 +4240,17 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         if (!c->brow) {
             c->brow_x = 0;
             if (as_row) {
-                b = mua_place(c, mua_row_h(c) + reach, &stacked);
+                b = mua_place(c, mua_ctl_h(c) + reach, &stacked);
                 c->brow_y = (int16_t)(b.y - c->page.y + c->scroll + reach);
             }
         }
         if (as_row) {
             b = (moy_ui_box_t){(int16_t)(right - c->brow_was + c->brow_x),
                                (int16_t)(c->page.y + c->brow_y - c->scroll), (int16_t)bw,
-                               (int16_t)mua_row_h(c)};
+                               (int16_t)mua_ctl_h(c)};
             stacked = 1;
         } else {
-            b = mua_place(c, mua_row_h(c), &stacked);
+            b = mua_place(c, mua_ctl_h(c), &stacked);
         }
         c->brow = 1;                    // placing a row ends a row: this one goes on
         c->brow_x = (int16_t)(c->brow_x + bw + gap);
@@ -4253,14 +4259,14 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         // `fit`: its natural width at the row's start, its focus ring's
         // reach inside the row on every side but the foot
         int reach = ring_reach(c), bw = button_w(c, s, label);
-        rb = mua_place(c, mua_row_h(c) + reach, &stacked);
+        rb = mua_place(c, mua_ctl_h(c) + reach, &stacked);
         b = rb;
         b.x = (int16_t)(b.x + reach);
         b.y = (int16_t)(b.y + reach);
-        b.h = (int16_t)mua_row_h(c);
+        b.h = (int16_t)mua_ctl_h(c);
         b.w = (int16_t)(bw < rb.w - 2 * reach ? bw : rb.w - 2 * reach);
     } else {
-        rb = mua_place(c, mua_row_h(c), &stacked);
+        rb = mua_place(c, mua_ctl_h(c), &stacked);
         b = rb;
         if (stacked) {
             // a row of the stack: its focus ring's reach inside the page's edges
@@ -4409,7 +4415,7 @@ int moy_ui_api_stepper(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t va
                        int tone, const moy_ui_over_t *o, int32_t box[4]) {
     o = mua_over(o);
     int stacked, at = c->has_at;
-    moy_ui_box_t rb = mua_place(c, mua_row_h(c), &stacked), b = rb;
+    moy_ui_box_t rb = mua_place(c, mua_ctl_h(c), &stacked), b = rb;
     int w = moy_ui_stepper_w(value, b.h, c->fs);
     if (!at && w < b.w) {
         b.x = (int16_t)(b.x + (b.w - w) / 2);
@@ -5363,7 +5369,7 @@ int moy_ui_api_measure(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui
         }
     } else if (kind == MOY_UI_MEASURE_BUTTON) {
         int reach = (o->flags2 & MOY_UI_O2_FIT) && !c->has_at ? ring_reach(c) : 0;
-        h = mua_row_h(c) + reach;
+        h = mua_ctl_h(c) + reach;
         w = button_w(c, s, text) + 2 * reach;
     } else if (kind == MOY_UI_MEASURE_PROGRESS) {
         h = moy_ui_vrow_tall_h(c->cls, c->fs);

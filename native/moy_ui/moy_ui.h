@@ -951,13 +951,15 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
 // so a bar icon is chrome.MIN_TAP_MM across on its glass (the Guition S3) --
 // so the rows a finger aims at meet it: a list's rows, a menu's and the value rows (an
 // info, a link, a toggle, a slider, a cycle, a seg, swatches, tabs) are MOY_UI_TAP_ROW tall
-// at least, a bubble takes its tap metrics and faces (MOY_UI_FONT_TAP_*).
+// at least, a button and a field MOY_UI_TAP_CTL (owner, 2026-12-24), a bubble takes its
+// tap metrics and faces (MOY_UI_FONT_TAP_*).
 // MOY_UI_CARDED: on the desk, a group's card (ui.group's `card`) is a ring
 // round its rows, as the handheld's card is, not rules alone.
 // MOY_UI_ON_CARD: text lies on a group's card (a handheld's card's inks).
 enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MOY_UI_CARDED = 64,
        MOY_UI_ON_CARD = 128 };
 #define MOY_UI_TAP_ROW 36
+#define MOY_UI_TAP_CTL 30
 // A seek bar's row (a slider's steps 3), at the scale: its 9 unit knob and room to aim
 // at it, lower than the value rows it stands among; a desk's slider's height, and a
 // finger's under the board's tap floor (moy_ui_api_seek_row).

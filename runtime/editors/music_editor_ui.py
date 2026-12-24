@@ -1129,8 +1129,9 @@ class MusicEditorUI(_Music):
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
         # the canvases' h= in the page's unit, which the engine multiplies by
         pu = fs // _page_unit(fs)
+        step_h = _ui_draw.TAP_CTL + 4 if _ui_draw.tap_floor() else 24 * pu
         if me is None:
-            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * pu, "", 24 * pu, [], "", 12,
+            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * pu, "", step_h, [], "", 12,
                     [], "", 0)
         else:
             self._follow(me)
@@ -1152,7 +1153,7 @@ class MusicEditorUI(_Music):
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
                     bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * pu,
-                    step, 24 * pu, grid, grid_at, rh, hints) + self._names(me, grid)
+                    step, step_h, grid, grid_at, rh, hints) + self._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1175,7 +1176,7 @@ class MusicEditorUI(_Music):
     def _hh_vals(self, me):
         """The handheld's own values for `hh_sync`."""
         if me is None:
-            return ("sounds", False, False, [], "0", 100, "", False, False, "", 20, 22)
+            return ("sounds", False, False, [], "0", 100, "", False, False, "")
         sid = me.slot_sound() if me.in_song() else -1
         lanes = self._lanes(me) if self.hh == "song" else ([], "0", 100)
         n = me.uses(sid) if sid >= 0 else 0
@@ -1185,7 +1186,7 @@ class MusicEditorUI(_Music):
             word = ""
         t = me.cur_track()
         return (self.hh, self.ctrl, self._touch()) + lanes + (word, sid < 0, n > 1,
-                tempo_word(t.speed) if t is not None else "") + ((34, 32) if _ui_draw.tap_floor() else (20, 22))
+                tempo_word(t.speed) if t is not None else "")
 
     def _chips(self, me, fs, th):
         """The Sounds chip row's values: (what its canvases draw, its pages

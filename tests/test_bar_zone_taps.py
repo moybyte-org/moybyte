@@ -401,14 +401,14 @@ UPRIGHT = "guition_320x480_tapfloor_dark"
 _TABS = _ALL[:7]
 
 
-def _upright(tmp_path, w):
+def _upright(tmp_path, w, h=480):
     """The upright S3's console, its glass `w` wide, on the Editor."""
     import moy_ui
     from runtime import host_api
     moy_ui.theme_uninstall()
     cfg = dict(g.CONFIGS[UPRIGHT])
     cfg["theme"] = "moy"
-    cfg["sys_size"] = (w, 480)
+    cfg["sys_size"] = (w, h)
     ws = g._build(cfg, tmp_path / ("carts%d" % w))
     ws.use_inputs([("local", "touch")])
     drv = host_api.ConsoleDriver(ws)
@@ -521,20 +521,55 @@ def test_a_finger_scrolls_a_bar_too_narrow_for_its_tabs_and_a_tap_opens_one(tmp_
     assert fired == [None], "Play stands outside the strip, and takes its own tap"
 
 
-def test_the_upright_sprites_tab_s_colours_are_a_finger_s(tmp_path):
-    """Under a finger each of the palette's colours is a tap target of its
-    own, 16 px at the font scale (tests/ui_checks.py's TAP_MIN); the grid
-    and the map keep their room beside it, and a console with keys keeps
-    the small palette."""
-    from runtime import paint_layer
-    ws, drv = _upright(tmp_path, 320)
-    ws.text.set_menu_view("paint")
+def _tab(tmp_path, size, tab):
+    """The Editor's `tab` on the S3's glass, upright or on its side."""
+    ws, drv = _upright(tmp_path, *size)
+    ws.text.set_menu_view(tab)
     _frames(ws, drv, 3)
-    lay = ws.layer_of("paint").layout
-    fs = lay.fs
-    assert not lay.keys and lay.sw * lay.unit >= 16 * fs, (lay.sw, lay.unit)
-    assert lay.pal == (2 * 16 * fs, 8 * 16 * fs)
-    room = lay.cw - 2 * lay.pad - 2 * lay.gap - lay.grid[0] - lay.pal[0]
-    assert room >= 120 * fs, ("the map keeps its least width", room)
-    keyed = paint_layer.PaintLayout(320, 480, fs, chrome_scale=lay.cs, keys=True)
-    assert keyed.sw * keyed.unit < 16 * fs and keyed.span == lay.span
+    return ws, drv
+
+
+@pytest.mark.parametrize("size,below,cols", [((320, 480), True, 8), ((480, 320), False, 4)])
+def test_the_sprites_tab_s_colours_and_flags_are_a_finger_s(tmp_path, size, below, cols):
+    """Under the board's tap floor each of the palette's colours is 30 px
+    (owner, 2026-12-24): beside the grid on the glass on its side, under it
+    upright, where the flags take a row of their own; the map keeps its
+    whole 128."""
+    ws, _drv = _tab(tmp_path, size, "paint")
+    layer = ws.layer_of("paint")
+    lay = layer.layout
+    assert (lay.below, lay.cols) == (below, cols) and lay.sw * lay.unit >= 30
+    r = layer.page.rect_of("color")
+    assert r[2] >= cols * 30 and r[3] >= 16 // cols * 30, r
+    assert layer.page.rect_of("map")[2] >= 128 and lay.span >= 96
+    if below:
+        assert layer._flag_pitch(layer._flags_w)[0] >= 30
+
+
+@pytest.mark.parametrize("size", [(320, 480), (480, 320)])
+def test_the_brushes_are_a_finger_s_and_a_tap_picks_the_one_under_it(tmp_path, size):
+    """Under the board's tap floor a brush is 30 px, three across, as many
+    rows as the column holds: a tap on the last one picks it, and the pager
+    steps by what a page shows."""
+    ws, _drv = _tab(tmp_path, size, "map")
+    ui, lay = ws.map_ui, ws.map_ui.layout
+    assert lay.bcell * lay.bk >= 30 and lay.bcols == 3 and lay.brushes == 3 * lay.brows
+    r = ui.page.rect_of("brushes")
+    assert r[2] >= 3 * lay.bcell and r[3] >= lay.brows * lay.bcell, r
+    edge = 6 * lay.bk
+    ui.brush_tap(edge + 2 * lay.bcell + 5, edge + (lay.brows - 1) * lay.bcell + 5)
+    assert ui.brush() == lay.brushes - 1
+    ui.page_step(1)
+    assert ui.brush_ids()[0] == lay.brushes and ui.pager()[2].startswith("2 / ")
+
+
+def test_the_step_s_cells_are_a_finger_s(tmp_path):
+    """The Music tab's step row under the board's tap floor: its wave, volume
+    and effect cells 30 px both ways, all on the glass."""
+    ws, drv = _tab(tmp_path, (320, 480), "music")
+    ws.music_ui.set_view("sounds")
+    _frames(ws, drv, 3)
+    hits = ws.music_ui.view.hits["step"]
+    assert [h[4] for h in hits] == ["wave+", "vol+", "fx_menu"]
+    for x, _y, w, h, _verb, _arg in hits:
+        assert w >= 30 and h >= 30 and x >= 0 and x + w <= 320, hits

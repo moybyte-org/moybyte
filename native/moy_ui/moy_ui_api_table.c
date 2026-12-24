@@ -1196,7 +1196,7 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     int stacked;
     // in a group the field fits the row (moy_ui_field); elsewhere the row
     // grows to hold the field and its ring
-    int h = mua_row_h(c), fh = c->grp_open ? h : moy_ui_field_h(s, c->fs, c->cls);
+    int h = c->grp_open ? mua_vrow_h(c) : mua_ctl_h(c), fh = c->grp_open ? h : moy_ui_field_h(s, c->fs, c->cls);
     // in a dialog's body a field is captioned: its label over it, the field
     // across the body
     int caph = label.n && !c->grp_open && c->n_nest && c->nest[c->n_nest - 1].kind == 2
@@ -1681,7 +1681,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     if (kind < 0 || kind >= 5) {
         kind = 1;
     }
-    int fs = c->fs, rh = mua_row_h(c);
+    int fs = c->fs, rh = mua_row_h(c), ch = mua_ctl_h(c);
     uint32_t id = mua_hash(title.p, title.n, DIALOG_SALT);
     moy_ui_keep_t *kb = mua_keep_of(c, id);
     int body = kb != NULL && kb->rows > 0 ? kb->rows : rh;
@@ -1692,7 +1692,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     int nb = moy_ui_fields(buttons, len);
     // the foot pads the buttons' focus ring as the top pads the title
     int reach = moy_ui_mark_reach(MOY_UI_ITEM_CELL) * fs;
-    int foot = nb ? rh + 2 * pad + reach : pad;     // no buttons: the keys are the hint strip's
+    int foot = nb ? ch + 2 * pad + reach : pad;     // no buttons: the keys are the hint strip's
     int top = pad + rh + pad / 2;
     // tight: a glass whose wash leaves the body under three rows at the card's pads, where
     // the card stands a third of a pad clear of the wash's edges, its body right under the
@@ -1700,7 +1700,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     c->dlg.tight = (uint8_t)(moy_ui_api_wash_box(c).h - 2 * pad - top - foot < 3 * rh);
     if (c->dlg.tight) {
         top = pad + rh;
-        foot = nb ? rh + pad + reach : foot;
+        foot = nb ? ch + pad + reach : foot;
     }
     moy_ui_box_t sf = c->surface;
     int w = mua_pmetric(c, MOY_UI_M_VALUE_ROW_MODAL);
@@ -1811,7 +1811,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     uint8_t body_stop = c->page_stop;
     c->page_stop = NO_PAGE;             // a button is no row of the body's
     int x = card.x + w - pad - total;
-    int by = card.y + h - (foot - rh - reach) / 2 - reach - rh;    // the foot's pads shared about them
+    int by = card.y + h - (foot - ch - reach) / 2 - reach - ch;    // the foot's pads shared about them
     for (int i = 0; i < nb; i++) {
         size_t at = 0;
         int k = 0;
@@ -1827,7 +1827,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
                 k++;
             }
         }
-        moy_ui_box_t bb = {(int16_t)x, (int16_t)by, (int16_t)bw[i], (int16_t)rh};
+        moy_ui_box_t bb = {(int16_t)x, (int16_t)by, (int16_t)bw[i], (int16_t)ch};
         // `o.disabled`: the last button (the dialog's verb) is off, no stop
         int off = o->disabled == 1 && i == nb - 1;
         uint32_t bid = mua_hash(t.p, t.n, id);

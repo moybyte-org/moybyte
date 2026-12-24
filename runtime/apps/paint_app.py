@@ -454,7 +454,7 @@ def _draw_touch():
         with ui.split("col", sizes=(128, 34, 34, "1*"), gap=6, pad=0):
             _tools(32, 2)
             with ui.split("row", sizes=(32, 32), gap=0, pad=0):
-                ui.cells("use_c", first="{use_c}", count=1, cols=1, side=28, edge=True,
+                ui.cells("use_c", first="{use_c}", count=1, cols=1, side=30, edge=True,
                          pick="colours")
                 ui.button("brush", alone=True, kind="bar", marked="pop=brush")
             ui.button("more", alone=True, kind="bar", marked="pop=more")

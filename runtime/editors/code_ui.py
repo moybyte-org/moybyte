@@ -11,6 +11,7 @@ JSON view, is `config_page` over the same state."""
 import uitree as ui
 
 import layout_base as _lb
+import ui_draw as _D
 
 # What the handlers reach: the workstation and the host (a CodeLayer), set
 # by the host once.
@@ -40,7 +41,7 @@ s = ui.state(
     issue=False,
     stopped="",
     read_only=False, ro_words="",
-    touch=False, tools_open=False, select=False,
+    touch=False, sym_h=22, tools_open=False, select=False,
     full=True,
     note="", noted=False,
 )
@@ -578,6 +579,7 @@ def console(v):
     s.read_only = ro
     s.ro_words = ro_words
     s.touch = touch
+    s.sym_h = _D.TAP_CTL + 2 if _D.tap_floor() else 22
     s.full = full
     s.note = note
     s.noted = noted
@@ -701,7 +703,7 @@ def code_page():
         # the line being typed; the row it is on is told here, over the keys
         with ui.row("about_row", pad=8, shown="!@desk && over=complete"):
             ui.label("{cand_about}", face="caption", tone="dim")
-        ui.canvas("symbols", _draw_symbols, h=22, pointer="symbol", shown="touch", ground="surface")
+        ui.canvas("symbols", _draw_symbols, h="{sym_h}", pointer="symbol", shown="touch", ground="surface")
         with ui.popover("complete", anchor="code.word", w="{@desk?300:200}", close="complete_close",
                         shown="over=complete"):
             with ui.rows("cands", cur="cand"):

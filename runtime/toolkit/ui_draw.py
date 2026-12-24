@@ -1799,6 +1799,7 @@ _ELSEWHERE = 4                          # ... and MOY_UI_ELSEWHERE
 _KEY_EDGE = 16                          # ... and MOY_UI_KEY_EDGE
 _TAP = 8                                # ... and MOY_UI_TAP
 TAP_ROW = 36                            # a finger's row, MOY_UI_TAP_ROW
+TAP_CTL = 30                            # ... and a button's height, MOY_UI_TAP_CTL
 _APP_SHIFT = 8                          # moy_ui_api.h's MOY_UI_APP_SHIFT
 UI_SIZE = _C.api_size()
 
@@ -2297,6 +2298,16 @@ def tap_floor(on=None):
     if on is not None:
         _TAP_FLOOR[0] = bool(on)
     return _TAP_FLOOR[0]
+
+
+def placed_row(desk, fs, taps=False):
+    """A placed row's height (moy_uitree_walk.c's h_row): 48 on the desk, 22
+    at the scale on a handheld; with `taps`, one holding a control, a
+    finger's under the board's tap floor (h_taps)."""
+    if desk:
+        return 48
+    h = 22 * fs
+    return max(h, TAP_CTL + 4) if taps and _TAP_FLOOR[0] else h
 
 
 def bar_or(items):

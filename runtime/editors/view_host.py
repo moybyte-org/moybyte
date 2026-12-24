@@ -36,11 +36,11 @@ import uitree_editor
 from layout_base import (LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H, pane as _in_pane,
                          metric_class as _metric_class, DESK as _DESK)
 
-# A brush's pitch, the tile 20 inside it, and the brushes' pad round them,
-# in the page's unit; the brushes a page shows, four rows of four.
+# A brush's pitch, the tile 2 inside it, and the brushes' pad round them, in
+# the page's unit; the brushes a page shows, four rows of four (under the
+# board's tap floor a finger's cells, three across, as many rows as fit).
 CELL = 22
 BRUSH_PAD = 6
-BRUSHES = 16
 # The handheld page's column beside the view, and a foot tool's cell, in
 # the page's unit.
 COL = 104
@@ -73,7 +73,8 @@ class ViewLayout(LayoutBase):
         self.verbs = not self.pane
         # the page's unit: a canvas's h= and a button's w= are multiplied by it
         self.unit = u = 1 if desk else fs
-        row = 48 if desk else 22 * fs
+        tap = not desk and _ui_draw.tap_floor()
+        row = _ui_draw.placed_row(desk, fs, True)       # the foot's and the pager's
         self.view_x0, self.view_y0 = cx, cy
         if self.pane:
             self.view_w = cw
@@ -83,12 +84,17 @@ class ViewLayout(LayoutBase):
             self.view_h = max(0, ch - row - (1 if desk else fs))
         # a foot tool's pitch in the page's unit: a desk's touch target (32 px at
         # least), else narrower where the foot would not hold the whole row
-        self.pitch = 36 if desk else TOOL if cw >= 320 * u else TOOL - 4
+        self.pitch = 36 if desk else _ui_draw.TAP_CTL if tap else TOOL if cw >= 320 * u else TOOL - 4
         # the column: the brushes at the largest scale `bk` (up to the unit) that
         # leaves a row for their pager, then as many lines (`lines`, three at
         # most) as its height holds
-        need = 2 * BRUSH_PAD + 4 * CELL - 2
         room = self.view_h - row
+        self.bcell, self.bcols, self.brows = CELL, 4, 4
+        if tap:
+            self.bcell, self.bcols = _ui_draw.TAP_CTL, 3
+            self.brows = max(1, min(8, (room - row - 2 * BRUSH_PAD) // self.bcell))
+        self.brushes = self.bcols * self.brows
+        need = 2 * BRUSH_PAD + self.brows * self.bcell - 2
         self.bk = bk = max(1, min(u, room // need))
         self.brushes_h = (need * bk + u - 1) // u
         self.lines = max(0, min(3, (room - self.brushes_h * u) // row))
@@ -279,6 +285,7 @@ class ViewHost(PageHost):
         font-scale change, and EditorApp.set_tab's on every entry into the
         tab (#216); the camera clamped to the reflowed view."""
         self.layout = self._layout(w, h, fs, chrome_scale=cs)
+        self.brush_page -= self.brush_page % self.layout.brushes
         self._view_r = None
         self.clamp_cam()
 
@@ -399,31 +406,34 @@ class ViewHost(PageHost):
         if sheet is None:
             return []
         start = self.brush_page
-        return list(range(start, min(start + BRUSHES, sheet.count)))
+        return list(range(start, min(start + self.layout.brushes, sheet.count)))
 
     def pager(self):
         """The brushes' pages: (on the first, on the last, "n / m")."""
         sheet = self.ws.run.project.sheet
-        pages = max(1, (sheet.count + BRUSHES - 1) // BRUSHES) if sheet is not None else 1
-        cur = self.brush_page // BRUSHES
+        per = self.layout.brushes
+        pages = max(1, (sheet.count + per - 1) // per) if sheet is not None else 1
+        cur = self.brush_page // per
         return cur == 0, cur + 1 >= pages, "%d / %d" % (cur + 1, pages)
 
     def page_step(self, d):
         """The brushes' page before (`d` -1) or after (1)."""
         sheet = self.ws.run.project.sheet
-        last = max(0, (sheet.count - 1) // BRUSHES * BRUSHES) if sheet is not None else 0
-        self.brush_page = max(0, min(last, self.brush_page + d * BRUSHES))
+        per = self.layout.brushes
+        last = max(0, (sheet.count - 1) // per * per) if sheet is not None else 0
+        self.brush_page = max(0, min(last, self.brush_page + d * per))
 
     def _brush_at(self, x, y):
         """The brush (its place on the page) at (x, y) in the brushes'
         canvas, -1 none."""
-        u = self.layout.bk
+        lay = self.layout
+        u, n = lay.bk, lay.bcols
         x -= BRUSH_PAD * u
         y -= BRUSH_PAD * u
-        c = CELL * u
-        if x < 0 or y < 0 or x >= 4 * c or y >= 4 * c:
+        c = lay.bcell * u
+        if x < 0 or y < 0 or x >= n * c or y >= lay.brows * c:
             return -1
-        k = y // c * 4 + x // c
+        k = y // c * n + x // c
         return k if k < len(self.brush_ids()) else -1
 
     def _pick_brush(self, k):
@@ -438,7 +448,7 @@ class ViewHost(PageHost):
 
     def brush_keys(self, i):
         """The brushes' keys while they hold focus: the arrows move the
-        brush along the page's four rows of four. An arrow past their edge
+        brush along the page's rows. An arrow past their edge
         is the page's."""
         ids = self.brush_ids()
         if not self.ready() or not ids:
@@ -452,29 +462,30 @@ class ViewHost(PageHost):
         if k < 0:
             self._pick_brush(0)
             return True
-        x, y = k % 4 + dx, k // 4 + dy
-        if not (0 <= x < 4 and 0 <= y < 4 and y * 4 + x < len(ids)):
+        across = self.layout.bcols
+        x, y = k % across + dx, k // across + dy
+        if not (0 <= x < across and 0 <= y and y * across + x < len(ids)):
             return False
-        self._pick_brush(y * 4 + x)
+        self._pick_brush(y * across + x)
         return True
 
     def draw_brushes(self, cv, x, y, w, h):
-        """The brushes: the page's sixteen sprites on the grey checker four
-        by four, the brush's ringed by the cursor."""
+        """The brushes: the page's sprites on the grey checker in
+        rows, the brush's ringed by the cursor."""
         ws = self.ws
         sheet = ws.run.project.sheet
         if sheet is None or not self.ready():
             return
-        u = self.layout.bk
-        c = CELL * u
+        u, across = self.layout.bk, self.layout.bcols
+        c = self.layout.bcell * u
         s = c - 2 * u
         x0, y0 = x + BRUSH_PAD * u, y + BRUSH_PAD * u
         ids = self.brush_ids()
         dark, light = ws.look.live.fixed[:2]
-        d = 2 * sheet.TILE * u
+        d = (self.layout.bcell - 4) // sheet.TILE * sheet.TILE * u
         for k in range(len(ids)):
-            tx = x0 + (k % 4) * c
-            ty = y0 + (k // 4) * c
+            tx = x0 + (k % across) * c
+            ty = y0 + (k // across) * c
             checker(cv, tx, ty, s, s, 4 * u, dark, light)
             if 0 <= ids[k] < sheet.count:
                 ox, oy = sheet.tile_origin(ids[k])
@@ -483,7 +494,7 @@ class ViewHost(PageHost):
         n = self.brush()
         if n in ids:
             k = ids.index(n)
-            _ui_draw.cursor(cv, (x0 + (k % 4) * c, y0 + (k // 4) * c, s, s))
+            _ui_draw.cursor(cv, (x0 + (k % across) * c, y0 + (k // across) * c, s, s))
 
     # -- the subclass's ----------------------------------------------------------
 

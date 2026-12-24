@@ -56,7 +56,7 @@ class SceneLayout(ViewLayout):
 
     def __init__(self, w=_BASE_W, h=_BASE_H, font_scale=1, chrome_scale=None):
         ViewLayout.__init__(self, w, h, font_scale, chrome_scale=chrome_scale)
-        item = 48 if self.desk else 20 * self.fs
+        item = 48 if self.desk else _ui_draw.TAP_ROW if _ui_draw.tap_floor() else 20 * self.fs
         self.roomy = self.view_h >= (48 if self.desk else 50 * self.fs) + 5 * item
 
 

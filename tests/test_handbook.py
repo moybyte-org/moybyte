@@ -1047,7 +1047,7 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
 @pytest.mark.parametrize("size,desk,diag", [
     ((1024, 600), True, 7.0),
     ((480, 320), False, 3.5),
-    ((320, 240), False, 2.8),
+    ((320, 240), False, None),      # its board.toml declares no diagonal
 ], ids=["p4_1024x600", "s3_480x320", "tdeck_320x240"])
 def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_path, size, desk, diag):
     """Phase 1 across all three hardware sizes: a multi-step chapter renders all
