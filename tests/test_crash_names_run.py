@@ -33,12 +33,12 @@ def test_the_run_that_ticks_takes_the_name():
     b = moy_play.begin("local.b")
     try:
         assert moy_play.named() == ("local.b", b)
-        moy_play.ticking(a)
+        moy_play.guest(a, 0, lambda: None)
         assert moy_play.named() == ("local.a", a)
         moy_play.close(b)
         assert moy_play.named() == ("local.a", a), "another's end leaves it"
     finally:
         moy_play.close(a)
     assert moy_play.named() == ("", 0)
-    moy_play.ticking(1)                 # the shell is never named
+    moy_play.guest(1, 0, int)                 # the shell is never named
     assert moy_play.named() == ("", 0)

@@ -1499,6 +1499,16 @@ user (`docs/os_2026-11/processes.md` §2). What it imports is the app API,
 any other of the console's modules, and names it. Lua and wasm have no names
 past their grants.
 
+**A frame that does not come back is stopped**, a Python cart's as a Lua or a
+compiled one's: after 4 seconds (120 frames of a slower paced cart, 10 seconds
+at most), and a start after 13, with the line it was on
+(`native/moy_play/moy_play.h`, THE RUNAWAY WATCH). `except Exception` does not
+catch the stop, and what an `except:` catches is stopped a second later with no
+`finally` run. Python's `socket` and `requests` wait for the network inside the
+frame, so a slow server stops the cart: `moybyte.http` fetches beside it. A
+service's callback has its own, shorter limit
+(`docs/os_2026-11/processes.md` §3).
+
 **Opening with another app.** Your manifest says what your app opens
 (`"handles": ["text/markdown", "image/*"]`), and a file is named by its path
 in the shared folders, as Files shows it:

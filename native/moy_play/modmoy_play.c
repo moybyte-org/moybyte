@@ -25,7 +25,9 @@
 //   open(run)                    the row's check that its runtime is open
 //   frame(run, ticks, dt, render, x, y, touch) -> QUIT | VIEW
 //   end(run[, why]), info([run]), current(), runs(), mute(run, on), stack()
-//   ticking(pid)                 Python run `pid` ticks: the crash record's
+//   guest(pid, rate, fn, *args)  fn(*args) as a tick of Python run `pid` (rate
+//                                -1: its start), named in the crash record and
+//                                under the runaway watch, which raises Stuck
 //   watch(ms)                    the runaway watch's budget for the next
 //                                launch, 0 its slots' rule (a test's lever)
 //   QUIT, VIEW (a frame's bits); END_QUIT, END_CRASH (an end's why)
@@ -71,9 +73,12 @@
 
 #include "py/obj.h"
 #include "py/runtime.h"
+#include "py/objexcept.h"
+#include "py/objtuple.h"
 #include "py/mphal.h"
 
 #include "moy_cat.h"
+#include "moy_chrome.h"
 #include "moy_play.h"
 #include "moy_proc.h"
 #include "moy_rt.h"
@@ -527,11 +532,115 @@ static mp_obj_t mod_watch(mp_obj_t ms) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_watch_obj, mod_watch);
 
-static mp_obj_t mod_ticking(mp_obj_t pid) {
-    moy_play_ticking((uint32_t)mp_obj_get_int(pid));
-    return mp_const_none;
+// What a Python run is stopped with (moy_play.h, A PYTHON RUN IS A GUEST): no
+// Exception, so that a cart's own handlers let it by.
+static MP_DEFINE_CONST_OBJ_TYPE(
+    stuck_type, MP_QSTR_Stuck, MP_TYPE_FLAG_NONE,
+    make_new, mp_obj_exception_make_new,
+    print, mp_obj_exception_print,
+    attr, mp_obj_exception_attr,
+    parent, &mp_type_BaseException);
+
+#if MICROPY_ENABLE_VM_ABORT
+// One object a VM, which allocates nothing where the VM may have no room.
+MP_REGISTER_ROOT_POINTER(mp_obj_exception_t moy_play_stuck);
+#define STUCK MP_OBJ_FROM_PTR(&MP_STATE_VM(moy_play_stuck))
+
+// Cleared, a native loop's next turn takes what is pending
+// (tools/patch_native_lines.py).
+extern volatile uintptr_t mp_native_go __attribute__((weak));
+// The VM's thread is in a socket's wait or a lookup (tools/patch_socket_wait.py).
+extern volatile uint8_t moy_socket_waits __attribute__((weak));
+
+static volatile bool s_guest_net;       // the budget ran out in one
+
+static void native_go(uintptr_t on) {
+    if (&mp_native_go != NULL) {
+        mp_native_go = on;
+    }
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_ticking_obj, mod_ticking);
+
+// The watcher's task: only what is safe beside a running VM, as Ctrl-C does.
+static bool guest_stop(int stage) {
+    if (stage == 0) {
+        return MP_STATE_MAIN_THREAD(mp_pending_exception) == STUCK;
+    }
+    if (stage == 1) {
+        s_guest_net = &moy_socket_waits != NULL && moy_socket_waits != 0u;
+        mp_obj_exception_t *e = MP_OBJ_TO_PTR(STUCK);
+        e->base.type = &stuck_type;
+        e->traceback_data = NULL;
+        e->args = (mp_obj_tuple_t *)&mp_const_empty_tuple_obj;
+        mp_sched_exception(STUCK);
+    } else {
+        mp_sched_vm_abort();
+    }
+    native_go(0);
+    return true;
+}
+
+static void guest_end(nlr_buf_t *outer) {
+    if (moy_play_watch_guest_end() != 0) {
+        if (MP_STATE_MAIN_THREAD(mp_pending_exception) == STUCK) {
+            MP_STATE_MAIN_THREAD(mp_pending_exception) = MP_OBJ_NULL;
+        }
+        MP_STATE_VM(vm_abort) = false;
+        native_go(1);
+    }
+    nlr_set_abort(outer);
+}
+#endif
+
+// guest(pid, rate, fn, *args) -> fn(*args) as one tick of Python run `pid`,
+// which the crash record names, under the runaway watch: `rate` its frames a
+// second (0: unpaced), or -1 its start. Raises Stuck where the watch ended it.
+// Off the main thread, inside a tick already watched, and in a VM with no
+// abort (the browser's), a plain call.
+static mp_obj_t mod_guest(size_t n_args, const mp_obj_t *a) {
+    moy_play_ticking((uint32_t)mp_obj_get_int(a[0]));
+    int rate = mp_obj_get_int(a[1]);
+    #if MICROPY_ENABLE_VM_ABORT
+    uint32_t budget = mp_thread_is_main_thread() ? moy_play_watch_guest(rate, guest_stop) : 0u;
+    if (budget != 0u) {
+        nlr_buf_t *outer = nlr_get_abort();
+        mp_obj_dict_t *globals = mp_globals_get();
+        mp_obj_dict_t *locals = mp_locals_get();
+        uint16_t gc_depth = MP_STATE_THREAD(gc_lock_depth);
+        bool sched_unlocked = MP_STATE_VM(sched_state) >= 0;
+        nlr_buf_t nlr;
+        if (nlr_push(&nlr) == 0) {
+            nlr_set_abort(&nlr);
+            mp_obj_t r = mp_call_function_n_kw(a[2], n_args - 3, 0, a + 3);
+            guest_end(outer);
+            nlr_pop();
+            return r;
+        }
+        guest_end(outer);
+        if (nlr.ret_val != NULL && nlr.ret_val != MP_OBJ_TO_PTR(STUCK)) {
+            nlr_jump(nlr.ret_val);
+        }
+        if (nlr.ret_val == NULL) {
+            // The abort, past every handler: what they would have put back
+            // (modmoy_guard.c).
+            mp_globals_set(globals);
+            mp_locals_set(locals);
+            MP_STATE_THREAD(gc_lock_depth) = gc_depth;
+            while (sched_unlocked && MP_STATE_VM(sched_state) < 0) {
+                mp_sched_unlock();
+            }
+        }
+        char say[128];
+        int n = s_guest_net ? moy_chrome_stuck_net(say, sizeof(say), budget)
+                            : moy_chrome_stuck_text(say, sizeof(say), budget);
+        mp_obj_t text = mp_obj_new_str(say, (size_t)n < sizeof(say) ? (size_t)n : sizeof(say) - 1u);
+        MP_STATE_VM(moy_play_stuck).args = MP_OBJ_TO_PTR(mp_obj_new_tuple(1, &text));
+        nlr_jump(MP_OBJ_TO_PTR(STUCK));
+    }
+    #endif
+    (void)rate;
+    return mp_call_function_n_kw(a[2], n_args - 3, 0, a + 3);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR(mod_guest_obj, 3, mod_guest);
 
 // lockstep(run) -> 1 the frame simulates, 0 it stalls or waits, None: no
 // match (moy_play_lockstep).
@@ -893,7 +1002,8 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_END_SERIAL), MP_ROM_INT(MOY_PLAY_END_SERIAL) },
     { MP_ROM_QSTR(MP_QSTR_stack), MP_ROM_PTR(&mod_stack_obj) },
     { MP_ROM_QSTR(MP_QSTR_watch), MP_ROM_PTR(&mod_watch_obj) },
-    { MP_ROM_QSTR(MP_QSTR_ticking), MP_ROM_PTR(&mod_ticking_obj) },
+    { MP_ROM_QSTR(MP_QSTR_guest), MP_ROM_PTR(&mod_guest_obj) },
+    { MP_ROM_QSTR(MP_QSTR_Stuck), MP_ROM_PTR(&stuck_type) },
     { MP_ROM_QSTR(MP_QSTR_QUIT), MP_ROM_INT(MOY_PLAY_QUIT) },
     { MP_ROM_QSTR(MP_QSTR_HOME), MP_ROM_INT(MOY_PLAY_HOME) },
     { MP_ROM_QSTR(MP_QSTR_UNSIGNED), MP_ROM_INT(MOY_PLAY_UNSIGNED) },

@@ -65,6 +65,8 @@ def _err_text(exc):
         msg = ""
     if _TOO_DEEP in msg:
         return "The program called itself too many times"
+    if name == "Stuck":         # the runaway watch's words, whole (moy_play.guest)
+        return msg
     return (name + ": " + msg) if msg else name
 
 

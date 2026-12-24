@@ -603,7 +603,23 @@ uint32_t moy_play_last(void);          // the last run launched, live or ended
 // "PLAY stuck: <id>: <error>". A compiled loop that calls none cannot be
 // stopped (native/moy_wasm/README.md): the task watchdog resets the board,
 // and the crash record names the cart through the GAME role armed above.
-// A Python cart's tick is not watched (#212).
+//
+// A PYTHON RUN IS A GUEST of the same watch (moy_play_watch_guest): its start
+// and each tick run on the VM, under the budgets of a compiled cart's start
+// and of a tick. The watcher stops it in two stages. First an exception the
+// VM takes at its next jump, a native loop's next turn (mp_native_go,
+// tools/patch_native_lines.py), a socket's wait or a sleep: it is no
+// Exception, so a cart's `except Exception` lets it by, and it names the line.
+// MOY_PLAY_WATCH_HARD_MS after the VM took it, where a bare `except:` or a
+// scheduled callback swallowed it, the VM abort, which no handler takes. A
+// Wi-Fi scan's wait is the console's own and gives its time back, up to
+// MOY_PLAY_WATCH_HOLD_MS a tick (moy_play_watch_hold). A service's callback
+// has its own guard (modmoy_guard.c). What nothing stops is C that never
+// looks. A lookup of a name (tools/patch_socket_wait.py) is off the task
+// watchdog and the run stops as it returns; any other such call has the task
+// watchdog, whose record names the run.
+#define MOY_PLAY_WATCH_HARD_MS 1000u
+#define MOY_PLAY_WATCH_HOLD_MS 30000u
 #define MOY_PLAY_STUCK_SLOTS 120u
 #define MOY_PLAY_STUCK_MIN_MS 4000u
 #define MOY_PLAY_STUCK_MAX_MS 10000u
@@ -615,6 +631,14 @@ bool moy_play_watch(void);
 // Whether a tick begun at `since` is past `budget` at `now_ms`: wrap-safe,
 // and a `now_ms` before `since` is never past it.
 bool moy_play_watch_over(uint32_t now_ms, uint32_t since, uint32_t budget);
+// A Python run's tick at `rate` (0: unpaced), or its start (rate < 0), begins:
+// its budget in ms, or 0 inside a tick already watched, which has no end of
+// its own. `stop(1)`, then `stop(2)`, from the watcher's task; `stop(0)` asks
+// whether the first is still to be taken. The end answers the stages fired.
+uint32_t moy_play_watch_guest(int rate, bool (*stop)(int stage));
+int moy_play_watch_guest_end(void);
+// A wait of the console's own begins, or ends, inside a tick.
+void moy_play_watch_hold(bool on);
 // The budget the next launch's ticks run under, in ms; 0 restores the slots'
 // rule. The tests' lever.
 void moy_play_watch_budget(uint32_t ms);
