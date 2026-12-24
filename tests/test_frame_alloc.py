@@ -2779,6 +2779,20 @@ def test_a_running_page_costs_a_play_frame_nothing_more(game_result):
 #    "The event world") ----------------------------------------------------------
 
 WORLD_PLAY = r'''
+def _pointing(loop, n):
+    from gc import mem_alloc
+    p = loop.ws.pointer
+    out = []
+    for i in range(n + 8):
+        p.move(3 if i & 8 else -3, 1)
+        a = mem_alloc()
+        loop.step()
+        if i >= 8:                              # (each buffer's first save under it is made once)
+            out.append(mem_alloc() - a)
+        assert p.visible
+    return out
+
+
 def world_play(loop):
     ws = loop.ws
     for _ in range(30):
@@ -2786,12 +2800,12 @@ def world_play(loop):
     info = {"title": _game_open(loop, "World Swarm"), "error": str(ws.cart_error)}
     st = ws.ns["stage"]
     at = lambda: [st.ticks, st.score, st.pops, ws.ns["world"].count("shot")]
-    _frames(loop, 500, False, 60)               # the launch's own last frames
     before = at()
     gc.collect()
     gc.disable()
     info["idle"] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
     info["held"] = _pressing(loop, @WINDOW_MS@, @MIN_FRAMES@, ("up", "left"))
+    info["pointer"] = _pointing(loop, 60)
     gc.enable()
     info["at"] = [before, at()]
     info["after"] = str(ws.cart_error)
@@ -2802,8 +2816,12 @@ def world_play(loop):
 def test_a_world_cart_s_frames_with_spawns_in_play_allocate_nothing(tmp_path):
     """A shot spawned every tick and removed where it hits or leaves, loops
     and queries, handlers of every event, the draw: an actor is a value and
-    the world's tables are made at launch, so a frame allocates nothing."""
+    the world's tables are made at launch, so a frame allocates nothing, from
+    the launch's first ones, under a pointer still on the glass or moving."""
     def stage(dest):
+        from tools import make_font
+        (dest / "fakes" / "fonts_data.py").write_text(        # the pointer's art, as an image carries it
+            make_font.render_module(make_font.board_fonts(TDECK)))
         d = dest / "carts" / "moybyte.world_swarm.moy"
         shutil.copytree(ROOT / "tests" / "fixtures" / "world2d" / "swarm.moy", d)
         man = json.loads((d / "manifest.json").read_text())
@@ -2818,3 +2836,4 @@ def test_a_world_cart_s_frames_with_spawns_in_play_allocate_nothing(tmp_path):
     assert t1 - t0 > 100 and s1 > s0 and p1 > p0, info["at"]
     _assert_quiet(info["idle"], "a world cart's play frame", text)
     _assert_quiet(info["held"], "a world cart's play frame with buttons pressed", text)
+    _assert_quiet(info["pointer"], "a play frame under a moving pointer", text)

@@ -2745,6 +2745,8 @@ class Player(PlayerDiag):
         return True
 
     def handle_pointer(self, px, py, click):
+        if not click:
+            return True                 # (a moving pointer's frame maps nothing here)
         # A running cart + the editors live in the 320x240 GAME viewport, so translate
         # the panel pointer into game coords (#39; identity in the degradation case).
         ws = self.ws
@@ -2757,19 +2759,18 @@ class Player(PlayerDiag):
         # show). One chrome case DOES hit-test a tap: a running TOOL/APP's minimal bar
         # (Part 4: its context-X / wifi / ≡), through a thin ws helper so this file never
         # reaches the bar surface directly.
-        if click and self._tool and self.cart_error is None:
+        if self._tool and self.cart_error is None:
             if not self.run.app_window_canvas and ws.tool_bar_tap(px, py, sx, sy):   # ‹ exits
                 # The bar consumed the tap -> clear the published game pointer's tap so the
                 # tool doesn't ALSO act on it this frame (mirrors the overlay-suppress rule).
                 gp = ws.input.game_pointer
                 ws.input.game_pointer = (gp[0], gp[1], False, False)
             # else the tap falls through to the tool (game pointer already published)
-        elif click:
-            if ws.show_fps and _in(px, py, ws.perf_ui._fps_tap_rect()):
-                # Tapping the FPS readout toggles the frame-time breakdown HUD
-                # (#43/#44 perf). Deliberate, no keyboard, doesn't fight game
-                # input -- the touch lands on a small bottom-right corner box.
-                ws.perf_hud = not ws.perf_hud
+        elif ws.show_fps and _in(px, py, ws.perf_ui._fps_tap_rect()):
+            # Tapping the FPS readout toggles the frame-time breakdown HUD
+            # (#43/#44 perf). Deliberate, no keyboard, doesn't fight game
+            # input -- the touch lands on a small bottom-right corner box.
+            ws.perf_hud = not ws.perf_hud
         return True
 
     def window_event(self, name, *args):
