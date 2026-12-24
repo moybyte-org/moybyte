@@ -60,8 +60,8 @@ to the sampling lead is written before a packet carries it.
 
 **Redundancy instead of retransmit, and the window must chase the peer.** Every
 packet repeats the last few frames of input (a mask is two bytes, a cart's thirteen
-buttons in SPEC.md 7.3's order, protocol 5 since 2026-12-21, so it is free,
-and a drop heals on the next packet rather than a round trip — the
+buttons in SPEC.md 7.3's order, and above them the row its player chose on the
+pause card, so it is free, and a drop heals on the next packet rather than a round trip — the
 acknowledgement lies, §4) and states **the frame its sender is still stuck on**.
 Fixed span is a deadlock: a console stalled past it drops out, and then each
 side waits on a frame the other has scrolled past. Two boards ran to frame ~150
@@ -289,6 +289,16 @@ answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
 resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
+
+**A row of the game's own on the pause card is an input** (2026-12-24, #461).
+The card is outside the lockstep, so the row a player chooses (`menuitem`,
+`docs/moy_cart_api.md`) is not acted on there: the next frame that console
+samples carries it in the mask's three bits above the thirteen buttons
+(`MOY_MATCH_ROW_SHIFT`, `moy_lockstep_choose`), once, where a delay raised in
+that frame samples two. Both consoles' games hear it as that frame starts,
+player 0's row first where both chose. The packet is as long as it was; the
+protocol went to 7 with it, since a console that did not know the bits would
+play on without the row.
 
 **A native game plays a match one tick a message** (2026-12-22, #467). Its
 game runs on its own thread, and the console hands it frames as it takes

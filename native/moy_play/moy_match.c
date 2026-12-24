@@ -54,9 +54,10 @@ static void copy_str(char *dst, size_t cap, const char *src, size_t n) {
 
 // -- the session's tapes ---------------------------------------------------------
 //
-// A ring of masks by frame, a cart's thirteen buttons in SPEC.md 7.3's order:
-// each slot keeps the frame it holds, so a stale slot reads as ABSENT, never
-// as a plausible old input.
+// A ring of masks by frame, a cart's thirteen buttons in SPEC.md 7.3's order
+// and the chosen row above them (MOY_MATCH_ROW_SHIFT): each slot keeps the
+// frame it holds, so a stale slot reads as ABSENT, never as a plausible old
+// input.
 
 static void tape_put(int32_t *fr, uint16_t *mk, int32_t f, uint16_t mask) {
     unsigned i = (unsigned)f & (MOY_MATCH_TAPE - 1u);
@@ -293,6 +294,7 @@ void moy_lockstep_close(moy_match_t *m) {
     s->live = false;
     s->held[0] = s->held[1] = s->prev[0] = s->prev[1] = 0;
     s->pressed[0] = s->pressed[1] = 0;
+    s->choice[0] = s->choice[1] = 0;
 }
 
 bool moy_lockstep_pending(const moy_match_t *m, uint32_t now) {
@@ -416,9 +418,11 @@ static void checkpoint(moy_match_t *m) {
 }
 
 static void fold(moy_lockstep_t *s) {
+    uint16_t a = (uint16_t)(s->held[0] | (s->choice[0] << MOY_MATCH_ROW_SHIFT));
+    uint16_t c = (uint16_t)(s->held[1] | (s->choice[1] << MOY_MATCH_ROW_SHIFT));
     uint8_t b[8] = {(uint8_t)s->frame, (uint8_t)(s->frame >> 8), (uint8_t)(s->frame >> 16),
-                    (uint8_t)(s->frame >> 24), (uint8_t)s->held[0], (uint8_t)(s->held[0] >> 8),
-                    (uint8_t)s->held[1], (uint8_t)(s->held[1] >> 8)};
+                    (uint8_t)(s->frame >> 24), (uint8_t)a, (uint8_t)(a >> 8),
+                    (uint8_t)c, (uint8_t)(c >> 8)};
     s->hist = moy_lockstep_hash(s->hist, b, 8);
 }
 
@@ -503,7 +507,15 @@ void moy_lockstep_pause(moy_match_t *m, bool on) {
     emit(m, s->has_sent ? s->last_sent : s->frame);
 }
 
+void moy_lockstep_choose(moy_match_t *m, int index) {
+    if (m->s.live && index > 0 && index < (1 << (16 - MOY_MATCH_ROW_SHIFT))) {
+        m->s.choose = (uint8_t)index;
+    }
+}
+
 static void apply(moy_lockstep_t *s, int player, uint16_t mask) {
+    s->choice[player] = (uint8_t)(mask >> MOY_MATCH_ROW_SHIFT);
+    mask &= (1u << MOY_MATCH_ROW_SHIFT) - 1u;
     s->held[player] = mask;
     s->pressed[player] = (uint16_t)(mask & ~s->prev[player]);
     s->prev[player] = mask;
@@ -551,7 +563,10 @@ int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed
     int32_t due = s->frame + s->delay;
     for (int32_t f = s->frame + 1; f <= due; f++) {
         if (tape_get(s->mine_f, s->mine_m, f) < 0) {
-            tape_put(s->mine_f, s->mine_m, f, held);
+            // a chosen row is one frame's, where a raise writes two
+            tape_put(s->mine_f, s->mine_m, f,
+                     (uint16_t)(held | (s->choose << MOY_MATCH_ROW_SHIFT)));
+            s->choose = 0;
         }
     }
     emit(m, due);

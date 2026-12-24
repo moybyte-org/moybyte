@@ -1208,6 +1208,7 @@ _MSIGS = (
     ("moy_lockstep_due", [ctypes.c_void_p, _U32], _B),
     ("moy_lockstep_advance", [ctypes.c_void_p, _U16, _U32, _B], ctypes.c_int),
     ("moy_lockstep_hold", [ctypes.c_void_p], ctypes.c_int),
+    ("moy_lockstep_choose", [ctypes.c_void_p, ctypes.c_int], None),
     ("moy_lockstep_resend", [ctypes.c_void_p], None),
     ("moy_lockstep_packet", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, _U32, _B],
      ctypes.c_int),
@@ -1383,7 +1384,7 @@ class Match:
             return s.last_sent if s.has_sent else None
         if name == "tps_ms":
             return s.tps_ms if s.has_tps else None
-        if name in ("held", "pressed"):
+        if name in ("held", "pressed", "choice"):
             return tuple(getattr(s, name))
         return getattr(s, name)
 
@@ -1662,6 +1663,9 @@ class Match:
 
     def hold(self):
         return self._d.moy_lockstep_hold(self._p)
+
+    def choose(self, index):
+        self._d.moy_lockstep_choose(self._p, int(index))
 
     def resend(self):
         self._d.moy_lockstep_resend(self._p)

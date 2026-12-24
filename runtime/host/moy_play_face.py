@@ -179,6 +179,8 @@ class moy_lockstep_t(_c.Structure):
         ("held", _c.c_uint16 * 2),
         ("prev", _c.c_uint16 * 2),
         ("pressed", _c.c_uint16 * 2),
+        ("choose", _c.c_uint8),
+        ("choice", _c.c_uint8 * 2),
         ("frame_seed", _c.c_uint32),
         ("config", _c.c_char * 101),
         ("hist", _c.c_uint32),

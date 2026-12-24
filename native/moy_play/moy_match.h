@@ -19,7 +19,7 @@
 //      console's own sampling lead, so the two sides may run different
 //      values.
 //   2. REDUNDANCY, NOT RETRANSMIT: every packet carries the last REDUNDANCY
-//      frames of input (a byte each), and the frame its sender is waiting
+//      frames of input (two bytes each), and the frame its sender is waiting
 //      for, so a stalled peer is served the frame it is stuck on (the fixed
 //      window deadlocked two consoles on a desk). The radio's ack
 //      lies (64 of 200 messages arrived while every send said True).
@@ -155,7 +155,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_MATCH_PROTO 6
+#define MOY_MATCH_PROTO 7
+#define MOY_MATCH_ROW_SHIFT 13          // an input frame's mask: thirteen buttons, then the row chosen
 #define MOY_MATCH_PROTO_OLD 4           // from this one on, an older beacon is parsed to list "needs an update", never answered
 #define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
@@ -533,6 +534,11 @@ typedef struct {
     uint32_t tps_ms;
     // The two global players' buttons as the last advance applied them.
     uint16_t held[2], prev[2], pressed[2];     // a cart's buttons, SPEC.md 7.3's order
+    // A row of the game's own on the pause card (`menuitem`), 1..5 and 0 none,
+    // rides the frame's mask above the thirteen buttons (ROW_SHIFT): the one
+    // this console's player chose, until a frame samples it, and the two
+    // players' in the frame the last advance applied.
+    uint8_t choose, choice[2];
     uint32_t frame_seed;                // the seed the last advance's frame starts from
     char config[MOY_MATCH_CFG + 1];     // the host's tuning, "" for none
     // The desync check. `hist` folds every applied frame's inputs; a
@@ -900,6 +906,10 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due);
 // players' buttons and the frame's seed are set), 0 STALL, -1 no session.
 // `timed` false: no clock (the phase controller and arrival stamps idle).
 int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed);
+// Row `index` of the game's own chosen on this console's pause card: the next
+// frame it samples carries it, and both consoles' games hear it as that frame
+// starts (`choice`, player 0's first).
+void moy_lockstep_choose(moy_match_t *m, int index);
 // A frame this console's game has not taken its last tick by (a native
 // game's frame message unread, runtime/run/elf_run.py): a STALL counted as a
 // missing input's is, so a game that never takes it ends the match at
