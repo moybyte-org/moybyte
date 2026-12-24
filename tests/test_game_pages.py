@@ -426,3 +426,64 @@ def test_a_skinned_page_draws_every_part_from_the_skin_alone(tmp_path):
     _press(drv, "down")                         # the focus on the toggle
     assert ws.cart_error is None
     _check(ws, "skinned")
+
+
+STACKED = '''
+s = ui.state(ways=ui.model(key="id", id="", label=""))
+
+ui.action("choose", "Choose", lambda row: ui.pop(), takes="row")
+
+def head(cv, x, y, w, h):
+    cv.rect(x, y, w, h, 8)
+
+def pick():
+    with ui.page(""):
+        with ui.popover("pick", w=216):
+            ui.canvas("head", draw=head, h=58)
+            with ui.rows("ways"):
+                ui.button("choose", label="{.label}")
+
+def _init():
+    s.ways = [{"id": "solo", "label": "SINGLE PLAYER"}, {"id": "duo", "label": "MULTIPLAYER"}]
+
+def _update(dt):
+    if btnp("a"):
+        ui.push(pick)
+
+def _draw():
+    cls(3)
+'''
+
+
+def test_a_card_whose_buttons_stack_shows_first_at_its_own_height(tmp_path):
+    """Two buttons wider side by side than their card stack in it: the first
+    frame that shows the card has room for both."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    no_unlock_banner(ws)
+    dst = Path(ws.carts_root) / "stacked.moy"
+    shutil.copytree(FIXTURES / "inventory.moy", dst)
+    (dst / "main.py").write_text(STACKED)
+    m = json.loads((dst / "manifest.json").read_text())
+    m["title"], m["id"] = "Stacked", "moybyte.stacked"
+    (dst / "manifest.json").write_text(json.dumps(m))
+    ws.carts.rescan()
+    open_cart(ws, "Stacked")
+    drv = make_drv(ws)
+    quiesce(ws)
+    _frames(drv, 4)
+    game = bytes(ws.run.canvas._buf)
+    row = 2 * ws.run.canvas.w
+
+    def card():
+        got = bytes(ws.run.canvas._buf)
+        ys = [y for y in range(len(got) // row) if got[y * row:(y + 1) * row] != game[y * row:(y + 1) * row]]
+        return (ys[0], ys[-1]) if ys else None
+
+    drv.press("a")
+    seen = []
+    for _ in range(8):
+        seen.append(card())
+        _frames(drv, 1)
+    assert ws.cart_error is None
+    shown = [c for c in seen if c]
+    assert shown and set(shown) == {shown[-1]}, seen

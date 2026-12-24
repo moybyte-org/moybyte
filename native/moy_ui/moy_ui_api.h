@@ -558,6 +558,9 @@ typedef struct {
     // its first frame where the canvas cannot lend it the room to draw at
     // once (the instance's `lent`): laid out to size it, drawn the next
     uint8_t hide;
+    // its first frame laid its button row out side by side where its widths
+    // stack it: the next lays it out as a first frame, by those widths
+    uint8_t again;
 } moy_ui_pop_t;
 
 // The next grid's spread: moy_ui_ctx_t's `spread`, owned by moy_ui_api_pop.c.
