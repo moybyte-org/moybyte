@@ -93,12 +93,18 @@ _Static_assert(MOY_CODE_AFTER == LUAI_MAXROM - 1, "moy_code.h's MOY_CODE_AFTER i
 #endif
 #define IMAGED 1u                           // a Lua extent's `pad`: its image was tried
 
-static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
+// An extent's offset as these tables keep it: in sectors, 0 for none (an area
+// starts past its LittleFS). Static RAM on every board, the C3's included.
+typedef uint16_t sect_t;
+static sect_t sect(uint32_t at) {
+    return (sect_t)(at / MOY_CODE_SECTOR);
+}
+static sect_t s_pins[MOY_CODE_PINS];        // the pinned extents, 0 free
 // Every extent pinned since the reset: MicroPython's loader interns a name it
 // reads from mapped bytes in place, and a long constant becomes a str over
 // them, both for the rest of the boot (persistentcode.c, MICROPY_VFS_ROM). So
 // an extent that ran keeps its bytes until a reset, live or dropped.
-static uint32_t s_held[MOY_CODE_HELD];
+static sect_t s_held[MOY_CODE_HELD];
 // THE RUNS' HOLDS. A compiled module and a C module run from their extent
 // for their run alone: WAMR's text, and a C module's text and the GOT its
 // start filled, point into it until the module unloads, and nothing does
@@ -108,7 +114,8 @@ static uint32_t s_held[MOY_CODE_HELD];
 // moy_code_uses_end let the uses go: an extent with a use left is held, and
 // one with none is the cache an install's eviction may take.
 static struct {
-    uint32_t at, uses;
+    sect_t at;
+    uint16_t uses;
 } s_runs[MOY_CODE_PINS];
 static uint32_t s_seq;                      // the highest seq seen, 0 before a walk
 
@@ -132,7 +139,7 @@ static bool area_of(area_t *a) {
     }
     a->lo = a->raw.lfs->block_count * MOY_CODE_SECTOR;
     a->hi = a->raw.blocks * MOY_CODE_SECTOR;
-    return a->lo < a->hi && a->hi <= a->raw.mapped;
+    return a->lo < a->hi && a->hi <= a->raw.mapped && a->raw.blocks <= UINT16_MAX;
 }
 
 // Where offset `at` of the area reads through the cache.
@@ -157,7 +164,7 @@ bool moy_code_exists(void) {
 
 static bool pinned(uint32_t at) {
     for (int i = 0; i < MOY_CODE_PINS; i++) {
-        if (s_pins[i] == at) {
+        if (s_pins[i] == sect(at)) {
             return true;
         }
     }
@@ -166,12 +173,12 @@ static bool pinned(uint32_t at) {
 
 static bool held(uint32_t at) {
     for (int i = 0; i < MOY_CODE_HELD; i++) {
-        if (s_held[i] == at) {
+        if (s_held[i] == sect(at)) {
             return true;
         }
     }
     for (int i = 0; i < MOY_CODE_PINS; i++) {
-        if (s_runs[i].at == at && s_runs[i].uses > 0u) {
+        if (s_runs[i].at == sect(at) && s_runs[i].uses > 0u) {
             return true;
         }
     }
@@ -182,7 +189,7 @@ static bool held(uint32_t at) {
 static bool use(uint32_t at) {
     int free = -1;
     for (int i = 0; i < MOY_CODE_PINS; i++) {
-        if (s_runs[i].at == at && s_runs[i].uses > 0u) {
+        if (s_runs[i].at == sect(at) && s_runs[i].uses > 0u) {
             s_runs[i].uses++;
             return true;
         }
@@ -193,19 +200,22 @@ static bool use(uint32_t at) {
     if (free < 0) {
         return false;
     }
-    s_runs[free].at = at;
+    s_runs[free].at = sect(at);
     s_runs[free].uses = 1u;
     return true;
 }
 
 // `at` held until the reset: false when the boot's table is full.
 static bool hold(uint32_t at) {
+    if (at % MOY_CODE_SECTOR != 0u) {
+        return false;                       // no extent starts there
+    }
     if (held(at)) {
         return true;
     }
     for (int i = 0; i < MOY_CODE_HELD; i++) {
         if (s_held[i] == 0u) {
-            s_held[i] = at;
+            s_held[i] = sect(at);
             return true;
         }
     }
@@ -215,7 +225,7 @@ static bool hold(uint32_t at) {
 // A run's use of `at` given back.
 static void unuse(uint32_t at) {
     for (int i = 0; i < MOY_CODE_PINS; i++) {
-        if (s_runs[i].at == at && s_runs[i].uses > 0u) {
+        if (s_runs[i].at == sect(at) && s_runs[i].uses > 0u) {
             s_runs[i].uses--;
             return;
         }
@@ -1184,8 +1194,8 @@ int moy_code_pin(uint32_t at, bool on) {
         goto out;                           // the bytes could not be kept: no pin
     }
     for (int i = 0; i < MOY_CODE_PINS; i++) {
-        if (on ? s_pins[i] == 0u : s_pins[i] == at) {
-            s_pins[i] = on ? at : 0u;
+        if (s_pins[i] == (on ? 0u : sect(at))) {
+            s_pins[i] = on ? sect(at) : 0u;
             rc = 0;
             break;
         }
@@ -1220,7 +1230,7 @@ static bool held_python(const uint8_t *p, size_t n) {
     }
     uint32_t off = (uint32_t)(p - a.raw.map);
     for (int i = 0; i < MOY_CODE_HELD; i++) {
-        uint32_t at = s_held[i];
+        uint32_t at = (uint32_t)s_held[i] * MOY_CODE_SECTOR;
         if (at == 0u || at < a.lo || at >= a.hi || off < at + MOY_CODE_PAYLOAD) {
             continue;
         }
@@ -1320,8 +1330,8 @@ void moy_code_done(const uint8_t *p) {
     area_t a;
     if (area_of(&a)) {
         for (int i = 0; i < MOY_CODE_PINS; i++) {
-            if (s_runs[i].uses > 0u && at_map(&a, s_runs[i].at) + MOY_CODE_PAYLOAD == p) {
-                unuse(s_runs[i].at);
+            if (s_runs[i].uses > 0u && at_map(&a, s_runs[i].at * MOY_CODE_SECTOR) + MOY_CODE_PAYLOAD == p) {
+                unuse(s_runs[i].at * MOY_CODE_SECTOR);
                 break;
             }
         }
