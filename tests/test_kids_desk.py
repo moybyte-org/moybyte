@@ -168,6 +168,32 @@ def test_moys_first_step_goes_when_tapped_away_and_never_comes_back(tmp_path):
     assert ws.editor_desk.junior_view().hints.current() == ("first", 0, 2)
 
 
+def test_the_first_steps_come_back_when_nobody_is_left_on_a_level(tmp_path):
+    """Placed and then rubbed out, deleted or undone: the steps say again
+    what is missing, though they were done or tapped away before."""
+    from runtime import junior_kinds as K
+    from test_level_body import Game
+    g = Game(tmp_path)
+    hn = g.j.hints
+    g.j.tap(("hintx",))
+    g.frames(2)
+    assert hn.step is None and hn.current() is None
+    g.stamp(K.ERASE, [(2, 12)])
+    g.frames(2)
+    assert hn.step == 1, "the hero is drawn, and stands nowhere"
+    g.stamp("hero", [(2, 12)])
+    g.rule("hero", "held:lr", "walk")
+    g.frames(2)
+    assert hn.step is None
+    g.j.delete_kind("hero")
+    g.j.tap(("tab", "paint"))
+    g.frames(2)
+    assert hn.step == 0, "nobody is drawn"
+    g.j.tap(("hintx",))
+    g.frames(4)
+    assert hn.step is None
+
+
 def test_the_first_steps_stay_out_of_a_game_with_challenges(tmp_path):
     ws, drv, j = _open_game(tmp_path)
     assert j.hints.current() == ("first", 0, 2)

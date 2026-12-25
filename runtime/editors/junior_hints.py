@@ -121,6 +121,7 @@ class Hints:
         self._last_x = None
         self.recent = []            # when the last restarts were (`clock`)
         self.clock = 0.0            # seconds the run has ticked
+        self._stood = None          # the cart whose levels had a thing on them
         self.falls = 0
         self._stood = 0             # frames the hero has kept one height
         self._ever = False          # it stood in this attempt
@@ -501,9 +502,17 @@ class Hints:
     def _first(self):
         """The step showing: the first that is neither done nor tapped away
         and that the game is ready for, or None. A step seen done is gone,
-        kept by the cart's path, and never comes back."""
+        kept by the cart's path, and comes back only with the others, as the
+        last thing on the levels goes."""
         rows = self.ws.system.get(GONE, None)
         gone = rows.get(self._path(), 0) if isinstance(rows, dict) else 0
+        if self.j.kinds().actors():
+            self._stood = self._path()
+        elif self._stood == self._path():
+            self._stood = None
+            if gone:
+                gone = 0
+                self._gone(0)
         if gone >= len(STEPS):
             return None
         tag = self.someone()

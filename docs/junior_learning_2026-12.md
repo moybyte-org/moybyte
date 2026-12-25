@@ -768,10 +768,11 @@ child is stuck.
 A game with no challenges opens on Moy's three steps, each a picture, a few
 words (with Aa off too) and the hand on the control: **Draw someone to
 play** (Paint, which opens on a new thing), **Put them on the level** (Map)
-and **Make them move** (the hero's page, "+ rule", ← → held, walk). A step goes when it is done, or with its bubble's ×, and never comes
-back in that game (the settings row `junior_steps`); a later one waits until
-someone is drawn, and is on the level (`Hints._first`). A tap on the bubble
-opens the step's tab. What to make is not asked: that is #359's.
+and **Make them move** (the hero's page, "+ rule", ← → held, walk). A step
+goes when it is done, or with its bubble's × (the settings row
+`junior_steps`); a later one waits until someone is drawn, and is on the
+level (`Hints._first`). They all come back as the last thing on the levels
+goes. A tap on the bubble opens the step's tab. What to make is not asked: that is #359's.
 
 **Every tile is there from the start** (2026-12-25). The first thing a child
 draws is the hero, and its page offers walk, jump and fall; every page offers
