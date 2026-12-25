@@ -129,7 +129,8 @@ def main():
         frames(10)
         assert row() == 0, "a first run's list starts at its top"
         pick()
-        assert ws.run.player.menu == {1: "Choose another game"}, ws.run.player.menu
+        rows = ws.run.player.menu_rows()
+        assert rows == [(1, "Choose another game")], rows
         choose("Choose another game")
         assert on_library() and row() == PICK, (ws.screen, row())
         if args.out:
