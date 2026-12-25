@@ -3,7 +3,8 @@
 The page's rows are read as they stand: the first cell's code spans are the
 entries, the second the mark. Each section is held to its table
 (tools/api_level.py, and moy-spec's verbs as vendored), so a name added to a
-table fails here until the review has a mark for it.
+table fails here until the review has a mark for it, or a pattern (`files.encode_*`)
+of the shell's own takes it in.
 """
 
 import fnmatch
@@ -29,7 +30,7 @@ def rows(title):
         if not line.startswith("| `"):
             continue
         mark = cells[1].split()[0]
-        assert mark in ("keep", "rename", "drop", "preview"), line
+        assert mark in ("keep", "rename", "drop"), line
         out += [(e, mark) for e in re.findall(r"`([^`]+)`", cells[0])]
     return out
 
@@ -40,7 +41,7 @@ def _spec():
 
 def _game():
     g = T["game"]
-    return (set(g["verbs"]) - (_spec() - {"list"})) | set(g["extensions"])
+    return (set(g["verbs"]) - _spec()) | set(g["extensions"])
 
 
 def _os_calls():
@@ -69,9 +70,8 @@ SECTIONS = {
 def test_every_name_has_one_mark(title):
     want = SECTIONS[title]()
     got = [(e, m) for e, m in rows(title) if "(" not in e]          # an argument's own mark
-    patterns = {e: m for e, m in got if "*" in e}
+    patterns = [e for e, _m in got if "*" in e]
     names = [e for e, m in got if "*" not in e]
-    assert set(patterns.values()) <= {"preview"}, "a pattern marks names nobody has seen"
     marks = {}
     for e, m in got:
         marks.setdefault(e, set()).add(m)       # an OS row and a permission may share a name

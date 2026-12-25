@@ -250,10 +250,14 @@ Which names are stable is [`api_review_2026-12.md`](api_review_2026-12.md)'s,
 one mark a name; a new name gets its mark there in the change that adds it
 (`tests/test_api_review.py`).
 
-The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
-change bumps the level, and the API is add-only, but for the event world,
-a preview: what a world cart sees may change between levels until it is
-marked stable (`docs/future/world2d_2026-12.md` §F). Level 1 is the API as it was
+**The rule (owner, 2026-12-25).** There are no users yet, so a name nobody's
+cart uses is renamed or removed outright: no cart in `system_carts/`, in
+moybyte-org/carts or in a published release. Where one does, the old name
+works until that cart is published again. Every change bumps the level
+(`API_FROZEN` beside it), so an older console refuses a cart that needs a
+newer one, and a cart that says a name that is gone is told what to use
+instead, by the console as it stops and by `moy app check`
+(`cart_verbs.GONE`). Level 1 is the API as it was
 before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
@@ -308,11 +312,6 @@ and the one its files show it uses (`tools/api_level.py`'s `cart_level`: a
 compiled cart's imports, a source cart's image draws), so a console of an
 earlier level still lists and gets every official cart that uses nothing newer.
 Only the browser console add-on is matched to the image's own page (#271).
-
-**The rule, from the first public release (owner, 2026-11-21):** the API is
-add-only. A level adds; it never removes or repurposes anything a lower level
-had, so a cart that ran at level N runs at every level above it. How a breaking
-change is made is decided when there are user apps.
 
 ## 3. The UI tree: drawing an app
 

@@ -154,7 +154,7 @@ def world_table(text=None):
     WORLD_DROPS), the manifest field's keys (world2d.KEYS), an actor's
     fields, a kind's props and the events (native/moy_world/moy_world.c), and
     what a compiled cart imports (native/moycore/moycore_world_wasm.h), whose
-    fields are numbers, their places in the C's list. A preview: it may change between levels, where the other tables only grow."""
+    fields are numbers, their places in the C's list."""
     from runtime.cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
     from runtime.player import WORLD_EXT
     from runtime.world2d import KEYS
@@ -167,7 +167,7 @@ def world_table(text=None):
         if name == "FIELDS":
             lists["compiled"] = {"imports": sorted(list(r) for r in _EXT_ROW.findall(_read(WORLD_WASM))),
                                  "fields": named}
-    return dict(lists, mark="preview", extension=WORLD_EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
+    return dict(lists, extension=WORLD_EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
                 drops=sorted(WORLD_DROPS), settings=sorted(KEYS))
 
 
@@ -269,6 +269,12 @@ _ADDS_ACTOR = re.compile(r"(?<![.:\w])add_actor\s*\(")
 # own (a PICO-8 port's shim).
 _MENUITEM = re.compile(r"(?<![.:\w])menuitem\s*\(")
 _OWN_MENUITEM = re.compile(r"\b(?:function|def)\s+menuitem\b")
+# Level 24's names: the world's after and within (whose arguments moved), and
+# list_files, which Python always had, in a Lua or a compiled cart.
+LEVEL_24_IMPORTS = (("moy", "list_files"), ("moybyte.world", "world_after"), ("moybyte.world", "world_within"))
+_LEVEL_24 = re.compile(r"\bworld\s*\.\s*(after|within)\s*\(")
+_LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(")
+_LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|world_after|world_within)\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
 
@@ -332,7 +338,8 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): 21 for a source
+    """(the level the cart folder's files show it uses, why): 24 for the
+    world's after or within, or list_files outside Python, 21 for a source
     that calls the console's menuitem, 7 for a
     compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 6 for
     a source that calls add_actor, 2 for a level-2 surface (LEVEL_2_IMPORTS,
@@ -341,6 +348,9 @@ def source_level(folder):
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:
             got = set(wasm_imports(f.read()))
+        for imp in LEVEL_24_IMPORTS:
+            if imp in got:
+                return 24, "main.wasm imports %s.%s" % imp
         for imp in LEVEL_7_IMPORTS:
             if imp in got:
                 return 7, "main.wasm imports %s.%s" % imp
@@ -349,6 +359,10 @@ def source_level(folder):
                 return 2, "main.wasm imports %s.%s" % imp
     else:
         for n, text in _texts(folder, _NATIVE_SOURCE):
+            m = _LEVEL_24_NATIVE.search(text)
+            if m:
+                return 24, "%s calls %s" % (n, m.group(1))
+        for n, text in _texts(folder, _NATIVE_SOURCE):
             if _LEVEL_7_NATIVE.search(text):
                 return 7, "%s calls moy_sfx_part" % n
         for n, text in _texts(folder, _NATIVE_SOURCE):
@@ -356,6 +370,10 @@ def source_level(folder):
                 if re.search(r"\b%s\b" % name, text):
                     return 2, "%s calls %s.%s" % (n, mod, name)
     texts = list(_texts(folder, _SOURCE))
+    for n, text in texts:
+        m = _LEVEL_24.search(text) or (n.endswith(".lua") and _LEVEL_24_LUA.search(text))
+        if m:
+            return 24, "%s calls %s" % (n, m.group(1))
     if not any(_OWN_MENUITEM.search(text) for _n, text in texts):
         for n, text in texts:
             if _MENUITEM.search(text):

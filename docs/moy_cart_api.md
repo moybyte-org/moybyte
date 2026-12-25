@@ -20,8 +20,7 @@ tables below, its call and its words as they stand here, by
 verb's example and its Python and Lua notes.
 
 **What is stable** is marked name by name in
-[`api_review_2026-12.md`](api_review_2026-12.md): keep, rename, drop or
-preview.
+[`api_review_2026-12.md`](api_review_2026-12.md): keep, rename or drop.
 
 **moy-spec is the game console spec** (owner, 2026-10-21): Moybyte's app
 features (a story document, a wallpaper's sizes, an app's permissions) go in
@@ -567,9 +566,8 @@ speed x to*, *jump N pixels high* and *standing?* are the rest of a hero.
 
 A game can hand its actors to the console: it says what kinds
 of thing there are and what happens when they meet, and the console moves them, finds
-the meetings and calls the game's functions. It is a **preview**: what it
-offers may change between API levels until it is marked stable
-(`docs/future/world2d_2026-12.md`). It is written here for Python and Lua; a
+the meetings and calls the game's functions (its design is
+`docs/future/world2d_2026-12.md`). It is written here for Python and Lua; a
 compiled cart has it too ([its own section](#a-compiled-carts-event-world)).
 Two seed games are carts of it to read: Star Catcher, the short one, and
 Harpoon Pop, for one or two players with its menu a page (`ui`, A game's pages
@@ -1330,8 +1328,8 @@ uses every row but the world's.
 A compiled game's manifest asks for [the event world](#the-event-world-moybyteworld)
 and sets it up as a script's does, and the module `moybyte.world` holds its
 verbs by the same names behind `world_`: `world.nearest` is `world_nearest`,
-`spawn` is `world_spawn`, `draw_scene` is `world_draw`. It is a preview as the
-rest is, and a wasm module's alone: a native module has none.
+`spawn` is `world_spawn`, `draw_scene` is `world_draw`. It is a wasm
+module's alone: a native module has none.
 `sdk/include/moybyte/cart.h` declares every row, and
 `tests/fixtures/world2d/parity/main.c` is a whole cart of it.
 

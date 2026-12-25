@@ -103,7 +103,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_22_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_24_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -117,12 +117,13 @@ def test_the_api_is_frozen_at_level_22_with_the_image_verbs():
     row moy_present_size; level 18 a game's own rows on the pause card (the
     OS row moybyte.menuitem); level 19 a module's "match" and
     the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
-    menuitem (format level 5) and the 2D event world, a preview; level 22 a
-    game's UI tree pages."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (22, True)
+    menuitem (format level 5) and the 2D event world; level 22 a
+    game's UI tree pages; level 24 the world's after and within, list_files on
+    every front (format level 6) and the names that went."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (24, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
-    assert api_level.format_table() == 5
+    assert api_level.format_table() == 6
     game = api_level.game_table()
     assert {"add_actor", "menuitem"} <= set(game["verbs"])
     assert game["image_draws"] == ["spr", "sspr"]
@@ -213,13 +214,13 @@ def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
     assert api_level.fingerprint(_tables_with("reserved", more)) != api_level.fingerprint()
 
 
-def test_the_world_is_a_preview_table_of_its_own():
+def test_the_world_is_a_table_of_its_own():
     """A world cart's names are in no table a plain cart sees, and one more
     moves the fingerprint."""
     from runtime.cart_verbs import CART_VERBS, WORLD_DROPS
     from runtime.player import SUPPORTED_EXTENSIONS
     w = api_level.world_table()
-    assert w["mark"] == "preview" and w["extension"] in SUPPORTED_EXTENSIONS
+    assert w["extension"] in SUPPORTED_EXTENSIONS
     assert "world" in moy_store_base.VENDOR_FIELDS
     assert not (set(w["verbs"]) - {"world"}) & set(CART_VERBS) and set(WORLD_DROPS) < set(CART_VERBS)
     assert {"x", "vx", "live"} < set(w["fields"]) and {"body", "leave"} < set(w["props"])
@@ -349,6 +350,13 @@ def _cart(tmp_path, files, api=None):
     ({"src/main.c": "void _init(void) { moy_sfx_part(1, -1, 2, 3); }\n"}, 7),
     ({"src/main.c": "void _init(void) { moy_sfx(1, -1); }\n"}, 1),
     ({"main.lua": "function _init() sfx(1, 0, 4, 2) end\n"}, 1),
+    ({"main.py": "def _init():\n    list_files()\n    world.every(stage, 1, 'x')\n"}, 1),
+    ({"main.lua": "function _init() list_files('saves/') end\n"}, 24),
+    ({"main.py": "def _init():\n    world.after(stage, 1, 'x')\n"}, 24),
+    ({"main.lua": "for a in world.within(b, 'coin', 9) do end\n"}, 24),
+    ({"src/main.c": "int n = moy_list_files(p, 6, 0, b, 64);\n"}, 24),
+    ({"src/main.c": "int n = moy_list(p, 6, 0, b, 64);\n"}, 1),
+    ({"main.wasm": _wasm_importing(("moybyte.world", "world_after"))}, 24),
 ])
 def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_never_stamped_1(
         tmp_path, files, level):
@@ -368,8 +376,8 @@ def test_a_game_with_ui_tree_pages_needs_the_level_that_hosts_them(tmp_path):
 
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
     """The film plays parts of its shared sounds (sfx's offset and length) and
-    needs level 7, a game of the event world 21, one with UI tree pages 22; a
-    cart that uses nothing level 2 added is published at 1, so a level-1
+    needs level 7, a game of the event world 21, one that calls world.after
+    24; a cart that uses nothing level 2 added is published at 1, so a level-1
     console lists it."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import web_pack
@@ -379,7 +387,7 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
         with open(os.path.join(seeds, d, "manifest.json"), encoding="utf-8") as f:
             levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
     assert levels.pop("moybyte.moybyte_island.moy") == 7
-    assert levels.pop("moybyte.harpoon_pop.moy") == 22
+    assert levels.pop("moybyte.harpoon_pop.moy") == 24
     world = {d for d, n in levels.items() if n == 21}
     assert world >= {"moybyte.star_catcher.moy", "moybyte.coin_quest.moy", "moybyte.moys_jump.moy"}
     assert {n for d, n in levels.items() if d not in world} == {1}, levels
