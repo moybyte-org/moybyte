@@ -980,6 +980,16 @@ moybyte_patch_gc_ptr_bounds() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ptr_bounds.py" "${MPY_DIR}" || exit 1
 }
 
+# gc_alloc's walk over used blocks. A free low in the heap pulls its hints back
+# there, and the walk from them over everything allocated since the last
+# collection lengthens with every frame a cart runs. tools/patch_gc_skip_used.py
+# remembers the stretch and steps over it. Every board takes it: the block found
+# is the same.
+moybyte_patch_gc_skip_used() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_skip_used.py" "${MPY_DIR}" || exit 1
+}
+
 # The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
 # state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
 # of the whole heap (#363). tools/patch_gc_stack_psram.py makes it one PSRAM
