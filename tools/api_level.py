@@ -270,10 +270,12 @@ _ADDS_ACTOR = re.compile(r"(?<![.:\w])add_actor\s*\(")
 _MENUITEM = re.compile(r"(?<![.:\w])menuitem\s*\(")
 _OWN_MENUITEM = re.compile(r"\b(?:function|def)\s+menuitem\b")
 # Level 24's names: the world's after and within (whose arguments moved), and
-# list_files, which Python always had, in a Lua or a compiled cart.
+# list_files, which Python always had, in a Lua or a compiled cart, and
+# moybyte.dev_open, which Lua always had, in a Python one.
 LEVEL_24_IMPORTS = (("moy", "list_files"), ("moybyte.world", "world_after"), ("moybyte.world", "world_within"))
 _LEVEL_24 = re.compile(r"\bworld\s*\.\s*(after|within)\s*\(")
 _LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(")
+_LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
 _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|world_after|world_within)\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
@@ -371,7 +373,8 @@ def source_level(folder):
                     return 2, "%s calls %s.%s" % (n, mod, name)
     texts = list(_texts(folder, _SOURCE))
     for n, text in texts:
-        m = _LEVEL_24.search(text) or (n.endswith(".lua") and _LEVEL_24_LUA.search(text))
+        m = _LEVEL_24.search(text) or (
+            _LEVEL_24_LUA if n.endswith(".lua") else _LEVEL_24_PY).search(text)
         if m:
             return 24, "%s calls %s" % (n, m.group(1))
     if not any(_OWN_MENUITEM.search(text) for _n, text in texts):

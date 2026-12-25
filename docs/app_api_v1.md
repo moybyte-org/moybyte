@@ -291,7 +291,8 @@ the extension `moybyte.world`, the manifest's `world` and a world cart's
 names (`docs/moy_cart_api.md`, The event world); level 22 a game's
 UI tree pages (A game's pages, below); level 24 the world's `after` and
 `within(a, kind, r)`, `list_files` on every front (moy-spec's SPEC.md §9.1,
-its format level 6), and what went: `net`, `on_net`, Python's `wifi` and
+its format level 6), Python's `moybyte.dev_open` and its kin on a `net` port
+(section 10), and what went: `net`, `on_net`, Python's `wifi` and
 `moybyte.menuitem` (a compiled cart's alone), and the native rows retired
 before it. A console
 built before a level reads a cart that needs it as needing a newer firmware.
@@ -2112,13 +2113,13 @@ rows are §3's, every app's with no permission):
 | `moybyte.aes_gcm_seal` | none | `moybyte.aes_gcm_seal` | `moybyte.aes_gcm_seal` | `moybyte_aes_gcm_seal`, `moybyte.os.aes_gcm_seal` | `moy_aes_gcm_seal` |
 | `moybyte.aes_gcm_open` | none | `moybyte.aes_gcm_open` | `moybyte.aes_gcm_open` | `moybyte_aes_gcm_open`, `moybyte.os.aes_gcm_open` | `moy_aes_gcm_open` |
 | `moybyte.x25519` | none | `moybyte.x25519` | `moybyte.x25519` | `moybyte_x25519`, `moybyte.os.x25519` | `moy_x25519` |
-| `moybyte.dev_open` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_open` | `moybyte_dev_open`, `moybyte.os.dev_open` | `moy_dev_open` |
-| `moybyte.dev_close` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_close` | `moybyte_dev_close`, `moybyte.os.dev_close` | `moy_dev_close` |
-| `moybyte.dev_read` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_read` | `moybyte_dev_read`, `moybyte.os.dev_read` | `moy_dev_read` |
-| `moybyte.dev_write` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_write` | `moybyte_dev_write`, `moybyte.os.dev_write` | `moy_dev_write` |
-| `moybyte.dev_xfer` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_xfer` | `moybyte_dev_xfer`, `moybyte.os.dev_xfer` | `moy_dev_xfer` |
-| `moybyte.dev_set` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_set` | `moybyte_dev_set`, `moybyte.os.dev_set` | `moy_dev_set` |
-| `moybyte.dev_get` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` |  | `moybyte.dev_get` | `moybyte_dev_get`, `moybyte.os.dev_get` | `moy_dev_get` |
+| `moybyte.dev_open` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_open` | `moybyte.dev_open` | `moybyte_dev_open`, `moybyte.os.dev_open` | `moy_dev_open` |
+| `moybyte.dev_close` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_close` | `moybyte.dev_close` | `moybyte_dev_close`, `moybyte.os.dev_close` | `moy_dev_close` |
+| `moybyte.dev_read` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_read` | `moybyte.dev_read` | `moybyte_dev_read`, `moybyte.os.dev_read` | `moy_dev_read` |
+| `moybyte.dev_write` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_write` | `moybyte.dev_write` | `moybyte_dev_write`, `moybyte.os.dev_write` | `moy_dev_write` |
+| `moybyte.dev_xfer` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_xfer` | `moybyte.dev_xfer` | `moybyte_dev_xfer`, `moybyte.os.dev_xfer` | `moy_dev_xfer` |
+| `moybyte.dev_set` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_set` | `moybyte.dev_set` | `moybyte_dev_set`, `moybyte.os.dev_set` | `moy_dev_set` |
+| `moybyte.dev_get` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_get` | `moybyte.dev_get` | `moybyte_dev_get`, `moybyte.os.dev_get` | `moy_dev_get` |
 | `moybyte.ed25519_public` | none | `moybyte.ed25519_public` | `moybyte.ed25519_public` | `moybyte_ed25519_public`, `moybyte.os.ed25519_public` | `moy_ed25519_public` |
 | `moybyte.ed25519_sign` | none | `moybyte.ed25519_sign` | `moybyte.ed25519_sign` | `moybyte_ed25519_sign`, `moybyte.os.ed25519_sign` | `moy_ed25519_sign` |
 | `moybyte.ed25519_verify` | none | `moybyte.ed25519_verify` | `moybyte.ed25519_verify` | `moybyte_ed25519_verify`, `moybyte.os.ed25519_verify` | `moy_ed25519_verify` |
@@ -2267,9 +2268,10 @@ extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
 **Devices by handle.** A compiled program (a compiled app or game, a WASI program,
 a native module) and a Lua program (an app, a game or a service) hold a lease or a
-device API by a handle where a Python program holds an object (`native/moy_kernel/moy_dev.h` is the authority
-on the leases' names, keys and answers, `runtime/system/dev_handles.py` on
-the device APIs'). `dev_open(name, cfg)` answers the handle:
+device API by a handle where a Python program holds an object; Python opens
+one device by handle, the `net` port (`native/moy_kernel/moy_dev.h` is the
+authority on the leases' names, keys and answers,
+`runtime/system/dev_handles.py` on the device APIs'). `dev_open(name, cfg)` answers the handle:
 `name` a lease row (`"gpio<n>"`, `"uart<n>"`, `"spi<n>"`, `"pwm<n>"`,
 `"adc<n>"`, `"i2c"`) or a device (`"http"`, `"lora"`, `"mic"`, `"ble"`, `"usb"`, `"midi"`, `"camera"`, `"media"`, `"leds"`), the `pins` permission's
 pins (`"pins"`) or a port of the console-to-console radio link (`"net"`), `cfg` words
@@ -2370,6 +2372,8 @@ gpio row for the process at its first use, under `pins` alone (no
 A `net` handle is one port of the radio link other consoles hear
 (`docs/netplay_v1.md`, Ports), the way a socket is: any process opens it,
 whatever runs in front, and each port's messages reach only its holder.
+In Python too the verbs are `moybyte.dev_open` and its kin, `dev_read(h)`
+answering bytes and a refusal raising OSError.
 `dev_open("net", "port=7")` takes port 7 (1 to 65535, one holder a
 port), `dev_write` sends
 one message of at most 240 bytes to every console in range on that port,

@@ -144,7 +144,7 @@ def test_a_carts_players_are_the_consoles_controllers(tmp_path):
 
 # -- the names that went ----------------------------------------------------
 
-USE = {"net": "players() and moybyte.lobby()", "on_net": 'moybyte.dev_open("net")',
+USE = {"net": "players() and moybyte.lobby()", "on_net": 'moybyte.dev_open("net", "port=7")',
        "wifi": "moybyte.http"}
 SAYS = {"net": "net.send(1)", "on_net": "on_net(print)", "wifi": "wifi.status()"}
 

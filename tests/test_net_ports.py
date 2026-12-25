@@ -7,6 +7,8 @@ called as a process's door serves them. The compiled tiers' rows are
 tests/test_wasm_app.py's, tests/test_wasi_services.py's and
 tests/test_elf_commands.py's."""
 
+import errno
+
 import pytest
 
 from runtime import dev_handles as H
@@ -139,6 +141,24 @@ def test_a_net_handle_needs_multiplayer_and_a_link(two):
     assert _open(42, "port=7") > 0
     devices.console.link = None
     assert _open(42, "port=8") == H.ABSENT
+
+
+def test_python_opens_a_port_by_handle_and_no_other_device(two):
+    """moybyte.dev_open and its kin in a Python program: the answers of the
+    handle's rows, a refusal its OSError (tests/test_every_row.py runs one
+    both ways on every front)."""
+    devices.grants = lambda pid: ("pins", "lease:gpio")
+    for name, cfg, eno in (("net", "port=7", errno.EPERM), ("gpio6", "mode=out", errno.EINVAL),
+                           ("pins", None, errno.EINVAL), ("lora", None, errno.EINVAL)):
+        with pytest.raises(OSError) as e:
+            _as(41, lambda: moybyte.dev_open(name, cfg))
+        assert e.value.args[0] == eno, name
+    devices.grants = lambda pid: ("multiplayer",)
+    h = _as(41, lambda: moybyte.dev_open("net", "port=7"))
+    assert _as(41, lambda: moybyte.dev_write(h, "ping")) == 4
+    assert _as(41, lambda: moybyte.dev_write(h, b"ping")) == 4
+    assert _as(41, lambda: moybyte.dev_read(h)) == b""
+    assert _as(41, lambda: moybyte.dev_close(h)) == 0
 
 
 def test_a_port_message_says_the_port_wire(two):

@@ -120,6 +120,16 @@ app (the shell) is answered None.
                      API's face where this console has its class, else None;
                      a verb without the API's permission raises
                      OSError(EPERM)
+  dev_open(name, cfg=None)
+                     a handle on a port of the radio link, the one device a
+                     Python program opens by handle, as Lua and compiled
+                     programs open them all (runtime/system/dev_handles.py):
+                     dev_open("net", "port=7") under the `multiplayer`
+                     permission, a refusal an OSError. On it dev_write(h,
+                     data) sends one message, dev_read(h, cap=4096) answers
+                     the records heard (b"" for none), and dev_get(h, what),
+                     dev_set(h, cfg), dev_xfer(h, data, cap=4096) and
+                     dev_close(h) are the rows' own
   snd_open(frames=0) the processes' render-ahead audio ring (hardware.md
                      section 2), this process's until snd_close or its end,
                      mixed beside every compiled run's own: `frames` deep at
@@ -1006,6 +1016,39 @@ def match_digest(ticks, digest):
     of sync (docs/netplay_v1.md section 2). 1 where a match took it."""
     fn = WAKES.digest
     return 1 if (fn is not None and fn(_pid(), ticks, digest)) else 0
+
+
+def _dev(verb, h, *args):
+    import dev_handles
+    return dev_handles.python(verb, h, *args)
+
+
+def dev_open(name, cfg=None):
+    return _dev("open", name, cfg)
+
+
+def dev_close(h):
+    return _dev("close", h)
+
+
+def dev_read(h, cap=4096):
+    return _dev("read", h, cap)
+
+
+def dev_write(h, data):
+    return _dev("write", h, data.encode() if isinstance(data, str) else data)
+
+
+def dev_xfer(h, data, cap=4096):
+    return _dev("xfer", h, data.encode() if isinstance(data, str) else data, cap)
+
+
+def dev_set(h, cfg):
+    return _dev("set", h, cfg)
+
+
+def dev_get(h, what):
+    return _dev("get", h, what)
 
 
 def _keys(verb, name, peer=None):
