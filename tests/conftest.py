@@ -306,6 +306,10 @@ def _handbook_reset(m):
     m.s._v["code"].ed.clip = None   # the console's clipboard, which `open` lends it
 
 
+def _paint_reset(m):
+    m._pause(None)
+
+
 def _music_reset(m):
     m.STREAM.on_change = None       # the app's frame-owed callback, its layer bound
 
@@ -324,7 +328,8 @@ _CONSOLE_GLOBALS = (("wm_strip", _strip_reset), ("code_ui", _code_ui_reset),
                     ("editor_ui", _editor_ui_reset), ("storybook_app", _storybook_reset),
                     ("bar_engine", _bar_engine_reset),
                     ("devices", _devices_reset), ("handbook_app", _handbook_reset),
-                    ("music_app", _music_reset), ("editor_settings", _editor_settings_reset),
+                    ("music_app", _music_reset), ("paint_app", _paint_reset),
+                    ("editor_settings", _editor_settings_reset),
                     ("moycore", _moycore_reset))
 
 # A host's ledger has no PSRAM to run short of: a cache it refuses for want
