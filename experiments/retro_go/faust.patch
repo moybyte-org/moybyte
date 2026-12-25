@@ -2315,10 +2315,10 @@ index dca56b3..0d0d66c 100644
  
   INLINE void CPU_IO(void)
 diff --git a/mednafen/snes_faust/cpu_hlif.inc b/mednafen/snes_faust/cpu_hlif.inc
-index ef9cbc5..adbf940 100644
+index ef9cbc5..d9e58a4 100644
 --- a/mednafen/snes_faust/cpu_hlif.inc
 +++ b/mednafen/snes_faust/cpu_hlif.inc
-@@ -62,98 +62,181 @@ INLINE void Core65816::BranchOccurred(unsigned iseq)
+@@ -62,98 +62,183 @@ INLINE void Core65816::BranchOccurred(unsigned iseq)
  
  #include "Core65816.inc"
  
@@ -2484,7 +2484,9 @@ index ef9cbc5..adbf940 100644
 +
 +  while(MDFN_LIKELY(c->timestamp < c->next_event_ts))
 +  {
-+   const Before before = MDFN_UNLIKELY(c->Interrupts) ? Interrupted() : NOTHING;
++   // A line that is up while the game masks it does nothing before any of its
++   // instructions: with none seen yet, what is sampled is none again.
++   const Before before = MDFN_UNLIKELY(c->Interrupts) && (c->PIN_Delay | (((P ^ I_FLAG) | 0x01) & c->CombinedNIState)) ? Interrupted() : NOTHING;
 +   if(MDFN_UNLIKELY(before == INSTEAD))
 +    continue;
 +   if(MDFN_UNLIKELY(c->CodeAt > c->CodeEnd) && before != SEATED)
@@ -2568,7 +2570,7 @@ index ef9cbc5..adbf940 100644
     SFEND
    };
    MDFNSS_StateAction(sm, load, data_only, BWCStateRegs, sname_core);
-@@ -163,44 +246,47 @@ void CPU_StateAction(StateMem* sm, const unsigned load, const bool data_only, co
+@@ -163,44 +248,47 @@ void CPU_StateAction(StateMem* sm, const unsigned load, const bool data_only, co
   //
   SFORMAT StateRegs[] =
   {
