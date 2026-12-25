@@ -107,6 +107,10 @@ static inline void moy_rg_room_spare(size_t n) {
 static inline int moy_rg_room_draw(void) {
     return 0;
 }
+static inline int moy_rg_play(void (*frame)(void)) {
+    frame();
+    return 1;
+}
 #else
 int moy_rg_opened_kib(void);
 int moy_rg_start(void (*start)(void));
@@ -115,10 +119,18 @@ void moy_rg_room_short(size_t n);
 void moy_rg_room_spare(size_t n);
 void *moy_rg_room_try(size_t n);
 int moy_rg_room_draw(void);
+// A PART OF THE GAME THAT CANNOT BE READ: a card pulled out, or one that
+// fails. A core that reads its game's file as it plays does so through
+// moy_rg_fetch, `n` bytes from `at` on of a file that has them, and runs its
+// frames in moy_rg_play, on the thread it plays on. Where the file fails
+// twice, the fetch does not return: the frame ends there, moy_rg_play answers
+// 0 then and ever after, and moy_rg_room_draw says why. Never a byte of
+// anything else reaches the game. In a start, it ends the start.
+int moy_rg_play(void (*frame)(void));
+void moy_rg_fetch(const char *name, uint32_t at, void *to, uint32_t n);
 #endif
 // Ends a Retro-Go core's start from its front end, on a file it cannot play:
-// draw() says why (a line of the screen, 39 letters at the most). It does not
-// return.
+// draw() says why. It does not return.
 _Noreturn void moy_rg_refuse(const char *why);
 
 // THE SAVE (moy_rg_save.c; README.md, Saves): a game's battery memory, kept

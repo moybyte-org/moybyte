@@ -132,6 +132,45 @@ static __attribute__((noinline, noclone)) void home(void) {
     __builtin_longjmp(g_home, 1);
 }
 
+// A PART OF THE GAME THAT CANNOT BE READ (moy_rg.h): the way out of the core.
+static void *g_out[5];
+static int g_lost;
+
+static __attribute__((noinline, noclone)) void out(void) {
+    __builtin_longjmp(g_out, 1);
+}
+
+int moy_rg_play(void (*frame)(void)) {
+    if (g_lost || __builtin_setjmp(g_out) != 0) {
+        return 0;
+    }
+    frame();
+    return 1;
+}
+
+static _Noreturn void lost(void) {
+    static const char why[] = "The game's file can't be read any more, so the game has stopped. If it is on a "
+                              "card, check that the card is in, then open the game again.";
+    if (g_end != NULL && pthread_self() == g_starter) {
+        moy_rg_refuse(why);
+    }
+    fprintf(stderr, "retro: the game's file can't be read\n");
+    g_refusal = why;
+    g_lost = 1;
+    out();
+    abort();
+}
+
+void moy_rg_fetch(const char *name, uint32_t at, void *to, uint32_t n) {
+    for (int tries = 0; tries < 2; tries++) {
+        int32_t got = moy_read(name, (int32_t)strlen(name), (int32_t)at, to, (int32_t)n);
+        if (got == (int32_t)n) {
+            return;
+        }
+    }
+    lost();
+}
+
 int moy_rg_start(void (*start)(void)) {
     if (__builtin_setjmp(g_home) != 0) {
         return 0;
@@ -193,10 +232,25 @@ static void amount(char *out, size_t size, size_t n, int up) {
     snprintf(out, size, "%u.%u MB", t / 10u, t % 10u);
 }
 
+// `text` on a black screen, in lines of 39 letters at the most.
+static void words(const char *text, int color) {
+    moy_cls(0);
+    int y = 4;
+    for (const char *at = text; *at; y += 10) {
+        int n = (int)strlen(at);
+        if (n > 39) {
+            for (n = 39; at[n] != ' '; n--) {
+            }
+        }
+        moy_print(at, n, 4, y, color);
+        at += n;
+        at += *at == ' ';
+    }
+}
+
 int moy_rg_room_draw(void) {
     if (g_refusal != NULL) {
-        moy_cls(0);
-        moy_print(g_refusal, (int32_t)strlen(g_refusal), 4, 4, 8);
+        words(g_refusal, 8);
         return 1;
     }
     if (g_want == 0) {
@@ -208,17 +262,6 @@ int moy_rg_room_draw(void) {
     snprintf(text, sizeof text,
              "This game needs %s of memory in one piece. The biggest piece this console has "
              "free is %s. Restarting the console might free enough.", need, most);
-    moy_cls(0);
-    int y = 4;
-    for (const char *at = text; *at; y += 10) {
-        int n = (int)strlen(at);
-        if (n > 39) {
-            for (n = 39; at[n] != ' '; n--) {
-            }
-        }
-        moy_print(at, n, 4, y, 7);
-        at += n;
-        at += *at == ' ';
-    }
+    words(text, 7);
     return 1;
 }

@@ -150,6 +150,39 @@ def sfc():
     return bytes(rom)
 
 
+def sfc_big():
+    """Not a save's: a Super Nintendo cartridge of 4 MB, whose program reads
+    each of its 512 pages of 8 KB, over and over, greys the screen once all of
+    them answered with their own number and blacks it once one does not
+    (room_check.py)."""
+    rom = bytearray(sfc() + bytes(0x8000 * 127))
+    code = bytes([
+        0x78, 0xD8, 0xA2, 0xFF, 0x9A, 0x64, 0x14,               # sei; cld; ldx #$FF; txs; stz $14
+        0xA9, 0x80, 0x8D, 0x00, 0x21, 0x9C, 0x2C, 0x21,         # lda #$80; sta $2100; stz $212C   no layers
+        0xA9, 0xF0, 0x85, 0x10,                                 # lda #$F0; sta $10
+        # each bank, $80 up
+        0xA9, 0x80, 0x85, 0x12,                                 # lda #$80; sta $12
+        0xA9, 0x8F, 0x85, 0x11, 0xA5, 0x12, 0x29, 0x7F, 0x85, 0x13,     # lda #$8F; sta $11; lda $12; and #$7F; sta $13
+        # each of its four pages: at $8FF0, $AFF0, $CFF0, $EFF0
+        0xA7, 0x10, 0xC5, 0x13, 0xD0, 0x2E,                     # lda [$10]; cmp $13; bne bad
+        0xA5, 0x13, 0x18, 0x69, 0x40, 0x85, 0x13,               # lda $13; clc; adc #$40; sta $13
+        0xA5, 0x11, 0x18, 0x69, 0x20, 0x85, 0x11, 0x90, 0xEA,   # lda $11; clc; adc #$20; sta $11; bcc the page
+        0xE6, 0x12, 0xD0, 0xDC,                                 # inc $12; bne the bank
+        0xA5, 0x14, 0xD0, 0xD4, 0xE6, 0x14,                     # lda $14; bne all again; inc $14
+        0x9C, 0x21, 0x21, 0xA9, 0x10, 0x8D, 0x22, 0x21,         # stz $2121; lda #$10; sta $2122
+        0xA9, 0x42, 0x8D, 0x22, 0x21,                           # lda #$42; sta $2122
+        0xA9, 0x0F, 0x8D, 0x00, 0x21, 0x80, 0xBE,               # lda #$0F; sta $2100; bra all again
+        0xA9, 0x80, 0x8D, 0x00, 0x21, 0x80, 0xFE])              # bad: lda #$80; sta $2100; bra itself
+    rom[:0x200] = code.ljust(0x200, b"\0")
+    for page in range(512):
+        rom[page * 0x2000 + 0xFF0] = (page // 4 + page % 4 * 0x40) & 0xFF
+    rom[0x7FD7] = 0x0C                                          # 4 MB
+    rom[0x7FDC:0x7FE0] = b"\xFF\xFF\0\0"
+    n = sum(rom) & 0xFFFF
+    rom[0x7FDC:0x7FE0] = struct.pack("<HH", n ^ 0xFFFF, n)
+    return bytes(rom)
+
+
 def sms():
     rom = bytearray(0x8000)
     c = bytearray([0xF3, 0xED, 0x56, 0x31, 0xF0, 0xDF,         # di; im 1; ld sp,$DFF0
@@ -229,6 +262,27 @@ def gba(flash):
     rom[0xBD] = (-(sum(rom[0xA0:0xBD]) + 0x19)) & 0xFF
     rom[start:start + 4 * len(code)] = struct.pack("<%dI" % len(code), *code)
     rom[0x200:0x20C] = b"FLASH1M_V103" if flash else b"SRAM_V113\0\0\0"
+    return bytes(rom)
+
+
+def gba_big():
+    """Not a save's: a GBA cartridge of 2 MB, whose program reads each of its
+    512 pages of 4 KB, over and over, greys the screen once all of them
+    answered with their own number and blacks it once one does not
+    (room_check.py)."""
+    code = [
+        0xE3A00302, 0xE3A03405, 0xE3A05301, 0xE3A06000,     # mov r0,#8<<24; mov r3,#5<<24; mov r5,#4<<24; mov r6,#0
+        0xE1C560B0, 0xE1C360B0, 0xE3A01000,                 # strh r6,[r5]; strh r6,[r3]; mov r1,#0
+        0xE0802601, 0xE5924FF0, 0xE1540001, 0x1A000007,     # add r2,r0,r1,lsl #12; ldr r4,[r2,#0xFF0]; cmp r4,r1; bne bad
+        0xE2811001, 0xE3510C02, 0xBAFFFFF8,                 # add r1,r1,#1; cmp r1,#512; blt -8
+        0xE3A06C42, 0xE3866010, 0xE1C360B0, 0xE3A01000,     # mov r6,#0x4200; orr r6,r6,#0x10; strh r6,[r3]; mov r1,#0
+        0xEAFFFFF3,                                         # b -13
+        0xE3A06000, 0xE1C360B0, 0xEAFFFFFE]                 # bad: mov r6,#0; strh r6,[r3]; b itself
+    rom = bytearray(0x1000 * 512)
+    rom[:0x100] = gba(False)[:0x100]
+    rom[0xC0:0xC0 + 4 * len(code)] = struct.pack("<%dI" % len(code), *code)
+    for page in range(512):
+        rom[page * 0x1000 + 0xFF0:page * 0x1000 + 0xFF4] = struct.pack("<I", page)
     return bytes(rom)
 
 

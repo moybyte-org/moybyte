@@ -16,7 +16,7 @@
   "writable": [
     "saves/"
   ],
-  "description": "Plays your own game files from the Roms folder: Game Boy, Game Boy Color, NES, Super Nintendo, Game Boy Advance, Master System, Game Gear and PC Engine, and on an ESP32-P4 also Mega Drive and PlayStation (experimental). Comes with no games.",
+  "description": "Plays your own game files from the Roms folder: Game Boy, Game Boy Color, NES, Super Nintendo, Game Boy Advance, Master System, Game Gear and PC Engine, and on an ESP32-P4 also Mega Drive and PlayStation (experimental). Heavy Game Boy Advance games slow down on an ESP32-S3. Comes with no games.",
   "moybyte": {
     "type": "game",
     "native": [
@@ -54,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "2d8eec2a",
+        "match": "a8037533",
         "heap": [
           1950,
           712,
@@ -72,7 +72,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "80a18197",
+        "match": "4deef2e8",
         "heap": [
           1550,
           530,
@@ -90,7 +90,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "f8c439e4",
+        "match": "00c3debe",
         "heap": [
           2450,
           780,
@@ -107,7 +107,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "90ad0b63",
+        "match": "bc3261e9",
         "heap": [
           1650,
           520,
@@ -125,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "6fc32531",
+        "match": "8662a0d0",
         "heap": [
           9100,
           4160,
@@ -149,7 +149,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "c40ae930",
+        "match": "ca0f9d4b",
         "heap": [
           2100,
           4160,
@@ -168,7 +168,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "4df51910",
+        "match": "eb606b2b",
         "heap": [
           14000,
           2176,
@@ -188,12 +188,20 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "559d7dcc",
+        "match": "c21e33e8",
         "heap": [
           1500,
           1300,
           8192
-        ]
+        ],
+        "heaps": {
+          "esp32s3": [
+            1250,
+            1300,
+            2048,
+            1024
+          ]
+        }
       }
     },
     "api": 19

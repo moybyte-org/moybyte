@@ -34,7 +34,7 @@ so a core is a row in `build.py`'s `CORES` and one in the manifest's
 | NES | `.nes` | nofrendo (Retro-Go) | GPL-2.0 | the same |
 | Master System, Game Gear | `.sms` `.gg` | SMS Plus (Retro-Go), MAME's Z80 | GPL-2.0 | the same |
 | PC Engine | `.pce` | PCE-GO (Retro-Go) | GPL-2.0 | the same |
-| Super Nintendo | `.sfc` `.smc` | Supafaust | GPL-2.0 | every board with a screen (an S3 cartridges up to 2 MB), the browser |
+| Super Nintendo | `.sfc` `.smc` | Supafaust | GPL-2.0 | every board with a screen, the browser |
 | Mega Drive | `.md` `.gen` `.smd` `.bin` | clownmdemu, Musashi, MAME's Z80 | AGPL-3.0 | the P4s, the browser |
 | Game Boy Advance | `.gba` | gpSP | GPL-3.0 | every board with a screen (an S3 slows in heavy scenes), the browser |
 | PlayStation | `.cue` `.iso` `.pbp` | PCSX ReARMed | GPL-3.0 | the P4s, the browser |
@@ -62,8 +62,9 @@ that has a cartridge's header. Mega Drive and PlayStation
 games run natively on the P4s alone, and an S3 says it needs a faster console:
 the manifest names no `esp32s3` module for them (`build.py gen --chip esp32s3`
 still builds one, to measure with). A Super Nintendo cartridge is held whole,
-and an S3 has the memory for one of 2 MB: the Player refuses a larger one
-before it loads, saying what it needs.
+but on an S3 one of more than 2 MB: as much of it as there is room for, a
+megabyte at least, and the rest read from its file as the game comes to it
+(`port/faust/pages.h`).
 
 A game the library opened ends at the library (the pause card's Quit, the
 stop card's Home, the lobby's Quit, on a desk board in the game's window;
@@ -121,8 +122,9 @@ of `save_roms.py` for each system, and `tests/test_retro_save.py` holds
 **Memory.** An emulator takes a good part of the console's memory once it
 runs, far past its file, so every module states it in the manifest (`heap`,
 `runtime/system/cart_modules.py`), one figure for both chips, the larger of
-what each takes, but the GBA's, whose S3 build has its own (`heaps`: no JIT,
-and 1 MB of a cartridge held): the console holds a start to it before anything loads, drops
+what each takes, but two S3 builds' own (`heaps`): the GBA's, with no JIT and
+1 MB of a cartridge held, and the Super Nintendo's, which pages a large one.
+The console holds a start to it before anything loads, drops
 its picture caches to make the room, and where there is none says so with what
 the game needs and what is free. A change to what a core allocates changes
 that figure: `build.py --room NAME` makes a module that writes its start's
@@ -137,6 +139,13 @@ opened file fills the rest: gpSP's JIT its code and its tables of a game's ROM
 code (`gpsp.patch`), whose growth in play a full console refused.
 `tools/retro_speed.py` fails a play whose module holds more than the manifest
 states, or that left its game to the interpreter.
+
+**A file that goes.** A core that reads its cartridge as it plays (the Super
+Nintendo's on an S3, the GBA's past what it holds) does so through
+`moy_rg_fetch` and runs its frames in `moy_rg_play` (`port/moy_rg.h`). Where a
+card is pulled out or fails, and a second try too, the game stops there and
+the screen says why; its save is written as at any end, and it closes as any
+game does (`room_check.py big`).
 
 **Bad files.** A Roms folder holds files cut short by a full card, padded,
 renamed and never a ROM. On an S3 a module's stray read restarts the console
@@ -174,20 +183,21 @@ sanitizer.
 | `check_ps1.py`, `port/ps1_check.c` | the PlayStation frontend and core built with no console and a disc played over the same presses: the GPU's thread, and pcsx-esp32's polygon spans it draws with, against the emulator's own drawing with the core's, every picture and the sound, on this machine; with `--rec`, the module as a P4 has it, a RISC-V program under qemu's user mode, its recompiler against the interpreter; with `--flips`, the list of a run's presses and pictures a console's check build plays |
 | `port/ps1_vram.h` | a picture's halfwords in the core's video memory, whatever its rows' distance, for the check builds' hashes |
 | `port/ps1_script.c` | a check or measuring build's half of the PlayStation module (`build.py ps1 --script`, `--budget`, `--flips`, `--inline`): the pad played from the cart's `flips.ref` by the emulated frame, a line of the log every 600 frames saying how long they took (in a `--budget` build, where in the core the time went), and in a `--flips` build each picture held to the list's |
-| `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the JIT's tables of a game's ROM code taken whole at the start, the one a block cannot do without flushed with the code when it is full; and the console maker's logo, which it held a ROM to, taken out; and an address past the bus's 28 bits unmapped to the interpreter; and, where there is no JIT, the processor `port/gba_cpu.cc` and a cartridge paged by 4 KB |
+| `gpsp.patch` | gpSP's RV32 assembly made PC-relative: a module is a shared object, which takes no absolute address in its text; and its renderer drawing a line from the line's record (its `video_line.h`: the video registers and affine latches of that line's hblank), compiled twice so two lines are drawn at once, with every write to video memory a line taken may read, the JIT's inline stores among them, waiting for that line; and the JIT's tables of a game's ROM code taken whole at the start, the one a block cannot do without flushed with the code when it is full; and the console maker's logo, which it held a ROM to, taken out; and an address past the bus's 28 bits unmapped to the interpreter; and, where there is no JIT, the processor `port/gba_cpu.cc` and a cartridge paged by 4 KB; and its reads of the file the port's to make |
 | `port/moy_wait.h` | the frames an update runs: its time's worth, a match's tick the same on a native module and a wasm one, and a native module's wait for one not yet due |
 | `port/gba_cpu.cc` | the GBA's processor where there is no JIT: gpSP's interpreter with a small function for each form of an instruction, its flags packed only where they are read, its code read by a pointer that holds over a page, and the turns of a loop that only waits for an interrupt taken off the cycles at once, as are the turns of the BIOS's division |
 | `port/gba.c` | the GBA module: gpSP's libretro frontend over the cart (the environment, the picture handed to the console at its own 240x160 for the canvas's rows 13 to 226 with `moy_cart_blit565_sized`, or scaled to the canvas's width here where the console takes none, the sound to the stream, the pad), a thread that draws a frame's lines beside the emulator (its THE LINES), an update that waits for a frame not yet due, and on a P4 the JIT's code caches carved from one code mapping it publishes with `moy_code_publish`; the cartridge's backup memory the game's save (Saves) |
 | `port/faust/snes.c` | the Super Nintendo module: Supafaust, libretro's port of Mednafen's SNES core, over the cart (its header says how it is paced). In wasm each frame draws its own picture, on the cart's one thread; on an S3 the emulator has a thread beside the console's calls, every second frame a picture. `--bench` builds one that plays a script of buttons from the frame in its cart's `warm.txt` and logs what frames take, undrawn, drawn, and drawn beside the emulator, with each part's share (`port/faust/parts.h`); `--play` one that plays the script at the game's pace |
 | `port/faust/lines.h`, `port/faust/objs.h` | the picture a line at a time: a line of each background's tiles and of the sprites, laid over one another four dots at a time, to the core's own dots; the tiles a background's eight lines share found once; on an S3 a line is widened as it is drawn, so the picture is the console's whole frame, shown from where it lies; modes 5 and 6, the half dots and direct colour the core draws. Which sprites a line has is found once after a change to them |
 | `port/faust/voices.h` | the sound chips run late: the DSP and the timers catch up when the sound CPU looks at them and at a frame's end, the DSP then a voice at a time over a run of whole samples, to the core's own samples; of what the sound CPU wrote meanwhile, the writes the DSP may touch are made again each in its place |
+| `port/faust/pages.h`, `port/faust/pages.cpp` | the cartridge in pages of 8 KB, as many held as fit, on an S3; the core's plain reads stay a pointer a block |
 | `port/faust/drawer.h`, `port/faust/entry.h`, `port/faust/faust.h` | the thread that draws from the core's log of what the picture needs, woken every 64 lines and at a picture's end; the core's calls |
 | `port/ahead.h` | the emulator's own thread on an S3, the Super Nintendo's and the GBA's: an update says how many frames are due and shows the newest picture |
 | `port/bell.h` | one thread's sleep and another's wake, on the SDK's mutexes |
 | `port/faust/mednafen/`, `port/faust/rt.c` | what the core takes from Mednafen (its types, states, surfaces) and from a C++ runtime, as little of each as it needs |
 | `port/snes_chip.h` | the chips in Super Nintendo cartridges, by a ROM's header: the DSP-1, DSP-2, S-DD1 and Cx4 play; a Super FX or SA-1 game, whose chip is a computer of its own, is refused by the library and by the module, which leaves it out, as is a chip the core does not have |
 | `faust.patch` | what `fetch.sh` applies to Supafaust: the core without Mednafen's settings, cheats, run-ahead, MSU-1 and resampler; an address looked up by its bank and page in a few rows that like banks share, where the published table is 16 MB; the cartridge held once, as long as it is, mirrored by its banks' numbers; the one renderer that reads a log, with our lines; whether a frame is drawn decided before its first line's sprites are fetched; and a layer that a window cuts from the main screen still halved where the other screen shows it; and either CPU's waiting loops skipped to what can end them; each CPU's instructions small functions of their own, the code read by a pointer and the flags kept as the values they are of, with ROM and work RAM read and written in place, by the DMA too; and the DSP-1's sines and arctangents worked out the same on every machine |
-| `check_snes.py`, `port/faust/check.c` | that core against the published one (which gets those sines) with no console, on the ROMs it is given: pictures and sound the same, and the whole machine and the pictures the same again with every second frame undrawn and with the drawing on its thread |
+| `check_snes.py`, `port/faust/check.c` | that core against the published one (which gets those sines) with no console, on the ROMs it is given: pictures and sound the same, and the whole machine and the pictures the same again with every second frame undrawn, with the drawing on its thread, and with the cartridge in pages of which two, five or 128 are held |
 | `port/moy_z80.cpp` | the Master System module's Z80: MAME's `z80.cpp`, unchanged, included between `port/mame/` (what it takes from MAME: `emu.h`, `z80.h`, `z80daisy.h`, `debugger.h`) and `port/cpu/z80.h` (what SMS Plus calls); its header says what SMS Plus counts on beside the instructions |
 | `z80_check.py`, `port/z80_check.c` | the Z80 with no console: every ZEXALL test passes; `--against DIR` plays ROMs and random code on this core and another and says where they part |
 | `retro_go.moy/manifest.json` | the cart, Retro: its library, its modules and the ROM types each opens, and `saves/`, the folder it writes |
@@ -217,7 +227,7 @@ sanitizer.
 | `save_roms.py` | makes a ROM for each system that saves (Game Boy on an MBC1 and on an MBC3 with its clock, NES, Super Nintendo, Master System, GBA on SRAM and on 128 KB flash, Mega Drive, PlayStation on a disc of its own): a few instructions that count in the cartridge's save memory, at each start, at a press of A and while B is held |
 | `save_check.py` | those ROMs through Retro on the host console, a process a run: killed, closed, the ROM moved, renamed and replaced by another of its name, a write torn by a power cut, storage that refuses, and the Game Boy's clock from one run to the next; `--wasm` the wasm modules |
 | `browser_check.py` | a ROM dropped on the hosted console's page in headless Chrome, opened from the library and played, its sound counted at the console's stream and at the page's own, and the page opened again on its storage, where the game's save goes on; `--phone` a phone's page |
-| `room_check.py` | each block a system's start asks for refused in turn, on the host console, over modules of `build.py --room`; and a 4 MB Game Boy cartridge played on a heap that holds only part of it, an S3's way |
+| `room_check.py` | each block a system's start asks for refused in turn, on the host console, over modules of `build.py --room`; and a Game Boy, a Super Nintendo and a GBA cartridge played on a heap that holds only part of it, an S3's way, the last two with their file gone halfway too |
 | `port/moy_wasi.c` | in wasm, WASI preview1 defined inside the module over the cart's verbs, so it imports none (the cart's folder preopened read-only, the cart's clock) |
 | `port/moy_time.c` | on a chip, `localtime`, `strftime`, `asctime` and `difftime`, which the SDK's C library lacks (UTC), and `time` as a match has it |
 | `port/main_core.c` | a core's entry: Retro-Go's system up on `open.<ext>`, then the core's front end (`gbc_main`, `nes_main`) |

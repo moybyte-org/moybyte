@@ -152,7 +152,7 @@ def port_files(stem, chip):
         own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["ps1_regs.S"] if chip == "esp32p4" else []) + (
             ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else [])
     elif stem == "snes":
-        own = ["faust/snes.c", "faust/rt.c", "moy_rg_match.c", "moy_rg_save.c"]
+        own = ["faust/snes.c", "faust/rt.c", "faust/pages.cpp", "moy_rg_match.c", "moy_rg_save.c"]
     elif stem == "gen":
         own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
                "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
@@ -248,6 +248,17 @@ def gba_sources(chip):
     return files + [os.path.join(PORT, f) for f in port_files("gba", chip)]
 
 
+def s3s_way(chip):
+    """Whether it is a host's --room build, which plays an ESP32-S3's way."""
+    return chip == "host" and "-DMOY_RG_ROOM" in STATE
+
+
+# An ESP32-S3's: an l32r reaches 256 KB back, and the code is more. Of a
+# cartridge 1 MB is held, by pages of 4 KB (gpsp.patch), and the emulator has a
+# thread of its own (port/ahead.h).
+GBA_S3 = ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGBA_AHEAD"]
+
+
 def gba_flags(chip):
     inc = [GPSP, os.path.join(GPSP, "include"), os.path.join(GPSP, "libretro"),
            os.path.join(GPSP, "libretro", "libretro-common", "include")]
@@ -259,15 +270,12 @@ def gba_flags(chip):
         # module's memory is the manifest's, which a phone can give.
         out += ["-DROM_BUFFER_SIZE=4"]
     if chip == "esp32s3":
-        # An l32r reaches 256 KB back, and the code is more. Of a cartridge
-        # 1 MB is held, by pages of 4 KB (gpsp.patch), and the emulator has a
-        # thread of its own (port/ahead.h).
-        out += ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGBA_AHEAD"]
+        out += GBA_S3
     if chip == "esp32p4":
         out += [P4_ISA, P4_OPT, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
     else:
         out += ["-DGPSP_PORT_CPU"]      # port/gba_cpu.cc
-    return out
+    return out + (GBA_S3[1:] if s3s_way(chip) else [])
 
 
 def runs_on_p4(out):
@@ -457,9 +465,10 @@ def snes_sources(chip):
 
 
 # An ESP32-S3's: an l32r reaches 256 KB back and the code is more; the game on
-# a thread of its own, its pictures the console's whole frames, and a log of
-# half the room (port/faust/).
-SNES_S3 = ["-mtext-section-literals", "-DFAUST_AHEAD", "-DFAUST_WIDE=320", "-DFAUST_LOG=32768"]
+# a thread of its own, its pictures the console's whole frames, a log of half
+# the room, and the cartridge in pages (port/faust/).
+SNES_S3 = ["-mtext-section-literals", "-DFAUST_AHEAD", "-DFAUST_WIDE=320", "-DFAUST_LOG=32768",
+           "-DFAUST_PAGED"]
 
 
 def snes_flags(chip):
@@ -467,7 +476,8 @@ def snes_flags(chip):
     return ["-I" + d for d in inc] + [
         "-DLSB_FIRST", "-DNDEBUG", "-DMDFN_DISABLE_PICPIE_ERRWARN", "-DFAUST_SMALL", "-fsigned-char", "-fwrapv",
         "-ffp-contract=off", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-w"] + BENCH + STATE + (
-        [P4_ISA, P4_OPT] if chip == "esp32p4" else SNES_S3 if chip == "esp32s3" else [])
+        [P4_ISA, P4_OPT] if chip == "esp32p4" else SNES_S3 if chip == "esp32s3" else
+        SNES_S3[1:] if s3s_way(chip) else [])
 
 
 def build_snes(chip, out):
@@ -603,7 +613,8 @@ def main():
                     help="the log's line of frames run and drawn comes every so many frames, not every "
                     "3600 (tools/retro_speed.py)")
     ap.add_argument("--room", action="store_true",
-                    help="a chip's module that logs the blocks its start takes (port/moy_rg_room.c)")
+                    help="a chip's module that logs the blocks its start takes (port/moy_rg_room.c); a host's plays "
+                         "the Super Nintendo and the GBA an ESP32-S3's way")
     ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
     ap.add_argument("--bench", action="store_true",
                     help="the Super Nintendo module plays a script of buttons (port/faust/snes.c), then logs what "

@@ -25,8 +25,19 @@ uint32 MTIF_Drawn(void);
 }
 using namespace MDFN_IEN_SNES_FAUST;
 
+#ifdef FAUST_PAGED
+uint32_t faust_fetched(void) { return Pages.Misses; }
+
+int faust_load_pages(const faust_pages_t *pages, uint32_t size)
+{
+ for(unsigned i = 0; i * (Pages::PIECE / Pages::SIZE) < pages->slots; i++) Pages.Slots[i] = pages->blocks[i];
+ Pages.Count = pages->slots;
+ Pages.Read = pages->read;
+ uint8_t *const rom = NULL;
+#else
 int faust_load(uint8_t *rom, uint32_t size)
 {
+#endif
  if(!LoadReal(rom, size, &Info)) return 0;
  Spec.surface = &Surface;
  Spec.LineWidths = Widths;

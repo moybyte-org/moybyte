@@ -3,7 +3,9 @@
 // FAUST_LIBRARY is the core as a libretro library, linked to it; without it,
 // the module's (faust.h), with one more number, of the whole machine, and a
 // third argument for how it draws: every frame, every second one of those
-// between (`skip`), or a thread of its own (`thread`).
+// between (`skip`), or a thread of its own (`thread`). A FAUST_PAGED build's
+// third is how many pages of the cartridge are held, and it says on stderr how
+// many it fetched.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +93,14 @@ static sum_t picture(unsigned row, unsigned step) {
 #else
 #include "faust.h"
 static uint16_t g_pic[4][256 * 240];
+#ifdef FAUST_PAGED
+static const uint8_t *g_rom;
+static size_t g_size;
+static void fetch(uint32_t at, uint8_t *to, uint32_t n) {
+    if (at + n > g_size) exit(3);
+    memcpy(to, g_rom + at, n);
+}
+#endif
 #endif
 
 int main(int argc, char **argv) {
@@ -124,7 +134,17 @@ int main(int argc, char **argv) {
     const char *how = argc > 3 ? argv[3] : "";
     int skip = !strcmp(how, "skip"), thread = !strcmp(how, "thread");
     static int16_t sound[2 * 1024];
+#ifdef FAUST_PAGED
+    static uint8_t *blocks[128];
+    unsigned slots = (unsigned)atoi(how);
+    for (unsigned i = 0; i * 8 < slots; i++) blocks[i] = malloc(65536);
+    g_rom = rom;
+    g_size = size;
+    const faust_pages_t pages = {blocks, slots, fetch};
+    if (!faust_load_pages(&pages, (uint32_t)size)) return 2;
+#else
     if (!faust_load(rom, (uint32_t)size) || (thread && !faust_drawer())) return 2;
+#endif
     for (int n = 0; n < frames; n++) {
         faust_pad(0, script(n));
         while (faust_asked() - faust_drawn() > 2) { }
@@ -135,6 +155,9 @@ int main(int argc, char **argv) {
         printf("%d %016llx %d %016llx %016llx\n", n, sum(START, sound, (size_t)made * 4), made,
                sum(START, pic + TOP * 256, LINES * 512), (sum_t)faust_state());
     }
+#ifdef FAUST_PAGED
+    fprintf(stderr, "fetched %u\n", (unsigned)faust_fetched());
+#endif
 #endif
     return 0;
 }

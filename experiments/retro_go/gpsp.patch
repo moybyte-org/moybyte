@@ -407,7 +407,7 @@ index 0e5e340..2603b62 100644
 +  /* Moybyte: no table grows (rv32_tables_reserve). */
  }
 diff --git a/gba_memory.c b/gba_memory.c
-index 924e300..2bd1371 100644
+index 924e300..fbc84e4 100644
 --- a/gba_memory.c
 +++ b/gba_memory.c
 @@ -399,7 +399,7 @@ const u32 def_seq_cycles[16][2] =
@@ -669,8 +669,36 @@ index 924e300..2bd1371 100644
        continue;
      }
  
-@@ -2749,7 +2800,7 @@ static u32 evict_gamepak_page(void)
+@@ -2747,9 +2798,35 @@ static u32 evict_gamepak_page(void)
+   }
+ }
  
++/* Moybyte: `n` bytes of the cartridge's file from `at` on, 0xFF past its end.
++   A frontend that has gamepak_fetch makes the reads, and does not return from
++   one that fails: the game never sees what was in the memory before. */
++void (*gamepak_fetch)(u32 at, u8 *to, u32 n);
++static u32 gamepak_file_bytes;
++
++static void read_gamepak_file(u32 at, u8 *to, u32 n)
++{
++  u32 have = at < gamepak_file_bytes ? gamepak_file_bytes - at : 0;
++  if (have > n)
++    have = n;
++  if (gamepak_fetch)
++  {
++    if (have)
++      gamepak_fetch(at, to, have);
++  }
++  else
++  {
++    int64_t got;
++    filestream_seek(gamepak_file_large, at, SEEK_SET);
++    got = filestream_read(gamepak_file_large, to, have);
++    have = got > 0 ? (u32)got : 0;
++  }
++  memset(to + have, 0xFF, n - have);
++}
++
  u8 *load_gamepak_page(u32 physical_index)
  {
 -  u32 rom_blocks = gamepak_size >> 15;
@@ -678,7 +706,7 @@ index 924e300..2bd1371 100644
    if (rom_blocks == 0)
      return &gamepak_buffers[0][0];
  
-@@ -2789,13 +2840,13 @@ u8 *load_gamepak_page(u32 physical_index)
+@@ -2789,14 +2866,9 @@ u8 *load_gamepak_page(u32 physical_index)
  
    u32 file_index = physical_index;
    if (gamepak_mirror_1m && gamepak_file_blocks != 0)
@@ -686,18 +714,24 @@ index 924e300..2bd1371 100644
 +    file_index %= (gamepak_file_blocks << 15) >> GAMEPAK_PAGE_SHIFT;
  
 -  filestream_seek(gamepak_file_large, file_index * (32 * 1024), SEEK_SET);
-+  filestream_seek(gamepak_file_large, file_index * GAMEPAK_PAGE_SIZE, SEEK_SET);
-   {
+-  {
 -    u32 read_len = (u32)filestream_read(gamepak_file_large, swap_location, (32 * 1024));
 -    if (read_len < (32 * 1024))
 -      memset(swap_location + read_len, 0xFF, (32 * 1024) - read_len);
-+    u32 read_len = (u32)filestream_read(gamepak_file_large, swap_location, GAMEPAK_PAGE_SIZE);
-+    if (read_len < GAMEPAK_PAGE_SIZE)
-+      memset(swap_location + read_len, 0xFF, GAMEPAK_PAGE_SIZE - read_len);
-   }
+-  }
++  read_gamepak_file(file_index * GAMEPAK_PAGE_SIZE, swap_location, GAMEPAK_PAGE_SIZE);
  
    // Map it to the read handlers now
-@@ -3251,7 +3302,7 @@ static s32 load_gamepak_raw(const char *name)
+   map_rom_entry(read, physical_index, swap_location, rom_blocks);
+@@ -3240,6 +3312,7 @@ static s32 load_gamepak_raw(const char *name)
+       return -1;
+     }
+     raw_size = (u32)fsize;
++    gamepak_file_bytes = raw_size;
+ 
+     // Round size to 32KB pages
+     raw_size = (raw_size + 0x7FFF) & ~0x7FFF;
+@@ -3251,16 +3324,14 @@ static s32 load_gamepak_raw(const char *name)
      // materialize a dedicated 4MiB ROM image and map it directly.
      if (gamepak_mirror_1m)
      {
@@ -706,7 +740,17 @@ index 924e300..2bd1371 100644
        u32 phyn;
        gamepak_mini_rom = (u8*)malloc(gamepak_size);
        if (gamepak_mini_rom)
-@@ -3269,10 +3320,12 @@ static s32 load_gamepak_raw(const char *name)
+       {
+         // The mini ROM has its own image; only block 0 holds the header
+         fit_gamepak_buffer(1);
+-        u32 read_len = (u32)filestream_read(gamepak_file_large, gamepak_mini_rom, raw_size);
+-        if (read_len < raw_size)
+-          memset(gamepak_mini_rom + read_len, 0xFF, raw_size - read_len);
++        read_gamepak_file(0, gamepak_mini_rom, raw_size);
+         memcpy(gamepak_mini_rom + 0x100000, gamepak_mini_rom, 0x100000);
+         memcpy(gamepak_mini_rom + 0x200000, gamepak_mini_rom, 0x100000);
+         memcpy(gamepak_mini_rom + 0x300000, gamepak_mini_rom, 0x100000);
+@@ -3269,10 +3340,12 @@ static s32 load_gamepak_raw(const char *name)
          if (gamepak_buffer_count > 0)
            memcpy(gamepak_buffers[0], gamepak_mini_rom, gamepak_buffer_blocksize);
  
@@ -720,7 +764,7 @@ index 924e300..2bd1371 100644
            map_rom_entry(read, phyn, blkptr, map_blocks);
          }
          update_gpio_romregs();
-@@ -3299,7 +3352,7 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3299,7 +3372,7 @@ static s32 load_gamepak_raw(const char *name)
      // Load stuff in 1MB chunks
      fit_gamepak_buffer(raw_size);
      u32 buf_blocks = (raw_size + gamepak_buffer_blocksize-1) / (gamepak_buffer_blocksize);
@@ -729,7 +773,7 @@ index 924e300..2bd1371 100644
      u32 ldblks = buf_blocks < gamepak_buffer_count ?
                      buf_blocks : gamepak_buffer_count;
  
-@@ -3315,7 +3368,11 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3315,7 +3388,11 @@ static s32 load_gamepak_raw(const char *name)
      }
  
      // Unmap the ROM space since we will re-map it now
@@ -741,14 +785,20 @@ index 924e300..2bd1371 100644
      reset_gamepak_slots();
  #if defined(__riscv)
      memset(rom_page_seen, 0, sizeof(rom_page_seen));
-@@ -3330,12 +3387,13 @@ static s32 load_gamepak_raw(const char *name)
-         if (read_len < gamepak_buffer_blocksize)
-           memset(gamepak_buffers[i] + read_len, 0xFF, gamepak_buffer_blocksize - read_len);
-       }
--      for (j = 0; j < 32 && i*32 + j < gamepak_file_blocks; j++)
+@@ -3325,17 +3402,14 @@ static s32 load_gamepak_raw(const char *name)
+     for (i = 0; i < ldblks; i++)
+     {
+       // Load 1MB chunk and map it
++      read_gamepak_file(i * gamepak_buffer_blocksize, gamepak_buffers[i], gamepak_buffer_blocksize);
 +      for (j = 0; j < GAMEPAK_BLOCK_PAGES &&
 +           ((i*GAMEPAK_BLOCK_PAGES + j) << GAMEPAK_PAGE_SHIFT) < gamepak_file_blocks << 15; j++)
        {
+-        u32 read_len = (u32)filestream_read(gamepak_file_large, gamepak_buffers[i], gamepak_buffer_blocksize);
+-        if (read_len < gamepak_buffer_blocksize)
+-          memset(gamepak_buffers[i] + read_len, 0xFF, gamepak_buffer_blocksize - read_len);
+-      }
+-      for (j = 0; j < 32 && i*32 + j < gamepak_file_blocks; j++)
+-      {
 -        u32 phyn = i*32 + j;
 -        u8* blkptr = &gamepak_buffers[i][32 * 1024 * j];
 -        gamepak_slot_page[i*32 + j] = phyn;

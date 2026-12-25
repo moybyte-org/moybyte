@@ -15,6 +15,7 @@ straight, the first ROM its own rom.<ext>.
 """
 
 import argparse
+import itertools
 import json
 import os
 import shutil
@@ -54,6 +55,9 @@ def main():
     ap.add_argument("--module", help="run this module as the cart's main, the first ROM its "
                                      "own rom.<ext>, instead of the library")
     ap.add_argument("--beside", metavar="FILE", help="a file put in the cart's folder")
+    ap.add_argument("--pull", type=int, metavar="FRAME", help="the module's ROM is gone from that frame on, as with "
+                    "its card pulled out")
+    ap.add_argument("--secs", type=float, help="as many frames as come unpaced in so long, not --frames")
     ap.add_argument("--fast", action="store_true", help="unpaced, as fast as the host runs")
     ap.add_argument("--out", default=os.path.join(HERE, "build", "frames"))
     args = ap.parse_args()
@@ -108,12 +112,18 @@ def main():
         open_cart(ws, man["title"])
         drv = make_drv(ws)
         t0 = time.monotonic()
-        for n in range(args.frames):
+        for n in itertools.count():
+            if time.monotonic() - t0 >= args.secs if args.secs else n >= args.frames:
+                break
+            if n == args.pull:
+                gone = os.path.join(dst, "rom" + os.path.splitext(args.roms[0])[1])
+                os.truncate(gone, 0)            # a run that has it open reads nothing more
+                os.remove(gone)
             held = presses.get(n, [])
             for name in BUTTONS:
                 ws.input.set_button(name, name in held)
             drv.frame(1.0 / 60.0)
-            if not args.fast:
+            if not (args.fast or args.secs):
                 wait = t0 + (n + 1) / 60.0 - time.monotonic()
                 if wait > 0:
                     time.sleep(wait)
@@ -124,7 +134,7 @@ def main():
                 png(ws.run.canvas, os.path.join(args.out, "frame_%04d.png" % (n + 1)))
         dt = time.monotonic() - t0
         print("%d frames in %.2f s (%.1f fps), Player: %s" % (
-            args.frames, dt, args.frames / dt, type(player.lua).__name__))
+            n, dt, n / dt, type(player.lua).__name__))
         png(ws.run.canvas, os.path.join(args.out, "last.png"))
         ws.input.cart_quit = True
         drv.frame(1.0 / 60.0)

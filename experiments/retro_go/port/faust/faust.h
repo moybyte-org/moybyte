@@ -16,6 +16,18 @@ static inline uint32_t faust_room(uint32_t size) {
 // The cartridge, `size` bytes in a block of faust_room(size) which the core
 // keeps: the frames a second, 60 or 50, or 0 where it does not play it.
 int faust_load(uint8_t *rom, uint32_t size);
+// The same of a FAUST_PAGED build (pages.h): `size` bytes read as they are
+// needed into `slots` pages of 8 KB, two at least, which lie in blocks of
+// 64 KB. `read` fetches n bytes from one on, on the thread that runs the game,
+// and does not return where it cannot.
+typedef struct {
+    uint8_t *const *blocks;
+    unsigned slots;
+    void (*read)(uint32_t at, uint8_t *to, uint32_t n);
+} faust_pages_t;
+int faust_load_pages(const faust_pages_t *pages, uint32_t size);
+// How often a page was fetched since.
+uint32_t faust_fetched(void);
 // A port's pad: 12 bits, B Y Select Start Up Down Left Right A X L R.
 void faust_pad(int port, unsigned buttons);
 // One frame, from the start of a vertical blank to the next. `pic`: 256x240

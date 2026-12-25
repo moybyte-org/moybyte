@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "faust.h"
 #include "parts.h"
@@ -90,9 +91,18 @@ uint32_t moy_rg_state(void) {
     return moy_rg_hash(moy_rg_ram(ram, work), apu, sound);
 }
 
-// The next frame, drawn or not.
+// The next frame, drawn or not: its samples.
+static int g_draws, g_samples;
+static int16_t *g_sound;
+
+static void frame_run(void) {
+    g_samples = faust_frame(g_draws ? g_pics[faust_asked() % PICS] : NULL, g_sound);
+}
+
 static int frame(int shown, int16_t *sound) {
-    return faust_frame(shown ? g_pics[faust_asked() % PICS] : NULL, sound);
+    g_draws = shown;
+    g_sound = sound;
+    return moy_rg_play(frame_run) ? g_samples : 0;
 }
 
 static void newest(void) {
@@ -103,18 +113,61 @@ static void newest(void) {
     __atomic_store_n(&g_newest, drawn, __ATOMIC_SEQ_CST);
 }
 
-// Whether a console could start `rom`: its reset, at the end of a 32 KB bank
+// Whether a console could start the ROM: its reset, at the end of a 32 KB bank
 // of the first two or of the fifth megabyte's first two, after a copier's 512
 // bytes or not, goes to where a cartridge is in bank 0.
-static int starts(const uint8_t *rom, uint32_t size) {
-    static const uint32_t AT[] = { 0x7FFC, 0xFFFC, 0x407FFC, 0x40FFFC };
+static int starts(void) {
+    static const int32_t AT[] = { 0x7FFC, 0xFFFC, 0x407FFC, 0x40FFFC };
     for (int i = 0; i < 8; i++) {
-        uint32_t at = AT[i / 2] + (i & 1 ? 512 : 0);
-        unsigned pc = at + 1 < size ? rom[at] | rom[at + 1] << 8 : 0;
+        uint8_t to[2];
+        int32_t got = moy_read(g_rom, (int32_t)strlen(g_rom), AT[i / 2] + (i & 1 ? 512 : 0), to, 2);
+        unsigned pc = got == 2 ? to[0] | to[1] << 8 : 0;
         if (pc >= 0x8000 && pc != 0xFFFF) return 1;
     }
     return 0;
 }
+
+#ifdef FAUST_PAGED
+// A cartridge up to WHOLE is held whole, in blocks of 64 KB, so no long one
+// need be free; of a larger one as much as the console says there is room for
+// (moy_rg_opened_kib), LEAST and up, and the rest is read as the game comes to
+// it (pages.h).
+enum { BLOCK = 65536, WHOLE = 2 << 20, LEAST = 1 << 20 };
+
+static int64_t now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+static uint32_t g_longest;              // the longest read since the last line of the log, in us
+
+static void fetch(uint32_t at, uint8_t *to, uint32_t n) {
+    const uint32_t t0 = (uint32_t)now_us();
+    moy_rg_fetch(g_rom, at, to, n);
+    const uint32_t took = (uint32_t)now_us() - t0;
+    if (took > g_longest) g_longest = took;
+}
+
+static int pages_load(uint32_t size) {
+    static uint8_t *blocks[(8 << 20) / BLOCK];
+    const uint32_t whole = (size - (size % 0x8000 == 512 ? 512 : 0) + BLOCK - 1) / BLOCK;
+    const int kib = moy_rg_opened_kib();
+    uint32_t most = size <= WHOLE + 512 ? whole : kib < 0 ? WHOLE / BLOCK : (uint32_t)kib * 1024 / BLOCK, n = 0;
+    if (most < LEAST / BLOCK) most = LEAST / BLOCK;
+    if (most > whole) most = whole;
+    for (; n < most; n++) {
+        if (n == LEAST / BLOCK) moy_rg_room_spare(BLOCK);
+        blocks[n] = malloc(BLOCK);
+        if (blocks[n] == NULL) break;
+    }
+    moy_rg_room_spare(0);
+    if (n < most && n < LEAST / BLOCK) return 0;
+    const faust_pages_t pages = {blocks, n * (BLOCK / 8192), fetch};
+    g_rate = faust_load_pages(&pages, size);
+    return g_rate != 0;
+}
+#endif
 
 static int rom_load(void) {
     int32_t len = (int32_t)strlen(g_rom), size = moy_read(g_rom, len, 0, NULL, 0);
@@ -123,16 +176,20 @@ static int rom_load(void) {
     const char *why = snes_unplayed(g_rom);
     if (why != NULL) { g_why = why; return 0; }
 #endif
+    if (!starts()) { g_why = "This is not a Super Nintendo ROM."; return 0; }
     g_why = "No memory for this ROM.";
+#ifdef FAUST_PAGED
+    return pages_load((uint32_t)size);
+#else
     uint8_t *rom = malloc(faust_room((uint32_t)size));
     if (rom == NULL) return 0;
     for (int32_t at = 0, got; at < size; at += got) {
         got = moy_read(g_rom, len, at, rom + at, size - at > 32768 ? 32768 : size - at);
         if (got <= 0) { free(rom); g_why = "This ROM did not load."; return 0; }
     }
-    if (!starts(rom, (uint32_t)size)) { free(rom); g_why = "This is not a Super Nintendo ROM."; return 0; }
     g_rate = faust_load(rom, (uint32_t)size);
     return g_rate != 0;
+#endif
 }
 
 static void start(void) {
@@ -206,15 +263,6 @@ static const char *parts_text(int frames) {
 #endif
 
 #ifdef SNES_BENCH
-#include <time.h>
-
-static int64_t now_us(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
-}
-
-
 // Blocks of 120 frames as fast as they go: undrawn and drawn with no drawer,
 // whose difference is what the drawing takes; then with it, an update EVERY
 // frames with a picture asked for, each shown by the console, and one block of
@@ -360,8 +408,16 @@ void update(float dt) {
     emulated += (uint32_t)n;
     secs += dt;
     if (emulated >= STATS_FRAMES) {
-        fprintf(stderr, "snes: %u frames, %u drawn in %u ms%s\n", (unsigned)emulated,
+        fprintf(stderr, "snes: %u frames, %u drawn in %u ms%s", (unsigned)emulated,
                 (unsigned)(faust_drawn() - drawn), (unsigned)(secs * 1000.0f), parts_text(STATS_FRAMES));
+#ifdef FAUST_PAGED
+        static uint32_t fetched;
+        fprintf(stderr, "; %u pages read, the longest in %u ms", (unsigned)(faust_fetched() - fetched),
+                (unsigned)(g_longest / 1000));
+        fetched = faust_fetched();
+        g_longest = 0;
+#endif
+        fprintf(stderr, "\n");
         emulated = 0;
         secs = 0;
         drawn = faust_drawn();

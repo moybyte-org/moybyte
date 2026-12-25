@@ -28,7 +28,8 @@ sys.path.insert(0, HERE)
 import build  # noqa: E402
 import save_roms  # noqa: E402
 
-SYSTEMS = ("gbc", "nes", "sms", "pce", "gba", "gen", "snes", "ps1")
+SYSTEMS = ("gbc", "nes", "sms", "pce", "gba", "gen", "snes", "ps1", "snes-paged", "gba-paged")
+PAGED = {"snes-paged": "-DFAUST_PAGED", "gba-paged": "-DROM_BUFFER_SIZE=1"}     # as an ESP32-S3 holds a cartridge
 JOBS = 4
 SANITIZE = ["-fsanitize=address,bounds", "-fno-sanitize-recover=bounds", "-fno-omit-frame-pointer"]
 WRAP = "-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"
@@ -37,6 +38,9 @@ KB = 1024
 
 def parts(system):
     """The files a system's module compiles, and their flags."""
+    if system in PAGED:
+        sources, flags = parts(system.split("-")[0])
+        return sources, [*flags, PAGED[system]]
     if system == "gba":
         return build.gba_sources("host"), build.gba_flags("host")
     if system == "gen":
@@ -519,7 +523,7 @@ def main():
             exe = os.path.join(out, system)
             if not os.path.exists(exe):
                 exe = compile_all(system, out)
-            todo = [f for f in files(system, args.seed) if not args.only or args.only in f[0]]
+            todo = [f for f in files(system.split("-")[0], args.seed) if not args.only or args.only in f[0]]
             with ThreadPoolExecutor(JOBS) as pool:
                 ran = list(pool.map(lambda f: play(exe, args.updates, args.keep, *f), todo))
             bad = {}

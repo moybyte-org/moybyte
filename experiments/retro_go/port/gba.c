@@ -474,6 +474,14 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
 #define ROM_MIB_MAX (ROM_BUFFER_SIZE < 8 ? ROM_BUFFER_SIZE : 8)
 extern uint32_t gamepak_buffer_count;   // gba_memory.c: the blocks it got
 
+#ifndef __wasm__
+extern void (*gamepak_fetch)(uint32_t at, uint8_t *to, uint32_t n);     // gba_memory.c
+
+static void fetch(uint32_t at, uint8_t *to, uint32_t n) {
+    moy_rg_fetch(g_rom, at, to, n);
+}
+#endif
+
 static void rom_limit(void) {
     int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
     unsigned mib = size > 0 ? ((unsigned)size + 0xFFFFFu) >> 20 : 1u;
@@ -551,6 +559,9 @@ static void start(void) {
         return;
     }
     rom_limit();
+#ifndef __wasm__
+    gamepak_fetch = fetch;
+#endif
 #if defined(GPSP_RV32_JIT)
     if (!code_map() || !rv32_tables_reserve()) {
         return;                         // said on the screen (moy_rg_room.c)
@@ -595,7 +606,9 @@ static void frame(int shown) {
     if (g_behind != NULL) {
         g_behind(true, 50, !shown);
     }
-    retro_run();
+    if (!moy_rg_play(retro_run)) {
+        return;
+    }
     moy_rg_save_size((uint32_t)gpsp_backup_size());
     moy_rg_save_frame();
 }
