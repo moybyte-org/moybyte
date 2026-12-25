@@ -1336,7 +1336,7 @@
     "setup_hello": [11, 8],
     "setup_kids": [16, 9],
     "setup_look": [20, 14],
-    "setup_make": [11, 8],
+    "setup_make": [11, 7],
     "setup_name": [15, 8],
     "setup_password": [17, 11],
     "setup_wifi": [17, 10]

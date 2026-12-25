@@ -22,8 +22,7 @@ at a time:
   cover as the home shows it, and, where the glass holds Editor Junior
   (`Home.junior_here`), Make a game: the kid's own copy of it
   (`Home.own_starter`) opened there. A handheld plays it (Play Moy's Jump),
-  and its line says a browser is where it is finished
-  (docs/design/boot_and_setup_2026-12.md §3.4).
+  to change after (docs/design/boot_and_setup_2026-12.md §3.4).
 
 Each step is set as the home's details pane sets a card: its title in the
 title face, one dim line of why under it, and what it asks on a card of
@@ -376,7 +375,7 @@ def make_step():
         ui.label("{junior?Make a game:Moy's Jump}", face="title")
         ui.label("Moy's Jump is not finished. Change it, then play it.", tone="dim", face="ui",
                  wrap="word", shown="junior")
-        ui.label("This game is not finished. Play it here. Finish it in a browser on a computer.",
+        ui.label("This game is not finished. Play it, then change it.",
                  tone="dim", face="ui", wrap="word", shown="!junior")
     with ui.foot():
         ui.label("{where}", tone="dim")

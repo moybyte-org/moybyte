@@ -265,10 +265,10 @@ add a jump):
   (via `Workstation.open_in_editor`), with Moy's first gentle picture hint ready
   once the player tries Level 1. Choosing **Not now** dissolves into the Desk
   with the newly chosen theme already applied.
-- **On a 320×240 / 480×320 Handheld:** Per `docs/junior_learning_2026-12.md`
-  §1 Q11 (handhelds play the unfinished cart and edit from a browser), the
-  primary button reads **Play Moy's Jump** with a short note that connecting
-  from a computer browser opens Editor Junior. Choosing **Not now** dissolves
+- **On a 320×240 / 480×320 Handheld:** the primary button reads **Play Moy's
+  Jump**, under "This game is not finished. Play it, then change it." Its
+  card's Change is the way in after (owner, 2026-12-25:
+  `docs/junior_learning_2026-12.md` Q11). Choosing **Not now** dissolves
   into the Console Home carousel.
 
 ---
