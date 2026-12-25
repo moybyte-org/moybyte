@@ -90,6 +90,7 @@ class Home:
 
     def __init__(self, ws):
         self.ws = ws
+        self._juniors = None            # (roster gen, {path: a Junior game}), `finishes_elsewhere`'s
 
     def launch_selected(self, grid=None):
         """The home's tap on `grid`'s selected card (the home's, ws.launcher,
@@ -495,6 +496,25 @@ class Home:
         to make")."""
         return not self.ws.kids_desk or self.junior_here()
 
+    def finishes_elsewhere(self, cart):
+        """Whether `cart` is a game of Editor Junior's on a home that offers
+        no making (`makes`): it plays there, its card says where it is
+        finished (`home_grid.FINISH`), and nothing opens the full Editor on
+        it."""
+        if self.makes():
+            return False
+        ws = self.ws
+        got = self._juniors
+        if got is None or got[0] != ws.carts.gen:
+            got = self._juniors = (ws.carts.gen, {})
+        path = cart.get("path")
+        if path not in got[1]:
+            got[1][path] = self._is_junior(path)
+        return got[1][path]
+
+    def _is_junior(self, path):
+        return bool(path) and self.ws.with_sd(lambda: _moy_carts.editor_of(path)) == "junior"
+
     def home_tabs(self):
         """The home's tab ids in order: Make only where it `makes`."""
         return HOME_TAB_IDS if self.makes() else HOME_TAB_IDS[:-1]
@@ -722,6 +742,7 @@ class Home:
         g.own_for = ws.carts.is_own
         # Why this console cannot play a card's cart, its words' last.
         g.needs_for = self.cannot_play
+        g.finish_for = self.finishes_elsewhere
         g.plays_for = ws.carts.plays
         g.today_for = ws.notices.today_ymd
         g.theme = getattr(ws, "theme_colors", None)

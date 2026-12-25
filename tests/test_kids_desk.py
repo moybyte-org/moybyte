@@ -28,6 +28,9 @@ def _ws(tmp_path, board, setup=False):
     elif board == "guition_p4":
         ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(800, 1280), font_scale=1,
                                         windowed=True, panel_diagonal_in=10.1, setup=setup)
+    elif board == "guition_s3":
+        ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(320, 480),
+                                        panel_diagonal_in=3.5, setup=setup)
     else:
         ws = host_app.build_workstation(str(tmp_path / "carts"), setup=setup)
     ship_shelf(ws, "device")
@@ -424,3 +427,40 @@ def test_the_kids_desk_deletes_what_the_kid_made_and_no_built_in(tmp_path):
     layer._do_verb("delete")
     drv.frame(DT)
     assert ws.confirm.open and any(c["path"] == mine["path"] for c in ws.carts.all), "it asks"
+
+
+@pytest.mark.parametrize("board", ["tdeck", "guition_s3"])
+def test_a_handhelds_kids_home_plays_a_junior_game_and_sends_its_making_to_a_browser(tmp_path, board):
+    ws, drv = _ws(tmp_path, board)
+    jump = ws.home.starter()
+    own = ws.carts.dup(jump)
+    quest = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.coin_quest.moy"))
+    layer = ws.launcher_layer
+
+    def at(cart):
+        ws.home.select_cart(cart)
+        grid = ws.launcher
+        return layer.zone_verbs(), layer.card_verbs(), " ".join(grid._meta(grid.selected()))
+
+    assert "change" in at(jump)[0] and "browser" not in at(jump)[2], "the grown-up home changes it"
+    ws.toggles.set_kids_desk(True)
+    for c in (jump, own):
+        zone, card, words = at(c)
+        assert zone[0] == "play" and "change" not in zone + tuple(card) and "inside" not in zone
+        assert words == "Finish in a PC browser"
+        drv.key_down(ord("c"))
+        drv.frame(DT)
+        drv.key_up(ord("c"))
+        for _ in range(4):
+            drv.frame(DT)
+        assert ws.screen == "launcher", "C opens no Editor on it"
+    assert "change" in at(quest)[0] and "browser" not in at(quest)[2]
+    ws.toggles.set_kids_desk(False)
+    assert "change" in at(jump)[0]
+
+
+def test_the_p4s_kids_desk_still_changes_a_junior_game(tmp_path):
+    ws, _drv = _ws(tmp_path, "p4")
+    ws.toggles.set_kids_desk(True)
+    ws.home.select_cart(ws.home.starter())
+    assert "change" in ws.launcher_layer.zone_verbs()

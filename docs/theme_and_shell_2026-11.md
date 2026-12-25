@@ -2619,6 +2619,8 @@ ends in a Kids desk row that turns it on. It is every board's.
   after the dialog asks. A board without Junior shows no Make tab and no empty Mine's
   "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
   console and make in the browser, `docs/media/editor_2026-12/README.md`),
+  offers no Change on a Junior game, whose card says "Finish in a PC
+  browser" (`Home.finishes_elsewhere`),
   and its setup ends on Moy's Jump to play (`setup_ui.play`). Its empty Mine says one line,
   "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
   `home_ui.tiles`'s `ui.empty`).
