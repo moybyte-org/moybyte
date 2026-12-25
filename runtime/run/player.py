@@ -164,14 +164,24 @@ def _game(cart, spine):
             and not spine.is_user_app(cart) and not spine.is_system_app(cart))
 
 
+def _os_rows(cart):
+    """Whether compiled `cart`'s code reaches the app rows
+    (native/os_calls.json): its wasm module's imports, where the manifest
+    declares the app extension (its native module, beside that one, answers
+    alike), or a cart that is native alone, whose module calls them by name
+    and whose manifest has no extension to declare."""
+    if cart.get("runtime") == "wasm":
+        return APP_EXT in (cart.get("extensions") or ())
+    return bool(cart.get("native"))
+
+
 def _game_perms(cart, granted):
     """The permissions a game's grant is made from: the prefs role's alone,
     a Lua game's granted device permissions (so a multiplayer cart can open a
     `net` port through `moybyte.dev_open` without gaining any app role), and a
-    compiled game declaring the app extension its own beside it, for its
-    imports from that (`_wasm_ext_game`)."""
+    compiled game that reaches the app rows (`_os_rows`) its own beside it."""
     own = granted if granted is not None else (cart.get("permissions") or ())
-    if cart.get("runtime") == "wasm" and APP_EXT in (cart.get("extensions") or ()):
+    if _os_rows(cart):
         return tuple(p for p in own if p != "prefs") + _PREFS
     if cart.get("runtime") == "lua" and own:
         devs = None
@@ -194,16 +204,6 @@ def _device_perm(p):
     p = str(p)
     cut = p.find(":")
     return (p if cut < 0 else p[:cut]) in DEVICE_PERMS
-
-
-def _wasm_ext_game(cart, spine):
-    """A compiled game that declares the app extension: its run holds a
-    grant of its own, as a user app's does, for its imports from it --
-    award, progress, notify and the device handles -- under its
-    permissions and their consent."""
-    return (cart is not None and cart.get("runtime") == "wasm"
-            and APP_EXT in (cart.get("extensions") or ())
-            and cart.get("type") != "app" and not spine.is_system_app(cart))
 
 
 def _python_files(cart):
@@ -592,12 +592,10 @@ class Player(PlayerDiag):
         ws = self.ws
         app = getattr(ws, "app_abi", None)
         if (app is None or getattr(app, "stop_hold", None) is None
-                or cart.get("runtime") != "wasm"
-                or APP_EXT not in (cart.get("extensions") or ())
-                or not (ws.spine.is_user_app(cart) or _wasm_ext_game(cart, ws.spine))):
+                or cart.get("runtime") != "wasm" or not _os_rows(cart)
+                or ws.spine.is_system_app(cart)):
             return
-        perms = (_game_perms(cart, self.granted) if _wasm_ext_game(cart, ws.spine)
-                 else self.granted)
+        perms = _game_perms(cart, self.granted) if _game(cart, ws.spine) else self.granted
         roles, kind = _moy_app.policy(perms)
         needs = roles + tuple(r for r in ("surface", "theme") if r not in roles)
         app_id = _moy_app.id_for(cart.get("id"), cart.get("title"))
@@ -631,8 +629,8 @@ class Player(PlayerDiag):
         reach them (runtime/run/elf_run.py), and for a Lua app or script,
         whose state opens their names (moy_app_lua.h). A game holds one too
         (`_game`): a Lua game's state opens `prefs` and no `os` ("game"
-        among the roles), and a compiled game that declares the app
-        extension or "moybyte.prefs" serves its imports from it. The run's own: the namespace hands it to the runtime's open,
+        among the roles), and a compiled game that reaches the app rows
+        (`_os_rows`) or declares "moybyte.prefs" is served from it. The run's own: the namespace hands it to the runtime's open,
         which copies it, so two runs hold two grants. None otherwise, so a
         module's imports from the extension are refused at load."""
         app = getattr(self.ws, "app_abi", None)
@@ -642,9 +640,8 @@ class Player(PlayerDiag):
         ctx = self.app_ctx
         rt = cart.get("runtime") if cart is not None else None
         native_app = cart is not None and cart.get("type") == "app" and bool(cart.get("native"))
-        exts = (cart.get("extensions") or ()) if cart is not None else ()
-        if (ctx is None or not (rt == "lua" or native_app or (
-                rt == "wasm" and (APP_EXT in exts or PREFS_EXT in exts)))):
+        if ctx is None or not (rt == "lua" or native_app or _os_rows(cart) or (
+                rt == "wasm" and PREFS_EXT in (cart.get("extensions") or ()))):
             return run(0, ())
         perms = self._grant_perms if self._grant_perms is not None else self.granted
         roles = _moy_app.policy(perms)[0]

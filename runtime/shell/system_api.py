@@ -291,7 +291,7 @@ def make_run_grant(ctx_factory, cart, keep=None, perms=None, owner=0):
     the manifest's; `keep` is handed the context, which the run ends with
     it; `owner` is the run's pid. `(ctx, roles, kind)`. A user app's
     namespace is built over it (`make_system_api`); a compiled game that
-    declares the app extension holds it alone, for its imports."""
+    reaches the app rows holds it alone (player.py's `_os_rows`)."""
     if perms is None:
         perms = cart.get("permissions") if cart else None
     roles, kind = _moy_app.policy(perms)

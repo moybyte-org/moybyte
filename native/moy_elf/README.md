@@ -454,10 +454,12 @@ door WASI commands use (`runtime/shell/sh_door.py`, `run_compiled`), the
 scheduler a `service`, and the Player any other type as a game
 (`runtime/run/elf_run.py`, `ElfGame`): its screen the run's canvas size,
 what it presents drawn with the canvas class's `blit_indices`, the buttons
-in its frame messages. Its main returning 0 quits; any other end is a stop
-whose card names the signal and, on a P4, the fault record
-(`elf_run.stop_text`), with Restart and Home and no See why, as a compiled
-cart's. The Player checks its footprint (the module, the screen twice, its
+in its frame messages, and the app rows it calls answered under the
+permissions its manifest asks and the user granted
+(`docs/app_api_v1.md` §10, "A compiled game"). Its main returning 0 quits;
+any other end is a stop whose card names the signal and, on a P4, the fault
+record (`elf_run.stop_text`), with Restart and Home and no See why, as a
+compiled cart's. The Player checks its footprint (the module, the screen twice, its
 stack) against free PSRAM first and gives the fit notice.
 
 A compiled cart's C builds to a module a chip too (`sdk/README.md`, "A
