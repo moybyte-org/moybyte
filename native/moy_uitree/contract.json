@@ -386,6 +386,18 @@
    },
    "as_run": "U08"
   },
+  "M01": {
+   "stage": [
+    "build"
+   ],
+   "meaning": "C: a node's handle used in another build than the one that made it, or once its build ended",
+   "fix": {
+    "python": "—",
+    "lua": "—",
+    "c": "the node `ut_node` answered in this build"
+   },
+   "as_run": ""
+  },
   "N01": {
    "stage": [
     "build"
@@ -916,7 +928,6 @@
   "I01",
   "L01",
   "L02",
-  "M01",
   "M02",
   "M03",
   "M04",

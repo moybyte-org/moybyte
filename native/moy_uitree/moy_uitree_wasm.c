@@ -74,6 +74,8 @@ typedef struct {
     int hook_open;              // the `opened` hook, owed to the next `next` (-1 none)
     uint32_t frames;
     int page;                   // the page node of the build, -1 none
+    int gen;                    // the build's number, 1 to 0x7FFF, in its nodes' handles (`handle`)
+    int building;               // between `build` and `build_end`
     uit_buf_t when;             // each action's when= source, NUL-terminated, by `when_at`
     uint32_t *when_at;
     int nwhen, cwhen;
@@ -113,6 +115,11 @@ typedef struct {
 // a board) and freed as the run ends, so an image costs no internal SRAM for it.
 static app_t *s_app;
 
+// A node as the app holds it: its number in the page, and the build's above it.
+static int32_t handle(const app_t *a, int node) {
+    return (int32_t)a->gen << 16 | node;
+}
+
 // A canvas's draw: its rect kept for the pointer, and the app's draw called.
 static void drawn(void *ud, int node, int model, int row, int x, int y, int w, int h) {
     app_t *a = ud;
@@ -124,7 +131,7 @@ static void drawn(void *ud, int node, int model, int row, int x, int y, int w, i
     }
     a->draw_row = model >= 0 ? row : -1;
     int ran = uit_run(a->e, UIT_RUN_DRAW, node);     // its reads are a draw's: R01 off its reads=
-    if (moycore_ui_draw_call != NULL && !a->trapped && moycore_ui_draw_call(node, x, y, w, h) < 0) {
+    if (moycore_ui_draw_call != NULL && !a->trapped && moycore_ui_draw_call(handle(a, node), x, y, w, h) < 0) {
         a->trapped = 1;
     }
     uit_run(a->e, ran, -1);
@@ -237,6 +244,16 @@ static int check(app_t *a, int r, const char *row, const char *where) {
     if (a->err != 0) {                          \
         return a->err;                          \
     }
+
+// The node of the page being built that handle `h` names; a refusal of row `row` where it is of
+// another build, or its build ended (M01).
+static int node_of(app_t *a, int32_t h, const char *row) {
+    if (h >= 0 && a->building && h >> 16 == a->gen) {
+        return (int)(h & 0xFFFF);
+    }
+    return refuse(a, uit_check_fail(a->e, "M01", "node %d is not of the page being built; fix: use the "
+                                    "node uitree_node answered in this build", (int)h), row, "", NULL);
+}
 
 // Node `n`'s key path from the page ("page/group#0/info#0") into buf.
 static void key_path(const app_t *a, int n, char *buf, size_t cap) {
@@ -452,6 +469,8 @@ int32_t moy_uitree_wasm_build(void *x, const uint8_t *page, uint32_t page_n) {
     a->depth = depth;
     uit_build_begin(a->e, at(a, p));
     a->built_from = uit_run(a->e, UIT_RUN_BUILD, -1);
+    a->gen = a->gen % 0x7FFF + 1;
+    a->building = 1;
     a->page = -1;
     a->title[0] = 0;
     a->nptr = a->nkeyed = 0;
@@ -462,6 +481,9 @@ int32_t moy_uitree_wasm_build(void *x, const uint8_t *page, uint32_t page_n) {
 int32_t moy_uitree_wasm_node(void *x, int32_t kind, const uint8_t *key, uint32_t key_n, int32_t parent) {
     (void)x;
     APP(a);
+    if (parent >= 0 && (parent = node_of(a, parent, "node")) < 0) {
+        return parent;
+    }
     TEXTS_BEGIN(a);
     int k = put(a, key, key_n);
     int r = uit_node(a->e, (int)kind, at(a, k), (int)parent);
@@ -475,13 +497,16 @@ int32_t moy_uitree_wasm_node(void *x, int32_t kind, const uint8_t *key, uint32_t
     if (kind == UIT_PAGE) {
         a->page = r;
     }
-    return r;
+    return handle(a, r);
 }
 
 int32_t moy_uitree_wasm_prop(void *x, int32_t node, const uint8_t *name, uint32_t name_n,
                              const uint8_t *src, uint32_t src_n) {
     (void)x;
     APP(a);
+    if ((node = node_of(a, node, "prop")) < 0) {
+        return node;
+    }
     TEXTS_BEGIN(a);
     int n = put(a, name, name_n), s = put(a, src, src_n);
     int r = uit_prop(a->e, (int)node, at(a, n), at(a, s), NULL);
@@ -519,6 +544,9 @@ int32_t moy_uitree_wasm_prop(void *x, int32_t node, const uint8_t *name, uint32_
 int32_t moy_uitree_wasm_node_action(void *x, int32_t node, int32_t act) {
     (void)x;
     APP(a);
+    if ((node = node_of(a, node, "node_action")) < 0) {
+        return node;
+    }
     int r = uit_node_action(a->e, (int)node, (int)act);
     if (r < 0) {
         char where[160];
@@ -535,6 +563,7 @@ static owed_t *owe(app_t *a, int act, int m, int row, const int32_t *pev, const 
 int32_t moy_uitree_wasm_build_end(void *x) {
     (void)x;
     APP(a);
+    a->building = 0;
     uit_run(a->e, a->built_from, -1);
     int r = check(a, uit_build_end(a->e), "build_end", "");
     if (r >= 0 && a->refocus_due >= 0) {
@@ -755,7 +784,7 @@ static int canvas_keys(app_t *a) {
     }
     a->draw_row = F->row;
     int ran = uit_run(a->e, UIT_RUN_HANDLER, -1);    // a canvas's keys handle the keys: its writes are a handler's
-    int took = moycore_ui_keys_call(F->node);
+    int took = moycore_ui_keys_call(handle(a, F->node));
     uit_run(a->e, ran, -1);
     a->draw_row = -1;
     if (took > 0) {

@@ -23,6 +23,10 @@
 //                 traced as a push and remembers the focused key; a
 //                 shallower one is traced as Back and puts the focus back on
 //                 the key its page had, as the layers trace and focus them.
+//   node(...)     the node's handle: its number in the page and its build's
+//                 above it. prop, node_action and node's parent take it until
+//                 build_end, and one of another build is refused (M01);
+//                 `_uitree_draw` and `_uitree_keys` are handed the canvas's.
 //   frame(flags)  the frame as the Lua layer's back end runs it: a press on
 //                 a canvas with pointer= owes its action down, each drag and
 //                 up (in the canvas's coordinates, at the rect the last frame

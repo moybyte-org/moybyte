@@ -943,6 +943,7 @@ Python and once in Lua.
 | K03 | a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
 | K04 | an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K | a role (`"role:menu"`, `"role:new"`) or another letter |
 | L03 | two shown lenders on one site | lend to two sites |
+| M01 | C: a node's handle used in another build than the one that made it, or once its build ended | the node `ut_node` answered in this build |
 | N01 | an unknown kind or prop, a bad prop value, a missing required prop (`progress` with no `max=`; a `derive` with neither or both of `cond=` and `text=`), a wrong count of arguments, a function given where its result belongs or the reverse | the near name the message offers |
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
 | N03 | a node or declaration where it may not stand (a `tools` in a `group`, a node after the page's `scroll` outside the `foot`, a label table declared on a unit) | move it: the message names where it may stand |

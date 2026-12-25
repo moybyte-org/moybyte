@@ -43,7 +43,7 @@ _SIGS = (
     ("moy_uitree_wasm_pictures_changed", [_P, _B, _U], _I),
 )
 BOOL, NUM, TEXT, MODEL = 1, 3, 4, 7
-PAGE, GROUP, LABEL, TOGGLE, POPOVER = 1, 2, 3, 7, 30
+PAGE, GROUP, LABEL, BUTTON, TOGGLE, POPOVER = 1, 2, 3, 6, 7, 30
 E_KIND, E_ARG, E_CHECK = -3, -5, -6
 
 
@@ -369,6 +369,35 @@ def test_a_popovers_anchor_is_held_to_the_page(anchor, ok):
         assert r.prop(r.node(POPOVER, "more", page), "anchor", anchor) >= 0
         got = r.build_end()
         assert got >= 0 if ok else got == E_CHECK and "N06" in r.read("error", cap=400)[1], got
+    finally:
+        r.close()
+
+
+@pytest.mark.parametrize("use", ["prop", "node_action", "parent", "ended", "none"])
+def test_a_node_of_another_build_is_refused(use):
+    """A node's handle is its build's (M01): one kept from the build before,
+    or used once its build ended, names no node of the page being built."""
+    r = Rows()
+    try:
+        act = r.action("go", "Go", b"", b"", 0, 0, b"", b"")
+        r.build("1 page")
+        page = r.node(PAGE, "page", -1)
+        old = r.node(BUTTON, "go", page)
+        assert r.node_action(old, act) >= 0
+        if use != "ended":
+            assert r.build_end() >= 0
+            r.build("1 page")
+            again = r.node(PAGE, "page", -1)
+            r.node(LABEL, "label#0", again)
+        else:
+            assert r.build_end() >= 0
+        if use == "none":
+            assert again != page and r.prop(again, "title", "P") >= 0 and r.build_end() >= 0
+            return
+        got = (r.node_action(old, act) if use == "node_action" else r.node(LABEL, "label#1", page)
+               if use == "parent" else r.prop(old, "kind", "danger"))
+        assert got == E_CHECK, got
+        assert r.read("error", cap=400)[1].startswith("M01 uitree_"), r.read("error", cap=400)[1]
     finally:
         r.close()
 

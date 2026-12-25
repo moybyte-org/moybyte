@@ -359,7 +359,8 @@ static inline int32_t ut_prop_int_(const char *name, int32_t v) {
 
 #include "moybyte/uitree_schema.h"
 
-// A node of `kind` under the open container, keyed `key` (NULL: its kind#place): its index.
+// A node of `kind` under the open container, keyed `key` (NULL: its kind#place): its handle, this
+// build's alone (kept past ut_page's end it names nothing: M01).
 static inline int32_t ut_node(int32_t kind, const char *key) {
     char k[32];
     int32_t d = ut_.depth, in = d > 0 && d <= UT_DEPTH, place = in ? ut_.kids[d - 1]++ : 0;
