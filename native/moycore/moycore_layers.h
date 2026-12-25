@@ -117,9 +117,10 @@ static inline int moycore_layers_canvas(lua_State *L)
 /* A layer method: upvalue 1 the context, upvalue 2 the screen verb it runs.
  * `self` is the prelude's layer table; its `__c` is the canvas, and `__e` is
  * set so draw_layer can tell the console the pixels moved behind its back.
- * The verb takes self's stack slot, so it sees exactly the arguments it
- * always does. Protected, so an error cannot leave the screen's verbs drawing
- * into the layer: the canvas is put back first and the error re-raised. */
+ * The verb sees exactly the arguments it always does, the canvas in self's
+ * slot below them: a cart's __tostring inside print may drop the layer.
+ * Protected, so an error cannot leave the screen's verbs drawing into the
+ * layer: the canvas is put back first and the error re-raised. */
 static inline int moycore_layers_call(lua_State *L)
 {
     moycore_layers *ls = (moycore_layers *)lua_touserdata(L, lua_upvalueindex(1));
@@ -128,21 +129,22 @@ static inline int moycore_layers_call(lua_State *L)
     if (lua_type(L, 1) == LUA_TTABLE) {
         lua_getfield(L, 1, "__c");
         c = (moy_canvas *)luaL_testudata(L, -1, MOYCORE_LAYER_MT);
-        lua_pop(L, 1);
     }
     if (!c)
         return luaL_error(L, "a layer method needs its layer: "
                              "call it with a colon, lay:rect(...)");
     lua_pushboolean(L, 1);
     lua_setfield(L, 1, "__e");
-    lua_pushvalue(L, lua_upvalueindex(2));
     lua_replace(L, 1);
+    luaL_checkstack(L, 1, NULL);
+    lua_pushvalue(L, lua_upvalueindex(2));
+    lua_insert(L, 2);
     save = ls->con->canvas;
     ls->con->canvas = c;
-    st = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
+    st = lua_pcall(L, lua_gettop(L) - 2, LUA_MULTRET, 0);
     ls->con->canvas = save;
     if (st != LUA_OK) return lua_error(L);
-    return lua_gettop(L);
+    return lua_gettop(L) - 1;
 }
 
 /* __layer_verb(fn) -> the layer method that runs `fn` against the layer. */
