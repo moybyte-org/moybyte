@@ -516,8 +516,8 @@ def _verbs():
     def list_(prefix=""):
         return files.list(prefix) if files is not None else []
 
-    def make_layer(w, h):
-        # make_layer(w, h) -> a scroll background (#54): a wider off-screen canvas the
+    def _new_layer(w, h):
+        # a scroll background (#54): a wider off-screen canvas the
         # cart pre-renders a level into ONCE (with the SAME verbs -- cls/map/spr/rect/
         # circ/print/...), then window-copies to the screen each frame via draw_layer.
         # Replaces a per-frame full-background re-render (map() over a scrolling level,
@@ -526,6 +526,18 @@ def _verbs():
         lns = _verbs()(lc, input, config, sheet, audio, tilemap, pmem, None,
                        images, None, None, None, tile_flags, owner, _NoRun(), None)
         return _Layer(lc, lns)
+
+    def make_layer(w=None, h=None):
+        # The screen's size by default; None where the console declines: a size
+        # that is none, or no memory for it (SPEC.md 6).
+        w = canvas.w if w is None else int(w)
+        h = canvas.h if h is None else int(h)
+        if not (0 < w <= 4096 and 0 < h <= 4096):
+            return None
+        try:
+            return _new_layer(w, h)
+        except MemoryError:
+            return None
 
     def draw_layer(layer, cam_x=0, cam_y=0):
         # draw_layer(layer, cam_x, cam_y): blit the visible W x H window of `layer` at
@@ -571,7 +583,7 @@ def _verbs():
         if x is None:
             _bg[0] = None
         elif isinstance(x, Image):
-            lay = make_layer(canvas.w, canvas.h)
+            lay = _new_layer(canvas.w, canvas.h)
             lay.spr(x, 0, 0)               # bake once (paint images take the fast path)
             _bg[0] = ("l", lay)
         else:

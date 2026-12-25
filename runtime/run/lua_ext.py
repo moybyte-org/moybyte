@@ -590,7 +590,9 @@ do
     Layer[name] = layer_verb(_ENV[name])
   end
   function make_layer(w, h)
+    w, h = w or W, h or H
     local id = layer_new(w, h)
+    if id == nil then return nil end        -- the console declined (SPEC.md 6)
     return setmt({ __id = id, __c = layer_canvas(), W = w, H = h }, Layer)
   end
   function draw_layer(l, cx, cy)

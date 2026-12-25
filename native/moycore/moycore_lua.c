@@ -1518,25 +1518,25 @@ int32_t moycore_scene_flags(const char *name, size_t n, int32_t i, uint8_t *dst,
 }
 
 // __layer_new(w, h) -> the layer's handle, its pixels parked for the
-// prelude's __layer_canvas, which make_layer calls next.
+// prelude's __layer_canvas, which make_layer calls next; nil where the console
+// declines it (SPEC.md 6): a size that is none, or no memory for it.
 static int l_layer_new(lua_State *L)
 {
     lua_Integer w = luaL_checkinteger(L, 1), h = luaL_checkinteger(L, 2);
     moy_pixel *pix;
     uint32_t buf;
-    if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
-        return luaL_error(L, "make_layer: bad size %dx%d", (int)w, (int)h);
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return 0;
     if (g_nlay == g_caplay) {
         int cap = g_caplay ? g_caplay * 2 : 8;
         mc_layer_t *t = (mc_layer_t *)media_alloc((size_t)cap * sizeof(*t));
-        if (!t) return luaL_error(L, "make_layer: out of memory");
+        if (!t) return 0;
         if (g_lay) memcpy(t, g_lay, (size_t)g_nlay * sizeof(*t));
         media_free(g_lay);
         g_lay = t;
         g_caplay = cap;
     }
     pix = (moy_pixel *)px_alloc((size_t)w * (size_t)h * sizeof(moy_pixel), MOY_ROLE_LAYER, &buf);
-    if (!pix) return luaL_error(L, "make_layer: out of memory for %dx%d", (int)w, (int)h);
+    if (!pix) return 0;
     g_lay[g_nlay].pix = pix;
     g_lay[g_nlay].buf = buf;
     g_lay[g_nlay].w = (int)w;
