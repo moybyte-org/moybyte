@@ -50,19 +50,32 @@ def http(base):
 class BoardPage(test_live_link.Page):
     """`browser` signs in on the socket and asks its sealed requests there.
     It beats on a thread of its own, as a page does while its bench does
-    something else."""
+    something else; the seal has one buffer, so every use of it is under the
+    lock."""
 
     def __init__(self, base, name):
         at = urllib.parse.urlsplit(base)
         host = test_live_link.live_host(types.SimpleNamespace(
             addr=at.hostname, port=at.port or 80, send=http(base)))
         super().__init__(host, None, True)
-        self.browser = seal_client.Browser(host.ask, name)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.browser = b = seal_client.Browser(host.ask, name)
+        b.seal, b.open = self._locked(b.seal), self._locked(b.open)
+
+    def _locked(self, fn):
+        def run(*a, **k):
+            with self.lock:
+                return fn(*a, **k)
+
+        return run
 
     def send(self, pl, op=2):
         with self.lock:
             super().send(pl, op)
+
+    def pump(self):
+        with self.lock:
+            return super().pump()
 
     def sign_in(self, how):
         how(self.browser)
