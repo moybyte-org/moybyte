@@ -880,6 +880,12 @@ class Player(PlayerDiag):
         self._drop_cards(True)
         self.menu = None
         self._menu_due = []
+        halt = getattr(self.lua, "halt", None)
+        if halt is not None:            # a native game, which has its last word
+            try:
+                halt()
+            except Exception:  # noqa: BLE001 -- teardown must never block an exit
+                pass
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()

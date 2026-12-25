@@ -103,6 +103,7 @@ from moy_input import pointer_state, P_LIVE, P_HELD, P_CLICK
 from moy_store_base import run_writable
 from players import start_players
 import moy_play as _moy_play
+import moybyte as _moybyte
 from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
 import moy_mem as _mem
@@ -728,6 +729,11 @@ class ElfGame(RunInput):
         self.pid = _moy_play.begin(cart.get("id") or "cart", _moy_play.AT_OWN) \
             if self._own else player.pid
         self._w, self._h = canvas.w, canvas.h
+        # Its event queue is the console's to open, as a WASI app's is: with
+        # its app id, what it receives and its permissions (Scheduler._open).
+        self._own_q = not _evq.has(self.pid) and _moybyte.WAKES.opener is not None
+        if self._own_q:
+            _moybyte.WAKES.opener(self.pid, False)
         self._app = cart.get("type") == "app"
         dual = is_cart(cart)
         # A game's frames carry its seats; an app's and a compiled cart's
@@ -1087,13 +1093,18 @@ class ElfGame(RunInput):
             if t is not None:
                 t.note_tick(_ticks_diff(_ticks_us(), t0) / 1000000.0)
 
-    def close(self):
+    def halt(self):
+        """The game's code stopped, before its process ends: what it says as
+        it goes (moy_notify: a save not kept) is still its process's."""
         if self._live:
             self._closing()
             self._live = False
             self._px = self._kept = self._kept565 = None
             self._e.game_stop(self.pid)
             self._release()
+
+    def close(self):
+        self.halt()
         f = self.frame
         if f is not None:
             self.frame = None
@@ -1113,6 +1124,9 @@ class ElfGame(RunInput):
             self._snd_close()
 
     def _release(self):
+        if self._own_q:
+            self._own_q = False
+            _evq.close(self.pid)
         if self._own:
             self._own = False
             _moy_play.close(self.pid)
