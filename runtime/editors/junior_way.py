@@ -20,9 +20,9 @@ import ui_draw as _ui
 # picture chosen, and one at rest; a switch lit and one off (its track, its
 # knob the ink); a star won; the recorder.
 PLAY, CHOSEN, PLATE, LIT, OFF, STAR, REC = "play", "plate", "rest", "lit", "off", "star", "rec"
-# The song's chords wear the tile kinds, a chord not in use its softer fill.
+# The song's chords wear the tile kinds; one not in use, a beat and the beat
+# playing each a shade of its own (`junior_colors`).
 CHORDS = (R.WHEN, R.MOVE, R.WORLD, R.SOUND)
-SOFT = tuple(["soft." + k for k in CHORDS])
 
 # The notice of the way back (`Way`): how long, and while Moy has a hint.
 TELL_MS, STAY_MS = 3000, 600000

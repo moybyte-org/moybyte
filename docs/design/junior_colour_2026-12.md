@@ -1,7 +1,8 @@
 # Editor Junior Colour System (2026-12)
 
 Review and theme-owned colour design for Editor Junior at every size (1024×600
-desktop and 320×240 / 320×480 handhelds). Layout, sizes, and pixel-art shapes
+desktop and 320×240 / 320×480 handhelds). The small pages stand on the big page's
+ground (`panel`). Layout, sizes, and pixel-art shapes
 stay unchanged; no gradients or shadows are added.
 
 **Before / After sheets (recoloured from real renders):**
@@ -53,8 +54,12 @@ selected backing behind any multi-colour picture) — each a `(fill, edge, ink)`
 triple.
 
 **Music reuses the same six (zero extra palette):** chords `C → when`,
-`F → move`, `G → world`, `Am → sound`. Beat blocks use that kind's soft `fill`
-+ 2 px `edge` + crisp `ink` (never solid neon slabs). Selected chord keeps its
+`F → move`, `G → world`, `Am → sound`. A beat wears its
+chord's kind: on a light theme its `fill`, on a dark one a fill up to half way
+to the `edge`, as far as the `ink` reads at 4.5:1, since eight
+nearly black blocks had to be read to be told apart. The
+beat playing is filled with the `edge`, in black or white ink, but where the
+edge is the theme's own ink. Selected chord keeps its
 own `fill` + a thicker `edge`; unselected chords tint 55% toward `fill`
 so white notes never sit on white. Drum pads use `plate.fill` + `plate.edge`
 dots. A switch that is on wears `play.fill` and `play.edge` with a white knob in

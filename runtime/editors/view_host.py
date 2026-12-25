@@ -151,6 +151,7 @@ class PageHost:
     (`_sync`, through `push`) and has a `layout` with the content rect,
     `desk` and `pane`."""
 
+    GROUND = "surface"             # the role the page stands on
     BAND = False                       # the page's band names its keys
 
     def __init__(self, ws, names, tab, build, host=None):
@@ -213,7 +214,7 @@ class PageHost:
         cv = ws.sys_canvas
         th = ws.theme_colors
         pg = self._page()
-        cv.rect(r[0], r[1], r[2], r[3], th["surface"])
+        cv.rect(r[0], r[1], r[2], r[3], th[self.GROUND])
         d = ws.editor_desk if lay.pane else None
         # a desk's pane the keys are not in shows no focus
         away = d is not None and d.tab_of(d.focused()[0]) != self.tab

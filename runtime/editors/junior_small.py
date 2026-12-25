@@ -443,6 +443,7 @@ class Small(PageHost, Layer):
     id = "junior"
     desk = pane = False             # its own layout: the canvas, no bar, one unit
     BAR = None
+    GROUND = "panel"                # the big page's
     tall = False
     cx = cy = 0
 
@@ -520,9 +521,11 @@ class Small(PageHost, Layer):
             def draw(w, h):
                 lay = self.ws.sys_canvas.new_layer(w, h)
                 fill, edge, _i = self.junior.plate(on)
-                lay.rect(0, 0, w, h, fill if ground is None else ground)
-                if on:
-                    lay.rrect(0, 0, w, h, 6, fill, edge, 2)
+                # a line of its own where the theme's buttons have none (Blocks)
+                bare = self.ws.look.live.look[0]["buttons.normal.border.w"] == 0
+                lay.rect(0, 0, w, h, ground if ground is not None else self.junior.th[self.GROUND] if bare else fill)
+                if ground is None and (on or bare):
+                    lay.rrect(0, 0, w, h, 6, fill, edge, 2 if on else 1)
                 fn(lay, w, h)
                 return lay
             self._owed.append((key, draw))
@@ -696,7 +699,7 @@ class Small(PageHost, Layer):
                 if self._hand == ("solid", pg):
                     self._point(cv, (0, 0, w, h))
 
-            self._put("solid", (pg, on, self._hand == ("solid", pg)), solid, ground=j.th["surface"])
+            self._put("solid", (pg, on, self._hand == ("solid", pg)), solid, ground=j.th[self.GROUND])
         ids = ["r%d" % i for i in range(len(self._strips()))] + ["new"]
         if pg == R.LEVEL:
             ids.insert(0, "count")
@@ -1049,7 +1052,7 @@ class Small(PageHost, Layer):
         `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
         for k, t in enumerate(ts):
             self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits),
-                      self._face(j, t, cur), ground=j.th["surface"])
+                      self._face(j, t, cur), ground=j.th[self.GROUND])
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
             ("tiles", [(("id", "p%d" % k), ("word", (j.word_of(t) or "") if words else ""),
@@ -1479,7 +1482,7 @@ class Small(PageHost, Layer):
             self._put(key, lit, fn, lit)
         for c in range(len(Mu.CHORDS)):
             def chord(cv, w, h, c=c, lit=c == m.chord):
-                fill, edge, ink = m.chord_tint(c, lit)
+                fill, edge, ink = m.chord_tint(c, "" if lit else "soft.")
                 cv.rrect(1, 1, w - 2, h - 2, 6, fill, edge, 3 if lit else 2)
                 _ui.label(cv, (0, 0, w, h), Mu.CHORDS[c][0], ink, 1)
             face("chord %d" % c, c == m.chord, chord)
@@ -1491,8 +1494,8 @@ class Small(PageHost, Layer):
         def hear(cv, w, h):
             live = bool(m.heard)
             fill, edge, ink = j.tint(W.PLAY if live else W.PLATE)
-            cv.rrect(0, 0, w, h, 6, fill, edge if live else None, 2)
             if live:
+                cv.rrect(0, 0, w, h, 6, fill, edge, 2)
                 for k in (-9, 3):
                     cv.rect(w // 2 + k, h // 2 - 10, 6, 20, ink)
             else:

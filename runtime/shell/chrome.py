@@ -1125,6 +1125,7 @@ def _button_rows(look, names, kinds, btn):
 _JUNIOR = (("when", 0xf2c144), ("move", 0x3b9eff), ("sound", 0xe85d99), ("look", 0x8a5cf0),
            ("world", 0x2ec492), ("time", 0xf0864a))
 _GO = 0x22a868
+_SONG = ("when", "move", "world", "sound")      # what the song's chords wear
 
 
 def _mix(a, b, t):
@@ -1144,11 +1145,19 @@ def _rgb24(v):
     return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | b << 3 | b >> 2
 
 
+def _on(v):
+    """Black or white, whichever reads better on 0xrrggbb `v`."""
+    return 0 if _ui_draw._C.theme_rgb(RGB | v)[1] > 1790 else 0xffffff
+
+
 def junior_colors(look, row):
     """Editor Junior's colours of a theme, [(kind, (fill, edge, ink))]: each
     entry its look's (`look` the leaves by name), one it does not name whole
-    derived from its `row`'s surface, ink and value; then `soft.<kind>` of
-    each tile, a fill nearer the surface, for a chord not in use."""
+    derived from its `row`'s surface, ink and value; then the song's, each of
+    its chords' kinds: `soft.<kind>` a chord not in use, nearer the surface,
+    `beat.<kind>` a beat, on a dark theme nearer its edge as far as the ink
+    reads, and `now.<kind>` the beat playing, filled with its edge where that
+    is a colour, not the ink."""
     lum = _ui_draw._C.theme_rgb
     toks = _ui_draw._C.tokens()
     surface, ink, value = [_rgb24(row[toks.index(k)]) for k in ("surface", "ink", "value")]
@@ -1156,14 +1165,24 @@ def junior_colors(look, row):
     side, more = (ink, 25) if light else (0xffffff, 22)
     out = [(k, (_mix(surface, h, 22 if light else 20), _mix(h, side, more), ink)) for k, h in _JUNIOR]
     go = _mix(surface, _GO, 72 if light else 58)
-    # black reads better than white on a luminance past 0.179
-    out.append(("play", (go, _mix(go, side, 28), 0 if lum(RGB | go)[1] > 1790 else 0xffffff)))
+    out.append(("play", (go, _mix(go, side, 28), _on(go))))
     out.append(("plate", (_mix(surface, value, 16), value, ink)))
     for i, (k, _t) in enumerate(out):
         own = [look["junior.%s.%s" % (k, f)] for f in ("fill", "edge", "ink")]
         if min(own) >= 0:
             out[i] = (k, tuple([_rgb24(v) for v in own]))
-    out += [("soft." + k, (_mix(surface, t[0], 55),) + t[1:]) for k, t in out[:6]]
+    got = dict(out)
+    for k in _SONG:
+        fill, edge, ink = got[k]
+        beat = fill
+        for t in range(5, 0 if light else 55, 5):
+            nearer = _mix(fill, edge, t)
+            a, b = lum(RGB | nearer)[1] + 500, lum(RGB | ink)[1] + 500
+            if 10 * max(a, b) < 47 * min(a, b):     # 4.5:1, on integer luminances
+                break
+            beat = nearer
+        out += [("soft." + k, (_mix(surface, fill, 55), edge, ink)), ("beat." + k, (beat, edge, ink)),
+                ("now." + k, (edge, edge, _on(edge)) if edge != ink else got[k])]
     return out
 
 

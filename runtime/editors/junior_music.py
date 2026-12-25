@@ -715,9 +715,10 @@ class JuniorMusic(_ClipHost):
 
     # -- drawing ------------------------------------------------------------------
 
-    def chord_tint(self, c, on=True):
-        """`tint` of chord `c`: its kind's, softer where it is not in use."""
-        return self.j.tint((junior_way.CHORDS if on else junior_way.SOFT)[c])
+    def chord_tint(self, c, shade=""):
+        """`tint` of chord `c`: its kind's, or its `shade` of it, "soft." one
+        not in use, "beat." a beat and "now." the beat playing."""
+        return self.j.tint(shade + junior_way.CHORDS[c])
 
     def draw(self, cv, th, x, y, w, h, u):
         """The chords and Hear, the beats over the drums, the instruments and
@@ -738,7 +739,7 @@ class JuniorMusic(_ClipHost):
         for i, (name, _root, _t) in enumerate(CHORDS):
             r = (x + i * 106 * u, y, 96 * u, ch)
             on = i == self.chord
-            fill, edge, ink = self.chord_tint(i, on)
+            fill, edge, ink = self.chord_tint(i, "" if on else "soft.")
             cv.rrect(r[0], r[1], r[2], r[3], 16 * u, fill, edge, (4 if on else 2) * u)
             j.pic(cv, "music", (r[0], r[1] + 8 * u, 64 * u, r[3] - 8 * u), ink)
             _ui.label(cv, (r[0] + 54 * u, r[1] + 8 * u, 36 * u, 20 * u), name, ink, 1)
@@ -810,7 +811,7 @@ class JuniorMusic(_ClipHost):
             if c < 0:
                 j._dashed(cv, r, th["border"], u)
             else:
-                fill, edge, ink = self.chord_tint(c)
+                fill, edge, ink = self.chord_tint(c, "now." if b == head else "beat.")
                 cv.rrect(r[0], r[1], r[2], r[3], big, fill, edge, 2 * u)
                 _ui.label(cv, (r[0], r[1] + (bh - 28 * u) // 2, r[2], 28 * u), CHORDS[c][0], ink, 1)
             if b == head or lit:
