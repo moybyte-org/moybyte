@@ -246,6 +246,10 @@ fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
+Which names are stable is [`api_review_2026-12.md`](api_review_2026-12.md)'s,
+one mark a name; a new name gets its mark there in the change that adds it
+(`tests/test_api_review.py`).
+
 The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
 change bumps the level, and the API is add-only, but for the event world,
 a preview: what a world cart sees may change between levels until it is
