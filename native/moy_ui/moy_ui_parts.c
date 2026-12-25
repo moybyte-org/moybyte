@@ -791,9 +791,6 @@ static int opt_pic(const moy_ui_vrow_t *r, int i) {
 // The room option i's icon takes before its word: the icon and a gap, 0 with none.
 static int opt_icon_w(const pd_t *d, const moy_ui_vrow_t *r, int i) {
     int g;
-    if (opt_pic(r, i) && option(r->value, i).n == 0) {
-        return 24 * d->fs;                  // a picture alone, the gap about it the option's own
-    }
     return opt_icon(r, i, &g) >= 0 || g >= 0 || opt_pic(r, i) ? 18 * d->fs : 0;
 }
 
@@ -896,8 +893,7 @@ moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_
     if (o.w == 0 || !opt_icon_w(&d, r, i)) {
         return (moy_ui_box_t){0, 0, 0, 0};
     }
-    int side = option(r->value, i).n == 0 && opt_pic(r, i) ? 24 * d.fs : 16 * d.fs;
-    side = side < b.h ? side : b.h;
+    int side = 16 * d.fs;
     return (moy_ui_box_t){(int16_t)(o.x + g.gap / 2), (int16_t)(b.y + (b.h - side) / 2), (int16_t)side,
                           (int16_t)side};
 }
