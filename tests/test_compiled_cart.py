@@ -229,6 +229,51 @@ def test_the_audio_verbs_and_the_stream_reach_the_session_on_both_targets(tmp_pa
         ws.spine.exit()
 
 
+BACKDROP_C = """
+#include "moybyte/cart.h"
+static int32_t dot, n;
+MOY_EXPORT("_init") void init(void) { dot = image("dot", 3); image_background(dot); }
+MOY_EXPORT("_update") void update(float dt) { (void)dt; n++; }
+MOY_EXPORT("_draw") void draw(void) { moy_rect(n * 9, 50, 4, 4, 8); moy_camera(3, 3, 0); moy_clip(0, 0, 2, 2); }
+"""
+
+
+def test_a_compiled_games_declared_picture_is_a_scripts_background(tmp_path):
+    """image_background(h) is background(img): the picture on a clear screen
+    under each draw(), whatever camera and clip the last one left."""
+    from sdk.moybyte_sdk import cli
+    src = cli.new_cart("Backdrop", tier="wasm", typ="game", into=str(tmp_path))
+    for f in os.listdir(os.path.join(src, "src")):
+        os.remove(os.path.join(src, "src", f))
+    with open(os.path.join(src, "src", "main.c"), "w") as f:
+        f.write(BACKDROP_C)
+    shutil.copytree(os.path.join(DUAL, "images"), os.path.join(src, "images"), dirs_exist_ok=True)
+    mp = os.path.join(src, "manifest.json")
+    with open(mp) as f:
+        man = json.load(f)
+    man["extensions"] = sorted(set(man.get("extensions") or ()) | {"moybyte.images"})
+    with open(mp, "w") as f:
+        json.dump(man, f)
+    ws = _ws(tmp_path, src, "backdrop.moy")
+    try:
+        kind, wasm = _frame(ws, "Backdrop")
+        assert kind == "WasmRun"
+        c = ws.run.canvas
+        with open(os.path.join(DUAL, "images", "dot.moyimg")) as f:
+            from runtime.moyimg import decode_moyimg
+            w, h, idx = decode_moyimg(f.read())
+        want = [c._wire[i] if i < 64 else c._wire[0] for i in idx]
+        at = lambda x, y: int.from_bytes(wasm[(y * c.w + x) * 2:][:2], "little")  # noqa: E731
+        assert [at(x, y) for y in range(h) for x in range(w)] == want
+        assert sum(at(x, 52) == c._wire[8] for x in range(c.w)) <= 4, "each frame starts clear"
+        _opt(ws, "local.backdrop", "Backdrop")
+        kind, native = _frame(ws, "Backdrop")
+        assert kind == "ElfGame"
+        assert wasm == native
+    finally:
+        ws.spine.exit()
+
+
 def test_a_new_compiled_game_draws_the_same_frame_on_both_targets(tmp_path):
     from sdk.moybyte_sdk import cli
     src = cli.new_cart("Fresh", tier="wasm", typ="game", into=str(tmp_path))

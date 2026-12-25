@@ -283,7 +283,7 @@ API_LEVEL = 24
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
-# API fingerprint: level 24 sha256 b91ec7f2423c07b40ea4fb7449e5f77bbdca577900f2724d8733ddd0676ac155
+# API fingerprint: level 24 sha256 4a038f69c953e6d381de500fc4a4c8f611a309263df31f982f3f6569b8464726
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says

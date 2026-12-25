@@ -337,6 +337,7 @@ def _cart(tmp_path, files, api=None):
     ({"main.py": "im = image('a')\ndef draw():\n    spr(im, 0, 0)\n"}, 1),
     ({"src/main.c": "void draw(void) { image_sspr(h, 0, 0, 8, 8, 0, 0, 8, 8, -1, 0); }\n"}, 2),
     ({"src/main.c": "void draw(void) { image_spr(h, 0, 0); }\n"}, 1),
+    ({"src/main.c": "void init(void) { image_background(image(\"a\", 1)); }\n"}, 24),
     ({"main.lua": "function _update() moybyte.mic.read(64) end\n"}, 24),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),

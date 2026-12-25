@@ -198,6 +198,10 @@ void image_spr(int32_t h, int32_t x, int32_t y) MOYBYTE_IMAGES(image_spr);
 void image_sspr(int32_t h, int32_t sx, int32_t sy, int32_t sw, int32_t sh,
                 int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t colorkey,
                 int32_t flip) MOYBYTE_IMAGES(image_sspr);
+// The image on a clear screen under each draw() from here on: a script's
+// background(img), in place of moy_background's colour, whichever is called
+// last; 0 for neither.
+void image_background(int32_t h) MOYBYTE_IMAGES(image_background);
 
 // moybyte.prefs
 // The game's prefs, each a JSON value under a key, kept across runs

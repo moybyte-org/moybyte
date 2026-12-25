@@ -616,6 +616,7 @@ static int wo_call(void *user, int what, float dt, char *err, size_t errlen)
         world_begin(dt);
         return moy_wasm_update(&WR->w, dt, err, errlen) || world_step(err, errlen);
     }
+    mx_backdrop(&WR->w);
     return moy_wasm_draw(&WR->w, err, errlen);
 #else
     // The page's engine calls the cart's three hooks alone: no `_layout`.
@@ -629,6 +630,7 @@ static int wo_call(void *user, int what, float dt, char *err, size_t errlen)
     int hook = what == WCALL_INIT ? MOY_WASM_INIT
              : what == WCALL_UPDATE ? MOY_WASM_UPDATE : MOY_WASM_DRAW;
     if (hook == MOY_WASM_UPDATE) world_begin(dt);
+    if (hook == MOY_WASM_DRAW) mx_backdrop(&WR->w);
     moy_wasm_begin(&WR->w, hook);
     err[0] = 0;
     int threw = moy_wasm_session_export(hook, dt, err, errlen);

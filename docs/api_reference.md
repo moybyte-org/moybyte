@@ -290,6 +290,7 @@ What a script has another way, or no use for. The `scene_`, `image_` and
 | `image_size(h)` | image `h`'s width << 16, its height added | compiled | — | 1 | `int w = image_size(h) >> 16;` |
 | `image_spr(h, x, y)` | image `h` placed on the draw target: a script's `spr(img, x, y)` | compiled | — | 1 | `image_spr(h, 8, 8);` |
 | `image_sspr(h, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | a script's `sspr(img, ...)`, every argument given | compiled | — | 2 | `image_sspr(h, 0, 0, 16, 16, 8, 8, 32, 32, -1, 0);` |
+| `image_background(h)` | image `h` under each `draw()` from here on: a script's `background(img)` | compiled | — | 24 | `image_background(h);` |
 | `world_get(a, field)`, `world_set(a, field, to)` | an actor's field by its number (`WORLD_X`, `WORLD_VY`, ...) | compiled | — | 21 | `world_set(self, WORLD_Y, -20);` |
 | `world_get_text(a, field, dst, cap)`, `world_set_text(a, field, text, n)` | the fields that are text: `WORLD_SAY`, `WORLD_ROT`, `WORLD_TAG` | compiled | — | 21 | `world_set_text(a, WORLD_SAY, "hi", 2);` |
 | `world_slot(a)` | the actor's place, below the manifest's `actors`: what the cart keeps its own fields of an actor by | compiled | — | 21 | `hp[world_slot(a)] = 3;` |

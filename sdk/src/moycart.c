@@ -108,6 +108,7 @@ static scene_t g_scene[SCENES];
 static int g_scenes, g_active;
 static image_t g_image[IMAGES];
 static int g_images;
+static int32_t g_bg_image;      // image_background's
 static int g_pmem_moved;
 static moy_frame_t g_f;
 static uint32_t g_ms;
@@ -1057,6 +1058,25 @@ void image_spr(int32_t h, int32_t x, int32_t y) {
                (int32_t)im->h, -1, 0);
 }
 
+void image_background(int32_t h) {
+    g_bg_image = h;
+    g_con.has_bg = 0;
+}
+
+// moycore_wasm_ext.h's mx_backdrop.
+static void backdrop(void) {
+    if (g_con.has_bg || g_bg_image < 1 || g_bg_image > g_images) {
+        return;
+    }
+    direct_off();
+    moy_canvas c = g_screen;
+    const image_t *im = &g_image[g_bg_image - 1];
+    moy_bitmap b = {im->pix, (int)im->w, (int)im->h};
+    moy_reset_state(&c);
+    r_cls(&c, 0);
+    moy_bitmap_sspr(&c, &b, 0, 0, b.w, b.h, 0, 0, b.w, b.h, -1, 0);
+}
+
 // moybyte.prefs: the app's prefs rows (moy_prefs_get ...) over the grant the
 // Player makes a game's run, their errno the code moy_app_wasm.c answers
 // (moy_app_err.h's MOY_APP_ERRNO), each text NUL-ended for the row.
@@ -1205,6 +1225,7 @@ int main(int argc, char **argv) {
             direct_off();
             r_cls(&g_screen, g_con.bg);
         }
+        backdrop();
         if (draw != NULL) {
             draw();
         }

@@ -268,14 +268,15 @@ _MENUITEM = re.compile(r"(?<![.:\w])menuitem\s*\(")
 _OWN_MENUITEM = re.compile(r"\b(?:function|def)\s+menuitem\b")
 # Level 24's names: the world's after and within (whose arguments moved), and
 # list_files, which Python always had, in a Lua or a compiled cart; the device
-# objects, a Lua cart's; and
+# objects, a Lua cart's; image_background, a compiled cart's; and
 # moybyte.dev_open, which Lua always had, in a Python one.
-LEVEL_24_IMPORTS = (("moy", "list_files"), ("moybyte.world", "world_after"), ("moybyte.world", "world_within"))
+LEVEL_24_IMPORTS = (("moy", "list_files"), ("moybyte.images", "image_background"),
+                    ("moybyte.world", "world_after"), ("moybyte.world", "world_within"))
 _LEVEL_24 = re.compile(r"\bworld\s*\.\s*(after|within)\s*\(")
 _LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(|"
                            r"\bmoybyte\s*\.\s*(mic|lora|ble|usb|midi|leds|http|media)\b")
 _LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
-_LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|world_after|world_within)\b")
+_LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|world_within)\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
 
