@@ -48,8 +48,9 @@ BENCH = [
     {"system": "nes", "rom": "thwaite.nes", "folder": "NES", "press": ("run",),
      "why": "NES: Thwaite, missiles and explosions over a full screen (GPL-3.0)"},
     {"system": "snes", "rom": "snes_hammer.sfc", "folder": "SNES", "press": (),
-     "why": "Super Nintendo: a test ROM, a background and sprites standing "
-            "still, native on a P4 (MIT); light, a floor rather than a load"},
+     "why": "Super Nintendo: a hardware test ROM, its picture standing still while "
+            "it writes the brightness register ten thousand times a frame, "
+            "native (MIT); no game's load, and more than most to emulate"},
     {"system": "sms", "rom": "2048.sms", "folder": "SMS", "press": ("run",),
      "why": "Master System: 2048 (BSD-3-Clause)"},
     {"system": "pce", "rom": "pce_mouse.pce", "folder": "PCE", "press": (),
